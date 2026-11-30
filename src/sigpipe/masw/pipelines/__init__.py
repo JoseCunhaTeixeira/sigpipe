@@ -15,7 +15,7 @@ from .preprocessing import (
     trigger_shift_s,
     unmuted_record,
 )
-from .registry import PIPELINE_BUILDERS, build_image_pipeline
+from .registry import PIPELINE_BUILDERS, build_image_pipeline, image_of
 
 __all__ = [
     "PIPELINE_BUILDERS",
@@ -25,6 +25,7 @@ __all__ = [
     "build_passive_active_pipeline",
     "build_passive_pipeline",
     "build_preprocessing_pipeline",
+    "image_of",
     "load_preprocessed",
     "record_folder",
     "shot_time_s",

@@ -1,5 +1,6 @@
 """The active pipeline, from the preprocessed records: a dispersion image per shot, then the
-images stacked (linearly, or by nth root); the stacked image saved, with its figure."""
+images stacked (linearly, or by nth root); the stacked image saved, with its figure (without an
+output folder, kept in memory)."""
 
 from pathlib import Path
 
@@ -11,12 +12,15 @@ from sigpipe.transformers import Dispersion, Plot, Save, Stack
 
 
 def build_active_pipeline(
-    preset: ActivePreset, window: MASWWindow, records_folder: Path, output_folder: Path
+    preset: ActivePreset, window: MASWWindow, records_folder: Path, output_folder: Path | None
 ) -> Pipeline:
-    return (
+    image = (
         load_preprocessed(window, records_folder)
         >> Dispersion(method="phase", **stage_kwargs(preset, "dispersion"))
         >> Stack(**stage_kwargs(preset, "image_stacking"))
-        >> Plot(folder_path=output_folder, normalize=True)
-        >> Save(folder_path=output_folder)
+    )
+    if output_folder is None:
+        return image
+    return (
+        image >> Plot(folder_path=output_folder, normalize=True) >> Save(folder_path=output_folder)
     )

@@ -23,8 +23,20 @@ from sigpipe.transformers import (
 
 
 def build_passive_active_pipeline(
-    preset: PassiveActivePreset, window: MASWWindow, records_folder: Path, output_folder: Path
+    preset: PassiveActivePreset,
+    window: MASWWindow,
+    records_folder: Path,
+    output_folder: Path | None,
 ) -> Pipeline:
+    if output_folder is None:
+        # In memory: the same steps, without a file written.
+        return (
+            load_preprocessed(window, records_folder)
+            >> Apodize(method="hanning", frac=0.1)
+            >> ActiveShotCorrelation(method="cross")
+            >> Stack(**stage_kwargs(preset, "stacking"))
+            >> Dispersion(method="phase", **stage_kwargs(preset, "dispersion"))
+        )
     return (
         load_preprocessed(window, records_folder)
         >> Apodize(method="hanning", frac=0.1)

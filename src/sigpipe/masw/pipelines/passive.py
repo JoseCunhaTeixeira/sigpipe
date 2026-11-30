@@ -24,9 +24,22 @@ from sigpipe.transformers import (
 
 
 def build_passive_pipeline(
-    preset: PassivePreset, window: MASWWindow, records_folder: Path, output_folder: Path
+    preset: PassivePreset, window: MASWWindow, records_folder: Path, output_folder: Path | None
 ) -> Pipeline:
     selection = Selection(**stage_kwargs(preset, "selection"), flip_negatives=True)
+    if output_folder is None:
+        # In memory: the same steps, without a file written.
+        return (
+            load_preprocessed(window, records_folder)
+            >> Slice(**stage_kwargs(preset, "slicing"))
+            >> selection
+            >> Whiten(**stage_kwargs(preset, "whitening"))
+            >> Normalize(**stage_kwargs(preset, "normalization"))
+            >> Apodize(method="hanning", frac=0.1)
+            >> Correlate(method="cross", virtual_source_index=0, part="causal")
+            >> Stack(**stage_kwargs(preset, "stacking"))
+            >> Dispersion(method="phase", **stage_kwargs(preset, "dispersion"))
+        )
     return (
         load_preprocessed(window, records_folder)
         >> Slice(**stage_kwargs(preset, "slicing"))
