@@ -117,6 +117,26 @@ def test_a_lateral_change_lowers_the_longest_rung_across_it(tmp_path: Path) -> N
     assert across["top"] < 17
 
 
+def test_a_step_composes_every_step_th_position_alone(tmp_path: Path) -> None:
+    inputs = tmp_path / "input"
+    inputs.mkdir()
+    _write_line(inputs, "stepped")
+    profile = load_profile("stepped", Folders(input_dir=inputs, output_dir=tmp_path / "output"))
+    preset = resolve_preset(make_preset("active", None), profile)
+    run_folder = tmp_path / "output" / "stepped" / "run"
+    run_folder.mkdir(parents=True)
+    preprocess_records(preset, profile, run_folder, workers=1)
+
+    composed = compose_line(
+        profile, preset, run_folder / RECORDS_FOLDER, run_folder, CompositeRules(), step=8
+    )
+
+    assert [outcome.xmid for outcome in composed.outcomes] == [2.0, 10.0, 18.0, 26.0, 34.0]
+    assert [float(one.name[5:]) for one in _windows(run_folder)] == [2.0, 10.0, 18.0, 26.0, 34.0]
+    # Their halves' images were made for the comparison, not saved as positions of their own.
+    assert json.loads((run_folder / "xmid_18.00" / COMPOSITE_FILE).read_text())["top"] == 17
+
+
 def test_the_composite_is_the_same_every_time(homogeneous: Path, tmp_path: Path) -> None:
     again = _composed(tmp_path, "line")
     for first, second in zip(_windows(homogeneous), _windows(again), strict=True):

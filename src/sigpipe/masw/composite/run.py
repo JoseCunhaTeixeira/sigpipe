@@ -135,14 +135,16 @@ def compose_line(
     *,
     rung_presets: Mapping[int, Preset] | None = None,
     exclusions: Exclusions | None = None,
+    step: int = 1,
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
 ) -> Composed:
-    """Every position of `profile`'s line composed from the preprocessed records of
-    `records_folder` into `run_folder`, with `preset` (each rung's own from `rung_presets`, a
-    passive line's segments sized to its windows; else `preset` at that length) and without the
-    records and traces of `exclusions`."""
+    """Every `step`-th position of `profile`'s line (from its first) composed from the
+    preprocessed records of `records_folder` into `run_folder`, with `preset` (each rung's own
+    from `rung_presets`, a passive line's segments sized to its windows; else `preset` at that
+    length) and without the records and traces of `exclusions`: the images of their windows and
+    of their halves made, nothing else."""
     exclusions = exclusions or Exclusions()
     rungs = ladder(len(profile.receivers), rules.max_share)
     if not rungs:
@@ -153,10 +155,11 @@ def compose_line(
         for n in rungs
     }
     windows = {n: _windows(profile, presets[n], exclusions) for n in rungs}
-    positions = sorted(windows[rungs[0]])
+    positions = sorted(windows[rungs[0]])[:: max(step, 1)]
+    spacing = _spacing(profile)
     scratch = run_folder / SCRATCH
     try:
-        jobs = [(n, x) for n in rungs for x in sorted(windows[n])]
+        jobs = _needed(positions, rungs, windows, spacing)
         made = _run(
             [(_rung, (presets[n], windows[n][x], records_folder, scratch, n, x)) for n, x in jobs],
             run_folder,
@@ -166,7 +169,6 @@ def compose_line(
         )
         crests = [v for result in made.values() if isinstance(result, list) for v in result]
         v_ref = float(np.median(crests)) if crests else 300.0
-        spacing = _spacing(profile)
         agreements = _run(
             [(_agreements, (scratch, rungs, x, spacing, rules)) for x in positions],
             run_folder,
@@ -236,6 +238,27 @@ def _windows(profile: Profile, preset: Preset, exclusions: Exclusions) -> dict[f
         if kept is not None:
             found[round(kept.xmid, 2)] = kept
     return found
+
+
+def _needed(
+    positions: Sequence[float],
+    rungs: Sequence[int],
+    windows: Mapping[int, Mapping[float, MASWWindow]],
+    spacing: float,
+) -> list[tuple[int, float]]:
+    """The ladder windows the `positions` need, by rung and xmid: each one's own, and for each
+    rung past the first, the rung below's centred on its two halves."""
+    needed: set[tuple[int, float]] = set()
+    for x in positions:
+        for below, n in pairwise(rungs):
+            if x not in windows[n]:
+                break
+            shift = round((n - 1) / 4 * spacing, 6)
+            for half in (round(x - shift, 2), round(x + shift, 2)):
+                if half in windows[below]:
+                    needed.add((below, half))
+        needed |= {(n, x) for n in rungs if x in windows[n]}
+    return sorted(needed)
 
 
 def _spacing(profile: Profile) -> float:
