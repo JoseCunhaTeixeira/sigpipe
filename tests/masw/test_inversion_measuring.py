@@ -333,3 +333,38 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
     assert len(shares) == 20
     assert (shares[5], shares[6], shares[12], shares[16]) == (0.25, 0.5, 0.25, 0.25)
     assert sum(shares) == 1.25
+
+
+def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
+    from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
+    from sigpipe.base import Coordinate, LinearAcquisition, Mode
+    from sigpipe.base.dispersion_curve import DispersionCurve
+    from sigpipe.masw.inversion.measuring import mode_checks
+
+    thicknesses, vs = [5.0, 10.0, 0.0], [180.0, 350.0, 600.0]
+    fs = np.linspace(15.0, 60.0, 25)
+    line = LinearAcquisition(
+        source=Coordinate(0.0, 0.0, 0.0),
+        receivers=tuple(Coordinate(float(k), 0.0, 0.0) for k in range(24)),
+    )
+    m0 = fwd_seismic_phase(thicknesses, vs, 0, fs, 1.77)
+    m1 = fwd_seismic_phase(thicknesses, vs, 1, fs, 1.77)
+    known = np.isfinite(m1.vs)
+    # M1's points labelled M0, beside a true M0.
+    curves = [
+        DispersionCurve(fs=fs, vs=m0.vs, mode=Mode("M", 0), acquisition=line, vs_err=0.03 * m0.vs),
+        DispersionCurve(
+            fs=fs[known], vs=m1.vs[known], mode=Mode("M", 1), acquisition=line,
+            vs_err=0.03 * m1.vs[known],
+        ),
+        DispersionCurve(
+            fs=fs[known], vs=m1.vs[known], mode=Mode("M", 2), acquisition=line,
+            vs_err=0.03 * m1.vs[known],
+        ),
+    ]  # fmt: skip
+
+    checks = mode_checks(thicknesses, vs, curves, 1.77)
+
+    assert [check.mode for check in checks] == [0, 1, 2]
+    assert [check.best for check in checks] == [0, 1, 1]
+    assert checks[2].misfits[1] is not None and checks[2].misfits[1] < 0.1

@@ -15,7 +15,9 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 from scipy.stats import norm, rankdata
+from sigpipe_core import DispersionError
 
+from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.inversion import LayeredSamples
@@ -24,6 +26,7 @@ from sigpipe.dataio.velocity_model.loading import load_velocity_models
 from sigpipe.masw.inversion.window import (
     PARAMETERS_FILE,
     SAMPLES_FILE,
+    VP_VS_RATIO,
     VsSpread,
     depth_of,
     load_parameters,
@@ -97,6 +100,18 @@ class BoundShare(BaseModel):
 USEFUL_REFERENCE = "band past interfaces"
 
 
+class ModeCheck(BaseModel):
+    """A picked curve against the modes of the layered median: its misfit to each (rms in its
+    picks' uncertainties; None where the mode does not exist over half its points), and the mode
+    it fits best: a curve that fits another mode far better than its own may be that mode."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mode: int
+    misfits: dict[int, float | None]
+    best: int | None
+
+
 class InversionMeasures(BaseModel):
     """Everything G5 judges, and job_status reports, of one window's inversion."""
 
@@ -129,6 +144,9 @@ class InversionMeasures(BaseModel):
     # Per INTERFACE_DZ from the surface down to the bottom, the share of the kept models with an
     # interface there; empty in older measures.
     interfaces: tuple[float, ...] = ()
+    # Each picked curve against the layered median's modes (mode_checks); empty in older
+    # measures.
+    modes: tuple[ModeCheck, ...] = ()
 
     def fit(self, model: str) -> ModelFit:
         return next(fit for fit in self.fits if fit.model == model)
@@ -213,6 +231,9 @@ def measure_inversion(
         vs_layers=tuple(round(float(value), 1) for value in median.vs_s),
         interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thicknesses[:-1])),
         interfaces=interface_shares(profiles, ran.bottom),
+        modes=mode_checks(
+            list(median.thicknesses), list(median.vs_s), _picked(folder), VP_VS_RATIO
+        ),
     )
 
 
@@ -549,6 +570,56 @@ def report_depths(longest_wavelengths: Sequence[float], count: int = 5) -> tuple
     else:
         step = reach / count
     return tuple(round(step * k, 2) for k in range(1, int(reach / step + 1e-9) + 1))
+
+
+def mode_checks(
+    thicknesses: Sequence[float],
+    vs: Sequence[float],
+    curves: Sequence[DispersionCurve],
+    vp_vs: float,
+    modes: int = 3,
+) -> tuple[ModeCheck, ...]:
+    """Each of `curves` against the modes of the layered model (`thicknesses`, the last the
+    half-space's, and `vs`, top down) up to `modes` (and the one past its own): its misfit to
+    each and the one it fits best."""
+    checks: list[ModeCheck] = []
+    for curve in curves:
+        fs = np.asarray(curve.fs, dtype=float)
+        picked = np.asarray(curve.vs, dtype=float)
+        errors = np.asarray(curve.vs_err, dtype=float) if curve.vs_err is not None else 0.1 * picked
+        misfits: dict[int, float | None] = {}
+        for number in range(max(modes, curve.mode.number + 2)):
+            try:
+                predicted = np.asarray(
+                    fwd_seismic_phase(list(thicknesses), list(vs), number, fs, vp_vs).vs,
+                    dtype=float,
+                )
+            except DispersionError:
+                misfits[number] = None
+                continue
+            known = np.isfinite(predicted) & _weighable(errors)
+            misfits[number] = (
+                _rms(picked[known], predicted[known], errors[known])
+                if known.sum() * 2 >= fs.size and known.any()
+                else None
+            )
+        found = {number: value for number, value in misfits.items() if value is not None}
+        checks.append(
+            ModeCheck(
+                mode=curve.mode.number,
+                misfits=misfits,
+                best=min(found, key=lambda number: found[number]) if found else None,
+            )
+        )
+    return tuple(checks)
+
+
+def _picked(folder: Path) -> tuple[DispersionCurve, ...]:
+    """Every curve picked in window folder `folder`, by mode."""
+    path = folder / CURVES_FILE
+    if not path.exists():
+        return ()
+    return tuple(sorted(load_dispersion_curves([path])[0], key=lambda one: one.mode.number))
 
 
 def _forward(folder: Path, model: str) -> DispersionCurve | None:
