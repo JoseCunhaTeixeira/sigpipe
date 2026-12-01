@@ -9,12 +9,14 @@ The physics' choices:
 - A path's slowness is the mean of 1/c along it, as path_slowness gives it: on a straight path
   from a source off the line to a receiver, x varies linearly with the path's length (the ground
   varies along x only), so its mean is the mean of 1/c over x between the two. It is read for
-  every path from one integral of 1/c along x, on the line's metres (1/c linear between them);
-  a path lacks a mode where any metre it crosses does. The modes are computed at GRID's
-  frequencies only, which every record shares (and the modes' cache with them), and are
-  interpolated between them: where two modes nearly meet (an osculation, on grounds of strong
-  contrasts), they change within GRID's half hertz faster than that, and the phases there are
-  approximate.
+  every path from one integral of 1/c along x, on the line's lattice (the points `step_m` apart,
+  from multiples of it: a metre by default; 1/c linear between them); a path lacks a mode where
+  any point it crosses does. A line whose shots and truth take their grounds at a step passes it
+  here too, so that the field, the vehicle, the shots and the truth read the same grounds. The
+  modes are computed at GRID's frequencies only, which every record shares (and the modes' cache
+  with them), and are interpolated between them: where two modes nearly meet (an osculation, on
+  grounds of strong contrasts), they change within GRID's half hertz faster than that, and the
+  phases there are approximate.
 - M1 is M1_STRENGTH times as strong as M0 at every source. Q then favours it far away (faster,
   it loses less per metre): a few hundred metres off, it can be as strong as M0 at high
   frequencies.
@@ -138,13 +140,14 @@ def synthesize_passive(
     rng: np.random.Generator,
     *,
     q: float,
+    step_m: float = 1.0,
 ) -> np.ndarray:
     """The traces (receivers, samples; float64) of the noise field `field` around `line` at the
     receivers at `receiver_x` (m along the line), sampled at `sampling_hz` for `duration_s`, its
-    waves through the line's M0 and M1 with the quality factor `q`; scaled to an RMS of 1. The
-    physics is the module's."""
+    waves through the line's M0 and M1 with the quality factor `q`, the grounds taken at the
+    lattice of `step_m` (m); scaled to an RMS of 1. The physics is the module's."""
     receiver_x = np.asarray(receiver_x, dtype=np.float64)
-    spacing = _check_record(receiver_x, sampling_hz, duration_s, q)
+    spacing = _check_record(receiver_x, sampling_hz, duration_s, q, step_m)
     low, high = field.band
     _check_nyquist(high, sampling_hz, "the field's band")
     n = round(duration_s * sampling_hz)
@@ -156,7 +159,7 @@ def synthesize_passive(
         )
     fb = f[bins]
     grid = _grid_over(float(fb[0]), float(fb[-1]))
-    _check_m0(_grounds(line, receiver_x), grid)
+    _check_m0(_grounds(line, receiver_x, step_m), grid)
 
     azimuth = np.radians(
         field.azimuth_deg + field.azimuth_spread_deg * (rng.random(field.sources) - 0.5)
@@ -166,7 +169,7 @@ def synthesize_passive(
     middle = float(receiver_x.max() + receiver_x.min()) / 2
     x, y = middle + distance * np.cos(azimuth), distance * np.sin(azimuth)
 
-    alongs = [_along(line, _changing(line, receiver_x), mode, grid) for mode in (0, 1)]
+    alongs = [_along(line, _changing(line, receiver_x), mode, grid, step_m) for mode in (0, 1)]
     below = np.clip(np.searchsorted(grid, fb, side="right") - 1, 0, grid.size - 2)
     fraction = (fb - grid[below]) / (grid[below + 1] - grid[below])
     centre = math.sqrt(low * high)
@@ -206,16 +209,18 @@ def synthesize_vehicle(
     offset_m: float = 5.0,
     pass_s: float | None = None,
     band: tuple[float, float] = (5.0, 40.0),
+    step_m: float = 1.0,
 ) -> np.ndarray:
     """The traces (receivers, samples; float64) of a vehicle passing `line`'s receivers at
     `receiver_x` (m along the line), sampled at `sampling_hz` for `duration_s`: moving at
     `speed_mps` heading `heading_deg` (0: along the line towards its end; 90: across it), its
     track's closest point to the line's middle `offset_m` from it, reached `pass_s` into the
     record (by default, mid-record), emitting noise in `band` (Hz) whose waves travel the line's
-    M0 and M1 with the quality factor `q`. Scaled so that the vehicle held still at that closest
-    point gives its nearest receiver an RMS of 1. The physics is the module's."""
+    M0 and M1 with the quality factor `q`, the grounds taken at the lattice of `step_m` (m).
+    Scaled so that the vehicle held still at that closest point gives its nearest receiver an RMS
+    of 1. The physics is the module's."""
     receiver_x = np.asarray(receiver_x, dtype=np.float64)
-    spacing = _check_record(receiver_x, sampling_hz, duration_s, q)
+    spacing = _check_record(receiver_x, sampling_hz, duration_s, q, step_m)
     if not math.isfinite(speed_mps):
         raise ValueError(f"speed_mps must be finite, got {speed_mps}")
     if not math.isfinite(heading_deg):
@@ -239,6 +244,7 @@ def synthesize_vehicle(
         offset_m,
         passing,
         band,
+        step_m,
     )
     emitted = rng.standard_normal(track.bins.size) + 1j * rng.standard_normal(track.bins.size)
     return _vehicle_waves(track, emitted) / _still_rms(track, emitted)
@@ -253,7 +259,9 @@ def _check_band(band: tuple[float, float]) -> None:
         )
 
 
-def _check_record(receiver_x: np.ndarray, sampling_hz: float, duration_s: float, q: float) -> float:
+def _check_record(
+    receiver_x: np.ndarray, sampling_hz: float, duration_s: float, q: float, step_m: float
+) -> float:
     """Raise ValueError on a record that cannot be made; return the receivers' spacing (m), the
     median gap between neighbours."""
     if receiver_x.ndim != 1 or receiver_x.size < 2 or not np.isfinite(receiver_x).all():
@@ -267,6 +275,8 @@ def _check_record(receiver_x: np.ndarray, sampling_hz: float, duration_s: float,
         raise ValueError(f"duration_s must hold a sample at least, got {duration_s}")
     if not q > 0:
         raise ValueError(f"q must be > 0, got {q}")
+    if not (math.isfinite(step_m) and step_m > 0):
+        raise ValueError(f"step_m must be finite and > 0, got {step_m}")
     return spacing
 
 
@@ -301,14 +311,19 @@ def _changing(line: LineGround, receiver_x: np.ndarray) -> tuple[float, float]:
     return lo, max(float(receiver_x.max()), line.x0, line.x1)
 
 
-def _grounds(line: LineGround, receiver_x: np.ndarray) -> list[Ground]:
-    """Every ground a path along `line` can cross: the ground at every metre of the span its
-    receivers and its change cover, a metre past it each way (its two ends', and a channel's
-    lens, which is at least a metre wide). They come from `at`, which holds the water table: the
-    line's `left` and `right` are the dry grounds its change is between."""
-    lo, hi = _changing(line, receiver_x)
-    metres = np.arange(math.floor(lo) - 1.0, math.ceil(hi) + 2.0)
-    return [line.at(x) for x in metres.tolist()]
+def _lattice(span: tuple[float, float], step_m: float) -> np.ndarray:
+    """The points (m) `step_m` apart, multiples of it, over `span` (m) and one past it each way:
+    the points path_slowness takes the grounds of a path between receivers at, at that step."""
+    return np.arange(math.floor(span[0] / step_m) - 1, math.ceil(span[1] / step_m) + 2) * step_m
+
+
+def _grounds(line: LineGround, receiver_x: np.ndarray, step_m: float = 1.0) -> list[Ground]:
+    """Every ground a path along `line` can cross: the ground at every point of the lattice of
+    `step_m` over the span its receivers and its change cover, one past it each way (its two
+    ends', and a channel's lens, which is at least a metre wide, so wider than a step of a metre
+    or less). They come from `at`, which holds the water table: the line's `left` and `right` are
+    the dry grounds its change is between."""
+    return [line.at(x) for x in _lattice(_changing(line, receiver_x), step_m).tolist()]
 
 
 def _check_m0(grounds: list[Ground], fs: np.ndarray) -> None:
@@ -325,20 +340,21 @@ def _check_m0(grounds: list[Ground], fs: np.ndarray) -> None:
 
 @dataclass(frozen=True, slots=True, eq=False)  # its arrays have no == a dataclass could use
 class _Along:
-    """A mode's slowness along a line at some frequencies, on the line's metres x0, x0 + 1, ...:
-    1/c (0 where the mode is missing), its integral from x0 with 1/c linear between the metres,
-    and the count of metres lacking the mode before each, so that any path's mean slowness takes
-    a few reads (metres, frequencies; the count has one row more). Beyond the metres the ground
-    is the end metres': 1/c constant there, its integral linear."""
+    """A mode's slowness along a line at some frequencies, on the line's lattice x0, x0 + step,
+    ...: 1/c (0 where the mode is missing), its integral from x0 with 1/c linear between the
+    points, and the count of points lacking the mode before each, so that any path's mean
+    slowness takes a few reads (points, frequencies; the count has one row more). Beyond the
+    points the ground is the end points': 1/c constant there, its integral linear."""
 
     x0: float
+    step: float
     slowness: np.ndarray
     integral: np.ndarray
     lacking: np.ndarray
 
     def mean(self, xa: np.ndarray, xb: np.ndarray) -> np.ndarray:
         """The mean slowness (s/m; paths, frequencies) of the paths from xa to xb (m, either way
-        round): NaN where a metre a path crosses lacks the mode."""
+        round): NaN where a point a path crosses lacks the mode."""
         lo, hi = np.minimum(xa, xb), np.maximum(xa, xb)
         integral_lo, slowness_lo = self._read(lo)
         integral_hi, _ = self._read(hi)
@@ -346,34 +362,38 @@ class _Along:
         long = span > _POINT_M
         mean = np.where(long, (integral_hi - integral_lo) / np.where(long, span, 1.0), slowness_lo)
         last = self.slowness.shape[0] - 1
-        first = np.clip(np.floor(lo - self.x0).astype(np.int64), 0, last)
-        past = np.clip(np.ceil(hi - self.x0).astype(np.int64), 0, last) + 1
+        first = np.clip(np.floor((lo - self.x0) / self.step).astype(np.int64), 0, last)
+        past = np.clip(np.ceil((hi - self.x0) / self.step).astype(np.int64), 0, last) + 1
         return np.where(self.lacking[past] - self.lacking[first] > 0, np.nan, mean)
 
     def _read(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """The integral of 1/c from x0 to the positions x (m), and 1/c there."""
         last = self.slowness.shape[0] - 1
-        inside = np.clip(x, self.x0, self.x0 + last)
-        j = np.clip(np.floor(inside - self.x0).astype(np.int64), 0, last - 1)
-        into = (inside - self.x0 - j)[:, None]
+        inside = np.clip(x, self.x0, self.x0 + last * self.step)
+        j = np.clip(np.floor((inside - self.x0) / self.step).astype(np.int64), 0, last - 1)
+        into = ((inside - self.x0) / self.step - j)[:, None]  # the share of a step
         here, there = self.slowness[j], self.slowness[j + 1]
         slowness = here + (there - here) * into
-        integral = self.integral[j] + here * into + (there - here) * into**2 / 2
+        integral = (
+            self.integral[j] + here * into * self.step + (there - here) * into**2 * self.step / 2
+        )
         return integral + slowness * (x - inside)[:, None], slowness
 
 
-def _along(line: LineGround, span: tuple[float, float], mode: int, fs: np.ndarray) -> _Along:
-    """Mode `mode`'s slowness along `line` at the frequencies fs (Hz), on its metres over `span`
-    (m), beyond which its ground does not change, and a metre past it each way: however far a
-    path reaches, memory holds the span's metres only."""
-    metres = np.arange(math.floor(span[0]) - 1.0, math.ceil(span[1]) + 2.0)
-    slowness = np.array([1.0 / phase_velocities(line.at(x), mode, fs) for x in metres.tolist()])
+def _along(
+    line: LineGround, span: tuple[float, float], mode: int, fs: np.ndarray, step_m: float = 1.0
+) -> _Along:
+    """Mode `mode`'s slowness along `line` at the frequencies fs (Hz), on its lattice of `step_m`
+    over `span` (m), beyond which its ground does not change, and one point past it each way:
+    however far a path reaches, memory holds the span's points only."""
+    points = _lattice(span, step_m)
+    slowness = np.array([1.0 / phase_velocities(line.at(x), mode, fs) for x in points.tolist()])
     missing = np.isnan(slowness)
     slowness[missing] = 0.0
-    steps = (slowness[1:] + slowness[:-1]) / 2
+    steps = (slowness[1:] + slowness[:-1]) / 2 * step_m
     integral = np.concatenate((np.zeros((1, fs.size)), np.cumsum(steps, axis=0)))
     lacking = np.concatenate((np.zeros((1, fs.size), dtype=np.int64), np.cumsum(missing, axis=0)))
-    return _Along(float(metres[0]), slowness, integral, lacking)
+    return _Along(float(points[0]), step_m, slowness, integral, lacking)
 
 
 def _waves(
@@ -396,12 +416,13 @@ class _Track:
     """A vehicle's track over a line, and the frequencies and times its waves are taken at: the
     line and its receivers (their spacing), the record (its rate and samples), the vehicle's
     speed (m/s, signed), its heading's direction, the track's closest point to the line's middle
-    and when it is there (s), q; the GRID frequencies its noise is sliced around and the ones the
-    modes are read at (the slices and their Doppler shifts), the largest wavenumber of its
-    waves (rad/m), the most the motion can compress their time (1 / (1 - |speed|·S), S their
-    largest group slowness), and its emission: from t0 (s, before the record), n_emitted
-    samples, its spectrum at the rfft bins `bins` (the band's), of frequencies `bin_hz` (Hz),
-    each heard in the slice `bin_slice` (the slices' index of its nearest GRID frequency)."""
+    and when it is there (s), q, the step (m) of the lattice the grounds are taken at; the GRID
+    frequencies its noise is sliced around and the ones the modes are read at (the slices and
+    their Doppler shifts), the largest wavenumber of its waves (rad/m), the most the motion can
+    compress their time (1 / (1 - |speed|·S), S their largest group slowness), and its emission:
+    from t0 (s, before the record), n_emitted samples, its spectrum at the rfft bins `bins` (the
+    band's), of frequencies `bin_hz` (Hz), each heard in the slice `bin_slice` (the slices' index
+    of its nearest GRID frequency)."""
 
     line: LineGround
     receiver_x: np.ndarray
@@ -413,6 +434,7 @@ class _Track:
     closest: tuple[float, float]
     pass_s: float
     q: float
+    step_m: float
     slices: np.ndarray
     grid: np.ndarray
     kappa_max: float
@@ -444,6 +466,7 @@ def _track(
     offset_m: float,
     pass_s: float,
     band: tuple[float, float],
+    step_m: float = 1.0,
 ) -> _Track:
     """The track of a vehicle as synthesize_vehicle's arguments (checked) give it. ValueError for
     a vehicle too fast for its waves, or whose Doppler shift takes its band out of the modes'
@@ -455,7 +478,7 @@ def _track(
     closest = (middle - offset_m * direction[1], offset_m * direction[0])
     first, last = (int(i) for i in _nearest_on_grid(np.array(band)))
     slices = GRID[first : last + 1]
-    grounds = _grounds(line, receiver_x)
+    grounds = _grounds(line, receiver_x, step_m)
     _check_m0(grounds, slices)
     # The modes are read over the frequencies the slices are heard at: f / (1 ± |speed|·S), S
     # the largest phase slowness there; the vehicle is slower than its slowest waves' share.
@@ -508,6 +531,7 @@ def _track(
         closest=closest,
         pass_s=pass_s,
         q=q,
+        step_m=step_m,
         slices=slices,
         grid=grid,
         kappa_max=2 * math.pi * float(grid[-1]) * phase,
@@ -606,7 +630,7 @@ def _vehicle_waves(track: _Track, emitted: np.ndarray) -> np.ndarray:
     envelopes = _envelopes(track, emitted, tau)
     x, y = track.position(tau)
     span = _changing(track.line, track.receiver_x)
-    alongs = [_along(track.line, span, mode, track.grid) for mode in (0, 1)]
+    alongs = [_along(track.line, span, mode, track.grid, track.step_m) for mode in (0, 1)]
     t = np.arange(track.n_samples) / track.sampling_hz
     floor = track.spacing / 2
     out = np.zeros((track.receiver_x.size, track.n_samples))
@@ -698,7 +722,8 @@ def _still_rms(track: _Track, emitted: np.ndarray) -> float:
     at = np.searchsorted(track.grid, track.slices)
     heard = np.zeros(track.slices.size, dtype=np.complex128)
     for strength, mode in ((1.0, 0), (M1_STRENGTH, 1)):
-        along = _along(track.line, _changing(track.line, track.receiver_x), mode, track.grid)
+        span = _changing(track.line, track.receiver_x)
+        along = _along(track.line, span, mode, track.grid, track.step_m)
         slowness = along.mean(np.array([x]), np.array([receiver]))
         heard += strength * _waves(slowness, track.grid, track.q, r)[0, at]
     power = np.abs(emitted * heard[track.bin_slice]) ** 2

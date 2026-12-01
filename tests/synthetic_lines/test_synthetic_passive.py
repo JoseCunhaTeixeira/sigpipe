@@ -271,6 +271,112 @@ def test_a_line_under_a_water_table_carries_its_waves_through_the_saturated_grou
     assert not np.allclose(records[0], records[1])  # the saturated M0 is not the dry one
 
 
+def test_a_path_s_slowness_is_path_slowness_s_mean_at_the_step_of_the_lattice() -> None:
+    # With the records on a lattice of 0.75 m (receivers 1.5 m apart), the integral along x takes
+    # the grounds of that lattice, and a path's mean is path_slowness's at that step, to a step's
+    # share of the change across the path: the field, the vehicle and the truth read one ground.
+    softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
+    fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.4, 23.4)
+    gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
+    fs = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
+    step = 0.75
+    for line in (fault, gradual):
+        along = passive._along(line, (0.0, 46.0), 0, fs, step)  # pyright: ignore[reportPrivateUsage]
+        assert along.x0 / step == round(along.x0 / step) and along.x0 < 0.0  # on the lattice
+        change = np.abs(
+            1 / phase_velocities(line.left, 0, fs) - 1 / phase_velocities(line.right, 0, fs)
+        )
+        # Paths from one lattice point to another, beyond the span, across it, and a point.
+        for xa, xb in ((-120.0, 3.0), (46.5, 0.0), (12.0, 33.75), (-0.75, 46.5), (17.25, 17.25)):
+            expected = path_slowness(line, xa, xb, 0, fs, step)
+            got = along.mean(np.array([xa]), np.array([xb]))[0]
+            assert np.all(np.abs(got - expected) <= 1e-9 + change * step / max(abs(xb - xa), step))
+
+
+def test_the_grounds_a_path_crosses_are_those_of_the_lattice_it_is_given() -> None:
+    softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
+    gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
+    metres = passive._grounds(gradual, RECEIVERS)  # pyright: ignore[reportPrivateUsage]
+    lattice = passive._grounds(gradual, RECEIVERS, 0.75)  # pyright: ignore[reportPrivateUsage]
+    on_it, between = gradual.at(12.75), gradual.at(13.0)  # 17 steps of 0.75 m; and a metre
+    assert on_it in lattice and between not in lattice
+    assert on_it not in metres and between in metres
+    # A point past the span each way: the ends' grounds.
+    assert gradual.at(-0.75) in lattice and gradual.at(46.5) in lattice
+    assert len(lattice) > len(metres) > 0
+
+
+def test_a_step_changes_nothing_on_a_line_whose_ground_does_not_change() -> None:
+    line = uniform(DEEP_SOIL)
+    field = synthesize_passive(
+        line,
+        RECEIVERS,
+        SAMPLING_HZ,
+        4.0,
+        EVERY_DIRECTION,
+        np.random.default_rng(5),
+        q=Q,
+        step_m=0.75,
+    )
+    default = synthesize_passive(
+        line, RECEIVERS, SAMPLING_HZ, 4.0, EVERY_DIRECTION, np.random.default_rng(5), q=Q
+    )
+    np.testing.assert_allclose(field, default, rtol=1e-9, atol=1e-9 * np.abs(default).max())
+    for heading in (0.0, 90.0):
+        records = [
+            vehicle_record(12.0, line, 4.0, 3, heading_deg=heading, **step)
+            for step in ({}, {"step_m": 0.75})
+        ]
+        np.testing.assert_allclose(
+            records[1], records[0], rtol=1e-9, atol=1e-9 * np.abs(records[0]).max()
+        )
+
+
+def test_a_step_reaches_the_records_of_a_line_that_changes() -> None:
+    fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.4, 23.4)
+    field = [
+        synthesize_passive(
+            fault,
+            RECEIVERS,
+            SAMPLING_HZ,
+            4.0,
+            EVERY_DIRECTION,
+            np.random.default_rng(5),
+            q=Q,
+            **step,
+        )
+        for step in ({}, {"step_m": 0.75})
+    ]
+    # A step moves the fault in a path's average by less than itself: 2 % of the peak, measured.
+    assert not np.array_equal(field[0], field[1])
+    np.testing.assert_allclose(field[1], field[0], atol=0.06 * np.abs(field[0]).max())
+    vehicle = [vehicle_record(12.0, fault, 4.0, 3, **step) for step in ({}, {"step_m": 0.75})]
+    assert not np.array_equal(vehicle[0], vehicle[1])
+    np.testing.assert_allclose(vehicle[1], vehicle[0], atol=0.06 * np.abs(vehicle[0]).max())
+
+
+@pytest.mark.parametrize("step_m", [0.0, -0.5, np.nan, np.inf])
+def test_a_step_that_is_no_step_is_refused_before_any_draw(step_m: float) -> None:
+    rng = np.random.default_rng(0)
+    state = rng.bit_generator.state
+    with pytest.raises(ValueError, match="step_m"):
+        synthesize_passive(
+            uniform(DEEP_SOIL),
+            RECEIVERS,
+            SAMPLING_HZ,
+            2.0,
+            EVERY_DIRECTION,
+            rng,
+            q=Q,
+            step_m=step_m,
+        )
+    with pytest.raises(ValueError, match="step_m"):
+        synthesize_vehicle(
+            uniform(DEEP_SOIL), RECEIVERS, SAMPLING_HZ, 2.0, 10.0, rng, q=Q, step_m=step_m
+        )
+    assert rng.bit_generator.state == state
+
+
 def test_a_path_through_a_ground_lacking_a_mode_lacks_it() -> None:
     # SOIL has no M1 below 12.5 Hz, DEEP_SOIL has from 9 Hz: a path crossing SOIL lacks it there.
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 30.0, 30.0)

@@ -16,11 +16,11 @@ Geometry (x in m along a straight line, z = 0):
   `trigger_error_s`.
 - A passive line is one record, `1.mseed`, of `duration_s` of the noise field.
 - Shots and receivers stand on a lattice, and the grounds along a path are taken at its step
-  (_path_step: the spacing cut into the fewest equal steps of a metre or less), the truth's path
-  averages too: every path is a whole number of steps, so the shots of a line cross the grounds
-  of its lattice only, however gradually the ground changes (a shot off it costs minutes, as
-  shots.py says). The ground is drawn with M0 on GRID at every point of that lattice (the
-  line's end too), not only at whole metres. The shots are padded alike (the line's `reach_m`),
+  (_path_step: the spacing cut into the fewest equal steps of a metre or less), in the shots, the
+  noise field, the vehicle and the truth's path averages alike: every path is a whole number of
+  steps, so the shots of a line cross the grounds of its lattice only, however gradually the
+  ground changes (a shot off it costs minutes, as shots.py says). The ground is drawn with M0 on
+  GRID at every point of that lattice (the line's end too), not only at whole metres. The shots are padded alike (the line's `reach_m`),
   so that their frequencies are the same and the modes' curves are computed once for the line;
   and they are all made before anything is added to them, the traffic's curves pushing theirs
   out of the modes' cache.
@@ -360,6 +360,7 @@ def make_line(spec: LineSpec) -> SyntheticLine:
                 spec.field,
                 rng,
                 q=spec.content.q,
+                step_m=step_m,
             ),
             1.0,
             spec,
@@ -561,6 +562,7 @@ def _traffic(
                 heading_deg=heading,
                 offset_m=offset,
                 pass_s=passing,
+                step_m=_path_step(spec.spacing_m),
             )
         except ValueError as error:  # too fast for the ground's waves: refused before any draw
             refusal, speed = error, speed / 2

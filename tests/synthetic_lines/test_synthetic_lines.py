@@ -275,6 +275,41 @@ def test_the_ground_is_drawn_with_m0_on_grid_at_every_point_of_the_lattice(
     assert np.isfinite(line.truth.m0_under(0.0, length, GRID)).all()
 
 
+@pytest.mark.parametrize(
+    ("mode", "spacing_m", "step_m"),
+    [("passive", 1.5, 0.75), ("passive", 2.0, 1.0), ("active", 1.5, 0.75)],
+)
+def test_the_field_and_the_vehicle_take_the_lattice_step_too(
+    monkeypatch: pytest.MonkeyPatch, mode: str, spacing_m: float, step_m: float
+) -> None:
+    asked: dict[str, list[float]] = {"field": [], "vehicle": []}
+    field_made, vehicle_made = lines.synthesize_passive, lines.synthesize_vehicle
+
+    def field(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        asked["field"].append(kwargs["step_m"])
+        return field_made(*args, **kwargs)
+
+    def vehicle(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        asked["vehicle"].append(kwargs["step_m"])
+        return vehicle_made(*args, **kwargs)
+
+    monkeypatch.setattr(lines, "synthesize_passive", field)
+    monkeypatch.setattr(lines, "synthesize_vehicle", vehicle)
+    base = PASSIVE if mode == "passive" else SMALL
+    line = make_line(
+        spec(
+            base,
+            receivers=24,
+            spacing_m=spacing_m,
+            duration_s=6.0 if mode == "passive" else 0.5,
+            moving_source=1.0,
+        )
+    )
+    assert line.truth.step_m == step_m
+    assert asked["vehicle"] == [step_m] * (1 if mode == "passive" else 2)  # a vehicle a record
+    assert asked["field"] == ([step_m] if mode == "passive" else [])
+
+
 def test_a_gradual_line_costs_as_many_curves_as_its_lattice_has_points_not_as_its_paths() -> None:
     # Grounds that change at every point, 1.5 m between receivers (a step of 0.75 m): five shots'
     # paths cross a ground for each lattice point, not one for each receiver's own steps.
