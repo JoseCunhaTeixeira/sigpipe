@@ -321,6 +321,19 @@ def test_a_field_too_far_for_its_band_is_refused_and_one_at_the_grid_s_top_is_ma
     assert np.isfinite(xt).all() and xt.std() > 0
 
 
+def test_a_field_s_band_edges_on_its_record_s_bins_are_kept() -> None:
+    # The field reads the modes from the two GRID frequencies around each of its bins: a band
+    # whose edges fall on the record's bins (5.5 and 40.25 Hz, a quarter hertz off GRID, in a 4 s
+    # record) keeps both, and nothing outside them.
+    field = NoiseField(5, (100.0, 150.0), 360.0, 0.0, (5.5, 40.25))
+    xt = field_record(field, duration_s=4.0)
+    spectrum = np.abs(np.fft.rfft(xt, axis=1)).sum(axis=0)
+    f = np.fft.rfftfreq(xt.shape[1], 1 / SAMPLING_HZ)
+    assert np.isfinite(xt).all()
+    assert spectrum[f == 5.5][0] > 0 and spectrum[f == 40.25][0] > 0
+    assert spectrum[(f < 5.5) | (f > 40.25)].max() < 1e-9 * spectrum.max()
+
+
 def test_a_line_without_m0_is_refused_before_any_draw(monkeypatch: pytest.MonkeyPatch) -> None:
     def nothing(_ground: Ground, _mode: int, fs: np.ndarray) -> np.ndarray:
         return np.full(np.shape(fs), np.nan)
@@ -514,6 +527,31 @@ def test_a_still_vehicle_gives_its_nearest_receiver_an_rms_of_1() -> None:
     rms = np.sqrt((xt**2).mean(axis=1))
     assert rms[11] == pytest.approx(1.0, rel=0.1) and rms[12] == pytest.approx(1.0, rel=0.1)
     assert rms[0] < 0.5
+
+
+def test_every_bin_of_a_vehicle_s_band_is_heard_in_its_slice() -> None:
+    # Each bin of the noise is heard in the slice of its nearest GRID frequency, halves rounded as
+    # the band's edges are. A band from 5.5 Hz ending a quarter hertz past GRID, with a bin on
+    # its top edge (40.25 Hz: 2000 samples emitted, a bin every 0.25 Hz), is made whole.
+    band = (5.5, 40.25)
+
+    def track(duration_s: float) -> passive._Track:
+        return passive._track(
+            uniform(DEEP_SOIL), RECEIVERS, 2.0, SAMPLING_HZ, duration_s, 0.0, Q, 0.0, 5.0, 1.0, band
+        )
+
+    lead = track(2.0).n_emitted - round(2.0 * SAMPLING_HZ)  # a still vehicle's: any record's
+    duration_s = (2000 - lead) / SAMPLING_HZ
+    rng = np.random.default_rng(0)
+    xt = synthesize_vehicle(
+        uniform(DEEP_SOIL), RECEIVERS, SAMPLING_HZ, duration_s, 0.0, rng, q=Q, band=band
+    )
+    assert np.isfinite(xt).all() and xt.std() > 0
+    whole = track(duration_s)
+    assert whole.n_emitted == 2000 and whole.bin_hz[-1] == 40.25
+    assert np.all((whole.bin_slice >= 0) & (whole.bin_slice < whole.slices.size))
+    apart = np.abs(whole.bin_hz[:, None] - whole.slices[None, :])
+    assert np.array_equal(apart[np.arange(apart.shape[0]), whole.bin_slice], apart.min(axis=1))
 
 
 def test_a_vehicle_on_any_line_makes_finite_records_and_the_same_from_a_seed() -> None:

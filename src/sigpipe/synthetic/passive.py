@@ -285,6 +285,12 @@ def _grid_over(low: float, high: float) -> np.ndarray:
     return GRID[first : last + 1]
 
 
+def _nearest_on_grid(fs: np.ndarray) -> np.ndarray:
+    """The index in GRID of the GRID frequency nearest each of the frequencies fs (Hz), halves
+    to the even index."""
+    return np.rint((fs - GRID[0]) / _STEP).astype(np.int64)
+
+
 def _changing(line: LineGround, receiver_x: np.ndarray) -> tuple[float, float]:
     """The span (m) of `line` its receivers and its ground's change cover: beyond it, the
     ground is its end's (`left` before the change, `right` after it)."""
@@ -389,7 +395,8 @@ class _Track:
     modes are read at (the slices and their Doppler shifts), the largest wavenumber of its
     waves (rad/m), the most the motion can compress their time (1 / (1 - |speed|·S), S their
     largest group slowness), and its emission: from t0 (s, before the record), n_emitted
-    samples, its spectrum at the rfft bins `bins` (the band's)."""
+    samples, its spectrum at the rfft bins `bins` (the band's), of frequencies `bin_hz` (Hz),
+    each heard in the slice `bin_slice` (the slices' index of its nearest GRID frequency)."""
 
     line: LineGround
     receiver_x: np.ndarray
@@ -408,6 +415,8 @@ class _Track:
     t0: float
     n_emitted: int
     bins: np.ndarray
+    bin_hz: np.ndarray
+    bin_slice: np.ndarray
 
     def position(self, tau: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """The vehicle's position (x along the line, y off it; m) at the times tau (s)."""
@@ -439,7 +448,7 @@ def _track(
     middle = float(receiver_x.max() + receiver_x.min()) / 2
     half = float(receiver_x.max() - receiver_x.min()) / 2
     closest = (middle - offset_m * direction[1], offset_m * direction[0])
-    first, last = round((band[0] - GRID[0]) / _STEP), round((band[1] - GRID[0]) / _STEP)
+    first, last = (int(i) for i in _nearest_on_grid(np.array(band)))
     slices = GRID[first : last + 1]
     grounds = _grounds(line, receiver_x)
     _check_m0(grounds, slices)
@@ -501,6 +510,9 @@ def _track(
         t0=-n_lead / sampling_hz,
         n_emitted=n_emitted,
         bins=bins,
+        bin_hz=f[bins],
+        # The rounding of the band's edges: monotonic, it keeps every bin within the slices.
+        bin_slice=_nearest_on_grid(f[bins]) - first,
     )
 
 
@@ -571,14 +583,12 @@ def _envelopes(track: _Track, emitted: np.ndarray, tau: np.ndarray) -> np.ndarra
     """Each slice's complex envelope of the noise whose spectrum at the band's bins is `emitted`,
     at the times tau (times, slices): the slice's part of the noise is its real part times
     exp(2πi·f·tau), f the slice's frequency."""
-    f = np.fft.rfftfreq(track.n_emitted, 1 / track.sampling_hz)[track.bins]
-    which = np.rint((f - track.slices[0]) / _STEP).astype(np.int64)
     envelopes = np.zeros((tau.size, track.slices.size), dtype=np.complex128)
     for b, centre in enumerate(track.slices.tolist()):
-        mine = which == b
+        mine = track.bin_slice == b
         if not mine.any():
             continue
-        turns = np.exp(2j * np.pi * np.outer(tau - track.t0, f[mine] - centre))
+        turns = np.exp(2j * np.pi * np.outer(tau - track.t0, track.bin_hz[mine] - centre))
         envelopes[:, b] = turns @ emitted[mine]
     return envelopes * (2 / track.n_emitted) * np.exp(-2j * np.pi * track.slices * track.t0)
 
@@ -686,6 +696,5 @@ def _still_rms(track: _Track, emitted: np.ndarray) -> float:
         along = _along(track.line, _changing(track.line, track.receiver_x), mode, track.grid)
         slowness = along.mean(np.array([x]), np.array([receiver]))
         heard += strength * _waves(slowness, track.grid, track.q, r)[0, at]
-    f = np.fft.rfftfreq(track.n_emitted, 1 / track.sampling_hz)[track.bins]
-    which = np.rint((f - track.slices[0]) / _STEP).astype(np.int64)
-    return math.sqrt(2 * float(np.sum(np.abs(emitted * heard[which]) ** 2))) / track.n_emitted
+    power = np.abs(emitted * heard[track.bin_slice]) ** 2
+    return math.sqrt(2 * float(np.sum(power))) / track.n_emitted
