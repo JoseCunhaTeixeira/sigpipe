@@ -407,13 +407,33 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
         for n, (fs, vs) in sorted(window.hand.items())
     )
     automatic = tuple(
-        segment
-        for segment in window.segments
-        if not any(_compared(segment, hand, rules)[1] for hand, _ in fixed)
+        piece for segment in window.segments for piece in _around(segment, fixed, rules)
     )
     strongest = sorted(range(len(automatic)), key=lambda i: (-automatic[i].energy, i))
     labelled = tuple(sorted(strongest[: rules.most_segments]))
     return _Prepared(window.xmid, automatic, labelled, fixed, window.hand)
+
+
+def _around(
+    segment: Segment, fixed: Sequence[tuple[Segment, int]], rules: LineRules
+) -> list[Segment]:
+    """`segment` without its points on a hand curve's ridge, within that curve's band (the
+    person's), each piece left of at least `min_points`."""
+    keep = np.ones(segment.fs.size, dtype=bool)
+    for hand, _ in fixed:
+        if _compared(segment, hand, rules)[1]:
+            keep &= (segment.fs < hand.fs[0]) | (segment.fs > hand.fs[-1])
+    if keep.all():
+        return [segment]
+    pieces: list[Segment] = []
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], keep.astype(int), [0]))))
+    for start, end in zip(edges[::2], edges[1::2], strict=True):
+        if end - start >= rules.min_points:
+            part = slice(int(start), int(end))
+            pieces.append(
+                Segment(fs=segment.fs[part], vs=segment.vs[part], strength=segment.strength[part])
+            )
+    return pieces
 
 
 def _compared(a: Segment, b: Segment, rules: LineRules) -> tuple[int, bool, bool]:
@@ -442,7 +462,8 @@ def _states(window: _Prepared, rules: LineRules) -> list[tuple[tuple[int, ...], 
             full = [-1] * len(segments)
             for i, label in zip(chosen, labels, strict=True):
                 full[i] = label
-            found.append((tuple(full), _cost(window, full, rules)))
+            if not _on_slower_ridge(window, full, rules):
+                found.append((tuple(full), _cost(window, full, rules)))
             return
         segment = segments[chosen[at]]
         for label in range(-1, rules.modes):
@@ -500,6 +521,39 @@ def _two_ridges(a: Segment, b: Segment, rules: LineRules) -> bool:
     ridges: apart there by more than `match`."""
     shared, same, _ = _compared(a, b, rules)
     return shared >= rules.min_shared and _compared(b, a, rules)[0] >= rules.min_shared and not same
+
+
+def _on_slower_ridge(window: _Prepared, labels: Sequence[int], rules: LineRules) -> bool:
+    """Whether a segment of a higher mode runs on a slower mode's ridge: within `match` of it,
+    the slower mode followed across its pieces, or of where it ends or starts, just past them (a
+    piece of the same ridge it breaks into, which two modes cannot share)."""
+    modes: dict[int, list[Segment]] = {}
+    for segment, label in zip(window.automatic, labels, strict=True):
+        if label >= 0:
+            modes.setdefault(label, []).append(segment)
+    for segment, label in window.fixed:
+        modes.setdefault(label, []).append(segment)
+    for segment, label in zip(window.automatic, labels, strict=True):
+        for lower in range(label):
+            pieces = modes.get(lower)
+            if not pieces:
+                continue
+            fs = np.concatenate([piece.fs for piece in pieces])
+            order = np.argsort(fs)
+            fs = fs[order]
+            vs = np.concatenate([piece.vs for piece in pieces])[order]
+            # Just past the slower mode's end or before its start, at its velocity there: on.
+            if segment.fs[0] > fs[-1] and abs(math.log(segment.vs[0] / vs[-1])) <= rules.match:
+                return True
+            if segment.fs[-1] < fs[0] and abs(math.log(segment.vs[-1] / vs[0])) <= rules.match:
+                return True
+            within = (segment.fs >= fs[0]) & (segment.fs <= fs[-1])
+            if within.sum() < rules.min_shared:
+                continue
+            there = np.interp(np.log(segment.fs[within]), np.log(fs), np.log(vs))
+            if float(np.median(np.abs(np.log(segment.vs[within]) - there))) <= rules.match:
+                return True
+    return False
 
 
 def _ordered(a: Segment, label_a: int, b: Segment, label_b: int, rules: LineRules) -> bool:

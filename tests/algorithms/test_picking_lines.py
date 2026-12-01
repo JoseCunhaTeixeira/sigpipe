@@ -8,6 +8,7 @@ import numpy as np
 
 from sigpipe.algorithms.picking.dispersion.lines import (
     LineRules,
+    Segment,
     WindowSegments,
     label_line,
     mode_points,
@@ -192,8 +193,10 @@ def test_a_hand_curve_is_kept_and_the_rest_labelled_around_it() -> None:
     ]
     labelled = label_line(line, LineRules())
     kept = labelled[2]
-    # The automatic segment on the hand curve's ridge is left to the hand curve.
-    assert sorted(label for label in kept.labels if label is not None) == [0]
+    # The hand curve's band of its ridge is left to it; the ridge past it labelled its mode.
+    assert sorted(label for label in kept.labels if label is not None) == [0, 1]
+    (beside,) = [one for one, label in zip(kept.segments, kept.labels, strict=True) if label == 1]
+    assert float(beside.fs.max()) < 20.0
     assert kept.hand == hand
 
 
@@ -265,6 +268,26 @@ def test_the_slowest_ridge_at_the_lowest_frequencies_stays_m0() -> None:
     for found, result in zip(line, label_line(line, LineRules()), strict=True):
         by_frequency = [result.labels[i] for i in np.argsort([one.fs[0] for one in found.segments])]
         assert by_frequency == [0, None]
+
+
+def test_a_fragment_of_m0s_ridge_is_no_higher_mode() -> None:
+    def piece(low: float, high: float, scale: Callable[[np.ndarray], np.ndarray]) -> Segment:
+        fs = FS[(low <= FS) & (high >= FS)]
+        return Segment(fs=fs, vs=m0(fs) * scale(fs), strength=np.ones(fs.size))
+
+    def on_m0(fs: np.ndarray) -> np.ndarray:
+        return np.ones_like(fs)
+
+    def bumped(fs: np.ndarray) -> np.ndarray:
+        return np.where(fs < 30.25, 1.2, 1.0)  # 20 % up at its first point, then on M0
+
+    # M0 broken from 30 to 35 Hz, where a piece of its ridge starts too fast to join it: one
+    # ridge, which a higher mode cannot share.
+    segments = (piece(5.0, 29.5, on_m0), piece(30.0, 33.0, bumped), piece(35.5, 59.5, on_m0))
+    line = [WindowSegments(xmid=float(x), segments=segments) for x in range(3)]
+    for result in label_line(line, LineRules()):
+        assert result.labels[0] == 0 and result.labels[2] == 0
+        assert result.labels[1] != 1
 
 
 def test_two_pieces_of_m0_meeting_at_a_point_are_one_mode() -> None:
