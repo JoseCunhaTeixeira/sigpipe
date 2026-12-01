@@ -4,6 +4,5 @@ comes from a seeded numpy Generator, so a seed gives the same line.
 Modules: grounds (the layered grounds under a line), modes (their Rayleigh waves: phase and
 group velocities, the slowness along a path), shots (a shot gather over a line's ground: its
 modes, body waves and air wave, and their truth), noise (the noise and the bad traces added to
-a record: white and band-limited noise, bursts, a passing vehicle, dead, clipped, reversed and
-ringing traces).
+a record: white and band-limited noise, bursts, dead, clipped, reversed and ringing traces).
 """

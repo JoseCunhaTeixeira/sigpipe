@@ -1,14 +1,15 @@
 """The noise and the bad traces of the synthetic records: white and band-limited noise at a
-signal-to-noise ratio, bursts, a vehicle passing along the line, and dead, clipped, reversed and
-ringing traces. The functions work on plain arrays of traces (receivers, samples) and know
-nothing else of the shots. Each returns a new float64 array and never changes its input; every
-random draw comes from the numpy Generator it is given, so a seed gives the same array to the
-last bit.
+signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. Traffic, another
+source moving along or across the line, is not here: its waves travel through the ground, along
+its modes, so it is the passive module's. The functions work on plain arrays of traces
+(receivers, samples) and know nothing else of the shots. Each returns a new float64 array and
+never changes its input; every random draw comes from the numpy Generator it is given, so a seed
+gives the same array to the last bit.
 
-The level: the noise, the bursts and the vehicle are relative to the signal's level, an RMS
-amplitude. By default it is the median trace's RMS over the whole trace, which a few dead or hot
-traces do not move; a caller that knows where its signal lies (the surface waves, within their
-window) passes its own as `level`. A record without signal has no level, and needs one.
+The level: the noise and the bursts are relative to the signal's level, an RMS amplitude. By
+default it is the median trace's RMS over the whole trace, which a few dead or hot traces do not
+move; a caller that knows where its signal lies (the surface waves, within their window) passes
+its own as `level`. A record without signal has no level, and needs one.
 
 The choices:
 - White noise is N(0, 1) per sample, independent between traces. In a band, each trace keeps the
@@ -20,16 +21,6 @@ The choices:
   sample so that it has no zero end: a burst of one sample is a spike), on 2 to 5 neighbouring
   traces at once, each trace drawn apart, at a place drawn so that it fits the record. Its
   strength is its RMS at the window's peak, in levels.
-- The vehicle is a point source moving along the line at `speed_mps` (positive: towards the
-  greater positions), `offset_m` off it, abeam of the line's middle `pass_s` into the record (by
-  default, mid-record). It emits unit noise limited to `band` all the time. A receiver gets what
-  it emitted r / wave_speed_mps earlier, r the distance then (the delay and the Doppler shift of
-  the motion are in it), spread as 1/√r and scaled to 1 at the closest approach (r = offset_m),
-  times `strength` times the level. The strength is therefore the noise's RMS at a receiver as
-  the vehicle is abeam of it, in levels, and a receiver's energy peaks then (offset_m /
-  wave_speed_mps later): earlier at the first receivers than at the last for a positive speed.
-  The waves are surface waves of one speed (200 m/s by default), without dispersion or damping,
-  and the vehicle is slower than them.
 - A dead trace is zero. A clipped one is cut at `fraction` times its peak absolute value. A
   reversed one has its sign changed. A ringing one has a sine of `hz` added along the whole of
   it, of amplitude `strength` times its peak, from phase 0."""
@@ -104,76 +95,6 @@ def add_bursts(
         start = int(rng.integers(0, n_samples - length + 1))
         burst = scale * window * rng.standard_normal((size, length))
         out[first : first + size, start : start + length] += burst
-    return out
-
-
-def add_moving_source(
-    xt: np.ndarray,
-    receiver_x: np.ndarray,
-    sampling_hz: float,
-    speed_mps: float,
-    strength: float,
-    rng: np.random.Generator,
-    *,
-    level: float | None = None,
-    offset_m: float = 5.0,
-    wave_speed_mps: float = 200.0,
-    band: tuple[float, float] = (5.0, 40.0),
-    pass_s: float | None = None,
-) -> np.ndarray:
-    """`xt` (receivers, samples), the receivers at `receiver_x` (m along the line) and sampled at
-    `sampling_hz`, with the noise of a vehicle added: a point source moving along the line at
-    `speed_mps` (negative: the other way; below the waves' speed), `offset_m` off it, abeam of
-    its middle `pass_s` into the record (by default, mid-record). It radiates noise in `band`
-    (Hz), which surface waves of `wave_speed_mps` carry to the receivers, spread as 1/√distance.
-    `strength` times the signal's `level` (an RMS amplitude; by default the median trace's RMS
-    over the whole trace) is its RMS at a receiver as it is abeam of it, where its energy peaks:
-    earlier at the first receivers than at the last when the speed is positive."""
-    out = _copy(xt)
-    n_traces, n_samples = out.shape
-    x = np.asarray(receiver_x, dtype=np.float64)
-    if x.shape != (n_traces,) or not np.isfinite(x).all():
-        raise ValueError(
-            f"receiver_x must be one finite position per trace ({n_traces}), got {x.shape}"
-        )
-    _check_sampling(sampling_hz)
-    _check_strength(strength)
-    if not (math.isfinite(offset_m) and offset_m > 0):
-        raise ValueError(f"offset_m must be > 0, got {offset_m}")
-    if not (math.isfinite(wave_speed_mps) and wave_speed_mps > 0):
-        raise ValueError(f"wave_speed_mps must be > 0, got {wave_speed_mps}")
-    if not abs(speed_mps) < wave_speed_mps:
-        raise ValueError(
-            f"speed_mps must be slower than the waves, wave_speed_mps ({wave_speed_mps:g} m/s), "
-            f"got {speed_mps}"
-        )
-    duration_s = n_samples / sampling_hz
-    abeam_s = duration_s / 2 if pass_s is None else pass_s
-    if not math.isfinite(abeam_s):
-        raise ValueError(f"pass_s must be finite, got {pass_s}")
-
-    # The vehicle emits from `lead` samples before the record, early enough for its first noise
-    # to have reached every receiver by the record's first sample (the later noise arrives later:
-    # the vehicle is slower than its waves). Then it starts at most offset_m + half_line +
-    # |speed| (lead_s + |abeam_s|) from a receiver, which its waves cross in lead_s at the latest:
-    # lead_s >= (offset_m + half_line + |speed| |abeam_s|) / (wave_speed_mps - |speed|).
-    x_mid = float(x.max() + x.min()) / 2
-    half_line = float(x.max() - x.min()) / 2
-    reach = offset_m + half_line + abs(speed_mps) * abs(abeam_s)
-    lead = math.ceil(reach / (wave_speed_mps - abs(speed_mps)) * sampling_hz)
-    keep = _band_mask(band, sampling_hz, lead + n_samples)
-    scale = strength * _level(out, level)
-
-    source = rng.standard_normal(lead + n_samples)
-    _keep_frequencies(source, keep)
-    source /= _rms(source)
-    emitted = (np.arange(lead + n_samples) - lead) / sampling_hz  # s, the record's clock
-    along = x_mid + speed_mps * (emitted - abeam_s)  # the vehicle's position then
-    t = np.arange(n_samples) / sampling_hz
-    for i, position in enumerate(x.tolist()):
-        distance = np.hypot(offset_m, along - position)
-        arrival = emitted + distance / wave_speed_mps  # increasing: the vehicle is slower
-        out[i] += scale * np.interp(t, arrival, source * np.sqrt(offset_m / distance))
     return out
 
 
