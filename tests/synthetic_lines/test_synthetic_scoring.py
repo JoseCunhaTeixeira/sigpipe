@@ -324,7 +324,7 @@ def test_m0_score_counts_far_off_points_in_the_share_but_not_the_median() -> Non
 def test_m0_score_is_the_error_of_the_curve_over_the_truth_whichever_way_it_is_off() -> None:
     assert m0_score(FS, TRUE * 0.9, TRUE).median_error == pytest.approx(0.1)
     assert m0_score(FS, TRUE / 0.9, TRUE).median_error == pytest.approx(1 / 0.9 - 1)
-    assert m0_score(FS, TRUE, TRUE) == M0Score(0.0, 1.0)
+    assert m0_score(FS, TRUE, TRUE) == M0Score(0.0, 1.0, 1.0)
 
 
 def test_m0_score_leaves_out_the_points_where_either_curve_is_nan() -> None:
@@ -338,15 +338,45 @@ def test_m0_score_leaves_out_the_points_where_either_curve_is_nan() -> None:
     assert m0_score(FS, wrong, true).within_5 == pytest.approx(10 / 30)
 
 
-def test_m0_score_with_no_point_left_is_nan() -> None:
-    nothing = np.full(FS.size, NAN)
-    scores = (
-        m0_score(FS, nothing, TRUE),
-        m0_score(FS, TRUE, nothing),
-        m0_score(FS[:0], FS[:0], FS[:0]),
-    )
-    for s in scores:
-        assert math.isnan(s.median_error) and math.isnan(s.within_5)
+def test_a_curve_picked_at_3_of_46_points_is_covered_at_3_of_46() -> None:
+    # Right where it is picked, and picked almost nowhere: no error to show, so the error alone
+    # would score it as a full curve. The share of the truth it covers does not.
+    picked = [5, 20, 40]
+    vs = np.full(FS.size, NAN)
+    vs[picked] = TRUE[picked]
+    s = m0_score(FS, vs, TRUE)
+    assert s.median_error == 0.0 and s.within_5 == 1.0
+    assert s.covered == pytest.approx(3 / 46)
+
+
+def test_a_full_curve_is_covered_at_1_whatever_its_error() -> None:
+    assert m0_score(FS, TRUE, TRUE).covered == 1.0
+    assert m0_score(FS, TRUE * 1.5, TRUE).covered == 1.0  # covering is not being right
+    vs = TRUE.copy()
+    vs[3] = math.inf  # no velocity at that frequency
+    assert m0_score(FS, vs, TRUE).covered == pytest.approx(45 / 46)
+
+
+def test_a_nan_in_the_truth_is_not_counted_against_the_curve() -> None:
+    true = TRUE.copy()
+    true[40:] = NAN  # no M0 on the last 6 of 46 points
+    stopping = TRUE.copy()
+    stopping[40:] = NAN  # the curve stops where the truth does
+    assert m0_score(FS, stopping, true).covered == 1.0
+    assert m0_score(FS, TRUE, true).covered == 1.0  # picked where there is no truth: no more
+    skipping = stopping.copy()
+    skipping[:10] = NAN  # skips 10 of the 40 points the truth has
+    assert m0_score(FS, skipping, true).covered == pytest.approx(30 / 40)
+
+
+def test_m0_score_with_no_point_left_has_no_error() -> None:
+    # A curve that picked nothing: no error to give, and none of the truth covered.
+    picked_nothing = m0_score(FS, np.full(FS.size, NAN), TRUE)
+    assert math.isnan(picked_nothing.median_error) and math.isnan(picked_nothing.within_5)
+    assert picked_nothing.covered == 0.0
+    # No finite truth: nothing to score, and nothing to cover.
+    for s in (m0_score(FS, TRUE, np.full(FS.size, NAN)), m0_score(FS[:0], FS[:0], FS[:0])):
+        assert math.isnan(s.median_error) and math.isnan(s.within_5) and math.isnan(s.covered)
 
 
 def test_m0_score_is_refused_curves_that_are_not_at_the_same_frequencies() -> None:
@@ -370,6 +400,17 @@ def test_a_window_with_no_median_error_is_not_within_5_percent() -> None:
     empty = m0_score(FS, np.full(FS.size, NAN), TRUE)
     assert windows_within_5([m0_score(FS, TRUE, TRUE), empty]) == pytest.approx(0.5)
     assert windows_within_5([empty]) == 0.0
+
+
+def test_a_window_is_within_5_percent_by_the_points_its_curve_holds_whatever_it_covers() -> None:
+    # Within 5 % says nothing of the stretches skipped: a step that must not reward skipping
+    # reads each window's `covered` beside the share.
+    picked = [5, 20, 40]
+    vs = np.full(FS.size, NAN)
+    vs[picked] = TRUE[picked]
+    sparse = m0_score(FS, vs, TRUE)
+    assert windows_within_5([sparse]) == 1.0
+    assert sparse.covered == pytest.approx(3 / 46)
 
 
 def test_the_share_of_no_windows_is_nan() -> None:

@@ -8,7 +8,9 @@ What they share:
   surface waves' window has none for its mute to remove, a true M0 with no frequency has none for
   a band to hold. A caller averaging scores over lines leaves the NaN out (np.nanmean).
 - The NaN points of a curve (M0 where the image holds no energy; the truth where the ground has
-  no M0 or outside modes.GRID) are left out of what is scored.
+  no M0 or outside modes.GRID) are left out of the M0 error, which then says nothing of the points
+  a curve skips: `M0Score.covered`, the share of the truth's finite points the curve holds,
+  counts them against it.
 - A shot's parts and windows come from the truth (`Truth.parts`, `Truth.surface_window`); a mute is
   scored on the record it was applied to, noise and bad traces included.
 - "Within 5 %" is |error| <= 0.05 + 1e-9: an error of exactly 5 % is within 5 %, and floats round
@@ -39,11 +41,14 @@ class MuteScore:
 
 @dataclass(frozen=True, slots=True)
 class M0Score:
-    """An M0 curve's scores (NaN: no point to score): `median_error`, the median of
-    |vs / true - 1| over its points, and `within_5`, the share of them within 5 %."""
+    """An M0 curve's scores (NaN: nothing to score): `median_error`, the median of
+    |vs / true - 1| over the points both curves hold, `within_5`, the share of those within 5 %,
+    and `covered`, the share of the truth's finite points at which the curve is finite. The error
+    and its share are blind to the points the curve skips: `covered` counts them against it."""
 
     median_error: float
     within_5: float
+    covered: float
 
 
 def mute_score(
@@ -99,26 +104,37 @@ def mute_score(
 def m0_score(fs: np.ndarray, vs: np.ndarray, true_vs_at_fs: np.ndarray) -> M0Score:
     """The scores of the M0 curve `vs` (m/s) against the true M0 `true_vs_at_fs` (m/s), both at
     the frequencies `fs` (Hz): the median of |vs / true - 1| and the share of the points within
-    5 %. The points where either curve is NaN are left out (M0 is not picked where the image holds
-    no energy, nor known outside modes.GRID); with none left, both are NaN. ValueError on curves
-    that are not one shape."""
+    5 %, over the points where neither curve is NaN (M0 is not picked where the image holds no
+    energy, nor known outside modes.GRID), and `covered`, the share of the truth's finite points
+    at which the curve is finite.
+
+    The error says nothing of the points the curve skips: one picked at 3 of 46 frequencies, all
+    right, has a median error of 0, all its points within 5 %, and is covered at 3/46. A step that
+    must not reward skipping reads `covered` beside the error. A NaN in the truth is no point to
+    cover. With no point of both curves, the error and its share are NaN; with no finite truth
+    point, `covered` is NaN too. ValueError on curves that are not one shape."""
     f, v, true = (np.asarray(x, dtype=np.float64) for x in (fs, vs, true_vs_at_fs))
     if not f.shape == v.shape == true.shape:
         raise ValueError(
             f"fs, vs and true_vs_at_fs must be one shape, got shapes {f.shape}, {v.shape} and "
             f"{true.shape}"
         )
+    known = np.isfinite(true)
+    covered = float(np.mean(np.isfinite(v[known]))) if known.any() else math.nan
     scored = ~(np.isnan(v) | np.isnan(true))
     if not scored.any():
-        return M0Score(math.nan, math.nan)
+        return M0Score(math.nan, math.nan, covered)
     error = np.abs(v[scored] / true[scored] - 1)
-    return M0Score(float(np.median(error)), float(np.mean(error <= _WITHIN_5)))
+    return M0Score(float(np.median(error)), float(np.mean(error <= _WITHIN_5)), covered)
 
 
 def windows_within_5(scores: Sequence[M0Score]) -> float:
     """The share of a line's windows (their `m0_score`s) whose median M0 error is within 5 %. A
-    window with no median error (NaN: nothing of its curve to score) is not within 5 %: a window
-    nothing was picked in is a miss, not a window left out. NaN for no window."""
+    window is within 5 % by the points its curve holds, however few: one picked at 3 of 46
+    frequencies, all right, is within 5 %, and its `covered` says how little of the truth it
+    covers, to be read beside this share. A window with no median error (NaN: nothing of its
+    curve to score) is not within 5 %: a window nothing was picked in is a miss, not a window
+    left out. NaN for no window."""
     if not scores:
         return math.nan
     return sum(score.median_error <= _WITHIN_5 for score in scores) / len(scores)
