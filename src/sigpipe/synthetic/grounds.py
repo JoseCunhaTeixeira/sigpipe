@@ -9,6 +9,8 @@ from enum import StrEnum
 
 import numpy as np
 
+from sigpipe.synthetic.modes import GRID, phase_velocities
+
 # The thickness (m) a drawn ground gives its half-space, which the modes ignore: the 1000 m of
 # sigpipe's own forward model.
 HALF_SPACE_M = 1000.0
@@ -117,18 +119,31 @@ def water_table(ground: Ground, depth_m: float) -> Ground:
 
 
 def draw_ground(family: Family, rng: np.random.Generator, n_layers: int | None = None) -> Ground:
-    """A ground of `family`, drawn from `rng`. `n_layers`, the half-space counted, fixes how many
-    layers it has (within the family's range; None: drawn): a change along a line draws its
-    second ground with the first's."""
+    """A ground of `family`, drawn from `rng` again until its fundamental mode exists at every
+    frequency of GRID. `n_layers`, the half-space counted, fixes how many layers it has (within
+    the family's range; None: drawn): a change along a line draws its second ground with the
+    first's."""
     fewest, most = _LAYERS[family]
-    if n_layers is None:
-        n = int(rng.integers(fewest, most + 1))
-    elif fewest + 1 <= n_layers <= most + 1:
-        n = n_layers - 1
-    else:
+    if n_layers is not None and not fewest + 1 <= n_layers <= most + 1:
         raise ValueError(
             f"A {family.value} ground has {fewest + 1} to {most + 1} layers, got {n_layers}"
         )
+    while True:
+        n = int(rng.integers(fewest, most + 1)) if n_layers is None else n_layers - 1
+        ground = _draw(family, rng, n)
+        if _has_m0(ground):
+            return ground
+
+
+def _has_m0(ground: Ground) -> bool:
+    """Whether the fundamental mode of `ground` exists at every frequency of GRID (the root search
+    can miss it)."""
+    return bool(np.isfinite(phase_velocities(ground, 0, GRID)).all())
+
+
+def _draw(family: Family, rng: np.random.Generator, n: int) -> Ground:
+    """A ground of `family` drawn from `rng`, `n` layers above its half-space where the family
+    leaves their number open."""
     match family:
         case Family.GRADIENT:
             return _gradient(rng, n)
@@ -297,7 +312,9 @@ def draw_line_ground(
     family: Family, lateral: Lateral, length_m: float, rng: np.random.Generator
 ) -> LineGround:
     """The ground along a line `length_m` long (at least MIN_LINE_M): a `family` ground at its
-    start, changing as `lateral` says.
+    start, changing as `lateral` says. The whole is drawn again until the fundamental mode exists
+    at every frequency of GRID in the ground at every metre of the line, the grounds that
+    `draw_ground` does not draw (a channel's lens, a gradual change's blends) included.
 
     - NONE: it does not (`right` is `left`, x0 = x1 = 0).
     - GRADUAL: to another ground of the family with as many layers, from x0 (within the line's
@@ -309,6 +326,18 @@ def draw_line_ground(
       half-space 0.5 to 0.85 times as much."""
     if not length_m >= MIN_LINE_M:
         raise ValueError(f"A line must be at least {MIN_LINE_M:g} m long, got {length_m}")
+    metres = [*np.arange(0.0, length_m, 1.0).tolist(), length_m]
+    while True:
+        line = _draw_line(family, lateral, length_m, rng)
+        if all(_has_m0(line.at(x)) for x in metres):
+            return line
+
+
+def _draw_line(
+    family: Family, lateral: Lateral, length_m: float, rng: np.random.Generator
+) -> LineGround:
+    """The ground along a line `length_m` long, as `draw_line_ground` draws it before it checks
+    the fundamental mode."""
     left = draw_ground(family, rng)
     if lateral is Lateral.NONE:
         return LineGround(lateral, left, left, 0.0, 0.0)
