@@ -8,5 +8,7 @@ a record: white and band-limited noise, bursts, dead, clipped, reversed and ring
 passive (noise sources whose waves travel through the ground: a distant noise field, and a
 passing vehicle), lines (a whole line made from a LineSpec: its geometry, its records with their
 noise and bad traces, its truth, written as a profile PAC reads), library (the fixed, seeded set of
-260 LineSpecs every step is scored on, and 12 of them light enough for fast tests).
+260 LineSpecs every step is scored on, and 12 of them light enough for fast tests), scoring (the
+scores a step is judged by against a line's truth: the mute, M0, the window length, the image's
+band and grid, and the inversion's Vs).
 """

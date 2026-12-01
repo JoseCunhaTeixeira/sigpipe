@@ -310,6 +310,13 @@ class Truth:
         named as shots.ShotTruth's."""
         return self.shot(record).arrivals
 
+    def parts(self, record: str) -> tuple[np.ndarray, np.ndarray]:
+        """The surface waves, and the body waves and air wave, of the shot that made `record`
+        (receivers, samples each; read-only): `record` is their sum with what the line added to
+        it (traffic, noise, bursts, spikes, the bad traces)."""
+        shot = self.shot(record)
+        return shot.surface, shot.body
+
     def shot_time(self, record: str) -> float:
         """The time (s) of `record`'s shot after the record's start: its trigger error."""
         self.shot(record)
