@@ -10,7 +10,14 @@ from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.synthetic import shots
 from sigpipe.synthetic.grounds import Ground, Lateral, LineGround
 from sigpipe.synthetic.modes import GRID, phase_velocities
-from sigpipe.synthetic.shots import ShotContent, ShotTruth, Wavelet, synthesize_shot
+from sigpipe.synthetic.shots import (
+    Q_REFERENCE_HZ,
+    ShotContent,
+    ShotTruth,
+    Wavelet,
+    attenuated_velocities,
+    synthesize_shot,
+)
 
 # Task 1's soil: interfaces at 2 and 6 m over a stiff half-space. Its M1 begins near 12.5 Hz and
 # its M2 near 21.5 Hz, so both have a cut-off inside the wavelet's band.
@@ -72,14 +79,74 @@ def times(n_samples: int) -> np.ndarray:
     return np.arange(n_samples) / SAMPLING_HZ
 
 
-def test_the_image_ridge_follows_the_true_m0() -> None:
-    xt, _ = shot(content(M0_ONLY))  # noise-free, M0 alone
+def ridge(q: float) -> tuple[np.ndarray, np.ndarray]:
+    """The frequencies (10 to 60 Hz) and the velocities of the phase-shift image's maximum of a
+    noise-free shot of M0 alone, damped by q."""
+    xt, _ = shot(content(M0_ONLY, q=q))
     fs, vs, image = phase_shift(
         xt, SAMPLING_HZ, offsets(), fmin=10.0, fmax=60.0, vmin=50.0, vmax=1000.0, nv=1901
     )
-    picked = vs[image.argmax(axis=1)]
-    true = phase_velocities(SOIL, 0, fs.astype(np.float64))
+    return fs.astype(np.float64), vs[image.argmax(axis=1)]
+
+
+def test_the_image_ridge_follows_the_true_m0() -> None:
+    fs, picked = ridge(30.0)
+    true = attenuated_velocities(phase_velocities(SOIL, 0, fs), fs, 30.0)
     assert np.median(np.abs(picked / true - 1)) < 0.02
+
+
+def test_the_records_carry_the_attenuation_s_dispersion() -> None:
+    # At Q 10 the attenuated M0 is 4 % faster than the elastic one at 35 Hz: the image follows
+    # the attenuated one, not the elastic.
+    fs, picked = ridge(10.0)
+    elastic = phase_velocities(SOIL, 0, fs)
+    assert np.median(np.abs(picked / attenuated_velocities(elastic, fs, 10.0) - 1)) < 0.005
+    assert np.median(np.abs(picked / elastic - 1)) > 0.03
+
+
+def test_attenuated_velocities_are_kjartansson_s_constant_q() -> None:
+    fs = np.array([1.0, 5.0, 10.0, 35.0, 100.0, 120.0])
+    elastic = np.array([500.0, 400.0, 300.0, np.nan, 200.0, 150.0])
+    for q in (10.0, 30.0, 100.0):
+        gamma = np.arctan(1 / q) / np.pi  # the phase velocity goes as the frequency^gamma
+        expected = elastic * (fs / Q_REFERENCE_HZ) ** gamma
+        np.testing.assert_allclose(attenuated_velocities(elastic, fs, q), expected)
+    assert Q_REFERENCE_HZ == 10.0  # inside GRID: the elastic velocity there
+    at_30 = attenuated_velocities(elastic, fs, 30.0) / elastic
+    assert at_30[2] == 1.0 and at_30[4] == pytest.approx(1.0247, abs=1e-4)  # 2.5 % at 100 Hz
+    assert np.isnan(at_30[3])
+    for q, frequencies in ((0.0, fs), (30.0, np.array([0.0, 10.0]))):
+        with pytest.raises(ValueError, match=r"q|frequencies"):
+            attenuated_velocities(np.ones(frequencies.size), frequencies, q)
+
+
+def test_surface_waves_carry_nothing_before_their_arrival_but_the_cut_s() -> None:
+    # A half-space's M0 on the 49 m trace. Q's dispersion makes it faster than the elastic M0
+    # above Q_REFERENCE_HZ: it arrives first at the attenuated group velocity of GRID's top.
+    # Before that, the modes hold only what cutting the wavelet at 120 Hz leaves, as with Q off
+    # (2.1e-3 of the energy, 6 % of the peak); a damping without phase put 1.2e-2 and 22 % before
+    # the elastic arrival at Q 30, and 6.4e-2 and 72 % at Q 10.
+    half_space = Ground(
+        thickness=(10.0, 10.0), vs=(300.0, 300.0), vp=(600.0, 600.0), rho=(1800.0, 1800.0)
+    )
+    line = LineGround(Lateral.NONE, half_space, half_space, 0.0, 0.0)
+
+    def before_its_arrival(q: float) -> tuple[float, float]:
+        """The share of the energy, and of the peak, before the arrival less 2 samples."""
+        xt, _ = shot(content(M0_ONLY, q=q), line=line)
+        trace, r = xt[-1], offsets()[-1]
+        top = np.linspace(119.0, 120.0, 5)
+        c = attenuated_velocities(np.full(top.size, 0.9325 * 300.0), top, q)
+        group = c / (1 - top / c * np.gradient(c, top))
+        early = trace[times(trace.size) < r / group[-1] - 2 / SAMPLING_HZ]
+        energy = (early**2).sum() / (trace**2).sum()
+        return float(energy), float(np.abs(early).max() / np.abs(trace).max())
+
+    cut_alone = before_its_arrival(1e6)
+    assert cut_alone[0] < 2.5e-3 and cut_alone[1] < 0.07
+    for q in (30.0, 10.0):
+        energy, peak = before_its_arrival(q)
+        assert energy <= cut_alone[0] and peak <= cut_alone[1], q
 
 
 def test_surface_window_holds_the_modal_energy() -> None:

@@ -5,11 +5,17 @@ wave are the wavelet placed at their arrival times, from the layers under the sh
 The physics' choices:
 - The wavelet is causal (see Wavelet): every arrival in the truth is an onset, and nothing of a
   body wave or of the air wave comes before it.
-- A mode at distance r is its 2-D Green's function, -i·H0⁽²⁾(kr) (k = ω·S, S the path's
-  slowness), times √(iπk/2), the causal half-derivative that makes its far field e^(-ikr)/√r: the
-  wavelet times the mode's excitation, spread as 1/√r. The Hankel function alone, or a real √k,
-  would put a time-reversed tail before each arrival. The damping exp(-ω·S·r/(2Q)) has no phase,
-  so the record's phase velocity is the true one.
+- A mode at distance r is its 2-D Green's function, -i·H0⁽²⁾(kr), times √(iπk/2), the causal
+  half-derivative that makes its far field e^(-ikr)/√r: the wavelet times the mode's excitation,
+  spread as 1/√r and damped. The Hankel function alone, or a real √k, would put a time-reversed
+  tail before each arrival.
+- Its wavenumber is Kjartansson's, of constant Q:
+  k = ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)), gamma = arctan(1/Q) / π,
+  S the path's elastic slowness. It damps as exp(-ω·S·r/(2Q)) does, and is causal: a damping
+  without phase smeared each arrival before its time (22 % of the peak on a half-space's 49 m
+  trace at Q 30, 72 % at Q 10). The price is its dispersion: a mode travels at its elastic phase
+  velocity at Q_REFERENCE_HZ, faster above it and slower below (2.5 % faster at 100 Hz for
+  Q 30), so the truth of its velocity is attenuated_velocities.
 - A mode fades in from the frequency below which it is missing, and out to the one above which
   it is, as the wavelet's edges fade (over a fifth of that frequency): a higher mode leaks into
   the half-space at its cut-off, and one stopping short would ring through the record.
@@ -17,10 +23,12 @@ The physics' choices:
   faded to GRID's top: M0 is known on GRID only. The record is synthesised long enough for waves
   a tenth as slow as the slowest Vs to cross the spread, then cut to its duration, so nothing
   arriving after it wraps round to its start.
-- The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack: cut there,
-  a mode starts a little before its arrival (about 6 % of its peak on the nearest traces with an
-  80 Hz wavelet, 1 % at 30 m). What falls before the shot is cut, as a record starting at the
-  shot cuts it, so a late shot is the same record, later.
+- The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack. That cut is
+  now the only source of a mode's energy before its arrival (its attenuated group velocity at
+  GRID's top): with an 80 Hz wavelet, about 6 % of the peak on the nearest traces, where Q has
+  not yet taken those frequencies, 1 % on a half-space's 49 m trace at Q 30 (5e-5 of the energy;
+  6 % with Q off). What falls before the shot is cut, as a record starting at the shot cuts it,
+  so a late shot is the same record, later.
 - A body wave or the air wave at a receiver is the wavelet times its strength, times the M0
   part's peak over the gather (over all of it, however long the record), times r_near / r (r
   floored at half a spacing, r_near the nearest receiver's): its strength is its amplitude on
@@ -46,6 +54,9 @@ from sigpipe.synthetic.modes import GRID, path_slowness
 # The air wave's velocity (m/s), and the frequency (Hz) it is high-passed above.
 AIR_VELOCITY = 343.0
 AIR_HIGH_PASS = 30.0
+# The frequency (Hz) at which a mode travels at its elastic phase velocity under constant Q:
+# faster above it, slower below (see attenuated_velocities).
+Q_REFERENCE_HZ = 10.0
 # A band's Gaussian edges are a fifth of their edge's frequency wide (their sigma), and four of
 # them out (exp(-8)) it holds nothing more.
 _EDGE = 0.2
@@ -97,7 +108,8 @@ class ShotContent:
       shapes them all, so a mode excited over every frequency is the wavelet's own band.
     - direct_p, head_waves, reflections, air_wave: the strength of each such arrival, relative to
       the peak of the M0 part over the gather (0: none).
-    - q: the surface waves' quality factor."""
+    - q: the surface waves' quality factor, the same at every frequency (Kjartansson's model: see
+      attenuated_velocities)."""
 
     excitation: tuple[tuple[int, float, float, float], ...]
     direct_p: float
@@ -225,6 +237,25 @@ def synthesize_shot(
     return surface + body, truth
 
 
+def attenuated_velocities(elastic: np.ndarray, fs: np.ndarray, q: float) -> np.ndarray:
+    """The phase velocities (m/s) at which a mode travels in a shot of quality factor `q`, from
+    its elastic ones `elastic` at the frequencies `fs` (Hz, positive): Kjartansson's constant Q,
+    elastic times (fs / Q_REFERENCE_HZ)^gamma with gamma = arctan(1/q) / π. The shots' modes
+    travel at them, so the truth of their M0 is these; NaN stays NaN."""
+    if not q > 0:
+        raise ValueError(f"q must be > 0, got {q}")
+    frequencies = np.asarray(fs, dtype=np.float64)
+    if not (frequencies > 0).all():
+        raise ValueError(f"The frequencies must be positive, got {fs}")
+    return np.asarray(elastic, dtype=np.float64) * (frequencies / Q_REFERENCE_HZ) ** _gamma(q)
+
+
+def _gamma(q: float) -> float:
+    """Kjartansson's gamma of the quality factor q: the phase velocity goes as the frequency to
+    the power gamma."""
+    return math.atan(1 / q) / math.pi
+
+
 def _check(
     receiver_x: np.ndarray,
     source_x: float,
@@ -323,16 +354,17 @@ def _mode(
 ) -> np.ndarray:
     """The spectra of one mode at the record's frequencies (receivers, frequencies; 0 where not
     `computed`): at each receiver, `spectrum` (at the frequencies f, the `computed` ones) times
-    the mode's causal 2-D Green's function along its path's slowness at `distance` (m), damped
-    by q, and its fades where it begins and ends."""
+    the mode's causal 2-D Green's function at `distance` (m), its wavenumber Kjartansson's of
+    quality factor q along its path's slowness, and its fades where it begins and ends."""
+    loss = 1 - 1j * math.tan(math.pi * _gamma(q) / 2)  # the wavenumber's damping per radian
     full = np.zeros((receiver_x.size, int(computed[-1]) + 1), dtype=np.complex128)
     for i, (x, r) in enumerate(zip(receiver_x.tolist(), distance.tolist(), strict=True)):
         slowness = path_slowness(line, source_x, x, mode, f)
         exists = np.isfinite(slowness)
-        k = 2 * np.pi * f[exists] * slowness[exists]
+        velocity = attenuated_velocities(1 / slowness[exists], f[exists], q)
+        k = 2 * np.pi * f[exists] / velocity * loss
         green = np.exp(-0.25j * np.pi) * np.sqrt(np.pi * k / 2) * hankel2(0, k * r)
-        damped = green * np.exp(-k * r / (2 * q))
-        full[i, computed[exists]] = spectrum[exists] * _fades(exists, f)[exists] * damped
+        full[i, computed[exists]] = spectrum[exists] * _fades(exists, f)[exists] * green
     return full
 
 
