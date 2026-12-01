@@ -1,0 +1,400 @@
+"""The synthetic shots (sigpipe.synthetic.shots): the surface waves summed mode by mode in the
+Hankel form, the body waves and the air wave at their arrival times, and the truth of each."""
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+from sigpipe.algorithms.dispersion.phase_shift import phase_shift
+from sigpipe.synthetic import shots
+from sigpipe.synthetic.grounds import Ground, Lateral, LineGround
+from sigpipe.synthetic.modes import GRID, phase_velocities
+from sigpipe.synthetic.shots import ShotContent, ShotTruth, Wavelet, synthesize_shot
+
+# Task 1's soil: interfaces at 2 and 6 m over a stiff half-space. Its M1 begins near 12.5 Hz and
+# its M2 near 21.5 Hz, so both have a cut-off inside the wavelet's band.
+SOIL = Ground(
+    thickness=(2.0, 4.0, 10.0),
+    vs=(150.0, 250.0, 600.0),
+    vp=(400.0, 600.0, 1400.0),
+    rho=(1700.0, 1800.0, 2000.0),
+)
+LINE = LineGround(Lateral.NONE, SOIL, SOIL, 0.0, 0.0)
+# A 10 m top layer: its P head wave begins 5.96 m from the source, its S head wave 5.16 m.
+TEN_METRES = Ground(
+    thickness=(10.0, 10.0), vs=(150.0, 600.0), vp=(400.0, 1400.0), rho=(1700.0, 2000.0)
+)
+RECEIVERS = np.arange(24) * 2.0
+SOURCE_X = -3.3  # off the receivers' grid: the arrivals fall between samples
+SAMPLING_HZ = 1000.0
+DURATION_S = 2.0
+WAVELET = Wavelet(3.0, 80.0)
+M0_ONLY = ((0, 1.0, 1.0, 120.0),)
+THREE_MODES = ((0, 1.0, 1.0, 120.0), (1, 0.8, 1.0, 120.0), (2, 0.6, 1.0, 120.0))
+
+
+def content(
+    excitation: tuple[tuple[int, float, float, float], ...] = (),
+    direct_p: float = 0.0,
+    head_waves: float = 0.0,
+    reflections: float = 0.0,
+    air_wave: float = 0.0,
+    q: float = 30.0,
+) -> ShotContent:
+    return ShotContent(excitation, direct_p, head_waves, reflections, air_wave, q)
+
+
+def shot(
+    what: ShotContent,
+    source_x: float = SOURCE_X,
+    line: LineGround = LINE,
+    receiver_x: np.ndarray = RECEIVERS,
+    duration_s: float = DURATION_S,
+    shot_time_s: float = 0.0,
+) -> tuple[np.ndarray, ShotTruth]:
+    return synthesize_shot(
+        line, source_x, receiver_x, SAMPLING_HZ, duration_s, WAVELET, what, shot_time_s
+    )
+
+
+def offsets(source_x: float = SOURCE_X, receiver_x: np.ndarray = RECEIVERS) -> np.ndarray:
+    return np.abs(receiver_x - source_x)
+
+
+def first_breaks(xt: np.ndarray) -> np.ndarray:
+    """The time (s) of the first sample over 5 % of each trace's peak."""
+    above = np.abs(xt) > 0.05 * np.abs(xt).max(axis=1, keepdims=True)
+    return above.argmax(axis=1) / SAMPLING_HZ
+
+
+def times(n_samples: int) -> np.ndarray:
+    return np.arange(n_samples) / SAMPLING_HZ
+
+
+def test_the_image_ridge_follows_the_true_m0() -> None:
+    xt, _ = shot(content(M0_ONLY))  # noise-free, M0 alone
+    fs, vs, image = phase_shift(
+        xt, SAMPLING_HZ, offsets(), fmin=10.0, fmax=60.0, vmin=50.0, vmax=1000.0, nv=1901
+    )
+    picked = vs[image.argmax(axis=1)]
+    true = phase_velocities(SOIL, 0, fs.astype(np.float64))
+    assert np.median(np.abs(picked / true - 1)) < 0.02
+
+
+def test_surface_window_holds_the_modal_energy() -> None:
+    xt, truth = shot(content(THREE_MODES))
+    assert np.array_equal(xt, truth.surface) and not truth.body.any()  # surface waves only
+
+    t = times(xt.shape[1])[None, :]
+    start, end = truth.surface_window[:, :1], truth.surface_window[:, 1:]
+    energy = xt**2
+    total = energy.sum(axis=1)
+    inside = np.where((t >= start) & (t <= end), energy, 0.0).sum(axis=1)
+    assert np.all(inside / total >= 0.99)
+    # Measured from each trace: 0.5 % of its energy before the window, 0.5 % after.
+    assert np.all(np.where(t < start, energy, 0.0).sum(axis=1) / total <= 0.005)
+    assert np.all(np.where(t > end, energy, 0.0).sum(axis=1) / total <= 0.005)
+    assert np.all(end - start < DURATION_S / 2)  # a window, not the whole record
+    assert start[-1, 0] > start[0, 0]  # the waves reach the far trace later
+
+
+def test_direct_p_first_break_is_at_r_over_vp1() -> None:
+    xt, truth = shot(content(direct_p=1.0))
+    np.testing.assert_allclose(truth.arrivals["direct_p"], offsets() / 400.0)
+    assert np.allclose(first_breaks(xt), truth.arrivals["direct_p"], atol=3 / SAMPLING_HZ)
+
+
+def test_nothing_precedes_an_arrival() -> None:
+    xt, truth = shot(content(direct_p=1.0, air_wave=0.5))
+    first = np.minimum(truth.arrivals["direct_p"], truth.arrivals["air"])[:, None]
+    t = times(xt.shape[1])[None, :]
+    assert not np.where(t < first, xt, 0.0).any()  # exactly zero before the onset
+    assert np.all(np.abs(np.where(t < first + 2 / SAMPLING_HZ, xt, 0.0)).max(axis=1) > 0)
+
+
+def test_head_wave_only_beyond_its_critical_distance() -> None:
+    line = LineGround(Lateral.NONE, TEN_METRES, TEN_METRES, 0.0, 0.0)
+    _, truth = shot(content(head_waves=1.0), source_x=float(RECEIVERS[0]), line=line)
+    for name in ("head_p_1", "head_s_1"):
+        crit = np.isnan(truth.arrivals[name])
+        assert crit[:3].all() and not crit[-3:].any(), name
+
+    beyond = ~np.isnan(truth.arrivals["head_p_1"])
+    x = offsets(float(RECEIVERS[0]))[beyond]
+    intercept = 2 * 10.0 * np.sqrt(1 / 400.0**2 - 1 / 1400.0**2)  # the intercept-time line
+    np.testing.assert_allclose(truth.arrivals["head_p_1"][beyond], x / 1400.0 + intercept)
+
+
+def test_a_refractor_slower_than_a_layer_above_makes_no_head_wave() -> None:
+    inversion = Ground(
+        thickness=(3.0, 3.0, 10.0),
+        vs=(250.0, 150.0, 600.0),
+        vp=(600.0, 400.0, 1400.0),
+        rho=(1800.0, 1700.0, 2000.0),
+    )
+    line = LineGround(Lateral.NONE, inversion, inversion, 0.0, 0.0)
+    _, truth = shot(content(head_waves=1.0), line=line)
+    assert np.isnan(truth.arrivals["head_p_1"]).all()
+    assert np.isnan(truth.arrivals["head_s_1"]).all()
+    assert np.isfinite(truth.arrivals["head_p_2"][-3:]).all()  # the half-space's still is
+
+
+def test_reflections_follow_the_hyperbola_of_the_layers_above() -> None:
+    _, truth = shot(content(reflections=1.0))
+    x = offsets()
+    # Interface 1 under 2 m at 400 m/s; interface 2 under 4 m more at 600 m/s: t0 the two-way
+    # vertical time, v_rms of the layers above.
+    np.testing.assert_allclose(
+        truth.arrivals["reflection_1"], np.sqrt((2 * 2.0 / 400.0) ** 2 + (x / 400.0) ** 2)
+    )
+    t0 = 2 * 2.0 / 400.0 + 2 * 4.0 / 600.0
+    v_rms = np.sqrt((2 * 2.0 * 400.0 + 2 * 4.0 * 600.0) / t0)
+    np.testing.assert_allclose(truth.arrivals["reflection_2"], np.sqrt(t0**2 + (x / v_rms) ** 2))
+
+
+def test_air_wave_at_343_m_per_s() -> None:
+    xt, truth = shot(content(air_wave=1.0))
+    assert np.allclose(truth.arrivals["air"], offsets() / 343.0)
+    assert np.allclose(first_breaks(xt), truth.arrivals["air"], atol=3 / SAMPLING_HZ)
+
+    spectrum = np.abs(np.fft.rfft(xt, axis=1)) ** 2
+    fs = np.fft.rfftfreq(xt.shape[1], 1 / SAMPLING_HZ)
+    assert spectrum[:, fs >= 20.0].sum() / spectrum.sum() > 0.99  # high-passed above 30 Hz
+
+
+def test_no_nan_when_a_mode_has_a_cut_off_and_a_receiver_sits_on_the_source() -> None:
+    assert np.isnan(phase_velocities(SOIL, 1, GRID)).any()  # M1 has a cut-off in the band
+    everything = content(THREE_MODES, direct_p=0.3, head_waves=0.2, reflections=0.1, air_wave=0.2)
+    xt, truth = shot(everything, source_x=float(RECEIVERS[3]))  # a receiver at the source
+    assert np.isfinite(xt).all() and np.abs(xt[3]).max() > 0
+    assert np.isfinite(truth.surface_window).all()
+
+
+def test_a_mode_arrives_no_sooner_than_its_phase_velocity_allows() -> None:
+    # A half-space: M0 travels at 0.9325 Vs at every frequency, so its 2-D Green's function
+    # starts at r / c. A wavelet ending well inside GRID loses little to the modes' top, and no
+    # damping smears it: the Hankel function alone (its phase time-reversed) puts 3e-3 before.
+    half_space = Ground(
+        thickness=(10.0, 10.0), vs=(300.0, 300.0), vp=(600.0, 600.0), rho=(1800.0, 1800.0)
+    )
+    line = LineGround(Lateral.NONE, half_space, half_space, 0.0, 0.0)
+    low_wavelet, undamped = Wavelet(5.0, 40.0), content(M0_ONLY, q=1e6)
+    xt, _ = synthesize_shot(
+        line, SOURCE_X, RECEIVERS, SAMPLING_HZ, DURATION_S, low_wavelet, undamped
+    )
+    onset = (offsets() / (0.9325 * 300.0) - 2 / SAMPLING_HZ)[:, None]
+    early = np.where(times(xt.shape[1])[None, :] < onset, xt, 0.0)
+    assert np.all((early**2).sum(axis=1) / (xt**2).sum(axis=1) < 1e-3)
+
+
+def test_a_higher_mode_fades_in_from_its_cut_off() -> None:
+    # M1 alone, excited at every frequency: starting short at 12.5 Hz, it would ring through the
+    # record (1e-3 of its energy after 1 s, long after it has passed).
+    xt, _ = shot(content(((1, 1.0, 1.0, 120.0),)))
+    assert np.all((xt[:, 1000:] ** 2).sum(axis=1) / (xt**2).sum(axis=1) < 1e-4)
+
+
+def test_a_mode_fades_in_and_out_where_it_exists() -> None:
+    fs = np.arange(1.0, 120.25, 0.25)
+    exists = (fs >= 10.0) & (fs <= 100.0)  # a mode from 10 Hz, gone above 100 Hz
+    weight = shots._fades(exists, fs)
+    assert not weight[~exists].any()
+    np.testing.assert_allclose(weight[(fs > 20.0) & (fs < 30.0)], 1.0, atol=0.01)
+    # In over a fifth of 10 Hz, out over a fifth of 100 Hz, each from 0 at its edge.
+    assert weight[exists][0] < 0.01 and weight[exists][-1] < 0.01
+    assert np.all(np.diff(weight[exists & (fs <= 15.0)]) > 0)
+    assert np.all(np.diff(weight[exists & (fs >= 40.0)]) < 0)
+
+
+def test_a_mode_excited_at_no_strength_is_not_in_the_shot() -> None:
+    with_none, _ = shot(content(((0, 1.0, 1.0, 120.0), (1, 0.0, 1.0, 120.0))))
+    without, _ = shot(content(M0_ONLY))
+    assert np.array_equal(with_none, without)
+
+
+def test_the_traces_are_their_surface_and_body_parts() -> None:
+    everything = content(THREE_MODES, direct_p=0.3, head_waves=0.2, reflections=0.1, air_wave=0.2)
+    xt, truth = shot(everything)
+    assert np.array_equal(xt, truth.surface + truth.body)
+    assert truth.surface.any() and truth.body.any() and xt.dtype == np.float64
+    assert xt.shape == truth.surface.shape == truth.body.shape == (24, 2000)
+
+    body_only, truth = shot(content(direct_p=0.3))
+    assert np.array_equal(body_only, truth.body) and not truth.surface.any()
+    assert np.isnan(truth.surface_window).all()  # no surface waves, no window
+
+
+@pytest.mark.parametrize("m0_strength", [1.0, 2.0])
+def test_strengths_are_relative_to_the_m0_part_s_peak(m0_strength: float) -> None:
+    excitation = ((0, m0_strength, 1.0, 120.0),)
+
+    def nearest_body_over_m0(source_x: float) -> float:
+        _, truth = shot(content(excitation, direct_p=0.5), source_x=source_x)
+        nearest = np.argmin(offsets(source_x))
+        return np.abs(truth.body[nearest]).max() / np.abs(truth.surface).max()
+
+    # On the trace nearest the source, the direct P is half the M0 part's peak, near or far.
+    assert nearest_body_over_m0(SOURCE_X) == pytest.approx(0.5, rel=0.02)
+    assert nearest_body_over_m0(-20.0) == pytest.approx(0.5, rel=0.02)
+
+    # Twice as far, half as strong (1/r).
+    _, truth = shot(content(excitation, direct_p=0.5), source_x=-2.0)
+    peaks = np.abs(truth.body).max(axis=1)
+    assert peaks[1] / peaks[0] == pytest.approx(0.5, rel=0.02)  # offsets 2 and 4 m
+
+
+def test_a_shot_without_m0_takes_the_m0_the_wavelet_alone_would_give() -> None:
+    _, alone = shot(content(direct_p=0.5))
+    _, flat_m0 = shot(content(((0, 1.0, 1e-3, 1e3),), direct_p=0.5))  # M0 at 1 everywhere
+    np.testing.assert_allclose(alone.body, flat_m0.body, rtol=1e-6, atol=1e-12)
+
+
+def test_body_waves_need_a_fundamental_mode_to_be_relative_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_mode(
+        _line: LineGround, _xa: float, _xb: float, _mode: int, fs: np.ndarray
+    ) -> np.ndarray:
+        return np.full(fs.shape, np.nan)
+
+    monkeypatch.setattr(shots, "path_slowness", no_mode)
+    xt, _ = shot(content())  # nothing in the shot: nothing to scale
+    assert not xt.any()
+    with pytest.raises(ValueError, match="fundamental mode"):
+        shot(content(direct_p=0.5))
+
+
+def test_a_late_shot_delays_every_arrival_and_the_traces() -> None:
+    everything = content(THREE_MODES, direct_p=0.3, head_waves=0.2, reflections=0.1, air_wave=0.2)
+    on_time, truth = shot(everything)
+    late, late_truth = shot(everything, shot_time_s=0.0137)
+
+    assert not late[:, :14].any()  # nothing before the shot, as an on-time record starts at it
+    assert late_truth.arrivals.keys() == truth.arrivals.keys()
+    for name, onset in truth.arrivals.items():
+        np.testing.assert_allclose(late_truth.arrivals[name], onset + 0.0137, err_msg=name)
+    np.testing.assert_allclose(
+        late_truth.surface_window, truth.surface_window + 0.0137, atol=2 / SAMPLING_HZ
+    )
+    # The surface waves themselves: a later shot's are the same, later (a fractional delay).
+    surface = truth.surface
+    delayed = np.fft.irfft(
+        np.fft.rfft(surface, axis=1)
+        * np.exp(-2j * np.pi * np.fft.rfftfreq(surface.shape[1], 1 / SAMPLING_HZ) * 0.0137),
+        surface.shape[1],
+        axis=1,
+    )
+    inside = slice(100, 1800)  # away from the record's two ends, where this delay wraps
+    scale = np.abs(surface).max()
+    np.testing.assert_allclose(late_truth.surface[:, inside], delayed[:, inside], atol=1e-3 * scale)
+    assert np.allclose(first_breaks(late) - first_breaks(on_time), 0.0137, atol=1.5 / SAMPLING_HZ)
+
+
+def test_waves_arriving_after_the_record_do_not_wrap_round_to_its_start() -> None:
+    far = np.arange(12) * 2.0 + 300.0  # 303 to 325 m from the source: M0 reaches them late
+    what = content(THREE_MODES, head_waves=0.3)  # the half-space's P head wave comes first
+    short, short_truth = shot(what, receiver_x=far, duration_s=0.4)
+    _, long_truth = shot(what, receiver_x=far, duration_s=3.0)
+
+    # A record's first samples do not depend on how long it is: nothing comes back from its end.
+    scale = np.abs(long_truth.surface).max()
+    np.testing.assert_allclose(short_truth.surface, long_truth.surface[:, :400], atol=1e-4 * scale)
+    # The body waves too: they follow M0's peak over the whole of its waves, not over the record.
+    np.testing.assert_allclose(short_truth.body, long_truth.body[:, :400], rtol=1e-4)
+    assert np.abs(short).max() > 0 and np.abs(long_truth.surface[:, :400]).max() < 0.05 * scale
+
+
+def test_a_mode_excited_over_a_band_holds_its_energy_there() -> None:
+    xt, _ = shot(content(((0, 1.0, 20.0, 40.0),)))  # Gaussian edges 4 and 8 Hz wide
+    spectrum = np.abs(np.fft.rfft(xt, axis=1)) ** 2
+    fs = np.fft.rfftfreq(xt.shape[1], 1 / SAMPLING_HZ)
+    assert spectrum[:, (fs > 10.0) & (fs < 60.0)].sum() / spectrum.sum() > 0.99
+
+
+def test_a_higher_quality_factor_damps_the_far_traces_less() -> None:
+    def far_over_near(q: float) -> float:
+        xt, _ = shot(content(M0_ONLY, q=q))
+        energy = (xt**2).sum(axis=1)
+        return float(energy[-1] / energy[0])
+
+    assert far_over_near(10.0) < far_over_near(30.0) < far_over_near(100.0)
+
+
+def test_the_same_shot_gives_the_same_arrays() -> None:
+    everything = content(THREE_MODES, direct_p=0.3, head_waves=0.2, reflections=0.1, air_wave=0.2)
+    first, truth = shot(everything)
+    again, truth_again = shot(dataclasses.replace(everything))
+    assert np.array_equal(first, again)
+    assert np.array_equal(truth.surface_window, truth_again.surface_window)
+
+
+def test_the_truth_cannot_be_changed() -> None:
+    _, truth = shot(content(M0_ONLY, direct_p=0.3))
+    for array in (truth.surface_window, truth.surface, truth.body, *truth.arrivals.values()):
+        with pytest.raises(ValueError, match="read-only"):
+            array[0] = 0.0
+
+
+@pytest.mark.parametrize(
+    ("fmin", "fmax"),
+    [
+        pytest.param(80.0, 3.0, id="reversed"),
+        pytest.param(3.0, 3.0, id="empty"),
+        pytest.param(0.5, 80.0, id="below the modes' grid"),
+        pytest.param(3.0, 150.0, id="above the modes' grid"),
+    ],
+)
+def test_a_wavelet_needs_a_band_inside_the_modes_grid(fmin: float, fmax: float) -> None:
+    with pytest.raises(ValueError, match="band"):
+        Wavelet(fmin, fmax)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"excitation": ((0, -1.0, 3.0, 80.0),)}, id="a negative strength"),
+        pytest.param({"excitation": ((0, 1.0, 80.0, 3.0),)}, id="a reversed band"),
+        pytest.param({"excitation": ((-1, 1.0, 3.0, 80.0),)}, id="a negative mode"),
+        pytest.param({"direct_p": -0.1}, id="a negative body wave"),
+        pytest.param({"air_wave": float("nan")}, id="a NaN strength"),
+        pytest.param({"q": 0.0}, id="no quality factor"),
+    ],
+)
+def test_shot_content_refuses_what_has_no_meaning(changes: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match=r"excitation|strength|band|mode|q"):
+        dataclasses.replace(content(M0_ONLY), **changes)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "said"),
+    [
+        pytest.param({"shot_time_s": -0.01}, "shot_time_s", id="a shot before the record"),
+        pytest.param({"shot_time_s": 2.0}, "shot_time_s", id="a shot after the record"),
+        pytest.param({"sampling_hz": 200.0}, "Nyquist", id="a wavelet the sampling aliases"),
+        pytest.param({"duration_s": 0.0}, "duration_s", id="no record"),
+        pytest.param({"receiver_x": np.array([5.0])}, "receivers", id="one receiver"),
+        pytest.param({"receiver_x": np.zeros(3)}, "apart", id="receivers in one place"),
+        pytest.param({"source_x": float("nan")}, "source_x", id="no source position"),
+        pytest.param({"sampling_hz": 0.0}, "sampling_hz", id="no sampling"),
+        pytest.param(
+            {"wavelet": Wavelet(3.0, 25.0), "content": content(air_wave=0.5)},
+            "air wave",
+            id="an air wave with no band above 30 Hz",
+        ),
+    ],
+)
+def test_synthesize_shot_refuses_a_record_it_cannot_make(
+    kwargs: dict[str, object], said: str
+) -> None:
+    arguments: dict[str, object] = {
+        "line": LINE,
+        "source_x": SOURCE_X,
+        "receiver_x": RECEIVERS,
+        "sampling_hz": SAMPLING_HZ,
+        "duration_s": DURATION_S,
+        "wavelet": WAVELET,
+        "content": content(M0_ONLY),
+    } | kwargs
+    with pytest.raises(ValueError, match=said):
+        synthesize_shot(**arguments)  # type: ignore[arg-type]  # a dict of mixed values
