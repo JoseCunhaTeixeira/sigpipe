@@ -92,8 +92,13 @@ class LineRules(BaseModel):
     missing_lower: float = Field(
         default=0.1,
         ge=0,
-        description="Each point of a higher mode with no slower mode under it, or under the "
-        "lowest frequency of the mode below it (a mode starts above the one below).",
+        description="Each point of a higher mode with no slower mode under it (one faded there).",
+    )
+    below_cutoff: float = Field(
+        default=1.0,
+        ge=0,
+        description="Each point of a higher mode under the lowest frequency of the mode below it, "
+        "or without it: a mode starts above the one below, M0 from the lowest frequencies.",
     )
     lateral: float = Field(
         default=1.0, ge=0, description="Each shared point of one ridge labelled differently."
@@ -499,15 +504,19 @@ def _two_ridges(a: Segment, b: Segment, rules: LineRules) -> bool:
 
 def _ordered(a: Segment, label_a: int, b: Segment, label_b: int, rules: LineRules) -> bool:
     """Whether two segments of different modes keep their order: the higher mode the faster
-    where they overlap on two ridges, however little; a higher mode ending below a lower one's
-    start faster there than that one starts (the lower mode rising toward the lowest
-    frequencies, by `join_rise` at most where it bumps)."""
+    where they overlap on two ridges, however little; apart in frequency, the higher mode at
+    least as fast as the lower one could be there: ending below the lower one's start, faster
+    than it starts (the lower mode rising toward the lowest frequencies, by `join_rise` at most
+    where it bumps); starting past its end, no slower than it could have fallen to (`join_fall`,
+    as across a mode's gap)."""
     high, low = (a, b) if label_a > label_b else (b, a)
     if _two_ridges(a, b, rules):
         return _slower(low, high)
-    if high.fs[-1] >= low.fs[0]:
-        return True
-    return math.log(float(high.vs[-1]) / float(low.vs[0])) >= -rules.join_rise
+    if high.fs[-1] < low.fs[0]:
+        return math.log(float(high.vs[-1]) / float(low.vs[0])) >= -rules.join_rise
+    if high.fs[0] > low.fs[-1]:
+        return math.log(float(high.vs[0]) / float(low.vs[-1])) >= -rules.join_fall
+    return True
 
 
 def _slower(a: Segment, b: Segment) -> bool:
@@ -530,10 +539,10 @@ def _joins(low: Segment, high: Segment, rules: LineRules) -> bool:
 
 def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
     """A labelling's own cost: each segment given a mode, the height left unlabelled, and each
-    point of a higher mode with no slower mode under it or under the lowest frequency of the mode
-    below it (labelled or by hand): M0 is the slowest ridge, the modes are numbered from it, none
-    skipped, each starting above the one below (a higher cutoff), however faint that one fades
-    above."""
+    point of a higher mode with no slower mode under it (labelled or by hand): little where one
+    faded, much under the lowest frequency of the mode below it. M0 is the slowest ridge, the
+    modes are numbered from it, none skipped, each starting above the one below (a higher
+    cutoff)."""
     cost = 0.0
     modes = [(s, label) for s, label in zip(window.automatic, labels, strict=True) if label >= 0]
     modes += list(window.fixed)
@@ -552,7 +561,8 @@ def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
                 if theirs == label - 1:
                     starts.append(float(other.fs[0]))
             early = segment.fs < min(starts) if starts else np.ones(segment.fs.size, dtype=bool)
-            cost += rules.missing_lower * float((~slower | early).sum())
+            cost += rules.below_cutoff * float(early.sum())
+            cost += rules.missing_lower * float((~slower & ~early).sum())
     return cost
 
 

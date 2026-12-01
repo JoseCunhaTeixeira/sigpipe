@@ -30,10 +30,11 @@ def m1(fs: np.ndarray) -> np.ndarray:
     return 1.8 * m0(fs)
 
 
-def _image() -> DispersionImage:
+def _image(m0_to: float = 60.0) -> DispersionImage:
     floor = 1 / math.sqrt(N)
     values = np.zeros((FS.size, VS.size))
-    for velocity, amplitude in ((m0, np.ones_like(FS)), (m1, (FS >= 15).astype(float))):
+    held = np.where(m0_to < FS, 0.0, 1.0)  # M0 up to `m0_to`, M1 from 15 Hz
+    for velocity, amplitude in ((m0, held), (m1, np.where(FS < 15, 0.0, 1.0))):
         v = velocity(FS)[:, None]
         values = np.maximum(
             values, amplitude[:, None] * np.exp(-0.5 * ((VS[None, :] - v) / (0.04 * v)) ** 2)
@@ -48,11 +49,11 @@ def _image() -> DispersionImage:
     )  # fmt: skip
 
 
-def _run(tmp_path: Path, windows: int = 5) -> list[Path]:
+def _run(tmp_path: Path, windows: int = 5, m0_to: float = 60.0) -> list[Path]:
     folders = []
     for i in range(windows):
         folder = tmp_path / f"xmid_{10.0 + i:.2f}"
-        Save(folder_path=folder).transform([_image()])
+        Save(folder_path=folder).transform([_image(m0_to)])
         folders.append(folder)
     return folders
 
@@ -68,6 +69,17 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
     fundamental = next(curve for curve in curves if curve.mode == M0)
     assert np.allclose(fundamental.vs, m0(fundamental.fs), rtol=0.03)
     assert fundamental.vs_err is not None and np.all(fundamental.vs_err > 0)
+
+
+def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> None:
+    # M0 fades at 30 Hz, M1 goes on to 60: past M0, nothing tells its mode; a person's to pick.
+    folders = _run(tmp_path, m0_to=30.0)
+    labels = label_run(folders, LineRules())
+    curves = {one.mode: one for one in mode_curves(folders[2], labels[folders[2].name], 1.0)}
+
+    assert set(curves) == {M0, M1}
+    assert float(np.max(curves[M1].fs)) <= 30.5
+    assert float(np.min(curves[M1].fs)) <= 16.0
 
 
 def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) -> None:

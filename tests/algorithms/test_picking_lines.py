@@ -248,6 +248,25 @@ def test_two_higher_ridges_overlapping_a_little_are_numbered_from_the_slower() -
         assert labels_by_velocity(found, result.labels) == [0, 1, 2]
 
 
+def test_the_slowest_ridge_at_the_lowest_frequencies_stays_m0() -> None:
+    def between(low: float, high: float) -> Callable[[np.ndarray], np.ndarray]:
+        return lambda fs: ((fs >= low) & (fs <= high)).astype(float)
+
+    def lower_ridge(fs: np.ndarray) -> np.ndarray:
+        return 300.0 + 0 * fs
+
+    def slower_above(fs: np.ndarray) -> np.ndarray:
+        return 180.0 + 0 * fs
+
+    # A ridge from 5 to 35 Hz, then one far slower from 37 Hz on that cannot continue it: the
+    # first is M0 (no mode starts under the one below it), the second no mode past it.
+    ridges = [(lower_ridge, between(5.0, 35.0)), (slower_above, between(37.0, 59.0))]
+    line = [window(x, ridges) for x in range(3)]
+    for found, result in zip(line, label_line(line, LineRules()), strict=True):
+        by_frequency = [result.labels[i] for i in np.argsort([one.fs[0] for one in found.segments])]
+        assert by_frequency == [0, None]
+
+
 def test_two_pieces_of_m0_meeting_at_a_point_are_one_mode() -> None:
     def low(fs: np.ndarray) -> np.ndarray:
         return (fs <= 30.0).astype(float)

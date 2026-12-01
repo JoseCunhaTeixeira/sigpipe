@@ -90,17 +90,24 @@ def mode_curves(
     band: tuple[float | None, float | None] = (None, None),
 ) -> list[DispersionCurve]:
     """The automatic curves of window folder `folder` from its `labels`: each mode its points
-    within `band` (Hz, a bound None: none), resampled over wavelength every `wavelength_step`
-    metres piece by piece, each point's uncertainty from the window length that imaged it; none
-    for a mode a person picked there."""
+    within `band` (Hz, a bound None: none), a higher mode's within the band of a slower one too
+    (where the labels compare it with one: past it, a person's to pick), resampled over
+    wavelength every `wavelength_step` metres piece by piece, each point's uncertainty from the
+    window length that imaged it; none for a mode a person picked there."""
     image = load_image(folder)
     bands = _bands(folder)
+    points = mode_points(labels)
+    spans = {n: (float(fs.min()), float(fs.max())) for n, (fs, _) in points.items()}
+    spans.update({n: (float(np.min(fs)), float(np.max(fs))) for n, (fs, _) in labels.hand.items()})
     curves: list[DispersionCurve] = []
-    for number, (fs, vs) in mode_points(labels).items():
+    for number, (fs, vs) in points.items():
         if number in labels.hand:
             continue
         low, high = band
-        keep = np.ones(fs.size, dtype=bool)
+        keep = np.zeros(fs.size, dtype=bool) if number > 0 else np.ones(fs.size, dtype=bool)
+        for lower in range(number):
+            if lower in spans:
+                keep |= (fs >= spans[lower][0]) & (fs <= spans[lower][1])
         if low is not None:
             keep &= fs >= low
         if high is not None:
