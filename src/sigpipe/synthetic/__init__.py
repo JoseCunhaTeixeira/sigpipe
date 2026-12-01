@@ -6,5 +6,6 @@ group velocities, the slowness along a path), shots (a shot gather over a line's
 modes, body waves and air wave, and their truth), noise (the noise and the bad traces added to
 a record: white and band-limited noise, bursts, dead, clipped, reversed and ringing traces),
 passive (noise sources whose waves travel through the ground: a distant noise field, and a
-passing vehicle).
+passing vehicle), lines (a whole line made from a LineSpec: its geometry, its records with their
+noise and bad traces, its truth, written as a profile PAC reads).
 """

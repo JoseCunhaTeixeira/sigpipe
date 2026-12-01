@@ -97,8 +97,7 @@ _LAYERS = {
 def water_table(ground: Ground, depth_m: float) -> Ground:
     """`ground` with its water table `depth_m` down: the layer the table crosses split there, Vp
     at least WATER_VP from there down, Vs and density as they are."""
-    if depth_m < 0:
-        raise ValueError(f"The water table's depth must be >= 0, got {depth_m}")
+    _check_depth(depth_m)
     layers: list[tuple[float, float, float, float]] = []  # thickness, Vs, Vp, density
     top = 0.0
     for i, (t, s, p, r) in enumerate(
@@ -116,6 +115,11 @@ def water_table(ground: Ground, depth_m: float) -> Ground:
         top = bottom
     thickness, vs, vp, rho = zip(*layers, strict=True)
     return Ground(thickness, vs, vp, rho)
+
+
+def _check_depth(depth_m: float) -> None:
+    if not depth_m >= 0:
+        raise ValueError(f"The water table's depth must be >= 0, got {depth_m}")
 
 
 def draw_ground(family: Family, rng: np.random.Generator, n_layers: int | None = None) -> Ground:
@@ -258,16 +262,21 @@ class Lateral(StrEnum):
 @dataclass(frozen=True, slots=True)
 class LineGround:
     """The ground along a line: `left` at its start and `right` where it has changed, the change
-    (`kind`) at x0 or between x0 and x1 (m along the line). A gradual change needs grounds of
-    as many layers, and x0 < x1."""
+    (`kind`) at x0 or between x0 and x1 (m along the line), and its water table `water_table_m`
+    (m down; None: dry) under all of it. A gradual change needs grounds of as many layers, and
+    x0 < x1. `left` and `right` are the dry grounds the change is between: the ground under a
+    position is `at`'s, the table in it."""
 
     kind: Lateral
     left: Ground
     right: Ground
     x0: float
     x1: float
+    water_table_m: float | None = None
 
     def __post_init__(self) -> None:
+        if self.water_table_m is not None:
+            _check_depth(self.water_table_m)
         if self.kind is Lateral.GRADUAL:
             if self.left.n_layers != self.right.n_layers:
                 raise ValueError(
@@ -280,7 +289,13 @@ class LineGround:
     def at(self, x: float) -> Ground:
         """The ground under position `x` (m along the line): `left` before the change and `right`
         after it, where a gradual change blends them layer by layer between x0 and x1, and a
-        channel's `right` lies between x0 and x1 only."""
+        channel's `right` lies between x0 and x1 only; then the water table, in whatever ground
+        that is (a lens's and a blend's included)."""
+        ground = self._dry_at(x)
+        return ground if self.water_table_m is None else water_table(ground, self.water_table_m)
+
+    def _dry_at(self, x: float) -> Ground:
+        """The ground under position `x` before the water table."""
         if self.kind is Lateral.GRADUAL:
             if x <= self.x0:
                 return self.left
@@ -309,12 +324,18 @@ def _blend(left: Ground, right: Ground, weight: float) -> Ground:
 
 
 def draw_line_ground(
-    family: Family, lateral: Lateral, length_m: float, rng: np.random.Generator
+    family: Family,
+    lateral: Lateral,
+    length_m: float,
+    rng: np.random.Generator,
+    *,
+    water_table_m: float | None = None,
 ) -> LineGround:
     """The ground along a line `length_m` long (at least MIN_LINE_M): a `family` ground at its
-    start, changing as `lateral` says. The whole is drawn again until the fundamental mode exists
-    at every frequency of GRID in the ground at every metre of the line, the grounds that
-    `draw_ground` does not draw (a channel's lens, a gradual change's blends) included.
+    start, changing as `lateral` says, with a water table `water_table_m` down under all of it
+    (None: dry). The whole is drawn again until the fundamental mode exists at every frequency of
+    GRID in the ground at every metre of the line, the grounds that `draw_ground` does not draw (a
+    channel's lens, a gradual change's blends) included and the water table in each.
 
     - NONE: it does not (`right` is `left`, x0 = x1 = 0).
     - GRADUAL: to another ground of the family with as many layers, from x0 (within the line's
@@ -326,9 +347,11 @@ def draw_line_ground(
       half-space 0.5 to 0.85 times as much."""
     if not length_m >= MIN_LINE_M:
         raise ValueError(f"A line must be at least {MIN_LINE_M:g} m long, got {length_m}")
+    if water_table_m is not None:
+        _check_depth(water_table_m)
     metres = [*np.arange(0.0, length_m, 1.0).tolist(), length_m]
     while True:
-        line = _draw_line(family, lateral, length_m, rng)
+        line = replace(_draw_line(family, lateral, length_m, rng), water_table_m=water_table_m)
         if all(_has_m0(line.at(x)) for x in metres):
             return line
 

@@ -24,7 +24,17 @@ The physics' choices:
 - The modes are computed at the record's frequencies from where the wavelet's bottom edge has
   faded to GRID's top: M0 is known on GRID only. The record is synthesised long enough for waves
   a tenth as slow as the slowest Vs to cross the spread, then cut to its duration, so nothing
-  arriving after it wraps round to its start.
+  arriving after it wraps round to its start. The spread is the farthest receiver's distance, or
+  `reach_m` where that is more: the shots of one line pass the same `reach_m`, so that their
+  records are padded alike, have the same frequencies and share the modes' curves (computed once
+  for the line, not once a shot).
+- A path's slowness is the mean of 1/c of the grounds along it, `step_m` apart
+  (modes.path_slowness). On a line whose ground changes at every point (a gradual one) each point
+  is another ground, so another curve of each mode at every frequency of the record, and a path
+  between points off the line's lattice steps at a pitch of its own: a line's shots and receivers
+  on a lattice of `step_m` (every path a whole number of steps long) cross as many grounds as the
+  lattice has points, for all its shots; off it, every path brings its own, and a shot takes
+  minutes.
 - The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack. That cut is
   now the only source of a mode's energy before its arrival (its attenuated group velocity at
   GRID's top): with an 80 Hz wavelet, about 6 % of the peak on the nearest traces, where Q has
@@ -171,24 +181,40 @@ def synthesize_shot(
     wavelet: Wavelet,
     content: ShotContent,
     shot_time_s: float = 0.0,
+    *,
+    reach_m: float | None = None,
+    step_m: float = 1.0,
 ) -> tuple[np.ndarray, ShotTruth]:
     """The traces (receivers, samples; float64) of a shot at `source_x` (m along `line`) into
     receivers at `receiver_x` (m), sampled at `sampling_hz` for `duration_s`, and their truth.
     The shot is at `shot_time_s` within the record (a trigger error when > 0): every arrival in
-    the truth is a time within the record. The physics is the module's."""
+    the truth is a time within the record. `reach_m` (m) is the distance the record is padded
+    for where it is more than the farthest receiver's (None: that one): the same for the shots of
+    a line, it gives them the same frequencies. `step_m` (m) is the step at which a path's
+    grounds are taken (see the module). The physics is the module's."""
     receiver_x = np.asarray(receiver_x, dtype=np.float64)
-    spacing = _check(receiver_x, source_x, sampling_hz, duration_s, wavelet, content, shot_time_s)
+    spacing = _check(
+        receiver_x,
+        source_x,
+        sampling_hz,
+        duration_s,
+        wavelet,
+        content,
+        shot_time_s,
+        reach_m,
+        step_m,
+    )
     n = round(duration_s * sampling_hz)
     offset = np.abs(receiver_x - source_x)
     distance = np.maximum(offset, spacing / 2)
     table = _table(wavelet)
 
     # The record synthesised: long enough for the slowest waves to cross the spread, and the
-    # wavelet's tail after them.
+    # wavelet's tail after them. (The water table leaves Vs as it is: the dry `left` and `right`
+    # have the line's.)
     slowest_vs = min(*line.left.vs, *line.right.vs)
-    padded_s = (
-        duration_s + float(distance.max()) / (_SLOWEST * slowest_vs) + table[1].size / table[0]
-    )
+    spread = float(distance.max()) if reach_m is None else max(float(distance.max()), reach_m)
+    padded_s = duration_s + spread / (_SLOWEST * slowest_vs) + table[1].size / table[0]
     n_padded = math.ceil(padded_s * sampling_hz)  # numpy's FFT is fast at any length
     fs = np.fft.rfftfreq(n_padded, 1 / sampling_hz)
     low = max(float(GRID[0]), (1 - _REACH * _EDGE) * wavelet.fmin)
@@ -199,7 +225,9 @@ def synthesize_shot(
 
     def mode_part(mode: int, excitation: np.ndarray) -> np.ndarray:
         excited = spectrum * excitation
-        return _mode(line, source_x, receiver_x, distance, f, computed, excited, mode, content.q)
+        return _mode(
+            line, source_x, receiver_x, distance, f, computed, excited, mode, content.q, step_m
+        )
 
     surface = np.zeros((receiver_x.size, n))
     m0_peak = 0.0
@@ -306,6 +334,8 @@ def _check(
     wavelet: Wavelet,
     content: ShotContent,
     shot_time_s: float,
+    reach_m: float | None,
+    step_m: float,
 ) -> float:
     """Raise ValueError on a shot that `synthesize_shot` cannot make; return the receivers'
     spacing (m), the median gap between neighbours."""
@@ -322,6 +352,10 @@ def _check(
         raise ValueError(f"duration_s must hold a sample at least, got {duration_s}")
     if not 0 <= shot_time_s < duration_s:
         raise ValueError(f"shot_time_s must be within the record, got {shot_time_s}")
+    if reach_m is not None and not (math.isfinite(reach_m) and reach_m >= 0):
+        raise ValueError(f"reach_m must be finite and >= 0, got {reach_m}")
+    if not (math.isfinite(step_m) and step_m > 0):
+        raise ValueError(f"step_m must be finite and > 0, got {step_m}")
     top = (1 + _REACH * _EDGE) * wavelet.fmax
     if sampling_hz / 2 < top:
         raise ValueError(
@@ -393,14 +427,16 @@ def _mode(
     spectrum: np.ndarray,
     mode: int,
     q: float,
+    step_m: float,
 ) -> np.ndarray:
     """The spectra of one mode at the record's frequencies (receivers, frequencies; 0 where not
     `computed`): at each receiver, `spectrum` (at the frequencies f, the `computed` ones) times
     the mode's causal 2-D Green's function at `distance` (m), its wavenumber Kjartansson's of
-    quality factor q along its path's slowness, and its fades where it begins and ends."""
+    quality factor q along its path's slowness (the grounds `step_m` apart), and its fades where
+    it begins and ends."""
     full = np.zeros((receiver_x.size, int(computed[-1]) + 1), dtype=np.complex128)
     for i, (x, r) in enumerate(zip(receiver_x.tolist(), distance.tolist(), strict=True)):
-        slowness = path_slowness(line, source_x, x, mode, f)
+        slowness = path_slowness(line, source_x, x, mode, f, step_m)
         exists = np.isfinite(slowness)
         wave = green(wavenumbers(slowness[exists], f[exists], q), r)
         full[i, computed[exists]] = spectrum[exists] * mode_weights(slowness, f)[exists] * wave

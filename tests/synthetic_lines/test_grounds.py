@@ -9,7 +9,9 @@ from itertools import pairwise
 import numpy as np
 import pytest
 
+from sigpipe.synthetic import grounds
 from sigpipe.synthetic.grounds import (
+    WATER_VP,
     Family,
     Ground,
     Lateral,
@@ -321,3 +323,96 @@ def test_line_grounds_are_deterministic(lateral: Lateral) -> None:
         for _ in range(2)
     )
     assert a == b and hash(a) == hash(b)
+
+
+def below_the_table(ground: Ground, depth_m: float) -> list[int]:
+    """The layers of `ground` that lie wholly under a water table `depth_m` down."""
+    tops = np.concatenate(([0.0], np.cumsum(ground.thickness[:-1])))
+    return [i for i, top in enumerate(tops.tolist()) if top >= depth_m - 1e-9]
+
+
+def vs_by_depth(ground: Ground, depths: Sequence[float]) -> list[float]:
+    """The Vs of `ground` at each of `depths` (m)."""
+    tops = np.cumsum([0.0, *ground.thickness[:-1]])
+    return [ground.vs[int(np.searchsorted(tops, z, side="right")) - 1] for z in depths]
+
+
+@pytest.mark.parametrize("lateral", list(Lateral))
+def test_a_water_table_applies_to_every_ground_a_line_gives(lateral: Lateral) -> None:
+    line = draw_line_ground(
+        Family.GRADIENT, lateral, 60.0, np.random.default_rng(6), water_table_m=3.0
+    )
+    dry = dataclasses.replace(line, water_table_m=None)
+    # Past both ends, a change's two sides, a lens's middle and the blends between them.
+    for x in (-5.0, 0.0, 1.0, line.x0, (line.x0 + line.x1) / 2, line.x1, 30.0, 59.0, 60.0, 75.0):
+        ground = line.at(x)
+        assert ground == water_table(dry.at(x), 3.0)
+        depths = (0.0, 1.0, 2.9, 3.1, 8.0, 20.0, 60.0)
+        assert vs_by_depth(ground, depths) == vs_by_depth(
+            dry.at(x), depths
+        )  # the table moves no Vs
+        assert all(ground.vp[i] >= WATER_VP for i in below_the_table(ground, 3.0))
+
+
+def test_a_channel_s_lens_is_saturated_after_it_is_cut_not_before() -> None:
+    # The lens has 0.5 to 0.85 of the ground's Vp: the water under the table lifts it back to at
+    # least WATER_VP, which a saturated ground cut into would not give it.
+    rng = np.random.default_rng(8)
+    for _ in range(10):
+        line = draw_line_ground(Family.GRADIENT, Lateral.CHANNEL, 100.0, rng, water_table_m=2.0)
+        lens = line.at((line.x0 + line.x1) / 2)
+        assert lens.vs[:-1] != line.at(0.0).vs[:-1]  # the lens is there
+        assert all(lens.vp[i] >= WATER_VP for i in below_the_table(lens, 2.0))
+
+
+def test_a_gradual_change_is_saturated_blend_by_blend() -> None:
+    line = draw_line_ground(
+        Family.STEPS, Lateral.GRADUAL, 80.0, np.random.default_rng(3), water_table_m=2.5
+    )
+    for x in np.linspace(line.x0, line.x1, 11).tolist():
+        ground = line.at(x)
+        assert all(ground.vp[i] >= WATER_VP for i in below_the_table(ground, 2.5))
+        assert sum(ground.thickness[:-1]) >= 2.5 or ground.thickness[-1] > 0  # a valid ground
+
+
+@pytest.mark.parametrize("lateral", list(Lateral))
+def test_the_fundamental_mode_is_checked_on_the_saturated_grounds(
+    lateral: Lateral, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked: list[Ground] = []
+    real = grounds._has_m0  # pyright: ignore[reportPrivateUsage]
+
+    def spy(ground: Ground) -> bool:
+        checked.append(ground)
+        return real(ground)
+
+    monkeypatch.setattr(grounds, "_has_m0", spy)
+    length = 40.0
+    draw_line_ground(Family.GRADIENT, lateral, length, np.random.default_rng(2), water_table_m=1.0)
+    metres = int(length) + 1  # the last check of the line kept: every metre, and its end
+    assert len(checked) >= metres
+    assert all(
+        ground.vp[i] >= WATER_VP
+        for ground in checked[-metres:]
+        for i in below_the_table(ground, 1.0)
+    )
+
+
+def test_a_dry_line_is_what_a_line_without_a_table_always_was() -> None:
+    dry = draw_line_ground(Family.INVERSION, Lateral.FAULT, 60.0, np.random.default_rng(4))
+    assert dry.water_table_m is None and dry.at(0.0) == dry.left and dry.at(60.0) == dry.right
+    wet = dataclasses.replace(dry, water_table_m=2.0)
+    assert wet != dry and wet.at(0.0) == water_table(dry.left, 2.0)
+    assert hash(wet) == hash(dataclasses.replace(wet))
+
+
+def test_a_water_table_above_the_surface_is_refused_for_a_line() -> None:
+    with pytest.raises(ValueError, match="depth"):
+        LineGround(Lateral.NONE, SOIL, SOIL, 0.0, 0.0, water_table_m=-1.0)
+    with pytest.raises(ValueError, match="depth"):
+        LineGround(Lateral.NONE, SOIL, SOIL, 0.0, 0.0, water_table_m=math.nan)
+    rng = np.random.default_rng(0)
+    state = rng.bit_generator.state
+    with pytest.raises(ValueError, match="depth"):
+        draw_line_ground(Family.STEPS, Lateral.NONE, 30.0, rng, water_table_m=-0.5)
+    assert rng.bit_generator.state == state  # refused before any draw

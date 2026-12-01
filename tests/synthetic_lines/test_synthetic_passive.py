@@ -247,6 +247,30 @@ def test_a_path_s_slowness_is_path_slowness_s_mean_of_1_over_c() -> None:
             assert np.all(np.abs(got - expected) <= 1e-9 + change / max(abs(xb - xa), 1.0))
 
 
+def test_the_grounds_a_path_crosses_hold_the_water_table() -> None:
+    # A line's two dry grounds are what its change is between: no path crosses them once the
+    # table is under the line, only what `at` gives.
+    stiffer = dataclasses.replace(SOIL, vs=(170.0, 280.0, 650.0))
+    line = LineGround(Lateral.FAULT, SOIL, stiffer, 23.0, 23.0, water_table_m=2.0)
+    crossed = passive._grounds(line, RECEIVERS)  # pyright: ignore[reportPrivateUsage]
+    assert line.left not in crossed and line.right not in crossed
+    assert line.at(-1.0) in crossed and line.at(100.0) in crossed
+    assert all(ground.vp[1] >= 1500.0 for ground in crossed)  # under the table at 2 m
+
+
+def test_a_line_under_a_water_table_carries_its_waves_through_the_saturated_grounds() -> None:
+    dry = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.0, 23.0)
+    wet = dataclasses.replace(dry, water_table_m=1.0)
+    records = [
+        synthesize_passive(
+            line, RECEIVERS, SAMPLING_HZ, 4.0, EVERY_DIRECTION, np.random.default_rng(5), q=Q
+        )
+        for line in (dry, wet)
+    ]
+    assert np.isfinite(records[1]).all() and records[1].std() > 0
+    assert not np.allclose(records[0], records[1])  # the saturated M0 is not the dry one
+
+
 def test_a_path_through_a_ground_lacking_a_mode_lacks_it() -> None:
     # SOIL has no M1 below 12.5 Hz, DEEP_SOIL has from 9 Hz: a path crossing SOIL lacks it there.
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 30.0, 30.0)

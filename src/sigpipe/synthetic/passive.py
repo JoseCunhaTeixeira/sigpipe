@@ -100,7 +100,10 @@ class NoiseField:
     `azimuth_spread_deg` (360: from every direction; 30: from one side) around `azimuth_deg`
     (the main direction, in degrees counterclockwise from the line's direction: 0 beyond its
     end, 180 beyond its start), each emitting noise of its own spectrum in `band` (Hz, within
-    GRID's range, where the modes are known)."""
+    GRID's range, where the modes are known). A straight line of receivers measures a wave
+    arriving at θ from its axis at c / cos θ, so the correlations show M0 itself only where the
+    field covers the axis (a spread of 180° or more, or a main direction within half the spread
+    of 0° or 180°): noise from beside the line shows its apparent velocity."""
 
     sources: int
     distance_m: tuple[float, float]
@@ -299,11 +302,13 @@ def _changing(line: LineGround, receiver_x: np.ndarray) -> tuple[float, float]:
 
 
 def _grounds(line: LineGround, receiver_x: np.ndarray) -> list[Ground]:
-    """Every ground a path along `line` can cross: its two ends', and the ground at every metre
-    of the span its receivers and its change cover, a metre past it each way."""
+    """Every ground a path along `line` can cross: the ground at every metre of the span its
+    receivers and its change cover, a metre past it each way (its two ends', and a channel's
+    lens, which is at least a metre wide). They come from `at`, which holds the water table: the
+    line's `left` and `right` are the dry grounds its change is between."""
     lo, hi = _changing(line, receiver_x)
     metres = np.arange(math.floor(lo) - 1.0, math.ceil(hi) + 2.0)
-    return [line.left, line.right, *(line.at(x) for x in metres.tolist())]
+    return [line.at(x) for x in metres.tolist()]
 
 
 def _check_m0(grounds: list[Ground], fs: np.ndarray) -> None:

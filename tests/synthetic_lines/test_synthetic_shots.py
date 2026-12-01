@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
-from sigpipe.synthetic import shots
+from sigpipe.synthetic import modes, shots
 from sigpipe.synthetic.grounds import Ground, Lateral, LineGround
 from sigpipe.synthetic.modes import GRID, phase_velocities
 from sigpipe.synthetic.shots import (
@@ -321,7 +321,12 @@ def test_body_waves_need_a_fundamental_mode_to_be_relative_to(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def no_mode(
-        _line: LineGround, _xa: float, _xb: float, _mode: int, fs: np.ndarray
+        _line: LineGround,
+        _xa: float,
+        _xb: float,
+        _mode: int,
+        fs: np.ndarray,
+        _step_m: float = 1.0,
     ) -> np.ndarray:
         return np.full(fs.shape, np.nan)
 
@@ -370,6 +375,92 @@ def test_waves_arriving_after_the_record_do_not_wrap_round_to_its_start() -> Non
     # The body waves too: they follow M0's peak over the whole of its waves, not over the record.
     np.testing.assert_allclose(short_truth.body, long_truth.body[:, :400], rtol=1e-4)
     assert np.abs(short).max() > 0 and np.abs(long_truth.surface[:, :400]).max() < 0.05 * scale
+
+
+def test_a_reach_under_the_shot_s_own_changes_nothing_and_a_longer_one_only_pads_more() -> None:
+    what = content(THREE_MODES, direct_p=0.3, head_waves=0.2, air_wave=0.2)
+    own, own_truth = shot(what)
+    under, _ = synthesize_shot(
+        LINE, SOURCE_X, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, reach_m=1.0
+    )
+    assert np.array_equal(under, own)  # the farthest receiver's distance is its own reach
+
+    longer, longer_truth = synthesize_shot(
+        LINE, SOURCE_X, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, reach_m=400.0
+    )
+    # The same shot: more padding only moves what wraps round from the end of a shorter one.
+    assert not np.array_equal(longer, own)
+    np.testing.assert_allclose(longer, own, atol=3e-3 * np.abs(own).max())
+    assert all(
+        np.array_equal(longer_truth.arrivals[k], own_truth.arrivals[k], equal_nan=True)
+        for k in own_truth.arrivals
+    )
+
+
+def test_shots_padded_for_the_same_reach_share_the_curves_of_their_modes() -> None:
+    soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
+    gradual = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)  # a ground at every metre
+    what = content(THREE_MODES)
+
+    def curves_computed(source_x: float, reach_m: float | None) -> int:
+        synthesize_shot(
+            gradual, source_x, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, reach_m=reach_m
+        )
+        return modes._curve.cache_info().misses  # pyright: ignore[reportPrivateUsage]
+
+    # The receivers and the shots on whole metres: every shot's paths cross the same grounds.
+    modes._curve.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    first = curves_computed(-3.0, 120.0)
+    assert first > 100  # the grounds between the two ends, for each mode
+    assert curves_computed(61.0, 120.0) == first  # the same frequencies: its curves are known
+    assert curves_computed(-9.0, 120.0) == first
+    assert curves_computed(61.0, None) > first  # padded by its own geometry: other frequencies
+
+
+def test_the_grounds_along_each_path_are_sampled_at_the_step_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = shots.path_slowness
+    steps: list[float] = []
+
+    def spy(
+        line: LineGround, xa: float, xb: float, mode: int, fs: np.ndarray, step_m: float = 1.0
+    ) -> np.ndarray:
+        steps.append(step_m)
+        return real(line, xa, xb, mode, fs, step_m)
+
+    monkeypatch.setattr(shots, "path_slowness", spy)
+    what = content(THREE_MODES)
+    default, _ = shot(what)
+    assert steps and set(steps) == {1.0}  # a metre, as path_slowness's own default
+
+    steps.clear()
+    half_metre, _ = synthesize_shot(
+        LINE, SOURCE_X, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, step_m=0.5
+    )
+    assert steps and set(steps) == {0.5}
+    # A uniform ground is the same ground at any step, to the rounding of a mean.
+    np.testing.assert_allclose(half_metre, default, atol=1e-9 * np.abs(default).max())
+
+
+def test_paths_sampled_on_the_lattice_of_a_line_cross_as_few_grounds_as_it_has_points() -> None:
+    soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
+    gradual = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)  # a ground at every point
+    what = content(M0_ONLY)
+
+    def curves_computed(source_x: float, step_m: float) -> int:
+        modes._curve.cache_clear()  # pyright: ignore[reportPrivateUsage]
+        synthesize_shot(
+            gradual, source_x, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, step_m=step_m
+        )
+        return modes._curve.cache_info().misses  # pyright: ignore[reportPrivateUsage]
+
+    # Receivers 2 m apart and a shot 3 m past the end: a step of 1 m, or of 0.5, divides every
+    # path, so every ground is one of the line's lattice (35 of a metre's between 5 and 40 m).
+    assert curves_computed(-3.0, 1.0) <= 35 + 2
+    assert curves_computed(-3.0, 0.5) <= 70 + 2
+    # A shot off the lattice: every receiver's path steps from it at its own pitch.
+    assert curves_computed(-3.3, 1.0) > 10 * 37
 
 
 def test_a_mode_excited_over_a_band_holds_its_energy_there() -> None:
@@ -444,6 +535,10 @@ def test_shot_content_refuses_what_has_no_meaning(changes: dict[str, object]) ->
         pytest.param({"receiver_x": np.zeros(3)}, "apart", id="receivers in one place"),
         pytest.param({"source_x": float("nan")}, "source_x", id="no source position"),
         pytest.param({"sampling_hz": 0.0}, "sampling_hz", id="no sampling"),
+        pytest.param({"step_m": 0.0}, "step_m", id="no step"),
+        pytest.param({"step_m": float("nan")}, "step_m", id="a step that is no number"),
+        pytest.param({"reach_m": -1.0}, "reach_m", id="a negative reach"),
+        pytest.param({"reach_m": float("nan")}, "reach_m", id="no reach"),
         pytest.param(
             {"wavelet": Wavelet(3.0, 25.0), "content": content(air_wave=0.5)},
             "air wave",
