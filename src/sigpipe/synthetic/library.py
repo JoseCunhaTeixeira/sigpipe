@@ -15,14 +15,15 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   300 s, in tens, for a passive line.
 - Shots (not on a passive line): 0, 1, 3, 5 or 11 interior shots, evenly spread at receivers
   (`shots_every`, besides the two end shots); a wavelet of fmin 2 to 10 Hz and fmax 40 to 120 Hz;
-  M0 at strength 1 over its band; M1 and M2, each absent on one line in four and else 0 to 1.2
-  times M0's over a high band of the wavelet's (M1 from 15 to 50 % of fmax up to 60 to 100 %, M2
-  from 30 to 60 % up to 70 to 100 %; no mode above M2, the most the modes' cache holds for the
-  longest line); direct P 0.05 to 0.8; head waves 0 to 0.6, reflections 0 to 0.2 and the air wave
-  0 to 0.5, each absent on one line in four; Q at its default of 30; a trigger error on one line
-  in three, half of them constant (1 to 20 ms) and half varying (the least 1 to 10 ms, the most 5
-  ms or more above it, up to 20 ms). A passive line has M0 over a nominal wavelet and none of the
-  rest.
+  M0 at strength 1 over all of GRID (1 to 120 Hz), so that the wavelet alone shapes its spectrum
+  (over the wavelet's band its edges would apply twice); M1 and M2, each absent on one line in
+  four and else 0 to 1.2 times M0's over a high band of the wavelet's (M1 from 15 to 50 % of fmax
+  up to 60 to 100 %, M2 from 30 to 60 % up to 70 to 100 %; no mode above M2, the most the modes'
+  cache holds for the longest line); direct P 0.05 to 0.8; head waves 0 to 0.6, reflections 0 to
+  0.2 and the air wave 0 to 0.5, each absent on one line in four; Q at its default of 30; a
+  trigger error on one line in three, half of them constant (1 to 20 ms) and half varying (the
+  least 1 to 10 ms, the most 5 ms or more above it, up to 20 ms). A passive line has M0 and a
+  nominal wavelet, and none of the rest.
 - Noise: SNR 10, 20 or 40 dB; 0 to 3 bursts and 0 to 3 spikes; traffic on one line in four, 0.5
   to 3 levels; 0 to 3 bad traces, each of a random kind at a receiver of its own.
 - A water table on one line in four, 1 to 10 m down.
@@ -35,7 +36,9 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
 
 Cost: a line takes from a fraction of a second to about half a minute to make (the heaviest, 29 s,
 on one core with three other lines making), most of them a few seconds. `_estimated_s` models it,
-to keep every line about a minute or less and to pick `smoke`'s."""
+to keep every line about a minute or less and to pick `smoke`'s: the lightest that cover every
+family, lateral kind and mode among the lines at least 40 m long (an array of 11.5 m, the
+shortest, resolves no ridge below about 20 Hz)."""
 
 import math
 from itertools import product
@@ -44,6 +47,7 @@ import numpy as np
 
 from sigpipe.synthetic.grounds import Family, Lateral
 from sigpipe.synthetic.lines import BAD_KINDS, LineSpec, Mode
+from sigpipe.synthetic.modes import GRID
 from sigpipe.synthetic.passive import NoiseField
 from sigpipe.synthetic.shots import ShotContent, Wavelet
 
@@ -55,6 +59,9 @@ _MODES: tuple[tuple[Mode, int], ...] = (
     ("passive", 40),
 )
 _SMOKE = 12
+# smoke() takes its lines from those at least this long (m): an array of 11.5 m, the shortest of
+# the library, resolves no ridge below about 20 Hz, so it could not show the physics.
+_SMOKE_MIN_SPAN_M = 40.0
 
 # Geometry.
 _RECEIVERS = (24, 48, 72, 96)
@@ -109,7 +116,10 @@ _NEAREST_MIN_M = 100.0
 _FARTHEST = (2.0, 4.0)
 _LOW_HZ = (1.0, 5.0)
 _HIGH_HZ = (20.0, 60.0)
-# What a passive line holds of the shots' content: M0 over this wavelet.
+# M0's excitation: strength 1 over every frequency of GRID, so the wavelet alone shapes its spectrum
+# (a band as wide as the wavelet's would make its edges apply twice).
+_M0: tuple[int, float, float, float] = (0, 1.0, float(GRID[0]), float(GRID[-1]))
+# A passive line holds M0 and a nominal wavelet that no shot uses (a LineSpec has one).
 _PASSIVE_WAVELET = Wavelet(5.0, 80.0)
 
 # What a line costs to make, in seconds (about): a fit to the times `make_line` took on the
@@ -146,10 +156,13 @@ def library() -> tuple[LineSpec, ...]:
 
 def smoke() -> tuple[LineSpec, ...]:
     """12 specs of `library()`, in its order: the lightest to make (by `_estimated_s`) that
-    together cover every family, lateral kind and mode. From the lightest on, each spec that adds
-    one not yet covered is taken (at most 12 do); the lightest of the rest fill up the 12."""
+    together cover every family, lateral kind and mode, among the lines at least _SMOKE_MIN_SPAN_M
+    (40 m) long: an array of 11.5 m, the shortest, resolves no ridge below about 20 Hz. From the
+    lightest on, each spec that adds one not yet covered is taken (at most 12 do); the lightest of
+    the rest fill up the 12."""
     specs = library()
-    lightest = sorted(specs, key=_estimated_s)
+    long_enough = [s for s in specs if (s.receivers - 1) * s.spacing_m >= _SMOKE_MIN_SPAN_M]
+    lightest = sorted(long_enough, key=_estimated_s)
     covered: set[tuple[str, str]] = set()
     chosen: list[LineSpec] = []
     for spec in lightest:
@@ -188,7 +201,7 @@ def _draw(mode: Mode, family: Family, lateral: Lateral, rng: np.random.Generator
     if passive:
         duration = _uniform(rng, _PASSIVE_S, -1)
         shots_every, wavelet, trigger = None, _PASSIVE_WAVELET, (0.0, 0.0)
-        content = ShotContent(((0, 1.0, wavelet.fmin, wavelet.fmax),), 0.0, 0.0, 0.0, 0.0)
+        content = ShotContent((_M0,), 0.0, 0.0, 0.0, 0.0)
     else:
         crossing = math.ceil(span / _SLOWEST_MPS * 10) / 10
         duration = min(_SHOT_S[1], max(_uniform(rng, _SHOT_S, 1), crossing))
@@ -229,10 +242,10 @@ def _draw(mode: Mode, family: Family, lateral: Lateral, rng: np.random.Generator
 
 
 def _content(rng: np.random.Generator, wavelet: Wavelet) -> ShotContent:
-    """M0 over the wavelet's band, M1 and M2 over high bands of it, and the body waves and the air
-    wave. M1's and M2's strengths and bands are drawn for every line, absent or not (a strength of
-    0 leaves the mode out)."""
-    excitation = [(0, 1.0, wavelet.fmin, wavelet.fmax)]
+    """M0 over all of GRID, M1 and M2 over high bands of the wavelet's, and the body waves and the
+    air wave. M1's and M2's strengths and bands are drawn for every line, absent or not (a
+    strength of 0 leaves the mode out); M0's is not drawn."""
+    excitation = [_M0]
     for mode, (low, high) in enumerate(_HIGHER_BANDS, start=1):
         strength = _sometimes(rng, (0.0, _HIGHER_MAX))
         band = (

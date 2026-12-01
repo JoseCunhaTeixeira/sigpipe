@@ -3,7 +3,7 @@ plan gives and in the ones the module chooses where the plan is silent, and the 
 it."""
 
 import dataclasses
-import statistics
+import hashlib
 from collections import Counter
 from enum import Enum
 from itertools import product
@@ -88,6 +88,25 @@ def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
     assert all(plain(spec) for spec in SPECS)
 
 
+# The fingerprint.
+
+# The sha256 of the specs' repr (every field of the 260, the enums by name): the library is a fixed
+# set its scores are tracked on, so a change to its draws, from this module or from numpy's
+# generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY.
+FINGERPRINT = "2175dbe7f5cb3e642dd1a730e4fbed96ba829d9f86aeb6f52debaeccb56a4fd2"
+PINNED_NUMPY = "2.4.6"
+
+
+def test_the_library_is_the_set_that_was_pinned() -> None:
+    digest = hashlib.sha256(repr(SPECS).encode()).hexdigest()
+    assert digest == FINGERPRINT, (
+        f"The library's specs are not the pinned set (they hash to {digest}; numpy "
+        f"{np.__version__} now, {PINNED_NUMPY} when pinned). A change to a range or to the order of "
+        "the draws is deliberate: pin the new digest; one from a numpy upgrade means its generator's "
+        "draws changed, and the set the scores are tracked on with them."
+    )
+
+
 # The geometry.
 
 
@@ -132,10 +151,10 @@ def test_the_content_is_drawn_in_the_plans_ranges() -> None:
         assert 0.1 < values.count(0.0) / len(values) < 0.4 and max(values) > 0
 
 
-def test_m0_is_excited_over_the_wavelet_and_m1_and_m2_over_high_bands_of_it() -> None:
+def test_m0_is_excited_over_all_of_grid_and_m1_and_m2_over_high_bands_of_the_wavelet() -> None:
     for s in SHOT_LINES:
         m0, *higher = s.content.excitation
-        assert m0 == (0, 1.0, s.wavelet.fmin, s.wavelet.fmax)
+        assert m0 == (0, 1.0, float(GRID[0]), float(GRID[-1]))  # the wavelet alone shapes it
         modes = [mode for mode, *_ in higher]
         # No mode above M2: the modes' cache holds no more curves of the longest line.
         assert modes == sorted(set(modes)) and set(modes) <= {1, 2}
@@ -167,7 +186,7 @@ def test_the_wavelet_and_the_record_fit_each_other() -> None:
 
 def test_a_passive_line_holds_a_fundamental_mode_only_and_no_shot() -> None:
     for s in PASSIVE:
-        assert s.content.excitation == ((0, 1.0, s.wavelet.fmin, s.wavelet.fmax),)
+        assert s.content.excitation == ((0, 1.0, float(GRID[0]), float(GRID[-1])),)
         assert (s.content.direct_p, s.content.head_waves) == (0.0, 0.0)
         assert (s.content.reflections, s.content.air_wave) == (0.0, 0.0)
         assert s.trigger_error_s == (0.0, 0.0)
@@ -258,10 +277,15 @@ def test_the_smoke_set_covers_every_family_lateral_kind_and_mode_and_is_always_t
     assert {s.mode for s in chosen} == set(MODES)
 
 
+def test_the_smoke_lines_are_at_least_40_m_long() -> None:
+    # An array of 11.5 m (the shortest) resolves no ridge below about 20 Hz.
+    assert all(length_m(s) >= 40.0 for s in smoke())
+    assert any(length_m(s) < 40.0 for s in SPECS)
+
+
 def test_the_smoke_lines_are_light_and_come_in_the_librarys_order() -> None:
     chosen = smoke()
-    middle = statistics.median(estimated_s(s) for s in SPECS)
-    assert all(estimated_s(s) < middle for s in chosen)
+    assert all(estimated_s(s) < 3.0 for s in chosen)  # each makes in a few seconds
     assert [s for s in SPECS if s in chosen] == list(chosen)
 
 
