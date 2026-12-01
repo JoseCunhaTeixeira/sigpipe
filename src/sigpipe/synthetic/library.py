@@ -25,7 +25,10 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   least 1 to 10 ms, the most 5 ms or more above it, up to 20 ms). A passive line has M0 and a
   nominal wavelet, and none of the rest.
 - Noise: SNR 10, 20 or 40 dB; 0 to 3 bursts and 0 to 3 spikes; traffic on one line in four, 0.5
-  to 3 levels; 0 to 3 bad traces, each of a random kind at a receiver of its own.
+  to 3 levels; 0 to 3 bad traces, each of a random kind at a receiver of its own; white noise on
+  two lines in three and, on one in three, noise limited to a band like machinery's or wind's (a
+  low edge of 1 to 20 Hz, 5 to 40 Hz wide). The bands are drawn last of all, after the 260 specs,
+  so that adding them moved no other value of a set whose draws had been timed.
 - A water table on one line in four, 1 to 10 m down.
 - A passive line's field: 50 to 400 sources spread over 30° to 360°, around a direction that
   covers the line's axis (a spread under 180° is centred within 0.4 of its spread of 0° or 180°,
@@ -41,6 +44,7 @@ family, lateral kind and mode among the lines at least 40 m long (an array of 11
 shortest, resolves no ridge below about 20 Hz)."""
 
 import math
+from dataclasses import replace
 from itertools import product
 
 import numpy as np
@@ -97,13 +101,17 @@ _VARYING_FIRST_S = (0.001, 0.010)
 _VARYING_MORE_S = 0.005
 
 # Noise: the SNRs (dB), the most bursts, spikes and bad traces, the share of the lines with
-# traffic and its strength (levels), the share with a water table and its depth (m).
+# traffic and its strength (levels), the share with a water table and its depth (m), the share
+# with band-limited noise, its low edge (Hz) and its width (Hz).
 _SNR_DB = (10.0, 20.0, 40.0)
 _MOST = 3
 _MOVING = 0.25
 _TRAFFIC = (0.5, 3.0)
 _WATER = 0.25
 _WATER_M = (1.0, 10.0)
+_BANDED = 1 / 3
+_BAND_LOW_HZ = (1.0, 20.0)
+_BAND_WIDTH_HZ = (5.0, 40.0)
 
 # A passive line's field: the sources, the spread (degrees), the share of it (0.4) that its
 # direction may lie off the axis, where its nearest source lies (times the line's length, and at
@@ -151,7 +159,7 @@ def library() -> tuple[LineSpec, ...]:
         for _ in range(count):
             family, lateral = cases[len(specs) % len(cases)]
             specs.append(_draw(mode, family, lateral, rng))
-    return tuple(specs)
+    return tuple(replace(spec, noise_band_hz=_noise_band(rng)) for spec in specs)
 
 
 def smoke() -> tuple[LineSpec, ...]:
@@ -239,6 +247,15 @@ def _draw(mode: Mode, family: Family, lateral: Lateral, rng: np.random.Generator
         field=field,
         seed=int(rng.integers(2**31)),
     )
+
+
+def _noise_band(rng: np.random.Generator) -> tuple[float, float] | None:
+    """None (white noise), or on _BANDED of the lines the band (Hz) of noise like machinery's or
+    wind's."""
+    if rng.random() >= _BANDED:
+        return None
+    low = _uniform(rng, _BAND_LOW_HZ, 1)
+    return (low, round(low + _uniform(rng, _BAND_WIDTH_HZ, 1), 1))
 
 
 def _content(rng: np.random.Generator, wavelet: Wavelet) -> ShotContent:

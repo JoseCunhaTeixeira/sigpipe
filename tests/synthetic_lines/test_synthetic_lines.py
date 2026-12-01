@@ -485,6 +485,61 @@ def test_white_noise_has_no_band() -> None:
         assert 0.7 < above / inside < 1.4  # flat to the Nyquist frequency (250 Hz)
 
 
+def test_banded_noise_holds_its_power_inside_the_band_at_the_spec_s_snr() -> None:
+    band = (20.0, 60.0)
+    line = built(spec(noise_snr_db=10.0, noise_band_hz=band))
+    for name, xt in line.records.items():
+        noise = xt - clean(line, name)
+        assert rms(noise) == pytest.approx(level(line, name) * 10 ** (-10.0 / 20), rel=1e-9)
+        power = np.abs(np.fft.rfft(noise, axis=1)) ** 2
+        f = np.fft.rfftfreq(xt.shape[1], 1 / SAMPLING_HZ)
+        assert power[:, (f < band[0]) | (f > band[1])].sum() < 1e-9 * power.sum()  # none outside
+        lower = power[:, (f >= 20.0) & (f < 40.0)].mean()
+        upper = power[:, (f >= 40.0) & (f <= 60.0)].mean()
+        assert 0.7 < upper / lower < 1.4  # flat inside it
+
+
+@pytest.mark.parametrize("band", [None, (10.0, 40.0)])
+def test_the_spec_s_noise_band_reaches_add_white_with_the_sampling_rate(
+    monkeypatch: pytest.MonkeyPatch, band: tuple[float, float] | None
+) -> None:
+    calls: list[tuple[tuple[float, float] | None, float | None]] = []
+    real = lines.add_white
+
+    def spy(
+        xt: np.ndarray,
+        snr_db: float,
+        rng: np.random.Generator,
+        band: tuple[float, float] | None = None,
+        *,
+        level: float | None = None,
+        sampling_hz: float | None = None,
+    ) -> np.ndarray:
+        calls.append((band, sampling_hz))
+        return real(xt, snr_db, rng, band, level=level, sampling_hz=sampling_hz)
+
+    monkeypatch.setattr(lines, "add_white", spy)
+    for what in (
+        spec(SMALL, noise_band_hz=band),
+        spec(PASSIVE, duration_s=10.0, noise_band_hz=band),
+    ):
+        calls.clear()
+        line = make_line(what)
+        assert calls == [(band, SAMPLING_HZ)] * len(line.records)  # each record's, shots and field
+
+
+def test_a_banded_line_is_the_same_bits_from_its_seed_and_draws_the_rest_as_a_white_one_does() -> (
+    None
+):
+    quiet = spec(QUIET_SMALL, bursts=1, spikes=2, noise_band_hz=(5.0, 40.0))
+    a, b = make_line(quiet), make_line(quiet)
+    assert all(np.array_equal(a.records[k], b.records[k]) for k in a.records)
+    white = make_line(spec(quiet, noise_band_hz=None))
+    for name, xt in a.records.items():  # the same bursts and spikes: only the 200 dB noise differs
+        np.testing.assert_allclose(xt, white.records[name], atol=1e-8 * level(a, name))
+        assert not np.array_equal(xt, white.records[name])
+
+
 def test_every_record_gets_its_own_noise() -> None:
     line = built(spec(noise_snr_db=10.0))
     a, b = (xt - clean(line, name) for name, xt in line.records.items())
@@ -791,6 +846,14 @@ def test_a_saturated_line_has_m0_on_the_whole_grid_everywhere(lateral: Lateral) 
         pytest.param({"duration_s": 0.0}, "duration_s", id="no duration"),
         pytest.param({"shots_every": 0}, "shots_every", id="shots every 0"),
         pytest.param({"noise_snr_db": math.inf}, "noise_snr_db", id="infinite SNR"),
+        pytest.param({"noise_band_hz": (math.nan, 40.0)}, "noise_band_hz", id="a NaN band edge"),
+        pytest.param({"noise_band_hz": (10.0, math.inf)}, "noise_band_hz", id="an infinite edge"),
+        pytest.param({"noise_band_hz": (0.0, 40.0)}, "noise_band_hz", id="a band from 0 Hz"),
+        pytest.param({"noise_band_hz": (-5.0, 40.0)}, "noise_band_hz", id="a negative edge"),
+        pytest.param({"noise_band_hz": (40.0, 10.0)}, "noise_band_hz", id="a reversed band"),
+        pytest.param({"noise_band_hz": (10.0, 10.0)}, "noise_band_hz", id="an empty band"),
+        pytest.param({"noise_band_hz": (10.0, 250.0)}, "noise_band_hz", id="up to the Nyquist"),
+        pytest.param({"noise_band_hz": (10.0, 300.0)}, "noise_band_hz", id="over the Nyquist"),
         pytest.param({"bursts": -1}, "bursts", id="negative bursts"),
         pytest.param({"spikes": -1}, "spikes", id="negative spikes"),
         pytest.param({"moving_source": -1.0}, "moving_source", id="negative traffic"),
@@ -808,6 +871,12 @@ def test_a_saturated_line_has_m0_on_the_whole_grid_everywhere(lateral: Lateral) 
 def test_a_spec_refuses_what_makes_no_line(changes: dict[str, Any], said: str) -> None:
     with pytest.raises(ValueError, match=said):
         spec(**changes)
+
+
+def test_a_spec_has_white_noise_or_a_band_under_the_nyquist_frequency() -> None:
+    assert BASE.noise_band_hz is None  # white, flat to the Nyquist frequency (250 Hz)
+    assert spec(noise_band_hz=(10.0, 249.9)).noise_band_hz == (10.0, 249.9)
+    assert spec(noise_band_hz=(10.0, 40.0)) != BASE
 
 
 def test_a_passive_spec_is_valid_with_its_field_only() -> None:

@@ -93,7 +93,7 @@ def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
 # The sha256 of the specs' repr (every field of the 260, the enums by name): the library is a fixed
 # set its scores are tracked on, so a change to its draws, from this module or from numpy's
 # generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY.
-FINGERPRINT = "2175dbe7f5cb3e642dd1a730e4fbed96ba829d9f86aeb6f52debaeccb56a4fd2"
+FINGERPRINT = "16f8fbb52e005cdac0765c27f9f8aaa16405051dfa978da9c4ebfb100cd580d3"
 PINNED_NUMPY = "2.4.6"
 
 
@@ -212,6 +212,18 @@ def test_traffic_a_water_table_and_trigger_errors_come_on_a_line_in_four_four_an
     assert 0.15 < sum(s.moving_source > 0 for s in SPECS) / len(SPECS) < 0.35
     assert 0.15 < sum(s.water_table_m is not None for s in SPECS) / len(SPECS) < 0.35
     assert 0.25 < sum(s.trigger_error_s != (0, 0) for s in SHOT_LINES) / len(SHOT_LINES) < 0.42
+
+
+def test_noise_is_white_on_about_two_lines_in_three_and_band_limited_on_the_rest() -> None:
+    banded = [s for s in SPECS if s.noise_band_hz is not None]
+    assert 0.25 < len(banded) / len(SPECS) < 0.42
+    for mode in MODES:  # both kinds in every mode
+        noises = [s.noise_band_hz for s in SPECS if s.mode == mode]
+        assert None in noises and any(band is not None for band in noises)
+    for s in banded:
+        assert s.noise_band_hz is not None
+        low, high = s.noise_band_hz  # machinery, wind: a low edge of 1 to 20 Hz, 5 to 40 Hz wide
+        assert 1 <= low <= 20 and 5 - 1e-9 <= high - low <= 40 + 1e-9 and high < s.sampling_hz / 2
 
 
 def test_a_water_table_lies_1_to_10_m_down() -> None:

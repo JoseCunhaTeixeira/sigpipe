@@ -29,9 +29,11 @@ What a record holds:
 1. Its signal: a shot's traces (surface and body waves), or the noise field's (RMS 1). The level
    all noise is relative to is the signal's: for a shot, the median trace's RMS of its surface
    waves within their window; for a passive record, 1.
-2. What is added, independently in each record: traffic, white noise at `noise_snr_db` under the
-   level (flat to the Nyquist frequency: instrument noise), `bursts` bursts (3 levels, 32
-   samples) and `spikes` spikes (10 levels, one sample), each on 2 to 5 neighbouring traces.
+2. What is added, independently in each record: traffic, noise at `noise_snr_db` under the level,
+   `bursts` bursts (3 levels, 32 samples) and `spikes` spikes (10 levels, one sample), each on 2
+   to 5 neighbouring traces. The noise is white, flat to the Nyquist frequency (instrument
+   noise), or, with `noise_band_hz`, flat inside that band and none outside it (machinery, wind),
+   at the same power: the SNR is the one of the noise added, either way.
 3. The bad traces: the same receivers with the same defect in every record, their parameters
    drawn once: ringing (a sine of 10 to 60 Hz, under 0.9 of the Nyquist frequency, of 0.3 to 1
    times the trace's peak), reversed polarity, clipping (at 0.1 to 0.5 of the trace's peak) and
@@ -128,6 +130,8 @@ class LineSpec:
     - content, wavelet: what each shot holds and its source wavelet; content.q is the quality
       factor of passive records and of the truth's M0 as well.
     - noise_snr_db, bursts, spikes, moving_source: the noise of each record (see the module).
+    - noise_band_hz: None for white noise, or (low, high) Hz for noise limited to that band (the
+      last field, with a default: a spec made without it has white noise).
     - bad_traces: (kind, receiver) of each bad trace; kinds are BAD_KINDS.
     - trigger_error_s: (least, most) of the range a shot's time is drawn in (0, 0: none; the two
       equal: a constant error).
@@ -138,7 +142,8 @@ class LineSpec:
     another; a count (receivers, shots_every, bursts, spikes, seed) that is not a whole number in
     range; a spacing, sampling rate or duration that is not finite and positive, or a line under
     MIN_LINE_M; a bad trace of an unknown kind or at a receiver the line lacks; a trigger range
-    that is not 0 <= least <= most < duration_s; a water table above the surface."""
+    that is not 0 <= least <= most < duration_s; a water table above the surface; a noise band
+    that is not finite with 0 < low < high under the Nyquist frequency."""
 
     mode: Mode
     family: Family
@@ -159,6 +164,7 @@ class LineSpec:
     trigger_error_s: tuple[float, float]
     field: NoiseField | None
     seed: int
+    noise_band_hz: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         _need(self.mode in _MODES, f"mode must be one of {', '.join(_MODES)}", self.mode)
@@ -186,6 +192,16 @@ class LineSpec:
         if self.shots_every is not None:
             _count("shots_every", self.shots_every, 1)
         _need(math.isfinite(self.noise_snr_db), "noise_snr_db must be finite", self.noise_snr_db)
+        if self.noise_band_hz is not None:
+            low, high = self.noise_band_hz
+            _need(
+                math.isfinite(low)
+                and math.isfinite(high)
+                and 0 < low < high < self.sampling_hz / 2,
+                "noise_band_hz must be None or (low, high) Hz, finite, with 0 < low < high under "
+                "the Nyquist frequency",
+                self.noise_band_hz,
+            )
         _count("bursts", self.bursts, 0)
         _count("spikes", self.spikes, 0)
         _need(
@@ -332,7 +348,7 @@ class _Defect:
 def make_line(spec: LineSpec) -> SyntheticLine:
     """The line `spec` describes (the module says how). ValueError where the physics refuses it
     (a wavelet over the Nyquist frequency, a field too far for its band, a vehicle no halving of
-    its speed lets pass)."""
+    its speed lets pass, a noise band holding no frequency of the records)."""
     rng = np.random.default_rng(spec.seed)
     receiver_x = np.arange(spec.receivers) * spec.spacing_m
     step_m = _path_step(spec.spacing_m)
@@ -515,7 +531,9 @@ def _disturbed(
     if with_traffic:
         first, traffic = _traffic(spec, ground, receiver_x, rng)
         xt[:, first : first + traffic.shape[1]] += spec.moving_source * level * traffic
-    xt = add_white(xt, spec.noise_snr_db, rng, level=level)
+    xt = add_white(
+        xt, spec.noise_snr_db, rng, spec.noise_band_hz, level=level, sampling_hz=spec.sampling_hz
+    )
     if spec.bursts:
         xt = add_bursts(xt, spec.bursts, rng, level=level)
     if spec.spikes:
