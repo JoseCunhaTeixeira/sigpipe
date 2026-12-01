@@ -20,6 +20,7 @@ from sigpipe.synthetic.grounds import (
     draw_line_ground,
     water_table,
 )
+from sigpipe.synthetic.modes import GRID, phase_velocities
 
 # Interfaces at 2 and 6 m; the half-space's thickness (the last) is ignored.
 SOIL = Ground(
@@ -415,4 +416,62 @@ def test_a_water_table_above_the_surface_is_refused_for_a_line() -> None:
     state = rng.bit_generator.state
     with pytest.raises(ValueError, match="depth"):
         draw_line_ground(Family.STEPS, Lateral.NONE, 30.0, rng, water_table_m=-0.5)
+    assert rng.bit_generator.state == state  # refused before any draw
+
+
+def lattice(length_m: float, step_m: float) -> list[float]:
+    """The positions `step_m` apart from the start of a line `length_m` long, its end too."""
+    return [*np.arange(0.0, length_m, step_m).tolist(), length_m]
+
+
+def test_a_ground_lacking_m0_only_between_metres_is_found_on_a_finer_lattice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
+    first = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)
+    second = LineGround(Lateral.GRADUAL, SOIL, soft, 6.3, 41.3)  # no blend of it is the first's
+    lacking = first.at(7.5)  # a blend that no whole metre of the first line gives
+    assert all(first.at(float(m)) != lacking for m in range(51))
+    for step_m in (0.5, 0.75):  # the lattices that 7.5 m lies on
+        assert 7.5 in lattice(50.0, step_m)
+        assert all(second.at(x) != lacking for x in lattice(50.0, step_m))
+    monkeypatch.setattr(grounds, "_has_m0", lambda ground: ground != lacking)
+
+    def draw(**keywords: float) -> tuple[LineGround, int]:
+        drawn = [first, second]
+        monkeypatch.setattr(grounds, "_draw_line", lambda *_: drawn.pop(0))
+        line = draw_line_ground(
+            Family.STEPS, Lateral.GRADUAL, 50.0, np.random.default_rng(0), **keywords
+        )
+        return line, len(drawn)
+
+    assert draw() == (first, 1)  # whole metres by default: it is not looked at
+    assert draw(step_m=1.0) == (first, 1)
+    assert draw(step_m=0.5) == (second, 0)  # on the lattice, it is: the line is drawn again
+    assert draw(step_m=0.75) == (second, 0)
+
+
+@pytest.mark.parametrize("step_m", [0.5, 0.75, 1.0])
+@pytest.mark.parametrize("lateral", list(Lateral))
+def test_every_point_of_the_lattice_has_m0_on_grid_with_the_water_table_in_it(
+    lateral: Lateral, step_m: float
+) -> None:
+    length = (
+        46 * step_m + 0.3
+    )  # the line's end is off the lattice: it is a point of it all the same
+    points = lattice(length, step_m)
+    assert points == [*(k * step_m for k in range(47)), length]
+    rng = np.random.default_rng(14)
+    for family in (Family.GRADIENT, Family.THIN_LAYERS, Family.STIFF_CRUST):
+        line = draw_line_ground(family, lateral, length, rng, water_table_m=1.5, step_m=step_m)
+        for x in points:
+            assert np.isfinite(phase_velocities(line.at(x), 0, GRID)).all(), (family, x)
+
+
+@pytest.mark.parametrize("step_m", [0.0, -0.5, math.nan, math.inf])
+def test_a_lattice_step_must_be_positive_and_finite(step_m: float) -> None:
+    rng = np.random.default_rng(0)
+    state = rng.bit_generator.state
+    with pytest.raises(ValueError, match="step_m"):
+        draw_line_ground(Family.STEPS, Lateral.NONE, 30.0, rng, step_m=step_m)
     assert rng.bit_generator.state == state  # refused before any draw

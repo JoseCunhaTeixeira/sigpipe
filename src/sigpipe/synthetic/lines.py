@@ -19,9 +19,11 @@ Geometry (x in m along a straight line, z = 0):
   (_path_step: the spacing cut into the fewest equal steps of a metre or less), the truth's path
   averages too: every path is a whole number of steps, so the shots of a line cross the grounds
   of its lattice only, however gradually the ground changes (a shot off it costs minutes, as
-  shots.py says). The shots are padded alike (the line's `reach_m`), so that their frequencies
-  are the same and the modes' curves are computed once for the line; and they are all made before
-  anything is added to them, the traffic's curves pushing theirs out of the modes' cache.
+  shots.py says). The ground is drawn with M0 on GRID at every point of that lattice (the
+  line's end too), not only at whole metres. The shots are padded alike (the line's `reach_m`),
+  so that their frequencies are the same and the modes' curves are computed once for the line;
+  and they are all made before anything is added to them, the traffic's curves pushing theirs
+  out of the modes' cache.
 
 What a record holds:
 1. Its signal: a shot's traces (surface and body waves), or the noise field's (RMS 1). The level
@@ -257,8 +259,9 @@ class Truth:
         """The phase velocity (m/s) of M0 under the span from `first_x` to `last_x` (m along the
         line, either way round) at the frequencies `fs` (Hz, positive, increasing): that of the
         mean slowness under the span (as the records' paths are averaged), attenuated as the
-        records' modes are. NaN where the fundamental mode is missing: M0 exists on modes.GRID
-        (1 to 120 Hz) under the whole line, and is searched for elsewhere."""
+        records' modes are. NaN where the fundamental mode is missing: M0 is drawn to exist on
+        modes.GRID (1 to 120 Hz) at every point of the line's lattice (`step_m` apart from its
+        start, its end too), and is searched for elsewhere."""
         slowness = path_slowness(self.line_ground, first_x, last_x, 0, fs, self.step_m)
         return attenuated_velocities(1.0 / slowness, fs, self.q)
 
@@ -332,11 +335,16 @@ def make_line(spec: LineSpec) -> SyntheticLine:
     its speed lets pass)."""
     rng = np.random.default_rng(spec.seed)
     receiver_x = np.arange(spec.receivers) * spec.spacing_m
+    step_m = _path_step(spec.spacing_m)
     ground = draw_line_ground(
-        spec.family, spec.lateral, float(receiver_x[-1]), rng, water_table_m=spec.water_table_m
+        spec.family,
+        spec.lateral,
+        float(receiver_x[-1]),
+        rng,
+        water_table_m=spec.water_table_m,
+        step_m=step_m,
     )
     defects = _draw_defects(spec, rng)
-    step_m = _path_step(spec.spacing_m)
     records: dict[str, np.ndarray] = {}
     sources: dict[str, float] = {}
     shots: dict[str, ShotTruth] = {}

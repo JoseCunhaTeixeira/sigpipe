@@ -251,6 +251,30 @@ def test_the_grounds_along_a_path_are_taken_on_the_lattice_of_the_receivers(
     assert all(x / step_m == round(x / step_m) for x in line.receiver_x)
 
 
+@pytest.mark.parametrize(("spacing_m", "step_m"), [(0.5, 0.5), (1.5, 0.75), (2.0, 1.0)])
+def test_the_ground_is_drawn_with_m0_on_grid_at_every_point_of_the_lattice(
+    monkeypatch: pytest.MonkeyPatch, spacing_m: float, step_m: float
+) -> None:
+    real = lines.draw_line_ground
+    asked: list[float] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        asked.append(kwargs["step_m"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(lines, "draw_line_ground", spy)
+    receivers = math.ceil(max(24, 12 / spacing_m))
+    gradual = spec(
+        SMALL, lateral=Lateral.GRADUAL, receivers=receivers, spacing_m=spacing_m, water_table_m=1.0
+    )
+    line = make_line(gradual)
+    assert asked == [step_m] == [line.truth.step_m]  # the step the paths are taken at
+    length = (receivers - 1) * spacing_m
+    for x in [*np.arange(0.0, length, step_m).tolist(), length]:
+        assert np.isfinite(phase_velocities(line.truth.vs_at(x), 0, GRID)).all()
+    assert np.isfinite(line.truth.m0_under(0.0, length, GRID)).all()
+
+
 def test_a_gradual_line_costs_as_many_curves_as_its_lattice_has_points_not_as_its_paths() -> None:
     # Grounds that change at every point, 1.5 m between receivers (a step of 0.75 m): five shots'
     # paths cross a ground for each lattice point, not one for each receiver's own steps.

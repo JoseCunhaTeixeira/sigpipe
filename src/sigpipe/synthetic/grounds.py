@@ -330,12 +330,16 @@ def draw_line_ground(
     rng: np.random.Generator,
     *,
     water_table_m: float | None = None,
+    step_m: float = 1.0,
 ) -> LineGround:
     """The ground along a line `length_m` long (at least MIN_LINE_M): a `family` ground at its
     start, changing as `lateral` says, with a water table `water_table_m` down under all of it
     (None: dry). The whole is drawn again until the fundamental mode exists at every frequency of
-    GRID in the ground at every metre of the line, the grounds that `draw_ground` does not draw (a
-    channel's lens, a gradual change's blends) included and the water table in each.
+    GRID in the ground at every point of the line's lattice, the positions `step_m` apart from its
+    start, its end too (whole metres by default), the grounds that `draw_ground` does not draw (a
+    channel's lens, a gradual change's blends) included and the water table in each. A line whose
+    paths are taken at a step (shots.synthesize_shot's `step_m`) is drawn with that step: M0 is
+    guaranteed on GRID at the lattice's points, not between them.
 
     - NONE: it does not (`right` is `left`, x0 = x1 = 0).
     - GRADUAL: to another ground of the family with as many layers, from x0 (within the line's
@@ -349,10 +353,12 @@ def draw_line_ground(
         raise ValueError(f"A line must be at least {MIN_LINE_M:g} m long, got {length_m}")
     if water_table_m is not None:
         _check_depth(water_table_m)
-    metres = [*np.arange(0.0, length_m, 1.0).tolist(), length_m]
+    if not (math.isfinite(step_m) and step_m > 0):
+        raise ValueError(f"step_m must be finite and > 0, got {step_m}")
+    lattice = [*np.arange(0.0, length_m, step_m).tolist(), length_m]
     while True:
         line = replace(_draw_line(family, lateral, length_m, rng), water_table_m=water_table_m)
-        if all(_has_m0(line.at(x)) for x in metres):
+        if all(_has_m0(line.at(x)) for x in lattice):
             return line
 
 
