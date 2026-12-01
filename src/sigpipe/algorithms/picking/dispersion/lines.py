@@ -47,10 +47,16 @@ class LineRules(BaseModel):
     )
     vmin: float = Field(default=30.0, ge=0, description="m/s: under it, artefacts.")
     min_spacings: float = Field(
-        default=1.0, gt=0, description="Shortest wavelength, in receiver spacings: aliases under."
+        default=2.0,
+        gt=0,
+        description="Shortest wavelength, in receiver spacings: λmin, under it the ridge may be its "
+        "alias.",
     )
     max_lengths: float | None = Field(
-        default=3.0, gt=0, description="Longest wavelength, in window lengths; null: no limit."
+        default=None,
+        gt=0,
+        description="Longest wavelength, in window lengths; null: no limit (G3 notes the points "
+        "past three, beyond the window's reach).",
     )
     split: float = Field(
         default=0.08, ge=0, description="A peak within this |Δ ln v| of a stronger one: its lobe."
@@ -172,8 +178,8 @@ class WindowLabels:
 
 def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
     """The ridges of `image`: each column's peaks, from its floor 1/√N (N its receivers) up,
-    between one receiver spacing and `max_lengths` window lengths in wavelength and above `vmin`,
-    each linked to the ridge it continues across frequency."""
+    from λmin (`min_spacings` receiver spacings) up in wavelength (to `max_lengths` window lengths
+    when given) and above `vmin`, each linked to the ridge it continues across frequency."""
     fs = np.asarray(image.fs, dtype=np.float64)
     vs = np.asarray(image.vs, dtype=np.float64)
     floor = 1 / math.sqrt(len(image.acquisition.receivers))

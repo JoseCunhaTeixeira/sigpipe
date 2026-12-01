@@ -76,9 +76,9 @@ def test_segments_follow_each_ridge_over_its_band() -> None:
     found = segments_of(image([(m0, everywhere), (m1, above(15.0))]), LineRules())
     assert len(found) == 2
     slow, fast = sorted(found, key=lambda one: float(np.median(one.vs)))
-    # From where its wavelength is within 3 window lengths (69 m) up: no point beyond the reach.
-    assert slow.fs[0] <= 6.0 and slow.fs[-1] >= 59.0
-    assert np.max(slow.vs / slow.fs) <= 3 * 23.0
+    # From the image's lowest frequency up, past the window's reach (3 window lengths, 69 m).
+    assert slow.fs[0] <= FS[0] + 0.5 and slow.fs[-1] >= 59.0
+    assert np.max(slow.vs / slow.fs) > 3 * 23.0
     assert 14.5 <= fast.fs[0] <= 16.0
     assert np.allclose(slow.vs, m0(slow.fs), rtol=0.02)
 
@@ -148,9 +148,9 @@ def test_a_steep_branch_running_into_m0_is_another_mode() -> None:
     assert branch_fs.max() <= 22.5 and np.all(branch_vs[above] > 1.2 * m0(branch_fs[above]))
 
 
-def test_segments_leave_out_the_alias_zone_under_one_spacing() -> None:
+def test_segments_leave_out_the_alias_zone_under_two_spacings() -> None:
     def alias(fs: np.ndarray) -> np.ndarray:
-        return 0.8 * SPACING * fs  # a wavelength under one spacing
+        return 1.5 * SPACING * fs  # a wavelength under λmin, two spacings
 
     found = segments_of(image([(m0, everywhere), (alias, everywhere)]), LineRules())
     assert len(found) == 1
