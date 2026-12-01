@@ -11,7 +11,7 @@ from sigpipe.algorithms.picking.dispersion.lines import LineRules
 from sigpipe.base import Coordinate, DispersionImage, LinearAcquisition, Mode, VelocityType
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage
 from sigpipe.masw.composite import COMPOSITE_FILE
-from sigpipe.masw.modes import hand_curves, label_run, mode_curves, save_modes
+from sigpipe.masw.modes import hand_curves, label_run, labels_said, mode_curves, save_modes
 from sigpipe.masw.picks import load_curves, save_curves
 from sigpipe.masw.runs.origin import curve_origin, mark_edited
 from sigpipe.transformers import Save
@@ -80,6 +80,10 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
 
     assert set(hand_curves(folders[2], None)) == {1}
     labels = label_run(folders, LineRules())
+    said = labels_said(labels[folders[2].name])
+    assert said["hand"] == ["M1"] and "M0" in said["modes"]
+    m0_said = said["modes"]["M0"]
+    assert FS[0] <= m0_said["fmin"] < m0_said["fmax"] <= FS[-1] and m0_said["margin"] > 0
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
     save_modes(folders[2], curves, hand={M1})
 

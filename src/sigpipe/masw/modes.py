@@ -9,6 +9,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -62,6 +63,24 @@ def label_run(
         )
     labelled = label_line(windows, rules)
     return {folder.name: one for folder, one in zip(folders, labelled, strict=True)}
+
+
+def labels_said(labels: WindowLabels) -> dict[str, Any]:
+    """What a window's labels say, as a record of its pick keeps them: each mode's band and its
+    least margin (how much worse the best labelling giving one of its pieces another mode is), and
+    the modes a person picked (the anchors)."""
+    modes: dict[str, Any] = {}
+    for segment, label, margin in zip(labels.segments, labels.labels, labels.margins, strict=True):
+        if label is None:
+            continue
+        said = modes.setdefault(
+            f"{WAVE}{label}", {"fmin": float(segment.fs[0]), "fmax": float(segment.fs[-1])}
+        )
+        said["fmin"] = round(min(said["fmin"], float(segment.fs[0])), 3)
+        said["fmax"] = round(max(said["fmax"], float(segment.fs[-1])), 3)
+        if margin is not None:
+            said["margin"] = round(min(said.get("margin", margin), margin), 2)
+    return {"modes": modes, "hand": sorted(f"{WAVE}{n}" for n in labels.hand)}
 
 
 def mode_curves(
