@@ -157,11 +157,24 @@ class Segment:
 
 @dataclass(frozen=True)
 class WindowSegments:
-    """A window's segments, along the line at `xmid`, and its curves picked by hand."""
+    """A window's segments, along the line at `xmid`, its curves picked by hand, and the
+    verdicts a review gave on its pieces."""
 
     xmid: float
     segments: tuple[Segment, ...]
     hand: HandCurves = field(default_factory=dict)
+    verdicts: tuple[Verdict, ...] = ()
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What a review said of one piece of a window (a segment: its band, Hz, and its median
+    velocity, m/s): the labels it may take, -1 none (not a ridge, or no mode)."""
+
+    fmin: float
+    fmax: float
+    velocity: float
+    labels: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -405,6 +418,7 @@ class _Prepared:
     labelled: tuple[int, ...]  # the automatic segments the labelling labels, by index
     fixed: tuple[tuple[Segment, int], ...]
     hand: HandCurves
+    allowed: tuple[frozenset[int] | None, ...] = ()  # by automatic segment: a review's labels
 
 
 def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
@@ -417,7 +431,24 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
     )
     strongest = sorted(range(len(automatic)), key=lambda i: (-automatic[i].energy, i))
     labelled = tuple(sorted(strongest[: rules.most_segments]))
-    return _Prepared(window.xmid, automatic, labelled, fixed, window.hand)
+    allowed = tuple(_allowed(segment, window.verdicts, rules) for segment in automatic)
+    return _Prepared(window.xmid, automatic, labelled, fixed, window.hand, allowed)
+
+
+def _allowed(
+    segment: Segment, verdicts: Sequence[Verdict], rules: LineRules
+) -> frozenset[int] | None:
+    """The labels a review let `segment` take: those of the verdicts on its piece (most of its
+    points within their band, at their velocity); None, any."""
+    found: frozenset[int] | None = None
+    for verdict in verdicts:
+        within = (segment.fs >= verdict.fmin) & (segment.fs <= verdict.fmax)
+        if within.sum() < max(rules.min_shared, 0.5 * segment.fs.size):
+            continue
+        gap = abs(float(np.median(np.log(segment.vs[within]))) - math.log(verdict.velocity))
+        if gap <= rules.match:
+            found = verdict.labels if found is None else found & verdict.labels
+    return found
 
 
 def _around(
@@ -458,10 +489,12 @@ def _states(window: _Prepared, rules: LineRules) -> list[tuple[tuple[int, ...], 
     """The window's `states` best labellings of its automatic segments (-1: none) and their own
     cost, by cost then labels: every labelling that orders the modes by velocity where segments
     overlap, gives overlapping segments different modes, and joins a mode's pieces only where
-    the continuation meets them; the fixed labels of its hand curves held."""
+    the continuation meets them; the fixed labels of its hand curves held, and a review's labels
+    while some labelling keeps them all (else they are set aside)."""
     segments = window.automatic
     chosen = window.labelled
     found: list[tuple[tuple[int, ...], float]] = []
+    reviewed = bool(window.allowed)
 
     def extend(at: int, labels: list[int]) -> None:
         if at == len(chosen):
@@ -472,12 +505,18 @@ def _states(window: _Prepared, rules: LineRules) -> list[tuple[tuple[int, ...], 
                 found.append((tuple(full), _cost(window, full, rules)))
             return
         segment = segments[chosen[at]]
+        allowed = window.allowed[chosen[at]] if reviewed else None
         for label in range(-1, rules.modes):
+            if allowed is not None and label not in allowed:
+                continue
             if label >= 0 and not _fits(window, segment, label, chosen[:at], labels, rules):
                 continue
             extend(at + 1, [*labels, label])
 
     extend(0, [])
+    if not found and reviewed:
+        reviewed = False
+        extend(0, [])
     found.sort(key=lambda one: (one[1], one[0]))
     return found[: rules.states]
 
@@ -626,15 +665,29 @@ def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
     return cost
 
 
+def _taken_out(window: _Prepared, i: int) -> bool:
+    """Whether a review took automatic segment `i` out (no mode): no ridge its neighbours'
+    labels are compared with."""
+    return bool(window.allowed) and window.allowed[i] == frozenset({-1})
+
+
 def _transitions(
     a: _Prepared, b: _Prepared, la: np.ndarray, lb: np.ndarray, rules: LineRules
 ) -> np.ndarray:
     """[states of a, states of b]: the cost between neighbouring windows' labellings: one ridge
     labelled differently (each point shared), one mode on two different ridges."""
     cost = np.zeros((max(la.shape[0], 1), max(lb.shape[0], 1)))
-    left = [(s, la[:, i] if la.size else np.zeros(0, int)) for i, s in enumerate(a.automatic)]
+    left = [
+        (s, la[:, i] if la.size else np.zeros(0, int))
+        for i, s in enumerate(a.automatic)
+        if not _taken_out(a, i)
+    ]
     left += [(s, np.full(max(la.shape[0], 1), n)) for s, n in a.fixed]
-    right = [(s, lb[:, i] if lb.size else np.zeros(0, int)) for i, s in enumerate(b.automatic)]
+    right = [
+        (s, lb[:, i] if lb.size else np.zeros(0, int))
+        for i, s in enumerate(b.automatic)
+        if not _taken_out(b, i)
+    ]
     right += [(s, np.full(max(lb.shape[0], 1), n)) for s, n in b.fixed]
     for s, x in left:
         for t, y in right:

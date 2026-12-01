@@ -82,6 +82,14 @@ def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> Non
     assert float(np.min(curves[M1].fs)) <= 16.0
 
 
+def test_a_reviews_low_end_cuts_its_mode_below_it(tmp_path: Path) -> None:
+    folders = _run(tmp_path)
+    labels = label_run(folders, LineRules())
+    cut = mode_curves(folders[2], labels[folders[2].name], 1.0, low_ends={0: 20.0})
+    fundamental = next(curve for curve in cut if curve.mode == M0)
+    assert float(np.min(fundamental.fs)) >= 20.0
+
+
 def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) -> None:
     folders = _run(tmp_path)
     image = _image()

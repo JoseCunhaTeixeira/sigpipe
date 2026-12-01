@@ -17,6 +17,7 @@ from sigpipe.algorithms.picking.dispersion.curve import lorentzian_uncertainty, 
 from sigpipe.algorithms.picking.dispersion.lines import (
     HandCurves,
     LineRules,
+    Verdict,
     WindowLabels,
     WindowSegments,
     label_line,
@@ -46,11 +47,15 @@ def hand_curves(folder: Path, assistant_at: datetime | None) -> HandCurves:
 
 
 def label_run(
-    folders: Sequence[Path], rules: LineRules, anchors: Mapping[str, HandCurves] | None = None
+    folders: Sequence[Path],
+    rules: LineRules,
+    anchors: Mapping[str, HandCurves] | None = None,
+    verdicts: Mapping[str, Sequence[Verdict]] | None = None,
 ) -> dict[str, WindowLabels]:
     """The labels of the windows in `folders` (in their order along the line), by folder name,
     labelled together: each one's hand curves its `anchors` (by folder name; else its curves a
-    person picked as the origin rule reads them alone)."""
+    person picked as the origin rule reads them alone), and a review's `verdicts` on its
+    pieces (by folder name)."""
     windows: list[WindowSegments] = []
     for folder in folders:
         hand = anchors[folder.name] if anchors is not None and folder.name in anchors else None
@@ -59,6 +64,7 @@ def label_run(
                 xmid=xmid_of(folder.name),
                 segments=tuple(segments_of(load_image(folder), rules)),
                 hand=hand if hand is not None else hand_curves(folder, None),
+                verdicts=tuple((verdicts or {}).get(folder.name, ())),
             )
         )
     labelled = label_line(windows, rules)
@@ -88,10 +94,12 @@ def mode_curves(
     labels: WindowLabels,
     wavelength_step: float,
     band: tuple[float | None, float | None] = (None, None),
+    low_ends: Mapping[int, float] | None = None,
 ) -> list[DispersionCurve]:
     """The automatic curves of window folder `folder` from its `labels`: each mode its points
     within `band` (Hz, a bound None: none), a higher mode's within the band of a slower one too
-    (where the labels compare it with one: past it, a person's to pick), resampled over
+    (where the labels compare it with one: past it, a person's to pick), each mode from its
+    `low_ends` frequency up (by mode number, a review's: where its ridge holds), resampled over
     wavelength every `wavelength_step` metres piece by piece, each point's uncertainty from the
     window length that imaged it; none for a mode a person picked there."""
     image = load_image(folder)
@@ -104,6 +112,8 @@ def mode_curves(
         if number in labels.hand:
             continue
         low, high = band
+        if low_ends and number in low_ends:
+            low = max(low_ends[number], low) if low is not None else low_ends[number]
         keep = np.zeros(fs.size, dtype=bool) if number > 0 else np.ones(fs.size, dtype=bool)
         for lower in range(number):
             if lower in spans:

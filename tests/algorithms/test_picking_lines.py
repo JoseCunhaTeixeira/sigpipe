@@ -9,6 +9,7 @@ import numpy as np
 from sigpipe.algorithms.picking.dispersion.lines import (
     LineRules,
     Segment,
+    Verdict,
     WindowSegments,
     label_line,
     mode_points,
@@ -198,6 +199,35 @@ def test_a_hand_curve_is_kept_and_the_rest_labelled_around_it() -> None:
     (beside,) = [one for one, label in zip(kept.segments, kept.labels, strict=True) if label == 1]
     assert float(beside.fs.max()) < 20.0
     assert kept.hand == hand
+
+
+def _verdict(segment: Segment, labels: set[int]) -> Verdict:
+    return Verdict(
+        fmin=float(segment.fs[0]),
+        fmax=float(segment.fs[-1]),
+        velocity=float(np.median(segment.vs)),
+        labels=frozenset(labels),
+    )
+
+
+def test_a_reviews_verdict_takes_a_piece_out_of_its_mode() -> None:
+    line = [window(x, [(m0, everywhere), (m1, above(15.0))]) for x in range(3)]
+    fast = max(line[1].segments, key=lambda one: float(np.median(one.vs)))
+    # Said no mode in the middle window: left out there, its neighbours' M1 as they were.
+    line[1] = WindowSegments(xmid=1.0, segments=line[1].segments, verdicts=(_verdict(fast, {-1}),))
+    labelled = label_line(line, LineRules())
+    assert labels_by_velocity(line[1], labelled[1].labels) == [0, None]
+    assert labels_by_velocity(line[0], labelled[0].labels) == [0, 1]
+
+
+def test_verdicts_no_labelling_can_keep_are_set_aside() -> None:
+    line = [window(x, [(m0, everywhere), (m1, above(15.0))]) for x in range(3)]
+    slow, fast = sorted(line[1].segments, key=lambda one: float(np.median(one.vs)))
+    # Both said M0 where they overlap: no labelling keeps both, the window labelled as before.
+    both = (_verdict(slow, {0}), _verdict(fast, {0}))
+    line[1] = WindowSegments(xmid=1.0, segments=line[1].segments, verdicts=both)
+    labelled = label_line(line, LineRules())
+    assert labels_by_velocity(line[1], labelled[1].labels) == [0, 1]
 
 
 def test_the_labels_are_the_same_every_time() -> None:
