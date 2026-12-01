@@ -1,6 +1,8 @@
 """The synthetic shots: a shot gather over a line's ground, and its truth. The surface waves are
 summed mode by mode in the Hankel form, so the near field is in them; the body waves and the air
-wave are the wavelet placed at their arrival times, from the layers under the shot.
+wave are the wavelet placed at their arrival times, from the layers under the shot. The modes'
+wavenumbers, Green's function and fades are public (wavenumbers, green, mode_weights): the
+passive records' modes are the same.
 
 The physics' choices:
 - The wavelet is causal (see Wavelet): every arrival in the truth is an onset, and nothing of a
@@ -250,6 +252,46 @@ def attenuated_velocities(elastic: np.ndarray, fs: np.ndarray, q: float) -> np.n
     return np.asarray(elastic, dtype=np.float64) * (frequencies / Q_REFERENCE_HZ) ** _gamma(q)
 
 
+def wavenumbers(slowness: np.ndarray, fs: np.ndarray, q: float) -> np.ndarray:
+    """A mode's wavenumbers (rad/m, complex) of quality factor `q` along paths of elastic
+    slowness `slowness` (s/m) at the frequencies `fs` (Hz, positive), broadcast together:
+    Kjartansson's k = ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)), gamma =
+    arctan(1/q) / π. Its real part is ω over attenuated_velocities; its imaginary part damps the
+    wave as exp(-ω·S·r/(2q)) does. NaN where the slowness is."""
+    loss = 1 - 1j * math.tan(math.pi * _gamma(q) / 2)  # the wavenumber's damping per radian
+    return 2 * np.pi * fs / attenuated_velocities(1 / slowness, fs, q) * loss
+
+
+def green(k: np.ndarray, r: np.ndarray | float, *, far_field: bool = False) -> np.ndarray:
+    """A mode's causal 2-D Green's function at the distances `r` (m, > 0) for its wavenumbers `k`
+    (rad/m, complex: `wavenumbers`), broadcast together: -i·H0⁽²⁾(kr) times √(iπk/2), the causal
+    half-derivative that makes its far field exp(-ikr)/√r (spread as 1/√r, damped, nothing
+    before its time). With `far_field`, that far field, which it tends to a wavelength or more
+    away."""
+    if far_field:
+        return np.exp(-1j * k * r) / np.sqrt(r)
+    return np.exp(-0.25j * np.pi) * np.sqrt(np.pi * k / 2) * hankel2(0, k * r)
+
+
+def mode_weights(slowness: np.ndarray, fs: np.ndarray) -> np.ndarray:
+    """A mode's weights along paths of slowness `slowness` (s/m, NaN where the mode is missing),
+    its last axis the frequencies `fs` (Hz, increasing): 1 where it exists, fading in from each
+    frequency below which it is missing and out to each above which it is over a fifth of that
+    frequency (a higher mode leaks into the half-space at its cut-off), 0 where it is missing."""
+    exists = np.isfinite(slowness)
+    frequencies = np.asarray(fs, dtype=np.float64)
+    rows = exists.reshape(-1, frequencies.size)
+    if rows.shape[0] == 0 or (rows == rows[0]).all():  # every path alike: one fade
+        fades = _fades(rows[0], frequencies) if rows.shape[0] else np.zeros(frequencies.size)
+        return np.broadcast_to(fades, exists.shape).copy()
+    # Each pattern of where the mode exists faded once, the patterns told apart by their bits.
+    packed = np.ascontiguousarray(np.packbits(rows, axis=1))
+    keys = packed.view(np.dtype((np.void, packed.shape[1]))).ravel()
+    _, first, which = np.unique(keys, return_index=True, return_inverse=True)
+    weights = np.array([_fades(rows[i], frequencies) for i in first.tolist()])
+    return weights[which.ravel()].reshape(exists.shape)
+
+
 def _gamma(q: float) -> float:
     """Kjartansson's gamma of the quality factor q: the phase velocity goes as the frequency to
     the power gamma."""
@@ -356,15 +398,12 @@ def _mode(
     `computed`): at each receiver, `spectrum` (at the frequencies f, the `computed` ones) times
     the mode's causal 2-D Green's function at `distance` (m), its wavenumber Kjartansson's of
     quality factor q along its path's slowness, and its fades where it begins and ends."""
-    loss = 1 - 1j * math.tan(math.pi * _gamma(q) / 2)  # the wavenumber's damping per radian
     full = np.zeros((receiver_x.size, int(computed[-1]) + 1), dtype=np.complex128)
     for i, (x, r) in enumerate(zip(receiver_x.tolist(), distance.tolist(), strict=True)):
         slowness = path_slowness(line, source_x, x, mode, f)
         exists = np.isfinite(slowness)
-        velocity = attenuated_velocities(1 / slowness[exists], f[exists], q)
-        k = 2 * np.pi * f[exists] / velocity * loss
-        green = np.exp(-0.25j * np.pi) * np.sqrt(np.pi * k / 2) * hankel2(0, k * r)
-        full[i, computed[exists]] = spectrum[exists] * _fades(exists, f)[exists] * green
+        wave = green(wavenumbers(slowness[exists], f[exists], q), r)
+        full[i, computed[exists]] = spectrum[exists] * mode_weights(slowness, f)[exists] * wave
     return full
 
 
