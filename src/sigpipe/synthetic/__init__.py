@@ -7,5 +7,6 @@ modes, body waves and air wave, and their truth), noise (the noise and the bad t
 a record: white and band-limited noise, bursts, dead, clipped, reversed and ringing traces),
 passive (noise sources whose waves travel through the ground: a distant noise field, and a
 passing vehicle), lines (a whole line made from a LineSpec: its geometry, its records with their
-noise and bad traces, its truth, written as a profile PAC reads).
+noise and bad traces, its truth, written as a profile PAC reads), library (the fixed, seeded set of
+260 LineSpecs every step is scored on, and 12 of them light enough for fast tests).
 """

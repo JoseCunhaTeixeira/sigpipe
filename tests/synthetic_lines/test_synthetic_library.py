@@ -1,0 +1,344 @@
+"""The synthetic library (sigpipe.synthetic.library): its 260 seeded specs, drawn in the ranges the
+plan gives and in the ones the module chooses where the plan is silent, and the smoke set drawn from
+it."""
+
+import dataclasses
+import statistics
+from collections import Counter
+from enum import Enum
+from itertools import product
+from typing import Any
+
+import numpy as np
+import pytest
+
+from sigpipe.synthetic import library as library_module
+from sigpipe.synthetic import shots
+from sigpipe.synthetic.grounds import Family, Lateral
+from sigpipe.synthetic.library import library, smoke
+from sigpipe.synthetic.lines import BAD_KINDS, LineSpec, make_line
+from sigpipe.synthetic.modes import GRID
+from sigpipe.synthetic.passive import NoiseField
+from sigpipe.synthetic.shots import ShotContent, Wavelet
+
+SPECS = library()
+ACTIVE = [s for s in SPECS if s.mode == "active"]
+PASSIVE_ACTIVE = [s for s in SPECS if s.mode == "passive-active"]
+PASSIVE = [s for s in SPECS if s.mode == "passive"]
+SHOT_LINES = ACTIVE + PASSIVE_ACTIVE
+MODES = ("active", "passive-active", "passive")
+
+
+def length_m(spec: LineSpec) -> float:
+    return (spec.receivers - 1) * spec.spacing_m
+
+
+def interior_shots(spec: LineSpec) -> int:
+    """The shots inside a line (receivers shots_every, 2 shots_every, ... strictly inside it)."""
+    every = spec.shots_every
+    return 0 if every is None else len(range(every, spec.receivers - 1, every))
+
+
+def angle_between(a: float, b: float) -> float:
+    """The angle (degrees, 0 to 180) between two directions."""
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def estimated_s(spec: LineSpec) -> float:
+    return library_module._estimated_s(spec)  # pyright: ignore[reportPrivateUsage]
+
+
+def plain(value: object) -> bool:
+    """Whether `value` is made of Python's own values (and enums) only, no numpy scalar."""
+    if isinstance(value, tuple):
+        return all(plain(item) for item in value)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return all(plain(getattr(value, f.name)) for f in dataclasses.fields(value))
+    return isinstance(value, Enum) or type(value).__module__ == "builtins"
+
+
+# The set.
+
+
+def test_library_is_fixed_and_covers_every_case() -> None:
+    specs = library()
+    assert specs == library() and len(specs) == 260
+    assert {s.family for s in specs} == set(Family) and {s.lateral for s in specs} == set(Lateral)
+    assert {s.mode for s in specs} == {"active", "passive-active", "passive"}
+    assert any(s.content.air_wave > 0 for s in specs) and any(
+        s.trigger_error_s != (0, 0) for s in specs
+    )
+
+
+def test_the_library_holds_180_active_40_passive_active_and_40_passive_lines() -> None:
+    assert Counter(s.mode for s in SPECS) == {"active": 180, "passive-active": 40, "passive": 40}
+    assert all((s.field is not None) == (s.mode == "passive") for s in SPECS)
+
+
+def test_the_family_and_lateral_kind_are_cycled_so_every_mode_holds_every_case() -> None:
+    cases = set(product(Family, Lateral))
+    counts = Counter((s.family, s.lateral) for s in SPECS)
+    assert set(counts) == cases and max(counts.values()) - min(counts.values()) <= 1
+    for mode in MODES:
+        assert {(s.family, s.lateral) for s in SPECS if s.mode == mode} == cases
+
+
+def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
+    assert len(set(SPECS)) == 260 and len({s.seed for s in SPECS}) == 260
+    assert all(plain(spec) for spec in SPECS)
+
+
+# The geometry.
+
+
+def test_the_geometry_is_drawn_in_the_plans_ranges() -> None:
+    spacings, receivers, sampling = {0.5, 1, 1.5, 2, 3, 5}, {24, 48, 72, 96}, {500, 1000, 2000}
+    assert {s.spacing_m for s in SPECS} == spacings
+    assert {s.receivers for s in SPECS} == receivers
+    assert {s.sampling_hz for s in SPECS} == sampling
+    assert {s.sampling_hz for s in PASSIVE} <= {500, 1000}  # their band ends by 60 Hz
+    for s in SPECS:
+        low, high = (60, 300) if s.mode == "passive" else (1, 4)
+        assert low <= s.duration_s <= high
+
+
+def test_a_shot_record_is_long_enough_for_slow_waves_to_cross_the_line_where_4_s_allows() -> None:
+    for s in SHOT_LINES:
+        assert s.duration_s >= min(4.0, length_m(s) / 100.0)
+    # ... and is no longer than it must be on the lines that are short.
+    assert any(s.duration_s < 2.0 for s in SHOT_LINES) and any(
+        s.duration_s == 4.0 for s in SHOT_LINES
+    )
+
+
+def test_the_shots_stand_at_the_ends_inside_the_line_and_in_several_places() -> None:
+    inside = Counter(interior_shots(s) for s in SHOT_LINES)
+    assert {0, 1, 3, 5} <= set(inside) and max(inside) > 5
+    assert all(s.shots_every is None for s in PASSIVE)
+    assert all(s.shots_every is None or 1 <= s.shots_every <= s.receivers // 2 for s in SHOT_LINES)
+
+
+# The content.
+
+
+def test_the_content_is_drawn_in_the_plans_ranges() -> None:
+    for s in SHOT_LINES:
+        c = s.content
+        assert 0.05 <= c.direct_p <= 0.8 and 0 <= c.head_waves <= 0.6
+        assert 0 <= c.reflections <= 0.2 and 0 <= c.air_wave <= 0.5
+        assert c.q == 30.0
+    for attribute in ("head_waves", "reflections", "air_wave"):  # none on a line in four, about
+        values = [getattr(s.content, attribute) for s in SHOT_LINES]
+        assert 0.1 < values.count(0.0) / len(values) < 0.4 and max(values) > 0
+
+
+def test_m0_is_excited_over_the_wavelet_and_m1_and_m2_over_high_bands_of_it() -> None:
+    for s in SHOT_LINES:
+        m0, *higher = s.content.excitation
+        assert m0 == (0, 1.0, s.wavelet.fmin, s.wavelet.fmax)
+        modes = [mode for mode, *_ in higher]
+        # No mode above M2: the modes' cache holds no more curves of the longest line.
+        assert modes == sorted(set(modes)) and set(modes) <= {1, 2}
+        for _, strength, low, high in higher:
+            assert 0 < strength <= 1.2 and 0 < low < high <= s.wavelet.fmax
+    for mode in (1, 2):
+        strengths = [e[1] for s in SHOT_LINES for e in s.content.excitation if e[0] == mode]
+        assert 0.4 * len(SHOT_LINES) < len(strengths) < 0.9 * len(SHOT_LINES)
+        assert min(strengths) < 0.2 and max(strengths) > 1.0
+
+
+def test_the_wavelet_and_the_record_fit_each_other() -> None:
+    for s in SHOT_LINES:
+        assert 2 <= s.wavelet.fmin <= 10 and 40 <= s.wavelet.fmax <= 120
+        receiver_x = np.arange(s.receivers) * s.spacing_m
+        # The shot's own checks: the Nyquist frequency over the wavelet, an air wave's high pass.
+        shots._check(
+            receiver_x,
+            -s.spacing_m,
+            s.sampling_hz,
+            s.duration_s,
+            s.wavelet,
+            s.content,
+            0.0,
+            None,
+            1.0,
+        )
+
+
+def test_a_passive_line_holds_a_fundamental_mode_only_and_no_shot() -> None:
+    for s in PASSIVE:
+        assert s.content.excitation == ((0, 1.0, s.wavelet.fmin, s.wavelet.fmax),)
+        assert (s.content.direct_p, s.content.head_waves) == (0.0, 0.0)
+        assert (s.content.reflections, s.content.air_wave) == (0.0, 0.0)
+        assert s.trigger_error_s == (0.0, 0.0)
+
+
+# The noise.
+
+
+def test_the_noise_is_drawn_in_the_plans_ranges() -> None:
+    assert {s.noise_snr_db for s in SPECS} == {10, 20, 40}
+    assert {s.bursts for s in SPECS} == {0, 1, 2, 3} and {s.spikes for s in SPECS} == {0, 1, 2, 3}
+    assert {len(s.bad_traces) for s in SPECS} == {0, 1, 2, 3}
+    assert {kind for s in SPECS for kind, _ in s.bad_traces} == set(BAD_KINDS)
+    for s in SPECS:
+        receivers = [receiver for _, receiver in s.bad_traces]
+        assert len(set(receivers)) == len(receivers) and all(
+            0 <= r < s.receivers for r in receivers
+        )
+        assert s.moving_source == 0 or 0.5 <= s.moving_source <= 3
+
+
+def test_traffic_a_water_table_and_trigger_errors_come_on_a_line_in_four_four_and_three() -> None:
+    assert 0.15 < sum(s.moving_source > 0 for s in SPECS) / len(SPECS) < 0.35
+    assert 0.15 < sum(s.water_table_m is not None for s in SPECS) / len(SPECS) < 0.35
+    assert 0.25 < sum(s.trigger_error_s != (0, 0) for s in SHOT_LINES) / len(SHOT_LINES) < 0.42
+
+
+def test_a_water_table_lies_1_to_10_m_down() -> None:
+    depths = [s.water_table_m for s in SPECS if s.water_table_m is not None]
+    assert depths and all(1 <= depth <= 10 for depth in depths)
+
+
+def test_trigger_errors_are_1_to_20_ms_constant_or_varying_from_shot_to_shot() -> None:
+    errors = [s.trigger_error_s for s in SHOT_LINES if s.trigger_error_s != (0, 0)]
+    assert all(0.001 <= least <= most <= 0.020 for least, most in errors)
+    assert any(least == most for least, most in errors) and any(
+        least < most for least, most in errors
+    )
+
+
+# The passive fields.
+
+
+def test_passive_fields_are_drawn_in_the_plans_ranges() -> None:
+    fields = [s.field for s in PASSIVE if s.field is not None]
+    assert len(fields) == 40
+    assert all(50 <= f.sources <= 400 and 30 <= f.azimuth_spread_deg <= 360 for f in fields)
+    assert max(f.sources for f in fields) > 200 and min(f.azimuth_spread_deg for f in fields) < 90
+    for s in PASSIVE:
+        assert s.field is not None
+        low, high = s.field.band
+        assert 1 <= low <= 5 and 20 <= high <= 60 and high < s.sampling_hz / 2
+        assert float(GRID[0]) <= low < high <= float(GRID[-1])
+
+
+def test_a_passive_field_lies_far_beyond_the_line() -> None:
+    for s in PASSIVE:
+        assert s.field is not None
+        nearest, farthest = s.field.distance_m
+        assert nearest >= max(100.0, length_m(s)) and 2 * nearest <= farthest <= 4 * nearest + 1
+
+
+def test_every_passive_field_covers_the_lines_axis() -> None:
+    """A field missing the axis shows c / cos(theta) in its correlations, not M0."""
+    narrow = 0
+    for s in PASSIVE:
+        assert s.field is not None
+        spread, azimuth = s.field.azimuth_spread_deg, s.field.azimuth_deg
+        if spread < 180:
+            narrow += 1
+            nearest_end = min(angle_between(azimuth, 0.0), angle_between(azimuth, 180.0))
+            assert nearest_end <= spread / 2
+    assert narrow >= 5  # the test holds something
+
+
+# The smoke set.
+
+
+def test_smoke_set_is_a_subset() -> None:
+    assert set(smoke()) <= set(library()) and len(smoke()) == 12
+
+
+def test_the_smoke_set_covers_every_family_lateral_kind_and_mode_and_is_always_the_same() -> None:
+    chosen = smoke()
+    assert smoke() == chosen and len(set(chosen)) == 12
+    assert {s.family for s in chosen} == set(Family)
+    assert {s.lateral for s in chosen} == set(Lateral)
+    assert {s.mode for s in chosen} == set(MODES)
+
+
+def test_the_smoke_lines_are_light_and_come_in_the_librarys_order() -> None:
+    chosen = smoke()
+    middle = statistics.median(estimated_s(s) for s in SPECS)
+    assert all(estimated_s(s) < middle for s in chosen)
+    assert [s for s in SPECS if s in chosen] == list(chosen)
+
+
+def test_each_smoke_line_is_made_as_its_spec_says() -> None:
+    for spec in smoke():
+        line = make_line(spec)
+        shot_records = 0 if spec.mode == "passive" else 2 + interior_shots(spec)
+        assert len(line.records) == max(1, shot_records) and len(line.sources) == shot_records
+        for xt in line.records.values():
+            assert xt.shape == (spec.receivers, round(spec.duration_s * spec.sampling_hz))
+            assert np.isfinite(xt).all()
+
+
+# What a line costs to make.
+
+# The heaviest lines of the ranges, timed when lines.py was made: 96 receivers 5 m apart, 2 kHz, 4 s,
+# M0 to M2 with every body wave, a gradient ground.
+HEAVY = LineSpec(
+    mode="active",
+    family=Family.GRADIENT,
+    lateral=Lateral.GRADUAL,
+    water_table_m=None,
+    receivers=96,
+    spacing_m=5.0,
+    sampling_hz=2000.0,
+    duration_s=4.0,
+    shots_every=8,
+    content=ShotContent(
+        ((0, 1.0, 5.0, 80.0), (1, 0.8, 15.0, 70.0), (2, 0.6, 30.0, 80.0)), 0.5, 0.3, 0.1, 0.2
+    ),
+    wavelet=Wavelet(5.0, 80.0),
+    noise_snr_db=20.0,
+    bursts=2,
+    spikes=1,
+    moving_source=0.0,
+    bad_traces=(),
+    trigger_error_s=(0.0, 0.0),
+    field=None,
+    seed=1,
+)
+HEAVY_PASSIVE = dataclasses.replace(
+    HEAVY,
+    mode="passive",
+    shots_every=None,
+    duration_s=300.0,
+    field=NoiseField(400, (500.0, 1500.0), 360.0, 0.0, (2.0, 60.0)),
+)
+
+
+def spec_of(base: LineSpec, **changes: Any) -> LineSpec:  # noqa: ANN401
+    return dataclasses.replace(base, **changes)
+
+
+@pytest.mark.parametrize(
+    ("spec", "measured_s"),
+    [
+        (HEAVY, 51.5),  # a gradual line of 13 shots
+        (spec_of(HEAVY, shots_every=4), 81.8),  # of 25 shots
+        (spec_of(HEAVY, lateral=Lateral.FAULT), 32.0),  # a fault line of 13 shots
+        (HEAVY_PASSIVE, 64.7),  # a passive line of 300 s from 400 sources over 2 to 60 Hz
+    ],
+)
+def test_the_estimate_follows_the_times_measured_on_the_heaviest_lines_within_a_factor_of_2(
+    spec: LineSpec, measured_s: float
+) -> None:
+    assert measured_s / 2 < estimated_s(spec) < measured_s * 2
+
+
+def test_a_vehicle_a_mode_and_a_shot_each_cost_more() -> None:
+    light = spec_of(HEAVY, receivers=24, shots_every=None, lateral=Lateral.NONE)
+    assert estimated_s(spec_of(light, moving_source=1.0)) > estimated_s(light)
+    assert estimated_s(spec_of(light, shots_every=4)) > estimated_s(light)
+    only_m0 = ShotContent(((0, 1.0, 5.0, 80.0),), 0.5, 0.0, 0.0, 0.0)
+    assert estimated_s(spec_of(light, content=only_m0)) < estimated_s(light)
+
+
+def test_no_line_is_estimated_to_take_more_than_about_a_minute_to_make() -> None:
+    # The estimate follows the measured times of the library's lines within 30 % for nine in ten,
+    # and falls short by up to 2.5 times on the heaviest: 45 s estimated is a minute or two.
+    assert max(estimated_s(s) for s in SPECS) < 45.0
