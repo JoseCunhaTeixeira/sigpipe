@@ -82,6 +82,71 @@ def test_segments_follow_each_ridge_over_its_band() -> None:
     assert np.allclose(slow.vs, m0(slow.fs), rtol=0.02)
 
 
+def wide_image(
+    ridges: Sequence[tuple[Callable[[np.ndarray], np.ndarray], float, float]],
+) -> DispersionImage:
+    """Each ridge (its velocity, from and to Hz) as wide in frequency as a phase shift's: a
+    Gaussian in ln f and ln v about each point of its curve, over the floor."""
+    values = np.zeros((FS.size, VS.size))
+    for velocity, low, high in ridges:
+        curve_f = np.linspace(low, high, 3000)
+        for f, v in zip(curve_f, velocity(curve_f), strict=True):
+            across = np.exp(-0.5 * (np.log(FS / f) / 0.03) ** 2)[:, None]
+            values = np.maximum(
+                values, across * np.exp(-0.5 * (np.log(VS / v) / 0.04) ** 2)[None, :]
+            )
+    floor = 1 / math.sqrt(N)
+    return DispersionImage(
+        fv_map=floor + (1 - floor) * values,
+        fs=FS,
+        vs=VS,
+        type=VelocityType.PHASE,
+        acquisition=ACQUISITION,
+    )
+
+
+def lobe(fs: np.ndarray) -> np.ndarray:
+    """M0 rising steeply under 15 Hz (v ~ f^-4), as its lobe at the lowest frequencies."""
+    return m0(fs) * np.where(fs < 15.0, (15.0 / fs) ** 4, 1.0)
+
+
+def test_m0s_lobe_is_followed_up_its_steep_branch() -> None:
+    steep = wide_image([(lobe, float(FS[0]), float(FS[-1]))])
+    line = [
+        WindowSegments(xmid=x, segments=tuple(segments_of(steep, LineRules()))) for x in range(3)
+    ]
+    # Up the lobe while the image stays bright between columns, to the window's reach (69 m):
+    # split at its knee, its pieces one mode.
+    fs, vs = mode_points(label_line(line, LineRules())[1])[0]
+    lowest = int(np.argmin(fs))
+    assert fs[lowest] <= 12.5 and vs[lowest] >= 500.0
+    assert fs.max() >= 59.0
+    # The slope rule alone stops where the lobe steepens past it.
+    alone = segments_of(steep, LineRules(bridge=1.0))
+    assert min(float(one.fs[0]) for one in alone) >= 13.0
+
+
+def test_a_steep_branch_running_into_m0_is_another_mode() -> None:
+    def branch(fs: np.ndarray) -> np.ndarray:
+        return m0(fs) * (22.0 / fs) ** 3  # down onto M0 at 22 Hz
+
+    # M0 faint from 15 to 22 Hz, where a higher mode's steep branch runs down into it: one
+    # ridge to follow, split where it bends.
+    steep = wide_image([(m0, 4.0, 15.0), (branch, 14.0, 22.0), (m0, 22.0, float(FS[-1]))])
+    line = [
+        WindowSegments(xmid=x, segments=tuple(segments_of(steep, LineRules()))) for x in range(3)
+    ]
+    points = mode_points(label_line(line, LineRules())[1])
+    fs, vs = points[0]
+    assert fs.min() <= 6.0 and fs.max() >= 59.0
+    high = fs >= 23.0
+    assert np.allclose(vs[high], m0(fs[high]), rtol=0.03)
+    # The branch M1, down to where it meets M0.
+    branch_fs, branch_vs = points[1]
+    above = branch_fs <= 20.0
+    assert branch_fs.max() <= 22.5 and np.all(branch_vs[above] > 1.2 * m0(branch_fs[above]))
+
+
 def test_segments_leave_out_the_alias_zone_under_one_spacing() -> None:
     def alias(fs: np.ndarray) -> np.ndarray:
         return 0.8 * SPACING * fs  # a wavelength under one spacing
@@ -158,8 +223,29 @@ def test_a_piece_past_a_gap_far_faster_than_m0_was_going_is_not_m0() -> None:
 
     line = [window(x, [(m0, low), (faster_high, above(26.0))]) for x in range(3)]
     for found, result in zip(line, label_line(line, LineRules()), strict=True):
-        assert labels_by_velocity(found, result.labels)[0] == 0
-        assert labels_by_velocity(found, result.labels)[1] != 0
+        # The pieces by frequency: M0 under 20 Hz, the faster one past the gap another mode
+        # (its median is the slower: it lies at higher frequencies).
+        by_frequency = [result.labels[i] for i in np.argsort([one.fs[0] for one in found.segments])]
+        assert by_frequency[0] == 0
+        assert by_frequency[1] != 0
+
+
+def test_two_higher_ridges_overlapping_a_little_are_numbered_from_the_slower() -> None:
+    def between(low: float, high: float) -> Callable[[np.ndarray], np.ndarray]:
+        return lambda fs: ((fs >= low) & (fs <= high)).astype(float)
+
+    def slower(fs: np.ndarray) -> np.ndarray:
+        return 1.6 * m0(fs)
+
+    def faster(fs: np.ndarray) -> np.ndarray:
+        return 2.2 * m0(fs)
+
+    # M1 from 12 Hz fading at 24, M2 from 22.5 Hz on, faster where both are: M2 without M1
+    # visible under most of it, as M1 often fades.
+    ridges = [(m0, everywhere), (slower, between(12.0, 24.0)), (faster, between(22.5, 45.0))]
+    line = [window(x, ridges) for x in range(3)]
+    for found, result in zip(line, label_line(line, LineRules()), strict=True):
+        assert labels_by_velocity(found, result.labels) == [0, 1, 2]
 
 
 def test_two_pieces_of_m0_meeting_at_a_point_are_one_mode() -> None:

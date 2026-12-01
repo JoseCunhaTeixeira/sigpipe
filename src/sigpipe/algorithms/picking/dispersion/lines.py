@@ -1,10 +1,12 @@
 """The modes of a whole line at once. Each window's image becomes its ridges (segments: a column's
-peak followed across frequency), then every segment of every window is labelled M0, M1, M2 or
+peak followed across frequency, up M0's lobe however steep while the image stays bright, split
+where two ridges meet at a knee), then every segment of every window is labelled M0, M1, M2 or
 none together, by dynamic programming along the line, as a geophysicist reads the modes from the
 neighbouring images: M0 is the slowest ridge, a higher mode needs a slower one under it (here or,
-where M0 has no energy, at the neighbours, whose same ridge is that mode), one ridge keeps its
-mode from window to window, and a mode's pieces join across a gap only where the continuation
-meets them. Nothing is drawn where the image holds no ridge: a mode's curve keeps its gaps.
+where M0 has no energy, at the neighbours, whose same ridge is that mode) and starts above the
+mode below it, the faster wherever two ridges overlap, one ridge keeps its mode from window to
+window, and a mode's pieces join across a gap only where the continuation meets them. Nothing is
+drawn where the image holds no ridge: a mode's curve keeps its gaps.
 
 Curves a person picked are anchors: their labels never change, and the automatic segment on
 their ridge is left to them. The labelling is exact over the labellings kept per window, the
@@ -59,7 +61,23 @@ class LineRules(BaseModel):
     link_slope: float = Field(
         default=2.0, gt=0, description="... or |d ln v / d ln f| between them, if larger."
     )
+    bridge: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description="Neighbouring columns' peaks, the later slower, are one ridge however steep "
+        "when the image stays this share of the stronger's height between them (a lobe).",
+    )
     max_gap_hz: float = Field(default=2.0, ge=0, description="Widest gap a ridge is followed over.")
+    knee: float = Field(
+        default=1.5,
+        gt=0,
+        description="A segment is split where its log-log slope changes this much (two ridges "
+        "met: a mode's steep branch running into another's flat one; one mode's pieces join).",
+    )
+    knee_span: float = Field(
+        default=0.1, gt=0, description="The ln f each side of a point its slopes are measured over."
+    )
     min_points: int = Field(default=5, ge=2, description="Fewest points of a segment.")
     constant_rise: float = Field(
         default=0.8, gt=0, description="A segment rising this steeply with f (log-log): artefact."
@@ -72,7 +90,10 @@ class LineRules(BaseModel):
         default=1.0, ge=0, description="Each unit of height left unlabelled."
     )
     missing_lower: float = Field(
-        default=0.1, ge=0, description="Each point of a higher mode with no lower one under it."
+        default=0.1,
+        ge=0,
+        description="Each point of a higher mode with no slower mode under it, or under the "
+        "lowest frequency of the mode below it (a mode starts above the one below).",
     )
     lateral: float = Field(
         default=1.0, ge=0, description="Each shared point of one ridge labelled differently."
@@ -87,7 +108,9 @@ class LineRules(BaseModel):
         default=0.25, gt=0, description="Median |Δ ln v| of two neighbours' segments: two ridges."
     )
     join_rise: float = Field(
-        default=0.1, ge=0, description="A mode's next piece starts at most this much faster (ln)."
+        default=0.15,
+        ge=0,
+        description="A mode's next piece starts at most this much faster (ln): a small bump.",
     )
     join_fall: float = Field(
         default=0.3, ge=0, description="... and at most this much slower (ln) than the last ended."
@@ -189,8 +212,10 @@ def _linked(
     fs: np.ndarray, vs: np.ndarray, heights: np.ndarray, peaks: np.ndarray, rules: LineRules
 ) -> list[Segment]:
     """The peaks linked column by column, from the lowest frequency: each to the open ridge whose
-    last point it continues best (within `link`, or `link_slope` in log-log), the strongest
-    first; a ridge left more than `max_gap_hz` without a point ends."""
+    last point it continues best (within `link`, or `link_slope` in log-log; from the column
+    before, slower, however steep, when the image stays bright between them: M0's lobe rising at
+    the lowest frequencies), the strongest first; a ridge left more than `max_gap_hz` without a
+    point ends."""
     open_: list[list[tuple[int, float, float]]] = []  # each: (row, velocity, height) points
     done: list[list[tuple[int, float, float]]] = []
     for row in range(fs.size):
@@ -205,14 +230,24 @@ def _linked(
                 velocity, height = float(velocities[i]), float(heights[row, cells[i]])
                 best, distance = None, math.inf
                 for k, ridge in enumerate(open_):
-                    last_row, last_v, _ = ridge[-1]
+                    last_row, last_v, last_height = ridge[-1]
                     if k in taken or last_row == row:
                         continue
                     step = abs(math.log(velocity / last_v))
                     reach = max(
                         rules.link, rules.link_slope * abs(math.log(fs[row] / fs[last_row]))
                     )
-                    if step <= reach and step < distance:
+                    bridged = (
+                        last_row == row - 1
+                        and velocity < last_v
+                        and _bright_between(
+                            heights[last_row : row + 1],
+                            vs,
+                            (velocity, last_v),
+                            rules.bridge * max(height, last_height),
+                        )
+                    )
+                    if (step <= reach or bridged) and step < distance:
                         best, distance = k, step
                 if best is None:
                     open_.append([(row, velocity, height)])
@@ -229,14 +264,52 @@ def _linked(
         if len(ridge) < rules.min_points:
             continue
         rows = np.array([point[0] for point in ridge])
-        segment = Segment(
+        whole = Segment(
             fs=fs[rows],
             vs=np.array([point[1] for point in ridge]),
             strength=np.array([point[2] for point in ridge]),
         )
-        if _rise(segment) < rules.constant_rise:
-            segments.append(segment)
+        segments += [one for one in _split(whole, rules) if _rise(one) < rules.constant_rise]
     return segments
+
+
+def _split(segment: Segment, rules: LineRules) -> list[Segment]:
+    """`segment` split at its sharpest knee, where its log-log slope (over `knee_span` of ln f
+    each side) changes more than `knee`, and each piece again: two ridges met there; each piece
+    at least `min_points`."""
+    lf, lv = np.log(segment.fs), np.log(segment.vs)
+    best, at = rules.knee, None
+    for j in range(rules.min_points - 1, lf.size - rules.min_points + 1):
+        before = np.flatnonzero(lf <= lf[j] - rules.knee_span)
+        after = np.flatnonzero(lf >= lf[j] + rules.knee_span)
+        if before.size == 0 or after.size == 0:
+            continue
+        i, k = int(before[-1]), int(after[0])
+        change = abs((lv[j] - lv[i]) / (lf[j] - lf[i]) - (lv[k] - lv[j]) / (lf[k] - lf[j]))
+        if change > best:
+            best, at = change, j
+    if at is None:
+        return [segment]
+    pieces = (slice(0, at + 1), slice(at + 1, None))
+    return [
+        piece
+        for part in pieces
+        for piece in _split(
+            Segment(fs=segment.fs[part], vs=segment.vs[part], strength=segment.strength[part]),
+            rules,
+        )
+    ]
+
+
+def _bright_between(
+    columns: np.ndarray, vs: np.ndarray, between: tuple[float, float], least: float
+) -> bool:
+    """Whether, at every velocity `between` two points of neighbouring `columns` (heights,
+    [2, n_v]), one of them reaches `least`: one ridge passing between the columns, without a
+    trough."""
+    low, high = sorted(between)
+    cells = (vs >= low) & (vs <= high)
+    return not cells.any() or float(columns[:, cells].max(axis=0).min()) >= least
 
 
 def _rise(segment: Segment) -> float:
@@ -386,18 +459,18 @@ def _fits(
     rules: LineRules,
 ) -> bool:
     """Whether `segment` can take `label` beside the segments labelled before it and the hand
-    curves: modes ordered by velocity where they overlap, a mode's pieces apart and joined."""
+    curves: modes ordered by velocity wherever two ridges overlap, a mode's pieces apart and
+    joined."""
     others = [(window.automatic[i], one) for i, one in zip(before, labels, strict=True) if one >= 0]
     pieces: list[Segment] = []
     for other, theirs in [*others, *window.fixed]:
         if _exclusive(segment, other, rules):
-            if theirs == label:
-                return False
-            slower = _slower(segment, other)
-            if (label < theirs) != slower:
+            if theirs == label or (label < theirs) != _slower(segment, other):
                 return False
         elif theirs == label:
             pieces.append(other)
+        elif not _ordered(segment, label, other, theirs, rules):
+            return False
     # A mode's pieces joined to their neighbours in frequency only, each pair once.
     below = [piece for piece in pieces if piece.fs[0] < segment.fs[0]]
     above = [piece for piece in pieces if piece.fs[0] > segment.fs[0]]
@@ -415,6 +488,26 @@ def _exclusive(a: Segment, b: Segment, rules: LineRules) -> bool:
         int(((b.fs >= a.fs[0]) & (b.fs <= a.fs[-1])).sum()),
     )
     return shared >= max(rules.min_shared, rules.overlap_share * min(a.fs.size, b.fs.size))
+
+
+def _two_ridges(a: Segment, b: Segment, rules: LineRules) -> bool:
+    """Whether two segments of a window overlap, however little (`min_shared` points), on two
+    ridges: apart there by more than `match`."""
+    shared, same, _ = _compared(a, b, rules)
+    return shared >= rules.min_shared and _compared(b, a, rules)[0] >= rules.min_shared and not same
+
+
+def _ordered(a: Segment, label_a: int, b: Segment, label_b: int, rules: LineRules) -> bool:
+    """Whether two segments of different modes keep their order: the higher mode the faster
+    where they overlap on two ridges, however little; a higher mode ending below a lower one's
+    start faster there than that one starts (the lower mode rising toward the lowest
+    frequencies, by `join_rise` at most where it bumps)."""
+    high, low = (a, b) if label_a > label_b else (b, a)
+    if _two_ridges(a, b, rules):
+        return _slower(low, high)
+    if high.fs[-1] >= low.fs[0]:
+        return True
+    return math.log(float(high.vs[-1]) / float(low.vs[0])) >= -rules.join_rise
 
 
 def _slower(a: Segment, b: Segment) -> bool:
@@ -437,8 +530,10 @@ def _joins(low: Segment, high: Segment, rules: LineRules) -> bool:
 
 def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
     """A labelling's own cost: each segment given a mode, the height left unlabelled, and each
-    point of a higher mode without the mode below it (labelled or by hand) at its frequency: the
-    modes are numbered from the slowest, none skipped."""
+    point of a higher mode with no slower mode under it or under the lowest frequency of the mode
+    below it (labelled or by hand): M0 is the slowest ridge, the modes are numbered from it, none
+    skipped, each starting above the one below (a higher cutoff), however faint that one fades
+    above."""
     cost = 0.0
     modes = [(s, label) for s, label in zip(window.automatic, labels, strict=True) if label >= 0]
     modes += list(window.fixed)
@@ -449,11 +544,15 @@ def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
             continue
         cost += rules.label_cost
         if label > 0:
-            lower = np.zeros(segment.fs.size, dtype=bool)
+            slower = np.zeros(segment.fs.size, dtype=bool)
+            starts: list[float] = []
             for other, theirs in modes:
+                if theirs < label:
+                    slower |= (segment.fs >= other.fs[0]) & (segment.fs <= other.fs[-1])
                 if theirs == label - 1:
-                    lower |= (segment.fs >= other.fs[0]) & (segment.fs <= other.fs[-1])
-            cost += rules.missing_lower * float((~lower).sum())
+                    starts.append(float(other.fs[0]))
+            early = segment.fs < min(starts) if starts else np.ones(segment.fs.size, dtype=bool)
+            cost += rules.missing_lower * float((~slower | early).sum())
     return cost
 
 
