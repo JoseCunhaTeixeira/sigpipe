@@ -1,0 +1,323 @@
+"""The synthetic grounds (sigpipe.synthetic.grounds): layered grounds drawn from their families,
+the water table, and a line's ground along its length."""
+
+import dataclasses
+import math
+from collections.abc import Iterable, Sequence
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+from sigpipe.synthetic.grounds import (
+    Family,
+    Ground,
+    Lateral,
+    LineGround,
+    draw_ground,
+    draw_line_ground,
+    water_table,
+)
+
+# Interfaces at 2 and 6 m; the half-space's thickness (the last) is ignored.
+SOIL = Ground(
+    thickness=(2.0, 4.0, 10.0),
+    vs=(150.0, 250.0, 600.0),
+    vp=(400.0, 600.0, 1400.0),
+    rho=(1700.0, 1800.0, 2000.0),
+)
+
+
+def draws(family: Family, count: int = 200) -> list[Ground]:
+    rng = np.random.default_rng(42)
+    return [draw_ground(family, rng) for _ in range(count)]
+
+
+def ratios(values: Iterable[float]) -> list[float]:
+    """Each value over the one above it."""
+    return [lower / upper for upper, lower in pairwise(values)]
+
+
+def inside(values: Iterable[float], low: float, high: float) -> bool:
+    """Every value within [low, high], to the rounding of a product."""
+    return all(low * (1 - 1e-9) <= v <= high * (1 + 1e-9) for v in values)
+
+
+def test_every_family_draws_a_valid_ground() -> None:
+    rng = np.random.default_rng(1)
+    for family in Family:
+        for _ in range(20):
+            g = draw_ground(family, rng)
+            assert len(g.vs) == len(g.vp) == len(g.rho) == len(g.thickness) >= 2
+            assert all(v > 0 for v in g.vs) and all(
+                p > s * 2**0.5 for p, s in zip(g.vp, g.vs, strict=True)
+            )
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        pytest.param({"vs": (150.0, 250.0)}, "same length", id="a layer short"),
+        pytest.param({"thickness": (2.0, 0.0, 10.0)}, "thickness must be > 0", id="no thickness"),
+        pytest.param({"vs": (150.0, -250.0, 600.0)}, "vs must be > 0", id="negative Vs"),
+        pytest.param({"rho": (1700.0, 1800.0, math.nan)}, "rho must be > 0", id="NaN density"),
+        pytest.param({"vp": (400.0, 300.0, 1400.0)}, "vs \\* sqrt\\(2\\)", id="Vp under Vs*sqrt2"),
+        pytest.param(  # exactly Vs * sqrt(2): not above it
+            {"vp": (150.0 * 2**0.5, 600.0, 1400.0)}, "vs \\* sqrt\\(2\\)", id="Vp at Vs*sqrt2"
+        ),
+    ],
+)
+def test_a_ground_refuses_what_is_not_a_layered_ground(
+    changes: dict[str, tuple[float, ...]], said: str
+) -> None:
+    with pytest.raises(ValueError, match=said):
+        dataclasses.replace(SOIL, **changes)
+
+
+def test_a_ground_needs_a_half_space_under_a_layer() -> None:
+    with pytest.raises(ValueError, match="at least 2 layers"):
+        Ground(thickness=(5.0,), vs=(150.0,), vp=(400.0,), rho=(1700.0,))
+
+
+def test_a_ground_is_a_value_that_can_key_a_cache() -> None:
+    assert {SOIL: "m0"}[dataclasses.replace(SOIL)] == "m0"
+
+
+def test_draws_are_deterministic() -> None:
+    a = [draw_ground(f, np.random.default_rng(7)) for f in Family]
+    b = [draw_ground(f, np.random.default_rng(7)) for f in Family]
+    assert a == b
+
+
+def test_vp_vs_ratio_and_density_stay_in_their_ranges() -> None:
+    for family in Family:
+        for g in draws(family, 50):
+            assert inside((p / s for p, s in zip(g.vp, g.vs, strict=True)), 1.7, 3.5)
+            assert inside(g.rho, 1600, 2200)
+
+
+def test_a_drawn_half_space_has_sigpipes_forward_models_thickness() -> None:
+    assert all(g.thickness[-1] == 1000.0 for f in Family for g in draws(f, 20))
+
+
+def test_gradient_rises_layer_by_layer_to_its_half_space() -> None:
+    grounds = draws(Family.GRADIENT)
+    assert {g.n_layers - 1 for g in grounds} == {4, 5, 6, 7}
+    for g in grounds:
+        assert inside(g.vs[:1], 100, 250) and inside(g.vs[-1:], 400, 1200)
+        assert inside(ratios(g.vs), 1.15, 1.5)  # the half-space one more step
+        assert inside(g.thickness[:-1], 1, 6)
+
+
+def test_steps_jump_from_a_soft_top_to_a_stiff_half_space() -> None:
+    grounds = draws(Family.STEPS)
+    assert {g.n_layers - 1 for g in grounds} == {2, 3, 4}
+    for g in grounds:
+        assert inside(g.vs[:1], 100, 300) and inside(g.vs[-1:], 500, 1500)
+        assert inside(ratios(g.vs), 1.5, 3.0)
+        assert inside(g.thickness[:-1], 1, 6)
+
+
+def test_inversion_has_a_softer_layer_between_a_stiffer_one_and_the_half_space() -> None:
+    for g in draws(Family.INVERSION, 5000):  # a half-space under the softer layer is rare
+        assert g.n_layers == 4
+        top, stiff, soft, half_space = g.vs
+        assert inside([top], 100, 250) and inside([half_space], 400, 1000)
+        assert inside([stiff / top], 1.5, 2.5) and inside([soft / stiff], 0.5, 0.8)
+        assert half_space > soft
+        assert inside(g.thickness[:-1], 1, 6)
+
+
+def test_stiff_crust_lies_over_soft_soil() -> None:
+    for g in draws(Family.STIFF_CRUST):
+        assert g.n_layers == 3
+        assert inside(g.vs[:1], 300, 600) and inside(g.thickness[:1], 0.5, 2)
+        assert inside(g.vs[1:2], 100, 200) and inside(g.thickness[1:2], 3, 8)
+        assert inside(g.vs[2:], 400, 900)
+
+
+def test_thin_layers_alternate_around_a_gradient_from_150_to_500() -> None:
+    grounds = draws(Family.THIN_LAYERS)
+    assert {g.n_layers - 1 for g in grounds} == set(range(6, 11))
+    for g in grounds:
+        n = g.n_layers - 1
+        swing = np.array(g.vs[:n]) / np.linspace(150.0, 500.0, n + 1)[:n] - 1
+        assert inside(np.abs(swing), 0.10, 0.25)
+        assert np.all(np.sign(swing[1:]) == -np.sign(swing[:-1]))
+        assert g.vs[-1] == 500.0
+        assert inside(g.thickness[:-1], 0.5, 1.5)
+
+
+def test_shallow_bedrock_is_soft_soil_a_few_metres_thick() -> None:
+    for g in draws(Family.SHALLOW_BEDROCK):
+        assert g.n_layers == 2
+        assert inside(g.vs[:1], 150, 300) and inside(g.vs[1:], 800, 2000)
+        assert inside(g.thickness[:1], 2, 8)
+
+
+def test_deep_bedrock_is_a_gradient_over_bedrock_tens_of_metres_down() -> None:
+    grounds = draws(Family.DEEP_BEDROCK)
+    assert {g.n_layers - 1 for g in grounds} == {4, 5, 6, 7}
+    for g in grounds:
+        assert inside(g.vs[:1], 100, 250) and inside(g.vs[-1:], 800, 2000)
+        assert inside(ratios(g.vs[:-1]), 1.15, 1.5)
+        assert g.vs[-1] >= 1.15 * g.vs[-2]
+        assert inside([sum(g.thickness[:-1])], 15, 40)
+
+
+@pytest.mark.parametrize(
+    ("family", "counts"),
+    [
+        (Family.GRADIENT, range(5, 9)),
+        (Family.STEPS, range(3, 6)),
+        (Family.INVERSION, [4]),
+        (Family.STIFF_CRUST, [3]),
+        (Family.THIN_LAYERS, range(7, 12)),
+        (Family.SHALLOW_BEDROCK, [2]),
+        (Family.DEEP_BEDROCK, range(5, 9)),
+    ],
+)
+def test_a_layer_count_is_kept_and_any_other_refused(family: Family, counts: Sequence[int]) -> None:
+    rng = np.random.default_rng(0)
+    for n in counts:
+        assert all(draw_ground(family, rng, n_layers=n).n_layers == n for _ in range(10))
+    for n in (1, counts[0] - 1, counts[-1] + 1, 50):
+        with pytest.raises(ValueError, match="layers"):
+            draw_ground(family, rng, n_layers=n)
+
+
+def test_water_table_raises_vp_only() -> None:
+    g = draw_ground(Family.GRADIENT, np.random.default_rng(3))
+    w = water_table(g, depth_m=g.thickness[0])
+    assert w.vs == g.vs and min(w.vp[1:]) >= 1500.0
+    assert w.vp[0] == g.vp[0] and w.rho == g.rho and w.thickness == g.thickness
+
+
+def test_water_table_splits_the_layer_it_crosses() -> None:
+    w = water_table(SOIL, depth_m=3.0)  # in the layer from 2 to 6 m
+
+    assert w.thickness == (2.0, 1.0, 3.0, 10.0)
+    assert w.vs == (150.0, 250.0, 250.0, 600.0)
+    assert w.rho == (1700.0, 1800.0, 1800.0, 2000.0)
+    assert w.vp == (400.0, 600.0, 1500.0, 1500.0)
+
+
+def test_water_table_splits_the_half_space_too() -> None:
+    w = water_table(SOIL, depth_m=9.0)  # 3 m into the half-space
+
+    assert w.thickness == (2.0, 4.0, 3.0, 10.0)
+    assert w.vs == (150.0, 250.0, 600.0, 600.0)
+    assert w.vp == (400.0, 600.0, 1400.0, 1500.0)
+
+
+def test_water_table_on_an_interface_splits_nothing_and_never_lowers_vp() -> None:
+    at_interface = water_table(SOIL, depth_m=6.0)
+    assert at_interface.thickness == SOIL.thickness and at_interface.vp == (400.0, 600.0, 1500.0)
+
+    stiff = dataclasses.replace(SOIL, vp=(400.0, 600.0, 1800.0))
+    at_surface = water_table(stiff, depth_m=0.0)
+    assert at_surface.thickness == stiff.thickness and at_surface.vp == (1500.0, 1500.0, 1800.0)
+
+
+def test_water_table_below_every_layer_leaves_the_ground_dry() -> None:
+    assert water_table(SOIL, depth_m=math.inf) == SOIL
+
+
+def test_water_table_above_the_surface_is_refused() -> None:
+    with pytest.raises(ValueError, match="depth"):
+        water_table(SOIL, depth_m=-1.0)
+
+
+def test_line_ground_lateral_kinds() -> None:
+    rng = np.random.default_rng(5)
+    line = draw_line_ground(Family.STEPS, Lateral.FAULT, 100.0, rng)
+    assert line.at(line.x0 - 1) == line.left and line.at(line.x0 + 1) == line.right
+    flat = draw_line_ground(Family.STEPS, Lateral.NONE, 100.0, rng)
+    assert flat.at(0.0) == flat.at(100.0)
+
+
+def test_a_line_without_a_change_is_one_ground() -> None:
+    line = draw_line_ground(Family.INVERSION, Lateral.NONE, 60.0, np.random.default_rng(1))
+    assert line.right == line.left
+    assert all(line.at(x) == line.left for x in (-5.0, 0.0, 30.0, 60.0, 80.0))
+
+
+def test_a_fault_and_a_channel_lie_at_least_a_metre_inside_the_line() -> None:
+    rng = np.random.default_rng(11)
+    for length in (10.0, 24.0, 100.0):
+        for lateral in (Lateral.FAULT, Lateral.CHANNEL):
+            for _ in range(30):
+                line = draw_line_ground(Family.GRADIENT, lateral, length, rng)
+                assert 1.0 <= line.x0 <= line.x1 <= length - 1.0
+
+
+def test_a_gradual_change_runs_between_two_positions_on_the_line() -> None:
+    rng = np.random.default_rng(12)
+    for length in (10.0, 24.0, 100.0):
+        for _ in range(30):
+            line = draw_line_ground(Family.GRADIENT, Lateral.GRADUAL, length, rng)
+            assert 0.0 <= line.x0 < line.x1 <= length
+
+
+def test_a_gradual_change_goes_from_the_left_ground_to_the_right_one_layer_by_layer() -> None:
+    line = draw_line_ground(Family.THIN_LAYERS, Lateral.GRADUAL, 100.0, np.random.default_rng(2))
+    left, right = line.left, line.right
+    assert left.n_layers == right.n_layers and left != right
+    assert line.at(line.x0 - 1.0) == left and line.at(line.x0) == left
+    assert line.at(line.x1) == right and line.at(line.x1 + 1.0) == right
+
+    for weight in (0.25, 0.5, 0.9):  # the share of the way from x0 to x1
+        ground = line.at(line.x0 + weight * (line.x1 - line.x0))
+        for field in ("thickness", "vs", "vp", "rho"):
+            blend = [
+                (1 - weight) * a + weight * b
+                for a, b in zip(getattr(left, field), getattr(right, field), strict=True)
+            ]
+            assert getattr(ground, field) == pytest.approx(blend)
+    for x in np.linspace(line.x0, line.x1, 9):
+        ground = line.at(float(x))
+        for a, b, c in zip(left.vs, ground.vs, right.vs, strict=True):
+            assert min(a, c) - 1e-9 <= b <= max(a, c) + 1e-9
+
+
+def test_a_fault_changes_the_ground_at_x0_between_two_grounds_of_one_family() -> None:
+    line = draw_line_ground(Family.SHALLOW_BEDROCK, Lateral.FAULT, 80.0, np.random.default_rng(3))
+    assert line.left != line.right and line.left.n_layers == line.right.n_layers
+    assert line.at(0.0) == line.left and line.at(80.0) == line.right
+
+
+def test_a_channel_is_a_softer_lens_between_x0_and_x1() -> None:
+    rng = np.random.default_rng(4)
+    for family in (Family.GRADIENT, Family.DEEP_BEDROCK, Family.THIN_LAYERS):
+        for _ in range(20):
+            line = draw_line_ground(family, Lateral.CHANNEL, 100.0, rng)
+            assert line.at(line.x0 - 1.0) == line.left == line.at(line.x1 + 1.0)
+            assert line.at((line.x0 + line.x1) / 2) == line.right
+            lens, ground = line.right, line.left
+            assert all(a < b for a, b in zip(lens.vs[:-1], ground.vs[:-1], strict=True))
+            assert all(a < b for a, b in zip(lens.vp[:-1], ground.vp[:-1], strict=True))
+            # Cut into the layers, not the half-space under them.
+            assert lens.vs[-1] == ground.vs[-1] and lens.thickness == ground.thickness
+
+
+def test_a_gradual_change_needs_the_same_layers_and_a_stretch_to_change_over() -> None:
+    more = draw_ground(Family.INVERSION, np.random.default_rng(0))  # 4 layers to SOIL's 3
+    assert more.n_layers != SOIL.n_layers
+    with pytest.raises(ValueError, match="layers"):
+        LineGround(Lateral.GRADUAL, SOIL, more, 10.0, 20.0)
+    with pytest.raises(ValueError, match="x0"):
+        LineGround(Lateral.GRADUAL, SOIL, SOIL, 20.0, 20.0)
+
+
+def test_a_line_too_short_to_hold_a_change_is_refused() -> None:
+    with pytest.raises(ValueError, match="long"):
+        draw_line_ground(Family.STEPS, Lateral.FAULT, 6.0, np.random.default_rng(0))
+
+
+@pytest.mark.parametrize("lateral", list(Lateral))
+def test_line_grounds_are_deterministic(lateral: Lateral) -> None:
+    a, b = (
+        draw_line_ground(Family.THIN_LAYERS, lateral, 60.0, np.random.default_rng(9))
+        for _ in range(2)
+    )
+    assert a == b and hash(a) == hash(b)
