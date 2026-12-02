@@ -1,13 +1,15 @@
 """The core's root count (sigpipe-core's mode_curves): every mode counted from the bottom of each
 period's period equation, Rayleigh and Love, on grounds where modes crowd and today's tracked
 search derailed (data/crowded_grounds.json: step 0's library lines 121 and 205, and four grounds
-made by hand), above soft layers at high frequencies, either side of the half-space's Vs where it
-is a cusp, and behind stiff layers: as the count's own fine scan counts them, and as a plain scan
-of the period equation, written here on its own, finds them, M0 without an isolated spike along
-GRID; the count ending on any ground and any step, where two roots lie closer than its tolerance
-too, and refusing a step that is not positive and finite; a mode's velocity the same on any
-frequency axis; the old APIs reading the count; and SIGPIPE_CORE_SEARCH selecting the tracked
-search, read once a process."""
+made by hand), above soft layers at high frequencies, a few mm/s above a very soft layer's Vs,
+either side of the half-space's Vs where it is a cusp, behind stiff layers, where two waveguides
+are coupled through a layer, and beside an overshoot of the equation: as the count's own fine
+scan counts them, and as a plain scan of the period equation, written here on its own, finds
+them, M0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
+the count ending on any ground and any step, where two roots lie closer than its tolerance too,
+and refusing a step that is not positive and finite; a mode's velocity the same on any frequency
+axis; the old APIs reading the count; and SIGPIPE_CORE_SEARCH selecting the tracked search, read
+once a process."""
 
 import json
 import os
@@ -84,6 +86,30 @@ BURIED = [
     ([2.0, 8.0, 10.0, 15.0], [0.45, 0.15, 0.42, 0.14, 0.9]),
     ([1.5, 6.0, 12.0, 18.0], [0.5, 0.18, 0.48, 0.16, 1.0]),
 ]
+# Two soft waveguides under stiff layers, parted by a layer their S wave decays through only
+# weakly (thicknesses m and Vs km/s, the half-space last): coupled through it, their resonances
+# repel where they would cross, to 0.15 m/s at 92 Hz on the first, both within one flat stretch
+# of the period equation. Random stacks: the third review's, and one of the fourth round's census.
+COUPLED = [
+    (
+        [8.25, 20.63, 4.17, 21.92, 15.74, 16.97],
+        [0.5787, 0.324, 0.32, 0.3074, 0.3193, 0.3129, 0.766],
+    ),
+    ([24.82, 14.54, 21.9, 17.38, 6.79], [0.4793, 0.3446, 0.3131, 0.3171, 0.3109, 0.8592]),
+]
+# A random stack of the fourth round's census (thicknesses m and Vs km/s, to the last digit): at
+# 63.5 Hz its soft layer's resonance, behind 24 m the S wave decays through, flips the period
+# equation's sign at 0.243565 km/s, and on the floats either side of the flip the equation is
+# thousands of times what it is around them, as beside a pole.
+OVERSHOT = (
+    [23.715772329742306, 6.064322276474426, 14.270748983532987],
+    [0.277610872237655, 0.1531986889328952, 0.5472493057760535, 0.9428887897219729],
+)
+# Very soft layers over a fast half-space (thickness m, Vs and the half-space's Vs km/s): at 100
+# and 120 Hz their first modes above the layer's Vs lie a few mm/s apart, closer than a tolerance
+# of the half-space's Vs, the count's top. A plain scan every LADDER_DC sees each of them.
+LADDERS = [(60.0, 0.05, 2.0), (30.0, 0.03, 2.0), (150.0, 0.1, 2.0)]
+LADDER_DC = 2e-8  # km/s
 
 
 def _model(ground: Ground) -> Model:
@@ -355,6 +381,79 @@ def test_the_resonances_behind_stiff_layers_are_counted(
     missed = _misses(model, PERIODS, curves, wave)
 
     assert not missed, "\n".join(missed)
+
+
+@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("layers", COUPLED, ids=lambda layers: f"{len(layers[0])} layers")
+def test_the_resonances_of_two_coupled_waveguides_are_counted(
+    layers: tuple[list[float], list[float]], wave: Wave
+) -> None:
+    thickness, vs = layers
+    model = _of_vs([*thickness, 1000.0], vs)
+    curves = sigpipe_core.mode_curves(PERIODS, *model, 5, wave=wave, dc=0.005)
+
+    missed = _misses(model, PERIODS, curves, wave)
+
+    assert not missed, "\n".join(missed)
+
+
+def test_two_rayleigh_roots_closer_than_the_tolerance_are_both_counted() -> None:
+    # Near 47.6907 Hz the resonances of the second buried ground's two waveguides cross, M3 and
+    # M4 closer than the tolerance: a plain scan every 1e-9 km/s shows the two sign changes, and
+    # the count has a root for each.
+    thickness, vs = BURIED[1]
+    model = _of_vs([*thickness, 1000.0], vs)
+
+    for frequency in (47.6906, 47.6907, 47.6908):
+        period = 1.0 / frequency
+        counted = sigpipe_core.mode_curves(np.array([period]), *model, 5)[:, 0]
+        span = 2 * sigpipe_core.TOLERANCE * counted[3]
+        cs = np.arange(counted[3] - span, counted[3] + span, 1e-9)
+        below = np.array([sigpipe_core.period_equation(period, float(c), *model) < 0 for c in cs])
+        changes = cs[1:][below[1:] != below[:-1]]
+
+        assert changes.size == 2, (frequency, counted.tolist(), changes.tolist())
+        np.testing.assert_allclose(counted[3:5], changes, rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
+
+
+def test_a_root_beside_which_the_equation_overshoots_is_counted() -> None:
+    thickness, vs = OVERSHOT
+    model = _of_vs([*thickness, 1000.0], vs)
+    periods = np.array([1 / 63.5])
+    curves = sigpipe_core.mode_curves(periods, *model, 5, dc=0.005)
+
+    missed = _misses(model, periods, curves, "rayleigh")
+
+    assert not missed, "\n".join(missed)
+    assert abs(curves[3, 0] - 0.243565) < 1e-6
+
+
+@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("frequency", [100.0, 120.0])
+@pytest.mark.parametrize(
+    "layer", LADDERS, ids=lambda layer: "{:g} m of {:g} over {:g}".format(*layer)
+)
+def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
+    layer: tuple[float, float, float], frequency: float, wave: Wave
+) -> None:
+    thickness, vs, half_space = layer
+    model = _of_vs([thickness, 1000.0], [vs, half_space])
+    period = 1.0 / frequency
+    counted = sigpipe_core.mode_curves(np.array([period]), *model, 5, wave=wave, dc=0.005)[:, 0]
+
+    # The sign changes of a plain scan from the layer's Vs to past the highest root counted.
+    cs = np.arange(vs, counted[-1] + 10 * LADDER_DC, LADDER_DC)
+    below = np.array(
+        [sigpipe_core.period_equation(period, float(c), *model, wave=wave) < 0 for c in cs]
+    )
+    rungs = cs[1:][below[1:] != below[:-1]]
+
+    above = counted[counted > vs]
+    assert above.size == (5 if wave == "rayleigh" else 6)  # Rayleigh M0 lies below the layer's Vs
+    assert rungs.size >= above.size
+    np.testing.assert_allclose(
+        above, rungs[: above.size], rtol=4 * sigpipe_core.TOLERANCE, atol=LADDER_DC
+    )
 
 
 def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> None:

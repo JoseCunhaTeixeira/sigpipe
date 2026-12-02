@@ -59,13 +59,18 @@
 //! the resonances of the waveguides under those layers and the modes of the layers above them
 //! (`Factor`); where two factors change sign within a step, so that the equation's sign need not,
 //! it is sampled between their zeros (`changes`). Steps where roots may hide in pairs are sampled
-//! again on a grid FINE_DC_KM_S apart (`Scan::flag`); a pair closer than that is found where the
-//! samples dip toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`); and Love waves'
-//! roots are counted by their vector's half-turns besides (`Scan::love_check`). A sign change
-//! across a pole is no root (`root_at`). Every loop of the count ends: the samples rise by
-//! TOLERANCE of the top at least (but to a cusp), two million of them at most; each step is sampled
-//! again, split, and each dip searched once at most; and each search is bounded. surf96's tracked
-//! search stays, behind `SIGPIPE_CORE_SEARCH=tracked` (`search`, `phase_velocities_tracked`).
+//! again on a grid FINE_DC_KM_S apart (`Scan::flag`), and a pair closer than that is found where
+//! the samples dip toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`). Up to the
+//! half-space's Vs the roots found are then checked against a count of the roots below a velocity,
+//! which holds however close two roots lie: Love waves' by their vector's half-turns
+//! (`Scan::love_check`), Rayleigh waves' by Wittrick and Williams' count on the layers' stiffness
+//! matrices (`modes_below`, `Scan::rayleigh_check`); a step holding more than the roots found in
+//! it is halved until each shows its sign change (`Scan::split`). A sign change across a pole is
+//! no root (`root_at`). Every loop of the count ends: the grids' steps are TOLERANCE of the top
+//! at least, and the samples where modes crowd rise by TOLERANCE of their velocity (but to a
+//! cusp); each step is sampled again, split, and each dip searched once at most; and each search
+//! is bounded. surf96's tracked search stays, behind `SIGPIPE_CORE_SEARCH=tracked` (`search`,
+//! `phase_velocities_tracked`).
 
 use std::env::VarError;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
@@ -363,6 +368,166 @@ fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Facto
         });
     }
     del
+}
+
+/// A wave's eigenfunctions across a layer `dpth` thick, as `var` has them, of its vertical
+/// wavenumber's square `squared` (positive where the wave decays): its cosine, its sine over the
+/// wavenumber, the wavenumber times its sine (negative where the wave propagates), and what the
+/// three are scaled by so as not to overflow, e^(-decay) (1 where it propagates).
+fn eigenfunctions(squared: f64, dpth: f64) -> (f64, f64, f64, f64) {
+    let r = squared.abs().sqrt();
+    let p = r * dpth;
+    if squared == 0.0 {
+        (1.0, dpth, 0.0, 1.0)
+    } else if squared > 0.0 {
+        let fac = (-2.0 * p).exp();
+        let sine = 0.5 * (1.0 - fac);
+        (0.5 * (1.0 + fac), sine / r, r * sine, (-p).exp())
+    } else {
+        let sine = p.sin();
+        (p.cos(), sine / r, -r * sine, 1.0)
+    }
+}
+
+/// The eigenvalues below zero of the symmetric matrix [[a, b], [b, d]]; NaN where it is not finite.
+fn negatives(a: f64, b: f64, d: f64) -> f64 {
+    let det = a * d - b * b;
+    if !det.is_finite() {
+        f64::NAN
+    } else if det < 0.0 {
+        1.0
+    } else if a + d < 0.0 {
+        2.0
+    } else {
+        0.0
+    }
+}
+
+/// The multiples of π below `phase`, of the parity the sign of its sine says (`positive`), so that
+/// the two agree to the last float.
+fn half_turns(phase: f64, positive: bool) -> f64 {
+    let turns = (phase / PI).floor();
+    if (turns % 2.0 == 0.0) == positive {
+        turns
+    } else if phase / PI - turns < 0.5 {
+        turns - 1.0
+    } else {
+        turns + 1.0
+    }
+}
+
+/// The Rayleigh modes slower than the velocity omega / `wvno`, itself no faster than the
+/// half-space's Vs (NaN above it, where the half-space's waves no longer decay, and where a
+/// matrix is singular or not finite): Wittrick and Williams' count (1971) on the layers'
+/// stiffness matrices (Kausel and Roesset, 1981), which relate the displacements of a layer's two
+/// faces to the tractions on them. From the half-space up, the stiffness the ground below an
+/// interface shows there is carried through each layer. The modes are, layer by layer, those of
+/// the layer with its two faces held and the eigenvalues below zero of its bottom's stiffness on
+/// the ground below it; and at the top those of the free surface's stiffness. A layer's modes
+/// with its faces held are its modes with the horizontal displacement held and no normal
+/// traction, where its two waves part (the half-turns of the P wave's phase, and those of the S
+/// wave's and one more), less the eigenvalues below zero of its stiffness to the vertical
+/// displacements then let go. A water layer on top is a load on the vertical displacement, its
+/// modes with its bottom held added. As the velocity rises the count grows by one at each root,
+/// however close the roots, and falls by one at a root whose group velocity is negative: what
+/// the half-turns are to Love waves (`love_propagation`).
+fn modes_below(wvno: f64, omega: f64, m: &Model) -> f64 {
+    let n = m.d.len();
+    let wvno2 = wvno * wvno;
+    let (xka, xkb) = (omega / m.a[n - 1], omega / m.b[n - 1]);
+    if wvno < xkb {
+        return f64::NAN;
+    }
+    // The half-space's stiffness [[za, zb], [zb, zd]] (horizontal, vertical): its waves decay.
+    let ra = ((wvno + xka) * (wvno - xka)).sqrt() / wvno;
+    let rb = ((wvno + xkb) * (wvno - xkb)).sqrt() / wvno;
+    let weight = m.rho[n - 1] * omega * omega / wvno;
+    let shear = 2.0 * wvno * m.rho[n - 1] * m.b[n - 1] * m.b[n - 1];
+    let scale = weight / (1.0 - ra * rb);
+    let (mut za, mut zb, mut zd) = (scale * ra, scale - shear, scale * rb);
+
+    let mut modes = 0.0;
+    let mut layer = n as isize - 2;
+    while layer > m.llw {
+        let i = layer as usize;
+        layer -= 1;
+        let dpth = m.d[i];
+        if dpth == 0.0 {
+            continue;
+        }
+        let (xka, xkb) = (omega / m.a[i], omega / m.b[i]);
+        let (pa, pb) = ((wvno + xka) * (wvno - xka), (wvno + xkb) * (wvno - xkb));
+        let (cosp, w, x, pex) = eigenfunctions(pa, dpth);
+        let (cosq, y, z, sex) = eigenfunctions(pb, dpth);
+        let (one, cpcq) = (pex * sex, cosp * cosq);
+        // What the layer's stiffness is over: zero at its modes with both faces held.
+        let (pp, qq) = (wvno2 * w * y, x * z / wvno2);
+        let held = 2.0 * (one - cpcq) + pp + qq;
+        let weight = m.rho[i] * omega * omega / wvno;
+        let shear = 2.0 * wvno * m.rho[i] * m.b[i] * m.b[i];
+        let scale = weight / held;
+        // The layer's stiffness: [[ka, kb], [kb, kd]] at its top, the same with -kb at its
+        // bottom, and [[ca, -cb], [cb, cd]] from its bottom's displacements to its top's tractions.
+        let ka = scale * (wvno * cosp * y - cosq * x / wvno);
+        let kd = scale * (wvno * cosq * w - cosp * z / wvno);
+        let ke = scale * (cpcq - one - qq);
+        let kb = ke - shear + weight;
+        let ca = scale * (x * sex / wvno - wvno * y * pex);
+        let cd = scale * (z * pex / wvno - wvno * w * sex);
+        let cb = scale * (cosp * sex - cosq * pex);
+        // Near its modes with both faces held (and where it is very thin) the layer's stiffness
+        // is large, and the ground's below shows through what its terms cancel to: the count
+        // cannot say where the rounding of `held` takes more than a thousandth of that.
+        let rounding = f64::EPSILON * (one.max(cpcq.abs()) + pp.abs() + qq.abs());
+        let largest = [ka, kd, ke, ca, cd, cb]
+            .iter()
+            .fold(0.0_f64, |x, k| x.max(k.abs()));
+        if largest * rounding > 1.0e-3 * held.abs() * weight.max(shear) || held == 0.0 {
+            return f64::NAN;
+        }
+
+        // Its modes with its faces held: the half-turns' parity is the sines' signs, which the
+        // determinant w z held of the stiffness to the vertical displacements carries too.
+        if pa < 0.0 {
+            modes += half_turns((-pa).sqrt() * dpth, w > 0.0);
+        }
+        if pb < 0.0 {
+            modes += half_turns((-pb).sqrt() * dpth, z < 0.0) + 1.0;
+        }
+        modes -= if (w < 0.0) ^ (z < 0.0) ^ (held < 0.0) {
+            1.0
+        } else if kd < 0.0 {
+            2.0
+        } else {
+            0.0
+        };
+        // Its bottom on the ground below, and the stiffness the two show at its top.
+        let (ma, mb, md) = (ka + za, zb - kb, kd + zd);
+        modes += negatives(ma, mb, md);
+        let det = ma * md - mb * mb;
+        let through = |u: (f64, f64), v: (f64, f64)| {
+            (u.0 * (md * v.0 - mb * v.1) + u.1 * (ma * v.1 - mb * v.0)) / det
+        };
+        let (across, down) = ((ca, -cb), (cb, cd));
+        (za, zb, zd) = (
+            ka - through(across, across),
+            kb - through(across, down),
+            kd - through(down, down),
+        );
+    }
+
+    if m.llw == 0 {
+        let xka = omega / m.a[0];
+        let pa = (wvno + xka) * (wvno - xka);
+        let (cosp, w, _, _) = eigenfunctions(pa, m.d[0]);
+        zd -= m.rho[0] * omega * omega * w / cosp;
+        if pa < 0.0 {
+            modes += half_turns((-pa).sqrt() * m.d[0] + FRAC_PI_2, cosp > 0.0);
+        }
+    }
+    Some(modes + negatives(za, zb, zd))
+        .filter(|modes| modes.is_finite())
+        .unwrap_or(f64::NAN)
 }
 
 /// The Love-wave period equation at wavenumber `wvno`: Thomson-Haskell propagation from the
@@ -666,6 +831,9 @@ fn crossing(
 /// A sample of the count (velocity, period equation) and its factors (`Factor`).
 type Sampled<'a> = ((f64, f64), &'a [Factor]);
 
+/// A velocity, the period equation there and the roots below it (`Scan::split`).
+type Counted = (f64, f64, f64);
+
 /// The factor of the cut at `layer` (`Factor`) at velocity `c`, NaN where the layer does not cut
 /// the equation there; `probe` holds the factors.
 fn factor_at(omega: f64, m: &Model, c: f64, layer: usize, probe: &mut Vec<Factor>) -> f64 {
@@ -858,14 +1026,15 @@ fn buried_waveguide(omega: f64, c: f64, m: &Model, narrow: f64) -> bool {
 }
 
 /// The count at one period: its samples (the velocity and the period equation there, the floor
-/// first), and at each Love waves' half-turns (`love_propagation`), the layers' vertical phase
-/// and whether a waveguide with narrow resonances lies there; the fine scans' samples; the sign
-/// changes found, by increasing velocity; by step (from one sample to the next), whether it is
-/// flagged, has been sampled again, hid roots, and was split by its half-turns; the dips
-/// searched, and the steps a dip waits on; the half-space's velocities below the top; the
-/// floor, the top, the steps (the coarse one, the fine one, and the least a sample rises by), the
-/// vertical phase between two samples where modes crowd, and the roots wanted. Kept from one
-/// period to the next, so as not to allocate at each.
+/// first), and at each the roots below (Love waves' half-turns, `love_propagation`; the Rayleigh
+/// modes, `modes_below`, NaN until asked), the layers' vertical phase and whether a waveguide
+/// with narrow resonances lies there; the fine scans' samples; the sign changes found, by
+/// increasing velocity; by step (from one sample to the next), whether it is flagged, has been
+/// sampled again, hid roots, and was split by the roots below its ends; the dips searched, and
+/// the steps a dip waits on; the half-space's velocities below the top; the floor, the top, the
+/// steps (the coarse one and the fine one), the vertical phase between two samples where modes
+/// crowd, the roots wanted, and the halvings a split has left. Kept from one period to the
+/// next, so as not to allocate at each.
 #[derive(Default)]
 struct Scan {
     samples: Vec<(f64, f64)>,
@@ -892,9 +1061,9 @@ struct Scan {
     top: f64,
     dc: f64,
     fine_dc: f64,
-    least: f64,
     crowded: f64,
     want: usize,
+    halvings: usize,
 }
 
 impl Scan {
@@ -902,11 +1071,11 @@ impl Scan {
     /// them): from `floor` up (`next_sample`) until `want` are found and two samples more, or
     /// to `top`; then the flagged steps (`flag`) are sampled again on the fine grid, their sign
     /// changes replacing the step's, the pairs in the dips of the samples FINE_DC_KM_S or less
-    /// apart are found (`pairs_in_dips`), and Love waves' steps holding more roots than found
-    /// are split (`love_check`), until none finds more; and on again where fewer than `want`
-    /// roots are then left. With `dc` no wider than FINE_DC_KM_S, no step is sampled again: its
-    /// own samples' dips are searched. Steps below TOLERANCE of the top are taken as that. Bounds
-    /// that are not finite, or no range, hold no root.
+    /// apart are found (`pairs_in_dips`), and the steps holding more roots than found are split
+    /// (`love_check`, `rayleigh_check`), until none finds more; and on again where fewer than
+    /// `want` roots are then left. With `dc` no wider than FINE_DC_KM_S, no step is sampled
+    /// again: its own samples' dips are searched. A `dc` below TOLERANCE of the top is taken as
+    /// that. Bounds that are not finite, or no range, hold no root.
     fn count(
         &mut self,
         wave: Wave,
@@ -938,11 +1107,12 @@ impl Scan {
         if !range {
             return;
         }
-        // Steps below a tolerance of the top refine nothing: they are taken as that, so that the
-        // samples rise by it at least (but to a cusp), a million of them at most to the top.
-        self.least = TOLERANCE * top;
-        self.dc = dc.max(self.least);
-        self.fine_dc = FINE_DC_KM_S.max(self.least);
+        // The grids' steps are a tolerance of the top at least, a million of their points at most
+        // to the top. The samples where modes crowd rise by a tolerance of their own velocity (a
+        // root is refined to that), so geometrically: ln(top / floor) / TOLERANCE of them at most.
+        let least = TOLERANCE * top;
+        self.dc = dc.max(least);
+        self.fine_dc = FINE_DC_KM_S.max(least);
         let (dc, again) = (self.dc, self.dc > self.fine_dc);
         // The half-space's velocities below the top: past them its waves no longer decay, and
         // the equation has a cusp there, roots on either side of it.
@@ -997,9 +1167,10 @@ impl Scan {
                     }
                 }
                 changed |= self.pairs_in_dips(wave, omega, m, again);
-                if wave == Wave::Love {
-                    changed |= self.love_check(omega, m);
-                }
+                changed |= match wave {
+                    Wave::Love => self.love_check(omega, m),
+                    Wave::Rayleigh => self.rayleigh_check(omega, m),
+                };
                 if !changed {
                     break;
                 }
@@ -1012,9 +1183,9 @@ impl Scan {
 
     /// The velocity of the next sample and the layers' vertical phase there (`phase`): `ceiling`
     /// at most (the coarse grid's next point, or a cusp before it), where the phase reaches its
-    /// next multiple of `crowded` before it, located to TOLERANCE of it and `least` above the last
-    /// sample at least. A mode adds about π to the phase, so that where modes crowd a step holds
-    /// one.
+    /// next multiple of `crowded` before it, located to TOLERANCE of it and TOLERANCE of the last
+    /// sample above it at least. A mode adds about π to the phase, so that where modes crowd a step
+    /// holds one.
     fn next_sample(&self, wave: Wave, omega: f64, m: &Model, ceiling: f64) -> (f64, f64) {
         let low = self.samples[self.samples.len() - 1].0;
         let level =
@@ -1051,7 +1222,7 @@ impl Scan {
                 side = 1;
             }
         }
-        let c = c2.max(low + self.least).min(ceiling);
+        let c = c2.max(low * (1.0 + TOLERANCE)).min(ceiling);
         (
             c,
             if c == c2 {
@@ -1066,9 +1237,13 @@ impl Scan {
     /// change from the one before.
     fn push(&mut self, wave: Wave, omega: f64, m: &Model, (c, at): (f64, f64)) {
         let from = self.factors.len();
+        // The Rayleigh modes below a sample are counted when first asked (`below`).
         let (del, turns) = match wave {
             Wave::Love => love_propagation(omega / c, omega, m, true),
-            Wave::Rayleigh => (rayleigh(omega / c, omega, m, Some(&mut self.factors)), 0.0),
+            Wave::Rayleigh => (
+                rayleigh(omega / c, omega, m, Some(&mut self.factors)),
+                f64::NAN,
+            ),
         };
         self.turns.push(turns);
         if let Some(&before) = self.samples.last() {
@@ -1217,85 +1392,178 @@ impl Scan {
     }
 
     /// Love waves: the roots each step below the half-space's Vs holds, by its ends' half-turns
-    /// (`love_propagation`). A step holding more than the roots found in it is split until each
-    /// part holds one (`split`), its roots then replacing the step's, once: the step is then
-    /// neither split nor sampled again. Whether a step was so split.
+    /// (`love_propagation`). A step holding more than the roots found in it is split (`part`).
+    /// Whether a step was so split.
     fn love_check(&mut self, omega: f64, m: &Model) -> bool {
         let half_space = m.b[m.b.len() - 1];
         let mut found = false;
         for step in 1..self.samples.len() {
-            let (low, high) = (self.samples[step - 1], self.samples[step]);
-            if high.0 > half_space {
+            if self.samples[step].0 > half_space {
                 break;
             }
-            let from = self.crossings.partition_point(|x| x.step < step);
-            let to = self.crossings.partition_point(|x| x.step <= step);
-            let roots = self.crossings[from..to].iter().filter(|x| x.root).count();
-            if !self.parted[step] && self.turns[step] - self.turns[step - 1] > roots as f64 {
-                self.fine.clear();
-                let ends = (
-                    (low.0, low.1, self.turns[step - 1]),
-                    (high.0, high.1, self.turns[step]),
-                );
-                self.split(omega, m, ends, step);
-                self.crossings.splice(from..to, self.fine.drain(..));
-                self.hidden[step] = true;
-                self.parted[step] = true;
-                self.fined[step] = true;
+            let roots = self.found(step - 1, step) as f64;
+            if !self.parted[step] && self.turns[step] - self.turns[step - 1] > roots {
+                self.part(Wave::Love, omega, m, step);
                 found = true;
             }
         }
         found
     }
 
-    /// The Love waves' roots between `low` and `high` (velocity, period equation, half-turns),
-    /// into `fine`: halved until a part holds one root and the equation changes sign across it,
-    /// or is TOLERANCE of its velocity wide, its roots then all there.
+    /// Rayleigh waves: the roots the samples up to the half-space's Vs hold, by the modes below
+    /// them (`modes_below`). They are none or more below the floor, so that where the modes below
+    /// the last sample are no more than the roots found, none is missed: one count a period.
+    /// Else the steps holding more than the roots found in them are located (`locate`) and split
+    /// (`part`). Whether a step was so split.
+    fn rayleigh_check(&mut self, omega: f64, m: &Model) -> bool {
+        let half_space = m.b[m.b.len() - 1];
+        let within = self
+            .samples
+            .partition_point(|sample| sample.0 <= half_space);
+        if within < 2 {
+            return false;
+        }
+        let last = within - 1;
+        if self.below(last, omega, m) > self.found(0, last) as f64 {
+            self.locate(omega, m, 0, last)
+        } else {
+            false
+        }
+    }
+
+    /// The Rayleigh modes below sample `i` (`modes_below`), counted when first asked; NaN where
+    /// the count cannot say.
+    fn below(&mut self, i: usize, omega: f64, m: &Model) -> f64 {
+        if self.turns[i].is_nan() {
+            self.turns[i] = modes_below(omega / self.samples[i].0, omega, m);
+        }
+        self.turns[i]
+    }
+
+    /// The roots found from sample `i` to sample `j`.
+    fn found(&self, i: usize, j: usize) -> usize {
+        let from = self.crossings.partition_point(|x| x.step <= i);
+        let to = self.crossings.partition_point(|x| x.step <= j);
+        self.crossings[from..to].iter().filter(|x| x.root).count()
+    }
+
+    /// Splits the steps from sample `i` to sample `j` that hold more Rayleigh modes than roots
+    /// found (`part`), each once: the samples halved while the modes between them are more than
+    /// the roots found there. Whether a step was split.
+    fn locate(&mut self, omega: f64, m: &Model, i: usize, j: usize) -> bool {
+        let holds = self.below(j, omega, m) - self.below(i, omega, m);
+        if holds.partial_cmp(&(self.found(i, j) as f64)) != Some(std::cmp::Ordering::Greater) {
+            return false;
+        }
+        if j > i + 1 {
+            let middle = i + (j - i) / 2;
+            let lower = self.locate(omega, m, i, middle);
+            return self.locate(omega, m, middle, j) || lower;
+        }
+        if self.parted[j] {
+            return false;
+        }
+        self.part(Wave::Rayleigh, omega, m, j);
+        true
+    }
+
+    /// Splits step `step` by the roots below its ends (`split`), once. The roots found replace
+    /// the step's, which is then not sampled again: Love waves' always, Rayleigh waves' where
+    /// they are more, so that the count never takes a root found away.
+    fn part(&mut self, wave: Wave, omega: f64, m: &Model, step: usize) {
+        let (low, high) = (self.samples[step - 1], self.samples[step]);
+        let from = self.crossings.partition_point(|x| x.step < step);
+        let to = self.crossings.partition_point(|x| x.step <= step);
+        self.fine.clear();
+        self.halvings = 64 * (self.want + 1);
+        let ends = (
+            (low.0, low.1, self.turns[step - 1]),
+            (high.0, high.1, self.turns[step]),
+        );
+        self.split(wave, omega, m, ends, step);
+        let roots = |crossings: &[Crossing]| crossings.iter().filter(|x| x.root).count();
+        if wave == Wave::Love || roots(&self.fine) > roots(&self.crossings[from..to]) {
+            self.crossings.splice(from..to, self.fine.drain(..));
+            self.hidden[step] = true;
+            self.fined[step] = true;
+        }
+        self.parted[step] = true;
+    }
+
+    /// The roots between `low` and `high` (velocity, period equation, and the roots below: Love
+    /// waves' half-turns, the Rayleigh modes), into `fine` by increasing velocity: halved until
+    /// a part holds one root and the equation changes sign across it, or is TOLERANCE of its
+    /// velocity wide, its roots then all there. A part that holds none is left. The Rayleigh
+    /// modes also say what a sign change is: a root where one lies in its part, whatever the
+    /// overshoot beside it (`root_at`); and a sign change they do not hold is kept as `root_at`
+    /// judges it. A narrow part's Rayleigh roots are odd where the equation changes sign across
+    /// it, even where not. It ends at the roots wanted, and after 64 halvings a root wanted and
+    /// 64 more.
     fn split(
         &mut self,
+        wave: Wave,
         omega: f64,
         m: &Model,
-        (low, high): ((f64, f64, f64), (f64, f64, f64)),
+        (low, high): (Counted, Counted),
         step: usize,
     ) {
-        let holds = high.2 - low.2;
-        if !holds.is_finite() || holds < 1.0 {
+        // Where the count cannot say, the sign change alone does.
+        let holds = Some(high.2 - low.2)
+            .filter(|x| x.is_finite())
+            .unwrap_or(0.0);
+        let changes = (low.1 < 0.0) != (high.1 < 0.0);
+        let shows = wave == Wave::Rayleigh && changes;
+        if !(holds >= 1.0 || shows) || self.fine.len() >= self.want {
             return;
         }
-        let changes = (low.1 < 0.0) != (high.1 < 0.0);
         let narrow = high.0 - low.0 <= TOLERANCE * high.0;
-        if (holds == 1.0 && changes) || narrow {
+        if narrow || (changes && holds <= 1.0) {
             let mut x = Crossing {
                 c: 0.5 * (low.0 + high.0),
                 root: true,
                 step,
             };
             if changes {
-                x = crossing(
-                    Wave::Love,
-                    omega,
-                    m,
-                    (low.0, low.1),
-                    (high.0, high.1),
-                    self.top,
-                    step,
-                );
+                let ends = ((low.0, low.1), (high.0, high.1));
+                x = crossing(wave, omega, m, ends.0, ends.1, self.top, step);
             }
-            if narrow {
-                // Roots closer than the tolerance, the half-turns' count of them (the roots
-                // wanted at most).
-                x.root = true;
-                let roots = holds.min(self.want as f64) as usize;
-                self.fine.extend(std::iter::repeat_n(x, roots));
-            } else {
-                self.fine.push(x);
-            }
+            // The roots below say a root lies there: a narrow part's, and a Rayleigh sign change
+            // whatever the overshoot beside it, which `root_at` may take for a pole's.
+            x.root |= holds >= 1.0 && (narrow || wave == Wave::Rayleigh);
+            // Roots closer than the tolerance, the count of them (the roots wanted at most).
+            let roots = match wave {
+                _ if !narrow => 1.0,
+                Wave::Love => holds,
+                Wave::Rayleigh if changes => 2.0 * (0.5 * (holds - 1.0)).floor().max(0.0) + 1.0,
+                Wave::Rayleigh => 2.0 * (0.5 * holds).floor(),
+            };
+            let roots = roots.min(self.want as f64) as usize;
+            self.fine.extend(std::iter::repeat_n(x, roots));
             return;
         }
+        if self.halvings == 0 {
+            return;
+        }
+        self.halvings -= 1;
         let c = 0.5 * (low.0 + high.0);
-        let (del, turns) = love_propagation(omega / c, omega, m, true);
-        self.split(omega, m, (low, (c, del, turns)), step);
-        self.split(omega, m, ((c, del, turns), high), step);
+        let middle = match wave {
+            Wave::Love => {
+                let (del, turns) = love_propagation(omega / c, omega, m, true);
+                (c, del, turns)
+            }
+            // The middle, or where the count cannot say there, a point beside it.
+            Wave::Rayleigh => {
+                let aside = 0.125 * (high.0 - low.0);
+                let (c, modes) = [c, c - aside, c + aside]
+                    .into_iter()
+                    .map(|c| (c, modes_below(omega / c, omega, m)))
+                    .find(|(_, modes)| modes.is_finite())
+                    .unwrap_or((c, f64::NAN));
+                (c, dltar4(omega / c, omega, m), modes)
+            }
+        };
+        self.split(wave, omega, m, (low, middle), step);
+        self.split(wave, omega, m, (middle, high), step);
     }
 
     /// Finds the pairs of roots the dips of the samples FINE_DC_KM_S or less apart may hold (a
@@ -1668,6 +1936,76 @@ mod tests {
                 (c, del) = (next, after);
             }
         }
+    }
+
+    /// The sign changes of the Rayleigh-wave equation from `low` to `high`, sampled every `step`.
+    fn sign_changes(omega: f64, m: &Model, low: f64, high: f64, step: f64) -> f64 {
+        let points = ((high - low) / step).ceil().max(1.0) as usize;
+        let at = |k: usize| low + (high - low) * k as f64 / points as f64;
+        let negative = |k: usize| dltar4(omega / at(k), omega, m) < 0.0;
+        let mut before = negative(0);
+        let mut changes = 0.0;
+        for k in 1..=points {
+            let after = negative(k);
+            if after != before {
+                changes += 1.0;
+            }
+            before = after;
+        }
+        changes
+    }
+
+    #[test]
+    fn the_modes_below_a_velocity_are_the_sign_changes_a_plain_scan_finds_below_it() {
+        // Wittrick and Williams' count against a plain scan, every 0.5 m/s from the floor to the
+        // half-space's Vs: on layers, behind stiff layers, on two waveguides coupled through a
+        // layer (their resonances 0.15 m/s apart at 92 Hz), and under water. The scan samples
+        // every 0.01 m/s, and every 0.01 mm/s where that shows fewer sign changes than modes: two
+        // waveguides' resonances cross behind stiff layers.
+        let buried = of_vs(
+            [0.002, 0.008, 0.01, 0.015, 1.0],
+            [0.45, 0.15, 0.42, 0.14, 0.9],
+        );
+        let coupled = of_vs(
+            [0.00825, 0.02063, 0.00417, 0.02192, 0.01574, 0.01697, 1.0],
+            [0.5787, 0.324, 0.32, 0.3074, 0.3193, 0.3129, 0.766],
+        );
+        let water = [
+            vec![0.002, 0.03, 1.0],
+            vec![1.5, 3.2, 4.5],
+            vec![0.0, 1.8, 2.6],
+            vec![1.0, 2.2, 2.5],
+        ];
+        let (d, a, b, rho) = layered();
+        let grounds = [
+            ("layered", [d, a, b, rho].map(|x| x.to_vec())),
+            ("stiff crust", stiff_crust().map(|x| x.to_vec())),
+            ("buried", buried.map(|x| x.to_vec())),
+            ("coupled", coupled.map(|x| x.to_vec())),
+            ("water", water),
+        ];
+        let mut modes = 0.0;
+        for (name, [d, a, b, rho]) in &grounds {
+            let m = Model::new(d, a, b, rho);
+            let (floor, top) = scan_bounds(a, b);
+            let high = top.min(b[b.len() - 1]);
+            for frequency in [12.0, 31.0, 60.0, 92.0, 117.0] {
+                let omega = TWO_PI * frequency;
+                let below = |c: f64| modes_below(omega / c, omega, &m);
+                let (mut low, mut under) = (floor, below(floor));
+                while low < high {
+                    let c = (low + 5.0e-4).min(high);
+                    let held = below(c) - under;
+                    let mut changes = sign_changes(omega, &m, low, c, 1.0e-5);
+                    if changes < held {
+                        changes = sign_changes(omega, &m, low, c, 1.0e-8);
+                    }
+                    assert_eq!(held, changes, "{name} at {frequency} Hz, {low} to {c} km/s");
+                    (low, under, modes) = (c, under + held, modes + held);
+                }
+            }
+        }
+        assert!(modes > 100.0, "{modes} modes");
     }
 
     #[test]
