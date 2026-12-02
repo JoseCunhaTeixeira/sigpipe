@@ -3,7 +3,9 @@ of a ground's modes, the slowness along a path of a line, and the fundamental mo
 ground drawn has."""
 
 import dataclasses
+import json
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -47,7 +49,39 @@ CRUST_OVER_SOFT = Ground(
     vp=(740.0, 286.0, 1780.0),
     rho=(1900.0, 1700.0, 2000.0),
 )
+# A crust faster than the half-space under it: the core's M1 and M2 run at or above the
+# half-space's Vs at some frequencies (surf96's continuation past it, not waves trapped near the
+# surface), which the synthetic modes drop.
+FAST_CRUST = Ground(
+    thickness=(1.0, 4.0, 10.0),
+    vs=(600.0, 150.0, 400.0),
+    vp=(1200.0, 300.0, 800.0),
+    rho=(1900.0, 1700.0, 1900.0),
+)
 FS = np.linspace(5.0, 60.0, 12)
+CROWDED = Path(__file__).parents[1] / "algorithms" / "data" / "crowded_grounds.json"
+
+
+def line_121_grounds() -> list[Ground]:
+    """The crowded fixture's grounds of step 0's line 121, in the synthetic modes' units."""
+    return [
+        Ground(
+            tuple(1000.0 * value for value in entry["thickness_km"]),
+            tuple(1000.0 * value for value in entry["vs_km_s"]),
+            tuple(1000.0 * value for value in entry["vp_km_s"]),
+            tuple(1000.0 * value for value in entry["rho_g_cm3"]),
+        )
+        for entry in json.loads(CROWDED.read_text())
+        if entry["line"] == 121
+    ]
+
+
+def cores_count(ground: Ground, max_mode: int, fs: np.ndarray) -> np.ndarray:
+    """The core's count of `ground`'s modes 0 to `max_mode` at `fs` (m/s; a row a mode)."""
+    thickness, vp, vs, rho = (
+        np.array(column) / 1000.0 for column in (ground.thickness, ground.vp, ground.vs, ground.rho)
+    )
+    return 1000.0 * sigpipe_core.mode_curves(1.0 / fs, thickness, vp, vs, rho, max_mode)
 
 
 @pytest.fixture(autouse=True)
@@ -117,13 +151,13 @@ def test_a_curve_is_computed_once_and_what_a_caller_does_to_it_stays_with_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[int] = []
-    real = sigpipe_core.phase_dispersion
+    real = sigpipe_core.mode_curves
 
-    def counting(*args: object, **kwargs: object) -> tuple[np.ndarray, np.ndarray]:
+    def counting(*args: object, **kwargs: object) -> np.ndarray:
         calls.append(1)
-        return real(*args, **kwargs)
+        return real(*args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(sigpipe_core, "phase_dispersion", counting)
+    monkeypatch.setattr(sigpipe_core, "mode_curves", counting)
     fs = np.linspace(3.0, 70.0, 23)
 
     first = phase_velocities(SOIL, 0, fs)
@@ -131,34 +165,47 @@ def test_a_curve_is_computed_once_and_what_a_caller_does_to_it_stays_with_it(
     again = phase_velocities(dataclasses.replace(SOIL), 0, fs.copy())  # equal, not the same
     assert len(calls) == 1 and np.all(again > 100.0)
 
-    phase_velocities(SOIL, 1, fs)  # another mode, other frequencies: other curves
-    phase_velocities(SOIL, 0, fs[:-1])
-    assert len(calls) == 3
+    phase_velocities(SOIL, 0, fs[:-1])  # other frequencies: other curves
+    assert len(calls) == 2
 
 
-def test_a_call_surf96_refuses_is_computed_period_by_period(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # surf96 follows a mode from one period to the next, and where two modes nearly meet it can
-    # lose the fundamental mode on the way: it then refuses the whole call, though every period
-    # alone, searched from the slowest velocity up, finds it. Such a call is made period by
-    # period, and gives the curve a whole call would have.
-    tracked = phase_velocities(CRUST_OVER_SOFT, 0, GRID)
-    real = sigpipe_core.phase_dispersion
-    alone: list[int] = []
+@pytest.mark.parametrize(
+    "ground",
+    [pytest.param(FAST_CRUST, id="a crust faster than the half-space")]
+    + [
+        pytest.param(ground, id=f"line 121 ground {i}")
+        for i, ground in enumerate(line_121_grounds())
+    ],
+)
+def test_the_curves_are_the_cores_count(ground: Ground) -> None:
+    # The core's count at its own step, below the half-space's Vs; NaN where the core has no
+    # root and where its root lies at or above that Vs.
+    core = cores_count(ground, 2, GRID)
+    for mode in range(3):
+        expected = np.where(core[mode] < ground.vs[-1], core[mode], np.nan)
+        np.testing.assert_allclose(phase_velocities(ground, mode, GRID), expected, rtol=1e-9)
 
-    def losing_it_on_long_calls(
-        periods: np.ndarray, *args: object, **kwargs: object
-    ) -> tuple[np.ndarray, np.ndarray]:
-        if len(periods) > 1:
-            raise sigpipe_core.DispersionError("the fundamental mode was not found")
-        alone.append(1)
-        return real(periods, *args, **kwargs)  # type: ignore[arg-type]
 
-    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
-    monkeypatch.setattr(sigpipe_core, "phase_dispersion", losing_it_on_long_calls)
-    np.testing.assert_allclose(phase_velocities(CRUST_OVER_SOFT, 0, GRID), tracked, rtol=1e-5)
-    assert len(alone) == GRID.size
+def test_no_mode_reaches_the_half_spaces_vs() -> None:
+    half_space_vs = FAST_CRUST.vs[-1]
+    assert (cores_count(FAST_CRUST, 3, GRID) >= half_space_vs).any()  # the core's continuation
+    for mode in range(4):  # mode 3 from a call of its own
+        c = phase_velocities(FAST_CRUST, mode, GRID)
+        assert not (c >= half_space_vs).any() and np.isfinite(c).any()
+
+
+def test_a_mode_above_2_is_the_cores_count_too() -> None:
+    core = cores_count(DEEP_SOIL, 3, GRID)[3]
+    assert np.isfinite(core).sum() > 50
+    np.testing.assert_allclose(phase_velocities(DEEP_SOIL, 3, GRID), core, rtol=1e-9)
+
+
+def test_one_call_gives_a_grounds_three_modes() -> None:
+    phase_velocities(SOIL, 0, FS)
+    phase_velocities(SOIL, 1, FS.copy())
+    phase_velocities(SOIL, 2, FS.copy())
+    info = modes._curves.cache_info()  # pyright: ignore[reportPrivateUsage]
+    assert info.misses == 1 and info.hits == 2
 
 
 def test_the_curves_kept_are_bounded_in_number() -> None:
@@ -174,7 +221,7 @@ def test_the_curves_kept_are_keyed_by_a_digest_of_their_frequencies_not_by_them(
     moved[7_000] = np.nextafter(moved[7_000], np.inf)
     phase_velocities(SOIL, 0, moved)
     keys = list(modes._curves._kept)  # pyright: ignore[reportPrivateUsage]
-    assert len(keys) == 2 and all(len(digest) == 16 for _, _, digest in keys)
+    assert len(keys) == 2 and all(len(digest) == 16 for _, digest in keys)
     assert np.array_equal(phase_velocities(SOIL, 0, fs.copy()), first)
     info = modes._curves.cache_info()  # pyright: ignore[reportPrivateUsage]
     assert info.misses == 2 and info.hits == 1
@@ -183,10 +230,12 @@ def test_the_curves_kept_are_keyed_by_a_digest_of_their_frequencies_not_by_them(
 def test_a_ground_whose_fundamental_mode_is_not_found_has_no_curve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def not_found(*_args: object, **_kwargs: object) -> tuple[np.ndarray, np.ndarray]:
-        raise sigpipe_core.DispersionError("the fundamental mode was not found")
+    def none_found(periods: np.ndarray, *args: object, **_kwargs: object) -> np.ndarray:
+        max_mode = args[4]
+        assert isinstance(max_mode, int)
+        return np.full((max_mode + 1, periods.size), np.nan)
 
-    monkeypatch.setattr(sigpipe_core, "phase_dispersion", not_found)
+    monkeypatch.setattr(sigpipe_core, "mode_curves", none_found)
     line = LineGround(Lateral.NONE, SOIL, SOIL, 0.0, 0.0)
 
     for mode in (0, 1):

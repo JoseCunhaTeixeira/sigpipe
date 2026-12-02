@@ -422,10 +422,12 @@ def test_a_shot_without_m0_takes_the_m0_the_wavelet_alone_would_give() -> None:
 
 @pytest.mark.usefixtures("fresh_curves")
 def test_a_shot_needs_m0_along_its_paths(monkeypatch: pytest.MonkeyPatch) -> None:
-    def not_found(*_args: object, **_kwargs: object) -> tuple[np.ndarray, np.ndarray]:
-        raise sigpipe_core.DispersionError("the fundamental mode was not found")
+    def none_found(periods: np.ndarray, *args: object, **_kwargs: object) -> np.ndarray:
+        max_mode = args[4]
+        assert isinstance(max_mode, int)
+        return np.full((max_mode + 1, periods.size), np.nan)
 
-    monkeypatch.setattr(sigpipe_core, "phase_dispersion", not_found)
+    monkeypatch.setattr(sigpipe_core, "mode_curves", none_found)
     xt, _ = shot(content())  # nothing in the shot: nothing to scale
     assert not xt.any()
     # M0's own waves, and the body waves, whose strengths are relative to M0's peak.
@@ -442,11 +444,11 @@ def test_m0_missing_at_a_frequency_of_the_record_is_refused_not_dropped(
     # whose paths lack it at one frequency of its record is refused, not made with a hole there.
     real = modes._computed  # pyright: ignore[reportPrivateUsage]
 
-    def with_a_hole(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
-        curve = real(ground, mode, fs)
-        if mode == 0 and fs.size > GRID.size:  # a record's frequencies, not GRID's
-            curve[np.argmin(np.abs(fs - 33.3))] = np.nan
-        return curve
+    def with_a_hole(ground: Ground, count: int, fs: np.ndarray) -> np.ndarray:
+        curves = real(ground, count, fs)
+        if fs.size > GRID.size:  # a record's frequencies, not GRID's: M0 lost at one
+            curves[0, np.argmin(np.abs(fs - 33.3))] = np.nan
+        return curves
 
     monkeypatch.setattr(modes, "_computed", with_a_hole)
     with pytest.raises(ValueError, match=r"fundamental mode is missing.* at 33\.\d+ Hz"):
@@ -527,7 +529,7 @@ def test_shots_padded_for_the_same_reach_share_the_curves_of_their_modes() -> No
     # The receivers and the shots on whole metres: every shot's paths cross the same grounds.
     modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
     first = curves_computed(-3.0, 120.0)
-    assert first > 100  # the grounds between the two ends, for each mode
+    assert first > 30  # the grounds between the two ends, each ground's three modes at once
     assert curves_computed(61.0, 120.0) == first  # the same frequencies: its curves are known
     assert curves_computed(-9.0, 120.0) == first
     assert curves_computed(61.0, None) > first  # padded by its own geometry: other frequencies

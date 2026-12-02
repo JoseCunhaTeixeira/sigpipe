@@ -1,6 +1,8 @@
 """The Rayleigh waves of the synthetic grounds: each mode's phase and group velocities at the
-frequencies asked, and its slowness along a line. The velocities are surf96's (from
-sigpipe-core), called as sigpipe's forward model calls it with a finer search for the roots.
+frequencies asked, and its slowness along a line. The velocities are sigpipe-core's count of the
+period equation's roots (mode_curves), as sigpipe's forward model reads it, a ground's modes 0 to
+2 from one call. A root at or above the half-space's Vs is dropped: there surf96 continues its
+equation past the half-space, and no wave trapped near the surface travels at it.
 
 A path's slowness is its integral of 1/c over its length, divided by that length: 1/c is the
 ground's at each point of the line's lattice (the multiples of a step, a metre by default) and
@@ -18,7 +20,6 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 import sigpipe_core
-from sigpipe_core import DispersionError
 
 if TYPE_CHECKING:  # grounds imports GRID and phase_velocities from here: no cycle at run time
     from sigpipe.synthetic.grounds import Ground, LineGround
@@ -26,12 +27,10 @@ if TYPE_CHECKING:  # grounds imports GRID and phase_velocities from here: no cyc
 # The frequencies (Hz) every ground's fundamental mode must exist at.
 GRID = np.arange(1.0, 120.5, 0.5)
 GRID.flags.writeable = False  # one array that every module shares
-# The step (km/s) the roots of the period equation are bracketed by. sigpipe's 0.005 skips roots
-# lying closer than that, as a soft layer's modes do at high frequencies: a higher mode then comes
-# back as the fundamental one, or a mode is cut short. 0.0002 does not, at 2 to 3 times the time.
-_DC = 0.0002
-# The curves kept (a ground's, a mode's, at some frequencies), the least recently used dropped
-# first: a long run's memory does not grow.
+# The modes one computation gives a ground at once: M0 to M2, those the lines' records hold.
+_MODES_AT_ONCE = 3
+# The curves kept (a ground's modes at some frequencies), the least recently used dropped first:
+# a long run's memory does not grow.
 _CURVES = 2048
 # A path shorter than this (m) has the slowness where it lies.
 _POINT_M = 1e-6
@@ -50,32 +49,34 @@ class CacheInfo(NamedTuple):
 
 
 class _Curves:
-    """The curves computed, by ground, mode and a digest of their frequencies, which says them
-    exactly: the frequencies themselves are not kept, and are hashed once a call. The least
-    recently used curve is dropped first past `maxsize`."""
+    """The curves computed, by ground and a digest of their frequencies, which says them exactly:
+    the frequencies themselves are not kept, and are hashed once a call. One computation gives a
+    ground's modes 0 to 2 at once, or up to the mode asked above them. The least recently used
+    entry is dropped first past `maxsize`."""
 
     def __init__(self, maxsize: int) -> None:
-        self._kept: OrderedDict[tuple[Ground, int, bytes], np.ndarray] = OrderedDict()
+        self._kept: OrderedDict[tuple[Ground, bytes], np.ndarray] = OrderedDict()
         self._maxsize = maxsize
         self._hits = 0
         self._misses = 0
 
     def get(self, ground: Ground, mode: int, fs: np.ndarray, digest: bytes) -> np.ndarray:
-        """The curve of `phase_velocities` (read-only) at the frequencies `fs` (checked), whose
-        digest is `digest`."""
-        key = (ground, mode, digest)
-        curve = self._kept.get(key)
-        if curve is not None:
+        """Mode `mode`'s curve of `phase_velocities` (read-only) at the frequencies `fs`
+        (checked), whose digest is `digest`."""
+        key = (ground, digest)
+        curves = self._kept.get(key)
+        if curves is not None and mode < curves.shape[0]:
             self._kept.move_to_end(key)
             self._hits += 1
-            return curve
+            return curves[mode]
         self._misses += 1
-        curve = _computed(ground, mode, fs)
-        curve.setflags(write=False)
-        self._kept[key] = curve
+        curves = _computed(ground, max(mode + 1, _MODES_AT_ONCE), fs)
+        curves.setflags(write=False)
+        self._kept[key] = curves
+        self._kept.move_to_end(key)
         if len(self._kept) > self._maxsize:
             self._kept.popitem(last=False)
-        return curve
+        return curves[mode]
 
     def cache_clear(self) -> None:
         self._kept.clear()
@@ -91,9 +92,9 @@ _curves = _Curves(_CURVES)
 def phase_velocities(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
     """The phase velocities (m/s) of Rayleigh mode `mode` (0: the fundamental) of `ground` at the
     frequencies `fs` (Hz, positive and increasing): NaN where the mode does not exist (a higher
-    mode under its cut-off frequency), and where the fundamental mode is not found (by a search
-    at that frequency alone, where surf96 loses it on the way: see _computed). These are
-    elastic: a record's modes travel at shots.attenuated_velocities of them."""
+    mode under its cut-off frequency), and where its root lies at or above the half-space's Vs
+    (see _computed). These are elastic: a record's modes travel at
+    shots.attenuated_velocities of them."""
     frequencies = _checked(fs)
     return _curves.get(ground, mode, frequencies, _digest(frequencies)).copy()
 
@@ -112,33 +113,20 @@ def _digest(frequencies: np.ndarray) -> bytes:
     return hashlib.blake2b(frequencies, digest_size=16).digest()
 
 
-def _computed(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
-    """The curve of `phase_velocities`, computed. surf96 follows each mode from one period to the
-    next, starting near the root before: where two modes nearly meet it can step onto the next
-    one and lose the fundamental mode further on, and then refuses the whole call although
-    every period alone finds it (the search from the slowest velocity up, whose first root is
-    the fundamental mode). A refused call is so computed period by period; a period alone that
-    it refuses has no mode."""
+def _computed(ground: Ground, modes: int, fs: np.ndarray) -> np.ndarray:
+    """The curves of `phase_velocities` for modes 0 to `modes` - 1 of `ground` at the
+    frequencies `fs` (m/s; a row a mode), the core's count at its own step. NaN where a mode
+    does not exist, and at or above the half-space's Vs: where a layer is faster than the
+    half-space, the core returns roots up to the fastest Vs, surf96's continuation of its
+    equation past the half-space, at which no wave trapped near the surface travels (the core
+    keeps them for the inversions, which read them as they always have)."""
     thickness, vp, vs, rho = (  # m to km, m/s to km/s and kg/m^3 to g/cm^3
         np.array(column, dtype=np.float64) / 1000.0
         for column in (ground.thickness, ground.vp, ground.vs, ground.rho)
     )
-
-    def curve(frequencies: np.ndarray) -> np.ndarray:
-        periods = np.ascontiguousarray(1.0 / frequencies[::-1])  # s, increasing
-        found, velocity = sigpipe_core.phase_dispersion(
-            periods, thickness, vp, vs, rho, mode, dc=_DC
-        )
-        by_period = np.full(frequencies.size, np.nan)  # the mode exists at the periods found
-        by_period[np.searchsorted(periods, found)] = velocity * 1000.0
-        return by_period[::-1].copy()
-
-    try:
-        return curve(fs)
-    except DispersionError:  # lost on the way, or no fundamental mode at all
-        if fs.size == 1:
-            return np.full(1, np.nan)
-    return np.concatenate([_computed(ground, mode, fs[i : i + 1]) for i in range(fs.size)])
+    curves = 1000.0 * sigpipe_core.mode_curves(1.0 / fs, thickness, vp, vs, rho, modes - 1)
+    curves[curves >= ground.vs[-1]] = np.nan  # a NaN compares False: a missing mode stays so
+    return curves
 
 
 def group_velocities(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
