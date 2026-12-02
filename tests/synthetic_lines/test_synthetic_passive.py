@@ -11,7 +11,7 @@ import pytest
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.synthetic import passive
-from sigpipe.synthetic.grounds import Ground, Lateral, LineGround
+from sigpipe.synthetic.grounds import Ground, Lateral, LineGround, draw_variation
 from sigpipe.synthetic.modes import GRID, path_slowness, phase_velocities
 from sigpipe.synthetic.passive import NoiseField, synthesize_passive, synthesize_vehicle
 from sigpipe.synthetic.shots import (
@@ -55,6 +55,12 @@ EVERY_DIRECTION = NoiseField(
 )
 # From beyond the line's start (azimuth 180), within 15 degrees of its axis.
 FROM_THE_START = dataclasses.replace(EVERY_DIRECTION, azimuth_spread_deg=30.0, azimuth_deg=180.0)
+
+
+def varying(ground: Ground, span_m: tuple[float, float], seed: int = 0) -> LineGround:
+    """A line whose `ground` varies over `span_m` (m; a drawn variation), the same beyond."""
+    variation = draw_variation(ground.n_layers, span_m, np.random.default_rng(seed))
+    return LineGround(Lateral.VARYING, ground, ground, *span_m, variation=variation)
 
 
 def uniform(ground: Ground) -> LineGround:
@@ -236,9 +242,8 @@ PATHS = ((-120.0, 3.0), (46.5, 0.0), (12.0, 33.75), (-0.75, 46.5), (17.25, 17.25
 def test_a_path_s_slowness_is_path_slowness_s_integral_of_1_over_c() -> None:
     # The field and the vehicle read every path from M0's and M1's integrals along the line, for
     # all paths at once: a path's slowness is path_slowness's, the shots' and the truth's.
-    softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.4, 23.4)
-    gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
+    gradual = varying(DEEP_SOIL, (10.0, 40.0))
     fs = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
     for line in (fault, gradual):
         alongs = passive._alongs(line, RECEIVERS, fs)  # pyright: ignore[reportPrivateUsage]
@@ -277,9 +282,8 @@ def test_a_path_s_slowness_is_path_slowness_s_integral_at_the_step_of_the_lattic
     # With the records on a lattice of 0.75 m (receivers 1.5 m apart), the integral along x takes
     # the grounds of that lattice, and a path's slowness is path_slowness's at that step: the
     # field, the vehicle, the shots and the truth read one ground and one integral.
-    softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.4, 23.4)
-    gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
+    gradual = varying(DEEP_SOIL, (10.0, 40.0))
     fs = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
     step = 0.75
     for line in (fault, gradual):
@@ -293,8 +297,7 @@ def test_a_path_s_slowness_is_path_slowness_s_integral_at_the_step_of_the_lattic
 
 
 def test_the_grounds_a_path_crosses_are_those_of_the_lattice_it_is_given() -> None:
-    softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
-    gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
+    gradual = varying(DEEP_SOIL, (10.0, 40.0))
     metres = passive._grounds(gradual, RECEIVERS)  # pyright: ignore[reportPrivateUsage]
     lattice = passive._grounds(gradual, RECEIVERS, 0.75)  # pyright: ignore[reportPrivateUsage]
     on_it, between = gradual.at(12.75), gradual.at(13.0)  # 17 steps of 0.75 m; and a metre

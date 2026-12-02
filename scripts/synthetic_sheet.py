@@ -160,9 +160,9 @@ def describe(line: SyntheticLine, name: str) -> list[str]:
     change = line.truth.line_ground
     where = {
         Lateral.NONE: "no lateral change",
-        Lateral.GRADUAL: f"gradual change from x = {change.x0:.0f} to {change.x1:.0f} m",
-        Lateral.FAULT: f"fault at x = {change.x0:.0f} m",
-        Lateral.CHANNEL: f"channel from x = {change.x0:.0f} to {change.x1:.0f} m",
+        Lateral.VARYING: "varying along the line",
+        Lateral.FAULT: f"varying, a fault at x = {change.x0:.0f} m",
+        Lateral.CHANNEL: f"varying, a channel from x = {change.x0:.0f} to {change.x1:.0f} m",
     }[spec.lateral]
     water = "dry" if spec.water_table_m is None else f"water table {spec.water_table_m:g} m down"
     headline = f"{name}: {spec.mode}, {spec.family.value} ground, {where}, {water}"

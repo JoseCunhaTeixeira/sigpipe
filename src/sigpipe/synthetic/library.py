@@ -148,8 +148,6 @@ _FIELD_S = 1.3e-7  # a field's source at one receiver and one frequency bin of i
 _PADDED_MPS = 10.0
 _TAIL_S = 2.0
 _FREQUENCIES_HZ = 119
-# The grounds a line crosses that are not a gradual line's (every point of its lattice, another).
-_FEW_GROUNDS = {Lateral.NONE: 1, Lateral.FAULT: 2, Lateral.CHANNEL: 3}
 # lines.py's: a vehicle is made over at most 20 s, and passes during at most 3 of a line's shots.
 _VEHICLE_WINDOW_S = 20.0
 _TRAFFIC_RECORDS = 3
@@ -329,8 +327,8 @@ def _estimated_s(spec: LineSpec) -> float:
 
     A passive line costs its sources at each receiver and frequency bin of its band. A shot line
     costs each shot's modes at each receiver and frequency of its padded record, and the curves
-    of the grounds along it at those frequencies (every point of a gradual line's lattice is
-    another ground, a fault's and a channel's are a few), and either costs its vehicles."""
+    of the grounds along it at those frequencies (every point of a varying line's lattice is
+    another ground, an unchanged line has one), and either costs its vehicles."""
     window = min(spec.duration_s, _VEHICLE_WINDOW_S)
     if spec.field is not None:
         low, high = spec.field.band
@@ -340,7 +338,7 @@ def _estimated_s(spec: LineSpec) -> float:
     vehicles = min(shots, _TRAFFIC_RECORDS) if spec.moving_source > 0 else 0
     span = (spec.receivers - 1) * spec.spacing_m
     step = spec.spacing_m / math.ceil(spec.spacing_m)  # lines.py's lattice
-    grounds = span / step + 3 if spec.lateral is Lateral.GRADUAL else _FEW_GROUNDS[spec.lateral]
+    grounds = 1 if spec.lateral is Lateral.NONE else span / step + 3
     reach = span + 7 * spec.spacing_m  # the end shots stand 1 to 10 spacings out: 7 for the farther
     frequencies = _FREQUENCIES_HZ * (spec.duration_s + reach / _PADDED_MPS + _TAIL_S)
     modes = len({mode for mode, *_ in spec.content.excitation})

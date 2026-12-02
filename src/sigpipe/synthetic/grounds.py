@@ -1,11 +1,13 @@
 """The layered grounds of the synthetic lines: the families a ground is drawn from, the water
-table, and a line's ground along its length (unchanged, gradual, a fault or a channel). Every
-draw comes from the numpy Generator it is given: a seed gives the same grounds."""
+table, and a line's ground along its length (unchanged, or varying smoothly, with a fault or a
+channel in it or not). Every draw comes from the numpy Generator it is given: a seed gives the
+same grounds."""
 
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from itertools import pairwise
 
 import numpy as np
 
@@ -27,6 +29,16 @@ _LAYER_M = (1.0, 6.0)
 _STEP = (1.15, 1.5)
 # A channel's lens: the factors its layers' Vs and Vp take from the ground it cuts into.
 _LENS = (0.5, 0.85)
+# A varying line: its layers' thickness within 1.5 times or 1/1.5 of and their velocities within 1.25 times or 1/1.25 of of the
+# ground's, over wavelengths of 10 to 80 m; each curve the sum of a part all the layers share and
+# a part of its own, of TERMS sinusoids each; the density times the velocities' factor to the
+# 1/4 (Gardner's rule).
+_THICKNESS_FACTOR = 1.5
+_VELOCITY_FACTOR = 1.25
+_WAVELENGTH_M = (10.0, 80.0)
+_TERMS = 3
+_SHARED = (0.3, 0.7)
+_GARDNER = 0.25
 # Two depths this close (m) are one depth: no layer thinner than it is made.
 _SAME_DEPTH_M = 1e-9
 
@@ -81,6 +93,17 @@ class Family(StrEnum):
     SHALLOW_BEDROCK = "shallow_bedrock"  # soft soil over bedrock a few metres down
     DEEP_BEDROCK = "deep_bedrock"  # a gradient over bedrock tens of metres down
 
+
+# The half-space's Vs (m/s) of each family, lowest and highest.
+_HALF_SPACE_VS = {
+    Family.GRADIENT: (400.0, 1200.0),
+    Family.STEPS: (500.0, 1500.0),
+    Family.INVERSION: (400.0, 1000.0),
+    Family.STIFF_CRUST: (400.0, 900.0),
+    Family.THIN_LAYERS: (500.0, 500.0),
+    Family.SHALLOW_BEDROCK: (800.0, 2000.0),
+    Family.DEEP_BEDROCK: (800.0, 2000.0),
+}
 
 # The layers of each family above its half-space, fewest and most.
 _LAYERS = {
@@ -254,18 +277,93 @@ class Lateral(StrEnum):
     """How a line's ground changes along it."""
 
     NONE = "none"  # it does not
-    GRADUAL = "gradual"  # layer by layer from one ground to another, between x0 and x1
-    FAULT = "fault"  # from one ground to another at x0
-    CHANNEL = "channel"  # a softer lens between x0 and x1
+    VARYING = "varying"  # smoothly, along all of it
+    FAULT = "fault"  # varying, with a fault at x0 to another ground
+    CHANNEL = "channel"  # varying, with a softer lens between x0 and x1
+
+
+# One term of a factor's curve: its wavelength (m), phase and weight; a curve is its amplitude
+# (ln of the factor at most) and its terms, their weights summing to 1.
+Term = tuple[float, float, float]
+Curve = tuple[float, tuple[Term, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class Variation:
+    """A ground's smooth variation along a line: each layer's thickness (above the half-space)
+    and velocities times a factor that changes with x, the same beyond `span_m` (m) as at its
+    nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
+    within e^±A of 1, and its logarithm changing by A·2π/λ a metre at most. `thickness` holds a
+    curve for each layer above the half-space, `velocity` one for each layer, the half-space
+    last."""
+
+    span_m: tuple[float, float]
+    thickness: tuple[Curve, ...]
+    velocity: tuple[Curve, ...]
+
+    def factors(self, x: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """Each layer's thickness factor (the half-space's 1) and velocity factor at `x` (m)."""
+        at = min(max(x, self.span_m[0]), self.span_m[1])
+
+        def factor(curve: Curve) -> float:
+            amplitude, terms = curve
+            wave = sum(
+                w * math.sin(2 * math.pi * at / length + phase) for length, phase, w in terms
+            )
+            return math.exp(amplitude * wave)
+
+        return (
+            (*(factor(c) for c in self.thickness), 1.0),
+            tuple(factor(c) for c in self.velocity),
+        )
+
+    def within(self, half_space: float) -> Variation:
+        """This variation with the half-space's velocity factor within e^±`half_space`."""
+        amplitude, terms = self.velocity[-1]
+        last = (min(amplitude, half_space), terms)
+        return replace(self, velocity=(*self.velocity[:-1], last))
+
+
+def draw_variation(
+    n_layers: int, span_m: tuple[float, float], rng: np.random.Generator
+) -> Variation:
+    """The variation of a ground of `n_layers` layers (the half-space counted) along `span_m`
+    (m), drawn from `rng`: each layer's thickness within 1.5 times or 1/1.5 of and its velocities within 1.25 times or 1/1.25 of,
+    the amplitude of each curve a quarter of that to all of it, over wavelengths of 10 to 80 m
+    (log-uniform); each curve 30 to 70 % a curve the layers share, the rest its own."""
+
+    def terms() -> tuple[Term, ...]:
+        lengths = np.exp(
+            rng.uniform(math.log(_WAVELENGTH_M[0]), math.log(_WAVELENGTH_M[1]), _TERMS)
+        )
+        phases = rng.uniform(0.0, 2 * math.pi, _TERMS)
+        weights = rng.uniform(0.5, 1.0, _TERMS)
+        weights /= weights.sum()
+        return tuple(zip(lengths.tolist(), phases.tolist(), weights.tolist(), strict=True))
+
+    def curves(count: int, largest: float) -> tuple[Curve, ...]:
+        shared, share = terms(), float(rng.uniform(*_SHARED))
+        drawn: list[Curve] = []
+        for _ in range(count):
+            amplitude = float(rng.uniform(0.25, 1.0)) * math.log(largest)
+            mixed = tuple((length, phase, share * w) for length, phase, w in shared) + tuple(
+                (length, phase, (1 - share) * w) for length, phase, w in terms()
+            )
+            drawn.append((amplitude, mixed))
+        return tuple(drawn)
+
+    return Variation(
+        span_m, curves(n_layers - 1, _THICKNESS_FACTOR), curves(n_layers, _VELOCITY_FACTOR)
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class LineGround:
     """The ground along a line: `left` at its start and `right` where it has changed, the change
-    (`kind`) at x0 or between x0 and x1 (m along the line), and its water table `water_table_m`
-    (m down; None: dry) under all of it. A gradual change needs grounds of as many layers, and
-    x0 < x1. `left` and `right` are the dry grounds the change is between: the ground under a
-    position is `at`'s, the table in it."""
+    (`kind`) at x0 or between x0 and x1 (m along the line), its smooth `variation` (None: none)
+    over all of it, and its water table `water_table_m` (m down; None: dry) under all of it.
+    `left` and `right` are the dry grounds the change is between, and the variation's layers are
+    theirs: the ground under a position is `at`'s, the variation and the table in it."""
 
     kind: Lateral
     left: Ground
@@ -273,54 +371,49 @@ class LineGround:
     x0: float
     x1: float
     water_table_m: float | None = None
+    variation: Variation | None = None
 
     def __post_init__(self) -> None:
         if self.water_table_m is not None:
             _check_depth(self.water_table_m)
-        if self.kind is Lateral.GRADUAL:
-            if self.left.n_layers != self.right.n_layers:
+        if not self.x0 <= self.x1:
+            raise ValueError(f"A change needs x0 <= x1, got {self.x0} and {self.x1}")
+        if self.variation is not None:
+            layers = len(self.variation.velocity)
+            if not layers == self.left.n_layers == self.right.n_layers:
                 raise ValueError(
-                    "A gradual change needs grounds of as many layers, got "
+                    f"A variation of {layers} layers cannot vary grounds of "
                     f"{self.left.n_layers} and {self.right.n_layers}"
                 )
-            if not self.x0 < self.x1:
-                raise ValueError(f"A gradual change needs x0 < x1, got {self.x0} and {self.x1}")
 
     def at(self, x: float) -> Ground:
         """The ground under position `x` (m along the line): `left` before the change and `right`
-        after it, where a gradual change blends them layer by layer between x0 and x1, and a
-        channel's `right` lies between x0 and x1 only; then the water table, in whatever ground
-        that is (a lens's and a blend's included)."""
+        after it, a channel's `right` between x0 and x1 only; varied there (`Variation`), the
+        density with the velocities by Gardner's rule; then the water table, in whatever ground
+        that is (a lens's included)."""
         ground = self._dry_at(x)
         return ground if self.water_table_m is None else water_table(ground, self.water_table_m)
 
     def _dry_at(self, x: float) -> Ground:
         """The ground under position `x` before the water table."""
-        if self.kind is Lateral.GRADUAL:
-            if x <= self.x0:
-                return self.left
-            if x >= self.x1:
-                return self.right
-            return _blend(self.left, self.right, (x - self.x0) / (self.x1 - self.x0))
+        ground = self._base_at(x)
+        if self.variation is None:
+            return ground
+        thickness, velocity = self.variation.factors(x)
+        return Ground(
+            tuple(t * f for t, f in zip(ground.thickness, thickness, strict=True)),
+            tuple(v * f for v, f in zip(ground.vs, velocity, strict=True)),
+            tuple(v * f for v, f in zip(ground.vp, velocity, strict=True)),
+            tuple(r * f**_GARDNER for r, f in zip(ground.rho, velocity, strict=True)),
+        )
+
+    def _base_at(self, x: float) -> Ground:
+        """The ground under position `x` before the variation and the water table."""
         if self.kind is Lateral.FAULT:
             return self.left if x < self.x0 else self.right
         if self.kind is Lateral.CHANNEL:
             return self.right if self.x0 <= x <= self.x1 else self.left
         return self.left
-
-
-def _blend(left: Ground, right: Ground, weight: float) -> Ground:
-    """The ground `weight` of the way from `left` (0) to `right` (1), layer by layer."""
-
-    def mix(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, ...]:
-        return tuple((1 - weight) * p + weight * q for p, q in zip(a, b, strict=True))
-
-    return Ground(
-        mix(left.thickness, right.thickness),
-        mix(left.vs, right.vs),
-        mix(left.vp, right.vp),
-        mix(left.rho, right.rho),
-    )
 
 
 def draw_line_ground(
@@ -334,21 +427,23 @@ def draw_line_ground(
 ) -> LineGround:
     """The ground along a line `length_m` long (at least MIN_LINE_M): a `family` ground at its
     start, changing as `lateral` says, with a water table `water_table_m` down under all of it
-    (None: dry). The whole is drawn again until the fundamental mode exists at every frequency of
-    GRID in the ground at every point of the line's lattice, the positions `step_m` apart from its
-    start, its end too (whole metres by default), the grounds that `draw_ground` does not draw (a
-    channel's lens, a gradual change's blends) included and the water table in each. A line whose
-    paths are taken at a step (shots.synthesize_shot's `step_m`) is drawn with that step: M0 is
-    guaranteed on GRID at the lattice's points, not between them.
+    (None: dry). The whole is drawn again until, in the ground at every point of the line's
+    lattice (the positions `step_m` apart from its start, its end too; whole metres by default),
+    the neighbouring layers' Vs keep the order of the ground varied there, the half-space's Vs
+    lies in its family's range, and the fundamental mode exists at every frequency of GRID, the
+    water table in it. A line whose paths are taken at a step (shots.synthesize_shot's `step_m`)
+    is drawn with that step: M0 is guaranteed on GRID at the lattice's points, not between them.
 
-    - NONE: it does not (`right` is `left`, x0 = x1 = 0).
-    - GRADUAL: to another ground of the family with as many layers, from x0 (within the line's
-      first 30 %) to x1 (within its last 30 %).
-    - FAULT: to another ground of the family with as many layers, at x0 (= x1) within the line's
-      middle 60 %, at least 1 m from its ends.
-    - CHANNEL: a lens from x0 to x1, 10 to 30 % of the line long within its middle 60 % (at least
-      1 m from its ends), of the same ground with the Vs and Vp of the layers above the
-      half-space 0.5 to 0.85 times as much."""
+    - NONE: it does not (`right` is `left`, x0 = x1 = 0, no variation).
+    - VARYING: a ground varying along the whole line (x0 = 0, x1 = its length).
+    - FAULT: varying, the ground changing at x0 (= x1), within the line's middle 60 % and at
+      least 1 m from its ends, to another ground of the family with as many layers.
+    - CHANNEL: varying, with a lens from x0 to x1, 10 to 30 % of the line long within its middle
+      60 % (at least 1 m from its ends), of the same ground with the Vs and Vp of the layers above
+      the half-space 0.5 to 0.85 times as much.
+
+    The variation (`draw_variation`) is the line's over 0 to its length, its half-space's factor
+    no wider than the family's range leaves room for."""
     if not length_m >= MIN_LINE_M:
         raise ValueError(f"A line must be at least {MIN_LINE_M:g} m long, got {length_m}")
     if water_table_m is not None:
@@ -358,28 +453,46 @@ def draw_line_ground(
     lattice = [*np.arange(0.0, length_m, step_m).tolist(), length_m]
     while True:
         line = replace(_draw_line(family, lateral, length_m, rng), water_table_m=water_table_m)
-        if all(_has_m0(line.at(x)) for x in lattice):
+        kept = all(_keeps_its_family(line, family, x) for x in lattice)
+        if kept and all(_has_m0(line.at(x)) for x in lattice):
             return line
+
+
+def _keeps_its_family(line: LineGround, family: Family, x: float) -> bool:
+    """Whether the ground under `x` keeps what makes it its family's: the neighbouring layers'
+    Vs in the order of the ground varied there, and the half-space's Vs in its family's range."""
+    base, ground = line._base_at(x), line._dry_at(x)  # pyright: ignore[reportPrivateUsage]
+    order = all(
+        (b < c) == (v < w) and (b > c) == (v > w)
+        for (b, c), (v, w) in zip(pairwise(base.vs), pairwise(ground.vs), strict=True)
+    )
+    low, high = _HALF_SPACE_VS[family]
+    return order and low <= ground.vs[-1] <= high
 
 
 def _draw_line(
     family: Family, lateral: Lateral, length_m: float, rng: np.random.Generator
 ) -> LineGround:
     """The ground along a line `length_m` long, as `draw_line_ground` draws it before it checks
-    the fundamental mode."""
+    it."""
     left = draw_ground(family, rng)
     if lateral is Lateral.NONE:
         return LineGround(lateral, left, left, 0.0, 0.0)
     if lateral is Lateral.CHANNEL:
         width = rng.uniform(0.1, 0.3) * length_m
         x0 = rng.uniform(0.2 * length_m, 0.8 * length_m - width)
-        return LineGround(lateral, left, _lens(left, rng.uniform(*_LENS)), x0, x0 + width)
-    right = draw_ground(family, rng, left.n_layers)
-    if lateral is Lateral.FAULT:
+        line = LineGround(lateral, left, _lens(left, rng.uniform(*_LENS)), x0, x0 + width)
+    elif lateral is Lateral.FAULT:
+        right = draw_ground(family, rng, left.n_layers)
         x0 = rng.uniform(0.2 * length_m, 0.8 * length_m)
-        return LineGround(lateral, left, right, x0, x0)
-    x0, x1 = rng.uniform(0.0, 0.3 * length_m), rng.uniform(0.7 * length_m, length_m)
-    return LineGround(lateral, left, right, x0, x1)
+        line = LineGround(lateral, left, right, x0, x0)
+    else:
+        line = LineGround(lateral, left, left, 0.0, length_m)
+    # The half-space's factor within what the family's range leaves the grounds' half-spaces.
+    low, high = _HALF_SPACE_VS[family]
+    room = min(min(math.log(high / g.vs[-1]), math.log(g.vs[-1] / low)) for g in (left, line.right))
+    variation = draw_variation(left.n_layers, (0.0, length_m), rng).within(max(room, 0.0))
+    return replace(line, variation=variation)
 
 
 def _lens(ground: Ground, factor: float) -> Ground:

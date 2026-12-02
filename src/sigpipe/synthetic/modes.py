@@ -199,12 +199,13 @@ def lattice(span: tuple[float, float], step_m: float) -> np.ndarray:
 
 
 def change_span(line: LineGround, xs: np.ndarray) -> tuple[float, float]:
-    """The span (m) of the positions xs and of `line`'s change (x0 to x1): beyond it the ground
-    does not change. It is the ground at the span's nearer end: `left` before it, and past a
-    channel too; `right` past a fault or a gradual change."""
+    """The span (m) of the positions xs, of `line`'s change (x0 to x1) and of its variation:
+    beyond it the ground does not change. It is the ground at the span's nearer end: `left`'s
+    before it, and past a channel too; `right`'s past a fault; varied as at the variation's
+    nearer end."""
     positions = np.asarray(xs, dtype=np.float64)
-    low = min(float(positions.min()), line.x0, line.x1)
-    return low, max(float(positions.max()), line.x0, line.x1)
+    ends = [line.x0, line.x1, *(() if line.variation is None else line.variation.span_m)]
+    return min(float(positions.min()), *ends), max(float(positions.max()), *ends)
 
 
 def slowness_along(

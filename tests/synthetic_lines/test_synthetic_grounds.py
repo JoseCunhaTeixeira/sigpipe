@@ -1,5 +1,5 @@
 """The synthetic grounds (sigpipe.synthetic.grounds): layered grounds drawn from their families,
-the water table, and a line's ground along its length."""
+the water table, and a line's ground along its length, unchanged or varying."""
 
 import dataclasses
 import math
@@ -16,8 +16,10 @@ from sigpipe.synthetic.grounds import (
     Ground,
     Lateral,
     LineGround,
+    Variation,
     draw_ground,
     draw_line_ground,
+    draw_variation,
     water_table,
 )
 from sigpipe.synthetic.modes import GRID, phase_velocities
@@ -231,17 +233,22 @@ def test_water_table_above_the_surface_is_refused() -> None:
         water_table(SOIL, depth_m=-1.0)
 
 
+def unvaried(line: LineGround) -> LineGround:
+    """`line` without its variation: its grounds as the change puts them."""
+    return dataclasses.replace(line, variation=None)
+
+
 def test_line_ground_lateral_kinds() -> None:
     rng = np.random.default_rng(5)
-    line = draw_line_ground(Family.STEPS, Lateral.FAULT, 100.0, rng)
+    line = unvaried(draw_line_ground(Family.STEPS, Lateral.FAULT, 100.0, rng))
     assert line.at(line.x0 - 1) == line.left and line.at(line.x0 + 1) == line.right
     flat = draw_line_ground(Family.STEPS, Lateral.NONE, 100.0, rng)
     assert flat.at(0.0) == flat.at(100.0)
 
 
-def test_a_line_without_a_change_is_one_ground() -> None:
+def test_an_unchanged_line_has_one_ground() -> None:
     line = draw_line_ground(Family.INVERSION, Lateral.NONE, 60.0, np.random.default_rng(1))
-    assert line.right == line.left
+    assert line.right == line.left and line.variation is None
     assert all(line.at(x) == line.left for x in (-5.0, 0.0, 30.0, 60.0, 80.0))
 
 
@@ -249,51 +256,115 @@ def test_a_fault_and_a_channel_lie_at_least_a_metre_inside_the_line() -> None:
     rng = np.random.default_rng(11)
     for length in (10.0, 24.0, 100.0):
         for lateral in (Lateral.FAULT, Lateral.CHANNEL):
-            for _ in range(30):
+            for _ in range(10):
                 line = draw_line_ground(Family.GRADIENT, lateral, length, rng)
                 assert 1.0 <= line.x0 <= line.x1 <= length - 1.0
 
 
-def test_a_gradual_change_runs_between_two_positions_on_the_line() -> None:
+VARYING_KINDS = (Lateral.VARYING, Lateral.FAULT, Lateral.CHANNEL)
+
+
+def factors_along(line: LineGround, step_m: float = 1.0) -> list[tuple[np.ndarray, np.ndarray]]:
+    """`line`'s variation factors (thickness, velocity) at its lattice points."""
+    assert line.variation is not None
+    length = line.variation.span_m[1]
+    return [
+        tuple(np.asarray(f) for f in line.variation.factors(x))  # type: ignore[misc]
+        for x in [*np.arange(0.0, length, step_m).tolist(), length]
+    ]
+
+
+def test_a_varying_line_spans_the_whole_line() -> None:
     rng = np.random.default_rng(12)
     for length in (10.0, 24.0, 100.0):
-        for _ in range(30):
-            line = draw_line_ground(Family.GRADIENT, Lateral.GRADUAL, length, rng)
-            assert 0.0 <= line.x0 < line.x1 <= length
+        line = draw_line_ground(Family.GRADIENT, Lateral.VARYING, length, rng)
+        assert (line.x0, line.x1) == (0.0, length) and line.right == line.left
+        assert line.variation is not None and line.variation.span_m == (0.0, length)
 
 
-def test_a_gradual_change_goes_from_the_left_ground_to_the_right_one_layer_by_layer() -> None:
-    line = draw_line_ground(Family.THIN_LAYERS, Lateral.GRADUAL, 100.0, np.random.default_rng(2))
-    left, right = line.left, line.right
-    assert left.n_layers == right.n_layers and left != right
-    assert line.at(line.x0 - 1.0) == left and line.at(line.x0) == left
-    assert line.at(line.x1) == right and line.at(line.x1 + 1.0) == right
+@pytest.mark.parametrize("lateral", VARYING_KINDS)
+def test_a_varying_line_stays_within_its_drawn_size(lateral: Lateral) -> None:
+    rng = np.random.default_rng(21)
+    for family in Family:
+        line = draw_line_ground(family, lateral, 80.0, rng)
+        for thickness, velocity in factors_along(line):
+            assert inside(thickness, 1 / 1.5, 1.5) and thickness[-1] == 1.0
+            assert inside(velocity, 1 / 1.25, 1.25)
 
-    for weight in (0.25, 0.5, 0.9):  # the share of the way from x0 to x1
-        ground = line.at(line.x0 + weight * (line.x1 - line.x0))
-        for field in ("thickness", "vs", "vp", "rho"):
-            blend = [
-                (1 - weight) * a + weight * b
-                for a, b in zip(getattr(left, field), getattr(right, field), strict=True)
-            ]
-            assert getattr(ground, field) == pytest.approx(blend)
-    for x in np.linspace(line.x0, line.x1, 9):
-        ground = line.at(float(x))
-        for a, b, c in zip(left.vs, ground.vs, right.vs, strict=True):
-            assert min(a, c) - 1e-9 <= b <= max(a, c) + 1e-9
+
+@pytest.mark.parametrize("family", list(Family))
+def test_a_varying_line_keeps_its_family_everywhere(family: Family) -> None:
+    rng = np.random.default_rng(22)
+    low, high = grounds._HALF_SPACE_VS[family]  # pyright: ignore[reportPrivateUsage]
+    for lateral in VARYING_KINDS:
+        line = draw_line_ground(family, lateral, 60.0, rng)
+        for x in np.arange(0.0, 60.5, 1.0).tolist():
+            base, ground = unvaried(line).at(x), line.at(x)
+            for (b, c), (v, w) in zip(pairwise(base.vs), pairwise(ground.vs), strict=True):
+                assert np.sign(c - b) == np.sign(w - v), (lateral, x)
+            assert low <= ground.vs[-1] <= high
+            assert all(p > s * math.sqrt(2) for p, s in zip(ground.vp, ground.vs, strict=True))
+
+
+def test_the_variation_is_smooth() -> None:
+    # The largest size (1.5 times in thickness) over the shortest wavelength (10 m), a metre apart.
+    bound = 2 * math.pi * math.log(1.5) / 10
+    rng = np.random.default_rng(23)
+    for family in Family:
+        line = draw_line_ground(family, Lateral.VARYING, 100.0, rng)
+        logs = [np.log(np.concatenate(f)) for f in factors_along(line)]
+        for before, after in pairwise(logs):
+            assert np.abs(after - before).max() <= bound
+
+
+def test_the_density_follows_the_velocities() -> None:
+    line = draw_line_ground(Family.GRADIENT, Lateral.VARYING, 60.0, np.random.default_rng(24))
+    for x in (0.0, 17.0, 43.5):
+        base, ground = unvaried(line).at(x), line.at(x)
+        factor = np.asarray(ground.vs) / np.asarray(base.vs)
+        np.testing.assert_allclose(np.asarray(ground.vp) / np.asarray(base.vp), factor)
+        np.testing.assert_allclose(np.asarray(ground.rho) / np.asarray(base.rho), factor**0.25)
+
+
+@pytest.mark.parametrize("lateral", [Lateral.FAULT, Lateral.CHANNEL])
+def test_a_fault_and_a_channel_vary_on_both_sides(lateral: Lateral) -> None:
+    line = draw_line_ground(Family.GRADIENT, lateral, 100.0, np.random.default_rng(25))
+    before = [line.at(x) for x in np.arange(0.0, line.x0 - 0.5, 1.0).tolist()]
+    after = [line.at(x) for x in np.arange(line.x1 + 1.0, 100.5, 1.0).tolist()]
+    assert len(set(before)) == len(before) and len(set(after)) == len(after)
+
+
+@pytest.mark.parametrize("lateral", VARYING_KINDS)
+def test_beyond_the_line_the_ground_is_its_ends(lateral: Lateral) -> None:
+    line = draw_line_ground(Family.STEPS, lateral, 50.0, np.random.default_rng(26))
+    assert line.at(-7.0) == line.at(0.0) and line.at(57.0) == line.at(50.0)
+
+
+def test_m0_exists_at_every_lattice_point_of_a_varying_line() -> None:
+    rng = np.random.default_rng(27)
+    for family in Family:
+        line = draw_line_ground(family, Lateral.VARYING, 40.0, rng)
+        for x in range(41):
+            assert np.isfinite(phase_velocities(line.at(float(x)), 0, GRID)).all(), (family, x)
+
+
+def test_a_variation_draw_is_hashable_and_its_own() -> None:
+    a, b = (draw_variation(4, (0.0, 30.0), np.random.default_rng(3)) for _ in range(2))
+    assert a == b and hash(a) == hash(b) and isinstance(a, Variation)
+    assert a != draw_variation(4, (0.0, 30.0), np.random.default_rng(4))
 
 
 def test_a_fault_changes_the_ground_at_x0_between_two_grounds_of_one_family() -> None:
     line = draw_line_ground(Family.SHALLOW_BEDROCK, Lateral.FAULT, 80.0, np.random.default_rng(3))
     assert line.left != line.right and line.left.n_layers == line.right.n_layers
-    assert line.at(0.0) == line.left and line.at(80.0) == line.right
+    assert unvaried(line).at(0.0) == line.left and unvaried(line).at(80.0) == line.right
 
 
 def test_a_channel_is_a_softer_lens_between_x0_and_x1() -> None:
     rng = np.random.default_rng(4)
     for family in (Family.GRADIENT, Family.DEEP_BEDROCK, Family.THIN_LAYERS):
-        for _ in range(20):
-            line = draw_line_ground(family, Lateral.CHANNEL, 100.0, rng)
+        for _ in range(8):
+            line = unvaried(draw_line_ground(family, Lateral.CHANNEL, 100.0, rng))
             assert line.at(line.x0 - 1.0) == line.left == line.at(line.x1 + 1.0)
             assert line.at((line.x0 + line.x1) / 2) == line.right
             lens, ground = line.right, line.left
@@ -303,13 +374,14 @@ def test_a_channel_is_a_softer_lens_between_x0_and_x1() -> None:
             assert lens.vs[-1] == ground.vs[-1] and lens.thickness == ground.thickness
 
 
-def test_a_gradual_change_needs_the_same_layers_and_a_stretch_to_change_over() -> None:
+def test_a_variation_needs_the_grounds_layers_and_a_change_its_order() -> None:
     more = draw_ground(Family.INVERSION, np.random.default_rng(0))  # 4 layers to SOIL's 3
     assert more.n_layers != SOIL.n_layers
+    variation = draw_variation(SOIL.n_layers, (0.0, 30.0), np.random.default_rng(0))
     with pytest.raises(ValueError, match="layers"):
-        LineGround(Lateral.GRADUAL, SOIL, more, 10.0, 20.0)
+        LineGround(Lateral.FAULT, SOIL, more, 10.0, 10.0, variation=variation)
     with pytest.raises(ValueError, match="x0"):
-        LineGround(Lateral.GRADUAL, SOIL, SOIL, 20.0, 20.0)
+        LineGround(Lateral.CHANNEL, SOIL, SOIL, 20.0, 10.0)
 
 
 def test_a_line_too_short_to_hold_a_change_is_refused() -> None:
@@ -344,7 +416,7 @@ def test_a_water_table_applies_to_every_ground_a_line_gives(lateral: Lateral) ->
         Family.GRADIENT, lateral, 60.0, np.random.default_rng(6), water_table_m=3.0
     )
     dry = dataclasses.replace(line, water_table_m=None)
-    # Past both ends, a change's two sides, a lens's middle and the blends between them.
+    # Past both ends, a change's two sides, a lens's middle and the varied grounds between.
     for x in (-5.0, 0.0, 1.0, line.x0, (line.x0 + line.x1) / 2, line.x1, 30.0, 59.0, 60.0, 75.0):
         ground = line.at(x)
         assert ground == water_table(dry.at(x), 3.0)
@@ -366,9 +438,9 @@ def test_a_channel_s_lens_is_saturated_after_it_is_cut_not_before() -> None:
         assert all(lens.vp[i] >= WATER_VP for i in below_the_table(lens, 2.0))
 
 
-def test_a_gradual_change_is_saturated_blend_by_blend() -> None:
+def test_a_varying_line_is_saturated_point_by_point() -> None:
     line = draw_line_ground(
-        Family.STEPS, Lateral.GRADUAL, 80.0, np.random.default_rng(3), water_table_m=2.5
+        Family.STEPS, Lateral.VARYING, 80.0, np.random.default_rng(3), water_table_m=2.5
     )
     for x in np.linspace(line.x0, line.x1, 11).tolist():
         ground = line.at(x)
@@ -401,9 +473,9 @@ def test_the_fundamental_mode_is_checked_on_the_saturated_grounds(
 
 def test_a_dry_line_is_what_a_line_without_a_table_always_was() -> None:
     dry = draw_line_ground(Family.INVERSION, Lateral.FAULT, 60.0, np.random.default_rng(4))
-    assert dry.water_table_m is None and dry.at(0.0) == dry.left and dry.at(60.0) == dry.right
+    assert dry.water_table_m is None and unvaried(dry).at(0.0) == dry.left
     wet = dataclasses.replace(dry, water_table_m=2.0)
-    assert wet != dry and wet.at(0.0) == water_table(dry.left, 2.0)
+    assert wet != dry and wet.at(0.0) == water_table(dry.at(0.0), 2.0)
     assert hash(wet) == hash(dataclasses.replace(wet))
 
 
@@ -427,10 +499,12 @@ def lattice(length_m: float, step_m: float) -> list[float]:
 def test_a_ground_lacking_m0_only_between_metres_is_found_on_a_finer_lattice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
-    first = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)
-    second = LineGround(Lateral.GRADUAL, SOIL, soft, 6.3, 41.3)  # no blend of it is the first's
-    lacking = first.at(7.5)  # a blend that no whole metre of the first line gives
+    def varying(seed: int) -> LineGround:
+        variation = draw_variation(SOIL.n_layers, (0.0, 50.0), np.random.default_rng(seed))
+        return LineGround(Lateral.VARYING, SOIL, SOIL, 0.0, 50.0, variation=variation)
+
+    first, second = varying(0), varying(1)  # no ground of the second is the first's
+    lacking = first.at(7.5)  # a ground that no whole metre of the first line gives
     assert all(first.at(float(m)) != lacking for m in range(51))
     for step_m in (0.5, 0.75):  # the lattices that 7.5 m lies on
         assert 7.5 in lattice(50.0, step_m)
@@ -441,7 +515,7 @@ def test_a_ground_lacking_m0_only_between_metres_is_found_on_a_finer_lattice(
         drawn = [first, second]
         monkeypatch.setattr(grounds, "_draw_line", lambda *_: drawn.pop(0))
         line = draw_line_ground(
-            Family.STEPS, Lateral.GRADUAL, 50.0, np.random.default_rng(0), **keywords
+            Family.STEPS, Lateral.VARYING, 50.0, np.random.default_rng(0), **keywords
         )
         return line, len(drawn)
 

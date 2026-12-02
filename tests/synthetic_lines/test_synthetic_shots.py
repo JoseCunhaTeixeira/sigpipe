@@ -10,7 +10,7 @@ import sigpipe_core
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.synthetic import modes, shots
-from sigpipe.synthetic.grounds import Ground, Lateral, LineGround
+from sigpipe.synthetic.grounds import Ground, Lateral, LineGround, draw_variation
 from sigpipe.synthetic.modes import GRID, phase_velocities
 from sigpipe.synthetic.shots import (
     Q_REFERENCE_HZ,
@@ -41,6 +41,12 @@ DURATION_S = 2.0
 WAVELET = Wavelet(3.0, 80.0)
 M0_ONLY = ((0, 1.0, 1.0, 120.0),)
 THREE_MODES = ((0, 1.0, 1.0, 120.0), (1, 0.8, 1.0, 120.0), (2, 0.6, 1.0, 120.0))
+
+
+def varying(ground: Ground, span_m: tuple[float, float], seed: int = 0) -> LineGround:
+    """A line whose `ground` varies over `span_m` (m; a drawn variation), the same beyond."""
+    variation = draw_variation(ground.n_layers, span_m, np.random.default_rng(seed))
+    return LineGround(Lateral.VARYING, ground, ground, *span_m, variation=variation)
 
 
 @pytest.fixture
@@ -516,8 +522,7 @@ def test_a_reach_under_the_shot_s_own_changes_nothing_and_a_longer_one_only_pads
 
 
 def test_shots_padded_for_the_same_reach_share_the_curves_of_their_modes() -> None:
-    soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
-    gradual = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)  # a ground at every metre
+    gradual = varying(SOIL, (5.0, 40.0))  # a ground at every metre
     what = content(THREE_MODES)
 
     def curves_computed(source_x: float, reach_m: float | None) -> int:
@@ -566,8 +571,7 @@ def test_the_grounds_along_each_path_are_taken_at_the_step_asked(
 
 
 def test_a_shot_s_paths_cross_as_few_grounds_as_the_line_s_lattice_has_points() -> None:
-    soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
-    gradual = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)  # a ground at every point
+    gradual = varying(SOIL, (5.0, 40.0))  # a ground at every point
     what = content(M0_ONLY)
 
     def curves_computed(source_x: float, step_m: float) -> int:
@@ -577,8 +581,8 @@ def test_a_shot_s_paths_cross_as_few_grounds_as_the_line_s_lattice_has_points() 
         )
         return modes._curves.cache_info().misses  # pyright: ignore[reportPrivateUsage]
 
-    # Receivers 2 m apart: the grounds at the lattice's points over them (34 of a metre's blends
-    # between 5 and 40 m, and the two ends'), or of half a metre's, wherever the shot stands: off
+    # Receivers 2 m apart: the grounds at the lattice's points over them (34 of a metre's varied
+    # grounds between 5 and 40 m, and the two ends'), or of half a metre's, wherever the shot stands: off
     # the lattice, its paths still read the lattice's grounds, 1/c linear between them.
     assert curves_computed(-3.0, 1.0) <= 34 + 2
     assert curves_computed(-3.0, 0.5) <= 69 + 2

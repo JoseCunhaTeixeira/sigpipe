@@ -96,7 +96,7 @@ def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
 # generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY, last
 # when the wavelets' fmax was capped at 66.6 Hz (R51: every fmax, and M1's and M2's bands drawn as
 # shares of it, moved; no other value).
-FINGERPRINT = "d8899af5890dba32481d09574d09a79002bd65e17a0b219aa51906c4e5c07885"
+FINGERPRINT = "226056a235b3c18571db60b8b02dd82436a959946e77890a325862ae8b53d70f"
 PINNED_NUMPY = "2.4.6"
 
 
@@ -315,8 +315,8 @@ def test_the_smoke_lines_are_light_and_come_in_the_librarys_order() -> None:
 # places and times), which the specs' fingerprint does not pin: the ground is drawn again until
 # surf96 finds M0 on it, and the shots are placed and timed inside make_line. The records' bytes
 # are not pinned: they are not the same from one machine's floats to another's.
-SMOKE_INDICES = [29, 54, 83, 88, 106, 122, 128, 136, 142, 155, 210, 229]
-SMOKE_DRAWS = "af43834ec81e183c721212ef31e01561a2c0b853d406aa66913b6a1ccf20f2e6"
+SMOKE_INDICES = [24, 29, 83, 88, 106, 122, 128, 136, 142, 155, 192, 229]
+SMOKE_DRAWS = "84db6e6dac9cb89d279ed3a60095a6b1612574b87af74bced725caf42d9d5112"
 
 
 @cache
@@ -361,7 +361,7 @@ def test_each_smoke_line_is_made_as_its_spec_says() -> None:
 HEAVY = LineSpec(
     mode="active",
     family=Family.GRADIENT,
-    lateral=Lateral.GRADUAL,
+    lateral=Lateral.VARYING,
     water_table_m=None,
     receivers=96,
     spacing_m=5.0,

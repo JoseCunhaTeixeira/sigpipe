@@ -20,6 +20,7 @@ from sigpipe.synthetic.grounds import (
     LineGround,
     draw_ground,
     draw_line_ground,
+    draw_variation,
 )
 from sigpipe.synthetic.modes import (
     GRID,
@@ -59,6 +60,14 @@ FAST_CRUST = Ground(
     rho=(1900.0, 1700.0, 1900.0),
 )
 FS = np.linspace(5.0, 60.0, 12)
+
+
+def varying(ground: Ground, length_m: float, seed: int = 0) -> LineGround:
+    """A line `length_m` long whose `ground` varies along it (a drawn variation)."""
+    variation = draw_variation(ground.n_layers, (0.0, length_m), np.random.default_rng(seed))
+    return LineGround(Lateral.VARYING, ground, ground, 0.0, length_m, variation=variation)
+
+
 CROWDED = Path(__file__).parents[1] / "algorithms" / "data" / "crowded_grounds.json"
 
 
@@ -322,8 +331,8 @@ def test_path_slowness_across_a_fault_is_the_integral_of_1_over_c_along_it() -> 
     np.testing.assert_allclose(path_slowness(line, 55.0, 55.0, 0, FS), right, rtol=1e-12)
 
 
-def test_path_slowness_over_a_gradual_change_is_the_integral_of_1_over_c_along_it() -> None:
-    line = LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 90.0)
+def test_path_slowness_over_a_varying_line_is_the_integral_of_1_over_c_along_it() -> None:
+    line = varying(SOIL, 100.0)
     along = np.array([1.0 / phase_velocities(line.at(float(x)), 0, FS) for x in range(100)])
     trapezoids = (along[1:] + along[:-1]).sum(axis=0) / 2  # 1/c linear between the points
     np.testing.assert_allclose(path_slowness(line, 0.0, 99.0, 0, FS), trapezoids / 99, rtol=1e-12)
@@ -334,7 +343,7 @@ def test_path_slowness_over_a_gradual_change_is_the_integral_of_1_over_c_along_i
     [
         pytest.param(LineGround(Lateral.FAULT, SOIL, STIFF_SOIL, 23.4, 23.4), id="a fault"),
         pytest.param(LineGround(Lateral.CHANNEL, STIFF_SOIL, SOIL, 15.2, 31.7), id="a channel"),
-        pytest.param(LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 40.0), id="gradual"),
+        pytest.param(varying(SOIL, 46.0), id="varying"),
     ],
 )
 def test_travel_times_add_up_along_a_line(line: LineGround) -> None:
@@ -359,7 +368,7 @@ def test_one_integral_along_a_line_gives_every_path_s_slowness_as_path_slowness_
     for line in (
         LineGround(Lateral.FAULT, SOIL, STIFF_SOIL, 23.4, 23.4),
         LineGround(Lateral.CHANNEL, STIFF_SOIL, SOIL, 15.2, 31.7),
-        LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 40.0),
+        varying(SOIL, 46.0),
     ):
         for step in (1.0, 0.75):
             span = change_span(line, np.array([0.0, 46.0]))
@@ -383,10 +392,10 @@ def test_the_change_s_span_holds_the_positions_and_the_change() -> None:
 
 def test_a_path_between_receivers_reads_the_lattice_points_it_spans_whatever_the_rounding() -> None:
     # Receivers 1.2 m apart and the lattice of their half-steps (0.6 m): in floats, k * 1.2 / 0.6
-    # is not always 2k. A path to a receiver still reads the lattice points up to it: on a gradual
+    # is not always 2k. A path to a receiver still reads the lattice points up to it: on a varying
     # line, its integral is their trapezoids (not those of a pitch of its own) ...
     step, fs = 1.2 / 2, np.linspace(6.0, 9.0, 4)
-    gradual = LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 0.0, 40.0)
+    gradual = varying(SOIL, 40.0)
     for k in range(1, 30):
         points = np.array(
             [1.0 / phase_velocities(gradual.at(j * step), 0, fs) for j in range(2 * k + 1)]
@@ -403,7 +412,7 @@ def test_a_path_between_receivers_reads_the_lattice_points_it_spans_whatever_the
 
 
 def test_path_slowness_does_not_depend_on_which_end_the_path_starts_from() -> None:
-    line = LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 90.0)
+    line = varying(SOIL, 100.0)
     np.testing.assert_allclose(
         path_slowness(line, 20.0, 70.0, 0, FS), path_slowness(line, 70.0, 20.0, 0, FS)
     )
@@ -500,7 +509,7 @@ def test_a_ground_drawn_again_keeps_the_layers_it_was_asked_for(
     ("lateral", "missing"),
     [
         pytest.param(Lateral.CHANNEL, top_100_to_150_m_s, id="a channel's lens"),
-        pytest.param(Lateral.GRADUAL, top_3_to_4_m_thick, id="a gradual change's blends"),
+        pytest.param(Lateral.VARYING, top_3_to_4_m_thick, id="a varying line's grounds"),
     ],
 )
 def test_a_line_with_a_ground_lacking_m0_along_it_is_drawn_again(

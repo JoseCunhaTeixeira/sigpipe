@@ -21,7 +21,7 @@ from sigpipe.masw.profiles import ProfileKind, load_profile
 from sigpipe.masw.workspace import Folders
 from sigpipe.synthetic import lines, modes
 from sigpipe.synthetic.grounds import WATER_VP, Family, Ground, Lateral
-from sigpipe.synthetic.lines import LineSpec, SyntheticLine, make_line, write_profile
+from sigpipe.synthetic.lines import LineSpec, SyntheticLine, Truth, make_line, write_profile
 from sigpipe.synthetic.modes import GRID, phase_velocities
 from sigpipe.synthetic.passive import NoiseField
 from sigpipe.synthetic.shots import ShotContent, ShotTruth, Wavelet, attenuated_velocities
@@ -282,7 +282,7 @@ def test_the_ground_is_drawn_with_m0_on_grid_at_every_point_of_the_lattice(
     monkeypatch.setattr(lines, "draw_line_ground", spy)
     receivers = math.ceil(max(24, 12 / spacing_m))
     gradual = spec(
-        SMALL, lateral=Lateral.GRADUAL, receivers=receivers, spacing_m=spacing_m, water_table_m=1.0
+        SMALL, lateral=Lateral.VARYING, receivers=receivers, spacing_m=spacing_m, water_table_m=1.0
     )
     line = make_line(gradual)
     assert asked == [step_m] == [line.truth.step_m]  # the step the paths are taken at
@@ -335,7 +335,7 @@ def test_a_gradual_line_costs_as_many_curves_as_its_lattice_has_points_not_as_it
     # not one for each receiver's own steps; 1.2 m apart too, where k * 1.2 / 0.6 is not always 2k
     # in floats (a path's ends are read at the lattice's points all the same).
     gradual = spec(
-        SMALL, lateral=Lateral.GRADUAL, receivers=24, spacing_m=spacing_m, shots_every=6, seed=3
+        SMALL, lateral=Lateral.VARYING, receivers=24, spacing_m=spacing_m, shots_every=6, seed=3
     )
     modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
     line = make_line(gradual)
@@ -352,9 +352,17 @@ def test_a_gradual_line_costs_as_many_curves_as_its_lattice_has_points_not_as_it
 # The truth.
 
 
+def unvaried(truth: Truth) -> Truth:
+    """`truth` on its line's grounds as the change puts them, without the variation."""
+    return dataclasses.replace(
+        truth, line_ground=dataclasses.replace(truth.line_ground, variation=None)
+    )
+
+
 def test_m0_under_a_window_is_that_of_the_integral_of_1_over_c_under_it() -> None:
+    # Across a fault between two grounds, each unchanged on its side.
     line = built(spec(lateral=Lateral.FAULT, family=Family.STEPS, seed=4))
-    truth, fs = line.truth, np.arange(5.0, 60.0, 2.5)
+    truth, fs = unvaried(line.truth), np.arange(5.0, 60.0, 2.5)
     on_the_left = truth.m0_under(0.0, 0.15 * LENGTH_M, fs)
     on_the_right = truth.m0_under(0.85 * LENGTH_M, LENGTH_M, fs)
     across = truth.m0_under(0.0, LENGTH_M, fs)
@@ -374,14 +382,13 @@ def test_m0_under_a_window_is_that_of_the_integral_of_1_over_c_under_it() -> Non
 
 def test_m0_under_a_window_on_one_ground_is_that_ground_s_attenuated_m0() -> None:
     line = built(spec(lateral=Lateral.FAULT, family=Family.STEPS, seed=4))
+    truth = unvaried(line.truth)  # one ground under the window
     fs = np.arange(2.0, 100.0, 0.5)
-    ground = line.truth.vs_at(1.0)
+    ground = truth.vs_at(1.0)
     elastic = phase_velocities(ground, 0, fs)
     expected = attenuated_velocities(elastic, fs, Q)
-    np.testing.assert_allclose(line.truth.m0_under(0.0, 2.0, fs), expected, rtol=1e-12)
-    np.testing.assert_allclose(
-        line.truth.m0_under(2.0, 0.0, fs), expected, rtol=1e-12
-    )  # either way
+    np.testing.assert_allclose(truth.m0_under(0.0, 2.0, fs), expected, rtol=1e-12)
+    np.testing.assert_allclose(truth.m0_under(2.0, 0.0, fs), expected, rtol=1e-12)  # either way
     assert not np.allclose(expected, elastic, rtol=1e-3)  # not the elastic one
 
 
@@ -427,10 +434,9 @@ def test_vs_at_gives_the_ground_under_a_position() -> None:
     line = built(spec(lateral=Lateral.FAULT, family=Family.STEPS, seed=4))
     truth = line.truth
     assert isinstance(truth.vs_at(10.0), Ground)
-    assert (
-        truth.vs_at(-30.0) == truth.vs_at(0.0) == truth.line_ground.left
-    )  # past the ends: the end's
-    assert truth.vs_at(LENGTH_M + 30.0) == truth.vs_at(LENGTH_M) == truth.line_ground.right
+    ends = truth.line_ground.at(0.0), truth.line_ground.at(LENGTH_M)
+    assert truth.vs_at(-30.0) == truth.vs_at(0.0) == ends[0]  # past the ends: the end's
+    assert truth.vs_at(LENGTH_M + 30.0) == truth.vs_at(LENGTH_M) == ends[1]
     assert truth.vs_at(0.0) != truth.vs_at(LENGTH_M)
 
 
@@ -800,7 +806,7 @@ FULL = spec(
     bad_traces=(("clipped", 2), ("ringing", 6), ("dead", 9), ("reversed", 10)),
     trigger_error_s=(0.0, 0.01),
     water_table_m=2.0,
-    lateral=Lateral.GRADUAL,
+    lateral=Lateral.VARYING,
 )
 
 
@@ -878,7 +884,7 @@ def test_a_water_table_reaches_the_ground_the_records_and_the_arrivals() -> None
     assert not np.array_equal(dry.records[name], wet.records[name])
 
 
-@pytest.mark.parametrize("lateral", [Lateral.GRADUAL, Lateral.CHANNEL, Lateral.FAULT])
+@pytest.mark.parametrize("lateral", [Lateral.VARYING, Lateral.CHANNEL, Lateral.FAULT])
 def test_a_saturated_line_has_m0_on_the_whole_grid_everywhere(lateral: Lateral) -> None:
     line = built(spec(SMALL, lateral=lateral, water_table_m=1.0, seed=5))
     for x in np.arange(0.0, 12.0, 1.0):
