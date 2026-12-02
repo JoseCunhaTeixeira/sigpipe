@@ -9,15 +9,19 @@ Geometry (x in m along a straight line, z = 0):
 - The receivers stand at 0, spacing, 2·spacing, ...; the ground is drawn over their span, and
   beyond it is the line's end's.
 - An active or passive-active line is a set of shots, records `<n>.mseed` (n from 1 in the order
-  of the shots' x, zero-padded to the count's width, `01.mseed` to `13.mseed` for 13 shots, so
-  that their names sort as the shots do): one past each end, a whole number of spacings out (1 to
-  10, drawn per end), and, with `shots_every`, one at each receiver shots_every, 2·shots_every,
-  ... inside the line (a receiver at the source has its distance floored at half a spacing).
+  of the shots' x, zero-padded to the count's width, `01.mseed` to `97.mseed` for 97 shots, so
+  that their names sort as the shots do): one past each end, 1 to 10 spacings out (drawn per end),
+  and, with `shots_every`, the interior shots. At receivers (the default), the end shots stand a
+  whole number of spacings out and the interior shots at each receiver shots_every,
+  2·shots_every, ... inside the line (a receiver at the source has its distance floored at half
+  a spacing). Between receivers (`shots_between`), every shot stands half a spacing off them: the
+  end shots k - 1/2 spacings out, and the interior shots in each gap before a receiver
+  shots_every, 2·shots_every, ... (every gap with shots_every 1).
   Passive-active lines are the same shots, processed otherwise. Each shot's trigger error is
   drawn uniformly in `trigger_error_s`.
 - A passive line is one record, `1.mseed`, of `duration_s` of the noise field.
-- Shots and receivers stand on a lattice (_path_step: the spacing cut into the fewest equal steps
-  of a metre or less), and a path's slowness is its integral of 1/c over its length, 1/c the
+- Shots and receivers stand on a lattice (_path_step: the spacing, or half of it where shots
+  stand between receivers, cut into the fewest equal steps of a metre or less), and a path's slowness is its integral of 1/c over its length, 1/c the
   ground's at the lattice's points and linear between them (modes.path_slowness), in the shots,
   the noise field, the vehicle and the truth's M0 alike: travel times add up along the line, and
   however gradually the ground changes, a line's paths cross the grounds of its lattice only. The
@@ -131,8 +135,10 @@ class LineSpec:
     - content, wavelet: what each shot holds and its source wavelet; content.q is the quality
       factor of passive records and of the truth's M0 as well.
     - noise_snr_db, bursts, spikes, moving_source: the noise of each record (see the module).
-    - noise_band_hz: None for white noise, or (low, high) Hz for noise limited to that band (the
-      last field, with a default: a spec made without it has white noise).
+    - noise_band_hz: None for white noise, or (low, high) Hz for noise limited to that band (with
+      a default: a spec made without it has white noise).
+    - shots_between: False for shots at receivers, True for every shot half a spacing off them,
+      the end shots included (the last field, with a default).
     - bad_traces: (kind, receiver) of each bad trace; kinds are BAD_KINDS.
     - trigger_error_s: (least, most) of the range a shot's time is drawn in (0, 0: none; the two
       equal: a constant error).
@@ -166,6 +172,7 @@ class LineSpec:
     field: NoiseField | None
     seed: int
     noise_band_hz: tuple[float, float] | None = None
+    shots_between: bool = False
 
     def __post_init__(self) -> None:
         _need(self.mode in _MODES, f"mode must be one of {', '.join(_MODES)}", self.mode)
@@ -192,6 +199,9 @@ class LineSpec:
         )
         if self.shots_every is not None:
             _count("shots_every", self.shots_every, 1)
+        _need(
+            isinstance(self.shots_between, bool), "shots_between must be a bool", self.shots_between
+        )
         _need(math.isfinite(self.noise_snr_db), "noise_snr_db must be finite", self.noise_snr_db)
         if self.noise_band_hz is not None:
             low, high = self.noise_band_hz
@@ -365,10 +375,11 @@ class _Defect:
 def make_line(spec: LineSpec) -> SyntheticLine:
     """The line `spec` describes (the module says how). ValueError where the physics refuses it
     (a wavelet over the Nyquist frequency, a field too far for its band, a vehicle no halving of
-    its speed lets pass, a noise band holding no frequency of the records)."""
+    its speed lets pass, a noise band holding no frequency of the records, M0 missing at a
+    frequency of a shot's record along its paths)."""
     rng = np.random.default_rng(spec.seed)
     receiver_x = np.arange(spec.receivers) * spec.spacing_m
-    step_m = _path_step(spec.spacing_m)
+    step_m = _path_step(spec.spacing_m, spec.shots_between)
     ground = draw_line_ground(
         spec.family,
         spec.lateral,
@@ -403,6 +414,7 @@ def make_line(spec: LineSpec) -> SyntheticLine:
             defects,
             rng,
             with_traffic=spec.moving_source > 0,
+            step_m=step_m,
         )
         if spec.moving_source > 0:
             traffic.add("1.mseed")
@@ -435,7 +447,15 @@ def make_line(spec: LineSpec) -> SyntheticLine:
             name = f"{i + 1:0{width}d}.mseed"
             level = _surface_level(truth, spec.sampling_hz)
             records[name] = _disturbed(
-                traces, level, spec, ground, receiver_x, defects, rng, with_traffic=i in heard
+                traces,
+                level,
+                spec,
+                ground,
+                receiver_x,
+                defects,
+                rng,
+                with_traffic=i in heard,
+                step_m=step_m,
             )
             sources[name], shots[name], shot_times[name] = x, truth, shot_time
             if i in heard:
@@ -474,22 +494,30 @@ def _write_record(path: Path, xt: np.ndarray, sampling_hz: float) -> None:
     Stream(traces).write(str(path), format="MSEED")
 
 
-def _path_step(spacing_m: float) -> float:
-    """The step (m) of the lattice the grounds along a path are taken at: the spacing cut into the
-    fewest equal steps of a metre or less, so that receivers and shots a whole number of spacings
-    apart stand on its points, which a path's ends are read at whatever the floats' rounding of
-    the spacing (modes.SlownessAlong)."""
-    return spacing_m / math.ceil(spacing_m)
+def _path_step(spacing_m: float, between: bool) -> float:
+    """The step (m) of the lattice the grounds along a path are taken at: the spacing (half of it
+    where shots stand `between` receivers) cut into the fewest equal steps of a metre or less, so
+    that receivers and shots stand on its points, which a path's ends are read at whatever the
+    floats' rounding of the spacing (modes.SlownessAlong)."""
+    unit = spacing_m / 2 if between else spacing_m
+    return unit / math.ceil(unit)
 
 
 def _shot_positions(spec: LineSpec, rng: np.random.Generator) -> list[float]:
-    """The shots' x (m) in order along the line: one past each end, and the interior shots."""
+    """The shots' x (m) in order along the line: one past each end, and the interior shots. At
+    receivers, the end shots a whole number of spacings out and the interior ones at receivers
+    shots_every, 2·shots_every, ...; between them, each shot half a spacing back from there."""
     before = int(rng.integers(_END_SHOT_SPACINGS[0], _END_SHOT_SPACINGS[1] + 1))
     after = int(rng.integers(_END_SHOT_SPACINGS[0], _END_SHOT_SPACINGS[1] + 1))
     every = spec.shots_every
     inside = [] if every is None else range(every, spec.receivers - 1, every)
     last = spec.receivers - 1
-    return [x * spec.spacing_m for x in (-before, *inside, last + after)]
+    if not spec.shots_between:
+        return [x * spec.spacing_m for x in (-before, *inside, last + after)]
+    between = [] if every is None else range(every - 1, spec.receivers - 1, every)
+    return [
+        x * spec.spacing_m for x in (0.5 - before, *(i + 0.5 for i in between), last + after - 0.5)
+    ]
 
 
 def _surface_level(truth: ShotTruth, sampling_hz: float) -> float:
@@ -549,11 +577,13 @@ def _disturbed(
     rng: np.random.Generator,
     *,
     with_traffic: bool,
+    step_m: float,
 ) -> np.ndarray:
     """The record of the signal `xt` (which it may change) with what the spec adds (a vehicle's
-    traffic if `with_traffic`), then its bad traces: the module's order."""
+    traffic if `with_traffic`, its paths on the line's lattice of `step_m`), then its bad traces:
+    the module's order."""
     if with_traffic:
-        first, traffic = _traffic(spec, ground, receiver_x, rng)
+        first, traffic = _traffic(spec, ground, receiver_x, rng, step_m)
         xt[:, first : first + traffic.shape[1]] += spec.moving_source * level * traffic
     xt = add_white(
         xt, spec.noise_snr_db, rng, spec.noise_band_hz, level=level, sampling_hz=spec.sampling_hz
@@ -576,10 +606,15 @@ def _disturbed(
 
 
 def _traffic(
-    spec: LineSpec, ground: LineGround, receiver_x: np.ndarray, rng: np.random.Generator
+    spec: LineSpec,
+    ground: LineGround,
+    receiver_x: np.ndarray,
+    rng: np.random.Generator,
+    step_m: float,
 ) -> tuple[int, np.ndarray]:
-    """A record's vehicle at strength 1: the first sample it is added at, and its traces
-    (receivers, samples; tapered where it is a window of a longer record)."""
+    """A record's vehicle at strength 1, its paths on the line's lattice of `step_m`: the first
+    sample it is added at, and its traces (receivers, samples; tapered where it is a window of a
+    longer record)."""
     n_record = round(spec.duration_s * spec.sampling_hz)
     n_window = min(n_record, round(_VEHICLE_WINDOW_S * spec.sampling_hz))
     window_s = spec.duration_s if n_window == n_record else n_window / spec.sampling_hz
@@ -604,7 +639,7 @@ def _traffic(
                 heading_deg=heading,
                 offset_m=offset,
                 pass_s=passing,
-                step_m=_path_step(spec.spacing_m),
+                step_m=step_m,
             )
         except ValueError as error:  # too fast for the ground's waves: refused before any draw
             refusal, speed = error, speed / 2

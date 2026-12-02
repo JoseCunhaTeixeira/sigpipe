@@ -392,6 +392,94 @@ def test_m0_under_a_window_on_one_ground_is_that_ground_s_attenuated_m0() -> Non
     assert not np.allclose(expected, elastic, rtol=1e-3)  # not the elastic one
 
 
+LIBRARY_SPACINGS_M = (0.5, 1.0, 1.5, 2.0, 3.0, 5.0)
+
+
+def positions(**changes: Any) -> list[float]:  # noqa: ANN401
+    """The shots' x (m) `spec(**changes)` draws, from its seed."""
+    drawn = spec(**changes)
+    return lines._shot_positions(drawn, np.random.default_rng(drawn.seed))  # pyright: ignore[reportPrivateUsage]
+
+
+def test_shots_between_every_gap_put_one_in_each_gap() -> None:
+    xs = positions(receivers=96, spacing_m=1.5, shots_every=1, shots_between=True)
+    inside = xs[1:-1]
+    assert len(inside) == 95
+    np.testing.assert_allclose(inside, 0.75 + 1.5 * np.arange(95))  # 0.75, 2.25 … 141.75
+    last = 95 * 1.5
+    for out in (-xs[0] / 1.5, (xs[-1] - last) / 1.5):  # the ends: (k - 1/2) spacings out
+        assert 0.5 <= out <= 9.5 and math.isclose(out % 1.0, 0.5)
+
+
+def test_shots_at_receivers_stand_on_receivers() -> None:
+    xs = positions(receivers=24, spacing_m=2.0, shots_every=3)
+    inside = np.asarray(xs[1:-1]) / 2.0
+    np.testing.assert_allclose(inside, [3, 6, 9, 12, 15, 18, 21])
+    for out in (-xs[0] / 2.0, (xs[-1] - 23 * 2.0) / 2.0):  # the ends: whole spacings out
+        assert 1 <= out <= 10 and math.isclose(out % 1.0, 0.0)
+
+
+@pytest.mark.parametrize("between", [False, True])
+@pytest.mark.parametrize("spacing_m", LIBRARY_SPACINGS_M)
+def test_every_shot_and_receiver_stands_on_the_lattice(spacing_m: float, between: bool) -> None:
+    step = lines._path_step(spacing_m, between)  # pyright: ignore[reportPrivateUsage]
+    assert 0 < step <= 1.0
+    xs = positions(receivers=24, spacing_m=spacing_m, shots_every=2, shots_between=between)
+    receivers = np.arange(24) * spacing_m
+    for x in (*xs, *receivers.tolist()):
+        assert math.isclose(x / step, round(x / step), abs_tol=1e-9), (x, step)
+
+
+@pytest.mark.parametrize("between", [False, True])
+def test_shots_every_at_least_the_receivers_leaves_the_end_shots(between: bool) -> None:
+    for every in (24, 30):
+        xs = positions(receivers=24, spacing_m=2.0, shots_every=every, shots_between=between)
+        assert len(xs) == 2 and xs[0] < 0 < 46.0 < xs[1]
+        nearest = min(abs(x - r) for x in xs for r in np.arange(24) * 2.0)
+        assert nearest >= 1.0  # half a spacing at least
+
+
+def test_a_line_shot_between_receivers_images_its_truth() -> None:
+    line = built(
+        spec(content=M0_ONLY, noise_snr_db=200.0, spacing_m=1.0, shots_every=4, shots_between=True)
+    )
+    source = line.sources["1.mseed"]  # the first end shot, before the receivers
+    assert source < 0 and math.isclose(source % 1.0, 0.5)
+    far = slice(12, 24)
+    offsets = np.abs(line.receiver_x[far] - source)
+    fs, vs, image = phase_shift(
+        line.records["1.mseed"][far],
+        SAMPLING_HZ,
+        offsets,
+        fmin=25.0,
+        fmax=45.0,
+        vmin=50.0,
+        vmax=1000.0,
+        nv=1901,
+    )
+    picked = vs[image.argmax(axis=1)]
+    true = line.truth.m0_under(line.receiver_x[12], line.receiver_x[23], fs.astype(np.float64))
+    assert np.abs(picked / true - 1).max() < 0.01
+
+
+def test_ninety_seven_records_sort_as_their_shots() -> None:
+    line = make_line(
+        spec(
+            content=M0_ONLY,
+            receivers=96,
+            spacing_m=0.5,
+            shots_every=1,
+            shots_between=True,
+            duration_s=0.25,
+        )
+    )
+    names = list(line.records)
+    assert len(names) == 97 and names[0] == "01.mseed" and names[-1] == "97.mseed"
+    assert sorted(names) == names
+    xs = [line.sources[name] for name in names]
+    assert xs == sorted(xs)
+
+
 def test_m0_under_needs_positive_increasing_frequencies() -> None:
     truth = built(BASE).truth
     assert np.isfinite(truth.m0_under(0.0, LENGTH_M, GRID)).all()  # M0 is known on GRID

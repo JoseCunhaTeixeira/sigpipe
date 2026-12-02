@@ -96,7 +96,7 @@ def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
 # generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY, last
 # when the wavelets' fmax was capped at 66.6 Hz (R51: every fmax, and M1's and M2's bands drawn as
 # shares of it, moved; no other value).
-FINGERPRINT = "226056a235b3c18571db60b8b02dd82436a959946e77890a325862ae8b53d70f"
+FINGERPRINT = "f081b4d338fadbd0a5aa242939030fee1bfcdacf26bc652384bc98daab0a7f9d"
 PINNED_NUMPY = "2.4.6"
 
 
