@@ -1,15 +1,17 @@
 """The core's root count (sigpipe-core's mode_curves): every mode counted from the bottom of each
 period's period equation, Rayleigh and Love, on grounds where modes crowd and today's tracked
 search derailed (data/crowded_grounds.json: step 0's library lines 121 and 205, and four grounds
-made by hand), above soft layers at high frequencies and either side of the half-space's Vs where
-it is a cusp: as the count's own fine scan counts them, and as a plain scan of the period equation,
-written here on its own, finds them, M0 without an isolated spike along GRID; the count ending on
-any ground, where two roots lie closer than its tolerance too; a mode's velocity the same on any
+made by hand), above soft layers at high frequencies, either side of the half-space's Vs where it
+is a cusp, and behind stiff layers: as the count's own fine scan counts them, and as a plain scan
+of the period equation, written here on its own, finds them, M0 without an isolated spike along
+GRID; the count ending on any ground and any step, where two roots lie closer than its tolerance
+too, and refusing a step that is not positive and finite; a mode's velocity the same on any
 frequency axis; the old APIs reading the count; and SIGPIPE_CORE_SEARCH selecting the tracked
 search, read once a process."""
 
 import json
 import os
+import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +75,15 @@ SOFT_LAYERS = [
 # it), so that a mode just above its cut-off has a root just below the cusp and another just
 # above it.
 CUSPED = [(1.0, 0.6, 4.0, 0.15, 0.4), (2.0, 0.5, 6.0, 0.2, 0.3), (1.0, 0.4, 3.0, 0.12, 0.25)]
+# Soft waveguides each under stiff layers their waves decay through (thicknesses m and Vs km/s,
+# the half-space last): their resonances are seen through those layers as jumps of the period
+# equation of one flat magnitude inside and out, two guides' a fraction of a m/s apart. The first
+# is a random stack's (the second review's), the others are made alike by hand.
+BURIED = [
+    ([1.8, 1.33, 7.69, 9.93, 12.38, 16.96], [0.423, 0.579, 0.51, 0.1515, 0.411, 0.149, 0.94]),
+    ([2.0, 8.0, 10.0, 15.0], [0.45, 0.15, 0.42, 0.14, 0.9]),
+    ([1.5, 6.0, 12.0, 18.0], [0.5, 0.18, 0.48, 0.16, 1.0]),
+]
 
 
 def _model(ground: Ground) -> Model:
@@ -232,20 +243,34 @@ def _spikes(values: np.ndarray, rise: float = 0.05, longest: int = 3) -> list[in
     ]
 
 
-def _run(script: str, search: str | None, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+def _run(
+    script: str, search: str | None, timeout: float = 60, memory: int | None = None
+) -> subprocess.CompletedProcess[str]:
     """`script` run by this Python, SIGPIPE_CORE_SEARCH set to `search` (None: unset), stopped
-    after `timeout` s."""
+    after `timeout` s, and its address space capped at `memory` bytes (None: not)."""
     env = {key: value for key, value in os.environ.items() if key != "SIGPIPE_CORE_SEARCH"}
     if search is not None:
         env["SIGPIPE_CORE_SEARCH"] = search
+
+    def cap() -> None:
+        if memory is not None:
+            resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+
+    env["OPENBLAS_NUM_THREADS"] = "1"  # numpy's address space small under the cap
     return subprocess.run(
-        [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=timeout
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        preexec_fn=cap,
     )
 
 
 def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.ndarray]:
-    """The curves of `calls` (Python source: mode_curves calls on `model` and `periods`, one after
-    the other), counted by another Python, which must end within 30 s."""
+    """The curves of `calls` (Python source: calls of the core on `model` and `periods`, one after
+    the other, each giving an array), counted by another Python, which must end within 30 s and
+    4 GB."""
     given = json.dumps([[column.tolist() for column in model], periods.tolist()])
     script = (
         "import json, numpy as np, sigpipe_core\n"
@@ -253,7 +278,7 @@ def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.nda
         "model, periods = [np.array(column) for column in columns], np.array(periods)\n"
         f"print(json.dumps([curves.tolist() for curves in {calls}]))\n"
     )
-    done = _run(script, None, timeout=30)
+    done = _run(script, None, timeout=30, memory=4 << 30)
     assert done.returncode == 0, done.stderr
     return [np.array(curves) for curves in json.loads(done.stdout)]
 
@@ -318,6 +343,20 @@ def test_the_roots_either_side_of_a_cusp_are_counted(
     assert not missed, "\n".join(missed)
 
 
+@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("layers", BURIED, ids=lambda layers: f"{len(layers[0])} layers")
+def test_the_resonances_behind_stiff_layers_are_counted(
+    layers: tuple[list[float], list[float]], wave: Wave
+) -> None:
+    thickness, vs = layers
+    model = _of_vs([*thickness, 1000.0], vs)
+    curves = sigpipe_core.mode_curves(PERIODS, *model, 5, wave=wave, dc=0.005)
+
+    missed = _misses(model, PERIODS, curves, wave)
+
+    assert not missed, "\n".join(missed)
+
+
 def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> None:
     # From 107.963 to 107.9638 Hz the Love modes of x62's two soft layers cross, M0 and M1 closer
     # than the tolerance: the count, run apart, ends there, with M0 alone asked too.
@@ -353,6 +392,48 @@ def test_the_count_ends_on_any_ground() -> None:
         )
 
         assert [curves.shape for curves in counted] == [(6, periods.size)] * 2
+
+
+def test_the_count_ends_on_any_step() -> None:
+    # A step below the floats' resolution at the floor, through each of the core's calls: taken as
+    # a tolerance of the top, it gives the roots the fine step gives. And a half-space so fast that
+    # the caller's step would take billions of samples to its top.
+    model = _of_vs([20.0, 1000.0], [0.15, 0.8])
+    periods = np.array([1 / 60])
+    fine = sigpipe_core.mode_curves(periods, *model, 0, dc=sigpipe_core.FINE_DC)[0]
+
+    counted = _counted_apart(
+        model,
+        periods,
+        "(sigpipe_core.mode_curves(periods, *model, 0, dc=1e-18)[0],"
+        " sigpipe_core.rayleigh_phase(periods, *model, 0, 1e-18),"
+        " sigpipe_core.phase_dispersion(periods, *model, 0, dc=1e-18)[1])",
+    )
+    fastest = _counted_apart(
+        _of_vs([10.0, 1000.0], [0.2, 1e7]),
+        np.array([1.0]),
+        "(sigpipe_core.mode_curves(periods, *model, 5, wave='love'),)",
+    )
+
+    for curve in counted:
+        np.testing.assert_allclose(curve, fine, rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
+    assert fastest[0].shape == (6, 1)
+
+
+@pytest.mark.parametrize("dc", [0.0, -0.005, float("nan"), float("inf")])
+def test_the_core_refuses_a_step_that_is_not_positive_and_finite(dc: float) -> None:
+    model = _of_vs([20.0, 1000.0], [0.15, 0.8])
+    periods = np.array([1 / 60])
+
+    calls = [
+        lambda: sigpipe_core.mode_curves(periods, *model, 0, dc=dc),
+        lambda: sigpipe_core.rayleigh_phase(periods, *model, 0, dc),
+        lambda: sigpipe_core.phase_dispersion(periods, *model, 0, dc=dc),
+    ]
+
+    for call in calls:
+        with pytest.raises(ValueError, match="dc must be positive and finite"):
+            call()
 
 
 @pytest.mark.parametrize("wave", WAVES)

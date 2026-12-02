@@ -37,6 +37,17 @@ fn wave_of(wave: &str) -> PyResult<surf96::Wave> {
     }
 }
 
+/// `dc` (km/s), the count's step, if it is positive and finite; else a ValueError.
+fn step_of(dc: f64) -> PyResult<f64> {
+    if dc > 0.0 && dc.is_finite() {
+        Ok(dc)
+    } else {
+        Err(PyValueError::new_err(format!(
+            "dc must be positive and finite, not {dc}"
+        )))
+    }
+}
+
 /// A dispersion curve as phase_dispersion returns it: the periods (s) and phase velocities (km/s).
 type Dispersion<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 
@@ -107,7 +118,7 @@ fn layers_of<'a>(
 /// The phase velocities (km/s) of Rayleigh mode `mode` at `periods` (s, increasing) of the
 /// layered model (km, km/s, g/cm3, top down; the last layer a half-space), 0 where a higher
 /// mode does not exist; None where the fundamental mode is missing at a period. The roots are
-/// counted by steps of `dc` (km/s), as `mode_curves` counts them.
+/// counted by steps of `dc` (km/s, positive and finite), as `mode_curves` counts them.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn rayleigh_phase<'py>(
@@ -121,6 +132,7 @@ fn rayleigh_phase<'py>(
     dc: f64,
 ) -> PyResult<Option<Bound<'py, PyArray1<f64>>>> {
     let t = periods.as_slice()?;
+    let dc = step_of(dc)?;
     let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
     let found = py.detach(|| surf96::rayleigh_phase(t, d, a, b, r, mode, dc));
     Ok(found.ok().map(|c| c.into_pyarray(py)))
@@ -129,8 +141,8 @@ fn rayleigh_phase<'py>(
 /// The dispersion curve of `wave`'s mode `mode` (0: the fundamental) over `periods` (s,
 /// increasing) of the layered model (km, km/s, g/cm3, top down; the last layer a half-space):
 /// the periods where the mode exists and its phase velocities there (km/s). The roots are
-/// counted by steps of `dc` (km/s), as `mode_curves` counts them. Raises DispersionError where
-/// the fundamental mode is missing at a period.
+/// counted by steps of `dc` (km/s, positive and finite), as `mode_curves` counts them. Raises
+/// DispersionError where the fundamental mode is missing at a period.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, mode=0, wave="rayleigh", dc=0.005))]
 #[allow(clippy::too_many_arguments)]
@@ -151,6 +163,7 @@ fn phase_dispersion<'py>(
             "the periods must be sorted, increasing",
         ));
     }
+    let dc = step_of(dc)?;
     let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
     let wave = wave_of(wave)?;
     let c = py
@@ -169,8 +182,8 @@ fn phase_dispersion<'py>(
 /// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
 /// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist. Each
 /// period is searched on its own, its period equation's roots counted up from the bottom by
-/// steps of `dc` (km/s, > 0), closer where modes crowd, and of FINE_DC where roots may hide;
-/// root n is mode n.
+/// steps of `dc` (km/s, positive and finite; a step below TOLERANCE times the fastest Vs is taken
+/// as that), closer where modes crowd, and of FINE_DC where roots may hide; root n is mode n.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005))]
 #[allow(clippy::too_many_arguments)]
@@ -191,11 +204,7 @@ fn mode_curves<'py>(
             "the periods must be positive and finite",
         ));
     }
-    if !(dc > 0.0 && dc.is_finite()) {
-        return Err(PyValueError::new_err(format!(
-            "dc must be positive and finite, not {dc}"
-        )));
-    }
+    let dc = step_of(dc)?;
     let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
     let wave = wave_of(wave)?;
     let curves = py.detach(|| surf96::mode_curves(t, d, a, b, r, max_mode, wave, dc));

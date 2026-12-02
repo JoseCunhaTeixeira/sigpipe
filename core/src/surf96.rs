@@ -49,22 +49,27 @@
 //! and a count of their roots.
 //!
 //! Each period is searched on its own (`mode_curves`). Its period equation is sampled from surf96's
-//! floor up to its top, the fastest Vs, by the caller's step `dc`, where modes crowd at each π/4 of
-//! the layers' vertical phase, π/8 for Love waves (a mode adds about π to it: `Scan::next_sample`),
-//! and at the half-space's velocities, the equation's cusps; each sign change is refined by
-//! Illinois' regula falsi (the secant through the bracket's ends, the end kept twice in a row
-//! weighed half, a halving where the secant leaves the bracket) until the bracket is TOLERANCE of
-//! the root wide, and root n is mode n. Steps where roots may hide in pairs are sampled again on a
-//! grid FINE_DC_KM_S apart (`Scan::flag`); a pair closer than that is found where the samples dip
-//! toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`); and Love waves' roots are
-//! counted by their vector's half-turns besides (`Scan::love_check`). A sign change across a pole
-//! is no root (`root_at`). Every loop of the count ends: the samples rise, by the caller's step, by
-//! TOLERANCE at least, or to a cusp; each step is sampled again, split, and each dip searched once
-//! at most; and each search is bounded. surf96's tracked search stays, behind
-//! `SIGPIPE_CORE_SEARCH=tracked` (`search`, `phase_velocities_tracked`).
+//! floor up to its top, the fastest Vs, by the caller's step `dc` (TOLERANCE of the top at least),
+//! where modes crowd at each π/4 of the layers' vertical phase, π/8 for Love waves (a mode adds
+//! about π to it: `Scan::next_sample`), and at the half-space's velocities, the equation's cusps;
+//! each sign change is refined by Illinois' regula falsi (the secant through the bracket's ends,
+//! the end kept twice in a row weighed half, a halving where the secant leaves the bracket) until
+//! the bracket is TOLERANCE of the root wide, and root n is mode n. Where layers' P and S waves
+//! both decay by FACTOR_DECAY or more, the Rayleigh-wave equation is about the product of factors,
+//! the resonances of the waveguides under those layers and the modes of the layers above them
+//! (`Factor`); where two factors change sign within a step, so that the equation's sign need not,
+//! it is sampled between their zeros (`changes`). Steps where roots may hide in pairs are sampled
+//! again on a grid FINE_DC_KM_S apart (`Scan::flag`); a pair closer than that is found where the
+//! samples dip toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`); and Love waves'
+//! roots are counted by their vector's half-turns besides (`Scan::love_check`). A sign change
+//! across a pole is no root (`root_at`). Every loop of the count ends: the samples rise by
+//! TOLERANCE of the top at least (but to a cusp), two million of them at most; each step is sampled
+//! again, split, and each dip searched once at most; and each search is bounded. surf96's tracked
+//! search stays, behind `SIGPIPE_CORE_SEARCH=tracked` (`search`, `phase_velocities_tracked`).
 
 use std::env::VarError;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
+use std::mem::take;
 use std::sync::OnceLock;
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
@@ -255,6 +260,26 @@ fn dnka(ca: &mut [[f64; 5]; 5], wvno2: f64, gam: f64, gammk: f64, rho: f64, v: &
 /// The Rayleigh-wave period equation at wavenumber `wvno`: Dunkin's matrices from the
 /// half-space up.
 fn dltar4(wvno: f64, omega: f64, m: &Model) -> f64 {
+    rayleigh(wvno, omega, m, None)
+}
+
+/// A factor of the Rayleigh-wave period equation. Where a layer's P and S waves both decay by
+/// FACTOR_DECAY or more, its compound matrix is within e^(-2 x decay) of rank one (rank one past
+/// 16, where surf96 drops the decaying terms): the vector above it, normalized, is the layer's own
+/// vector times the sign of the projection of the vector below on it, which the layers below give
+/// (their resonances, seen through the layer). The equation is then the product of that sign and of
+/// what the layers above make of the layer's vector, its magnitude that of the latter alone. Each
+/// such layer's factor carries the signs of those below, so that it depends on the layers between
+/// it and the next one down alone and is continuous; the last (`layer` usize::MAX) is the layers'
+/// above the shallowest one. The equation changes sign where a factor does, whatever the others do.
+#[derive(Clone, Copy)]
+struct Factor {
+    layer: usize,
+    value: f64,
+}
+
+/// `dltar4`, and with `factors` the factors it is the product of (`Factor`), from the deepest.
+fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Factor>>) -> f64 {
     let n = m.d.len();
     let omega = omega.max(1.0e-4);
     let wvno2 = wvno * wvno;
@@ -279,6 +304,7 @@ fn dltar4(wvno: f64, omega: f64, m: &Model) -> f64 {
     let mut ca = [[0.0_f64; 5]; 5];
 
     let mut q = 0.0;
+    let mut below = 1.0; // the sign the factors below carry up
     let mut layer = n as isize - 2;
     while layer > m.llw {
         let i = layer as usize;
@@ -304,12 +330,23 @@ fn dltar4(wvno: f64, omega: f64, m: &Model) -> f64 {
             }
             *value = sum;
         }
+        if let Some(out) = factors.as_deref_mut() {
+            // Rank one, the matrix is w v^T with v_1 w_1 = cos P cos Q = 1/4 > 0, so that the
+            // vector's second component has the projection's sign.
+            if wvno > xka && wvno > xkb && p.min(q) >= FACTOR_DECAY {
+                out.push(Factor {
+                    layer: i,
+                    value: below * ee[1],
+                });
+                below = if ee[1] < 0.0 { -1.0 } else { 1.0 };
+            }
+        }
         normc(&mut ee);
         e = ee;
         layer -= 1;
     }
 
-    if m.llw == 0 {
+    let del = if m.llw == 0 {
         xka = omega / m.a[0];
         ra = ((wvno + xka) * (wvno - xka).abs()).sqrt();
         let dpth = m.d[0];
@@ -318,7 +355,14 @@ fn dltar4(wvno: f64, omega: f64, m: &Model) -> f64 {
         products.cosp * e[0] - m.rho[0] * products.w * e[1]
     } else {
         e[0]
+    };
+    if let Some(out) = factors {
+        out.push(Factor {
+            layer: usize::MAX,
+            value: below * del,
+        });
     }
+    del
 }
 
 /// The Love-wave period equation at wavenumber `wvno`: Thomson-Haskell propagation from the
@@ -411,14 +455,18 @@ fn dltar(wave: Wave, wvno: f64, omega: f64, m: &Model) -> f64 {
 /// The root bracketed by `c1` and `c2` (the period equation `del1` and `del2` there), by
 /// Illinois' regula falsi, until the bracket is TOLERANCE of its end wide.
 #[allow(clippy::too_many_arguments)]
-fn refine(
-    wave: Wave,
-    omega: f64,
-    mut c1: f64,
-    mut c2: f64,
-    mut del1: f64,
-    mut del2: f64,
-    m: &Model,
+fn refine(wave: Wave, omega: f64, c1: f64, c2: f64, del1: f64, del2: f64, m: &Model) -> f64 {
+    regula_falsi(|c| dltar(wave, omega / c, omega, m), (c1, del1), (c2, del2))
+}
+
+/// The zero of `f` bracketed by `(c1, del1)` and `(c2, del2)` (velocities and `f` there), by
+/// Illinois' regula falsi (the secant through the bracket's ends, the end kept twice in a row
+/// weighed half, a halving where the secant leaves the bracket), until the bracket is TOLERANCE
+/// of its end wide: a hundred steps at most.
+fn regula_falsi(
+    mut f: impl FnMut(f64) -> f64,
+    (mut c1, mut del1): (f64, f64),
+    (mut c2, mut del2): (f64, f64),
 ) -> f64 {
     let mut c3 = 0.5 * (c1 + c2);
     let mut side = 0_i8;
@@ -430,7 +478,7 @@ fn refine(
         if !(low < c3 && c3 < high) {
             c3 = 0.5 * (c1 + c2);
         }
-        let del3 = dltar(wave, omega / c3, omega, m);
+        let del3 = f(c3);
         if del3 == 0.0 {
             break;
         }
@@ -530,6 +578,13 @@ pub const FINE_DC_KM_S: f64 = 0.0002;
 /// what it is 8 tolerances below is a pole's (`root_at`).
 const POLE: f64 = 1.0e3;
 
+/// The decay (vertical phase) both waves of a layer reach for the count to read the Rayleigh-wave
+/// equation's factors there (`Factor`) and sample it between their zeros (`changes`): the layer's
+/// compound matrix is then within e^(-8) of rank one. The samples added make no root, the
+/// equation's sign changes alone do: a lower decay costs evaluations, a higher one leaves the
+/// resonances behind weaker layers to the samples.
+const FACTOR_DECAY: f64 = 4.0;
+
 /// The root search `phase_velocities` takes: the count (`mode_curves`), or surf96's tracked
 /// search (`phase_velocities_tracked`), kept for the comparison of the two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -605,6 +660,68 @@ fn crossing(
             root: false,
             step,
         },
+    }
+}
+
+/// A sample of the count (velocity, period equation) and its factors (`Factor`).
+type Sampled<'a> = ((f64, f64), &'a [Factor]);
+
+/// The factor of the cut at `layer` (`Factor`) at velocity `c`, NaN where the layer does not cut
+/// the equation there; `probe` holds the factors.
+fn factor_at(omega: f64, m: &Model, c: f64, layer: usize, probe: &mut Vec<Factor>) -> f64 {
+    probe.clear();
+    rayleigh(omega / c, omega, m, Some(probe));
+    probe
+        .iter()
+        .find(|x| x.layer == layer)
+        .map_or(f64::NAN, |x| x.value)
+}
+
+/// The sign changes from `low` to `high` (velocity and period equation, with its factors, none
+/// for Love waves; low < high <= `top`) in coarse step `step`, into `out` by increasing velocity
+/// (`crossing`). Where the same layers cut the Rayleigh-wave equation at both ends (`Factor`),
+/// they cut it all along (a layer's decay falls as the velocity rises); where two factors or
+/// more change sign there, each brings a root which the equation's sign at the ends need not
+/// show (a buried waveguide's resonance beside another's, or beside a mode of the layers above):
+/// their zeros are located on the factors, and the equation sampled between each two, its sign
+/// changes then refined on it. `probe` holds factors.
+#[allow(clippy::too_many_arguments)]
+fn changes(
+    wave: Wave,
+    omega: f64,
+    m: &Model,
+    (top, step): (f64, usize),
+    ((low, low_f), (high, high_f)): (Sampled, Sampled),
+    probe: &mut Vec<Factor>,
+    out: &mut Vec<Crossing>,
+) {
+    let flips = |(x, y): &(&Factor, &Factor)| (x.value < 0.0) != (y.value < 0.0);
+    let cut =
+        low_f.len() == high_f.len() && low_f.iter().zip(high_f).all(|(x, y)| x.layer == y.layer);
+    let mut before = low;
+    if cut && low_f.iter().zip(high_f).filter(flips).count() > 1 {
+        let mut zeros: Vec<f64> = low_f
+            .iter()
+            .zip(high_f)
+            .filter(flips)
+            .map(|(x, y)| {
+                let layer = x.layer;
+                let at = |c: f64| factor_at(omega, m, c, layer, probe);
+                regula_falsi(at, (low.0, x.value), (high.0, y.value))
+            })
+            .collect();
+        zeros.sort_by(f64::total_cmp);
+        for pair in zeros.windows(2) {
+            let c = 0.5 * (pair[0] + pair[1]);
+            let sample = (c, dltar(wave, omega / c, omega, m));
+            if (before.1 < 0.0) != (sample.1 < 0.0) {
+                out.push(crossing(wave, omega, m, before, sample, top, step));
+            }
+            before = sample;
+        }
+    }
+    if (before.1 < 0.0) != (high.1 < 0.0) {
+        out.push(crossing(wave, omega, m, before, high, top, step));
     }
 }
 
@@ -746,11 +863,14 @@ fn buried_waveguide(omega: f64, c: f64, m: &Model, narrow: f64) -> bool {
 /// changes found, by increasing velocity; by step (from one sample to the next), whether it is
 /// flagged, has been sampled again, hid roots, and was split by its half-turns; the dips
 /// searched, and the steps a dip waits on; the half-space's velocities below the top; the
-/// floor, the top, the step, the vertical phase between two samples where modes crowd, and the
-/// roots wanted. Kept from one period to the next, so as not to allocate at each.
+/// floor, the top, the steps (the coarse one, the fine one, and the least a sample rises by), the
+/// vertical phase between two samples where modes crowd, and the roots wanted. Kept from one
+/// period to the next, so as not to allocate at each.
 #[derive(Default)]
 struct Scan {
     samples: Vec<(f64, f64)>,
+    factors: Vec<Factor>,
+    factor_from: Vec<usize>,
     turns: Vec<f64>,
     phases: Vec<f64>,
     fine_samples: Vec<(f64, f64)>,
@@ -765,9 +885,14 @@ struct Scan {
     waiting: Vec<usize>,
     cusps: Vec<f64>,
     buried: Vec<bool>,
+    before_f: Vec<Factor>,
+    sample_f: Vec<Factor>,
+    probe: Vec<Factor>,
     floor: f64,
     top: f64,
     dc: f64,
+    fine_dc: f64,
+    least: f64,
     crowded: f64,
     want: usize,
 }
@@ -780,7 +905,8 @@ impl Scan {
     /// apart are found (`pairs_in_dips`), and Love waves' steps holding more roots than found
     /// are split (`love_check`), until none finds more; and on again where fewer than `want`
     /// roots are then left. With `dc` no wider than FINE_DC_KM_S, no step is sampled again: its
-    /// own samples' dips are searched. Bounds that are not finite, or no range, hold no root.
+    /// own samples' dips are searched. Steps below TOLERANCE of the top are taken as that. Bounds
+    /// that are not finite, or no range, hold no root.
     fn count(
         &mut self,
         wave: Wave,
@@ -790,13 +916,15 @@ impl Scan {
         dc: f64,
         want: usize,
     ) {
-        let again = dc > FINE_DC_KM_S;
-        (self.floor, self.top, self.dc, self.want) = (floor, top, dc, want);
+        (self.floor, self.top, self.want) = (floor, top, want);
         self.crowded = match wave {
             Wave::Rayleigh => FRAC_PI_4,
             Wave::Love => FRAC_PI_8,
         };
         self.samples.clear();
+        self.factors.clear();
+        self.factor_from.clear();
+        self.factor_from.push(0);
         self.turns.clear();
         self.fine_samples.clear();
         self.crossings.clear();
@@ -810,6 +938,12 @@ impl Scan {
         if !range {
             return;
         }
+        // Steps below a tolerance of the top refine nothing: they are taken as that, so that the
+        // samples rise by it at least (but to a cusp), a million of them at most to the top.
+        self.least = TOLERANCE * top;
+        self.dc = dc.max(self.least);
+        self.fine_dc = FINE_DC_KM_S.max(self.least);
+        let (dc, again) = (self.dc, self.dc > self.fine_dc);
         // The half-space's velocities below the top: past them its waves no longer decay, and
         // the equation has a cusp there, roots on either side of it.
         let n = m.b.len() - 1;
@@ -877,10 +1011,10 @@ impl Scan {
     }
 
     /// The velocity of the next sample and the layers' vertical phase there (`phase`): `ceiling`
-    /// at most (the coarse grid's next point, or a cusp before it), where the phase
-    /// reaches its next multiple of `crowded` before it, located to TOLERANCE of it and TOLERANCE
-    /// above the last sample at least. A mode adds about π to the phase, so that where modes
-    /// crowd a step holds one.
+    /// at most (the coarse grid's next point, or a cusp before it), where the phase reaches its
+    /// next multiple of `crowded` before it, located to TOLERANCE of it and `least` above the last
+    /// sample at least. A mode adds about π to the phase, so that where modes crowd a step holds
+    /// one.
     fn next_sample(&self, wave: Wave, omega: f64, m: &Model, ceiling: f64) -> (f64, f64) {
         let low = self.samples[self.samples.len() - 1].0;
         let level =
@@ -917,7 +1051,7 @@ impl Scan {
                 side = 1;
             }
         }
-        let c = c2.max(low * (1.0 + TOLERANCE)).min(ceiling);
+        let c = c2.max(low + self.least).min(ceiling);
         (
             c,
             if c == c2 {
@@ -931,18 +1065,27 @@ impl Scan {
     /// Adds the sample at velocity `c` (the layers' vertical phase `at` there), and the sign
     /// change from the one before.
     fn push(&mut self, wave: Wave, omega: f64, m: &Model, (c, at): (f64, f64)) {
+        let from = self.factors.len();
         let (del, turns) = match wave {
             Wave::Love => love_propagation(omega / c, omega, m, true),
-            Wave::Rayleigh => (dltar(wave, omega / c, omega, m), 0.0),
+            Wave::Rayleigh => (rayleigh(omega / c, omega, m, Some(&mut self.factors)), 0.0),
         };
         self.turns.push(turns);
         if let Some(&before) = self.samples.last() {
-            if (before.1 < 0.0) != (del < 0.0) {
-                let step = self.samples.len();
-                self.crossings
-                    .push(crossing(wave, omega, m, before, (c, del), self.top, step));
-            }
+            let step = self.samples.len();
+            let below = &self.factors[self.factor_from[step - 1]..from];
+            let ends = ((before, below), ((c, del), &self.factors[from..]));
+            changes(
+                wave,
+                omega,
+                m,
+                (self.top, step),
+                ends,
+                &mut self.probe,
+                &mut self.crossings,
+            );
         }
+        self.factor_from.push(self.factors.len());
         self.samples.push((c, del));
         self.phases.push(at);
         // Resonances narrower than a step can hide in it: e^(-2 x decay) c < dc.
@@ -1023,31 +1166,48 @@ impl Scan {
         let (low, high) = (self.samples[step - 1], self.samples[step]);
         // A point a hair from the step's ends is theirs.
         let margin = 1.0e-9 * high.0;
-        let mut j = ((low.0 - self.floor) / FINE_DC_KM_S).floor().max(0.0);
+        let mut j = ((low.0 - self.floor) / self.fine_dc).floor().max(0.0);
         let mut before = low;
+        let (mut before_f, mut sample_f) = (take(&mut self.before_f), take(&mut self.sample_f));
+        before_f.clear();
+        before_f
+            .extend_from_slice(&self.factors[self.factor_from[step - 1]..self.factor_from[step]]);
         self.fine.clear();
         loop {
-            let c = self.floor + j * FINE_DC_KM_S;
+            let c = self.floor + j * self.fine_dc;
             j += 1.0;
             if c <= low.0 + margin {
                 continue;
             }
             let end = c >= high.0 - margin;
+            sample_f.clear();
             let sample = if end {
+                let ends = self.factor_from[step]..self.factor_from[step + 1];
+                sample_f.extend_from_slice(&self.factors[ends]);
                 high
+            } else if wave == Wave::Rayleigh {
+                (c, rayleigh(omega / c, omega, m, Some(&mut sample_f)))
             } else {
                 (c, dltar(wave, omega / c, omega, m))
             };
-            if (before.1 < 0.0) != (sample.1 < 0.0) {
-                self.fine
-                    .push(crossing(wave, omega, m, before, sample, self.top, step));
-            }
+            let ends = ((before, &before_f[..]), (sample, &sample_f[..]));
+            changes(
+                wave,
+                omega,
+                m,
+                (self.top, step),
+                ends,
+                &mut self.probe,
+                &mut self.fine,
+            );
             if end {
                 break;
             }
             self.fine_samples.push(sample);
             before = sample;
+            std::mem::swap(&mut before_f, &mut sample_f);
         }
+        (self.before_f, self.sample_f) = (before_f, sample_f);
         let from = self.crossings.partition_point(|x| x.step < step);
         let to = self.crossings.partition_point(|x| x.step <= step);
         let roots = |crossings: &[Crossing]| crossings.iter().filter(|x| x.root).count();
@@ -1150,7 +1310,7 @@ impl Scan {
         self.merged.extend_from_slice(&self.samples);
         self.merged.extend_from_slice(&self.fine_samples);
         self.merged.sort_by(|x, y| x.0.total_cmp(&y.0));
-        let close = FINE_DC_KM_S * (1.0 + 1.0e-6);
+        let close = self.fine_dc * (1.0 + 1.0e-6);
         let last = self.samples.len() - 1;
         let mut found = false;
         self.waiting.clear();
@@ -1213,8 +1373,9 @@ impl Scan {
 /// each, at the periods `t` (s, positive, in any order) of the layered model as
 /// `phase_velocities` takes it; 0 where a mode does not exist at a period. Each period is
 /// searched on its own: its period equation's roots counted up from surf96's floor to its top
-/// (`scan_bounds`) by steps of `dc` (km/s, > 0), closer where modes crowd, and of FINE_DC_KM_S
-/// where roots may hide, root n being mode n (`Scan::count`).
+/// (`scan_bounds`) by steps of `dc` (km/s, > 0; below TOLERANCE of the top, taken as that),
+/// closer where modes crowd, and of FINE_DC_KM_S where roots may hide, root n being mode n
+/// (`Scan::count`).
 #[allow(clippy::too_many_arguments)]
 pub fn mode_curves(
     t: &[f64],
