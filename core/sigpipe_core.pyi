@@ -15,6 +15,8 @@ type Curve = tuple[int, Floats, Floats, Floats]
 
 # A root is refined until its bracket is this share of it wide.
 TOLERANCE: float
+# The step (km/s) the count samples again by where roots may hide in its own steps.
+FINE_DC: float
 
 class DispersionError(Exception):
     """The fundamental mode of a layered model was not found over the periods asked."""
@@ -66,6 +68,17 @@ def phase_dispersion(
     wave: Literal["rayleigh", "love"] = "rayleigh",
     dc: float = 0.005,
 ) -> tuple[Floats, Floats]: ...
+def mode_curves(
+    periods: Floats,
+    thickness: Floats,
+    vp: Floats,
+    vs: Floats,
+    rho: Floats,
+    max_mode: int,
+    wave: Literal["rayleigh", "love"] = "rayleigh",
+    dc: float = 0.005,
+) -> Floats: ...  # (max_mode + 1) x periods, km/s, NaN where a mode does not exist
+def search() -> Literal["count", "tracked"]: ...
 def period_equation(
     period: float,
     c: float,

@@ -106,8 +106,8 @@ fn layers_of<'a>(
 
 /// The phase velocities (km/s) of Rayleigh mode `mode` at `periods` (s, increasing) of the
 /// layered model (km, km/s, g/cm3, top down; the last layer a half-space), 0 where a higher
-/// mode does not exist; None where the fundamental mode is not found. The roots are bracketed
-/// by steps of `dc` (km/s).
+/// mode does not exist; None where the fundamental mode is missing at a period. The roots are
+/// counted by steps of `dc` (km/s), as `mode_curves` counts them.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn rayleigh_phase<'py>(
@@ -129,8 +129,8 @@ fn rayleigh_phase<'py>(
 /// The dispersion curve of `wave`'s mode `mode` (0: the fundamental) over `periods` (s,
 /// increasing) of the layered model (km, km/s, g/cm3, top down; the last layer a half-space):
 /// the periods where the mode exists and its phase velocities there (km/s). The roots are
-/// bracketed by steps of `dc` (km/s). Raises DispersionError where the fundamental mode is not
-/// found.
+/// counted by steps of `dc` (km/s), as `mode_curves` counts them. Raises DispersionError where
+/// the fundamental mode is missing at a period.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, mode=0, wave="rayleigh", dc=0.005))]
 #[allow(clippy::too_many_arguments)]
@@ -163,6 +163,57 @@ fn phase_dispersion<'py>(
         .map(|(&p, &v)| (p, v))
         .unzip();
     Ok((found.into_pyarray(py), velocities.into_pyarray(py)))
+}
+
+/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental) at
+/// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
+/// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist. Each
+/// period is searched on its own, its period equation's roots counted up from the bottom by
+/// steps of `dc` (km/s, > 0) and of FINE_DC where roots may hide; root n is mode n.
+#[pyfunction]
+#[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005))]
+#[allow(clippy::too_many_arguments)]
+fn mode_curves<'py>(
+    py: Python<'py>,
+    periods: PyReadonlyArray1<'py, f64>,
+    thickness: PyReadonlyArray1<'py, f64>,
+    vp: PyReadonlyArray1<'py, f64>,
+    vs: PyReadonlyArray1<'py, f64>,
+    rho: PyReadonlyArray1<'py, f64>,
+    max_mode: usize,
+    wave: &str,
+    dc: f64,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let t = periods.as_slice()?;
+    if !t.iter().all(|&p| p > 0.0 && p.is_finite()) {
+        return Err(PyValueError::new_err(
+            "the periods must be positive and finite",
+        ));
+    }
+    if !(dc > 0.0 && dc.is_finite()) {
+        return Err(PyValueError::new_err(format!(
+            "dc must be positive and finite, not {dc}"
+        )));
+    }
+    let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
+    let wave = wave_of(wave)?;
+    let curves = py.detach(|| surf96::mode_curves(t, d, a, b, r, max_mode, wave, dc));
+    let values = curves
+        .into_iter()
+        .flatten()
+        .map(|v| if v > 0.0 { v } else { f64::NAN })
+        .collect();
+    matrix(py, max_mode + 1, t.len(), values)
+}
+
+/// The root search the curves take, which SIGPIPE_CORE_SEARCH names (read once a process):
+/// "count" (also where unset), or "tracked", surf96's search from one period to the next.
+#[pyfunction]
+fn search() -> &'static str {
+    match surf96::search() {
+        surf96::Search::Count => "count",
+        surf96::Search::Tracked => "tracked",
+    }
 }
 
 /// `wave`'s period equation at phase velocity `c` (km/s) and `period` (s) of the layered model:
@@ -429,9 +480,12 @@ fn phase_shift_at_offsets<'py>(
 #[pymodule]
 fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TOLERANCE", surf96::TOLERANCE)?;
+    m.add("FINE_DC", surf96::FINE_DC_KM_S)?;
     m.add("DispersionError", m.py().get_type::<DispersionError>())?;
     m.add_function(wrap_pyfunction!(rayleigh_phase, m)?)?;
     m.add_function(wrap_pyfunction!(phase_dispersion, m)?)?;
+    m.add_function(wrap_pyfunction!(mode_curves, m)?)?;
+    m.add_function(wrap_pyfunction!(search, m)?)?;
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
     m.add_function(wrap_pyfunction!(transdimensional_chain, m)?)?;
     m.add_function(wrap_pyfunction!(dream_chains, m)?)?;

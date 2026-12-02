@@ -2,9 +2,10 @@
 
 sigpipe's compiled core, in Rust:
 
-- Rayleigh- and Love-wave dispersion curves of layered models: surf96's period equations and
-  root search (Computer Programs in Seismology, R. B. Herrmann), the roots refined by Illinois'
-  regula falsi;
+- Rayleigh- and Love-wave dispersion curves of layered models: surf96's period equations
+  (Computer Programs in Seismology, R. B. Herrmann), their roots counted up from the bottom at
+  each period, root n being mode n, and refined by Illinois' regula falsi (surf96's own search,
+  from one period to the next, behind `SIGPIPE_CORE_SEARCH=tracked`);
 - the seismic inversion's two samplers: reversible-jump chains with parallel tempering, and
   DREAM(ZS);
 - the phase-shift transform's delay and sum.
