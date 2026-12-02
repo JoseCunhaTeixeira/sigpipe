@@ -299,9 +299,7 @@ class Truth:
         It is computed at the frequencies asked. A passive line's records compute the modes on
         GRID's half hertz and interpolate between them: where M0 changes faster than that (two
         modes nearly meeting, on a stiff crust), the records' M0 is not this one between GRID's
-        frequencies. On 9 of the library's 40 passive lines a ground along it is more than 5 %
-        off somewhere in its field's band, over at most 2.1 % of the band (48 % at 5.9 Hz on
-        library line 236)."""
+        frequencies, over a little of a few lines' bands."""
         shifted = shifted_frequencies(fs, self.q)
         slowness = path_slowness(self.line_ground, first_x, last_x, 0, shifted, self.step_m)
         return attenuated_velocities(1.0 / slowness, fs, self.q)

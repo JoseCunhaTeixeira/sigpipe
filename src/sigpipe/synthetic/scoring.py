@@ -15,8 +15,7 @@ What they share:
 - The truth's M0 is computed at the frequencies asked (`Truth.m0_under`). A passive line's records
   compute the modes on modes.GRID's half hertz and interpolate between them: where M0 changes
   faster than that (two modes nearly meeting, on a stiff crust), their ridge leaves the truth
-  between GRID's frequencies, over a little of the band, on a few lines (`Truth.m0_under` says how
-  much).
+  between GRID's frequencies, over a little of the band, on a few lines.
 - A shot's parts and windows come from the truth (`Truth.parts`, `Truth.surface_window`); a mute is
   scored on the record it was applied to, noise and bad traces included.
 - "Within 5 %" is |error| <= 0.05 + 1e-9: an error of exactly 5 % is within 5 %, and floats round

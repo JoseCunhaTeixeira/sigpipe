@@ -18,10 +18,9 @@ where the plan gives none, in realistic ones within the modules' limits:
 - Shots (not on a passive line): interior shots every 1, 2, 3, 4, 6 or 8 receivers
   (`shots_every`, besides the two end shots), between receivers on half the lines (half a
   spacing off them, as P2's) and at them on the others; a wavelet of fmin 2 to 10 Hz and fmax 40
-  to 66.6 Hz,
-  so that its top edge ends inside GRID (Wavelet.top_hz: the modes are known up to 120 Hz, and a
-  wavelet reaching past it loses its top in the surface waves, which then start before their
-  arrival, by a sixth of their peak on the nearest traces at 120 Hz: see shots);
+  to 66.6 Hz, so that its top edge ends inside GRID (Wavelet.top_hz: the modes are known up to
+  120 Hz, and a wavelet reaching past it loses its top in the surface waves, which then start
+  before their arrival, by a sixth of their peak on the nearest traces at 120 Hz: see shots);
   M0 at strength 1 over all of GRID (1 to 120 Hz), so that the wavelet alone shapes its spectrum
   (over the wavelet's band its edges would apply twice); M1 and M2, each absent on one line in
   four and else 0 to 1.2 times M0's over a high band of the wavelet's (M1 from 15 to 50 % of fmax
