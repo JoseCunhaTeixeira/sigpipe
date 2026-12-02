@@ -80,7 +80,7 @@ def mode_curves(
     wave: Literal["rayleigh", "love"] = "rayleigh",
     dc: float = 0.005,
 ) -> Floats: ...  # (max_mode + 1) x periods, km/s, NaN where a mode does not exist
-def search() -> Literal["count", "tracked"]: ...
+def search() -> Literal["count", "scan", "tracked"]: ...
 def period_equation(
     period: float,
     c: float,

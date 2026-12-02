@@ -119,7 +119,7 @@ fn layers_of<'a>(
 /// The phase velocities (km/s) of Rayleigh mode `mode` at `periods` (s, increasing) of the
 /// layered model (km, km/s, g/cm3, top down; the last layer a half-space), 0 where a higher
 /// mode does not exist; None where the fundamental mode is missing at a period. The roots are
-/// counted by steps of `dc` (km/s, positive and finite), as `mode_curves` counts them.
+/// `mode_curves`' (`dc` its step, km/s, positive and finite).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn rayleigh_phase<'py>(
@@ -142,7 +142,7 @@ fn rayleigh_phase<'py>(
 /// The dispersion curve of `wave`'s mode `mode` (0: the fundamental) over `periods` (s,
 /// increasing) of the layered model (km, km/s, g/cm3, top down; the last layer a half-space):
 /// the periods where the mode exists and its phase velocities there (km/s). The roots are
-/// counted by steps of `dc` (km/s, positive and finite), as `mode_curves` counts them. Raises
+/// `mode_curves`' (`dc` its step, km/s, positive and finite). Raises
 /// DispersionError where the fundamental mode is missing at a period.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, mode=0, wave="rayleigh", dc=0.005))]
@@ -181,10 +181,12 @@ fn phase_dispersion<'py>(
 
 /// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental) at
 /// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
-/// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist. Each
-/// period is searched on its own, its period equation's roots counted up from the bottom by
-/// steps of `dc` (km/s, positive and finite; a step below TOLERANCE times the fastest Vs is taken
-/// as that), closer where modes crowd, and of FINE_DC where roots may hide; root n is mode n.
+/// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist; root n
+/// is mode n. A Rayleigh root is located by the count of the modes below a velocity, from the
+/// roots at the period before; where that count cannot vouch for it, and for Love waves, each
+/// period's roots are counted up from the bottom by steps of `dc` (km/s, positive and finite; a
+/// step below TOLERANCE times the fastest Vs is taken as that), closer where modes crowd, and of
+/// FINE_DC where roots may hide.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005))]
 #[allow(clippy::too_many_arguments)]
@@ -218,11 +220,13 @@ fn mode_curves<'py>(
 }
 
 /// The root search the curves take, which SIGPIPE_CORE_SEARCH names (read once a process):
-/// "count" (also where unset), or "tracked", surf96's search from one period to the next.
+/// "count" (also where unset); "scan", the count with every period scanned (the comparison's
+/// reference); or "tracked", surf96's search from one period to the next.
 #[pyfunction]
 fn search() -> &'static str {
     match surf96::search() {
         surf96::Search::Count => "count",
+        surf96::Search::Scan => "scan",
         surf96::Search::Tracked => "tracked",
     }
 }
