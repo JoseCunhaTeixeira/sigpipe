@@ -283,8 +283,22 @@ struct Factor {
     value: f64,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The Rayleigh-wave period equation's and the modes' count's evaluations: the tests of cost.
+    static EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One more evaluation (`EVALUATIONS`), in the tests only.
+#[cfg(test)]
+fn evaluated() {
+    EVALUATIONS.with(|count| count.set(count.get() + 1));
+}
+
 /// `dltar4`, and with `factors` the factors it is the product of (`Factor`), from the deepest.
 fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Factor>>) -> f64 {
+    #[cfg(test)]
+    evaluated();
     let n = m.d.len();
     let omega = omega.max(1.0e-4);
     let wvno2 = wvno * wvno;
@@ -432,6 +446,8 @@ fn half_turns(phase: f64, positive: bool) -> f64 {
 /// however close the roots, and falls by one at a root whose group velocity is negative: what
 /// the half-turns are to Love waves (`love_propagation`).
 fn modes_below(wvno: f64, omega: f64, m: &Model) -> f64 {
+    #[cfg(test)]
+    evaluated();
     let n = m.d.len();
     let wvno2 = wvno * wvno;
     let (xka, xkb) = (omega / m.a[n - 1], omega / m.b[n - 1]);
@@ -1649,10 +1665,12 @@ impl Scan {
 /// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row
 /// each, at the periods `t` (s, positive, in any order) of the layered model as
 /// `phase_velocities` takes it; 0 where a mode does not exist at a period. Each period is
-/// searched on its own: its period equation's roots counted up from surf96's floor to its top
-/// (`scan_bounds`) by steps of `dc` (km/s, > 0; below TOLERANCE of the top, taken as that),
-/// closer where modes crowd, and of FINE_DC_KM_S where roots may hide, root n being mode n
-/// (`Scan::count`).
+/// searched on its own, root n being mode n. A Rayleigh root is located by the modes below a
+/// velocity (`Isolated`), from the roots at the period before; where that count cannot vouch
+/// for every root wanted, the period equation's roots are counted up from surf96's floor to its
+/// top (`scan_bounds`) by steps of `dc` (km/s, > 0; below TOLERANCE of the top, taken as that),
+/// closer where modes crowd, and of FINE_DC_KM_S where roots may hide (`Scan::count`), as Love
+/// waves' always are.
 #[allow(clippy::too_many_arguments)]
 pub fn mode_curves(
     t: &[f64],
@@ -1669,13 +1687,185 @@ pub fn mode_curves(
     let bounds = scan_bounds(a, b);
     let mut curves = vec![vec![0.0; t.len()]; max_mode + 1];
     let mut scan = Scan::default();
+    let mut isolated = Isolated::default();
+    let (half_space, top) = (b[b.len() - 1], bounds.1);
     for (k, &period) in t.iter().enumerate() {
-        scan.count(wave, TWO_PI / period, &m, bounds, dc, max_mode + 1);
-        for (curve, root) in curves.iter_mut().zip(scan.roots()) {
+        let omega = TWO_PI / period;
+        let want = max_mode + 1;
+        let located = match wave {
+            Wave::Rayleigh => isolated.count(omega, &m, bounds, want),
+            Wave::Love => Located::Not,
+        };
+        match located {
+            Located::All => {}
+            Located::Below => {
+                // The roots past the half-space's Vs, where the count stops, are scanned for.
+                scan.count(
+                    wave,
+                    omega,
+                    &m,
+                    (half_space, top),
+                    dc,
+                    want - isolated.roots.len(),
+                );
+                isolated.roots.extend(scan.roots());
+            }
+            Located::Not => {
+                scan.count(wave, omega, &m, bounds, dc, want);
+                isolated.roots.clear();
+                isolated.roots.extend(scan.roots());
+            }
+        }
+        for (curve, &root) in curves.iter_mut().zip(&isolated.roots) {
             curve[k] = root;
         }
+        std::mem::swap(&mut isolated.roots, &mut isolated.before);
     }
     curves
+}
+
+/// What `Isolated::count` located: every root wanted (or every root below the top, the others
+/// missing); the roots below the half-space's Vs, those wanted above it to be scanned for (a
+/// layer faster than the half-space); or not enough to vouch for, the whole period to be scanned.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Located {
+    All,
+    Below,
+    Not,
+}
+
+/// The relative half-width of the first bracket about a root at the period before; widened
+/// fourfold until it holds the root.
+const BRACKET: f64 = 1.0e-3;
+
+/// The Rayleigh roots of a period located by the modes below a velocity (`modes_below`): each
+/// between two velocities whose counts differ by that root alone, bracketed first about the root
+/// at the period before, then refined. Kept from one period to the next, so as not to allocate
+/// at each, and to hold the roots there (`before`).
+#[derive(Default)]
+struct Isolated {
+    points: Vec<(f64, f64)>, // velocities, and the modes below each, by velocity
+    roots: Vec<f64>,
+    before: Vec<f64>,
+}
+
+impl Isolated {
+    /// The Rayleigh roots 0 to `want` - 1 at angular frequency `omega` below the half-space's Vs
+    /// into `roots` (`Located`). Not located where the count cannot say, falls (a root of
+    /// negative group velocity), or holds roots closer than TOLERANCE, nor where the period
+    /// equation does not change sign across a root the count holds alone.
+    fn count(&mut self, omega: f64, m: &Model, (floor, top): (f64, f64), want: usize) -> Located {
+        let half_space = m.b[m.b.len() - 1];
+        self.points.clear();
+        self.roots.clear();
+        if !(floor > 0.0 && floor < half_space && half_space <= top) {
+            return Located::Not;
+        }
+        self.points.push((floor, 0.0));
+        for n in 0..want {
+            if let Some(&root) = self.before.get(n)
+                && !self.bracket(n, root, omega, m, floor, half_space)
+            {
+                return Located::Not;
+            }
+            match self.isolate(n, omega, m, half_space) {
+                Some(Some((low, high))) => {
+                    let (del1, del2) = (
+                        dltar4(omega / low, omega, m),
+                        dltar4(omega / high, omega, m),
+                    );
+                    if sign(del1) == sign(del2) {
+                        return Located::Not;
+                    }
+                    self.roots
+                        .push(refine(Wave::Rayleigh, omega, low, high, del1, del2, m));
+                }
+                Some(None) if top <= half_space => break, // no more modes below the top
+                Some(None) => return Located::Below,
+                None => return Located::Not,
+            }
+        }
+        Located::All
+    }
+
+    /// Counts about `root` (root `n` at the period before), so that a velocity below it counts
+    /// `n` modes at most and one above it more: from BRACKET of it, widened fourfold, within
+    /// the floor and the half-space's Vs. Whether the counts said it.
+    #[allow(clippy::too_many_arguments)]
+    fn bracket(
+        &mut self,
+        n: usize,
+        root: f64,
+        omega: f64,
+        m: &Model,
+        floor: f64,
+        half_space: f64,
+    ) -> bool {
+        let target = n as f64;
+        for below in [true, false] {
+            let mut width = BRACKET;
+            loop {
+                let c = root * if below { 1.0 - width } else { 1.0 + width };
+                if c <= floor || c >= half_space {
+                    break;
+                }
+                let Some(count) = self.probe(c, omega, m) else {
+                    return false;
+                };
+                if (below && count <= target) || (!below && count > target) {
+                    break;
+                }
+                width *= 4.0;
+            }
+        }
+        true
+    }
+
+    /// The modes below `c`, put in `points`; None where the count cannot say, or where it falls
+    /// as the velocity rises.
+    fn probe(&mut self, c: f64, omega: f64, m: &Model) -> Option<f64> {
+        let count = modes_below(omega / c, omega, m);
+        let at = self.points.partition_point(|p| p.0 < c);
+        let rising = (at == 0 || self.points[at - 1].1 <= count)
+            && (at == self.points.len() || count <= self.points[at].1);
+        if !count.is_finite() || !rising {
+            return None;
+        }
+        self.points.insert(at, (c, count));
+        Some(count)
+    }
+
+    /// Two velocities between which root `n` lies alone: counting `n` and `n` + 1 modes below
+    /// them, halved from the closest counted until so. Some(None) where no mode `n` lies below
+    /// the half-space's Vs; None where the count cannot say, falls, or holds roots closer than
+    /// TOLERANCE.
+    fn isolate(
+        &mut self,
+        n: usize,
+        omega: f64,
+        m: &Model,
+        half_space: f64,
+    ) -> Option<Option<(f64, f64)>> {
+        let target = n as f64;
+        loop {
+            let above = self.points.partition_point(|p| p.1 <= target);
+            if above == self.points.len() {
+                if self.points[above - 1].0 >= half_space {
+                    return Some(None);
+                }
+                self.probe(half_space, omega, m)?;
+                continue;
+            }
+            let (low, high) = (self.points[above - 1], self.points[above]);
+            if low.1 == target && high.1 == target + 1.0 {
+                return Some(Some((low.0, high.0)));
+            }
+            if high.0 - low.0 <= TOLERANCE * high.0 {
+                return None;
+            }
+            self.probe(0.5 * (low.0 + high.0), omega, m)?;
+        }
+    }
 }
 
 /// The phase velocities (km/s) of `wave`'s mode `mode` (0: the fundamental) at periods `t`
@@ -1887,6 +2077,33 @@ mod tests {
     /// A stiff crust over soft soil: Vs 0.5 (1 m) over 0.15 (4 m) over a half-space of 0.6.
     fn stiff_crust() -> [[f64; 3]; 4] {
         of_vs([0.001, 0.004, 1.0], [0.5, 0.15, 0.6])
+    }
+
+    #[test]
+    fn a_root_takes_a_few_evaluations_where_the_period_before_has_it() {
+        // The samplers' setting, M0 and M1 at 30 periods log-spaced over 5 to 60 Hz: a few
+        // counts and a refinement a root, besides the first period's, which has none before it.
+        let periods: Vec<f64> = (0..30)
+            .map(|k| 1.0 / (5.0 * 12.0_f64.powf(k as f64 / 29.0)))
+            .collect();
+        let (d, a, b, rho) = layered();
+        let grounds = [
+            [d, a, b, rho],
+            stiff_crust(),
+            of_vs([0.004, 0.008, 1.0], [0.2, 0.35, 0.6]),
+        ];
+        for (g, [d, a, b, rho]) in grounds.iter().enumerate() {
+            let before = EVALUATIONS.with(std::cell::Cell::get);
+            let curves = mode_curves(&periods, d, a, b, rho, 1, Wave::Rayleigh, 0.005);
+            let used = EVALUATIONS.with(std::cell::Cell::get) - before;
+            let roots = curves.iter().flatten().filter(|&&v| v > 0.0).count();
+            let budget = 12 * roots + 2 * periods.len() + 40;
+            assert!(roots >= 30, "ground {g}: {roots} roots");
+            assert!(
+                used <= budget,
+                "ground {g}: {used} evaluations, {budget} at most"
+            );
+        }
     }
 
     /// Each mode of `count` within twice the refinement's tolerance of `reference`'s, and
