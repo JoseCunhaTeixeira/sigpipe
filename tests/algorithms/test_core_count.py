@@ -1,10 +1,12 @@
 """The core's root count (sigpipe-core's mode_curves): every mode counted from the bottom of each
 period's period equation, Rayleigh and Love, on grounds where modes crowd and today's tracked
 search derailed (data/crowded_grounds.json: step 0's library lines 121 and 205, and four grounds
-made by hand): as the count's own fine scan counts them, and as a plain scan of the period
-equation, written here on its own, finds them, M0 without an isolated spike along GRID; a mode's
-velocity the same on any frequency axis; the old APIs reading the count; and SIGPIPE_CORE_SEARCH
-selecting the tracked search, read once a process."""
+made by hand), above soft layers at high frequencies and either side of the half-space's Vs where
+it is a cusp: as the count's own fine scan counts them, and as a plain scan of the period equation,
+written here on its own, finds them, M0 without an isolated spike along GRID; the count ending on
+any ground, where two roots lie closer than its tolerance too; a mode's velocity the same on any
+frequency axis; the old APIs reading the count; and SIGPIPE_CORE_SEARCH selecting the tracked
+search, read once a process."""
 
 import json
 import os
@@ -43,10 +45,12 @@ PERIODS = 1.0 / np.asarray(GRID)  # s, by decreasing period: the count takes any
 # frequencies they share are the same floats).
 FINE_FROM_10 = np.arange(100, 601) / 10.0  # Hz, 0.1 Hz from 10 Hz
 QUARTER_FROM_5 = np.arange(20, 241) / 4.0  # Hz, 0.25 Hz from 5 Hz
+HIGH = np.arange(120, 241) / 2.0  # Hz, 0.5 Hz from 60 to 120 Hz
 
 # The plain scan the count is checked against: the period equation every 0.1 m/s from surf96's
-# floor (a grid holding the count's fine steps, so that it sees whatever dip they see), and each
-# dip of its samples sampled again across its two steps, a thousand times as finely.
+# floor (a grid holding the count's fine steps, so that it sees whatever dip they see), sampled
+# again a thousand times as finely across the two steps of each dip of its samples and the step
+# holding each cusp, a velocity of the half-space below the top.
 REFERENCE_DC = 1e-4  # km/s
 DIP_SAMPLES = 2000
 
@@ -54,6 +58,21 @@ type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 type Wave = Literal["rayleigh", "love"]
 WAVES: tuple[Wave, ...] = ("rayleigh", "love")
 LINE_GROUNDS = [ground for ground in GROUNDS if ground["line"] is not None]
+# Soft layers over a half-space (thickness m, Vs and the half-space's Vs km/s): at high
+# frequencies their higher modes crowd just above the layer's Vs, a fraction of a m/s apart, the
+# closer the thicker and softer the layer.
+SOFT_LAYERS = [
+    (thickness, vs, half_space)
+    for thickness in (10.0, 20.0, 40.0)
+    for vs in (0.1, 0.15, 0.2)
+    for half_space in (0.4, 0.8)
+]
+# A stiff crust over soft ground over a half-space softer than the crust (thickness m and Vs km/s
+# of the two layers, the half-space's Vs): its Vs lies below the top, a cusp of the period
+# equation, which is about even across it (surf96 takes the half-space's decay past it as before
+# it), so that a mode just above its cut-off has a root just below the cusp and another just
+# above it.
+CUSPED = [(1.0, 0.6, 4.0, 0.15, 0.4), (2.0, 0.5, 6.0, 0.2, 0.3), (1.0, 0.4, 3.0, 0.12, 0.25)]
 
 
 def _model(ground: Ground) -> Model:
@@ -64,6 +83,14 @@ def _model(ground: Ground) -> Model:
         np.array(ground["vs_km_s"]),
         np.array(ground["rho_g_cm3"]),
     )
+
+
+def _of_vs(thickness_m: list[float], vs: list[float]) -> Model:
+    """Layers of thickness `thickness_m` (m) and Vs `vs` (km/s), Vp twice as much, Gardner's
+    densities."""
+    s = np.array(vs)
+    vp = 2 * s
+    return np.array(thickness_m) / 1000, vp, s, (0.32 * vp * 1000 + 770) / 1000
 
 
 def _bounds(model: Model) -> tuple[float, float]:
@@ -88,13 +115,21 @@ def _bounds(model: Model) -> tuple[float, float]:
     return 0.9 * k * float(vs[slowest]), float(vs.max())
 
 
+def _cusps(model: Model, wave: Wave) -> list[float]:
+    """The half-space's velocities (km/s) where the period equation has a cusp: its Vs, and its Vp
+    for Rayleigh waves."""
+    _, vp, vs, _ = model
+    return [float(vs[-1])] + ([float(vp[-1])] if wave == "rayleigh" else [])
+
+
 def _plain_roots(
     model: Model, period: float, wave: Wave, up_to: float
 ) -> list[tuple[float, float]]:
     """Brackets (km/s) of the sign changes of the period equation at `period`, from surf96's floor
-    to `up_to` (the top at most, sampled itself): those of a scan by REFERENCE_DC, and those of
-    each dip of its samples (three of one sign, the middle least in magnitude), sampled again by
-    DIP_SAMPLES across its two steps."""
+    to `up_to` (the top at most, sampled itself): those of a scan by REFERENCE_DC, its steps
+    sampled again DIP_SAMPLES / 2 times as finely on either side of each dip of its samples
+    (three of one sign, the middle least in magnitude) and where a velocity of the half-space
+    lies below the top, a cusp of the equation."""
     floor, top = _bounds(model)
     end = min(up_to, top)
     cs = np.minimum(floor + REFERENCE_DC * np.arange(int((end - floor) / REFERENCE_DC) + 2), top)
@@ -106,37 +141,81 @@ def _plain_roots(
 
     values = equation(cs)
     negative = values < 0
-    brackets = [
-        (float(cs[i - 1]), float(cs[i]))
-        for i in range(1, cs.size)
-        if negative[i - 1] != negative[i]
-    ]
     magnitude = np.abs(values)
+    again = np.zeros(cs.size, dtype=bool)  # by step, from cs[i - 1] to cs[i]
     for i in range(1, cs.size - 1):
         if (
             negative[i - 1] == negative[i] == negative[i + 1]
             and magnitude[i] < magnitude[i - 1]
             and magnitude[i] < magnitude[i + 1]
         ):
-            fine = np.linspace(cs[i - 1], cs[i + 1], DIP_SAMPLES + 1)
+            again[i : i + 2] = True
+    for cusp in _cusps(model, wave):
+        step = int(np.searchsorted(cs, cusp))
+        if cusp < top and 1 <= step < cs.size:
+            again[step] = True
+    brackets: list[tuple[float, float]] = []
+    for i in range(1, cs.size):
+        if again[i]:
+            fine = np.linspace(cs[i - 1], cs[i], DIP_SAMPLES // 2 + 1)
             below = equation(fine) < 0
             brackets += [
                 (float(fine[j - 1]), float(fine[j]))
                 for j in range(1, fine.size)
                 if below[j - 1] != below[j]
             ]
-    return sorted(brackets)
+        elif negative[i - 1] != negative[i]:
+            brackets.append((float(cs[i - 1]), float(cs[i])))
+    return brackets
 
 
 def _changes_sign(model: Model, period: float, wave: Wave, root: float, top: float) -> bool:
     """Whether the period equation changes sign within 4 tolerances of `root` (to `top` at most),
-    sampled 80 times across them, so that a pair closer than that shows too."""
+    sampled 80 times across them and at a cusp among them, so that a pair closer than that shows
+    too."""
     span = 4 * sigpipe_core.TOLERANCE * root
     cs = np.linspace(root - span, min(root + span, top), 81)
+    cs = np.sort(np.append(cs, [v for v in _cusps(model, wave) if cs[0] < v < cs[-1]]))
     below = np.array(
         [sigpipe_core.period_equation(period, float(c), *model, wave=wave) < 0 for c in cs]
     )
     return bool((below[1:] != below[:-1]).any())
+
+
+def _misses(model: Model, periods: np.ndarray, curves: np.ndarray, wave: Wave) -> list[str]:
+    """The periods where a root the plain scan finds below the count's highest root (`curves`:
+    modes x periods, NaN where missing) is not counted, each by a root of its own, or where a
+    root counted is none: the equation does not change sign within 4 tolerances of it. The count
+    may find more than the plain scan: pairs too close for its samples."""
+    top = _bounds(model)[1]
+    missed: list[str] = []
+    for period, column in zip(periods, curves.T, strict=True):
+        roots = column[np.isfinite(column)]
+        if roots.size == 0:
+            continue
+        tolerance = 4 * sigpipe_core.TOLERANCE * float(roots[-1])
+        brackets = _plain_roots(model, float(period), wave, float(roots[-1]) + 3 * REFERENCE_DC)
+        uncounted: list[tuple[float, float]] = []
+        k = 0  # the roots before k are matched, or lie below the brackets left
+        for lo, hi in (bracket for bracket in brackets if bracket[0] <= roots[-1] + tolerance):
+            while k < roots.size and roots[k] < lo - tolerance:
+                k += 1
+            if k < roots.size and roots[k] <= hi + tolerance:
+                k += 1
+            else:
+                uncounted.append((lo, hi))
+        spurious = [
+            root
+            for root in roots.tolist()
+            if not _changes_sign(model, float(period), wave, root, top)
+        ]
+        if uncounted or spurious:
+            missed.append(
+                f"{1 / period:.4f} Hz: counted {np.round(roots, 6).tolist()}, plain roots not "
+                f"counted {[round((lo + hi) / 2, 6) for lo, hi in uncounted]}, counted roots "
+                f"with no sign change {spurious}"
+            )
+    return missed
 
 
 def _spikes(values: np.ndarray, rise: float = 0.05, longest: int = 3) -> list[int]:
@@ -153,14 +232,30 @@ def _spikes(values: np.ndarray, rise: float = 0.05, longest: int = 3) -> list[in
     ]
 
 
-def _run(script: str, search: str | None) -> subprocess.CompletedProcess[str]:
-    """`script` run by this Python, SIGPIPE_CORE_SEARCH set to `search` (None: unset)."""
+def _run(script: str, search: str | None, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+    """`script` run by this Python, SIGPIPE_CORE_SEARCH set to `search` (None: unset), stopped
+    after `timeout` s."""
     env = {key: value for key, value in os.environ.items() if key != "SIGPIPE_CORE_SEARCH"}
     if search is not None:
         env["SIGPIPE_CORE_SEARCH"] = search
     return subprocess.run(
-        [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60
+        [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=timeout
     )
+
+
+def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.ndarray]:
+    """The curves of `calls` (Python source: mode_curves calls on `model` and `periods`, one after
+    the other), counted by another Python, which must end within 30 s."""
+    given = json.dumps([[column.tolist() for column in model], periods.tolist()])
+    script = (
+        "import json, numpy as np, sigpipe_core\n"
+        f"columns, periods = json.loads({given!r})\n"
+        "model, periods = [np.array(column) for column in columns], np.array(periods)\n"
+        f"print(json.dumps([curves.tolist() for curves in {calls}]))\n"
+    )
+    done = _run(script, None, timeout=30)
+    assert done.returncode == 0, done.stderr
+    return [np.array(curves) for curves in json.loads(done.stdout)]
 
 
 @pytest.mark.parametrize("wave", WAVES)
@@ -181,41 +276,83 @@ def test_every_mode_is_counted_from_the_bottom_on_crowded_grounds(
 @pytest.mark.parametrize("wave", WAVES)
 @pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])
 def test_every_sign_change_below_the_highest_root_is_counted(ground: Ground, wave: Wave) -> None:
-    # Every root the plain scan finds below the count's highest root is counted (each by a root
-    # of its own), and every root counted is one: the equation changes sign within 4 tolerances
-    # of it. The count may find more than the plain scan: pairs too close for its samples.
     max_mode = 2 if ground["line"] is not None else 5
     model = _model(ground)
-    top = _bounds(model)[1]
     curves = sigpipe_core.mode_curves(PERIODS, *model, max_mode, wave=wave, dc=0.005)
 
-    missed: list[str] = []
-    for period, column in zip(PERIODS, curves.T, strict=True):
-        roots = column[np.isfinite(column)]
-        if roots.size == 0:
-            continue
-        tolerance = 4 * sigpipe_core.TOLERANCE * float(roots[-1])
-        brackets = _plain_roots(model, float(period), wave, float(roots[-1]) + 3 * REFERENCE_DC)
-        unmatched = iter(roots.tolist())
-        uncounted = [
-            (lo, hi)
-            for lo, hi in brackets
-            if lo <= roots[-1] + tolerance
-            and not any(lo - tolerance <= root <= hi + tolerance for root in unmatched)
-        ]
-        spurious = [
-            root
-            for root in roots.tolist()
-            if not _changes_sign(model, float(period), wave, root, top)
-        ]
-        if uncounted or spurious:
-            missed.append(
-                f"{1 / period:.1f} Hz: counted {np.round(roots, 6).tolist()}, plain roots not "
-                f"counted {[round((lo + hi) / 2, 6) for lo, hi in uncounted]}, counted roots "
-                f"with no sign change {spurious}"
-            )
+    missed = _misses(model, PERIODS, curves, wave)
 
     assert not missed, "\n".join(missed)
+
+
+@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize(
+    "layer", SOFT_LAYERS, ids=lambda layer: "{:g} m of {:g} over {:g}".format(*layer)
+)
+def test_every_mode_above_a_soft_layer_is_counted(
+    layer: tuple[float, float, float], wave: Wave
+) -> None:
+    thickness, vs, half_space = layer
+    model = _of_vs([thickness, 1000.0], [vs, half_space])
+    curves = sigpipe_core.mode_curves(1.0 / HIGH, *model, 5, wave=wave, dc=0.005)
+
+    missed = _misses(model, 1.0 / HIGH, curves, wave)
+
+    assert curves.shape == (6, HIGH.size)
+    assert not missed, "\n".join(missed)
+
+
+@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize(
+    "layers", CUSPED, ids=lambda layers: "{:g} m of {:g}, {:g} m of {:g} over {:g}".format(*layers)
+)
+def test_the_roots_either_side_of_a_cusp_are_counted(
+    layers: tuple[float, float, float, float, float], wave: Wave
+) -> None:
+    crust, crust_vs, soft, soft_vs, half_space = layers
+    model = _of_vs([crust, soft, 1000.0], [crust_vs, soft_vs, half_space])
+    curves = sigpipe_core.mode_curves(1.0 / FINE_FROM_10, *model, 5, wave=wave, dc=0.005)
+
+    missed = _misses(model, 1.0 / FINE_FROM_10, curves, wave)
+
+    assert not missed, "\n".join(missed)
+
+
+def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> None:
+    # From 107.963 to 107.9638 Hz the Love modes of x62's two soft layers cross, M0 and M1 closer
+    # than the tolerance: the count, run apart, ends there, with M0 alone asked too.
+    model = _model(next(ground for ground in GROUNDS if ground["name"] == "line121_x62"))
+    periods = 1.0 / np.array([107.963, 107.9632, 107.9634, 107.9636, 107.9638])
+
+    curves, m0 = _counted_apart(
+        model,
+        periods,
+        "(sigpipe_core.mode_curves(periods, *model, n, wave='love') for n in (2, 0))",
+    )
+
+    assert not _misses(model, periods, curves, "love")
+    np.testing.assert_allclose(m0[0], curves[0], rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
+
+
+def test_the_count_ends_on_any_ground() -> None:
+    # Grounds the count makes little or nothing of, at periods from a nanosecond to 30 years.
+    grounds = [
+        _of_vs([10.0, 1000.0], [0.2, float("inf")]),
+        _of_vs([10.0, 10.0, 1000.0], [0.2, float("nan"), 0.6]),
+        _of_vs([0.0, 10.0, 1000.0], [0.3, 0.2, 0.6]),
+        _of_vs([10.0, 10.0, 1000.0], [0.2, 0.0, 0.6]),
+        _of_vs([1.0e5, 1000.0], [0.2, 0.8]),
+    ]
+    periods = np.array([1e-9, 1 / 120, 1 / 5, 1e9])
+
+    for model in grounds:
+        counted = _counted_apart(
+            model,
+            periods,
+            "(sigpipe_core.mode_curves(periods, *model, 5, wave=w) for w in ('rayleigh', 'love'))",
+        )
+
+        assert [curves.shape for curves in counted] == [(6, periods.size)] * 2
 
 
 @pytest.mark.parametrize("wave", WAVES)

@@ -169,7 +169,8 @@ fn phase_dispersion<'py>(
 /// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
 /// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist. Each
 /// period is searched on its own, its period equation's roots counted up from the bottom by
-/// steps of `dc` (km/s, > 0) and of FINE_DC where roots may hide; root n is mode n.
+/// steps of `dc` (km/s, > 0), closer where modes crowd, and of FINE_DC where roots may hide;
+/// root n is mode n.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005))]
 #[allow(clippy::too_many_arguments)]

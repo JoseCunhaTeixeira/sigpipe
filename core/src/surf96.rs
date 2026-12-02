@@ -48,19 +48,23 @@
 //! (Dunkin's compound matrices for Rayleigh waves, Thomson-Haskell propagation for Love waves)
 //! and a count of their roots.
 //!
-//! Each period is searched on its own (`mode_curves`). Its period equation is sampled from
-//! surf96's floor up to its top, the fastest Vs, by the caller's step `dc`; each sign change is
-//! refined by Illinois' regula falsi (the secant through the bracket's ends, the end kept twice
-//! in a row weighed half, a halving where the secant leaves the bracket) until the bracket is
-//! TOLERANCE of the root wide, and root n is mode n. Steps where roots may hide in pairs are
-//! sampled again by FINE_DC_KM_S (`Scan::flag`); a pair closer than that is found where the
-//! samples dip toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`); and Love
-//! waves' roots are counted by their vector's half-turns besides (`Scan::love_check`). A sign
-//! change across a pole is no root (`root_at`). surf96's tracked search stays, behind
+//! Each period is searched on its own (`mode_curves`). Its period equation is sampled from surf96's
+//! floor up to its top, the fastest Vs, by the caller's step `dc`, where modes crowd at each π/4 of
+//! the layers' vertical phase, π/8 for Love waves (a mode adds about π to it: `Scan::next_sample`),
+//! and at the half-space's velocities, the equation's cusps; each sign change is refined by
+//! Illinois' regula falsi (the secant through the bracket's ends, the end kept twice in a row
+//! weighed half, a halving where the secant leaves the bracket) until the bracket is TOLERANCE of
+//! the root wide, and root n is mode n. Steps where roots may hide in pairs are sampled again on a
+//! grid FINE_DC_KM_S apart (`Scan::flag`); a pair closer than that is found where the samples dip
+//! toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`); and Love waves' roots are
+//! counted by their vector's half-turns besides (`Scan::love_check`). A sign change across a pole
+//! is no root (`root_at`). Every loop of the count ends: the samples rise, by the caller's step, by
+//! TOLERANCE at least, or to a cusp; each step is sampled again, split, and each dip searched once
+//! at most; and each search is bounded. surf96's tracked search stays, behind
 //! `SIGPIPE_CORE_SEARCH=tracked` (`search`, `phase_velocities_tracked`).
 
 use std::env::VarError;
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
 use std::sync::OnceLock;
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
@@ -342,10 +346,9 @@ fn love_propagation(wvno: f64, omega: f64, m: &Model, count: bool) -> (f64, f64)
     let rb = ((wvno + xkb) * (wvno - xkb).abs()).sqrt();
     let mut e1 = m.rho[n - 1] * rb;
     let mut e2 = 1.0 / (beta * beta);
-    let mut angle = 0.0;
-    if count {
-        angle = (m.rho[n - 1] * beta * beta * rb * e2).atan2(e1);
-    }
+    // The half-space's vector, in its own scaling (e1 against mu nu e2), lies at π/4: also at
+    // its Vs, where nu is 0 (the limit either side).
+    let mut angle = FRAC_PI_4;
 
     let mut layer = n as isize - 2;
     while layer > m.llw {
@@ -628,14 +631,12 @@ fn root_at(wave: Wave, omega: f64, m: &Model, c: f64, top: f64) -> Option<f64> {
     if below == (at(high) < 0.0) {
         return Some(c);
     }
-    loop {
+    // Floats 16 tolerances apart are 2^40 floats apart at most: halved 128 times, two are next
+    // to each other.
+    for _ in 0..128 {
         let middle = 0.5 * (low + high);
         if middle <= low || middle >= high {
-            let (at_low, at_high) = (at(low).abs(), at(high).abs());
-            if at_low.min(at_high) > POLE * far(low) {
-                return None;
-            }
-            return Some(if at_low <= at_high { low } else { high });
+            break;
         }
         if (at(middle) < 0.0) == below {
             low = middle;
@@ -643,12 +644,17 @@ fn root_at(wave: Wave, omega: f64, m: &Model, c: f64, top: f64) -> Option<f64> {
             high = middle;
         }
     }
+    let (at_low, at_high) = (at(low).abs(), at(high).abs());
+    if at_low.min(at_high) > POLE * far(low) {
+        return None;
+    }
+    Some(if at_low <= at_high { low } else { high })
 }
 
 /// A velocity between `a` and `b` where the period equation, of the sign `negative` says at both
 /// and dipping toward zero between them, has the other sign: the dip's minimum located by a
 /// golden-section search, until the equation crosses zero or the interval is TOLERANCE of `b`
-/// wide. None where it does not cross.
+/// wide (a hundred shrinks at most). None where it does not cross.
 fn crossing_in_dip(
     wave: Wave,
     omega: f64,
@@ -665,9 +671,9 @@ fn crossing_in_dip(
     let (mut a, mut b) = (a, b);
     let (mut x1, mut x2) = (a + SHORT * (b - a), b - SHORT * (b - a));
     let (mut f1, mut f2) = (signed(x1), signed(x2));
-    loop {
-        // The other sign, as the count's sign changes read it: a zero is on the positive side.
-        let crosses = |value: f64| value < 0.0 || (negative && value == 0.0);
+    // The other sign, as the count's sign changes read it: a zero is on the positive side.
+    let crosses = |value: f64| value < 0.0 || (negative && value == 0.0);
+    for _ in 0..100 {
         if crosses(f1) {
             return Some(x1);
         }
@@ -687,6 +693,7 @@ fn crossing_in_dip(
             f2 = signed(x2);
         }
     }
+    None
 }
 
 /// The vertical phase (radians) of the layers above the half-space at velocity `c` and angular
@@ -733,13 +740,14 @@ fn buried_waveguide(omega: f64, c: f64, m: &Model, narrow: f64) -> bool {
     false
 }
 
-/// The count at one period: its samples (each coarse step's end: the velocity and the period
-/// equation there, the floor first), Love waves' half-turns there (`love_propagation`), the
-/// layers' vertical phase there and whether a waveguide with narrow resonances lies there; the
-/// fine scans' samples; the sign changes found, by increasing velocity; by step, whether it is
-/// flagged, has been scanned fine, and hid roots; the dips searched; the half-space's
-/// velocities below the top; the top, the step, and the phase growth a step crowds at. Kept
-/// from one period to the next, so as not to allocate at each.
+/// The count at one period: its samples (the velocity and the period equation there, the floor
+/// first), and at each Love waves' half-turns (`love_propagation`), the layers' vertical phase
+/// and whether a waveguide with narrow resonances lies there; the fine scans' samples; the sign
+/// changes found, by increasing velocity; by step (from one sample to the next), whether it is
+/// flagged, has been sampled again, hid roots, and was split by its half-turns; the dips
+/// searched, and the steps a dip waits on; the half-space's velocities below the top; the
+/// floor, the top, the step, the vertical phase between two samples where modes crowd, and the
+/// roots wanted. Kept from one period to the next, so as not to allocate at each.
 #[derive(Default)]
 struct Scan {
     samples: Vec<(f64, f64)>,
@@ -752,22 +760,27 @@ struct Scan {
     flagged: Vec<bool>,
     fined: Vec<bool>,
     hidden: Vec<bool>,
+    parted: Vec<bool>,
     dipped: Vec<f64>,
+    waiting: Vec<usize>,
     cusps: Vec<f64>,
     buried: Vec<bool>,
+    floor: f64,
     top: f64,
     dc: f64,
     crowded: f64,
+    want: usize,
 }
 
 impl Scan {
     /// Counts the roots of `wave`'s period equation at angular frequency `omega` (`roots` gives
-    /// them): from `floor` up by steps of `dc` until `want` are found and two steps more, or to
-    /// `top`; then the flagged steps (`flag`) are scanned by FINE_DC_KM_S, their sign changes
-    /// replacing the step's, and the pairs in the dips of the samples FINE_DC_KM_S or less apart
-    /// are found (`pairs_in_dips`), until neither finds more; and on again where fewer than
-    /// `want` roots are then left. With `dc` no wider than FINE_DC_KM_S, no step is scanned
-    /// again: its own samples' dips are searched.
+    /// them): from `floor` up (`next_sample`) until `want` are found and two samples more, or
+    /// to `top`; then the flagged steps (`flag`) are sampled again on the fine grid, their sign
+    /// changes replacing the step's, the pairs in the dips of the samples FINE_DC_KM_S or less
+    /// apart are found (`pairs_in_dips`), and Love waves' steps holding more roots than found
+    /// are split (`love_check`), until none finds more; and on again where fewer than `want`
+    /// roots are then left. With `dc` no wider than FINE_DC_KM_S, no step is sampled again: its
+    /// own samples' dips are searched. Bounds that are not finite, or no range, hold no root.
     fn count(
         &mut self,
         wave: Wave,
@@ -778,11 +791,10 @@ impl Scan {
         want: usize,
     ) {
         let again = dc > FINE_DC_KM_S;
-        self.top = top;
-        self.dc = dc;
+        (self.floor, self.top, self.dc, self.want) = (floor, top, dc, want);
         self.crowded = match wave {
-            Wave::Rayleigh => std::f64::consts::FRAC_PI_4,
-            Wave::Love => std::f64::consts::FRAC_PI_8,
+            Wave::Rayleigh => FRAC_PI_4,
+            Wave::Love => FRAC_PI_8,
         };
         self.samples.clear();
         self.turns.clear();
@@ -791,8 +803,13 @@ impl Scan {
         self.phases.clear();
         self.fined.clear();
         self.hidden.clear();
+        self.parted.clear();
         self.dipped.clear();
         self.buried.clear();
+        let range = floor > 0.0 && floor < top && top.is_finite();
+        if !range {
+            return;
+        }
         // The half-space's velocities below the top: past them its waves no longer decay, and
         // the equation has a cusp there, roots on either side of it.
         let n = m.b.len() - 1;
@@ -802,7 +819,8 @@ impl Scan {
             self.cusps.push(m.a[n]);
         }
         self.cusps.retain(|&v| v < top);
-        self.push(wave, omega, m, floor);
+        self.push(wave, omega, m, (floor, phase(wave, omega, floor, m)));
+        let mut next = 1; // the coarse grid's next point: floor + next dc
         loop {
             let mut beyond = 0;
             let mut at_top =
@@ -814,10 +832,25 @@ impl Scan {
                     }
                     beyond += 1;
                 }
-                let c = (floor + self.samples.len() as f64 * dc).min(top);
-                self.push(wave, omega, m, c);
-                at_top = c >= top;
+                let coarse = (floor + next as f64 * dc).min(top);
+                // A cusp is sampled: surf96 takes the half-space's waves to decay past it as
+                // before it, so that the equation is about even across it, and a root just below
+                // it has another just above, the sample between them.
+                let last = self.samples[self.samples.len() - 1].0;
+                let ceiling = self
+                    .cusps
+                    .iter()
+                    .copied()
+                    .filter(|&v| v > last)
+                    .fold(coarse, f64::min);
+                let sample = self.next_sample(wave, omega, m, ceiling);
+                if sample.0 >= coarse {
+                    next += 1;
+                }
+                self.push(wave, omega, m, sample);
+                at_top = sample.0 >= top;
             }
+            // Each pass samples a step again, finds a dip's pair or splits a step, none twice.
             loop {
                 let mut changed = false;
                 if again {
@@ -825,12 +858,11 @@ impl Scan {
                     for step in 1..self.samples.len() {
                         if self.flagged[step] && !self.fined[step] {
                             self.scan_fine(wave, omega, m, step);
-                            self.fined[step] = true;
                             changed = true;
                         }
                     }
                 }
-                changed |= self.pairs_in_dips(wave, omega, m);
+                changed |= self.pairs_in_dips(wave, omega, m, again);
                 if wave == Wave::Love {
                     changed |= self.love_check(omega, m);
                 }
@@ -844,8 +876,61 @@ impl Scan {
         }
     }
 
-    /// Adds the sample at velocity `c`, and the sign change from the one before.
-    fn push(&mut self, wave: Wave, omega: f64, m: &Model, c: f64) {
+    /// The velocity of the next sample and the layers' vertical phase there (`phase`): `ceiling`
+    /// at most (the coarse grid's next point, or a cusp before it), where the phase
+    /// reaches its next multiple of `crowded` before it, located to TOLERANCE of it and TOLERANCE
+    /// above the last sample at least. A mode adds about π to the phase, so that where modes
+    /// crowd a step holds one.
+    fn next_sample(&self, wave: Wave, omega: f64, m: &Model, ceiling: f64) -> (f64, f64) {
+        let low = self.samples[self.samples.len() - 1].0;
+        let level =
+            ((self.phases[self.phases.len() - 1] / self.crowded).floor() + 1.0) * self.crowded;
+        let at_ceiling = phase(wave, omega, ceiling, m);
+        if at_ceiling.partial_cmp(&level) != Some(std::cmp::Ordering::Greater) {
+            return (ceiling, at_ceiling);
+        }
+        // The phase grows with the velocity, so that it crosses the level once: located by
+        // Illinois' regula falsi, as `refine` locates a root.
+        let (mut c1, mut f1) = (low, self.phases[self.phases.len() - 1] - level);
+        let (mut c2, mut f2, mut at2) = (ceiling, at_ceiling - level, at_ceiling);
+        let mut side = 0_i8;
+        for _ in 0..64 {
+            if c2 - c1 <= TOLERANCE * c2 {
+                break;
+            }
+            let mut c = c1 - f1 * (c2 - c1) / (f2 - f1);
+            if !(c1 < c && c < c2) {
+                c = 0.5 * (c1 + c2);
+            }
+            let at = phase(wave, omega, c, m);
+            if at < level {
+                (c1, f1) = (c, at - level);
+                if side == -1 {
+                    f2 *= 0.5;
+                }
+                side = -1;
+            } else {
+                (c2, f2, at2) = (c, at - level, at);
+                if side == 1 {
+                    f1 *= 0.5;
+                }
+                side = 1;
+            }
+        }
+        let c = c2.max(low * (1.0 + TOLERANCE)).min(ceiling);
+        (
+            c,
+            if c == c2 {
+                at2
+            } else {
+                phase(wave, omega, c, m)
+            },
+        )
+    }
+
+    /// Adds the sample at velocity `c` (the layers' vertical phase `at` there), and the sign
+    /// change from the one before.
+    fn push(&mut self, wave: Wave, omega: f64, m: &Model, (c, at): (f64, f64)) {
         let (del, turns) = match wave {
             Wave::Love => love_propagation(omega / c, omega, m, true),
             Wave::Rayleigh => (dltar(wave, omega / c, omega, m), 0.0),
@@ -859,12 +944,13 @@ impl Scan {
             }
         }
         self.samples.push((c, del));
-        self.phases.push(phase(wave, omega, c, m));
+        self.phases.push(at);
         // Resonances narrower than a step can hide in it: e^(-2 x decay) c < dc.
         let narrow = 0.5 * (c / self.dc).ln();
         self.buried.push(buried_waveguide(omega, c, m, narrow));
         self.fined.push(false);
         self.hidden.push(false);
+        self.parted.push(false);
     }
 
     /// The roots counted, by increasing velocity.
@@ -877,8 +963,6 @@ impl Scan {
     ///   beside it (the one beside it at the floor, and at the top once reached), the three
     ///   divided by their distances to the roots within two steps, so that a pair beside a root
     ///   found shows;
-    /// - where the layers' vertical phase grows by more than a quarter turn, an eighth for Love
-    ///   waves (their equation, ±1 away from its roots, shows no dip): modes crowd there;
     /// - at the half-space's velocities below the top, the equation's cusps;
     /// - where a waveguide lies under layers its waves decay through so much that its modes,
     ///   resonances the surface sees through them, are narrower than a step;
@@ -911,8 +995,7 @@ impl Scan {
         for step in 1..=last {
             let (low, high) = (self.samples[step - 1].0, self.samples[step].0);
             let cusp = self.cusps.iter().any(|&v| low <= v && v <= high);
-            let buried = self.buried[step - 1] || self.buried[step];
-            if cusp || buried || self.phases[step] - self.phases[step - 1] > self.crowded {
+            if cusp || self.buried[step - 1] || self.buried[step] {
                 self.flagged[step] = true;
             }
         }
@@ -934,27 +1017,35 @@ impl Scan {
         }
     }
 
-    /// Scans coarse step `step` by FINE_DC_KM_S, its sign changes replacing the step's.
+    /// Samples step `step` again at the fine grid's points inside it, floor + j FINE_DC_KM_S as
+    /// the count by that step samples them, its sign changes replacing the step's; once.
     fn scan_fine(&mut self, wave: Wave, omega: f64, m: &Model, step: usize) {
-        let (c1, del1) = self.samples[step - 1];
-        let end = self.samples[step];
-        let n = ((end.0 - c1) / FINE_DC_KM_S - 1.0e-6).ceil().max(1.0) as usize;
-        let mut before = (c1, del1);
+        let (low, high) = (self.samples[step - 1], self.samples[step]);
+        // A point a hair from the step's ends is theirs.
+        let margin = 1.0e-9 * high.0;
+        let mut j = ((low.0 - self.floor) / FINE_DC_KM_S).floor().max(0.0);
+        let mut before = low;
         self.fine.clear();
-        for i in 1..=n {
-            let sample = if i == n {
-                end
+        loop {
+            let c = self.floor + j * FINE_DC_KM_S;
+            j += 1.0;
+            if c <= low.0 + margin {
+                continue;
+            }
+            let end = c >= high.0 - margin;
+            let sample = if end {
+                high
             } else {
-                let c = c1 + i as f64 * FINE_DC_KM_S;
                 (c, dltar(wave, omega / c, omega, m))
             };
             if (before.1 < 0.0) != (sample.1 < 0.0) {
                 self.fine
                     .push(crossing(wave, omega, m, before, sample, self.top, step));
             }
-            if i < n {
-                self.fine_samples.push(sample);
+            if end {
+                break;
             }
+            self.fine_samples.push(sample);
             before = sample;
         }
         let from = self.crossings.partition_point(|x| x.step < step);
@@ -962,12 +1053,13 @@ impl Scan {
         let roots = |crossings: &[Crossing]| crossings.iter().filter(|x| x.root).count();
         self.hidden[step] = roots(&self.fine) > roots(&self.crossings[from..to]);
         self.crossings.splice(from..to, self.fine.drain(..));
+        self.fined[step] = true;
     }
 
     /// Love waves: the roots each step below the half-space's Vs holds, by its ends' half-turns
-    /// (`love_propagation`). A step holding more than the sign changes found in it is split
-    /// until each part holds one (`split`), its roots then replacing the step's. Whether a step
-    /// was so split.
+    /// (`love_propagation`). A step holding more than the roots found in it is split until each
+    /// part holds one (`split`), its roots then replacing the step's, once: the step is then
+    /// neither split nor sampled again. Whether a step was so split.
     fn love_check(&mut self, omega: f64, m: &Model) -> bool {
         let half_space = m.b[m.b.len() - 1];
         let mut found = false;
@@ -978,7 +1070,8 @@ impl Scan {
             }
             let from = self.crossings.partition_point(|x| x.step < step);
             let to = self.crossings.partition_point(|x| x.step <= step);
-            if self.turns[step] - self.turns[step - 1] > (to - from) as f64 {
+            let roots = self.crossings[from..to].iter().filter(|x| x.root).count();
+            if !self.parted[step] && self.turns[step] - self.turns[step - 1] > roots as f64 {
                 self.fine.clear();
                 let ends = (
                     (low.0, low.1, self.turns[step - 1]),
@@ -987,6 +1080,8 @@ impl Scan {
                 self.split(omega, m, ends, step);
                 self.crossings.splice(from..to, self.fine.drain(..));
                 self.hidden[step] = true;
+                self.parted[step] = true;
+                self.fined[step] = true;
                 found = true;
             }
         }
@@ -995,7 +1090,7 @@ impl Scan {
 
     /// The Love waves' roots between `low` and `high` (velocity, period equation, half-turns),
     /// into `fine`: halved until a part holds one root and the equation changes sign across it,
-    /// or is TOLERANCE of its velocity wide.
+    /// or is TOLERANCE of its velocity wide, its roots then all there.
     fn split(
         &mut self,
         omega: f64,
@@ -1004,13 +1099,19 @@ impl Scan {
         step: usize,
     ) {
         let holds = high.2 - low.2;
-        if holds < 1.0 {
+        if !holds.is_finite() || holds < 1.0 {
             return;
         }
         let changes = (low.1 < 0.0) != (high.1 < 0.0);
-        if (holds == 1.0 && changes) || high.0 - low.0 <= TOLERANCE * high.0 {
+        let narrow = high.0 - low.0 <= TOLERANCE * high.0;
+        if (holds == 1.0 && changes) || narrow {
+            let mut x = Crossing {
+                c: 0.5 * (low.0 + high.0),
+                root: true,
+                step,
+            };
             if changes {
-                let x = crossing(
+                x = crossing(
                     Wave::Love,
                     omega,
                     m,
@@ -1019,6 +1120,14 @@ impl Scan {
                     self.top,
                     step,
                 );
+            }
+            if narrow {
+                // Roots closer than the tolerance, the half-turns' count of them (the roots
+                // wanted at most).
+                x.root = true;
+                let roots = holds.min(self.want as f64) as usize;
+                self.fine.extend(std::iter::repeat_n(x, roots));
+            } else {
                 self.fine.push(x);
             }
             return;
@@ -1030,17 +1139,21 @@ impl Scan {
     }
 
     /// Finds the pairs of roots the dips of the samples FINE_DC_KM_S or less apart may hold (a
-    /// sample of the same sign as the two beside it and less than both in magnitude): each dip's
-    /// minimum is located (`crossing_in_dip`), and where the equation crosses zero there the two
-    /// roots it brackets are counted, their step said to have hidden roots. A dip is searched
-    /// once. Whether a pair was found.
-    fn pairs_in_dips(&mut self, wave: Wave, omega: f64, m: &Model) -> bool {
+    /// sample of the same sign as the two beside it and less than both in magnitude). With
+    /// `again`, a dip whose steps have not been sampled again waits for them to be (here, the
+    /// dip then searched on their samples): the samples of a dip searched are kept. Each dip's
+    /// minimum is located (`crossing_in_dip`), and where the equation crosses zero there the
+    /// two roots it brackets are counted, their step said to have hidden roots. A dip is
+    /// searched once. Whether a pair was found or a step sampled again.
+    fn pairs_in_dips(&mut self, wave: Wave, omega: f64, m: &Model, again: bool) -> bool {
         self.merged.clear();
         self.merged.extend_from_slice(&self.samples);
         self.merged.extend_from_slice(&self.fine_samples);
         self.merged.sort_by(|x, y| x.0.total_cmp(&y.0));
         let close = FINE_DC_KM_S * (1.0 + 1.0e-6);
+        let last = self.samples.len() - 1;
         let mut found = false;
+        self.waiting.clear();
         for i in 1..self.merged.len().saturating_sub(1) {
             let (p, q, r) = (self.merged[i - 1], self.merged[i], self.merged[i + 1]);
             let negative = q.1 < 0.0;
@@ -1053,12 +1166,18 @@ impl Scan {
             if !dip || self.dipped.contains(&q.0) {
                 continue;
             }
+            // The steps from p to q and from q to r.
+            let steps = [0.5 * (p.0 + q.0), 0.5 * (q.0 + r.0)]
+                .map(|c| self.samples.partition_point(|s| s.0 < c).clamp(1, last));
+            if again && steps.iter().any(|&step| !self.fined[step]) {
+                self.waiting.extend(steps);
+                continue;
+            }
             self.dipped.push(q.0);
             let Some(c) = crossing_in_dip(wave, omega, m, p.0, r.0, negative) else {
                 continue;
             };
             let middle = (c, dltar(wave, omega / c, omega, m));
-            let last = self.samples.len() - 1;
             let pair = [(p, middle), (middle, r)].map(|(low, high)| {
                 let mut x = crossing(wave, omega, m, low, high, self.top, 0);
                 x.step = self.samples.partition_point(|s| s.0 < x.c).clamp(1, last);
@@ -1079,6 +1198,13 @@ impl Scan {
             }
             found = true;
         }
+        for k in 0..self.waiting.len() {
+            let step = self.waiting[k];
+            if !self.fined[step] {
+                self.scan_fine(wave, omega, m, step);
+                found = true;
+            }
+        }
         found
     }
 }
@@ -1087,8 +1213,8 @@ impl Scan {
 /// each, at the periods `t` (s, positive, in any order) of the layered model as
 /// `phase_velocities` takes it; 0 where a mode does not exist at a period. Each period is
 /// searched on its own: its period equation's roots counted up from surf96's floor to its top
-/// (`scan_bounds`) by steps of `dc` (km/s, > 0), and of FINE_DC_KM_S where roots may hide, root
-/// n being mode n (`Scan::count`).
+/// (`scan_bounds`) by steps of `dc` (km/s, > 0), closer where modes crowd, and of FINE_DC_KM_S
+/// where roots may hide, root n being mode n (`Scan::count`).
 #[allow(clippy::too_many_arguments)]
 pub fn mode_curves(
     t: &[f64],
@@ -1146,7 +1272,9 @@ pub fn phase_velocities(
 /// Where a bracketing step holds several roots, as it may at high frequencies over thick soft
 /// layers, where modes lie a fraction of a m/s apart, it returns one of them, not necessarily
 /// the mode asked, and may then lose the fundamental mode at a later period: its answer
-/// depends on the periods asked with it.
+/// depends on the periods asked with it. The Love waves' equation, a product of propagators
+/// normalized layer by layer, may also change sign across a pole, which it then takes for a
+/// root: at higher modes of strongly layered models.
 #[allow(clippy::too_many_arguments)]
 pub fn phase_velocities_tracked(
     t: &[f64],
