@@ -87,6 +87,7 @@ from sigpipe.synthetic.shots import (
     ShotTruth,
     Wavelet,
     attenuated_velocities,
+    shifted_frequencies,
     synthesize_shot,
 )
 
@@ -288,7 +289,9 @@ class Truth:
         """The phase velocity (m/s) of M0 under the span from `first_x` to `last_x` (m along the
         line, either way round) at the frequencies `fs` (Hz, positive, increasing): that of the
         span's slowness (modes.path_slowness: its integral of 1/c over its length, as the records'
-        paths are read), attenuated as the records' modes are. NaN where the fundamental mode is
+        paths are read) at the frequencies Q shifts them to (shots.shifted_frequencies),
+        attenuated as the records' modes are (shots.attenuated_velocities): (fs /
+        shots.Q_REFERENCE_HZ)^gamma times the elastic M0 there. NaN where the fundamental mode is
         missing: M0 is drawn to exist on modes.GRID (1 to 120 Hz) at every point of the line's
         lattice (`step_m` apart from its start, its end too), and is searched for elsewhere.
 
@@ -298,7 +301,8 @@ class Truth:
         frequencies. On 9 of the library's 40 passive lines a ground along it is more than 5 %
         off somewhere in its field's band, over at most 2.1 % of the band (48 % at 5.9 Hz on
         library line 236)."""
-        slowness = path_slowness(self.line_ground, first_x, last_x, 0, fs, self.step_m)
+        shifted = shifted_frequencies(fs, self.q)
+        slowness = path_slowness(self.line_ground, first_x, last_x, 0, shifted, self.step_m)
         return attenuated_velocities(1.0 / slowness, fs, self.q)
 
     def vs_at(self, x: float) -> Ground:

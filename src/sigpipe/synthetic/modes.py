@@ -1,5 +1,5 @@
 """The Rayleigh waves of the synthetic grounds: each mode's phase and group velocities at the
-frequencies asked, and its slowness along a line. The velocities are sigpipe-core's count of the
+frequencies asked, and its phase and group slowness along a line. The velocities are sigpipe-core's count of the
 period equation's roots (mode_curves), as sigpipe's forward model reads it, a ground's modes 0 to
 2 from one call. A root at or above the half-space's Vs is dropped: there surf96 continues its
 equation past the half-space, and no wave trapped near the surface travels at it.
@@ -15,6 +15,7 @@ truth all read it."""
 import hashlib
 import math
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -94,7 +95,7 @@ def phase_velocities(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
     frequencies `fs` (Hz, positive and increasing): NaN where the mode does not exist (a higher
     mode under its cut-off frequency), and where its root lies at or above the half-space's Vs
     (see _computed). These are elastic: a record's modes travel at
-    shots.attenuated_velocities of them."""
+    shots.attenuated_phase_velocities."""
     frequencies = _checked(fs)
     return _curves.get(ground, mode, frequencies, _digest(frequencies)).copy()
 
@@ -133,20 +134,38 @@ def group_velocities(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
     """The group velocities (m/s) of Rayleigh mode `mode` of `ground` at the frequencies `fs` (at
     least two): U = c / (1 - (f / c) dc/df) from the phase velocities c, dc/df by central
     differences on `fs` (one-sided at its two ends). NaN where c, or a neighbour of it, is. These
-    are elastic: a record's modes travel at the group velocities of their attenuated phase
-    velocities (shots.attenuated_velocities), faster above shots.Q_REFERENCE_HZ."""
+    are elastic: a record's modes are damped by them at the frequencies Q shifts them to
+    (shots.wavenumbers), and travel at the group velocities of their attenuated phase velocities
+    (shots.attenuated_phase_velocities)."""
     c = phase_velocities(ground, mode, fs)
-    f = np.asarray(fs, dtype=np.float64)
-    return c / (1.0 - f / c * np.gradient(c, f))
+    return _group(c, np.asarray(fs, dtype=np.float64))
+
+
+def _group(c: np.ndarray, fs: np.ndarray) -> np.ndarray:
+    """The group velocities (m/s) of the phase velocities c (m/s) at the frequencies fs (Hz, two
+    at least), as group_velocities gives them."""
+    if fs.size < 2:
+        raise ValueError(f"Group velocities need two frequencies or more, got {fs.size}")
+    return c / (1.0 - fs / c * np.gradient(c, fs))
+
+
+def _group_slowness(c: np.ndarray, fs: np.ndarray) -> np.ndarray:
+    """1/U (s/m) of the phase velocities c (m/s) at the frequencies fs (Hz): 1/c where U is not
+    defined (NaN, at most 0 or infinite) while c is, as at a mode's first frequency, whose
+    neighbour below lacks it; NaN where c is."""
+    u = _group(c, fs)
+    defined = np.isfinite(u) & (u > 0)
+    return np.where(defined, 1.0 / np.where(defined, u, 1.0), 1.0 / c)
 
 
 @dataclass(frozen=True, slots=True, eq=False)  # its arrays have no == a dataclass could use
 class SlownessAlong:
     """A mode's slowness (s/m) along a line at some frequencies, on the line's lattice: at the
-    points x0, x0 + step, ... (m), 1/c of the ground there (points, frequencies; 0 where the mode
-    is missing), linear between them; its integral from x0; and the count of points lacking the
-    mode before each (one row more). Beyond the points held, 1/c is the end point's (the line's
-    ground does not change there: see `slowness_along`), its integral linear."""
+    points x0, x0 + step, ... (m), the ground's there (points, frequencies; 0 where the mode is
+    missing), linear between them; its integral from x0; and the count of points lacking the
+    mode before each (one row more). Beyond the points held, the slowness is the end point's (the
+    line's ground does not change there: see `slowness_along`), its integral linear. It is the
+    phase slowness 1/c (`slowness_along`) or the group slowness 1/U (`group_slowness_along`)."""
 
     x0: float
     step: float
@@ -217,6 +236,29 @@ def slowness_along(
     it exactly; one reaching beyond reads the ends' grounds there, which is the line's only where
     its ground does not change beyond the span (a span holding the change: `change_span`).
     However far a path reaches, memory holds the span's points only."""
+    return _along(line, span, mode, fs, step_m, lambda c, _: 1.0 / c)
+
+
+def group_slowness_along(
+    line: LineGround, span: tuple[float, float], mode: int, fs: np.ndarray, step_m: float = 1.0
+) -> SlownessAlong:
+    """Mode `mode`'s group slowness along `line`, as `slowness_along` gives its slowness: 1/U of
+    the ground at each point, U its group velocity at the frequencies `fs` (group_velocities; two
+    at least), and 1/c where U is not defined (NaN, at most 0 or infinite) while c is, as at a
+    mode's first frequency; missing where the mode is."""
+    return _along(line, span, mode, fs, step_m, _group_slowness)
+
+
+def _along(
+    line: LineGround,
+    span: tuple[float, float],
+    mode: int,
+    fs: np.ndarray,
+    step_m: float,
+    row: Callable[[np.ndarray, np.ndarray], np.ndarray],
+) -> SlownessAlong:
+    """The SlownessAlong of `slowness_along`'s lattice whose slowness at each point is `row` of
+    the ground's phase velocities there and the frequencies (NaN where the mode is missing)."""
     frequencies = _checked(fs)
     if not (math.isfinite(step_m) and step_m > 0):
         raise ValueError(f"step_m must be finite and > 0, got {step_m}")
@@ -226,13 +268,14 @@ def slowness_along(
     digest = _digest(frequencies)
     points = lattice(span, step_m)
     slowness = np.empty((points.size, frequencies.size))
-    inverse: dict[Ground, np.ndarray] = {}  # a line's grounds repeat: each curve read once
+    inverse: dict[Ground, np.ndarray] = {}  # a line's grounds repeat: each read once
     for i, x in enumerate(points.tolist()):
         ground = line.at(x)
-        row = inverse.get(ground)
-        if row is None:
-            row = inverse[ground] = 1.0 / _curves.get(ground, mode, frequencies, digest)
-        slowness[i] = row
+        values = inverse.get(ground)
+        if values is None:
+            c = _curves.get(ground, mode, frequencies, digest)
+            values = inverse[ground] = row(c, frequencies)
+        slowness[i] = values
     missing = np.isnan(slowness)
     slowness[missing] = 0.0
     steps = (slowness[1:] + slowness[:-1]) / 2 * step_m

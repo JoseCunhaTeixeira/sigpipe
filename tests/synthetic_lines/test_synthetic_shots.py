@@ -9,7 +9,7 @@ import pytest
 import sigpipe_core
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
-from sigpipe.synthetic import modes, shots
+from sigpipe.synthetic import lines, modes, shots
 from sigpipe.synthetic.grounds import Ground, Lateral, LineGround, draw_variation
 from sigpipe.synthetic.modes import GRID, phase_velocities
 from sigpipe.synthetic.shots import (
@@ -30,6 +30,14 @@ SOIL = Ground(
     rho=(1700.0, 1800.0, 2000.0),
 )
 LINE = LineGround(Lateral.NONE, SOIL, SOIL, 0.0, 0.0)
+# A stiff crust over a soft layer: M0 falls steeply where the soft layer's modes meet it, its
+# group velocity down to 24 m/s.
+CRUST_OVER_SOFT = Ground(
+    thickness=(1.8, 7.0, 1000.0),
+    vs=(370.0, 143.0, 890.0),
+    vp=(740.0, 286.0, 1780.0),
+    rho=(1900.0, 1700.0, 2000.0),
+)
 # A 10 m top layer: its P head wave begins 5.96 m from the source, its S head wave 5.16 m.
 TEN_METRES = Ground(
     thickness=(10.0, 10.0), vs=(150.0, 600.0), vp=(400.0, 1400.0), rho=(1700.0, 2000.0)
@@ -108,7 +116,7 @@ def ridge(q: float) -> tuple[np.ndarray, np.ndarray]:
 
 def test_the_image_ridge_follows_the_true_m0() -> None:
     fs, picked = ridge(30.0)
-    true = attenuated_velocities(phase_velocities(SOIL, 0, fs), fs, 30.0)
+    true = shots.attenuated_phase_velocities(SOIL, 0, fs, 30.0)
     assert np.median(np.abs(picked / true - 1)) < 0.02
 
 
@@ -139,18 +147,21 @@ def test_a_window_beyond_a_fault_images_its_truth_from_a_shot_on_either_side() -
             nv=8501,
         )
         f = fs.astype(np.float64)
-        true = attenuated_velocities(1 / modes.path_slowness(fault, 14.0, 30.0, 0, f), f, 30.0)
+        shifted = shots.shifted_frequencies(f, 30.0)
+        true = attenuated_velocities(
+            1 / modes.path_slowness(fault, 14.0, 30.0, 0, shifted), f, 30.0
+        )
         picked = vs[image.argmax(axis=1)]
         assert np.median(np.abs(picked / true - 1)) < 0.001, source_x  # 0.005 to 0.014 % measured
 
 
 def test_the_records_carry_the_attenuation_s_dispersion() -> None:
-    # At Q 10 the attenuated M0 is 4 % faster than the elastic one at 35 Hz: the image follows
+    # At Q 10 the attenuated M0 is 7 % faster than the elastic one at 35 Hz: the image follows
     # the attenuated one, not the elastic.
     fs, picked = ridge(10.0)
-    elastic = phase_velocities(SOIL, 0, fs)
-    assert np.median(np.abs(picked / attenuated_velocities(elastic, fs, 10.0) - 1)) < 0.005
-    assert np.median(np.abs(picked / elastic - 1)) > 0.03
+    attenuated = shots.attenuated_phase_velocities(SOIL, 0, fs, 10.0)
+    assert np.median(np.abs(picked / attenuated - 1)) < 0.005
+    assert np.median(np.abs(picked / phase_velocities(SOIL, 0, fs) - 1)) > 0.03
 
 
 def test_q_30_takes_the_30_hz_waves_46_m_further_down_to_0_6() -> None:
@@ -187,6 +198,139 @@ def test_attenuated_velocities_are_kjartansson_s_constant_q() -> None:
     for q, frequencies in ((0.0, fs), (30.0, np.array([0.0, 10.0]))):
         with pytest.raises(ValueError, match=r"q|frequencies"):
             attenuated_velocities(np.ones(frequencies.size), frequencies, q)
+
+
+def gamma_of(q: float) -> float:
+    """Kjartansson's gamma: the phase velocity goes as the frequency to this power."""
+    return float(np.arctan(1 / q) / np.pi)
+
+
+def amplitude_at(xt: np.ndarray, f: float) -> np.ndarray:
+    """Each trace's spectral amplitude at the frequency f (Hz), its nearest bin."""
+    at = np.argmin(np.abs(np.fft.rfftfreq(xt.shape[1], 1 / SAMPLING_HZ) - f))
+    return np.abs(np.fft.rfft(xt, axis=1))[:, at]
+
+
+def test_a_half_spaces_wavenumber_is_kjartanssons() -> None:
+    # Where the group velocity is the phase velocity, the wavenumber is Kjartansson's:
+    # k = 2π·f·S·(f/10)^-gamma·(1 - i·tan(π·gamma/2)).
+    fs = np.array([1.0, 5.0, 10.0, 35.0, 120.0])
+    slowness = np.full(fs.size, 1 / 279.75)
+    for q in (10.0, 30.0, 100.0):
+        gamma = gamma_of(q)
+        expected = (
+            2 * np.pi * fs * slowness * (fs / 10.0) ** -gamma * (1 - 1j * np.tan(np.pi * gamma / 2))
+        )
+        np.testing.assert_allclose(shots.wavenumbers(slowness, slowness, fs, q), expected)
+
+
+def test_the_wavenumber_reads_the_curves_at_the_shifted_frequency() -> None:
+    # One Q in every layer gives every velocity Kjartansson's factor: the mode at f is the elastic
+    # one at f_s = f·(f/10)^-gamma, its velocity times the factor; its damping goes by the elastic
+    # group velocity there. On SOIL, dispersive, that is not the elastic M0 at f attenuated.
+    q, fs = 10.0, np.linspace(5.0, 60.0, 111)
+    gamma = gamma_of(q)
+    shifted = shots.shifted_frequencies(fs, q)
+    np.testing.assert_allclose(shifted, fs * (fs / Q_REFERENCE_HZ) ** -gamma)
+    c, u = phase_velocities(SOIL, 0, shifted), modes.group_velocities(SOIL, 0, shifted)
+    k = shots.wavenumbers(1 / c, 1 / u, fs, q)
+    np.testing.assert_allclose(np.real(k), 2 * np.pi * shifted / c)
+    np.testing.assert_allclose(np.imag(k), -2 * np.pi * shifted * np.tan(np.pi * gamma / 2) / u)
+    attenuated = shots.attenuated_phase_velocities(SOIL, 0, fs, q)
+    np.testing.assert_allclose(2 * np.pi * fs / np.real(k), attenuated)
+    np.testing.assert_allclose(attenuated, (fs / Q_REFERENCE_HZ) ** gamma * c)
+    at_f = attenuated_velocities(phase_velocities(SOIL, 0, fs), fs, q)
+    assert np.abs(attenuated / at_f - 1).max() > 0.01
+
+
+def test_a_mode_decays_by_its_group_velocity() -> None:
+    # M0 at 20 Hz on SOIL's layers thinned to 3/4 (SOIL's 15 Hz there) travels its energy at U,
+    # 0.65 of c: the trace at 60 m holds exp(-2π·f_s·tan(π·gamma/2)·30 / U(f_s)) of the one at
+    # 30 m besides its spreading, about exp(-ω·r/(2Q·U)); damped by c, a quarter more. (SOIL's own
+    # 20 Hz is its Airy phase, U's least, where the far trace holds so little that what the record
+    # leaves before the shot weighs 30 % on it.)
+    thin = dataclasses.replace(SOIL, thickness=tuple(0.75 * h for h in SOIL.thickness))
+    line = LineGround(Lateral.NONE, thin, thin, 0.0, 0.0)
+    q, f = 10.0, 20.0
+    xt, _ = shot(content(M0_ONLY, q=q), source_x=0.0, line=line, receiver_x=np.array([30.0, 60.0]))
+    f_s = float(shots.shifted_frequencies(np.array([f]), q)[0])
+    around = np.linspace(f_s - 0.5, f_s + 0.5, 11)
+    u = float(modes.group_velocities(thin, 0, around)[5])
+    assert u < 0.7 * float(phase_velocities(thin, 0, around)[5])
+    damping = np.exp(-2 * np.pi * f_s * np.tan(np.pi * gamma_of(q) / 2) * 30.0 / u)
+    near, far = amplitude_at(xt, f)
+    assert far / near == pytest.approx(np.sqrt(30.0 / 60.0) * damping, rel=0.03)
+
+
+def test_the_attenuations_strength_on_a_half_space() -> None:
+    # On a half-space at Q 30 and 30 Hz, the trace at 50 m holds sqrt(20/50)·exp(-2π·f_s·
+    # tan(π·gamma/2)·30 / c) of the one at 20 m, c the elastic phase velocity: Kjartansson's
+    # strength itself, not only its ratio to a record with Q off.
+    half_space = Ground(
+        thickness=(10.0, 10.0), vs=(300.0, 300.0), vp=(600.0, 600.0), rho=(1800.0, 1800.0)
+    )
+    line = LineGround(Lateral.NONE, half_space, half_space, 0.0, 0.0)
+    q, f = 30.0, 30.0
+    xt, _ = shot(content(M0_ONLY, q=q), source_x=0.0, line=line, receiver_x=np.array([20.0, 50.0]))
+    f_s = shots.shifted_frequencies(np.array([f]), q)
+    c = float(phase_velocities(half_space, 0, f_s)[0])
+    damping = np.exp(-2 * np.pi * float(f_s[0]) * np.tan(np.pi * gamma_of(q) / 2) * 30.0 / c)
+    near, far = amplitude_at(xt, f)
+    assert far / near == pytest.approx(np.sqrt(20.0 / 50.0) * damping, rel=0.02)
+
+
+def test_the_truth_is_what_the_image_holds_at_q10() -> None:
+    # A shot line at Q 10 on SOIL: the image's ridge is the truth, the elastic M0 at the shifted
+    # frequency times Kjartansson's factor, where the elastic M0 at f times it is more than 1 %
+    # off somewhere in the band (by about (c/U - 1)·gamma·ln(f/10)).
+    truth = lines.Truth(LINE, 10.0, 1.0, {}, {}, frozenset())
+    fs, picked = ridge(10.0)
+    true = truth.m0_under(float(RECEIVERS[0]), float(RECEIVERS[-1]), fs)
+    np.testing.assert_allclose(true, shots.attenuated_phase_velocities(SOIL, 0, fs, 10.0))
+    assert np.median(np.abs(picked / true - 1)) < 0.005
+    at_f = attenuated_velocities(phase_velocities(SOIL, 0, fs), fs, 10.0)
+    apart = np.abs(true / at_f - 1) > 0.01
+    assert apart.any()
+    assert np.median(np.abs(picked / true - 1)[apart]) < np.median(np.abs(picked / at_f - 1)[apart])
+
+
+def test_little_comes_before_the_arrival_at_q10() -> None:
+    # On SOIL at Q 10, the trace 4 m from the shot: before the fastest attenuated group velocity
+    # of its band brings it (2 samples' rise aside), under 2 % of its energy, as with Q off. What
+    # comes that early is the mode's own low frequencies, fast but long: a damping without its
+    # phase smears each frequency about its own, later arrival (22 % of the peak before it on a
+    # half-space's far trace at Q 30, R19), which the half-space's test above catches.
+    q = 10.0
+    xt, _ = shot(content(M0_ONLY, q=q), source_x=0.0, receiver_x=np.array([4.0, 8.0]))
+    fs = np.arange(1.0, 120.0, 0.05)
+    c = shots.attenuated_phase_velocities(SOIL, 0, fs, q)
+    group = c / (1 - fs / c * np.gradient(c, fs))
+    trace = xt[0]
+    early = trace[times(trace.size) < 4.0 / float(np.nanmax(group)) - 2 / SAMPLING_HZ]
+    assert (early**2).sum() / (trace**2).sum() < 0.02
+
+
+def test_where_the_group_velocity_is_not_defined_the_phase_velocity_damps() -> None:
+    # A higher mode's first frequency has no group velocity (its neighbour below is missing): its
+    # phase velocity damps it there. SOIL's M1 begins inside the band, and a stiff crust's M0
+    # falls steeply (its U down to 24 m/s): the records hold no NaN or inf.
+    fs = np.linspace(10.0, 30.0, 401)
+    x = np.array([0.0])
+    phase = modes.slowness_along(LINE, (0.0, 0.0), 1, fs).mean(x, x)[0]
+    group = modes.group_slowness_along(LINE, (0.0, 0.0), 1, fs).mean(x, x)[0]
+    c, u = phase_velocities(SOIL, 1, fs), modes.group_velocities(SOIL, 1, fs)
+    undefined = np.isfinite(c) & ~(np.isfinite(u) & (u > 0))
+    assert undefined.sum() == 1
+    np.testing.assert_array_equal(group[undefined], phase[undefined])
+    np.testing.assert_allclose(
+        group[np.isfinite(c) & ~undefined], 1 / u[np.isfinite(c) & ~undefined]
+    )
+    np.testing.assert_array_equal(np.isnan(group), np.isnan(c))
+    crust = LineGround(Lateral.NONE, CRUST_OVER_SOFT, CRUST_OVER_SOFT, 0.0, 0.0)
+    for line in (LINE, crust):
+        xt, truth = shot(content(THREE_MODES, q=10.0), line=line)
+        assert np.isfinite(xt).all() and np.abs(xt).max() > 0
+        assert np.isfinite(truth.surface_window).all()
 
 
 def test_surface_waves_carry_nothing_before_their_arrival_but_the_cut_s() -> None:

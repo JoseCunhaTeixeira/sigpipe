@@ -24,7 +24,7 @@ from sigpipe.synthetic.grounds import WATER_VP, Family, Ground, Lateral
 from sigpipe.synthetic.lines import LineSpec, SyntheticLine, Truth, make_line, write_profile
 from sigpipe.synthetic.modes import GRID, phase_velocities
 from sigpipe.synthetic.passive import NoiseField
-from sigpipe.synthetic.shots import ShotContent, ShotTruth, Wavelet, attenuated_velocities
+from sigpipe.synthetic.shots import ShotContent, ShotTruth, Wavelet, attenuated_phase_velocities
 
 RECEIVERS = 24
 SPACING_M = 2.0
@@ -386,7 +386,7 @@ def test_m0_under_a_window_on_one_ground_is_that_ground_s_attenuated_m0() -> Non
     fs = np.arange(2.0, 100.0, 0.5)
     ground = truth.vs_at(1.0)
     elastic = phase_velocities(ground, 0, fs)
-    expected = attenuated_velocities(elastic, fs, Q)
+    expected = attenuated_phase_velocities(ground, 0, fs, Q)
     np.testing.assert_allclose(truth.m0_under(0.0, 2.0, fs), expected, rtol=1e-12)
     np.testing.assert_allclose(truth.m0_under(2.0, 0.0, fs), expected, rtol=1e-12)  # either way
     assert not np.allclose(expected, elastic, rtol=1e-3)  # not the elastic one

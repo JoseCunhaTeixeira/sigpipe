@@ -12,12 +12,14 @@ import pytest
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.synthetic import passive
 from sigpipe.synthetic.grounds import Ground, Lateral, LineGround, draw_variation
-from sigpipe.synthetic.modes import GRID, path_slowness, phase_velocities
+from sigpipe.synthetic.modes import GRID, group_velocities, path_slowness, phase_velocities
 from sigpipe.synthetic.passive import NoiseField, synthesize_passive, synthesize_vehicle
 from sigpipe.synthetic.shots import (
+    attenuated_phase_velocities,
     attenuated_velocities,
     green,
     mode_weights,
+    shifted_frequencies,
     wavenumbers,
 )
 
@@ -97,7 +99,7 @@ def ridge(
 
 def off_m0(ground: Ground, fs: np.ndarray, picked: np.ndarray, q: float = Q) -> float:
     """The median relative distance of `picked` from the ground's true (attenuated) M0."""
-    true = attenuated_velocities(phase_velocities(ground, 0, fs), fs, q)
+    true = attenuated_phase_velocities(ground, 0, fs, q)
     return float(np.median(np.abs(picked / true - 1)))
 
 
@@ -247,7 +249,7 @@ def test_a_path_s_slowness_is_path_slowness_s_integral_of_1_over_c() -> None:
     fs = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
     for line in (fault, gradual):
         alongs = passive._alongs(line, RECEIVERS, fs)  # pyright: ignore[reportPrivateUsage]
-        for mode, along in enumerate(alongs):
+        for mode, (along, _) in enumerate(alongs):
             for xa, xb in PATHS:
                 expected = path_slowness(line, xa, xb, mode, fs)
                 got = along.mean(np.array([xa]), np.array([xb]))[0]
@@ -288,7 +290,7 @@ def test_a_path_s_slowness_is_path_slowness_s_integral_at_the_step_of_the_lattic
     step = 0.75
     for line in (fault, gradual):
         alongs = passive._alongs(line, RECEIVERS, fs, step)  # pyright: ignore[reportPrivateUsage]
-        for mode, along in enumerate(alongs):
+        for mode, (along, _) in enumerate(alongs):
             assert along.x0 / step == round(along.x0 / step) and along.x0 < 0.0  # on the lattice
             for xa, xb in PATHS:
                 expected = path_slowness(line, xa, xb, mode, fs, step)
@@ -383,12 +385,14 @@ def test_a_path_through_a_ground_lacking_a_mode_lacks_it() -> None:
     # SOIL has no M1 below 12.5 Hz, DEEP_SOIL has from 9 Hz: a path crossing SOIL lacks it there.
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 30.0, 30.0)
     fs = GRID[(GRID >= 10.0) & (GRID <= 20.0)]
-    along = passive._alongs(fault, RECEIVERS, fs)[1]  # pyright: ignore[reportPrivateUsage]
+    along, group = passive._alongs(fault, RECEIVERS, fs)[1]  # pyright: ignore[reportPrivateUsage]
     both = along.mean(np.array([10.0, 10.0]), np.array([25.0, 40.0]))
     np.testing.assert_array_equal(
         np.isnan(both[1]), np.isnan(path_slowness(fault, 10.0, 40.0, 1, fs))
     )
     assert np.isfinite(both[0]).all() and np.isnan(both[1]).any()
+    groups = group.mean(np.array([10.0, 10.0]), np.array([25.0, 40.0]))
+    np.testing.assert_array_equal(np.isnan(groups), np.isnan(both))  # its group slowness too
 
 
 @pytest.mark.parametrize(
@@ -487,7 +491,8 @@ def test_a_line_without_m0_is_refused_before_any_draw(monkeypatch: pytest.Monkey
 
 def test_the_far_field_is_the_green_s_function_a_wavelength_or_more_away() -> None:
     fs = np.array([5.0, 20.0, 40.0])
-    k = wavenumbers(np.full(fs.size, 1 / 200.0), fs, Q)
+    slowness = np.full(fs.size, 1 / 200.0)
+    k = wavenumbers(slowness, slowness, fs, Q)
     for r in (20.0, 100.0, 400.0):
         exact, far = green(k, r), green(k, r, far_field=True)
         assert np.all(np.abs(far / exact - 1) < 1 / (4 * np.abs(k) * r))  # its error is ~1/(8kr)
@@ -593,10 +598,18 @@ def test_the_vehicle_s_motion_shifts_its_frequencies_by_doppler() -> None:
     # at the frequency heard (M1, weaker, aside); not the 200 m/s of a vehicle of one speed.
     f, heard = tone_heard_hz(uniform(DEEP_SOIL), 20.0, Q, 10.0)
     candidates = np.linspace(f, 1.2 * f, 2001)
-    c = attenuated_velocities(phase_velocities(DEEP_SOIL, 0, candidates), candidates, Q)
+    c = attenuated_phase_velocities(DEEP_SOIL, 0, candidates, Q)
     expected = candidates[np.argmin(np.abs(candidates * (1 - 20.0 / c) - f))]
     assert heard == pytest.approx(expected, abs=0.02)
     assert abs(heard - f / (1 - 20.0 / 200.0)) > 0.2
+
+
+def slownesses_at(ground: Ground, mode: int, fs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The phase and group slowness (s/m) of `ground`'s mode at the frequencies fs (Hz): 1/c and
+    1/U, 1/c where U is not defined; NaN where the mode is missing."""
+    c, u = phase_velocities(ground, mode, fs), group_velocities(ground, mode, fs)
+    defined = np.isfinite(u) & (u > 0)
+    return 1 / c, np.where(defined, 1 / np.where(defined, u, 1.0), 1 / c)
 
 
 def test_a_vehicle_s_record_is_the_sum_of_its_emissions_through_the_ground() -> None:
@@ -632,9 +645,9 @@ def test_a_vehicle_s_record_is_the_sum_of_its_emissions_through_the_ground() -> 
         r = np.maximum(d, 1.0)[:, None]
         received = np.zeros(f_long.size, dtype=np.complex128)
         for mode, strength in ((0, 1.0), (1, passive.M1_STRENGTH)):
-            slowness = 1 / phase_velocities(SOIL, mode, f)
+            slowness, group = slownesses_at(SOIL, mode, shifted_frequencies(f, Q))
             exists = np.isfinite(slowness)
-            k = wavenumbers(slowness[exists], f[exists], Q)
+            k = wavenumbers(slowness[exists], group[exists], f[exists], Q)
             delays = np.exp(-2j * np.pi * f[exists][None, :] * (tau[:, None] - track.t0))
             waves = green(k[None, :], r) * np.exp(1j * k.real[None, :] * (r - d[:, None]))
             summed = (noise[:, None] * delays * waves).sum(axis=0)

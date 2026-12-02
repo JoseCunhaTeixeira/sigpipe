@@ -11,13 +11,19 @@ The physics' choices:
   half-derivative that makes its far field e^(-ikr)/√r: the wavelet times the mode's excitation,
   spread as 1/√r and damped. The Hankel function alone, or a real √k, would put a time-reversed
   tail before each arrival.
-- Its wavenumber is Kjartansson's, of constant Q:
-  k = ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)), gamma = arctan(1/Q) / π,
-  S the path's elastic slowness. It damps as exp(-ω·S·r/(2Q)) does, and is causal, where a
-  damping without phase would smear each arrival before its time (22 % of the peak on a
-  half-space's 49 m trace at Q 30). The price is its dispersion: a mode travels at its elastic
-  phase velocity at Q_REFERENCE_HZ, faster above it and slower below (2.5 % faster at 100 Hz for
-  Q 30), so the truth of its velocity is attenuated_velocities.
+- Its wavenumber is that of one constant Q in every layer, which gives every velocity of the
+  ground Kjartansson's factor (f / Q_REFERENCE_HZ)^gamma, gamma = arctan(1/Q) / π: the mode at f
+  is the elastic one at the shifted frequency f_s = f·(f / Q_REFERENCE_HZ)^-gamma
+  (shifted_frequencies), k = 2π·f_s·S - i·2π·f_s·tan(π·gamma / 2)·S_U, S and S_U the path's
+  elastic phase and group slowness at f_s (exact in its real part, first order in 1/Q). It damps
+  by the group velocity, about exp(-ω·r/(2Q·U)), and its dispersion goes with its damping, so it
+  is causal, where a damping without its phase would smear each arrival before its time (22 % of
+  the peak on a half-space's 49 m trace at Q 30). Where U is not defined (a mode's first
+  frequency), 1/c stands for 1/U. The price is the dispersion: a mode travels at its elastic
+  phase velocity at Q_REFERENCE_HZ, faster above it and slower below, by about
+  gamma·(c/U)·ln(f / Q_REFERENCE_HZ) (2.5 % faster at 100 Hz for Q 30 on a half-space, c/U times
+  that where the mode is dispersive), so the truth of its velocity is
+  attenuated_phase_velocities.
 - A mode fades in from the frequency below which it is missing, and out to the one above which
   it is, as the wavelet's edges fade (over a fifth of that frequency): a higher mode leaks into
   the half-space at its cut-off, and one stopping short would ring through the record.
@@ -33,11 +39,11 @@ The physics' choices:
   shot).
 - A path's slowness is the integral of 1/c along it over its length, 1/c the ground's at each
   point of the line's lattice (the multiples of `step_m`) and linear between them
-  (modes.path_slowness): travel times add up along the line, so a window's receivers are all
+  (modes.path_slowness), and its group slowness that of 1/U (modes.group_slowness_along): travel times add up along the line, so a window's receivers are all
   delayed alike by a change the shot's paths cross before them, and the window images the truth
   under it. A shot reads its paths from one integral along the line (modes.SlownessAlong), over
   its receivers and the ground's change, beyond which the ground does not change: on a line
-  whose ground changes at every point (a gradual one), it takes each mode's curve of the ground
+  whose ground changes at every point (a varying one), it takes each mode's curve of the ground
   at each lattice point there, wherever the shot stands, and the shots of a line share them.
 - The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack: the surface
   waves start a little before their arrival (the attenuated group velocity at GRID's top). On a
@@ -46,9 +52,10 @@ The physics' choices:
   to 66.6 Hz, the library's); 4.8 % and 0.8 % for fmax 80 Hz; 16 % and 5 % (1.5e-2 of the energy
   at 4 m) for 120 Hz. On a layered ground the modes' dispersion spreads their start too: a band's
   low frequencies, fast but long, reach a trace before the time its fastest group velocity
-  gives (8 to 20 % of the peak, 0.4 to 1 % of the energy, on a soil 6 m thick over bedrock, from
-  3 to 49 m). What falls before the shot is cut, as a record starting at the shot cuts it, so a
-  late shot is the same record, later.
+  gives (on a soil 6 m thick over bedrock, from 3 to 49 m: 7 to 14 % of the peak and 0.2 to
+  1.1 % of the energy with Q off, 8 to 30 % and 0.4 to 2.3 % at Q 30, as the damping by the
+  group velocity lowers the peak more than them). What falls before the shot is cut, as a
+  record starting at the shot cuts it, so a late shot is the same record, later.
 - A body wave or the air wave at a receiver is the wavelet times its strength, times the M0
   part's peak over the gather (over all of it, however long the record), times r_near / r (r
   floored at half a spacing, r_near the nearest receiver's): its strength is its amplitude on
@@ -69,13 +76,19 @@ import numpy as np
 from scipy.special import hankel2
 
 from sigpipe.synthetic.grounds import Ground, LineGround
-from sigpipe.synthetic.modes import GRID, change_span, slowness_along
+from sigpipe.synthetic.modes import (
+    GRID,
+    change_span,
+    group_slowness_along,
+    phase_velocities,
+    slowness_along,
+)
 
 # The air wave's velocity (m/s), and the frequency (Hz) it is high-passed above.
 AIR_VELOCITY = 343.0
 AIR_HIGH_PASS = 30.0
 # The frequency (Hz) at which a mode travels at its elastic phase velocity under constant Q:
-# faster above it, slower below (see attenuated_velocities).
+# faster above it, slower below (see attenuated_phase_velocities).
 Q_REFERENCE_HZ = 10.0
 # A band's Gaussian edges are a fifth of their edge's frequency wide (their sigma), and four of
 # them out (exp(-8)) it holds nothing more.
@@ -121,8 +134,9 @@ class Wavelet:
 
     @property
     def top_hz(self) -> float:
-        """The frequency (Hz) past which the wavelet holds nothing: its top edge four sigmas past
-        fmax (exp(-8))."""
+        """The frequency (Hz) of the wavelet's top edge four sigmas past fmax (exp(-8) of its
+        Gaussian): the cut that makes it causal widens that edge, and it still holds 6.8 % of its
+        in-band level there."""
         return (1 + _REACH * _EDGE) * self.fmax
 
 
@@ -280,27 +294,51 @@ def synthesize_shot(
     return surface + body, truth
 
 
+def shifted_frequencies(fs: np.ndarray, q: float) -> np.ndarray:
+    """The frequencies (Hz) at which a mode of quality factor `q` takes its elastic curves, for
+    the frequencies `fs` (Hz, positive): f·(f / Q_REFERENCE_HZ)^-gamma, gamma = arctan(1/q) / π.
+    One Q in every layer gives every velocity of the ground the factor (f / Q_REFERENCE_HZ)^gamma,
+    and a ground whose velocities are all s times another's has at f the modes the other has at
+    f / s, s times as fast: the mode at f is the elastic one at the shifted frequency. Increasing
+    where fs is."""
+    frequencies = _positive(fs, q)
+    return frequencies * (frequencies / Q_REFERENCE_HZ) ** -_gamma(q)
+
+
 def attenuated_velocities(elastic: np.ndarray, fs: np.ndarray, q: float) -> np.ndarray:
-    """The phase velocities (m/s) at which a mode travels in a shot of quality factor `q`, from
-    its elastic ones `elastic` at the frequencies `fs` (Hz, positive): Kjartansson's constant Q,
-    elastic times (fs / Q_REFERENCE_HZ)^gamma with gamma = arctan(1/q) / π. The shots' modes
-    travel at them, so the truth of their M0 is these; NaN stays NaN."""
-    if not q > 0:
-        raise ValueError(f"q must be > 0, got {q}")
-    frequencies = np.asarray(fs, dtype=np.float64)
-    if not (frequencies > 0).all():
-        raise ValueError(f"The frequencies must be positive, got {fs}")
+    """The phase velocities (m/s) at which a mode travels in a record of quality factor `q` at
+    the frequencies `fs` (Hz, positive), from its elastic ones `elastic` at
+    shifted_frequencies(fs, q): elastic times (fs / Q_REFERENCE_HZ)^gamma with gamma =
+    arctan(1/q) / π, the factor one constant Q gives every velocity (Kjartansson's). A ground's
+    are attenuated_phase_velocities; a path's, the truth's M0 (lines.Truth.m0_under), come from
+    its elastic slowness at the shifted frequencies. NaN stays NaN."""
+    frequencies = _positive(fs, q)
     return np.asarray(elastic, dtype=np.float64) * (frequencies / Q_REFERENCE_HZ) ** _gamma(q)
 
 
-def wavenumbers(slowness: np.ndarray, fs: np.ndarray, q: float) -> np.ndarray:
-    """A mode's wavenumbers (rad/m, complex) of quality factor `q` along paths of elastic
-    slowness `slowness` (s/m) at the frequencies `fs` (Hz, positive), broadcast together:
-    Kjartansson's k = ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)), gamma =
-    arctan(1/q) / π. Its real part is ω over attenuated_velocities; its imaginary part damps the
-    wave as exp(-ω·S·r/(2q)) does. NaN where the slowness is."""
-    loss = 1 - 1j * math.tan(math.pi * _gamma(q) / 2)  # the wavenumber's damping per radian
-    return 2 * np.pi * fs / attenuated_velocities(1 / slowness, fs, q) * loss
+def attenuated_phase_velocities(ground: Ground, mode: int, fs: np.ndarray, q: float) -> np.ndarray:
+    """The phase velocities (m/s) at which mode `mode` of `ground` travels in a record of
+    quality factor `q`, at the frequencies `fs` (Hz, positive and increasing): attenuated_velocities
+    of its elastic ones at shifted_frequencies(fs, q), the truth of the record's mode. NaN where
+    the mode is missing."""
+    elastic = phase_velocities(ground, mode, shifted_frequencies(fs, q))
+    return attenuated_velocities(elastic, fs, q)
+
+
+def wavenumbers(
+    slowness: np.ndarray, group_slowness: np.ndarray, fs: np.ndarray, q: float
+) -> np.ndarray:
+    """A mode's wavenumbers (rad/m, complex) of quality factor `q` at the frequencies `fs` (Hz,
+    positive) along paths of elastic slowness `slowness` and group slowness `group_slowness`
+    (s/m), both the paths' at shifted_frequencies(fs, q), broadcast together:
+    k = 2π·f_s·S - i·2π·f_s·tan(π·gamma / 2)·S_U, gamma = arctan(1/q) / π. Its real part is
+    exact, ω over the attenuated phase velocity; its imaginary part, first order in 1/q, damps
+    the wave by the group velocity, about exp(-ω·r/(2q·U)), and goes with the real part's
+    dispersion (it is causal). Where S_U = S (a half-space), it is Kjartansson's
+    ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)). NaN where either slowness is."""
+    omega = 2 * np.pi * shifted_frequencies(fs, q)
+    loss = math.tan(math.pi * _gamma(q) / 2)  # the damping per radian, of the group slowness
+    return omega * (np.asarray(slowness) - 1j * loss * np.asarray(group_slowness))
 
 
 def green(k: np.ndarray, r: np.ndarray | float, *, far_field: bool = False) -> np.ndarray:
@@ -337,6 +375,16 @@ def _gamma(q: float) -> float:
     """Kjartansson's gamma of the quality factor q: the phase velocity goes as the frequency to
     the power gamma."""
     return math.atan(1 / q) / math.pi
+
+
+def _positive(fs: np.ndarray, q: float) -> np.ndarray:
+    """The frequencies fs (Hz) as float64; ValueError unless they are positive and q > 0."""
+    if not q > 0:
+        raise ValueError(f"q must be > 0, got {q}")
+    frequencies = np.asarray(fs, dtype=np.float64)
+    if not (frequencies > 0).all():
+        raise ValueError(f"The frequencies must be positive, got {fs}")
+    return frequencies
 
 
 def _check(
@@ -444,12 +492,14 @@ def _mode(
 ) -> np.ndarray:
     """The spectra of one mode at the record's frequencies (receivers, frequencies; 0 where not
     `computed`): at each receiver, `spectrum` (at the frequencies f, the `computed` ones) times
-    the mode's causal 2-D Green's function at `distance` (m), its wavenumber Kjartansson's of
-    quality factor q along its path's slowness (on the lattice of `step_m`), and its fades where
-    it begins and ends. ValueError where M0 is missing along a path at a frequency of the record:
-    it is guaranteed on GRID only, and a gap would leave a hole in the record and its truth."""
-    along = slowness_along(line, change_span(line, receiver_x), mode, f, step_m)
-    slowness = along.mean(np.full(receiver_x.size, source_x), receiver_x)
+    the mode's causal 2-D Green's function at `distance` (m), its wavenumber that of quality
+    factor q along its path's slowness and group slowness at the shifted frequencies (on the
+    lattice of `step_m`), and its fades where it begins and ends. ValueError where M0 is missing
+    along a path at a frequency of the record: it is guaranteed on GRID only, and a gap would
+    leave a hole in the record and its truth."""
+    span, shifted = change_span(line, receiver_x), shifted_frequencies(f, q)
+    sources = np.full(receiver_x.size, source_x)
+    slowness = slowness_along(line, span, mode, shifted, step_m).mean(sources, receiver_x)
     exists = np.isfinite(slowness)
     if mode == 0 and not exists.all():
         missing = f[~exists.all(axis=0)]
@@ -458,8 +508,9 @@ def _mode(
             f"{missing.size - 1} other frequencies of the record): it is drawn to exist on "
             "modes.GRID only"
         )
+    group = group_slowness_along(line, span, mode, shifted, step_m).mean(sources, receiver_x)
     rows, columns = np.nonzero(exists)
-    wave = green(wavenumbers(slowness[exists], f[columns], q), distance[rows])
+    wave = green(wavenumbers(slowness[exists], group[exists], f[columns], q), distance[rows])
     full = np.zeros((receiver_x.size, int(computed[-1]) + 1), dtype=np.complex128)
     full[rows, computed[columns]] = spectrum[columns] * mode_weights(slowness, f)[exists] * wave
     return full

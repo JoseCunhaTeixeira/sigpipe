@@ -12,14 +12,16 @@ The physics' choices:
   from a source off the line to a receiver, x varies linearly with the path's length (the ground
   varies along x only), so its slowness is that of x between the two; a path lacks a mode where
   a point it reads does. A line whose shots and truth take their grounds at a step passes it here
-  too: the field, the vehicle, the shots and the truth read one integral of the same grounds. The
-  modes are computed at GRID's frequencies only, which every record shares (and the modes' cache
-  with them), and are interpolated between them, where the truth is computed at the frequencies
-  asked: where two modes nearly meet (an osculation, on grounds of strong contrasts), M0 changes
-  within GRID's half hertz faster than that, and the records' phases there are approximate.
-- M1 is M1_STRENGTH times as strong as M0 at every source. Q then favours it far away (faster,
-  it loses less per metre): a few hundred metres off, it can be as strong as M0 at high
-  frequencies.
+  too: the field, the vehicle, the shots and the truth read one integral of the same grounds. A
+  path's group slowness is read so too (modes.group_slowness_along), and both at the frequencies
+  Q shifts them to (shots.wavenumbers). The modes are computed at GRID's frequencies only, which
+  every record shares (and the modes' cache with them), and are interpolated between them, where
+  the truth is computed at the frequencies asked: where two modes nearly meet (an osculation, on
+  grounds of strong contrasts), M0 changes within GRID's half hertz faster than that, and the
+  records' phases there are approximate.
+- M1 is M1_STRENGTH times as strong as M0 at every source. Q then favours the mode of the faster
+  group velocity far away (it loses less per metre): a few hundred metres off, M1 can be as
+  strong as M0 where its group velocity is the higher.
 - The noise field: each of its sources lies at an azimuth drawn uniformly within
   azimuth_spread_deg around azimuth_deg (the direction it lies in from the line's middle, in
   degrees counterclockwise from the line's direction: 0 beyond the line's end, 180 beyond its
@@ -74,11 +76,12 @@ from sigpipe.synthetic.modes import (
     GRID,
     SlownessAlong,
     change_span,
+    group_slowness_along,
     lattice,
     phase_velocities,
     slowness_along,
 )
-from sigpipe.synthetic.shots import green, mode_weights, wavenumbers
+from sigpipe.synthetic.shots import green, mode_weights, shifted_frequencies, wavenumbers
 
 # M1's amplitude relative to M0's, at every source and every frequency both have.
 M1_STRENGTH = 0.25
@@ -163,7 +166,7 @@ def synthesize_passive(
             f"The band {low:g} to {high:g} Hz holds no frequency of a record of {duration_s} s"
         )
     fb = f[bins]
-    grid = _grid_over(float(fb[0]), float(fb[-1]))
+    grid, shift = _shifted_onto_grid(fb, q)
     _check_m0(_grounds(line, receiver_x, step_m), grid)
 
     azimuth = np.radians(
@@ -175,8 +178,6 @@ def synthesize_passive(
     x, y = middle + distance * np.cos(azimuth), distance * np.sin(azimuth)
 
     alongs = _alongs(line, receiver_x, grid, step_m)
-    below = np.clip(np.searchsorted(grid, fb, side="right") - 1, 0, grid.size - 2)
-    fraction = (fb - grid[below]) / (grid[below + 1] - grid[below])
     centre = math.sqrt(low * high)
     spectra = np.zeros((receiver_x.size, f.size), dtype=np.complex128)
     for source in range(field.sources):
@@ -186,10 +187,10 @@ def synthesize_passive(
         r = np.maximum(np.hypot(receiver_x - x[source], y[source]), spacing / 2)[:, None]
         start = np.full(receiver_x.size, x[source])
         waves = np.zeros((receiver_x.size, fb.size), dtype=np.complex128)
-        for strength, along in zip((1.0, M1_STRENGTH), alongs, strict=True):
-            on_grid = along.mean(start, receiver_x)
-            slowness = on_grid[:, below] * (1 - fraction) + on_grid[:, below + 1] * fraction
-            waves += strength * _waves(slowness, fb, q, r, far_field=True)
+        for strength, (phase, group) in zip((1.0, M1_STRENGTH), alongs, strict=True):
+            slowness = _between(phase.mean(start, receiver_x), *shift)
+            group_slowness = _between(group.mean(start, receiver_x), *shift)
+            waves += strength * _waves(slowness, group_slowness, fb, q, r, far_field=True)
         spectra[:, bins] += emitted * waves
     xt = np.fft.irfft(spectra, n, axis=1)
     rms = math.sqrt(float(np.mean(xt**2)))
@@ -309,6 +310,25 @@ def _nearest_on_grid(fs: np.ndarray) -> np.ndarray:
     return np.rint((fs - GRID[0]) / _STEP).astype(np.int64)
 
 
+def _shifted_onto_grid(
+    fs: np.ndarray, q: float
+) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray]]:
+    """The GRID frequencies (Hz) the modes are computed at for waves of quality factor q at the
+    frequencies fs (Hz, increasing, within GRID's range): those over shots.shifted_frequencies(fs,
+    q), where the waves read their curves; and where each shifted frequency lies on them (the
+    index of the one below it, and its share of the way to the next: `_between`)."""
+    shifted = shifted_frequencies(fs, q)
+    grid = _grid_over(float(shifted[0]), float(shifted[-1]))
+    below = np.clip(np.searchsorted(grid, shifted, side="right") - 1, 0, grid.size - 2)
+    return grid, (below, (shifted - grid[below]) / (grid[below + 1] - grid[below]))
+
+
+def _between(values: np.ndarray, below: np.ndarray, fraction: np.ndarray) -> np.ndarray:
+    """values (any, then GRID frequencies) read linearly between the frequencies `below` and the
+    next, `fraction` of the way (`_shifted_onto_grid`): NaN where either is."""
+    return values[..., below] * (1 - fraction) + values[..., below + 1] * fraction
+
+
 def _grounds(line: LineGround, receiver_x: np.ndarray, step_m: float = 1.0) -> list[Ground]:
     """Every ground a path along `line` can cross: the ground at every point of the lattice of
     `step_m` over the span its receivers and its change cover, one past it each way (its two
@@ -320,12 +340,21 @@ def _grounds(line: LineGround, receiver_x: np.ndarray, step_m: float = 1.0) -> l
 
 def _alongs(
     line: LineGround, receiver_x: np.ndarray, fs: np.ndarray, step_m: float = 1.0
-) -> tuple[SlownessAlong, SlownessAlong]:
-    """M0's and M1's slowness along `line` at the frequencies fs (Hz), on its lattice of `step_m`
-    over the span its receivers and its change cover: every path of the field or of a vehicle,
-    however far its source, reads them."""
+) -> tuple[tuple[SlownessAlong, SlownessAlong], tuple[SlownessAlong, SlownessAlong]]:
+    """M0's and M1's phase and group slowness along `line` at the frequencies fs (Hz), on its
+    lattice of `step_m` over the span its receivers and its change cover: every path of the
+    field or of a vehicle, however far its source, reads them."""
     span = change_span(line, receiver_x)
-    return slowness_along(line, span, 0, fs, step_m), slowness_along(line, span, 1, fs, step_m)
+    return (
+        (
+            slowness_along(line, span, 0, fs, step_m),
+            group_slowness_along(line, span, 0, fs, step_m),
+        ),
+        (
+            slowness_along(line, span, 1, fs, step_m),
+            group_slowness_along(line, span, 1, fs, step_m),
+        ),
+    )
 
 
 def _check_m0(grounds: list[Ground], fs: np.ndarray) -> None:
@@ -341,15 +370,22 @@ def _check_m0(grounds: list[Ground], fs: np.ndarray) -> None:
 
 
 def _waves(
-    slowness: np.ndarray, fs: np.ndarray, q: float, r: np.ndarray, *, far_field: bool = False
+    slowness: np.ndarray,
+    group_slowness: np.ndarray,
+    fs: np.ndarray,
+    q: float,
+    r: np.ndarray,
+    *,
+    far_field: bool = False,
 ) -> np.ndarray:
     """A mode's waves (complex, the shape of `slowness`, whose last axis is the frequencies fs,
     Hz) at the distances r (m, broadcast against it): its weights times its Green's function of
-    quality factor q along the paths' slowness; 0 where it is missing."""
-    exists = np.isfinite(slowness)
+    quality factor q along the paths' slowness and group slowness (at the shifted frequencies);
+    0 where it is missing."""
+    exists = np.isfinite(slowness) & np.isfinite(group_slowness)
     frequencies = np.broadcast_to(fs, slowness.shape)[exists]
     distance = np.broadcast_to(r, slowness.shape)[exists]
-    k = wavenumbers(slowness[exists], frequencies, q)
+    k = wavenumbers(slowness[exists], group_slowness[exists], frequencies, q)
     wave = np.zeros(slowness.shape, dtype=np.complex128)
     wave[exists] = mode_weights(slowness, fs)[exists] * green(k, distance, far_field=far_field)
     return wave
@@ -361,9 +397,11 @@ class _Track:
     line and its receivers (their spacing), the record (its rate and samples), the vehicle's
     speed (m/s, signed), its heading's direction, the track's closest point to the line's middle
     and when it is there (s), q, the step (m) of the lattice the grounds are taken at; the GRID
-    frequencies its noise is sliced around and the ones the modes are read at (the slices and
-    their Doppler shifts), M0's and M1's slowness along the line at those (`alongs`), the
-    largest wavenumber of its waves (rad/m), the most the motion can
+    frequencies its noise is sliced around and the ones its waves are taken at (the slices and
+    their Doppler shifts), the GRID frequencies the modes are computed at for those and where the
+    frequencies Q shifts them to lie on them (`curves`, `shift`: _shifted_onto_grid), M0's and
+    M1's phase and group slowness along the line at `curves` (`alongs`), the largest wavenumber
+    of its waves (rad/m), the most the motion can
     compress their time (1 / (1 - |speed|·S), S their largest group slowness), and its emission:
     from t0 (s, before the record), n_emitted samples, its spectrum at the rfft bins `bins` (the
     band's), of frequencies `bin_hz` (Hz), each heard in the slice `bin_slice` (the slices' index
@@ -382,7 +420,9 @@ class _Track:
     step_m: float
     slices: np.ndarray
     grid: np.ndarray
-    alongs: tuple[SlownessAlong, SlownessAlong]
+    curves: np.ndarray
+    shift: tuple[np.ndarray, np.ndarray]
+    alongs: tuple[tuple[SlownessAlong, SlownessAlong], tuple[SlownessAlong, SlownessAlong]]
     kappa_max: float
     compression: float
     t0: float
@@ -466,6 +506,7 @@ def _track(
     bins = np.flatnonzero((f >= band[0]) & (f <= band[1]))
     if bins.size == 0:
         raise ValueError(f"The vehicle's band {band[0]:g} to {band[1]:g} Hz holds no frequency")
+    curves, shift = _shifted_onto_grid(grid, q)
     return _Track(
         line=line,
         receiver_x=receiver_x,
@@ -480,7 +521,9 @@ def _track(
         step_m=step_m,
         slices=slices,
         grid=grid,
-        alongs=_alongs(line, receiver_x, grid, step_m),
+        curves=curves,
+        shift=shift,
+        alongs=_alongs(line, receiver_x, curves, step_m),
         kappa_max=2 * math.pi * float(grid[-1]) * phase,
         compression=1 / (1 - abs(speed) * group),
         t0=-n_lead / sampling_hz,
@@ -494,15 +537,17 @@ def _track(
 
 def _slowest(grounds: list[Ground], fs: np.ndarray, q: float) -> tuple[float, float]:
     """The largest phase and group slowness (s/m, attenuated) of M0 and M1 over `grounds` at the
-    frequencies fs (Hz, GRID's)."""
+    frequencies fs (Hz, GRID's), their curves computed on GRID and read at the shifted
+    frequencies."""
     phase = group = 0.0
     omega = 2 * np.pi * fs
+    curves, shift = _shifted_onto_grid(fs, q)
     for ground in grounds:
         for mode in (0, 1):
-            slowness = 1 / phase_velocities(ground, mode, fs)
+            slowness = _between(1 / phase_velocities(ground, mode, curves), *shift)
             if not np.isfinite(slowness).any():
                 continue
-            kappa = np.real(wavenumbers(slowness, fs, q))
+            kappa = np.real(wavenumbers(slowness, slowness, fs, q))  # its real part takes no U
             phase = max(phase, float(np.nanmax(kappa / omega)))
             groups = _group_slowness(kappa, omega)
             if np.isfinite(groups).any():
@@ -585,10 +630,12 @@ def _vehicle_waves(track: _Track, emitted: np.ndarray) -> np.ndarray:
         d = np.hypot(dx, y)
         towards = dx * track.direction[0] + y * track.direction[1]
         rate = np.where(d > 0, track.speed * towards / np.where(d > 0, d, 1.0), 0.0)
-        for strength, along in zip((1.0, M1_STRENGTH), track.alongs, strict=True):
-            slowness = along.mean(x, np.full(tau.size, receiver))
+        at = np.full(tau.size, receiver)
+        for strength, (phase, group) in zip((1.0, M1_STRENGTH), track.alongs, strict=True):
+            slowness = _between(phase.mean(x, at), *track.shift)
             if np.isfinite(slowness).any():
-                heard = _heard(track, tau, envelopes, slowness, d, np.maximum(d, floor), rate, t)
+                slownesses = slowness, _between(group.mean(x, at), *track.shift)
+                heard = _heard(track, tau, envelopes, slownesses, d, np.maximum(d, floor), rate, t)
                 out[i] += strength * heard
     return out
 
@@ -597,7 +644,7 @@ def _heard(
     track: _Track,
     tau: np.ndarray,
     envelopes: np.ndarray,
-    slowness: np.ndarray,
+    slownesses: tuple[np.ndarray, np.ndarray],
     d: np.ndarray,
     r: np.ndarray,
     rate: np.ndarray,
@@ -605,13 +652,14 @@ def _heard(
 ) -> np.ndarray:
     """One mode of the vehicle at one receiver, at the record's times t (s): emitted at the
     times tau (s) at the distances d (m) changing at the rate `rate` (m/s), along paths of the
-    elastic slowness `slowness` (times, the track's grid), each slice's envelope `envelopes`
-    (times, slices) heard after its group delay at the frequency its Doppler shift makes it,
-    with the mode's Green's function there (its amplitude at the distances r, d floored) and the
-    compression of time."""
+    elastic phase and group slowness `slownesses` (times, the track's grid; each read at the
+    frequency Q shifts its frequency to), each slice's envelope `envelopes` (times, slices) heard
+    after its group delay at the frequency its Doppler shift makes it, with the mode's Green's
+    function there (its amplitude at the distances r, d floored) and the compression of time."""
+    slowness, group_slowness = slownesses
     omega = 2 * np.pi * track.grid
     weights = mode_weights(slowness, track.grid)
-    kappa = np.real(wavenumbers(slowness, track.grid, track.q))
+    kappa = np.real(wavenumbers(slowness, group_slowness, track.grid, track.q))
     group = _group_slowness(kappa, omega)
     emitted = 2 * np.pi * track.slices
     received = np.broadcast_to(emitted, (tau.size, emitted.size)).copy()
@@ -623,9 +671,11 @@ def _heard(
         _read(group, received, omega),
         _read(weights, received, omega),
     )
+    damping = _read(group_slowness, received, omega)  # the elastic group slowness, which damps
     ok = np.isfinite(there[0]) & np.isfinite(there[1]) & np.isfinite(received) & (there[2] > 0)
+    ok &= np.isfinite(damping)
     k = np.zeros(ok.shape, dtype=np.complex128)
-    k[ok] = wavenumbers(there[0][ok], received[ok] / (2 * np.pi), track.q)
+    k[ok] = wavenumbers(there[0][ok], damping[ok], received[ok] / (2 * np.pi), track.q)
     wave = np.zeros(ok.shape, dtype=np.complex128)
     wave[ok] = there[2][ok] * green(k[ok], np.broadcast_to(r[:, None], ok.shape)[ok])
     trace = np.zeros(t.size)
@@ -667,8 +717,10 @@ def _still_rms(track: _Track, emitted: np.ndarray) -> float:
     r = np.array([[max(math.hypot(receiver - x, y), track.spacing / 2)]])
     at = np.searchsorted(track.grid, track.slices)
     heard = np.zeros(track.slices.size, dtype=np.complex128)
-    for strength, along in zip((1.0, M1_STRENGTH), track.alongs, strict=True):
-        slowness = along.mean(np.array([x]), np.array([receiver]))
-        heard += strength * _waves(slowness, track.grid, track.q, r)[0, at]
+    for strength, (phase, group) in zip((1.0, M1_STRENGTH), track.alongs, strict=True):
+        start, end = np.array([x]), np.array([receiver])
+        slowness = _between(phase.mean(start, end), *track.shift)
+        group_slowness = _between(group.mean(start, end), *track.shift)
+        heard += strength * _waves(slowness, group_slowness, track.grid, track.q, r)[0, at]
     power = np.abs(emitted * heard[track.bin_slice]) ** 2
     return math.sqrt(2 * float(np.sum(power))) / track.n_emitted

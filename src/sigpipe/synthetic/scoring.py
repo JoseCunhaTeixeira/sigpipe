@@ -185,10 +185,11 @@ def vs_score(depths: np.ndarray, vs: np.ndarray, true_ground: Ground, informed_m
     depths where the model has no Vs (NaN) are left out; with none left, NaN.
 
     The truth is the elastic Vs of the ground. The attenuation's dispersion makes the records' M0
-    faster than the elastic one above shots.Q_REFERENCE_HZ (10 Hz) and slower below it (1 to 3 %
-    faster from 30 to 120 Hz at Q 30): an elastic inversion of these lines reads the layers the
-    high frequencies inform a little high and the deep ones informed below 10 Hz a little low,
-    which is for the inversion's step to allow for. ValueError on depths and a model that are not
+    faster than the elastic one above shots.Q_REFERENCE_HZ (10 Hz) and slower below it, by about
+    gamma·(c/U)·ln(f / 10 Hz) (shots.attenuated_phase_velocities; 2 to 3 % faster from 30 to
+    120 Hz at Q 30 on a soil over bedrock, more where M0 is steep): an elastic inversion of these
+    lines reads the layers the high frequencies inform a little high and the deep ones informed
+    below 10 Hz a little low, which is for the inversion's step to allow for. ValueError on depths and a model that are not
     one 1D shape, or depths that are not finite and >= 0."""
     z, v = np.asarray(depths, dtype=np.float64), np.asarray(vs, dtype=np.float64)
     if z.ndim != 1 or z.shape != v.shape:
