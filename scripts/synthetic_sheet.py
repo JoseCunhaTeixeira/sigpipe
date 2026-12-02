@@ -109,14 +109,14 @@ def draw_sheet(line: SyntheticLine, library_index: int, number: int, of: int) ->
     peak_ax = fig.add_subplot(peak_grid[1], sharex=image_ax)
 
     first_x, last_x = float(line.receiver_x[0]), float(line.receiver_x[-1])
+    record = next(iter(line.records))  # the first end shot's, or the passive line's only one
     if spec.field is None:  # shots: the gather of the first end shot
-        record = next(iter(line.records))
         xt = line.records[record]
         offsets = np.abs(line.receiver_x - line.sources[record])
         band = (spec.wavelet.fmin, spec.wavelet.fmax)
     else:  # one record of noise: the correlations with the first receiver
         band = spec.field.band
-        xt = virtual_shot(next(iter(line.records.values())), spec.sampling_hz, band, SEGMENT_S)
+        xt = virtual_shot(line.records[record], spec.sampling_hz, band, SEGMENT_S)
         offsets = line.receiver_x - first_x
     low, high = max(band[0], float(GRID[0])), min(band[1], float(GRID[-1]))
     frequencies = np.linspace(low, high, 200)
