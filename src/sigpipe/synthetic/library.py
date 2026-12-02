@@ -4,17 +4,21 @@ numpy Generator seeded 2026, spec after spec in a fixed order, and kept as a pla
 `library() == library()` and a spec can key a set or a cache.
 
 The set: 180 active lines, then 40 passive-active ones (the same shots, processed otherwise), then
-40 passive ones. The ground's family and lateral kind cycle through their 28 cases down the whole
-set, so every mode holds each of them. A spec's other values are drawn in the order below, in the
-plan's ranges and, where the plan gives none, in realistic ones within the modules' limits:
+40 passive ones. Each mode's lines take the families in turn, seven lines a lateral kind, the kinds
+in the cycle _KINDS (varying, fault, channel, unchanged, varying, fault, channel, varying): every
+mode holds the 28 (family, kind) cases in its first 28 lines, and 35 lines of the 260 (about one in
+eight) are unchanged. A spec's other values are drawn in the order below, in the plan's ranges and,
+where the plan gives none, in realistic ones within the modules' limits:
 
 - Geometry: receivers 24, 48, 72 or 96; spacing 0.5, 1, 1.5, 2, 3 or 5 m (the spacings lines.py's
   lattice is exact for); sampling 500, 1000 or 2000 Hz, a passive line's 500 or 1000 (its band ends
   by 60 Hz, and a 2 kHz record holds twice the samples for nothing); duration 1 to 4 s for shots,
   at least the time waves of 100 m/s take to cross the receivers' span where 4 s allows, and 60 to
   300 s, in tens, for a passive line.
-- Shots (not on a passive line): 0, 1, 3, 5 or 11 interior shots, evenly spread at receivers
-  (`shots_every`, besides the two end shots); a wavelet of fmin 2 to 10 Hz and fmax 40 to 66.6 Hz,
+- Shots (not on a passive line): interior shots every 1, 2, 3, 4, 6 or 8 receivers
+  (`shots_every`, besides the two end shots), between receivers on half the lines (half a
+  spacing off them, as P2's) and at them on the others; a wavelet of fmin 2 to 10 Hz and fmax 40
+  to 66.6 Hz,
   so that its top edge ends inside GRID (Wavelet.top_hz: the modes are known up to 120 Hz, and a
   wavelet reaching past it loses its top in the surface waves, which then start before their
   arrival, by a sixth of their peak on the nearest traces at 120 Hz: see shots);
@@ -23,11 +27,12 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   four and else 0 to 1.2 times M0's over a high band of the wavelet's (M1 from 15 to 50 % of fmax
   up to 60 to 100 %, M2 from 30 to 60 % up to 70 to 100 %; no mode above M2, the most the modes'
   cache holds for the longest line); direct P 0.05 to 0.8; head waves 0 to 0.6, reflections 0 to
-  0.2 and the air wave 0 to 0.5, each absent on one line in four; Q at its default of 30; a
-  trigger error on one line in three, half of them constant (1 to 20 ms) and half varying (the
-  least 1 to 10 ms, the most 5 ms or more above it, up to 20 ms). A passive line's content is M0
-  alone and its wavelet a nominal one: it holds no shot, and its field's sources excite M0 and M1
-  (passive.M1_STRENGTH) whatever its content says, which gives the field its Q only.
+  0.2 and the air wave 0 to 0.5, each absent on one line in four; Q log-uniform from 10 to 60
+  (rounded to 0.1); a trigger error on one line in three, half of them constant (1 to 20 ms) and
+  half varying (the least 1 to 10 ms, the most 5 ms or more above it, up to 20 ms). A passive
+  line's content is M0 alone, its Q log-uniform from 30 to 60, and its wavelet a nominal one: it
+  holds no shot, and its field's sources excite M0 and M1 (passive.M1_STRENGTH) whatever its
+  content says, which gives the field its Q only.
 - Noise: SNR 10, 20 or 40 dB; 0 to 3 bursts and 0 to 3 spikes; traffic on one line in four, 0.5
   to 3 levels; 0 to 3 bad traces, each of a random kind at a receiver of its own; white noise on
   two lines in three and, on one in three, noise limited to a band like machinery's or wind's (a
@@ -41,20 +46,20 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   farthest 2 to 4 times as far as that; a band from 1 to 5 Hz up to 20 to 60 Hz.
 - The spec's own seed.
 
-Cost: a line takes from a fraction of a second to about half a minute to make (the heaviest, 28 s,
-on one core with three other lines making; the median line 1.4 s). `_estimated_s` models it, to
-keep every line about a minute or less and to pick `smoke`'s: the lightest that cover every
-family, lateral kind, mode, and traffic, among the lines at least 40 m long (an array of 11.5 m,
-the shortest, resolves no ridge below about 20 Hz)."""
+Cost: a line takes from a fraction of a second to under three minutes to make (the heaviest,
+162 s, on one core with three other lines making; the median line 5.8 s; the 260 lines 51 minutes
+on one core, 14 on four), and at most 2.5 GB. `_estimated_s` models it, to keep every line under
+three minutes and to pick `smoke`'s: the lightest that cover every family, lateral kind, mode,
+traffic and shot placement, among the lines at least 40 m long (an array of 11.5 m, the shortest,
+resolves no ridge below about 20 Hz)."""
 
 import math
 from dataclasses import replace
-from itertools import product
 
 import numpy as np
 
 from sigpipe.synthetic.grounds import Family, Lateral
-from sigpipe.synthetic.lines import BAD_KINDS, LineSpec, Mode
+from sigpipe.synthetic.lines import BAD_KINDS, LineSpec, Mode, path_step
 from sigpipe.synthetic.modes import GRID
 from sigpipe.synthetic.passive import NoiseField
 from sigpipe.synthetic.shots import ShotContent, Wavelet
@@ -65,6 +70,19 @@ _MODES: tuple[tuple[Mode, int], ...] = (
     ("active", 180),
     ("passive-active", 40),
     ("passive", 40),
+)
+# Each mode's lines take the families in turn, seven lines a kind, the kinds in this cycle: the
+# 28 (family, kind) cases in its first 28 lines, then the varying kinds again, a line in eight
+# unchanged.
+_KINDS = (
+    Lateral.VARYING,
+    Lateral.FAULT,
+    Lateral.CHANNEL,
+    Lateral.NONE,
+    Lateral.VARYING,
+    Lateral.FAULT,
+    Lateral.CHANNEL,
+    Lateral.VARYING,
 )
 _SMOKE = 12
 # smoke() takes its lines from those at least this long (m): an array of 11.5 m, the shortest of
@@ -81,11 +99,16 @@ _PASSIVE_S = (60.0, 300.0)
 # The slowest surface waves (m/s) a shot's record is long enough for the span to cross.
 _SLOWEST_MPS = 100.0
 
-# Shots: the interior shots a line has (evenly spread), the wavelet's band (Hz), the share of the
-# lines each of M1, M2, the head waves, the reflections and the air wave is absent from, and the
-# strengths of M1 and M2 (the most, relative to M0's) and of the arrivals (relative to M0's peak).
-# M1's and M2's bands are drawn as shares of the wavelet's fmax: their low edge, then their high.
-_INTERIOR = (0, 1, 3, 5, 11)
+# Shots: every so many spacings (shots_every), between receivers on _BETWEEN of the lines, the
+# quality factor's range on shot lines and on passive lines (log-uniform), the wavelet's band
+# (Hz), the share of the lines each of M1, M2, the head waves, the reflections and the air wave is
+# absent from, and the strengths of M1 and M2 (the most, relative to M0's) and of the arrivals
+# (relative to M0's peak). M1's and M2's bands are drawn as shares of the wavelet's fmax: their
+# low edge, then their high.
+_SHOTS_EVERY = (1, 2, 3, 4, 6, 8)
+_BETWEEN = 0.5
+_Q = (10.0, 60.0)
+_PASSIVE_Q = (30.0, 60.0)
 _FMIN_HZ = (2.0, 10.0)
 _FMAX_HZ = (40.0, 66.6)  # its top edge ends by 1.8 times fmax: inside GRID
 _ABSENT = 0.25
@@ -135,13 +158,13 @@ _M0: tuple[int, float, float, float] = (0, 1.0, float(GRID[0]), float(GRID[-1]))
 # LineSpec has one): its field's sources excite M0 and M1 whatever its content says.
 _PASSIVE_WAVELET = Wavelet(5.0, 80.0)
 
-# What a line costs to make, in seconds (about): a fit to the times `make_line` took on the
-# library's 260 lines, on one core, four lines at a time, before a path's slowness was read from
-# one integral along the line, which made the shot lines cheaper (see _estimated_s).
-_HANKEL_S = 8e-7  # a shot's mode at one receiver and one frequency of its record
-_CURVE_S = 1.4e-6  # a mode's curve of one ground at one frequency of a shot's record
-_VEHICLE_S = 7e-3  # a vehicle, per receiver and second of the record it is made over
-_FIELD_S = 1.3e-7  # a field's source at one receiver and one frequency bin of its band
+# What a line costs to make, in seconds (about): a fit, on the logarithm of the times, to the
+# times `make_line` took on the library's 260 lines, on one core, four lines at a time (see
+# _estimated_s).
+_HANKEL_S = 4.8e-7  # a shot's mode at one receiver and one frequency of its record
+_CURVE_S = 3.5e-6  # a mode's curve of one ground at one frequency of a shot's record
+_VEHICLE_S = 7.3e-3  # a vehicle, per receiver and second of the record it is made over
+_FIELD_S = 1.2e-7  # a field's source at one receiver and one frequency bin of its band
 # A shot's record is padded (shots.py) for waves a tenth as slow as the line's slowest Vs, about
 # 100 m/s, to cross the farthest shot's distance, and holds the wavelet's tail (about 2 s) too; its
 # frequencies fill GRID's span (1 to 120 Hz) as finely as its length says.
@@ -157,21 +180,23 @@ def library() -> tuple[LineSpec, ...]:
     """The 260 specs of the library (180 active, 40 passive-active, 40 passive), the same every
     time: the module says how each is drawn."""
     rng = np.random.default_rng(_SEED)
-    cases = list(product(Family, Lateral))
+    families = tuple(Family)
     specs: list[LineSpec] = []
     for mode, count in _MODES:
-        for _ in range(count):
-            family, lateral = cases[len(specs) % len(cases)]
+        for i in range(count):
+            family = families[i % len(families)]
+            lateral = _KINDS[i // len(families) % len(_KINDS)]
             specs.append(_draw(mode, family, lateral, rng))
     return tuple(replace(spec, noise_band_hz=_noise_band(rng)) for spec in specs)
 
 
 def smoke() -> tuple[LineSpec, ...]:
     """12 specs of `library()`, in its order: the lightest to make (by `_estimated_s`) that
-    together cover every family, lateral kind and mode, and traffic, among the lines at least
-    _SMOKE_MIN_SPAN_M (40 m) long: an array of 11.5 m, the shortest, resolves no ridge below about
-    20 Hz. From the lightest on, each spec that adds one not yet covered is taken (at most 12 do);
-    the lightest of the rest fill up the 12."""
+    together cover every family, lateral kind and mode, traffic, and shots at and between
+    receivers, among the lines at least _SMOKE_MIN_SPAN_M (40 m) long: an array of 11.5 m, the
+    shortest, resolves no ridge below about 20 Hz. From the lightest on, each spec that adds one
+    not yet covered is taken, and the lightest of the rest fill up the 12 (the pinned set's own
+    take 12 or fewer; more would all be kept)."""
     specs = library()
     long_enough = [s for s in specs if (s.receivers - 1) * s.spacing_m >= _SMOKE_MIN_SPAN_M]
     lightest = sorted(long_enough, key=_estimated_s)
@@ -185,10 +210,13 @@ def smoke() -> tuple[LineSpec, ...]:
         }
         if spec.moving_source > 0:
             traits.add(("traffic", "heard"))
+        if spec.mode != "passive":
+            traits.add(("shots", "between" if spec.shots_between else "at receivers"))
         if not traits <= covered:
             chosen.append(spec)
             covered |= traits
-    chosen += [spec for spec in lightest if spec not in chosen][: _SMOKE - len(chosen)]
+    rest = [spec for spec in lightest if spec not in chosen]
+    chosen += rest[: max(0, _SMOKE - len(chosen))]
     return tuple(spec for spec in specs if spec in chosen)
 
 
@@ -199,6 +227,11 @@ def _pick[T](rng: np.random.Generator, values: tuple[T, ...]) -> T:
 def _uniform(rng: np.random.Generator, bounds: tuple[float, float], digits: int) -> float:
     """A draw in `bounds`, rounded to `digits` decimals (a negative number: to tens, hundreds)."""
     return round(float(rng.uniform(*bounds)), digits)
+
+
+def _log_uniform(rng: np.random.Generator, bounds: tuple[float, float]) -> float:
+    """A draw log-uniform in `bounds`, rounded to 0.1."""
+    return round(math.exp(float(rng.uniform(math.log(bounds[0]), math.log(bounds[1])))), 1)
 
 
 def _sometimes(rng: np.random.Generator, bounds: tuple[float, float]) -> float:
@@ -214,13 +247,13 @@ def _draw(mode: Mode, family: Family, lateral: Lateral, rng: np.random.Generator
     span = (receivers - 1) * spacing
     if passive:
         duration = _uniform(rng, _PASSIVE_S, -1)
-        shots_every, wavelet, trigger = None, _PASSIVE_WAVELET, (0.0, 0.0)
-        content = ShotContent((_M0,), 0.0, 0.0, 0.0, 0.0)
+        shots_every, between, wavelet, trigger = None, False, _PASSIVE_WAVELET, (0.0, 0.0)
+        content = ShotContent((_M0,), 0.0, 0.0, 0.0, 0.0, _log_uniform(rng, _PASSIVE_Q))
     else:
         crossing = math.ceil(span / _SLOWEST_MPS * 10) / 10
         duration = min(_SHOT_S[1], max(_uniform(rng, _SHOT_S, 1), crossing))
-        interior = _pick(rng, _INTERIOR)
-        shots_every = None if interior == 0 else receivers // (interior + 1)
+        shots_every = _pick(rng, _SHOTS_EVERY)
+        between = bool(rng.random() < _BETWEEN)
         wavelet = Wavelet(_uniform(rng, _FMIN_HZ, 1), _uniform(rng, _FMAX_HZ, 1))
         content = _content(rng, wavelet)
         trigger = _trigger(rng)
@@ -252,6 +285,7 @@ def _draw(mode: Mode, family: Family, lateral: Lateral, rng: np.random.Generator
         trigger_error_s=trigger,
         field=field,
         seed=int(rng.integers(2**31)),
+        shots_between=between,
     )
 
 
@@ -265,8 +299,8 @@ def _noise_band(rng: np.random.Generator) -> tuple[float, float] | None:
 
 
 def _content(rng: np.random.Generator, wavelet: Wavelet) -> ShotContent:
-    """M0 over all of GRID, M1 and M2 over high bands of the wavelet's, and the body waves and the
-    air wave. M1's and M2's strengths and bands are drawn for every line, absent or not (a
+    """M0 over all of GRID, M1 and M2 over high bands of the wavelet's, the body waves and the air
+    wave, and Q. M1's and M2's strengths and bands are drawn for every line, absent or not (a
     strength of 0 leaves the mode out); M0's is not drawn."""
     excitation = [_M0]
     for mode, (low, high) in enumerate(_HIGHER_BANDS, start=1):
@@ -283,6 +317,7 @@ def _content(rng: np.random.Generator, wavelet: Wavelet) -> ShotContent:
         head_waves=_sometimes(rng, _HEAD_WAVES),
         reflections=_sometimes(rng, _REFLECTIONS),
         air_wave=_sometimes(rng, _AIR_WAVE),
+        q=_log_uniform(rng, _Q),
     )
 
 
@@ -314,16 +349,20 @@ def _field(rng: np.random.Generator, span: float) -> NoiseField:
 
 
 def _shots(spec: LineSpec) -> int:
-    """The shots of a shot line: the two end shots and the interior ones."""
+    """The shots of a shot line: the two end shots and the interior ones (lines.py places them:
+    at receivers every shots_every receivers, or between them in every shots_every-th gap)."""
     every = spec.shots_every
-    return 2 + (0 if every is None else len(range(every, spec.receivers - 1, every)))
+    if every is None:
+        return 2
+    return 2 + len(range(every - 1 if spec.shots_between else every, spec.receivers - 1, every))
 
 
 def _estimated_s(spec: LineSpec) -> float:
-    """About how many seconds `make_line(spec)` takes, four lines at a time: within 50 % on the
-    passive lines (12 % for the median one); on most shot lines more, since their paths are read
-    from one integral along the line (1.4 times the measured time for the median line, from 0.4
-    to 5 times), and up to 1.9 times short on the heaviest of them.
+    """About how many seconds `make_line(spec)` takes, four lines at a time: the median line's
+    time, and 95 % of the lines' within a factor 2. It runs short by up to 1.7 times on the
+    heaviest lines (it leaves out the FFTs of their long records, and the curves their traffic
+    pushes out of the modes' cache), and by up to 6 times on lines whose ground is drawn again
+    many times (thin layers with a fault or a channel).
 
     A passive line costs its sources at each receiver and frequency bin of its band. A shot line
     costs each shot's modes at each receiver and frequency of its padded record, and the curves
@@ -337,7 +376,7 @@ def _estimated_s(spec: LineSpec) -> float:
     shots = _shots(spec)
     vehicles = min(shots, _TRAFFIC_RECORDS) if spec.moving_source > 0 else 0
     span = (spec.receivers - 1) * spec.spacing_m
-    step = spec.spacing_m / math.ceil(spec.spacing_m)  # lines.py's lattice
+    step = path_step(spec.spacing_m, spec.shots_between)  # lines.py's lattice
     grounds = 1 if spec.lateral is Lateral.NONE else span / step + 3
     reach = span + 7 * spec.spacing_m  # the end shots stand 1 to 10 spacings out: 7 for the farther
     frequencies = _FREQUENCIES_HZ * (spec.duration_s + reach / _PADDED_MPS + _TAIL_S)

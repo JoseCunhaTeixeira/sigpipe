@@ -422,7 +422,7 @@ def test_shots_at_receivers_stand_on_receivers() -> None:
 @pytest.mark.parametrize("between", [False, True])
 @pytest.mark.parametrize("spacing_m", LIBRARY_SPACINGS_M)
 def test_every_shot_and_receiver_stands_on_the_lattice(spacing_m: float, between: bool) -> None:
-    step = lines._path_step(spacing_m, between)  # pyright: ignore[reportPrivateUsage]
+    step = lines.path_step(spacing_m, between)
     assert 0 < step <= 1.0
     xs = positions(receivers=24, spacing_m=spacing_m, shots_every=2, shots_between=between)
     receivers = np.arange(24) * spacing_m

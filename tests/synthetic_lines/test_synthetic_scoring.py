@@ -164,6 +164,17 @@ def test_a_mute_is_a_mask_from_0_to_1_and_anything_else_is_refused() -> None:
     )
 
 
+def test_a_mask_on_the_float32_record_is_scored() -> None:
+    # A record written as float32 and muted there, scored against the line's float64 record: the
+    # float32's rounding is no reason to refuse the mute, nor to score it otherwise.
+    taper = np.clip(np.linspace(-0.5, 1.5, SAMPLES), 0.0, 1.0)  # 0 to 1 along each trace
+    muted = RAW.astype(np.float32) * taper.astype(np.float32)
+    s = mute_score(RAW, muted, SURFACE, BODY, WINDOW, SAMPLING_HZ)
+    exact = mute_score(RAW, RAW * taper, SURFACE, BODY, WINDOW, SAMPLING_HZ)
+    assert s.surface_kept == pytest.approx(exact.surface_kept, rel=1e-6)
+    assert s.other_removed == pytest.approx(exact.other_removed, rel=1e-6)
+
+
 ONE_SHAPE = "must be arrays of one shape"
 WINDOW_SHAPE = r"window must be of shape \(receivers, 2\)"
 RATE = "sampling_hz must be finite and > 0"

@@ -4,6 +4,7 @@ it."""
 
 import dataclasses
 import hashlib
+import math
 from collections import Counter
 from enum import Enum
 from functools import cache
@@ -35,9 +36,12 @@ def length_m(spec: LineSpec) -> float:
 
 
 def interior_shots(spec: LineSpec) -> int:
-    """The shots inside a line (receivers shots_every, 2 shots_every, ... strictly inside it)."""
+    """The shots inside a line: at receivers shots_every, 2 shots_every, ... strictly inside it,
+    or half a spacing before each of them and the last receiver (between receivers)."""
     every = spec.shots_every
-    return 0 if every is None else len(range(every, spec.receivers - 1, every))
+    if every is None:
+        return 0
+    return len(range(every - 1 if spec.shots_between else every, spec.receivers - 1, every))
 
 
 def angle_between(a: float, b: float) -> float:
@@ -76,12 +80,20 @@ def test_the_library_holds_180_active_40_passive_active_and_40_passive_lines() -
     assert all((s.field is not None) == (s.mode == "passive") for s in SPECS)
 
 
-def test_the_family_and_lateral_kind_are_cycled_so_every_mode_holds_every_case() -> None:
+def test_every_mode_holds_every_family_and_kind() -> None:
     cases = set(product(Family, Lateral))
-    counts = Counter((s.family, s.lateral) for s in SPECS)
-    assert set(counts) == cases and max(counts.values()) - min(counts.values()) <= 1
     for mode in MODES:
-        assert {(s.family, s.lateral) for s in SPECS if s.mode == mode} == cases
+        lines = [s for s in SPECS if s.mode == mode]
+        assert {(s.family, s.lateral) for s in lines} == cases
+        families = Counter(s.family for s in lines)
+        assert max(families.values()) - min(families.values()) <= 1  # each family as often
+
+
+def test_about_one_line_in_eight_is_unchanged() -> None:
+    # The others vary along the line, alone or with a fault or a channel in it.
+    assert 0.10 <= sum(s.lateral is Lateral.NONE for s in SPECS) / len(SPECS) <= 0.16
+    varied = Counter(s.lateral for s in SPECS if s.lateral is not Lateral.NONE)
+    assert set(varied) == {Lateral.VARYING, Lateral.FAULT, Lateral.CHANNEL}
 
 
 def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
@@ -94,9 +106,9 @@ def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
 # The sha256 of the specs' repr (every field of the 260, the enums by name): the library is a fixed
 # set its scores are tracked on, so a change to its draws, from this module or from numpy's
 # generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY, last
-# when the wavelets' fmax was capped at 66.6 Hz (R51: every fmax, and M1's and M2's bands drawn as
-# shares of it, moved; no other value).
-FINGERPRINT = "f081b4d338fadbd0a5aa242939030fee1bfcdacf26bc652384bc98daab0a7f9d"
+# when the library was redrawn with lines varying along them, shots between receivers on half
+# of them and Q drawn per line.
+FINGERPRINT = "c256b44bf7a73aae675adfc121edd0d9a313b0b81ec6f8c0b13a74576dc59e30"
 PINNED_NUMPY = "2.4.6"
 
 
@@ -105,8 +117,9 @@ def test_the_library_is_the_set_that_was_pinned() -> None:
     assert digest == FINGERPRINT, (
         f"The library's specs are not the pinned set (they hash to {digest}; numpy "
         f"{np.__version__} now, {PINNED_NUMPY} when pinned). A change to a range or to the order of "
-        "the draws is deliberate: pin the new digest; one from a numpy upgrade means its generator's "
-        "draws changed, and the set the scores are tracked on with them."
+        "the draws is deliberate: pin the new digest, and time the 260 lines again (the heaviest must "
+        "stay under 3 minutes and 4 GB); one from a numpy upgrade means its generator's draws "
+        "changed, and the set the scores are tracked on with them."
     )
 
 
@@ -133,11 +146,23 @@ def test_a_shot_record_is_long_enough_for_slow_waves_to_cross_the_line_where_4_s
     )
 
 
-def test_the_shots_stand_at_the_ends_inside_the_line_and_in_several_places() -> None:
-    inside = Counter(interior_shots(s) for s in SHOT_LINES)
-    assert {0, 1, 3, 5} <= set(inside) and max(inside) > 5
-    assert all(s.shots_every is None for s in PASSIVE)
-    assert all(s.shots_every is None or 1 <= s.shots_every <= s.receivers // 2 for s in SHOT_LINES)
+def test_shot_lines_are_shot_every_one_to_eight_spacings_half_between() -> None:
+    assert {s.shots_every for s in SHOT_LINES} == {1, 2, 3, 4, 6, 8}
+    assert all(s.shots_every is None and not s.shots_between for s in PASSIVE)
+    assert 0.4 <= sum(s.shots_between for s in SHOT_LINES) / len(SHOT_LINES) <= 0.6
+    for every in (1, 8):  # both placements at the densest and at the sparsest
+        assert {s.shots_between for s in SHOT_LINES if s.shots_every == every} == {True, False}
+
+
+def test_q_is_drawn_per_line_in_its_range() -> None:
+    # Log-uniform, rounded to 0.1: from 10 to 60 on shot lines, from 30 to 60 on passive lines.
+    shot_q = [s.content.q for s in SHOT_LINES]
+    passive_q = [s.content.q for s in PASSIVE]
+    assert all(10 <= q <= 60 and round(q, 1) == q for q in shot_q)
+    assert all(30 <= q <= 60 and round(q, 1) == q for q in passive_q)
+    assert min(shot_q) < 12 and max(shot_q) > 50 and len(set(shot_q)) > 100
+    assert 0.4 < sum(q < math.sqrt(10 * 60) for q in shot_q) / len(shot_q) < 0.6  # log-uniform
+    assert min(passive_q) < 35 and max(passive_q) > 55
 
 
 # The content.
@@ -148,7 +173,6 @@ def test_the_content_is_drawn_in_the_plans_ranges() -> None:
         c = s.content
         assert 0.05 <= c.direct_p <= 0.8 and 0 <= c.head_waves <= 0.6
         assert 0 <= c.reflections <= 0.2 and 0 <= c.air_wave <= 0.5
-        assert c.q == 30.0
     for attribute in ("head_waves", "reflections", "air_wave"):  # none on a line in four, about
         values = [getattr(s.content, attribute) for s in SHOT_LINES]
         assert 0.1 < values.count(0.0) / len(values) < 0.4 and max(values) > 0
@@ -297,6 +321,10 @@ def test_the_smoke_set_covers_every_family_lateral_kind_mode_and_traffic_and_is_
     assert any(s.moving_source > 0 for s in chosen)  # a smoke line hears a vehicle
 
 
+def test_the_smoke_set_covers_both_shot_placements() -> None:
+    assert {s.shots_between for s in smoke() if s.mode != "passive"} == {True, False}
+
+
 def test_the_smoke_lines_are_at_least_40_m_long() -> None:
     # An array of 11.5 m (the shortest) resolves no ridge below about 20 Hz.
     assert all(length_m(s) >= 40.0 for s in smoke())
@@ -315,8 +343,8 @@ def test_the_smoke_lines_are_light_and_come_in_the_librarys_order() -> None:
 # places and times), which the specs' fingerprint does not pin: the ground is drawn again until
 # surf96 finds M0 on it, and the shots are placed and timed inside make_line. The records' bytes
 # are not pinned: they are not the same from one machine's floats to another's.
-SMOKE_INDICES = [24, 29, 83, 88, 106, 122, 128, 136, 142, 155, 192, 229]
-SMOKE_DRAWS = "84db6e6dac9cb89d279ed3a60095a6b1612574b87af74bced725caf42d9d5112"
+SMOKE_INDICES = [13, 21, 26, 51, 81, 134, 138, 163, 181, 194, 204, 243]
+SMOKE_DRAWS = "39860d19d91d5cac494a5a6b3cd0f44841e2471e0bc6eae703e43ba27f05624c"
 
 
 @cache
@@ -354,10 +382,9 @@ def test_each_smoke_line_is_made_as_its_spec_says() -> None:
 
 # What a line costs to make.
 
-# The heaviest lines of the ranges, timed when lines.py was made: 96 receivers 5 m apart, 2 kHz, 4 s,
-# M0 to M2 with every body wave, a gradient ground. The estimate was fitted to those times; since
-# the paths are read from one integral along the line, the shot lines take 16.0, 25.0 and 9.8 s
-# alone (the passive one 62.4 s), and the estimate is higher than that, safely.
+# Heavy lines of the ranges: 96 receivers 5 m apart, 2 kHz, 4 s, M0 to M2 with every body wave, a
+# gradient ground; timed four at a time when the library was redrawn. The estimate, fitted on the
+# library's own times, is within a factor 2 of them.
 HEAVY = LineSpec(
     mode="active",
     family=Family.GRADIENT,
@@ -397,10 +424,10 @@ def spec_of(base: LineSpec, **changes: Any) -> LineSpec:  # noqa: ANN401
 @pytest.mark.parametrize(
     ("spec", "measured_s"),
     [
-        (HEAVY, 51.5),  # a gradual line of 13 shots
-        (spec_of(HEAVY, shots_every=4), 81.8),  # of 25 shots
-        (spec_of(HEAVY, lateral=Lateral.FAULT), 32.0),  # a fault line of 13 shots
-        (HEAVY_PASSIVE, 64.7),  # a passive line of 300 s from 400 sources over 2 to 60 Hz
+        (HEAVY, 29.1),  # a varying line of 13 shots
+        (spec_of(HEAVY, shots_every=4), 42.3),  # of 25 shots
+        (spec_of(HEAVY, lateral=Lateral.FAULT), 26.5),  # a varying line with a fault, of 13 shots
+        (HEAVY_PASSIVE, 74.3),  # a passive line of 300 s from 400 sources over 2 to 60 Hz
     ],
 )
 def test_the_estimate_follows_the_times_measured_on_the_heaviest_lines_within_a_factor_of_2(
@@ -417,8 +444,7 @@ def test_a_vehicle_a_mode_and_a_shot_each_cost_more() -> None:
     assert estimated_s(spec_of(light, content=only_m0)) < estimated_s(light)
 
 
-def test_no_line_is_estimated_to_take_more_than_about_a_minute_to_make() -> None:
-    # The estimate follows the passive lines within 50 % and is above most shot lines' times, but
-    # falls short by up to 1.9 times on the heaviest shot lines: 45 s estimated is under about a
-    # minute and a half.
-    assert max(estimated_s(s) for s in SPECS) < 45.0
+def test_no_line_is_estimated_to_take_more_than_three_minutes_to_make() -> None:
+    # The estimate falls short by up to 1.7 times on the heaviest lines (162 s measured for 95 s
+    # estimated): 100 s estimated is under three minutes.
+    assert max(estimated_s(s) for s in SPECS) < 100.0

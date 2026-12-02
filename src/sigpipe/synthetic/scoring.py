@@ -34,8 +34,9 @@ from sigpipe.synthetic.grounds import Ground
 # The error "within 5 %" allows: 5 %, and the rounding of floats.
 _WITHIN_5 = 0.05 + 1e-9
 # A mute's mask scales each sample by 0 to 1: this much past either end is the rounding of
-# muted / raw.
-_MASK_ROUNDING = 1e-9
+# muted / raw, a mute applied to the record as written in float32 included (two roundings of
+# float32's, and a margin).
+_MASK_ROUNDING = 4 * float(np.finfo(np.float32).eps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,11 +187,13 @@ def vs_score(depths: np.ndarray, vs: np.ndarray, true_ground: Ground, informed_m
 
     The truth is the elastic Vs of the ground. The attenuation's dispersion makes the records' M0
     faster than the elastic one above shots.Q_REFERENCE_HZ (10 Hz) and slower below it, by about
-    gamma·(c/U)·ln(f / 10 Hz) (shots.attenuated_phase_velocities; 2 to 3 % faster from 30 to
-    120 Hz at Q 30 on a soil over bedrock, more where M0 is steep): an elastic inversion of these
-    lines reads the layers the high frequencies inform a little high and the deep ones informed
-    below 10 Hz a little low, which is for the inversion's step to allow for. ValueError on depths and a model that are not
-    one 1D shape, or depths that are not finite and >= 0."""
+    gamma·(c/U)·ln(f / 10 Hz) (shots.attenuated_phase_velocities; at 120 Hz, 2.7 % faster at Q 30
+    and 8.2 % at Q 10 where M0 is not dispersive, more where it is steep): an elastic inversion of
+    these lines reads the layers the high frequencies inform high, by several % on the lines of
+    low Q, and the deep ones informed below 10 Hz a little low. Allowing for it is the inversion
+    step's: each line's Q is its truth's (lines.Truth.q, 10 to 60 on shot lines, 30 to 60 on
+    passive ones). ValueError on depths and a model that are not one 1D shape, or depths that are
+    not finite and >= 0."""
     z, v = np.asarray(depths, dtype=np.float64), np.asarray(vs, dtype=np.float64)
     if z.ndim != 1 or z.shape != v.shape:
         raise ValueError(f"depths and vs must be one 1D shape, got shapes {z.shape} and {v.shape}")

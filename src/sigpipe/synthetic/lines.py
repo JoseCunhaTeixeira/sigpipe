@@ -20,15 +20,16 @@ Geometry (x in m along a straight line, z = 0):
   Passive-active lines are the same shots, processed otherwise. Each shot's trigger error is
   drawn uniformly in `trigger_error_s`.
 - A passive line is one record, `1.mseed`, of `duration_s` of the noise field.
-- Shots and receivers stand on a lattice (_path_step: the spacing, or half of it where shots
-  stand between receivers, cut into the fewest equal steps of a metre or less), and a path's slowness is its integral of 1/c over its length, 1/c the
-  ground's at the lattice's points and linear between them (modes.path_slowness), in the shots,
-  the noise field, the vehicle and the truth's M0 alike: travel times add up along the line, and
-  however gradually the ground changes, a line's paths cross the grounds of its lattice only. The
-  ground is drawn with M0 on GRID at every point of that lattice (the line's end too). The shots
-  are padded alike (the line's `reach_m`), so that their frequencies are the same and the modes'
-  curves are computed once for the line; and they are all made before anything is added to them,
-  the traffic's curves pushing theirs out of the modes' cache.
+- Shots and receivers stand on a lattice (path_step: the spacing, or half of it where shots
+  stand between receivers, cut into the fewest equal steps of a metre or less), and a path's
+  slowness is its integral of 1/c over its length, 1/c the ground's at the lattice's points and
+  linear between them (modes.path_slowness), in the shots, the noise field, the vehicle and the
+  truth's M0 alike: travel times add up along the line, and however gradually the ground
+  changes, a line's paths cross the grounds of its lattice only. The ground is drawn with M0 on
+  GRID at every point of that lattice (the line's end too). The shots are padded alike (the
+  line's `reach_m`), so that their frequencies are the same and the modes' curves are computed
+  once for the line; and they are all made before anything is added to them, the traffic's
+  curves pushing theirs out of the modes' cache.
 
 What a record holds:
 1. Its signal: a shot's traces (surface and body waves), or the noise field's (RMS 1). The level
@@ -383,7 +384,7 @@ def make_line(spec: LineSpec) -> SyntheticLine:
     frequency of a shot's record along its paths)."""
     rng = np.random.default_rng(spec.seed)
     receiver_x = np.arange(spec.receivers) * spec.spacing_m
-    step_m = _path_step(spec.spacing_m, spec.shots_between)
+    step_m = path_step(spec.spacing_m, spec.shots_between)
     ground = draw_line_ground(
         spec.family,
         spec.lateral,
@@ -498,7 +499,7 @@ def _write_record(path: Path, xt: np.ndarray, sampling_hz: float) -> None:
     Stream(traces).write(str(path), format="MSEED")
 
 
-def _path_step(spacing_m: float, between: bool) -> float:
+def path_step(spacing_m: float, between: bool) -> float:
     """The step (m) of the lattice the grounds along a path are taken at: the spacing (half of it
     where shots stand `between` receivers) cut into the fewest equal steps of a metre or less, so
     that receivers and shots stand on its points, which a path's ends are read at whatever the
