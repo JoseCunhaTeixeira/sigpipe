@@ -2,9 +2,11 @@
 Hankel form, the body waves and the air wave at their arrival times, and the truth of each."""
 
 import dataclasses
+from collections.abc import Iterator
 
 import numpy as np
 import pytest
+import sigpipe_core
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.synthetic import modes, shots
@@ -39,6 +41,15 @@ DURATION_S = 2.0
 WAVELET = Wavelet(3.0, 80.0)
 M0_ONLY = ((0, 1.0, 1.0, 120.0),)
 THREE_MODES = ((0, 1.0, 1.0, 120.0), (1, 0.8, 1.0, 120.0), (2, 0.6, 1.0, 120.0))
+
+
+@pytest.fixture
+def fresh_curves() -> Iterator[None]:
+    """No curve kept before or after: a test that changes how curves are computed must not be
+    given one computed before, nor leave its own."""
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    yield
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def content(
@@ -95,6 +106,38 @@ def test_the_image_ridge_follows_the_true_m0() -> None:
     assert np.median(np.abs(picked / true - 1)) < 0.02
 
 
+def test_a_window_beyond_a_fault_images_its_truth_from_a_shot_on_either_side() -> None:
+    # A fault at 10.3 m between top layers of 150 and 300 m/s, and a window of 9 receivers wholly
+    # beyond it (14 to 30 m). A shot past the line's start reaches the window across the fault,
+    # one past its end does not; travel times add up along the line, so the fault delays every
+    # receiver of the window alike, and both images of the window have their ridge on the truth
+    # under it (a mean of 1/c over the path's points put the first 2.8 % off).
+    soft = Ground(
+        thickness=(4.0, 10.0), vs=(150.0, 600.0), vp=(400.0, 1400.0), rho=(1700.0, 2000.0)
+    )
+    stiff = dataclasses.replace(soft, vs=(300.0, 900.0), vp=(700.0, 2000.0))
+    fault = LineGround(Lateral.FAULT, soft, stiff, 10.3, 10.3)
+    window = (RECEIVERS >= 14.0) & (RECEIVERS <= 30.0)
+    for source_x in (-4.0, 50.0):
+        xt, _ = synthesize_shot(
+            fault, source_x, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, content(M0_ONLY)
+        )
+        fs, vs, image = phase_shift(
+            xt[window],
+            SAMPLING_HZ,
+            np.abs(RECEIVERS[window] - source_x),
+            fmin=25.0,
+            fmax=60.0,
+            vmin=150.0,
+            vmax=1000.0,
+            nv=8501,
+        )
+        f = fs.astype(np.float64)
+        true = attenuated_velocities(1 / modes.path_slowness(fault, 14.0, 30.0, 0, f), f, 30.0)
+        picked = vs[image.argmax(axis=1)]
+        assert np.median(np.abs(picked / true - 1)) < 0.001, source_x  # 0.005 to 0.014 % measured
+
+
 def test_the_records_carry_the_attenuation_s_dispersion() -> None:
     # At Q 10 the attenuated M0 is 4 % faster than the elastic one at 35 Hz: the image follows
     # the attenuated one, not the elastic.
@@ -102,6 +145,26 @@ def test_the_records_carry_the_attenuation_s_dispersion() -> None:
     elastic = phase_velocities(SOIL, 0, fs)
     assert np.median(np.abs(picked / attenuated_velocities(elastic, fs, 10.0) - 1)) < 0.005
     assert np.median(np.abs(picked / elastic - 1)) > 0.03
+
+
+def test_q_30_takes_the_30_hz_waves_46_m_further_down_to_0_6() -> None:
+    # Kjartansson's constant Q damps as exp(-pi f r / (Q c)): on a half-space (c = 0.9325 Vs, 1 %
+    # faster at 30 Hz for Q's dispersion), the 30 Hz part of M0 on the trace 46 m past the
+    # nearest is exp(-0.51) = 0.600 of what it is with Q off, its spreading set aside.
+    half_space = Ground(
+        thickness=(10.0, 10.0), vs=(300.0, 300.0), vp=(600.0, 600.0), rho=(1800.0, 1800.0)
+    )
+    line = LineGround(Lateral.NONE, half_space, half_space, 0.0, 0.0)
+
+    def far_over_near_at_30_hz(q: float) -> float:
+        xt, _ = shot(content(M0_ONLY, q=q), line=line)
+        spectrum = np.abs(np.fft.rfft(xt, axis=1))
+        at = np.argmin(np.abs(np.fft.rfftfreq(xt.shape[1], 1 / SAMPLING_HZ) - 30.0))
+        return float(spectrum[-1, at] / spectrum[0, at])
+
+    assert far_over_near_at_30_hz(30.0) / far_over_near_at_30_hz(1e6) == pytest.approx(
+        0.600, abs=0.003
+    )
 
 
 def test_attenuated_velocities_are_kjartansson_s_constant_q() -> None:
@@ -149,6 +212,34 @@ def test_surface_waves_carry_nothing_before_their_arrival_but_the_cut_s() -> Non
         assert energy <= cut_alone[0] and peak <= cut_alone[1], q
 
 
+def test_a_wavelet_whose_top_edge_ends_inside_grid_starts_the_surface_waves_at_their_arrival() -> (
+    None
+):
+    # The modes are known up to GRID's top: a wavelet reaching past it loses the rest of its top
+    # edge in the surface waves, which then start before their arrival (the attenuated group
+    # velocity at GRID's top). On a half-space at Q 30, on the trace 4 m from the shot, 2 ms
+    # before it: a few % of the peak for the library's widest wavelet, whose top edge ends inside
+    # GRID, against a sixth of it for a wavelet flat to 120 Hz.
+    half_space = Ground(
+        thickness=(10.0, 10.0), vs=(300.0, 300.0), vp=(600.0, 600.0), rho=(1800.0, 1800.0)
+    )
+    line = LineGround(Lateral.NONE, half_space, half_space, 0.0, 0.0)
+    top = np.linspace(119.0, 120.0, 5)
+    c = attenuated_velocities(np.full(top.size, 0.9325 * 300.0), top, 30.0)
+    arrival = 4.0 / (c / (1 - top / c * np.gradient(c, top)))[-1]
+
+    def peak_before(wavelet: Wavelet) -> float:
+        xt, _ = synthesize_shot(
+            line, -4.0, RECEIVERS, SAMPLING_HZ, DURATION_S, wavelet, content(M0_ONLY)
+        )
+        early = xt[0, times(xt.shape[1]) < arrival - 2 / SAMPLING_HZ]
+        return float(np.abs(early).max() / np.abs(xt[0]).max())
+
+    inside = Wavelet(3.0, 66.6)
+    assert inside.top_hz <= GRID[-1] < Wavelet(3.0, 120.0).top_hz
+    assert peak_before(inside) < 0.04 and peak_before(Wavelet(3.0, 120.0)) > 0.12
+
+
 def test_surface_window_holds_the_modal_energy() -> None:
     xt, truth = shot(content(THREE_MODES))
     assert np.array_equal(xt, truth.surface) and not truth.body.any()  # surface waves only
@@ -178,6 +269,18 @@ def test_nothing_precedes_an_arrival() -> None:
     t = times(xt.shape[1])[None, :]
     assert not np.where(t < first, xt, 0.0).any()  # exactly zero before the onset
     assert np.all(np.abs(np.where(t < first + 2 / SAMPLING_HZ, xt, 0.0)).max(axis=1) > 0)
+
+
+def test_the_truth_lists_the_arrivals_the_record_holds_and_no_other() -> None:
+    # SOIL has two interfaces: a head wave of each kind, and a reflection, from each.
+    _, truth = shot(content(M0_ONLY, direct_p=0.3))
+    assert set(truth.arrivals) == {"direct_p"}
+    _, truth = shot(content(head_waves=0.2, air_wave=0.2))
+    assert set(truth.arrivals) == {"head_p_1", "head_s_1", "head_p_2", "head_s_2", "air"}
+    _, truth = shot(content(reflections=0.1))
+    assert set(truth.arrivals) == {"reflection_1", "reflection_2"}
+    _, truth = shot(content(M0_ONLY))
+    assert truth.arrivals == {}  # surface waves only
 
 
 def test_head_wave_only_beyond_its_critical_distance() -> None:
@@ -317,24 +420,37 @@ def test_a_shot_without_m0_takes_the_m0_the_wavelet_alone_would_give() -> None:
     np.testing.assert_allclose(alone.body, flat_m0.body, rtol=1e-6, atol=1e-12)
 
 
-def test_body_waves_need_a_fundamental_mode_to_be_relative_to(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def no_mode(
-        _line: LineGround,
-        _xa: float,
-        _xb: float,
-        _mode: int,
-        fs: np.ndarray,
-        _step_m: float = 1.0,
-    ) -> np.ndarray:
-        return np.full(fs.shape, np.nan)
+@pytest.mark.usefixtures("fresh_curves")
+def test_a_shot_needs_m0_along_its_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    def not_found(*_args: object, **_kwargs: object) -> tuple[np.ndarray, np.ndarray]:
+        raise sigpipe_core.DispersionError("the fundamental mode was not found")
 
-    monkeypatch.setattr(shots, "path_slowness", no_mode)
+    monkeypatch.setattr(sigpipe_core, "phase_dispersion", not_found)
     xt, _ = shot(content())  # nothing in the shot: nothing to scale
     assert not xt.any()
-    with pytest.raises(ValueError, match="fundamental mode"):
-        shot(content(direct_p=0.5))
+    # M0's own waves, and the body waves, whose strengths are relative to M0's peak.
+    for what in (content(M0_ONLY), content(direct_p=0.5)):
+        with pytest.raises(ValueError, match="fundamental mode"):
+            shot(what)
+
+
+@pytest.mark.usefixtures("fresh_curves")
+def test_m0_missing_at_a_frequency_of_the_record_is_refused_not_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # M0 is drawn to exist on GRID's half hertz; between them the root search may miss it. A shot
+    # whose paths lack it at one frequency of its record is refused, not made with a hole there.
+    real = modes._computed  # pyright: ignore[reportPrivateUsage]
+
+    def with_a_hole(ground: Ground, mode: int, fs: np.ndarray) -> np.ndarray:
+        curve = real(ground, mode, fs)
+        if mode == 0 and fs.size > GRID.size:  # a record's frequencies, not GRID's
+            curve[np.argmin(np.abs(fs - 33.3))] = np.nan
+        return curve
+
+    monkeypatch.setattr(modes, "_computed", with_a_hole)
+    with pytest.raises(ValueError, match=r"fundamental mode is missing.* at 33\.\d+ Hz"):
+        shot(content(M0_ONLY))
 
 
 def test_a_late_shot_delays_every_arrival_and_the_traces() -> None:
@@ -406,10 +522,10 @@ def test_shots_padded_for_the_same_reach_share_the_curves_of_their_modes() -> No
         synthesize_shot(
             gradual, source_x, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, reach_m=reach_m
         )
-        return modes._curve.cache_info().misses  # pyright: ignore[reportPrivateUsage]
+        return modes._curves.cache_info().misses  # pyright: ignore[reportPrivateUsage]
 
     # The receivers and the shots on whole metres: every shot's paths cross the same grounds.
-    modes._curve.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
     first = curves_computed(-3.0, 120.0)
     assert first > 100  # the grounds between the two ends, for each mode
     assert curves_computed(61.0, 120.0) == first  # the same frequencies: its curves are known
@@ -417,50 +533,55 @@ def test_shots_padded_for_the_same_reach_share_the_curves_of_their_modes() -> No
     assert curves_computed(61.0, None) > first  # padded by its own geometry: other frequencies
 
 
-def test_the_grounds_along_each_path_are_sampled_at_the_step_asked(
+def test_the_grounds_along_each_path_are_taken_at_the_step_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    real = shots.path_slowness
+    real = shots.slowness_along
     steps: list[float] = []
 
     def spy(
-        line: LineGround, xa: float, xb: float, mode: int, fs: np.ndarray, step_m: float = 1.0
-    ) -> np.ndarray:
+        line: LineGround,
+        span: tuple[float, float],
+        mode: int,
+        fs: np.ndarray,
+        step_m: float = 1.0,
+    ) -> modes.SlownessAlong:
         steps.append(step_m)
-        return real(line, xa, xb, mode, fs, step_m)
+        return real(line, span, mode, fs, step_m)
 
-    monkeypatch.setattr(shots, "path_slowness", spy)
+    monkeypatch.setattr(shots, "slowness_along", spy)
     what = content(THREE_MODES)
     default, _ = shot(what)
-    assert steps and set(steps) == {1.0}  # a metre, as path_slowness's own default
+    assert steps and set(steps) == {1.0}  # a metre, as slowness_along's own default
 
     steps.clear()
     half_metre, _ = synthesize_shot(
         LINE, SOURCE_X, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, step_m=0.5
     )
     assert steps and set(steps) == {0.5}
-    # A uniform ground is the same ground at any step, to the rounding of a mean.
+    # A uniform ground is the same ground at any step, to the rounding of an integral.
     np.testing.assert_allclose(half_metre, default, atol=1e-9 * np.abs(default).max())
 
 
-def test_paths_sampled_on_the_lattice_of_a_line_cross_as_few_grounds_as_it_has_points() -> None:
+def test_a_shot_s_paths_cross_as_few_grounds_as_the_line_s_lattice_has_points() -> None:
     soft = dataclasses.replace(SOIL, vs=(120.0, 200.0, 500.0))
     gradual = LineGround(Lateral.GRADUAL, SOIL, soft, 5.0, 40.0)  # a ground at every point
     what = content(M0_ONLY)
 
     def curves_computed(source_x: float, step_m: float) -> int:
-        modes._curve.cache_clear()  # pyright: ignore[reportPrivateUsage]
+        modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
         synthesize_shot(
             gradual, source_x, RECEIVERS, SAMPLING_HZ, DURATION_S, WAVELET, what, step_m=step_m
         )
-        return modes._curve.cache_info().misses  # pyright: ignore[reportPrivateUsage]
+        return modes._curves.cache_info().misses  # pyright: ignore[reportPrivateUsage]
 
-    # Receivers 2 m apart and a shot 3 m past the end: a step of 1 m, or of 0.5, divides every
-    # path, so every ground is one of the line's lattice (35 of a metre's between 5 and 40 m).
-    assert curves_computed(-3.0, 1.0) <= 35 + 2
-    assert curves_computed(-3.0, 0.5) <= 70 + 2
-    # A shot off the lattice: every receiver's path steps from it at its own pitch.
-    assert curves_computed(-3.3, 1.0) > 10 * 37
+    # Receivers 2 m apart: the grounds at the lattice's points over them (34 of a metre's blends
+    # between 5 and 40 m, and the two ends'), or of half a metre's, wherever the shot stands: off
+    # the lattice, its paths still read the lattice's grounds, 1/c linear between them.
+    assert curves_computed(-3.0, 1.0) <= 34 + 2
+    assert curves_computed(-3.0, 0.5) <= 69 + 2
+    assert curves_computed(-3.3, 1.0) == curves_computed(-3.0, 1.0)
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_mode_excited_over_a_band_holds_its_energy_there() -> None:

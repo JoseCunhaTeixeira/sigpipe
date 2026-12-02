@@ -19,7 +19,15 @@ from sigpipe.synthetic.grounds import (
     draw_ground,
     draw_line_ground,
 )
-from sigpipe.synthetic.modes import GRID, group_velocities, path_slowness, phase_velocities
+from sigpipe.synthetic.modes import (
+    GRID,
+    change_span,
+    group_velocities,
+    lattice,
+    path_slowness,
+    phase_velocities,
+    slowness_along,
+)
 
 # Soft soil 4 m thick over a stiff half-space: its M1 begins near 10 Hz. DEEP_SOIL is twice as
 # deep (M1 near 5 Hz), STIFF_SOIL a stiffer one of the same layers.
@@ -46,9 +54,9 @@ FS = np.linspace(5.0, 60.0, 12)
 def fresh_curves() -> Iterator[None]:
     """Start every test with no curve kept: a test that patches sigpipe-core must not be given a
     curve that another computed with the real one."""
-    modes._curve.cache_clear()
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
     yield
-    modes._curve.cache_clear()
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def metres(length_m: float) -> list[float]:
@@ -128,8 +136,48 @@ def test_a_curve_is_computed_once_and_what_a_caller_does_to_it_stays_with_it(
     assert len(calls) == 3
 
 
+def test_a_call_surf96_refuses_is_computed_period_by_period(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # surf96 follows a mode from one period to the next, and where two modes nearly meet it can
+    # lose the fundamental mode on the way: it then refuses the whole call, though every period
+    # alone, searched from the slowest velocity up, finds it. Such a call is made period by
+    # period, and gives the curve a whole call would have.
+    tracked = phase_velocities(CRUST_OVER_SOFT, 0, GRID)
+    real = sigpipe_core.phase_dispersion
+    alone: list[int] = []
+
+    def losing_it_on_long_calls(
+        periods: np.ndarray, *args: object, **kwargs: object
+    ) -> tuple[np.ndarray, np.ndarray]:
+        if len(periods) > 1:
+            raise sigpipe_core.DispersionError("the fundamental mode was not found")
+        alone.append(1)
+        return real(periods, *args, **kwargs)  # type: ignore[arg-type]
+
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(sigpipe_core, "phase_dispersion", losing_it_on_long_calls)
+    np.testing.assert_allclose(phase_velocities(CRUST_OVER_SOFT, 0, GRID), tracked, rtol=1e-5)
+    assert len(alone) == GRID.size
+
+
 def test_the_curves_kept_are_bounded_in_number() -> None:
-    assert modes._curve.cache_info().maxsize is not None
+    assert modes._curves.cache_info().maxsize == 2048  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_curves_kept_are_keyed_by_a_digest_of_their_frequencies_not_by_them() -> None:
+    # The frequencies of a long record are tens of kilobytes: the cache keeps 16 bytes of each,
+    # and tells frequencies that differ in a single value apart.
+    fs = np.linspace(2.0, 120.0, 20_000)
+    first = phase_velocities(SOIL, 0, fs)
+    moved = fs.copy()
+    moved[7_000] = np.nextafter(moved[7_000], np.inf)
+    phase_velocities(SOIL, 0, moved)
+    keys = list(modes._curves._kept)  # pyright: ignore[reportPrivateUsage]
+    assert len(keys) == 2 and all(len(digest) == 16 for _, _, digest in keys)
+    assert np.array_equal(phase_velocities(SOIL, 0, fs.copy()), first)
+    info = modes._curves.cache_info()  # pyright: ignore[reportPrivateUsage]
+    assert info.misses == 2 and info.hits == 1
 
 
 def test_a_ground_whose_fundamental_mode_is_not_found_has_no_curve(
@@ -202,24 +250,107 @@ def test_path_slowness_of_a_line_without_a_change_is_the_slowness_of_its_ground(
     )
 
 
-def test_path_slowness_across_a_fault_is_the_mean_of_both_sides() -> None:
-    line = LineGround(Lateral.FAULT, SOIL, STIFF_SOIL, 50.0, 50.0)
+def test_path_slowness_across_a_fault_is_the_integral_of_1_over_c_along_it() -> None:
+    # 1/c is each lattice point's ground's, linear between points: the fault at 50.3 m lies in the
+    # step from 50 to 51, over which 1/c goes from the left ground's to the right one's.
+    line = LineGround(Lateral.FAULT, SOIL, STIFF_SOIL, 50.3, 50.3)
     left, right = (1.0 / phase_velocities(g, 0, FS) for g in (SOIL, STIFF_SOIL))
 
-    # Positions a metre apart from 0 to 99: 50 on each side.
-    np.testing.assert_allclose(path_slowness(line, 0.0, 99.0, 0, FS), (left + right) / 2)
-    # A step of half a metre makes it 100 and 99.
+    # From 0 to 99 m: 50 m of the left ground, the step that holds the fault, 48 m of the right.
+    np.testing.assert_allclose(
+        path_slowness(line, 0.0, 99.0, 0, FS), (50.5 * left + 48.5 * right) / 99, rtol=1e-12
+    )
+    # A step of half a metre: the fault in the step from 50 to 50.5.
     finer = path_slowness(line, 0.0, 99.0, 0, FS, step_m=0.5)
-    np.testing.assert_allclose(finer, (100 * left + 99 * right) / 199)
-    np.testing.assert_allclose(path_slowness(line, 0.0, 40.0, 0, FS), left)
-    np.testing.assert_allclose(path_slowness(line, 60.0, 90.0, 0, FS), right)
-    np.testing.assert_allclose(path_slowness(line, 55.0, 55.0, 0, FS), right)
+    np.testing.assert_allclose(finer, (50.25 * left + 48.75 * right) / 99, rtol=1e-12)
+    # A path off the lattice: 0.8 m of the left ground, the step that holds the fault, 1.7 m of
+    # the right one.
+    np.testing.assert_allclose(
+        path_slowness(line, 49.2, 52.7, 0, FS), (1.3 * left + 2.2 * right) / 3.5, rtol=1e-12
+    )
+    np.testing.assert_allclose(path_slowness(line, 0.0, 40.0, 0, FS), left, rtol=1e-12)
+    np.testing.assert_allclose(path_slowness(line, 60.0, 90.0, 0, FS), right, rtol=1e-12)
+    np.testing.assert_allclose(path_slowness(line, 55.0, 55.0, 0, FS), right, rtol=1e-12)
 
 
-def test_path_slowness_over_a_gradual_change_is_the_mean_of_every_ground_along_it() -> None:
+def test_path_slowness_over_a_gradual_change_is_the_integral_of_1_over_c_along_it() -> None:
     line = LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 90.0)
-    along = [1.0 / phase_velocities(line.at(float(x)), 0, FS) for x in range(100)]
-    np.testing.assert_allclose(path_slowness(line, 0.0, 99.0, 0, FS), np.mean(along, axis=0))
+    along = np.array([1.0 / phase_velocities(line.at(float(x)), 0, FS) for x in range(100)])
+    trapezoids = (along[1:] + along[:-1]).sum(axis=0) / 2  # 1/c linear between the points
+    np.testing.assert_allclose(path_slowness(line, 0.0, 99.0, 0, FS), trapezoids / 99, rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(LineGround(Lateral.FAULT, SOIL, STIFF_SOIL, 23.4, 23.4), id="a fault"),
+        pytest.param(LineGround(Lateral.CHANNEL, STIFF_SOIL, SOIL, 15.2, 31.7), id="a channel"),
+        pytest.param(LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 40.0), id="gradual"),
+    ],
+)
+def test_travel_times_add_up_along_a_line(line: LineGround) -> None:
+    # A path's travel time is its length times its slowness: from a to c, the time from a to b
+    # and then from b to c, wherever the three lie, on the lattice or off it, either way round.
+    def time(xa: float, xb: float) -> np.ndarray:
+        return abs(xb - xa) * path_slowness(line, xa, xb, 0, FS)
+
+    for a, b, c in ((-12.0, 3.0, 50.0), (0.0, 23.0, 24.0), (-3.3, 17.6, 33.75), (9.5, 30.2, 61.9)):
+        np.testing.assert_allclose(time(a, c), time(a, b) + time(b, c), rtol=1e-12)
+        np.testing.assert_allclose(time(c, a), time(a, c), rtol=1e-12)
+    # So a window's slowness is that of the times from any shot beyond it: a shot across the
+    # change reaches the window's far end later by the window's own time.
+    for shot in (-20.0, 70.0):
+        near, far = sorted((12.0, 36.0), key=lambda x: abs(x - shot))
+        np.testing.assert_allclose(time(shot, far) - time(shot, near), time(12.0, 36.0), rtol=1e-11)
+
+
+def test_one_integral_along_a_line_gives_every_path_s_slowness_as_path_slowness_does() -> None:
+    # The shots and the passive records read one SlownessAlong for all their paths; over a span
+    # that holds the line's change it is path_slowness's, for paths inside it and beyond it.
+    for line in (
+        LineGround(Lateral.FAULT, SOIL, STIFF_SOIL, 23.4, 23.4),
+        LineGround(Lateral.CHANNEL, STIFF_SOIL, SOIL, 15.2, 31.7),
+        LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 10.0, 40.0),
+    ):
+        for step in (1.0, 0.75):
+            span = change_span(line, np.array([0.0, 46.0]))
+            along = slowness_along(line, span, 0, FS, step)
+            xa = np.array([-120.0, 46.0, 12.0, -0.75, 17.25, 3.3, 30.0])
+            xb = np.array([3.0, 0.0, 33.75, 46.5, 17.25, 250.0, -80.0])
+            for a, b, got in zip(xa, xb, along.mean(xa, xb), strict=True):
+                expected = path_slowness(line, float(a), float(b), 0, FS, step)
+                np.testing.assert_allclose(got, expected, rtol=1e-11, err_msg=f"{a} to {b}")
+
+
+def test_the_change_s_span_holds_the_positions_and_the_change() -> None:
+    channel = LineGround(Lateral.CHANNEL, STIFF_SOIL, SOIL, 15.2, 31.7)
+    assert change_span(channel, np.array([20.0, 25.0])) == (15.2, 31.7)
+    assert change_span(channel, np.array([-3.0, 46.0])) == (-3.0, 46.0)
+    # Beyond it the ground does not change: the ground at its nearer end, `left` past a channel.
+    assert channel.at(31.8) == channel.at(-40.0) == STIFF_SOIL
+    points = lattice((15.2, 31.7), 0.5)
+    assert points[0] == 14.5 and points[-1] == 32.5 and np.allclose(np.diff(points), 0.5)
+
+
+def test_a_path_between_receivers_reads_the_lattice_points_it_spans_whatever_the_rounding() -> None:
+    # Receivers 1.2 m apart and the lattice of their half-steps (0.6 m): in floats, k * 1.2 / 0.6
+    # is not always 2k. A path to a receiver still reads the lattice points up to it: on a gradual
+    # line, its integral is their trapezoids (not those of a pitch of its own) ...
+    step, fs = 1.2 / 2, np.linspace(6.0, 9.0, 4)
+    gradual = LineGround(Lateral.GRADUAL, SOIL, STIFF_SOIL, 0.0, 40.0)
+    for k in range(1, 30):
+        points = np.array(
+            [1.0 / phase_velocities(gradual.at(j * step), 0, fs) for j in range(2 * k + 1)]
+        )
+        trapezoids = (points[1:] + points[:-1]).sum(axis=0) * step / 2
+        slowness = path_slowness(gradual, 0.0, k * 1.2, 0, fs, step_m=step)
+        np.testing.assert_allclose(slowness * (k * 1.2), trapezoids, rtol=1e-12, err_msg=str(k))
+    # ... and none past it, which here lacks M1 (DEEP_SOIL has it from 5 Hz, SOIL from 10 Hz).
+    for k in range(1, 30):
+        line = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, k * 1.2 + 0.3, k * 1.2 + 0.3)
+        slowness = path_slowness(line, 0.0, k * 1.2, 1, fs, step_m=step)
+        expected = 1.0 / phase_velocities(DEEP_SOIL, 1, fs)
+        np.testing.assert_allclose(slowness, expected, rtol=1e-12, err_msg=str(k))
 
 
 def test_path_slowness_does_not_depend_on_which_end_the_path_starts_from() -> None:
@@ -247,6 +378,18 @@ def test_path_slowness_needs_a_positive_step() -> None:
     for step_m in (0.0, -1.0, np.nan):
         with pytest.raises(ValueError, match="step_m"):
             path_slowness(line, 0.0, 10.0, 0, FS, step_m=step_m)
+
+
+def test_a_path_and_a_span_must_be_finite_and_run_from_low_to_high() -> None:
+    line = LineGround(Lateral.NONE, SOIL, SOIL, 0.0, 0.0)
+    for xa, xb in ((0.0, np.inf), (np.nan, 10.0)):
+        with pytest.raises(ValueError, match="ends must be finite"):
+            path_slowness(line, xa, xb, 0, FS)
+    for span in ((10.0, 0.0), (0.0, np.nan), (-np.inf, 0.0)):
+        with pytest.raises(ValueError, match="span"):
+            slowness_along(line, span, 0, FS)
+    with pytest.raises(ValueError, match="step_m"):
+        slowness_along(line, (0.0, 10.0), 0, FS, step_m=0.0)
 
 
 def test_every_draw_has_m0_on_the_whole_grid() -> None:

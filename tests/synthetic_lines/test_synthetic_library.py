@@ -92,8 +92,10 @@ def test_every_spec_is_a_line_of_its_own_made_of_python_values() -> None:
 
 # The sha256 of the specs' repr (every field of the 260, the enums by name): the library is a fixed
 # set its scores are tracked on, so a change to its draws, from this module or from numpy's
-# generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY.
-FINGERPRINT = "16f8fbb52e005cdac0765c27f9f8aaa16405051dfa978da9c4ebfb100cd580d3"
+# generator, must fail here and be pinned anew on purpose. Pinned under numpy PINNED_NUMPY, last
+# when the wavelets' fmax was capped at 66.6 Hz (R51: every fmax, and M1's and M2's bands drawn as
+# shares of it, moved; no other value).
+FINGERPRINT = "d8899af5890dba32481d09574d09a79002bd65e17a0b219aa51906c4e5c07885"
 PINNED_NUMPY = "2.4.6"
 
 
@@ -168,7 +170,10 @@ def test_m0_is_excited_over_all_of_grid_and_m1_and_m2_over_high_bands_of_the_wav
 
 def test_the_wavelet_and_the_record_fit_each_other() -> None:
     for s in SHOT_LINES:
-        assert 2 <= s.wavelet.fmin <= 10 and 40 <= s.wavelet.fmax <= 120
+        assert 2 <= s.wavelet.fmin <= 10 and 40 <= s.wavelet.fmax <= 66.6
+        # Its top edge ends inside GRID, where the modes are known: the surface waves hold all
+        # of it, and start at their arrival (see shots).
+        assert s.wavelet.top_hz <= GRID[-1]
         receiver_x = np.arange(s.receivers) * s.spacing_m
         # The shot's own checks: the Nyquist frequency over the wavelet, an air wave's high pass.
         shots._check(

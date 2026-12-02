@@ -14,7 +14,10 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   at least the time waves of 100 m/s take to cross the receivers' span where 4 s allows, and 60 to
   300 s, in tens, for a passive line.
 - Shots (not on a passive line): 0, 1, 3, 5 or 11 interior shots, evenly spread at receivers
-  (`shots_every`, besides the two end shots); a wavelet of fmin 2 to 10 Hz and fmax 40 to 120 Hz;
+  (`shots_every`, besides the two end shots); a wavelet of fmin 2 to 10 Hz and fmax 40 to 66.6 Hz,
+  so that its top edge ends inside GRID (Wavelet.top_hz: the modes are known up to 120 Hz, and a
+  wavelet reaching past it loses its top in the surface waves, which then start before their
+  arrival, by a sixth of their peak on the nearest traces at 120 Hz: see shots);
   M0 at strength 1 over all of GRID (1 to 120 Hz), so that the wavelet alone shapes its spectrum
   (over the wavelet's band its edges would apply twice); M1 and M2, each absent on one line in
   four and else 0 to 1.2 times M0's over a high band of the wavelet's (M1 from 15 to 50 % of fmax
@@ -83,7 +86,7 @@ _SLOWEST_MPS = 100.0
 # M1's and M2's bands are drawn as shares of the wavelet's fmax: their low edge, then their high.
 _INTERIOR = (0, 1, 3, 5, 11)
 _FMIN_HZ = (2.0, 10.0)
-_FMAX_HZ = (40.0, 120.0)
+_FMAX_HZ = (40.0, 66.6)  # its top edge ends by 1.8 times fmax: inside GRID
 _ABSENT = 0.25
 _HIGHER_MAX = 1.2
 _HIGHER_BANDS = (((0.15, 0.5), (0.6, 1.0)), ((0.3, 0.6), (0.7, 1.0)))

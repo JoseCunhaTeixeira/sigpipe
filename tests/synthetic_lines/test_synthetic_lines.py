@@ -310,28 +310,32 @@ def test_the_field_and_the_vehicle_take_the_lattice_step_too(
     assert asked["field"] == ([step_m] if mode == "passive" else [])
 
 
-def test_a_gradual_line_costs_as_many_curves_as_its_lattice_has_points_not_as_its_paths() -> None:
-    # Grounds that change at every point, 1.5 m between receivers (a step of 0.75 m): five shots'
-    # paths cross a ground for each lattice point, not one for each receiver's own steps.
+@pytest.mark.parametrize(("spacing_m", "step_m"), [(1.5, 0.75), (1.2, 0.6)])
+def test_a_gradual_line_costs_as_many_curves_as_its_lattice_has_points_not_as_its_paths(
+    spacing_m: float, step_m: float
+) -> None:
+    # Grounds that change at every point: five shots' paths cross a ground for each lattice point,
+    # not one for each receiver's own steps; 1.2 m apart too, where k * 1.2 / 0.6 is not always 2k
+    # in floats (a path's ends are read at the lattice's points all the same).
     gradual = spec(
-        SMALL, lateral=Lateral.GRADUAL, receivers=24, spacing_m=1.5, shots_every=6, seed=3
+        SMALL, lateral=Lateral.GRADUAL, receivers=24, spacing_m=spacing_m, shots_every=6, seed=3
     )
-    modes._curve.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    modes._curves.cache_clear()  # pyright: ignore[reportPrivateUsage]
     line = make_line(gradual)
-    assert len(line.records) == 2 + 3
-    length, step = 23 * 1.5, 0.75
-    points = length / step + 1  # the blended grounds, at most
-    metres = length + 2  # M0 on GRID at every metre of the line, which the drawing checks
+    assert len(line.records) == 2 + 3 and line.truth.step_m == step_m
+    points = 23 * spacing_m / step_m + 1  # the blended grounds, at most
     modes_used = 2
-    computed = modes._curve.cache_info().misses  # pyright: ignore[reportPrivateUsage]
-    assert computed <= metres + modes_used * (points + 2) + 2 * 3  # a few at the ends too
+    computed = modes._curves.cache_info().misses  # pyright: ignore[reportPrivateUsage]
+    # M0 on GRID at every point of the lattice, which the drawing checks, then each mode at the
+    # records' frequencies at those points and a few past the ends.
+    assert computed <= points + modes_used * (points + 2) + 2 * 3
     assert computed > points  # and a curve for each of its points, for each mode
 
 
 # The truth.
 
 
-def test_m0_under_a_window_is_the_mean_ground_s() -> None:
+def test_m0_under_a_window_is_that_of_the_integral_of_1_over_c_under_it() -> None:
     line = built(spec(lateral=Lateral.FAULT, family=Family.STEPS, seed=4))
     truth, fs = line.truth, np.arange(5.0, 60.0, 2.5)
     on_the_left = truth.m0_under(0.0, 0.15 * LENGTH_M, fs)
@@ -340,15 +344,15 @@ def test_m0_under_a_window_is_the_mean_ground_s() -> None:
 
     assert np.isfinite(across).all() and not np.allclose(on_the_left, on_the_right)
     low, high = np.minimum(on_the_left, on_the_right), np.maximum(on_the_left, on_the_right)
-    assert np.all((low <= across + 1e-9) & (across <= high + 1e-9))
     assert np.all((low < across) & (across < high))  # strictly: the window holds both
 
-    # The mean of the slowness: each side's share of the span, to a metre's resolution.
-    fault = truth.line_ground.x0 / LENGTH_M
-    expected = fault / on_the_left + (1 - fault) / on_the_right
-    assert np.all(
-        np.abs(1 / across - expected) <= 1.5 / LENGTH_M * np.abs(1 / on_the_left - 1 / on_the_right)
-    )
+    # The integral of the slowness: each side's share of the span, the step that holds the fault
+    # (1/c linear across it) shared between them. Q's dispersion scales every slowness alike.
+    step = truth.step_m
+    before = math.floor(truth.line_ground.x0 / step) * step  # the last lattice point before it
+    left = (before + step / 2) / LENGTH_M
+    expected = left / on_the_left + (1 - left) / on_the_right
+    np.testing.assert_allclose(1 / across, expected, rtol=1e-12)
 
 
 def test_m0_under_a_window_on_one_ground_is_that_ground_s_attenuated_m0() -> None:

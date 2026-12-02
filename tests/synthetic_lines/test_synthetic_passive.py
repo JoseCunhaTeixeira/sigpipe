@@ -228,23 +228,25 @@ def test_each_source_s_spectrum_is_its_own() -> None:
     assert max(ratios) > 2 * min(ratios)
 
 
-def test_a_path_s_slowness_is_path_slowness_s_mean_of_1_over_c() -> None:
-    # The records take each path's slowness from one integral along x, for all paths at once;
-    # it is path_slowness's mean of 1/c along the path, to the metre's resolution.
+# Paths from lattice point to lattice point (of a metre and of 0.75 m: beyond the span, across
+# it, a point) and off them.
+PATHS = ((-120.0, 3.0), (46.5, 0.0), (12.0, 33.75), (-0.75, 46.5), (17.25, 17.25), (-3.3, 30.1))
+
+
+def test_a_path_s_slowness_is_path_slowness_s_integral_of_1_over_c() -> None:
+    # The field and the vehicle read every path from M0's and M1's integrals along the line, for
+    # all paths at once: a path's slowness is path_slowness's, the shots' and the truth's.
     softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.4, 23.4)
     gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
     fs = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
     for line in (fault, gradual):
-        along = passive._along(line, (0.0, 46.0), 0, fs)  # beyond it, the ends' grounds
-        change = np.abs(
-            1 / phase_velocities(line.left, 0, fs) - 1 / phase_velocities(line.right, 0, fs)
-        )
-        for xa, xb in ((-120.0, 3.0), (46.0, 0.0), (12.5, 33.7), (-0.3, 46.0), (17.0, 17.0)):
-            expected = path_slowness(line, xa, xb, 0, fs)
-            got = along.mean(np.array([xa]), np.array([xb]))[0]
-            # A metre's share of the change across the path, at most.
-            assert np.all(np.abs(got - expected) <= 1e-9 + change / max(abs(xb - xa), 1.0))
+        alongs = passive._alongs(line, RECEIVERS, fs)  # pyright: ignore[reportPrivateUsage]
+        for mode, along in enumerate(alongs):
+            for xa, xb in PATHS:
+                expected = path_slowness(line, xa, xb, mode, fs)
+                got = along.mean(np.array([xa]), np.array([xb]))[0]
+                np.testing.assert_allclose(got, expected, rtol=1e-11, err_msg=f"{xa} to {xb}")
 
 
 def test_the_grounds_a_path_crosses_hold_the_water_table() -> None:
@@ -271,26 +273,23 @@ def test_a_line_under_a_water_table_carries_its_waves_through_the_saturated_grou
     assert not np.allclose(records[0], records[1])  # the saturated M0 is not the dry one
 
 
-def test_a_path_s_slowness_is_path_slowness_s_mean_at_the_step_of_the_lattice() -> None:
+def test_a_path_s_slowness_is_path_slowness_s_integral_at_the_step_of_the_lattice() -> None:
     # With the records on a lattice of 0.75 m (receivers 1.5 m apart), the integral along x takes
-    # the grounds of that lattice, and a path's mean is path_slowness's at that step, to a step's
-    # share of the change across the path: the field, the vehicle and the truth read one ground.
+    # the grounds of that lattice, and a path's slowness is path_slowness's at that step: the
+    # field, the vehicle, the shots and the truth read one ground and one integral.
     softer = dataclasses.replace(DEEP_SOIL, vs=(180.0, 260.0, 450.0))
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 23.4, 23.4)
     gradual = LineGround(Lateral.GRADUAL, DEEP_SOIL, softer, 10.0, 40.0)
     fs = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
     step = 0.75
     for line in (fault, gradual):
-        along = passive._along(line, (0.0, 46.0), 0, fs, step)  # pyright: ignore[reportPrivateUsage]
-        assert along.x0 / step == round(along.x0 / step) and along.x0 < 0.0  # on the lattice
-        change = np.abs(
-            1 / phase_velocities(line.left, 0, fs) - 1 / phase_velocities(line.right, 0, fs)
-        )
-        # Paths from one lattice point to another, beyond the span, across it, and a point.
-        for xa, xb in ((-120.0, 3.0), (46.5, 0.0), (12.0, 33.75), (-0.75, 46.5), (17.25, 17.25)):
-            expected = path_slowness(line, xa, xb, 0, fs, step)
-            got = along.mean(np.array([xa]), np.array([xb]))[0]
-            assert np.all(np.abs(got - expected) <= 1e-9 + change * step / max(abs(xb - xa), step))
+        alongs = passive._alongs(line, RECEIVERS, fs, step)  # pyright: ignore[reportPrivateUsage]
+        for mode, along in enumerate(alongs):
+            assert along.x0 / step == round(along.x0 / step) and along.x0 < 0.0  # on the lattice
+            for xa, xb in PATHS:
+                expected = path_slowness(line, xa, xb, mode, fs, step)
+                got = along.mean(np.array([xa]), np.array([xb]))[0]
+                np.testing.assert_allclose(got, expected, rtol=1e-11, err_msg=f"{xa} to {xb}")
 
 
 def test_the_grounds_a_path_crosses_are_those_of_the_lattice_it_is_given() -> None:
@@ -381,7 +380,7 @@ def test_a_path_through_a_ground_lacking_a_mode_lacks_it() -> None:
     # SOIL has no M1 below 12.5 Hz, DEEP_SOIL has from 9 Hz: a path crossing SOIL lacks it there.
     fault = LineGround(Lateral.FAULT, DEEP_SOIL, SOIL, 30.0, 30.0)
     fs = GRID[(GRID >= 10.0) & (GRID <= 20.0)]
-    along = passive._along(fault, (0.0, 46.0), 1, fs)
+    along = passive._alongs(fault, RECEIVERS, fs)[1]  # pyright: ignore[reportPrivateUsage]
     both = along.mean(np.array([10.0, 10.0]), np.array([25.0, 40.0]))
     np.testing.assert_array_equal(
         np.isnan(both[1]), np.isnan(path_slowness(fault, 10.0, 40.0, 1, fs))

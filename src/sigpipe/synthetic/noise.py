@@ -183,9 +183,10 @@ def _level(xt: np.ndarray, level: float | None) -> float:
     return float(level)
 
 
-def _rms(x: np.ndarray) -> float:
-    """The RMS of an array, with no copy of it."""
-    return math.sqrt(float(np.vdot(x, x)) / x.size)
+def _rms(xt: np.ndarray) -> float:
+    """The RMS of a record (receivers, samples), with no copy of it: numpy's own sum of squares,
+    the same to the last bit at any thread count, where a BLAS dot's is not."""
+    return math.sqrt(float(np.einsum("ij,ij->", xt, xt)) / xt.size)
 
 
 def _check_sampling(sampling_hz: float) -> None:

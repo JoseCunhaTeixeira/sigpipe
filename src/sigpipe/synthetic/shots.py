@@ -13,34 +13,42 @@ The physics' choices:
   tail before each arrival.
 - Its wavenumber is Kjartansson's, of constant Q:
   k = ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)), gamma = arctan(1/Q) / π,
-  S the path's elastic slowness. It damps as exp(-ω·S·r/(2Q)) does, and is causal: a damping
-  without phase smeared each arrival before its time (22 % of the peak on a half-space's 49 m
-  trace at Q 30, 72 % at Q 10). The price is its dispersion: a mode travels at its elastic phase
-  velocity at Q_REFERENCE_HZ, faster above it and slower below (2.5 % faster at 100 Hz for
+  S the path's elastic slowness. It damps as exp(-ω·S·r/(2Q)) does, and is causal, where a
+  damping without phase would smear each arrival before its time (22 % of the peak on a
+  half-space's 49 m trace at Q 30). The price is its dispersion: a mode travels at its elastic
+  phase velocity at Q_REFERENCE_HZ, faster above it and slower below (2.5 % faster at 100 Hz for
   Q 30), so the truth of its velocity is attenuated_velocities.
 - A mode fades in from the frequency below which it is missing, and out to the one above which
   it is, as the wavelet's edges fade (over a fifth of that frequency): a higher mode leaks into
   the half-space at its cut-off, and one stopping short would ring through the record.
 - The modes are computed at the record's frequencies from where the wavelet's bottom edge has
-  faded to GRID's top: M0 is known on GRID only. The record is synthesised long enough for waves
-  a tenth as slow as the slowest Vs to cross the spread, then cut to its duration, so nothing
-  arriving after it wraps round to its start. The spread is the farthest receiver's distance, or
-  `reach_m` where that is more: the shots of one line pass the same `reach_m`, so that their
-  records are padded alike, have the same frequencies and share the modes' curves (computed once
-  for the line, not once a shot).
-- A path's slowness is the mean of 1/c of the grounds along it, `step_m` apart
-  (modes.path_slowness). On a line whose ground changes at every point (a gradual one) each point
-  is another ground, so another curve of each mode at every frequency of the record, and a path
-  between points off the line's lattice steps at a pitch of its own: a line's shots and receivers
-  on a lattice of `step_m` (every path a whole number of steps long) cross as many grounds as the
-  lattice has points, for all its shots; off it, every path brings its own, and a shot takes
-  minutes.
-- The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack. That cut is
-  now the only source of a mode's energy before its arrival (its attenuated group velocity at
-  GRID's top): with an 80 Hz wavelet, about 6 % of the peak on the nearest traces, where Q has
-  not yet taken those frequencies, 1 % on a half-space's 49 m trace at Q 30 (5e-5 of the energy;
-  6 % with Q off). What falls before the shot is cut, as a record starting at the shot cuts it,
-  so a late shot is the same record, later.
+  faded to GRID's top, and M0 must exist at each of them along every path: it is drawn to exist
+  on GRID, and a shot whose paths lack it at a frequency between is refused. The record is
+  synthesised long enough for waves a tenth as slow as the slowest Vs to cross the spread, then
+  cut to its duration, so that M0 arriving after it does not wrap round to its start; the higher
+  modes' Airy phases can be slower still, and wrap round to its first milliseconds at about 1e-3
+  of their peak. The spread is the farthest receiver's distance, or `reach_m` where that is
+  more: the shots of one line pass the same `reach_m`, so that their records are padded alike,
+  have the same frequencies and share the modes' curves (computed once for the line, not once a
+  shot).
+- A path's slowness is the integral of 1/c along it over its length, 1/c the ground's at each
+  point of the line's lattice (the multiples of `step_m`) and linear between them
+  (modes.path_slowness): travel times add up along the line, so a window's receivers are all
+  delayed alike by a change the shot's paths cross before them, and the window images the truth
+  under it. A shot reads its paths from one integral along the line (modes.SlownessAlong), over
+  its receivers and the ground's change, beyond which the ground does not change: on a line
+  whose ground changes at every point (a gradual one), it takes each mode's curve of the ground
+  at each lattice point there, wherever the shot stands, and the shots of a line share them.
+- The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack: the surface
+  waves start a little before their arrival (the attenuated group velocity at GRID's top). On a
+  half-space at Q 30, 1 to 2 ms before it: 3.3 % of the peak on a trace 4 m from the shot (3e-4
+  of the energy) and 0.5 % at 50 m for a wavelet whose top edge ends inside GRID (top_hz; fmax up
+  to 66.6 Hz, the library's); 4.8 % and 0.8 % for fmax 80 Hz; 16 % and 5 % (1.5e-2 of the energy
+  at 4 m) for 120 Hz. On a layered ground the modes' dispersion spreads their start too: a band's
+  low frequencies, fast but long, reach a trace before the time its fastest group velocity
+  gives (8 to 20 % of the peak, 0.4 to 1 % of the energy, on a soil 6 m thick over bedrock, from
+  3 to 49 m). What falls before the shot is cut, as a record starting at the shot cuts it, so a
+  late shot is the same record, later.
 - A body wave or the air wave at a receiver is the wavelet times its strength, times the M0
   part's peak over the gather (over all of it, however long the record), times r_near / r (r
   floored at half a spacing, r_near the nearest receiver's): its strength is its amplitude on
@@ -61,7 +69,7 @@ import numpy as np
 from scipy.special import hankel2
 
 from sigpipe.synthetic.grounds import Ground, LineGround
-from sigpipe.synthetic.modes import GRID, path_slowness
+from sigpipe.synthetic.modes import GRID, change_span, slowness_along
 
 # The air wave's velocity (m/s), and the frequency (Hz) it is high-passed above.
 AIR_VELOCITY = 343.0
@@ -98,7 +106,8 @@ class Wavelet:
     pulse cut so would keep half its in-band level at 0 Hz, and the band's minimum-phase wavelet
     would take 4 ms to reach 5 % (at 80 Hz). The cut tilts the band: between fmin and fmax it
     lies within 0.8 and 1.1 of its middle level, falling towards fmax, and its top edge is wider.
-    The band lies within GRID, where the modes are known."""
+    The band lies within GRID, where the modes are known, and its top edge should too (top_hz):
+    the surface waves lose what of it lies past GRID's top, and start earlier (see the module)."""
 
     fmin: float
     fmax: float
@@ -109,6 +118,12 @@ class Wavelet:
                 f"A wavelet's band must be fmin < fmax within the modes' grid ({GRID[0]:g} to "
                 f"{GRID[-1]:g} Hz), got {self.fmin} to {self.fmax} Hz"
             )
+
+    @property
+    def top_hz(self) -> float:
+        """The frequency (Hz) past which the wavelet holds nothing: its top edge four sigmas past
+        fmax (exp(-8))."""
+        return (1 + _REACH * _EDGE) * self.fmax
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,10 +168,11 @@ class ShotTruth:
 
     - surface_window: (receivers, 2), the start and end between which a trace holds 99 % of its
       surface-wave energy (0.5 % before, 0.5 % after), measured; NaN on a trace that holds none.
-    - arrivals: each arrival's onset at each receiver, (receivers,): "direct_p", for each
-      interface k from the top (1: under the top layer) "head_p_<k>" and "head_s_<k>" (NaN
-      before their critical distance, and everywhere where a layer above is as fast as the
-      refractor) and "reflection_<k>", and "air".
+    - arrivals: the onset at each receiver, (receivers,), of each arrival the record holds (its
+      strength in the shot's content above 0): "direct_p", for each interface k from the top
+      (1: under the top layer) "head_p_<k>" and "head_s_<k>" (NaN before their critical
+      distance, and everywhere where a layer above is as fast as the refractor) and
+      "reflection_<k>", and "air".
     - surface: the surface waves (receivers, samples), the modes only.
     - body: every body wave and the air wave (receivers, samples).
 
@@ -248,19 +264,16 @@ def synthesize_shot(
             m0_peak = float(np.abs(part).max())  # over all of it, however long the record
     surface[:, : math.ceil(shot_time_s * sampling_hz)] = 0.0  # nothing before the shot
 
-    arrivals = {
-        name: shot_time_s + onset for name, onset in _arrivals(line.at(source_x), offset).items()
+    arrivals = {  # the arrivals the record holds: those of a strength above 0
+        name: shot_time_s + onset
+        for name, onset in _arrivals(line.at(source_x), offset).items()
+        if _strength(name, content) > 0
     }
     body = np.zeros((receiver_x.size, n))
-    if any(_strength(name, content) > 0 for name in arrivals):
+    if arrivals:
         if m0_peak == 0:  # no M0 excited: the M0 that the wavelet alone would give
             m0_peak = float(
                 np.abs(np.fft.irfft(mode_part(0, np.ones(f.size)), n_padded, axis=1)).max()
-            )
-        if m0_peak == 0:
-            raise ValueError(
-                "The body waves' strengths are relative to M0's peak, but no fundamental mode "
-                "was found along the shot's paths"
             )
         body = _body(arrivals, distance, m0_peak, wavelet, content, n, sampling_hz)
     truth = ShotTruth(_surface_window(surface, sampling_hz), arrivals, surface, body)
@@ -356,7 +369,7 @@ def _check(
         raise ValueError(f"reach_m must be finite and >= 0, got {reach_m}")
     if not (math.isfinite(step_m) and step_m > 0):
         raise ValueError(f"step_m must be finite and > 0, got {step_m}")
-    top = (1 + _REACH * _EDGE) * wavelet.fmax
+    top = wavelet.top_hz
     if sampling_hz / 2 < top:
         raise ValueError(
             f"The record's Nyquist frequency ({sampling_hz / 2:g} Hz) must be above the "
@@ -432,14 +445,23 @@ def _mode(
     """The spectra of one mode at the record's frequencies (receivers, frequencies; 0 where not
     `computed`): at each receiver, `spectrum` (at the frequencies f, the `computed` ones) times
     the mode's causal 2-D Green's function at `distance` (m), its wavenumber Kjartansson's of
-    quality factor q along its path's slowness (the grounds `step_m` apart), and its fades where
-    it begins and ends."""
+    quality factor q along its path's slowness (on the lattice of `step_m`), and its fades where
+    it begins and ends. ValueError where M0 is missing along a path at a frequency of the record:
+    it is guaranteed on GRID only, and a gap would leave a hole in the record and its truth."""
+    along = slowness_along(line, change_span(line, receiver_x), mode, f, step_m)
+    slowness = along.mean(np.full(receiver_x.size, source_x), receiver_x)
+    exists = np.isfinite(slowness)
+    if mode == 0 and not exists.all():
+        missing = f[~exists.all(axis=0)]
+        raise ValueError(
+            f"The fundamental mode is missing along the shot's paths at {missing[0]:g} Hz (and "
+            f"{missing.size - 1} other frequencies of the record): it is drawn to exist on "
+            "modes.GRID only"
+        )
+    rows, columns = np.nonzero(exists)
+    wave = green(wavenumbers(slowness[exists], f[columns], q), distance[rows])
     full = np.zeros((receiver_x.size, int(computed[-1]) + 1), dtype=np.complex128)
-    for i, (x, r) in enumerate(zip(receiver_x.tolist(), distance.tolist(), strict=True)):
-        slowness = path_slowness(line, source_x, x, mode, f, step_m)
-        exists = np.isfinite(slowness)
-        wave = green(wavenumbers(slowness[exists], f[exists], q), r)
-        full[i, computed[exists]] = spectrum[exists] * mode_weights(slowness, f)[exists] * wave
+    full[rows, computed[columns]] = spectrum[columns] * mode_weights(slowness, f)[exists] * wave
     return full
 
 

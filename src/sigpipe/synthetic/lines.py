@@ -15,15 +15,15 @@ Geometry (x in m along a straight line, z = 0):
   same shots, processed otherwise. Each shot's trigger error is drawn uniformly in
   `trigger_error_s`.
 - A passive line is one record, `1.mseed`, of `duration_s` of the noise field.
-- Shots and receivers stand on a lattice, and the grounds along a path are taken at its step
-  (_path_step: the spacing cut into the fewest equal steps of a metre or less), in the shots, the
-  noise field, the vehicle and the truth's path averages alike: every path is a whole number of
-  steps, so the shots of a line cross the grounds of its lattice only, however gradually the
-  ground changes (a shot off it costs minutes, as shots.py says). The ground is drawn with M0 on
-  GRID at every point of that lattice (the line's end too), not only at whole metres. The shots are padded alike (the line's `reach_m`),
-  so that their frequencies are the same and the modes' curves are computed once for the line;
-  and they are all made before anything is added to them, the traffic's curves pushing theirs
-  out of the modes' cache.
+- Shots and receivers stand on a lattice (_path_step: the spacing cut into the fewest equal steps
+  of a metre or less), and a path's slowness is its integral of 1/c over its length, 1/c the
+  ground's at the lattice's points and linear between them (modes.path_slowness), in the shots,
+  the noise field, the vehicle and the truth's M0 alike: travel times add up along the line, and
+  however gradually the ground changes, a line's paths cross the grounds of its lattice only. The
+  ground is drawn with M0 on GRID at every point of that lattice (the line's end too). The shots
+  are padded alike (the line's `reach_m`), so that their frequencies are the same and the modes'
+  curves are computed once for the line; and they are all made before anything is added to them,
+  the traffic's curves pushing theirs out of the modes' cache.
 
 What a record holds:
 1. Its signal: a shot's traces (surface and body waves), or the noise field's (RMS 1). The level
@@ -274,10 +274,17 @@ class Truth:
     def m0_under(self, first_x: float, last_x: float, fs: np.ndarray) -> np.ndarray:
         """The phase velocity (m/s) of M0 under the span from `first_x` to `last_x` (m along the
         line, either way round) at the frequencies `fs` (Hz, positive, increasing): that of the
-        mean slowness under the span (as the records' paths are averaged), attenuated as the
-        records' modes are. NaN where the fundamental mode is missing: M0 is drawn to exist on
-        modes.GRID (1 to 120 Hz) at every point of the line's lattice (`step_m` apart from its
-        start, its end too), and is searched for elsewhere."""
+        span's slowness (modes.path_slowness: its integral of 1/c over its length, as the records'
+        paths are read), attenuated as the records' modes are. NaN where the fundamental mode is
+        missing: M0 is drawn to exist on modes.GRID (1 to 120 Hz) at every point of the line's
+        lattice (`step_m` apart from its start, its end too), and is searched for elsewhere.
+
+        It is computed at the frequencies asked. A passive line's records compute the modes on
+        GRID's half hertz and interpolate between them: where M0 changes faster than that (two
+        modes nearly meeting, on a stiff crust), the records' M0 is not this one between GRID's
+        frequencies. On 9 of the library's 40 passive lines a ground along it is more than 5 %
+        off somewhere in its field's band, over at most 2.1 % of the band (48 % at 5.9 Hz on
+        library line 236)."""
         slowness = path_slowness(self.line_ground, first_x, last_x, 0, fs, self.step_m)
         return attenuated_velocities(1.0 / slowness, fs, self.q)
 
@@ -459,9 +466,10 @@ def _write_record(path: Path, xt: np.ndarray, sampling_hz: float) -> None:
 
 
 def _path_step(spacing_m: float) -> float:
-    """The step (m) the grounds along a path are taken at: the spacing cut into the fewest equal
-    steps of a metre or less, so that every path between receivers and shots a whole number of
-    spacings apart is a whole number of steps long."""
+    """The step (m) of the lattice the grounds along a path are taken at: the spacing cut into the
+    fewest equal steps of a metre or less, so that receivers and shots a whole number of spacings
+    apart stand on its points, which a path's ends are read at whatever the floats' rounding of
+    the spacing (modes.SlownessAlong)."""
     return spacing_m / math.ceil(spacing_m)
 
 
