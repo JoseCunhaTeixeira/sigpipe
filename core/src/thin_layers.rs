@@ -14,10 +14,10 @@
 //! branch runs backward, and there the count is the number of modes slower than c. Mode n is
 //! located where the count rises through n, from below every mode (`locate`), so that no mode
 //! can be skipped however close it lies to another. A branch running backward at ω has two
-//! roots there, its group velocity positive at one and negative at the other: where the
-//! velocities factorised at show the count falling as the velocity rises, the modes from the
-//! count it falls to are left unresolved; where they do not, the two roots cancel in the count,
-//! and the numbering above them is shifted by two.
+//! roots there, its group velocity positive at one and negative at the other: where the final
+//! cut's factorisations show the count falling as the velocity rises, the modes from the count
+//! it falls to are left unresolved; where they do not, the two roots cancel in the count, and
+//! the numbering above them is shifted by two.
 //!
 //! A period is solved twice (`curves`): a survey, its sublayers twice as thick, measures the
 //! modes' group velocities and bounds their velocities from above (a coarser cut's modes are
@@ -610,7 +610,7 @@ fn locate(
     }
     // Where the count falls as the velocity rises, the modes are not numbered from the count it
     // falls to.
-    samples.sort_by(|x, y| x.c.total_cmp(&y.c));
+    samples.sort_unstable_by(|x, y| x.c.total_cmp(&y.c));
     let (mut most, mut from) = (0, out.len());
     for sample in samples.iter() {
         let count = sample.inertia.negatives;
@@ -722,10 +722,10 @@ fn curves(
 /// (km, the last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s, Vs >
 /// 0, and Vp > Vs for Rayleigh waves) and densities `rho` (g/cm3), top down, by the thin-layer
 /// method to the relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not
-/// resolve a mode: at or above VS_FRACTION of the half-space's Vs, and from where the velocities
-/// factorised at show the count falling as the velocity rises (a branch running backward, its
-/// group velocity negative); a backward branch they do not show shifts the numbering above it
-/// by two (see the module).
+/// resolve a mode: at or above VS_FRACTION of the half-space's Vs, and from where the final
+/// cut's factorisations show the count falling as the velocity rises (a branch running
+/// backward, its group velocity negative); a backward branch they do not show shifts the
+/// numbering above it by two (see the module).
 #[allow(clippy::too_many_arguments)]
 pub fn thin_layer_curves(
     t: &[f64],

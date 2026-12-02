@@ -293,8 +293,8 @@ fn check_thin_layers(
 /// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
 /// last layer a half-space) by the thin-layer method, to the relative error `accuracy` (0 to
 /// 0.01): (max_mode + 1) x periods, NaN where the method does not resolve a mode: at or above
-/// THIN_LAYER_VS_FRACTION of the half-space's Vs, and from where its factorisations show the
-/// count falling as c rises (a branch running backward, its group velocity negative); a
+/// THIN_LAYER_VS_FRACTION of the half-space's Vs, and from where the final cut's factorisations
+/// show the count falling as c rises (a branch running backward, its group velocity negative); a
 /// backward branch they do not show shifts the numbering above it by two. Every mode at once,
 /// with no root search: a check of `mode_curves`.
 #[pyfunction]

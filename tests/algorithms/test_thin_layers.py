@@ -1,20 +1,44 @@
 """The core's thin-layer method (sigpipe-core's thin_layer_curves): every mode of a layered ground
 at once, checked against answers that owe nothing to the core: a half-space's Rayleigh velocity,
-a soft top layer's at high frequencies, disba's curves (surf96_reference.json), and the Love
-waves of a layer over a half-space from their equation, each within the accuracy asked."""
+a soft top layer's at high frequencies, disba's Rayleigh and Love curves (surf96_reference.json),
+and the Love waves of a layer over a half-space from their equation, each within the accuracy
+asked. The core's count of roots (mode_curves) checked against it, on crowded grounds and drawn
+ones."""
 
+import itertools
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
 import sigpipe_core
 
+from sigpipe.synthetic.grounds import Family, draw_ground
+from sigpipe.synthetic.modes import GRID
+
 REFERENCE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "surf96_reference.json").read_text(encoding="utf-8")
 )
+# The crowded grounds (km, km/s, g/cm³, the half-space last), and two drawn of each family.
+CROWDED: dict[str, dict[str, Any]] = {
+    ground["name"]: ground
+    for ground in json.loads(
+        (Path(__file__).parent / "data" / "crowded_grounds.json").read_text(encoding="utf-8")
+    )
+}
+DRAWN = {f"{family.value}_{seed}": (family, seed) for family in Family for seed in (0, 1)}
+# The frequencies (Hz) the count is checked at: all of GRID, which holds those where reviews of
+# the count found it missing roots.
+REVIEWED_HZ = (49.0, 59.5, 63.0, 63.5, 64.0, 68.0, 71.5, 96.0, 96.5, 109.0)
+CHECKED_HZ = np.union1d(GRID, REVIEWED_HZ)
+# The method's error (relative), as its own tests bound it; the least share of the count's values
+# a ground's check judges by their velocity.
+ERROR = 1e-4
+JUDGED = 0.9
+
+type Wave = Literal["rayleigh", "love"]
 
 type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
@@ -110,21 +134,27 @@ def test_m0_tends_to_the_top_layers_rayleigh_velocity() -> None:
 
 @pytest.mark.parametrize("entry", REFERENCE["models"], ids=lambda entry: entry["name"])
 def test_the_reference_curves(entry: dict[str, Any]) -> None:
-    # Every Rayleigh value of disba's the method resolves is within 1e-4 of it, and it resolves
-    # every one clear of its limit; it finds no mode where disba has none.
+    # Every value of disba's, Rayleigh and Love, that the method resolves is within 1e-4 of it,
+    # and it resolves every one clear of its limit; it finds no mode where disba has none.
     model = _reference_model(entry)
     periods = np.array(REFERENCE["periods"])
-    curves = sigpipe_core.thin_layer_curves(periods, *model, 2)
+    curves = {
+        wave: sigpipe_core.thin_layer_curves(periods, *model, 2, wave=wave)
+        for wave in ("rayleigh", "love")
+    }
     limit = sigpipe_core.THIN_LAYER_VS_FRACTION * float(model[2][-1])
 
-    for curve in (curve for curve in entry["curves"] if curve["wave"] == "rayleigh"):
-        found = curves[curve["mode"]]
+    for curve in entry["curves"]:
+        found = curves[curve["wave"]][curve["mode"]]
         at = np.isin(periods, curve["periods"])
         expected = np.array(curve["velocity_km_s"])
         resolved = np.isfinite(found[at])
-        np.testing.assert_allclose(found[at][resolved], expected[resolved], rtol=1e-4, atol=0)
-        assert resolved[expected < limit * (1 - 1e-3)].all(), (curve["mode"], found[at], expected)
-        assert np.isnan(found[~at]).all(), (curve["mode"], found[~at])
+        what = (curve["wave"], curve["mode"], found[at], expected)
+        np.testing.assert_allclose(
+            found[at][resolved], expected[resolved], rtol=1e-4, atol=0, err_msg=str(what)
+        )
+        assert resolved[expected < limit * (1 - 1e-3)].all(), what
+        assert np.isnan(found[~at]).all(), (curve["wave"], curve["mode"], found[~at])
 
 
 def test_love_waves_in_a_layer_over_a_half_space_match_their_equation() -> None:
@@ -158,3 +188,110 @@ def test_the_largest_accuracy_is_taken() -> None:
     curves = sigpipe_core.thin_layer_curves(1 / SOFT_TOP_HZ, *SOFT_TOP, 0, accuracy=0.01)
 
     np.testing.assert_allclose(curves[0], _rayleigh_velocity(0.15, 0.3), rtol=0.01, atol=0)
+
+
+def _ground(name: str) -> Model:
+    """A crowded ground, or a drawn one ("<family>_<seed>"), in the core's units."""
+    if name in CROWDED:
+        ground = CROWDED[name]
+        columns = ("thickness_km", "vp_km_s", "vs_km_s", "rho_g_cm3")
+        return _model(*(list(ground[column]) for column in columns))
+    family, seed = DRAWN[name]
+    drawn = draw_ground(family, np.random.default_rng(seed))
+    columns = (drawn.thickness, drawn.vp, drawn.vs, drawn.rho)  # m, m/s and kg/m³
+    return _model(*([value / 1000.0 for value in column] for column in columns))
+
+
+def _judged(
+    method: np.ndarray, count: np.ndarray, limit: float
+) -> tuple[list[str], list[tuple[int, float]], list[tuple[int, float]]]:
+    """The count's modes (`count`, 0 to 5, NaN where missing) at a period judged by the method's
+    (`method`, 0 to 6, NaN where not resolved, at or above `limit`, km/s), ERROR their error:
+    the mismatches; and the count's values (mode, velocity) judged for order only, inside a
+    cluster of the method's modes or that close to the limit, and those not judged, at or above
+    the limit less twice the error.
+
+    - Order: the count's values come first, NaN after them, and never decrease.
+    - Counts in every gap: wherever the method's modes, and its limit above the last where it
+      resolves no more, leave a gap wider than 4 ERROR, the count has as many roots below the
+      gap, within twice the error of its ends, as the method has modes.
+    - Velocities where isolated: where the method's mode n lies more than 4 ERROR from its
+      neighbours (the limit above the last), the count's mode n lies within 2 ERROR of it."""
+    found = method[np.isfinite(method)]
+    roots = count[np.isfinite(count)]
+    top = limit * (1 - 2 * ERROR)
+    mismatches: list[str] = []
+    finite = np.isfinite(count)
+    if (finite[1:] & ~finite[:-1]).any() or (np.diff(roots) < 0).any():
+        mismatches.append(f"the count's modes out of order: {np.round(count, 6).tolist()}")
+    edges = [0.0, *found.tolist(), *([limit] if found.size < method.size else [])]
+    for below, (low, high) in enumerate(itertools.pairwise(edges)):
+        inside = (low * (1 + 2 * ERROR), min(high * (1 - 2 * ERROR), top))
+        if inside[0] >= inside[1]:
+            continue
+        expected = min(below, count.size)
+        counted = [int((roots < c).sum()) for c in inside]
+        if counted != [expected, expected]:
+            mismatches.append(
+                f"{expected} modes below {inside[0]:.6f} to {inside[1]:.6f} km/s, the count "
+                f"{counted[0]} and {counted[1]} roots: {np.round(roots, 6).tolist()}"
+            )
+    judged: set[int] = set()
+    for n in range(min(found.size, count.size)):
+        upper = found[n + 1] if n + 1 < found.size else limit
+        isolated = (
+            (n == 0 or found[n] - found[n - 1] > 4 * ERROR * found[n])
+            and upper - found[n] > 4 * ERROR * found[n]
+            and found[n] * (1 + 2 * ERROR) < top
+        )
+        if isolated:
+            judged.add(n)
+            if not abs(count[n] - found[n]) <= 2 * ERROR * found[n]:
+                mismatches.append(f"M{n}: the method {found[n]:.6f}, the count {count[n]:.6f}")
+    values = [(n, float(c)) for n, c in enumerate(count) if np.isfinite(c)]
+    order_only = [(n, c) for n, c in values if c < top and n not in judged]
+    not_judged = [(n, c) for n, c in values if c >= top]
+    return mismatches, order_only, not_judged
+
+
+@pytest.mark.parametrize("wave", ["rayleigh", "love"])
+@pytest.mark.parametrize("name", [*CROWDED, *DRAWN])
+def test_the_count_matches_the_thin_layer_method(name: str, wave: Wave) -> None:
+    # The method to mode 6, so that mode 5's neighbour above is known.
+    model = _ground(name)
+    periods = 1 / CHECKED_HZ
+    count = sigpipe_core.mode_curves(periods, *model, 5, wave=wave)
+    method = sigpipe_core.thin_layer_curves(periods, *model, 6, wave=wave)
+    limit = sigpipe_core.THIN_LAYER_VS_FRACTION * float(model[2][-1])
+
+    judgements = [
+        _judged(at_method, at_count, limit)
+        for at_method, at_count in zip(method.T, count.T, strict=True)
+    ]
+    mismatches = [
+        f"{frequency:g} Hz, {mismatch}"
+        for frequency, (wrong, _, _) in zip(CHECKED_HZ, judgements, strict=True)
+        for mismatch in wrong
+    ]
+    unjudged = sum(len(order_only) + len(not_judged) for _, order_only, not_judged in judgements)
+
+    assert not mismatches, "\n".join(mismatches)
+    # Judged by their velocity, nearly all, so that the check cannot pass by judging none.
+    values = int(np.isfinite(count).sum())
+    assert unjudged <= (1 - JUDGED) * values, (unjudged, values)
+
+
+@pytest.mark.parametrize(
+    ("count", "in_order"),
+    [
+        ([1.0, 2.0, 2.0001, 3.0, np.nan, np.nan], True),
+        ([1.0, 2.0001, 2.0, 3.0, np.nan, np.nan], False),  # a pair swapped inside a cluster
+        ([1.0, np.nan, 2.0, 2.0001, 3.0, np.nan], False),  # NaN below a finite value
+    ],
+)
+def test_the_judge_finds_a_count_out_of_order(count: list[float], in_order: bool) -> None:
+    method = np.array([1.0, 2.0, 2.0001, 3.0, np.nan, np.nan, np.nan])
+
+    mismatches = _judged(method, np.array(count), limit=4.0)[0]
+
+    assert any("out of order" in mismatch for mismatch in mismatches) != in_order, mismatches
