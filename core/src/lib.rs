@@ -8,6 +8,7 @@ mod dream;
 mod phase_shift;
 mod rng;
 mod surf96;
+mod thin_layers;
 mod transdimensional;
 
 use numpy::ndarray::Array2;
@@ -249,6 +250,78 @@ fn period_equation(
         b,
         r,
     ))
+}
+
+/// The periods and layers `thin_layer_curves` takes, checked: periods positive and finite, the
+/// layers' thicknesses above the half-space and densities positive, Vs positive (no fluid
+/// layer), Vp above Vs for Rayleigh waves, all finite.
+fn check_thin_layers(
+    t: &[f64],
+    [d, a, b, rho]: [&[f64]; 4],
+    wave: surf96::Wave,
+    accuracy: f64,
+) -> PyResult<()> {
+    let positive = |values: &[f64]| values.iter().all(|&v| v > 0.0 && v.is_finite());
+    if !positive(t) {
+        return Err(PyValueError::new_err(
+            "the periods must be positive and finite",
+        ));
+    }
+    if !positive(&d[..d.len() - 1]) || !positive(rho) || !positive(b) {
+        return Err(PyValueError::new_err(
+            "the layers' thicknesses, Vs and densities must be positive and finite",
+        ));
+    }
+    let solid = a
+        .iter()
+        .zip(b)
+        .all(|(&p, &s)| p.is_finite() && (wave == surf96::Wave::Love || p > s));
+    if !solid {
+        return Err(PyValueError::new_err(
+            "Vp must be finite, and above Vs for Rayleigh waves",
+        ));
+    }
+    if !(accuracy > 0.0 && accuracy <= 0.01) {
+        return Err(PyValueError::new_err(format!(
+            "the accuracy must be in (0, 0.01], not {accuracy}"
+        )));
+    }
+    Ok(())
+}
+
+/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental) at
+/// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
+/// last layer a half-space) by the thin-layer method, to the relative error `accuracy` (0 to
+/// 0.01): (max_mode + 1) x periods, NaN where the method does not resolve a mode: at or above
+/// THIN_LAYER_VS_FRACTION of the half-space's Vs, or from a mode of negative group velocity.
+/// Every mode at once, with no root search: a check of `mode_curves`.
+#[pyfunction]
+#[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", accuracy=1e-4))]
+#[allow(clippy::too_many_arguments)]
+fn thin_layer_curves<'py>(
+    py: Python<'py>,
+    periods: PyReadonlyArray1<'py, f64>,
+    thickness: PyReadonlyArray1<'py, f64>,
+    vp: PyReadonlyArray1<'py, f64>,
+    vs: PyReadonlyArray1<'py, f64>,
+    rho: PyReadonlyArray1<'py, f64>,
+    max_mode: usize,
+    wave: &str,
+    accuracy: f64,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let t = periods.as_slice()?;
+    let layers = layers_of(&thickness, &vp, &vs, &rho)?;
+    let wave = wave_of(wave)?;
+    check_thin_layers(t, layers, wave, accuracy)?;
+    let [d, a, b, r] = layers;
+    let curves =
+        py.detach(|| thin_layers::thin_layer_curves(t, d, a, b, r, max_mode, wave, accuracy));
+    let values = curves
+        .into_iter()
+        .flatten()
+        .map(|v| if v > 0.0 { v } else { f64::NAN })
+        .collect();
+    matrix(py, max_mode + 1, t.len(), values)
 }
 
 /// One reversible-jump chain and its hotter copies (transdimensional.py's run_chain), from the
@@ -497,6 +570,8 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mode_curves, m)?)?;
     m.add_function(wrap_pyfunction!(search, m)?)?;
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
+    m.add("THIN_LAYER_VS_FRACTION", thin_layers::VS_FRACTION)?;
+    m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;
     m.add_function(wrap_pyfunction!(transdimensional_chain, m)?)?;
     m.add_function(wrap_pyfunction!(dream_chains, m)?)?;
     m.add_function(wrap_pyfunction!(phase_shift_on_grid, m)?)?;

@@ -6,6 +6,8 @@ sigpipe's compiled core, in Rust:
   (Computer Programs in Seismology, R. B. Herrmann), their roots counted up from the bottom at
   each period, root n being mode n, and refined by Illinois' regula falsi (surf96's own search,
   from one period to the next, behind `SIGPIPE_CORE_SEARCH=tracked`);
+- the same curves by the thin-layer method (Kausel's matrices, every mode at once by the inertia
+  of a banded symmetric matrix, `thin_layer_curves`): a check of that count;
 - the seismic inversion's two samplers: reversible-jump chains with parallel tempering, and
   DREAM(ZS);
 - the phase-shift transform's delay and sum.

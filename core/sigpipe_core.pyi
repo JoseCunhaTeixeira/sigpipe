@@ -17,6 +17,8 @@ type Curve = tuple[int, Floats, Floats, Floats]
 TOLERANCE: float
 # The step (km/s) the count samples again by where roots may hide in its own steps.
 FINE_DC: float
+# The share of the half-space's Vs below which thin_layer_curves resolves the modes.
+THIN_LAYER_VS_FRACTION: float
 
 class DispersionError(Exception):
     """The fundamental mode of a layered model was not found over the periods asked."""
@@ -88,6 +90,16 @@ def period_equation(
     rho: Floats,
     wave: Literal["rayleigh", "love"] = "rayleigh",
 ) -> float: ...
+def thin_layer_curves(
+    periods: Floats,
+    thickness: Floats,
+    vp: Floats,
+    vs: Floats,
+    rho: Floats,
+    max_mode: int,
+    wave: Literal["rayleigh", "love"] = "rayleigh",
+    accuracy: float = 1e-4,
+) -> Floats: ...  # (max_mode + 1) x periods, km/s, NaN where the method does not resolve a mode
 def transdimensional_chain(
     curves: list[Curve],
     vs_bounds: tuple[float, float],
