@@ -8,11 +8,16 @@
 //! kB + G − ω²M, a banded symmetric matrix (`Matrices`): the vertical displacements scaled by i
 //! make the Rayleigh waves' real, and the Love waves' B is 0. For each wavenumber, T's negative
 //! eigenvalues, which its LDLᵀ factorisation counts as its negative pivots (Sylvester's law of
-//! inertia), are the modes slower than c = ω/k at that wavenumber; at ω, the modes slower than
-//! c, for Love waves always, and for Rayleigh waves while every mode's group velocity is
-//! positive (each mode's is measured, `Matrices::group_ratio`). Each mode is located from that
-//! count from below every mode, so that no mode can be skipped however close it lies to
-//! another: mode n is where the count passes n (`locate`).
+//! inertia), are the modes slower than c = ω/k at that wavenumber. At ω the count rises by one
+//! across a mode whose group velocity is positive and falls by one across one whose group
+//! velocity is negative: every Love mode's is positive, and so are Rayleigh modes' where no
+//! branch runs backward, and there the count is the number of modes slower than c. Mode n is
+//! located where the count rises through n, from below every mode (`locate`), so that no mode
+//! can be skipped however close it lies to another. A branch running backward at ω has two
+//! roots there, its group velocity positive at one and negative at the other: where the
+//! velocities factorised at show the count falling as the velocity rises, the modes from the
+//! count it falls to are left unresolved; where they do not, the two roots cancel in the count,
+//! and the numbering above them is shifted by two.
 //!
 //! A period is solved twice (`curves`): a survey, its sublayers twice as thick, measures the
 //! modes' group velocities and bounds their velocities from above (a coarser cut's modes are
@@ -462,8 +467,9 @@ impl Matrices {
 
     /// U/c, the group over the phase velocity of the mode at wavenumber `k`, T having last been
     /// factorised that close to the mode that it is about singular: from the mode's
-    /// displacements φ, found by inverse iteration, U/c = φᵀ(2k²A + kB)φ / (2ω² φᵀMφ). Negative
-    /// for a mode whose energy goes back.
+    /// displacements φ, found by inverse iteration, U/c = φᵀ(2k²A + kB)φ / (2ω² φᵀMφ). Positive
+    /// at every mode `locate` finds, as the count rises across it, unless two modes closer than
+    /// its bracket mix their displacements, which can make it any value.
     fn group_ratio(&mut self, k: f64) -> f64 {
         self.vector.clear();
         self.vector.resize(self.order, 1.0);
@@ -485,13 +491,13 @@ impl Matrices {
 
 /// The velocities (km/s) of modes 0 to `out.len() - 1` at angular frequency `omega`, each
 /// located to `location` of itself from the count of the modes slower than a velocity, from
-/// below every mode up to `top`, with their U/c in `ratios`; 0 for the modes at or above `top`,
-/// and for every mode from one the count does not bracket (a count falling as the velocity
-/// rises). Mode n lies where the count passes n: its bracket, first narrowed by T's
-/// factorisations at the velocities `hints[n]` (if any), is halved until it holds that mode
-/// alone and none of the clamped ground's, then narrowed by Illinois' regula falsi on the
-/// surface's stiffness, the count saying on which side of the mode each velocity lies.
-/// `samples` holds the velocities factorised at.
+/// below every mode up to `top`, with their U/c in `ratios` if given. Mode n lies where the
+/// count rises through n: its bracket, first narrowed by T's factorisations at the velocities
+/// `hints[n]` (if any), is halved until it holds that mode alone and none of the clamped
+/// ground's, then narrowed by Illinois' regula falsi on the surface's stiffness, the count
+/// saying on which side of the mode each velocity lies. 0 for the modes at or above `top`, and
+/// for those from the count the velocities factorised at (`samples`) fall to, where the count
+/// falls as the velocity rises (a branch running backward).
 #[allow(clippy::too_many_arguments)]
 fn locate(
     matrices: &mut Matrices,
@@ -501,7 +507,7 @@ fn locate(
     location: f64,
     hints: &[(f64, f64)],
     out: &mut [f64],
-    ratios: &mut [f64],
+    mut ratios: Option<&mut [f64]>,
 ) {
     let at = |matrices: &mut Matrices, c: f64| Sample {
         c,
@@ -516,7 +522,9 @@ fn locate(
     let highest = at(matrices, top);
     samples.extend([lowest, highest]);
     out.fill(0.0);
-    ratios.fill(0.0);
+    if let Some(ratios) = ratios.as_deref_mut() {
+        ratios.fill(0.0);
+    }
     for n in 0..out.len().min(highest.inertia.negatives) {
         // The bracket the samples give: the fastest with at most n modes below it, and the
         // slowest with more.
@@ -543,7 +551,7 @@ fn locate(
         }
         let (mut low, mut high) = bracket(samples);
         if low.c >= high.c {
-            return;
+            break;
         }
         // The velocity T was last factorised at, and Illinois' factor on the stiffness at the
         // end kept twice in a row.
@@ -593,10 +601,27 @@ fn locate(
             }
         }
         out[n] = 0.5 * (low.c + high.c);
-        if !(last >= low.c && last <= high.c) {
-            matrices.factorise(omega / out[n]);
+        if let Some(ratios) = ratios.as_deref_mut() {
+            if !(last >= low.c && last <= high.c) {
+                matrices.factorise(omega / out[n]);
+            }
+            ratios[n] = matrices.group_ratio(omega / out[n]);
         }
-        ratios[n] = matrices.group_ratio(omega / out[n]);
+    }
+    // Where the count falls as the velocity rises, the modes are not numbered from the count it
+    // falls to.
+    samples.sort_by(|x, y| x.c.total_cmp(&y.c));
+    let (mut most, mut from) = (0, out.len());
+    for sample in samples.iter() {
+        let count = sample.inertia.negatives;
+        if count < most {
+            from = from.min(count);
+        }
+        most = most.max(count);
+    }
+    out[from..].fill(0.0);
+    if let Some(ratios) = ratios {
+        ratios[from..].fill(0.0);
     }
 }
 
@@ -653,7 +678,7 @@ fn curves(
             survey.location,
             &[],
             &mut surveyed,
-            &mut ratios,
+            Some(&mut ratios),
         );
         // The sublayers the modes surveyed ask for: thinner for those slower in group than in
         // phase velocity, as their error grows by c/U, and their waves crossing steeply up to
@@ -683,13 +708,8 @@ fn curves(
             rule.location,
             &hints,
             &mut modes,
-            &mut ratios,
+            None,
         );
-        // The count numbers no mode from the first whose energy goes back (U/c <= 0; a mode not
-        // resolved has 0).
-        if let Some(back) = ratios.iter().position(|&ratio| ratio <= 0.0) {
-            modes[back..].fill(0.0);
-        }
         for (curve, &c) in curves.iter_mut().zip(&modes) {
             curve[k] = c;
         }
@@ -702,8 +722,10 @@ fn curves(
 /// (km, the last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s, Vs >
 /// 0, and Vp > Vs for Rayleigh waves) and densities `rho` (g/cm3), top down, by the thin-layer
 /// method to the relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not
-/// resolve a mode: at or above VS_FRACTION of the half-space's Vs, or from a mode whose energy
-/// goes back (a negative group velocity, which the count does not take).
+/// resolve a mode: at or above VS_FRACTION of the half-space's Vs, and from where the velocities
+/// factorised at show the count falling as the velocity rises (a branch running backward, its
+/// group velocity negative); a backward branch they do not show shifts the numbering above it
+/// by two (see the module).
 #[allow(clippy::too_many_arguments)]
 pub fn thin_layer_curves(
     t: &[f64],
@@ -762,6 +784,94 @@ mod tests {
             let interleaved = banded(6, 2 * n, 2, 2.0 - shift).factorise(0.0);
             assert_eq!(tridiagonal.negatives, below, "shift {shift}");
             assert_eq!(interleaved.negatives, 2 * below, "shift {shift}");
+        }
+    }
+
+    /// Matrices whose T(k) is diagonal, k² + b k + c on each entry for each (b, c) of `entries`,
+    /// the surface's two entries (the last) never singular: at ω = 1, an entry (0, -1/c₀²) is a
+    /// mode at c₀, its group velocity positive, and (-(1/c₁ + 1/c₂), 1/(c₁ c₂)) a branch running
+    /// backward between c₁ and c₂, two roots of opposite group velocities.
+    fn diagonal(entries: &[(f64, f64)]) -> Matrices {
+        let mut matrices = Matrices::new(Wave::Rayleigh);
+        let all: Vec<(f64, f64)> = entries.iter().copied().chain([(0.0, 1.0); 2]).collect();
+        matrices.order = all.len();
+        let width = matrices.width;
+        matrices.a = vec![0.0; all.len() * width];
+        matrices.b = vec![0.0; all.len() * width];
+        matrices.c = vec![0.0; all.len() * width];
+        for (j, &(b, c)) in all.iter().enumerate() {
+            (matrices.a[j * width], matrices.b[j * width]) = (1.0, b);
+            matrices.c[j * width] = c;
+        }
+        matrices
+    }
+
+    /// The modes `locate` finds (ω = 1) of `diagonal(entries)` from 0.5 to 5 km/s.
+    fn located(entries: &[(f64, f64)], modes: usize) -> Vec<f64> {
+        let (mut samples, mut out) = (Vec::new(), vec![0.0; modes]);
+        let mut matrices = diagonal(entries);
+        locate(
+            &mut matrices,
+            &mut samples,
+            1.0,
+            (0.5, 5.0),
+            1e-9,
+            &[],
+            &mut out,
+            None,
+        );
+        out
+    }
+
+    #[test]
+    fn a_branch_running_backward_unresolves_the_modes_from_it_where_the_count_shows_it() {
+        // Modes at 1, 3 and 4 km/s, and a branch backward between 1.5 and 2: the first halving
+        // (2.75) counts 1, the second (1.625) 2, so the count falls as the velocity rises.
+        let mode = |c: f64| (0.0, -1.0 / (c * c));
+        let backward = |c1: f64, c2: f64| (-(1.0 / c1 + 1.0 / c2), 1.0 / (c1 * c2));
+        let out = located(&[mode(1.0), backward(1.5, 2.0), mode(3.0), mode(4.0)], 4);
+        assert!((out[0] - 1.0).abs() < 1e-8, "{out:?}");
+        assert_eq!(out[1..], [0.0; 3], "{out:?}");
+    }
+
+    #[test]
+    fn a_fall_the_samples_show_after_a_mode_is_located_unresolves_it_too() {
+        // Modes at 1, 2, 4 and 4.5 km/s, and a branch backward between 2.5 and 2.8: mode 2 is
+        // bracketed before any velocity factorised at lies between 2.8 and 4, which mode 3's
+        // first halving (3.875, counting 2 above 2.75's 3) brings.
+        let mode = |c: f64| (0.0, -1.0 / (c * c));
+        let backward = |c1: f64, c2: f64| (-(1.0 / c1 + 1.0 / c2), 1.0 / (c1 * c2));
+        let entries = [
+            mode(1.0),
+            mode(2.0),
+            backward(2.5, 2.8),
+            mode(4.0),
+            mode(4.5),
+        ];
+        let out = located(&entries, 4);
+        for (found, expected) in out[..2].iter().zip([1.0, 2.0]) {
+            assert!((found - expected).abs() < 1e-8, "{out:?}");
+        }
+        assert_eq!(out[2..], [0.0; 2], "{out:?}");
+    }
+
+    #[test]
+    fn a_branch_running_backward_the_count_misses_shifts_the_numbering_above_it_by_two() {
+        // Modes at 1, 2, 3 and 4 km/s, and a branch backward between 2.70 and 2.71 that no
+        // velocity factorised at falls in: its two roots cancel in the count, so modes 2 and 3
+        // are the fifth and sixth roots.
+        let mode = |c: f64| (0.0, -1.0 / (c * c));
+        let backward = |c1: f64, c2: f64| (-(1.0 / c1 + 1.0 / c2), 1.0 / (c1 * c2));
+        let entries = [
+            mode(1.0),
+            mode(2.0),
+            backward(2.70, 2.71),
+            mode(3.0),
+            mode(4.0),
+        ];
+        let out = located(&entries, 4);
+        for (found, expected) in out.iter().zip([1.0, 2.0, 3.0, 4.0]) {
+            assert!((found - expected).abs() < 1e-8, "{out:?}");
         }
     }
 
