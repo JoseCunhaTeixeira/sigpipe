@@ -834,6 +834,11 @@ type Sampled<'a> = ((f64, f64), &'a [Factor]);
 /// A velocity, the period equation there and the roots below it (`Scan::split`).
 type Counted = (f64, f64, f64);
 
+/// The roots among `crossings`.
+fn roots_among(crossings: &[Crossing]) -> usize {
+    crossings.iter().filter(|x| x.root).count()
+}
+
 /// The factor of the cut at `layer` (`Factor`) at velocity `c`, NaN where the layer does not cut
 /// the equation there; `probe` holds the factors.
 fn factor_at(omega: f64, m: &Model, c: f64, layer: usize, probe: &mut Vec<Factor>) -> f64 {
@@ -1033,8 +1038,8 @@ fn buried_waveguide(omega: f64, c: f64, m: &Model, narrow: f64) -> bool {
 /// sampled again, hid roots, and was split by the roots below its ends; the dips searched, and
 /// the steps a dip waits on; the half-space's velocities below the top; the floor, the top, the
 /// steps (the coarse one and the fine one), the vertical phase between two samples where modes
-/// crowd, the roots wanted, and the halvings a split has left. Kept from one period to the
-/// next, so as not to allocate at each.
+/// crowd, the roots wanted, and the roots a split goes on to and the halvings it has left. Kept
+/// from one period to the next, so as not to allocate at each.
 #[derive(Default)]
 struct Scan {
     samples: Vec<(f64, f64)>,
@@ -1063,6 +1068,7 @@ struct Scan {
     fine_dc: f64,
     crowded: f64,
     want: usize,
+    enough: usize,
     halvings: usize,
 }
 
@@ -1385,8 +1391,7 @@ impl Scan {
         (self.before_f, self.sample_f) = (before_f, sample_f);
         let from = self.crossings.partition_point(|x| x.step < step);
         let to = self.crossings.partition_point(|x| x.step <= step);
-        let roots = |crossings: &[Crossing]| crossings.iter().filter(|x| x.root).count();
-        self.hidden[step] = roots(&self.fine) > roots(&self.crossings[from..to]);
+        self.hidden[step] = roots_among(&self.fine) > roots_among(&self.crossings[from..to]);
         self.crossings.splice(from..to, self.fine.drain(..));
         self.fined[step] = true;
     }
@@ -1444,7 +1449,7 @@ impl Scan {
     fn found(&self, i: usize, j: usize) -> usize {
         let from = self.crossings.partition_point(|x| x.step <= i);
         let to = self.crossings.partition_point(|x| x.step <= j);
-        self.crossings[from..to].iter().filter(|x| x.root).count()
+        roots_among(&self.crossings[from..to])
     }
 
     /// Splits the steps from sample `i` to sample `j` that hold more Rayleigh modes than roots
@@ -1467,22 +1472,26 @@ impl Scan {
         true
     }
 
-    /// Splits step `step` by the roots below its ends (`split`), once. The roots found replace
+    /// Splits step `step` by the roots below its ends (`split`), once: from its slowest root up,
+    /// until the split holds `enough` roots, the roots wanted and more than the step had, so that
+    /// the step's slowest roots are the same whatever the roots wanted. The roots found replace
     /// the step's, which is then not sampled again: Love waves' always, Rayleigh waves' where
-    /// they are more, so that the count never takes a root found away.
+    /// they are more, so that a split the count misleads leaves the step as it was. The step's
+    /// own roots above those found are let go: they lie past the roots wanted.
     fn part(&mut self, wave: Wave, omega: f64, m: &Model, step: usize) {
         let (low, high) = (self.samples[step - 1], self.samples[step]);
         let from = self.crossings.partition_point(|x| x.step < step);
         let to = self.crossings.partition_point(|x| x.step <= step);
+        let had = roots_among(&self.crossings[from..to]);
         self.fine.clear();
-        self.halvings = 64 * (self.want + 1);
+        self.enough = self.want.max(had + 1);
+        self.halvings = 64 * (self.enough + 1);
         let ends = (
             (low.0, low.1, self.turns[step - 1]),
             (high.0, high.1, self.turns[step]),
         );
         self.split(wave, omega, m, ends, step);
-        let roots = |crossings: &[Crossing]| crossings.iter().filter(|x| x.root).count();
-        if wave == Wave::Love || roots(&self.fine) > roots(&self.crossings[from..to]) {
+        if wave == Wave::Love || roots_among(&self.fine) > had {
             self.crossings.splice(from..to, self.fine.drain(..));
             self.hidden[step] = true;
             self.fined[step] = true;
@@ -1497,8 +1506,8 @@ impl Scan {
     /// modes also say what a sign change is: a root where one lies in its part, whatever the
     /// overshoot beside it (`root_at`); and a sign change they do not hold is kept as `root_at`
     /// judges it. A narrow part's Rayleigh roots are odd where the equation changes sign across
-    /// it, even where not. It ends at the roots wanted, and after 64 halvings a root wanted and
-    /// 64 more.
+    /// it, even where not. It ends once it holds `enough` roots (`part`), and after 64 halvings
+    /// for each of those and 64 more.
     fn split(
         &mut self,
         wave: Wave,
@@ -1513,7 +1522,7 @@ impl Scan {
             .unwrap_or(0.0);
         let changes = (low.1 < 0.0) != (high.1 < 0.0);
         let shows = wave == Wave::Rayleigh && changes;
-        if !(holds >= 1.0 || shows) || self.fine.len() >= self.want {
+        if !(holds >= 1.0 || shows) || roots_among(&self.fine) >= self.enough {
             return;
         }
         let narrow = high.0 - low.0 <= TOLERANCE * high.0;
@@ -1530,14 +1539,14 @@ impl Scan {
             // The roots below say a root lies there: a narrow part's, and a Rayleigh sign change
             // whatever the overshoot beside it, which `root_at` may take for a pole's.
             x.root |= holds >= 1.0 && (narrow || wave == Wave::Rayleigh);
-            // Roots closer than the tolerance, the count of them (the roots wanted at most).
+            // Roots closer than the tolerance, the count of them (the roots it goes on to at most).
             let roots = match wave {
                 _ if !narrow => 1.0,
                 Wave::Love => holds,
                 Wave::Rayleigh if changes => 2.0 * (0.5 * (holds - 1.0)).floor().max(0.0) + 1.0,
                 Wave::Rayleigh => 2.0 * (0.5 * holds).floor(),
             };
-            let roots = roots.min(self.want as f64) as usize;
+            let roots = roots.min(self.enough as f64) as usize;
             self.fine.extend(std::iter::repeat_n(x, roots));
             return;
         }
@@ -2006,6 +2015,37 @@ mod tests {
             }
         }
         assert!(modes > 100.0, "{modes} modes");
+    }
+
+    #[test]
+    fn a_mode_asked_alone_is_the_mode_asked_with_higher_ones() {
+        // A random stack's two alike waveguides: at 35.5 and 36 Hz two of their resonances, 0.02
+        // and 0.06 m/s apart with no sample between them, lie 0.2 m/s below a third root, the
+        // three within one step of 5 m/s.
+        let [d, a, b, rho] = of_vs(
+            [
+                0.00414, 0.023405, 0.013047, 0.025219, 0.006538, 0.020865, 1.0,
+            ],
+            [0.5937, 0.2352, 0.246, 0.2354, 0.2812, 0.2339, 0.8649],
+        );
+        let periods = [1.0 / 35.5, 1.0 / 36.0];
+        for dc in [0.005, FINE_DC_KM_S] {
+            let most = mode_curves(&periods, &d, &a, &b, &rho, 7, Wave::Rayleigh, dc);
+            for k in 0..periods.len() {
+                let apart = [most[1][k] - most[0][k], most[2][k] - most[0][k]];
+                assert!(
+                    0.0 < apart[0] && apart[0] < 1.0e-4 && apart[1] < 0.005,
+                    "{most:?}"
+                );
+            }
+            for max_mode in 0..7 {
+                let curves = mode_curves(&periods, &d, &a, &b, &rho, max_mode, Wave::Rayleigh, dc);
+                let what = format!("modes 0 to {max_mode} by {dc} km/s");
+                assert_same_modes(&curves, &most[..=max_mode], &what);
+                let alone = rayleigh_phase(&periods, &d, &a, &b, &rho, max_mode, dc).unwrap();
+                assert_eq!(alone, curves[max_mode], "{what}");
+            }
+        }
     }
 
     #[test]

@@ -8,8 +8,8 @@ scan counts them, and as a plain scan of the period equation, written here on it
 them, M0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
 the count ending on any ground and any step, where two roots lie closer than its tolerance too,
 and refusing a step that is not positive and finite; a mode's velocity the same on any frequency
-axis; the old APIs reading the count; and SIGPIPE_CORE_SEARCH selecting the tracked search, read
-once a process."""
+axis and whatever the highest mode asked with it; the old APIs reading the count; and
+SIGPIPE_CORE_SEARCH selecting the tracked search, read once a process."""
 
 import json
 import os
@@ -105,6 +105,14 @@ OVERSHOT = (
     [23.715772329742306, 6.064322276474426, 14.270748983532987],
     [0.277610872237655, 0.1531986889328952, 0.5472493057760535, 0.9428887897219729],
 )
+# Two alike waveguides under a stiff layer, parted by layers their S wave decays through only
+# weakly (thicknesses m and Vs km/s, the half-space last; the fourth review's random stack): at
+# 35.5 and 36 Hz two of their resonances, 0.02 and 0.06 m/s apart, lie 0.2 m/s below a third
+# root, the three within one step of 5 m/s.
+TRIPLET = (
+    [4.14, 23.405, 13.047, 25.219, 6.538, 20.865],
+    [0.5937, 0.2352, 0.246, 0.2354, 0.2812, 0.2339, 0.8649],
+)
 # Very soft layers over a fast half-space (thickness m, Vs and the half-space's Vs km/s): at 100
 # and 120 Hz their first modes above the layer's Vs lie a few mm/s apart, closer than a tolerance
 # of the half-space's Vs, the count's top. A plain scan every LADDER_DC sees each of them.
@@ -128,6 +136,20 @@ def _of_vs(thickness_m: list[float], vs: list[float]) -> Model:
     s = np.array(vs)
     vp = 2 * s
     return np.array(thickness_m) / 1000, vp, s, (0.32 * vp * 1000 + 770) / 1000
+
+
+# The grounds where modes crowd, by name: the fixture's, and those of the tests of buried and
+# coupled waveguides, of the overshoot and of the three roots in one step.
+CROWDED: dict[str, Model] = {ground["name"]: _model(ground) for ground in GROUNDS} | {
+    f"{kind} {k}": _of_vs([*thickness, 1000.0], vs)
+    for kind, grounds in (
+        ("buried", BURIED),
+        ("coupled", COUPLED),
+        ("overshot", [OVERSHOT]),
+        ("triplet", [TRIPLET]),
+    )
+    for k, (thickness, vs) in enumerate(grounds)
+}
 
 
 def _bounds(model: Model) -> tuple[float, float]:
@@ -454,6 +476,47 @@ def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
     np.testing.assert_allclose(
         above, rungs[: above.size], rtol=4 * sigpipe_core.TOLERANCE, atol=LADDER_DC
     )
+
+
+@pytest.mark.parametrize("dc", [0.005, sigpipe_core.FINE_DC])
+@pytest.mark.parametrize("frequency", [35.5, 36.0])
+def test_m0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
+    frequency: float, dc: float
+) -> None:
+    thickness, vs = TRIPLET
+    model = _of_vs([*thickness, 1000.0], vs)
+    periods = np.array([1.0 / frequency])
+    # The sign changes of a plain scan every 2e-9 km/s across the three roots.
+    cs = np.arange(0.2369, 0.2373, 2e-9)
+    below = np.array([sigpipe_core.period_equation(periods[0], float(c), *model) < 0 for c in cs])
+    roots = cs[1:][below[1:] != below[:-1]]
+
+    alone = sigpipe_core.mode_curves(periods, *model, 0, dc=dc)[0]
+    each = [sigpipe_core.rayleigh_phase(periods, *model, mode, dc) for mode in range(3)]
+
+    assert roots.size == 3
+    np.testing.assert_allclose(alone, roots[:1], rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
+    for velocity, root in zip(each, roots, strict=True):
+        assert velocity is not None
+        np.testing.assert_allclose(velocity, root, rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
+
+
+@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("model", list(CROWDED.values()), ids=list(CROWDED))
+def test_a_mode_is_the_same_whatever_the_highest_mode_asked(model: Model, wave: Wave) -> None:
+    for dc in (0.005, sigpipe_core.FINE_DC):
+        most = sigpipe_core.mode_curves(PERIODS, *model, 7, wave=wave, dc=dc)
+
+        for max_mode in range(7):
+            curves = sigpipe_core.mode_curves(PERIODS, *model, max_mode, wave=wave, dc=dc)
+            np.testing.assert_allclose(
+                curves,
+                most[: max_mode + 1],
+                rtol=1e-5,
+                atol=0.0,
+                equal_nan=True,
+                err_msg=f"max_mode {max_mode}, dc {dc}",
+            )
 
 
 def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> None:
