@@ -398,14 +398,13 @@ class _Track:
     speed (m/s, signed), its heading's direction, the track's closest point to the line's middle
     and when it is there (s), q, the step (m) of the lattice the grounds are taken at; the GRID
     frequencies its noise is sliced around and the ones its waves are taken at (the slices and
-    their Doppler shifts), the GRID frequencies the modes are computed at for those and where the
-    frequencies Q shifts them to lie on them (`curves`, `shift`: _shifted_onto_grid), M0's and
-    M1's phase and group slowness along the line at `curves` (`alongs`), the largest wavenumber
-    of its waves (rad/m), the most the motion can
-    compress their time (1 / (1 - |speed|·S), S their largest group slowness), and its emission:
-    from t0 (s, before the record), n_emitted samples, its spectrum at the rfft bins `bins` (the
-    band's), of frequencies `bin_hz` (Hz), each heard in the slice `bin_slice` (the slices' index
-    of its nearest GRID frequency)."""
+    their Doppler shifts), M0's and M1's phase and group slowness along the line (`alongs`) at
+    the GRID frequencies over those that Q shifts them to, and where the shifted ones lie on them
+    (`shift`: _shifted_onto_grid), the largest wavenumber of its waves (rad/m), the most the
+    motion can compress their time (1 / (1 - |speed|·S), S their largest group slowness), and its
+    emission: from t0 (s, before the record), n_emitted samples, its spectrum at the rfft bins
+    `bins` (the band's), of frequencies `bin_hz` (Hz), each heard in the slice `bin_slice` (the
+    slices' index of its nearest GRID frequency)."""
 
     line: LineGround
     receiver_x: np.ndarray
@@ -420,7 +419,6 @@ class _Track:
     step_m: float
     slices: np.ndarray
     grid: np.ndarray
-    curves: np.ndarray
     shift: tuple[np.ndarray, np.ndarray]
     alongs: tuple[tuple[SlownessAlong, SlownessAlong], tuple[SlownessAlong, SlownessAlong]]
     kappa_max: float
@@ -521,7 +519,6 @@ def _track(
         step_m=step_m,
         slices=slices,
         grid=grid,
-        curves=curves,
         shift=shift,
         alongs=_alongs(line, receiver_x, curves, step_m),
         kappa_max=2 * math.pi * float(grid[-1]) * phase,
@@ -549,13 +546,13 @@ def _slowest(grounds: list[Ground], fs: np.ndarray, q: float) -> tuple[float, fl
                 continue
             kappa = np.real(wavenumbers(slowness, slowness, fs, q))  # its real part takes no U
             phase = max(phase, float(np.nanmax(kappa / omega)))
-            groups = _group_slowness(kappa, omega)
+            groups = _attenuated_group_slowness(kappa, omega)
             if np.isfinite(groups).any():
                 group = max(group, float(np.nanmax(groups)))
     return phase, group
 
 
-def _group_slowness(kappa: np.ndarray, omega: np.ndarray) -> np.ndarray:
+def _attenuated_group_slowness(kappa: np.ndarray, omega: np.ndarray) -> np.ndarray:
     """d kappa / d omega along the last axis (s/m): central differences where both neighbours
     are known, one-sided where one is; NaN where kappa is, or both its neighbours are."""
     slope = np.diff(kappa, axis=-1) / np.diff(omega)
@@ -660,7 +657,7 @@ def _heard(
     omega = 2 * np.pi * track.grid
     weights = mode_weights(slowness, track.grid)
     kappa = np.real(wavenumbers(slowness, group_slowness, track.grid, track.q))
-    group = _group_slowness(kappa, omega)
+    group = _attenuated_group_slowness(kappa, omega)
     emitted = 2 * np.pi * track.slices
     received = np.broadcast_to(emitted, (tau.size, emitted.size)).copy()
     for _ in range(_NEWTON):  # 2πf' = 2πf - Re k(f')·dr/dt

@@ -15,7 +15,8 @@ The physics' choices:
   ground Kjartansson's factor (f / Q_REFERENCE_HZ)^gamma, gamma = arctan(1/Q) / π: the mode at f
   is the elastic one at the shifted frequency f_s = f·(f / Q_REFERENCE_HZ)^-gamma
   (shifted_frequencies), k = 2π·f_s·S - i·2π·f_s·tan(π·gamma / 2)·S_U, S and S_U the path's
-  elastic phase and group slowness at f_s (exact in its real part, first order in 1/Q). It damps
+  elastic phase and group slowness at f_s (to first order in 1/Q, the records' and the truth's
+  alike). It damps
   by the group velocity, about exp(-ω·r/(2Q·U)), and its dispersion goes with its damping, so it
   is causal, where a damping without its phase would smear each arrival before its time (22 % of
   the peak on a half-space's 49 m trace at Q 30). Where U is not defined (a mode's first
@@ -39,12 +40,13 @@ The physics' choices:
   shot).
 - A path's slowness is the integral of 1/c along it over its length, 1/c the ground's at each
   point of the line's lattice (the multiples of `step_m`) and linear between them
-  (modes.path_slowness), and its group slowness that of 1/U (modes.group_slowness_along): travel times add up along the line, so a window's receivers are all
-  delayed alike by a change the shot's paths cross before them, and the window images the truth
-  under it. A shot reads its paths from one integral along the line (modes.SlownessAlong), over
-  its receivers and the ground's change, beyond which the ground does not change: on a line
-  whose ground changes at every point (a varying one), it takes each mode's curve of the ground
-  at each lattice point there, wherever the shot stands, and the shots of a line share them.
+  (modes.path_slowness), and its group slowness that of 1/U (modes.group_slowness_along):
+  travel times add up along the line, so a window's receivers are all delayed alike by a change
+  the shot's paths cross before them, and the window images the truth under it. A shot reads its
+  paths from one integral along the line (modes.SlownessAlong), over its receivers and the
+  ground's change, beyond which the ground does not change: on a line whose ground changes at
+  every point (a varying one), it takes each mode's curve of the ground at each lattice point
+  there, wherever the shot stands, and the shots of a line share them.
 - The wavelet's sharp onset needs frequencies past GRID's top, which the modes lack: the surface
   waves start a little before their arrival (the attenuated group velocity at GRID's top). On a
   half-space at Q 30, 1 to 2 ms before it: 3.3 % of the peak on a trace 4 m from the shot (3e-4
@@ -331,10 +333,10 @@ def wavenumbers(
     """A mode's wavenumbers (rad/m, complex) of quality factor `q` at the frequencies `fs` (Hz,
     positive) along paths of elastic slowness `slowness` and group slowness `group_slowness`
     (s/m), both the paths' at shifted_frequencies(fs, q), broadcast together:
-    k = 2π·f_s·S - i·2π·f_s·tan(π·gamma / 2)·S_U, gamma = arctan(1/q) / π. Its real part is
-    exact, ω over the attenuated phase velocity; its imaginary part, first order in 1/q, damps
-    the wave by the group velocity, about exp(-ω·r/(2q·U)), and goes with the real part's
-    dispersion (it is causal). Where S_U = S (a half-space), it is Kjartansson's
+    k = 2π·f_s·S - i·2π·f_s·tan(π·gamma / 2)·S_U, gamma = arctan(1/q) / π: one constant Q's
+    wavenumber to first order in 1/q. Its real part is ω over the attenuated phase velocity; its
+    imaginary part damps the wave by the group velocity, about exp(-ω·r/(2q·U)), and goes with
+    the real part's dispersion (it is causal). Where S_U = S (a half-space), it is Kjartansson's
     ω·S·(f / Q_REFERENCE_HZ)^-gamma·(1 - i·tan(π·gamma / 2)). NaN where either slowness is."""
     omega = 2 * np.pi * shifted_frequencies(fs, q)
     loss = math.tan(math.pi * _gamma(q) / 2)  # the damping per radian, of the group slowness

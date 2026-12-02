@@ -294,22 +294,6 @@ def test_the_truth_is_what_the_image_holds_at_q10() -> None:
     assert np.median(np.abs(picked / true - 1)[apart]) < np.median(np.abs(picked / at_f - 1)[apart])
 
 
-def test_little_comes_before_the_arrival_at_q10() -> None:
-    # On SOIL at Q 10, the trace 4 m from the shot: before the fastest attenuated group velocity
-    # of its band brings it (2 samples' rise aside), under 2 % of its energy, as with Q off. What
-    # comes that early is the mode's own low frequencies, fast but long: a damping without its
-    # phase smears each frequency about its own, later arrival (22 % of the peak before it on a
-    # half-space's far trace at Q 30, R19), which the half-space's test above catches.
-    q = 10.0
-    xt, _ = shot(content(M0_ONLY, q=q), source_x=0.0, receiver_x=np.array([4.0, 8.0]))
-    fs = np.arange(1.0, 120.0, 0.05)
-    c = shots.attenuated_phase_velocities(SOIL, 0, fs, q)
-    group = c / (1 - fs / c * np.gradient(c, fs))
-    trace = xt[0]
-    early = trace[times(trace.size) < 4.0 / float(np.nanmax(group)) - 2 / SAMPLING_HZ]
-    assert (early**2).sum() / (trace**2).sum() < 0.02
-
-
 def test_where_the_group_velocity_is_not_defined_the_phase_velocity_damps() -> None:
     # A higher mode's first frequency has no group velocity (its neighbour below is missing): its
     # phase velocity damps it there. SOIL's M1 begins inside the band, and a stiff crust's M0
@@ -338,7 +322,9 @@ def test_surface_waves_carry_nothing_before_their_arrival_but_the_cut_s() -> Non
     # above Q_REFERENCE_HZ: it arrives first at the attenuated group velocity of GRID's top.
     # Before that, the modes hold only what cutting the wavelet at 120 Hz leaves, as with Q off
     # (2.1e-3 of the energy, 6 % of the peak); a damping without phase put 1.2e-2 and 22 % before
-    # the elastic arrival at Q 30, and 6.4e-2 and 72 % at Q 10.
+    # the elastic arrival at Q 30, and 6.4e-2 and 72 % at Q 10. This is where the damping's
+    # causality shows: every frequency arrives at once (on a layered ground, a mode's own fast low
+    # frequencies come before its arrival, damped causally or not).
     half_space = Ground(
         thickness=(10.0, 10.0), vs=(300.0, 300.0), vp=(600.0, 600.0), rho=(1800.0, 1800.0)
     )

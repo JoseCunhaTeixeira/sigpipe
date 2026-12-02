@@ -1,8 +1,9 @@
 """The Rayleigh waves of the synthetic grounds: each mode's phase and group velocities at the
-frequencies asked, and its phase and group slowness along a line. The velocities are sigpipe-core's count of the
-period equation's roots (mode_curves), as sigpipe's forward model reads it, a ground's modes 0 to
-2 from one call. A root at or above the half-space's Vs is dropped: there surf96 continues its
-equation past the half-space, and no wave trapped near the surface travels at it.
+frequencies asked, and its phase and group slowness along a line. The velocities are
+sigpipe-core's count of the period equation's roots (mode_curves), as sigpipe's forward model
+reads it, a ground's modes 0 to 2 from one call. A root at or above the half-space's Vs is
+dropped: there surf96 continues its equation past the half-space, and no wave trapped near the
+surface travels at it.
 
 A path's slowness is its integral of 1/c over its length, divided by that length: 1/c is the
 ground's at each point of the line's lattice (the multiples of a step, a metre by default) and
@@ -175,10 +176,11 @@ class SlownessAlong:
 
     def mean(self, xa: np.ndarray, xb: np.ndarray) -> np.ndarray:
         """The slowness (s/m; paths, frequencies) of the paths from xa to xb (m, either way
-        round): the integral of 1/c over each path divided by its length (a path shorter than
-        _POINT_M has the slowness where it lies); NaN where a point the path's 1/c is read from
-        lacks the mode. A path's end within _SNAP steps of a lattice point is that point, so a
-        path between points of the lattice reads theirs, and none past them."""
+        round): the integral of its slowness (1/c, or 1/U) over each path divided by its length
+        (a path shorter than _POINT_M has the slowness where it lies); NaN where a point the
+        path's slowness is read from lacks the mode. A path's end within _SNAP steps of a lattice
+        point is that point, so a path between points of the lattice reads theirs, and none past
+        them."""
         a, b = self._steps(xa), self._steps(xb)
         lo, hi = np.minimum(a, b), np.maximum(a, b)
         integral_lo, slowness_lo = self._read(lo)
