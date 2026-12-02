@@ -32,10 +32,12 @@ DRAWN = {f"{family.value}_{seed}": (family, seed) for family in Family for seed 
 # The frequencies (Hz) the count is checked at: all of GRID, which holds those where reviews of
 # the count found it missing roots.
 REVIEWED_HZ = (49.0, 59.5, 63.0, 63.5, 64.0, 68.0, 71.5, 96.0, 96.5, 109.0)
-CHECKED_HZ = np.union1d(GRID, REVIEWED_HZ)
-# The method's error (relative), as its own tests bound it; the least share of the count's values
-# a ground's check judges by their velocity.
+assert set(REVIEWED_HZ) <= set(GRID.tolist())
+CHECKED_HZ = GRID
+# The method's error (relative), as its own tests bound it.
 ERROR = 1e-4
+# The least share of the count's values a ground's check judges by their velocity. It is set from
+# the drawn grounds' (the least 0.9497), so a change to draw_ground may fail it, the count unchanged.
 JUDGED = 0.9
 
 type Wave = Literal["rayleigh", "love"]
@@ -212,9 +214,11 @@ def _judged(
     the limit less twice the error.
 
     - Order: the count's values come first, NaN after them, and never decrease.
-    - Counts in every gap: wherever the method's modes, and its limit above the last where it
-      resolves no more, leave a gap wider than 4 ERROR, the count has as many roots below the
-      gap, within twice the error of its ends, as the method has modes.
+    - Counts in every gap: wherever the method's modes, and its limit above the last, leave a gap
+      wider than 4 ERROR, the count has as many roots below the gap, within twice the error of
+      its ends, as the method has modes (all six it holds, above the method's seventh mode).
+      Where the gap above the method's last mode is narrower, the count has at least as many
+      roots below that mode and twice the error.
     - Velocities where isolated: where the method's mode n lies more than 4 ERROR from its
       neighbours (the limit above the last), the count's mode n lies within 2 ERROR of it."""
     found = method[np.isfinite(method)]
@@ -224,17 +228,21 @@ def _judged(
     finite = np.isfinite(count)
     if (finite[1:] & ~finite[:-1]).any() or (np.diff(roots) < 0).any():
         mismatches.append(f"the count's modes out of order: {np.round(count, 6).tolist()}")
-    edges = [0.0, *found.tolist(), *([limit] if found.size < method.size else [])]
+    edges = [0.0, *found.tolist(), limit]
     for below, (low, high) in enumerate(itertools.pairwise(edges)):
         inside = (low * (1 + 2 * ERROR), min(high * (1 - 2 * ERROR), top))
-        if inside[0] >= inside[1]:
-            continue
         expected = min(below, count.size)
-        counted = [int((roots < c).sum()) for c in inside]
-        if counted != [expected, expected]:
+        if inside[0] < inside[1]:
+            counted = [int((roots < c).sum()) for c in inside]
+            if counted != [expected, expected]:
+                mismatches.append(
+                    f"{expected} modes below {inside[0]:.6f} to {inside[1]:.6f} km/s, the count "
+                    f"{counted[0]} and {counted[1]} roots: {np.round(roots, 6).tolist()}"
+                )
+        elif below == found.size and (roots < inside[0]).sum() < expected:
             mismatches.append(
-                f"{expected} modes below {inside[0]:.6f} to {inside[1]:.6f} km/s, the count "
-                f"{counted[0]} and {counted[1]} roots: {np.round(roots, 6).tolist()}"
+                f"{expected} modes below {inside[0]:.6f} km/s, by the limit, the count "
+                f"{int((roots < inside[0]).sum())} roots: {np.round(roots, 6).tolist()}"
             )
     judged: set[int] = set()
     for n in range(min(found.size, count.size)):
@@ -281,17 +289,48 @@ def test_the_count_matches_the_thin_layer_method(name: str, wave: Wave) -> None:
     assert unjudged <= (1 - JUDGED) * values, (unjudged, values)
 
 
+# The method's modes of the judge's own tests (km/s, below a limit of 10): a cluster at 2, and
+# the rest isolated; seven resolved, the last two a cluster; and the last within 4 ERROR of the
+# limit.
+SPREAD = [1.0, 2.0, 2.0001, 3.0, 4.0, 5.0, np.nan]
+CROWNED = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 6.0002]
+AT_THE_LIMIT = [1.0, 2.0, 3.0, 9.999, np.nan, np.nan, np.nan]
+NONE = [np.nan] * 3
+
+
 @pytest.mark.parametrize(
-    ("count", "in_order"),
+    ("method", "count", "flagged"),
     [
-        ([1.0, 2.0, 2.0001, 3.0, np.nan, np.nan], True),
-        ([1.0, 2.0001, 2.0, 3.0, np.nan, np.nan], False),  # a pair swapped inside a cluster
-        ([1.0, np.nan, 2.0, 2.0001, 3.0, np.nan], False),  # NaN below a finite value
+        pytest.param(SPREAD, [1.0, 2.0, 2.0001, 3.0, 4.0, 5.0], False, id="right"),
+        pytest.param(SPREAD, [1.0, 2.0001, 2.0, 3.0, 4.0, 5.0], True, id="a pair swapped"),
+        pytest.param(SPREAD, [1.0, np.nan, 2.0, 2.0001, 3.0, 4.0], True, id="NaN below a value"),
+        pytest.param(SPREAD, [1.0, 3.0, 4.0, 5.0, 6.0, 7.0], True, id="a pair skipped"),
+        pytest.param(SPREAD, [1.0, 2.0, 2.0001, 3.0, 3.0, 4.0], True, id="a duplicate"),
+        pytest.param(
+            SPREAD, [1.0, 2.0, 2.0001, 3.0 * (1 + 3 * ERROR), 4.0, 5.0], True, id="3 errors off"
+        ),
+        pytest.param(
+            SPREAD,
+            [1.0, 2.0, 2.0001, 3.0 * (1 + 1.5 * ERROR), 4.0, 5.0],
+            False,
+            id="1.5 errors off",
+        ),
+        pytest.param(CROWNED, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], False, id="seven modes, right"),
+        pytest.param(
+            CROWNED,
+            [1.0, 2.0, 3.0, 4.0, 5.0, np.nan],
+            True,
+            id="seven modes, the top pair's lower missing",
+        ),
+        pytest.param(
+            AT_THE_LIMIT, [1.0, 2.0, 3.0, 9.999, *NONE[:2]], False, id="a mode by the limit, right"
+        ),
+        pytest.param(AT_THE_LIMIT, [1.0, 2.0, 3.0, *NONE], True, id="a mode by the limit missing"),
     ],
 )
-def test_the_judge_finds_a_count_out_of_order(count: list[float], in_order: bool) -> None:
-    method = np.array([1.0, 2.0, 2.0001, 3.0, np.nan, np.nan, np.nan])
+def test_the_judge_flags_what_the_count_gets_wrong(
+    method: list[float], count: list[float], flagged: bool
+) -> None:
+    mismatches = _judged(np.array(method), np.array(count), limit=10.0)[0]
 
-    mismatches = _judged(method, np.array(count), limit=4.0)[0]
-
-    assert any("out of order" in mismatch for mismatch in mismatches) != in_order, mismatches
+    assert bool(mismatches) == flagged, mismatches
