@@ -8,12 +8,13 @@ the last bit.
 Geometry (x in m along a straight line, z = 0):
 - The receivers stand at 0, spacing, 2·spacing, ...; the ground is drawn over their span, and
   beyond it is the line's end's.
-- An active or passive-active line is a set of shots, records `<n>.mseed` (n from 1, in the order
-  of the shots' x): one past each end, a whole number of spacings out (1 to 10, drawn per end),
-  and, with `shots_every`, one at each receiver shots_every, 2·shots_every, ... inside the line (a
-  receiver at the source has its distance floored at half a spacing). Passive-active lines are the
-  same shots, processed otherwise. Each shot's trigger error is drawn uniformly in
-  `trigger_error_s`.
+- An active or passive-active line is a set of shots, records `<n>.mseed` (n from 1 in the order
+  of the shots' x, zero-padded to the count's width, `01.mseed` to `13.mseed` for 13 shots, so
+  that their names sort as the shots do): one past each end, a whole number of spacings out (1 to
+  10, drawn per end), and, with `shots_every`, one at each receiver shots_every, 2·shots_every,
+  ... inside the line (a receiver at the source has its distance floored at half a spacing).
+  Passive-active lines are the same shots, processed otherwise. Each shot's trigger error is
+  drawn uniformly in `trigger_error_s`.
 - A passive line is one record, `1.mseed`, of `duration_s` of the noise field.
 - Shots and receivers stand on a lattice (_path_step: the spacing cut into the fewest equal steps
   of a metre or less), and a path's slowness is its integral of 1/c over its length, 1/c the
@@ -41,18 +42,18 @@ What a record holds:
 
 Traffic (`moving_source`: its strength in levels, 0: none) is a vehicle (passive's) in a passive
 line's record, and in at most 3 of a line's shots, drawn at random (a vehicle passes during some
-shots, not all, and costs seconds each). Its speed is drawn in 5 to 25 m/s (halved while the
-ground's waves refuse it), its heading among along the line either way and across it either way,
-its closest point to the line's middle 2 to 20 m off the line for a track along it and 0 to half
-the receivers' span from the middle for a track across it, its pass 0.25 to 0.75 of the way
-through the record. A record longer than _VEHICLE_WINDOW_S has its vehicle made over a window of
-that length at a drawn place and added under a Tukey taper: a vehicle costs time and memory as
-its record is long.
+shots, not all, and costs seconds each); Truth.traffic names them. Its speed is drawn in 5 to
+25 m/s (halved while the ground's waves refuse it), its heading among along the line either way
+and across it either way, its closest point to the line's middle 2 to 20 m off the line for a
+track along it and 0 to half the receivers' span from the middle for a track across it, its pass
+0.25 to 0.75 of the way through the record. A record longer than _VEHICLE_WINDOW_S has its
+vehicle made over a window of that length at a drawn place and added under a Tukey taper: a
+vehicle costs time and memory as its record is long.
 
 The truth (Truth) is the ground's: M0 under any span, the true ground under any position and, for
-each shot, its windows, arrivals, time and the surface and body waves it was made of. A passive
-line has no shots; its truth is the ground's M0, which its field's correlations show where the
-field covers the line's axis (see passive.NoiseField)."""
+each shot, its windows, arrivals, time and the surface and body waves it was made of; and which
+records hear traffic. A passive line has no shots; its truth is the ground's M0, which its field's
+correlations show where the field covers the line's axis (see passive.NoiseField)."""
 
 import math
 from dataclasses import dataclass
@@ -253,10 +254,11 @@ def _count(name: str, value: object, least: int) -> None:
 @dataclass(frozen=True, slots=True, eq=False)  # its arrays have no == a dataclass could use
 class Truth:
     """What is true of a line. `line_ground` is the ground along it (the water table in every
-    ground `at` gives); `q` the quality factor of its waves; `step_m` the step (m) at which the
-    grounds along a path are taken, the records' and the truth's; `shots` and `shot_times` each
-    shot record's truth (surface windows, arrivals, the surface and body waves it was made of)
-    and its time in the record after the trigger error (s); both are empty on a passive line.
+    ground `at` gives); `q` the quality factor of its waves; `step_m` the step (m) of the lattice
+    the grounds along a path are taken at, the records' and the truth's; `shots` and
+    `shot_times` each shot record's truth (surface windows, arrivals, the surface and body waves
+    it was made of) and its time in the record after the trigger error (s), both empty on a
+    passive line; `traffic` the records a vehicle passes during (none without traffic).
 
     A passive line's truth is the ground's M0, as an active line's is. Its field's correlations
     show it where the field covers the line's axis: a straight line of receivers measures a wave
@@ -270,6 +272,7 @@ class Truth:
     step_m: float
     shots: dict[str, ShotTruth]
     shot_times: dict[str, float]
+    traffic: frozenset[str]
 
     def m0_under(self, first_x: float, last_x: float, fs: np.ndarray) -> np.ndarray:
         """The phase velocity (m/s) of M0 under the span from `first_x` to `last_x` (m along the
@@ -379,6 +382,7 @@ def make_line(spec: LineSpec) -> SyntheticLine:
     sources: dict[str, float] = {}
     shots: dict[str, ShotTruth] = {}
     shot_times: dict[str, float] = {}
+    traffic: set[str] = set()
     if spec.field is not None:  # a passive line: LineSpec has it a field if and only if
         # The field's record is handed over, not kept: the longest are as large as memory allows.
         records["1.mseed"] = _disturbed(
@@ -400,6 +404,8 @@ def make_line(spec: LineSpec) -> SyntheticLine:
             rng,
             with_traffic=spec.moving_source > 0,
         )
+        if spec.moving_source > 0:
+            traffic.add("1.mseed")
     else:
         positions = _shot_positions(spec, rng)
         times = rng.uniform(*spec.trigger_error_s, len(positions)).tolist()
@@ -422,16 +428,19 @@ def make_line(spec: LineSpec) -> SyntheticLine:
             for x, shot_time in zip(positions, times, strict=True)
         ]
         heard = _records_with_traffic(spec, len(positions), rng)
+        width = len(str(len(positions)))  # the names sort as the shots do
         for i, (x, shot_time, (traces, truth)) in enumerate(
             zip(positions, times, made, strict=True)
         ):
-            name = f"{i + 1}.mseed"
+            name = f"{i + 1:0{width}d}.mseed"
             level = _surface_level(truth, spec.sampling_hz)
             records[name] = _disturbed(
                 traces, level, spec, ground, receiver_x, defects, rng, with_traffic=i in heard
             )
             sources[name], shots[name], shot_times[name] = x, truth, shot_time
-    truth = Truth(ground, spec.content.q, step_m, shots, shot_times)
+            if i in heard:
+                traffic.add(name)
+    truth = Truth(ground, spec.content.q, step_m, shots, shot_times, frozenset(traffic))
     return SyntheticLine(spec, receiver_x, records, sources, truth)
 
 

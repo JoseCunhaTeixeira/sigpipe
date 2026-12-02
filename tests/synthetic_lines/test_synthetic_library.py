@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 from collections import Counter
 from enum import Enum
+from functools import cache
 from itertools import product
 from typing import Any
 
@@ -16,7 +17,7 @@ from sigpipe.synthetic import library as library_module
 from sigpipe.synthetic import shots
 from sigpipe.synthetic.grounds import Family, Lateral
 from sigpipe.synthetic.library import library, smoke
-from sigpipe.synthetic.lines import BAD_KINDS, LineSpec, make_line
+from sigpipe.synthetic.lines import BAD_KINDS, LineSpec, SyntheticLine, make_line
 from sigpipe.synthetic.modes import GRID
 from sigpipe.synthetic.passive import NoiseField
 from sigpipe.synthetic.shots import ShotContent, Wavelet
@@ -189,7 +190,8 @@ def test_the_wavelet_and_the_record_fit_each_other() -> None:
         )
 
 
-def test_a_passive_line_holds_a_fundamental_mode_only_and_no_shot() -> None:
+def test_a_passive_line_s_content_is_m0_alone_and_holds_no_shot() -> None:
+    # Its field's sources excite M0 and M1 whatever its content says: the content gives its Q.
     for s in PASSIVE:
         assert s.content.excitation == ((0, 1.0, float(GRID[0]), float(GRID[-1])),)
         assert (s.content.direct_p, s.content.head_waves) == (0.0, 0.0)
@@ -286,12 +288,13 @@ def test_smoke_set_is_a_subset() -> None:
     assert set(smoke()) <= set(library()) and len(smoke()) == 12
 
 
-def test_the_smoke_set_covers_every_family_lateral_kind_and_mode_and_is_always_the_same() -> None:
+def test_the_smoke_set_covers_every_family_lateral_kind_mode_and_traffic_and_is_the_same() -> None:
     chosen = smoke()
     assert smoke() == chosen and len(set(chosen)) == 12
     assert {s.family for s in chosen} == set(Family)
     assert {s.lateral for s in chosen} == set(Lateral)
     assert {s.mode for s in chosen} == set(MODES)
+    assert any(s.moving_source > 0 for s in chosen)  # a smoke line hears a vehicle
 
 
 def test_the_smoke_lines_are_at_least_40_m_long() -> None:
@@ -306,9 +309,42 @@ def test_the_smoke_lines_are_light_and_come_in_the_librarys_order() -> None:
     assert [s for s in SPECS if s in chosen] == list(chosen)
 
 
+# The smoke set, pinned: later steps' fast tests and the user's sheets are built on its lines, and
+# smoke() picks them with a fitted cost model (_estimated_s) that a re-fit could move. Their
+# indices in the library, and a digest of what make_line draws for them (the ground, the shots'
+# places and times), which the specs' fingerprint does not pin: the ground is drawn again until
+# surf96 finds M0 on it, and the shots are placed and timed inside make_line. The records' bytes
+# are not pinned: they are not the same from one machine's floats to another's.
+SMOKE_INDICES = [29, 54, 83, 88, 106, 122, 128, 136, 142, 155, 210, 229]
+SMOKE_DRAWS = "af43834ec81e183c721212ef31e01561a2c0b853d406aa66913b6a1ccf20f2e6"
+
+
+@cache
+def smoke_lines() -> tuple[SyntheticLine, ...]:
+    return tuple(make_line(spec) for spec in smoke())
+
+
+def test_the_smoke_set_is_the_set_that_was_pinned() -> None:
+    indices = [SPECS.index(s) for s in smoke()]
+    assert indices == SMOKE_INDICES, (
+        f"smoke() picks other lines ({indices}): a change to the cost model or to the traits it "
+        "covers is deliberate, and the sets later steps are built on move with it: pin them anew."
+    )
+
+
+def test_what_the_smoke_lines_draw_is_what_was_pinned() -> None:
+    drawn = [
+        (line.truth.line_ground, line.sources, line.truth.shot_times) for line in smoke_lines()
+    ]
+    digest = hashlib.sha256(repr(drawn).encode()).hexdigest()
+    assert digest == SMOKE_DRAWS, (
+        f"The smoke lines draw other grounds, shots or trigger errors (they hash to {digest}): a "
+        "change to make_line's draws or to surf96's verdicts on the grounds moves them."
+    )
+
+
 def test_each_smoke_line_is_made_as_its_spec_says() -> None:
-    for spec in smoke():
-        line = make_line(spec)
+    for spec, line in zip(smoke(), smoke_lines(), strict=True):
         shot_records = 0 if spec.mode == "passive" else 2 + interior_shots(spec)
         assert len(line.records) == max(1, shot_records) and len(line.sources) == shot_records
         for xt in line.records.values():
@@ -319,7 +355,9 @@ def test_each_smoke_line_is_made_as_its_spec_says() -> None:
 # What a line costs to make.
 
 # The heaviest lines of the ranges, timed when lines.py was made: 96 receivers 5 m apart, 2 kHz, 4 s,
-# M0 to M2 with every body wave, a gradient ground.
+# M0 to M2 with every body wave, a gradient ground. The estimate was fitted to those times; since
+# the paths are read from one integral along the line, the shot lines take 16.0, 25.0 and 9.8 s
+# alone (the passive one 62.4 s), and the estimate is higher than that, safely.
 HEAVY = LineSpec(
     mode="active",
     family=Family.GRADIENT,
@@ -380,6 +418,7 @@ def test_a_vehicle_a_mode_and_a_shot_each_cost_more() -> None:
 
 
 def test_no_line_is_estimated_to_take_more_than_about_a_minute_to_make() -> None:
-    # The estimate follows the measured times of the library's lines within 30 % for nine in ten,
-    # and falls short by up to 2.5 times on the heaviest: 45 s estimated is a minute or two.
+    # The estimate follows the passive lines within 50 % and is above most shot lines' times, but
+    # falls short by up to 1.9 times on the heaviest shot lines: 45 s estimated is under about a
+    # minute and a half.
     assert max(estimated_s(s) for s in SPECS) < 45.0

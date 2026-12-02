@@ -7,12 +7,13 @@ left to right:
 
 - the line's ground: Vs and Vp with depth under its start, middle and end (under a channel, its
   middle: its lens), so that a lateral change shows, and its water table;
-- the gather of the first end shot, each trace to its own peak, with every trace's true surface-wave
-  window and the arrivals the shot holds drawn over it, and, under it, the same cut after the last
-  of those arrivals, so that the body waves are big enough to see; a passive line has no shots, so
-  it shows its virtual shot instead, the correlations of each receiver with the first (as a passive
-  pipeline makes them: the record cut into segments, each whitened in the field's band, correlated
-  and stacked, both sides added), with nothing drawn over it;
+- the gather of the first end shot (on a line with traffic, of the first shot that hears it), each
+  trace to its own peak, with every trace's true surface-wave window and the arrivals the shot
+  holds drawn over it, and, under it, the same cut after the last of those arrivals, so that the
+  body waves are big enough to see; a passive line has no shots, so it shows its virtual shot
+  instead, the correlations of each receiver with the first (the passive tests' method: the record
+  cut into segments, each whitened in the field's band, correlated and stacked, both sides added),
+  with nothing drawn over it;
 - that gather's phase-shift image, each frequency's row to its own peak as PAC shows it, the line's
   true M0 under its receivers dashed over it, and under it the image's peak at each frequency
   before that scaling (a coherence, 0 to 1), against the peak of noise alone, which says where the
@@ -35,6 +36,7 @@ from sigpipe.synthetic.grounds import Lateral
 from sigpipe.synthetic.library import library, smoke
 from sigpipe.synthetic.lines import LineSpec, SyntheticLine, make_line
 from sigpipe.synthetic.modes import GRID
+from sigpipe.synthetic.passive import M1_STRENGTH
 
 FIGURE_INCHES = (16.5, 9.4)
 DPI = 120
@@ -55,14 +57,13 @@ VELOCITY_TICKS = (50, 75, 100, 150, 200, 300, 400, 500, 700, 1000, 1500, 2000, 3
 # the slowest M0 takes to cross the line.
 SEGMENT_S = 2.0
 LAG_SHARE = 1.5
-# The kinds of arrival: what their names start with, the strength in a shot's content that makes
-# them (0: the shot holds none), their colour and their name in the legend.
+# The kinds of arrival: what their names start with, their colour and their name in the legend.
 ARRIVALS = (
-    ("direct_p", "direct_p", "tab:red", "direct P"),
-    ("head_p_", "head_waves", "tab:orange", "head P"),
-    ("head_s_", "head_waves", "tab:green", "head S"),
-    ("reflection_", "reflections", "tab:blue", "reflection"),
-    ("air", "air_wave", "tab:purple", "air wave"),
+    ("direct_p", "tab:red", "direct P"),
+    ("head_p_", "tab:orange", "head P"),
+    ("head_s_", "tab:green", "head S"),
+    ("reflection_", "tab:blue", "reflection"),
+    ("air", "tab:purple", "air wave"),
 )
 WINDOW_COLOR = "deeppink"
 M0_COLOR = "dodgerblue"
@@ -109,8 +110,8 @@ def draw_sheet(line: SyntheticLine, library_index: int, number: int, of: int) ->
     peak_ax = fig.add_subplot(peak_grid[1], sharex=image_ax)
 
     first_x, last_x = float(line.receiver_x[0]), float(line.receiver_x[-1])
-    record = next(iter(line.records))  # the first end shot's, or the passive line's only one
-    if spec.field is None:  # shots: the gather of the first end shot
+    record = gathered(line)
+    if spec.field is None:  # shots: the gather of the shot drawn
         xt = line.records[record]
         offsets = np.abs(line.receiver_x - line.sources[record])
         band = (spec.wavelet.fmin, spec.wavelet.fmax)
@@ -146,6 +147,12 @@ def draw_sheet(line: SyntheticLine, library_index: int, number: int, of: int) ->
     return fig
 
 
+def gathered(line: SyntheticLine) -> str:
+    """The record a sheet draws: the first that hears the line's traffic, or else the first (the
+    first end shot's, or the passive line's only one)."""
+    return min(line.truth.traffic, default=next(iter(line.records)))
+
+
 def describe(line: SyntheticLine, name: str) -> list[str]:
     """What the line holds, as lines of text: the first `name` and its ground, then its geometry,
     its content, its noise and defects."""
@@ -165,7 +172,7 @@ def describe(line: SyntheticLine, name: str) -> list[str]:
     )
     if spec.field is None:
         shots = ", ".join(f"{x:g}" for x in line.sources.values())
-        geometry += f"; shots at x = {shots} m (the gather: the first)"
+        geometry += f"; shots at x = {shots} m (the gather: x = {line.sources[gathered(line)]:g} m)"
         content = (
             f"modes {modes(spec)}; wavelet {spec.wavelet.fmin:g} to {spec.wavelet.fmax:g} Hz; "
             f"direct P {strength(spec.content.direct_p)}, head waves "
@@ -180,15 +187,21 @@ def describe(line: SyntheticLine, name: str) -> list[str]:
             "added"
         )
         content = (
-            f"M0 only; {field.sources} noise sources {field.distance_m[0]:g} to "
-            f"{field.distance_m[1]:g} m away, over {field.azimuth_spread_deg:g} degrees around "
-            f"{field.azimuth_deg:g} (0: beyond the end of the line)"
+            f"M0 and M1 ({M1_STRENGTH:g} of M0's at every source); {field.sources} noise sources "
+            f"{field.distance_m[0]:g} to {field.distance_m[1]:g} m away, over "
+            f"{field.azimuth_spread_deg:g} degrees around {field.azimuth_deg:g} (0: beyond the end "
+            "of the line)"
         )
     band = spec.noise_band_hz
     noise = f"noise {spec.noise_snr_db:g} dB under the signal, " + (
         "white" if band is None else f"in {band[0]:g} to {band[1]:g} Hz"
     )
-    traffic = "no traffic" if spec.moving_source == 0 else f"traffic {spec.moving_source:g}"
+    heard = ", ".join(sorted(line.truth.traffic))
+    traffic = (
+        "no traffic"
+        if spec.moving_source == 0
+        else f"traffic {spec.moving_source:g} (heard in {heard})"
+    )
     bad = (
         ", ".join(
             f"{kind} at x = {line.receiver_x[receiver]:g} m" for kind, receiver in spec.bad_traces
@@ -277,11 +290,9 @@ def draw_shot_gather(full_ax: Axes, early_ax: Axes, line: SyntheticLine, record:
     spec, truth, x = line.spec, line.truth, line.receiver_x
     window = truth.surface_window(record)
     arrivals: list[tuple[str, str, np.ndarray]] = []  # (legend name, colour, onsets)
-    for name, onset in truth.arrivals(record).items():
-        _, held, color, label = next(kind for kind in ARRIVALS if name.startswith(kind[0]))
-        # Only what the record holds: a kind of strength 0 is not in it, and an interface's head
-        # wave exists at no receiver where none is past its critical distance.
-        if getattr(spec.content, held) > 0 and np.isfinite(onset).any():
+    for name, onset in truth.arrivals(record).items():  # the arrivals the record holds
+        _, color, label = next(kind for kind in ARRIVALS if name.startswith(kind[0]))
+        if np.isfinite(onset).any():  # a head wave past no receiver's critical distance is not
             arrivals.append((label, color, onset))
     full_end = min(spec.duration_s, LATE_SHARE * float(np.nanmax(window[:, 1])) + 0.05)
     last = max((float(np.nanmax(onset)) for _, _, onset in arrivals), default=full_end)

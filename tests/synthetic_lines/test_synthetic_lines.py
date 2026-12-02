@@ -3,6 +3,9 @@ and bad traces, its truth, and its profile on disk as PAC reads it."""
 
 import dataclasses
 import math
+import os
+import subprocess
+import sys
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
@@ -208,6 +211,20 @@ def test_shots_every_adds_shots_at_the_receivers_inside_the_line() -> None:
     assert len(built(spec(SMALL, shots_every=1)).records) == 2 + 10  # one at every receiver inside
     assert len(built(spec(SMALL, shots_every=11)).records) == 2  # the last receiver is the end
     assert len(built(spec(SMALL, shots_every=12)).records) == 2  # none inside: the line is shorter
+
+
+def test_ten_records_or_more_are_named_so_that_they_sort_in_the_order_of_their_shots(
+    tmp_path: Path,
+) -> None:
+    line = built(spec(SMALL, shots_every=1))  # 12 shots
+    names = list(line.records)
+    assert names == [f"{i:02d}.mseed" for i in range(1, 13)]
+    xs = [line.sources[name] for name in names]
+    assert xs == sorted(xs) and names == sorted(names)
+    write_profile(line, tmp_path / "input" / "syn")
+    profile = load_profile("syn", workspace(tmp_path))  # it sorts the records by name
+    assert [record.path.name for record in profile.records] == names
+    assert [record.source.x for record in profile.records if record.source] == xs
 
 
 def test_a_line_without_interior_shots_has_its_two_ends_only() -> None:
@@ -674,11 +691,17 @@ def test_traffic_is_heard_in_at_most_three_records_drawn_among_the_shots() -> No
         if rms(xt - clean(other, name)) > 1e-3 * level(other, name)
     ]
     assert len(others) == 3 and others != heard  # which ones is drawn
+    # The truth says which: the records a vehicle passes during.
+    assert line.truth.traffic == frozenset(heard) and other.truth.traffic == frozenset(others)
 
     few = built(spec(QUIET, moving_source=1.0))  # two shots: both
     assert all(
         rms(xt - clean(few, name)) > 1e-3 * level(few, name) for name, xt in few.records.items()
     )
+    assert few.truth.traffic == frozenset(few.records)
+    assert built(QUIET).truth.traffic == frozenset()  # no traffic
+    passive = built(spec(PASSIVE, duration_s=10.0, moving_source=1.0))
+    assert passive.truth.traffic == frozenset({"1.mseed"}) and not built(PASSIVE).truth.traffic
 
 
 def test_the_shots_are_all_made_before_any_traffic(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -802,6 +825,37 @@ def test_a_passive_line_is_the_same_bits_from_its_seed() -> None:
     )
     a, b = make_line(small), make_line(small)
     assert np.array_equal(a.records["1.mseed"], b.records["1.mseed"])
+
+
+# The smoke line that hears traffic made in a process of its own: its records' digest.
+_DIGEST_SCRIPT = """
+import hashlib
+from sigpipe.synthetic.library import smoke
+from sigpipe.synthetic.lines import make_line
+line = make_line(next(spec for spec in smoke() if spec.moving_source > 0))
+digest = hashlib.sha256()
+for name, xt in line.records.items():
+    digest.update(name.encode() + xt.tobytes())
+print(digest.hexdigest())
+"""
+
+
+def test_a_line_is_the_same_bits_at_any_blas_thread_count() -> None:
+    # BLAS splits a sum among its threads in an order that depends on how many: nothing that
+    # feeds a record is a BLAS sum (numpy's own instead), so a spec gives the same bits under 1
+    # thread and under 4: noise, traffic and all.
+    runs = [
+        subprocess.Popen(
+            [sys.executable, "-c", _DIGEST_SCRIPT],
+            env=os.environ | {"OPENBLAS_NUM_THREADS": str(n), "OMP_NUM_THREADS": str(n)},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for n in (1, 4)
+    ]
+    digests = [run.communicate(timeout=120)[0].strip() for run in runs]
+    assert all(run.returncode == 0 for run in runs)
+    assert len(digests[0]) == 64 and digests[0] == digests[1]
 
 
 # The water table.

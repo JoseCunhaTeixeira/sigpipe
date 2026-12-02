@@ -25,8 +25,9 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   cache holds for the longest line); direct P 0.05 to 0.8; head waves 0 to 0.6, reflections 0 to
   0.2 and the air wave 0 to 0.5, each absent on one line in four; Q at its default of 30; a
   trigger error on one line in three, half of them constant (1 to 20 ms) and half varying (the
-  least 1 to 10 ms, the most 5 ms or more above it, up to 20 ms). A passive line has M0 and a
-  nominal wavelet, and none of the rest.
+  least 1 to 10 ms, the most 5 ms or more above it, up to 20 ms). A passive line's content is M0
+  alone and its wavelet a nominal one: it holds no shot, and its field's sources excite M0 and M1
+  (passive.M1_STRENGTH) whatever its content says, which gives the field its Q only.
 - Noise: SNR 10, 20 or 40 dB; 0 to 3 bursts and 0 to 3 spikes; traffic on one line in four, 0.5
   to 3 levels; 0 to 3 bad traces, each of a random kind at a receiver of its own; white noise on
   two lines in three and, on one in three, noise limited to a band like machinery's or wind's (a
@@ -40,11 +41,11 @@ plan's ranges and, where the plan gives none, in realistic ones within the modul
   farthest 2 to 4 times as far as that; a band from 1 to 5 Hz up to 20 to 60 Hz.
 - The spec's own seed.
 
-Cost: a line takes from a fraction of a second to about half a minute to make (the heaviest, 29 s,
-on one core with three other lines making), most of them a few seconds. `_estimated_s` models it,
-to keep every line about a minute or less and to pick `smoke`'s: the lightest that cover every
-family, lateral kind and mode among the lines at least 40 m long (an array of 11.5 m, the
-shortest, resolves no ridge below about 20 Hz)."""
+Cost: a line takes from a fraction of a second to about half a minute to make (the heaviest, 28 s,
+on one core with three other lines making; the median line 1.4 s). `_estimated_s` models it, to
+keep every line about a minute or less and to pick `smoke`'s: the lightest that cover every
+family, lateral kind, mode, and traffic, among the lines at least 40 m long (an array of 11.5 m,
+the shortest, resolves no ridge below about 20 Hz)."""
 
 import math
 from dataclasses import replace
@@ -130,11 +131,13 @@ _HIGH_HZ = (20.0, 60.0)
 # M0's excitation: strength 1 over every frequency of GRID, so the wavelet alone shapes its spectrum
 # (a band as wide as the wavelet's would make its edges apply twice).
 _M0: tuple[int, float, float, float] = (0, 1.0, float(GRID[0]), float(GRID[-1]))
-# A passive line holds M0 and a nominal wavelet that no shot uses (a LineSpec has one).
+# A passive line's content is M0 alone, and its wavelet a nominal one that no shot uses (a
+# LineSpec has one): its field's sources excite M0 and M1 whatever its content says.
 _PASSIVE_WAVELET = Wavelet(5.0, 80.0)
 
 # What a line costs to make, in seconds (about): a fit to the times `make_line` took on the
-# library's 260 lines, on one core, four lines at a time.
+# library's 260 lines, on one core, four lines at a time, before a path's slowness was read from
+# one integral along the line, which made the shot lines cheaper (see _estimated_s).
 _HANKEL_S = 8e-7  # a shot's mode at one receiver and one frequency of its record
 _CURVE_S = 1.4e-6  # a mode's curve of one ground at one frequency of a shot's record
 _VEHICLE_S = 7e-3  # a vehicle, per receiver and second of the record it is made over
@@ -167,10 +170,10 @@ def library() -> tuple[LineSpec, ...]:
 
 def smoke() -> tuple[LineSpec, ...]:
     """12 specs of `library()`, in its order: the lightest to make (by `_estimated_s`) that
-    together cover every family, lateral kind and mode, among the lines at least _SMOKE_MIN_SPAN_M
-    (40 m) long: an array of 11.5 m, the shortest, resolves no ridge below about 20 Hz. From the
-    lightest on, each spec that adds one not yet covered is taken (at most 12 do); the lightest of
-    the rest fill up the 12."""
+    together cover every family, lateral kind and mode, and traffic, among the lines at least
+    _SMOKE_MIN_SPAN_M (40 m) long: an array of 11.5 m, the shortest, resolves no ridge below about
+    20 Hz. From the lightest on, each spec that adds one not yet covered is taken (at most 12 do);
+    the lightest of the rest fill up the 12."""
     specs = library()
     long_enough = [s for s in specs if (s.receivers - 1) * s.spacing_m >= _SMOKE_MIN_SPAN_M]
     lightest = sorted(long_enough, key=_estimated_s)
@@ -182,6 +185,8 @@ def smoke() -> tuple[LineSpec, ...]:
             ("lateral", spec.lateral.value),
             ("mode", spec.mode),
         }
+        if spec.moving_source > 0:
+            traits.add(("traffic", "heard"))
         if not traits <= covered:
             chosen.append(spec)
             covered |= traits
@@ -317,8 +322,10 @@ def _shots(spec: LineSpec) -> int:
 
 
 def _estimated_s(spec: LineSpec) -> float:
-    """About how many seconds `make_line(spec)` takes: within 30 % on nine lines in ten of the
-    library, and up to 2.5 times short on the heaviest.
+    """About how many seconds `make_line(spec)` takes, four lines at a time: within 50 % on the
+    passive lines (12 % for the median one); on most shot lines more, since their paths are read
+    from one integral along the line (1.4 times the measured time for the median line, from 0.4
+    to 5 times), and up to 1.9 times short on the heaviest of them.
 
     A passive line costs its sources at each receiver and frequency bin of its band. A shot line
     costs each shot's modes at each receiver and frequency of its padded record, and the curves
