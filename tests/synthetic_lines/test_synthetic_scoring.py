@@ -87,8 +87,11 @@ def test_a_mute_that_removes_one_trace_loses_its_share_of_each_part() -> None:
 
 
 def test_removing_the_body_waves_within_the_window_earns_nothing() -> None:
-    s = mute_score(RAW, RAW - INSIDE_BODY, SURFACE, BODY, WINDOW, SAMPLING_HZ)
+    muted = RAW.copy()
+    muted[:, 45:50] = 0.0  # the body wave inside the window, muted with what lies under it
+    s = mute_score(RAW, muted, SURFACE, BODY, WINDOW, SAMPLING_HZ)
     assert s.other_removed == pytest.approx(0.0)  # all the ones outside it are kept
+    assert s.surface_kept < 1.0
 
 
 @pytest.mark.parametrize(("first", "last"), [(40, 59), (29, 58), (57, 90)])
@@ -145,6 +148,20 @@ def test_a_share_of_nothing_is_nan() -> None:
     assert only_inside.surface_kept == pytest.approx(1.0) and math.isnan(only_inside.other_removed)
     dead = mute_score(nothing, nothing, SURFACE, BODY, WINDOW, SAMPLING_HZ)
     assert math.isnan(dead.surface_kept) and math.isnan(dead.other_removed)
+
+
+def test_a_mute_is_a_mask_from_0_to_1_and_anything_else_is_refused() -> None:
+    # A muted record on another time axis (two samples late) or of another record is no mask of
+    # this one: it would score plausibly, and wrongly.
+    late = np.roll(RAW, 2, axis=1)
+    for muted in (late, 2.0 * RAW, -RAW, RAW + 1e-3):
+        with pytest.raises(ValueError, match="mask from 0 to 1"):
+            mute_score(RAW, muted, SURFACE, BODY, WINDOW, SAMPLING_HZ)
+    # The rounding of muted / raw is no reason to refuse a mute.
+    rounded = RAW * (1 + 1e-12)
+    assert mute_score(RAW, rounded, SURFACE, BODY, WINDOW, SAMPLING_HZ).surface_kept == (
+        pytest.approx(1.0)
+    )
 
 
 ONE_SHAPE = "must be arrays of one shape"
@@ -352,9 +369,16 @@ def test_a_curve_picked_at_3_of_46_points_is_covered_at_3_of_46() -> None:
 def test_a_full_curve_is_covered_at_1_whatever_its_error() -> None:
     assert m0_score(FS, TRUE, TRUE).covered == 1.0
     assert m0_score(FS, TRUE * 1.5, TRUE).covered == 1.0  # covering is not being right
-    vs = TRUE.copy()
-    vs[3] = math.inf  # no velocity at that frequency
-    assert m0_score(FS, vs, TRUE).covered == pytest.approx(45 / 46)
+
+
+def test_an_infinite_pick_is_no_pick_neither_covered_nor_scored() -> None:
+    # As a NaN: no velocity at that frequency. It is not counted as a point 100 % off.
+    for no_pick in (math.inf, -math.inf, NAN):
+        vs = TRUE * 1.02
+        vs[3] = no_pick
+        s = m0_score(FS, vs, TRUE)
+        assert s.covered == pytest.approx(45 / 46)
+        assert s.within_5 == 1.0 and s.median_error == pytest.approx(0.02)
 
 
 def test_a_nan_in_the_truth_is_not_counted_against_the_curve() -> None:

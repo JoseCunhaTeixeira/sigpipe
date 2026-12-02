@@ -7,10 +7,16 @@ What they share:
 - A share or a median of nothing is NaN, not a 0 or a 1: a shot with no body wave outside the
   surface waves' window has none for its mute to remove, a true M0 with no frequency has none for
   a band to hold. A caller averaging scores over lines leaves the NaN out (np.nanmean).
-- The NaN points of a curve (M0 where the image holds no energy; the truth where the ground has
-  no M0 or outside modes.GRID) are left out of the M0 error, which then says nothing of the points
-  a curve skips: `M0Score.covered`, the share of the truth's finite points the curve holds,
-  counts them against it.
+- The points where a curve is not finite (M0 where the image holds no energy; the truth where
+  the ground's M0 is not found, which is drawn to exist on modes.GRID and searched for elsewhere)
+  are left out of the M0 error, which then says nothing of the points a curve skips:
+  `M0Score.covered`, the share of the truth's finite points the curve holds, counts them against
+  it.
+- The truth's M0 is computed at the frequencies asked (`Truth.m0_under`). A passive line's records
+  compute the modes on modes.GRID's half hertz and interpolate between them: where M0 changes
+  faster than that (two modes nearly meeting, on a stiff crust), their ridge leaves the truth
+  between GRID's frequencies, over a little of the band, on a few lines (`Truth.m0_under` says how
+  much).
 - A shot's parts and windows come from the truth (`Truth.parts`, `Truth.surface_window`); a mute is
   scored on the record it was applied to, noise and bad traces included.
 - "Within 5 %" is |error| <= 0.05 + 1e-9: an error of exactly 5 % is within 5 %, and floats round
@@ -27,6 +33,9 @@ from sigpipe.synthetic.grounds import Ground
 
 # The error "within 5 %" allows: 5 %, and the rounding of floats.
 _WITHIN_5 = 0.05 + 1e-9
+# A mute's mask scales each sample by 0 to 1: this much past either end is the rounding of
+# muted / raw.
+_MASK_ROUNDING = 1e-9
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +72,9 @@ def mute_score(
     its shot's true parts, `surface` and `body` (`Truth.parts`: the surface waves, and the body
     waves and air wave), and its surface windows `window` (`Truth.surface_window`: receivers, 2;
     s), the records sampled at `sampling_hz`. The mute is the mask muted / raw where raw is not 0,
-    and both scores are shares of energy (the sum of squares):
+    which must be one, 0 to 1 at every sample and 0 where raw is (ValueError otherwise: a muted
+    record on another time axis, or another record, would score plausibly and wrongly), and both
+    scores are shares of energy (the sum of squares):
     - surface_kept: of `surface`, the energy the mask keeps, ‖mask·surface‖² / ‖surface‖²;
     - other_removed: of `body` outside each trace's window, the energy the mask removes,
       1 - ‖mask·body‖² / ‖body‖². The window runs from its first sample to its last: under it a
@@ -91,6 +102,13 @@ def mute_score(
         raise ValueError(f"sampling_hz must be finite and > 0, got {sampling_hz}")
     alive = raw != 0
     mask = np.divide(muted, raw, out=np.zeros_like(raw), where=alive)
+    inside = (mask >= -_MASK_ROUNDING) & (mask <= 1 + _MASK_ROUNDING)
+    if not (inside.all() and not muted[~alive].any()):
+        raise ValueError(
+            "muted / raw must be a mask from 0 to 1 at every sample, and muted 0 where raw is (a "
+            "mute scales each sample of the record it is applied to): muted is not raw's, or not "
+            "on its time axis"
+        )
     first = np.rint(window[:, :1] * sampling_hz)
     last = np.rint(window[:, 1:] * sampling_hz)
     n = np.arange(raw.shape[1])
@@ -104,9 +122,9 @@ def mute_score(
 def m0_score(fs: np.ndarray, vs: np.ndarray, true_vs_at_fs: np.ndarray) -> M0Score:
     """The scores of the M0 curve `vs` (m/s) against the true M0 `true_vs_at_fs` (m/s), both at
     the frequencies `fs` (Hz): the median of |vs / true - 1| and the share of the points within
-    5 %, over the points where neither curve is NaN (M0 is not picked where the image holds no
-    energy, nor known outside modes.GRID), and `covered`, the share of the truth's finite points
-    at which the curve is finite.
+    5 %, over the points where both curves are finite (a NaN or infinite pick is no pick: M0 is
+    not picked where the image holds no energy; the truth has none where the ground's M0 is not
+    found), and `covered`, the share of the truth's finite points at which the curve is finite.
 
     The error says nothing of the points the curve skips: one picked at 3 of 46 frequencies, all
     right, has a median error of 0, all its points within 5 %, and is covered at 3/46. A step that
@@ -121,7 +139,7 @@ def m0_score(fs: np.ndarray, vs: np.ndarray, true_vs_at_fs: np.ndarray) -> M0Sco
         )
     known = np.isfinite(true)
     covered = float(np.mean(np.isfinite(v[known]))) if known.any() else math.nan
-    scored = ~(np.isnan(v) | np.isnan(true))
+    scored = np.isfinite(v) & known
     if not scored.any():
         return M0Score(math.nan, math.nan, covered)
     error = np.abs(v[scored] / true[scored] - 1)
@@ -166,10 +184,12 @@ def vs_score(depths: np.ndarray, vs: np.ndarray, true_ground: Ground, informed_m
     half-space's under the last interface; at an interface's own depth, the layer below it. The
     depths where the model has no Vs (NaN) are left out; with none left, NaN.
 
-    The truth is the elastic Vs of the ground. The attenuation's dispersion makes an elastic
-    inversion of these lines read Vs a little high (1 to 3 % at Q 30), which is for the inversion's
-    step to allow for. ValueError on depths and a model that are not one 1D shape, or depths that
-    are not finite and >= 0."""
+    The truth is the elastic Vs of the ground. The attenuation's dispersion makes the records' M0
+    faster than the elastic one above shots.Q_REFERENCE_HZ (10 Hz) and slower below it (1 to 3 %
+    faster from 30 to 120 Hz at Q 30): an elastic inversion of these lines reads the layers the
+    high frequencies inform a little high and the deep ones informed below 10 Hz a little low,
+    which is for the inversion's step to allow for. ValueError on depths and a model that are not
+    one 1D shape, or depths that are not finite and >= 0."""
     z, v = np.asarray(depths, dtype=np.float64), np.asarray(vs, dtype=np.float64)
     if z.ndim != 1 or z.shape != v.shape:
         raise ValueError(f"depths and vs must be one 1D shape, got shapes {z.shape} and {v.shape}")
