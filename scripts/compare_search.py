@@ -330,7 +330,8 @@ def _ratios(
     return ratios
 
 
-CURVES_METHODS = ("count", "fine", "tracked@0.005", "tracked@0.0002", "thin_layers")
+CURVES_METHODS = ("count", "count_down", "fine", "tracked@0.005", "tracked@0.0002", "thin_layers")
+ORDERS_RTOL = 2e-6  # the count by either order: the same where this close, or NaN alike
 DIFFER = 0.005  # old and new differ where more than 0.5 % apart, or where one alone has the mode
 WORST = 6  # the cases plotted
 Judge = Callable[
@@ -360,7 +361,8 @@ def highest_mode(group: str) -> int:
 def compute_curves(method: str, sets: dict[str, list[Layers]], out: Path) -> None:
     """Every ground's curves by `method` (this process's switch already set) on every axis, the
     thin-layer method's on GRID alone and with one mode more (the check's top gap): km/s by mode
-    and by period (increasing), NaN where missing, into `out` (npz)."""
+    and by period (increasing; "count_down" asks them decreasing), NaN where missing, into `out`
+    (npz)."""
     import sigpipe_core
 
     arrays: dict[str, np.ndarray] = {}
@@ -375,7 +377,9 @@ def compute_curves(method: str, sets: dict[str, list[Layers]], out: Path) -> Non
                 if (method == "thin_layers" or group == "library") and name != "grid":
                     continue  # the library's grounds on GRID alone: its fine step is slow
                 periods = np.sort(1.0 / frequencies)
-                if method in ("count", "fine"):
+                if method == "count_down":  # by decreasing period, as the synthetic modes ask
+                    curves = sigpipe_core.mode_curves(periods[::-1], t, a, b, r, top)[:, ::-1]
+                elif method in ("count", "fine"):
                     dc = DC_KM_S if method == "count" else FINE_DC_KM_S
                     curves = sigpipe_core.mode_curves(periods, t, a, b, r, top, dc=dc)
                 elif method == "thin_layers":
@@ -405,7 +409,8 @@ def _tracked(periods: np.ndarray, columns: Columns, mode: int, dc: float) -> np.
 
 def curves(out_dir: Path, library: bool = False) -> None:
     """Write `curves.json` and `curves_worst_*.png` to `out_dir`: old against new by pair, ground
-    set, axis and mode (`_pairs`); each search against the thin-layer method on GRID, as its
+    set, axis and mode (`_pairs`); the count by either order of the periods (`_orders`); each
+    search against the thin-layer method on GRID, as its
     check judges (`_against`); and the six worst cases drawn. With `library`, the library's
     grounds too, on GRID, each with how far old and new are apart in its line's band
     (`_library_grounds`)."""
@@ -430,6 +435,7 @@ def curves(out_dir: Path, library: bool = False) -> None:
         "axes_hz": {name: [f[0], f[-1], f.size] for name, f in axes().items()},
         "differ": DIFFER,
         "pairs": _pairs(computed, sets),
+        "orders": _orders(computed, sets),
         "against_thin_layers": _against(computed, sets),
         "worst": worst,
     }
@@ -483,6 +489,39 @@ def _library_grounds(
             | modes
         )
     return details
+
+
+def _orders(
+    computed: dict[str, dict[str, np.ndarray]], sets: dict[str, list[Layers]]
+) -> dict[str, dict[str, dict[str, int]]]:
+    """The count asked by decreasing period against by increasing, by ground set and axis: the
+    periods asked, and those where a mode differs (more than ORDERS_RTOL apart, or one alone has
+    it)."""
+    result: dict[str, dict[str, dict[str, int]]] = {}
+    for label, members in _groups(sets).items():
+        for name in axes():
+            keys = [
+                key
+                for key in computed["count"]
+                if key.split("|")[0] in members and key.endswith(f"|{name}")
+            ]
+            if not keys:
+                continue
+            apart = [
+                ~np.isclose(
+                    computed["count_down"][key],
+                    computed["count"][key],
+                    rtol=ORDERS_RTOL,
+                    atol=0.0,
+                    equal_nan=True,
+                )
+                for key in keys
+            ]
+            result.setdefault(label, {})[name] = {
+                "periods": sum(computed["count"][key].shape[1] for key in keys),
+                "differing": sum(int(a.any(axis=0).sum()) for a in apart),
+            }
+    return result
 
 
 def _pairs(
@@ -697,6 +736,7 @@ CURVES_FILE = "DispersionCurves_0000.csv"
 SUMMARY = "summary.json"
 RUNS = (("old_2026", "tracked", 2026), ("old_2027", "tracked", 2027), ("new_2026", "count", 2026))
 CHAIN_JOBS = 4
+RUNS_AT_ONCE = 3  # runs in flight together, CHAIN_JOBS chain processes each
 STD_SHARE = 0.02  # the synthetic curves' velocity std
 CURVE_POINTS = 60  # a synthetic curve's frequencies, log-spaced over its line's band
 DEPTH_STEP_M = 0.1
@@ -912,23 +952,39 @@ def measure_models(folder: Path) -> dict[str, float | None]:
     return measured
 
 
-def _run_window(folder: Path) -> None:
-    """The window's RUNS that have no summary yet, at once, each in a process of its own under its
-    search's switch."""
-    started: list[subprocess.Popen[bytes]] = []
-    for name, search, seed in RUNS:
-        out = folder / "runs" / name
-        if (out / SUMMARY).exists():
-            continue
-        out.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, SIGPIPE_CORE_SEARCH=search)
-        command = [sys.executable, str(SCRIPT), "_invert", str(folder), str(out), str(seed)]
-        with (out / "process.log").open("wb") as log:
-            started.append(
-                subprocess.Popen(command, env=env, cwd=SCRIPT.parents[1], stdout=log, stderr=log)
-            )
-    for process in started:
-        process.wait()
+def _run_missing(windows: list[Path]) -> None:
+    """Every run of `windows` (RUNS) that has no summary yet, RUNS_AT_ONCE at a time, each in a
+    process of its own under its search's switch: a window's three runs together on a fresh
+    start, and runs taken up again (another core, say) as many at once, so that every run's time
+    is taken under the same load."""
+    pending = [
+        (folder, name, search, seed)
+        for folder in windows
+        for name, search, seed in RUNS
+        if not (folder / "runs" / name / SUMMARY).exists()
+    ]
+    for start in range(0, len(pending), RUNS_AT_ONCE):
+        batch = pending[start : start + RUNS_AT_ONCE]
+        begun = time.perf_counter()
+        started: list[subprocess.Popen[bytes]] = []
+        for folder, name, search, seed in batch:
+            out = folder / "runs" / name
+            out.mkdir(parents=True, exist_ok=True)
+            env = dict(os.environ, SIGPIPE_CORE_SEARCH=search)
+            command = [sys.executable, str(SCRIPT), "_invert", str(folder), str(out), str(seed)]
+            with (out / "process.log").open("wb") as log:
+                started.append(
+                    subprocess.Popen(
+                        command, env=env, cwd=SCRIPT.parents[1], stdout=log, stderr=log
+                    )
+                )
+        for process in started:
+            process.wait()
+        runs = ", ".join(f"{folder.name}/{name}" for folder, name, _, _ in batch)
+        print(
+            f"{start + len(batch)}/{len(pending)} {runs}: {time.perf_counter() - begun:.0f} s",
+            flush=True,
+        )
 
 
 def _vs_at(model: dict[str, list[float]], depths: np.ndarray) -> np.ndarray:
@@ -1051,17 +1107,14 @@ def _draw_window(report: dict[str, Any], out: Path) -> None:
 
 
 def inversions(out_dir: Path) -> None:
-    """Choose the windows (`p2_windows`, `synthetic_windows`), run each one's RUNS at once, window
-    after window, then write `inversions.json` and `inversion_*.png` to `out_dir`: per window its
+    """Choose the windows (`p2_windows`, `synthetic_windows`), run their RUNS (`_run_missing`),
+    then write `inversions.json` and `inversion_*.png` to `out_dir`: per window its
     runs, the old runs' spread and the new run's difference, and its models measured by either
     search (each in a process of its own); over all, the time ratio new against old against
     SPEED_TARGET and against the old runs' own, the windows beyond chance and those where an old
     fit holds only on the old search's labels."""
     windows = p2_windows(out_dir) + synthetic_windows(out_dir)
-    for k, folder in enumerate(windows, start=1):
-        begun = time.perf_counter()
-        _run_window(folder)
-        print(f"{k}/{len(windows)} {folder.name}: {time.perf_counter() - begun:.0f} s", flush=True)
+    _run_missing(windows)
     for search in SEARCHES:
         unmeasured = [str(f) for f in windows if not (f / MEASURED.format(search)).exists()]
         if unmeasured:
