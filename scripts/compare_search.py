@@ -780,14 +780,29 @@ def synthetic_windows(out_dir: Path) -> list[Path]:
     """CROWDED_WINDOWS windows of the library where old and new are more than DIFFER apart in M0
     or M1 within the line's band, or one alone has a mode (by `curves --library`'s grounds), and
     ORDINARY_WINDOWS where they agree: the first window of each kind on the first lines (in the
-    library's order) holding one, a line one window; each written to `out_dir`/synthetic/."""
+    library's order) holding one, a line one window; each written to `out_dir`/synthetic/, its
+    curves from the truth as the core gives it now. Chosen once: where `out_dir`/synthetic/
+    holds windows, they are taken again, whatever a later `curves` says."""
     from sigpipe.synthetic.library import library
 
+    specs = library()
+    before = sorted((out_dir / "synthetic").glob("*/window.json"))
+    if before:
+        facts = [json.loads(path.read_text()) for path in before]
+        return [
+            _write_synthetic(
+                out_dir,
+                specs[f["line"]],
+                f["line"],
+                round(f["x_m"][0] / specs[f["line"]].spacing_m),
+                f["kind"],
+            )
+            for f in sorted(facts, key=lambda f: (f["kind"] != "crowded", f["line"]))
+        ]
     report = out_dir / "curves.json"
     if not report.exists():
         raise SystemExit(f"Run `curves --library --out {out_dir}` first: {report} is missing")
     grounds = json.loads(report.read_text())["library_grounds"]
-    specs = library()
     crowded: list[tuple[int, int]] = []
     ordinary: list[tuple[int, int]] = []
     for index in sorted({g["line"] for g in grounds}):
