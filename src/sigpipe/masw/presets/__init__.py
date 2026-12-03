@@ -2,8 +2,8 @@
 passive-active modes.
 
 The preset models are generated from sigpipe's functions and restricted to what the pipelines
-use (stages.py). A preset is picked by name and a few of its values overridden (make_preset), by
-a person in PAC or the agent in PACo; the preset is then fitted to a profile, which fills the
+use (stages.py). A preset is picked by name and a few of its values overridden (make_preset);
+the preset is then fitted to a profile, which fills the
 values derived from the data (resolve_preset).
 """
 

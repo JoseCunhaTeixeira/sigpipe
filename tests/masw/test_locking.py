@@ -48,16 +48,16 @@ def test_a_locked_file_stays_readable_and_writable_to_others(tmp_path: Path) -> 
     path = tmp_path / "history.jsonl"
     with path.open("a+", encoding="utf-8") as held:
         lock_file(held)
-        held.write("PACo: pick\n")
+        held.write("tool: pick\n")
         held.flush()
 
         # The holder's name read by a writer it refuses; a line added beside it.
-        assert path.read_text(encoding="utf-8") == "PACo: pick\n"
+        assert path.read_text(encoding="utf-8") == "tool: pick\n"
         with path.open("a", encoding="utf-8") as other:
             other.write("PAC\n")
 
         unlock_file(held)
-    assert path.read_text(encoding="utf-8") == "PACo: pick\nPAC\n"
+    assert path.read_text(encoding="utf-8") == "tool: pick\nPAC\n"
 
 
 def test_a_lock_waited_for_is_taken_once_released(tmp_path: Path) -> None:

@@ -1,5 +1,5 @@
 """Data shapes of a profile: the validated Profile used by processing, and its short summary
-(what a run records of it, and what PACo's agent reads)."""
+(what a run records of it)."""
 
 from enum import StrEnum
 from pathlib import Path

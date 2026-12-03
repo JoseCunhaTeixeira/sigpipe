@@ -1,5 +1,5 @@
-"""Who made a window's curves: an automatic picker, or a person in PAC; and whether the
-assistant's checks of its M0 are of the curve it holds now."""
+"""Who made a window's curves: an automatic picker, or a person in PAC; and whether a QC
+process's checks of its M0 are of the curve it holds now."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -32,7 +32,7 @@ def test_a_higher_mode_picked_automatically_is_automatic_until_changed_by_hand(
 
 def test_a_higher_mode_without_an_automatic_pick_of_its_own_is_a_persons(tmp_path: Path) -> None:
     mark_auto(tmp_path)  # M0 alone
-    # The assistant's pick of M0 says nothing of M1.
+    # The automatic pick of M0 says nothing of M1.
     assert curve_origin(tmp_path, M1, datetime.now(UTC)) == "hand"
 
 
@@ -53,18 +53,18 @@ def test_an_older_automatic_record_stands_for_m0_alone(tmp_path: Path) -> None:
     assert auto_at(tmp_path, M1) is None
 
 
-def test_a_mode_changed_by_hand_after_the_assistants_pick_is_the_persons(tmp_path: Path) -> None:
+def test_a_mode_changed_by_hand_after_its_automatic_pick_is_the_persons(tmp_path: Path) -> None:
     picked = datetime.now(UTC) - timedelta(hours=1)
 
     assert curve_origin(tmp_path, M0, picked) == "auto"
     mark_edited(tmp_path, M1)
-    # M1, with no automatic pick of its own, is a person's; M0, left as the assistant picked it,
+    # M1, with no automatic pick of its own, is a person's; M0, left as it was picked automatically,
     # stays its own.
     assert curve_origin(tmp_path, M1, picked) == "hand"
     assert curve_origin(tmp_path, M0, picked) == "auto"
     mark_edited(tmp_path, M0)
     assert curve_origin(tmp_path, M0, picked) == "hand"
-    # Picked again by the assistant afterwards: its own again.
+    # Picked automatically again afterwards: the picker's again.
     assert curve_origin(tmp_path, M0, datetime.now(UTC) + timedelta(seconds=1)) == "auto"
 
 
@@ -88,7 +88,7 @@ def test_an_older_record_without_modes_stands_for_every_mode(tmp_path: Path) -> 
     assert edited_at(tmp_path) == edited_at(tmp_path, M1)
 
 
-def test_the_assistants_checks_hold_until_the_curve_changes_in_pac(tmp_path: Path) -> None:
+def test_a_qc_processs_checks_hold_until_the_curve_changes_by_hand(tmp_path: Path) -> None:
     checked = datetime.now(UTC) - timedelta(seconds=1)
 
     assert checks_current(tmp_path, checked)

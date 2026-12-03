@@ -24,7 +24,7 @@ from sigpipe.masw.runs.stopping import commit, staging
 
 def _run(tmp_path: Path) -> Path:
     """A run whose window xmid_5.00 was picked, inverted twice (the first attempt archived) and
-    given a soil column, as the assistant leaves one; and a neighbour, xmid_6.50, inverted."""
+    given a soil column, as a QC process leaves one; and a neighbour, xmid_6.50, inverted."""
     run = tmp_path / "run"
     for unit in ("xmid_5.00", "xmid_6.50"):
         window = run / unit

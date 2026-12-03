@@ -39,7 +39,7 @@ class MASWParameters(BaseModel):
 
 
 class Exclusions(BaseModel):
-    """What a run leaves out (PACo's signal QC decides it): records no window uses, and traces
+    """What a run leaves out (its caller decides it): records no window uses, and traces
     (receiver indices, by record file name) that the windows holding them leave out: from that
     record's image in an active window (from all of them when at least half its records
     excluded the trace), from every record of a passive window."""

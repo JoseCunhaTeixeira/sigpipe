@@ -1,4 +1,4 @@
-"""Measures of a record's signal (PACo's signal QC, G1, judges them): dead, clipped and NaN
+"""Measures of a record's signal: dead, clipped and NaN
 traces; amplitudes off the decay with offset; the SNR and the usable band, from a surface-wave
 window against a noise window; how far from the shot the traces carry the wave; lateral
 coherence; the first breaks, the trigger they point to and the shot's pulse after them; each

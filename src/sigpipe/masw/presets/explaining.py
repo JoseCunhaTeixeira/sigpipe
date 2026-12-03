@@ -1,5 +1,5 @@
-"""Validation errors rewritten for their sender, a person in PAC or the agent in PACo: one line
-per problem, saying what to send instead."""
+"""Validation errors rewritten for their sender: one line per problem, saying what to send
+instead."""
 
 import difflib
 import json

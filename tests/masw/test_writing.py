@@ -1,5 +1,5 @@
 """Writing a run safely: a file replaced whole or not at all, and one application writing a run
-at a time (PACo exclusively, PAC's pages shared among them)."""
+at a time (an exclusive writer alone, shared writers among themselves)."""
 
 import threading
 from collections.abc import Callable
@@ -63,26 +63,26 @@ def test_a_file_is_written_in_utf8_whatever_the_systems_code_page(tmp_path: Path
 
 
 def test_one_writer_holds_a_run_exclusively(tmp_path: Path) -> None:
-    with run_lock(tmp_path, "PACo: pick"):
+    with run_lock(tmp_path, "tool: pick"):
         refused = _in_thread(_hold(tmp_path, "PAC", shared=True))
-        other = _in_thread(_hold(tmp_path, "PACo: invert", shared=False))
+        other = _in_thread(_hold(tmp_path, "tool: invert", shared=False))
         # The same thread takes it again freely: a tool calling another.
-        with run_lock(tmp_path, "PACo: judge"):
+        with run_lock(tmp_path, "tool: judge"):
             pass
 
     assert isinstance(refused, RunBusy) and isinstance(other, RunBusy)
     assert str(refused) == (
-        f"Run {tmp_path.name} is being written by PACo: pick: try again when it ends."
+        f"Run {tmp_path.name} is being written by tool: pick: try again when it ends."
     )
     # Released: free again, the holder's name gone.
     assert _in_thread(_hold(tmp_path, "PAC", shared=True)) is None
     assert (tmp_path / ".run.lock").read_text(encoding="utf-8") == ""
 
 
-def test_pacs_pages_share_a_run_and_keep_paco_out(tmp_path: Path) -> None:
+def test_shared_writers_share_a_run_and_keep_an_exclusive_one_out(tmp_path: Path) -> None:
     with run_lock(tmp_path, "PAC", shared=True):
         assert _in_thread(_hold(tmp_path, "PAC", shared=True)) is None
-        refused = _in_thread(_hold(tmp_path, "PACo: pick", shared=False))
+        refused = _in_thread(_hold(tmp_path, "tool: pick", shared=False))
 
     assert isinstance(refused, RunBusy)
     assert "being written by one of PAC's pages" in str(refused)
@@ -102,5 +102,5 @@ def test_a_writer_waits_for_the_run_up_to_its_limit(tmp_path: Path) -> None:
     threading.Timer(0.3, release.set).start()
 
     # Released within the wait: taken.
-    assert _in_thread(_hold(tmp_path, "PACo: pick", shared=False, wait_s=5)) is None
+    assert _in_thread(_hold(tmp_path, "tool: pick", shared=False, wait_s=5)) is None
     thread.join(timeout=10)

@@ -1,9 +1,10 @@
 """Writing a run safely: a file replaced whole or not at all, and
 one application writing a run at a time.
 
-The run's lock is a lock file in its folder, `.run.lock`. PACo's tools hold it exclusively,
-one writer at all; PAC's pages hold it shared, so that they do not exclude each other (a
-curve picked while PAC inverts the run) but exclude PACo, and PACo excludes them. A writer
+The run's lock is a lock file in its folder, `.run.lock`. A writer that must be alone holds it
+exclusively; writers that may work beside each other hold it shared, so that they do not
+exclude each other (a curve picked while the run is inverted) but exclude an exclusive one,
+which excludes them. A writer
 that finds the run held waits up to `wait_s`, then is refused with who holds it. A thread
 holding the run takes it again freely (a tool calling another that writes the same run)."""
 
@@ -45,7 +46,8 @@ _held = threading.local()
 def run_lock(
     run_folder: Path, owner: str, *, shared: bool = False, wait_s: float = 0.0
 ) -> Generator[None]:
-    """Run `run_folder` held for `owner` ("PACo: pick") while the block writes it: exclusively,
+    """Run `run_folder` held for `owner` (who writes, named in RunBusy) while the block writes it:
+    exclusively,
     or `shared` with the other shared writers. Raises RunBusy, naming the exclusive holder, when
     the run stays held otherwise past `wait_s` seconds."""
     holding: dict[Path, int] = getattr(_held, "runs", None) or {}

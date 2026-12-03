@@ -1,5 +1,4 @@
-"""Measures of a dispersion image before picking (PACo's image QC, G2, judges them; PAC measures
-its own runs' alike, measure_image): the noise floor, the coherent columns, peaks on the grid's
+"""Measures of a dispersion image before picking (measure_image): the noise floor, the coherent columns, peaks on the grid's
 edges, competing ridges, and the background off the ridge with its stripes."""
 
 import math
@@ -117,8 +116,7 @@ def _searched(image: DispersionImage, floor: float) -> np.ndarray:
 
 
 class ImageLimits(BaseModel):
-    """How a dispersion image is measured, and its limits (PACo's G2 judges against them, PAC
-    measures its own runs' alike), measured on PAC's test lines."""
+    """How a dispersion image is measured, and its limits, measured on PAC's test lines."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -186,7 +184,7 @@ def measure_image(
     """`image`'s measures against `limits`, each saying what it covers: its coherent columns,
     those peaking on the grid's edges, the coherent band against the image's ends, the columns
     with a second ridge, and, with the records' `usable_band`, the coherent band over the part
-    of it the image spans. One definition for PACo's G2 and PAC's views."""
+    of it the image spans. One definition for whoever reads them."""
     fs = np.asarray(image.fs, dtype=float)
     vs = np.asarray(image.vs, dtype=float)
     coherent = coherent_columns(image, limits.coherent_level)

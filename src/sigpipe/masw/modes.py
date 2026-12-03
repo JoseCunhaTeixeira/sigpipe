@@ -1,4 +1,4 @@
-"""A run's modes picked along its whole line, as PACo's workflow and PAC's Auto-pick pick them:
+"""A run's modes picked along its whole line together:
 its windows' images labelled together (algorithms.picking.dispersion.lines), each window's
 automatic curves built from its labels and saved beside the curves a person picked, which are
 the labelling's anchors and stay as they are. A mode's points are resampled over wavelength piece
@@ -38,7 +38,8 @@ WAVE = "M"
 
 def hand_curves(folder: Path, assistant_at: datetime | None) -> HandCurves:
     """The curves of window folder `folder` a person picked (sigpipe's origin rule, with the
-    assistant's last pick of M0 at `assistant_at`), by mode number: the labelling's anchors."""
+    automatic picker's last pick of M0 at `assistant_at`), by mode number: the labelling's
+    anchors."""
     return {
         curve.mode.number: (np.asarray(curve.fs, dtype=float), np.asarray(curve.vs, dtype=float))
         for curve in load_curves(folder) or ()

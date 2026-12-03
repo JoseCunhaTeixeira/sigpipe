@@ -1,5 +1,5 @@
 """A record's spectra, saved beside its preprocessed file with the usable band its signal checks
-(G1) found: what PAC's measures and the assistant's G1 draw alike."""
+found: what every view of the record draws alike."""
 
 from pathlib import Path
 

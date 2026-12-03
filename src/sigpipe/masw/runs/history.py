@@ -1,9 +1,9 @@
 """A window's history in a run: each stage's results at the top of its folder, in PAC's layout;
-the results of the stage's earlier attempts (the assistant's retries) in
+the results of the stage's earlier attempts (a QC process's retries) in
 attempts/<n>_<stage>/; the QC log's lines about them, one per state of an attempt, in the
-run's qc_log.jsonl (PACo's); and the changes made to them outside the QC log, in PAC's pages, a
+run's qc_log.jsonl; and the changes made to them outside the QC log, in PAC's pages, a
 line each in the window's own history.jsonl (`Change`). A stage done again from outside the QC
-loop, by hand in PAC or by the assistant asked to, starts the window's history of it afresh:
+loop, by hand in PAC or by the QC process asked to, starts the window's history of it afresh:
 `forget` sets aside what came before, so that nothing of an older result is left beside the new
 one, and nothing is lost; a change in PAC sets aside what it replaces (`set_aside`).
 

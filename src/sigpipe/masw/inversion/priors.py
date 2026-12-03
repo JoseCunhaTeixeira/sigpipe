@@ -1,5 +1,4 @@
-"""An inversion's parameters derived from the curve it inverts (the checks before S4 of PACo's QC
-workflow, its docs/qc_workflow.md), or checked against it.
+"""An inversion's parameters derived from the curve it inverts, or checked against it.
 
 The layers chosen by the data (the free layering, the rules' default): Vs from 100 to 2000 m/s,
 widened where the curve needs it (as slow as 0.8 of its slowest velocity, as fast as 1.5 of its
@@ -17,7 +16,7 @@ or the loop are kept when they pass, and changed with a note when they do not: n
 than the first range's or the curve's thinnest, whichever is thinner, and the half-space no
 deeper than the longest wavelength reaches.
 
-Values locked (PACo's: those the user gave for a run, which nothing changes) stay as given even
+Values locked (those the user gave for a run, which nothing changes) stay as given even
 where a check fails, the note saying what the check asks; the fewest layers are kept still."""
 
 import math
@@ -49,8 +48,7 @@ SCALES = ("scaled by", "scales by")
 
 
 class InversionError(ValueError):
-    """An inversion cannot start. Messages say what to fix, for a person in PAC or the agent in
-    PACo."""
+    """An inversion cannot start. Messages say what to fix, for whoever asked."""
 
 
 class PriorRules(BaseModel):

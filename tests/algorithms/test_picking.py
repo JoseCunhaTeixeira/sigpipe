@@ -153,7 +153,7 @@ def _cut_lasso() -> list[tuple[float, float]]:
 def test_the_pickers_lasso_is_pacs_and_pins_where_its_edge_cuts_the_ridge(
     steep: DispersionImage,
 ) -> None:
-    # Given to the picker (as PACo's agent gives one), the lasso picks the curve PAC's lasso
+    # Given to the picker (as a caller gives one), the lasso picks the curve PAC's lasso
     # picks, so that the checks judge it and a replay makes it again; where its edge cuts the
     # ridge, the edge decided: pinned, not kept.
     polygon = _cut_lasso()
@@ -183,8 +183,8 @@ def test_a_lasso_or_a_guide_not_both() -> None:
 
 
 def test_a_pick_gives_back_the_lasso_it_was_made_in(steep: DispersionImage) -> None:
-    # The tracker's corridor over its kept points is its lasso: given back to the picker (an
-    # agent editing it), it holds the same cells, and picks each kept point again.
+    # The tracker's corridor over its kept points is its lasso: given back to the picker (a
+    # caller editing it), it holds the same cells, and picks each kept point again.
     (auto,) = pick_modes(steep)
     assert auto.lasso is not None
 
@@ -243,7 +243,7 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
     # 13.5 to 15 m met on the flat stretch under 15 Hz, on the rise, and above 20 Hz.
     wavelengths = resampled.vs / resampled.fs
     assert np.count_nonzero(np.isclose(wavelengths, 14.0, atol=1e-3)) == 3
-    # Not along it (the tracker's resampling, as PACo's checks were set on): one point a
+    # Not along it (the tracker's resampling): one point a
     # wavelength, as before.
     sorted_once = resample_wavelength(curve, step=0.5)
     assert np.unique(np.round(sorted_once.vs / sorted_once.fs, 6)).size == sorted_once.fs.size

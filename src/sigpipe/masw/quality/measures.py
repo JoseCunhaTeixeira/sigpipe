@@ -1,5 +1,5 @@
-"""The measures of a signal, one definition for the assistant's checks (PACo's G1 on a record, G2
-on a window's stacked correlations) and PAC's views alike: each measure with the object it
+"""The measures of a signal (of a record, or of a window's stacked correlations), one definition
+for whoever reads them: each measure with the object it
 describes (`of`: the signal, or its spectrum) and what it covers (`over`: which traces, which
 window), judged against its limit. A record's with a shot, and a virtual shot's (the stacked
 correlations, their source a receiver), alike; a noise record's, its traces only.
@@ -148,7 +148,7 @@ class SignalLimits(BaseModel):
         ge=0,
         le=1,
         description="Share of a passive window's segments its fk selection keeps, at least: good\n"
-        "segments are rare. PACo's segment trials use it too.",
+        "segments are rare.",
     )
     band_db: float = Field(
         default=6.0, gt=0, description="Signal above noise, for the usable band."
@@ -518,8 +518,7 @@ def line_reach(
     """How far from the shots the line's traces still carry the wave: each trace's SNR over
     every record (`records`: each before its muting, as the SNR is measured, and where its shot
     is on it), binned every fifteenth of the line (`span_m`), where their median falls under
-    `reach_snr_db` (snr_reach); None when it never does. PACo's G1 and PAC measure the records
-    within it alike."""
+    `reach_snr_db` (snr_reach); None when it never does."""
     measured = [
         found
         for stream, shot_s in records

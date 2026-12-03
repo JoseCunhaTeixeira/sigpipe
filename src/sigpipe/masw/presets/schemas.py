@@ -1,4 +1,4 @@
-"""The JSON Schema of each preset's overrides, as PACo's agent reads it."""
+"""The JSON Schema of each preset's overrides, for those who send them."""
 
 import json
 from typing import Any

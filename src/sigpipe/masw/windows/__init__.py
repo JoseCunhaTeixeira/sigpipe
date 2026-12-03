@@ -1,5 +1,5 @@
 """MASW windows: sliding sub-arrays of receivers, each with the records that illuminate it, and
-the records and traces a run leaves out (PACo's signal QC excludes them).
+the records and traces a run leaves out.
 """
 
 from .building import Geometry, apply_exclusions, build_windows

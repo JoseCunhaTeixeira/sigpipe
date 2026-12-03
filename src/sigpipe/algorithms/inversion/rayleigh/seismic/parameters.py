@@ -1,6 +1,6 @@
 """The seismic inversion's parameters: how the layers are sought, their priors, and the chains'
 effort. Their one definition: inversion_mcmc validates its keyword parameters with
-InversionParameters, and PAC's form and PACo's agent send the same JSON.
+InversionParameters, and its callers send the same JSON.
 
 Two layerings:
 - "free" (the default): the data choose the number of layers (transdimensional.py), within a Vs
@@ -23,7 +23,7 @@ SAVE_EVERY = 150
 _RETIRED = ("tune_steps",)
 _FIXED_KEYS = ("n_layers", "vs_layers", "thickness_layers")
 
-# The descriptions are what a form or an agent shows of each value.
+# The descriptions say what each value is, for whoever sets it.
 
 
 class VsLayer(BaseModel):
@@ -154,8 +154,7 @@ class FreeLayers(BaseModel):
 
 class InversionParameters(BaseModel):
     """The inversion's parameters, validated by inversion_mcmc: the layering and its priors,
-    the Vs drop allowed, and the chains' effort. PAC's inversion form sends them, and PACo's
-    agent."""
+    the Vs drop allowed, and the chains' effort, as their callers send them."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

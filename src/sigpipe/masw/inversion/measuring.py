@@ -4,8 +4,7 @@ wavelength; how the chains agree, how many independent samples they hold and how
 they are, on the models' Vs at depths the curve resolves (the one measure of both layerings: a
 layer's own values mean nothing when the data choose the layers); how much of the posterior sits
 on the prior's bounds; down to which depth the data inform the model; where the kept models put
-interfaces; and the monitored model's Vs at given depths. Measurements only: PACo's QC (G5)
-judges them."""
+interfaces; and the monitored model's Vs at given depths. Measurements only."""
 
 import re
 from collections.abc import Sequence
@@ -42,7 +41,7 @@ MODELS = ("ensemble", "median")
 # The depth bins the kept models' interfaces are counted in (m).
 INTERFACE_DZ = 0.5
 LOG_FILE = "SeismicInversion_Log_0000.log"
-# Where PAC's job and the assistant save a window's measures, beside its inversion.
+# Where a window's measures are saved, beside its inversion.
 MEASURES_FILE = "SeismicInversion_Measures_0000.json"
 # The acceptance rates in the log of runs saved by older versions, which their parameters lack.
 _RATE = re.compile(r"ACCEPTANCE RATE: \d+/\d+ \(([\d.]+) %\)")
@@ -238,7 +237,7 @@ def measure_inversion(
 
 
 def saved_measures(folder: Path) -> InversionMeasures | None:
-    """The measures saved with window folder `folder`'s inversion (PAC's job, the assistant);
+    """The measures saved with window folder `folder`'s inversion;
     None without them, or when older than its kept models (an inversion from before they were
     saved with it)."""
     path, samples = folder / MEASURES_FILE, folder / SAMPLES_FILE

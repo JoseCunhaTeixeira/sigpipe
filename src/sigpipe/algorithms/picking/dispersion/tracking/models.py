@@ -15,7 +15,7 @@ class PickingParameters(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # The descriptions are what a form or an agent shows of each value.
+    # The descriptions say what each value is, for whoever sets it.
     threshold: float = Field(
         default=0.35,
         gt=0,

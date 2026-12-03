@@ -1,5 +1,4 @@
-"""The measures of a soil column (PACo's petrophysical QC, G7, judges them; PAC measures its own
-runs' alike): the curve the column gives back against the pick, by band of wavelength as a
+"""The measures of a soil column: the curve the column gives back against the pick, by band of wavelength as a
 seismic model's (the fit), and its water table (the soil column). Each measure says what it
 describes and what it covers."""
 
@@ -29,7 +28,7 @@ def measure_soil(
 ) -> tuple[Measure, ...]:
     """A soil column's measures against `limits`, each saying what it covers: its curve's fit
     by band (a band with no point to weigh is not measured: the others judge), their residuals,
-    its water table (reported). One definition for PACo's G7 and PAC's views."""
+    its water table (reported). One definition for whoever reads them."""
     names = BAND_NAMES.get(len(fit.bands), tuple(f"band{i + 1}" for i in range(len(fit.bands))))
 
     def over(n_points: int, wavelengths: tuple[float, float]) -> str:

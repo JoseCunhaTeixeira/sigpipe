@@ -1,4 +1,4 @@
-"""Measures of a dispersion image's M0 pick (PACo's curve QC, G3, judges them), each a median
+"""Measures of a dispersion image's M0 pick, each a median
 over the pick's kept points:
 
 - sharpness: peak width at half its height above the noise floor, over the same width for a

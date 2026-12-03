@@ -286,7 +286,7 @@ def process_windows(
         for built in windows:
             folder = run_folder / f"xmid_{built.xmid:.2f}"  # PAC's window folder name
             created = not folder.exists()
-            folder.mkdir(exist_ok=True)  # exists when the stage is done again (PACo's QC)
+            folder.mkdir(exist_ok=True)  # exists when the stage is done again
             window = apply_exclusions(built, exclusions, GEOMETRIES[preset.mode])
             if window is None:
                 error = "every record, or all but 2 of its receivers, excluded by the signal QC"

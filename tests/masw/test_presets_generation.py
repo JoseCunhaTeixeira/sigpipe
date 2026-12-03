@@ -160,7 +160,7 @@ def test_two_generated_models_cannot_share_a_name() -> None:
         stage_type("band", BAND)
 
 
-# ---------------------------------------------------------------- the presets PACo uses
+# ---------------------------------------------------------------- the presets in use
 
 PACS_METHODS = {
     "muting": {"none", "mute"},
@@ -181,7 +181,7 @@ PACS_METHODS = {
     ],
 )
 def test_the_agent_sees_only_pacs_methods(name: str, stages: list[str]) -> None:
-    # What the agent reads: each stage's choices are the keys of its discriminator mapping.
+    # What a caller reads: each stage's choices are the keys of its discriminator mapping.
     schema = override_schema(name)
     offered = {
         stage: set(schema["properties"][stage]["discriminator"]["mapping"]) for stage in stages

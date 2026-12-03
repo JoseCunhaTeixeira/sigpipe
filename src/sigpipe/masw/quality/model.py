@@ -1,5 +1,4 @@
-"""The measures of an inverted model (PACo's model QC, G5, judges them; PAC measures its own
-runs' alike): its forward curve against the pick by band of wavelength (the fit), how its
+"""The measures of an inverted model: its forward curve against the pick by band of wavelength (the fit), how its
 chains agree and what they hold (the chains), how deep the data inform it and how distinct its
 layers are (the model). Each measure says what it describes and what it covers."""
 
@@ -23,8 +22,7 @@ BAND_NAMES = {3: ("short", "middle", "long")}
 
 
 class ModelLimits(BaseModel):
-    """How an inverted model is measured, and its limits (PACo's G5 judges against them, PAC
-    measures its own runs' alike), measured on PAC's test lines."""
+    """How an inverted model is measured, and its limits, measured on PAC's test lines."""
 
     # The limits older runs saved are read too.
     model_config = ConfigDict(frozen=True, extra="ignore")
@@ -116,7 +114,7 @@ def measure_model(
     model_depth; `free`, the data chose its layers) measured against `limits`, each measure
     saying what it covers: the monitored model's fit by band and the layered median's (the
     fit), the chains' agreement, samples, acceptance and bounds (the chains), the depth informed
-    and the layers' contrast (the model). One definition for PACo's G5 and PAC's views."""
+    and the layers' contrast (the model). One definition for whoever reads them."""
     monitored, layered = measures.fits[0], measures.fits[1]
     names = BAND_NAMES.get(
         len(monitored.bands), tuple(f"band{i + 1}" for i in range(len(monitored.bands)))

@@ -13,7 +13,7 @@ from typing import Any, cast
 import numpy as np
 
 os.environ.setdefault("KERAS_BACKEND", "torch")
-# A small network, quick on the CPU: the GPU may be serving an LLM (PAC's assistant), and every
+# A small network, quick on the CPU: the GPU may be serving another model, and every
 # worker process would take a share of its memory. KERAS_TORCH_DEVICE=cuda overrides it.
 os.environ.setdefault("KERAS_TORCH_DEVICE", "cpu")
 

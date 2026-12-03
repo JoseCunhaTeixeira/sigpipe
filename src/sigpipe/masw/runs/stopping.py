@@ -1,4 +1,4 @@
-"""Stopping work cleanly, on request (a person's Stop button, or an agent's): the caller holds a
+"""Stopping work cleanly, on request (a Stop button, or a caller's own): the caller holds a
 threading.Event and sets it. The loops that run tasks in worker processes check it while they
 wait; on a stop they kill their workers at once, cancel the tasks queued, keep the tasks that
 finished, undo the others and raise Stopped.

@@ -1,6 +1,5 @@
-"""What a window's petrophysical inversion gives, measured for PACo's gates (G7 on the window, G8
-along the line): the fit of the curve its soil column gives back to the pick, by band as the
-seismic models' (G5), and the model with depth. Measures only: PACo judges them."""
+"""What a window's petrophysical inversion gives, measured: the fit of the curve its soil column
+gives back to the pick, by band as the seismic models', and the model with depth. Measures only."""
 
 from collections.abc import Sequence
 from pathlib import Path

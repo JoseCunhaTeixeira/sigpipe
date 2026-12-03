@@ -82,7 +82,7 @@ def _field(annotation: Any, sigpipe_default: Any, parameter: Parameter | None) -
         default = sigpipe_default
     else:
         default = ...  # required: neither sigpipe nor the stage gives a default
-    # The description is what a form or an agent shows of a value: its unit, and why it may be
+    # The description says what a value is, for whoever sets it: its unit, and why it may be
     # null.
     null = "from the profile" if parameter.derived else parameter.null
     notes = [parameter.unit, f"null: {null}" if null else ""]

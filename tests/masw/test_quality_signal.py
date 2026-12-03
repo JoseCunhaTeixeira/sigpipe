@@ -32,7 +32,7 @@ N_TRACES = 24
 DX = 1.0
 VELOCITY = 200.0  # m/s, the surface wave
 FREQUENCY = 20.0  # Hz, the wavelet's centre
-# The surface-wave window of PACo's signal QC: from 1500 to 80 m/s, 50 ms on both sides.
+# The signal measures' surface-wave window: from 1500 to 80 m/s, 50 ms on both sides.
 VMIN, VMAX, PAD = 80.0, 1500.0, 0.05
 
 
@@ -233,7 +233,7 @@ def test_a_trace_with_a_dead_band_or_a_gain_of_its_own_stands_out_of_its_neighbo
 
 
 def test_one_definition_measures_a_shot_and_says_what_each_measure_covers() -> None:
-    # PACo's G1 and PAC alike: each measure with its object and what it covers.
+    # Each measure with its object and what it covers.
     report = measure_signal(_shot(), SignalLimits(), reach_m=12.0)
 
     measures = {one.name: one for one in report.measures}

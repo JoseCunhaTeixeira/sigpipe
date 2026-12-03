@@ -227,7 +227,7 @@ def load_gero_passive(
                 record = np.squeeze(record, axis=0)
 
             if record.ndim != 2:
-                raise ValueError("record must be 2D for passive workflow")
+                raise ValueError("a passive record must be 2D")
 
             if receivers_to_load is not None:
                 record = record[_indices(receivers_to_load, "receivers_to_load"), :]
@@ -327,7 +327,7 @@ def load_gero_active(
             )
 
             if shots.ndim != 3:
-                raise ValueError("shots must be 3D for active workflow")
+                raise ValueError("active shots must be 3D")
 
             if sources_to_load is not None:
                 shots = shots[_indices(sources_to_load, "sources_to_load"), :, :]

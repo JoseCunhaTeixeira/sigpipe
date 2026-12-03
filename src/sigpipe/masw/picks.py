@@ -1,6 +1,7 @@
 """A window's picked curves, in PAC's layout: DispersionCurves_0000.csv beside the window's
-dispersion image, whose figure is redrawn with them. Whoever picks (PAC's lasso or box, PACo's
-automatic picker), a curve replaces the window's curve of the same mode and keeps the others."""
+dispersion image, whose figure is redrawn with them. Whoever picks (by hand, a lasso or a box,
+or an automatic picker), a curve replaces the window's curve of the same mode and keeps the
+others."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

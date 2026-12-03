@@ -22,8 +22,7 @@ _MAX_LISTED = 5
 
 
 class ProfileError(ValueError):
-    """A profile is unknown or malformed. Messages say what to fix, for a person in PAC or the
-    agent in PACo."""
+    """A profile is unknown or malformed. Messages say what to fix, for whoever asked."""
 
 
 def list_profiles(workspace: Workspace) -> list[str]:

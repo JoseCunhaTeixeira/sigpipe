@@ -7,8 +7,7 @@ from typing import Protocol
 
 
 class Workspace(Protocol):
-    """An application's settings, as the MASW layer reads them: PAC's and PACo's provide these
-    three values."""
+    """An application's settings, as the MASW layer reads them: these three values."""
 
     @property
     def input_dir(self) -> Path:

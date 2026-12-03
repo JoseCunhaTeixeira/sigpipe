@@ -57,7 +57,7 @@ DZ = 0.01  # m
 # branches back, a pair of roots it can skip, M0 too, which the forward models' count
 # (mode_curves, phase_dispersion) finds: test_core_located.py checks this model.
 VP_VS_RATIO = 1.77
-SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"  # PACo's own, next to PAC's files
+SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"  # next to PAC's files
 PARAMETERS_FILE = "SeismicInversion_Parameters_0000.json"
 # The kept models' curves at the picked frequencies, as the density figure's band: their 10th,
 # 50th and 90th percentiles.

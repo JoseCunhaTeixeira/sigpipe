@@ -473,7 +473,7 @@ ARTEFACT_SPEED = 30.0
 JUMP_SLOPE = 2.0
 # How much faster than the level the ridge climbs, at least, to be bridged: a higher mode's,
 # 50 to 70 % faster on active_p2's 21-receiver windows; a ridge's own wiggle in noise (33 % on
-# PACo's 7-shot test line) stays.
+# a 7-shot test line) stays.
 BRIDGED_RISE = 0.4
 # How close to the level it held a ridge comes back, as a share of it, to be on it again: at most
 # LEVEL_BAND faster (the share that also bounds the columns holding the level) and LEVEL_FALL

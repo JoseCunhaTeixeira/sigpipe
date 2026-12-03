@@ -16,8 +16,8 @@ from sigpipe.masw.windows import MASWParameters
 
 
 class PresetError(ValueError):
-    """A preset is unknown or does not fit a profile. Messages say what to fix, for a person in
-    PAC or the agent in PACo."""
+    """A preset is unknown or does not fit a profile. Messages say what to fix, for whoever
+    asked."""
 
 
 class PresetBase(StrictModel):

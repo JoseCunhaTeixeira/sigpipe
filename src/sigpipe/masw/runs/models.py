@@ -18,8 +18,7 @@ REMOVED_PASSIVE_STAGES = frozenset({"muting", "trigger"})
 
 
 class RunError(ValueError):
-    """A run cannot start, or is unknown. Messages say what to fix, for a person in PAC or the
-    agent in PACo."""
+    """A run cannot start, or is unknown. Messages say what to fix, for whoever asked."""
 
 
 class RecordOutcome(BaseModel):

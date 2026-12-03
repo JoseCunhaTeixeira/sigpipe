@@ -126,7 +126,7 @@ def resample_wavelength(
     faster than its frequency, a stretch of inverse dispersion), the curve meets
     a wavelength more than once: `along`, each meeting is kept, along the curve
     (_crossings: a hand pick's), where interpolating over the wavelengths sorted
-    mixes points of both stretches (the tracker's, as PACo's checks were set on).
+    mixes points of both stretches (the tracker's).
     """
     fs = np.asarray(curve.fs, dtype=np.float64)
     vs = np.asarray(curve.vs, dtype=np.float64)

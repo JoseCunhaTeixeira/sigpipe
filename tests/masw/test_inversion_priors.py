@@ -215,7 +215,7 @@ def test_every_layer_keeps_a_range_at_the_count_the_curve_resolves() -> None:
     layer = narrow.thickness_layers[0]
     assert layer.thickness_min < layer.thickness_max == 1.68
     assert layer.thickness_perturb_std >= 0.01
-    # A curve too short for three layers is said so, for the agent.
+    # A curve too short for three layers is said so, for its sender.
     with pytest.raises(InversionError, match=r"\(5.0 to 6.6 m\) resolve fewer than 3 layers"):
         derive_inversion(_two_points(6.6), RULES)
 
@@ -327,7 +327,7 @@ def test_the_free_bounds_given_are_kept_where_they_pass() -> None:
 
 
 def test_values_the_user_locked_stay_as_given_the_note_saying_the_check() -> None:
-    # PACo's lock: settings the user gave are never changed; a value that fails a check stays
+    # A lock: settings the user gave are never changed; a value that fails a check stays
     # as given, and the note says what the check would set.
     given = {"vs_layers": [{"vs_min": 100.0, "vs_max": 180.0}] * 3}
 

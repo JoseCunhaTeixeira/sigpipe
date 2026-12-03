@@ -1,5 +1,4 @@
-"""The measures of a picked curve (PACo's curve QC, G3, judges them; PAC measures its own runs'
-alike): the pick on its image (measure_pick: sharpness, prominence, on the data, constant
+"""The measures of a picked curve: the pick on its image (measure_pick: sharpness, prominence, on the data, constant
 wavelength), the points the window cannot resolve at either end, the points of the resampled
 curve, the wavelengths it spans, its largest step, the air wave's share, the dispersion trend,
 the uncertainty, and the nearest shot against the longest wavelength. Each measure says what it
@@ -65,8 +64,7 @@ class PickLimits(BaseModel):
 
 
 class CurveLimits(BaseModel):
-    """How a picked curve is measured, and its limits (PACo's G3 judges against them, PAC
-    measures its own runs' alike), measured on PAC's test lines."""
+    """How a picked curve is measured, and its limits, measured on PAC's test lines."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -156,7 +154,7 @@ def measure_curve(
     """`image`'s M0 pick `m0` measured against `limits`, each measure saying what it covers:
     the pick on its image (its kept points), then its curve (resampled by wavelength), with the
     distance from the window's nearest shot to its receivers when known. One definition for
-    PACo's G3 and PAC's views."""
+    whoever reads them."""
     pick = measure_pick(image, m0)
     over = (
         f"the pick's {pick.n_points} points, {figure(pick.band_hz[0])}-{figure(pick.band_hz[1])} Hz"
