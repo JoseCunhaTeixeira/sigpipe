@@ -15,6 +15,7 @@ truth all read it."""
 
 import hashlib
 import math
+import os
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +32,9 @@ GRID = np.arange(1.0, 120.5, 0.5)
 GRID.flags.writeable = False  # one array that every module shares
 # The modes one computation gives a ground at once: M0 to M2, those the lines' records hold.
 _MODES_AT_ONCE = 3
+# The threads the core scans a ground's periods on (every core this process may use): the same
+# curves whatever their number. A caller making lines in several processes at once may lower it.
+THREADS = os.process_cpu_count() or 1
 # The curves kept (a ground's modes at some frequencies), the least recently used dropped first:
 # a long run's memory does not grow.
 _CURVES = 2048
@@ -126,7 +130,9 @@ def _computed(ground: Ground, modes: int, fs: np.ndarray) -> np.ndarray:
         np.array(column, dtype=np.float64) / 1000.0
         for column in (ground.thickness, ground.vp, ground.vs, ground.rho)
     )
-    curves = 1000.0 * sigpipe_core.mode_curves(1.0 / fs, thickness, vp, vs, rho, modes - 1)
+    curves = 1000.0 * sigpipe_core.mode_curves(
+        1.0 / fs, thickness, vp, vs, rho, modes - 1, threads=THREADS
+    )
     curves[curves >= ground.vs[-1]] = np.nan  # a NaN compares False: a missing mode stays so
     return curves
 

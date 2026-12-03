@@ -182,13 +182,14 @@ fn phase_dispersion<'py>(
 /// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental) at
 /// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
 /// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist; root n
-/// is mode n. A Rayleigh root is located by the count of the modes below a velocity, from the
-/// roots at the period before; where that count cannot vouch for it, and for Love waves, each
-/// period's roots are counted up from the bottom by steps of `dc` (km/s, positive and finite; a
-/// step below TOLERANCE times the fastest Vs is taken as that), closer where modes crowd, and of
-/// FINE_DC where roots may hide.
+/// is mode n. Each period's roots are counted up from the bottom by steps of `dc` (km/s, positive
+/// and finite; a step below TOLERANCE times the fastest Vs is taken as that), closer where modes
+/// crowd, and of FINE_DC where roots may hide, so a velocity is the same whichever periods are
+/// asked with it, and both roots are counted where a mode's branch folds back. The periods are
+/// dealt to `threads` threads in turn (1 or more), the same bits whatever their number: for a
+/// caller that does not already keep every core busy (the inversions' chains do).
 #[pyfunction]
-#[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005))]
+#[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005, threads=1))]
 #[allow(clippy::too_many_arguments)]
 fn mode_curves<'py>(
     py: Python<'py>,
@@ -200,6 +201,7 @@ fn mode_curves<'py>(
     max_mode: usize,
     wave: &str,
     dc: f64,
+    threads: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let t = periods.as_slice()?;
     if !t.iter().all(|&p| p > 0.0 && p.is_finite()) {
@@ -207,10 +209,13 @@ fn mode_curves<'py>(
             "the periods must be positive and finite",
         ));
     }
+    if threads == 0 {
+        return Err(PyValueError::new_err("threads must be 1 or more"));
+    }
     let dc = step_of(dc)?;
     let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
     let wave = wave_of(wave)?;
-    let curves = py.detach(|| surf96::mode_curves(t, d, a, b, r, max_mode, wave, dc));
+    let curves = py.detach(|| surf96::mode_curves_on(threads, t, d, a, b, r, max_mode, wave, dc));
     let values = curves
         .into_iter()
         .flatten()
@@ -220,13 +225,11 @@ fn mode_curves<'py>(
 }
 
 /// The root search the curves take, which SIGPIPE_CORE_SEARCH names (read once a process):
-/// "count" (also where unset); "scan", the count with every period scanned (the comparison's
-/// reference); or "tracked", surf96's search from one period to the next.
+/// "count" (also where unset), or "tracked", surf96's search from one period to the next.
 #[pyfunction]
 fn search() -> &'static str {
     match surf96::search() {
         surf96::Search::Count => "count",
-        surf96::Search::Scan => "scan",
         surf96::Search::Tracked => "tracked",
     }
 }
@@ -299,8 +302,9 @@ fn check_thin_layers(
 /// 0.01): (max_mode + 1) x periods, NaN where the method does not resolve a mode: at or above
 /// THIN_LAYER_VS_FRACTION of the half-space's Vs, and from where the final cut's factorisations
 /// show the count falling as c rises (a branch running backward, its group velocity negative); a
-/// backward branch they do not show shifts the numbering above it by two. Every mode at once,
-/// with no root search: a check of `mode_curves`.
+/// backward branch they do not show shifts the numbering above it by two, and M0's own makes M0
+/// the root above the pair, where `mode_curves` counts both. Every mode at once, with no root
+/// search: a check of `mode_curves`.
 #[pyfunction]
 #[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", accuracy=1e-4))]
 #[allow(clippy::too_many_arguments)]

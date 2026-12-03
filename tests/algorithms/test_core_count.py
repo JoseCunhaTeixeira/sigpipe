@@ -582,6 +582,27 @@ def test_the_count_ends_on_any_step() -> None:
     assert fastest[0].shape == (6, 1)
 
 
+@pytest.mark.parametrize("ground", GROUNDS[:3], ids=lambda ground: ground["name"])
+def test_the_curves_are_the_same_on_any_number_of_threads(ground: Ground) -> None:
+    model = _model(ground)
+    one = sigpipe_core.mode_curves(PERIODS, *model, 3)
+
+    for threads in (2, 5, 1000):
+        np.testing.assert_array_equal(
+            sigpipe_core.mode_curves(PERIODS, *model, 3, threads=threads), one
+        )
+    np.testing.assert_array_equal(
+        sigpipe_core.mode_curves(PERIODS[:1], *model, 3, threads=4), one[:, :1]
+    )
+
+
+def test_the_core_refuses_no_thread() -> None:
+    model = _of_vs([20.0, 1000.0], [0.15, 0.8])
+
+    with pytest.raises(ValueError, match="threads must be 1 or more"):
+        sigpipe_core.mode_curves(np.array([1 / 60]), *model, 0, threads=0)
+
+
 @pytest.mark.parametrize("dc", [0.0, -0.005, float("nan"), float("inf")])
 def test_the_core_refuses_a_step_that_is_not_positive_and_finite(dc: float) -> None:
     model = _of_vs([20.0, 1000.0], [0.15, 0.8])
@@ -624,6 +645,66 @@ def test_a_modes_velocity_is_the_same_on_any_axis(ground: Ground) -> None:
 
     assert curves[0].shape == (3, shared.size)
     np.testing.assert_allclose(curves[0], curves[1], rtol=1e-5, atol=0.0, equal_nan=True)
+
+
+# Where a mode's branch folds back, a root of negative group velocity lies beside one of positive:
+# the modes below a velocity do not see the pair, a scan of the period equation does. Draws of the
+# families (as the comparison draws them) that fold at the frequency given (Hz, on FINE_FROM_10).
+FOLDED_DRAWS = [
+    ("steps", 28, 11.8),
+    ("steps", 41, 16.4),
+    ("steps", 46, 18.0),
+    ("shallow_bedrock", 35, 35.2),
+    ("shallow_bedrock", 38, 23.2),
+    ("deep_bedrock", 9, 10.8),
+]
+
+
+def _drawn(family: str, seed: int) -> Model:
+    """The family's draw `seed`, in km, km/s and g/cm³."""
+    from sigpipe.synthetic.grounds import Family, draw_ground
+
+    ground = draw_ground(Family(family), np.random.default_rng(seed))
+    thickness, vp, vs, rho = (
+        np.asarray(values, dtype=np.float64) / 1000.0
+        for values in (ground.thickness, ground.vp, ground.vs, ground.rho)
+    )
+    return thickness, vp, vs, rho
+
+
+def test_m0_is_the_slowest_root_where_its_own_branch_folds() -> None:
+    # 5.6, 0.9 and 7.3 m of Vs 755, 394 and 113 m/s over 1058 m/s: at 5.4 Hz the period equation
+    # changes sign at 328.7, 490.6, 702.0 and 955.9 m/s, M0's branch folding back past the first.
+    # Asked alone, by increasing period (from 8 Hz) and by decreasing period (from 4 Hz).
+    model = (
+        np.array([5.6, 0.9, 7.3, 1000.0]) / 1000.0,
+        np.array([1.345, 1.253, 0.385, 2.337]),
+        np.array([0.755, 0.394, 0.113, 1.058]),
+        np.full(4, 1.9),
+    )
+    for axis in (np.array([5.4]), np.arange(40, 26, -1) / 5.0, np.arange(20, 28) / 5.0):
+        at = np.flatnonzero(axis == 5.4)
+
+        curves = sigpipe_core.mode_curves(1.0 / axis, *model, 1)
+
+        assert _misses(model, 1.0 / axis[at], curves[:, at], "rayleigh") == [], axis
+
+
+@pytest.mark.parametrize("draw", FOLDED_DRAWS, ids=lambda draw: f"{draw[0]}#{draw[1]}")
+def test_a_folded_pair_is_counted_on_any_axis(draw: tuple[str, int, float]) -> None:
+    family, seed, folds_hz = draw
+    model = _drawn(family, seed)
+    at = np.flatnonzero(np.isclose(FINE_FROM_10, folds_hz))
+
+    down = sigpipe_core.mode_curves(1.0 / FINE_FROM_10, *model, 2)  # as the synthetic modes ask
+    up = sigpipe_core.mode_curves(1.0 / FINE_FROM_10[::-1], *model, 2)[:, ::-1]
+    alone = np.column_stack(
+        [sigpipe_core.mode_curves(np.array([1.0 / f]), *model, 2)[:, 0] for f in FINE_FROM_10]
+    )
+
+    assert _misses(model, 1.0 / FINE_FROM_10[at], down[:, at], "rayleigh") == []
+    np.testing.assert_allclose(up, down, rtol=1e-5, atol=0.0, equal_nan=True)
+    np.testing.assert_allclose(alone, down, rtol=1e-5, atol=0.0, equal_nan=True)
 
 
 @pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])

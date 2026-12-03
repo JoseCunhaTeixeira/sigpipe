@@ -3,7 +3,8 @@ curves sigpipe draws for the inverted models, computed by sigpipe-core's root co
 period equation), or on request by its thin-layer method: an independent method (the
 eigenvalues of a banded matrix, no root search) at its default accuracy (1e-4), which holds no
 mode at or above 0.995 times the half-space's Vs, where the count continues its equation past
-the half-space."""
+the half-space, and may leave out the pair of roots the count gives where a mode's branch folds
+back (a root of negative group velocity), its M0 then the root above them."""
 
 from collections.abc import Mapping
 from typing import Literal
