@@ -13,6 +13,7 @@ from santiludo import (
     compute_rock_physics,
 )
 
+from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
 from sigpipe.base.petro_model import PetroModel
@@ -123,11 +124,7 @@ def fwd_petro_phase(
     )
     layers = _layer_arrays(profile, under_layers)
     periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
-    found, vr = sigpipe_core.phase_dispersion(periods, *layers, mode)
-    if (
-        found.shape[0] < periods.shape[0]
-    ):  # If the dispersion curve is too short - It is often the case for low velocities (i.e. high periods) on superior modes
-        vr = np.append(vr, [np.nan] * (periods.shape[0] - found.shape[0]))
+    vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
     vr = vr[::-1] * 1000  # Reverse back and km/s to m/s
     return DispersionCurve(
         fs=fs,

@@ -45,6 +45,16 @@ def _layer_arrays(
     return thickness, vp, vs, rho
 
 
+def by_period(periods: np.ndarray, found: np.ndarray, velocities: np.ndarray) -> np.ndarray:
+    """`velocities`, which sigpipe_core.phase_dispersion found at `found` (some of `periods`, both
+    increasing), each at its own period: NaN where the mode was not found. The count misses a
+    mode period by period, so the periods found need not be the first ones (past a layer faster
+    than the half-space, surf96's continuation gives a higher mode again at long periods)."""
+    placed = np.full(periods.shape, np.nan)
+    placed[np.searchsorted(periods, found)] = velocities
+    return placed
+
+
 def _checked(method: str) -> None:
     if method not in METHODS:
         raise ValueError(f"method must be one of {', '.join(METHODS)}, got {method!r}")
@@ -89,11 +99,7 @@ def fwd_seismic_phase(
     if method == "thin_layers":
         vr = _thin_layers(periods, layers, mode)[mode]
     else:
-        found, vr = sigpipe_core.phase_dispersion(periods, *layers, mode)
-        if (
-            found.shape[0] < periods.shape[0]
-        ):  # If the dispersion curve is too short - It is often the case for low velocities (i.e. high periods) on superior modes
-            vr = np.append(vr, [np.nan] * (periods.shape[0] - found.shape[0]))
+        vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
     vr = vr[::-1] * 1000  # Reverse back and km/s to m/s
     return DispersionCurve(
         fs=fs,

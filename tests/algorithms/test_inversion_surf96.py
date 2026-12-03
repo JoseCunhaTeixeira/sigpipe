@@ -15,8 +15,10 @@ import pytest
 import sigpipe_core
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import (
+    by_period,
     fwd_seismic_all_modes,
     fwd_seismic_phase,
+    vp_rho_from_vs,
 )
 
 REFERENCE: dict[str, Any] = json.loads(
@@ -167,3 +169,27 @@ def test_every_mode_with_the_thin_layer_method_is_the_counts() -> None:
         assert common.size >= a.fs.size - 2 and common.size == b.fs.size
         np.testing.assert_allclose(b.vs[ib], a.vs[ia], rtol=1e-3)
     assert fwd_seismic_all_modes(*STIFF_OVER_SOFT, FS, 1.77, method="thin_layers") is None
+
+
+def test_velocities_found_are_put_at_their_own_periods() -> None:
+    periods = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    placed = by_period(periods, np.array([1.0, 2.0, 4.0, 5.0]), np.array([0.1, 0.2, 0.4, 0.5]))
+    np.testing.assert_array_equal(placed, [0.1, 0.2, np.nan, 0.4, 0.5])
+
+
+def test_a_higher_mode_missing_inside_the_band_is_missing_at_its_own_frequencies() -> None:
+    """Over a layer faster than the half-space, M1 exists from 60 down to 18.5 Hz and again from
+    5.5 to 1 Hz (surf96's continuation): each velocity stays at its own frequency."""
+    thickness, vs = [3.0, 2.0, 4.0, 1000.0], [200.0, 470.0, 285.0, 430.0]
+    fs = np.arange(1.0, 60.5, 0.5)
+    got = np.asarray(fwd_seismic_phase(thickness, vs, 1, fs, 1.77).vs, dtype=np.float64)
+    vs32 = np.array(vs, dtype=np.float32)
+    vp, rho = vp_rho_from_vs(vs32, 1.77)
+    layers = [
+        np.ascontiguousarray(column, dtype=np.float64)
+        for column in (np.column_stack((thickness, vp, vs32, rho)) / 1000).T
+    ]
+    periods = np.ascontiguousarray(1 / fs[::-1])
+    expected = 1000 * sigpipe_core.mode_curves(periods, *layers, 1)[1][::-1]
+    assert np.isnan(expected).any() and np.isfinite(expected[fs <= 5.5]).all()  # the hole
+    np.testing.assert_allclose(got, expected, rtol=1e-5)  # NaN alike
