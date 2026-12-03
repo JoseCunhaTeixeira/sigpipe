@@ -1,7 +1,12 @@
 """Rayleigh-wave dispersion curves of layered Vs models, Vp and density following Vs: the
-curves sigpipe draws for the inverted models, computed by sigpipe-core's surf96."""
+curves sigpipe draws for the inverted models, computed by sigpipe-core's root count (surf96's
+period equation), or on request by its thin-layer method: an independent method (the
+eigenvalues of a banded matrix, no root search) at its default accuracy (1e-4), which holds no
+mode at or above 0.995 times the half-space's Vs, where the count continues its equation past
+the half-space."""
 
 from collections.abc import Mapping
+from typing import Literal
 
 import numpy as np
 import sigpipe_core
@@ -9,6 +14,14 @@ from sigpipe_core import DispersionError
 
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
+
+# The forward methods: the root count (the default) and the thin-layer method.
+type Method = Literal["count", "thin_layers"]
+METHODS: tuple[Method, ...] = ("count", "thin_layers")
+# A model's columns as sigpipe_core takes them: thickness, Vp, Vs and density.
+type Layers = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+# The thin-layer method asked for this many modes first, twice as many until one is missing.
+_FIRST_MODES = 4
 
 
 def vp_rho_from_vs(
@@ -32,15 +45,32 @@ def _layer_arrays(
     return thickness, vp, vs, rho
 
 
+def _checked(method: str) -> None:
+    if method not in METHODS:
+        raise ValueError(f"method must be one of {', '.join(METHODS)}, got {method!r}")
+
+
+def _thin_layers(periods: np.ndarray, layers: Layers, top: int) -> np.ndarray:
+    """The thin-layer method's modes 0 to `top` at `periods` (km/s, NaN where missing).
+    DispersionError where the fundamental mode is missing at a period, as the count raises."""
+    curves = np.asarray(sigpipe_core.thin_layer_curves(periods, *layers, top))
+    if not np.isfinite(curves[0]).all():
+        raise DispersionError("the fundamental mode was not found (the thin-layer method)")
+    return curves
+
+
 def fwd_seismic_phase(
     thickness_per_layer: list[float],
     Vs_per_layer: list[float],
     mode: int,
     fs: np.ndarray,
     Vp_Vs_ratio: float,
+    method: Method = "count",
 ) -> DispersionCurve:
     """The phase velocities of Rayleigh mode `mode` at frequencies `fs` (m/s, NaN where the mode
-    does not exist). Raises DispersionError where the fundamental mode is not found."""
+    does not exist), by `method` (the module's). Raises DispersionError where the fundamental
+    mode is not found, ValueError for another method."""
+    _checked(method)
     Vs_per_layer_arr = np.array(Vs_per_layer, dtype=np.float32)
     Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(Vs_per_layer_arr, Vp_Vs_ratio)
     velocity_model = (
@@ -55,11 +85,15 @@ def fwd_seismic_phase(
         / 1_000
     )  # m to km and kg/m^3 to g/cm^3
     periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
-    found, vr = sigpipe_core.phase_dispersion(periods, *_layer_arrays(velocity_model), mode)
-    if (
-        found.shape[0] < periods.shape[0]
-    ):  # If the dispersion curve is too short - It is often the case for low velocities (i.e. high periods) on superior modes
-        vr = np.append(vr, [np.nan] * (periods.shape[0] - found.shape[0]))
+    layers = _layer_arrays(velocity_model)
+    if method == "thin_layers":
+        vr = _thin_layers(periods, layers, mode)[mode]
+    else:
+        found, vr = sigpipe_core.phase_dispersion(periods, *layers, mode)
+        if (
+            found.shape[0] < periods.shape[0]
+        ):  # If the dispersion curve is too short - It is often the case for low velocities (i.e. high periods) on superior modes
+            vr = np.append(vr, [np.nan] * (periods.shape[0] - found.shape[0]))
     vr = vr[::-1] * 1000  # Reverse back and km/s to m/s
     return DispersionCurve(
         fs=fs,
@@ -75,14 +109,17 @@ def fwd_seismic_all_modes(
     Vs_per_layer: list[float],
     fs: np.ndarray,
     Vp_Vs_ratio: float,
+    method: Method = "count",
 ) -> DispersionCurves | None:
     """Forward-model every Rayleigh mode (0, 1, 2, ...) the model supports, across
-    the full given frequency axis, stopping at the first mode the forward model can't resolve.
+    the full given frequency axis, stopping at the first mode the forward model can't resolve,
+    by `method` (the module's; ValueError for another).
 
     Used to overlay all superior modes a model predicts on a dispersion image
     (not just the picked ones). Returns None if not even the fundamental mode
     can be resolved.
     """
+    _checked(method)
     Vs_per_layer_arr = np.array(Vs_per_layer, dtype=np.float32)
     Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(Vs_per_layer_arr, Vp_Vs_ratio)
     velocity_model = (
@@ -93,6 +130,8 @@ def fwd_seismic_all_modes(
     )  # m to km and kg/m^3 to g/cm^3
     layers = _layer_arrays(velocity_model)
     periods = np.ascontiguousarray((1 / fs[fs > 0])[::-1], dtype=np.float64)  # s, increasing
+    if method == "thin_layers":
+        return _all_thin_layers(periods, layers)
 
     curves: list[DispersionCurve] = []
     mode = 0
@@ -115,6 +154,35 @@ def fwd_seismic_all_modes(
         mode += 1
 
     return DispersionCurves(dispersion_curves=tuple(curves)) if curves else None
+
+
+def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | None:
+    """fwd_seismic_all_modes' curves by the thin-layer method: its modes asked for _FIRST_MODES
+    at first and twice as many until the last is missing everywhere, then each up to the first
+    mode missing at every period; None where the fundamental mode is missing at a period."""
+    top = _FIRST_MODES
+    try:
+        rows = _thin_layers(periods, layers, top)
+        while np.isfinite(rows[-1]).any():
+            top *= 2
+            rows = _thin_layers(periods, layers, top)
+    except DispersionError:
+        return None
+    curves: list[DispersionCurve] = []
+    for mode, row in enumerate(rows):
+        found = np.isfinite(row)
+        if not found.any():
+            break
+        curves.append(
+            DispersionCurve(
+                fs=(1 / periods[found][::-1]).astype(np.float32),
+                vs=(row[found][::-1] * 1000).astype(np.float32),
+                mode=Mode("R", mode),
+                type=VelocityType.PHASE,
+                acquisition=UNKNOWN_ACQUISITION,
+            )
+        )
+    return DispersionCurves(dispersion_curves=tuple(curves))
 
 
 def fwd_function(

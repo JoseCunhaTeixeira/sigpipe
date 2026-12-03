@@ -14,7 +14,10 @@ import numpy as np
 import pytest
 import sigpipe_core
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
+from sigpipe.algorithms.inversion.rayleigh.seismic.forward import (
+    fwd_seismic_all_modes,
+    fwd_seismic_phase,
+)
 
 REFERENCE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "surf96_reference.json").read_text(encoding="utf-8")
@@ -112,3 +115,55 @@ def test_the_drawn_curve_is_the_reference_curve() -> None:
 
     expected = np.array(reference["velocity_km_s"])[::-1] * 1_000
     np.testing.assert_allclose(drawn.vs, expected, rtol=2 * TOLERANCE, atol=0.0)
+
+
+# The thin-layer method as an option of the forward model (sigpipe-core's thin_layer_curves).
+
+SOIL = (
+    [2.0, 4.0, 1_000.0],
+    [150.0, 250.0, 600.0],
+)  # thickness (m) and Vs (m/s), the half-space's last
+STIFF_OVER_SOFT = ([5.0, 1_000.0], [500.0, 200.0])  # no M0 trapped under a stiff top
+FS = np.linspace(5.0, 60.0, 56)
+
+
+def test_the_thin_layer_method_gives_the_counts_modes() -> None:
+    # An independent method (the eigenvalues of a banded matrix, no root search) gives the
+    # count's M0 and M1 to its accuracy where both hold them.
+    for mode in (0, 1):
+        count = fwd_seismic_phase(*SOIL, mode, FS, 1.77).vs
+        thin = fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="thin_layers").vs
+        both = np.isfinite(count) & np.isfinite(thin)
+        assert both.sum() > 20
+        np.testing.assert_allclose(thin[both], count[both], rtol=1e-3)
+
+
+def test_the_count_stays_the_default() -> None:
+    for mode in (0, 1):
+        np.testing.assert_array_equal(
+            fwd_seismic_phase(*SOIL, mode, FS, 1.77).vs,
+            fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="count").vs,
+        )
+
+
+def test_the_thin_layer_method_refuses_a_model_without_m0() -> None:
+    for method in ("count", "thin_layers"):
+        with pytest.raises(sigpipe_core.DispersionError):
+            fwd_seismic_phase(*STIFF_OVER_SOFT, 0, FS, 1.77, method=method)
+    with pytest.raises(ValueError, match="method"):
+        fwd_seismic_phase(*SOIL, 0, FS, 1.77, method="tracked")  # pyright: ignore[reportArgumentType]
+
+
+def test_every_mode_with_the_thin_layer_method_is_the_counts() -> None:
+    count = fwd_seismic_all_modes(*SOIL, FS, 1.77)
+    thin = fwd_seismic_all_modes(*SOIL, FS, 1.77, method="thin_layers")
+    assert count is not None and thin is not None
+    assert len(thin.dispersion_curves) == len(count.dispersion_curves) >= 3
+    for a, b in zip(count.dispersion_curves, thin.dispersion_curves, strict=True):
+        # Next to its cut-off a mode lies within 0.5 % of the half-space's Vs, where the thin-layer
+        # method holds none: up to two of its frequencies there.
+        assert a.mode == b.mode
+        common, ia, ib = np.intersect1d(a.fs.round(4), b.fs.round(4), return_indices=True)
+        assert common.size >= a.fs.size - 2 and common.size == b.fs.size
+        np.testing.assert_allclose(b.vs[ib], a.vs[ia], rtol=1e-3)
+    assert fwd_seismic_all_modes(*STIFF_OVER_SOFT, FS, 1.77, method="thin_layers") is None

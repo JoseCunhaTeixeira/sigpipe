@@ -22,7 +22,8 @@ class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
         """Kwargs forwarded to whichever forward function each item's type is
         registered to in FORWARD_METHODS: mode and fs for every type, then
         under_layers/dz/kk/frac/grain_properties/fluid_properties/g for a
-        PetroModel, Vp_Vs_ratio for a VelocityModel. A mixed-type sequence
+        PetroModel, Vp_Vs_ratio and method ("count", the default, or
+        "thin_layers": see seismic.forward) for a VelocityModel. A mixed-type sequence
         must only pass kwargs valid for every type present, since params is
         shared across all items."""
 
