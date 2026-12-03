@@ -378,7 +378,8 @@ def compute_curves(method: str, sets: dict[str, list[Layers]], out: Path) -> Non
                     continue  # the library's grounds on GRID alone: its fine step is slow
                 periods = np.sort(1.0 / frequencies)
                 if method == "count_down":  # by decreasing period, as the synthetic modes ask
-                    curves = sigpipe_core.mode_curves(periods[::-1], t, a, b, r, top)[:, ::-1]
+                    down = np.ascontiguousarray(periods[::-1])
+                    curves = sigpipe_core.mode_curves(down, t, a, b, r, top)[:, ::-1]
                 elif method in ("count", "fine"):
                     dc = DC_KM_S if method == "count" else FINE_DC_KM_S
                     curves = sigpipe_core.mode_curves(periods, t, a, b, r, top, dc=dc)
