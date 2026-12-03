@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from sigpipe.masw.images import WindowImage
 from sigpipe.synthetic.grounds import Ground
 from sigpipe.synthetic.lines import Truth
 
@@ -175,6 +176,37 @@ def m0_change(
     )
     found = under[np.isfinite(under)]
     return float(found.max() / found.min()) if found.size else math.nan
+
+
+# A peak of an image lies within this share of the true M0 to be the truth's.
+RIDGE_WITHIN = 0.05
+
+
+def ridge_error(image: WindowImage | None, true_vs: np.ndarray, fs: np.ndarray) -> float:
+    """The yardstick's error of `image` against the true M0 `true_vs` (m/s) at the frequencies
+    `fs` (Hz). At each frequency the truth holds, the image is read there alone (its row at the
+    nearest of its frequencies, nothing tracked from one frequency to the next): its slowest
+    interior peak along velocity above its noise floor, a person's M0 there. The error is 1 minus
+    the share of those frequencies where that peak lies within RIDGE_WITHIN of the truth: a
+    frequency outside the image's band, or with no peak above the floor, counts against it. It
+    shares nothing with the workflow's reading (sigpipe.masw.reading). 1 for no image; NaN where
+    the truth holds no finite frequency."""
+    truth = np.asarray(true_vs, dtype=np.float64)
+    at = np.asarray(fs, dtype=np.float64)
+    held = np.isfinite(truth)
+    if not held.any():
+        return math.nan
+    if image is None:
+        return 1.0
+    v = image.values
+    peak = (v[:, 1:-1] > v[:, :-2]) & (v[:, 1:-1] >= v[:, 2:]) & (v[:, 1:-1] > image.noise_floor)
+    slowest = np.where(peak.any(axis=1), image.vs[peak.argmax(axis=1) + 1], np.nan)
+    asked, true_there = at[held], truth[held]
+    half_step = 0.5 * float(np.median(np.diff(image.fs))) if image.fs.size > 1 else 0.0
+    inside = (asked >= image.fs[0] - half_step) & (asked <= image.fs[-1] + half_step)
+    read = slowest[np.abs(image.fs[None, :] - asked[:, None]).argmin(axis=1)]
+    hit = inside & np.isfinite(read) & (np.abs(read / true_there - 1) <= RIDGE_WITHIN)
+    return float(1.0 - hit.mean())
 
 
 def length_ratio(errors_by_length: Mapping[int, float], chosen: int) -> float:
