@@ -35,11 +35,14 @@ _LENS = (0.5, 0.85)
 # velocities' factor to the 1/4 (Gardner's rule). The deeper layers (the nearer half of those
 # above the half-space, one at least) change by a strength each line draws, uniform from 0 to 1:
 # their bounds from those to 3 times in thickness and 1.6 times in velocity, log-linearly, so that
-# the library holds lines changing gently along their length and lines changing strongly.
+# the library holds lines changing gently along their length and lines changing strongly. A
+# varying line's deeper layers also thicken or thin from one end to the other (a dipping bedrock),
+# by up to TREND times, log-uniform from 1: the velocities stay, so no layer swaps its order.
 _THICKNESS_FACTOR = 1.5
 _VELOCITY_FACTOR = 1.25
 _DEEP_THICKNESS_FACTOR = 3.0
 _DEEP_VELOCITY_FACTOR = 1.6
+_TREND = 4.0
 _WAVELENGTH_M = (10.0, 80.0)
 _TERMS = 3
 _SHARED = (0.3, 0.7)
@@ -300,16 +303,20 @@ class Variation:
     nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
     within e^±A of 1, and its logarithm changing by A·2π/λ a metre at most. `thickness` holds a
     curve for each layer above the half-space, `velocity` one for each layer, the half-space
-    last. `strength` is how strongly the deeper layers' bounds were widened (0 to 1)."""
+    last. `strength` is how strongly the deeper layers' bounds were widened (0 to 1); `trend`
+    the logarithm of how many times the deeper layers' thickness changes from the span's start to
+    its end, log-linearly, half of it either side of its middle (negative: they thin; 0: none)."""
 
     span_m: tuple[float, float]
     thickness: tuple[Curve, ...]
     velocity: tuple[Curve, ...]
     strength: float = 0.0
+    trend: float = 0.0
 
     def factors(self, x: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
         """Each layer's thickness factor (the half-space's 1) and velocity factor at `x` (m)."""
-        at = min(max(x, self.span_m[0]), self.span_m[1])
+        start, end = self.span_m
+        at = min(max(x, start), end)
 
         def factor(curve: Curve) -> float:
             amplitude, terms = curve
@@ -318,8 +325,14 @@ class Variation:
             )
             return math.exp(amplitude * wave)
 
+        along = 2 * (at - start) / (end - start) - 1 if end > start else 0.0
+        tilt = math.exp(self.trend * along / 2)
+        deep = _deeper_layers(len(self.thickness) + 1)
         return (
-            (*(factor(c) for c in self.thickness), 1.0),
+            (
+                *(factor(c) * (tilt if i in deep else 1.0) for i, c in enumerate(self.thickness)),
+                1.0,
+            ),
             tuple(factor(c) for c in self.velocity),
         )
 
@@ -339,14 +352,15 @@ def _deeper_layers(n_layers: int) -> range:
 
 
 def draw_variation(
-    n_layers: int, span_m: tuple[float, float], rng: np.random.Generator
+    n_layers: int, span_m: tuple[float, float], rng: np.random.Generator, *, trend: bool = False
 ) -> Variation:
     """The variation of a ground of `n_layers` layers (the half-space counted) along `span_m`
     (m), drawn from `rng`: first its strength, uniform from 0 to 1; then each layer's thickness
     within 1.5 times or 1/1.5 and its velocities within 1.25 times or 1/1.25, the deeper layers'
     bounds widened by the strength to up to 3 and 1.6 times (log-linearly), the amplitude of each
     curve a quarter of its bound to all of it, over wavelengths of 10 to 80 m (log-uniform); each
-    curve 30 to 70 % a curve the layers share, the rest its own."""
+    curve 30 to 70 % a curve the layers share, the rest its own; with a `trend`, last, the deeper
+    layers' thickening or thinning from one end to the other, 1 to 4 times (log-uniform)."""
     strength = float(rng.uniform(0.0, 1.0))
     deep = _deeper_layers(n_layers)
 
@@ -377,7 +391,10 @@ def draw_variation(
 
     thickness = [bound(_THICKNESS_FACTOR, _DEEP_THICKNESS_FACTOR, i) for i in range(n_layers - 1)]
     velocity = [bound(_VELOCITY_FACTOR, _DEEP_VELOCITY_FACTOR, i) for i in range(n_layers)]
-    return Variation(span_m, curves(thickness), curves(velocity), strength)
+    drawn = Variation(span_m, curves(thickness), curves(velocity), strength)
+    if not trend:
+        return drawn
+    return replace(drawn, trend=float(rng.uniform(-math.log(_TREND), math.log(_TREND))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,7 +475,8 @@ def draw_line_ground(
     is drawn with that step: M0 is guaranteed on GRID at the lattice's points, not between them.
 
     - NONE: it does not (`right` is `left`, x0 = x1 = 0, no variation).
-    - VARYING: a ground varying along the whole line (x0 = 0, x1 = its length).
+    - VARYING: a ground varying along the whole line (x0 = 0, x1 = its length), its deeper
+      layers thickening or thinning from one end to the other too (the variation's trend).
     - FAULT: varying, the ground changing at x0 (= x1), within the line's middle 60 % and at
       least 1 m from its ends, to another ground of the family with as many layers.
     - CHANNEL: varying, with a lens from x0 to x1, 10 to 30 % of the line long within its middle
@@ -514,7 +532,9 @@ def _draw_line(
     # The half-space's factor within what the family's range leaves the grounds' half-spaces.
     low, high = _HALF_SPACE_VS[family]
     room = min(min(math.log(high / g.vs[-1]), math.log(g.vs[-1] / low)) for g in (left, line.right))
-    variation = draw_variation(left.n_layers, (0.0, length_m), rng).within(max(room, 0.0))
+    variation = draw_variation(
+        left.n_layers, (0.0, length_m), rng, trend=lateral is Lateral.VARYING
+    ).within(max(room, 0.0))
     return replace(line, variation=variation)
 
 

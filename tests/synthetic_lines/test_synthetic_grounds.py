@@ -289,6 +289,7 @@ def test_a_varying_line_stays_within_its_drawn_size(lateral: Lateral) -> None:
         line = draw_line_ground(family, lateral, 80.0, rng)
         assert line.variation is not None
         bound_t, bound_v = _drawn_bounds(line.variation.strength)
+        bound_t *= math.exp(abs(line.variation.trend) / 2)  # the trend, half of it either end
         deep = _deeper(line.left.n_layers)
         for thickness, velocity in factors_along(line):
             assert thickness[-1] == 1.0
@@ -364,14 +365,45 @@ def test_the_strength_spans_gentle_to_strong() -> None:
 
 def test_the_variation_is_smooth() -> None:
     # The largest size (3 times in thickness, a deeper layer's) over the shortest wavelength
-    # (10 m), a metre apart.
-    bound = 2 * math.pi * math.log(3.0) / 10
+    # (10 m), a metre apart, and the largest trend (4 times over the line's 100 m).
+    bound = 2 * math.pi * math.log(3.0) / 10 + math.log(4.0) / 100
     rng = np.random.default_rng(23)
     for family in Family:
         line = draw_line_ground(family, Lateral.VARYING, 100.0, rng)
         logs = [np.log(np.concatenate(f)) for f in factors_along(line)]
         for before, after in pairwise(logs):
             assert np.abs(after - before).max() <= bound
+
+
+def test_a_varying_line_trends_its_deeper_layers_a_fault_and_a_channel_do_not() -> None:
+    rng = np.random.default_rng(33)
+    trends = []
+    for _ in range(300):
+        line = draw_line_ground(Family.GRADIENT, Lateral.VARYING, 60.0, rng)
+        assert line.variation is not None
+        trends.append(line.variation.trend)
+    # Up to 4 times end to end, thickening or thinning, from none (log-uniform from 1 to 4).
+    assert all(abs(t) <= math.log(4.0) + 1e-12 for t in trends)
+    assert min(trends) < -1.2 and max(trends) > 1.2
+    assert min(abs(t) for t in trends) < 0.05
+    for lateral in (Lateral.FAULT, Lateral.CHANNEL):
+        line = draw_line_ground(Family.GRADIENT, lateral, 60.0, rng)
+        assert line.variation is not None and line.variation.trend == 0.0
+
+
+def test_the_trend_thickens_the_deeper_layers_from_one_end_to_the_other() -> None:
+    # Four layers over the half-space, no wiggle: the deeper two thicken 4 times end to end,
+    # half the change either side of the line's middle; the shallower ones and every velocity
+    # stay.
+    still = (0.0, ((10.0, 0.0, 1.0),))
+    variation = Variation((0.0, 40.0), (still,) * 4, (still,) * 5, 0.0, math.log(4.0))
+
+    for x, expected in ((0.0, 0.5), (20.0, 1.0), (40.0, 2.0), (-5.0, 0.5), (50.0, 2.0)):
+        thickness, velocity = variation.factors(x)
+        assert thickness == pytest.approx((1.0, 1.0, expected, expected, 1.0)), x
+        assert velocity == pytest.approx((1.0,) * 5)
+    thinning = dataclasses.replace(variation, trend=-math.log(4.0))
+    assert thinning.factors(0.0)[0] == pytest.approx((1.0, 1.0, 2.0, 2.0, 1.0))
 
 
 def test_the_density_follows_the_velocities() -> None:
