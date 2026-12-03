@@ -18,6 +18,7 @@ from sigpipe.synthetic.scoring import (
     band_kept,
     grid_kept,
     length_ratio,
+    m0_change,
     m0_score,
     mute_score,
     vs_score,
@@ -607,3 +608,23 @@ def test_the_truth_s_own_ground_sampled_every_tenth_of_a_metre_scores_zero() -> 
     assert len(set(model.tolist())) > 2  # a layered ground
     assert vs_score(depths, model, ground, 15.0) == 0.0
     assert vs_score(depths, model * 1.03, ground, 15.0) == pytest.approx(0.03)
+
+
+@cache
+def built_as(lateral: Lateral) -> SyntheticLine:
+    """SPEC's line, its ground changing as `lateral` says."""
+    return make_line(dataclasses.replace(SPEC, lateral=lateral))
+
+
+def test_m0_change_is_the_spread_of_the_true_m0_under_the_windows() -> None:
+    fs = np.array([15.0])
+    unchanged = built()
+    assert m0_change(unchanged.truth, unchanged.receiver_x, 5) == pytest.approx(1.0, abs=1e-9)
+    for lateral in (Lateral.VARYING, Lateral.FAULT):
+        line = built_as(lateral)
+        x = line.receiver_x
+        under = [line.truth.m0_under(x[i], x[i + 4], fs)[0] for i in range(x.size - 4)]
+        change = m0_change(line.truth, x, 5)
+        assert change == pytest.approx(max(under) / min(under), rel=1e-12)
+        assert change >= max(under[0], under[-1]) / min(under[0], under[-1])
+    assert math.isnan(m0_change(unchanged.truth, unchanged.receiver_x, 13))  # no window fits

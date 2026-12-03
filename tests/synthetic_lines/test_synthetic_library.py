@@ -344,7 +344,7 @@ def test_the_smoke_lines_are_light_and_come_in_the_librarys_order() -> None:
 # surf96 finds M0 on it, and the shots are placed and timed inside make_line. The records' bytes
 # are not pinned: they are not the same from one machine's floats to another's.
 SMOKE_INDICES = [13, 21, 26, 51, 81, 134, 138, 163, 181, 194, 204, 243]
-SMOKE_DRAWS = "39860d19d91d5cac494a5a6b3cd0f44841e2471e0bc6eae703e43ba27f05624c"
+SMOKE_DRAWS = "bedf159b2f5d68b2f4d75bc5804915d2861519057f3783c89f268319d44a7ede"
 
 
 @cache

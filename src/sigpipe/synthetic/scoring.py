@@ -29,6 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from sigpipe.synthetic.grounds import Ground
+from sigpipe.synthetic.lines import Truth
 
 # The error "within 5 %" allows: 5 %, and the rounding of floats.
 _WITHIN_5 = 0.05 + 1e-9
@@ -156,6 +157,24 @@ def windows_within_5(scores: Sequence[M0Score]) -> float:
     if not scores:
         return math.nan
     return sum(score.median_error <= _WITHIN_5 for score in scores) / len(scores)
+
+
+def m0_change(
+    truth: Truth, receiver_x: np.ndarray, window: int, frequency_hz: float = 15.0
+) -> float:
+    """How much the true M0 at `frequency_hz` changes along a line: the largest over the smallest
+    of its values under the windows of `window` receivers (`receiver_x`, m, in their order) one
+    receiver apart. NaN where it is missing under every window, or where no window fits."""
+    x = np.asarray(receiver_x, dtype=np.float64)
+    fs = np.array([frequency_hz])
+    under = np.array(
+        [
+            truth.m0_under(float(x[i]), float(x[i + window - 1]), fs)[0]
+            for i in range(x.size - window + 1)
+        ]
+    )
+    found = under[np.isfinite(under)]
+    return float(found.max() / found.min()) if found.size else math.nan
 
 
 def length_ratio(errors_by_length: Mapping[int, float], chosen: int) -> float:

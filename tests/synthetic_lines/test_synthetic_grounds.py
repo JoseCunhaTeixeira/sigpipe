@@ -287,9 +287,17 @@ def test_a_varying_line_stays_within_its_drawn_size(lateral: Lateral) -> None:
     rng = np.random.default_rng(21)
     for family in Family:
         line = draw_line_ground(family, lateral, 80.0, rng)
+        assert line.variation is not None
+        bound_t, bound_v = _drawn_bounds(line.variation.strength)
+        deep = _deeper(line.left.n_layers)
         for thickness, velocity in factors_along(line):
-            assert inside(thickness, 1 / 1.5, 1.5) and thickness[-1] == 1.0
-            assert inside(velocity, 1 / 1.25, 1.25)
+            assert thickness[-1] == 1.0
+            for i, factor in enumerate(thickness[:-1]):
+                limit = bound_t if i in deep else 1.5
+                assert 1 / limit - 1e-12 <= factor <= limit + 1e-12
+            for i, factor in enumerate(velocity):
+                limit = bound_v if i in deep else 1.25
+                assert 1 / limit - 1e-12 <= factor <= limit + 1e-12
 
 
 @pytest.mark.parametrize("family", list(Family))
@@ -306,9 +314,58 @@ def test_a_varying_line_keeps_its_family_everywhere(family: Family) -> None:
             assert all(p > s * math.sqrt(2) for p, s in zip(ground.vp, ground.vs, strict=True))
 
 
+def _deeper(n_layers: int) -> range:
+    """The deeper layers' indices: the nearer half of the layers above the half-space, one at
+    least."""
+    above = n_layers - 1
+    count = min(above, max(1, math.ceil(above / 2)))
+    return range(above - count, above)
+
+
+def _drawn_bounds(strength: float) -> tuple[float, float]:
+    """The deeper layers' thickness and velocity bounds at `strength`: 1.5 to 3, 1.25 to 1.6."""
+    return (
+        math.exp(math.log(1.5) + strength * math.log(2.0)),
+        math.exp(math.log(1.25) + strength * math.log(1.28)),
+    )
+
+
+def test_the_deeper_layers_vary_within_their_drawn_bound() -> None:
+    rng = np.random.default_rng(31)
+    for _ in range(400):
+        n = int(rng.integers(2, 9))
+        variation = draw_variation(n, (0.0, 200.0), rng)
+        bound_t, bound_v = _drawn_bounds(variation.strength)
+        deep = _deeper(n)
+        for x in np.linspace(0.0, 200.0, 101).tolist():
+            thickness, velocity = variation.factors(x)
+            for i in range(n - 1):
+                limit = bound_t if i in deep else 1.5
+                assert 1 / limit - 1e-12 <= thickness[i] <= limit + 1e-12, (n, i, x)
+            for i in range(n):
+                limit = bound_v if i in deep else 1.25
+                assert 1 / limit - 1e-12 <= velocity[i] <= limit + 1e-12, (n, i, x)
+
+
+def test_the_strength_spans_gentle_to_strong() -> None:
+    rng = np.random.default_rng(32)
+    strengths: list[float] = []
+    widest = 1.0
+    for _ in range(400):
+        n = int(rng.integers(2, 9))
+        variation = draw_variation(n, (0.0, 200.0), rng)
+        strengths.append(variation.strength)
+        for x in np.linspace(0.0, 200.0, 101).tolist():
+            thickness, _ = variation.factors(x)
+            widest = max(widest, *(max(thickness[i], 1 / thickness[i]) for i in _deeper(n)))
+    assert min(strengths) < 0.1 and max(strengths) > 0.9
+    assert widest > 2.5
+
+
 def test_the_variation_is_smooth() -> None:
-    # The largest size (1.5 times in thickness) over the shortest wavelength (10 m), a metre apart.
-    bound = 2 * math.pi * math.log(1.5) / 10
+    # The largest size (3 times in thickness, a deeper layer's) over the shortest wavelength
+    # (10 m), a metre apart.
+    bound = 2 * math.pi * math.log(3.0) / 10
     rng = np.random.default_rng(23)
     for family in Family:
         line = draw_line_ground(family, Lateral.VARYING, 100.0, rng)

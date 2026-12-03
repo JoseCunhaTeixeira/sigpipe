@@ -29,12 +29,17 @@ _LAYER_M = (1.0, 6.0)
 _STEP = (1.15, 1.5)
 # A channel's lens: the factors its layers' Vs and Vp take from the ground it cuts into.
 _LENS = (0.5, 0.85)
-# A varying line: its layers' thickness within 1.5 times or 1/1.5 of and their velocities within 1.25 times or 1/1.25 of of the
-# ground's, over wavelengths of 10 to 80 m; each curve the sum of a part all the layers share and
-# a part of its own, of TERMS sinusoids each; the density times the velocities' factor to the
-# 1/4 (Gardner's rule).
+# A varying line: its layers' thickness within 1.5 times or 1/1.5 of the ground's and their
+# velocities within 1.25 times or 1/1.25, over wavelengths of 10 to 80 m; each curve the sum of a
+# part all the layers share and a part of its own, of TERMS sinusoids each; the density times the
+# velocities' factor to the 1/4 (Gardner's rule). The deeper layers (the nearer half of those
+# above the half-space, one at least) change by a strength each line draws, uniform from 0 to 1:
+# their bounds from those to 3 times in thickness and 1.6 times in velocity, log-linearly, so that
+# the library holds lines changing gently along their length and lines changing strongly.
 _THICKNESS_FACTOR = 1.5
 _VELOCITY_FACTOR = 1.25
+_DEEP_THICKNESS_FACTOR = 3.0
+_DEEP_VELOCITY_FACTOR = 1.6
 _WAVELENGTH_M = (10.0, 80.0)
 _TERMS = 3
 _SHARED = (0.3, 0.7)
@@ -295,11 +300,12 @@ class Variation:
     nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
     within e^±A of 1, and its logarithm changing by A·2π/λ a metre at most. `thickness` holds a
     curve for each layer above the half-space, `velocity` one for each layer, the half-space
-    last."""
+    last. `strength` is how strongly the deeper layers' bounds were widened (0 to 1)."""
 
     span_m: tuple[float, float]
     thickness: tuple[Curve, ...]
     velocity: tuple[Curve, ...]
+    strength: float = 0.0
 
     def factors(self, x: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
         """Each layer's thickness factor (the half-space's 1) and velocity factor at `x` (m)."""
@@ -324,13 +330,30 @@ class Variation:
         return replace(self, velocity=(*self.velocity[:-1], last))
 
 
+def _deeper_layers(n_layers: int) -> range:
+    """The indices of a ground's deeper layers: the nearer half to the half-space of the layers
+    above it, one at least (none for a half-space alone)."""
+    above = n_layers - 1
+    count = min(above, max(1, math.ceil(above / 2)))
+    return range(above - count, above)
+
+
 def draw_variation(
     n_layers: int, span_m: tuple[float, float], rng: np.random.Generator
 ) -> Variation:
     """The variation of a ground of `n_layers` layers (the half-space counted) along `span_m`
-    (m), drawn from `rng`: each layer's thickness within 1.5 times or 1/1.5 of and its velocities within 1.25 times or 1/1.25 of,
-    the amplitude of each curve a quarter of that to all of it, over wavelengths of 10 to 80 m
-    (log-uniform); each curve 30 to 70 % a curve the layers share, the rest its own."""
+    (m), drawn from `rng`: first its strength, uniform from 0 to 1; then each layer's thickness
+    within 1.5 times or 1/1.5 and its velocities within 1.25 times or 1/1.25, the deeper layers'
+    bounds widened by the strength to up to 3 and 1.6 times (log-linearly), the amplitude of each
+    curve a quarter of its bound to all of it, over wavelengths of 10 to 80 m (log-uniform); each
+    curve 30 to 70 % a curve the layers share, the rest its own."""
+    strength = float(rng.uniform(0.0, 1.0))
+    deep = _deeper_layers(n_layers)
+
+    def bound(today: float, widest: float, layer: int) -> float:
+        if layer not in deep:
+            return today
+        return math.exp(math.log(today) + strength * (math.log(widest) - math.log(today)))
 
     def terms() -> tuple[Term, ...]:
         lengths = np.exp(
@@ -341,10 +364,10 @@ def draw_variation(
         weights /= weights.sum()
         return tuple(zip(lengths.tolist(), phases.tolist(), weights.tolist(), strict=True))
 
-    def curves(count: int, largest: float) -> tuple[Curve, ...]:
+    def curves(bounds: Sequence[float]) -> tuple[Curve, ...]:
         shared, share = terms(), float(rng.uniform(*_SHARED))
         drawn: list[Curve] = []
-        for _ in range(count):
+        for largest in bounds:
             amplitude = float(rng.uniform(0.25, 1.0)) * math.log(largest)
             mixed = tuple((length, phase, share * w) for length, phase, w in shared) + tuple(
                 (length, phase, (1 - share) * w) for length, phase, w in terms()
@@ -352,9 +375,9 @@ def draw_variation(
             drawn.append((amplitude, mixed))
         return tuple(drawn)
 
-    return Variation(
-        span_m, curves(n_layers - 1, _THICKNESS_FACTOR), curves(n_layers, _VELOCITY_FACTOR)
-    )
+    thickness = [bound(_THICKNESS_FACTOR, _DEEP_THICKNESS_FACTOR, i) for i in range(n_layers - 1)]
+    velocity = [bound(_VELOCITY_FACTOR, _DEEP_VELOCITY_FACTOR, i) for i in range(n_layers)]
+    return Variation(span_m, curves(thickness), curves(velocity), strength)
 
 
 @dataclass(frozen=True, slots=True)
