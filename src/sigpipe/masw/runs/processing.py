@@ -281,6 +281,8 @@ def process_windows(
         max_workers=workers, initializer=start_worker, initargs=(run_folder,)
     ) as executor:
         futures: dict[Future[float], tuple[float, Path, bool, str | None]] = {}
+        # Each window's own shot range, kept in its outcome (run.json).
+        ranges = {w.xmid: (w.distance_min, w.distance_max) for w in windows}
         for built in windows:
             folder = run_folder / f"xmid_{built.xmid:.2f}"  # PAC's window folder name
             created = not folder.exists()
@@ -290,7 +292,14 @@ def process_windows(
                 error = "every record, or all but 2 of its receivers, excluded by the signal QC"
                 (folder / "error.log").write_text(error + "\n", encoding="utf-8")
                 outcomes.append(
-                    WindowOutcome(xmid=built.xmid, folder=folder.name, status="failed", error=error)
+                    WindowOutcome(
+                        xmid=built.xmid,
+                        folder=folder.name,
+                        status="failed",
+                        error=error,
+                        distance_min=built.distance_min,
+                        distance_max=built.distance_max,
+                    )
                 )
                 continue
             write_atomic(folder / "window.json", window.model_dump_json(indent=2))
@@ -299,7 +308,12 @@ def process_windows(
                 (folder / "error.log").write_text(error + "\n", encoding="utf-8")
                 outcomes.append(
                     WindowOutcome(
-                        xmid=window.xmid, folder=folder.name, status="failed", error=error
+                        xmid=window.xmid,
+                        folder=folder.name,
+                        status="failed",
+                        error=error,
+                        distance_min=built.distance_min,
+                        distance_max=built.distance_max,
                     )
                 )
                 continue
@@ -308,7 +322,12 @@ def process_windows(
                 commit(folder)
                 outcomes.append(
                     WindowOutcome(
-                        xmid=window.xmid, folder=folder.name, status="succeeded", cached=True
+                        xmid=window.xmid,
+                        folder=folder.name,
+                        status="succeeded",
+                        cached=True,
+                        distance_min=built.distance_min,
+                        distance_max=built.distance_max,
                     )
                 )
                 continue
@@ -339,6 +358,8 @@ def process_windows(
                         status="succeeded" if error is None else "failed",
                         duration_s=duration_s,
                         error=error,
+                        distance_min=ranges.get(xmid, (None, None))[0],
+                        distance_max=ranges.get(xmid, (None, None))[1],
                     )
                 )
                 if on_progress is not None:

@@ -14,6 +14,7 @@ import numpy as np
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.algorithms.stacking.stream.phase_weighted import pws
+from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.masw.windows.models import MASWWindow
 
 type Stacking = Literal["linear", "root", "phase_weighted"]
@@ -38,6 +39,18 @@ class WindowImage:
     def noise_floor(self) -> float:
         """The level noise alone reaches in an image of `traces` traces: 2/√traces."""
         return 2.0 / math.sqrt(self.traces)
+
+
+def from_dispersion_image(image: DispersionImage, traces: int) -> WindowImage:
+    """A window's image as PAC's pipeline saved it (`image`, its fv_map frequencies by velocities,
+    the phase shift's scale: each shot's image over its traces, stacked as their mean), made of
+    `traces` traces a shot."""
+    return WindowImage(
+        np.asarray(image.fs, dtype=np.float64),
+        np.asarray(image.vs, dtype=np.float64),
+        np.asarray(image.fv_map, dtype=np.float64),
+        traces,
+    )
 
 
 def virtual_shot(

@@ -165,6 +165,8 @@ def apply_exclusions(
         selected_files=files,
         receiver_indices=[window.receiver_indices[position] for position in positions],
         acquisitions=acquisitions,
+        distance_min=window.distance_min,
+        distance_max=window.distance_max,
     )
 
 
@@ -206,6 +208,8 @@ def _shared(window: MASWWindow, exclusions: Exclusions) -> MASWWindow | None:
             )
             for _, acquisition in kept
         ],
+        distance_min=window.distance_min,
+        distance_max=window.distance_max,
     )
 
 
@@ -253,4 +257,6 @@ def _per_record(window: MASWWindow, exclusions: Exclusions) -> MASWWindow | None
         receiver_indices=window.receiver_indices,
         acquisitions=acquisitions,
         record_receivers=None if untouched else own,
+        distance_min=window.distance_min,
+        distance_max=window.distance_max,
     )

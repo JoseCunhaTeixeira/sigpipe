@@ -10,10 +10,10 @@ import pytest
 
 from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.coordinate import Coordinate
-from sigpipe.masw.images import window_image
+from sigpipe.masw.images import from_dispersion_image, window_image
 from sigpipe.masw.profiles import load_profile
-from sigpipe.masw.windows.building import build_windows, with_shot_range
-from sigpipe.masw.windows.models import MASWParameters, MASWWindow
+from sigpipe.masw.windows.building import apply_exclusions, build_windows, with_shot_range
+from sigpipe.masw.windows.models import Exclusions, MASWParameters, MASWWindow
 from sigpipe.masw.workspace import Folders
 from sigpipe.synthetic.grounds import Family, Lateral
 from sigpipe.synthetic.lines import LineSpec, SyntheticLine, make_line, write_profile
@@ -150,3 +150,37 @@ def test_a_passive_window_is_imaged_from_its_virtual_shot(tmp_path: Path, stacki
     assert image is not None and np.isfinite(image.values).all()
     at_20 = int(np.argmin(np.abs(image.fs - 20.0)))
     assert abs(image.vs[np.argmax(image.values[at_20])] / true - 1) < 0.15
+
+
+def test_a_saved_image_reads_as_the_window_image_it_is() -> None:
+    from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
+    from sigpipe.base.dispersion_curve import VelocityType
+    from sigpipe.base.dispersion_image import DispersionImage
+
+    fs, vs = np.linspace(5.0, 50.0, 10), np.linspace(100.0, 500.0, 41)
+    values = np.random.default_rng(0).random((fs.size, vs.size)).astype(np.float32)
+    saved = DispersionImage(
+        fv_map=values, fs=fs, vs=vs, type=VelocityType.PHASE, acquisition=UNKNOWN_ACQUISITION
+    )
+
+    image = from_dispersion_image(saved, 12)
+
+    np.testing.assert_array_equal(image.values, values)
+    assert image.values.shape == (fs.size, vs.size) and image.traces == 12
+
+
+@pytest.mark.parametrize("geometry", ["per_record", "shared", "union"])
+def test_a_windows_shot_range_outlives_its_exclusions(tmp_path: Path, geometry: str) -> None:
+    line = make_line(SHOTS)
+    write_profile(line, tmp_path / "input" / "line")
+    folders = Folders(input_dir=tmp_path / "input", output_dir=tmp_path / "output", workers=1)
+    profile = load_profile("line", folders)
+    ranged = with_shot_range(
+        build_windows(profile, MASWParameters(length=5))[8], profile, 4.0, 12.0
+    )
+    record = ranged.selected_files[0].name
+    excluded = Exclusions().with_traces(record, (ranged.receiver_indices[1],))
+
+    kept = apply_exclusions(ranged, excluded, geometry)  # pyright: ignore[reportArgumentType]
+
+    assert kept is not None and (kept.distance_min, kept.distance_max) == (4.0, 12.0)
