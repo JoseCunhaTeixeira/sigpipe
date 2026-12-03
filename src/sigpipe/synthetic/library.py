@@ -45,10 +45,11 @@ where the plan gives none, in realistic ones within the modules' limits:
   farthest 2 to 4 times as far as that; a band from 1 to 5 Hz up to 20 to 60 Hz.
 - The spec's own seed.
 
-Cost: a line takes from a fraction of a second to under three minutes to make (the heaviest,
-162 s, on one core with three other lines making; the median line 5.8 s; the 260 lines 51 minutes
-on one core, 14 on four), and at most 2.5 GB. `_estimated_s` models it, to keep every line under
-three minutes and to pick `smoke`'s: the lightest that cover every family, lateral kind, mode,
+Cost: a line takes from a fraction of a second to about three minutes to make, four lines at a
+time on 12 cores, each scanning its curves on all of them (modes.THREADS): the heaviest 196 s
+(line 50, the one past three minutes), the median line 8.1 s, the 260 lines 18 minutes; at most
+2.5 GB. `_estimated_s` models it, to keep lines near three minutes and to pick `smoke`'s: the
+lightest that cover every family, lateral kind, mode,
 traffic and shot placement, among the lines at least 40 m long (an array of 11.5 m, the shortest,
 resolves no ridge below about 20 Hz)."""
 
@@ -158,8 +159,9 @@ _M0: tuple[int, float, float, float] = (0, 1.0, float(GRID[0]), float(GRID[-1]))
 _PASSIVE_WAVELET = Wavelet(5.0, 80.0)
 
 # What a line costs to make, in seconds (about): a fit, on the logarithm of the times, to the
-# times `make_line` took on the library's 260 lines, on one core, four lines at a time (see
-# _estimated_s).
+# times `make_line` took on the library's 260 lines, on one core, four lines at a time, before the
+# core scanned every period (see _estimated_s); kept, so that the smoke set and the library's
+# guard stay as pinned.
 _HANKEL_S = 4.8e-7  # a shot's mode at one receiver and one frequency of its record
 _CURVE_S = 3.5e-6  # a mode's curve of one ground at one frequency of a shot's record
 _VEHICLE_S = 7.3e-3  # a vehicle, per receiver and second of the record it is made over
@@ -357,11 +359,12 @@ def _shots(spec: LineSpec) -> int:
 
 
 def _estimated_s(spec: LineSpec) -> float:
-    """About how many seconds `make_line(spec)` takes, four lines at a time: the median line's
-    time, and 95 % of the lines' within a factor 2. It runs short by up to 1.7 times on the
-    heaviest lines (it leaves out the FFTs of their long records, and the curves their traffic
-    pushes out of the modes' cache), and by up to 6 times on lines whose ground is drawn again
-    many times (thin layers with a fault or a channel).
+    """About how many seconds `make_line(spec)` takes, four lines at a time. Fitted before the core
+    scanned every period, it now runs short: by 1.5 times on the median shot line and 1.2 on the
+    median passive one, 77 % of the lines within a factor 2, by up to 2.1 times on the heaviest
+    lines (it leaves out the FFTs of their long records, and the curves their traffic pushes out
+    of the modes' cache), and by up to 9 times on lines whose ground is drawn again many times
+    (thin layers with a fault or a channel).
 
     A passive line costs its sources at each receiver and frequency bin of its band. A shot line
     costs each shot's modes at each receiver and frequency of its padded record, and the curves

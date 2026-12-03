@@ -383,8 +383,8 @@ def test_each_smoke_line_is_made_as_its_spec_says() -> None:
 # What a line costs to make.
 
 # Heavy lines of the ranges: 96 receivers 5 m apart, 2 kHz, 4 s, M0 to M2 with every body wave, a
-# gradient ground; timed four at a time when the library was redrawn. The estimate, fitted on the
-# library's own times, is within a factor 2 of them.
+# gradient ground; timed four at a time once the core scanned every period, on threads. The
+# estimate, fitted on the library's own times before that, is within a factor 2 of them.
 HEAVY = LineSpec(
     mode="active",
     family=Family.GRADIENT,
@@ -424,10 +424,10 @@ def spec_of(base: LineSpec, **changes: Any) -> LineSpec:  # noqa: ANN401
 @pytest.mark.parametrize(
     ("spec", "measured_s"),
     [
-        (HEAVY, 29.1),  # a varying line of 13 shots
-        (spec_of(HEAVY, shots_every=4), 42.3),  # of 25 shots
-        (spec_of(HEAVY, lateral=Lateral.FAULT), 26.5),  # a varying line with a fault, of 13 shots
-        (HEAVY_PASSIVE, 74.3),  # a passive line of 300 s from 400 sources over 2 to 60 Hz
+        (HEAVY, 42.2),  # a varying line of 13 shots
+        (spec_of(HEAVY, shots_every=4), 55.6),  # of 25 shots
+        (spec_of(HEAVY, lateral=Lateral.FAULT), 39.6),  # a varying line with a fault, of 13 shots
+        (HEAVY_PASSIVE, 85.1),  # a passive line of 300 s from 400 sources over 2 to 60 Hz
     ],
 )
 def test_the_estimate_follows_the_times_measured_on_the_heaviest_lines_within_a_factor_of_2(
@@ -445,6 +445,6 @@ def test_a_vehicle_a_mode_and_a_shot_each_cost_more() -> None:
 
 
 def test_no_line_is_estimated_to_take_more_than_three_minutes_to_make() -> None:
-    # The estimate falls short by up to 1.7 times on the heaviest lines (162 s measured for 95 s
-    # estimated): 100 s estimated is under three minutes.
+    # The estimate falls short by up to 2.1 times on the heaviest lines (196 s measured for 95 s
+    # estimated, four lines at a time): 100 s estimated is about three minutes.
     assert max(estimated_s(s) for s in SPECS) < 100.0
