@@ -24,7 +24,9 @@ pub fn n_points(curves: &[Curve]) -> usize {
 
 /// Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s, top
 /// down; the last layer a half-space), or None where a mode does not exist over its curve's
-/// periods. Vp and density follow Vs by `vp_vs` and Gardner's relation.
+/// periods. Vp and density follow Vs by `vp_vs` and Gardner's relation; the roots,
+/// `rayleigh_phase`'s, located from the period before, are exact while they do (a high or free
+/// Vp/Vs folds branches back).
 pub fn phase_velocities(
     curves: &[Curve],
     thickness: &[f64],

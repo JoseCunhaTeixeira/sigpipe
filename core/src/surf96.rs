@@ -70,6 +70,12 @@
 //! at least, and the samples where modes crowd rise by TOLERANCE of their velocity (but to a
 //! cusp); each step is sampled again, split, and each dip searched once at most; and each search
 //! is bounded.
+//!
+//! The samplers' forward model (`rayleigh_phase`) takes a shortcut: each Rayleigh root located
+//! from the roots at the period before by the modes below a velocity (`Isolated`), the period
+//! scanned where that count cannot vouch for them (`located_curves`). It is the count's but
+//! where a mode's branch folds back among the roots asked, a pair that count does not see, which
+//! takes a high Vp/Vs: the seismic inversion's Vp follows Vs by 1.77.
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
 use std::mem::take;
@@ -1650,6 +1656,230 @@ pub fn mode_curves_on(
     curves
 }
 
+/// The Rayleigh-wave phase velocities (km/s) of modes 0 to `max_mode`, a row each, at the
+/// periods `t` (s, increasing) of the layered model as `phase_velocities` takes it, 0 where a
+/// mode does not exist at a period: each root located by the modes below a velocity
+/// (`Isolated`), from the roots at the period before; where that count cannot vouch for every
+/// root wanted, the period scanned as `mode_curves` scans it. Exact but where a mode's branch
+/// folds back among the roots wanted: two roots of one branch, one of negative group velocity,
+/// cancel in that count, so such a pair can be skipped, M0 too. Folds take a high Vp/Vs (soft
+/// saturated layers); with Vp 1.77 times Vs, as the seismic inversion takes it, none was found
+/// in 18,000 models its chains sampled, and one in 10,000 of its prior (M2).
+fn located_curves(
+    t: &[f64],
+    d: &[f64],
+    a: &[f64],
+    b: &[f64],
+    rho: &[f64],
+    max_mode: usize,
+    dc: f64,
+) -> Vec<Vec<f64>> {
+    assert!(dc > 0.0, "the count's step must be > 0 km/s, got {dc}");
+    assert!(
+        t.windows(2).all(|pair| pair[0] <= pair[1]),
+        "the periods must increase"
+    );
+    let m = Model::new(d, a, b, rho);
+    let bounds = scan_bounds(a, b);
+    let want = max_mode + 1;
+    let mut curves = vec![vec![0.0; t.len()]; want];
+    let mut scan = Scan::default();
+    let mut isolated = Isolated::default();
+    let top = bounds.1;
+    for (k, &period) in t.iter().enumerate() {
+        let omega = TWO_PI / period;
+        match isolated.count(omega, &m, bounds, want) {
+            Located::All => {}
+            Located::Above(from) => {
+                // The roots wanted past those located are scanned for, from above them up.
+                let more = want - isolated.roots.len();
+                scan.count(Wave::Rayleigh, omega, &m, (from, top), dc, more);
+                isolated.roots.extend(scan.roots());
+            }
+            Located::Not => {
+                scan.count(Wave::Rayleigh, omega, &m, bounds, dc, want);
+                isolated.roots.clear();
+                isolated.roots.extend(scan.roots());
+            }
+        }
+        for (curve, &root) in curves.iter_mut().zip(&isolated.roots) {
+            curve[k] = root;
+        }
+        std::mem::swap(&mut isolated.earlier, &mut isolated.before);
+        std::mem::swap(&mut isolated.roots, &mut isolated.before);
+    }
+    curves
+}
+
+/// What `Isolated::count` located: every root wanted; the roots wanted below a velocity, the
+/// others to be scanned for from it up (a mode the period before did not have, or had past the
+/// half-space's Vs, where the count stops); or not enough to vouch for, the whole period to be
+/// scanned.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Located {
+    All,
+    Above(f64),
+    Not,
+}
+
+/// The relative half-width of the first bracket about a root at the period before, widened
+/// fourfold to WIDEST at most: so close to the root that the modes below a velocity, which do
+/// not see two roots one of whose group velocities is negative, vouch for it alone.
+const BRACKET: f64 = 1.0e-3;
+const WIDEST: f64 = 0.256;
+
+/// The Rayleigh roots of a period located by the modes below a velocity (`modes_below`): each
+/// between two velocities whose counts differ by that root alone, within WIDEST of the root at
+/// the period before, then refined. Kept from one period to the next, so as not to allocate at
+/// each, and to hold the roots there (`before`).
+#[derive(Default)]
+struct Isolated {
+    points: Vec<(f64, f64)>, // velocities, and the modes below each, by velocity
+    roots: Vec<f64>,
+    before: Vec<f64>,
+    earlier: Vec<f64>, // the roots two periods before
+}
+
+impl Isolated {
+    /// The Rayleigh roots 0 to `want` - 1 at angular frequency `omega` into `roots`, each
+    /// within WIDEST of the root at the period before (`Located`), M0 at the first period between
+    /// the search's floor and the half-space's Vs. A mode the period before did not have, or had
+    /// past the half-space's Vs, is scanned for above those located: the count, which two roots
+    /// one of negative group velocity leave as it was, cannot say that none is there. Where a
+    /// root moved further, the count cannot say, falls (such a root) or holds roots closer than
+    /// TOLERANCE, or where the period equation does not change sign across a root the count
+    /// holds alone, the period is scanned above the roots located, the whole period for M0.
+    fn count(&mut self, omega: f64, m: &Model, (floor, top): (f64, f64), want: usize) -> Located {
+        let half_space = m.b[m.b.len() - 1];
+        self.points.clear();
+        self.roots.clear();
+        if !(floor > 0.0 && floor < half_space && half_space <= top) {
+            return Located::Not;
+        }
+        let mut from = floor; // every root below it located
+        for n in 0..want {
+            let hint = match self.before.get(n) {
+                Some(&root) if root < half_space => match self.earlier.get(n) {
+                    // Extrapolated from the root two periods before, with how far it moved.
+                    Some(&earlier) if earlier > 0.0 => {
+                        Some((2.0 * root - earlier, (root - earlier).abs() / root))
+                    }
+                    _ => Some((root, 0.0)),
+                },
+                Some(_) if n > 0 => return Located::Above(from), // past the half-space's Vs
+                None if n > 0 => return Located::Above(from),    // not there the period before
+                _ => None,
+            };
+            // Where root n is not located, M0 is scanned for over the whole period, a higher
+            // mode above the roots located: their order is the same as the scan's.
+            let unlocated = if n == 0 {
+                Located::Not
+            } else {
+                Located::Above(from)
+            };
+            let Some((low, high)) = self.bracket(n, hint, omega, m, from, half_space) else {
+                return unlocated;
+            };
+            let (del1, del2) = (
+                dltar4(omega / low, omega, m),
+                dltar4(omega / high, omega, m),
+            );
+            if sign(del1) == sign(del2) {
+                return unlocated;
+            }
+            self.roots
+                .push(refine(Wave::Rayleigh, omega, low, high, del1, del2, m));
+            from = high;
+        }
+        Located::All
+    }
+
+    /// Two velocities between which root `n` lies alone (their modes below `n` and `n` + 1),
+    /// from `from` (where `n` modes lie below, the roots before located) up to the half-space's
+    /// Vs, counted about `hint` (root `n` extrapolated from the periods before, and how much of
+    /// it it moved: BRACKET of it, or half that, widened fourfold), then halved. A higher mode's
+    /// within WIDEST of the hint. M0's bracket, however wide (without a hint, from `from` to
+    /// the half-space's Vs), is halved until no wider than WIDEST of its top, closing in on the
+    /// slowest velocity with no mode below it but its own: M0, but where M0's own branch folds
+    /// back, the modes below a velocity being 0 again between its second and third roots, where
+    /// the halving may close in on the third. None where none are so, or where the count cannot
+    /// say, falls, or holds roots closer than TOLERANCE.
+    fn bracket(
+        &mut self,
+        n: usize,
+        hint: Option<(f64, f64)>,
+        omega: f64,
+        m: &Model,
+        from: f64,
+        half_space: f64,
+    ) -> Option<(f64, f64)> {
+        let target = n as f64;
+        self.points.clear();
+        self.points.push((from, target));
+        let widest = if n == 0 { f64::INFINITY } else { WIDEST };
+        let mut ends = [(from, target), (half_space, f64::NAN)];
+        if let Some((root, moved)) = hint {
+            for (end, below) in ends.iter_mut().zip([true, false]) {
+                let mut width = BRACKET.max(0.5 * moved);
+                *end = loop {
+                    let wanted = root * if below { 1.0 - width } else { 1.0 + width };
+                    let c = wanted.clamp(from, half_space);
+                    if width > widest {
+                        return None;
+                    }
+                    let count = if c == from {
+                        target
+                    } else {
+                        self.probe(c, omega, m)?
+                    };
+                    if (below && count <= target) || (!below && count > target) {
+                        break (c, count);
+                    }
+                    if c != wanted {
+                        return None; // the search's floor, or the half-space's Vs, reached
+                    }
+                    width *= 4.0;
+                };
+            }
+        } else {
+            ends[1].1 = self.probe(half_space, omega, m)?;
+            if ends[1].1 <= target {
+                return None;
+            }
+        }
+        let [mut low, mut high] = ends;
+        while !(low.1 == target && high.1 == target + 1.0)
+            || (n == 0 && high.0 - low.0 > WIDEST * high.0)
+        {
+            if high.0 - low.0 <= TOLERANCE * high.0 {
+                return None;
+            }
+            let middle = 0.5 * (low.0 + high.0);
+            let count = self.probe(middle, omega, m)?;
+            if count <= target {
+                low = (middle, count);
+            } else {
+                high = (middle, count);
+            }
+        }
+        Some((low.0, high.0))
+    }
+
+    /// The modes below `c`, put in `points`; None where the count cannot say, or where it falls
+    /// as the velocity rises.
+    fn probe(&mut self, c: f64, omega: f64, m: &Model) -> Option<f64> {
+        let count = modes_below(omega / c, omega, m);
+        let at = self.points.partition_point(|p| p.0 < c);
+        let rising = (at == 0 || self.points[at - 1].1 <= count)
+            && (at == self.points.len() || count <= self.points[at].1);
+        if !count.is_finite() || !rising {
+            return None;
+        }
+        self.points.insert(at, (c, count));
+        Some(count)
+    }
+}
+
 /// The phase velocities (km/s) of `wave`'s mode `mode` (0: the fundamental) at periods `t`
 /// (s, increasing), of the layers' thicknesses `d` (km, the last one's ignored: a half-space),
 /// P- and S-wave velocities `a` and `b` (km/s) and densities `rho` (g/cm3), top down; 0 at the
@@ -1673,7 +1903,12 @@ pub fn phase_velocities(
     Ok(curves.swap_remove(mode))
 }
 
-/// The Rayleigh-wave phase velocities of `phase_velocities`, the samplers' forward model.
+/// The Rayleigh-wave phase velocities (km/s) of mode `mode` at periods `t` (s, increasing) of
+/// the layered model as `phase_velocities` takes it, the samplers' forward model: row `mode` of
+/// `located_curves`, its roots located from the period before, exact but where a mode's branch
+/// folds back (a high Vp/Vs; the seismic inversion's Vp follows Vs by 1.77). 0 at the periods
+/// where a higher mode does not exist; Err where the fundamental mode is missing at a period.
+/// Panics where the periods do not increase.
 pub fn rayleigh_phase(
     t: &[f64],
     d: &[f64],
@@ -1683,7 +1918,11 @@ pub fn rayleigh_phase(
     mode: usize,
     dc: f64,
 ) -> Result<Vec<f64>, NoFundamentalMode> {
-    phase_velocities(t, d, a, b, rho, mode, Wave::Rayleigh, dc)
+    let mut curves = located_curves(t, d, a, b, rho, mode, dc);
+    if curves[0].contains(&0.0) {
+        return Err(NoFundamentalMode);
+    }
+    Ok(curves.swap_remove(mode))
 }
 
 /// `wave`'s period equation at phase velocity `c` (km/s) and period `t` (s): a check of the
@@ -1813,6 +2052,69 @@ mod tests {
                 ground
             })
             .collect()
+    }
+
+    /// Models as the samplers propose them, drawn by a linear congruential generator: 2 to 8
+    /// layers, interfaces from 0.5 to 50 m, Vs from 0.08 to 2.5 km/s, each layer at least 0.8 of
+    /// the one above, Vp 1.77 times Vs (the seismic inversion's ratio) and Gardner's density.
+    fn sampler_stacks(count: usize) -> Vec<[Vec<f64>; 4]> {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut uniform = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        (0..count)
+            .map(|_| {
+                let layers = 2 + (uniform() * 7.0) as usize;
+                let mut depths: Vec<f64> =
+                    (1..layers).map(|_| 0.0005 + 0.0495 * uniform()).collect();
+                depths.sort_by(f64::total_cmp);
+                let mut ground: [Vec<f64>; 4] = Default::default();
+                let mut vs = 0.08 + 0.52 * uniform();
+                let mut top = 0.0;
+                for layer in 0..layers {
+                    let thickness = if layer + 1 == layers {
+                        1.0
+                    } else {
+                        depths[layer] - top
+                    };
+                    top += thickness;
+                    let vp = 1.77 * vs;
+                    ground[0].push(thickness);
+                    ground[1].push(vp);
+                    ground[2].push(vs);
+                    ground[3].push((0.32 * vp * 1000.0 + 770.0) / 1000.0);
+                    vs = (vs * (0.8 + 1.7 * uniform())).clamp(0.08, 2.5);
+                }
+                ground
+            })
+            .collect()
+    }
+
+    #[test]
+    fn located_roots_are_the_scans_where_vp_follows_vs() {
+        // The samplers' setting, 30 periods log-spaced from 5 to 60 Hz by increasing period: the
+        // roots `rayleigh_phase` locates from the period before are the scan's, M0 to M2.
+        let periods: Vec<f64> = (0..30)
+            .map(|k| 1.0 / (60.0 * (5.0_f64 / 60.0).powf(k as f64 / 29.0)))
+            .collect();
+        for (g, [d, a, b, rho]) in sampler_stacks(200).into_iter().enumerate() {
+            let scanned = mode_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 0.005);
+            let located: Vec<Vec<f64>> = (0..=2)
+                .map(
+                    |mode| match rayleigh_phase(&periods, &d, &a, &b, &rho, mode, 0.005) {
+                        Ok(curve) => curve,
+                        Err(NoFundamentalMode) => {
+                            assert!(scanned[0].contains(&0.0), "stack {g}: M{mode} refused");
+                            scanned[mode].clone()
+                        }
+                    },
+                )
+                .collect();
+            assert_same_modes(&located, &scanned, &format!("stack {g}"));
+        }
     }
 
     #[test]
@@ -2024,8 +2326,11 @@ mod tests {
                 let curves = mode_curves(&periods, &d, &a, &b, &rho, max_mode, Wave::Rayleigh, dc);
                 let what = format!("modes 0 to {max_mode} by {dc} km/s");
                 assert_same_modes(&curves, &most[..=max_mode], &what);
-                let alone = rayleigh_phase(&periods, &d, &a, &b, &rho, max_mode, dc).unwrap();
-                assert_eq!(alone, curves[max_mode], "{what}");
+                // The samplers' roots, located from the period before by increasing period.
+                let increasing = [periods[1], periods[0]];
+                let alone = rayleigh_phase(&increasing, &d, &a, &b, &rho, max_mode, dc).unwrap();
+                let expected = vec![curves[max_mode][1], curves[max_mode][0]];
+                assert_same_modes(&[alone], &[expected], &what);
             }
         }
     }

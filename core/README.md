@@ -4,7 +4,10 @@ sigpipe's compiled core, in Rust:
 
 - Rayleigh- and Love-wave dispersion curves of layered models: surf96's period equations
   (Computer Programs in Seismology, R. B. Herrmann), their roots counted up from the bottom at
-  each period, root n being mode n, and refined by Illinois' regula falsi;
+  each period, root n being mode n, and refined by Illinois' regula falsi; the samplers' forward
+  model (`rayleigh_phase`) locates each root from those at the period before instead, the same
+  but where a mode's branch folds back, which takes a high Vp/Vs (the seismic inversion's Vp
+  follows Vs by 1.77);
 - the same curves by the thin-layer method (Kausel's matrices, every mode at once by the inertia
   of a banded symmetric matrix, `thin_layer_curves`): a check of that count, blind as any count of
   the modes below a velocity to a pair of roots where a mode's branch folds back;

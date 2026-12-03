@@ -51,6 +51,10 @@ logger = logging.getLogger(__name__)
 
 # The inversion's fixed values.
 DZ = 0.01  # m
+# The samplers' forward model (sigpipe_core.rayleigh_phase) locates its roots from the period
+# before: exact while Vp follows Vs by this ratio. A high or free Vp/Vs, as in saturated layers,
+# folds mode branches back, a pair of roots it can skip, M0 too (test_core_located.py); there
+# the forward models' count (mode_curves, phase_dispersion) is exact.
 VP_VS_RATIO = 1.77
 SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"  # PACo's own, next to PAC's files
 PARAMETERS_FILE = "SeismicInversion_Parameters_0000.json"

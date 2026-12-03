@@ -101,7 +101,8 @@ def phase_velocities(
 ) -> list[np.ndarray] | None:
     """Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s,
     top down; the last layer a half-space), or None where a mode does not exist over its
-    curve's periods."""
+    curve's periods: the samplers' roots (rayleigh_phase), located from the period before, exact
+    while Vp follows Vs by a fixed ratio such as VP_VS_RATIO."""
     vs = np.asarray(vs, dtype=np.float64)
     vp = vs * vp_vs
     rho = 0.32 * vp + 770.0  # kg/m3, Gardner's as vp_rho_from_vs

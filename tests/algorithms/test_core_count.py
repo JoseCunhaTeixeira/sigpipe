@@ -8,7 +8,7 @@ scan counts them, and as a plain scan of the period equation, written here on it
 them, M0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
 the count ending on any ground and any step, where two roots lie closer than its tolerance too,
 and refusing a step that is not positive and finite; a mode's velocity the same on any frequency
-axis and whatever the highest mode asked with it; and the old APIs reading the count, the
+axis and whatever the highest mode asked with it; and phase_dispersion reading the count, the
 only search, the old tracked one gone with its switch."""
 
 import json
@@ -706,17 +706,15 @@ def test_a_folded_pair_is_counted_on_any_axis(draw: tuple[str, int, float]) -> N
 
 
 @pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])
-def test_the_old_apis_read_the_count(ground: Ground) -> None:
+def test_phase_dispersion_reads_the_count(ground: Ground) -> None:
+    # The samplers' rayleigh_phase locates its roots from the period before (test_core_located).
     model = _model(ground)
     periods = np.sort(PERIODS)  # increasing, as phase_dispersion takes them
     for mode in range(3):
         row = sigpipe_core.mode_curves(periods, *model, mode, dc=0.005)[mode]
 
-        velocity = sigpipe_core.rayleigh_phase(periods, *model, mode, 0.005)
         found, dispersion = sigpipe_core.phase_dispersion(periods, *model, mode, dc=0.005)
 
-        assert velocity is not None
-        np.testing.assert_array_equal(velocity, np.where(np.isnan(row), 0.0, row))
         exists = np.isfinite(row)
         np.testing.assert_array_equal(found, periods[exists])
         np.testing.assert_array_equal(dispersion, row[exists])

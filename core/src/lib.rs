@@ -118,8 +118,11 @@ fn layers_of<'a>(
 
 /// The phase velocities (km/s) of Rayleigh mode `mode` at `periods` (s, increasing) of the
 /// layered model (km, km/s, g/cm3, top down; the last layer a half-space), 0 where a higher
-/// mode does not exist; None where the fundamental mode is missing at a period. The roots are
-/// `mode_curves`' (`dc` its step, km/s, positive and finite).
+/// mode does not exist; None where the fundamental mode is missing at a period: the samplers'
+/// forward model. Its roots are located from those at the period before (`dc` the step of the
+/// scans it falls back on, km/s, positive and finite): `mode_curves`' but where a mode's branch
+/// folds back among them, which takes a high Vp/Vs. Raises ValueError where the periods do not
+/// increase.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn rayleigh_phase<'py>(
@@ -133,6 +136,11 @@ fn rayleigh_phase<'py>(
     dc: f64,
 ) -> PyResult<Option<Bound<'py, PyArray1<f64>>>> {
     let t = periods.as_slice()?;
+    if t.windows(2).any(|pair| pair[1] < pair[0]) {
+        return Err(PyValueError::new_err(
+            "the periods must be sorted, increasing",
+        ));
+    }
     let dc = step_of(dc)?;
     let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
     let found = py.detach(|| surf96::rayleigh_phase(t, d, a, b, r, mode, dc));
