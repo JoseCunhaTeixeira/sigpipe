@@ -5,7 +5,14 @@ big jumps; and the line's window length, the one clean at the most xmids."""
 import numpy as np
 
 from sigpipe.masw.images import WindowImage
-from sigpipe.masw.reading import RidgeReading, choose_line_length, read_ridge
+from sigpipe.masw.quality.signal import snr_reach
+from sigpipe.masw.reading import (
+    RidgeReading,
+    choose_line_length,
+    farthest_shot,
+    nearest_shot,
+    read_ridge,
+)
 
 FS = np.linspace(8.0, 60.0, 53)
 VS = np.linspace(80.0, 800.0, 721)
@@ -73,3 +80,28 @@ def test_a_tie_goes_to_the_most_consistent_length() -> None:
         13: [_reading(M0, True), _reading(M0 * 1.02, True)],
     }
     assert choose_line_length(readings) == 9  # as consistent as 13, and shorter
+
+
+# The shot range per xmid.
+
+
+def test_the_nearest_shot_is_half_the_longest_wavelength_read() -> None:
+    reading = RidgeReading(
+        np.array([10.0, 20.0, 40.0]), np.array([400.0, 300.0, 250.0]), 1.0, 0, True, True
+    )
+    assert nearest_shot(reading) == 20.0  # 400 m/s at 10 Hz: 40 m
+
+
+def test_without_a_ridge_no_nearest_shot_is_asked() -> None:
+    assert nearest_shot(RidgeReading(FS, np.full(FS.size, np.nan), 0.0, 0, False, False)) is None
+    assert nearest_shot(read_ridge(None)) is None
+
+
+def test_the_farthest_shot_is_where_the_signal_falls_under_the_threshold() -> None:
+    # Two records' traces, their SNR falling from 20 dB at the shot by 0.4 dB a metre: under
+    # 2 dB past 45 m.
+    offsets = np.arange(1.0, 100.0, 1.0)
+    measured = [(offsets, 20.0 - 0.4 * offsets), (offsets + 0.5, 20.0 - 0.4 * (offsets + 0.5))]
+    reach = farthest_shot(measured, 2.0, 5.0)
+    assert reach == snr_reach(measured, 2.0, 5.0)
+    assert reach is not None and 40.0 <= reach <= 50.0

@@ -18,6 +18,7 @@ from itertools import pairwise
 import numpy as np
 
 from sigpipe.masw.images import WindowImage
+from sigpipe.masw.quality.signal import snr_reach
 
 # A reading is clean where it covers at least this share of the band...
 CLEAN_COVER = 0.7
@@ -126,3 +127,23 @@ def choose_line_length(readings: Mapping[int, Sequence[RidgeReading]]) -> int:
             length,
         ),
     )
+
+
+def nearest_shot(reading: RidgeReading) -> float | None:
+    """A window's nearest shot (m from its middle): half the longest wavelength its ridge
+    resolves, so that the near field does not bend the longest wavelengths its image holds (the
+    rule PAC's workflow kept on its trial curves); None where the reading holds no ridge."""
+    found = np.isfinite(reading.vs)
+    if not found.any():
+        return None
+    return float(np.max(reading.vs[found] / reading.fs[found])) / 2
+
+
+def farthest_shot(
+    measured: Sequence[tuple[np.ndarray, np.ndarray]], threshold_db: float, bin_m: float
+) -> float | None:
+    """A window's farthest shot (m from its middle): how far from the shots its own traces still
+    carry the wave, G1's rule for the line's reach (snr_reach: `measured`, each of its records'
+    offsets and SNRs, binned every `bin_m` m, where their median falls under `threshold_db`) on the
+    window's traces alone; None where it never falls under."""
+    return snr_reach(measured, threshold_db, bin_m)
