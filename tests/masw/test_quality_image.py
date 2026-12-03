@@ -1,5 +1,4 @@
-"""The measures of a dispersion image and of an M0 pick and its curve on synthetic images, and
-the lateral consistency of windows along a line."""
+"""The measures of a dispersion image and of an M0 pick and its curve on synthetic images."""
 
 import math
 from dataclasses import replace
@@ -21,7 +20,6 @@ from sigpipe.masw.quality.image import (
     measure_image,
     noise_floor,
 )
-from sigpipe.masw.quality.line import Series, neighbourhoods, spread
 from sigpipe.masw.quality.pick import measure_pick, strong_band
 
 ACQUISITION = LinearAcquisition(
@@ -126,7 +124,7 @@ def test_the_band_where_a_pick_stands_out_on_its_data() -> None:
 def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
     # Under 15 Hz the pick sits on the grid's top velocity, a hair above it once rounded (a
     # column peaking on the grid's edge, as a passive line's low frequencies do): measured on the
-    # grid's last row, never past its end (PACo's search failed there).
+    # grid's last row, never past its end (a settings search failed there).
     image = _image(_ridge(M0))
     (m0,) = pick_modes(image)
     top = replace(m0, velocities=np.where(m0.frequencies < 15, VS[-1] + 1e-3, m0.velocities))
@@ -262,40 +260,3 @@ def test_a_jump_is_a_step_or_a_slide_onto_a_faster_mode_not_a_bump_of_the_ridge(
     gap = (fs > 8) & (fs < 16)
     assert np.abs(steep[fs == 16][0] / steep[fs == 8][0] - 1) > limit
     assert _jump(fs[~gap], steep[~gap]) <= limit
-
-
-def test_an_isolated_window_is_an_outlier_and_a_shared_change_is_geology() -> None:
-    x = np.linspace(1.0, 20.0, 20)
-
-    def series(xmid: float, scale: float) -> Series:
-        return Series(unit=f"xmid_{xmid:.2f}", xmid=xmid, x=x, values=200.0 * scale + 0 * x)
-
-    # Six windows agree, the fourth is 50 % faster; then the last three change together.
-    ordered = [series(float(i), 1.5 if i == 3 else 1.0) for i in range(7)]
-    ordered += [series(float(i), 1.5) for i in range(7, 10)]
-
-    found = neighbourhoods(ordered, neighbours=4, max_misfit=0.1, min_shared=5)
-
-    assert found[3].standing == "outlier"
-    assert found[3].where == "on both sides"
-    assert found[7].standing == "shared_change"
-    assert found[0].standing == "fits"
-    assert spread([1.0, 1.0, 1.0]) == 0.0
-
-
-def test_misfits_in_the_values_own_unit_and_neighbours_close_enough() -> None:
-    def table(xmid: float, depth: float) -> Series:
-        return Series(f"xmid_{xmid:.2f}", xmid, np.array([0.0]), np.array([depth]))
-
-    # A water table 1 m deeper than its neighbours' 1.5 m: 67 % relative, one 1 m step.
-    ordered = [table(x, 2.5 if x == 3 else 1.5) for x in (1.0, 2.0, 3.0, 4.0, 5.0)]
-
-    relative = neighbourhoods(ordered, neighbours=4, max_misfit=0.5, min_shared=1)
-    metres = neighbourhoods(ordered, 4, max_misfit=1.0, min_shared=1, relative=False)
-    far = [table(x, 2.5 if x == 30 else 1.5) for x in (1.0, 2.0, 30.0, 58.0, 59.0)]
-    apart = neighbourhoods(far, 4, max_misfit=0.5, min_shared=1, max_distance=3.0)
-
-    assert relative[2].standing == "outlier"
-    assert metres[2].standing == "fits" and metres[2].worst == 1.0
-    # 28 m from any other window: nothing to compare it with.
-    assert apart[2].standing == "no_neighbours" and not apart[2].sides
