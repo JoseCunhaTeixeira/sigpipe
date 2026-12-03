@@ -101,8 +101,10 @@ def phase_velocities(
 ) -> list[np.ndarray] | None:
     """Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s,
     top down; the last layer a half-space), or None where a mode does not exist over its
-    curve's periods: the samplers' roots (rayleigh_phase), located from the period before, exact
-    while Vp follows Vs by a fixed ratio such as VP_VS_RATIO."""
+    curve's periods: the samplers' roots (rayleigh_phase), located from the period before, the
+    count's below the half-space's Vs at a low ratio such as the inversion's 1.77
+    (sigpipe.masw.inversion.window.VP_VS_RATIO); a high one with a deep Vs drop folds branches
+    back, a pair they can skip."""
     vs = np.asarray(vs, dtype=np.float64)
     vp = vs * vp_vs
     rho = 0.32 * vp + 770.0  # kg/m3, Gardner's as vp_rho_from_vs

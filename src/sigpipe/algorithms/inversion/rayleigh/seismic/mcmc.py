@@ -96,7 +96,9 @@ def inversion_mcmc(
     choosing the layers within bounds, or the layers given), the Vs drop allowed and the chains'
     effort. The free layering's chains run in `chain_jobs` processes (1: one after the other, in
     this process, as when a caller already runs windows in parallel); the fixed layering's run
-    together in this one. Vp and density follow Vs by `Vp_Vs_ratio`; the smooth and ensemble
+    together in this one. Vp and density follow Vs by `Vp_Vs_ratio`, a low ratio as 1.77 (the
+    samplers' forward model locates its roots from the period before, which a high one with a
+    deep Vs drop can make skip a folded pair of roots: test_core_located); the smooth and ensemble
     models are sampled every `dz` metres. `seed` makes a run repeatable.
     """
     sampling = inversion_sampling(

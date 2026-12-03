@@ -120,9 +120,10 @@ fn layers_of<'a>(
 /// layered model (km, km/s, g/cm3, top down; the last layer a half-space), 0 where a higher
 /// mode does not exist; None where the fundamental mode is missing at a period: the samplers'
 /// forward model. Its roots are located from those at the period before (`dc` the step of the
-/// scans it falls back on, km/s, positive and finite): `mode_curves`' but where a mode's branch
-/// folds back among them, which takes a high Vp/Vs. Raises ValueError where the periods do not
-/// increase.
+/// scans it falls back on, km/s, positive and finite): `mode_curves`' below the half-space's Vs
+/// but where a mode's branch folds back among them (a high Vp/Vs with a deep Vs drop), and a
+/// higher mode's possibly not at or above a slower half-space's Vs. Raises ValueError where the
+/// periods do not increase.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn rayleigh_phase<'py>(
