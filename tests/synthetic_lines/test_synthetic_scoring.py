@@ -634,43 +634,45 @@ def test_m0_change_is_the_spread_of_the_true_m0_under_the_windows() -> None:
 
 # The yardstick's reading of an image (ridge_error), on images built with known ridges.
 
-FS = np.linspace(10.0, 50.0, 41)
-VS = np.linspace(100.0, 500.0, 401)
-TRUE = 300.0 - 3.0 * FS  # m/s, the true M0
-TRACES = 16  # a noise floor of 2/√16 = 0.5
+RIDGE_FS = np.linspace(10.0, 50.0, 41)
+RIDGE_VS = np.linspace(100.0, 500.0, 401)
+RIDGE_TRUE = 300.0 - 3.0 * RIDGE_FS  # m/s, the true M0
+RIDGE_TRACES = 16  # a noise floor of 2/√16 = 0.5
 
 
 def _image(*ridges: tuple[np.ndarray, float, np.ndarray | None]) -> WindowImage:
     """An image of `ridges` (each its velocities by frequency, height, and the frequencies it
     holds: None, all), 5 m/s wide, over a level 0.05."""
-    values = np.full((FS.size, VS.size), 0.05)
+    values = np.full((RIDGE_FS.size, RIDGE_VS.size), 0.05)
     for velocity, height, where in ridges:
-        held = np.ones(FS.size, bool) if where is None else where
-        bump = height * np.exp(-(((VS[None, :] - velocity[:, None]) / 5.0) ** 2))
+        held = np.ones(RIDGE_FS.size, bool) if where is None else where
+        bump = height * np.exp(-(((RIDGE_VS[None, :] - velocity[:, None]) / 5.0) ** 2))
         values = np.where(held[:, None], np.maximum(values, bump), values)
-    return WindowImage(FS, VS, values, TRACES)
+    return WindowImage(RIDGE_FS, RIDGE_VS, values, RIDGE_TRACES)
 
 
 def test_the_yardstick_reads_the_slowest_ridge_above_the_noise() -> None:
-    half = FS < 30.0
-    on_truth = (TRUE, 0.8, None)
+    half = RIDGE_FS < 30.0
+    on_truth = (RIDGE_TRUE, 0.8, None)
     # A ridge on the truth: no error.
-    assert ridge_error(_image(on_truth), TRUE, FS) == 0.0
+    assert ridge_error(_image(on_truth), RIDGE_TRUE, RIDGE_FS) == 0.0
     # A slower ridge above the noise floor over half the band: it is read there, an error of 1/2.
-    slower = (TRUE - 60.0, 0.7, half)
-    assert ridge_error(_image(on_truth, slower), TRUE, FS) == pytest.approx(half.mean())
+    slower = (RIDGE_TRUE - 60.0, 0.7, half)
+    assert ridge_error(_image(on_truth, slower), RIDGE_TRUE, RIDGE_FS) == pytest.approx(half.mean())
     # The same slower ridge under the floor is not read.
-    assert ridge_error(_image(on_truth, (TRUE - 60.0, 0.3, half)), TRUE, FS) == 0.0
+    assert (
+        ridge_error(_image(on_truth, (RIDGE_TRUE - 60.0, 0.3, half)), RIDGE_TRUE, RIDGE_FS) == 0.0
+    )
     # No image: 1; no finite truth: NaN.
-    assert ridge_error(None, TRUE, FS) == 1.0
-    assert math.isnan(ridge_error(_image(on_truth), np.full(FS.size, np.nan), FS))
+    assert ridge_error(None, RIDGE_TRUE, RIDGE_FS) == 1.0
+    assert math.isnan(ridge_error(_image(on_truth), np.full(RIDGE_FS.size, np.nan), RIDGE_FS))
 
 
 def test_the_yardstick_counts_only_the_frequencies_the_truth_holds() -> None:
     # The truth missing over the first third, the ridge only over the middle third: 1/2 of the
     # frequencies the truth holds are missed.
-    first, middle = FS < 23.0, (FS >= 23.0) & (FS < 37.0)
-    truth = np.where(first, np.nan, TRUE)
-    error = ridge_error(_image((TRUE, 0.8, middle)), truth, FS)
+    first, middle = RIDGE_FS < 23.0, (RIDGE_FS >= 23.0) & (RIDGE_FS < 37.0)
+    truth = np.where(first, np.nan, RIDGE_TRUE)
+    error = ridge_error(_image((RIDGE_TRUE, 0.8, middle)), truth, RIDGE_FS)
     held = ~first
     assert error == pytest.approx(1 - (middle & held).sum() / held.sum())
