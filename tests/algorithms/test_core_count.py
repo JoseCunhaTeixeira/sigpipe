@@ -22,8 +22,7 @@ from typing import Literal, TypedDict
 import numpy as np
 import pytest
 import sigpipe_core
-
-from sigpipe.synthetic.modes import GRID
+from drawn_grounds import GRID, drawn
 
 
 class Ground(TypedDict):
@@ -660,12 +659,8 @@ FOLDED_DRAWS = [
 
 def _drawn(family: str, seed: int) -> Model:
     """The family's draw `seed`, in km, km/s and g/cm³."""
-    from sigpipe.synthetic.grounds import Family, draw_ground
-
-    ground = draw_ground(Family(family), np.random.default_rng(seed))
     thickness, vp, vs, rho = (
-        np.asarray(values, dtype=np.float64) / 1000.0
-        for values in (ground.thickness, ground.vp, ground.vs, ground.rho)
+        np.asarray(values, dtype=np.float64) / 1000.0 for values in drawn(family, seed)
     )
     return thickness, vp, vs, rho
 

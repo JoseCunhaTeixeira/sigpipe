@@ -30,7 +30,7 @@ def build_windows(profile: Profile, params: MASWParameters) -> list[MASWWindow]:
         # in it, so the first receiver fills that slot.
         xmid = LinearAcquisition(source=receivers[0], receivers=receivers).xmid
 
-        selected_files, acquisitions = _shots(
+        selected_files, acquisitions = window_shots(
             profile, receivers, xmid, params.distance_min, params.distance_max
         )
 
@@ -52,7 +52,7 @@ def build_windows(profile: Profile, params: MASWParameters) -> list[MASWWindow]:
     return windows
 
 
-def _shots(
+def window_shots(
     profile: Profile,
     receivers: tuple[Coordinate, ...],
     xmid: float,
@@ -90,29 +90,6 @@ def _shots(
         selected_files.append(record.path)
         acquisitions.append(LinearAcquisition(source=source, receivers=receivers))
     return selected_files, acquisitions
-
-
-def with_shot_range(
-    window: MASWWindow,
-    profile: Profile,
-    distance_min: float | None,
-    distance_max: float | None,
-) -> MASWWindow:
-    """`window` with the shots build_windows keeps at the bounds `distance_min` and `distance_max`
-    (m from its middle; None: no bound), the bounds recorded on it: a window's own shot range, its
-    receivers and middle unchanged. Its record_receivers go, made for its former records:
-    exclusions are applied after it."""
-    receivers = tuple(profile.receivers[i] for i in window.receiver_indices)
-    files, acquisitions = _shots(profile, receivers, window.xmid, distance_min, distance_max)
-    return window.model_copy(
-        update={
-            "selected_files": files,
-            "acquisitions": acquisitions,
-            "record_receivers": None,
-            "distance_min": distance_min,
-            "distance_max": distance_max,
-        }
-    )
 
 
 # How a window's records share its receivers once a run's exclusions are applied: each its own

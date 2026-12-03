@@ -142,6 +142,26 @@ def test_each_record_leaves_out_its_own_traces_on_active_windows() -> None:
     assert both is not None and both.record_receivers == [[0, 2, 3, 4, 5]] * 2
 
 
+@pytest.mark.parametrize("geometry", ["per_record", "shared", "union"])
+def test_a_windows_own_shot_range_outlives_its_exclusions(geometry: str) -> None:
+    receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in range(6))
+    window = MASWWindow(
+        xmid=2.5,
+        selected_files=[Path("a.dat"), Path("b.dat"), Path("c.dat")],
+        receiver_indices=list(range(6)),
+        acquisitions=[
+            LinearAcquisition(source=Coordinate(x, 0.0, 0.0), receivers=receivers)
+            for x in (-4.0, -5.0, 9.0)
+        ],
+        distance_min=4.0,
+        distance_max=12.0,
+    )
+
+    kept = apply_exclusions(window, Exclusions(traces={"a.dat": (1,)}), geometry)  # pyright: ignore[reportArgumentType]
+
+    assert kept is not None and (kept.distance_min, kept.distance_max) == (4.0, 12.0)
+
+
 def test_the_nearest_offset_is_from_the_nearest_shot_to_the_nearest_receiver() -> None:
     receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in range(6))
     window = MASWWindow(

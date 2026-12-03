@@ -14,9 +14,7 @@ from typing import Any, Literal
 import numpy as np
 import pytest
 import sigpipe_core
-
-from sigpipe.synthetic.grounds import Family, draw_ground
-from sigpipe.synthetic.modes import GRID
+from drawn_grounds import FAMILIES, GRID, drawn
 
 REFERENCE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "surf96_reference.json").read_text(encoding="utf-8")
@@ -28,7 +26,7 @@ CROWDED: dict[str, dict[str, Any]] = {
         (Path(__file__).parent / "data" / "crowded_grounds.json").read_text(encoding="utf-8")
     )
 }
-DRAWN = {f"{family.value}_{seed}": (family, seed) for family in Family for seed in (0, 1)}
+DRAWN = {f"{family}_{seed}": (family, seed) for family in FAMILIES for seed in (0, 1)}
 # The frequencies (Hz) the count is checked at: all of GRID, which holds those where reviews of
 # the count found it missing roots.
 REVIEWED_HZ = (49.0, 59.5, 63.0, 63.5, 64.0, 68.0, 71.5, 96.0, 96.5, 109.0)
@@ -37,7 +35,7 @@ CHECKED_HZ = GRID
 # The method's error (relative), as its own tests bound it.
 ERROR = 1e-4
 # The least share of the count's values a ground's check judges by their velocity. It is set from
-# the drawn grounds' (the least 0.9497), so a change to draw_ground may fail it, the count unchanged.
+# the drawn grounds' (the least 0.9497).
 JUDGED = 0.9
 
 type Wave = Literal["rayleigh", "love"]
@@ -198,9 +196,7 @@ def _ground(name: str) -> Model:
         ground = CROWDED[name]
         columns = ("thickness_km", "vp_km_s", "vs_km_s", "rho_g_cm3")
         return _model(*(list(ground[column]) for column in columns))
-    family, seed = DRAWN[name]
-    drawn = draw_ground(family, np.random.default_rng(seed))
-    columns = (drawn.thickness, drawn.vp, drawn.vs, drawn.rho)  # m, m/s and kg/m³
+    columns = drawn(*DRAWN[name])  # m, m/s and kg/m³
     return _model(*([value / 1000.0 for value in column] for column in columns))
 
 

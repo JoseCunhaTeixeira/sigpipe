@@ -13,12 +13,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import sigpipe_core
+from drawn_grounds import GRID
 
 from sigpipe.algorithms.inversion.rayleigh.seismic import data
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import vp_rho_from_vs
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.masw.inversion.window import VP_VS_RATIO
-from sigpipe.synthetic.modes import GRID
 
 TOLERANCE = sigpipe_core.TOLERANCE
 DC_KM_S = 0.005  # the samplers' step

@@ -56,8 +56,8 @@ class WindowOutcome(BaseModel):
     # Its image taken from the cache (caching.py): made before, by the same code, from the same
     # records with the same settings.
     cached: bool = False
-    # Its own shot range (m from its middle), where a run sets one window by window (PACo's
-    # workflow); None: the line's preset, or no bound.
+    # Its own shot range (m from its middle), where a run sets one window by window; None: the
+    # line's preset, or no bound.
     distance_min: float | None = None
     distance_max: float | None = None
 

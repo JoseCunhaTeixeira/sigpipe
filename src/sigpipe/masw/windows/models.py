@@ -66,7 +66,7 @@ class MASWWindow(BaseModel):
     # is made from those alone (None: every record gives all of receiver_indices).
     record_receivers: list[list[int]] | None = None
     # The window's own shot range (m from its middle), where a run sets one window by window
-    # (with_shot_range); None: the line's bounds, or none.
+    # (its shots then those window_shots keeps at it); None: the line's bounds, or none.
     distance_min: float | None = None
     distance_max: float | None = None
 
