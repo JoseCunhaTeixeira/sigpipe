@@ -1,13 +1,18 @@
 """The core's root count against the tracked search it replaces (the step 0 follow-up's
 comparison): `speed` times them, beside disba and the thin-layer method; `curves` compares
-their curves, and each with the thin-layer method.
+their curves, and each with the thin-layer method (`--library` adds the library's grounds);
+`inversions` inverts windows of P2 and of the library with each.
 
 Each search runs in a process of its own, this script itself with SIGPIPE_CORE_SEARCH set, since
 the core reads that switch once a process. disba runs in one under `uv run --with disba`, so
 sigpipe's dependencies stay as they are.
 
     uv run --no-sync python scripts/compare_search.py speed --out COMPARISON
-    uv run --no-sync python scripts/compare_search.py curves --out COMPARISON
+    uv run --no-sync python scripts/compare_search.py curves --library --out COMPARISON
+    uv run --no-sync python scripts/compare_search.py inversions --out COMPARISON
+
+`inversions` reads `curves --library`'s curves.json to choose its synthetic windows, and picks up
+where it stopped: a run whose summary is written is not run again.
 """
 
 import argparse
@@ -15,6 +20,7 @@ import importlib.util
 import itertools
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -30,6 +36,9 @@ SCRIPT = Path(__file__).resolve()
 FIXTURE = SCRIPT.parents[1] / "tests" / "algorithms" / "data" / "crowded_grounds.json"
 CHECK = SCRIPT.parents[1] / "tests" / "algorithms" / "test_thin_layers.py"  # its judge
 GROUNDS_A_FAMILY = 50
+# The library's grounds `curves --library` adds: every tenth lattice point of one line in five.
+LIBRARY_LINE_EVERY = 5
+LIBRARY_POINT_EVERY = 10
 REPEATS = 5  # timed calls a ground and method, after one call not timed (disba compiles then)
 DC_KM_S = 0.005  # the samplers' step, and the count's everywhere
 FINE_DC_KM_S = 0.0002  # the synthetic lines' step under the tracked search
@@ -64,8 +73,9 @@ METHODS: dict[str, tuple[str, ...]] = {
 }
 
 
-def ground_sets() -> dict[str, list[Layers]]:
-    """50 draws of each family, and the crowded fixture's grounds, in the core's units."""
+def ground_sets(library: bool = False) -> dict[str, list[Layers]]:
+    """50 draws of each family, and the crowded fixture's grounds, in the core's units; with
+    `library`, the library's grounds too (`library_grounds`)."""
     from sigpipe.synthetic.grounds import Family, draw_ground
 
     sets: dict[str, list[Layers]] = {}
@@ -85,7 +95,61 @@ def ground_sets() -> dict[str, list[Layers]]:
     sets["fixture"] = [
         {key: entry[key] for key in keys} for entry in json.loads(FIXTURE.read_text())
     ]
+    if library:
+        sets["library"] = library_grounds()
     return sets
+
+
+def library_grounds() -> list[Layers]:
+    """The grounds at every tenth lattice point of one library line in five, in the core's units,
+    each with its line's index, its x (m) and the line's band (Hz: its wavelet's, or its field's)."""
+    from sigpipe.synthetic.library import library
+
+    grounds: list[Layers] = []
+    specs = library()
+    for index in range(0, len(specs), LIBRARY_LINE_EVERY):
+        spec = specs[index]
+        line, step = line_ground(spec)
+        band = spec.field.band if spec.field is not None else (spec.wavelet.fmin, spec.wavelet.fmax)
+        length = (spec.receivers - 1) * spec.spacing_m
+        for x in np.arange(0.0, length + 1e-9, step)[::LIBRARY_POINT_EVERY].tolist():
+            ground = line.at(x)
+            grounds.append(
+                {
+                    "thickness_km": [value / 1000.0 for value in ground.thickness],
+                    "vp_km_s": [value / 1000.0 for value in ground.vp],
+                    "vs_km_s": [value / 1000.0 for value in ground.vs],
+                    "rho_g_cm3": [value / 1000.0 for value in ground.rho],
+                    "line": [float(index)],
+                    "x_m": [x],
+                    "band_hz": [float(band[0]), float(band[1])],
+                }
+            )
+    return grounds
+
+
+def line_ground(spec: Any) -> tuple[Any, float]:  # noqa: ANN401
+    """The ground along library line `spec` and its lattice step (m), drawn as make_line draws
+    them first from the line's seed (make_line's truth holds the same: checked by
+    `_check_line_ground`)."""
+    from sigpipe.synthetic.grounds import draw_line_ground
+    from sigpipe.synthetic.lines import path_step
+
+    step = path_step(spec.spacing_m, spec.shots_between)
+    length = (spec.receivers - 1) * spec.spacing_m
+    rng = np.random.default_rng(spec.seed)
+    line = draw_line_ground(
+        spec.family, spec.lateral, length, rng, water_table_m=spec.water_table_m, step_m=step
+    )
+    return line, step
+
+
+def _check_line_ground(spec: Any) -> None:  # noqa: ANN401
+    """Raise unless `line_ground` draws make_line's ground for `spec` (a light line)."""
+    from sigpipe.synthetic.lines import make_line
+
+    if line_ground(spec)[0] != make_line(spec).truth.line_ground:
+        raise RuntimeError("line_ground no longer draws make_line's ground: follow make_line")
 
 
 def calls(method: str, setting: str, modes: list[int]) -> dict[str, Call]:
@@ -288,8 +352,9 @@ def axes() -> dict[str, np.ndarray]:
 
 
 def highest_mode(group: str) -> int:
-    """The highest mode compared: M5 on the fixture's crowded grounds, M2 on the families'."""
-    return 5 if group == "fixture" else 2
+    """The highest mode compared: M5 on the fixture's crowded grounds, M2 on the families', M1
+    on the library's (the modes its windows invert)."""
+    return {"fixture": 5, "library": 1}.get(group, 2)
 
 
 def compute_curves(method: str, sets: dict[str, list[Layers]], out: Path) -> None:
@@ -307,8 +372,8 @@ def compute_curves(method: str, sets: dict[str, list[Layers]], out: Path) -> Non
                 for key in ("thickness_km", "vp_km_s", "vs_km_s", "rho_g_cm3")
             )
             for name, frequencies in axes().items():
-                if method == "thin_layers" and name != "grid":
-                    continue
+                if (method == "thin_layers" or group == "library") and name != "grid":
+                    continue  # the library's grounds on GRID alone: its fine step is slow
                 periods = np.sort(1.0 / frequencies)
                 if method in ("count", "fine"):
                     dc = DC_KM_S if method == "count" else FINE_DC_KM_S
@@ -338,11 +403,17 @@ def _tracked(periods: np.ndarray, columns: Columns, mode: int, dc: float) -> np.
     return curve
 
 
-def curves(out_dir: Path) -> None:
+def curves(out_dir: Path, library: bool = False) -> None:
     """Write `curves.json` and `curves_worst_*.png` to `out_dir`: old against new by pair, ground
     set, axis and mode (`_pairs`); each search against the thin-layer method on GRID, as its
-    check judges (`_against`); and the six worst cases drawn."""
-    sets = ground_sets()
+    check judges (`_against`); and the six worst cases drawn. With `library`, the library's
+    grounds too, on GRID, each with how far old and new are apart in its line's band
+    (`_library_grounds`)."""
+    sets = ground_sets(library)
+    if library:
+        from sigpipe.synthetic.library import smoke
+
+        _check_line_ground(smoke()[3])  # a light line whose ground varies
     computed: dict[str, dict[str, np.ndarray]] = {}
     with tempfile.TemporaryDirectory(dir=Path.home() / "tmp") as scratch:
         work = Path(scratch)
@@ -362,6 +433,8 @@ def curves(out_dir: Path) -> None:
         "against_thin_layers": _against(computed, sets),
         "worst": worst,
     }
+    if library:
+        report["library_grounds"] = _library_grounds(computed, sets["library"])
     out_dir.mkdir(parents=True, exist_ok=True)
     for k, case in enumerate(worst, start=1):
         _draw(case, computed, out_dir / f"curves_worst_{k}.png")
@@ -374,8 +447,42 @@ def curves(out_dir: Path) -> None:
 
 
 def _groups(sets: dict[str, list[Layers]]) -> dict[str, list[str]]:
-    """The ground sets compared: the families pooled, and the fixture."""
-    return {"families": [name for name in sets if name != "fixture"], "fixture": ["fixture"]}
+    """The ground sets compared: the families pooled, the fixture, and the library's grounds."""
+    groups = {
+        "families": [name for name in sets if name not in ("fixture", "library")],
+        "fixture": ["fixture"],
+    }
+    if "library" in sets:
+        groups["library"] = ["library"]
+    return groups
+
+
+def _library_grounds(
+    computed: dict[str, dict[str, np.ndarray]], grounds: list[Layers]
+) -> list[dict[str, Any]]:
+    """Each library ground's line, x (m) and band (Hz), and in that band on GRID, mode by mode,
+    old's (tracked@0.005) largest relative difference from new where both have it and the
+    frequencies where one alone has it."""
+    frequencies = 1.0 / np.sort(1.0 / axes()["grid"])
+    details: list[dict[str, Any]] = []
+    for i, ground in enumerate(grounds):
+        low, high = ground["band_hz"]
+        band = (frequencies >= low) & (frequencies <= high)
+        key = f"library|{i}|grid"
+        modes: dict[str, Any] = {}
+        for mode in range(highest_mode("library") + 1):
+            o, n = computed["tracked@0.005"][key][mode], computed["count"][key][mode]
+            both = band & np.isfinite(o) & np.isfinite(n)
+            relative = np.abs(o[both] - n[both]) / n[both]
+            modes[f"M{mode}"] = {
+                "largest": float(relative.max()) if relative.size else 0.0,
+                "alone": int((band & (np.isfinite(o) != np.isfinite(n))).sum()),
+            }
+        details.append(
+            {"line": int(ground["line"][0]), "x_m": ground["x_m"][0], "band_hz": [low, high]}
+            | modes
+        )
+    return details
 
 
 def _pairs(
@@ -389,6 +496,8 @@ def _pairs(
         pair: dict[str, Any] = {}
         for label, members in _groups(sets).items():
             for name, frequencies in axes().items():
+                if f"{members[0]}|0|{name}" not in computed["count"]:
+                    continue  # the library's grounds: on GRID alone
                 periods = np.sort(1.0 / frequencies)
                 for mode in range(highest_mode(members[0]) + 1):
                     values = differ = only_old = only_new = 0
@@ -492,6 +601,8 @@ def _worst(
         periods = np.sort(1.0 / axes()[name])
         for i in range(len(grounds)):
             key = f"{group}|{i}|{name}"
+            if key not in computed[old]:
+                continue
             for mode in range(highest_mode(group) + 1):
                 o, n = computed[old][key][mode], computed["count"][key][mode]
                 both = np.isfinite(o) & np.isfinite(n)
@@ -576,6 +687,418 @@ def _draw(case: dict[str, Any], computed: dict[str, dict[str, np.ndarray]], out:
     plt.close(figure)
 
 
+# The inversions: windows of P2's run and of the library, each inverted by the old search twice
+# (two seeds: their spread is the chains' chance) and by the count once, PAC's defaults.
+P2_RUN = SCRIPT.parents[2] / "PAC" / "data" / "output" / "active_p2" / "20261201-123632-f14a"
+P2_WINDOWS = 10
+CROWDED_WINDOWS = 5  # synthetic windows where old and new are more than DIFFER apart
+ORDINARY_WINDOWS = 5
+CURVES_FILE = "DispersionCurves_0000.csv"
+SUMMARY = "summary.json"
+RUNS = (("old_2026", "tracked", 2026), ("old_2027", "tracked", 2027), ("new_2026", "count", 2026))
+CHAIN_JOBS = 4
+STD_SHARE = 0.02  # the synthetic curves' velocity std
+CURVE_POINTS = 60  # a synthetic curve's frequencies, log-spaced over its line's band
+DEPTH_STEP_M = 0.1
+SPEED_TARGET = 1.5  # an inversion within 1.5 times the old search's time
+BEYOND = 2.0  # a window's models differ beyond chance where new's is this many times the spread
+FLOOR = 0.02  # ... and more than 2 % from old's
+SEARCHES = ("count", "tracked")
+MEASURED = "measured_{}.json"  # a window's models measured by one search
+OWN_LABELS = 2.0  # an old fit holds only on the old search's labels where the count misfits it
+# this many times more
+
+
+def window_length(receivers: int) -> int:
+    """A window's receivers, as the sheets take them: a quarter of the line's, from 5 to 12."""
+    return max(5, min(12, receivers // 4))
+
+
+def p2_windows(out_dir: Path) -> list[Path]:
+    """About P2_WINDOWS windows of P2's run, spread along the line among those whose curves hold
+    M0 and M1: their curves and window.json copied to `out_dir`/p2/<xmid>/ (PAC's data is only
+    read)."""
+    holding = [
+        folder
+        for folder in sorted(P2_RUN.glob("xmid_*"), key=lambda f: float(f.name[5:]))
+        if {"mode: ('M', 0)", "mode: ('M', 1)"}
+        <= set((folder / CURVES_FILE).read_text().splitlines())
+    ]
+    spread = np.unique(np.linspace(0, len(holding) - 1, P2_WINDOWS).round().astype(int))
+    chosen = [holding[i] for i in spread.tolist()]
+    folders: list[Path] = []
+    for source in chosen:
+        folder = out_dir / "p2" / source.name[5:]
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in (CURVES_FILE, "window.json"):
+            shutil.copyfile(source / name, folder / name)
+        folders.append(folder)
+    return folders
+
+
+def synthetic_windows(out_dir: Path) -> list[Path]:
+    """CROWDED_WINDOWS windows of the library where old and new are more than DIFFER apart in M0
+    or M1 within the line's band, or one alone has a mode (by `curves --library`'s grounds), and
+    ORDINARY_WINDOWS where they agree: the first window of each kind on the first lines (in the
+    library's order) holding one, a line one window; each written to `out_dir`/synthetic/."""
+    from sigpipe.synthetic.library import library
+
+    report = out_dir / "curves.json"
+    if not report.exists():
+        raise SystemExit(f"Run `curves --library --out {out_dir}` first: {report} is missing")
+    grounds = json.loads(report.read_text())["library_grounds"]
+    specs = library()
+    crowded: list[tuple[int, int]] = []
+    ordinary: list[tuple[int, int]] = []
+    for index in sorted({g["line"] for g in grounds}):
+        spec = specs[index]
+        w = window_length(spec.receivers)
+        on_line = [g for g in grounds if g["line"] == index]
+        kinds: dict[str, int] = {}
+        for start in range(0, spec.receivers - w + 1, w):
+            low, high = start * spec.spacing_m, (start + w - 1) * spec.spacing_m
+            under = [g for g in on_line if low - 1e-9 <= g["x_m"] <= high + 1e-9]
+            if not under:
+                continue
+            apart = any(
+                g[m]["largest"] > DIFFER or g[m]["alone"] > 0 for g in under for m in ("M0", "M1")
+            )
+            kinds.setdefault("crowded" if apart else "ordinary", start)
+        if "crowded" in kinds and len(crowded) < CROWDED_WINDOWS:
+            crowded.append((index, kinds["crowded"]))
+        elif "ordinary" in kinds and len(ordinary) < ORDINARY_WINDOWS:
+            ordinary.append((index, kinds["ordinary"]))
+    return [
+        _write_synthetic(out_dir, specs[index], index, start, kind)
+        for kind, chosen in (("crowded", crowded), ("ordinary", ordinary))
+        for index, start in chosen
+    ]
+
+
+def _write_synthetic(out_dir: Path, spec: Any, index: int, start: int, kind: str) -> Path:  # noqa: ANN401
+    """Library line `index`'s window from receiver `start`: its true attenuated M0 and M1 over
+    the line's band (STD_SHARE of their velocity as their std) as PAC's curves file, and
+    window.json saying the line, the window, its kind, the true ground under its middle and the
+    depth its curves inform (half their longest wavelength)."""
+    from sigpipe.base.acquisition import LinearAcquisition
+    from sigpipe.base.coordinate import Coordinate
+    from sigpipe.base.dispersion_curve import (
+        DispersionCurve,
+        DispersionCurves,
+        Mode,
+        VelocityType,
+    )
+    from sigpipe.dataio.dispersion.saving import save_dispersion_curves
+    from sigpipe.synthetic.lines import Truth
+    from sigpipe.synthetic.modes import GRID, path_slowness
+    from sigpipe.synthetic.shots import attenuated_velocities, shifted_frequencies
+
+    line, step = line_ground(spec)
+    q = spec.content.q
+    w = window_length(spec.receivers)
+    x = (start + np.arange(w)) * spec.spacing_m
+    band = spec.field.band if spec.field is not None else (spec.wavelet.fmin, spec.wavelet.fmax)
+    low, high = max(band[0], float(GRID[0])), min(band[1], float(GRID[-1]))
+    fs = np.geomspace(low, high, CURVE_POINTS)
+    truth = Truth(line, q, step, {}, {}, frozenset())
+    m1 = attenuated_velocities(
+        1.0 / path_slowness(line, float(x[0]), float(x[-1]), 1, shifted_frequencies(fs, q), step),
+        fs,
+        q,
+    )
+    acquisition = LinearAcquisition(
+        source=Coordinate(float(x[0]) - spec.spacing_m, 0.0, 0.0),
+        receivers=tuple(Coordinate(float(xi), 0.0, 0.0) for xi in x),
+    )
+    curves: list[DispersionCurve] = []
+    longest = 0.0
+    for mode, vs in ((0, truth.m0_under(float(x[0]), float(x[-1]), fs)), (1, m1)):
+        held = np.isfinite(vs)
+        if held.sum() < 3:  # a mode the band barely holds is not picked
+            continue
+        curves.append(
+            DispersionCurve(
+                fs=fs[held],
+                vs=vs[held],
+                mode=Mode("M", mode),
+                acquisition=acquisition,
+                vs_err=STD_SHARE * vs[held],
+                type=VelocityType.PHASE,
+            )
+        )
+        longest = max(longest, float(np.max(vs[held] / fs[held])))
+    folder = out_dir / "synthetic" / f"{index}_{x[0]:g}"
+    folder.mkdir(parents=True, exist_ok=True)
+    save_dispersion_curves(DispersionCurves(dispersion_curves=tuple(curves)), folder / CURVES_FILE)
+    ground = line.at(float(x[0] + x[-1]) / 2)
+    facts = {
+        "line": index,
+        "kind": kind,
+        "family": spec.family.value,
+        "lateral": spec.lateral.value,
+        "q": q,
+        "x_m": [float(x[0]), float(x[-1])],
+        "band_hz": [low, high],
+        "informed_m": longest / 2,
+        "true_ground": {
+            "thickness": list(ground.thickness),
+            "vs": list(ground.vs),
+            "vp": list(ground.vp),
+            "rho": list(ground.rho),
+        },
+    }
+    (folder / "window.json").write_text(json.dumps(facts, indent=1))
+    return folder
+
+
+def _modes_of(folder: Path) -> list[int]:
+    """The modes a window's curves file holds."""
+    lines = (folder / CURVES_FILE).read_text().splitlines()
+    return sorted(
+        {int(line.split(",")[-1].strip(" )")) for line in lines if line.startswith("mode:")}
+    )
+
+
+def invert_one(folder: Path, out: Path, seed: int) -> None:
+    """Invert `folder`'s curves (every mode it holds), PAC's defaults, CHAIN_JOBS chains seeded
+    with `seed`, PAC's files into `out`, and its summary: the wall time, the best model's misfit,
+    and the median and best models' layers (this process's switch already set)."""
+    from sigpipe.base.dispersion_curve import Mode
+    from sigpipe.masw.inversion import InversionParameters, invert_window
+
+    modes = [Mode("M", mode) for mode in _modes_of(folder)]
+    begun = time.perf_counter()
+    result = invert_window(folder, InversionParameters(), modes, CHAIN_JOBS, out, seed)
+    seconds = time.perf_counter() - begun
+    summary = {
+        "seconds": seconds,
+        "search": os.environ.get("SIGPIPE_CORE_SEARCH", "count"),
+        "best_misfit_m_s": float(np.min(result.misfits)),
+        "models": {
+            name: {"thickness_m": list(model.thicknesses), "vs_m_s": list(model.vs_s)}
+            for name, model in (("median", result.median), ("best", result.best))
+        },
+    }
+    (out / SUMMARY).write_text(json.dumps(summary, indent=1))
+
+
+def measure_models(folder: Path) -> dict[str, float | None]:
+    """Under this process's search, the inversion's own misfit (RMS, m/s: its averaged curves, its
+    Vp/Vs and density) of each run's best model, and of the truth on a synthetic window; None
+    where a mode does not exist over its curve's band."""
+    from sigpipe.algorithms.inversion.rayleigh.seismic.data import (
+        HALF_SPACE_M,
+        curves_of,
+        phase_velocities,
+        rms,
+    )
+    from sigpipe.dataio.dispersion.loading import load_dispersion_curves
+    from sigpipe.masw.inversion.window import VP_VS_RATIO
+
+    curves = curves_of(list(load_dispersion_curves([folder / CURVES_FILE])[0]))
+    models = {
+        name: json.loads((folder / "runs" / name / SUMMARY).read_text())["models"]["best"]
+        for name, _, _ in RUNS
+    }
+    truth = json.loads((folder / "window.json").read_text()).get("true_ground")
+    if truth is not None:
+        models["truth"] = {"thickness_m": truth["thickness"], "vs_m_s": truth["vs"]}
+    measured: dict[str, float | None] = {}
+    for name, model in models.items():
+        thickness = np.asarray(model["thickness_m"], dtype=np.float64)
+        thickness[-1] = HALF_SPACE_M
+        predicted = phase_velocities(curves, thickness, np.asarray(model["vs_m_s"]), VP_VS_RATIO)
+        measured[name] = None if predicted is None else rms(curves, predicted)
+    return measured
+
+
+def _run_window(folder: Path) -> None:
+    """The window's RUNS that have no summary yet, at once, each in a process of its own under its
+    search's switch."""
+    started: list[subprocess.Popen[bytes]] = []
+    for name, search, seed in RUNS:
+        out = folder / "runs" / name
+        if (out / SUMMARY).exists():
+            continue
+        out.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, SIGPIPE_CORE_SEARCH=search)
+        command = [sys.executable, str(SCRIPT), "_invert", str(folder), str(out), str(seed)]
+        with (out / "process.log").open("wb") as log:
+            started.append(
+                subprocess.Popen(command, env=env, cwd=SCRIPT.parents[1], stdout=log, stderr=log)
+            )
+    for process in started:
+        process.wait()
+
+
+def _vs_at(model: dict[str, list[float]], depths: np.ndarray) -> np.ndarray:
+    """A layered model's Vs (m/s) at `depths` (m): each layer's down to its base, the half-space's
+    below the last."""
+    interfaces = np.cumsum(model["thickness_m"][:-1])
+    return np.asarray(model["vs_m_s"])[np.searchsorted(interfaces, depths, side="right")]
+
+
+def _informed_m(folder: Path) -> float:
+    """Half the longest wavelength a window's curves hold (m): the depth they inform."""
+    pairs = [
+        line.split(",")
+        for line in (folder / CURVES_FILE).read_text().splitlines()
+        if line[:1].isdigit()
+    ]
+    return max(float(v) / float(f) for f, v, *_ in pairs) / 2
+
+
+def _window_report(folder: Path) -> dict[str, Any]:
+    """A window's runs: each one's time, misfit and models at depth (and Vs score against the
+    truth on a synthetic window), the old runs' spread and the new run's difference from them,
+    each best model's (and the truth's) misfit by either search, and the old runs whose fit holds
+    only on the old search's labels."""
+    from sigpipe.synthetic.grounds import Ground
+    from sigpipe.synthetic.scoring import vs_score
+
+    facts = json.loads((folder / "window.json").read_text())
+    informed = facts.get("informed_m") or _informed_m(folder)
+    depths = np.arange(0.0, informed + 1e-9, DEPTH_STEP_M)
+    runs: dict[str, Any] = {}
+    medians: dict[str, np.ndarray] = {}
+    for name, _, _ in RUNS:
+        summary = json.loads((folder / "runs" / name / SUMMARY).read_text())
+        medians[name] = _vs_at(summary["models"]["median"], depths)
+        run = {
+            "seconds": summary["seconds"],
+            "best_misfit_m_s": summary["best_misfit_m_s"],
+            "median_vs_m_s": medians[name].round(1).tolist(),
+            "best_vs_m_s": _vs_at(summary["models"]["best"], depths).round(1).tolist(),
+        }
+        if "true_ground" in facts:
+            true = Ground(**{k: tuple(v) for k, v in facts["true_ground"].items()})
+            run["vs_score_median"] = vs_score(depths, medians[name], true, informed)
+            best = np.asarray(run["best_vs_m_s"])
+            run["vs_score_best"] = vs_score(depths, best, true, informed)
+        runs[name] = run
+
+    def apart(a: str, b: str) -> float:
+        return float(np.median(np.abs(medians[a] / medians[b] - 1)))
+
+    spread, difference = apart("old_2027", "old_2026"), apart("new_2026", "old_2026")
+    old_seconds = (runs["old_2026"]["seconds"] + runs["old_2027"]["seconds"]) / 2
+    by_search = {
+        search: json.loads((folder / MEASURED.format(search)).read_text()) for search in SEARCHES
+    }
+    on_own_labels = [
+        name
+        for name in ("old_2026", "old_2027")
+        if by_search["count"][name] is None
+        or by_search["count"][name] > OWN_LABELS * by_search["tracked"][name]
+    ]
+    return {
+        "folder": str(folder.relative_to(folder.parents[1])),
+        "facts": {k: v for k, v in facts.items() if k != "selected_files"},
+        "informed_m": informed,
+        "depths_m": [0.0, float(depths[-1]), DEPTH_STEP_M],
+        "runs": runs,
+        "old_spread": spread,
+        "new_difference": difference,
+        "beyond_chance": difference > max(BEYOND * spread, FLOOR),
+        "misfit_spread": abs(
+            runs["old_2027"]["best_misfit_m_s"] - runs["old_2026"]["best_misfit_m_s"]
+        ),
+        "misfit_difference": runs["new_2026"]["best_misfit_m_s"]
+        - runs["old_2026"]["best_misfit_m_s"],
+        "time_ratio_new_old": runs["new_2026"]["seconds"] / old_seconds,
+        "time_ratio_old_old": runs["old_2027"]["seconds"] / runs["old_2026"]["seconds"],
+        "misfit_by_search": by_search,
+        "old_fits_on_own_labels": on_own_labels,
+    }
+
+
+def _draw_window(report: dict[str, Any], out: Path) -> None:
+    """A window's three median models against depth, with the truth on a synthetic window."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    low, high, step = report["depths_m"]
+    depths = np.arange(low, high + 1e-9, step)
+    figure, ax = plt.subplots(figsize=(5, 6))
+    styles = {
+        "old_2026": ("tab:red", "-"),
+        "old_2027": ("tab:orange", "--"),
+        "new_2026": ("tab:blue", "-"),
+    }
+    for name, run in report["runs"].items():
+        color, line = styles[name]
+        ax.step(
+            run["median_vs_m_s"],
+            depths,
+            where="post",
+            color=color,
+            linestyle=line,
+            label=name.replace("_", " seed "),
+        )
+    truth = report["facts"].get("true_ground")
+    if truth is not None:
+        interfaces = np.cumsum(truth["thickness"][:-1])
+        vs = np.asarray(truth["vs"])[np.searchsorted(interfaces, depths, side="right")]
+        ax.step(vs, depths, where="post", color="black", linewidth=2.2, alpha=0.5, label="truth")
+    ax.invert_yaxis()
+    ax.set(xlabel="Vs (m/s)", ylabel="depth (m)", title=report["folder"])
+    ax.legend(fontsize=8, loc="lower left")
+    figure.tight_layout()
+    figure.savefig(out, dpi=110)
+    plt.close(figure)
+
+
+def inversions(out_dir: Path) -> None:
+    """Choose the windows (`p2_windows`, `synthetic_windows`), run each one's RUNS at once, window
+    after window, then write `inversions.json` and `inversion_*.png` to `out_dir`: per window its
+    runs, the old runs' spread and the new run's difference, and its models measured by either
+    search (each in a process of its own); over all, the time ratio new against old against
+    SPEED_TARGET and against the old runs' own, the windows beyond chance and those where an old
+    fit holds only on the old search's labels."""
+    windows = p2_windows(out_dir) + synthetic_windows(out_dir)
+    for k, folder in enumerate(windows, start=1):
+        begun = time.perf_counter()
+        _run_window(folder)
+        print(f"{k}/{len(windows)} {folder.name}: {time.perf_counter() - begun:.0f} s", flush=True)
+    for search in SEARCHES:
+        unmeasured = [str(f) for f in windows if not (f / MEASURED.format(search)).exists()]
+        if unmeasured:
+            _in_own_process(["_measure", *unmeasured], search)
+    reports = [_window_report(folder) for folder in windows]
+    for report in reports:
+        _draw_window(report, out_dir / f"inversion_{report['folder'].replace('/', '_')}.png")
+
+    def seconds(name: str, kind: str | None = None) -> float:
+        return sum(
+            r["runs"][name]["seconds"]
+            for r in reports
+            if kind is None or r["folder"].startswith(kind)
+        )
+
+    summary = {
+        "windows": len(reports),
+        "time_ratio_new_old": seconds("new_2026")
+        / ((seconds("old_2026") + seconds("old_2027")) / 2),
+        "time_ratio_old_old": seconds("old_2027") / seconds("old_2026"),
+        "speed_target": SPEED_TARGET,
+        "by_kind": {
+            kind: seconds("new_2026", kind)
+            / ((seconds("old_2026", kind) + seconds("old_2027", kind)) / 2)
+            for kind in ("p2", "synthetic")
+        },
+        "median_old_spread": float(np.median([r["old_spread"] for r in reports])),
+        "median_new_difference": float(np.median([r["new_difference"] for r in reports])),
+        "beyond_chance": [r["folder"] for r in reports if r["beyond_chance"]],
+        "old_fits_on_own_labels": [r["folder"] for r in reports if r["old_fits_on_own_labels"]],
+    }
+    (out_dir / "inversions.json").write_text(
+        json.dumps({"summary": summary, "windows": reports}, indent=1)
+    )
+    print(json.dumps(summary, indent=1))
+
+
 def _in_own_process(arguments: list[str], method: str) -> None:
     """This script with `arguments`, in a process of its own: under SIGPIPE_CORE_SEARCH=tracked
     for the tracked search, under `uv run --with disba` for disba."""
@@ -594,8 +1117,21 @@ def main() -> None:
         description="The core's root count against the tracked search."
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, text in (("speed", "time the searches"), ("curves", "compare their curves")):
-        commands.add_parser(name, help=text).add_argument("--out", type=Path, required=True)
+    for name, text in (
+        ("speed", "time the searches"),
+        ("curves", "compare their curves"),
+        ("inversions", "invert windows with each"),
+    ):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("--out", type=Path, required=True)
+        if name == "curves":
+            command.add_argument("--library", action="store_true", help="the library's grounds too")
+    inverter = commands.add_parser("_invert", help=argparse.SUPPRESS)  # a run's own process
+    inverter.add_argument("folder", type=Path)
+    inverter.add_argument("out", type=Path)
+    inverter.add_argument("seed", type=int)
+    measurer = commands.add_parser("_measure", help=argparse.SUPPRESS)  # a search's own process
+    measurer.add_argument("folders", type=Path, nargs="+")
     timer = commands.add_parser("_time", help=argparse.SUPPRESS)  # a method's own process
     timer.add_argument("method")
     timer.add_argument("setting")
@@ -609,7 +1145,16 @@ def main() -> None:
     if args.command == "speed":
         speed(args.out)
     elif args.command == "curves":
-        curves(args.out)
+        curves(args.out, args.library)
+    elif args.command == "inversions":
+        inversions(args.out)
+    elif args.command == "_invert":
+        invert_one(args.folder, args.out, args.seed)
+    elif args.command == "_measure":
+        search = os.environ.get("SIGPIPE_CORE_SEARCH", "count")
+        for folder in args.folders:
+            measured = measure_models(folder)
+            (folder / MEASURED.format(search)).write_text(json.dumps(measured, indent=1))
     elif args.command == "_time":
         time_method(args.method, args.setting, json.loads(args.grounds.read_text()), args.out)
     else:
