@@ -25,38 +25,14 @@ def build_windows(profile: Profile, params: MASWParameters) -> list[MASWWindow]:
     for start in range(0, n_receivers - params.length + 1, params.step):
         stop = start + params.length
         receivers = profile.receivers[start:stop]
-        xmin, xmax = receivers[0].x, receivers[-1].x
 
         # sigpipe finds the window middle by arc length along (x, z). The source plays no part
         # in it, so the first receiver fills that slot.
         xmid = LinearAcquisition(source=receivers[0], receivers=receivers).xmid
 
-        selected_files: list[Path] = []
-        acquisitions: list[LinearAcquisition] = []
-
-        for record in profile.records:
-            source: Coordinate
-            if record.source is None:
-                # Passive: every record serves every window. LinearAcquisition needs a known
-                # source, so the first receiver stands in for it; cross-correlation redefines
-                # the source later anyway.
-                source = receivers[0]
-            else:
-                source = record.source
-
-                # The source must be outside the window...
-                if xmin < source.x < xmax:
-                    continue
-
-                # ...and at a usable distance from its middle, each bound when given.
-                distance = abs(source.x - xmid)
-                if params.distance_min is not None and distance <= params.distance_min:
-                    continue
-                if params.distance_max is not None and distance >= params.distance_max:
-                    continue
-
-            selected_files.append(record.path)
-            acquisitions.append(LinearAcquisition(source=source, receivers=receivers))
+        selected_files, acquisitions = _shots(
+            profile, receivers, xmid, params.distance_min, params.distance_max
+        )
 
         if not selected_files:
             logger.warning("No valid shots for xmid=%.2f", xmid)
@@ -74,6 +50,69 @@ def build_windows(profile: Profile, params: MASWParameters) -> list[MASWWindow]:
     logger.info("Built %d valid MASW windows", len(windows))
 
     return windows
+
+
+def _shots(
+    profile: Profile,
+    receivers: tuple[Coordinate, ...],
+    xmid: float,
+    distance_min: float | None,
+    distance_max: float | None,
+) -> tuple[list[Path], list[LinearAcquisition]]:
+    """The records a window over `receivers` (its middle at `xmid`) stacks, with their
+    acquisitions: every record of a passive profile; a shot outside the window whose distance
+    from its middle lies between `distance_min` and `distance_max` (m; each bound None: none)."""
+    xmin, xmax = receivers[0].x, receivers[-1].x
+    selected_files: list[Path] = []
+    acquisitions: list[LinearAcquisition] = []
+
+    for record in profile.records:
+        source: Coordinate
+        if record.source is None:
+            # Passive: every record serves every window. LinearAcquisition needs a known
+            # source, so the first receiver stands in for it; cross-correlation redefines
+            # the source later anyway.
+            source = receivers[0]
+        else:
+            source = record.source
+
+            # The source must be outside the window...
+            if xmin < source.x < xmax:
+                continue
+
+            # ...and at a usable distance from its middle, each bound when given.
+            distance = abs(source.x - xmid)
+            if distance_min is not None and distance <= distance_min:
+                continue
+            if distance_max is not None and distance >= distance_max:
+                continue
+
+        selected_files.append(record.path)
+        acquisitions.append(LinearAcquisition(source=source, receivers=receivers))
+    return selected_files, acquisitions
+
+
+def with_shot_range(
+    window: MASWWindow,
+    profile: Profile,
+    distance_min: float | None,
+    distance_max: float | None,
+) -> MASWWindow:
+    """`window` with the shots build_windows keeps at the bounds `distance_min` and `distance_max`
+    (m from its middle; None: no bound), the bounds recorded on it: a window's own shot range, its
+    receivers and middle unchanged. Its record_receivers go, made for its former records:
+    exclusions are applied after it."""
+    receivers = tuple(profile.receivers[i] for i in window.receiver_indices)
+    files, acquisitions = _shots(profile, receivers, window.xmid, distance_min, distance_max)
+    return window.model_copy(
+        update={
+            "selected_files": files,
+            "acquisitions": acquisitions,
+            "record_receivers": None,
+            "distance_min": distance_min,
+            "distance_max": distance_max,
+        }
+    )
 
 
 # How a window's records share its receivers once a run's exclusions are applied: each its own

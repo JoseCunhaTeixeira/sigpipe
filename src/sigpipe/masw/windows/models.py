@@ -65,6 +65,10 @@ class MASWWindow(BaseModel):
     # The receivers each record gives the window, when some of its traces are left out: its image
     # is made from those alone (None: every record gives all of receiver_indices).
     record_receivers: list[list[int]] | None = None
+    # The window's own shot range (m from its middle), where a run sets one window by window
+    # (with_shot_range); None: the line's bounds, or none.
+    distance_min: float | None = None
+    distance_max: float | None = None
 
 
 def nearest_offset(window: MASWWindow) -> float | None:

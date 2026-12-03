@@ -36,6 +36,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
+from sigpipe.masw.images import SEGMENT_S, virtual_shot
 from sigpipe.masw.profiles import load_profile
 from sigpipe.masw.windows.building import build_windows
 from sigpipe.masw.windows.models import MASWParameters, MASWWindow
@@ -69,7 +70,6 @@ SECTION_ROWS = 200
 SECTION_DEPTH_SHARE = 1.25
 # A passive record's segments (s), and its virtual shot's lags, shown to this many times the time
 # the slowest M0 takes to cross the line.
-SEGMENT_S = 2.0
 LAG_SHARE = 1.5
 # The kinds of arrival: what their names start with, their colour and their name in the legend.
 ARRIVALS = (
@@ -150,7 +150,7 @@ def draw_sheet(
         m0 = line.truth.m0_under(first_x, last_x, frequencies)
         draw_virtual_shot(
             fig.add_subplot(bottom[0]),
-            virtual_shot(line.records[record], spec.sampling_hz, band, SEGMENT_S),
+            virtual_shot(line.records[record], spec.sampling_hz, band, SEGMENT_S, "linear"),
             line.receiver_x - first_x,
             spec,
             min(SEGMENT_S, LAG_SHARE * (last_x - first_x) / float(np.nanmin(m0))),
@@ -435,24 +435,6 @@ def wiggles(ax: Axes, x: np.ndarray, t: np.ndarray, traces: np.ndarray) -> None:
         ax.fill_betweenx(t, xi, curve, where=curve > xi, color="black", linewidth=0)
 
 
-def virtual_shot(
-    xt: np.ndarray, sampling_hz: float, band: tuple[float, float], segment_s: float
-) -> np.ndarray:
-    """The correlations of each receiver with the first (receivers, lags), as a passive pipeline
-    makes them (the method of the passive tests): the record cut into segments of `segment_s`,
-    each whitened inside `band`, correlated without wrapping and stacked; their causal and
-    acausal sides added, as noise from either direction has them."""
-    n = round(segment_s * sampling_hz)
-    segments = xt[:, : xt.shape[1] // n * n].reshape(xt.shape[0], -1, n)
-    spectra = np.fft.rfft(segments, axis=2)
-    f = np.fft.rfftfreq(n, 1 / sampling_hz)
-    inside = (f >= band[0]) & (f <= band[1])
-    whitened = np.fft.irfft(np.where(inside, spectra / (np.abs(spectra) + 1e-300), 0.0), n, axis=2)
-    padded = np.fft.rfft(whitened, n=2 * n, axis=2)
-    full = np.fft.irfft((padded * np.conj(padded[:1])).sum(axis=1), 2 * n, axis=1)
-    return full[:, :n] + np.concatenate((full[:, :1], full[:, :-n:-1]), axis=1)
-
-
 def draw_window_image(
     ax: Axes,
     peak_ax: Axes,
@@ -477,7 +459,7 @@ def draw_window_image(
         if spec.field is None:
             offsets = np.abs(x - acquisition.source.x)
         else:
-            xt = virtual_shot(xt, spec.sampling_hz, band, SEGMENT_S)
+            xt = virtual_shot(xt, spec.sampling_hz, band, SEGMENT_S, "linear")
             offsets = x - x[0]
         keep = offsets > 0  # a trace at the source (offset 0) holds no wave to shift
         traces = int(keep.sum())
