@@ -185,11 +185,11 @@ def test_a_higher_mode_missing_inside_the_band_is_missing_at_its_own_frequencies
     got = np.asarray(fwd_seismic_phase(thickness, vs, 1, fs, 1.77).vs, dtype=np.float64)
     vs32 = np.array(vs, dtype=np.float32)
     vp, rho = vp_rho_from_vs(vs32, 1.77)
-    layers = [
+    d, a, b, r = (
         np.ascontiguousarray(column, dtype=np.float64)
         for column in (np.column_stack((thickness, vp, vs32, rho)) / 1000).T
-    ]
+    )
     periods = np.ascontiguousarray(1 / fs[::-1])
-    expected = 1000 * sigpipe_core.mode_curves(periods, *layers, 1)[1][::-1]
+    expected = 1000 * sigpipe_core.mode_curves(periods, d, a, b, r, 1)[1][::-1]
     assert np.isnan(expected).any() and np.isfinite(expected[fs <= 5.5]).all()  # the hole
     np.testing.assert_allclose(got, expected, rtol=1e-5)  # NaN alike
