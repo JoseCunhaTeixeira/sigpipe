@@ -1,7 +1,6 @@
 """A run's modes picked along its whole line (sigpipe.masw.modes): its windows' images labelled
 together, each window's automatic curves built and saved beside the curves a person picked."""
 
-import json
 import math
 from pathlib import Path
 
@@ -10,7 +9,6 @@ import numpy as np
 from sigpipe.algorithms.picking.dispersion.lines import LineRules
 from sigpipe.base import Coordinate, DispersionImage, LinearAcquisition, Mode, VelocityType
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage
-from sigpipe.masw.composite import COMPOSITE_FILE
 from sigpipe.masw.modes import hand_curves, label_run, labels_said, mode_curves, save_modes
 from sigpipe.masw.picks import load_curves, save_curves
 from sigpipe.masw.runs.origin import curve_origin, mark_edited
@@ -132,30 +130,3 @@ def test_saving_replaces_the_automatic_curves_of_an_earlier_pick(tmp_path: Path)
     assert saved is not None
     assert [curve.mode for curve in saved] == [M0]
     assert float(np.max(saved[0].fs)) <= 14.0
-
-
-def test_a_composites_curves_take_each_frequencys_window_for_their_uncertainty(
-    tmp_path: Path,
-) -> None:
-    folders = _run(tmp_path)
-    labels = label_run(folders, LineRules())
-    plain = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
-    # The composite's record: the shortest rung leads above 30 Hz.
-    record = {
-        "xmid": 12.0, "rungs": [5, 24], "top": 24, "agreements": {}, "v_ref": 200.0,
-        "bands": [
-            {"rung": 24, "length_m": 23.0, "fmin": 2.0, "fmax": 30.0},
-            {"rung": 5, "length_m": 4.0, "fmin": 30.5, "fmax": 59.5},
-        ],
-    }  # fmt: skip
-    (folders[2] / COMPOSITE_FILE).write_text(json.dumps(record), encoding="utf-8")
-    composed = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
-
-    def m0_errors(curves: list[DispersionCurve]) -> DispersionCurve:
-        return next(curve for curve in curves if curve.mode == M0)
-
-    a, b = m0_errors(plain), m0_errors(composed)
-    assert a.vs_err is not None and b.vs_err is not None
-    high = a.fs > 31
-    assert np.all(b.vs_err[high] >= a.vs_err[high])
-    assert np.allclose(b.vs_err[a.fs < 29], a.vs_err[a.fs < 29])

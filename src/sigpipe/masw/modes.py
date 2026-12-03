@@ -3,9 +3,8 @@ its windows' images labelled together (algorithms.picking.dispersion.lines), eac
 automatic curves built from its labels and saved beside the curves a person picked, which are
 the labelling's anchors and stay as they are. A mode's points are resampled over wavelength piece
 by piece, nothing drawn across a gap; each point's uncertainty is the Lorentzian of the window
-length that imaged its frequency (a composite's, band by band: sigpipe.masw.composite)."""
+that imaged it."""
 
-import json
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -24,10 +23,7 @@ from sigpipe.algorithms.picking.dispersion.lines import (
     mode_points,
     segments_of,
 )
-from sigpipe.base.acquisition import Acquisition, LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
-from sigpipe.masw.composite.run import COMPOSITE_FILE
 from sigpipe.masw.picks import load_curves, save_curves
 from sigpipe.masw.runs import load_image, xmid_of
 from sigpipe.masw.runs.origin import curve_origin, mark_auto
@@ -104,7 +100,6 @@ def mode_curves(
     wavelength every `wavelength_step` metres piece by piece, each point's uncertainty from the
     window length that imaged it; none for a mode a person picked there."""
     image = load_image(folder)
-    bands = _bands(folder)
     points = mode_points(labels)
     spans = {n: (float(fs.min()), float(fs.max())) for n, (fs, _) in points.items()}
     spans.update({n: (float(np.min(fs)), float(np.max(fs))) for n, (fs, _) in labels.hand.items()})
@@ -132,7 +127,7 @@ def mode_curves(
             vs=vs,
             mode=Mode(WAVE, number),
             acquisition=image.acquisition,
-            vs_err=_uncertainties(fs, vs, image.acquisition, bands),
+            vs_err=lorentzian_uncertainty(fs, vs, image.acquisition),
             type=image.type,
         )
         resampled = resample_runs(curve, rows, step=wavelength_step)
@@ -158,44 +153,3 @@ def save_modes(
     if modes:
         mark_auto(folder, modes)
     return modes
-
-
-def _bands(folder: Path) -> list[tuple[int, float, float]] | None:
-    """A composite window's rungs by band (receivers, fmin, fmax); None for an image of one
-    window length."""
-    path = folder / COMPOSITE_FILE
-    if not path.exists():
-        return None
-    record = json.loads(path.read_text(encoding="utf-8"))
-    return [(int(one["rung"]), float(one["fmin"]), float(one["fmax"])) for one in record["bands"]]
-
-
-def _uncertainties(
-    fs: np.ndarray,
-    vs: np.ndarray,
-    acquisition: Acquisition,
-    bands: Sequence[tuple[int, float, float]] | None,
-) -> np.ndarray | None:
-    """Each point's Lorentzian uncertainty from the window that imaged its frequency: the
-    image's own, or a composite's rung there (as many receivers, the same spacing)."""
-    errors = lorentzian_uncertainty(fs, vs, acquisition)
-    if errors is None or not bands or len(acquisition.receivers) < 2:
-        return errors
-    receivers = sorted(acquisition.receivers, key=lambda receiver: receiver.x)
-    spacing = abs(receivers[1].x - receivers[0].x)
-    errors = np.array(errors, dtype=np.float32)
-    for rung, low, high in bands:
-        within = (fs >= low) & (fs <= high)
-        if not within.any() or rung == len(acquisition.receivers):
-            continue
-        rung_line = LinearAcquisition(
-            source=receivers[0],
-            receivers=tuple(
-                Coordinate(receivers[0].x + k * spacing, receivers[0].y, receivers[0].z)
-                for k in range(rung)
-            ),
-        )
-        own = lorentzian_uncertainty(fs[within], vs[within], rung_line)
-        if own is not None:
-            errors[within] = own
-    return errors
