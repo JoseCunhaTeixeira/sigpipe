@@ -61,7 +61,7 @@ records hear traffic. A passive line has no shots; its truth is the ground's M0,
 correlations show where the field covers the line's axis (see passive.NoiseField)."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Integral
 from pathlib import Path
 from typing import Literal
@@ -140,7 +140,9 @@ class LineSpec:
     - noise_band_hz: None for white noise, or (low, high) Hz for noise limited to that band (with
       a default: a spec made without it has white noise).
     - shots_between: False for shots at receivers, True for every shot half a spacing off them,
-      the end shots included (the last field, with a default).
+      the end shots included (with a default).
+    - clean: True for a line's clean twin (`clean_twin`): its ground and shots without what the
+      line adds to its waves (the last field, with a default).
     - bad_traces: (kind, receiver) of each bad trace; kinds are BAD_KINDS.
     - trigger_error_s: (least, most) of the range a shot's time is drawn in (0, 0: none; the two
       equal: a constant error).
@@ -175,6 +177,7 @@ class LineSpec:
     seed: int
     noise_band_hz: tuple[float, float] | None = None
     shots_between: bool = False
+    clean: bool = False
 
     def __post_init__(self) -> None:
         _need(self.mode in _MODES, f"mode must be one of {', '.join(_MODES)}", self.mode)
@@ -399,31 +402,38 @@ def make_line(spec: LineSpec) -> SyntheticLine:
     traffic: set[str] = set()
     if spec.field is not None:  # a passive line: LineSpec has it a field if and only if
         # The field's record is handed over, not kept: the longest are as large as memory allows.
-        records["1.mseed"] = _disturbed(
-            synthesize_passive(
-                ground,
-                receiver_x,
-                spec.sampling_hz,
-                spec.duration_s,
-                spec.field,
-                rng,
-                q=spec.content.q,
-                step_m=step_m,
-            ),
-            1.0,
-            spec,
+        field = synthesize_passive(
             ground,
             receiver_x,
-            defects,
+            spec.sampling_hz,
+            spec.duration_s,
+            spec.field,
             rng,
-            with_traffic=spec.moving_source > 0,
+            q=spec.content.q,
             step_m=step_m,
         )
-        if spec.moving_source > 0:
+        records["1.mseed"] = (
+            field
+            if spec.clean
+            else _disturbed(
+                field,
+                1.0,
+                spec,
+                ground,
+                receiver_x,
+                defects,
+                rng,
+                with_traffic=spec.moving_source > 0,
+                step_m=step_m,
+            )
+        )
+        if spec.moving_source > 0 and not spec.clean:
             traffic.add("1.mseed")
     else:
         positions = _shot_positions(spec, rng)
         times = rng.uniform(*spec.trigger_error_s, len(positions)).tolist()
+        if spec.clean:  # drawn all the same, so that the draws after them are the line's
+            times = [0.0] * len(positions)
         reach = float(np.abs(receiver_x[:, None] - np.array(positions)[None, :]).max())
         # The shots first, then what is added to them: a vehicle's curves of the modes would push
         # the shots' out of the cache that keeps them for the line's shots to share.
@@ -448,23 +458,33 @@ def make_line(spec: LineSpec) -> SyntheticLine:
             zip(positions, times, made, strict=True)
         ):
             name = f"{i + 1:0{width}d}.mseed"
-            level = _surface_level(truth, spec.sampling_hz)
-            records[name] = _disturbed(
-                traces,
-                level,
-                spec,
-                ground,
-                receiver_x,
-                defects,
-                rng,
-                with_traffic=i in heard,
-                step_m=step_m,
-            )
+            if spec.clean:
+                records[name] = traces
+            else:
+                level = _surface_level(truth, spec.sampling_hz)
+                records[name] = _disturbed(
+                    traces,
+                    level,
+                    spec,
+                    ground,
+                    receiver_x,
+                    defects,
+                    rng,
+                    with_traffic=i in heard,
+                    step_m=step_m,
+                )
             sources[name], shots[name], shot_times[name] = x, truth, shot_time
-            if i in heard:
+            if i in heard and not spec.clean:
                 traffic.add(name)
     truth = Truth(ground, spec.content.q, step_m, shots, shot_times, frozenset(traffic))
     return SyntheticLine(spec, receiver_x, records, sources, truth)
+
+
+def clean_twin(spec: LineSpec) -> LineSpec:
+    """`spec`'s clean twin: the same ground and shots (or noise field), drawn as the line draws
+    them, without the white noise, bursts, spikes, traffic, bad traces and trigger errors the line
+    adds to its waves. Its damping stays: it is the ground's."""
+    return replace(spec, clean=True)
 
 
 def write_profile(line: SyntheticLine, folder: Path) -> None:

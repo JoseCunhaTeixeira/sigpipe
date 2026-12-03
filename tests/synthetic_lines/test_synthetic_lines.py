@@ -1052,3 +1052,44 @@ def test_a_line_is_read_only() -> None:
         xt[0, 0] = 1.0
     with pytest.raises(ValueError, match="read-only"):
         line.receiver_x[0] = 1.0
+
+
+# The clean twin: a line's ground and shots without what the line adds to its waves.
+
+# Every disturbance a shot line can carry: noise, bursts, spikes, traffic, bad traces and trigger
+# errors, on a varying ground.
+NOISY = spec(
+    BASE,
+    lateral=Lateral.VARYING,
+    bursts=2,
+    spikes=3,
+    moving_source=0.6,
+    bad_traces=(("dead", 5), ("clipped", 9)),
+    trigger_error_s=(0.002, 0.02),
+)
+
+
+def test_a_clean_twin_has_its_lines_ground_and_shots() -> None:
+    for line_spec in (NOISY, spec(PASSIVE, bursts=1, spikes=2, bad_traces=(("dead", 5),))):
+        line, twin = built(line_spec), built(lines.clean_twin(line_spec))
+        assert twin.spec.clean and not line.spec.clean
+        assert twin.spec == dataclasses.replace(line_spec, clean=True)
+        assert twin.truth.line_ground == line.truth.line_ground
+        assert twin.sources == line.sources and set(twin.records) == set(line.records)
+        np.testing.assert_array_equal(twin.receiver_x, line.receiver_x)
+
+
+def test_a_clean_twin_holds_only_its_waves() -> None:
+    line, twin = built(NOISY), built(lines.clean_twin(NOISY))
+    assert any(line.truth.shot_time(name) != 0.0 for name in line.records)
+    assert line.truth.traffic and not twin.truth.traffic
+    for name, xt in twin.records.items():
+        assert twin.truth.shot_time(name) == 0.0
+        waves = clean(twin, name)
+        np.testing.assert_allclose(xt, waves, rtol=0.0, atol=1e-12 * np.abs(waves).max())
+    # A passive twin keeps its field, its signal, whatever the line adds to it.
+    quiet, loud = (
+        built(lines.clean_twin(spec(PASSIVE, noise_snr_db=db, bursts=b, spikes=k, bad_traces=bad)))
+        for db, b, k, bad in ((60.0, 0, 0, ()), (10.0, 2, 3, (("dead", 5),)))
+    )
+    np.testing.assert_array_equal(quiet.records["1.mseed"], loud.records["1.mseed"])
