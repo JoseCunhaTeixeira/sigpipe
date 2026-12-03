@@ -69,13 +69,10 @@
 //! no root (`root_at`). Every loop of the count ends: the grids' steps are TOLERANCE of the top
 //! at least, and the samples where modes crowd rise by TOLERANCE of their velocity (but to a
 //! cusp); each step is sampled again, split, and each dip searched once at most; and each search
-//! is bounded. surf96's tracked search stays, behind `SIGPIPE_CORE_SEARCH=tracked` (`search`,
-//! `phase_velocities_tracked`).
+//! is bounded.
 
-use std::env::VarError;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
 use std::mem::take;
-use std::sync::OnceLock;
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 /// A root is refined until its bracket is this share of it wide.
@@ -669,53 +666,6 @@ fn regula_falsi(
     c3
 }
 
-/// The root at period `t1`, bracketed from `c1` by steps of `dc` (never below `clow`), then
-/// refined; with the period equation at the first period's start, and whether the search left
-/// the model's velocities.
-#[allow(clippy::too_many_arguments)]
-fn getsol(
-    wave: Wave,
-    t1: f64,
-    mut c1: f64,
-    clow: f64,
-    dc: f64,
-    cm: f64,
-    betmx: f64,
-    ifirst: bool,
-    mut del1st: f64,
-    m: &Model,
-) -> (f64, f64, bool) {
-    let omega = TWO_PI / t1;
-    let mut del1 = dltar(wave, omega / c1, omega, m);
-    if ifirst {
-        del1st = del1;
-    }
-    // The search goes down where the period equation's sign differs from the first period's.
-    let mut idir = if !ifirst && sign(del1st) * sign(del1) < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
-    loop {
-        let c2 = c1 + idir * dc;
-        if c2 <= clow {
-            idir = 1.0;
-            c1 = clow;
-            continue;
-        }
-        let del2 = dltar(wave, omega / c2, omega, m);
-        if sign(del1) != sign(del2) {
-            let root = refine(wave, omega, c1, c2, del1, del2, m);
-            return (root, del1st, root > betmx);
-        }
-        c1 = c2;
-        del1 = del2;
-        if c1 < cm || c1 >= betmx + dc {
-            return (c1, del1st, true);
-        }
-    }
-}
-
 /// A half-space's Rayleigh velocity (P- and S-wave velocities `a` and `b`), the search's start.
 fn gtsolh(a: f64, b: f64) -> f64 {
     let mut c = 0.95 * b;
@@ -749,27 +699,6 @@ const POLE: f64 = 1.0e3;
 /// equation's sign changes alone do: a lower decay costs evaluations, a higher one leaves the
 /// resonances behind weaker layers to the samples.
 const FACTOR_DECAY: f64 = 4.0;
-
-/// The root search `phase_velocities` takes: the count (`mode_curves`), or surf96's tracked
-/// search (`phase_velocities_tracked`), kept for the comparison.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Search {
-    Count,
-    Tracked,
-}
-
-/// The search `SIGPIPE_CORE_SEARCH` names, read once a process: `count` (or unset), or
-/// `tracked`. Panics on any other value.
-pub fn search() -> Search {
-    static SEARCH: OnceLock<Search> = OnceLock::new();
-    *SEARCH.get_or_init(|| match std::env::var("SIGPIPE_CORE_SEARCH") {
-        Err(VarError::NotPresent) => Search::Count,
-        Ok(value) if value == "count" => Search::Count,
-        Ok(value) if value == "tracked" => Search::Tracked,
-        Ok(value) => panic!("SIGPIPE_CORE_SEARCH must be count or tracked, not {value:?}"),
-        Err(error) => panic!("SIGPIPE_CORE_SEARCH must be count or tracked: {error}"),
-    })
-}
 
 /// The velocities (km/s) the count scans between, surf96's: 0.9 times the half-space Rayleigh
 /// velocity of the slowest layer (a fluid layer's P velocity where that is the slowest), and
@@ -1725,8 +1654,7 @@ pub fn mode_curves_on(
 /// (s, increasing), of the layers' thicknesses `d` (km, the last one's ignored: a half-space),
 /// P- and S-wave velocities `a` and `b` (km/s) and densities `rho` (g/cm3), top down; 0 at the
 /// periods where a higher mode does not exist. Err where the fundamental mode is missing at a
-/// period. Row `mode` of `mode_curves`, the roots counted by steps of `dc` (km/s); or the
-/// tracked search's under `SIGPIPE_CORE_SEARCH=tracked` (`search`).
+/// period. Row `mode` of `mode_curves`, the roots counted by steps of `dc` (km/s).
 #[allow(clippy::too_many_arguments)]
 pub fn phase_velocities(
     t: &[f64],
@@ -1738,91 +1666,11 @@ pub fn phase_velocities(
     wave: Wave,
     dc: f64,
 ) -> Result<Vec<f64>, NoFundamentalMode> {
-    if search() == Search::Tracked {
-        return phase_velocities_tracked(t, d, a, b, rho, mode, wave, dc);
-    }
     let mut curves = mode_curves(t, d, a, b, rho, mode, wave, dc);
     if curves[0].contains(&0.0) {
         return Err(NoFundamentalMode);
     }
     Ok(curves.swap_remove(mode))
-}
-
-/// surf96's tracked search, as `phase_velocities` was before the count, for the comparison:
-/// each root is bracketed by steps of `dc` from the root at the period before, then refined.
-/// Where a bracketing step holds several roots, as it may at high frequencies over thick soft
-/// layers, where modes lie a fraction of a m/s apart, it returns one of them, not necessarily
-/// the mode asked, and may then lose the fundamental mode at a later period: its answer
-/// depends on the periods asked with it. The Love waves' equation, a product of propagators
-/// normalized layer by layer, may also change sign across a pole, which it then takes for a
-/// root: at higher modes of strongly layered models.
-#[allow(clippy::too_many_arguments)]
-pub fn phase_velocities_tracked(
-    t: &[f64],
-    d: &[f64],
-    a: &[f64],
-    b: &[f64],
-    rho: &[f64],
-    mode: usize,
-    wave: Wave,
-    dc: f64,
-) -> Result<Vec<f64>, NoFundamentalMode> {
-    let m = Model::new(d, a, b, rho);
-    let kmax = t.len();
-    let mut c = vec![0.0; kmax];
-    let mut cg = vec![0.0; kmax];
-
-    // The velocities that bound the search, the count's too: it starts a little below the
-    // slowest layer's half-space solution, and ends at the fastest Vs.
-    let (cc, betmx) = scan_bounds(a, b);
-    let mut c1 = cc;
-    let cm = cc;
-
-    let one = 1.0e-2;
-    let onea = 1.5;
-    for iq in 0..=mode {
-        let mut del1st = 0.0;
-        for k in 0..kmax {
-            // Each mode starts above the one below it, each period near the period before.
-            let ifirst = k == 0;
-            let clow;
-            if ifirst && iq == 0 {
-                clow = cc;
-                c1 = cc;
-            } else if ifirst {
-                clow = c1;
-                c1 = c[0] + one * dc;
-            } else if iq > 0 {
-                clow = c[k] + one * dc;
-                c1 = c[k - 1].max(clow);
-            } else {
-                clow = cm;
-                c1 = c[k - 1] - onea * dc;
-            }
-
-            let (root, first, iret) =
-                getsol(wave, t[k], c1, clow, dc, cm, betmx, ifirst, del1st, &m);
-            c1 = root;
-            del1st = first;
-            if iret {
-                if iq == 0 {
-                    return Err(NoFundamentalMode);
-                }
-                for value in cg.iter_mut().skip(k) {
-                    *value = 0.0;
-                }
-                if iq == mode {
-                    return Ok(cg);
-                }
-                c1 = 0.0;
-                break;
-            }
-            c[k] = c1;
-            cg[k] = c1;
-            c1 = 0.0;
-        }
-    }
-    Ok(cg)
 }
 
 /// The Rayleigh-wave phase velocities of `phase_velocities`, the samplers' forward model.

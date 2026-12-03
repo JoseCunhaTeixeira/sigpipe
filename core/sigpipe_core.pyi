@@ -81,7 +81,6 @@ def mode_curves(
     dc: float = 0.005,
     threads: int = 1,
 ) -> Floats: ...  # (max_mode + 1) x periods, km/s, NaN where a mode does not exist
-def search() -> Literal["count", "tracked"]: ...
 def period_equation(
     period: float,
     c: float,

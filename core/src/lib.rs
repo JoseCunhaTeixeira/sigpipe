@@ -224,16 +224,6 @@ fn mode_curves<'py>(
     matrix(py, max_mode + 1, t.len(), values)
 }
 
-/// The root search the curves take, which SIGPIPE_CORE_SEARCH names (read once a process):
-/// "count" (also where unset), or "tracked", surf96's search from one period to the next.
-#[pyfunction]
-fn search() -> &'static str {
-    match surf96::search() {
-        surf96::Search::Count => "count",
-        surf96::Search::Tracked => "tracked",
-    }
-}
-
 /// `wave`'s period equation at phase velocity `c` (km/s) and `period` (s) of the layered model:
 /// a check of the roots found.
 #[pyfunction]
@@ -578,7 +568,6 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rayleigh_phase, m)?)?;
     m.add_function(wrap_pyfunction!(phase_dispersion, m)?)?;
     m.add_function(wrap_pyfunction!(mode_curves, m)?)?;
-    m.add_function(wrap_pyfunction!(search, m)?)?;
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
     m.add("THIN_LAYER_VS_FRACTION", thin_layers::VS_FRACTION)?;
     m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;

@@ -8,8 +8,8 @@ scan counts them, and as a plain scan of the period equation, written here on it
 them, M0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
 the count ending on any ground and any step, where two roots lie closer than its tolerance too,
 and refusing a step that is not positive and finite; a mode's velocity the same on any frequency
-axis and whatever the highest mode asked with it; the old APIs reading the count; and
-SIGPIPE_CORE_SEARCH selecting the tracked search, read once a process."""
+axis and whatever the highest mode asked with it; and the old APIs reading the count, the
+only search, the old tracked one gone with its switch."""
 
 import json
 import os
@@ -292,19 +292,17 @@ def _spikes(values: np.ndarray, rise: float = 0.05, longest: int = 3) -> list[in
 
 
 def _run(
-    script: str, search: str | None, timeout: float = 60, memory: int | None = None
+    script: str, timeout: float = 60, memory: int | None = None, **variables: str
 ) -> subprocess.CompletedProcess[str]:
-    """`script` run by this Python, SIGPIPE_CORE_SEARCH set to `search` (None: unset), stopped
-    after `timeout` s, and its address space capped at `memory` bytes (None: not)."""
-    env = {key: value for key, value in os.environ.items() if key != "SIGPIPE_CORE_SEARCH"}
-    if search is not None:
-        env["SIGPIPE_CORE_SEARCH"] = search
+    """`script` run by this Python, the environment's `variables` added, stopped after `timeout`
+    s, and its address space capped at `memory` bytes (None: not)."""
+    # numpy's address space small under the cap
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", **variables)
 
     def cap() -> None:
         if memory is not None:
             resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
 
-    env["OPENBLAS_NUM_THREADS"] = "1"  # numpy's address space small under the cap
     return subprocess.run(
         [sys.executable, "-c", script],
         env=env,
@@ -326,7 +324,7 @@ def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.nda
         "model, periods = [np.array(column) for column in columns], np.array(periods)\n"
         f"print(json.dumps([curves.tolist() for curves in {calls}]))\n"
     )
-    done = _run(script, None, timeout=30, memory=4 << 30)
+    done = _run(script, timeout=30, memory=4 << 30)
     assert done.returncode == 0, done.stderr
     return [np.array(curves) for curves in json.loads(done.stdout)]
 
@@ -724,7 +722,9 @@ def test_the_old_apis_read_the_count(ground: Ground) -> None:
         np.testing.assert_array_equal(dispersion, row[exists])
 
 
-def test_the_switch_selects_the_old_search() -> None:
+def test_the_core_has_one_search() -> None:
+    """The old tracked search is gone with its switch: SIGPIPE_CORE_SEARCH=tracked changes no
+    curve, on the line-121 ground where the old search derailed by more than 20 %."""
     ground = next(
         ground
         for ground in GROUNDS
@@ -738,20 +738,13 @@ def test_the_switch_selects_the_old_search() -> None:
         f"model = [np.array(column) for column in {json.dumps([c.tolist() for c in model])}]\n"
         f"periods = np.array({json.dumps(periods.tolist())})\n"
         "found, velocity = sigpipe_core.phase_dispersion(periods, *model, 0, dc=sigpipe_core.FINE_DC)\n"
-        "print(json.dumps([sigpipe_core.search(), found.tolist(), velocity.tolist()]))\n"
+        "print(json.dumps([hasattr(sigpipe_core, 'search'), found.tolist(), velocity.tolist()]))\n"
     )
 
-    tracked = _run(script, "tracked")
-    unset = _run("import sigpipe_core\nprint(sigpipe_core.search())", None)
-    bogus = _run(script, "bogus")
+    done = _run(script, SIGPIPE_CORE_SEARCH="tracked")
 
-    assert tracked.returncode == 0, tracked.stderr
-    search, found, velocity = json.loads(tracked.stdout)
-    assert search == "tracked"
-    old = np.full(periods.size, np.nan)
-    old[np.searchsorted(periods, found)] = velocity
-    assert np.nanmax(np.abs(old - count) / count) > 0.2
-    assert unset.returncode == 0, unset.stderr
-    assert unset.stdout.strip() == "count"
-    assert bogus.returncode != 0
-    assert "count" in bogus.stderr and "tracked" in bogus.stderr
+    assert done.returncode == 0, done.stderr
+    has_search, found, velocity = json.loads(done.stdout)
+    assert not has_search
+    np.testing.assert_array_equal(found, periods)
+    np.testing.assert_array_equal(velocity, count)
