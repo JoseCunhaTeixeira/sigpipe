@@ -31,7 +31,7 @@ def vp_rho_from_vs(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Derive Vp and density from Vs using a fixed Vp/Vs ratio (Gardner's relation for rho)."""
     Vp = Vs * Vp_Vs_ratio
-    rho = 0.32 * Vp + 0.77 * 1000
+    rho = 0.32 * Vp + 0.77 * 1_000
     return Vp, rho
 
 
@@ -101,7 +101,7 @@ def fwd_seismic_phase(
         vr = _thin_layers(periods, layers, mode)[mode]
     else:
         vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
-    vr = vr[::-1] * 1000  # Reverse back and km/s to m/s
+    vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
     return DispersionCurve(
         fs=fs,
         vs=vr,
@@ -152,7 +152,7 @@ def fwd_seismic_all_modes(
         curves.append(
             DispersionCurve(
                 fs=(1 / found[::-1]).astype(np.float32),
-                vs=(velocity[::-1] * 1000).astype(np.float32),
+                vs=(velocity[::-1] * 1_000).astype(np.float32),
                 mode=Mode("R", mode),
                 type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
@@ -183,7 +183,7 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
         curves.append(
             DispersionCurve(
                 fs=(1 / periods[found][::-1]).astype(np.float32),
-                vs=(row[found][::-1] * 1000).astype(np.float32),
+                vs=(row[found][::-1] * 1_000).astype(np.float32),
                 mode=Mode("R", mode),
                 type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
@@ -209,6 +209,6 @@ def fwd_function(
 
     Vs_per_layer = [value(f"vs{i + 1}") for i in range(n_layers)]
     thickness_per_layer = [value(f"thick{i + 1}") for i in range(n_layers - 1)]
-    thickness_per_layer.append(1000)
+    thickness_per_layer.append(1_000)
     dispersion_curve = fwd_seismic_phase(thickness_per_layer, Vs_per_layer, mode, fs, Vp_Vs_ratio)
     return dispersion_curve.vs

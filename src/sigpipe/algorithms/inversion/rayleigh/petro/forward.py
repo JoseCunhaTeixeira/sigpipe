@@ -125,7 +125,7 @@ def fwd_petro_phase(
     layers = _layer_arrays(profile, under_layers)
     periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
     vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
-    vr = vr[::-1] * 1000  # Reverse back and km/s to m/s
+    vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
     return DispersionCurve(
         fs=fs,
         vs=vr,
@@ -179,7 +179,7 @@ def fwd_petro_all_modes(
         curves.append(
             DispersionCurve(
                 fs=(1 / found[::-1]).astype(np.float32),
-                vs=(velocity[::-1] * 1000).astype(np.float32),
+                vs=(velocity[::-1] * 1_000).astype(np.float32),
                 mode=Mode("R", mode),
                 type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,

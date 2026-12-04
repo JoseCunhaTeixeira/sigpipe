@@ -137,8 +137,8 @@ def test_the_samplers_shortcut_can_skip_a_folded_pair_where_vp_vs_is_high() -> N
     # below a velocity are 0 again between the second and third roots: asked alone, as a curve
     # starts, the shortcut takes a root above for M0. With Vp following the same Vs by the
     # inversion's ratio, nothing folds there and the two agree.
-    thickness = np.array([5.6, 0.9, 7.3, 1000.0])
-    vs = np.array([755.0, 394.0, 113.0, 1058.0])
+    thickness = np.array([5.6, 0.9, 7.3, 1_000.0])
+    vs = np.array([755.0, 394.0, 113.0, 1_058.0])
     period = np.array([1.0 / 5.4])
     high = (thickness / 1_000, np.array([1.345, 1.253, 0.385, 2.337]), vs / 1_000, np.full(4, 1.9))
 

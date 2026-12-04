@@ -8,7 +8,7 @@ from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
 
 # The samples a trace keeps, as PAC's gather view does: what a figure shows, far faster.
-GATHER_SAMPLES = 1200
+GATHER_SAMPLES = 1_200
 # PAC's gather colours: the traces' ink, the shot's star.
 _INK = "#1a1a1a"
 _SOURCE = "#2a78d6"

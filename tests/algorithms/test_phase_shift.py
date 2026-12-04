@@ -20,7 +20,7 @@ def _summed(xt: np.ndarray, sampling_freq: float, offsets: np.ndarray) -> np.nda
     mask = (fs >= 0.0) & (fs <= 100.0)
     fs, xf = fs[mask], xf[:, mask]
     xf_norm = xf / (np.abs(xf) + 1e-12)
-    vs = np.linspace(50.0, 1000.0, 200)
+    vs = np.linspace(50.0, 1_000.0, 200)
     image = np.zeros((fs.size, vs.size), dtype=np.float32)
     for i, v in enumerate(vs):
         dphi = 2 * np.pi * offsets[:, None] * fs / (v + 1e-12)
@@ -43,7 +43,7 @@ def test_the_image_is_the_sum_over_the_traces(offsets: np.ndarray) -> None:
     xt = rng.standard_normal((offsets.size, 400)).astype(np.float32)
 
     _, _, image = phase_shift(
-        xt, 500.0, offsets, fmin=0.0, fmax=100.0, vmin=50.0, vmax=1000.0, nv=200
+        xt, 500.0, offsets, fmin=0.0, fmax=100.0, vmin=50.0, vmax=1_000.0, nv=200
     )
 
     np.testing.assert_allclose(image, _summed(xt, 500.0, offsets), rtol=1e-5, atol=1e-6)

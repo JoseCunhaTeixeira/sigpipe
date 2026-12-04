@@ -192,7 +192,7 @@ def _ridges(*ridges: tuple[np.ndarray, np.ndarray]) -> DispersionImage:
 
 
 FS_FINE = np.arange(1.0, 95.25, 0.25)
-VS_FINE = np.arange(1.0, 1001.0)
+VS_FINE = np.arange(1.0, 1_001.0)
 
 
 def test_a_run_at_a_constant_wavelength_is_no_modes() -> None:
@@ -552,7 +552,7 @@ def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     three window lengths (141 m) under 6.8 Hz: within the reach, a ridge turning fast, kept;
     beyond it, the smear of a ridge the window no longer resolves, where the run ends."""
     fs = np.arange(5.0, 30.25, 0.25)
-    vs = np.arange(1.0, 1501.0)
+    vs = np.arange(1.0, 1_501.0)
     centre = np.where(fs >= 10, 300.0, 300.0 * (fs / 10) ** -3)[:, None]
     image = DispersionImage(
         fv_map=0.05 + 0.9 * np.exp(-0.5 * ((vs - centre) / (0.1 * centre)) ** 2),

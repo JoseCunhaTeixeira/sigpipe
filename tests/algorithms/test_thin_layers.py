@@ -103,7 +103,7 @@ def _reference_model(entry: dict[str, Any]) -> Model:
     vs = np.asarray(entry["vs"], dtype=float)  # m/s
     vp = vs * REFERENCE["vp_vs"]
     rho = 0.32 * vp + 770.0  # kg/m³
-    return np.asarray(entry["thickness_m"]) / 1000, vp / 1000, vs / 1000, rho / 1000
+    return np.asarray(entry["thickness_m"]) / 1_000, vp / 1_000, vs / 1_000, rho / 1_000
 
 
 @pytest.mark.parametrize("accuracy", [1e-4, 1e-3])
@@ -197,7 +197,7 @@ def _ground(name: str) -> Model:
         columns = ("thickness_km", "vp_km_s", "vs_km_s", "rho_g_cm3")
         return _model(*(list(ground[column]) for column in columns))
     columns = drawn(*DRAWN[name])  # m, m/s and kg/m³
-    return _model(*([value / 1000.0 for value in column] for column in columns))
+    return _model(*([value / 1_000.0 for value in column] for column in columns))
 
 
 def _judged(

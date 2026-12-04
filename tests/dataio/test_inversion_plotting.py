@@ -43,7 +43,7 @@ def test_a_density_narrower_than_the_grid_fills_the_bands_it_has() -> None:
     # Half the pair's density on its peak's node: the 30 % threshold is the peak, no band between
     # them, the 60 and 90 % thresholds one node's (contourf refused the four levels as they were:
     # "Contour levels must be increasing", and the figure was lost).
-    figure = plot_posterior_marginals(_stretched(2000, 1.0))
+    figure = plot_posterior_marginals(_stretched(2_000, 1.0))
 
     (bands,) = figure.axes[2].collections
     assert isinstance(bands, ContourSet)
@@ -54,7 +54,7 @@ def test_a_density_narrower_than_the_grid_fills_the_bands_it_has() -> None:
 def test_a_density_one_node_holds_shows_its_samples() -> None:
     # 98 % of the pair's density on its peak's node: every threshold is the peak, no band to fill,
     # the samples themselves.
-    figure = plot_posterior_marginals(_stretched(4000, 0.2))
+    figure = plot_posterior_marginals(_stretched(4_000, 0.2))
 
     assert [type(one) for one in figure.axes[2].collections] == [PathCollection]
     plt.close(figure)

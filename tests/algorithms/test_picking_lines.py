@@ -20,7 +20,7 @@ from sigpipe.base import Coordinate, DispersionImage, LinearAcquisition, Velocit
 SPACING = 1.0  # m
 N = 24  # receivers: the floor 1/sqrt(24)
 FS = np.arange(2.0, 60.0, 0.5)
-VS = np.linspace(1.0, 1000.0, 1000)
+VS = np.linspace(1.0, 1_000.0, 1_000)
 ACQUISITION = LinearAcquisition(
     source=Coordinate(0.0, 0.0, 0.0),
     receivers=tuple(Coordinate(2.0 + k * SPACING, 0.0, 0.0) for k in range(N)),
@@ -91,7 +91,7 @@ def wide_image(
     Gaussian in ln f and ln v about each point of its curve, over the floor."""
     values = np.zeros((FS.size, VS.size))
     for velocity, low, high in ridges:
-        curve_f = np.linspace(low, high, 3000)
+        curve_f = np.linspace(low, high, 3_000)
         for f, v in zip(curve_f, velocity(curve_f), strict=True):
             across = np.exp(-0.5 * (np.log(FS / f) / 0.03) ** 2)[:, None]
             values = np.maximum(

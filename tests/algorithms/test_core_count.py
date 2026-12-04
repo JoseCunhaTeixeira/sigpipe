@@ -55,7 +55,7 @@ HIGH = np.arange(120, 241) / 2.0  # Hz, 0.5 Hz from 60 to 120 Hz
 # again a thousand times as finely across the two steps of each dip of its samples and the step
 # holding each cusp, a velocity of the half-space below the top.
 REFERENCE_DC = 1e-4  # km/s
-DIP_SAMPLES = 2000
+DIP_SAMPLES = 2_000
 
 type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 type Wave = Literal["rayleigh", "love"]
@@ -134,13 +134,13 @@ def _of_vs(thickness_m: list[float], vs: list[float]) -> Model:
     densities."""
     s = np.array(vs)
     vp = 2 * s
-    return np.array(thickness_m) / 1000, vp, s, (0.32 * vp * 1000 + 770) / 1000
+    return np.array(thickness_m) / 1_000, vp, s, (0.32 * vp * 1_000 + 770) / 1_000
 
 
 # The grounds where modes crowd, by name: the fixture's, and those of the tests of buried and
 # coupled waveguides, of the overshoot and of the three roots in one step.
 CROWDED: dict[str, Model] = {ground["name"]: _model(ground) for ground in GROUNDS} | {
-    f"{kind} {k}": _of_vs([*thickness, 1000.0], vs)
+    f"{kind} {k}": _of_vs([*thickness, 1_000.0], vs)
     for kind, grounds in (
         ("buried", BURIED),
         ("coupled", COUPLED),
@@ -363,7 +363,7 @@ def test_every_mode_above_a_soft_layer_is_counted(
     layer: tuple[float, float, float], wave: Wave
 ) -> None:
     thickness, vs, half_space = layer
-    model = _of_vs([thickness, 1000.0], [vs, half_space])
+    model = _of_vs([thickness, 1_000.0], [vs, half_space])
     curves = sigpipe_core.mode_curves(1.0 / HIGH, *model, 5, wave=wave, dc=0.005)
 
     missed = _misses(model, 1.0 / HIGH, curves, wave)
@@ -380,7 +380,7 @@ def test_the_roots_either_side_of_a_cusp_are_counted(
     layers: tuple[float, float, float, float, float], wave: Wave
 ) -> None:
     crust, crust_vs, soft, soft_vs, half_space = layers
-    model = _of_vs([crust, soft, 1000.0], [crust_vs, soft_vs, half_space])
+    model = _of_vs([crust, soft, 1_000.0], [crust_vs, soft_vs, half_space])
     curves = sigpipe_core.mode_curves(1.0 / FINE_FROM_10, *model, 5, wave=wave, dc=0.005)
 
     missed = _misses(model, 1.0 / FINE_FROM_10, curves, wave)
@@ -394,7 +394,7 @@ def test_the_resonances_behind_stiff_layers_are_counted(
     layers: tuple[list[float], list[float]], wave: Wave
 ) -> None:
     thickness, vs = layers
-    model = _of_vs([*thickness, 1000.0], vs)
+    model = _of_vs([*thickness, 1_000.0], vs)
     curves = sigpipe_core.mode_curves(PERIODS, *model, 5, wave=wave, dc=0.005)
 
     missed = _misses(model, PERIODS, curves, wave)
@@ -408,7 +408,7 @@ def test_the_resonances_of_two_coupled_waveguides_are_counted(
     layers: tuple[list[float], list[float]], wave: Wave
 ) -> None:
     thickness, vs = layers
-    model = _of_vs([*thickness, 1000.0], vs)
+    model = _of_vs([*thickness, 1_000.0], vs)
     curves = sigpipe_core.mode_curves(PERIODS, *model, 5, wave=wave, dc=0.005)
 
     missed = _misses(model, PERIODS, curves, wave)
@@ -421,7 +421,7 @@ def test_two_rayleigh_roots_closer_than_the_tolerance_are_both_counted() -> None
     # M4 closer than the tolerance: a plain scan every 1e-9 km/s shows the two sign changes, and
     # the count has a root for each.
     thickness, vs = BURIED[1]
-    model = _of_vs([*thickness, 1000.0], vs)
+    model = _of_vs([*thickness, 1_000.0], vs)
 
     for frequency in (47.6906, 47.6907, 47.6908):
         period = 1.0 / frequency
@@ -437,7 +437,7 @@ def test_two_rayleigh_roots_closer_than_the_tolerance_are_both_counted() -> None
 
 def test_a_root_beside_which_the_equation_overshoots_is_counted() -> None:
     thickness, vs = OVERSHOT
-    model = _of_vs([*thickness, 1000.0], vs)
+    model = _of_vs([*thickness, 1_000.0], vs)
     periods = np.array([1 / 63.5])
     curves = sigpipe_core.mode_curves(periods, *model, 5, dc=0.005)
 
@@ -456,7 +456,7 @@ def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
     layer: tuple[float, float, float], frequency: float, wave: Wave
 ) -> None:
     thickness, vs, half_space = layer
-    model = _of_vs([thickness, 1000.0], [vs, half_space])
+    model = _of_vs([thickness, 1_000.0], [vs, half_space])
     period = 1.0 / frequency
     counted = sigpipe_core.mode_curves(np.array([period]), *model, 5, wave=wave, dc=0.005)[:, 0]
 
@@ -481,7 +481,7 @@ def test_m0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
     frequency: float, dc: float
 ) -> None:
     thickness, vs = TRIPLET
-    model = _of_vs([*thickness, 1000.0], vs)
+    model = _of_vs([*thickness, 1_000.0], vs)
     periods = np.array([1.0 / frequency])
     # The sign changes of a plain scan every 2e-9 km/s across the three roots.
     cs = np.arange(0.2369, 0.2373, 2e-9)
@@ -535,11 +535,11 @@ def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> 
 def test_the_count_ends_on_any_ground() -> None:
     # Grounds the count makes little or nothing of, at periods from a nanosecond to 30 years.
     grounds = [
-        _of_vs([10.0, 1000.0], [0.2, float("inf")]),
-        _of_vs([10.0, 10.0, 1000.0], [0.2, float("nan"), 0.6]),
-        _of_vs([0.0, 10.0, 1000.0], [0.3, 0.2, 0.6]),
-        _of_vs([10.0, 10.0, 1000.0], [0.2, 0.0, 0.6]),
-        _of_vs([1.0e5, 1000.0], [0.2, 0.8]),
+        _of_vs([10.0, 1_000.0], [0.2, float("inf")]),
+        _of_vs([10.0, 10.0, 1_000.0], [0.2, float("nan"), 0.6]),
+        _of_vs([0.0, 10.0, 1_000.0], [0.3, 0.2, 0.6]),
+        _of_vs([10.0, 10.0, 1_000.0], [0.2, 0.0, 0.6]),
+        _of_vs([1.0e5, 1_000.0], [0.2, 0.8]),
     ]
     periods = np.array([1e-9, 1 / 120, 1 / 5, 1e9])
 
@@ -557,7 +557,7 @@ def test_the_count_ends_on_any_step() -> None:
     # A step below the floats' resolution at the floor, through each of the core's calls: taken as
     # a tolerance of the top, it gives the roots the fine step gives. And a half-space so fast that
     # the caller's step would take billions of samples to its top.
-    model = _of_vs([20.0, 1000.0], [0.15, 0.8])
+    model = _of_vs([20.0, 1_000.0], [0.15, 0.8])
     periods = np.array([1 / 60])
     fine = sigpipe_core.mode_curves(periods, *model, 0, dc=sigpipe_core.FINE_DC)[0]
 
@@ -569,7 +569,7 @@ def test_the_count_ends_on_any_step() -> None:
         " sigpipe_core.phase_dispersion(periods, *model, 0, dc=1e-18)[1])",
     )
     fastest = _counted_apart(
-        _of_vs([10.0, 1000.0], [0.2, 1e7]),
+        _of_vs([10.0, 1_000.0], [0.2, 1e7]),
         np.array([1.0]),
         "(sigpipe_core.mode_curves(periods, *model, 5, wave='love'),)",
     )
@@ -584,7 +584,7 @@ def test_the_curves_are_the_same_on_any_number_of_threads(ground: Ground) -> Non
     model = _model(ground)
     one = sigpipe_core.mode_curves(PERIODS, *model, 3)
 
-    for threads in (2, 5, 1000):
+    for threads in (2, 5, 1_000):
         np.testing.assert_array_equal(
             sigpipe_core.mode_curves(PERIODS, *model, 3, threads=threads), one
         )
@@ -594,7 +594,7 @@ def test_the_curves_are_the_same_on_any_number_of_threads(ground: Ground) -> Non
 
 
 def test_the_core_refuses_no_thread() -> None:
-    model = _of_vs([20.0, 1000.0], [0.15, 0.8])
+    model = _of_vs([20.0, 1_000.0], [0.15, 0.8])
 
     with pytest.raises(ValueError, match="threads must be 1 or more"):
         sigpipe_core.mode_curves(np.array([1 / 60]), *model, 0, threads=0)
@@ -602,7 +602,7 @@ def test_the_core_refuses_no_thread() -> None:
 
 @pytest.mark.parametrize("dc", [0.0, -0.005, float("nan"), float("inf")])
 def test_the_core_refuses_a_step_that_is_not_positive_and_finite(dc: float) -> None:
-    model = _of_vs([20.0, 1000.0], [0.15, 0.8])
+    model = _of_vs([20.0, 1_000.0], [0.15, 0.8])
     periods = np.array([1 / 60])
 
     calls = [
@@ -660,7 +660,7 @@ FOLDED_DRAWS = [
 def _drawn(family: str, seed: int) -> Model:
     """The family's draw `seed`, in km, km/s and g/cm³."""
     thickness, vp, vs, rho = (
-        np.asarray(values, dtype=np.float64) / 1000.0 for values in drawn(family, seed)
+        np.asarray(values, dtype=np.float64) / 1_000.0 for values in drawn(family, seed)
     )
     return thickness, vp, vs, rho
 
@@ -670,7 +670,7 @@ def test_m0_is_the_slowest_root_where_its_own_branch_folds() -> None:
     # changes sign at 328.7, 490.6, 702.0 and 955.9 m/s, M0's branch folding back past the first.
     # Asked alone, by increasing period (from 8 Hz) and by decreasing period (from 4 Hz).
     model = (
-        np.array([5.6, 0.9, 7.3, 1000.0]) / 1000.0,
+        np.array([5.6, 0.9, 7.3, 1_000.0]) / 1_000.0,
         np.array([1.345, 1.253, 0.385, 2.337]),
         np.array([0.755, 0.394, 0.113, 1.058]),
         np.full(4, 1.9),

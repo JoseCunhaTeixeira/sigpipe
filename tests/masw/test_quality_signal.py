@@ -27,13 +27,13 @@ from sigpipe.masw.quality.signal import (
 )
 from sigpipe.transformers import ActiveShotCorrelation, Apodize, Mute, Stack
 
-SAMPLING = 1000.0
+SAMPLING = 1_000.0
 N_TRACES = 24
 DX = 1.0
 VELOCITY = 200.0  # m/s, the surface wave
 FREQUENCY = 20.0  # Hz, the wavelet's centre
 # The signal measures' surface-wave window: from 1500 to 80 m/s, 50 ms on both sides.
-VMIN, VMAX, PAD = 80.0, 1500.0, 0.05
+VMIN, VMAX, PAD = 80.0, 1_500.0, 0.05
 
 
 def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: int = 0) -> Stream:
@@ -335,7 +335,7 @@ def test_the_trigger_is_fitted_on_the_direct_wave_nearest_the_shot() -> None:
     # 1500 m/s arrives first, its line crossing the shot's time at 15 ms. Every break fitted
     # reads a trigger 15 ms off; the six nearest, none.
     offsets = np.arange(1.0, 49.0, 1.0)
-    breaks = np.minimum(offsets / 400.0, 0.015 + offsets / 1500.0)
+    breaks = np.minimum(offsets / 400.0, 0.015 + offsets / 1_500.0)
 
     everything = trigger_shift(breaks, offsets)
     nearest = trigger_shift(breaks, offsets, nearest=6)

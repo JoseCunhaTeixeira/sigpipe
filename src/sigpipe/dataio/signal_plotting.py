@@ -18,7 +18,7 @@ _BAND = "#1a9e4b"
 _SMALL = 7
 # The frequencies a spectrum keeps at most: the largest of each group of them (a figure, a
 # preview, shows no more).
-SPECTRUM_POINTS = 1000
+SPECTRUM_POINTS = 1_000
 # The figure and its data, beside the stream (the data's amplitudes in 256 levels: the colour
 # map's).
 SPECTRA_STEM = "Spectrum"

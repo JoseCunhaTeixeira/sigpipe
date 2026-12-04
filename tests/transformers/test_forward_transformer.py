@@ -10,10 +10,10 @@ from sigpipe.transformers.forward import Forward
 FS = np.linspace(5.0, 60.0, 56)
 MODEL = VelocityModel(
     vs_s=(150.0, 250.0, 600.0),
-    vs_p=(265.5, 442.5, 1062.0),
-    rhos=(1700.0, 1800.0, 2000.0),
+    vs_p=(265.5, 442.5, 1_062.0),
+    rhos=(1_700.0, 1_800.0, 2_000.0),
     vs_s_std=(0.0, 0.0, 0.0),
-    thicknesses=(2.0, 4.0, 1000.0),
+    thicknesses=(2.0, 4.0, 1_000.0),
     position=Coordinate(0.0, 0.0, 0.0),
 )
 

@@ -11,15 +11,15 @@ from sigpipe.transformers import Mute
 def shot() -> Stream:
     receivers = (Coordinate(10.0, 0.0, 0.0), Coordinate(20.0, 0.0, 0.0))
     return Stream(
-        xt=np.ones((2, 1001), dtype=np.float32),
-        ts=np.arange(1001, dtype=np.float32) / 1000,
-        sampling_freq=1000.0,
+        xt=np.ones((2, 1_001), dtype=np.float32),
+        ts=np.arange(1_001, dtype=np.float32) / 1_000,
+        sampling_freq=1_000.0,
         acquisition=LinearAcquisition(source=Coordinate(0.0, 0.0, 0.0), receivers=receivers),
     )
 
 
 def test_the_surface_wave_window_keeps_the_waves_between_two_velocities(shot: Stream) -> None:
-    (kept,) = Mute(method="mute", vmin=100.0, vmax=1000.0, taper=50).transform([shot])
+    (kept,) = Mute(method="mute", vmin=100.0, vmax=1_000.0, taper=50).transform([shot])
 
     # At 10 m: from 10 ms (1,000 m/s) to 100 ms (100 m/s), ramps of 50 samples around.
     first = kept.xt[0]
@@ -30,7 +30,7 @@ def test_the_surface_wave_window_keeps_the_waves_between_two_velocities(shot: St
 
 
 def test_a_ramp_cut_by_the_trace_start_keeps_its_width(shot: Stream) -> None:
-    (kept,) = Mute(method="mute", vmax=1000.0, taper=50).transform([shot])
+    (kept,) = Mute(method="mute", vmax=1_000.0, taper=50).transform([shot])
 
     # 10 and 20 samples of ramp before the window: the ramp's last ones, not a whole ramp
     # squeezed in (which starts at 0).
@@ -40,7 +40,7 @@ def test_a_ramp_cut_by_the_trace_start_keeps_its_width(shot: Stream) -> None:
 
 
 def test_a_width_keeps_the_shots_pulse_after_the_slowest_arrival(shot: Stream) -> None:
-    (kept,) = Mute(method="mute", vmin=100.0, vmax=1000.0, width=0.05).transform([shot])
+    (kept,) = Mute(method="mute", vmin=100.0, vmax=1_000.0, width=0.05).transform([shot])
 
     # At 10 m: from 10 ms to 100 ms + 50 ms; at 20 m, to 200 ms + 50 ms.
     assert (kept.xt[0][10:150] == 1).all() and (kept.xt[0][151:] == 0).all()

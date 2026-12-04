@@ -49,7 +49,7 @@ def _truth(depths: np.ndarray) -> np.ndarray:
 
 def _picked(acquisition: LinearAcquisition, n: int = FS.size) -> DispersionCurve:
     fs = np.geomspace(10.0, 40.0, n)
-    clean = fwd_seismic_phase([TRUTH_THICKNESS, 1000.0], list(TRUTH_VS), 0, fs, 1.77).vs
+    clean = fwd_seismic_phase([TRUTH_THICKNESS, 1_000.0], list(TRUTH_VS), 0, fs, 1.77).vs
     noisy = clean * (1 + 0.02 * np.random.default_rng(3).standard_normal(n))
     return DispersionCurve(
         fs=fs,
@@ -71,7 +71,7 @@ def _invert(acquisition: LinearAcquisition, **parameters: Any) -> InversionResul
 
 FIXED = {
     "n_layers": 2,
-    "vs_layers": (VsLayer(vs_min=100.0, vs_max=1000.0),) * 2,
+    "vs_layers": (VsLayer(vs_min=100.0, vs_max=1_000.0),) * 2,
     "thickness_layers": (ThicknessLayer(thickness_min=1.0, thickness_max=10.0),),
 }
 
@@ -207,7 +207,7 @@ def test_the_parts_run_apart_make_the_same_inversion(
 
 
 def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> None:
-    fixed_half_space = (VsLayer(vs_min=100.0, vs_max=1000.0), VsLayer(vs_fixed=450.0))
+    fixed_half_space = (VsLayer(vs_min=100.0, vs_max=1_000.0), VsLayer(vs_fixed=450.0))
     result = _invert(
         linear_acquisition,
         n_iterations=3_000,
@@ -244,7 +244,7 @@ def test_without_data_the_chains_sample_the_prior() -> None:
     )
     space = Space(
         curves=(curve,),
-        vs_bounds=(100.0, 1000.0),
+        vs_bounds=(100.0, 1_000.0),
         depth_bounds=(1.0, 30.0),
         max_layers=4,
         least_ratio=1.0,

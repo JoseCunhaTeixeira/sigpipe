@@ -69,7 +69,7 @@ class SignalLimits(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     vg_min: float = Field(default=80.0, gt=0, description="m/s, the slowest surface wave kept")
-    vg_max: float = Field(default=1500.0, gt=0, description="m/s, the fastest arrival kept")
+    vg_max: float = Field(default=1_500.0, gt=0, description="m/s, the fastest arrival kept")
     pad_s: float = Field(default=0.05, ge=0, description="s, added on both sides of the window")
     pulse_ratio: float = Field(
         default=0.1,

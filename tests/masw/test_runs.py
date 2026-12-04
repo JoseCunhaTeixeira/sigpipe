@@ -116,7 +116,7 @@ def test_a_preset_is_fitted_to_its_profile(workspace: Folders) -> None:
         make_preset(
             "passive-active",
             {
-                "muting": {"method": "mute", "vmin": 80.0, "vmax": 1500.0},
+                "muting": {"method": "mute", "vmin": 80.0, "vmax": 1_500.0},
                 "filtering": {"method": "iir"},
             },
         ),
@@ -133,7 +133,7 @@ def test_a_preset_is_fitted_to_its_profile(workspace: Folders) -> None:
     with pytest.raises(PresetError, match="keeps everything"):
         resolve_preset(make_preset("passive-active", {"muting": {"method": "mute"}}), shots)
     # A width under one sample would empty the trace at the shot.
-    narrow = {"muting": {"method": "mute", "vmax": 1500.0, "width": 0.0}}
+    narrow = {"muting": {"method": "mute", "vmax": 1_500.0, "width": 0.0}}
     with pytest.raises(PresetError, match=r"muting\.width \(0 s\) must be at least one sample"):
         resolve_preset(make_preset("passive-active", narrow), shots)
     with pytest.raises(PresetError, match="does not fit passive profile"):
@@ -174,7 +174,7 @@ REFUSED = [
     pytest.param(
         "shots",
         "active",
-        {"muting": {"method": "mute", "vmax": 1500.0, "width": 0.6}, "trigger": {"t0": 0.5}},
+        {"muting": {"method": "mute", "vmax": 1_500.0, "width": 0.6}, "trigger": {"t0": 0.5}},
         r"The trigger \(0\.5 s\) and muting\.width \(0\.6 s\) exceed record 1\.mseed",
         id="the trigger and the width past the record",
     ),
@@ -316,7 +316,7 @@ def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) 
     # A Geometrics SEG-2 file: its first sample 20 ms before the shot, on every trace.
     traces = [Trace(np.zeros(100, dtype=np.float32)) for _ in range(3)]
     for trace in traces:
-        trace.stats.sampling_rate = 1000.0
+        trace.stats.sampling_rate = 1_000.0
         trace.stats.seg2 = AttribDict({"DELAY": "-0.020"})
     monkeypatch.setattr(stream_loading, "read_obspy", lambda *_, **__: ObspyStream(traces))
 
@@ -342,8 +342,8 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
 
     # Off: the record as recorded; on, by its own trigger; a t0 given wins.
     assert shift({}) == 0.0
-    assert shift({"muting": {"method": "mute", "vmax": 1500.0}}) == pytest.approx(0.02)
-    mute = {"method": "mute", "vmax": 1500.0}
+    assert shift({"muting": {"method": "mute", "vmax": 1_500.0}}) == pytest.approx(0.02)
+    mute = {"method": "mute", "vmax": 1_500.0}
     assert shift({"muting": mute, "trigger": {"t0": 0.005}}) == pytest.approx(0.005)
     # A bound left out reaches sigpipe as none; a value the profile derives never does.
     preset = resolve_preset(make_preset("active", windows | {"muting": mute}), profile)
@@ -354,7 +354,7 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
     profile = load_profile("shots", workspace)
     record = profile.records[0].model_copy(update={"trigger_s": 0.02})  # as its file said
     windows = {"masw": {"length": 6, "step": 3}}
-    mute = {"method": "mute", "vmin": 200.0, "vmax": 1500.0}
+    mute = {"method": "mute", "vmin": 200.0, "vmax": 1_500.0}
 
     def preset(overrides: dict[str, object]) -> ActivePreset:
         return resolve_preset(make_preset("active", windows | overrides), profile)
@@ -382,7 +382,7 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
         (
             "shots",
             "passive-active",
-            {"correlation_window": {"method": "mute", "vmin": 80.0, "vmax": 1500.0, "taper": 50}},
+            {"correlation_window": {"method": "mute", "vmin": 80.0, "vmax": 1_500.0, "taper": 50}},
         ),
         # And a passive run: its muting and its trigger.
         (

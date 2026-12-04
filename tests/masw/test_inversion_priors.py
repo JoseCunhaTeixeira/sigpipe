@@ -38,9 +38,9 @@ def test_the_bounds_come_from_the_curve() -> None:
     # defaults' ratio.
     *layers, half_space = parameters.vs_layers
     for layer in layers:
-        assert (layer.vs_min, layer.vs_max, layer.vs_perturb_std) == (100.0, 1000.0, 20.0)
-    assert (half_space.vs_min, half_space.vs_max) == (100.0, 2000.0)
-    assert half_space.vs_perturb_std == pytest.approx(1900 * 20 / 900, abs=0.05)
+        assert (layer.vs_min, layer.vs_max, layer.vs_perturb_std) == (100.0, 1_000.0, 20.0)
+    assert (half_space.vs_min, half_space.vs_max) == (100.0, 2_000.0)
+    assert half_space.vs_perturb_std == pytest.approx(1_900 * 20 / 900, abs=0.05)
     # The first inversion's thicknesses are wide, whatever the curve: 1 to 10 m, a step of 1 m,
     # for the loop to narrow to what the data inform.
     assert [
@@ -123,7 +123,7 @@ def test_values_given_are_kept_when_they_pass() -> None:
 def test_values_given_that_fail_are_changed_with_a_note() -> None:
     given = {
         "vs_layers": [{"vs_min": 200.0, "vs_max": 300.0}]
-        + [{"vs_min": 100.0, "vs_max": 1000.0}] * 2,
+        + [{"vs_min": 100.0, "vs_max": 1_000.0}] * 2,
         "thickness_layers": [{"thickness_min": 0.5, "thickness_max": 30.0}] * 2,
     }
     derived = derive_inversion(CURVE, RULES, given)
@@ -140,7 +140,7 @@ def test_values_given_that_fail_are_changed_with_a_note() -> None:
     # fastest: a slow range below is kept.
     first, second, third = derived.parameters.vs_layers
     assert (first.vs_min, first.vs_max) == (120.0, 300.0)
-    assert (second.vs_min, second.vs_max) == (third.vs_min, third.vs_max) == (100.0, 1000.0)
+    assert (second.vs_min, second.vs_max) == (third.vs_min, third.vs_max) == (100.0, 1_000.0)
     slow_half_space = derive_inversion(
         CURVE, RULES, {"vs_layers": [{"vs_min": 100.0, "vs_max": 300.0}] * 3}
     )
@@ -246,7 +246,7 @@ def test_values_that_cannot_hold_are_an_error_for_the_agent() -> None:
 def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     # A curve from 80 to 1900 m/s: slower than 100 m/s, faster than a half-space of 2000 m/s
     # makes (1.09 x 1900).
-    velocities = np.array([1900.0, 400.0, 80.0])
+    velocities = np.array([1_900.0, 400.0, 80.0])
     curve = DispersionCurve(
         fs=velocities / np.array([30.0, 10.0, 3.0]),
         vs=velocities,
@@ -258,17 +258,17 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     *layers, half_space = derive_inversion(curve, RULES).parameters.vs_layers
 
     # 0.8 x 80 m/s at the lowest, 1.5 x 1900 m/s for the half-space.
-    assert {(layer.vs_min, layer.vs_max) for layer in layers} == {(64.0, 1000.0)}
-    assert (half_space.vs_min, half_space.vs_max) == (64.0, 2850.0)
+    assert {(layer.vs_min, layer.vs_max) for layer in layers} == {(64.0, 1_000.0)}
+    assert (half_space.vs_min, half_space.vs_max) == (64.0, 2_850.0)
     # A curve too fast at its slowest for layers of 1000 m/s: 1.5 times its slowest velocity.
     fast = DispersionCurve(
-        fs=np.array([1200.0, 950.0]) / np.array([30.0, 3.0]),
-        vs=np.array([1200.0, 950.0]),
+        fs=np.array([1_200.0, 950.0]) / np.array([30.0, 3.0]),
+        vs=np.array([1_200.0, 950.0]),
         mode=Mode("M", 0),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
-    assert derive_inversion(fast, RULES).parameters.vs_layers[0].vs_max == 1425.0
+    assert derive_inversion(fast, RULES).parameters.vs_layers[0].vs_max == 1_425.0
 
 
 def test_the_rules_are_configurable() -> None:

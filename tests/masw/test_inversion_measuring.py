@@ -267,7 +267,7 @@ def test_points_without_an_uncertainty_weigh_nothing() -> None:
 
 def test_a_layered_model_is_read_at_depths() -> None:
     # A depth on an interface belongs to the layer below, as in sigpipe's models.
-    assert vs_at((2.0, 1000.0), (200.0, 400.0), (1.0, 2.0, 3.0)) == (200.0, 400.0, 400.0)
+    assert vs_at((2.0, 1_000.0), (200.0, 400.0), (1.0, 2.0, 3.0)) == (200.0, 400.0, 400.0)
 
 
 @pytest.mark.parametrize(

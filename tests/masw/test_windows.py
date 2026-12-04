@@ -23,7 +23,7 @@ def _profile(sources: list[float | None]) -> Profile:
         Record(
             path=Path(f"{i}.dat"),
             n_traces=len(RECEIVERS),
-            sampling_rate_hz=1000.0,
+            sampling_rate_hz=1_000.0,
             duration_s=1.0,
             source=None if x is None else Coordinate(x, 0.0, 0.0),
         )

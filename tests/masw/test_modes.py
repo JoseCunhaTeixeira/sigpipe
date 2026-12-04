@@ -17,7 +17,7 @@ from sigpipe.transformers import Save
 M0, M1 = Mode("M", 0), Mode("M", 1)
 N = 24
 FS = np.arange(2.0, 60.0, 0.5)
-VS = np.linspace(1.0, 1000.0, 1000)
+VS = np.linspace(1.0, 1_000.0, 1_000)
 
 
 def m0(fs: np.ndarray) -> np.ndarray:
