@@ -24,6 +24,7 @@ from .dispersion_curve import (
     VelocityType,
 )
 from .dispersion_image import DispersionImage
+from .model import Array, Model
 from .pipeline import Pipeline
 from .stream import Stream
 from .transformer import Transformer
@@ -33,6 +34,7 @@ __all__ = [
     "UNKNOWN_ACQUISITION",
     "UNKNOWN_COORDINATE",
     "Acquisition",
+    "Array",
     "Arrival",
     "Beam",
     "Coordinate",
@@ -43,6 +45,7 @@ __all__ = [
     "DispersionImage",
     "LinearAcquisition",
     "Mode",
+    "Model",
     "Pipeline",
     "PlanarAcquisition",
     "Stream",
