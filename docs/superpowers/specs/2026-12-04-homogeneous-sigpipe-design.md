@@ -114,10 +114,10 @@ The builder names the modules, following what each layer already holds.
 
 ## Checks
 
-- **Results unchanged:** PAC's and PACo's test profiles, processed before and after, give the same run folders, with every file equal except times and run IDs. The slow suites' results don't change.
+- **Results unchanged:** PAC's `active_p2` and `passive_p2` (never P1 nor the test profiles, the user), processed before and after, give the same run folders, with every file equal except times and run IDs. The slow suites' results don't change.
 - **Old runs load:** PAC's `data/output` and `~/tmp/p2check`.
 - **Suites green:** sigpipe, PACo's fast and slow suites, and PAC.
-- **Speed:** processing a test profile takes within 5 % of today's time.
+- **Speed:** processing `active_p2` and `passive_p2` takes within 5 % of today's time.
 - **Round trip:** every preset, written as a config and read back, gives the same pipeline, and the presets' JSON Schemas are the same before and after.
 - **Homogeneity, by a test:** sigpipe holds no dataclass, no NamedTuple, no model base but `Model`, no `masw` package, and none of the workflow's words.
 
