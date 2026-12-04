@@ -59,6 +59,7 @@ class Exclusions(Model):
 
 class MASWWindow(Model):
     model_config = ConfigDict(extra="ignore")
+
     xmid: float
     selected_files: list[Path]
     receiver_indices: list[int]

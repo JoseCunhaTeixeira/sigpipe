@@ -39,6 +39,10 @@ class Model(BaseModel):
 
     def replace(self, **changes: object) -> Self:
         """A copy with `changes`, checked as a new model is (pydantic's `model_copy` is not);
-        its other fields as they are."""
-        values = {name: getattr(self, name) for name in type(self).model_fields}
+        its other fields as they are. A name that is not a field is refused, as by
+        `dataclasses.replace`, on every model (one that reads older files included)."""
+        fields = type(self).model_fields
+        if unknown := changes.keys() - fields.keys():
+            raise TypeError(f"{type(self).__name__} has no field {', '.join(sorted(unknown))}")
+        values = {name: getattr(self, name) for name in fields}
         return self.model_validate(values | changes, by_name=True)

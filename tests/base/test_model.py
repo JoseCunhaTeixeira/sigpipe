@@ -7,7 +7,7 @@ from typing import Self
 
 import numpy as np
 import pytest
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from sigpipe.base import Array, Model
 
@@ -54,6 +54,17 @@ def test_replace_validates_and_keeps_the_other_fields() -> None:
     assert (two.x, two.size, two._twice) == (2.0, 3, 4.0)  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(ValidationError, match="x must be positive"):
         one.replace(x=-1.0)
+
+
+def test_replace_refuses_a_name_that_is_not_a_field() -> None:
+    # Even on a model that reads older files, which ignores keys it does not know.
+    class Saved(Model):
+        model_config = ConfigDict(extra="ignore")
+
+        x: float
+
+    with pytest.raises(TypeError, match="Saved has no field y"):
+        Saved(x=1.0).replace(y=2.0)
 
 
 def test_check_errors_are_pydantics() -> None:

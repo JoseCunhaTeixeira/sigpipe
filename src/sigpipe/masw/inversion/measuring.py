@@ -129,9 +129,8 @@ class InversionMeasures(Model):
     acceptance: tuple[float, ...]  # per chain, %
     # Each parameter's 5th and 95th percentiles over every chain: where its samples lie.
     quantiles: dict[str, tuple[float, float]] = Field(default_factory=dict)
-    steps: dict[str, float] = Field(
-        default_factory=dict
-    )  # each parameter's step as the sampler ran it
+    # Each parameter's step as the sampler ran it.
+    steps: dict[str, float] = Field(default_factory=dict)
     samples_per_chain: int
     at_bounds: tuple[BoundShare, ...]  # the most piled first
     # Where the kept models' uncertainty of Vs gets too high (useful_depth); None: nowhere.
