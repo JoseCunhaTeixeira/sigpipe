@@ -15,6 +15,7 @@ Today, sigpipe, PAC and PACo hold about 240 pydantic models and 180 dataclasses,
 - One kind of data class, pydantic models, all on one base class in `sigpipe.base`. This covers every sigpipe class: 71 dataclasses, 36 pydantic models and the NamedTuple `Mode`.
 - `masw` dissolved into sigpipe's layers (`base`, `algorithms`, `transformers`, `dataio`), plus one new layer that runs a pipeline over many items into folders. MASW's own parts sit in those layers like any other part: its presets, its pipelines, its quality measures, and its inversion and petro runs.
 - One class per concept inside sigpipe.
+- No workflow in sigpipe: none of its words, and its parts in PACo.
 - PAC and PACo behave exactly as before, with their uses of sigpipe adapted.
 
 ## Non-goals
@@ -33,7 +34,7 @@ Today, sigpipe, PAC and PACo hold about 240 pydantic models and 180 dataclasses,
 
 - sigpipe is not changed while the SPECFEM2D agent runs, since its runs use sigpipe's working tree.
 - Commits stay local. `UV_NO_SYNC=1` / `--no-sync` throughout.
-- sigpipe holds no workflow, and imports no repo built on it.
+- sigpipe holds no workflow, names none of it, and imports no repo built on it.
 - The SPECFEM2D branch's code moves into synthlines as built, and is adapted there to the new base.
 - The unstaged change in `algorithms/inversion/rayleigh/seismic/forward.py` (`1000` written `1_000`) is left alone; only the user decides on it.
 
@@ -76,10 +77,10 @@ Today, sigpipe, PAC and PACo hold about 240 pydantic models and 180 dataclasses,
   - the run's record (`run.json`), each item's history, locks and atomic writes;
   - the image cache, the workers and stopping.
 - **The record's format doesn't change**, so old runs load.
-- **No workflow's names:** the code PAC and PACo share for their run folders stays in sigpipe, but it names none of their roles (the user's choice, 2026-12-04):
-  - the history's actor becomes any string, where today it is `Literal["agent", "gate", "user"]`; PAC and PACo write the same values as today, so the files don't change;
-  - `assistant_at`, the time PACo's QC process last picked M0, takes a neutral name: the time of the last automatic pick;
-  - the lock owners are already strings; the message naming "one of PAC's pages" when no owner is written becomes neutral.
+- **No workflow in sigpipe** (the user, 2026-12-04): sigpipe mentions no assistant, agent, QC process, gate or workflow, nor PAC or PACo, in its code, names, docstrings or messages. Today it does about 110 times in 36 files, mostly in `masw`.
+  - What PAC and PACo share for their run folders and is generic stays in sigpipe, in neutral words: each window's results and earlier attempts; a change log whose actor is any string (today `Literal["agent", "gate", "user"]`); locks whose owner is any string; and which curves a person picked, from the time of the last automatic pick (today `assistant_at`).
+  - What is the workflow's moves to PACo: the QC log (`qc_log.jsonl`, its events and readers), the QC process's checks (`checks_current`), and the roles' names. PAC reads them through PACo, as its chat already imports PACo.
+  - PAC and PACo write the same values as today, so the files don't change.
 - **synthlines:** its line file is read by the same config machinery. Its settings are models, and its errors are explained the same way.
 
 ### Where each part of masw goes
@@ -90,7 +91,7 @@ Today, sigpipe, PAC and PACo hold about 240 pydantic models and 180 dataclasses,
 | `windows` | `base` (the window and its parameters) and `algorithms` (building the windows) |
 | `presets` | `base` (method models, configs, overrides, schemas, explanations); the three preset files; `algorithms` (fitting a preset to a profile) |
 | `pipelines` | `transformers` (the composites) |
-| `runs`, `workspace.py` | the new layer (running, cache, scheduling, stopping, finding runs, the workspace), `dataio` (the record, histories, curves' origin, locks, atomic writes) and `base` (the record's models) |
+| `runs`, `workspace.py` | the new layer (running, cache, scheduling, stopping, finding runs, the workspace), `dataio` (the record, histories, curves' origin, locks, atomic writes), `base` (the record's models) and PACo (the QC log, the QC process's checks) |
 | `quality` | `algorithms` (each measure with its limits) |
 | `modes.py`, `picks.py` | `algorithms` (labelling a line's modes) and `dataio` (picks files) |
 | `inversion`, `petro` | `algorithms` (priors, measures, sections), `transformers` (a window's inversion), `dataio` (section files and figures) and `base` (the grids) |
@@ -118,7 +119,7 @@ The builder names the modules, following what each layer already holds.
 - **Suites green:** sigpipe, PACo's fast and slow suites, and PAC.
 - **Speed:** processing a test profile takes within 5 % of today's time.
 - **Round trip:** every preset, written as a config and read back, gives the same pipeline, and the presets' JSON Schemas are the same before and after.
-- **Homogeneity, by a test:** sigpipe holds no dataclass, no NamedTuple, no model base but `Model`, and no `masw` package.
+- **Homogeneity, by a test:** sigpipe holds no dataclass, no NamedTuple, no model base but `Model`, no `masw` package, and none of the workflow's words.
 
 ## Plans
 
@@ -126,7 +127,7 @@ The builder names the modules, following what each layer already holds.
 2. **masw dissolved:**
    - transformers as models, and configs;
    - the presets as files, and MASW's pipelines as composites;
-   - the runs made general;
+   - the runs made general, and the workflow's parts moved to PACo;
    - the moves, and one class per concept;
    - PAC's and PACo's imports moved.
 
