@@ -3,8 +3,9 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import ConfigDict, model_validator
 
+from sigpipe.base.model import Model
 from sigpipe.masw.presets import Preset
 from sigpipe.masw.profiles import ProfileSummary
 from sigpipe.masw.windows import Exclusions
@@ -21,10 +22,10 @@ class RunError(ValueError):
     """A run cannot start, or is unknown. Messages say what to fix, for whoever asked."""
 
 
-class RecordOutcome(BaseModel):
+class RecordOutcome(Model):
     """One record's preprocessing, done once for every window that uses it."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     name: str  # the record's file name, e.g. 1.dat
     folder: str  # records/<stem>, inside the run folder: the preprocessed stream and its figure
@@ -33,19 +34,19 @@ class RecordOutcome(BaseModel):
     error: str | None = None  # "<type>: <message>"; the traceback is in <folder>/error.log
 
 
-class InputFile(BaseModel):
+class InputFile(Model):
     """A file of the profile the run read: its name in the profile's folder, its size and the
     SHA-256 of its content, to tell whether the run's inputs changed since."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     name: str
     bytes: int
     sha256: str
 
 
-class WindowOutcome(BaseModel):
-    model_config = ConfigDict(frozen=True)
+class WindowOutcome(Model):
+    model_config = ConfigDict(extra="ignore")
 
     xmid: float
     folder: str  # xmid_<x>, inside the run folder, as PAC names it
@@ -61,10 +62,10 @@ class WindowOutcome(BaseModel):
     distance_max: float | None = None
 
 
-class RunManifest(BaseModel):
+class RunManifest(Model):
     """Everything needed to understand or reproduce a run, written as run.json."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     run_id: str
     profile: ProfileSummary

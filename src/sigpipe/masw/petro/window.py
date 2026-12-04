@@ -5,7 +5,6 @@ and Vs), are saved beside it, so that the line's views only read files."""
 
 import json
 import logging
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -23,6 +22,7 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
 )
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode
+from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves
@@ -44,8 +44,7 @@ FUNDAMENTAL = Mode(wave="R", number=0)
 type Quantity = Literal["shear_modulus", "vs"]
 
 
-@dataclass(frozen=True, slots=True)
-class RockPhysicsQuantity:
+class RockPhysicsQuantity(Model):
     """A rock-physics profile a window saves, and how the line's section shows it."""
 
     file: str  # the window's profile: a `position:` line, then `thickness_m,<column>` rows

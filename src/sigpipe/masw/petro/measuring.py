@@ -5,8 +5,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 
+from sigpipe.base.model import Model
 from sigpipe.masw.inversion.measuring import ModelFit, fit_by_band
 from sigpipe.masw.petro.window import (
     fundamental_curve,
@@ -16,11 +17,11 @@ from sigpipe.masw.petro.window import (
 )
 
 
-class PetroMeasures(BaseModel):
+class PetroMeasures(Model):
     """Everything G7 judges, and G8 compares along the line, of one window's petrophysical
     inversion."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     silex_model: str
     fit: ModelFit  # the curve the soil column gives back, against the pick

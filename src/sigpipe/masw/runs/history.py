@@ -20,8 +20,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError
 
+from sigpipe.base.model import Model
 from sigpipe.masw.runs.locking import lock_file, unlock_file
 
 type Stage = Literal["preprocessing", "phase_shift", "picking", "inversion", "petro_inversion"]
@@ -194,7 +195,7 @@ def _aside(folder: Path, stage: Stage) -> Path:
     return folder / REPLACED_FOLDER / f"{datetime.now(UTC):%Y%m%d-%H%M%S-%f}_{stage}"
 
 
-class Change(BaseModel):
+class Change(Model):
     """One change of a unit's results made outside the QC log, in PAC's pages: when, by whom, at
     which stage and how (its method: a curve's "lasso", "box", "auto" or "delete"; a model's
     "inversion"; a soil column's "petro"), a curve's mode, what the method took (`inputs`), what
@@ -202,7 +203,7 @@ class Change(BaseModel):
     the unit's folder; None when it replaced none), and the later stages whose results, made of
     the older ones, were set aside with them (`later`)."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     version: int = 1
     at: datetime

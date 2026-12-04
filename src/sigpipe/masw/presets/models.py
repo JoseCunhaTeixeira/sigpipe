@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, create_model
 
-from sigpipe.masw.presets.generation import StrictModel, stage_type
+from sigpipe.base.model import Model
+from sigpipe.masw.presets.generation import stage_type
 from sigpipe.masw.presets.stages import ACTIVE_STAGES, PASSIVE_ACTIVE_STAGES, PASSIVE_STAGES, Stage
 from sigpipe.masw.profiles import ProcessingMode
 from sigpipe.masw.windows import MASWParameters
@@ -20,7 +21,7 @@ class PresetError(ValueError):
     asked."""
 
 
-class PresetBase(StrictModel):
+class PresetBase(Model):
     """What code can rely on in any preset. Stages are generated: reach them by name."""
 
     mode: ProcessingMode

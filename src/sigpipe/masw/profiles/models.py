@@ -4,9 +4,10 @@
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 
 from sigpipe.base.coordinate import Coordinate
+from sigpipe.base.model import Model
 
 
 class ProfileKind(StrEnum):
@@ -31,9 +32,7 @@ MODES: dict[ProfileKind, tuple[ProcessingMode, ...]] = {
 }
 
 
-class Record(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class Record(Model):
     path: Path
     n_traces: int
     sampling_rate_hz: float
@@ -45,10 +44,8 @@ class Record(BaseModel):
     trigger_s: float | None = None
 
 
-class Profile(BaseModel):
+class Profile(Model):
     """Everything processing needs to know about a profile, validated."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     kind: ProfileKind
@@ -65,10 +62,10 @@ class Profile(BaseModel):
         return self.sampling_rate_hz / 2
 
 
-class ProfileSummary(BaseModel):
+class ProfileSummary(Model):
     """Short description of a profile, with no per-record or per-trace lists."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     name: str
     kind: ProfileKind

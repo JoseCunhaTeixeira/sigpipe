@@ -7,7 +7,6 @@ xmid_<x>)."""
 import logging
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
@@ -18,6 +17,7 @@ from matplotlib.figure import Figure
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
+from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityModel, VelocityModelsSection
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
@@ -92,18 +92,17 @@ def models_section(
     return VelocityModelsSection(velocity_models=ordered)
 
 
-@dataclass(frozen=True, slots=True)
-class VelocityGrid:
+class VelocityGrid(Model):
     """A section on a grid: Vs and its spread by position and elevation, and each column's
     ground and floor (the elevation its models end at): empty above the one and below the
     other."""
 
-    positions: np.ndarray
-    elevations: np.ndarray
-    vs: np.ndarray  # (positions, elevations)
-    vs_std: np.ndarray
-    ground: np.ndarray  # per column
-    floor: np.ndarray  # per column
+    positions: Array
+    elevations: Array
+    vs: Array  # (positions, elevations)
+    vs_std: Array
+    ground: Array  # per column
+    floor: Array  # per column
 
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""
@@ -137,7 +136,9 @@ def velocity_grid(
     xs = np.array([model.position.x for model in models], dtype=np.float32)
     vs = np.array([model.sample_vs(elevations) for model in models], dtype=np.float32)
     vs_std = np.array([model.sample_vs_std(elevations) for model in models], dtype=np.float32)
-    plain = VelocityGrid(xs, elevations, vs, vs_std, tops, bottoms)
+    plain = VelocityGrid(
+        positions=xs, elevations=elevations, vs=vs, vs_std=vs_std, ground=tops, floor=bottoms
+    )
     vs[plain.outside()] = np.nan
     vs_std[plain.outside()] = np.nan
     if not lateral_smoothing:
@@ -147,7 +148,14 @@ def velocity_grid(
     ground = np.interp(positions, xs, tops)
     # The depths the models reach smoothed as their Vs: the section's bottom a smooth line.
     reached = smoothed((tops - bottoms)[:, None], xs, positions, width)[:, 0]
-    grid = VelocityGrid(positions, elevations, vs, vs_std, ground, ground - reached)
+    grid = VelocityGrid(
+        positions=positions,
+        elevations=elevations,
+        vs=vs,
+        vs_std=vs_std,
+        ground=ground,
+        floor=ground - reached,
+    )
     empty = grid.outside()
     smooth_vs = smoothed(vs, xs, positions, width, empty).astype(np.float32)
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
@@ -302,15 +310,14 @@ def _cells_to_false(mask: np.ndarray) -> np.ndarray:
     return cast(np.ndarray, distance_transform_edt(mask))
 
 
-@dataclass(frozen=True, slots=True)
-class AlongLine:
+class AlongLine(Model):
     """A section's columns smoothed along the line (`along_line`): their positions, ground and
     floor, the cells outside them, and the smoothing's window length."""
 
-    positions: np.ndarray
-    ground: np.ndarray
-    floor: np.ndarray
-    empty: np.ndarray  # (positions, elevations)
+    positions: Array
+    ground: Array
+    floor: Array
+    empty: Array  # (positions, elevations)
     window_m: float
 
 
@@ -332,7 +339,7 @@ def along_line(
     floor = ground - smoothed(np.asarray(reach, dtype=float)[:, None], xs, positions, width)[:, 0]
     z = elevations[None, :]
     empty = (z > ground[:, None] + 1e-3) | (z < floor[:, None] - 1e-3)
-    return AlongLine(positions, ground, floor, empty, width)
+    return AlongLine(positions=positions, ground=ground, floor=floor, empty=empty, window_m=width)
 
 
 def informed_levels(
@@ -433,8 +440,7 @@ def section_suffix(model: ModelName, lateral_smoothing: bool) -> str:
     return ("_" + "_".join(parts)) if parts else ""
 
 
-@dataclass(slots=True, frozen=True)
-class SectionWindow:
+class SectionWindow(Model):
     """A window's column in the sections: its middle, its ground's elevation, how deep its model
     reaches and how deep its data inform it (m; None when its measures do not say)."""
 
@@ -449,18 +455,17 @@ class SectionWindow:
     spread: VsSpread | None = None
 
 
-@dataclass(slots=True, frozen=True)
-class VelocitySection:
+class VelocitySection(Model):
     grid: VelocityGrid
     windows: list[SectionWindow]  # by position
     # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
     # smoothed across positions as the grid is.
-    levels: np.ndarray
+    levels: Array
     # On the grid, the share of the kept models with an interface (NaN: not known).
-    interfaces: np.ndarray
+    interfaces: Array
     # On the grid, the kept models' relative uncertainty of Vs, U(z) = (P90 - P10) / (2 P50)
     # (NaN: not known): what the depth informed is read from.
-    uncertainty: np.ndarray
+    uncertainty: Array
 
 
 def section_window(folder: Path, model: VelocityModel) -> SectionWindow:
@@ -749,20 +754,19 @@ def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
     return paths[0]
 
 
-@dataclass(frozen=True, slots=True)
-class ComparisonGrids:
+class ComparisonGrids(Model):
     """The pseudo-section comparison on grids: picked, predicted and their residual, by
     position and frequency, and by position and wavelength (as a pseudo-section's)."""
 
-    positions: np.ndarray
-    fs: np.ndarray
-    observed: np.ndarray
-    predicted: np.ndarray
-    residual: np.ndarray
-    lambdas: np.ndarray
-    observed_by_wavelength: np.ndarray
-    predicted_by_wavelength: np.ndarray
-    residual_by_wavelength: np.ndarray
+    positions: Array
+    fs: Array
+    observed: Array
+    predicted: Array
+    residual: Array
+    lambdas: Array
+    observed_by_wavelength: Array
+    predicted_by_wavelength: Array
+    residual_by_wavelength: Array
 
 
 def grids_of(
@@ -776,15 +780,15 @@ def grids_of(
         observed, predicted, along="wavelength"
     )
     return ComparisonGrids(
-        positions,
-        fs,
-        by_f_observed,
-        by_f_predicted,
-        by_f_residual,
-        lambdas,
-        by_l_observed,
-        by_l_predicted,
-        by_l_residual,
+        positions=positions,
+        fs=fs,
+        observed=by_f_observed,
+        predicted=by_f_predicted,
+        residual=by_f_residual,
+        lambdas=lambdas,
+        observed_by_wavelength=by_l_observed,
+        predicted_by_wavelength=by_l_predicted,
+        residual_by_wavelength=by_l_residual,
     )
 
 

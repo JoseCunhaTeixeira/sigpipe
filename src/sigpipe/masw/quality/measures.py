@@ -11,13 +11,13 @@ signal's usable band (the frequencies where its surface waves stand over its noi
 the arrivals on the record before its muting."""
 
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from scipy.signal import butter, sosfiltfilt
 
+from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.selection_plotting import SelectionScores
 from sigpipe.masw.quality.signal import (
@@ -46,12 +46,10 @@ def figure(value: float) -> str:
     return f"{round(float(value), 2):g}"
 
 
-class Measure(BaseModel):
+class Measure(Model):
     """One measurement against its limit: the value must stay above it (min) or below it (max);
     without one, reported only. `of`: the object it describes (signal, spectrum, ...); `over`:
     what it covers ("52 of 96 traces, within 63.35 m of the shot")."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     value: float | None  # None: could not be measured
@@ -63,10 +61,10 @@ class Measure(BaseModel):
     over: str = ""
 
 
-class SignalLimits(BaseModel):
+class SignalLimits(Model):
     """How a signal is measured, and its limits, measured on PAC's test lines."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     vg_min: float = Field(default=80.0, gt=0, description="m/s, the slowest surface wave kept")
     vg_max: float = Field(default=1_500.0, gt=0, description="m/s, the fastest arrival kept")
@@ -192,19 +190,18 @@ class SignalLimits(BaseModel):
     )
 
 
-@dataclass(frozen=True)
-class SignalReport:
+class SignalReport(Model):
     """A signal's measures, and what its checks act on: its bad traces, its windows, the
     traces measured, its usable band, its first breaks' fit."""
 
     measures: tuple[Measure, ...]
-    dead: np.ndarray  # bool, by trace: dead, clipped, NaN, left out (excluded already)
-    clipped: np.ndarray
-    nan: np.ndarray
-    left_out: np.ndarray
+    dead: Array  # bool, by trace: dead, clipped, NaN, left out (excluded already)
+    clipped: Array
+    nan: Array
+    left_out: Array
     windows: Windows | None = None  # the surface waves' and the noise's; None: no room for noise
     noise_where: str | None = None  # where the noise was measured, "…, before the muting" too
-    usable: np.ndarray | None = None  # the traces its SNR, band and coherence may use
+    usable: Array | None = None  # the traces its SNR, band and coherence may use
     median_snr: float | None = None
     band: tuple[float, float] | None = None  # its usable band, the whole of it
     imaged: tuple[float, float] | None = None  # the part of it the images use, its SNR's
@@ -284,7 +281,9 @@ def measure_signal(
         )
 
     if source == "none":
-        return SignalReport(tuple(measures), dead, clipped, nan, left_out)
+        return SignalReport(
+            measures=tuple(measures), dead=dead, clipped=clipped, nan=nan, left_out=left_out
+        )
     offsets = np.asarray(stream.acquisition.offsets, dtype=float)
     within = _within(offsets, reach_m)
     if source == "virtual":
@@ -293,7 +292,9 @@ def measure_signal(
     ts = np.asarray(stream.ts, dtype=float) - shot_s
     windows = signal_windows(offsets, ts, limits.vg_min, limits.vg_max, limits.pad_s, within)
     if windows is None:
-        return SignalReport(tuple(measures), dead, clipped, nan, left_out)
+        return SignalReport(
+            measures=tuple(measures), dead=dead, clipped=clipped, nan=nan, left_out=left_out
+        )
 
     # In double precision: a correlation's samples are products of traces, and their squares'
     # sums overflow a record's single precision.
@@ -333,7 +334,7 @@ def measure_signal(
         usable_band(
             unmuted.xt[measured],
             stream.sampling_freq,
-            Windows(noise.signal[measured], noise.noise[measured], noise.where),
+            Windows(signal=noise.signal[measured], noise=noise.noise[measured], where=noise.where),
             limits.band_db,
             limits.peak_db,
         )
@@ -408,11 +409,11 @@ def measure_signal(
     )
     if source == "virtual":
         return SignalReport(
-            tuple(measures),
-            dead,
-            clipped,
-            nan,
-            left_out,
+            measures=tuple(measures),
+            dead=dead,
+            clipped=clipped,
+            nan=nan,
+            left_out=left_out,
             windows=windows,
             noise_where=noise_where,
             usable=usable,
@@ -494,11 +495,11 @@ def measure_signal(
         ),
     ]
     return SignalReport(
-        tuple(measures),
-        dead,
-        clipped,
-        nan,
-        left_out,
+        measures=tuple(measures),
+        dead=dead,
+        clipped=clipped,
+        nan=nan,
+        left_out=left_out,
         windows=windows,
         noise_where=noise_where,
         usable=usable,
@@ -614,13 +615,12 @@ def _near_traces(source: Source, limits: SignalLimits) -> int:
     return 1 if source == "virtual" else limits.spectra_near_traces
 
 
-@dataclass(frozen=True)
-class _Unmuted:
+class _Unmuted(Model):
     """The traces a signal's noise, usable band and arrivals are measured on: its own, or, when
     muted, the record's before its muting (its times from its shot)."""
 
-    xt: np.ndarray
-    ts: np.ndarray
+    xt: Array
+    ts: Array
     windows: Windows
     muted: bool  # the record before its muting's
 
@@ -639,14 +639,17 @@ def _unmuted(
     as the signal is; the signal itself (`finite`, `ts`, `windows`) when not muted, or when the
     record before its muting leaves no room for a noise window."""
     if before_muting is None:
-        return _Unmuted(finite, ts, windows, muted=False)
+        return _Unmuted(xt=finite, ts=ts, windows=windows, muted=False)
     stream, shot_s = before_muting
     its_ts = np.asarray(stream.ts, dtype=float) - shot_s
     found = signal_windows(offsets, its_ts, limits.vg_min, limits.vg_max, limits.pad_s, within)
     if found is None or stream.xt.shape != finite.shape:
-        return _Unmuted(finite, ts, windows, muted=False)
+        return _Unmuted(xt=finite, ts=ts, windows=windows, muted=False)
     return _Unmuted(
-        scale(np.nan_to_num(np.asarray(stream.xt, dtype=float))), its_ts, found, muted=True
+        xt=scale(np.nan_to_num(np.asarray(stream.xt, dtype=float))),
+        ts=its_ts,
+        windows=found,
+        muted=True,
     )
 
 

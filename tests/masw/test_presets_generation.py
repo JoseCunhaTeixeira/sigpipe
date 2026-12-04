@@ -2,7 +2,6 @@ import inspect
 import json
 import pickle
 from collections.abc import Iterator
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -45,9 +44,9 @@ BAND = Stage(
     functions={"band": _fake_band},
     parameters={
         "band": {
-            "fmin": Parameter("Hz", default=0.0, ge=0),
-            "fmax": Parameter("Hz", derived=True, gt=0),
-            "taper": Parameter("Hz", default=5.0, gt=0, le=50),
+            "fmin": Parameter(unit="Hz", default=0.0, ge=0),
+            "fmax": Parameter(unit="Hz", derived=True, gt=0),
+            "taper": Parameter(unit="Hz", default=5.0, gt=0, le=50),
         }
     },
     fixed=frozenset({"flip"}),
@@ -121,7 +120,7 @@ def test_a_stage_with_a_choice_of_methods_is_a_union_starting_at_none() -> None:
 
 def test_a_stage_with_a_fixed_method_has_no_method_field() -> None:
     stage = Stage(functions={"fake": _fake}, default="fake", none=False, selectable=False)
-    fixed = replace(stage, parameters={"fake": {"alpha": Parameter(default=2.0)}})
+    fixed = stage.replace(parameters={"fake": {"alpha": Parameter(default=2.0)}})
 
     field_type, default = stage_type("fixed", fixed)
 
@@ -129,12 +128,19 @@ def test_a_stage_with_a_fixed_method_has_no_method_field() -> None:
     assert "method" not in field_type.model_fields
 
 
+def test_a_parameter_keeps_its_numbers_as_given() -> None:
+    # An int stays an int: the presets' schema says "minimum": 0, not 0.0.
+    parameter = Parameter(default=3, ge=0, gt=1, le=2.5)
+    numbers = (parameter.default, parameter.ge, parameter.gt, parameter.le)
+    assert [type(number) for number in numbers] == [int, int, int, float]
+
+
 # ---------------------------------------------------------------- drift from sigpipe
 
 
 def test_a_parameter_sigpipe_renamed_fails_generation() -> None:
-    renamed = replace(
-        WHITENING, parameters={"onebit_apod": {"taper_width": Parameter("Hz", default=5.0)}}
+    renamed = WHITENING.replace(
+        parameters={"onebit_apod": {"taper_width": Parameter(unit="Hz", default=5.0)}}
     )
 
     with pytest.raises(

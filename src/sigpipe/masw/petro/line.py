@@ -8,9 +8,9 @@ import time
 import traceback
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
-from dataclasses import dataclass
 from pathlib import Path
 
+from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.masw.petro.section import (
     save_petro_comparison,
@@ -31,8 +31,7 @@ logger = logging.getLogger(__name__)
 type OnWindow = Callable[[int, int, "PetroOutcome"], None]
 
 
-@dataclass(frozen=True, slots=True)
-class PetroOutcome:
+class PetroOutcome(Model):
     """What the petrophysical inversion of one window folder gave."""
 
     unit: str
@@ -83,12 +82,14 @@ def invert_line_petro(
                         replacing=STAGE_FILES["petro_inversion"],
                         aside="petro_inversion",
                     )
-                    outcome = PetroOutcome(unit, model, duration_s, aside=aside)
+                    outcome = PetroOutcome(
+                        unit=unit, model=model, duration_s=duration_s, aside=aside
+                    )
                 except Exception as error:
                     undo(run_folder / unit, created=False)
                     outcome = PetroOutcome(
-                        unit,
-                        None,
+                        unit=unit,
+                        model=None,
                         error_type=type(error).__name__,
                         message=str(error),
                         traceback="".join(traceback.format_exception(error)),

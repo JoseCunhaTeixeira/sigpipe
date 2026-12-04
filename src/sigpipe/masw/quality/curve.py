@@ -4,10 +4,8 @@ curve, the wavelengths it spans, its largest step, the air wave's share, the dis
 the uncertainty, and the nearest shot against the longest wavelength. Each measure says what it
 describes (`of`: the curve) and what it covers."""
 
-from dataclasses import dataclass, field
-
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from scipy.stats import rankdata
 
 from sigpipe.algorithms.picking.dispersion.curve import (
@@ -17,12 +15,13 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.model import Array, Model
 from sigpipe.masw.quality.image import noise_floor
 from sigpipe.masw.quality.measures import Measure, figure
 from sigpipe.masw.quality.pick import PickMeasures, measure_pick
 
 
-class PickLimits(BaseModel):
+class PickLimits(Model):
     """Limits past which a measure of the pick on its image fails.
 
     Tuned on the demo windows only, so recalibrate them on a reference set of windows judged by
@@ -32,7 +31,7 @@ class PickLimits(BaseModel):
     data (a 5-receiver window cannot be as prominent as a 24-receiver one).
     """
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     min_sharpness: float = Field(
         default=0.8,
@@ -63,10 +62,10 @@ class PickLimits(BaseModel):
     )
 
 
-class CurveLimits(BaseModel):
+class CurveLimits(Model):
     """How a picked curve is measured, and its limits, measured on PAC's test lines."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     metrics: PickLimits = Field(
         default_factory=PickLimits,
@@ -101,15 +100,14 @@ class CurveLimits(BaseModel):
     )
 
 
-@dataclass(frozen=True)
-class CurveReport:
+class CurveReport(Model):
     """A picked curve's measures, and what its checks act on: its points by wavelength."""
 
     measures: tuple[Measure, ...]
     pick: PickMeasures  # the pick on its image
-    fs: np.ndarray = field(default_factory=lambda: np.array([]))  # the curve's, by wavelength
-    vs: np.ndarray = field(default_factory=lambda: np.array([]))
-    wavelengths: np.ndarray = field(default_factory=lambda: np.array([]))
+    fs: Array = Field(default_factory=lambda: np.array([]))  # the curve's, by wavelength
+    vs: Array = Field(default_factory=lambda: np.array([]))
+    wavelengths: Array = Field(default_factory=lambda: np.array([]))
     shortest: float | None = None  # λmin, twice the receiver spacing
     longest: float | None = None  # λmax, three window lengths
     aliased: float = 0.0  # share of the points under λmin
@@ -211,7 +209,7 @@ def measure_curve(
         ),
     ]
     if m0 is None or m0.curve is None:
-        return CurveReport(tuple(measures), pick)
+        return CurveReport(measures=tuple(measures), pick=pick)
 
     curve = m0.curve
     fs, vs = np.asarray(curve.fs, dtype=float), np.asarray(curve.vs, dtype=float)
@@ -345,8 +343,8 @@ def measure_curve(
             )
         )
     return CurveReport(
-        tuple(measures),
-        pick,
+        measures=tuple(measures),
+        pick=pick,
         fs=fs,
         vs=vs,
         wavelengths=lengths,
@@ -378,8 +376,7 @@ def jump_steps(frequencies: np.ndarray, velocities: np.ndarray) -> np.ndarray:
     return np.where(slopes > JUMP_SLOPE, steps, 0.0)
 
 
-@dataclass(frozen=True, slots=True)
-class Slide:
+class Slide(Model):
     """A stretch of a curve where it slides onto a faster mode (slide_of): its velocity's rise,
     as a share, from `start_hz` to `end_hz`."""
 
@@ -415,7 +412,9 @@ def slide_of(frequencies: np.ndarray, velocities: np.ndarray) -> Slide | None:
         if (largest is None or rise > largest.rise) and after.min() > velocities[i] * (
             1 + rise / 2
         ):
-            largest = Slide(rise, float(frequencies[i]), float(frequencies[end]))
+            largest = Slide(
+                rise=rise, start_hz=float(frequencies[i]), end_hz=float(frequencies[end])
+            )
         i = end
     return largest
 

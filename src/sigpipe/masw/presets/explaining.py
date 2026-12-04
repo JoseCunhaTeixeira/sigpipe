@@ -5,11 +5,12 @@ import difflib
 import json
 import typing
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 from pydantic_core import ErrorDetails
+
+from sigpipe.base.model import Model
 
 _BOUNDS = {
     "greater_than": (">", "gt"),
@@ -34,8 +35,7 @@ _NOT_AN_OBJECT = {"model_type", "model_attributes_type", "dict_type"}
 _HIDDEN_KEYS = {"mode", "method"}
 
 
-@dataclass(frozen=True, slots=True)
-class _Stages:
+class _Stages(Model):
     """Overrides for preset `name`: its top-level keys are stages, some of other presets only."""
 
     name: str
@@ -44,7 +44,7 @@ class _Stages:
 
 def explain(error: ValidationError, name: str, presets: Mapping[str, type[BaseModel]]) -> str:
     """`error`, raised while validating overrides for preset `name`, as its sender reads it."""
-    stages = _Stages(name, presets)
+    stages = _Stages(name=name, presets=presets)
     lines = [_explain(details, presets[name], "", stages) for details in error.errors()]
     return f"Invalid overrides for preset '{name}':\n" + "\n".join(f"- {line}" for line in lines)
 

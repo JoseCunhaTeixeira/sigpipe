@@ -1,9 +1,10 @@
 """Where the MASW layer reads profiles and writes runs, and how many windows it processes at
 once: what it needs of an application's settings."""
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+from sigpipe.base.model import Model
 
 
 class Workspace(Protocol):
@@ -25,8 +26,7 @@ class Workspace(Protocol):
         ...
 
 
-@dataclass(frozen=True, slots=True)
-class Folders:
+class Folders(Model):
     """A Workspace from its values."""
 
     input_dir: Path

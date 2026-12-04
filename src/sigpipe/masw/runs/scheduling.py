@@ -15,15 +15,14 @@ import itertools
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import FIRST_COMPLETED, CancelledError, Future, ProcessPoolExecutor, wait
-from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
 
+from sigpipe.base.model import Model
 from sigpipe.masw.runs.stopping import POLL_S, Stopped
 
 
-@dataclass(frozen=True, slots=True)
-class Split[T]:
+class Split[T](Model):
     """Work in two steps: its `parts`, each run on its own in any worker, called without
     arguments, then `finish` on their outputs, in the parts' order, in a worker too (both pickled
     to the workers). `cost`: a part's expected time, relative to other work's: the costliest
@@ -34,14 +33,18 @@ class Split[T]:
     cost: float = 1.0
 
 
-@dataclass(slots=True, eq=False)
 class _Work:
     """A split submitted: its future, its parts' outputs, the parts not in yet."""
 
-    split: Split[Any]
-    future: Future[Any]
-    outputs: list[Any]
-    left: int
+    __slots__ = ("future", "left", "outputs", "split")
+
+    def __init__(
+        self, split: Split[Any], future: Future[Any], outputs: list[Any], left: int
+    ) -> None:
+        self.split = split
+        self.future = future
+        self.outputs = outputs
+        self.left = left
 
 
 class Scheduler:

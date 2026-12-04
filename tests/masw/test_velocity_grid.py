@@ -142,7 +142,7 @@ def _spread(narrow_to: float, bottom: float = 20.0) -> VsSpread:
     depths = (np.arange(int(bottom / 0.05)) + 0.5) * 0.05
     middle = np.full(depths.size, 300.0)
     half = np.where(depths < narrow_to, 30.0, 225.0)
-    return VsSpread(depths, middle - half, middle, middle + half)
+    return VsSpread(depths=depths, low=middle - half, middle=middle, high=middle + half)
 
 
 def test_the_uncertainty_is_drawn_from_each_ground_and_smoothed_as_vs() -> None:

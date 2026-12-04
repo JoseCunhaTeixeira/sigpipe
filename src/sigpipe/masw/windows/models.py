@@ -4,16 +4,16 @@ import math
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from sigpipe.base.acquisition import LinearAcquisition
+from sigpipe.base.model import Model
 
 
-class MASWParameters(BaseModel):
+class MASWParameters(Model):
     """Every field has a default, so that a partial override keeps the other values."""
 
     # Unknown keys are errors: presets take these parameters in overrides.
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     # The descriptions say "receivers": a length in metres is an easy mistake.
     length: int = Field(default=5, ge=3, description="receivers, not metres")
@@ -38,16 +38,16 @@ class MASWParameters(BaseModel):
         return self
 
 
-class Exclusions(BaseModel):
+class Exclusions(Model):
     """What a run leaves out (its caller decides it): records no window uses, and traces
     (receiver indices, by record file name) that the windows holding them leave out: from that
     record's image in an active window (from all of them when at least half its records
     excluded the trace), from every record of a passive window."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     records: tuple[str, ...] = ()
-    traces: dict[str, tuple[int, ...]] = {}
+    traces: dict[str, tuple[int, ...]] = Field(default_factory=dict)
 
     def with_traces(self, record: str, traces: tuple[int, ...]) -> Exclusions:
         merged = tuple(sorted({*self.traces.get(record, ()), *traces}))
@@ -57,7 +57,8 @@ class Exclusions(BaseModel):
         return self.model_copy(update={"records": tuple(sorted({*self.records, record}))})
 
 
-class MASWWindow(BaseModel):
+class MASWWindow(Model):
+    model_config = ConfigDict(extra="ignore")
     xmid: float
     selected_files: list[Path]
     receiver_indices: list[int]

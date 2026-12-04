@@ -14,7 +14,6 @@ over the pick's kept points:
 """
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict
 
 from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
 from sigpipe.algorithms.picking.dispersion.tracking.plane_waves import (
@@ -22,6 +21,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.plane_waves import (
     prominences,
 )
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.model import Model
 
 # A point is on the data when its velocity is within this fraction of its column's brightest one.
 _ON_DATA_TOLERANCE = 0.1
@@ -35,11 +35,9 @@ _SLOPE_POINTS = 7
 _PROMINENT_ENOUGH = 4.0
 
 
-class PickMeasures(BaseModel):
+class PickMeasures(Model):
     """The measures of one image's M0 pick; with no ridge (no pick, or fewer than 2 kept
     points), only how many points it kept."""
-
-    model_config = ConfigDict(frozen=True)
 
     n_points: int
     band_hz: tuple[float, float] | None = None

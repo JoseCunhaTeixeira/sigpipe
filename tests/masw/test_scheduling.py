@@ -71,20 +71,20 @@ def test_the_costliest_parts_start_first_and_a_last_step_once_its_parts_are_in(
     with Scheduler(1) as scheduler:
         cheap = scheduler.submit(
             Split(
-                [partial(_logged, log, f"cheap{i}") for i in range(2)],
-                partial(_joined, log, "cheap done"),
+                parts=[partial(_logged, log, f"cheap{i}") for i in range(2)],
+                finish=partial(_joined, log, "cheap done"),
                 cost=1.0,
             )
         )
         costly = scheduler.submit(
             Split(
-                [partial(_logged, log, f"costly{i}") for i in range(2)],
-                partial(_joined, log, "costly done"),
+                parts=[partial(_logged, log, f"costly{i}") for i in range(2)],
+                finish=partial(_joined, log, "costly done"),
                 cost=5.0,
             )
         )
         # A work of no parts: its last step alone.
-        alone = scheduler.submit(Split((), partial(_joined, log, "alone"), cost=0.0))
+        alone = scheduler.submit(Split(parts=(), finish=partial(_joined, log, "alone"), cost=0.0))
         done = list(scheduler.finished([cheap, costly, alone]))
 
     # The last steps ahead of the parts waiting: the work of no parts at once, the costly work's
@@ -111,17 +111,17 @@ def test_a_part_that_fails_fails_its_work_alone(tmp_path: Path) -> None:
     with Scheduler(1) as scheduler:
         failing = scheduler.submit(
             Split(
-                [
+                parts=[
                     partial(_logged, log, "a0"),
                     partial(_logged, log, "a1", fail=True),
                     partial(_logged, log, "a2"),
                 ],
-                partial(_joined, log, "a done"),
+                finish=partial(_joined, log, "a done"),
                 cost=2.0,
             )
         )
         other = scheduler.submit(
-            Split([partial(_logged, log, "b0")], partial(_joined, log, "b done"))
+            Split(parts=[partial(_logged, log, "b0")], finish=partial(_joined, log, "b done"))
         )
         # A work refused before it was submitted: its error its outcome, at once.
         refused: Future[str] = Future()
@@ -143,8 +143,12 @@ def test_a_stop_kills_the_workers_at_once_and_keeps_the_work_finished(tmp_path: 
     start = time.monotonic()
 
     with pytest.raises(Stopped), Scheduler(2) as scheduler:
-        quick = scheduler.submit(Split([partial(_logged, log, "quick")], partial(_joined, log, "")))
-        slow = scheduler.submit(Split([partial(time.sleep, 600)], partial(_joined, log, "slow")))
+        quick = scheduler.submit(
+            Split(parts=[partial(_logged, log, "quick")], finish=partial(_joined, log, ""))
+        )
+        slow = scheduler.submit(
+            Split(parts=[partial(time.sleep, 600)], finish=partial(_joined, log, "slow"))
+        )
         for future in scheduler.finished([quick, slow], stop):
             kept.append(future)
             stop.set()  # stopped as the quick work finishes

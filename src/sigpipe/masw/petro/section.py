@@ -5,7 +5,6 @@ curves against those the models give back. Functions take a run folder and windo
 fewer."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
@@ -14,6 +13,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
+from sigpipe.base.model import Array, Model
 from sigpipe.base.petro_model import PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, n_value_colors
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
@@ -63,18 +63,17 @@ def petro_models(run_folder: Path, units: Sequence[str]) -> PetroModelsSection |
     return PetroModelsSection(petro_models=tuple(sorted(models, key=lambda one: one.position.x)))
 
 
-@dataclass(frozen=True, slots=True)
-class PetroGrid:
+class PetroGrid(Model):
     """The soils and N values on screen: one column per inverted window, or smoothed along the
     line (`petro_grid`), at most VIEW_NZ elevations."""
 
-    positions: np.ndarray
-    elevations: np.ndarray
+    positions: Array
+    elevations: Array
     # A cell below a window's own column holds "" (sample_soil's fill round-trips numpy's object
     # array as a str), not SoilType.NONE.
     soil_grid: list[list[SoilType | str]]
-    n_grid: np.ndarray
-    water_table_elevations: np.ndarray
+    n_grid: Array
+    water_table_elevations: Array
 
 
 def petro_grid(
@@ -232,14 +231,13 @@ def save_petro_sections_file(run_folder: Path, units: Sequence[str]) -> Path | N
     return path
 
 
-@dataclass(frozen=True, slots=True)
-class RockPhysicsGrid:
+class RockPhysicsGrid(Model):
     """A rock-physics quantity along the line, in the section's units: one column per inverted
     window, at most VIEW_NZ elevations."""
 
-    positions: np.ndarray
-    elevations: np.ndarray
-    values: np.ndarray
+    positions: Array
+    elevations: Array
+    values: Array
 
 
 def rock_physics_grid(

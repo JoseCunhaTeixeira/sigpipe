@@ -2,17 +2,18 @@
 seismic model's (the fit), and its water table (the soil column). Each measure says what it
 describes and what it covers."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from sigpipe.base.model import Model
 from sigpipe.masw.inversion.measuring import ModelFit
 from sigpipe.masw.quality.measures import Measure, figure
 from sigpipe.masw.quality.model import BAND_NAMES
 
 
-class SoilLimits(BaseModel):
+class SoilLimits(Model):
     """How a soil column is measured, and its limits (G5's)."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     max_misfit: float = Field(
         default=2.0,

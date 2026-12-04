@@ -25,7 +25,7 @@ def _images(run_folder: Path) -> dict[str, bytes]:
 def test_a_run_made_again_takes_its_images_from_the_cache(
     workspace: Folders, tmp_path: Path
 ) -> None:
-    cache = Cache(tmp_path / "cache", max_bytes=1 << 30)
+    cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
 
     with using(cache):
         first = run_processing("shots", "active", WINDOWS, workspace)
@@ -64,7 +64,7 @@ def test_the_cache_keeps_to_its_size_the_oldest_used_going_first(tmp_path: Path)
     source = tmp_path / "made"
     source.mkdir()
     (source / IMAGE).write_bytes(b"x" * 100)
-    cache = Cache(tmp_path / "cache", max_bytes=250)
+    cache = Cache(folder=tmp_path / "cache", max_bytes=250)
     for key in ("aa1", "bb2", "cc3"):
         cache.keep(key, source, [IMAGE])
     entries = {key: cache.folder / key[:2] / key for key in ("aa1", "bb2", "cc3")}
@@ -90,7 +90,7 @@ def test_a_trim_skips_what_another_process_removes_meanwhile(
     source = tmp_path / "made"
     source.mkdir()
     (source / IMAGE).write_bytes(b"x" * 100)
-    cache = Cache(tmp_path / "cache", max_bytes=0)
+    cache = Cache(folder=tmp_path / "cache", max_bytes=0)
     for key in ("aa1", "bb2"):
         cache.keep(key, source, [IMAGE])
     gone = cache.folder / "aa" / "aa1" / IMAGE

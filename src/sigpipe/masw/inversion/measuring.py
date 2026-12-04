@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict, Field
 from scipy.stats import norm, rankdata
 from sigpipe_core import DispersionError
 
@@ -20,6 +20,7 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_ph
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.inversion import LayeredSamples
+from sigpipe.base.model import Model
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
 from sigpipe.masw.inversion.window import (
@@ -55,10 +56,10 @@ WATCHED = 5
 EXPLAINED_SHARE = 0.8
 
 
-class BandFit(BaseModel):
+class BandFit(Model):
     """A model's fit to the picked curve over one band of wavelengths."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     wavelength_m: tuple[float, float]
     n_points: int
@@ -66,10 +67,10 @@ class BandFit(BaseModel):
     residual: float | None  # median (modelled - picked) / modelled: PAC's residual, signed
 
 
-class ModelFit(BaseModel):
+class ModelFit(Model):
     """A model's forward-modelled M0 against the picked curve."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     model: str  # one of MODELS
     misfit: float | None  # over every point the model has a mode at; None: at none
@@ -78,10 +79,10 @@ class ModelFit(BaseModel):
     lowest_missing_hz: float | None = None  # the lowest of those points' frequencies
 
 
-class BoundShare(BaseModel):
+class BoundShare(Model):
     """How much of the posterior of one parameter lies at one of its prior's bounds."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     # vs1, ..., thick1, ... (layers from the top) when the layers are given; when the data chose
     # them: top_vs, half_space_vs, deepest_interface, layers
@@ -99,22 +100,22 @@ class BoundShare(BaseModel):
 USEFUL_REFERENCE = "band past interfaces"
 
 
-class ModeCheck(BaseModel):
+class ModeCheck(Model):
     """A picked curve against the modes of the layered median: its misfit to each (rms in its
     picks' uncertainties; None where the mode does not exist over half its points), and the mode
     it fits best: a curve that fits another mode far better than its own may be that mode."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     mode: int
     misfits: dict[int, float | None]
     best: int | None
 
 
-class InversionMeasures(BaseModel):
+class InversionMeasures(Model):
     """Everything G5 judges, and job_status reports, of one window's inversion."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     fits: tuple[ModelFit, ...]  # in the order of MODELS
     # Split R-hat per series: Vs at depths (vs@2.5m, ...), the layers' own values when given
@@ -123,12 +124,14 @@ class InversionMeasures(BaseModel):
     watched: tuple[str, ...] = ()  # the series whose agreement judges the chains: Vs at depths
     # Effective samples per parameter over every chain (rank-normalized, split chains), and the
     # chains' mean lag-1 autocorrelation of the saved samples; None: not measurable.
-    ess: dict[str, float | None] = {}
-    autocorrelation: dict[str, float | None] = {}
+    ess: dict[str, float | None] = Field(default_factory=dict)
+    autocorrelation: dict[str, float | None] = Field(default_factory=dict)
     acceptance: tuple[float, ...]  # per chain, %
     # Each parameter's 5th and 95th percentiles over every chain: where its samples lie.
-    quantiles: dict[str, tuple[float, float]] = {}
-    steps: dict[str, float] = {}  # each parameter's step as the sampler ran it
+    quantiles: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    steps: dict[str, float] = Field(
+        default_factory=dict
+    )  # each parameter's step as the sampler ran it
     samples_per_chain: int
     at_bounds: tuple[BoundShare, ...]  # the most piled first
     # Where the kept models' uncertainty of Vs gets too high (useful_depth); None: nowhere.

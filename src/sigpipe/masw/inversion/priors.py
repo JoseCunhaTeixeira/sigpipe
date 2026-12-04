@@ -21,14 +21,14 @@ where a check fails, the note saying what the check asks; the fewest layers are 
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.base.model import Model
 
 # The default steps against the default ranges: 20 m/s for Vs over 100-1000 m/s, 1 m for
 # thicknesses over 1-10 m. Derived bounds keep the same proportions.
@@ -51,10 +51,8 @@ class InversionError(ValueError):
     """An inversion cannot start. Messages say what to fix, for whoever asked."""
 
 
-class PriorRules(BaseModel):
+class PriorRules(Model):
     """The rules the bounds follow, measured on PAC's test lines."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     vs_min: float = Field(
         default=100.0,
@@ -126,8 +124,7 @@ class PriorRules(BaseModel):
     )
 
 
-@dataclass(frozen=True)
-class Derived:
+class Derived(Model):
     """The parameters an inversion runs with, and what the checks changed in the values given."""
 
     parameters: InversionParameters
@@ -282,7 +279,10 @@ def derive_inversion(
     }
     try:
         return Derived(
-            InversionParameters.model_validate(values), tuple(notes), round(deepest, 2), resolved
+            parameters=InversionParameters.model_validate(values),
+            notes=tuple(notes),
+            reach_m=round(deepest, 2),
+            max_layers=resolved,
         )
     except ValidationError as error:
         problems = "; ".join(str(problem["msg"]) for problem in error.errors())
@@ -356,7 +356,11 @@ def _derive_free(
         "free": free,
     }
     try:
-        return Derived(InversionParameters.model_validate(values), tuple(notes), deepest)
+        return Derived(
+            parameters=InversionParameters.model_validate(values),
+            notes=tuple(notes),
+            reach_m=deepest,
+        )
     except ValidationError as error:
         problems = "; ".join(str(problem["msg"]) for problem in error.errors())
         raise InversionError(f"The inversion's parameters do not hold: {problems}") from error

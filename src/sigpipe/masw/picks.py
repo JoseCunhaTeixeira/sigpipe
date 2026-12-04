@@ -4,7 +4,6 @@ or an automatic picker), a curve replaces the window's curve of the same mode an
 others."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -16,6 +15,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.model import Array, Model
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves
@@ -83,16 +83,15 @@ def remove_pick(folder: Path, image: DispersionImage, mode: Mode) -> DispersionC
     return left
 
 
-@dataclass(slots=True, frozen=True)
-class PseudoSection:
+class PseudoSection(Model):
     """A mode's picked curves along the line, on common grids: velocity by position and
     frequency, and by position and wavelength (NaN where a window's curve does not reach)."""
 
-    positions: np.ndarray
-    fs_grid: np.ndarray
-    velocities_by_frequency: np.ndarray
-    lambdas_grid: np.ndarray
-    velocities_by_wavelength: np.ndarray
+    positions: Array
+    fs_grid: Array
+    velocities_by_frequency: Array
+    lambdas_grid: Array
+    velocities_by_wavelength: Array
 
 
 def pseudo_section(

@@ -6,7 +6,8 @@ defaults, bounds, units, and the parameters a pipeline sets on its own.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+
+from pydantic import Field
 
 from sigpipe.algorithms import (
     DISPERSION_IMAGE_STACKING_METHODS,
@@ -20,28 +21,28 @@ from sigpipe.algorithms import (
     STREAM_STACKING_METHODS,
     WHITENING_METHODS,
 )
+from sigpipe.base.model import Model
 
 
-@dataclass(frozen=True, slots=True)
-class Parameter:
+class Parameter(Model):
     """What a sigpipe signature cannot say about one parameter."""
 
+    # int | float: a number kept as given (as float, an int bound reads 0.0 in the schema).
     unit: str = ""
-    default: float | None = None  # None keeps sigpipe's own default
+    default: int | float | None = None  # None keeps sigpipe's own default
     derived: bool = False  # left to None, then filled from the profile by resolve_preset
     # Left to None, what None means (no bound; each record's own): the value may stay None.
     null: str = ""
-    ge: float | None = None
-    gt: float | None = None
-    le: float | None = None
+    ge: int | float | None = None
+    gt: int | float | None = None
+    le: int | float | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class Stage:
+class Stage(Model):
     """One tunable stage of a preset, run by one sigpipe transformer."""
 
     functions: Mapping[str, Callable[..., object]]  # exposed method -> sigpipe function it runs
-    parameters: Mapping[str, Mapping[str, Parameter]] = field(default_factory=dict)  # per method
+    parameters: Mapping[str, Mapping[str, Parameter]] = Field(default_factory=dict)  # per method
     default: str = "none"  # the method presets start with
     none: bool = True  # "none", sigpipe's pass-through, is a value the stage takes
     optional: bool = True  # False: always on in a new run; "none" is read in older runs only
@@ -66,7 +67,9 @@ def pac_methods(
 # record starts at its shot or before it.
 TRIGGER = Stage(
     functions=pac_methods(SHIFTING_METHODS, "shift"),
-    parameters={"shift": {"t0": Parameter("s", null="each record's own, from its file", ge=0)}},
+    parameters={
+        "shift": {"t0": Parameter(unit="s", null="each record's own, from its file", ge=0)}
+    },
     default="shift",
     none=False,
     selectable=False,
@@ -78,14 +81,14 @@ MUTING = Stage(
         "mute": {
             # Each bound may be left out: no stand-in values. The lower bounds are those older
             # runs' manifests hold (0 m/s stood for none); an upper one at 0 would keep nothing.
-            "tmin": Parameter("s", null="none", ge=0),
-            "tmax": Parameter("s", null="none", gt=0),
-            "vmin": Parameter("m/s", null="none", ge=0),
-            "vmax": Parameter("m/s", null="none", gt=0),
+            "tmin": Parameter(unit="s", null="none", ge=0),
+            "tmax": Parameter(unit="s", null="none", gt=0),
+            "vmin": Parameter(unit="m/s", null="none", ge=0),
+            "vmax": Parameter(unit="m/s", null="none", gt=0),
             # Kept after the slowest arrival: at the source, the shot's pulse. One sample at least,
             # and by default: the window never empty at the shot.
-            "width": Parameter("s", derived=True, ge=0),
-            "taper": Parameter("samples", ge=0),
+            "width": Parameter(unit="s", derived=True, ge=0),
+            "taper": Parameter(unit="samples", ge=0),
         }
     },
 )
@@ -94,8 +97,8 @@ FILTERING = Stage(
     functions=pac_methods(FILTERING_METHODS, "iir"),
     parameters={
         "iir": {
-            "fmin": Parameter("Hz", default=0.0, ge=0),
-            "fmax": Parameter("Hz", derived=True, gt=0),
+            "fmin": Parameter(unit="Hz", default=0.0, ge=0),
+            "fmax": Parameter(unit="Hz", derived=True, gt=0),
             "order": Parameter(gt=0),
         }
     },
@@ -107,8 +110,8 @@ SLICING = Stage(
     functions=pac_methods(SEGMENTATION_METHODS, "slice"),
     parameters={
         "slice": {
-            "segment_duration": Parameter("s", default=1.0, gt=0),
-            "segment_step": Parameter("s", default=1.0, gt=0),
+            "segment_duration": Parameter(unit="s", default=1.0, gt=0),
+            "segment_step": Parameter(unit="s", default=1.0, gt=0),
         }
     },
     default="slice",
@@ -123,8 +126,8 @@ SELECTION = Stage(
     parameters={
         "fk": {
             "threshold": Parameter(default=0.2, ge=0, le=1),
-            "vmin": Parameter("m/s", null="none", ge=0),
-            "vmax": Parameter("m/s", null="none", gt=0),
+            "vmin": Parameter(unit="m/s", null="none", ge=0),
+            "vmax": Parameter(unit="m/s", null="none", gt=0),
         }
     },
     default="fk",
@@ -136,10 +139,10 @@ WHITENING = Stage(
     functions=pac_methods(WHITENING_METHODS, "onebit", "onebit_apod"),
     parameters={
         "onebit_apod": {
-            "fmin": Parameter("Hz", default=0.0, ge=0),
-            "fmax": Parameter("Hz", derived=True, gt=0),
+            "fmin": Parameter(unit="Hz", default=0.0, ge=0),
+            "fmax": Parameter(unit="Hz", derived=True, gt=0),
             # sigpipe's default, 1000 Hz, comes from its ultrasonic use.
-            "taper_width_Hz": Parameter("Hz", default=5.0, gt=0),
+            "taper_width_Hz": Parameter(unit="Hz", default=5.0, gt=0),
         }
     },
     default="onebit",  # see SLICING
@@ -164,10 +167,10 @@ DISPERSION = Stage(
     functions=pac_methods(DISPERSION_METHODS, "phase"),
     parameters={
         "phase": {
-            "fmin": Parameter("Hz", default=0.0, ge=0),
-            "fmax": Parameter("Hz", default=100.0, gt=0),
-            "vmin": Parameter("m/s", default=1.0, gt=0),
-            "vmax": Parameter("m/s", default=1_000.0, gt=0),
+            "fmin": Parameter(unit="Hz", default=0.0, ge=0),
+            "fmax": Parameter(unit="Hz", default=100.0, gt=0),
+            "vmin": Parameter(unit="m/s", default=1.0, gt=0),
+            "vmax": Parameter(unit="m/s", default=1_000.0, gt=0),
             "nv": Parameter(gt=0),
         }
     },

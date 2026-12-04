@@ -19,12 +19,12 @@ import shutil
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from functools import cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import sigpipe
+from sigpipe.base.model import Model
 from sigpipe.masw.pipelines.common import PREPROCESSED
 from sigpipe.masw.presets import ActivePreset, PassivePreset
 from sigpipe.masw.windows import MASWWindow
@@ -35,8 +35,7 @@ LIBRARIES = ("numpy", "scipy", "h5py", "matplotlib", "obspy")
 KEY_VERSION = 1
 
 
-@dataclass(frozen=True)
-class Cache:
+class Cache(Model):
     folder: Path
     max_bytes: int
 

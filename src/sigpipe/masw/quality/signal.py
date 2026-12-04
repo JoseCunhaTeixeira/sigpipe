@@ -6,22 +6,21 @@ trace's spectrum against its neighbours' (a noise record's too)."""
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import correlate, hilbert, welch
 from scipy.stats import theilslopes
 
+from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
 
 
-@dataclass(frozen=True)
-class Windows:
+class Windows(Model):
     """The samples of each trace in the surface-wave window and in the noise window."""
 
-    signal: np.ndarray  # bool, (n_traces, n_samples)
-    noise: np.ndarray  # bool, (n_traces, n_samples)
+    signal: Array  # bool, (n_traces, n_samples)
+    noise: Array  # bool, (n_traces, n_samples)
     where: str  # which noise window was used
 
 
@@ -44,7 +43,7 @@ def signal_windows(
     signal = (ts[None, :] >= starts[:, None]) & (ts[None, :] <= stops[:, None])
     if ts[0] < -pad:
         noise = np.broadcast_to(ts < 0.0, signal.shape)
-        return Windows(signal, np.array(noise), "before the trigger")
+        return Windows(signal=signal, noise=np.array(noise), where="before the trigger")
     every = np.ones(offsets.size, dtype=bool)
     reached = every
     for traces in (every, within):
@@ -57,7 +56,9 @@ def signal_windows(
         return None
     after = float(stops[reached].max())
     noise = np.broadcast_to(ts > after, signal.shape)
-    return Windows(signal, np.array(noise), f"after the slowest arrival, {after:.2f} s on")
+    return Windows(
+        signal=signal, noise=np.array(noise), where=f"after the slowest arrival, {after:.2f} s on"
+    )
 
 
 def dead_clipped_nan(

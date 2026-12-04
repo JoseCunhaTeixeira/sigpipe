@@ -4,10 +4,10 @@ layers are (the model). Each measure says what it describes and what it covers."
 
 import itertools
 import statistics
-from dataclasses import dataclass
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from sigpipe.base.model import Model
 from sigpipe.masw.inversion import InversionParameters
 from sigpipe.masw.inversion.measuring import (
     BoundShare,
@@ -21,11 +21,11 @@ from sigpipe.masw.quality.measures import Measure, figure
 BAND_NAMES = {3: ("short", "middle", "long")}
 
 
-class ModelLimits(BaseModel):
+class ModelLimits(Model):
     """How an inverted model is measured, and its limits, measured on PAC's test lines."""
 
     # The limits older runs saved are read too.
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     max_misfit: float = Field(
         default=2.0,
@@ -90,8 +90,7 @@ class ModelLimits(BaseModel):
     )
 
 
-@dataclass(frozen=True)
-class ModelReport:
+class ModelReport(Model):
     """An inverted model's measures, and what its checks act on."""
 
     measures: tuple[Measure, ...]
@@ -262,7 +261,7 @@ def measure_model(
         )
     )
     return ModelReport(
-        tuple(result),
+        measures=tuple(result),
         rhat=rhat,
         ess=ess,
         acceptance=acceptance,

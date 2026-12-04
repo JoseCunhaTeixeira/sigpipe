@@ -7,20 +7,16 @@ from collections.abc import Callable, Iterable
 from functools import reduce
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
+from pydantic import Field, create_model, model_validator
 
+from sigpipe.base.model import Model
 from sigpipe.masw.presets.stages import Parameter, Stage
 
 # Parameters that carry no value to describe: the data (or self), and **params.
 _SKIPPED_KINDS = {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}
 
 
-class StrictModel(BaseModel):
-    # Unknown keys are errors, not silently dropped: a typo in an override must reach its sender.
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-def stage_type(name: str, stage: Stage) -> tuple[Any, StrictModel]:
+def stage_type(name: str, stage: Stage) -> tuple[Any, Model]:
     """The field type of a preset stage and its default value.
 
     A stage with a choice of methods is a union of one model per method, told apart by `method`;
@@ -35,9 +31,7 @@ def stage_type(name: str, stage: Stage) -> tuple[Any, StrictModel]:
         return model, model()
 
     if stage.none:
-        none = create_model(
-            f"{_title(name)}None", __base__=StrictModel, method=(Literal["none"], "none")
-        )
+        none = create_model(f"{_title(name)}None", __base__=Model, method=(Literal["none"], "none"))
         models = {"none": _register(none), **models}
     union = Annotated[reduce(operator.or_, models.values()), Field(discriminator="method")]
     return union, models[stage.default]()
@@ -45,7 +39,7 @@ def stage_type(name: str, stage: Stage) -> tuple[Any, StrictModel]:
 
 def _method_model(
     stage_name: str, method: str, function: Callable[..., object], stage: Stage
-) -> type[StrictModel]:
+) -> type[Model]:
     signature = inspect.signature(function)
     hints = typing.get_type_hints(function)
     names = [
@@ -68,7 +62,7 @@ def _method_model(
 
     title = _title(stage_name) + (_title(method) if stage.selectable else "Parameters")
     return _register(
-        create_model(title, __base__=StrictModel, __validators__=_order_checks(names), **fields)
+        create_model(title, __base__=Model, __validators__=_order_checks(names), **fields)
     )
 
 
@@ -102,7 +96,7 @@ def _order_checks(names: Iterable[str]) -> dict[str, Any]:
     if not pairs:
         return {}
 
-    def check_order(model: BaseModel) -> BaseModel:
+    def check_order(model: Model) -> Model:
         for low, high in pairs:
             low_value, high_value = getattr(model, low), getattr(model, high)
             if low_value is not None and high_value is not None and high_value <= low_value:
@@ -114,7 +108,7 @@ def _order_checks(names: Iterable[str]) -> dict[str, Any]:
     return {"check_order": model_validator(mode="after")(check_order)}
 
 
-def _register[M: type[BaseModel]](model: M) -> M:
+def _register[M: type[Model]](model: M) -> M:
     """Make a generated model a name of this module, as a written class would be.
 
     pickle finds classes by module and name, and run workers receive their preset pickled.

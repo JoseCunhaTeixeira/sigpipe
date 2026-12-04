@@ -2,10 +2,9 @@
 edges, competing ridges, and the background off the ridge with its stripes."""
 
 import math
-from dataclasses import dataclass
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from scipy.signal import find_peaks
 
 from sigpipe.algorithms.picking.dispersion.curve import (
@@ -13,6 +12,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     shortest_picked_wavelength,
 )
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.model import Array, Model
 from sigpipe.masw.quality.measures import Measure, figure
 
 # How far from a column's peak (relative, in velocity) its background starts: past the ridge's
@@ -115,10 +115,10 @@ def _searched(image: DispersionImage, floor: float) -> np.ndarray:
     return (vs[None, :] >= floor) & (vs[None, :] >= shortest * fs[:, None])
 
 
-class ImageLimits(BaseModel):
+class ImageLimits(Model):
     """How a dispersion image is measured, and its limits, measured on PAC's test lines."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     coherent_level: float = Field(
         default=0.3,
@@ -162,16 +162,15 @@ class ImageLimits(BaseModel):
     )
 
 
-@dataclass(frozen=True)
-class ImageReport:
+class ImageReport(Model):
     """A dispersion image's measures, and what its checks act on."""
 
     measures: tuple[Measure, ...]
-    coherent: np.ndarray  # bool, by column (frequency): its peak over the level
+    coherent: Array  # bool, by column (frequency): its peak over the level
     band: tuple[float, float] | None = None  # the coherent columns' span, Hz
     low: int = 0  # coherent columns peaking at the grid's lowest velocity
     high: int = 0  # ...at its highest (among those the window resolves)
-    competing: np.ndarray | None = None  # bool, by column: a second ridge
+    competing: Array | None = None  # bool, by column: a second ridge
     band_share: float | None = None  # the coherent band over the usable band within the image
     usable: tuple[float, float] | None = None  # the records' usable band within the image
 
@@ -203,7 +202,7 @@ def measure_image(
         )
     ]
     if n_coherent == 0:
-        return ImageReport(tuple(measures), coherent)
+        return ImageReport(measures=tuple(measures), coherent=coherent)
 
     band = (float(fs[coherent].min()), float(fs[coherent].max()))
     low, high = edge_peaks(image, coherent, limits.edge_share, limits.vmin_floor)
@@ -303,8 +302,8 @@ def measure_image(
             )
         )
     return ImageReport(
-        tuple(measures),
-        coherent,
+        measures=tuple(measures),
+        coherent=coherent,
         band=band,
         low=low,
         high=high,

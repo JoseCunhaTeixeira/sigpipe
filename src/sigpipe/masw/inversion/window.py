@@ -5,14 +5,13 @@ for a caller that runs them itself (window_sampling, then finish_window)."""
 import logging
 import warnings
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict, Field
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.data import NOISE_BOUNDS
 from sigpipe.algorithms.inversion.rayleigh.seismic.mcmc import (
@@ -32,6 +31,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.base.dispersion_curve import DispersionCurves, Mode
 from sigpipe.base.inversion import InversionResult, LayeredSamples
+from sigpipe.base.model import Array, Model
 from sigpipe.base.pipeline import Pipeline
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
@@ -80,12 +80,12 @@ CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
 M0 = Mode(wave="M", number=0)  # the fundamental mode, as the pickers label it
 
 
-class WindowParameters(BaseModel):
+class WindowParameters(Model):
     """What a window's chains ran with: the layering and its priors (the free layering's bounds
     as found from the curves), the chains' effort, how often each chain accepted a move, and
     each sampled parameter's typical move (the fixed layering)."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     parameters: SavedInversionParameters  # as run
     # The trial runs (step factor, acceptance %) of runs saved by older versions.
@@ -95,13 +95,12 @@ class WindowParameters(BaseModel):
     # layers, each move's step (vs, interface, noise, shift, stretch: in the logarithm of the
     # values moved), with each move's acceptance and the exchanges between tempered copies (%,
     # the chains' medians; empty in older runs).
-    steps: dict[str, float] = {}
-    moves: dict[str, float] = {}
+    steps: dict[str, float] = Field(default_factory=dict)
+    moves: dict[str, float] = Field(default_factory=dict)
     exchanges: float | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class WindowSampling:
+class WindowSampling(Model):
     """A window's inversion before its chains ran: the curves of window folder `folder` it
     inverts with `parameters`, and their sampling (the MCMC's inversion_sampling), whose parts
     run wherever its caller has them run."""
@@ -473,14 +472,13 @@ def load_samples(path: Path) -> tuple[dict[str, np.ndarray], int]:
     return samples, n_chains
 
 
-@dataclass(frozen=True, slots=True)
-class Spread:
+class Spread(Model):
     """The kept models' curves at one mode's picked frequencies: their SPREAD_PERCENTILES."""
 
-    fs: np.ndarray  # Hz, in the picked order
-    low: np.ndarray  # m/s, the 10th percentile
-    middle: np.ndarray  # the 50th
-    high: np.ndarray  # the 90th
+    fs: Array  # Hz, in the picked order
+    low: Array  # m/s, the 10th percentile
+    middle: Array  # the 50th
+    high: Array  # the 90th
 
 
 def save_spread(result: InversionResult, curves: DispersionCurves, path: Path) -> None:
@@ -511,20 +509,20 @@ def load_spread(folder: Path) -> dict[str, Spread]:
         label, *values = line.split(",")
         f, low, middle, high = (float(value) for value in values)
         rows.setdefault(label, []).append((f, low, middle, high))
-    return {
-        label: Spread(*(np.array(column) for column in zip(*values, strict=True)))
-        for label, values in rows.items()
-    }
+    spreads: dict[str, Spread] = {}
+    for label, values in rows.items():
+        fs, low, middle, high = (np.array(column) for column in zip(*values, strict=True))
+        spreads[label] = Spread(fs=fs, low=low, middle=middle, high=high)
+    return spreads
 
 
-@dataclass(frozen=True, slots=True)
-class VsSpread:
+class VsSpread(Model):
     """The kept models' Vs at depths from the surface down: their SPREAD_PERCENTILES."""
 
-    depths: np.ndarray  # m, each cell's middle, VS_SPREAD_DZ apart
-    low: np.ndarray  # m/s, the 10th percentile
-    middle: np.ndarray  # the 50th
-    high: np.ndarray  # the 90th
+    depths: Array  # m, each cell's middle, VS_SPREAD_DZ apart
+    low: Array  # m/s, the 10th percentile
+    middle: Array  # the 50th
+    high: Array  # the 90th
 
     def uncertainty(self) -> np.ndarray:
         """U(z), the relative uncertainty of Vs at each depth: (P90 - P10) / (2 P50)."""
@@ -536,7 +534,7 @@ def vs_spread(profiles: LayeredSamples, bottom: float, dz: float = VS_SPREAD_DZ)
     middle, as their SPREAD_PERCENTILES."""
     depths = (np.arange(max(int(np.ceil(bottom / dz)), 1)) + 0.5) * dz
     low, middle, high = np.percentile(profiles.at(depths), SPREAD_PERCENTILES, axis=0)
-    return VsSpread(depths, low, middle, high)
+    return VsSpread(depths=depths, low=low, middle=middle, high=high)
 
 
 def save_vs_spread(spread: VsSpread, path: Path) -> None:
@@ -561,7 +559,8 @@ def load_vs_spread(folder: Path) -> VsSpread | None:
         if file.readline().strip() != _SPREAD_HEADER:
             return None
     rows = np.loadtxt(path, delimiter=",", skiprows=1, ndmin=2, encoding="utf-8")
-    return VsSpread(*(rows[:, k].copy() for k in range(4)))
+    depths, low, middle, high = (rows[:, k].copy() for k in range(4))
+    return VsSpread(depths=depths, low=low, middle=middle, high=high)
 
 
 def load_profiles(path: Path) -> LayeredSamples:
