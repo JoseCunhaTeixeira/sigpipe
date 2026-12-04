@@ -22,8 +22,8 @@ N = 24  # receivers: the floor 1/sqrt(24)
 FS = np.arange(2.0, 60.0, 0.5)
 VS = np.linspace(1.0, 1_000.0, 1_000)
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(0.0, 0.0, 0.0),
-    receivers=tuple(Coordinate(2.0 + k * SPACING, 0.0, 0.0) for k in range(N)),
+    source=Coordinate(x=0.0, y=0.0, z=0.0),
+    receivers=tuple(Coordinate(x=2.0 + k * SPACING, y=0.0, z=0.0) for k in range(N)),
 )
 
 type Ridge = tuple[Callable[[np.ndarray], np.ndarray], Callable[[np.ndarray], np.ndarray]]

@@ -9,7 +9,7 @@ from sigpipe.transformers import ActiveShotCorrelation, BidirectionalCorrelate
 
 def _shot(stream: Stream, source_x: float) -> Stream:
     acquisition = LinearAcquisition(
-        source=Coordinate(source_x, 0.0, 0.0),
+        source=Coordinate(x=source_x, y=0.0, z=0.0),
         receivers=stream.acquisition.receivers,
     )
     return Stream(

@@ -1,21 +1,21 @@
-from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from pydantic import Field
 
+from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityModel
 
 from ._repr import array_repr
 
 
-@dataclass(slots=True, frozen=True)
-class LayeredSamples:
+class LayeredSamples(Model):
     """The kept models, chain after chain (as many from each), as layers: a row per model, its
     interfaces' depths then its layers' Vs top down, padded with NaN beyond its layers. The one
     form of both layerings' samples, fixed or chosen by the data."""
 
-    depths: np.ndarray  # (models, most layers - 1) m
-    vs: np.ndarray  # (models, most layers) m/s, the half-space the last value of a row
+    depths: Array  # (models, most layers - 1) m
+    vs: Array  # (models, most layers) m/s, the half-space the last value of a row
     n_chains: int
 
     @property
@@ -44,8 +44,7 @@ class LayeredSamples:
         return values[: per * self.n_chains].reshape(self.n_chains, per, *values.shape[1:])
 
 
-@dataclass(slots=True, frozen=True)
-class InversionResult:
+class InversionResult(Model):
     best: VelocityModel
     smooth_best: VelocityModel
     median: VelocityModel
@@ -53,19 +52,19 @@ class InversionResult:
     ensemble: VelocityModel
     n_layers: int
     """The median model's layers, the half-space included."""
-    samples: dict[str, np.ndarray]
+    samples: dict[str, Array]
     """Each kept model's named values, for diagnostics such as marginal plots: the fixed
     layering's own (vs1, ..., thick1, ...), the layers' count ("layers") and the noise factor
     ("noise")."""
-    misfits: np.ndarray
+    misfits: Array
     """Per-sample RMS misfit (m/s), same ordering/length as the arrays in `samples`."""
-    dpred: dict[int, np.ndarray]
+    dpred: dict[int, Array]
     """Per-mode posterior-predicted-data samples (mode number -> (n_samples, n_freq_obs)), for diagnostics such as the dispersion-fit percentile band."""
     log: str
     """How the chains ran, in words."""
     profiles: LayeredSamples | None = None
     """Every kept model as layers, chain after chain."""
-    steps: dict[str, float] = field(default_factory=dict)
+    steps: dict[str, float] = Field(default_factory=dict)
     """Each sampled parameter's typical move (vs1, ..., thick1, ...), in the fixed layering; each
     move's step after the burn-in (vs, interface, noise, shift, stretch, in the logarithm of the
     values moved) when the data chose the layers."""
@@ -73,12 +72,12 @@ class InversionResult:
     """Each trial run's step factor and acceptance rate (%): runs saved by older versions."""
     acceptance: tuple[float, ...] = ()
     """Each chain's acceptance rate over the run (%), the burn-in included."""
-    moves: dict[str, float] = field(default_factory=dict)
+    moves: dict[str, float] = Field(default_factory=dict)
     """When the data chose the layers: each move's acceptance rate (%), the chains' median."""
     exchanges: float | None = None
     """When the data chose the layers: the exchanges between tempered copies accepted (%), the
     chains' median."""
-    parameters: dict[str, Any] = field(default_factory=dict)
+    parameters: dict[str, Any] = Field(default_factory=dict)
     """The parameters as the chains ran them: the free layering's bounds found from the curves."""
 
     def __repr__(self) -> str:

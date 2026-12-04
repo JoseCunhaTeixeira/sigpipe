@@ -122,7 +122,7 @@ def _load_picked_dispersion_curves(
         lines = [line.strip() for line in block.splitlines() if line.strip()]
 
         type = ""
-        mode = Mode("X", 999)
+        mode = Mode(wave="X", number=999)
         kind = ""
         source = None
         receivers = None
@@ -135,7 +135,8 @@ def _load_picked_dispersion_curves(
                 type = line.removeprefix("type:").strip()
 
             elif line.startswith("mode:"):
-                mode = Mode(*ast.literal_eval(line.removeprefix("mode:").strip()))
+                wave, number = ast.literal_eval(line.removeprefix("mode:").strip())
+                mode = Mode(wave=wave, number=number)
 
             elif line.startswith("acquisition_kind:"):
                 kind = line.removeprefix("acquisition_kind:").strip()
@@ -256,7 +257,7 @@ def _load_modeled_dispersion_curves(
             DispersionCurve(
                 fs=fs * 1e6,
                 vs=vs * 1e3,
-                mode=Mode(wave, int(number)),
+                mode=Mode(wave=wave, number=int(number)),
                 acquisition=UNKNOWN_ACQUISITION,
                 type=VelocityType.UNKNOWN,
             )

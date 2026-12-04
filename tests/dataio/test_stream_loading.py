@@ -34,7 +34,7 @@ def test_each_stream_its_own_receivers(saved: list[Path], stream: Stream) -> Non
 
 def test_given_acquisitions_replace_the_saved_ones(saved: list[Path], stream: Stream) -> None:
     receivers = stream.acquisition.receivers[:2]
-    acquisition = LinearAcquisition(source=Coordinate(-5.0, 0.0, 0.0), receivers=receivers)
+    acquisition = LinearAcquisition(source=Coordinate(x=-5.0, y=0.0, z=0.0), receivers=receivers)
     streams = load_stream(saved, acquisitions=[acquisition] * 2, receivers_to_load=[0, 1])
     assert all(out.acquisition == acquisition for out in streams)
     with pytest.raises(ValueError, match="number of receivers"):

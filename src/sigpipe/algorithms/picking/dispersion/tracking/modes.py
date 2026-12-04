@@ -1,7 +1,7 @@
 """Picking the modes of one dispersion image: M0, then each higher mode above the previous one."""
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 from scipy.ndimage import median_filter
@@ -37,13 +37,12 @@ def pick_tracking(dispersion_image: DispersionImage, **parameters: object) -> Di
     runs it. A mode that already has a curve gets the new one."""
     modes = pick_modes(dispersion_image, PickingParameters.model_validate(parameters))
     picked = [mode.curve for mode in modes if mode.curve is not None]
-    repicked = {curve.mode for curve in picked}
+    repicked = {curve.mode for curve in picked}  # pyright: ignore[reportUnhashable]
     kept = [
         curve for curve in dispersion_image.dispersion_curves or () if curve.mode not in repicked
     ]
     curves = (*kept, *picked)
-    return replace(
-        dispersion_image,
+    return dispersion_image.replace(
         dispersion_curves=DispersionCurvesImage(dispersion_curves=curves) if curves else None,
     )
 
@@ -720,7 +719,9 @@ def _lassoed(
         pinned=pinned,
         kept=kept,
         noise_floor=noise_floor,
-        curve=lasso_curve(image, rows, picked, polygon, Mode("M", 0), parameters.wavelength_step),
+        curve=lasso_curve(
+            image, rows, picked, polygon, Mode(wave="M", number=0), parameters.wavelength_step
+        ),
         low=low,
         high=high,
     )
@@ -746,7 +747,7 @@ def _curve(
     curve = DispersionCurve(
         fs=fs,
         vs=vs,
-        mode=Mode("M", number),
+        mode=Mode(wave="M", number=number),
         acquisition=image.acquisition,
         vs_err=lorentzian_uncertainty(fs, vs, image.acquisition),
         type=image.type,

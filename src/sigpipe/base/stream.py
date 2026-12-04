@@ -1,35 +1,40 @@
-from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
+from pydantic import field_validator, model_validator
 from scipy.fft import next_fast_len
 from scipy.signal import hilbert
 
 from sigpipe.base.acquisition import Acquisition
 from sigpipe.base.arrivals import TraceArrivals
+from sigpipe.base.model import Float32Array, Model
 
 from ._repr import array_repr
 
 
-@dataclass(slots=True, frozen=True)
-class Stream:
-    xt: np.ndarray
-    ts: np.ndarray
+class Stream(Model):
+    xt: Float32Array
+    ts: Float32Array
     sampling_freq: float
     acquisition: Acquisition
     arrivals: tuple[TraceArrivals, ...] | None = None
 
-    def __post_init__(self) -> None:
-        xt = np.asarray(self.xt, dtype=np.float32)
-        ts = np.asarray(self.ts, dtype=np.float32)
+    @field_validator("arrivals", mode="before")
+    @classmethod
+    def _trace_arrivals(cls, arrivals: object) -> object:
+        if arrivals is not None:
+            if not isinstance(arrivals, tuple):
+                raise TypeError(
+                    f"Expected tuple[TraceArrivals, ...], got {type(arrivals).__name__}"
+                )
+            if not all(isinstance(a, TraceArrivals) for a in arrivals):  # pyright: ignore[reportUnknownVariableType]
+                raise TypeError("All arrivals must be TraceArrivals")
+        return arrivals
 
+    @model_validator(mode="after")
+    def _shapes(self) -> Self:
         self.validate_shot_inputs()
-
-        object.__setattr__(self, "xt", xt)
-        object.__setattr__(self, "ts", ts)
-        object.__setattr__(self, "sampling_freq", float(self.sampling_freq))
-
-        xt.setflags(write=False)
-        ts.setflags(write=False)
+        return self
 
     @property
     def nt(self) -> int:
@@ -68,19 +73,10 @@ class Stream:
         if nx != len(self.acquisition.receivers) and not self.acquisition.is_unknown:
             raise ValueError("xt and receivers mismatch")
 
-        if self.arrivals is not None:
-            if not isinstance(self.arrivals, tuple):
-                raise TypeError(
-                    f"Expected tuple[TraceArrivals, ...], got {type(self.arrivals).__name__}"
-                )
-
-            if len(self.arrivals) != self.nx:
-                raise ValueError(
-                    f"Expected {self.nx} arrivals (one per trace), got {len(self.arrivals)}"
-                )
-
-            if not all(isinstance(a, TraceArrivals) for a in self.arrivals):
-                raise TypeError("All arrivals must be TraceArrivals")
+        if self.arrivals is not None and len(self.arrivals) != self.nx:
+            raise ValueError(
+                f"Expected {self.nx} arrivals (one per trace), got {len(self.arrivals)}"
+            )
 
     def __repr__(self) -> str:
         return (

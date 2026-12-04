@@ -9,8 +9,8 @@ from sigpipe.base.stream import Stream
 @pytest.fixture
 def linear_acquisition() -> LinearAcquisition:
     return LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(float(i), 0.0, 0.0) for i in range(1, 5)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=float(i), y=0.0, z=0.0) for i in range(1, 5)),
     )
 
 

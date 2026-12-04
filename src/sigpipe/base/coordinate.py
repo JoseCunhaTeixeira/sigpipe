@@ -1,37 +1,34 @@
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+
+from sigpipe.base.model import Model
 
 type TupleCoordinate = tuple[float, float, float]
 
 
-@dataclass(slots=True, frozen=True)
-class Coordinate:
+class Coordinate(Model):
+    """A point (x, y, z); numbers of any kind read as floats."""
+
     x: float
     y: float
     z: float
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "x", float(self.x))
-        object.__setattr__(self, "y", float(self.y))
-        object.__setattr__(self, "z", float(self.z))
-
     @classmethod
     def from_tuple(cls, t: TupleCoordinate) -> Coordinate:
         x, y, z = t
-        return cls(float(x), float(y), float(z))
+        return cls(x=float(x), y=float(y), z=float(z))
 
     def to_tuple(self) -> TupleCoordinate:
         return self.x, self.y, self.z
 
     def __add__(self, other: Coordinate) -> Coordinate:
-        return Coordinate(self.x + other.x, self.y + other.y, self.z + other.z)
+        return Coordinate(x=self.x + other.x, y=self.y + other.y, z=self.z + other.z)
 
     def __sub__(self, other: Coordinate) -> Coordinate:
-        return Coordinate(self.x - other.x, self.y - other.y, self.z - other.z)
+        return Coordinate(x=self.x - other.x, y=self.y - other.y, z=self.z - other.z)
 
     def __mul__(self, scalar: float) -> Coordinate:
-        return Coordinate(self.x * scalar, self.y * scalar, self.z * scalar)
+        return Coordinate(x=self.x * scalar, y=self.y * scalar, z=self.z * scalar)
 
     def __rmul__(self, scalar: float) -> Coordinate:
         return self.__mul__(scalar)
@@ -41,9 +38,9 @@ class Coordinate:
 
     def cross(self, other: Coordinate) -> Coordinate:
         return Coordinate(
-            self.y * other.z - self.z * other.y,
-            self.z * other.x - self.x * other.z,
-            self.x * other.y - self.y * other.x,
+            x=self.y * other.z - self.z * other.y,
+            y=self.z * other.x - self.x * other.z,
+            z=self.x * other.y - self.y * other.x,
         )
 
     def norm(self) -> float:
@@ -72,4 +69,4 @@ def tuples_to_coordinates(
     return tuple(Coordinate.from_tuple(t) for t in coords)
 
 
-UNKNOWN_COORDINATE = Coordinate(float("nan"), float("nan"), float("nan"))
+UNKNOWN_COORDINATE = Coordinate(x=float("nan"), y=float("nan"), z=float("nan"))

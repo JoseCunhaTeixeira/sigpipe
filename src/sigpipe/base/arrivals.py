@@ -1,17 +1,16 @@
 from collections.abc import Iterator
-from dataclasses import dataclass
+
+from sigpipe.base.model import Model
 
 
-@dataclass(frozen=True)
-class Arrival:
+class Arrival(Model):
     label: str
     time: float
     amplitude: float
     residual_phase: float | None = None
 
 
-@dataclass(frozen=True)
-class TraceArrivals:
+class TraceArrivals(Model):
     arrivals: tuple[Arrival, ...] = ()
 
     def get(self, label: str) -> Arrival | None:
@@ -20,7 +19,7 @@ class TraceArrivals:
                 return arrival
         return None
 
-    def __iter__(self) -> Iterator[Arrival]:
+    def __iter__(self) -> Iterator[Arrival]:  # pyright: ignore[reportIncompatibleMethodOverride]
         return iter(self.arrivals)
 
     def __len__(self) -> int:

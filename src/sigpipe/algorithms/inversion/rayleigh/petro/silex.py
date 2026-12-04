@@ -55,7 +55,7 @@ from sigpipe.base.petro_model import PetroModel, SoilType
 
 from .silex_catalog import SilexCard, bundled_silex_model_dir, load_silex_card, resampled_velocities
 
-_FUNDAMENTAL_RAYLEIGH = Mode("R", 0)
+_FUNDAMENTAL_RAYLEIGH = Mode(wave="R", number=0)
 
 DEFAULT_MODEL_DIR = bundled_silex_model_dir("grand_est_15-50hz_193-415mps")
 """The Silex checkpoint used by `inversion_silex` when `model_dir` isn't given,

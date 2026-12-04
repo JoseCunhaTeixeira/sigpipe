@@ -38,7 +38,7 @@ def load_beam(
 
     acquisition = acquisition_from_kind(
         kind,
-        source=Coordinate(*source),
+        source=Coordinate.from_tuple(source),
         receivers=tuples_to_coordinates(receivers),
     )
 

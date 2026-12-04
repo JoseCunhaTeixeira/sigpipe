@@ -17,7 +17,7 @@ from sigpipe.masw.runs.origin import (
     mark_edited,
 )
 
-M0, M1 = Mode("M", 0), Mode("M", 1)
+M0, M1 = Mode(wave="M", number=0), Mode(wave="M", number=1)
 
 
 def test_a_higher_mode_picked_automatically_is_automatic_until_changed_by_hand(

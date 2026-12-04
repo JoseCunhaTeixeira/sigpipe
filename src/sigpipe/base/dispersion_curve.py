@@ -1,12 +1,14 @@
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
 from enum import StrEnum
-from typing import NamedTuple
+from functools import total_ordering
+from typing import Self
 
 import numpy as np
+from pydantic import field_validator, model_validator
 
 from ._repr import array_repr
 from .acquisition import Acquisition
+from .model import Float32Array, Model
 
 
 class VelocityType(StrEnum):
@@ -15,11 +17,18 @@ class VelocityType(StrEnum):
     GROUP = "group"
 
 
-class Mode(NamedTuple):
-    """Wave type (e.g. "R" for Rayleigh, "L" for Love, "SH") and mode number."""
+@total_ordering
+class Mode(Model):
+    """Wave type (e.g. "R" for Rayleigh, "L" for Love, "SH") and mode number; ordered and hashed
+    as the tuple (wave, number)."""
 
     wave: str
     number: int
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, Mode):
+            return NotImplemented
+        return (self.wave, self.number) < (other.wave, other.number)
 
     @property
     def label(self) -> str:
@@ -28,53 +37,32 @@ class Mode(NamedTuple):
 
     @classmethod
     def from_label(cls, label: str) -> Mode:
-        """The mode a label names: "M0" is Mode("M", 0)."""
+        """The mode a label names: "M0" is Mode(wave="M", number=0)."""
         wave = label.rstrip("0123456789")
         if not wave or wave == label:
             raise ValueError(f"A mode label is a wave then a number, e.g. M0; got {label!r}")
-        return cls(wave, int(label[len(wave) :]))
+        return cls(wave=wave, number=int(label[len(wave) :]))
 
 
-@dataclass(slots=True, frozen=True)
-class DispersionCurve:
-    fs: np.ndarray
-    vs: np.ndarray
+class DispersionCurve(Model):
+    fs: Float32Array
+    vs: Float32Array
     mode: Mode
     acquisition: Acquisition
-    vs_err: np.ndarray | None = None
+    vs_err: Float32Array | None = None
     type: VelocityType = VelocityType.UNKNOWN
 
-    def __post_init__(self) -> None:
+    @model_validator(mode="after")
+    def _checks(self) -> Self:
         if len(self.fs) != len(self.vs):
             raise ValueError(
                 f"fs and vs arrays must have the same length, got {len(self.fs)} and {len(self.vs)}"
             )
-
-        mode = (
-            self.mode if isinstance(self.mode, Mode) else Mode(*self.mode)  # pyright: ignore[reportGeneralTypeIssues]
-        )
-        object.__setattr__(self, "mode", mode)
-
-        if not mode.wave:
+        if not self.mode.wave:
             raise ValueError("Mode wave type must be a non-empty string")
-        if mode.number < 0:
-            raise ValueError(f"Mode number must be non-negative, got {mode.number}")
-
-        object.__setattr__(self, "type", VelocityType(self.type))
-
-        if self.vs_err is not None:
-            vs_err = np.asarray(self.vs_err, dtype=np.float32)
-            object.__setattr__(self, "vs_err", vs_err)
-            self.vs_err.setflags(write=False)
-
-        fs = np.asarray(self.fs, dtype=np.float32)
-        vs = np.asarray(self.vs, dtype=np.float32)
-
-        object.__setattr__(self, "fs", fs)
-        object.__setattr__(self, "vs", vs)
-
-        self.fs.setflags(write=False)
-        self.vs.setflags(write=False)
+        if self.mode.number < 0:
+            raise ValueError(f"Mode number must be non-negative, got {self.mode.number}")
+        return self
 
     def __repr__(self) -> str:
         return (
@@ -84,20 +72,22 @@ class DispersionCurve:
         )
 
 
-@dataclass(slots=True, frozen=True)
-class DispersionCurves:
+class DispersionCurves(Model):
     dispersion_curves: tuple[DispersionCurve, ...]
 
-    def __post_init__(self) -> None:
-        if len(self.dispersion_curves) == 0:
+    @field_validator("dispersion_curves", mode="before")
+    @classmethod
+    def _curves(cls, curves: Sequence[object]) -> Sequence[object]:
+        if len(curves) == 0:
             raise ValueError("At least one dispersion curve is required")
 
-        if not all(isinstance(curve, DispersionCurve) for curve in self.dispersion_curves):
+        if not all(isinstance(curve, DispersionCurve) for curve in curves):
             raise TypeError(
                 "All elements of dispersion_curves must be instances of DispersionCurve"
             )
+        return curves
 
-    def __iter__(self) -> Iterator[DispersionCurve]:
+    def __iter__(self) -> Iterator[DispersionCurve]:  # pyright: ignore[reportIncompatibleMethodOverride]
         return iter(self.dispersion_curves)
 
     def __len__(self) -> int:
@@ -107,56 +97,51 @@ class DispersionCurves:
         return self.dispersion_curves[item]
 
 
-@dataclass(slots=True, frozen=True)
 class DispersionCurvesImage(DispersionCurves):
     """
     Dispersion curves extracted from a dispersion image. The modes should be unique.
     """
 
-    def __post_init__(self) -> None:
-        super().__post_init__()
-
-        modes = [dispersion_curve.mode for dispersion_curve in self.dispersion_curves]
+    @field_validator("dispersion_curves", mode="after")
+    @classmethod
+    def _by_mode(cls, curves: tuple[DispersionCurve, ...]) -> tuple[DispersionCurve, ...]:
+        modes = [dispersion_curve.mode for dispersion_curve in curves]
         if len(modes) != len(set(modes)):
             raise ValueError(f"Duplicate modes found in dispersion curves: {modes}")
 
         # Sort by mode name and number
-        ordered = tuple(
+        return tuple(
             sorted(
-                self.dispersion_curves,
+                curves,
                 key=lambda dc: (dc.mode.wave, dc.mode.number),
             )
         )
 
-        object.__setattr__(self, "dispersion_curves", ordered)
 
-
-@dataclass(slots=True, frozen=True)
 class DispersionCurvesSection(DispersionCurves):
     """
     Dispersion curves as a pseudo section. All modes should be the same, each with an unique x coordinate.
     """
 
-    def __post_init__(self) -> None:
-        super().__post_init__()
-
-        modes = {dc.mode for dc in self.dispersion_curves}
+    @field_validator("dispersion_curves", mode="after")
+    @classmethod
+    def _by_xmid(cls, curves: tuple[DispersionCurve, ...]) -> tuple[DispersionCurve, ...]:
+        modes = {dc.mode for dc in curves}  # pyright: ignore[reportUnhashable]
         if len(modes) != 1:
             raise ValueError(
                 "All dispersion curves in a DispersionCurvesSection must have the same mode"
             )
 
-        xs = [dc.acquisition.xmid for dc in self.dispersion_curves]
+        xs = [dc.acquisition.xmid for dc in curves]
         if len(xs) != len(set(xs)):
             raise ValueError("All dispersion curves must have unique x coordinate")
 
-        ordered = tuple(
+        return tuple(
             sorted(
-                self.dispersion_curves,
+                curves,
                 key=lambda dc: dc.acquisition.xmid,
             )
         )
-        object.__setattr__(self, "dispersion_curves", ordered)
 
     @property
     def xs(self) -> np.ndarray:

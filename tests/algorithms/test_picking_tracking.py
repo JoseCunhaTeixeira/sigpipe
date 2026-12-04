@@ -20,8 +20,8 @@ type Dispersion = Callable[[np.ndarray], np.ndarray]
 # receivers 1 m apart (a 47 m window), 2 s records at 500 Hz, and the default dispersion grid.
 SPACING = 1.0  # m
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(0.0, 0.0, 0.0),
-    receivers=tuple(Coordinate(2.0 + k * SPACING, 0.0, 0.0) for k in range(48)),
+    source=Coordinate(x=0.0, y=0.0, z=0.0),
+    receivers=tuple(Coordinate(x=2.0 + k * SPACING, y=0.0, z=0.0) for k in range(48)),
 )
 WINDOW_LENGTH = 47.0  # m
 SAMPLING_FREQ = 500.0  # Hz
@@ -492,7 +492,7 @@ def test_the_curve_is_the_kept_points_over_wavelength() -> None:
     curve = mode.curve
 
     assert curve is not None
-    assert curve.mode == Mode("M", 0)
+    assert curve.mode == Mode(wave="M", number=0)
     assert curve.vs_err is not None
     assert (curve.vs_err > 0).all()
     # Like PAC's picks: one point per metre of wavelength, sorted by frequency.
@@ -509,8 +509,8 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     fast the tracking's smoothness holds it off the crest, by up to 5 %; the curve, each point at
     its column's peak in the corridor (a lasso along the ridge), keeps to it."""
     acquisition = LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(5.0 + 5.0 * k, 0.0, 0.0) for k in range(6)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=5.0 + 5.0 * k, y=0.0, z=0.0) for k in range(6)),
     )
     offsets = acquisition.offsets.astype(float)
 
@@ -599,8 +599,8 @@ def test_a_maximum_under_the_noise_floor_does_not_pull_the_pick() -> None:
     a window). Within the run the ridge followed held them, its corridor pulled down to them,
     losing them and their neighbours; the pick keeps every column, on M0."""
     acquisition = LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(1.5 * k, 0.0, 0.0) for k in range(9)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=1.5 * k, y=0.0, z=0.0) for k in range(9)),
     )
     fs = np.round(np.arange(10.0, 30.01, 1 / 3), 2)  # 3 s records
     vs = np.arange(10.0, 601.0, 1.0)

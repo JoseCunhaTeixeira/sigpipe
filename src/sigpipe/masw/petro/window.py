@@ -5,7 +5,7 @@ and Vs), are saved beside it, so that the line's views only read files."""
 
 import json
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -39,7 +39,7 @@ MODELED_CURVE_FILE = "PetroInversion_DispersionCurves_0000.csv"
 WINDOW_FIGURE = "PetroInversion_Window_0000.png"
 # Silex takes the fundamental mode as Mode("R", 0): a pick of mode number 0 is relabelled so,
 # whatever its letter (PAC's pickers label it M0).
-FUNDAMENTAL = Mode("R", 0)
+FUNDAMENTAL = Mode(wave="R", number=0)
 
 type Quantity = Literal["shear_modulus", "vs"]
 
@@ -85,7 +85,7 @@ def fundamental_curve(folder: Path) -> DispersionCurve:
     curve = None if curves is None else next((one for one in curves if one.mode.number == 0), None)
     if curve is None:
         raise ValueError(f"No fundamental-mode (mode number 0) pick in {folder.name}")
-    return curve if curve.mode == FUNDAMENTAL else replace(curve, mode=FUNDAMENTAL)
+    return curve if curve.mode == FUNDAMENTAL else curve.replace(mode=FUNDAMENTAL)
 
 
 def invert_window_petro(

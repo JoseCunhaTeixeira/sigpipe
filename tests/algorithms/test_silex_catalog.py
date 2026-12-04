@@ -21,7 +21,7 @@ def _curve(f_start: float, f_end: float, v_high: float, v_low: float) -> Dispers
     return DispersionCurve(
         fs=fs,
         vs=np.linspace(v_high, v_low, 30),
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
     )
 

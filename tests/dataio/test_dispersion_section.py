@@ -15,12 +15,15 @@ def _section(velocity: float) -> DispersionCurvesSection:
     curves = []
     for start in (0.0, 5.0):
         acquisition = LinearAcquisition(
-            source=Coordinate(start, 0.0, 0.0),
-            receivers=tuple(Coordinate(start + i, 0.0, 0.0) for i in range(1, 5)),
+            source=Coordinate(x=start, y=0.0, z=0.0),
+            receivers=tuple(Coordinate(x=start + i, y=0.0, z=0.0) for i in range(1, 5)),
         )
         curves.append(
             DispersionCurve(
-                fs=FS, vs=np.full(3, velocity), mode=Mode("M", 0), acquisition=acquisition
+                fs=FS,
+                vs=np.full(3, velocity),
+                mode=Mode(wave="M", number=0),
+                acquisition=acquisition,
             )
         )
     return DispersionCurvesSection(dispersion_curves=tuple(curves))

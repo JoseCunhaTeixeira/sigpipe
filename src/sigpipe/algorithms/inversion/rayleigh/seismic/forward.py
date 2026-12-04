@@ -105,7 +105,7 @@ def fwd_seismic_phase(
     return DispersionCurve(
         fs=fs,
         vs=vr,
-        mode=Mode("R", mode),
+        mode=Mode(wave="R", number=mode),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -153,7 +153,7 @@ def fwd_seismic_all_modes(
             DispersionCurve(
                 fs=(1 / found[::-1]).astype(np.float32),
                 vs=(velocity[::-1] * 1_000).astype(np.float32),
-                mode=Mode("R", mode),
+                mode=Mode(wave="R", number=mode),
                 type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
             )
@@ -184,7 +184,7 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
             DispersionCurve(
                 fs=(1 / periods[found][::-1]).astype(np.float32),
                 vs=(row[found][::-1] * 1_000).astype(np.float32),
-                mode=Mode("R", mode),
+                mode=Mode(wave="R", number=mode),
                 type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
             )

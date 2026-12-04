@@ -54,7 +54,7 @@ def _picked(acquisition: LinearAcquisition, n: int = FS.size) -> DispersionCurve
     return DispersionCurve(
         fs=fs,
         vs=noisy,
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         acquisition=acquisition,
         vs_err=0.25 * noisy,  # as wide as an array's resolving power makes them
     )

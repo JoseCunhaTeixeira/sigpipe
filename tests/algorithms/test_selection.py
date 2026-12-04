@@ -12,12 +12,12 @@ def test_the_fk_band_takes_each_velocity_given() -> None:
     ts = np.arange(1_000) / sampling
     xs = np.arange(24, dtype=float)
     xt = np.sin(2 * np.pi * 20 * (ts[None, :] - xs[:, None] / 200)).astype(np.float32)
-    receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in xs)
+    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in xs)
     stream = Stream(
         xt=xt,
         ts=ts,
         sampling_freq=sampling,
-        acquisition=LinearAcquisition(source=Coordinate(-1.0, 0.0, 0.0), receivers=receivers),
+        acquisition=LinearAcquisition(source=Coordinate(x=-1.0, y=0.0, z=0.0), receivers=receivers),
     )
 
     # No bound: all of its energy, one-sided, kept; above 500 m/s only, none of it.
@@ -34,12 +34,12 @@ def test_the_ratios_of_several_bands_are_each_one_s() -> None:
         np.sin(2 * np.pi * 20 * (ts[None, :] - xs[:, None] / 200))
         + 0.5 * rng.standard_normal((12, 1_000))
     ).astype(np.float32)
-    receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in xs)
+    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in xs)
     stream = Stream(
         xt=xt,
         ts=ts,
         sampling_freq=sampling,
-        acquisition=LinearAcquisition(source=Coordinate(-1.0, 0.0, 0.0), receivers=receivers),
+        acquisition=LinearAcquisition(source=Coordinate(x=-1.0, y=0.0, z=0.0), receivers=receivers),
     )
     bands = [(None, None), (80.0, 1_500.0), (300.0, None)]
 

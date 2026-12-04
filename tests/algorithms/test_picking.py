@@ -25,8 +25,8 @@ TRUE_VS = 150.0 + 450.0 * np.exp(-(FS - 5.0) / 10.0)
 @pytest.fixture
 def image() -> DispersionImage:
     acquisition = LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(float(i), 0.0, 0.0) for i in range(1, 25)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=float(i), y=0.0, z=0.0) for i in range(1, 25)),
     )
     fv_map = np.exp(-(((VS[None, :] - TRUE_VS[:, None]) / 20.0) ** 2))
     return DispersionImage(
@@ -43,9 +43,9 @@ def test_picking_a_mode_again_replaces_its_curve(image: DispersionImage) -> None
     again = pick_curves(both, fmaxs=[20.0], labels=["R"], modes=[0])
     assert again.dispersion_curves is not None
     curves = {curve.mode: curve for curve in again.dispersion_curves}
-    assert set(curves) == {Mode("R", 0), Mode("R", 1)}
-    assert float(curves[Mode("R", 0)].fs.max()) == 20.0
-    assert float(curves[Mode("R", 1)].fs.max()) == 50.0
+    assert set(curves) == {Mode(wave="R", number=0), Mode(wave="R", number=1)}  # pyright: ignore[reportUnhashable]
+    assert float(curves[Mode(wave="R", number=0)].fs.max()) == 20.0
+    assert float(curves[Mode(wave="R", number=1)].fs.max()) == 50.0
 
 
 @pytest.mark.parametrize("n_points", [2, 3, 4, 5])
@@ -80,8 +80,8 @@ def steep() -> DispersionImage:
     centre = knee(KNEE_FS)[:, None]
     fv_map = 0.05 + 0.9 * np.exp(-0.5 * ((KNEE_VS[None, :] - centre) / (0.15 * centre)) ** 2)
     acquisition = LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(5.0 + 5.0 * k, 0.0, 0.0) for k in range(6)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=5.0 + 5.0 * k, y=0.0, z=0.0) for k in range(6)),
     )
     return DispersionImage(
         fv_map=fv_map.astype(np.float32),
@@ -115,7 +115,7 @@ def test_a_lasso_follows_a_steep_branch_and_its_knee_wherever_it_starts(
     polygon = _band(0.8, 1.25, 4.8, 16.0)
     polygon = polygon[start:] + polygon[:start]
 
-    fs, vs = _m0(pick_lasso(steep, polygon, Mode("M", 0)))
+    fs, vs = _m0(pick_lasso(steep, polygon, Mode(wave="M", number=0)))
 
     # From where the lasso holds the ridge's peak, along its steepest stretch and its knee, to
     # its last whole metre of wavelength (6 m, 13.7 Hz).
@@ -133,7 +133,7 @@ def test_where_a_lasso_cuts_the_ridge_its_columns_give_no_pick(steep: Dispersion
     ]
     lower = [(f, 0.8 * float(knee(f))) for f, _ in upper[::-1]]
 
-    fs, vs = _m0(pick_lasso(steep, upper + lower, Mode("M", 0)))
+    fs, vs = _m0(pick_lasso(steep, upper + lower, Mode(wave="M", number=0)))
 
     assert not ((fs > 5.05) & (fs < 5.95)).any()
     np.testing.assert_allclose(vs, knee(fs), rtol=0.01)
@@ -159,7 +159,7 @@ def test_the_pickers_lasso_is_pacs_and_pins_where_its_edge_cuts_the_ridge(
     polygon = _cut_lasso()
 
     (mode,) = pick_modes(steep, PickingParameters(lasso=tuple(polygon)))
-    fs, vs = _m0(pick_lasso(steep, polygon, Mode("M", 0)))
+    fs, vs = _m0(pick_lasso(steep, polygon, Mode(wave="M", number=0)))
 
     assert mode.curve is not None
     np.testing.assert_array_equal(mode.curve.fs.astype(float), fs)
@@ -230,10 +230,10 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
     curve = DispersionCurve(
         fs=fs.astype(np.float32),
         vs=course(fs).astype(np.float32),
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         acquisition=LinearAcquisition(
-            source=Coordinate(0.0, 0.0, 0.0),
-            receivers=tuple(Coordinate(float(k), 0.0, 0.0) for k in range(1, 25)),
+            source=Coordinate(x=0.0, y=0.0, z=0.0),
+            receivers=tuple(Coordinate(x=float(k), y=0.0, z=0.0) for k in range(1, 25)),
         ),
     )
 
@@ -252,12 +252,14 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
 def test_resolvable_wavelengths_follow_the_ground() -> None:
     # Receivers 2 m apart, then 1 m, the last one 1 m higher: lengths along the ground.
     receivers = (
-        Coordinate(0.0, 0.0, 0.0),
-        Coordinate(2.0, 0.0, 0.0),
-        Coordinate(3.0, 0.0, 0.0),
-        Coordinate(4.0, 0.0, 1.0),
+        Coordinate(x=0.0, y=0.0, z=0.0),
+        Coordinate(x=2.0, y=0.0, z=0.0),
+        Coordinate(x=3.0, y=0.0, z=0.0),
+        Coordinate(x=4.0, y=0.0, z=1.0),
     )
-    acquisition = LinearAcquisition(source=Coordinate(-1.0, 0.0, 0.0), receivers=receivers[::-1])
+    acquisition = LinearAcquisition(
+        source=Coordinate(x=-1.0, y=0.0, z=0.0), receivers=receivers[::-1]
+    )
     assert min_resolvable_wavelength(acquisition) == pytest.approx(2.0)
     assert max_resolvable_wavelength(acquisition) == pytest.approx(3.0 + np.sqrt(2.0))
     # The picker's floor, one spacing; the checks' reach, three window lengths.
@@ -266,8 +268,8 @@ def test_resolvable_wavelengths_follow_the_ground() -> None:
 
 
 def test_mode_labels() -> None:
-    assert Mode("M", 0).label == "M0"
-    assert Mode.from_label("R12") == Mode("R", 12)
+    assert Mode(wave="M", number=0).label == "M0"
+    assert Mode.from_label("R12") == Mode(wave="R", number=12)
     for label in ("M", "12", ""):
         with pytest.raises(ValueError, match="wave then a number"):
             Mode.from_label(label)

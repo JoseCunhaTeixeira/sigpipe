@@ -1,14 +1,15 @@
 import math
-from dataclasses import dataclass
 from itertools import pairwise
+from typing import Self
 
 import numpy as np
+from pydantic import model_validator
 
 from sigpipe.base.coordinate import UNKNOWN_COORDINATE, Coordinate
+from sigpipe.base.model import Model
 
 
-@dataclass(slots=True, frozen=True)
-class Acquisition:
+class Acquisition(Model):
     """Source/receiver positions with no assumption about their geometry.
 
     Offsets and a representative "middle" position depend on whether the
@@ -61,7 +62,6 @@ class Acquisition:
         return self.mid_position.x
 
 
-@dataclass(slots=True, frozen=True)
 class PlanarAcquisition(Acquisition):
     """An Acquisition scattered over a 2D (x, y) plane with no meaningful
     elevation/topography -- e.g. a passive beamforming array.
@@ -71,7 +71,8 @@ class PlanarAcquisition(Acquisition):
     no implied travel path or ordering between them.
     """
 
-    def __post_init__(self) -> None:
+    @model_validator(mode="after")
+    def _flat(self) -> Self:
         # Source must be known too, not just receivers: offsets and
         # mid_position both fold the source into their math, so an unknown
         # (NaN) source would silently poison every result instead of
@@ -87,6 +88,7 @@ class PlanarAcquisition(Acquisition):
                 "PlanarAcquisition requires all z coordinates to be equal "
                 f"(no topography), got {sorted(set(zs))}"
             )
+        return self
 
     @property
     def offsets(self) -> np.ndarray:
@@ -112,7 +114,6 @@ class PlanarAcquisition(Acquisition):
         )
 
 
-@dataclass(slots=True, frozen=True)
 class LinearAcquisition(Acquisition):
     """An Acquisition whose receivers (and source) lie along a single
     profiled line in (x, z) -- the standard MASW/refraction survey layout.
@@ -122,7 +123,8 @@ class LinearAcquisition(Acquisition):
     the physical receiver line) actually takes over real topography.
     """
 
-    def __post_init__(self) -> None:
+    @model_validator(mode="after")
+    def _on_a_line(self) -> Self:
         # Source must be known too, not just receivers: the arc-length walk
         # below includes the source, so an unknown (NaN) source would
         # silently poison every offset/mid_position result instead of
@@ -138,6 +140,7 @@ class LinearAcquisition(Acquisition):
                 "LinearAcquisition requires all y coordinates to be equal "
                 f"(needs x and z as topography), got {sorted(set(ys))}"
             )
+        return self
 
     @property
     def offsets(self) -> np.ndarray:

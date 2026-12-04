@@ -24,7 +24,7 @@ AUTO_FILE = "picks_auto.json"
 # The trigger of a QC process's attempt that judged a curve it did not pick (an application's
 # automatic pick): a check, not a pick.
 JUDGED = "judge"
-M0 = Mode("M", 0)
+M0 = Mode(wave="M", number=0)
 # A record of changes without modes (older ones): its one time stands for every mode.
 EVERY_MODE = "*"
 

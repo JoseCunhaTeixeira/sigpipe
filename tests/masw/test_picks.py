@@ -22,8 +22,8 @@ from sigpipe.masw.picks import (
 from sigpipe.transformers import Pick
 
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(0.0, 0.0, 0.0),
-    receivers=tuple(Coordinate(2.0 + k, 0.0, 0.0) for k in range(24)),
+    source=Coordinate(x=0.0, y=0.0, z=0.0),
+    receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(24)),
 )
 FS = np.arange(5.0, 50.5, 0.5, dtype=np.float32)
 VS = np.arange(50.0, 801.0, 1.0, dtype=np.float32)
@@ -57,28 +57,30 @@ def test_a_pick_replaces_its_modes_curve_and_keeps_the_others(
 ) -> None:
     assert load_curves(tmp_path) is None
 
-    assert not save_pick(tmp_path, image, _curve(Mode("M", 0)))
-    assert not save_pick(tmp_path, image, _curve(Mode("M", 1), scale=1.5))
-    assert save_pick(tmp_path, image, _curve(Mode("M", 0), scale=1.1))
+    assert not save_pick(tmp_path, image, _curve(Mode(wave="M", number=0)))
+    assert not save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
+    assert save_pick(tmp_path, image, _curve(Mode(wave="M", number=0), scale=1.1))
 
     curves = load_curves(tmp_path)
     assert curves is not None
     by_mode = {curve.mode: curve for curve in curves}
-    assert set(by_mode) == {Mode("M", 0), Mode("M", 1)}
-    np.testing.assert_allclose(by_mode[Mode("M", 0)].vs, TRUE_VS[10:40] * 1.1, rtol=1e-5)
+    assert set(by_mode) == {Mode(wave="M", number=0), Mode(wave="M", number=1)}  # pyright: ignore[reportUnhashable]
+    np.testing.assert_allclose(
+        by_mode[Mode(wave="M", number=0)].vs, TRUE_VS[10:40] * 1.1, rtol=1e-5
+    )
     assert (tmp_path / CURVES_FILE).exists() and (tmp_path / FIGURE_FILE).exists()
 
 
 def test_removing_the_last_curve_removes_the_file(image: DispersionImage, tmp_path: Path) -> None:
-    save_pick(tmp_path, image, _curve(Mode("M", 0)))
-    save_pick(tmp_path, image, _curve(Mode("M", 1), scale=1.5))
+    save_pick(tmp_path, image, _curve(Mode(wave="M", number=0)))
+    save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
 
-    left = remove_pick(tmp_path, image, Mode("M", 1))
-    assert left is not None and [curve.mode for curve in left] == [Mode("M", 0)]
-    assert remove_pick(tmp_path, image, Mode("M", 0)) is None
+    left = remove_pick(tmp_path, image, Mode(wave="M", number=1))
+    assert left is not None and [curve.mode for curve in left] == [Mode(wave="M", number=0)]
+    assert remove_pick(tmp_path, image, Mode(wave="M", number=0)) is None
     assert not (tmp_path / CURVES_FILE).exists()
     with pytest.raises(ValueError, match="No curve labelled 'M0'"):
-        remove_pick(tmp_path, image, Mode("M", 0))
+        remove_pick(tmp_path, image, Mode(wave="M", number=0))
 
 
 def test_the_lasso_picks_the_ridge_inside_it(image: DispersionImage) -> None:
@@ -87,15 +89,15 @@ def test_the_lasso_picks_the_ridge_inside_it(image: DispersionImage) -> None:
     lower = [(float(f), float(v) - 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
     polygon = [*lower, *reversed(upper)]
 
-    picked = pick_lasso(image, polygon, Mode("M", 0))
+    picked = pick_lasso(image, polygon, Mode(wave="M", number=0))
 
     assert picked.dispersion_curves is not None
     (curve,) = picked.dispersion_curves
-    assert curve.mode == Mode("M", 0)
+    assert curve.mode == Mode(wave="M", number=0)
     expected = np.interp(curve.fs, FS, TRUE_VS)
     np.testing.assert_allclose(curve.vs, expected, rtol=0.05)
     # Picked again, the mode's curve is replaced.
-    again = pick_lasso(picked, polygon, Mode("M", 0))
+    again = pick_lasso(picked, polygon, Mode(wave="M", number=0))
     assert again.dispersion_curves is not None and len(again.dispersion_curves) == 1
 
 
@@ -112,7 +114,7 @@ def test_the_lassos_curve_stays_inside_it() -> None:
     )
     polygon = [(10.0, 230.0), (10.0, 420.0), (40.0, 400.0), (40.0, 230.0)]
 
-    picked = pick_lasso(image, polygon, Mode("M", 0))
+    picked = pick_lasso(image, polygon, Mode(wave="M", number=0))
 
     assert picked.dispersion_curves is not None
     (curve,) = picked.dispersion_curves
@@ -122,9 +124,9 @@ def test_the_lassos_curve_stays_inside_it() -> None:
 
 def test_a_lasso_too_small_is_refused(image: DispersionImage) -> None:
     with pytest.raises(ValueError, match="at least 3 points"):
-        pick_lasso(image, [(10.0, 200.0), (20.0, 300.0)], Mode("M", 0))
+        pick_lasso(image, [(10.0, 200.0), (20.0, 300.0)], Mode(wave="M", number=0))
     with pytest.raises(ValueError, match="too small"):
-        pick_lasso(image, [(10.0, 200.0), (10.0, 300.0), (10.0, 250.0)], Mode("M", 0))
+        pick_lasso(image, [(10.0, 200.0), (10.0, 300.0), (10.0, 250.0)], Mode(wave="M", number=0))
 
 
 def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
@@ -133,7 +135,7 @@ def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
 
     cases: list[tuple[Literal["maximum", "lasso", "tracking"], dict[str, object]]] = [
         ("maximum", {"fmins": [10.0], "fmaxs": [40.0], "labels": ["M"], "modes": [0]}),
-        ("lasso", {"polygon": [*lower, *reversed(upper)], "mode": Mode("M", 0)}),
+        ("lasso", {"polygon": [*lower, *reversed(upper)], "mode": Mode(wave="M", number=0)}),
         ("tracking", {}),
     ]
     for method, params in cases:

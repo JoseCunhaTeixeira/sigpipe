@@ -14,7 +14,7 @@ from sigpipe.masw.windows import (
     nearest_offset,
 )
 
-RECEIVERS = tuple(Coordinate(float(x), 0.0, 0.0) for x in range(10))
+RECEIVERS = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(10))
 
 
 def _profile(sources: list[float | None]) -> Profile:
@@ -25,7 +25,7 @@ def _profile(sources: list[float | None]) -> Profile:
             n_traces=len(RECEIVERS),
             sampling_rate_hz=1_000.0,
             duration_s=1.0,
-            source=None if x is None else Coordinate(x, 0.0, 0.0),
+            source=None if x is None else Coordinate(x=x, y=0.0, z=0.0),
         )
         for i, x in enumerate(sources)
     )
@@ -101,10 +101,10 @@ def test_invalid_masw_parameters(overrides: dict[str, float]) -> None:
 
 
 def test_each_record_leaves_out_its_own_traces_on_active_windows() -> None:
-    receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in range(6))
+    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(6))
 
     def acquisition(source: float) -> LinearAcquisition:
-        return LinearAcquisition(source=Coordinate(source, 0.0, 0.0), receivers=receivers)
+        return LinearAcquisition(source=Coordinate(x=source, y=0.0, z=0.0), receivers=receivers)
 
     window = MASWWindow(
         xmid=2.5,
@@ -144,13 +144,13 @@ def test_each_record_leaves_out_its_own_traces_on_active_windows() -> None:
 
 @pytest.mark.parametrize("geometry", ["per_record", "shared", "union"])
 def test_a_windows_own_shot_range_outlives_its_exclusions(geometry: str) -> None:
-    receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in range(6))
+    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(6))
     window = MASWWindow(
         xmid=2.5,
         selected_files=[Path("a.dat"), Path("b.dat"), Path("c.dat")],
         receiver_indices=list(range(6)),
         acquisitions=[
-            LinearAcquisition(source=Coordinate(x, 0.0, 0.0), receivers=receivers)
+            LinearAcquisition(source=Coordinate(x=x, y=0.0, z=0.0), receivers=receivers)
             for x in (-4.0, -5.0, 9.0)
         ],
         distance_min=4.0,
@@ -163,14 +163,14 @@ def test_a_windows_own_shot_range_outlives_its_exclusions(geometry: str) -> None
 
 
 def test_the_nearest_offset_is_from_the_nearest_shot_to_the_nearest_receiver() -> None:
-    receivers = tuple(Coordinate(float(x), 0.0, 0.0) for x in range(6))
+    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(6))
     window = MASWWindow(
         xmid=2.5,
         selected_files=[Path("a.dat"), Path("b.dat")],
         receiver_indices=list(range(6)),
         acquisitions=[
-            LinearAcquisition(source=Coordinate(-3.0, 0.0, 0.0), receivers=receivers),
-            LinearAcquisition(source=Coordinate(6.5, 0.0, 0.0), receivers=receivers),
+            LinearAcquisition(source=Coordinate(x=-3.0, y=0.0, z=0.0), receivers=receivers),
+            LinearAcquisition(source=Coordinate(x=6.5, y=0.0, z=0.0), receivers=receivers),
         ],
     )
 

@@ -149,7 +149,8 @@ def save_picks_figures(
     positions = [float(unit.removeprefix("xmid_")) for unit in units]
     picked = [load_curves(run_folder / unit) or () for unit in units]
     found = sorted(
-        {curve.mode for curves in picked for curve in curves}, key=lambda one: one.number
+        {curve.mode for curves in picked for curve in curves},  # pyright: ignore[reportUnhashable]
+        key=lambda one: one.number,
     )
     saved: list[Path] = []
     for mode in modes if modes is not None else found:

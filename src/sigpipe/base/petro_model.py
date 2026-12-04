@@ -1,11 +1,13 @@
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
 from enum import StrEnum
+from typing import Self
 
 import numpy as np
 import numpy.typing as npt
+from pydantic import field_validator, model_validator
 
 from sigpipe.base.coordinate import Coordinate
+from sigpipe.base.model import Model
 
 
 class SoilType(StrEnum):
@@ -16,16 +18,15 @@ class SoilType(StrEnum):
     SAND = "sand"
 
 
-@dataclass(slots=True, frozen=True)
-class PetroModel:
+class PetroModel(Model):
     soils: tuple[SoilType, ...]
     thicknesses: tuple[float, ...]
     Ns: tuple[int, ...]
     water_table_depth: float
     position: Coordinate
 
-    def __post_init__(self) -> None:
-
+    @model_validator(mode="after")
+    def _checks(self) -> Self:
         if not (len(self.soils) == len(self.thicknesses) == len(self.Ns)):
             raise ValueError(
                 "soils, thicknesses, and Ns arrays must have the same length, "
@@ -44,6 +45,7 @@ class PetroModel:
                 "water table depth must be less than total depth, "
                 f"got {self.water_table_depth}, and {total_depth}"
             )
+        return self
 
     @property
     def n_layers(self) -> int:
@@ -93,15 +95,17 @@ class PetroModel:
         return self._sample_values(elevations, self.Ns, np.nan, np.float32)
 
 
-@dataclass(slots=True, frozen=True)
-class PetroModels:
+class PetroModels(Model):
     petro_models: tuple[PetroModel, ...]
 
-    def __post_init__(self) -> None:
-        if len(self.petro_models) == 0:
+    @field_validator("petro_models", mode="before")
+    @classmethod
+    def _petro_models(cls, petro_models: Sequence[object]) -> Sequence[object]:
+        if len(petro_models) == 0:
             raise ValueError("At least one petro model is required")
+        return petro_models
 
-    def __iter__(self) -> Iterator[PetroModel]:
+    def __iter__(self) -> Iterator[PetroModel]:  # pyright: ignore[reportIncompatibleMethodOverride]
         return iter(self.petro_models)
 
     def __len__(self) -> int:
@@ -111,22 +115,20 @@ class PetroModels:
         return self.petro_models[item]
 
 
-@dataclass(slots=True, frozen=True)
 class PetroModelsSection(PetroModels):
-    def __post_init__(self) -> None:
-        super().__post_init__()
-
-        xs = [pm.position.x for pm in self.petro_models]
+    @field_validator("petro_models", mode="after")
+    @classmethod
+    def _by_x(cls, petro_models: tuple[PetroModel, ...]) -> tuple[PetroModel, ...]:
+        xs = [pm.position.x for pm in petro_models]
         if len(xs) != len(set(xs)):
             raise ValueError("All petro profiles must have unique x coordinate")
 
-        ordered = tuple(
+        return tuple(
             sorted(
-                self.petro_models,
+                petro_models,
                 key=lambda pm: pm.position.x,
             )
         )
-        object.__setattr__(self, "petro_models", ordered)
 
     @property
     def xs(self) -> np.ndarray:

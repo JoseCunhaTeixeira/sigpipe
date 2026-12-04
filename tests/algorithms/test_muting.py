@@ -9,12 +9,12 @@ from sigpipe.transformers import Mute
 
 @pytest.fixture
 def shot() -> Stream:
-    receivers = (Coordinate(10.0, 0.0, 0.0), Coordinate(20.0, 0.0, 0.0))
+    receivers = (Coordinate(x=10.0, y=0.0, z=0.0), Coordinate(x=20.0, y=0.0, z=0.0))
     return Stream(
         xt=np.ones((2, 1_001), dtype=np.float32),
         ts=np.arange(1_001, dtype=np.float32) / 1_000,
         sampling_freq=1_000.0,
-        acquisition=LinearAcquisition(source=Coordinate(0.0, 0.0, 0.0), receivers=receivers),
+        acquisition=LinearAcquisition(source=Coordinate(x=0.0, y=0.0, z=0.0), receivers=receivers),
     )
 
 

@@ -1,9 +1,17 @@
-"""Model, the one base of sigpipe's data classes, and Array, the field type of numpy arrays."""
+"""Model, the one base of sigpipe's data classes, and Array, the field type of numpy arrays
+(Float32Array, a read-only float32 one)."""
 
 from typing import Annotated, Self
 
 import numpy as np
-from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    PlainSerializer,
+    ValidationError,
+)
 
 
 def _as_array(value: object) -> object:
@@ -15,10 +23,19 @@ def _as_list(array: np.ndarray) -> object:
     return array.tolist()
 
 
+def _read_only_float32(array: np.ndarray) -> np.ndarray:
+    """`array` as float32 (itself when it is float32), made read-only."""
+    converted = np.asarray(array, dtype=np.float32)
+    converted.setflags(write=False)
+    return converted
+
+
 # A numpy array field: given a list, an array; written to JSON as a list.
 Array = Annotated[
     np.ndarray, BeforeValidator(_as_array), PlainSerializer(_as_list, when_used="json")
 ]
+# An Array made float32 and read-only, as the signals, images and curves hold theirs.
+Float32Array = Annotated[Array, AfterValidator(_read_only_float32)]
 
 
 def _unwrapped(error: ValidationError) -> Exception:

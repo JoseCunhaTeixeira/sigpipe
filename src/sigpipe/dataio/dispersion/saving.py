@@ -57,7 +57,8 @@ def _write_dispersion_curve(
     dispersion_curve: DispersionCurve,
 ) -> None:
     file.write(f"type: {dispersion_curve.type}\n")
-    file.write(f"mode: {tuple(dispersion_curve.mode)}\n")
+    mode = dispersion_curve.mode
+    file.write(f"mode: {(mode.wave, mode.number)}\n")
     file.write(f"acquisition_kind: {acquisition_kind(dispersion_curve.acquisition)}\n")
     file.write(f"source: {json.dumps(dispersion_curve.acquisition.source.to_tuple())}\n")
     file.write(

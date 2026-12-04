@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 from sigpipe.base.stream import Stream
 
 
@@ -11,4 +9,4 @@ def seen_from_first_receiver(stream: Stream) -> Stream:
     """
     receivers = stream.acquisition.receivers
     acquisition = type(stream.acquisition)(source=receivers[0], receivers=receivers)
-    return replace(stream, acquisition=acquisition)
+    return stream.replace(acquisition=acquisition)

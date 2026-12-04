@@ -1,41 +1,29 @@
-from dataclasses import dataclass
+from typing import Self
 
-import numpy as np
+from pydantic import model_validator
 
 from sigpipe.base.dispersion_curve import DispersionCurvesImage, VelocityType
+from sigpipe.base.model import Float32Array, Model
 
 from ._repr import array_repr
 from .acquisition import Acquisition
 
 
-@dataclass(slots=True, frozen=True)
-class DispersionImage:
-    fv_map: np.ndarray
-    fs: np.ndarray
-    vs: np.ndarray
+class DispersionImage(Model):
+    fv_map: Float32Array
+    fs: Float32Array
+    vs: Float32Array
     type: VelocityType
     acquisition: Acquisition
     dispersion_curves: DispersionCurvesImage | None = None
 
-    def __post_init__(self) -> None:
+    @model_validator(mode="after")
+    def _shape(self) -> Self:
         if self.fv_map.shape != (len(self.fs), len(self.vs)):
             raise ValueError(
                 f"fv_map shape {self.fv_map.shape} does not match fs and vs lengths {(len(self.fs), len(self.vs))}"
             )
-
-        object.__setattr__(self, "type", VelocityType(self.type))
-
-        fv_map = np.asarray(self.fv_map, dtype=np.float32)
-        fs = np.asarray(self.fs, dtype=np.float32)
-        vs = np.asarray(self.vs, dtype=np.float32)
-
-        object.__setattr__(self, "fv_map", fv_map)
-        object.__setattr__(self, "fs", fs)
-        object.__setattr__(self, "vs", vs)
-
-        self.fv_map.setflags(write=False)
-        self.fs.setflags(write=False)
-        self.vs.setflags(write=False)
+        return self
 
     @property
     def has_curves(self) -> bool:

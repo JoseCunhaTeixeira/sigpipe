@@ -1,14 +1,15 @@
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from typing import Self
 
 import numpy as np
+from pydantic import field_validator, model_validator
 from scipy.interpolate import PchipInterpolator
 
 from sigpipe.base.coordinate import Coordinate
+from sigpipe.base.model import Model
 
 
-@dataclass(slots=True, frozen=True)
-class VelocityModel:
+class VelocityModel(Model):
     vs_s: tuple[float, ...]
     vs_p: tuple[float, ...]
     rhos: tuple[float, ...]
@@ -16,7 +17,8 @@ class VelocityModel:
     thicknesses: tuple[float, ...]
     position: Coordinate
 
-    def __post_init__(self) -> None:
+    @model_validator(mode="after")
+    def _checks(self) -> Self:
         if not (len(self.thicknesses) == len(self.vs_s) == len(self.vs_s_std)):
             raise ValueError(
                 "thicknesses, vs_s, and vs_s_std arrays must have the same length, "
@@ -25,6 +27,7 @@ class VelocityModel:
 
         if any(t <= 0 for t in self.thicknesses):
             raise ValueError(f"All thicknesses must be > 0, got {self.thicknesses}")
+        return self
 
     @property
     def n_layers(self) -> int:
@@ -137,18 +140,20 @@ class VelocityModel:
         )
 
 
-@dataclass(slots=True, frozen=True)
-class VelocityModels:
+class VelocityModels(Model):
     velocity_models: tuple[VelocityModel, ...]
 
-    def __post_init__(self) -> None:
-        if len(self.velocity_models) == 0:
+    @field_validator("velocity_models", mode="before")
+    @classmethod
+    def _velocity_models(cls, velocity_models: Sequence[object]) -> Sequence[object]:
+        if len(velocity_models) == 0:
             raise ValueError("At least one velocity model is required")
 
-        if not all(isinstance(vm, VelocityModel) for vm in self.velocity_models):
+        if not all(isinstance(vm, VelocityModel) for vm in velocity_models):
             raise TypeError("All elements of velocity_models must be instances of VelocityModel")
+        return velocity_models
 
-    def __iter__(self) -> Iterator[VelocityModel]:
+    def __iter__(self) -> Iterator[VelocityModel]:  # pyright: ignore[reportIncompatibleMethodOverride]
         return iter(self.velocity_models)
 
     def __len__(self) -> int:
@@ -158,22 +163,20 @@ class VelocityModels:
         return self.velocity_models[item]
 
 
-@dataclass(slots=True, frozen=True)
 class VelocityModelsSection(VelocityModels):
-    def __post_init__(self) -> None:
-        super().__post_init__()
-
-        xs = [vm.position.x for vm in self.velocity_models]
+    @field_validator("velocity_models", mode="after")
+    @classmethod
+    def _by_x(cls, velocity_models: tuple[VelocityModel, ...]) -> tuple[VelocityModel, ...]:
+        xs = [vm.position.x for vm in velocity_models]
         if len(xs) != len(set(xs)):
             raise ValueError("All velocity models must have unique x coordinate")
 
-        ordered = tuple(
+        return tuple(
             sorted(
-                self.velocity_models,
+                velocity_models,
                 key=lambda vm: vm.position.x,
             )
         )
-        object.__setattr__(self, "velocity_models", ordered)
 
     @property
     def xs(self) -> np.ndarray:

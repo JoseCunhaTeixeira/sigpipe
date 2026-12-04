@@ -56,7 +56,7 @@ def _curve(vs: np.ndarray, fs: np.ndarray, errors: np.ndarray | None = None) -> 
     return DispersionCurve(
         fs=fs,
         vs=vs,
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
         vs_err=errors,
@@ -344,21 +344,21 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     thicknesses, vs = [5.0, 10.0, 0.0], [180.0, 350.0, 600.0]
     fs = np.linspace(15.0, 60.0, 25)
     line = LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(float(k), 0.0, 0.0) for k in range(24)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=float(k), y=0.0, z=0.0) for k in range(24)),
     )
     m0 = fwd_seismic_phase(thicknesses, vs, 0, fs, 1.77)
     m1 = fwd_seismic_phase(thicknesses, vs, 1, fs, 1.77)
     known = np.isfinite(m1.vs)
     # M1's points labelled M0, beside a true M0.
     curves = [
-        DispersionCurve(fs=fs, vs=m0.vs, mode=Mode("M", 0), acquisition=line, vs_err=0.03 * m0.vs),
+        DispersionCurve(fs=fs, vs=m0.vs, mode=Mode(wave="M", number=0), acquisition=line, vs_err=0.03 * m0.vs),
         DispersionCurve(
-            fs=fs[known], vs=m1.vs[known], mode=Mode("M", 1), acquisition=line,
+            fs=fs[known], vs=m1.vs[known], mode=Mode(wave="M", number=1), acquisition=line,
             vs_err=0.03 * m1.vs[known],
         ),
         DispersionCurve(
-            fs=fs[known], vs=m1.vs[known], mode=Mode("M", 2), acquisition=line,
+            fs=fs[known], vs=m1.vs[known], mode=Mode(wave="M", number=2), acquisition=line,
             vs_err=0.03 * m1.vs[known],
         ),
     ]  # fmt: skip

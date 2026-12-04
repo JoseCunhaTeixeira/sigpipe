@@ -129,7 +129,7 @@ def fwd_petro_phase(
     return DispersionCurve(
         fs=fs,
         vs=vr,
-        mode=Mode("R", mode),
+        mode=Mode(wave="R", number=mode),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -180,7 +180,7 @@ def fwd_petro_all_modes(
             DispersionCurve(
                 fs=(1 / found[::-1]).astype(np.float32),
                 vs=(velocity[::-1] * 1_000).astype(np.float32),
-                mode=Mode("R", mode),
+                mode=Mode(wave="R", number=mode),
                 type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
             )

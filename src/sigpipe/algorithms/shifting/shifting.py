@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import numpy as np
 
 from sigpipe.base.arrivals import TraceArrivals
@@ -33,7 +31,7 @@ def shift(
         arrivals = tuple(
             TraceArrivals(
                 arrivals=tuple(
-                    replace(arrival, time=arrival.time - samples / stream.sampling_freq)
+                    arrival.replace(time=arrival.time - samples / stream.sampling_freq)
                     for arrival in trace
                 )
             )

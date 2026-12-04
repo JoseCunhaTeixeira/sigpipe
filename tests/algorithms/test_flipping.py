@@ -38,7 +38,7 @@ def test_flip_reverses_arrivals(linear_acquisition: LinearAcquisition) -> None:
     xt = np.zeros((len(linear_acquisition.receivers), nt))
     ts = np.arange(nt, dtype=np.float32)
     arrivals = tuple(
-        TraceArrivals((Arrival(label="P", time=float(i), amplitude=1.0),))
+        TraceArrivals(arrivals=(Arrival(label="P", time=float(i), amplitude=1.0),))
         for i in range(len(linear_acquisition.receivers))
     )
     s = Stream(

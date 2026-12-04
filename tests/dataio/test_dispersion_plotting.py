@@ -25,8 +25,8 @@ def test_an_image_drawn_on_given_axes_as_on_its_own_figure() -> None:
         vs=VS,
         type=VelocityType.PHASE,
         acquisition=LinearAcquisition(
-            source=Coordinate(0.0, 0.0, 0.0),
-            receivers=tuple(Coordinate(2.0 + k, 0.0, 0.0) for k in range(5)),
+            source=Coordinate(x=0.0, y=0.0, z=0.0),
+            receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),
         ),
     )
     figure, (panel, other) = plt.subplots(1, 2)

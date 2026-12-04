@@ -5,7 +5,7 @@ curves against those the models give back. Functions take a run folder and windo
 fewer."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
@@ -353,7 +353,7 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
             continue
         observed.append(picked)
         # The forward model knows no position: the pick's, so that both sort alike.
-        predicted.append(replace(modeled, acquisition=picked.acquisition))
+        predicted.append(modeled.replace(acquisition=picked.acquisition))
     if len(observed) < 2:
         return None
     return grids_of(

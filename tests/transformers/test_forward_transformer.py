@@ -14,7 +14,7 @@ MODEL = VelocityModel(
     rhos=(1_700.0, 1_800.0, 2_000.0),
     vs_s_std=(0.0, 0.0, 0.0),
     thicknesses=(2.0, 4.0, 1_000.0),
-    position=Coordinate(0.0, 0.0, 0.0),
+    position=Coordinate(x=0.0, y=0.0, z=0.0),
 )
 
 

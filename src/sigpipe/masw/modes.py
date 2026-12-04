@@ -125,7 +125,7 @@ def mode_curves(
         curve = DispersionCurve(
             fs=fs,
             vs=vs,
-            mode=Mode(WAVE, number),
+            mode=Mode(wave=WAVE, number=number),
             acquisition=image.acquisition,
             vs_err=lorentzian_uncertainty(fs, vs, image.acquisition),
             type=image.type,

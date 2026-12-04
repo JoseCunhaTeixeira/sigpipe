@@ -1,43 +1,37 @@
-from dataclasses import dataclass
+from typing import Self
 
-import numpy as np
+from pydantic import field_validator, model_validator
 
 from sigpipe.base.acquisition import PlanarAcquisition
+from sigpipe.base.model import Float32Array, Model
 
 from ._repr import array_repr
 
 
-@dataclass(slots=True, frozen=True)
-class Beam:
-    xy_map: np.ndarray
-    xs: np.ndarray
-    ys: np.ndarray
+class Beam(Model):
+    xy_map: Float32Array
+    xs: Float32Array
+    ys: Float32Array
     acquisition: PlanarAcquisition
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.acquisition, PlanarAcquisition):
+    @field_validator("acquisition", mode="before")
+    @classmethod
+    def _planar(cls, acquisition: object) -> object:
+        if not isinstance(acquisition, PlanarAcquisition):
             raise TypeError(
                 "Beam requires a PlanarAcquisition (beamforming is over a scattered "
-                f"(x, y) array, not a profiled line), got {type(self.acquisition).__name__}"
+                f"(x, y) array, not a profiled line), got {type(acquisition).__name__}"
             )
+        return acquisition
 
+    @model_validator(mode="after")
+    def _shapes(self) -> Self:
         if self.xy_map.shape != (len(self.xs), len(self.ys)):
             raise ValueError(
                 f"xy_map shape {self.xy_map.shape} does not match xs and ys lengths "
                 f"{(len(self.xs), len(self.ys))}"
             )
-
-        xy_map = np.asarray(self.xy_map, dtype=np.float32)
-        xs = np.asarray(self.xs, dtype=np.float32)
-        ys = np.asarray(self.ys, dtype=np.float32)
-
-        object.__setattr__(self, "xy_map", xy_map)
-        object.__setattr__(self, "xs", xs)
-        object.__setattr__(self, "ys", ys)
-
-        self.xy_map.setflags(write=False)
-        self.xs.setflags(write=False)
-        self.ys.setflags(write=False)
+        return self
 
     def __repr__(self) -> str:
         return (

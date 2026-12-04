@@ -23,8 +23,8 @@ from sigpipe.masw.quality.image import (
 from sigpipe.masw.quality.pick import measure_pick, strong_band
 
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(0.0, 0.0, 0.0),
-    receivers=tuple(Coordinate(2.0 + k, 0.0, 0.0) for k in range(24)),
+    source=Coordinate(x=0.0, y=0.0, z=0.0),
+    receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(24)),
 )
 FS = np.arange(5.0, 60.5, 0.5)
 VS = np.arange(10.0, 1_001.0, 1.0)
@@ -227,7 +227,11 @@ def test_the_nearest_shot_is_reported() -> None:
 
 def _jump(fs: np.ndarray, vs: np.ndarray) -> float:
     curve = DispersionCurve(
-        fs=fs, vs=vs, mode=Mode("M", 0), acquisition=ACQUISITION, type=VelocityType.PHASE
+        fs=fs,
+        vs=vs,
+        mode=Mode(wave="M", number=0),
+        acquisition=ACQUISITION,
+        type=VelocityType.PHASE,
     )
     image = _image(_ridge(M0))
     measures = measure_curve(image, pick_of(curve, image), CurveLimits()).measures

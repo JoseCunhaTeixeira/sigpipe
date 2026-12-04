@@ -1,8 +1,6 @@
 """The signal measures on synthetic records with a known answer: a surface wave of known
 velocity and known noise, with defects planted one at a time."""
 
-from dataclasses import replace
-
 import numpy as np
 import pytest
 
@@ -42,8 +40,8 @@ def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: i
     noise of RMS `noise`; it peaks at 1 on the nearest trace."""
     rng = np.random.default_rng(seed)
     ts = np.arange(int(duration_s * SAMPLING)) / SAMPLING
-    receivers = tuple(Coordinate(2.0 + i * DX, 0.0, 0.0) for i in range(N_TRACES))
-    acquisition = LinearAcquisition(source=Coordinate(0.0, 0.0, 0.0), receivers=receivers)
+    receivers = tuple(Coordinate(x=2.0 + i * DX, y=0.0, z=0.0) for i in range(N_TRACES))
+    acquisition = LinearAcquisition(source=Coordinate(x=0.0, y=0.0, z=0.0), receivers=receivers)
     xt = rng.standard_normal((N_TRACES, ts.size)) * noise
     for i, offset in enumerate(acquisition.offsets):
         tau = ts - (t0 + offset / VELOCITY)
@@ -62,7 +60,7 @@ def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: i
 def _with_trace(stream: Stream, index: int, trace: np.ndarray) -> Stream:
     xt = stream.xt.copy()
     xt[index] = trace
-    return replace(stream, xt=xt)
+    return stream.replace(xt=xt)
 
 
 def _windows(stream: Stream) -> Windows:
@@ -205,7 +203,7 @@ def test_each_traces_snr_falls_where_its_wave_ends() -> None:
     xt = shot.xt.copy()
     xt[8:] = (rng.standard_normal(xt[8:].shape) * 0.02).astype(np.float32)
 
-    measured = trace_snrs(replace(shot, xt=xt), VMIN, VMAX, PAD)
+    measured = trace_snrs(shot.replace(xt=xt), VMIN, VMAX, PAD)
 
     assert measured is not None
     offsets, snrs = measured
@@ -255,7 +253,7 @@ def test_the_snr_and_the_coherence_are_measured_in_the_usable_band() -> None:
     # filter common to the traces changes no image) it passes.
     shot = _shot(noise=0.02)
     hum = 0.5 * np.sin(2 * np.pi * 150.0 * np.asarray(shot.ts, dtype=float))
-    humming = replace(shot, xt=(shot.xt + hum[None, :]).astype(np.float32))
+    humming = shot.replace(xt=(shot.xt + hum[None, :]).astype(np.float32))
 
     report = measure_signal(humming, SignalLimits())
 
@@ -350,7 +348,7 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     # the samples it sums; no trigger or pulse to measure; one SNR limit for every signal.
     shot = _shot()
     receivers = shot.acquisition.receivers
-    virtual = replace(shot, acquisition=LinearAcquisition(source=receivers[0], receivers=receivers))
+    virtual = shot.replace(acquisition=LinearAcquisition(source=receivers[0], receivers=receivers))
 
     report = measure_signal(virtual, SignalLimits(), source="virtual")
 
@@ -376,7 +374,7 @@ def test_noise_alone_correlated_reads_under_the_limit() -> None:
     # the later its lag); scaled, about 2 dB, under the 6 dB every signal is held to.
     rng = np.random.default_rng(3)
     shots = [
-        replace(one, xt=rng.standard_normal(one.xt.shape).astype(np.float32))
+        one.replace(xt=rng.standard_normal(one.xt.shape).astype(np.float32))
         for one in (_shot(seed=k) for k in range(10))
     ]
     chain = Apodize(method="hanning", frac=0.1).transform(shots)

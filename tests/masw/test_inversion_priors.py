@@ -22,7 +22,7 @@ VELOCITIES = np.array([150.0, 180.0, 220.0, 260.0, 300.0])
 CURVE = DispersionCurve(
     fs=VELOCITIES / WAVELENGTHS,
     vs=VELOCITIES,
-    mode=Mode("M", 0),
+    mode=Mode(wave="M", number=0),
     type=VelocityType.PHASE,
     acquisition=UNKNOWN_ACQUISITION,
 )
@@ -190,7 +190,7 @@ def _two_points(longest: float, shortest: float = 5.0) -> DispersionCurve:
     return DispersionCurve(
         fs=velocities / np.array([longest, shortest]),
         vs=velocities,
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -226,7 +226,7 @@ def test_the_default_count_is_fitted_to_the_curve_without_a_note() -> None:
     short = DispersionCurve(
         fs=np.array([200.0, 250.0]) / np.array([10.0, 5.0]),
         vs=np.array([200.0, 250.0]),
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -250,7 +250,7 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     curve = DispersionCurve(
         fs=velocities / np.array([30.0, 10.0, 3.0]),
         vs=velocities,
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -264,7 +264,7 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     fast = DispersionCurve(
         fs=np.array([1_200.0, 950.0]) / np.array([30.0, 3.0]),
         vs=np.array([1_200.0, 950.0]),
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )

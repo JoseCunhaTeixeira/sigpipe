@@ -77,7 +77,7 @@ IMAGE_FIGURE = "SeismicInversion_DispersionImage_0000.png"
 WINDOW_FIGURE = "SeismicInversion_DensityCurves_0000.png"
 MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
 CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
-M0 = Mode("M", 0)  # the fundamental mode, as the pickers label it
+M0 = Mode(wave="M", number=0)  # the fundamental mode, as the pickers label it
 
 
 class WindowParameters(BaseModel):

@@ -53,8 +53,8 @@ VS = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
 def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
     """A window centred on `x` whose image, over `fs`, holds one ridge, picked as M0."""
     acquisition = LinearAcquisition(
-        source=Coordinate(x - 6.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(x - 5.5 + k, 0.0, 0.0) for k in range(12)),
+        source=Coordinate(x=x - 6.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=x - 5.5 + k, y=0.0, z=0.0) for k in range(12)),
     )
     velocities = 210.0 + 190.0 * np.exp(-(fs - 10.0) / slowness)
     image = DispersionImage(
@@ -67,7 +67,7 @@ def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
     curve = DispersionCurve(
         fs=fs,
         vs=velocities.astype(np.float32),
-        mode=Mode("M", 0),
+        mode=Mode(wave="M", number=0),
         acquisition=acquisition,
         vs_err=np.full(fs.size, 10.0, dtype=np.float32),
     )
@@ -99,7 +99,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
 
     assert model is not None and model.position.x == pytest.approx(6.0)
     assert {str(soil) for soil in model.soils} <= {"clay", "loam", "silt", "sand"}
-    assert modeled is not None and modeled.mode == Mode("R", 0)
+    assert modeled is not None and modeled.mode == Mode(wave="R", number=0)
     assert np.array_equal(modeled.fs, FS)
     assert profile is not None
     elevations, values = profile

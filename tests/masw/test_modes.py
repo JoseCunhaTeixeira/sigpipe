@@ -14,7 +14,7 @@ from sigpipe.masw.picks import load_curves, save_curves
 from sigpipe.masw.runs.origin import curve_origin, mark_edited
 from sigpipe.transformers import Save
 
-M0, M1 = Mode("M", 0), Mode("M", 1)
+M0, M1 = Mode(wave="M", number=0), Mode(wave="M", number=1)
 N = 24
 FS = np.arange(2.0, 60.0, 0.5)
 VS = np.linspace(1.0, 1_000.0, 1_000)
@@ -38,8 +38,8 @@ def _image(m0_to: float = 60.0) -> DispersionImage:
             values, amplitude[:, None] * np.exp(-0.5 * ((VS[None, :] - v) / (0.04 * v)) ** 2)
         )
     acquisition = LinearAcquisition(
-        source=Coordinate(0.0, 0.0, 0.0),
-        receivers=tuple(Coordinate(2.0 + k, 0.0, 0.0) for k in range(N)),
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(N)),
     )
     return DispersionImage(
         fv_map=floor + (1 - floor) * values, fs=FS, vs=VS, type=VelocityType.PHASE,
@@ -75,7 +75,7 @@ def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> Non
     labels = label_run(folders, LineRules())
     curves = {one.mode: one for one in mode_curves(folders[2], labels[folders[2].name], 1.0)}
 
-    assert set(curves) == {M0, M1}
+    assert set(curves) == {M0, M1}  # pyright: ignore[reportUnhashable]
     assert float(np.max(curves[M1].fs)) <= 30.5
     assert float(np.min(curves[M1].fs)) <= 16.0
 
@@ -103,12 +103,12 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
     m0_said = said["modes"]["M0"]
     assert FS[0] <= m0_said["fmin"] < m0_said["fmax"] <= FS[-1] and m0_said["margin"] > 0
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
-    save_modes(folders[2], curves, hand={M1})
+    save_modes(folders[2], curves, hand={M1})  # pyright: ignore[reportUnhashable]
 
     saved = load_curves(folders[2])
     assert saved is not None
     by_mode = {curve.mode: curve for curve in saved}
-    assert set(by_mode) == {M0, M1}
+    assert set(by_mode) == {M0, M1}  # pyright: ignore[reportUnhashable]
     assert np.allclose(by_mode[M1].fs, fs)  # the person's, unchanged
     assert curve_origin(folders[2], M1, None) == "hand"
     assert curve_origin(folders[2], M0, None) == "auto"

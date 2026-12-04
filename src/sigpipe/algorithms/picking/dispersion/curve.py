@@ -428,7 +428,7 @@ def pick_curves(
         picked_curve = DispersionCurve(
             fs=picked_fs,
             vs=picked_vs,
-            mode=Mode(label if label else "M", mode),
+            mode=Mode(wave=label if label else "M", number=mode),
             acquisition=dispersion_image.acquisition,
             type=dispersion_image.type,
             vs_err=lorentzian_uncertainty(picked_fs, picked_vs, dispersion_image.acquisition),
@@ -439,7 +439,7 @@ def pick_curves(
 
         picked_curves.append(picked_curve)
 
-    repicked = {curve.mode for curve in picked_curves}
+    repicked = {curve.mode for curve in picked_curves}  # pyright: ignore[reportUnhashable]
     kept = [curve for curve in dispersion_curves if curve.mode not in repicked]
 
     return DispersionImage(
