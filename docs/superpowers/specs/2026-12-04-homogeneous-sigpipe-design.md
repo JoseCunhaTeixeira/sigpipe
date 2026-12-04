@@ -76,7 +76,10 @@ Today, sigpipe, PAC and PACo hold about 240 pydantic models and 180 dataclasses,
   - the run's record (`run.json`), each item's history, locks and atomic writes;
   - the image cache, the workers and stopping.
 - **The record's format doesn't change**, so old runs load.
-- **No workflow's names:** sigpipe no longer names who acts, which settles the item open with the user (my call). The history's actor becomes a free string, where today it is `Literal["agent", "gate", "user"]`; PAC and PACo write the same values as today. The lock owners are free strings the same way. `assistant_at`, the time of the QC process's pick of M0, takes a neutral name: the time of the last automatic pick.
+- **No workflow's names:** the code PAC and PACo share for their run folders stays in sigpipe, but it names none of their roles (the user's choice, 2026-12-04):
+  - the history's actor becomes any string, where today it is `Literal["agent", "gate", "user"]`; PAC and PACo write the same values as today, so the files don't change;
+  - `assistant_at`, the time PACo's QC process last picked M0, takes a neutral name: the time of the last automatic pick;
+  - the lock owners are already strings; the message naming "one of PAC's pages" when no owner is written becomes neutral.
 - **synthlines:** its line file is read by the same config machinery. Its settings are models, and its errors are explained the same way.
 
 ### Where each part of masw goes
