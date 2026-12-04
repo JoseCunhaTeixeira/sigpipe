@@ -1,9 +1,12 @@
 """sigpipe's base objects on Model: built by keyword, Mode ordered and hashed as its tuple was,
 acquisitions compared across their kinds, numbers and arrays converted as before, and a check's
-error said as before."""
+error saying why."""
+
+import re
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from sigpipe.base.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.base.coordinate import Coordinate
@@ -43,14 +46,13 @@ def test_stream_arrays_are_float32_and_read_only(linear_acquisition: LinearAcqui
     assert stream.ts.dtype == np.float32 and not stream.ts.flags.writeable
 
 
-def test_a_bad_acquisition_says_why_as_before() -> None:
-    with pytest.raises(ValueError) as error:
+def test_a_bad_acquisition_says_why() -> None:
+    why = (
+        "LinearAcquisition requires all y coordinates to be equal "
+        "(needs x and z as topography), got [0.0, 1.0]"
+    )
+    with pytest.raises(ValidationError, match=re.escape(why)):
         LinearAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
             receivers=(Coordinate(x=1.0, y=0.0, z=0.0), Coordinate(x=2.0, y=1.0, z=0.0)),
         )
-    assert type(error.value) is ValueError
-    assert str(error.value) == (
-        "LinearAcquisition requires all y coordinates to be equal "
-        "(needs x and z as topography), got [0.0, 1.0]"
-    )

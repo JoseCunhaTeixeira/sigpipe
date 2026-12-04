@@ -21,7 +21,7 @@
 - **pyright, strict, clean in the three repos:** `uv run --no-sync --with pyright pyright src` in sigpipe, `UV_NO_SYNC=1 uv run pyright` in PAC and PACo.
 - **The base config, from the spec:** `frozen=True`, `extra="forbid"`, `arbitrary_types_allowed=True`. `extra="ignore"` only on the models that read files older runs wrote (Task 6's list, plus `SelectionScores` in Task 5). A model that refuses unknown keys today keeps refusing them.
 - **Construction and copies:** construction is by keyword. `replace(**changes)` returns a validated copy, and it replaces `dataclasses.replace`.
-- **Unchanged:** every number and file a run writes. Old runs still load (PAC's `data/output`, `~/tmp/p2check`). PAC's UI and PACo's agent see no change, error messages included.
+- **Unchanged:** every number and file a run writes. Old runs still load (PAC's `data/output`, `~/tmp/p2check`). PAC's UI and PACo's agent see no change, save a failed check's text: pydantic's `ValidationError` around the check's message (the user, 2026-12-04: plain pydantic).
 - **No shims:** `StrictModel` goes, with no alias left.
 - **No workflow words:** sigpipe gains no mention of assistant, agent, QC, gate, workflow, PAC or PACo. Plan 2 removes the existing ones.
 - **Out of scope:**
@@ -33,7 +33,7 @@
 ## Review Focus
 
 1. **An old run file holding a key since removed**, read by a model: it loads, the key ignored as today. Pinned in Task 6: `test_old_run_files_with_unknown_keys_load`.
-2. **A check failing on bad input** (a profile whose receivers aren't on a line, arrays of mismatched sizes): today's exception type and message reach the user, not pydantic's wrapper. Pinned in Task 3 (`test_check_errors_keep_their_type_and_message`) and Task 4 (`test_a_bad_acquisition_says_why_as_before`).
+2. **A check failing on bad input** (a profile whose receivers aren't on a line, arrays of mismatched sizes): the check's message reaches the user in pydantic's `ValidationError`, which every `except ValueError` still catches. Pinned in Task 3 (`test_check_errors_are_pydantics`) and Task 4 (`test_a_bad_acquisition_says_why`).
 3. **NumPy scalars and lists** (`np.float32`, `np.int64`, lists) passed where floats, ints and arrays are declared: converted as today's `__post_init__` did, with `Stream`'s arrays float32 and read-only. Pinned in Task 4: `test_coordinate_takes_numpy_scalars`, `test_stream_arrays_are_float32_and_read_only`.
 4. **Objects sent to the workers** (`Split` with its parts, `Problem` with its derived arrays): their private attributes survive pickling. Pinned in Task 3 (`test_models_pickle_with_their_private_attributes`) and Task 5 (`test_problem_pickles_with_its_derived_arrays`).
 5. **`Mode` as a dict key, in a set and sorted, and `Acquisition` compared across its subclasses:** the same equality, hash and order as today. Pinned in Task 4: `test_mode_sorts_and_hashes_as_its_tuple_did`, `test_acquisitions_compare_and_hash_by_their_points`.
@@ -51,7 +51,7 @@
   - `dataclasses.replace(x, **c)` becomes `x.replace(**c)`, and `asdict(x)` becomes `x.model_dump()`, wherever pyright says `x` is no longer a dataclass;
   - unpacking a `Mode` becomes attribute access.
   PACo's own dataclasses keep `dataclasses.replace`.
-- **R8:** an `except ValidationError` whose `try` builds a sigpipe model by keyword, not with `model_validate`, also catches the check's own exception. The survey found none: sigpipe's and PAC's and PACo's catches wrap `model_validate`.
+- **R8:** none needed: a model raises `ValidationError` by keyword as from data, so a catch of `ValidationError` or `ValueError` keeps catching it. A test that pins a check's exact type or text expects `ValidationError` and matches the message.
 
 ---
 
@@ -188,9 +188,8 @@ UV_NO_SYNC=1 SKIP=fast-tests git commit -m "Numbers grouped by thousands (1_000)
 **Interfaces:**
 - Produces:
   - `class Model(pydantic.BaseModel)`, with `model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)`. Frozen lives in `model_config`, not in class keywords: with class keywords, pyright wants every subclass to repeat them.
-  - `Model.__init__(self, /, **data: Any) -> None`: when validation fails with exactly one error of type `value_error` or `assertion_error`, it raises the original exception (`error.errors()[0]["ctx"]["error"]`) `from None`; otherwise it raises the `ValidationError`. This keeps the dataclasses' plain errors for objects built by keyword.
-  - `model_validate` is left as pydantic's: data and settings read from dicts and files still raise `ValidationError`, which sigpipe's `explain` and `priors.py` read as they do today.
-  - `Model.replace(self, **changes: Any) -> Self`: a copy validated from the declared fields only (`type(self).model_fields`, never `dict(self)`, which holds cached values), updated by `changes`, built by field name (`model_validate(..., by_name=True)`), with the same unwrapping.
+  - Errors are plain pydantic's (the user, 2026-12-04): a failed check raises `ValidationError`, a `ValueError`, built by keyword as read from data. No `__init__` of its own.
+  - `Model.replace(self, **changes: Any) -> Self`: a copy validated from the declared fields only (`type(self).model_fields`, never `dict(self)`, which holds cached values), updated by `changes`, built by field name (`model_validate(..., by_name=True)`).
   - `Array = Annotated[np.ndarray, BeforeValidator(<np.asarray unless already an ndarray>), PlainSerializer(<.tolist()>, when_used="json")]`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -232,17 +231,13 @@ def test_replace_validates_and_keeps_the_other_fields() -> None:
     assert one.size == 3
     two = one.replace(x=2.0)
     assert (two.x, two.size, two._twice) == (2.0, 3, 4.0)  # pyright: ignore[reportPrivateUsage]
-    with pytest.raises(ValueError, match="x must be positive"):
+    with pytest.raises(ValidationError, match="x must be positive"):
         one.replace(x=-1.0)
 
-def test_check_errors_keep_their_type_and_message() -> None:
-    with pytest.raises(ValueError) as error:
+def test_check_errors_are_pydantics() -> None:
+    with pytest.raises(ValidationError, match="x must be positive"):
         Sample(x=-1.0)
-    assert type(error.value) is ValueError
-    assert str(error.value) == "x must be positive"
-
-def test_validating_data_keeps_pydantic_errors() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="x must be positive"):
         Sample.model_validate({"x": -1.0})
 
 def test_arrays_are_written_as_lists() -> None:
@@ -319,11 +314,9 @@ def test_stream_arrays_are_float32_and_read_only() -> None:
     assert stream.xt.dtype == np.float32 and not stream.xt.flags.writeable
     assert stream.ts.dtype == np.float32 and not stream.ts.flags.writeable
 
-def test_a_bad_acquisition_says_why_as_before() -> None:
-    with pytest.raises(<the type acquisition.py raises today for receivers off the line>) as error:
+def test_a_bad_acquisition_says_why() -> None:
+    with pytest.raises(ValidationError, match=re.escape(<the message acquisition.py raises, copied>)):
         LinearAcquisition(source=<as today's test_acquisition.py does>, receivers=<off the line>)
-    assert type(error.value) is <that type>
-    assert str(error.value) == <the message acquisition.py raises today, copied>
 ```
 
 - [ ] **Step 2: Run them to see them fail**

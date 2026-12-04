@@ -1,5 +1,5 @@
 """Model, the one base of sigpipe's data classes: frozen, unknown fields refused, numpy arrays
-allowed; replace, a validated copy; a check's own error raised as it is."""
+allowed; replace, a validated copy; a check's error pydantic's ValidationError."""
 
 import pickle
 from functools import cached_property
@@ -52,19 +52,14 @@ def test_replace_validates_and_keeps_the_other_fields() -> None:
     assert one.size == 3
     two = one.replace(x=2.0)
     assert (two.x, two.size, two._twice) == (2.0, 3, 4.0)  # pyright: ignore[reportPrivateUsage]
-    with pytest.raises(ValueError, match="x must be positive"):
+    with pytest.raises(ValidationError, match="x must be positive"):
         one.replace(x=-1.0)
 
 
-def test_check_errors_keep_their_type_and_message() -> None:
-    with pytest.raises(ValueError) as error:
+def test_check_errors_are_pydantics() -> None:
+    with pytest.raises(ValidationError, match="x must be positive"):
         Sample(x=-1.0)
-    assert type(error.value) is ValueError
-    assert str(error.value) == "x must be positive"
-
-
-def test_validating_data_keeps_pydantic_errors() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="x must be positive"):
         Sample.model_validate({"x": -1.0})
 
 
