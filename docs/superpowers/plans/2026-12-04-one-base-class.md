@@ -4,7 +4,7 @@
 
 **Goal:** Every sigpipe data class (70 dataclasses, 37 pydantic models with `StrictModel`, the NamedTuple `Mode`) derives from one pydantic base, `sigpipe.base.Model`. PAC and PACo are adapted, and every result and file stays the same.
 
-**Architecture:** `sigpipe/base/model.py` holds `Model` (frozen, unknown fields refused, numpy arrays allowed), the `Array` field type and `replace`. Classes move onto it in place, layer by layer: base, then algorithms and dataio, then masw. Each task also adapts that layer's uses in the three repos. A baseline recorded before any change is the yardstick of the last task: the suites, the files the slow suites and two real profiles write, old runs loading, the presets' schemas, and timings.
+**Architecture:** First, numbers are grouped by thousands (`1_000`) in the three repos, the user's rule. Then `sigpipe/base/model.py` holds `Model` (frozen, unknown fields refused, numpy arrays allowed), the `Array` field type and `replace`. Classes move onto it in place, layer by layer: base, then algorithms and dataio, then masw. Each task also adapts that layer's uses in the three repos. A baseline recorded before any change is the yardstick of the last task: the suites, the files the slow suites and two real profiles write, old runs loading, the presets' schemas, and timings.
 
 **Tech Stack:** Python 3.14, pydantic 2.13, numpy 2.4, pytest, pyright (strict), ruff, uv.
 
@@ -13,12 +13,13 @@
 ## Global Constraints
 
 - **When:** it starts once the SPECFEM2D agent is done, since its runs use sigpipe's working tree. Don't touch `PACo/.worktrees/fullwave` or the branch `agent/fullwave-synthetics`.
-- **`forward.py`:** before Task 4, the user has ruled on sigpipe's unstaged change in `algorithms/inversion/rayleigh/seismic/forward.py`. Task 4 edits that file, which holds three positional calls. Until the ruling, commit only explicit paths, never `git add -A` or `commit -a`.
+- **`forward.py`:** sigpipe's unstaged change in `algorithms/inversion/rayleigh/seismic/forward.py` is the user's. Task 2 commits it with its own (the user, 2026-12-04).
+- **Numbers:** in Python code, a decimal number's integer part is grouped by thousands with `_` (`1_000`, `12_345.5`), in sigpipe, PAC and PACo (the user, 2026-12-04). Years given to dates, fractional parts and exponents stay as written.
 - **Git:** all three repos on `agent/workflow`, no worktree (the user's standing choice). Commits are local, never pushed, and carry no Co-Authored-By line.
 - **uv:** `uv run --no-sync` in sigpipe, `UV_NO_SYNC=1 uv run` in PAC and PACo. PAC and PACo commit with `UV_NO_SYNC=1 SKIP=fast-tests git commit`, after their fast suite has run by hand.
-- **Temporary files:** tests' `--basetemp` goes under `~/tmp`, never `/tmp`. Run `df -h ~` before each slow run, and remove `~/tmp/one-base` once Task 6's checks pass.
+- **Temporary files:** tests' `--basetemp` goes under `~/tmp`, never `/tmp`. Run `df -h ~` before each slow run, and remove `~/tmp/one-base` once Task 7's checks pass.
 - **pyright, strict, clean in the three repos:** `uv run --no-sync --with pyright pyright src` in sigpipe, `UV_NO_SYNC=1 uv run pyright` in PAC and PACo.
-- **The base config, from the spec:** `frozen=True`, `extra="forbid"`, `arbitrary_types_allowed=True`. `extra="ignore"` only on the models that read files older runs wrote (Task 5's list, plus `SelectionScores` in Task 4). A model that refuses unknown keys today keeps refusing them.
+- **The base config, from the spec:** `frozen=True`, `extra="forbid"`, `arbitrary_types_allowed=True`. `extra="ignore"` only on the models that read files older runs wrote (Task 6's list, plus `SelectionScores` in Task 5). A model that refuses unknown keys today keeps refusing them.
 - **Construction and copies:** construction is by keyword. `replace(**changes)` returns a validated copy, and it replaces `dataclasses.replace`.
 - **Unchanged:** every number and file a run writes. Old runs still load (PAC's `data/output`, `~/tmp/p2check`). PAC's UI and PACo's agent see no change, error messages included.
 - **No shims:** `StrictModel` goes, with no alias left.
@@ -31,11 +32,11 @@
 
 ## Review Focus
 
-1. **An old run file holding a key since removed**, read by a model: it loads, the key ignored as today. Pinned in Task 5: `test_old_run_files_with_unknown_keys_load`.
-2. **A check failing on bad input** (a profile whose receivers aren't on a line, arrays of mismatched sizes): today's exception type and message reach the user, not pydantic's wrapper. Pinned in Task 2 (`test_check_errors_keep_their_type_and_message`) and Task 3 (`test_a_bad_acquisition_says_why_as_before`).
-3. **NumPy scalars and lists** (`np.float32`, `np.int64`, lists) passed where floats, ints and arrays are declared: converted as today's `__post_init__` did, with `Stream`'s arrays float32 and read-only. Pinned in Task 3: `test_coordinate_takes_numpy_scalars`, `test_stream_arrays_are_float32_and_read_only`.
-4. **Objects sent to the workers** (`Split` with its parts, `Problem` with its derived arrays): their private attributes survive pickling. Pinned in Task 2 (`test_models_pickle_with_their_private_attributes`) and Task 4 (`test_problem_pickles_with_its_derived_arrays`).
-5. **`Mode` as a dict key, in a set and sorted, and `Acquisition` compared across its subclasses:** the same equality, hash and order as today. Pinned in Task 3: `test_mode_sorts_and_hashes_as_its_tuple_did`, `test_acquisitions_compare_and_hash_by_their_points`.
+1. **An old run file holding a key since removed**, read by a model: it loads, the key ignored as today. Pinned in Task 6: `test_old_run_files_with_unknown_keys_load`.
+2. **A check failing on bad input** (a profile whose receivers aren't on a line, arrays of mismatched sizes): today's exception type and message reach the user, not pydantic's wrapper. Pinned in Task 3 (`test_check_errors_keep_their_type_and_message`) and Task 4 (`test_a_bad_acquisition_says_why_as_before`).
+3. **NumPy scalars and lists** (`np.float32`, `np.int64`, lists) passed where floats, ints and arrays are declared: converted as today's `__post_init__` did, with `Stream`'s arrays float32 and read-only. Pinned in Task 4: `test_coordinate_takes_numpy_scalars`, `test_stream_arrays_are_float32_and_read_only`.
+4. **Objects sent to the workers** (`Split` with its parts, `Problem` with its derived arrays): their private attributes survive pickling. Pinned in Task 3 (`test_models_pickle_with_their_private_attributes`) and Task 5 (`test_problem_pickles_with_its_derived_arrays`).
+5. **`Mode` as a dict key, in a set and sorted, and `Acquisition` compared across its subclasses:** the same equality, hash and order as today. Pinned in Task 4: `test_mode_sorts_and_hashes_as_its_tuple_did`, `test_acquisitions_compare_and_hash_by_their_points`.
 
 ## The conversion rules (every task)
 
@@ -46,7 +47,7 @@
 - **R5:** a class that defines `__eq__` also defines `__hash__` from the same values. A class pyright reports unhashable where it is used as a key gets `__hash__` over its fields.
 - **R6:** collection classes keep `__iter__`, `__getitem__` and `__len__`. `__iter__` carries `# pyright: ignore[reportIncompatibleMethodOverride]`.
 - **R7:** in the three repos (src, tests, scripts):
-  - positional constructions become keyword ones, through the workspace's `keywords.py` (Task 3, Step 3);
+  - positional constructions become keyword ones, through the workspace's `keywords.py` (Task 4, Step 3);
   - `dataclasses.replace(x, **c)` becomes `x.replace(**c)`, and `asdict(x)` becomes `x.model_dump()`, wherever pyright says `x` is no longer a dataclass;
   - unpacking a `Mode` becomes attribute access.
   PACo's own dataclasses keep `dataclasses.replace`.
@@ -133,7 +134,51 @@ git add scripts/same_outputs.py scripts/load_runs.py tests/test_check_tools.py
 UV_NO_SYNC=1 SKIP=fast-tests git commit -m "Two checks for changes that must not change results: same_outputs compares two output trees file by file, times, run IDs and roots aside; load_runs loads every run under some folders with sigpipe's loaders and lists what fails"
 ```
 
-### Task 2: `Model`, the one base
+### Task 2: Numbers grouped by thousands
+
+**Files:**
+- Modify: every `.py` file under sigpipe's `src` and `tests`, PAC's `src` and `tests`, and PACo's `src`, `tests` and `scripts`. That is about 465 numbers (sigpipe 98, PAC 22, PACo 345), with the user's own change in sigpipe's `forward.py`.
+- Test: `tests/test_numbers.py` in each of the three repos
+- Workspace (not committed): `digits.py`
+
+**Interfaces:**
+- Produces:
+  - **The rule:** a decimal number whose integer part has four digits or more groups them by thousands with `_` (`1000` → `1_000`, `20000` → `20_000`, `7200.0` → `7_200.0`). Years given to `date` or `datetime` (their first argument, or `year=`), fractional parts and exponents stay as written.
+  - **`ungrouped(folders: Sequence[Path]) -> list[str]`**, in each test file: `"<file>:<line> <number>"` for each `tokenize.NUMBER` token that breaks the rule.
+  - **`digits.py FILE...`:** it rewrites those numbers through `tokenize` and leaves every other character as it was. It refuses to write a file whose `ast.dump` changes.
+
+- [ ] **Step 1: Write the failing test**, in each repo:
+
+```python
+def test_numbers_are_grouped_by_thousands() -> None:
+    assert ungrouped(<the repo's src, tests and scripts folders>) == []
+```
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run: `uv run --no-sync pytest tests/test_numbers.py -q -p no:cacheprovider --no-cov` in sigpipe, and `UV_NO_SYNC=1 uv run pytest tests/test_numbers.py -q -p no:cacheprovider` in PAC and PACo.
+Expected: FAIL, listing the repo's ungrouped numbers.
+
+- [ ] **Step 3: Run `digits.py` over the three repos' files, then `ruff format` on them**
+
+Expected: no file refused (no `ast.dump` changed), and nothing for ruff to change.
+
+- [ ] **Step 4: Run the tests, the suites and pyright**
+
+Run: the Step 2 commands, then the suites and pyright as in Task 4, Step 4.
+Expected: the new tests pass, the suites show only the baseline's failures, and pyright reports 0 errors.
+
+- [ ] **Step 5: Commit** (each repo; in PAC and PACo, the fast suite first)
+
+```bash
+# sigpipe: the user's forward.py change goes in with this commit, as they asked
+git add src tests
+git commit -m "Numbers grouped by thousands (1_000), the user's rule, their own change in forward.py with it; a test that keeps them grouped"
+# PAC and PACo
+UV_NO_SYNC=1 SKIP=fast-tests git commit -m "Numbers grouped by thousands (1_000), the user's rule; a test that keeps them grouped"
+```
+
+### Task 3: `Model`, the one base
 
 **Files:**
 - Create: `sigpipe/src/sigpipe/base/model.py`
@@ -232,7 +277,7 @@ git add src/sigpipe/base/model.py src/sigpipe/base/__init__.py tests/base/test_m
 git commit -m "Model, the one base of sigpipe's data classes: a pydantic model, frozen, unknown fields refused, numpy arrays allowed (Array: lists read as arrays, arrays written as lists); replace, a validated copy; a check's own error raised as it is, not wrapped"
 ```
 
-### Task 3: The base objects and `Mode`
+### Task 4: The base objects and `Mode`
 
 **Files:**
 - Modify: `sigpipe/src/sigpipe/base/`: `acquisition.py` (`Acquisition`, `PlanarAcquisition`, `LinearAcquisition`), `arrivals.py` (`Arrival`, `TraceArrivals`), `beamforming.py` (`Beam`), `coordinate.py` (`Coordinate`), `dispersion_curve.py` (`Mode`, `DispersionCurve`, `DispersionCurves`, `DispersionCurvesImage`, `DispersionCurvesSection`), `dispersion_image.py` (`DispersionImage`), `inversion.py` (`LayeredSamples`, `InversionResult`), `petro_model.py` (`PetroModel`, `PetroModels`, `PetroModelsSection`), `stream.py` (`Stream`), `velocity_model.py` (`VelocityModel`, `VelocityModels`, `VelocityModelsSection`)
@@ -241,7 +286,7 @@ git commit -m "Model, the one base of sigpipe's data classes: a pydantic model, 
 - Test: `sigpipe/tests/base/test_base_models.py`
 
 **Interfaces:**
-- Consumes: `Model`, `Array` (Task 2).
+- Consumes: `Model`, `Array` (Task 3).
 - Produces:
   - `Mode(wave: str, number: int)`, a `Model` with `functools.total_ordering`. `__lt__` compares `(wave, number)` and `__hash__` is `hash((self.wave, self.number))`, so order and hash are the tuple's. Its other members stay.
   - `Acquisition.__hash__`: `hash((self.source, self.receivers))`.
@@ -305,7 +350,7 @@ git commit -m "sigpipe's base objects on Model: acquisitions, arrivals, beams, c
 UV_NO_SYNC=1 SKIP=fast-tests git commit -m "sigpipe's base objects built by keyword and copied with their replace"
 ```
 
-### Task 4: The algorithms' and dataio's classes
+### Task 5: The algorithms' and dataio's classes
 
 **Files:**
 - Modify:
@@ -317,7 +362,7 @@ UV_NO_SYNC=1 SKIP=fast-tests git commit -m "sigpipe's base objects built by keyw
 - Test: `sigpipe/tests/algorithms/test_algorithms_models.py`
 
 **Interfaces:**
-- Consumes: `Model`, `Array` (Task 2); `keywords.py` (Task 3).
+- Consumes: `Model`, `Array` (Task 3); `keywords.py` (Task 4).
 - Produces: the same classes, fields and names. `Problem`'s six derived arrays (`_vs`, `_thickness`, `_vs_from`, `_vs_to`, `_thickness_from`, `_thickness_to`) become private attributes set in `model_post_init` (R4).
 
 - [ ] **Step 1: Write the failing test**
@@ -338,7 +383,7 @@ Expected: FAIL (`Problem` is not a `Model`).
 
 - [ ] **Step 3: Convert the classes by R1–R6, and their uses by R7 and R8.**
 
-- [ ] **Step 4: Run the test, the suites and pyright**, as in Task 3, Step 4. Expected: the same.
+- [ ] **Step 4: Run the test, the suites and pyright**, as in Task 4, Step 4. Expected: the same.
 
 - [ ] **Step 5: Commit** (each repo touched, explicit paths)
 
@@ -346,7 +391,7 @@ Expected: FAIL (`Problem` is not a `Model`).
 git commit -m "The algorithms' and dataio's classes on Model: the Rayleigh inversion's samplers and parameters, Silex's models and cards, the pickers' segments, labels and settings, the plots' panels, headers and scores"
 ```
 
-### Task 5: masw's classes, and `StrictModel` gone
+### Task 6: masw's classes, and `StrictModel` gone
 
 **Files:**
 - Modify `sigpipe/src/sigpipe/masw/`:
@@ -361,10 +406,10 @@ git commit -m "The algorithms' and dataio's classes on Model: the Rayleigh inver
 - Test: `sigpipe/tests/masw/test_masw_models.py`
 
 **Interfaces:**
-- Consumes: `Model` (Task 2); `keywords.py` (Task 3).
+- Consumes: `Model` (Task 3); `keywords.py` (Task 4).
 - Produces:
   - **`extra="ignore"`:** kept on the models that read files older runs wrote (21 here): `ProfileSummary`, `Exclusions`, `RecordOutcome`, `InputFile`, `WindowOutcome`, `RunManifest`, `Change`, `WindowParameters`, `BandFit`, `ModelFit`, `BoundShare`, `ModeCheck`, `InversionMeasures`, `PetroMeasures`, `MASWWindow`, `ImageLimits`, `SoilLimits`, `PickLimits`, `CurveLimits`, `ModelLimits`, `SignalLimits`.
-  - **Base config:** every other model takes it. `Record`, `Profile`, `PickMeasures` and `Measure` go from ignoring unknown keys to refusing them: no file feeds them, which Task 6's old-runs check confirms. A model one of those checks shows a file feeds moves to the list above, with a ruling in the ledger.
+  - **Base config:** every other model takes it. `Record`, `Profile`, `PickMeasures` and `Measure` go from ignoring unknown keys to refusing them: no file feeds them, which Task 7's old-runs check confirms. A model one of those checks shows a file feeds moves to the list above, with a ruling in the ledger.
   - **`MASWWindow`:** frozen, like the rest.
   - **`_Work`:** a plain class with `__slots__` and the same four attributes set in `__init__`. It is the scheduler's mutable state, not data (a ruling in the ledger).
   - **PACo's subclasses:** `QualityParameters(PickLimits)`, `PetroThresholds(SoilLimits)`, `ImageThresholds(ImageLimits)`, `ModelThresholds(ModelLimits)`, `CurveThresholds(CurveLimits)` and `SignalThresholds(SignalLimits)` inherit all this unchanged.
@@ -394,7 +439,7 @@ Expected: FAIL (no `Model` in masw yet; `Record` ignores the key).
 
 - [ ] **Step 3: Convert the classes by R1–R6, remove `StrictModel`, and adapt the uses by R7 and R8.**
 
-- [ ] **Step 4: Run the tests, the suites and pyright**, as in Task 3, Step 4. Expected: the same.
+- [ ] **Step 4: Run the tests, the suites and pyright**, as in Task 4, Step 4. Expected: the same.
 
 - [ ] **Step 5: Commit** (each repo touched, explicit paths)
 
@@ -402,7 +447,7 @@ Expected: FAIL (no `Model` in masw yet; `Record` ignores the key).
 git commit -m "masw's classes on Model: inversion, petro, picks, presets, quality, runs, profiles and windows; StrictModel gone, the presets generated on Model; the models that read older runs' files still ignoring keys they don't know"
 ```
 
-### Task 6: The homogeneity test and the checks against the baseline
+### Task 7: The homogeneity test and the checks against the baseline
 
 **Files:**
 - Test: `sigpipe/tests/test_homogeneity.py`
@@ -410,7 +455,7 @@ git commit -m "masw's classes on Model: inversion, petro, picks, presets, qualit
 **Interfaces:**
 - Consumes: everything above; the baseline (Task 1).
 
-- [ ] **Step 1: Write the test** (it passes only if Tasks 3–5 left nothing behind)
+- [ ] **Step 1: Write the test** (it passes only if Tasks 4–6 left nothing behind)
 
 ```python
 def test_one_kind_of_data_class() -> None:
@@ -423,7 +468,7 @@ def test_one_kind_of_data_class() -> None:
 - [ ] **Step 2: Run it**
 
 Run: `cd sigpipe && uv run --no-sync pytest tests/test_homogeneity.py -q -p no:cacheprovider --no-cov`
-Expected: PASS. A finding left from Tasks 3–5 is converted by R1–R7 first.
+Expected: PASS. A finding left from Tasks 4–6 is converted by R1–R7 first.
 
 - [ ] **Step 3: Record the after-run.** Repeat Task 1, Step 5 into `~/tmp/one-base/after/`.
 
