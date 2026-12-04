@@ -29,7 +29,7 @@ def test_flip_time_reverses_samples_not_receivers(stream: Stream) -> None:
 
 
 def test_flip_accepts_string_axis(stream: Stream) -> None:
-    out = flip(stream, axis="space")
+    out = flip(stream, axis="space")  # pyright: ignore[reportArgumentType]
     np.testing.assert_array_equal(out.xt, stream.xt[::-1, :])
 
 

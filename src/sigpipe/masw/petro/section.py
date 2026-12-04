@@ -179,7 +179,8 @@ def petro_figure(grid: PetroGrid) -> Figure:
     index = {n: i for i, n in enumerate(found)}
     # Each cell's category; float, empty cells NaN (vectorize would take the first cell's type).
     n_values = np.vectorize(
-        lambda n: index.get(int(n), np.nan) if np.isfinite(n) else np.nan, otypes=[float]
+        lambda n: index.get(int(n), np.nan) if np.isfinite(n) else np.nan,  # pyright: ignore[reportUnknownLambdaType]
+        otypes=[float],
     )(rounded)
     n_map, n_norm, n_ticks = categories([f"{n}" for n in found], [colours[n] for n in found])
     water = grid.water_table_elevations

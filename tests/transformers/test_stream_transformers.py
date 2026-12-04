@@ -19,7 +19,7 @@ def test_detrend_applies_named_algorithm(stream: Stream) -> None:
 
 def test_detrend_unknown_method_raises(stream: Stream) -> None:
     with pytest.raises(ValueError, match="Unknown detrending method"):
-        Detrend(method="bogus").transform([stream])
+        Detrend(method="bogus").transform([stream])  # pyright: ignore[reportArgumentType]
 
 
 def test_detrend_rejects_non_stream_elements() -> None:

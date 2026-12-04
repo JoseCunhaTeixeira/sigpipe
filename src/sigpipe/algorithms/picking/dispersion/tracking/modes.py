@@ -585,7 +585,7 @@ def _slower_below(
     peaks[:, 1:-1] = inner & (values[:, 1:-1] >= floor)
     picked = velocities[path][:, None]
     within = (velocities[None, :] >= low * picked) & (velocities[None, :] <= high * picked)
-    return (peaks & within).any(axis=1)
+    return (peaks & within).any(axis=1)  # pyright: ignore[reportReturnType]
 
 
 # Where a slower ridge under a pick lies, as shares of its velocity: M0 under a higher mode (at

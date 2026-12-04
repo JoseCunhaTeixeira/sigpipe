@@ -114,11 +114,11 @@ def test_the_band_where_a_pick_stands_out_on_its_data() -> None:
     limits = {"min_prominence": 0.5, "min_on_data": 0.6, "min_points": 5}
 
     assert (measure_pick(image, m0).on_data or 0.0) < 0.6
-    assert strong_band(image, m0, **limits) == (30.0, 60.0)
+    assert strong_band(image, m0, **limits) == (30.0, 60.0)  # pyright: ignore[reportArgumentType]
     # Under a brighter ridge throughout: no band to pick.
     over = _image(np.maximum(_ridge(M0, height=0.5), _ridge(1.6 * M0)))
     (under,) = pick_modes(over)
-    assert strong_band(over, under, **limits) is None
+    assert strong_band(over, under, **limits) is None  # pyright: ignore[reportArgumentType]
 
 
 def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:

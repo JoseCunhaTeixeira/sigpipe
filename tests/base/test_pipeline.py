@@ -18,7 +18,7 @@ class Double(Transformer[int, int]):
 
 
 class Explode(Transformer[int, int]):
-    def transform(self, _data: Sequence[int]) -> list[int]:
+    def transform(self, data: Sequence[int]) -> list[int]:  # noqa: ARG002
         raise RuntimeError("boom")
 
 

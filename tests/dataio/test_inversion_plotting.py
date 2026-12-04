@@ -47,7 +47,7 @@ def test_a_density_narrower_than_the_grid_fills_the_bands_it_has() -> None:
 
     (bands,) = figure.axes[2].collections
     assert isinstance(bands, ContourSet)
-    assert len(bands.levels) < 4 and np.all(np.diff(bands.levels) > 0)
+    assert len(bands.levels) < 4 and np.all(np.diff(bands.levels) > 0)  # pyright: ignore[reportArgumentType, reportCallIssue]
     plt.close(figure)
 
 

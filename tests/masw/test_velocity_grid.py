@@ -149,7 +149,9 @@ def test_the_uncertainty_is_drawn_from_each_ground_and_smoothed_as_vs() -> None:
     section = VelocityModelsSection(velocity_models=tuple(_model(x) for x in XS))
     grounds = [_ground(float(x)) for x in XS]
     spreads = [_spread(4.0 + i) for i in range(len(XS))]
-    windows = [(float(x), g, s) for x, g, s in zip(XS, grounds, spreads, strict=True)]
+    windows: list[tuple[float, float, VsSpread | None]] = [
+        (float(x), g, s) for x, g, s in zip(XS, grounds, spreads, strict=True)
+    ]
     # The fourth window's spread not known: its column left without.
     windows[3] = (windows[3][0], windows[3][1], None)
 

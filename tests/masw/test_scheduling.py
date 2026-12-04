@@ -149,6 +149,6 @@ def test_a_stop_kills_the_workers_at_once_and_keeps_the_work_finished(tmp_path: 
             kept.append(future)
             stop.set()  # stopped as the quick work finishes
 
-    assert kept == [quick] and quick.result() == "quick"
-    assert slow.cancelled()
+    assert kept == [quick] and quick.result() == "quick"  # pyright: ignore[reportPossiblyUnboundVariable]
+    assert slow.cancelled()  # pyright: ignore[reportPossiblyUnboundVariable]
     assert time.monotonic() - start < 60  # not the 600 s the slow part sleeps

@@ -84,7 +84,8 @@ def test_an_older_record_without_modes_stands_for_every_mode(tmp_path: Path) -> 
 
     # M0's change by hand, from the older record, is kept beside M1's.
     assert edited_at(tmp_path, M0) == before
-    assert edited_at(tmp_path, M1) is not None and edited_at(tmp_path, M1) > before
+    edited = edited_at(tmp_path, M1)
+    assert edited is not None and edited > before
     assert edited_at(tmp_path) == edited_at(tmp_path, M1)
 
 

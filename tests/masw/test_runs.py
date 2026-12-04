@@ -318,7 +318,7 @@ def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) 
     for trace in traces:
         trace.stats.sampling_rate = 1_000.0
         trace.stats.seg2 = AttribDict({"DELAY": "-0.020"})
-    monkeypatch.setattr(stream_loading, "read_obspy", lambda *_, **__: ObspyStream(traces))
+    monkeypatch.setattr(stream_loading, "read_obspy", lambda *_, **__: ObspyStream(traces))  # pyright: ignore[reportUnknownLambdaType]
 
     header = stream_loading.read_seismic_header(Path("1.dat"))
 
@@ -338,7 +338,7 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
         preset = resolve_preset(make_preset("active", windows | overrides), profile)
         built = build_preprocessing_pipeline(preset, record, profile, tmp_path)
         (step,) = [step for step in built.steps if isinstance(step, Shift)]
-        return float(step.params["t0"])
+        return float(step.params["t0"])  # pyright: ignore[reportArgumentType]
 
     # Off: the record as recorded; on, by its own trigger; a t0 given wins.
     assert shift({}) == 0.0
