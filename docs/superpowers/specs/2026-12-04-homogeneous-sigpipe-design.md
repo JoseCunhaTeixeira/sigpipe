@@ -1,6 +1,6 @@
 # Homogeneous sigpipe: one kind of data class, and masw dissolved into sigpipe's layers
 
-2026-12-04. Design, waiting for the user's approval; two plans follow it.
+2026-12-04. Design, approved by the user the same day; two plans follow it.
 
 ## Why
 
