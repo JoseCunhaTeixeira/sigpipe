@@ -114,7 +114,7 @@ The builder names the modules, following what each layer already holds.
 
 ## Checks
 
-- **Results unchanged:** PAC's `active_p2` and `passive_p2` (never P1 nor the test profiles, the user), processed before and after, give the same run folders, with every file equal except times and run IDs. The slow suites' results don't change.
+- **Results unchanged:** PAC's `active_p2` and `passive_p2` (never P1 nor the test profiles, the user), processed before and after, give the same run folders, with every file equal except times and run IDs. PACo's slow suite is not rerun (the user: too long): PACo's one fast suite, built after plan 1, tests the result.
 - **Old runs load:** PAC's `data/output` and `~/tmp/p2check`.
 - **Suites green:** sigpipe, PACo's fast and slow suites, and PAC.
 - **Speed:** processing `active_p2` and `passive_p2` takes within 5 % of today's time.

@@ -470,12 +470,12 @@ def test_one_kind_of_data_class() -> None:
 Run: `cd sigpipe && uv run --no-sync pytest tests/test_homogeneity.py -q -p no:cacheprovider --no-cov`
 Expected: PASS. A finding left from Tasks 4–6 is converted by R1–R7 first.
 
-- [ ] **Step 3: Record the after-run.** Repeat Task 1, Step 5 into `~/tmp/one-base/after/`, the lines once (`<workspace>/lines.sh after lines`), and of PACo's slow suite only the stages the lines don't reach, picking, inversion and petrophysics (`tests/test_inversion.py tests/test_qc_inverting.py tests/test_qc_petro.py tests/test_qc_line_picking.py tests/autonomous/test_autonomous_picking.py tests/autonomous/test_autonomous_invert.py`, the user: the rest is PACo's workflow, which later steps rewrite), compared with the same tests' folders in the baseline.
+- [ ] **Step 3: Record the after-run.** Repeat Task 1, Step 5 into `~/tmp/one-base/after/`, without PACo's slow suite (the user: too long; PACo's one fast suite, built after this plan, tests the result), the lines once (`<workspace>/lines.sh after lines`).
 
 - [ ] **Step 4: Compare it with the baseline**
 
 Run:
-- `UV_NO_SYNC=1 uv run python scripts/same_outputs.py ~/tmp/one-base/before/<x> ~/tmp/one-base/after/<x>`, for `<x>` in `paco-slow`, `pac` and `lines`;
+- `UV_NO_SYNC=1 uv run python scripts/same_outputs.py ~/tmp/one-base/before/<x> ~/tmp/one-base/after/<x>`, for `<x>` in `pac` and `lines`;
 - `diff` of `loads.json`, `schemas.json`, and the suites' failure lines.
 
 Expected:
