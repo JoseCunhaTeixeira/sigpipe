@@ -250,7 +250,11 @@ def test_without_data_the_chains_sample_the_prior() -> None:
         least_ratio=1.0,
         vp_vs=1.77,
     )
-    chain = run_chain(space, Settings(60_000, 5_000, 10, 1, 1.0), seed=5)
+    chain = run_chain(
+        space,
+        Settings(n_iterations=60_000, n_burnin=5_000, save_every=10, temperatures=1, hottest=1.0),
+        seed=5,
+    )
 
     span, gap = math.log(30.0), math.log(1 + THINNEST)
     expected = np.array(

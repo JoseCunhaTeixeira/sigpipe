@@ -5,7 +5,6 @@ import importlib.util
 import json
 import os
 import sys
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
@@ -51,6 +50,7 @@ import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-on
 
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
+from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel, SoilType
 
 from .silex_catalog import SilexCard, bundled_silex_model_dir, load_silex_card, resampled_velocities
@@ -65,8 +65,7 @@ different bundled model, or your own retrained checkpoint) to use something
 else instead."""
 
 
-@dataclass(slots=True, frozen=True)
-class SilexModel:
+class SilexModel(Model):
     """Loaded Silex artifact: an encoder-decoder Keras model plus the
     vocab/normalization metadata needed to run it on a dispersion curve."""
 

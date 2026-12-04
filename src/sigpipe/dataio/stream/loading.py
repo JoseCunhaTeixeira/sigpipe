@@ -1,6 +1,5 @@
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
@@ -10,6 +9,7 @@ from obspy import read as read_obspy
 
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION, Acquisition, acquisition_from_kind
 from sigpipe.base.coordinate import Coordinate, tuples_to_coordinates
+from sigpipe.base.model import Model
 from sigpipe.base.stream import Stream
 from sigpipe.dataio._h5 import dataset
 
@@ -96,8 +96,7 @@ def load_stream(
     return streams_out
 
 
-@dataclass(frozen=True, slots=True)
-class SeismicHeader:
+class SeismicHeader(Model):
     """What a seismic record's file says of itself."""
 
     n_traces: int

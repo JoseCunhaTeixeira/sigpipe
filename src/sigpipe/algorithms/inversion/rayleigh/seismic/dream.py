@@ -38,10 +38,12 @@ References:
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
 
 import numpy as np
 import sigpipe_core
+from pydantic import PrivateAttr
+
+from sigpipe.base.model import Array, Model
 
 from .data import (
     HALF_SPACE_M,
@@ -54,28 +56,27 @@ from .data import (
 )
 
 
-@dataclass(frozen=True)
-class Problem:
+class Problem(Model):
     """The curves, the parameters sampled and their priors, and the values fixed."""
 
     curves: tuple[Curve, ...]
     names: tuple[str, ...]  # the parameters sampled: vs1, ..., thick1, ...
-    low: np.ndarray  # each one's prior bounds
-    high: np.ndarray
+    low: Array  # each one's prior bounds
+    high: Array
     fixed: Mapping[str, float]  # the values not sampled, by name
     n_layers: int  # the half-space included
     vp_vs: float
     least_ratio: float = 0.0  # a layer's Vs over the one above it, at least (0: any)
     # Where each value goes: the layers' Vs and thicknesses with the fixed ones in place, and
     # the sampled ones' places in them.
-    _vs: np.ndarray = field(init=False, repr=False)
-    _thickness: np.ndarray = field(init=False, repr=False)
-    _vs_from: np.ndarray = field(init=False, repr=False)
-    _vs_to: np.ndarray = field(init=False, repr=False)
-    _thickness_from: np.ndarray = field(init=False, repr=False)
-    _thickness_to: np.ndarray = field(init=False, repr=False)
+    _vs: np.ndarray = PrivateAttr()
+    _thickness: np.ndarray = PrivateAttr()
+    _vs_from: np.ndarray = PrivateAttr()
+    _vs_to: np.ndarray = PrivateAttr()
+    _thickness_from: np.ndarray = PrivateAttr()
+    _thickness_to: np.ndarray = PrivateAttr()
 
-    def __post_init__(self) -> None:
+    def model_post_init(self, _context: object, /) -> None:
         vs = np.array([self.fixed.get(f"vs{i + 1}", np.nan) for i in range(self.n_layers)])
         thickness = np.array(
             [self.fixed.get(f"thick{i + 1}", np.nan) for i in range(self.n_layers - 1)]
@@ -90,14 +91,12 @@ class Problem:
             for i in range(self.n_layers - 1)
             if f"thick{i + 1}" in places
         ]
-        object.__setattr__(self, "_vs", vs)
-        object.__setattr__(self, "_thickness", thickness)
-        object.__setattr__(self, "_vs_from", np.array([a for a, _ in vs_pairs], dtype=int))
-        object.__setattr__(self, "_vs_to", np.array([b for _, b in vs_pairs], dtype=int))
-        object.__setattr__(
-            self, "_thickness_from", np.array([a for a, _ in thick_pairs], dtype=int)
-        )
-        object.__setattr__(self, "_thickness_to", np.array([b for _, b in thick_pairs], dtype=int))
+        self._vs = vs
+        self._thickness = thickness
+        self._vs_from = np.array([a for a, _ in vs_pairs], dtype=int)
+        self._vs_to = np.array([b for _, b in vs_pairs], dtype=int)
+        self._thickness_from = np.array([a for a, _ in thick_pairs], dtype=int)
+        self._thickness_to = np.array([b for _, b in thick_pairs], dtype=int)
 
     @property
     def n_points(self) -> int:
@@ -141,34 +140,31 @@ class Problem:
         return rms(self.curves, predicted)
 
 
-@dataclass(frozen=True, slots=True)
-class Settings:
+class Settings(Model):
     n_iterations: int  # each chain's
     n_burnin: int
     save_every: int
     n_chains: int
 
 
-@dataclass(frozen=True, slots=True)
-class ChainResult:
+class ChainResult(Model):
     """One chain's kept models, their noise factor and predicted curves, and how it ran."""
 
-    values: np.ndarray  # (kept, parameters)
-    noise: np.ndarray  # (kept,)
-    predicted: tuple[np.ndarray, ...]  # per curve: (kept, points), by increasing period
-    rms: np.ndarray  # (kept,) m/s
+    values: Array  # (kept, parameters)
+    noise: Array  # (kept,)
+    predicted: tuple[Array, ...]  # per curve: (kept, points), by increasing period
+    rms: Array  # (kept,) m/s
     accepted: int  # moves accepted, the burn-in included
     proposed: int
-    steps: np.ndarray  # each parameter's typical accepted move, in its own unit
+    steps: Array  # each parameter's typical accepted move, in its own unit
 
 
-@dataclass(frozen=True, slots=True)
-class Sampled:
+class Sampled(Model):
     """The chains, and the best model any of them visited."""
 
     chains: tuple[ChainResult, ...]
-    best_values: np.ndarray
-    best_predicted: tuple[np.ndarray, ...]
+    best_values: Array
+    best_predicted: tuple[Array, ...]
     crossover: tuple[float, ...]  # each crossover value's final probability
 
 

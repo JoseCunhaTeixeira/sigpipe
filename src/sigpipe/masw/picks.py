@@ -172,7 +172,13 @@ def save_picks_figures(
             ),
         )
         for suffix, label, downward, ys, values in views:
-            panel = SectionPanel(section.positions, ys, values, "Phase velocity [m/s]", "cividis")
+            panel = SectionPanel(
+                positions=section.positions,
+                ys=ys,
+                values=values,
+                label="Phase velocity [m/s]",
+                cmap="cividis",
+            )
             figure = plot_sections([panel], label, downward)
             path = run_folder / f"{stem}{suffix}.png"
             Plot.savefig(path=path, figure=figure)

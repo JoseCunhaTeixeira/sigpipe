@@ -3,7 +3,6 @@ silex extra): a model can be chosen, and a curve checked against it, before one 
 
 import importlib.resources
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,6 +10,7 @@ import numpy as np
 from scipy.interpolate import interp1d
 
 from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.base.model import Model
 
 BUNDLED_MODELS_ROOT = Path(str(importlib.resources.files("sigpipe") / "models" / "silex"))
 REQUIRED_FILES = ("silex.keras", "silex_params.json", "vocab.json")
@@ -24,8 +24,7 @@ RANGE_MARGIN_FRACTION = 0.20
 type RangeGap = Literal["starts_late", "ends_early", "too_slow", "too_fast"]
 
 
-@dataclass(frozen=True, slots=True)
-class SilexCard:
+class SilexCard(Model):
     """What a Silex model was trained on (its silex_params.json)."""
 
     name: str

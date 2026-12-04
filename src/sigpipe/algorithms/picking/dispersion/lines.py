@@ -15,11 +15,10 @@ giving it another label is: a small margin, a label the images leave open."""
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
 from itertools import pairwise
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from sigpipe.algorithms.picking.dispersion.curve import (
     column_peaks,
@@ -28,16 +27,15 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     refined_peaks,
 )
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.model import Array, Model
 
 # A curve picked by hand: its frequencies (Hz) and velocities (m/s), by mode number.
 type HandCurves = Mapping[int, tuple[np.ndarray, np.ndarray]]
 
 
-class LineRules(BaseModel):
+class LineRules(Model):
     """How the ridges are found and labelled: in units of the image (its noise floor, its
     receivers' spacing and aperture) and of velocity ratios, the same on every line."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     min_strength: float = Field(
         default=0.1, gt=0, le=1, description="A peak's least height, from the floor (0) to 1."
@@ -138,13 +136,12 @@ class LineRules(BaseModel):
     )
 
 
-@dataclass(frozen=True, slots=True)
-class Segment:
+class Segment(Model):
     """A ridge of one image: a peak followed across frequency, its height at each point."""
 
-    fs: np.ndarray  # Hz, increasing
-    vs: np.ndarray  # m/s
-    strength: np.ndarray  # from the floor (0) to a plane wave's (1)
+    fs: Array  # Hz, increasing
+    vs: Array  # m/s
+    strength: Array  # from the floor (0) to a plane wave's (1)
 
     @property
     def energy(self) -> float:
@@ -155,19 +152,17 @@ class Segment:
         return float(np.median(self.vs))
 
 
-@dataclass(frozen=True)
-class WindowSegments:
+class WindowSegments(Model):
     """A window's segments, along the line at `xmid`, its curves picked by hand, and the
     verdicts a review gave on its pieces."""
 
     xmid: float
     segments: tuple[Segment, ...]
-    hand: HandCurves = field(default_factory=dict)
+    hand: HandCurves = Field(default_factory=dict)
     verdicts: tuple[Verdict, ...] = ()
 
 
-@dataclass(frozen=True)
-class Verdict:
+class Verdict(Model):
     """What a review said of one piece of a window (a segment: its band, Hz, and its median
     velocity, m/s): the labels it may take, -1 none (not a ridge, or no mode)."""
 
@@ -177,8 +172,7 @@ class Verdict:
     labels: frozenset[int]
 
 
-@dataclass(frozen=True)
-class WindowLabels:
+class WindowLabels(Model):
     """A window's labels: each automatic segment's mode number or None, and its margin (None:
     no labelling kept gives it another label); the segments on its hand curves' ridges left out."""
 
@@ -186,7 +180,7 @@ class WindowLabels:
     segments: tuple[Segment, ...]
     labels: tuple[int | None, ...]
     margins: tuple[float | None, ...]
-    hand: HandCurves = field(default_factory=dict)
+    hand: HandCurves = Field(default_factory=dict)
 
 
 def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
@@ -408,8 +402,7 @@ def mode_points(labelled: WindowLabels) -> dict[int, tuple[np.ndarray, np.ndarra
     return found
 
 
-@dataclass(frozen=True)
-class _Prepared:
+class _Prepared(Model):
     """A window as the labelling sees it: its automatic segments (the strongest labelled, the
     others left), and its hand curves as segments of fixed labels."""
 
@@ -432,7 +425,14 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
     strongest = sorted(range(len(automatic)), key=lambda i: (-automatic[i].energy, i))
     labelled = tuple(sorted(strongest[: rules.most_segments]))
     allowed = tuple(_allowed(segment, window.verdicts, rules) for segment in automatic)
-    return _Prepared(window.xmid, automatic, labelled, fixed, window.hand, allowed)
+    return _Prepared(
+        xmid=window.xmid,
+        automatic=automatic,
+        labelled=labelled,
+        fixed=fixed,
+        hand=window.hand,
+        allowed=allowed,
+    )
 
 
 def _allowed(

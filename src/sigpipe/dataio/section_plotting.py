@@ -3,7 +3,6 @@ position and elevation (or a pseudo-section's frequency or wavelength), stacked,
 colour bar; the depth the data inform, veiled below its dashed line; the water table."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -13,6 +12,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from sigpipe.base.model import Array, Model
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
 
 # PAC's depth informed (light theme): its line, the veil below it; the water table.
@@ -22,24 +22,23 @@ _WATER = "darkblue"
 _SMALL = 7
 
 
-@dataclass(frozen=True, slots=True)
-class SectionPanel:
+class SectionPanel(Model):
     """One section: `values` (positions x ys, NaN: empty) at `positions` and `ys` (elevations,
     or a pseudo-section's frequencies or wavelengths), coloured by `cmap` over `norm`; with, per
     position, the elevation down to which the data inform it (`informed`, NaN: not known) above
     the lowest one drawn (`floors`), and the water table's elevation (`water_table`)."""
 
-    positions: np.ndarray
-    ys: np.ndarray
-    values: np.ndarray
+    positions: Array
+    ys: Array
+    values: Array
     label: str  # its colour bar's
     cmap: str | colors.Colormap
     norm: colors.Normalize | None = None
     # Categories (soils, N): the colour bar's ticks, a value's name.
     ticks: dict[float, str] | None = None
-    informed: np.ndarray | None = None
-    floors: np.ndarray | None = None
-    water_table: np.ndarray | None = None
+    informed: Array | None = None
+    floors: Array | None = None
+    water_table: Array | None = None
 
 
 def plot_sections(

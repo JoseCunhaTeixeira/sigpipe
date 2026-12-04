@@ -7,8 +7,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 
+from sigpipe.base.model import Model
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, SAVING_DPI
 
 # PAC's colours: a segment kept (flipped when its ratio is positive), one left out.
@@ -19,12 +20,12 @@ _LIMIT = "#898781"
 SELECTION_STEM = "Selection"
 
 
-class SelectionScores(BaseModel):
+class SelectionScores(Model):
     """A window's fk segment selection as saved beside its figure: each segment's f-k ratio and
     whether it was kept, in the order the window met them (record after record), the threshold
     they were kept by, and what that made of them."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="ignore")
 
     threshold: float
     flip: bool  # a kept segment with a positive ratio space-flipped, so that all run one way

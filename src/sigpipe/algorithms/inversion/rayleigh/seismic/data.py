@@ -15,12 +15,12 @@ to about 13 % of the uncertainties, still inside them.
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 import sigpipe_core
 
 from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.base.model import Array, Model
 
 NOISE_BOUNDS = (1 / 3, 1.0)
 # A curve is inverted on at most this many points, evenly spaced in the logarithm of wavelength.
@@ -39,16 +39,15 @@ _DC_KM_S = 0.005
 HALF_SPACE_M = 1_000.0
 
 
-@dataclass(frozen=True, slots=True)
-class Curve:
+class Curve(Model):
     """A picked curve, by increasing period as the forward model takes it; `order` puts its values
     back in the picked curve's order."""
 
     mode: int
-    periods: np.ndarray  # s, increasing
-    observed: np.ndarray  # m/s, along `periods`
-    sigma: np.ndarray  # m/s, the picks' uncertainties, before the noise factor
-    order: np.ndarray  # the picked curve's order, from `periods`'
+    periods: Array  # s, increasing
+    observed: Array  # m/s, along `periods`
+    sigma: Array  # m/s, the picks' uncertainties, before the noise factor
+    order: Array  # the picked curve's order, from `periods`'
 
 
 def curves_of(

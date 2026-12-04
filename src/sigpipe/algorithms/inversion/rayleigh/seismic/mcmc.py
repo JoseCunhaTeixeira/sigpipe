@@ -19,14 +19,15 @@ workers is free (sigpipe.masw.runs.scheduling).
 import math
 from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
 from functools import partial
 
 import numpy as np
+from pydantic import Field
 
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, DispersionCurvesImage
 from sigpipe.base.inversion import InversionResult, LayeredSamples
+from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
 
@@ -42,20 +43,19 @@ HOTTEST = 100.0
 _EVERY = 10
 
 
-@dataclass(frozen=True, slots=True)
-class _Run:
+class _Run(Model):
     """What either sampler kept, in one form."""
 
     profiles: LayeredSamples
-    samples: dict[str, np.ndarray]
-    rms: np.ndarray
-    best: tuple[np.ndarray, np.ndarray]  # interfaces' depths, layers' Vs
+    samples: dict[str, Array]
+    rms: Array
+    best: tuple[Array, Array]  # interfaces' depths, layers' Vs
     acceptance: tuple[float, ...]
     steps: dict[str, float]
     log: str
     # The layers chosen by the data: each move's acceptance and the exchanges between tempered
     # copies, %, the medians of the chains.
-    moves: dict[str, float] = field(default_factory=dict)
+    moves: dict[str, float] = Field(default_factory=dict)
     exchanges: float | None = None
 
 
@@ -63,8 +63,7 @@ class _Run:
 type Ran = transdimensional.Chain | dream.Sampled
 
 
-@dataclass(frozen=True, slots=True)
-class Sampling:
+class Sampling(Model):
     """An inversion before its chains ran: its `parts`, each run on its own, called without
     arguments, in this process or pickled to another, and what inversion_result needs to make the
     models of their outputs."""

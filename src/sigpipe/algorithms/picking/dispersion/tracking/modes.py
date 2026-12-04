@@ -1,7 +1,6 @@
 """Picking the modes of one dispersion image: M0, then each higher mode above the previous one."""
 
 import math
-from dataclasses import dataclass
 
 import numpy as np
 from scipy.ndimage import median_filter
@@ -29,6 +28,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
 )
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.model import Array, Model
 
 
 def pick_tracking(dispersion_image: DispersionImage, **parameters: object) -> DispersionImage:
@@ -163,17 +163,16 @@ def pick_modes(
     return modes
 
 
-@dataclass(frozen=True, slots=True)
-class _Tracked:
+class _Tracked(Model):
     """A ridge tracked through its corridor, over the columns searched."""
 
-    high: np.ndarray  # the corridor's top: the next mode is searched above it
-    low: np.ndarray  # the corridor's bottom
-    path: np.ndarray  # velocity index of the pick at each frequency
-    pinned: np.ndarray
-    coherence: np.ndarray
-    ratio: np.ndarray  # the coherence over the noise floor
-    kept: np.ndarray
+    high: Array  # the corridor's top: the next mode is searched above it
+    low: Array  # the corridor's bottom
+    path: Array  # velocity index of the pick at each frequency
+    pinned: Array
+    coherence: Array
+    ratio: Array  # the coherence over the noise floor
+    kept: Array
 
 
 def _searched(
@@ -300,7 +299,9 @@ def _tracked(
         receivers = image.acquisition.receivers
         length = abs(receivers[-1].x - receivers[0].x)
         kept = _low_end(frequencies, velocities[path], kept, parameters.max_low_fall, length)
-    return _Tracked(high, low, path, pinned, coherence, ratio, kept)
+    return _Tracked(
+        high=high, low=low, path=path, pinned=pinned, coherence=coherence, ratio=ratio, kept=kept
+    )
 
 
 def _guided_ridge(

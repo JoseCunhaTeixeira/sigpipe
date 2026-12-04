@@ -14,7 +14,9 @@ from __future__ import annotations
 from typing import Any, Literal, Self, cast
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from sigpipe.base.model import Model
 
 # Each chain keeps one model every SAVE_EVERY iterations after the burn-in: iteration i when
 # i > n_burnin and (i - n_burnin) is a multiple of SAVE_EVERY.
@@ -26,9 +28,7 @@ _FIXED_KEYS = ("n_layers", "vs_layers", "thickness_layers")
 # The descriptions say what each value is, for whoever sets it.
 
 
-class VsLayer(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
+class VsLayer(Model):
     vs_min: float = Field(default=100.0, gt=0, description="m/s")
     vs_max: float = Field(default=1_000.0, gt=0, description="m/s")
     vs_perturb_std: float = Field(
@@ -56,9 +56,7 @@ class VsLayer(BaseModel):
         return self.vs_min, self.vs_max
 
 
-class ThicknessLayer(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
+class ThicknessLayer(Model):
     thickness_min: float = Field(default=1.0, gt=0, description="m")
     thickness_max: float = Field(default=10.0, gt=0, description="m")
     thickness_perturb_std: float = Field(
@@ -86,10 +84,8 @@ class ThicknessLayer(BaseModel):
         return self.thickness_min, self.thickness_max
 
 
-class FreeLayers(BaseModel):
+class FreeLayers(Model):
     """The priors when the data choose the layers; each bound left out follows the curves."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     vs_min: float | None = Field(
         default=None,
@@ -152,11 +148,9 @@ class FreeLayers(BaseModel):
         )
 
 
-class InversionParameters(BaseModel):
+class InversionParameters(Model):
     """The inversion's parameters, validated by inversion_mcmc: the layering and its priors,
     the Vs drop allowed, and the chains' effort, as their callers send them."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     layering: Literal["free", "fixed"] = Field(
         default="free",

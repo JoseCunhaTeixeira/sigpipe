@@ -557,11 +557,11 @@ def section_figure(section: VelocitySection) -> Figure:
     grid = section.grid
     panels = [
         SectionPanel(
-            grid.positions,
-            grid.elevations,
-            grid.vs,
-            "Vs [m/s]",
-            "terrain",
+            positions=grid.positions,
+            ys=grid.elevations,
+            values=grid.vs,
+            label="Vs [m/s]",
+            cmap="terrain",
             informed=section.levels,
             floors=grid.floor,
         )
@@ -570,12 +570,12 @@ def section_figure(section: VelocitySection) -> Figure:
     if np.isfinite(uncertainty).any():
         panels.append(
             SectionPanel(
-                grid.positions,
-                grid.elevations,
-                uncertainty,
-                "Vs uncertainty [%]",
-                "afmhot_r",
-                colors.Normalize(vmin=0.0, vmax=max(1.0, float(np.nanmax(uncertainty)))),
+                positions=grid.positions,
+                ys=grid.elevations,
+                values=uncertainty,
+                label="Vs uncertainty [%]",
+                cmap="afmhot_r",
+                norm=colors.Normalize(vmin=0.0, vmax=max(1.0, float(np.nanmax(uncertainty)))),
                 informed=section.levels,
                 floors=grid.floor,
             )
@@ -584,12 +584,12 @@ def section_figure(section: VelocitySection) -> Figure:
     if np.isfinite(interfaces).any():
         panels.append(
             SectionPanel(
-                grid.positions,
-                grid.elevations,
-                interfaces,
-                "Interfaces [%]",
-                "Purples",
-                colors.PowerNorm(0.5, vmin=0.0, vmax=max(1.0, float(np.nanmax(interfaces)))),
+                positions=grid.positions,
+                ys=grid.elevations,
+                values=interfaces,
+                label="Interfaces [%]",
+                cmap="Purples",
+                norm=colors.PowerNorm(0.5, vmin=0.0, vmax=max(1.0, float(np.nanmax(interfaces)))),
                 informed=section.levels,
                 floors=grid.floor,
             )
@@ -717,18 +717,28 @@ def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
         bound = float(np.nanmax(np.abs(residual))) if np.isfinite(residual).any() else 1.0
         panels = [
             SectionPanel(
-                grids.positions, ys, observed, "Picked phase velocity [m/s]", "cividis", shared
+                positions=grids.positions,
+                ys=ys,
+                values=observed,
+                label="Picked phase velocity [m/s]",
+                cmap="cividis",
+                norm=shared,
             ),
             SectionPanel(
-                grids.positions, ys, predicted, "Modelled phase velocity [m/s]", "cividis", shared
+                positions=grids.positions,
+                ys=ys,
+                values=predicted,
+                label="Modelled phase velocity [m/s]",
+                cmap="cividis",
+                norm=shared,
             ),
             SectionPanel(
-                grids.positions,
-                ys,
-                residual,
-                "Residual [%]",
-                "bwr",
-                colors.Normalize(vmin=-max(bound, 0.1), vmax=max(bound, 0.1)),
+                positions=grids.positions,
+                ys=ys,
+                values=residual,
+                label="Residual [%]",
+                cmap="bwr",
+                norm=colors.Normalize(vmin=-max(bound, 0.1), vmax=max(bound, 0.1)),
             ),
         ]
         figure = plot_sections(panels, label, downward)

@@ -3,13 +3,13 @@ beside it, the data Visualization draws them from, and PAC's filter preview: eac
 amplitude spectrum by its receiver's position, and the band the signal checks (G1) found or a
 filter keeps."""
 
-from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
+from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, SAVING_DPI
 
@@ -25,13 +25,12 @@ SPECTRA_STEM = "Spectrum"
 _LEVELS = 255
 
 
-@dataclass(frozen=True)
-class TraceSpectra:
+class TraceSpectra(Model):
     """Each trace's amplitude spectrum at its receiver along the line."""
 
-    positions: np.ndarray  # m
-    freqs: np.ndarray  # Hz, 0 to Nyquist
-    amplitude: np.ndarray  # traces x freqs, 0 to 1 of each trace's largest
+    positions: Array  # m
+    freqs: Array  # Hz, 0 to Nyquist
+    amplitude: Array  # traces x freqs, 0 to 1 of each trace's largest
     band: tuple[float, float] | None  # the band drawn over them, Hz
 
 

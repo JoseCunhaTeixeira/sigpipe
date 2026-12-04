@@ -1,19 +1,17 @@
 """The picker's parameters, and what it returns for one dispersion image."""
 
-from dataclasses import dataclass
 from typing import Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from sigpipe.algorithms.picking.dispersion.curve import PICKED_SPACINGS
 from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.base.model import Array, Model
 
 
-class PickingParameters(BaseModel):
+class PickingParameters(Model):
     """The picker's knobs: malw-pipe's picker, adapted to Rayleigh waves."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     # The descriptions say what each value is, for whoever sets it.
     threshold: float = Field(
@@ -158,22 +156,21 @@ class PickingParameters(BaseModel):
         return self
 
 
-@dataclass(frozen=True, slots=True)
-class PickedMode:
+class PickedMode(Model):
     """One tracked mode: the diagnostics of every point, and the curve kept for the inversion."""
 
     number: int
-    frequencies: np.ndarray  # every tracked frequency, Hz
+    frequencies: Array  # every tracked frequency, Hz
     # The pick at each frequency, m/s: a kept point at its column's peak within the corridor, as
     # a lasso along the ridge picks it (cleaned); the others where the tracking went.
-    velocities: np.ndarray
-    coherence: np.ndarray  # image value along the tracking
+    velocities: Array
+    coherence: Array  # image value along the tracking
     # The bound, not the data, decided: the pick is on its corridor's edge, or its column's ridge
     # is cut by the search bounds.
-    pinned: np.ndarray
+    pinned: Array
     # Not pinned, not 0 Hz, above the noise floor, near the mode's coherence, and within the
     # pick's continuous run.
-    kept: np.ndarray
+    kept: Array
     noise_floor: float  # 1/sqrt(N) for the N receivers of the window
     # The kept points, resampled over wavelength every wavelength_step (along the curve where its
     # wavelength turns back); None below 2 points.
@@ -181,8 +178,8 @@ class PickedMode:
     # The lasso the kept points were picked in, m/s at each frequency: the edges of the corridor's
     # lowest and highest cells (half a cell beyond them), or of a drawn lasso's; None for a curve
     # picked elsewhere (a saved one).
-    low: np.ndarray | None = None
-    high: np.ndarray | None = None
+    low: Array | None = None
+    high: Array | None = None
 
     @property
     def label(self) -> str:

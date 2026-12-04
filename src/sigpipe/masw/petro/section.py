@@ -187,23 +187,23 @@ def petro_figure(grid: PetroGrid) -> Figure:
     return plot_sections(
         [
             SectionPanel(
-                grid.positions,
-                grid.elevations,
-                soils,
-                "Soil",
-                soil_map,
-                soil_norm,
-                soil_ticks,
+                positions=grid.positions,
+                ys=grid.elevations,
+                values=soils,
+                label="Soil",
+                cmap=soil_map,
+                norm=soil_norm,
+                ticks=soil_ticks,
                 water_table=water,
             ),
             SectionPanel(
-                grid.positions,
-                grid.elevations,
-                n_values,
-                "N",
-                n_map,
-                n_norm,
-                n_ticks,
+                positions=grid.positions,
+                ys=grid.elevations,
+                values=n_values,
+                label="N",
+                cmap=n_map,
+                norm=n_norm,
+                ticks=n_ticks,
                 water_table=water,
             ),
         ]
@@ -310,7 +310,13 @@ def save_rock_physics_section(
         (True, smoothed_name(ROCK_PHYSICS_FIGURE)),
     ):
         panels = [
-            SectionPanel(grid.positions, grid.elevations, grid.values, found.label, found.cmap)
+            SectionPanel(
+                positions=grid.positions,
+                ys=grid.elevations,
+                values=grid.values,
+                label=found.label,
+                cmap=found.cmap,
+            )
             for quantity, found in QUANTITIES.items()
             if (grid := rock_physics_grid(run_folder, units, quantity, lateral_smoothing, window_m))
             is not None

@@ -1,7 +1,6 @@
 """The measures of a dispersion image and of an M0 pick and its curve on synthetic images."""
 
 import math
-from dataclasses import replace
 
 import numpy as np
 
@@ -127,7 +126,7 @@ def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
     # grid's last row, never past its end (a settings search failed there).
     image = _image(_ridge(M0))
     (m0,) = pick_modes(image)
-    top = replace(m0, velocities=np.where(m0.frequencies < 15, VS[-1] + 1e-3, m0.velocities))
+    top = m0.replace(velocities=np.where(m0.frequencies < 15, VS[-1] + 1e-3, m0.velocities))
 
     measures = measure_pick(image, top)
 

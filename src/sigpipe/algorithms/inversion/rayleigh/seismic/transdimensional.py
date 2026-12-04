@@ -40,10 +40,10 @@ References:
   https://doi.org/10.1039/B509983H
 """
 
-from dataclasses import dataclass
-
 import numpy as np
 import sigpipe_core
+
+from sigpipe.base.model import Array, Model
 
 from .data import NOISE_BOUNDS, Curve
 
@@ -51,8 +51,7 @@ from .data import NOISE_BOUNDS, Curve
 THINNEST = 0.15
 
 
-@dataclass(frozen=True, slots=True)
-class Space:
+class Space(Model):
     """The data and the priors."""
 
     curves: tuple[Curve, ...]
@@ -67,8 +66,7 @@ class Space:
         return sum(curve.observed.size for curve in self.curves)
 
 
-@dataclass(frozen=True, slots=True)
-class Settings:
+class Settings(Model):
     n_iterations: int
     n_burnin: int
     save_every: int
@@ -76,22 +74,21 @@ class Settings:
     hottest: float  # the hottest copy's temperature
 
 
-@dataclass(frozen=True, slots=True)
-class Chain:
+class Chain(Model):
     """One chain's kept models (padded with NaN beyond their layers) and how it ran."""
 
-    layers: np.ndarray  # (kept,) layers, the half-space included
-    depths: np.ndarray  # (kept, max_layers - 1) m, the interfaces' depths
-    vs: np.ndarray  # (kept, max_layers) m/s
-    noise: np.ndarray  # (kept,) the noise factor
-    predicted: tuple[np.ndarray, ...]  # per curve: (kept, points), in the picked curve's order
-    rms: np.ndarray  # (kept,) m/s
+    layers: Array  # (kept,) layers, the half-space included
+    depths: Array  # (kept, max_layers - 1) m, the interfaces' depths
+    vs: Array  # (kept, max_layers) m/s
+    noise: Array  # (kept,) the noise factor
+    predicted: tuple[Array, ...]  # per curve: (kept, points), in the picked curve's order
+    rms: Array  # (kept,) m/s
     acceptance: dict[str, float]  # each move's, %, of the first copy
     accepted: float  # every move's, %, of the first copy
     swaps: float  # the exchanges accepted, %
     steps: dict[str, float]  # each move's step after the burn-in, of the first copy (log units)
-    best_depths: np.ndarray  # the best model visited (least misfit), at any temperature
-    best_vs: np.ndarray
+    best_depths: Array  # the best model visited (least misfit), at any temperature
+    best_vs: Array
     best_misfit: float
 
 
