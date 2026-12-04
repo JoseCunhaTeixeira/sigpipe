@@ -121,7 +121,7 @@ Run: the Step 2 command. Expected: 3 passed.
   - PAC: `UV_NO_SYNC=1 uv run pytest -q -p no:cacheprovider -rf --basetemp ~/tmp/one-base/before/pac > ~/tmp/one-base/before/pac.txt`
   - PACo fast: `UV_NO_SYNC=1 uv run pytest -q -p no:cacheprovider -rf --basetemp ~/tmp/one-base/before/paco --deselect tests/autonomous/test_autonomous_pins.py::test_sigpipe_is_imported_at_the_commit_uv_lock_records > ~/tmp/one-base/before/paco.txt`
   - PACo slow: the same, with `-m slow --slow`, its basetemp `~/tmp/one-base/before/paco-slow` and its output in `paco-slow.txt`
-  - the lines, twice: `<workspace>/lines.sh before lines lines-again`, which runs `UV_NO_SYNC=1 uv run python <workspace>/lines.py ~/tmp/one-base/before/<name> active_p2,passive_p2 4` from PACo for each name (P2 only, never P1 nor the test profiles, the user; the seconds per profile are the timing baseline, the two runs what differs between runs of the same code)
+  - the lines: `<workspace>/lines.sh before lines`, which runs `UV_NO_SYNC=1 uv run python <workspace>/lines.py ~/tmp/one-base/before/lines active_p2,passive_p2 4` from PACo (P2 only, never P1 nor the test profiles, the user; the seconds per profile are the timing baseline)
   - old runs: `UV_NO_SYNC=1 uv run python scripts/load_runs.py ../PAC/data/output ~/tmp/p2check/output > ~/tmp/one-base/before/loads.json`
   - the schemas: `uv run --no-sync python -c "import json; from sigpipe.masw.presets.making import PRESETS; from sigpipe.masw.presets.schemas import override_schema; print(json.dumps({str(n): override_schema(n) for n in PRESETS}, sort_keys=True))" > ~/tmp/one-base/before/schemas.json`
 
@@ -484,7 +484,7 @@ Expected:
 - the same schemas;
 - each line's time within 5 % of its baseline's.
 
-A difference is a finding unless the baseline's two runs (`lines`, `lines-again`) differ in it too (a non-deterministic file: a ruling in the ledger). A time over 5 % is measured again before it counts.
+A difference is a finding unless a second run on the old commits shows it too (a non-deterministic file: a ruling in the ledger); that run is made only then. A time over 5 % is measured again before it counts.
 
 - [ ] **Step 5: Commit, and update the notes**
 
