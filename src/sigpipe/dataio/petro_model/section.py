@@ -30,7 +30,7 @@ def plot_petro_models_section(
     integers, not a continuous field, so it gets one solid color per class
     rather than a gradient.
     """
-    xs, zs, soil_grid, n_grid, water_table_profile = petro_section.to_grid(dz=dz, dx=dx)
+    grid = petro_section.to_grid(dz=dz, dx=dx)
 
     # SoilType.NONE (above a shallower position's local topography) isn't in
     # SOIL_TYPE_COLORS/soil_order at all -- it maps to NaN, which set_bad
@@ -46,18 +46,18 @@ def plot_petro_models_section(
     # np.vectorize happens to call first -- without it, a real soil (int)
     # landing first infers an integer output array, which then can't hold the
     # NaN from a later SoilType.NONE cell.
-    soil_code_grid = np.vectorize(_soil_code, otypes=[np.float32])(soil_grid)
+    soil_code_grid = np.vectorize(_soil_code, otypes=[np.float32])(grid.soil_grid)
 
     soil_cmap = ListedColormap(list(SOIL_TYPE_COLORS.values()))
     soil_cmap.set_bad(NO_DATA_COLOR)
     soil_norm = BoundaryNorm(np.arange(-0.5, len(soil_order) + 0.5), soil_cmap.N)
 
-    n_valid = ~np.isnan(n_grid)
-    n_values = sorted({int(v) for v in n_grid[n_valid]})
+    n_valid = ~np.isnan(grid.n_grid)
+    n_values = sorted({int(v) for v in grid.n_grid[n_valid]})
     n_colors = n_value_colors(n_values)
     n_value_to_code = {value: code for code, value in enumerate(n_values)}
-    n_code_grid = np.full(n_grid.shape, np.nan, dtype=np.float32)
-    n_code_grid[n_valid] = np.vectorize(n_value_to_code.get)(n_grid[n_valid].astype(int))
+    n_code_grid = np.full(grid.n_grid.shape, np.nan, dtype=np.float32)
+    n_code_grid[n_valid] = np.vectorize(n_value_to_code.get)(grid.n_grid[n_valid].astype(int))
 
     n_cmap = ListedColormap([n_colors[value] for value in n_values])
     n_cmap.set_bad(NO_DATA_COLOR)
@@ -68,11 +68,16 @@ def plot_petro_models_section(
     )
 
     pcm_soil = ax_soil.pcolormesh(
-        xs, zs, soil_code_grid.T, cmap=soil_cmap, norm=soil_norm, shading="nearest"
+        grid.positions,
+        grid.elevations,
+        soil_code_grid.T,
+        cmap=soil_cmap,
+        norm=soil_norm,
+        shading="nearest",
     )
     ax_soil.plot(
-        xs,
-        water_table_profile,
+        grid.positions,
+        grid.water_table_elevations,
         color="royalblue",
         linewidth=1.5,
         linestyle="--",
@@ -86,15 +91,17 @@ def plot_petro_models_section(
     ax_soil.set_ylabel("Elevation [m]")
     ax_soil.legend(loc="lower right")
 
-    pcm_n = ax_n.pcolormesh(xs, zs, n_code_grid.T, cmap=n_cmap, norm=n_norm, shading="nearest")
+    pcm_n = ax_n.pcolormesh(
+        grid.positions, grid.elevations, n_code_grid.T, cmap=n_cmap, norm=n_norm, shading="nearest"
+    )
     cbar_n = fig.colorbar(pcm_n, ax=ax_n, ticks=range(len(n_values)))
     cbar_n.ax.set_yticklabels([str(value) for value in n_values])
     cbar_n.set_label("N [#]")
     ax_n.set_xlabel("Position [m]")
     ax_n.set_ylabel("Elevation [m]")
 
-    ax_soil.set_xlim(xs[0], xs[-1])
-    ax_n.set_xlim(xs[0], xs[-1])
+    ax_soil.set_xlim(grid.positions[0], grid.positions[-1])
+    ax_n.set_xlim(grid.positions[0], grid.positions[-1])
 
     fig.tight_layout()
 

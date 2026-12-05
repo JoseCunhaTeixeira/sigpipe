@@ -14,7 +14,7 @@ from matplotlib.figure import Figure
 
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
 from sigpipe.base.model import Array, Model
-from sigpipe.base.petro_model import PetroModel, PetroModelsSection, SoilType
+from sigpipe.base.petro_model import PetroGrid, PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.inversion.line import (
     VIEW_NZ,
     ComparisonGrids,
@@ -62,19 +62,6 @@ def petro_models(run_folder: Path, units: Sequence[str]) -> PetroModelsSection |
     return PetroModelsSection(petro_models=tuple(sorted(models, key=lambda one: one.position.x)))
 
 
-class PetroGrid(Model):
-    """The soils and N values on screen: one column per inverted window, or smoothed along the
-    line (`petro_grid`), at most VIEW_NZ elevations."""
-
-    positions: Array
-    elevations: Array
-    # A cell below a window's own column holds "" (sample_soil's fill round-trips numpy's object
-    # array as a str), not SoilType.NONE.
-    soil_grid: list[list[SoilType | str]]
-    n_grid: Array
-    water_table_elevations: Array
-
-
 def petro_grid(
     section: PetroModelsSection, lateral_smoothing: bool = False, window_m: float | None = None
 ) -> PetroGrid:
@@ -97,7 +84,7 @@ def petro_grid(
     plain = PetroGrid(
         positions=np.array([model.position.x for model in models], dtype=np.float32),
         elevations=kept,
-        soil_grid=[list(model.sample_soil(kept)) for model in models],
+        soil_grid=np.array([model.sample_soil(kept) for model in models], dtype=object),
         n_grid=np.array([model.sample_N(kept) for model in models], dtype=np.float32),
         water_table_elevations=np.array(
             [model.position.z - model.water_table_depth for model in models], dtype=np.float32
@@ -109,11 +96,11 @@ def petro_grid(
     frame = along_line(
         xs, np.array(tops), np.array(tops) - np.array(bottoms), kept, window_m, SMOOTHED_COLUMNS
     )
-    # sample_soil's "" (see PetroGrid): no soil, -1.
+    # No soil (SoilType.NONE): -1.
     kinds = [soil for soil in SoilType if soil is not SoilType.NONE]
     labels = np.array(
         [
-            [kinds.index(SoilType(str(soil))) if str(soil) else -1 for soil in column]
+            [kinds.index(soil) if soil is not SoilType.NONE else -1 for soil in column]
             for column in plain.soil_grid
         ]
     )
@@ -128,9 +115,13 @@ def petro_grid(
     return PetroGrid(
         positions=frame.positions,
         elevations=kept[rows],
-        soil_grid=[
-            [kinds[k] if k >= 0 else "" for k in column[rows]] for column in smoothed_labels
-        ],
+        soil_grid=np.array(
+            [
+                [kinds[k] if k >= 0 else SoilType.NONE for k in column[rows]]
+                for column in smoothed_labels
+            ],
+            dtype=object,
+        ),
         n_grid=n_grid[:, rows].astype(np.float32),
         water_table_elevations=water.astype(np.float32),
     )
@@ -214,19 +205,18 @@ def save_petro_sections_file(run_folder: Path, units: Sequence[str]) -> Path | N
     section = petro_models(run_folder, units)
     if section is None:
         return None
-    xs, zs, soil_grid, n_grid, water_table_elevations = section.to_grid(dz=0.01, dx=None)
-    # str(), not .value: a cell below a window's column holds "" (see PetroGrid).
+    grid = section.to_grid(dz=0.01, dx=None)
     soils = np.array(  # pyright: ignore[reportUnknownVariableType]
-        [[str(soil) for soil in row] for row in soil_grid],
+        [[str(soil) for soil in row] for row in grid.soil_grid],
         dtype=h5py.string_dtype(),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     )
     path = run_folder / SECTION_FILE
     with h5py.File(path, "w") as file:
-        file.create_dataset("x", data=xs)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("z", data=zs)  # pyright: ignore[reportUnknownMemberType]
+        file.create_dataset("x", data=grid.positions)  # pyright: ignore[reportUnknownMemberType]
+        file.create_dataset("z", data=grid.elevations)  # pyright: ignore[reportUnknownMemberType]
         file.create_dataset("soil", data=soils)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("N", data=n_grid)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("water_table_elevation", data=water_table_elevations)  # pyright: ignore[reportUnknownMemberType]
+        file.create_dataset("N", data=grid.n_grid)  # pyright: ignore[reportUnknownMemberType]
+        file.create_dataset("water_table_elevation", data=grid.water_table_elevations)  # pyright: ignore[reportUnknownMemberType]
     return path
 
 

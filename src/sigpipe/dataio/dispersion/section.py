@@ -14,10 +14,7 @@ from sigpipe.dataio.plot_config import (
 )
 
 
-def plot_dispersion_curves_section(
-    pseudo_section: DispersionCurvesSection,
-    dx: float | None = None,
-) -> Figure:
+def plot_dispersion_curves_section(pseudo_section: DispersionCurvesSection) -> Figure:
     """
     Velocity pseudo-section, built directly from dispersion curves (no inversion).
 
@@ -25,14 +22,20 @@ def plot_dispersion_curves_section(
     Y-axis: frequency [Hz]
     Color: phase/group velocity [m/s]
     """
-    xs, fs, vs_grid = pseudo_section.to_grid(dx=dx)
+    grid = pseudo_section.to_grid()
     fig, ax = plt.subplots(
         figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
         dpi=DISP_DPI,
     )
-    pcm = ax.pcolormesh(xs, fs, vs_grid, shading="nearest", cmap="viridis")
+    pcm = ax.pcolormesh(
+        grid.positions,
+        grid.fs_grid,
+        grid.velocities_by_frequency.T,
+        shading="nearest",
+        cmap="viridis",
+    )
 
-    ax.set_xlim(xs[0], xs[-1])
+    ax.set_xlim(grid.positions[0], grid.positions[-1])
 
     cbar = fig.colorbar(pcm, ax=ax)
     cbar.set_label(VELOCITY_TYPE_LABELS[pseudo_section.dispersion_curves[0].type])

@@ -7,15 +7,18 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
 
 from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
+from sigpipe.base.dispersion_curve import (
+    DispersionCurve,
+    DispersionCurvesImage,
+    Mode,
+    pseudo_section,
+)
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.model import Array, Model
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves
@@ -24,7 +27,6 @@ from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 
 CURVES_FILE = "DispersionCurves_0000.csv"
 FIGURE_FILE = "DispersionImage_0000.png"
-PSEUDO_SECTION_POINTS = 200
 # The picked curves' pseudo-sections a run saves at its root, a mode's by frequency
 # (<stem>_<label>.png) and by wavelength (<stem>_<label>_wavelength.png), as Visualization's
 # dispersion tab draws them.
@@ -81,60 +83,6 @@ def remove_pick(folder: Path, image: DispersionImage, mode: Mode) -> DispersionC
     left = DispersionCurvesImage(dispersion_curves=remaining) if remaining else None
     save_curves(folder, image, left)
     return left
-
-
-class PseudoSection(Model):
-    """A mode's picked curves along the line, on common grids: velocity by position and
-    frequency, and by position and wavelength (NaN where a window's curve does not reach)."""
-
-    positions: Array
-    fs_grid: Array
-    velocities_by_frequency: Array
-    lambdas_grid: Array
-    velocities_by_wavelength: Array
-
-
-def pseudo_section(
-    positions: Sequence[float],
-    curves: Sequence[DispersionCurve | None],
-    points: int = PSEUDO_SECTION_POINTS,
-) -> PseudoSection:
-    """The pseudo-section of `curves`, one per position (None where a window has none), on
-    grids of `points` frequencies and wavelengths spanning them all."""
-    picked = [curve for curve in curves if curve is not None]
-    if not picked:
-        raise ValueError("A pseudo-section needs at least one curve")
-    fs_grid = np.linspace(
-        min(float(curve.fs.min()) for curve in picked),
-        max(float(curve.fs.max()) for curve in picked),
-        points,
-        dtype=np.float32,
-    )
-    by_frequency = np.full((len(positions), points), np.nan, dtype=np.float32)
-    lambdas = [None if curve is None else curve.vs / curve.fs for curve in curves]
-    lambdas_grid = np.linspace(
-        min(float(lbd.min()) for lbd in lambdas if lbd is not None),
-        max(float(lbd.max()) for lbd in lambdas if lbd is not None),
-        points,
-        dtype=np.float32,
-    )
-    by_wavelength = np.full((len(positions), points), np.nan, dtype=np.float32)
-    for i, (curve, lbd) in enumerate(zip(curves, lambdas, strict=True)):
-        if curve is None or lbd is None:
-            continue
-        mask = (fs_grid >= curve.fs.min()) & (fs_grid <= curve.fs.max())
-        by_frequency[i, mask] = np.interp(fs_grid[mask], curve.fs, curve.vs)
-        order = np.argsort(lbd)
-        lbd_sorted, vs_sorted = lbd[order], curve.vs[order]
-        mask = (lambdas_grid >= lbd_sorted.min()) & (lambdas_grid <= lbd_sorted.max())
-        by_wavelength[i, mask] = np.interp(lambdas_grid[mask], lbd_sorted, vs_sorted)
-    return PseudoSection(
-        positions=np.asarray(positions, dtype=np.float32),
-        fs_grid=fs_grid,
-        velocities_by_frequency=by_frequency,
-        lambdas_grid=lambdas_grid,
-        velocities_by_wavelength=by_wavelength,
-    )
 
 
 def save_picks_figures(

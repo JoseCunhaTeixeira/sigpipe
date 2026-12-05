@@ -7,7 +7,7 @@ import numpy.typing as npt
 from pydantic import field_validator, model_validator
 
 from sigpipe.base.coordinate import Coordinate
-from sigpipe.base.model import Model
+from sigpipe.base.model import Array, Model
 
 
 class SoilType(StrEnum):
@@ -115,6 +115,18 @@ class PetroModels(Model):
         return self.petro_models[item]
 
 
+class PetroGrid(Model):
+    """A petrophysical section on a grid: the soils and N values by position and elevation (a
+    cell outside its column's model: SoilType.NONE and NaN), and each column's water table's
+    elevation."""
+
+    positions: Array
+    elevations: Array
+    soil_grid: Array  # (positions, elevations), SoilType
+    n_grid: Array  # (positions, elevations)
+    water_table_elevations: Array  # per column
+
+
 class PetroModelsSection(PetroModels):
     @field_validator("petro_models", mode="after")
     @classmethod
@@ -144,17 +156,10 @@ class PetroModelsSection(PetroModels):
             dtype=np.float32,
         )
 
-    def to_grid(
-        self,
-        dz: float | None,
-        dx: float | None = None,
-    ) -> tuple[
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-    ]:
+    def to_grid(self, dz: float | None, dx: float | None = None) -> PetroGrid:
+        """The section on a grid `dz` m by `dx` m (by default a hundredth of the thinnest layer
+        and of the closest models' spacing), from the highest ground to the deepest floor: each
+        column its nearest model's values."""
         profile_xs = np.array(
             [pm.position.x for pm in self.petro_models],
             dtype=np.float32,
@@ -212,15 +217,16 @@ class PetroModelsSection(PetroModels):
 
         nearest = np.abs(xs[:, None] - profile_xs[None, :]).argmin(axis=1)
 
-        soil_grid = per_profile_soils[nearest]
-        N_grid = per_profile_Ns[nearest]
-
         # Water table depths are per-profile scalars, not layered like soils/Ns;
         # convert to elevation so callers can overlay it directly against zs.
         water_table_elevations = np.array(
             [pm.position.z - pm.water_table_depth for pm in self.petro_models],
             dtype=np.float32,
         )
-        water_table_profile = water_table_elevations[nearest]
-
-        return xs, zs, soil_grid, N_grid, water_table_profile
+        return PetroGrid(
+            positions=xs,
+            elevations=zs,
+            soil_grid=per_profile_soils[nearest],
+            n_grid=per_profile_Ns[nearest],
+            water_table_elevations=water_table_elevations[nearest],
+        )

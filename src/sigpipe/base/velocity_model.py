@@ -6,7 +6,7 @@ from pydantic import field_validator, model_validator
 from scipy.interpolate import PchipInterpolator
 
 from sigpipe.base.coordinate import Coordinate
-from sigpipe.base.model import Model
+from sigpipe.base.model import Array, Model
 
 
 class VelocityModel(Model):
@@ -163,6 +163,26 @@ class VelocityModels(Model):
         return self.velocity_models[item]
 
 
+class VelocityGrid(Model):
+    """A velocity section on a grid: Vs and its spread (and Vp and density, when sampled) by
+    position and elevation, and each column's ground and floor (the elevation its model ends
+    at)."""
+
+    positions: Array
+    elevations: Array
+    vs: Array  # (positions, elevations)
+    vs_std: Array
+    ground: Array  # per column
+    floor: Array  # per column
+    vp: Array | None = None
+    rho: Array | None = None
+
+    def outside(self) -> np.ndarray:
+        """The cells above a column's ground or below its floor."""
+        z = self.elevations[None, :]
+        return (z > self.ground[:, None] + 1e-3) | (z < self.floor[:, None] - 1e-3)
+
+
 class VelocityModelsSection(VelocityModels):
     @field_validator("velocity_models", mode="after")
     @classmethod
@@ -192,18 +212,10 @@ class VelocityModelsSection(VelocityModels):
             dtype=np.float32,
         )
 
-    def to_grid(
-        self,
-        dz: float | None,
-        dx: float | None = None,
-    ) -> tuple[
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-    ]:
+    def to_grid(self, dz: float | None, dx: float | None = None) -> VelocityGrid:
+        """The section on a grid `dz` m by `dx` m (by default a hundredth of the thinnest layer
+        and of the closest models' spacing), from the highest ground to the deepest floor: each
+        column its nearest model's values."""
         profile_xs = np.array(
             [vm.position.x for vm in self.velocity_models],
             dtype=np.float32,
@@ -225,17 +237,8 @@ class VelocityModelsSection(VelocityModels):
             )
 
         tops = [vm.position.z for vm in self.velocity_models]
-
         bases = [
-            vm.position.z
-            - float(
-                np.sum(
-                    np.asarray(
-                        vm.thicknesses,
-                        dtype=np.float32,
-                    )
-                )
-            )
+            vm.position.z - float(np.sum(np.asarray(vm.thicknesses, dtype=np.float32)))
             for vm in self.velocity_models
         ]
 
@@ -271,9 +274,13 @@ class VelocityModelsSection(VelocityModels):
 
         nearest = np.abs(xs[:, None] - profile_xs[None, :]).argmin(axis=1)
 
-        vs_s_grid = per_profile_vs_s[nearest]
-        vs_p_grid = per_profile_vs_p[nearest]
-        rhos_grid = per_profile_rhos[nearest]
-        vs_s_std_grid = per_profile_vs_s_std[nearest]
-
-        return xs, zs, vs_s_grid, vs_p_grid, rhos_grid, vs_s_std_grid
+        return VelocityGrid(
+            positions=xs,
+            elevations=zs,
+            vs=per_profile_vs_s[nearest],
+            vs_std=per_profile_vs_s_std[nearest],
+            ground=np.asarray(tops, dtype=np.float32)[nearest],
+            floor=np.asarray(bases, dtype=np.float32)[nearest],
+            vp=per_profile_vs_p[nearest],
+            rho=per_profile_rhos[nearest],
+        )

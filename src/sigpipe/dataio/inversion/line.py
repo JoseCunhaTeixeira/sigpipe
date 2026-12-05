@@ -19,7 +19,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 from sigpipe.algorithms.inversion.measuring import INTERFACE_DZ, VsSpread, informed_depth
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
 from sigpipe.base.model import Array, Model
-from sigpipe.base.velocity_model import VelocityModel, VelocityModelsSection
+from sigpipe.base.velocity_model import VelocityGrid, VelocityModel, VelocityModelsSection
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import CURVES_FILE
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
@@ -91,24 +91,6 @@ def models_section(
         return None
     ordered = tuple(sorted(models, key=lambda one: one.position.x))
     return VelocityModelsSection(velocity_models=ordered)
-
-
-class VelocityGrid(Model):
-    """A section on a grid: Vs and its spread by position and elevation, and each column's
-    ground and floor (the elevation its models end at): empty above the one and below the
-    other."""
-
-    positions: Array
-    elevations: Array
-    vs: Array  # (positions, elevations)
-    vs_std: Array
-    ground: Array  # per column
-    floor: Array  # per column
-
-    def outside(self) -> np.ndarray:
-        """The cells above a column's ground or below its floor."""
-        z = self.elevations[None, :]
-        return (z > self.ground[:, None] + 1e-3) | (z < self.floor[:, None] - 1e-3)
 
 
 def velocity_grid(

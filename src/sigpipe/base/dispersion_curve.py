@@ -8,7 +8,10 @@ from pydantic import field_validator, model_validator
 
 from ._repr import array_repr
 from .acquisition import Acquisition
-from .model import Float32Array, Model
+from .model import Array, Float32Array, Model
+
+# The frequencies, and the wavelengths, of a pseudo-section's grids.
+PSEUDO_SECTION_POINTS = 200
 
 
 class VelocityType(StrEnum):
@@ -150,45 +153,60 @@ class DispersionCurvesSection(DispersionCurves):
             dtype=np.float32,
         )
 
-    def to_grid(
-        self,
-        dx: float | None = None,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        profile_xs = np.array(
-            [dc.acquisition.xmid for dc in self.dispersion_curves],
-            dtype=np.float32,
-        )
+    def to_grid(self, points: int = PSEUDO_SECTION_POINTS) -> PseudoSection:
+        """The section on grids of `points` frequencies and wavelengths (pseudo_section)."""
+        return pseudo_section(self.xs.tolist(), self.dispersion_curves, points)
 
-        if dx is None:
-            if len(profile_xs) < 2:
-                raise ValueError("dx must be given when there is only one curve")
-            dx = float(np.min(np.diff(profile_xs))) / 100
 
-        f_top = min(float(dc.fs.max()) for dc in self.dispersion_curves)
-        f_bottom = max(float(dc.fs.min()) for dc in self.dispersion_curves)
+class PseudoSection(Model):
+    """A mode's picked curves along the line, on common grids: velocity by position and
+    frequency, and by position and wavelength (NaN where a window's curve does not reach)."""
 
-        df = min(np.min(np.diff(dc.fs)) for dc in self.dispersion_curves)
+    positions: Array
+    fs_grid: Array
+    velocities_by_frequency: Array
+    lambdas_grid: Array
+    velocities_by_wavelength: Array
 
-        if f_top <= f_bottom:
-            raise ValueError("No common frequency range among dispersion curves")
 
-        nf = int(np.floor((f_top - f_bottom) / df)) + 1
-
-        fs = (f_top - np.arange(nf, dtype=np.float32) * df).astype(np.float32)
-
-        fs_asc = fs[::-1]
-
-        per_curve_vs = np.array(
-            [np.interp(fs_asc, dc.fs, dc.vs)[::-1] for dc in self.dispersion_curves],
-            dtype=np.float32,
-        )
-
-        nx = int(np.floor((profile_xs.max() - profile_xs.min()) / dx)) + 1
-
-        xs = (profile_xs.min() + np.arange(nx, dtype=np.float32) * dx).astype(np.float32)
-
-        nearest = np.abs(xs[:, None] - profile_xs[None, :]).argmin(axis=1)
-
-        vs_grid = per_curve_vs[nearest]
-
-        return xs, fs, vs_grid
+def pseudo_section(
+    positions: Sequence[float],
+    curves: Sequence[DispersionCurve | None],
+    points: int = PSEUDO_SECTION_POINTS,
+) -> PseudoSection:
+    """The pseudo-section of `curves`, one per position (None where a window has none), on
+    grids of `points` frequencies and wavelengths spanning them all."""
+    picked = [curve for curve in curves if curve is not None]
+    if not picked:
+        raise ValueError("A pseudo-section needs at least one curve")
+    fs_grid = np.linspace(
+        min(float(curve.fs.min()) for curve in picked),
+        max(float(curve.fs.max()) for curve in picked),
+        points,
+        dtype=np.float32,
+    )
+    by_frequency = np.full((len(positions), points), np.nan, dtype=np.float32)
+    lambdas = [None if curve is None else curve.vs / curve.fs for curve in curves]
+    lambdas_grid = np.linspace(
+        min(float(lbd.min()) for lbd in lambdas if lbd is not None),
+        max(float(lbd.max()) for lbd in lambdas if lbd is not None),
+        points,
+        dtype=np.float32,
+    )
+    by_wavelength = np.full((len(positions), points), np.nan, dtype=np.float32)
+    for i, (curve, lbd) in enumerate(zip(curves, lambdas, strict=True)):
+        if curve is None or lbd is None:
+            continue
+        mask = (fs_grid >= curve.fs.min()) & (fs_grid <= curve.fs.max())
+        by_frequency[i, mask] = np.interp(fs_grid[mask], curve.fs, curve.vs)
+        order = np.argsort(lbd)
+        lbd_sorted, vs_sorted = lbd[order], curve.vs[order]
+        mask = (lambdas_grid >= lbd_sorted.min()) & (lambdas_grid <= lbd_sorted.max())
+        by_wavelength[i, mask] = np.interp(lambdas_grid[mask], lbd_sorted, vs_sorted)
+    return PseudoSection(
+        positions=np.asarray(positions, dtype=np.float32),
+        fs_grid=fs_grid,
+        velocities_by_frequency=by_frequency,
+        lambdas_grid=lambdas_grid,
+        velocities_by_wavelength=by_wavelength,
+    )

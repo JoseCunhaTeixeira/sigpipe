@@ -3,17 +3,16 @@ from typing import Literal
 
 import h5py
 import matplotlib.pyplot as plt
-import numpy as np
 from matplotlib.figure import Figure
 
 from sigpipe.base.velocity_model import VelocityModelsSection
 from sigpipe.dataio.plot_config import CM, DISP_DPI, HEIGHT_CM, SINGLE_COLUMN_CM
 
 _QUANTITY_LABELS = {
-    "vs": ("Shear wave velocity $v_{S}$ [m/s]", 0),
-    "vp": ("Compression wave velocity $v_{P}$ [m/s]", 1),
-    "rho": ("Density [kg/m$^3$]", 2),
-    "vs_std": ("Shear wave velocity std [m/s]", 3),
+    "vs": "Shear wave velocity $v_{S}$ [m/s]",
+    "vp": "Compression wave velocity $v_{P}$ [m/s]",
+    "rho": "Density [kg/m$^3$]",
+    "vs_std": "Shear wave velocity std [m/s]",
 }
 
 
@@ -35,28 +34,11 @@ def save_velocity_models_sections(
     path = path.with_suffix(".hdf5")
     with h5py.File(path, "w") as file:
         for name, section in sections.items():
-            xs, zs, vs_s_grid, _vs_p_grid, _rhos_grid, _vs_s_std_grid = section.to_grid(
-                dz=dz, dx=dx
-            )
+            grid = section.to_grid(dz=dz, dx=dx)
             group = file.create_group(name)
-            group.create_dataset("x", data=xs)
-            group.create_dataset("z", data=zs)
-            group.create_dataset("vs", data=vs_s_grid)
-
-
-def load_velocity_models_sections(
-    path: Path,
-) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """Load Vs(x, z) section grids previously written by
-    `save_velocity_models_sections`.
-
-    Returns a dict mapping each saved variant's name to its own (x, z, vs)
-    arrays -- mirrors the per-variant, non-shared-grid layout of the save side.
-    """
-    with h5py.File(path, "r") as file:
-        return {
-            name: (group["x"][()], group["z"][()], group["vs"][()]) for name, group in file.items()
-        }
+            group.create_dataset("x", data=grid.positions)
+            group.create_dataset("z", data=grid.elevations)
+            group.create_dataset("vs", data=grid.vs)
 
 
 def plot_velocity_models_section(
@@ -73,22 +55,24 @@ def plot_velocity_models_section(
     Y-axis: elevation [m] (decreasing downward)
     Color: requested quantity
     """
-    clabel, grid_index = _QUANTITY_LABELS[quantity]
-
-    xs, zs, *grids = velocity_section.to_grid(dz=dz, dx=dx)
-    grid = grids[grid_index]
+    grid = velocity_section.to_grid(dz=dz, dx=dx)
+    values = {"vs": grid.vs, "vp": grid.vp, "rho": grid.rho, "vs_std": grid.vs_std}[quantity]
+    if values is None:
+        raise ValueError(f"The section's grid holds no {quantity}")
 
     fig, ax = plt.subplots(
         figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
         dpi=DISP_DPI,
     )
 
-    pcm = ax.pcolormesh(xs, zs, grid.T, shading="nearest", cmap="viridis")
+    pcm = ax.pcolormesh(
+        grid.positions, grid.elevations, values.T, shading="nearest", cmap="viridis"
+    )
 
-    ax.set_xlim(xs[0], xs[-1])
+    ax.set_xlim(grid.positions[0], grid.positions[-1])
 
     cbar = fig.colorbar(pcm, ax=ax)
-    cbar.set_label(clabel)
+    cbar.set_label(_QUANTITY_LABELS[quantity])
 
     ax.set_xlabel("Position [m]")
     ax.set_ylabel("Elevation [m]")
