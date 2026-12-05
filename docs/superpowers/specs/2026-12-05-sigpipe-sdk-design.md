@@ -18,7 +18,7 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
 - sigpipe is three layers and nothing else:
   1. **objects**: every object seismic processing, signals, inversion, petrophysics and modeling use, one class per concept;
   2. **algorithms**: the physics that turns objects into other objects;
-  3. **transformers**: one pipeline step per algorithm, chained in pipelines.
+  3. **pipelines**: one typed step per algorithm, chained in pipelines (the user's "transformers to write easy pipelines").
 - Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it.
 - The repos only use sigpipe:
   - PAC, the GUI of MASW;
@@ -45,10 +45,10 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
 sigpipe/
   objects/        the objects, each with its file form (save, load)
   algorithms/     the physics: functions from objects to objects
-  transformers/   the pipeline steps, Pipeline, the figures, the line runner
+  pipelines/      the steps, Pipeline, the figures, the line runner
 ```
 
-`base`, `dataio` and `runs` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the transformers. sigpipe-core (surf96, the samplers) stays the compiled part.
+`base`, `dataio`, `runs` and `transformers` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the pipelines. sigpipe-core (surf96, the samplers) stays the compiled part.
 
 ## The objects
 
@@ -106,12 +106,21 @@ The two grounds are symmetric (a material and a column each, built alike). A soi
 - **Sections**: models → section → grid.
 - **Measures**: `Stream` → `SignalReport`, `DispersionImage` → `ImageReport`, `DispersionCurve` → `CurveReport`, `InversionResult` → `InversionMeasures`.
 
-## The transformers
+## The pipelines (the transformers, renamed)
 
-- One transformer per algorithm family. Its settings are typed: a method is a model tagged by its name, with no dict of params.
-- `Pipeline` chains them, and is written and read as YAML. A preset is a saved pipeline, so the presets' machinery goes. Values that come from the data (a band from the Nyquist) are the transformer's own, computed when it runs.
-- The figures of the objects, drawn by the `Plot` transformers.
-- The line runner: a pipeline over a profile's windows into a folder, the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed what, locks, jobs) is PAC's.
+The user, 2026-12-05, asked whether the transformers make sigpipe easier or more complicated, and for a more professional way. Today one filter is written four times: the function (`filter_iir(stream, *, fmin, fmax, order)`), a registry of names (`{"iir": filter_iir}`), a transformer taking a method's name and a dict of params checked by reading the function's signature (`Filter(method="iir", params={...})`), and the presets (models generated from the signatures, stages, resolving). The registries and presets sit in `algorithms/` and serve the transformers; the composites in `transformers/` hold processing.
+
+- **The functions are the API**, called alone in a notebook or a script: `bandpass(stream, fmin=5, fmax=50)`, `phase_shift(stream, ...)`, `dispersion(model, fs)`.
+- **A step is a small typed model**: its fields are its function's parameters, and calling it applies the function (`Bandpass(fmin=5, fmax=50)(stream)`).
+  - pydantic checks it, an editor completes it, and its JSON schema is a GUI's form.
+  - There are no registries, method names, dicts of params, signature reading or "none" methods.
+  - A family with several methods has a step per method.
+- **`Pipeline` is a list of steps**, run in order and written and read as YAML through each step's name (a union tagged by it).
+  - A preset is a saved pipeline (active, passive, passive-active), so the presets' machinery goes.
+  - A value that comes from the data (a band up to the Nyquist) is the step's own default, computed when it runs.
+- **The figures:** each object's figure is a function, and a `Plot` step draws it.
+- **The line runner:** a pipeline over a profile's windows into a folder: the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed what, locks, jobs) is PAC's.
+- **The name:** the package is `sigpipe.pipelines` (the steps and `Pipeline`). "Transformer" names silex's network in these repos, and the layer exists for pipelines.
 
 ## Files
 
@@ -172,7 +181,7 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
 1. Objects and files, by domain: grounds; dispersion; signals and windows; inversion and Silex; measures.
 2. The forward models: surf96, rock physics, modal and SPECFEM2D moved from synthlines.
 3. Processing, picking and the inversions on the new objects.
-4. Transformers: typed methods, presets as pipelines, figures, the line runner.
+4. Pipelines: typed steps, presets as saved pipelines, figures, the line runner.
 5. The repos: PAC; synthlines' GUI; silex; PACo.
 
 ## Left to the builder
