@@ -200,7 +200,7 @@ def preprocess_records(
 ) -> tuple[RecordOutcome, ...]:
     """Every record of `profile` preprocessed once, into <run_folder>/records/<record>/; or, with
     `presets` (by record file name), those records only, each with its own preset (a record's
-    own changes: its trigger delay is its own).
+    trigger delay is its own).
 
     `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
     those that finished."""

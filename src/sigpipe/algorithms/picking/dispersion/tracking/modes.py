@@ -466,7 +466,8 @@ MODE_RISE = 0.5
 CONSTANT_RISE = 0.8
 # Runs at least this share as wide as the widest, in octaves, tie with it: the lowest is kept.
 TIE = 0.9
-# m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as an image's measures count it.
+# m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as an image's
+# measures count it.
 ARTEFACT_SPEED = 30.0
 # A step steeper than this |d ln v / d ln f| is a jump onto another ridge (a curve's mode jump,
 # sigpipe.algorithms.quality.curve.JUMP_SLOPE): a ridge turns less steeply.

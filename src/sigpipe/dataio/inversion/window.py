@@ -248,8 +248,8 @@ def _image_figure(folder: Path, out: Path) -> Figure:
 
 
 def _window_figure(folder: Path, out: Path) -> Figure:
-    """The window: the picks with the median of the ensemble's curves and the
-    kept models' 10-90 %; the median of the ensemble's Vs with the models' band, its uncertainty
+    """The window: the picks with the median of the ensemble's curves and the kept models'
+    10-90 %; the median of the ensemble's Vs with the models' band, its uncertainty
     U, the depth informed at the checks' default limit and where the models place interfaces."""
     curves, modelled = _drawn_curves(folder, out)
     ran = load_parameters(out / PARAMETERS_FILE).parameters

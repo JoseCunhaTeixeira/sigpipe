@@ -122,8 +122,7 @@ def _imaged(
     stacked: Pipeline, preset: PassivePreset | PassiveActivePreset, folder: Path | None
 ) -> Pipeline:
     """`stacked`, a window's stacked correlations, then their dispersion image; with a folder,
-    the correlations saved, with their figure and spectra, and the image
-    with its figure."""
+    the correlations saved, with their figure and spectra, and the image with its figure."""
     dispersion = Dispersion(method="phase", **transformer_kwargs(preset, "dispersion"))
     if folder is None:
         return stacked >> dispersion

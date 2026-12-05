@@ -506,9 +506,10 @@ def plot_inversion_window(
 
 
 def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, float]]) -> Figure:
-    """Each chain's saved samples of each parameter along the run: a panel a parameter (`traces`, by its label: chains x samples), each chain in its
-    colour (chains that agree overlap, a stuck chain stays flat), its prior's bounds dashed
-    where in view (`priors`, by label)."""
+    """Each chain's saved samples of each parameter along the run: a panel a parameter
+    (`traces`, by its label: chains x samples), each chain in its colour (chains that agree
+    overlap, a stuck chain stays flat), its prior's bounds dashed where in view (`priors`, by
+    label)."""
     labels = list(traces)
     columns = 2 if len(labels) > 1 else 1
     rows = max(1, -(-len(labels) // columns))
