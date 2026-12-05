@@ -7,7 +7,7 @@ from sigpipe.base.inversion import InversionResult
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.base.velocity_model import VelocityModel
 
-from .rayleigh.seismic.forward import Method, fwd_seismic_phase
+from .rayleigh.seismic.forward import Method, fwd_model_phase, fwd_seismic_phase
 from .rayleigh.seismic.mcmc import inversion_mcmc
 
 
@@ -41,9 +41,13 @@ def _fwd_rayleigh(
     velocity_model: VelocityModel,
     mode: int,
     fs: np.ndarray,
-    Vp_Vs_ratio: float = 1.77,
+    Vp_Vs_ratio: float | None = 1.77,
     method: Method = "count",
 ) -> DispersionCurve:
+    """Mode `mode` of `velocity_model`, its Vp and density from Vs at `Vp_Vs_ratio`, or its own
+    (None)."""
+    if Vp_Vs_ratio is None:
+        return fwd_model_phase(velocity_model, mode, fs, method)
     return fwd_seismic_phase(
         list(velocity_model.thicknesses), list(velocity_model.vs_s), mode, fs, Vp_Vs_ratio, method
     )

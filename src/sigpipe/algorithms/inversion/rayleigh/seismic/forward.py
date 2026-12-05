@@ -1,6 +1,6 @@
-"""Rayleigh-wave dispersion curves of layered Vs models, Vp and density following Vs: the
-curves sigpipe draws for the inverted models, computed by sigpipe-core's root count (surf96's
-period equation), or on request by its thin-layer method: an independent method (the
+"""Rayleigh-wave dispersion curves of layered Vs models, Vp and density following Vs (or a
+VelocityModel's own): the curves sigpipe draws for the inverted models, computed by sigpipe-core's
+root count (surf96's period equation), or on request by its thin-layer method: an independent method (the
 eigenvalues of a banded matrix, no root search) at its default accuracy (1e-4), which holds no
 mode at or above 0.995 times the half-space's Vs, where the count continues its equation past
 the half-space, and may leave out the pair of roots the count gives where a mode's branch folds
@@ -15,6 +15,7 @@ from sigpipe_core import DispersionError
 
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
+from sigpipe.base.velocity_model import VelocityModel
 
 # The forward methods: the root count (the default) and the thin-layer method.
 type Method = Literal["count", "thin_layers"]
@@ -95,8 +96,29 @@ def fwd_seismic_phase(
         )
         / 1_000
     )  # m to km and kg/m^3 to g/cm^3
+    return _phase(_layer_arrays(velocity_model), mode, fs, method)
+
+
+def fwd_model_phase(
+    model: VelocityModel, mode: int, fs: np.ndarray, method: Method = "count"
+) -> DispersionCurve:
+    """fwd_seismic_phase's curve of `model` with its own Vp and density."""
+    _checked(method)
+    return _phase(_own_layers(model), mode, fs, method)
+
+
+def _own_layers(model: VelocityModel) -> Layers:
+    """`model`'s own layers as sigpipe_core takes them: km, km/s and g/cm^3, in float64."""
+    thickness, vp, vs, rho = (
+        np.array(column, dtype=np.float64) / 1_000.0
+        for column in (model.thicknesses, model.vs_p, model.vs_s, model.rhos)
+    )
+    return thickness, vp, vs, rho
+
+
+def _phase(layers: Layers, mode: int, fs: np.ndarray, method: Method) -> DispersionCurve:
+    """Mode `mode`'s phase velocities of `layers` at `fs`, as fwd_seismic_phase gives them."""
     periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
-    layers = _layer_arrays(velocity_model)
     if method == "thin_layers":
         vr = _thin_layers(periods, layers, mode)[mode]
     else:
@@ -109,6 +131,33 @@ def fwd_seismic_phase(
         type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
+
+
+def model_modes(
+    model: VelocityModel, fs: np.ndarray, modes: int, *, threads: int = 1
+) -> np.ndarray:
+    """The phase velocities (m/s) of Rayleigh modes 0 to `modes` - 1 of `model`, with its own Vp
+    and density, at the frequencies `fs` (Hz, positive): a row a mode, all from one count, its
+    periods dealt to `threads` (the same velocities whatever their number). NaN where a mode does
+    not exist, and at or above the half-space's Vs: where a layer is faster than the half-space,
+    the count continues its equation past it, and no wave trapped near the surface travels
+    there."""
+    frequencies = np.asarray(fs, dtype=np.float64)
+    curves = 1_000.0 * sigpipe_core.mode_curves(
+        1.0 / frequencies, *_own_layers(model), modes - 1, threads=threads
+    )
+    curves[curves >= model.vs_s[-1]] = np.nan  # a NaN compares False: a missing mode stays so
+    return curves
+
+
+def group_velocities(c: np.ndarray, fs: np.ndarray) -> np.ndarray:
+    """The group velocities (m/s) of the phase velocities `c` (m/s; a curve a row, along the
+    last axis) at the frequencies `fs` (Hz, two or more): U = c / (1 - (f / c) dc/df), dc/df by
+    central differences (one-sided at the two ends). NaN where c, or a neighbour of it, is."""
+    frequencies = np.asarray(fs, dtype=np.float64)
+    if frequencies.size < 2:
+        raise ValueError(f"Group velocities need two frequencies or more, got {frequencies.size}")
+    return c / (1.0 - frequencies / c * np.gradient(c, frequencies, axis=-1))
 
 
 def fwd_seismic_all_modes(
