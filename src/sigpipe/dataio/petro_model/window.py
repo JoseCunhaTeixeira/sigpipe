@@ -37,10 +37,10 @@ logger = logging.getLogger(__name__)
 
 MODEL_FILE = "PetroInversion_Model_0000.csv"
 MODELED_CURVE_FILE = "PetroInversion_DispersionCurves_0000.csv"
-# The window's figure, as PAC's card shows it: the curves, the soil column (draw_petro_figure).
+# The window's figure: the curves, the soil column (draw_petro_figure).
 WINDOW_FIGURE = "PetroInversion_Window_0000.png"
 # Silex takes the fundamental mode as Mode("R", 0): a pick of mode number 0 is relabelled so,
-# whatever its letter (PAC's pickers label it M0).
+# whatever its letter (the pickers label it M0).
 FUNDAMENTAL = Mode(wave="R", number=0)
 
 type Quantity = Literal["shear_modulus", "vs"]
@@ -93,7 +93,7 @@ def invert_window_petro(
     folder: Path, model_name: str, output_folder: Path | None = None
 ) -> PetroModel:
     """Invert the fundamental mode picked in window folder `folder` with the bundled Silex model
-    `model_name`, and write PAC's files beside it, or in `output_folder` (a staging folder: see
+    `model_name`, and write its files beside it, or in `output_folder` (a staging folder: see
     sigpipe.runs.stopping): the model, the curve it gives back, and its rock-physics
     profiles. Raises ValueError when the curve falls outside the range the model was trained
     on."""

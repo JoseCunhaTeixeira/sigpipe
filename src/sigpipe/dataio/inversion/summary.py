@@ -13,7 +13,7 @@ from sigpipe.dataio.inversion.measuring import saved_measures
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
 
 LINE_SUMMARY_FIGURE = "SeismicInversion_LineSummary_0000.png"
-# PAC's colours: the values, those past their limit, the limits, the models' bottom.
+# The colours: the values, those past their limit, the limits, the models' bottom.
 _VALUE = "#2a78d6"
 _OFF = "#d63c3c"
 _LIMIT = "#898781"

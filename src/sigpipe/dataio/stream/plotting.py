@@ -7,9 +7,9 @@ from matplotlib.figure import Figure
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
 
-# The samples a trace keeps, as PAC's gather view does: what a figure shows, far faster.
+# The samples a trace keeps in a gather's figure: what it shows, far faster.
 GATHER_SAMPLES = 1_200
-# PAC's gather colours: the traces' ink, the shot's star.
+# A gather's colours: the traces' ink, the shot's star.
 _INK = "#1a1a1a"
 _SOURCE = "#2a78d6"
 
@@ -24,7 +24,7 @@ def plot_stream(stream: Stream, normalize: bool = True) -> Figure:
 
 
 def draw_stream(ax: Axes, stream: Stream, normalize: bool = True) -> None:
-    """`stream`'s traces on `ax` as PAC's gather view draws them: wiggles at their receivers'
+    """`stream`'s traces on `ax` as a gather: wiggles at their receivers'
     positions along the line (their offsets when the line runs along y), positive lobes filled,
     each trace scaled to its own largest value (`normalize`; else the gather's), the whole of it,
     at most GATHER_SAMPLES samples a trace; time down. A shot off the receivers is a star above

@@ -1,7 +1,7 @@
 """A stream's spectra (a record's, a window's stacked correlations), for the figure a run saves
-beside it, the data Visualization draws them from, and PAC's filter preview: each trace's
-amplitude spectrum by its receiver's position, and the band the signal checks (G1) found or a
-filter keeps."""
+beside it, the data a view draws them from, and a filter's preview: each trace's amplitude
+spectrum by its receiver's position, and the band the signal's measures found or a filter
+keeps."""
 
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
 
-# The band drawn over the spectra: PAC's pass green.
+# The band drawn over the spectra: a pass green.
 _BAND = "#1a9e4b"
 _SMALL = 7
 # The frequencies a spectrum keeps at most: the largest of each group of them (a figure, a

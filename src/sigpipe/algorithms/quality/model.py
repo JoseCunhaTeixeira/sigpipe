@@ -22,7 +22,7 @@ BAND_NAMES = {3: ("short", "middle", "long")}
 
 
 class ModelLimits(Model):
-    """How an inverted model is measured, and its limits, measured on PAC's test lines."""
+    """How an inverted model is measured, and its limits, measured on test lines."""
 
     # The limits older runs saved are read too.
     model_config = ConfigDict(extra="ignore")
@@ -132,7 +132,7 @@ def measure_model(
         )
         for name, band in zip(names, monitored.bands, strict=True)
     ]
-    # PAC's residual, (modelled - picked) / modelled in %, by band: reported, never judged (the
+    # The residual, (modelled - picked) / modelled in %, by band: reported, never judged (the
     # misfit divides by the Lorentzian uncertainties).
     result += [
         Measure(

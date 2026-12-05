@@ -1,5 +1,5 @@
 """One window's inversion, on a window folder of a run: sigpipe's MCMC on the window's picked
-curves, and PAC's files beside them. In one call (invert_window), or in two around its chains,
+curves, and its files beside them. In one call (invert_window), or in two around its chains,
 for a caller that runs them itself (window_sampling, then finish_window)."""
 
 import logging
@@ -64,7 +64,7 @@ DZ = 0.01  # m
 # branches back, a pair of roots it can skip, M0 too, which the forward models' count
 # (mode_curves, phase_dispersion) finds: test_core_located.py checks this model.
 VP_VS_RATIO = 1.77
-SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"  # next to PAC's files
+SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"
 PARAMETERS_FILE = "SeismicInversion_Parameters_0000.json"
 # The kept models' curves at the picked frequencies, as the density figure's band: their 10th,
 # 50th and 90th percentiles.
@@ -77,7 +77,7 @@ _SPREAD_HEADER = "depth_m,p10_m/s,p50_m/s,p90_m/s"
 _DEPTHS = "profile_depths"
 _VS = "profile_vs"
 _NOT_NAMED = ("n_chains", "misfits", _DEPTHS, _VS)
-# The figures saved beside an inversion, as PAC shows them (draw_figures).
+# The figures saved beside an inversion (draw_figures).
 IMAGE_FIGURE = "SeismicInversion_DispersionImage_0000.png"
 WINDOW_FIGURE = "SeismicInversion_DensityCurves_0000.png"
 MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
@@ -126,7 +126,7 @@ def invert_window(
 ) -> InversionResult:
     """Invert the curves of `modes` saved in window folder `folder` (M0 by default), the chains
     in `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other models), and
-    write PAC's files next to them, or in `output_folder` (a staging folder: see
+    write its files next to them, or in `output_folder` (a staging folder: see
     sigpipe.runs.stopping)."""
     window = window_sampling(folder, parameters, modes, seed)
     return finish_window(window, run_parts(window.sampling.parts, chain_jobs), output_folder)
@@ -157,7 +157,7 @@ def window_sampling(
 def finish_window(
     window: WindowSampling, ran: Sequence[Ran], output_folder: Path | None = None
 ) -> InversionResult:
-    """The window's inversion made of its parts' outputs (in its parts' order), and PAC's files
+    """The window's inversion made of its parts' outputs (in its parts' order), and its files
     written next to its curves, or in `output_folder` (a staging folder: see
     sigpipe.runs.stopping)."""
     folder, curves = window.folder, window.curves
@@ -195,8 +195,8 @@ def finish_window(
 def draw_figures(folder: Path, output_folder: Path | None = None) -> None:
     """Draw the figures of the inversion saved in window folder `folder`, or in `output_folder` (a
     staging folder, the picks and the image staying in `folder`), from its files alone: the
-    dispersion image with the median of the ensemble's curves (IMAGE_FIGURE), the window as PAC
-    shows it (WINDOW_FIGURE), the kept models' marginals (MARGINALS_FIGURE) and the chains as they
+    dispersion image with the median of the ensemble's curves (IMAGE_FIGURE), the window
+    (WINDOW_FIGURE), the kept models' marginals (MARGINALS_FIGURE) and the chains as they
     ran (CHAINS_FIGURE). An inversion saved before them is drawn again the same way. A figure that
     fails is logged and left out: it must not lose the inversion."""
     out = output_folder or folder
@@ -248,7 +248,7 @@ def _image_figure(folder: Path, out: Path) -> Figure:
 
 
 def _window_figure(folder: Path, out: Path) -> Figure:
-    """The window as PAC shows it: the picks with the median of the ensemble's curves and the
+    """The window: the picks with the median of the ensemble's curves and the
     kept models' 10-90 %; the median of the ensemble's Vs with the models' band, its uncertainty
     U, the depth informed at the checks' default limit and where the models place interfaces."""
     curves, modelled = _drawn_curves(folder, out)
@@ -284,7 +284,7 @@ def _marginals_figure(out: Path) -> Figure:
 
 def _chains_figure(folder: Path, out: Path) -> Figure:
     """Each chain's saved samples of what it sampled (chain_series) along the run, Vs at the
-    depths the checks watch included, as PAC's Chains view draws them."""
+    depths the chains' agreement is measured at included."""
     from sigpipe.dataio.inversion.measuring import watched_series  # it imports this module
 
     ran = load_parameters(out / PARAMETERS_FILE).parameters
@@ -334,7 +334,7 @@ def series_order(name: str) -> tuple[int, float]:
 
 
 def series_label(name: str) -> str:
-    """A series as PAC names it: Vs at 2.5 m [m/s], Vs1 [m/s], H1 [m], Layers, Noise factor."""
+    """A series's label: Vs at 2.5 m [m/s], Vs1 [m/s], H1 [m], Layers, Noise factor."""
     if name.startswith("vs@"):
         return f"Vs at {depth_of(name):g} m [m/s]"
     if name.startswith("vs"):
@@ -503,7 +503,7 @@ def load_spread(folder: Path) -> dict[str, Spread]:
 
 def save_vs_spread(spread: VsSpread, path: Path) -> None:
     """`spread` as a row per depth. Written whole, then moved in place: a reader never finds half
-    of it (PAC writes it on reading an inversion saved before it was, see load_vs_spread)."""
+    of it (a reader may write it for an inversion saved before it was, see load_vs_spread)."""
     lines = [_SPREAD_HEADER]
     for row in zip(spread.depths, spread.low, spread.middle, spread.high, strict=True):
         lines.append(",".join(f"{value:.6g}" for value in row))

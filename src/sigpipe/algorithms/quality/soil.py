@@ -11,7 +11,7 @@ from sigpipe.base.model import Model
 
 
 class SoilLimits(Model):
-    """How a soil column is measured, and its limits (G5's)."""
+    """How a soil column is measured, and its limits."""
 
     model_config = ConfigDict(extra="ignore")
 

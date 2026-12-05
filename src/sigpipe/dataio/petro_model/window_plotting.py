@@ -1,4 +1,4 @@
-"""One window's petrophysical inversion as PAC's card shows it, for the figure it saves: the picked
+"""One window's petrophysical inversion, for the figure it saves: the picked
 curve against the one the soil column gives back, and the soil column itself."""
 
 import matplotlib.pyplot as plt
@@ -10,7 +10,7 @@ from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, SOIL_TYPE_COLORS
 
-# PAC's colours: the picks, the curve a model gives back, the water table.
+# The colours: the picks, the curve a model gives back, the water table.
 _PICKED = "#2a78d6"
 _MODELLED = "#d63c3c"
 _WATER = "darkblue"

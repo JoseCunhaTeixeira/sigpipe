@@ -84,7 +84,7 @@ def draw_dispersion_image(
     """
     Draw a frequency-velocity dispersion image on `ax`, a panel of a larger
     figure; its mesh returned, for a colorbar. `normalize` scales each
-    frequency's row from its least value to its largest, as PAC shows it.
+    frequency's row from its least value to its largest.
 
     `picked_curves`/`modeled_curves` are drawn at their own frequencies
     (dots+line for picked, dots only for modeled). `full_modeled_curves` is

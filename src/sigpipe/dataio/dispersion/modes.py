@@ -28,18 +28,18 @@ from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run import load_image, xmid_of
 from sigpipe.dataio.run.origin import curve_origin, mark_auto
 
-# The label the line's modes take: M0, M1, M2, as PAC's hand picks.
+# The label the line's modes take: M0, M1, M2, as hand picks.
 WAVE = "M"
 
 
-def hand_curves(folder: Path, assistant_at: datetime | None) -> HandCurves:
-    """The curves of window folder `folder` a person picked (sigpipe's origin rule, with the
-    automatic picker's last pick of M0 at `assistant_at`), by mode number: the labelling's
+def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:
+    """The curves of window folder `folder` a person picked (the origin rule, with an
+    automatic picker's last pick of M0 at `picked_at`), by mode number: the labelling's
     anchors."""
     return {
         curve.mode.number: (np.asarray(curve.fs, dtype=float), np.asarray(curve.vs, dtype=float))
         for curve in load_curves(folder) or ()
-        if curve_origin(folder, curve.mode, assistant_at) == "hand"
+        if curve_origin(folder, curve.mode, picked_at) == "hand"
     }
 
 

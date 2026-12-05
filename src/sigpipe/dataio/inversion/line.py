@@ -1,6 +1,6 @@
-"""The line's velocity section and pseudo-section comparison, from its windows' inversions: PAC's
+"""The line's velocity section and pseudo-section comparison, from its windows' inversions: its
 views and files. Each inverted window folder holds the five model variants sigpipe's inversion
-saves (MODEL_NAMES), and the curves each predicts; PAC's default view is the median of the
+saves (MODEL_NAMES), and the curves each predicts; the default view is the median of the
 ensemble (DEFAULT_MODEL). Functions take a run folder and window folders of it (`units`, named
 xmid_<x>)."""
 
@@ -46,7 +46,7 @@ SECTION_FIGURE = "SeismicInversion_VelocitySection_0000.png"
 SECTION_FILE = "SeismicInversion_VelocitySection_0000.hdf5"
 COMPARISON_FIGURE = "SeismicInversion_PseudoSectionComparison_0000_M0.png"
 WAVELENGTH_SUFFIX = "_wavelength"
-# The depths of a section drawn on screen (PAC's canvas is 200 to 320 px high): at the
+# The depths of a section drawn on screen (a canvas 200 to 320 px high): at the
 # inversion's 1 cm, a modest line has about 4,000, 60 MB of JSON, for no visible difference.
 VIEW_NZ = 200
 # Smoothed along the line, a section's columns at most: it is spread over metres, not columns.
@@ -431,7 +431,7 @@ def uncertainty_grid(
 
 
 def section_suffix(model: ModelName, lateral_smoothing: bool) -> str:
-    """The file name suffix of a view other than PAC's default (DEFAULT_MODEL, not smoothed
+    """The file name suffix of a view other than the default (DEFAULT_MODEL, not smoothed
     laterally), which has none."""
     parts: list[str] = []
     if model != DEFAULT_MODEL:

@@ -85,7 +85,8 @@ def test_shared_writers_share_a_run_and_keep_an_exclusive_one_out(tmp_path: Path
         refused = _in_thread(_hold(tmp_path, "tool: pick", shared=False))
 
     assert isinstance(refused, RunBusy)
-    assert "being written by one of PAC's pages" in str(refused)
+    # Shared writers leave no name: the one refused is told of another writer.
+    assert "being written by another writer" in str(refused)
 
 
 def test_a_writer_waits_for_the_run_up_to_its_limit(tmp_path: Path) -> None:

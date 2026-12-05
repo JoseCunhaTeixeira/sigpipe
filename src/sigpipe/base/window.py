@@ -1,4 +1,4 @@
-"""MASW window parameters and windows, with PAC's field names."""
+"""MASW window parameters and windows."""
 
 import math
 from pathlib import Path
@@ -75,8 +75,8 @@ class MASWWindow(Model):
 
 def nearest_offset(window: MASWWindow) -> float | None:
     """The distance from the window's nearest shot to its nearest receiver, over the records it
-    uses; None when it has none. G3 reports the curve's longest wavelengths against it (the
-    near field), PAC alike."""
+    uses; None when it has none: a curve's longest wavelengths are read against it (the
+    near field)."""
     distances = [
         math.dist(
             (acquisition.source.x, acquisition.source.y, acquisition.source.z),

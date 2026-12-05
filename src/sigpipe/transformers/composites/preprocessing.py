@@ -68,7 +68,7 @@ class RecordPreprocessing(Transformer[object, Stream]):
         )
         if self.output_folder is None:
             return chain
-        # Saved, and its figure, as PAC's gather view draws it.
+        # Saved, and its figure.
         return chain >> Save(folder_path=self.output_folder) >> Plot(folder_path=self.output_folder)
 
     def transform(self, data: object = None) -> list[Stream]:  # noqa: ARG002

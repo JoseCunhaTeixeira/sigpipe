@@ -69,7 +69,7 @@ def run_lock(
             except BlockingIOError:
                 if time.monotonic() >= deadline:
                     lock.seek(0)
-                    holder = lock.read().strip() or "one of PAC's pages"
+                    holder = lock.read().strip() or "another writer"
                     raise RunBusy(
                         f"Run {run_folder.name} is being written by {holder}: try again when "
                         "it ends."

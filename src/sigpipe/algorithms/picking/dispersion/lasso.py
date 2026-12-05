@@ -1,5 +1,5 @@
 """Picking a curve by hand: at each frequency, the energy maximum inside a lasso drawn on the
-dispersion image (PAC's lasso tool). The picker's lasso (PickingParameters.lasso) is this one."""
+dispersion image (a lasso tool). The picker's lasso (PickingParameters.lasso) is this one."""
 
 from collections.abc import Sequence
 

@@ -35,7 +35,7 @@ from sigpipe.workers import one_thread_each
 type ProgressCallback = Callable[[int, int], None]
 
 RECORDS_FOLDER = "records"  # inside the run folder: one folder per preprocessed record
-# How each mode's windows share their receivers once G1's exclusions are applied.
+# How each mode's windows share their receivers once the exclusions are applied.
 GEOMETRIES: dict[str, Geometry] = {
     "active": "per_record",
     "passive-active": "shared",
@@ -199,8 +199,8 @@ def preprocess_records(
     stop: threading.Event | None = None,
 ) -> tuple[RecordOutcome, ...]:
     """Every record of `profile` preprocessed once, into <run_folder>/records/<record>/; or, with
-    `presets` (by record file name), those records only, each with its own preset (the signal
-    QC's changes: a record's trigger delay is its own).
+    `presets` (by record file name), those records only, each with its own preset (a record's
+    own changes: its trigger delay is its own).
 
     `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
     those that finished."""
@@ -273,12 +273,12 @@ def process_windows(
         # Each window's own shot range, kept in its outcome (run.json).
         ranges = {w.xmid: (w.distance_min, w.distance_max) for w in windows}
         for built in windows:
-            folder = run_folder / f"xmid_{built.xmid:.2f}"  # PAC's window folder name
+            folder = run_folder / f"xmid_{built.xmid:.2f}"  # the window's folder
             created = not folder.exists()
             folder.mkdir(exist_ok=True)  # exists when the stage is done again
             window = apply_exclusions(built, exclusions, GEOMETRIES[preset.mode])
             if window is None:
-                error = "every record, or all but 2 of its receivers, excluded by the signal QC"
+                error = "every record, or all but 2 of its receivers, excluded"
                 (folder / "error.log").write_text(error + "\n", encoding="utf-8")
                 outcomes.append(
                     WindowOutcome(

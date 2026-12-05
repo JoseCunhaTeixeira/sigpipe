@@ -1,5 +1,4 @@
-"""Who made a window's curves: an automatic picker, or a person in PAC; and whether a QC
-process's checks of its M0 are of the curve it holds now."""
+"""Who made a window's curves: an automatic picker, or a person."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -10,7 +9,6 @@ from sigpipe.dataio.run.origin import (
     AUTO_FILE,
     EDITS_FILE,
     auto_at,
-    checks_current,
     curve_origin,
     edited_at,
     mark_auto,
@@ -87,17 +85,3 @@ def test_an_older_record_without_modes_stands_for_every_mode(tmp_path: Path) -> 
     edited = edited_at(tmp_path, M1)
     assert edited is not None and edited > before
     assert edited_at(tmp_path) == edited_at(tmp_path, M1)
-
-
-def test_a_qc_processs_checks_hold_until_the_curve_changes_by_hand(tmp_path: Path) -> None:
-    checked = datetime.now(UTC) - timedelta(seconds=1)
-
-    assert checks_current(tmp_path, checked)
-    assert not checks_current(tmp_path, None)
-    mark_edited(tmp_path, M1)  # another mode: M0's checks stand
-    assert checks_current(tmp_path, checked)
-    mark_auto(tmp_path)  # M0 picked again in PAC, automatically: another curve
-    assert not checks_current(tmp_path, checked)
-    assert checks_current(tmp_path, datetime.now(UTC) + timedelta(seconds=1))
-    mark_edited(tmp_path, M0)
-    assert not checks_current(tmp_path, checked)

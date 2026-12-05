@@ -114,8 +114,8 @@ class PickingParameters(Model):
     fmin: float | None = Field(
         default=None,
         ge=0,
-        description="Lowest frequency searched, Hz (G3 cuts a pick where it jumped onto another "
-        "mode); null: the image's.",
+        description="Lowest frequency searched, Hz (where a pick that jumped onto another mode "
+        "is cut); null: the image's.",
     )
     fmax: float | None = Field(
         default=None,
@@ -138,13 +138,13 @@ class PickingParameters(Model):
         default=None,
         description="Points (frequency in Hz, velocity in m/s) the M0 corridor is centred on, "
         "instead of the lowest ridge, within their band: e.g. the neighbouring windows' median "
-        "curve (G4).",
+        "curve.",
     )
     lasso: tuple[tuple[float, float], ...] | None = Field(
         default=None,
         min_length=3,
         description="Vertices (frequency in Hz, velocity in m/s) of a polygon M0 is picked "
-        "inside, as PAC's lasso picks: the brightest peak of each column inside it, none where "
+        "inside, as pick_lasso picks: the brightest peak of each column inside it, none where "
         "its edge cuts a ridge still rising, cleaned; no search. The search's bounds still hold "
         "(the band, the wavelengths). Null: the tracker.",
     )

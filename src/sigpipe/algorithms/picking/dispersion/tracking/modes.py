@@ -56,7 +56,7 @@ def pick_modes(
     its run's ends as far as its ridge does, its kept points picked as a lasso drawn along its
     corridor picks them. The search stops at the first mode with fewer than `min_frequencies`
     kept points, or whose kept points have a median coherence under `mode_min_ratio` times the
-    noise floor. With a lasso, M0 is picked inside it as PAC's lasso picks (none when it holds
+    noise floor. With a lasso, M0 is picked inside it as pick_lasso picks (none when it holds
     fewer than 2 peaks), each higher mode searched above it.
     """
     parameters = parameters or PickingParameters()
@@ -78,7 +78,7 @@ def pick_modes(
         longest = parameters.max_wavelength * abs(receivers[-1].x - receivers[0].x)
         stop = np.searchsorted(velocities, longest * frequencies, side="right") - 1
 
-    # A band cut (G3's first fix for a mode jump): the columns outside are not searched.
+    # A band cut (the first fix for a mode jump): the columns outside are not searched.
     outside = np.zeros(frequencies.size, dtype=bool)
     if parameters.fmin is not None:
         outside |= frequencies < parameters.fmin
@@ -456,7 +456,7 @@ def _continuous_run(
 
 
 # How much faster than the run of the mode's below it a run starts, at most, before it is taken
-# for a higher mode's: G3's largest step between neighbouring points.
+# for a higher mode's: a picked curve's largest step between neighbouring points.
 HIGHER_RISE = 0.3
 # A run whose velocity rises with frequency at this log-log slope or more is no mode's: a mode
 # slows down with frequency, or rises mildly over a bump.
@@ -466,9 +466,9 @@ MODE_RISE = 0.5
 CONSTANT_RISE = 0.8
 # Runs at least this share as wide as the widest, in octaves, tie with it: the lowest is kept.
 TIE = 0.9
-# m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as G2 counts.
+# m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as an image's measures count it.
 ARTEFACT_SPEED = 30.0
-# A step steeper than this |d ln v / d ln f| is a jump onto another ridge (G3's mode jump,
+# A step steeper than this |d ln v / d ln f| is a jump onto another ridge (a curve's mode jump,
 # sigpipe.algorithms.quality.curve.JUMP_SLOPE): a ridge turns less steeply.
 JUMP_SLOPE = 2.0
 # How much faster than the level the ridge climbs, at least, to be bridged: a higher mode's,
@@ -633,7 +633,7 @@ def _longest_run(mask: np.ndarray) -> slice | None:
 
 def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarray:
     """The velocities of `tracked`'s kept points, as a lasso drawn along its corridor picks them
-    (PAC's lasso): each the brightest peak of its column within the corridor (brightest_peaks;
+    (pick_lasso): each the brightest peak of its column within the corridor (brightest_peaks;
     where the column has none there, the tracked velocity), cleaned (clean_picks): a peak
     standing apart from its neighbours' (noise, a ridge too broad to place it) gives way to their
     median, where an interpolation over a run of such peaks, at a broad end, would carry them on.
@@ -667,7 +667,7 @@ def _lassoed(
     stop: np.ndarray,
     noise_floor: float,
 ) -> tuple[PickedMode, np.ndarray] | None:
-    """M0 picked inside the picking's lasso as PAC's lasso picks (pick_lasso), within the search
+    """M0 picked inside the picking's lasso as pick_lasso picks, within the search
     bounds `start` to `stop`: each column's brightest peak inside, cleaned, kept where it reaches
     the noise floor as the tracker's points must (point_min_ratio); pinned where the lasso's edge
     cuts a ridge still rising there (no peak inside: its brightest cell inside reported); its
@@ -738,7 +738,7 @@ def _curve(
     number: int,
     step: float,
 ) -> DispersionCurve | None:
-    """The kept points as a sigpipe curve, like PAC's hand picks: labelled M<n>, with Lorentzian
+    """The kept points as a sigpipe curve, like hand picks: labelled M<n>, with Lorentzian
     uncertainties, resampled over wavelength every `step` metres, along the curve where its
     wavelength turns back."""
     if frequencies.size < 2:

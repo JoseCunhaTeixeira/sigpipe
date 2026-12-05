@@ -18,8 +18,7 @@ from sigpipe.dataio.petro_model.window import (
 
 
 class PetroMeasures(Model):
-    """Everything G7 judges, and G8 compares along the line, of one window's petrophysical
-    inversion."""
+    """One window's petrophysical inversion, measured."""
 
     model_config = ConfigDict(extra="ignore")
 

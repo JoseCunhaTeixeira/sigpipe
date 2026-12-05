@@ -269,7 +269,7 @@ def plot_density_curves(
     return fig
 
 
-# The window figure's colours, as PAC draws the same plots.
+# The window figure's colours.
 _PICKED = "#2a78d6"
 _MODELLED = "#d63c3c"
 _MODELLED_SOFT = (214 / 255, 60 / 255, 60 / 255, 0.2)
@@ -281,7 +281,7 @@ _INFORMED = "#d98a04"
 _VEIL = (0.06, 0.06, 0.08, 0.06)
 # Every kept model under the profile, in the saved figure only: grey, darker the better it fits.
 _EXPLORED = "#8a8a8a"
-# PAC's chain colours, in its order, and its prior bounds' grey.
+# The chains' colours, in their order, and the prior bounds' grey.
 _CHAIN_COLOURS = (
     "#2a78d6",
     "#eb6834",
@@ -306,7 +306,7 @@ def plot_inversion_window(
     interface_dz: float = 0.5,
     explored: tuple[LayeredSamples, np.ndarray] | None = None,
 ) -> Figure:
-    """One window's inversion as PAC shows it, the median of the ensemble alone.
+    """One window's inversion, the median of the ensemble alone.
 
     Left: the picked curves with their uncertainties, the median of the ensemble's curves
     (`modelled_curves`) and the kept models' 10-90 % at the picked frequencies (`curve_spreads`,
@@ -506,8 +506,7 @@ def plot_inversion_window(
 
 
 def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, float]]) -> Figure:
-    """Each chain's saved samples of each parameter along the run, as PAC's Chains view draws
-    them: a panel a parameter (`traces`, by its label: chains x samples), each chain in its
+    """Each chain's saved samples of each parameter along the run: a panel a parameter (`traces`, by its label: chains x samples), each chain in its
     colour (chains that agree overlap, a stuck chain stays flat), its prior's bounds dashed
     where in view (`priors`, by label)."""
     labels = list(traces)

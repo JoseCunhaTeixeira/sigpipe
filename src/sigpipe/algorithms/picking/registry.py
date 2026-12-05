@@ -8,8 +8,8 @@ from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
 
 DISPERSION_PICKING_METHODS: dict[str, Callable[..., DispersionImage]] = {
-    "maximum": pick_curves,  # within bounds: PAC's box
-    "lasso": pick_lasso,  # within a polygon: PAC's lasso
+    "maximum": pick_curves,  # within bounds: a box
+    "lasso": pick_lasso,  # within a polygon: a lasso
     "tracking": pick_tracking,  # automatic: the ridge tracker
 }
 

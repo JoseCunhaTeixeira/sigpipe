@@ -11,7 +11,7 @@ from matplotlib.figure import Figure
 from sigpipe.algorithms.selection.scores import SelectionScores, selection_scores
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
 
-# PAC's colours: a segment kept (flipped when its ratio is positive), one left out.
+# The colours: a segment kept (flipped when its ratio is positive), one left out.
 _KEPT = "#2a78d6"
 _FLIPPED = "#eb6834"
 _REJECTED = "#a9abb2"

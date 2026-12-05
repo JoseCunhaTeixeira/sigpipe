@@ -116,7 +116,7 @@ def _searched(image: DispersionImage, floor: float) -> np.ndarray:
 
 
 class ImageLimits(Model):
-    """How a dispersion image is measured, and its limits, measured on PAC's test lines."""
+    """How a dispersion image is measured, and its limits, measured on test lines."""
 
     model_config = ConfigDict(extra="ignore")
 

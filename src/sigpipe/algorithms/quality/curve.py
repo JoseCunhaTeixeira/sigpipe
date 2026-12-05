@@ -63,7 +63,7 @@ class PickLimits(Model):
 
 
 class CurveLimits(Model):
-    """How a picked curve is measured, and its limits, measured on PAC's test lines."""
+    """How a picked curve is measured, and its limits, measured on test lines."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -120,7 +120,7 @@ class CurveReport(Model):
 
 
 def pick_of(curve: DispersionCurve, image: DispersionImage) -> PickedMode:
-    """A saved curve as a pick on `image` (a curve PAC saved, picked by hand or by PAC: the
+    """A saved curve as a pick on `image` (a curve saved, picked by hand or automatically: the
     picker's own is gone): sampled as a pick is, one point on each of the image's frequencies
     within the curve's band, every point kept. A curve resampled over wavelength crowds its
     points into the long wavelengths, where the ridge is broadest: measured on them, a pick
@@ -320,7 +320,7 @@ def measure_curve(
             over=f"{points}: velocity against wavelength, rank correlation",
         ),
         # Reported: the picker caps each point's at 0.4 of its velocity, so no limit over it could
-        # fail, and G5's depth informed judges what a loose curve does to the model.
+        # fail, and the model's depth informed shows what a loose curve does to it.
         Measure(
             name="uncertainty",
             value=None if uncertainty is None else round(uncertainty, 3),

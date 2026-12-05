@@ -53,8 +53,8 @@ class LineRules(Model):
     max_lengths: float | None = Field(
         default=None,
         gt=0,
-        description="Longest wavelength, in window lengths; null: no limit (G3 notes the points "
-        "past three, beyond the window's reach).",
+        description="Longest wavelength, in window lengths; null: no limit (the points past three are "
+        "beyond the window's reach).",
     )
     split: float = Field(
         default=0.08, ge=0, description="A peak within this |Δ ln v| of a stronger one: its lobe."

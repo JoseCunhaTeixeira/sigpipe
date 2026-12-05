@@ -110,7 +110,7 @@ def _derive(
 def _sigpipe_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     """The rules a run must meet, in pipeline order: those sigpipe checks in every window and
     that depend on the profile, and those without which a stage would leave nothing (a window
-    past the records' data, an image outside the band kept). PAC's fields say the same before a
+    past the records' data, an image outside the band kept). A form may say the same before a
     run is asked for. Each <x>max above its <x>min is the models' own check (generation.py).
 
     A dispersion fmax above Nyquist is not one: sigpipe lowers it to Nyquist, with a warning.

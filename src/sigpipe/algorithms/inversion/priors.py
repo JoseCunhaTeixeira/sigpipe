@@ -52,7 +52,7 @@ class InversionError(ValueError):
 
 
 class PriorRules(Model):
-    """The rules the bounds follow, measured on PAC's test lines."""
+    """The rules the bounds follow, measured on test lines."""
 
     vs_min: float = Field(
         default=100.0,
@@ -107,20 +107,20 @@ class PriorRules(Model):
     layering: Literal["free", "fixed"] = Field(
         default="free",
         description="free: the data choose the layers, up to max_layers; fixed: n_layers given, "
-        "G5 adding or removing one where the model asks.",
+        "one added or removed where the model asks.",
     )
     max_layers: int = Field(
         default=8,
         ge=1,
         le=20,
-        description="The free layering's most layers, the half-space among them; G5 allows more "
-        "where the models pile at it.",
+        description="The free layering's most layers, the half-space among them; more are "
+        "allowed where the models pile at it.",
     )
     n_layers: int = Field(
         default=4,
         ge=MIN_LAYERS,
         description="The fixed layering's layers to start with, the half-space among them: never "
-        "fewer than 3; G5 adds layers up to what the curve resolves.",
+        "fewer than 3; layers are added up to what the curve resolves.",
     )
 
 

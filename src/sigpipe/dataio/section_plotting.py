@@ -1,4 +1,4 @@
-"""A line's sections as PAC's Visualization draws them, for the figures a run saves: panels over
+"""A line's sections, for the figures a run saves: panels over
 position and elevation (or a pseudo-section's frequency or wavelength), stacked, each with its
 colour bar; the depth the data inform, veiled below its dashed line; the water table."""
 
@@ -15,7 +15,7 @@ from matplotlib.patches import Patch
 from sigpipe.base.model import Array, Model
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
 
-# PAC's depth informed (light theme): its line, the veil below it; the water table.
+# The depth informed (light theme): its line, the veil below it; the water table.
 _INFORMED = "#d98a04"
 _VEIL = (1.0, 1.0, 1.0, 0.62)
 _WATER = "darkblue"

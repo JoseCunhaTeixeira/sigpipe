@@ -21,7 +21,7 @@ from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.base.model import Array, Model
 
-# The monitored model first (PAC's default view: at each depth, the kept models' median Vs), then
+# The monitored model first (the default view: at each depth, the kept models' median Vs), then
 # the layered median (the kept model nearest it).
 MODELS = ("ensemble", "median")
 # The depth bins the kept models' interfaces are counted in (m).
@@ -50,7 +50,7 @@ class BandFit(Model):
     wavelength_m: tuple[float, float]
     n_points: int
     misfit: float | None  # RMS of (picked - modelled) / uncertainty; None: no mode there
-    residual: float | None  # median (modelled - picked) / modelled: PAC's residual, signed
+    residual: float | None  # median (modelled - picked) / modelled: the residual, signed
 
 
 class ModelFit(Model):
@@ -99,7 +99,7 @@ class ModeCheck(Model):
 
 
 class InversionMeasures(Model):
-    """Everything G5 judges, and job_status reports, of one window's inversion."""
+    """One window's inversion, measured."""
 
     model_config = ConfigDict(extra="ignore")
 

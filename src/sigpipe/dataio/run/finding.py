@@ -44,7 +44,7 @@ def list_runs(workspace: Workspace) -> list[str]:
 
 
 def window_folders(run_folder: Path) -> list[str]:
-    """The window folders of a run, named xmid_<x> as PAC names them, sorted by position."""
+    """The window folders of a run, named xmid_<x>, sorted by position."""
     names = [
         path.name
         for path in run_folder.iterdir()

@@ -122,7 +122,7 @@ def _imaged(
     stacked: Pipeline, preset: PassivePreset | PassiveActivePreset, folder: Path | None
 ) -> Pipeline:
     """`stacked`, a window's stacked correlations, then their dispersion image; with a folder,
-    the correlations saved, as PAC's gather view draws them, with their spectra, and the image
+    the correlations saved, with their figure and spectra, and the image
     with its figure."""
     dispersion = Dispersion(method="phase", **transformer_kwargs(preset, "dispersion"))
     if folder is None:
@@ -190,7 +190,7 @@ def window_correlations(
     preset: PassiveActivePreset, window: MASWWindow, streams: Mapping[str, Stream]
 ) -> Stream:
     """The window's stacked correlations made from `streams` as its pipeline makes them from
-    the saved records: what G2 measures a muted line's correlations on, its records before their
+    the saved records: what a muted line's correlations are measured on, its records before their
     muting (a muting zeroes their noise, and the correlations' after the slowest arrival)."""
     records = Apodize(method="hanning", params={"frac": 0.1}).transform(
         window_records(window, streams)

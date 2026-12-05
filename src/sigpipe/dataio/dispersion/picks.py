@@ -1,4 +1,4 @@
-"""A window's picked curves, in PAC's layout: DispersionCurves_0000.csv beside the window's
+"""A window's picked curves, in a run's layout: DispersionCurves_0000.csv beside the window's
 dispersion image, whose figure is redrawn with them. Whoever picks (by hand, a lasso or a box,
 or an automatic picker), a curve replaces the window's curve of the same mode and keeps the
 others."""

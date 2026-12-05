@@ -62,7 +62,7 @@ class Measure(Model):
 
 
 class SignalLimits(Model):
-    """How a signal is measured, and its limits, measured on PAC's test lines."""
+    """How a signal is measured, and its limits, measured on test lines."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -346,7 +346,7 @@ def measure_signal(
     # uses, where neighbouring traces agree less.
     imaged = _imaged(band, image_band, limits.min_band_hz)
     # The SNR and the coherence in that band, as a filter to it would give them: a filter common
-    # to the traces changes no dispersion image, so neither may it change what G1 decides.
+    # to the traces changes no dispersion image, so neither may it change these measures.
     snr = snr_db(_band_passed(unmuted.xt, stream.sampling_freq, imaged), noise)
     median_snr = float(np.median(snr[measured])) if measured.any() else float("nan")
     snr_ok = zeroed or median_snr >= limits.min_snr_db

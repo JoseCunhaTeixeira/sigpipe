@@ -49,7 +49,7 @@ class WindowOutcome(Model):
     model_config = ConfigDict(extra="ignore")
 
     xmid: float
-    folder: str  # xmid_<x>, inside the run folder, as PAC names it
+    folder: str  # xmid_<x>, inside the run folder
     status: Literal["succeeded", "failed"]
     duration_s: float | None = None
     error: str | None = None  # "<type>: <message>"; the traceback is in <folder>/error.log
@@ -80,7 +80,7 @@ class RunManifest(Model):
     # In file order; empty for a run whose run.json has no records.
     records: tuple[RecordOutcome, ...] = ()
     windows: tuple[WindowOutcome, ...]  # sorted by xmid
-    # What G1 took out of the windows: the phase shift done again leaves them out too.
+    # What was taken out of the windows: the phase shift done again leaves them out too.
     exclusions: Exclusions = Exclusions()
     # Stopped on request: its windows are those that had finished.
     stopped: bool = False

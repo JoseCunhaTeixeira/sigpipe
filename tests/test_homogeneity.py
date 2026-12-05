@@ -1,7 +1,9 @@
 """sigpipe is homogeneous: one kind of data class (no dataclass, no NamedTuple, no pydantic base
-but Model), and its layers, each importing only itself and those below."""
+but Model), its layers, each importing only itself and those below, and no word of a workflow
+built on it."""
 
 import ast
+import re
 from pathlib import Path
 
 import sigpipe
@@ -10,6 +12,10 @@ SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "base" / "model.py"
 # sigpipe's layers, lowest first.
 LAYERS = ("base", "algorithms", "dataio", "transformers", "runs")
+# The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
+# gates (G1, G2, ...), the applications themselves.
+WORKFLOW = re.compile(r"\b(assistant|agents?|qc|gates?|workflows?|pac|paco)\b", re.IGNORECASE)
+GATE = re.compile(r"\bG[0-9]\b")
 
 
 def _other_kinds(path: Path) -> list[str]:
@@ -69,3 +75,13 @@ def test_a_layer_imports_none_above_it() -> None:
 
 def test_masw_is_dissolved_into_the_layers() -> None:
     assert not (SOURCE / "masw").exists()
+
+
+def test_no_word_of_a_workflow() -> None:
+    found = [
+        f"{path.relative_to(SOURCE)}:{number}: {line.strip()}"
+        for path in sorted([*SOURCE.rglob("*.py"), *SOURCE.rglob("*.yaml")])
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if WORKFLOW.search(line) or GATE.search(line)
+    ]
+    assert found == []
