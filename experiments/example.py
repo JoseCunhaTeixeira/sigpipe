@@ -46,32 +46,38 @@ pipeline = (
     Load(
         file_paths=file_paths,
         data_type="seismic",
-        acquisition=acquisition,
-        sort=True,
-        receivers_to_load=[0, 1, 2, 3, 4, 5, 6],  # Load all 7 traces
+        params={
+            "acquisitions": [acquisition] * len(file_paths),  # one a file
+            "sort": True,
+            "receivers_to_load": [0, 1, 2, 3, 4, 5, 6],  # Load all 7 traces
+        },
     )
     >> Detrend(method="constant")
     >> Detrend(method="linear")
-    >> Filter(method="iir", fmin=10_000, fmax=20_000, order=4)
-    >> Slice(segment_duration=0.002, segment_step=0.002)
-    >> Whiten(method="onebit_apod", fmin=10_000, fmax=20_000, taper_width_Hz=1_000)
+    >> Filter(method="iir", params={"fmin": 10_000, "fmax": 20_000, "order": 4})
+    >> Slice(params={"segment_duration": 0.002, "segment_step": 0.002})
+    >> Whiten(
+        method="onebit_apod", params={"fmin": 10_000, "fmax": 20_000, "taper_width_Hz": 1_000}
+    )
     >> Normalize(method="onebit")
-    >> Apodize(method="hanning", frac=0.1)
-    >> Correlate(method="cross", virtual_source_index=0)
-    >> Stack(method="phase_weighted", nu=2)
-    >> Plot(folder_path=saving_dir, normalize=True)
+    >> Apodize(method="hanning", params={"frac": 0.1})
+    >> Correlate(method="cross", params={"virtual_source_index": 0})
+    >> Stack(method="phase_weighted", params={"nu": 2})
+    >> Plot(folder_path=saving_dir, params={"normalize": True})
     >> Save(folder_path=saving_dir)
-    >> Pad(n=1_000, taper=25)
-    >> Dispersion(method="phase", fmin=0, fmax=2_000_000, vmin=0, vmax=7_000)
+    >> Pad(params={"n": 1_000, "taper": 25})
+    >> Dispersion(method="phase", params={"fmin": 0, "fmax": 2_000_000, "vmin": 0, "vmax": 7_000})
     >> Pick(
         method="maximum",
-        fmins=[20_000],
-        fmaxs=[200_000],
-        vmins=[0],
-        vmaxs=[2_500],
-        lbdmins=[0.0065],
-        lbdmaxs=[0.1],
-        labels=["M0"],
+        params={
+            "fmins": [20_000],
+            "fmaxs": [200_000],
+            "vmins": [0],
+            "vmaxs": [2_500],
+            "lbdmins": [0.0065],
+            "lbdmaxs": [0.1],
+            "labels": ["M0"],
+        },
     )
     >> Plot(folder_path=saving_dir)
     >> Save(folder_path=saving_dir)

@@ -89,25 +89,35 @@ from sigpipe.transformers.picking import Pick
 from sigpipe.transformers.saving import Save
 
 pipeline = (
-    Load(file_paths=file_paths, data_type="seismic", acquisition=acquisition, sort=True)
+    Load(
+        file_paths=file_paths,
+        data_type="seismic",
+        params={"acquisitions": [acquisition] * len(file_paths), "sort": True},
+    )
     >> Detrend(method="linear")
-    >> Filter(method="iir", fmin=10_000, fmax=20_000, order=4)
-    >> Slice(segment_duration=0.002, segment_step=0.002)
-    >> Whiten(method="onebit_apod", fmin=10_000, fmax=20_000, taper_width_Hz=1_000)
+    >> Filter(method="iir", params={"fmin": 10_000, "fmax": 20_000, "order": 4})
+    >> Slice(params={"segment_duration": 0.002, "segment_step": 0.002})
+    >> Whiten(
+        method="onebit_apod", params={"fmin": 10_000, "fmax": 20_000, "taper_width_Hz": 1_000}
+    )
     >> Normalize(method="onebit")
-    >> Apodize(method="hanning", frac=0.1)
-    >> Correlate(method="cross", virtual_source_index=0)
-    >> Stack(method="phase_weighted", nu=2)
-    >> Dispersion(method="phase", fmin=0, fmax=2_000_000, vmin=0, vmax=7_000)
+    >> Apodize(method="hanning", params={"frac": 0.1})
+    >> Correlate(method="cross", params={"virtual_source_index": 0})
+    >> Stack(method="phase_weighted", params={"nu": 2})
+    >> Dispersion(
+        method="phase", params={"fmin": 0, "fmax": 2_000_000, "vmin": 0, "vmax": 7_000}
+    )
     >> Pick(
         method="maximum",
-        fmins=[20_000],
-        fmaxs=[200_000],
-        vmins=[0],
-        vmaxs=[2_500],
-        lbdmins=[0.0065],
-        lbdmaxs=[0.1],
-        labels=["M0"],
+        params={
+            "fmins": [20_000],
+            "fmaxs": [200_000],
+            "vmins": [0],
+            "vmaxs": [2_500],
+            "lbdmins": [0.0065],
+            "lbdmaxs": [0.1],
+            "labels": ["M0"],
+        },
     )
     >> Plot(folder_path=saving_dir)
     >> Save(folder_path=saving_dir)

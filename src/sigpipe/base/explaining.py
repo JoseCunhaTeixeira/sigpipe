@@ -1,5 +1,6 @@
 """Validation errors rewritten for whoever wrote the values: one line per problem, saying what to
-write instead."""
+write instead. A field with a choice of kinds (a union of models tagged by one of their keys: a
+method, a mode, a kind) is explained by its tag's key, its tag left out of the path."""
 
 import difflib
 import json
@@ -7,6 +8,7 @@ import typing
 from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
+from pydantic.fields import FieldInfo
 from pydantic_core import ErrorDetails
 
 _BOUNDS = {
@@ -51,23 +53,25 @@ def explain_error(details: ErrorDetails, root: type[BaseModel], prefix: str = ""
     if kind == "extra_forbidden":
         allowed = keys(parent) if parent is not None else []
         if not allowed and parent is not None:
-            method = parent.model_fields.get("method")
-            taker = f"method '{method.default}'" if method is not None else "it"
+            tags = [
+                (name, one.default)
+                for name, one in parent.model_fields.items()
+                if _is_tag(one.annotation)
+            ]
+            taker = f"{tags[0][0]} '{tags[0][1]}'" if tags else "it"
             return f"{said}unknown parameter; {taker} takes no parameters."
         return (
             f"{said}unknown parameter. Allowed: {', '.join(allowed)}.{did_you_mean(key, allowed)}"
         )
-    tag_key = str(context.get("discriminator", "")).strip("'")
-    if kind == "union_tag_not_found" and tag_key != "method":
-        return f'{said}missing "{tag_key}".'
-    if kind in ("union_tag_invalid", "union_tag_not_found") and field is not None:
-        methods = list(_methods(field.annotation))
-        if kind == "union_tag_not_found":
-            return f'{said}missing "method". Methods: {", ".join(methods)}.'
+    tag_key, choices = _choices(field)
+    if kind == "union_tag_not_found":
+        tag_key = tag_key or str(context.get("discriminator", "")).strip("'")
+        return f'{said}missing "{tag_key}".{_contents(field)}'
+    if kind == "union_tag_invalid" and choices:
         tag = str(context["tag"])
         return (
-            f"{path}.method: unknown method '{tag}'. Allowed: {', '.join(methods)}."
-            f"{did_you_mean(tag, methods)}"
+            f"{path}.{tag_key}: unknown {tag_key} '{tag}'. Allowed: {', '.join(choices)}."
+            f"{did_you_mean(tag, list(choices))}"
         )
     if kind in _BOUNDS:
         sign, bound = _BOUNDS[kind]
@@ -93,9 +97,9 @@ def keys(model: type[BaseModel]) -> list[str]:
 def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type[BaseModel] | None]:
     """The path as its writer wrote it, and the model its last key belongs to.
 
-    pydantic's locations include the method of a field with a choice of methods
-    (`filtering.iir.fmaxx`); the writer never wrote that part, so it is left out of the path. An
-    item of a list is written `vs_layers[0]`.
+    pydantic's locations include the tag of a field with a choice of kinds (`filtering.iir.fmaxx`,
+    the method iir); the writer never wrote that part, so it is left out of the path. An item of
+    a list is written `vs_layers[0]`.
     """
     names: list[str] = []
     owner: type[BaseModel] | None = root
@@ -113,10 +117,10 @@ def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type
         names.append(key)
         parent = owner
         field = owner.model_fields.get(key) if owner is not None else None
-        methods = _methods(field.annotation) if field is not None else {}
+        _, choices = _choices(field)
         items = _items(field.annotation) if field is not None else None
-        if index < len(loc) and loc[index] in methods:
-            owner = methods[str(loc[index])]
+        if index < len(loc) and loc[index] in choices:
+            owner = choices[str(loc[index])]
             index += 1
         elif field is not None and _is_model(field.annotation):
             owner = field.annotation
@@ -130,14 +134,18 @@ def did_you_mean(word: str, options: list[str]) -> str:
     return f" Did you mean {matches[0]}?" if matches else ""
 
 
-def _methods(annotation: Any) -> dict[str, type[BaseModel]]:  # noqa: ANN401
-    """The models of a field with a choice of methods, by method name; empty for anything
-    else."""
-    return {
-        member.model_fields["method"].default: member
-        for member in typing.get_args(annotation)
-        if _is_model(member) and "method" in member.model_fields
+def _choices(field: FieldInfo | None) -> tuple[str, dict[str, type[BaseModel]]]:
+    """A field with a choice of kinds: its tag's key (its discriminator; `method` for a union of
+    methods without one) and its models by tag; ("", {}) for any other field."""
+    if field is None:
+        return "", {}
+    key = field.discriminator if isinstance(field.discriminator, str) else "method"
+    choices = {
+        member.model_fields[key].default: member
+        for member in typing.get_args(field.annotation)
+        if _is_model(member) and key in member.model_fields
     }
+    return (key, choices) if choices else ("", {})
 
 
 def _items(annotation: Any) -> type[BaseModel] | None:  # noqa: ANN401
@@ -152,12 +160,13 @@ def _items(annotation: Any) -> type[BaseModel] | None:  # noqa: ANN401
 
 
 def _contents(field: Any) -> str:  # noqa: ANN401
-    """What an object at `field` holds: its methods, or its parameters (of each item, for a
-    list)."""
+    """What an object at `field` holds: its kinds (its methods, say), or its parameters (of each
+    item, for a list)."""
     if field is None:
         return ""
-    if methods := _methods(field.annotation):
-        return f" Methods: {', '.join(methods)}."
+    key, choices = _choices(field)
+    if choices:
+        return f" {key.capitalize()}s: {', '.join(choices)}."
     model = field.annotation if _is_model(field.annotation) else _items(field.annotation)
     if model is not None:
         return f" Parameters: {', '.join(keys(model))}."
@@ -165,7 +174,7 @@ def _contents(field: Any) -> str:  # noqa: ANN401
 
 
 def _show(value: Any) -> str:  # noqa: ANN401
-    text = json.dumps(value) if isinstance(value, dict | list) else repr(value)
+    text = json.dumps(value, default=repr) if isinstance(value, dict | list) else repr(value)
     return text if len(text) <= 60 else text[:57] + "..."
 
 

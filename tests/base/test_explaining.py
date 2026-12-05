@@ -1,0 +1,71 @@
+"""Validation errors explained to whoever wrote the values (sigpipe.base.explaining): a field with
+a choice of kinds, a union tagged by one of its keys, is explained alike whatever its tag's key
+(a method, a mode, a kind), its tag left out of the path its writer reads."""
+
+from typing import Annotated, Literal
+
+import pytest
+from pydantic import Field, ValidationError
+
+from sigpipe.base.explaining import explain_errors
+from sigpipe.base.model import Model
+
+
+class _Layers(Model):
+    kind: Literal["layers"] = "layers"
+    vs: tuple[float, ...]
+
+
+class _Drawn(Model):
+    kind: Literal["drawn"] = "drawn"
+    family: Literal["gradient", "steps"]
+    seed: int = Field(0, ge=0)
+
+
+class _Plain(Model):
+    kind: Literal["plain"] = "plain"
+
+
+class _Line(Model):
+    ground: Annotated[_Layers | _Drawn | _Plain, Field(discriminator="kind")]
+
+
+def _explained(values: object) -> list[str]:
+    with pytest.raises(ValidationError) as refused:
+        _Line.model_validate(values)
+    return explain_errors(refused.value, _Line)
+
+
+def test_a_kinds_error_is_explained_at_the_key_its_writer_wrote() -> None:
+    assert _explained({"ground": {"kind": "drawn", "family": "gradient", "seed": -1}}) == [
+        "ground.seed: must be >= 0 (got -1)."
+    ]
+    assert _explained({"ground": {"kind": "drawn", "family": "gradient", "sed": 1}}) == [
+        "ground.sed: unknown parameter. Allowed: family, seed. Did you mean seed?"
+    ]
+
+
+def test_a_kind_missing_or_unknown_is_explained_with_the_kinds() -> None:
+    assert _explained({"ground": {"vs": [100.0]}}) == [
+        'ground: missing "kind". Kinds: layers, drawn, plain.'
+    ]
+    assert _explained({"ground": {"kind": "drown"}}) == [
+        "ground.kind: unknown kind 'drown'. Allowed: layers, drawn, plain. Did you mean drawn?"
+    ]
+    assert _explained({"ground": "drawn"}) == [
+        "ground: must be an object (got 'drawn'). Kinds: layers, drawn, plain."
+    ]
+    assert _explained({"ground": {"kind": "plain", "vs": [1.0]}}) == [
+        "ground.vs: unknown parameter; kind 'plain' takes no parameters."
+    ]
+
+
+def test_a_refused_value_holding_any_object_is_shown() -> None:
+    class _Seed(Model):
+        seed: int
+
+    with pytest.raises(ValidationError) as refused:
+        _Seed.model_validate({"seed": [_Plain()]})
+    assert explain_errors(refused.value, _Seed) == [
+        "seed: must be an integer (got [\"_Plain(kind='plain')\"])."
+    ]
