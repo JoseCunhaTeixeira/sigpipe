@@ -1,12 +1,12 @@
 name: Core wheels
 
-# sigpipe-core's prebuilt wheels (sigpipe's compiled core, core/), as santiludo's: one wheel per
+# sigpipe-core's prebuilt wheels (sigpipe's compiled core, core/): one wheel per
 # platform, built for the stable ABI (abi3), for CPython 3.10 and later, on Linux (x86_64,
 # aarch64: PAC's Docker image on either), Windows (x64) and macOS (Apple Silicon, Intel), with its
 # source distribution for any other platform (built there with Rust). They go to a GitHub Release
-# and to the PEP 503 index on sigpipe's GitHub Pages, which the pyproject.toml of sigpipe,
-# santiludo, silex and synthetics name: uv takes them from there when PAC or PACo install sigpipe,
-# no Rust toolchain needed.
+# and to the PEP 503 index on sigpipe's GitHub Pages, which sigpipe's pyproject.toml names: uv
+# takes them from there when PAC, PACo, synthlines or silex install sigpipe, no Rust toolchain
+# needed.
 #
 # A release, its version that of core/Cargo.toml and core/pyproject.toml:
 #   git tag core-v0.1.0 && git push origin core-v0.1.0
@@ -39,7 +39,7 @@ jobs:
           working-directory: core
           command: build
           args: --release --out dist --interpreter 3.14
-          # On Linux, in the manylinux_2_28 image, as santiludo's wheels.
+          # On Linux, in the manylinux_2_28 image (glibc 2.28 and later).
           manylinux: "2_28"
 
       - name: Upload the wheel

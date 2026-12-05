@@ -1,7 +1,7 @@
 //! sigpipe-core: sigpipe's compiled core. Rayleigh- and Love-wave dispersion curves of layered
 //! models, the seismic inversion's two samplers, and the phase-shift transform's sum, for
-//! sigpipe's Python modules (data.py, forward.py, transdimensional.py, dream.py, phase_shift.py)
-//! and for santiludo. Every function releases the GIL while it computes.
+//! sigpipe's Python modules (data.py, forward.py, transdimensional.py, dream.py, phase_shift.py).
+//! Every function releases the GIL while it computes.
 
 mod data;
 mod dream;
