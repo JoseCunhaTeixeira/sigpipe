@@ -1,0 +1,120 @@
+"""A line product at a run's root, read only while the run's windows hold the files it was made of
+(sigpipe.dataio.run.products)."""
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
+import pytest
+
+from sigpipe.base.model import Array
+from sigpipe.dataio.run.history import Stage
+from sigpipe.dataio.run.products import LineProduct, load_product, product_inputs, save_product
+
+PICK = "DispersionCurves_0000.csv"
+MODEL = "SeismicInversion_Model_0000_ensemble.csv"
+
+
+class Toy(LineProduct):
+    FILE: ClassVar[str] = "Toy_Line_0000.json"
+    STAGE: ClassVar[Stage] = "inversion"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "inversion")
+
+    values: Array | None = None
+
+
+def _run(tmp_path: Path, inverted: bool = True) -> Path:
+    """Two windows picked, the first inverted when `inverted`; a figure beside them that no
+    product is made of."""
+    run = tmp_path / "run"
+    for unit in ("xmid_1.00", "xmid_2.00"):
+        (run / unit).mkdir(parents=True)
+        (run / unit / PICK).write_text("picked\n", encoding="utf-8")
+        (run / unit / "DispersionImage_0000.png").write_text("figure\n", encoding="utf-8")
+    if inverted:
+        (run / "xmid_1.00" / MODEL).write_text("model\n", encoding="utf-8")
+    return run
+
+
+def _saved(run: Path) -> Toy:
+    product = Toy(values=np.array([1.0, np.nan]), made_of=product_inputs(run, Toy))
+    save_product(run, product)
+    return product
+
+
+def test_a_product_reads_back_while_its_windows_hold_the_same_files(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    product = _saved(run)
+
+    assert set(product.made_of) == {f"xmid_1.00/{PICK}", f"xmid_1.00/{MODEL}", f"xmid_2.00/{PICK}"}
+    loaded = load_product(run, Toy)
+    assert loaded is not None and loaded.made_of == product.made_of
+    np.testing.assert_array_equal(loaded.values, product.values)  # NaN kept
+
+
+def _rewritten(run: Path) -> None:
+    path = run / "xmid_2.00" / PICK
+    path.write_text("picked again\n", encoding="utf-8")
+    later = path.stat().st_mtime_ns + 1_000_000_000
+    os.utime(path, ns=(later, later))
+
+
+def _removed(run: Path) -> None:
+    (run / "xmid_2.00" / PICK).unlink()
+
+
+def _restored_older(run: Path) -> None:
+    """An older file put back in its place, its own time kept (as a result set aside and put
+    back is)."""
+    path = run / "xmid_1.00" / MODEL
+    earlier = path.stat().st_mtime_ns - 1_000_000_000
+    os.utime(path, ns=(earlier, earlier))
+
+
+def _new_window(run: Path) -> None:
+    (run / "xmid_3.00").mkdir()
+    (run / "xmid_3.00" / MODEL).write_text("model\n", encoding="utf-8")
+
+
+def _reported(run: Path) -> None:
+    (run / "xmid_1.00" / "DispersionCurves_Report_0000.json").write_text("{}", encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", [_rewritten, _removed, _restored_older, _new_window, _reported])
+def test_a_product_whose_windows_changed_reads_as_not_saved(
+    tmp_path: Path, change: Callable[[Path], None]
+) -> None:
+    run = _run(tmp_path)
+    _saved(run)
+
+    change(run)
+
+    assert load_product(run, Toy) is None
+
+
+def test_a_figure_beside_the_files_changes_nothing(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    _saved(run)
+
+    (run / "xmid_1.00" / "DispersionImage_0000.png").write_text("drawn again\n", encoding="utf-8")
+
+    assert load_product(run, Toy) is not None
+
+
+def test_a_stage_whose_windows_hold_nothing_reads_as_its_empty_product(tmp_path: Path) -> None:
+    run = _run(tmp_path, inverted=False)
+
+    # Picks alone, none inverted, nothing saved: nothing to show.
+    assert load_product(run, Toy) == Toy()
+    # Saved once, it reads back as saved, though no window holds an inversion.
+    product = _saved(run)
+    loaded = load_product(run, Toy)
+    assert loaded is not None and loaded.made_of == product.made_of
+
+
+def test_a_stage_whose_windows_hold_files_but_no_product_reads_as_not_saved(
+    tmp_path: Path,
+) -> None:
+    assert load_product(_run(tmp_path), Toy) is None
