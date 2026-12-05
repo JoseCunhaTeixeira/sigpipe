@@ -5,30 +5,15 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from pydantic import ConfigDict
 
-from sigpipe.algorithms.inversion.measuring import ModelFit, fit_by_band
-from sigpipe.base.model import Model
+from sigpipe.algorithms.inversion.measuring import fit_by_band
+from sigpipe.algorithms.quality.soil import PetroMeasures
 from sigpipe.dataio.petro_model.window import (
     fundamental_curve,
     load_modeled_curve,
     load_petro_model,
     load_profile,
 )
-
-
-class PetroMeasures(Model):
-    """One window's petrophysical inversion, measured."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    silex_model: str
-    fit: ModelFit  # the curve the soil column gives back, against the pick
-    soils: tuple[str, ...]  # top down
-    thicknesses_m: tuple[float, ...]
-    ns: tuple[int, ...]  # SPT N values
-    water_table_m: float
-    vs_at_depths: tuple[tuple[float, float], ...]  # (depth m, Vs m/s of the rock physics)
 
 
 def measure_petro(

@@ -31,6 +31,17 @@ class Sample(Model):
         return self
 
 
+def test_a_models_nan_and_infinities_are_read_back_from_its_json() -> None:
+    # Written as JSON's constants, not as null: a float's and an array's read back as they were
+    # (a noise-free trace's SNR is infinite).
+    sample = Sample(x=float("inf"), a=np.array([np.nan, -np.inf, 1.0]))
+
+    back = Sample.model_validate_json(sample.model_dump_json())
+
+    assert back.x == float("inf")
+    np.testing.assert_array_equal(back.a, sample.a)
+
+
 def test_models_are_frozen() -> None:
     with pytest.raises(ValidationError):
         Sample(x=1.0).x = 2.0  # pyright: ignore[reportAttributeAccessIssue]

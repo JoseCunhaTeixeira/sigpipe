@@ -190,18 +190,19 @@ class SignalLimits(Model):
     )
 
 
-class SignalReport(Model):
-    """A signal's measures, and what its checks act on: its bad traces, its windows, the
-    traces measured, its usable band, its first breaks' fit."""
+class Report(Model):
+    """A unit's measures, each with its verdict at the limits it was judged at, and the numbers
+    they were made of: what a unit's report holds, saved beside it (sigpipe.dataio.run.reports)."""
 
     measures: tuple[Measure, ...]
-    dead: Array  # bool, by trace: dead, clipped, NaN, left out (excluded already)
-    clipped: Array
-    nan: Array
-    left_out: Array
-    windows: Windows | None = None  # the surface waves' and the noise's; None: no room for noise
+
+
+class SignalReport(Report):
+    """A signal's measures, and what its checks act on: where its noise was measured, its
+    usable band, its first breaks' fit; a record's, each trace's SNR by its distance from the
+    shot and the line's reach it was measured within."""
+
     noise_where: str | None = None  # where the noise was measured, "…, before the muting" too
-    usable: Array | None = None  # the traces its SNR, band and coherence may use
     median_snr: float | None = None
     band: tuple[float, float] | None = None  # its usable band, the whole of it
     imaged: tuple[float, float] | None = None  # the part of it the images use, its SNR's
@@ -211,6 +212,10 @@ class SignalReport(Model):
     fit: tuple[float, float, float] | None = None
     scatter: float | None = None
     pulse: float | None = None
+    # Each trace's distance from the shot and its SNR in dB, on the record before its muting:
+    # what the line's reach is found from (line_reach).
+    snrs: tuple[Array, Array] | None = None
+    reach_m: float | None = None
 
 
 def measure_signal(
@@ -281,9 +286,7 @@ def measure_signal(
         )
 
     if source == "none":
-        return SignalReport(
-            measures=tuple(measures), dead=dead, clipped=clipped, nan=nan, left_out=left_out
-        )
+        return SignalReport(measures=tuple(measures), reach_m=reach_m)
     offsets = np.asarray(stream.acquisition.offsets, dtype=float)
     within = _within(offsets, reach_m)
     if source == "virtual":
@@ -292,9 +295,7 @@ def measure_signal(
     ts = np.asarray(stream.ts, dtype=float) - shot_s
     windows = signal_windows(offsets, ts, limits.vg_min, limits.vg_max, limits.pad_s, within)
     if windows is None:
-        return SignalReport(
-            measures=tuple(measures), dead=dead, clipped=clipped, nan=nan, left_out=left_out
-        )
+        return SignalReport(measures=tuple(measures), reach_m=reach_m)
 
     # In double precision: a correlation's samples are products of traces, and their squares'
     # sums overflow a record's single precision.
@@ -410,17 +411,12 @@ def measure_signal(
     if source == "virtual":
         return SignalReport(
             measures=tuple(measures),
-            dead=dead,
-            clipped=clipped,
-            nan=nan,
-            left_out=left_out,
-            windows=windows,
             noise_where=noise_where,
-            usable=usable,
             median_snr=None if zeroed else _finite(median_snr),
             band=band,
             imaged=imaged,
             median_coherence=_finite(median_coherence),
+            reach_m=reach_m,
         )
 
     # The arrivals on the record before its muting: a mute zeroes what comes before the fastest
@@ -496,13 +492,7 @@ def measure_signal(
     ]
     return SignalReport(
         measures=tuple(measures),
-        dead=dead,
-        clipped=clipped,
-        nan=nan,
-        left_out=left_out,
-        windows=windows,
         noise_where=noise_where,
-        usable=usable,
         median_snr=_finite(median_snr),
         band=band,
         imaged=imaged,
@@ -510,6 +500,7 @@ def measure_signal(
         fit=near,
         scatter=scatter,
         pulse=pulse,
+        reach_m=reach_m,
     )
 
 

@@ -35,7 +35,11 @@ class Model(BaseModel):
     """The base of sigpipe's data classes: frozen, an unknown field refused, numpy arrays allowed
     (`Array`)."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
+    # NaN and the infinities written as JSON's constants (NaN, Infinity), which pydantic reads
+    # back, not as null, which it cannot: a model's file read back as it was saved.
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", arbitrary_types_allowed=True, ser_json_inf_nan="constants"
+    )
 
     def replace(self, **changes: object) -> Self:
         """A copy with `changes`, checked as a new model is (pydantic's `model_copy` is not);

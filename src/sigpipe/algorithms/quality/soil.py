@@ -5,7 +5,7 @@ describes and what it covers."""
 from pydantic import ConfigDict, Field
 
 from sigpipe.algorithms.inversion.measuring import ModelFit
-from sigpipe.algorithms.quality.measures import Measure, figure
+from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.model import BAND_NAMES
 from sigpipe.base.model import Model
 
@@ -24,12 +24,31 @@ class SoilLimits(Model):
     n_bands: int = Field(default=3, ge=1, description="Bands of wavelength the fit is judged in.")
 
 
-def measure_soil(
-    fit: ModelFit, water_table_m: float | None, limits: SoilLimits
-) -> tuple[Measure, ...]:
-    """A soil column's measures against `limits`, each saying what it covers: its curve's fit
-    by band (a band with no point to weigh is not measured: the others judge), their residuals,
-    its water table (reported). One definition for whoever reads them."""
+class PetroMeasures(Model):
+    """One window's petrophysical inversion, measured."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    silex_model: str
+    fit: ModelFit  # the curve the soil column gives back, against the pick
+    soils: tuple[str, ...]  # top down
+    thicknesses_m: tuple[float, ...]
+    ns: tuple[int, ...]  # SPT N values
+    water_table_m: float
+    vs_at_depths: tuple[tuple[float, float], ...]  # (depth m, Vs m/s of the rock physics)
+
+
+class SoilReport(Report):
+    """A soil column's measures, and the column they judged (`petro`)."""
+
+    petro: PetroMeasures
+
+
+def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
+    """The soil column `petro` measured against `limits`, each measure saying what it covers:
+    its curve's fit by band (a band with no point to weigh is not measured: the others judge),
+    their residuals, its water table (reported). One definition for whoever reads them."""
+    fit, water_table_m = petro.fit, petro.water_table_m
     names = BAND_NAMES.get(len(fit.bands), tuple(f"band{i + 1}" for i in range(len(fit.bands))))
 
     def over(n_points: int, wavelengths: tuple[float, float]) -> str:
@@ -72,4 +91,4 @@ def measure_soil(
             over="the soil column's depth to water",
         )
     )
-    return tuple(measures)
+    return SoilReport(measures=tuple(measures), petro=petro)

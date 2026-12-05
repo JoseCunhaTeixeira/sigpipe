@@ -30,19 +30,12 @@ REPLACED_FOLDER = "replaced"
 # A unit's own record of the changes made to its results: one JSON line a change, in its folder.
 CHANGES_FILE = "history.jsonl"
 
-# What each stage writes in a window's folder; the picking redraws the image's figure.
+# What each stage writes in a window's folder, each unit's report among them; the picking
+# redraws the image's figure.
 STAGE_FILES: dict[Stage, tuple[str, ...]] = {
     "preprocessing": (),  # per record, in records/<record>/: nothing in a window's folder
-    "phase_shift": (
-        "DispersionImage_0000.hdf5",
-        "DispersionImage_0000.png",
-        "Stream_*.png",
-        "Stream_*.hdf5",
-        "Spectrum_*",
-        "Selection_*",
-        "error.log",
-    ),
-    "picking": ("DispersionCurves_*.csv", "quality.json"),
+    "phase_shift": ("DispersionImage_*", "Stream_*", "Spectrum_*", "Selection_*", "error.log"),
+    "picking": ("DispersionCurves_*",),
     "inversion": ("SeismicInversion_*", "inversion_error.log"),
     "petro_inversion": ("PetroInversion_*",),
 }

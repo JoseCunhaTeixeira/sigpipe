@@ -10,7 +10,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     max_resolvable_wavelength,
     shortest_picked_wavelength,
 )
-from sigpipe.algorithms.quality.measures import Measure, figure
+from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.model import Array, Model
 
@@ -194,10 +194,9 @@ class ImageLimits(Model):
     )
 
 
-class ImageReport(Model):
+class ImageReport(Report):
     """A dispersion image's measures, and what its checks act on."""
 
-    measures: tuple[Measure, ...]
     coherent: Array  # bool, by column (frequency): its peak over the level
     band: tuple[float, float] | None = None  # the coherent columns' span, Hz
     low: int = 0  # coherent columns peaking at the grid's lowest velocity

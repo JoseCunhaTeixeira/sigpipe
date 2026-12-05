@@ -14,7 +14,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
 from sigpipe.algorithms.quality.image import noise_floor
-from sigpipe.algorithms.quality.measures import Measure, figure
+from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.pick import PickMeasures, measure_pick
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.dispersion_image import DispersionImage
@@ -100,10 +100,9 @@ class CurveLimits(Model):
     )
 
 
-class CurveReport(Model):
+class CurveReport(Report):
     """A picked curve's measures, and what its checks act on: its points by wavelength."""
 
-    measures: tuple[Measure, ...]
     pick: PickMeasures  # the pick on its image
     fs: Array = Field(default_factory=lambda: np.array([]))  # the curve's, by wavelength
     vs: Array = Field(default_factory=lambda: np.array([]))

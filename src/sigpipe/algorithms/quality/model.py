@@ -14,7 +14,7 @@ from sigpipe.algorithms.inversion.measuring import (
     informed_depth,
 )
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
-from sigpipe.algorithms.quality.measures import Measure, figure
+from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.base.model import Model
 
 # The fit's bands of wavelength, by name, as many as n_bands: short to long.
@@ -90,10 +90,11 @@ class ModelLimits(Model):
     )
 
 
-class ModelReport(Model):
-    """An inverted model's measures, and what its checks act on."""
+class ModelReport(Report):
+    """An inverted model's measures, and what its checks act on: the inversion measured
+    (`inversion`) and what its measures were judged by."""
 
-    measures: tuple[Measure, ...]
+    inversion: InversionMeasures
     rhat: float | None  # the worst over the series watched
     ess: float | None  # the fewest over them
     acceptance: float | None  # the chains' median, %
@@ -262,6 +263,7 @@ def measure_model(
     )
     return ModelReport(
         measures=tuple(result),
+        inversion=measures,
         rhat=rhat,
         ess=ess,
         acceptance=acceptance,

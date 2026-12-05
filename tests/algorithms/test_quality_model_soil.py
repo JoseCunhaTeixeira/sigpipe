@@ -9,7 +9,7 @@ from sigpipe.algorithms.inversion.measuring import (
     ModelFit,
 )
 from sigpipe.algorithms.quality.model import ModelLimits, measure_model
-from sigpipe.algorithms.quality.soil import SoilLimits, measure_soil
+from sigpipe.algorithms.quality.soil import PetroMeasures, SoilLimits, measure_soil
 
 
 def _fit(model: str, misfits: tuple[float | None, ...], missing: int = 0) -> ModelFit:
@@ -51,7 +51,11 @@ def _measures(**changes: object) -> InversionMeasures:
 
 
 def test_a_models_measures_say_what_they_describe() -> None:
-    report = measure_model(_measures(), ModelLimits(), depth=10.0, free=False)
+    measured = _measures()
+    report = measure_model(measured, ModelLimits(), depth=10.0, free=False)
+
+    # The report holds the inversion it judged.
+    assert report.inversion.model_dump_json() == measured.model_dump_json()
     measures = {measure.name: measure for measure in report.measures}
 
     assert {name for name, one in measures.items() if one.of == "fit"} == {
@@ -109,10 +113,20 @@ def test_the_depth_informed_is_left_out_when_read_by_an_older_rule() -> None:
 
 
 def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> None:
-    measures = {
-        measure.name: measure
-        for measure in measure_soil(_fit("soil", (0.5, 2.5, None)), 1.8, SoilLimits())
-    }
+    petro = PetroMeasures(
+        silex_model="silex",
+        fit=_fit("soil", (0.5, 2.5, None)),
+        soils=("clay", "sand"),
+        thicknesses_m=(1.5,),
+        ns=(8, 20),
+        water_table_m=1.8,
+        vs_at_depths=(),
+    )
+    report = measure_soil(petro, SoilLimits())
+    measures = {measure.name: measure for measure in report.measures}
+
+    # The report holds the soil column it judged.
+    assert report.petro.model_dump_json() == petro.model_dump_json()
 
     assert [name for name, one in measures.items() if one.of == "fit"] == [
         "misfit_short",

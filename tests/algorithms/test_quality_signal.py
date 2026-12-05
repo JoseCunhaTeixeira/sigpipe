@@ -300,8 +300,8 @@ def test_a_record_is_long_enough_when_it_leaves_its_reach_room_for_noise() -> No
     # noise window after it; within 10 m of the shot, at 0.18 s: room.
     short = _shot(duration_s=0.5)
 
-    assert measure_signal(short, SignalLimits()).windows is None
-    assert measure_signal(short, SignalLimits(), reach_m=10.0).windows is not None
+    assert measure_signal(short, SignalLimits()).noise_where is None
+    assert measure_signal(short, SignalLimits(), reach_m=10.0).noise_where is not None
 
 
 def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> None:
