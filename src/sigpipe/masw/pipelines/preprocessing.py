@@ -6,7 +6,7 @@ from typing import Any
 
 from sigpipe.base import Pipeline
 from sigpipe.base.stream import Stream
-from sigpipe.masw.pipelines.common import load_record, stage_kwargs
+from sigpipe.masw.pipelines.common import load_record, stage_kwargs, transformer_kwargs
 from sigpipe.masw.presets import ActivePreset, PassivePreset
 from sigpipe.masw.profiles import Profile, Record
 from sigpipe.transformers import Detrend, Filter, Mute, Plot, Save, Shift
@@ -29,7 +29,7 @@ def build_preprocessing_pipeline(
     muting = _muting(preset)
     # The presets with a trigger stage: active and passive-active.
     head = (
-        load >> Shift(t0=trigger_shift_s(preset, record))
+        load >> Shift(params={"t0": trigger_shift_s(preset, record)})
         if "trigger" in fields and muted
         else Pipeline([load])
     )
@@ -39,8 +39,12 @@ def build_preprocessing_pipeline(
         head
         >> Detrend(method="constant")
         >> Detrend(method="linear")
-        >> (Mute(**muting) if bounded and muted else Mute(method="none"))
-        >> Filter(**stage_kwargs(preset, "filtering"))
+        >> (
+            Mute(**transformer_kwargs(preset, "muting"))
+            if bounded and muted
+            else Mute(method="none")
+        )
+        >> Filter(**transformer_kwargs(preset, "filtering"))
     )
     if output_folder is None:
         return chain

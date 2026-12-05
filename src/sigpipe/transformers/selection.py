@@ -1,68 +1,49 @@
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
+
+from pydantic import PrivateAttr
 
 from sigpipe.algorithms.selection.registry import STREAM_SELECTION_METHODS
 from sigpipe.algorithms.selection.stream.fk import fk_ratio, select_by_ratio
 from sigpipe.base.stream import Stream
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import MethodTransformer, Transformer
 from sigpipe.dataio.selection_plotting import save_selection
 
 
-class Selection(Transformer[Stream, Stream]):
-    """
-    Stream selection transformer. With the fk method, each stream's score is kept, in the
-    order met (`scores`: its fk_ratio, and whether it was kept), for PlotSelection.
-    """
+class Selection(MethodTransformer[Stream, Stream]):
+    """The streams a selection method keeps. With the fk method, each stream's score is kept, in
+    the order met (`scores`: its fk_ratio, and whether it was kept), for PlotSelection."""
 
-    def __init__(
-        self,
-        method: Literal["none", "fk"],
-        **params: object,
-    ) -> None:
-        self.method = method
-        self.params = params
-        self.scores: list[tuple[float, bool]] = []
+    METHODS = (STREAM_SELECTION_METHODS,)
+    _scores: list[tuple[float, bool]] = PrivateAttr(default_factory=list)
+
+    @property
+    def scores(self) -> list[tuple[float, bool]]:
+        return self._scores
 
     def transform(self, data: Sequence[Stream]) -> list[Stream]:
-
         self.validate_sequence(data, Stream)
-
         if self.method == "none":
             return list(data)
-
-        algorithm = STREAM_SELECTION_METHODS.get(self.method)
-        if algorithm is None:
-            raise ValueError(
-                f"Unknown selection method '{self.method}'. "
-                f"Available methods: {list(STREAM_SELECTION_METHODS.keys())}"
+        algorithm = self.function()
+        kept = [
+            stream_out
+            for stream in data
+            if (
+                stream_out := self._select(stream)
+                if self.method == "fk"
+                else algorithm(stream=stream, **self.params)
             )
-
-        first = data[0]
-
-        if isinstance(first, Stream):
-            streams_out: list[Stream] = []
-            for stream in data:
-                stream_out = (
-                    self._select(stream)
-                    if self.method == "fk"
-                    else algorithm(
-                        stream=stream,
-                        **self.params,
-                    )
-                )
-                if stream_out is not None:
-                    streams_out.append(stream_out)
-            if not streams_out and self.method == "fk":
-                # Said here: the steps after it would only find nothing to work on.
-                threshold = self.params.get("threshold")
-                raise ValueError(
-                    f"The fk selection kept none of the {len(data)} segments (|f-k ratio| > "
-                    f"{threshold}): lower its threshold"
-                )
-            return streams_out
-
-        raise TypeError(f"No selection handler for {type(first).__name__}")
+            is not None
+        ]
+        if not kept and self.method == "fk":
+            # Said here: the steps after it would only find nothing to work on.
+            raise ValueError(
+                f"The fk selection kept none of the {len(data)} segments (|f-k ratio| > "
+                f"{self.params.get('threshold')}): lower its threshold"
+            )
+        return kept
 
     def _select(self, stream: Stream) -> Stream | None:
         """The fk method on `stream`, its score kept."""
@@ -71,7 +52,7 @@ class Selection(Transformer[Stream, Stream]):
         kept = select_by_ratio(
             stream, ratio, float(params["threshold"]), bool(params.get("flip_negatives", False))
         )
-        self.scores.append((ratio, kept is not None))
+        self._scores.append((ratio, kept is not None))
         return kept
 
 
@@ -80,19 +61,16 @@ class PlotSelection(Transformer[Stream, Stream]):
     figure (`file_name`_0000.png), each segment's fk_ratio, kept or not, around its threshold,
     and its data (`file_name`_0000.json). Nothing without scores (the method none)."""
 
-    def __init__(
-        self, selection: Selection, folder_path: Path, file_name: str = "Selection"
-    ) -> None:
-        self.selection = selection
-        self.folder_path = folder_path
-        self.file_name = file_name
+    selection: Selection
+    folder_path: Path
+    file_name: str = "Selection"
 
     def transform(self, data: Sequence[Stream]) -> list[Stream]:
         if self.selection.scores:
             params = self.selection.params
             save_selection(
                 self.selection.scores,
-                float(params.get("threshold", 0.0)),  # pyright: ignore[reportArgumentType]
+                float(params.get("threshold", 0.0)),
                 bool(params.get("flip_negatives", False)),
                 self.folder_path,
                 self.file_name,

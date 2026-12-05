@@ -1,19 +1,17 @@
-"""Pydantic models generated from sigpipe's functions, completed by the stage definitions."""
+"""Pydantic models generated from sigpipe's functions (their parameters: base/methods.py),
+completed by the stage definitions."""
 
 import inspect
 import operator
-import typing
 from collections.abc import Callable, Iterable
 from functools import reduce
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, create_model, model_validator
 
+from sigpipe.base.methods import method_parameters
 from sigpipe.base.model import Model
 from sigpipe.masw.presets.stages import Parameter, Stage
-
-# Parameters that carry no value to describe: the data (or self), and **params.
-_SKIPPED_KINDS = {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}
 
 
 def stage_type(name: str, stage: Stage) -> tuple[Any, Model]:
@@ -40,13 +38,8 @@ def stage_type(name: str, stage: Stage) -> tuple[Any, Model]:
 def _method_model(
     stage_name: str, method: str, function: Callable[..., object], stage: Stage
 ) -> type[Model]:
-    signature = inspect.signature(function)
-    hints = typing.get_type_hints(function)
-    names = [
-        parameter.name
-        for parameter in list(signature.parameters.values())[1:]
-        if parameter.kind not in _SKIPPED_KINDS and parameter.name not in stage.fixed
-    ]
+    parameters = method_parameters(function, stage.fixed)
+    names = [parameter.name for parameter in parameters]
     known = stage.parameters.get(method, {})
     if unknown := sorted(set(known) - set(names)):
         raise TypeError(
@@ -57,8 +50,10 @@ def _method_model(
     fields: dict[str, Any] = {}
     if stage.selectable:
         fields["method"] = (Literal[method], method)
-    for name in names:
-        fields[name] = _field(hints[name], signature.parameters[name].default, known.get(name))
+    for parameter in parameters:
+        fields[parameter.name] = _field(
+            parameter.annotation, parameter.default, known.get(parameter.name)
+        )
 
     title = _title(stage_name) + (_title(method) if stage.selectable else "Parameters")
     return _register(

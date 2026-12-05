@@ -5,7 +5,7 @@ output folder, kept in memory)."""
 from pathlib import Path
 
 from sigpipe.base import Pipeline
-from sigpipe.masw.pipelines.common import load_preprocessed, stage_kwargs
+from sigpipe.masw.pipelines.common import load_preprocessed, transformer_kwargs
 from sigpipe.masw.presets import ActivePreset
 from sigpipe.masw.windows import MASWWindow
 from sigpipe.transformers import Dispersion, Plot, Save, Stack
@@ -16,11 +16,13 @@ def build_active_pipeline(
 ) -> Pipeline:
     image = (
         load_preprocessed(window, records_folder)
-        >> Dispersion(method="phase", **stage_kwargs(preset, "dispersion"))
-        >> Stack(**stage_kwargs(preset, "image_stacking"))
+        >> Dispersion(method="phase", **transformer_kwargs(preset, "dispersion"))
+        >> Stack(**transformer_kwargs(preset, "image_stacking"))
     )
     if output_folder is None:
         return image
     return (
-        image >> Plot(folder_path=output_folder, normalize=True) >> Save(folder_path=output_folder)
+        image
+        >> Plot(folder_path=output_folder, params={"normalize": True})
+        >> Save(folder_path=output_folder)
     )

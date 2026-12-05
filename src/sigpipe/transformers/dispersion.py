@@ -1,48 +1,26 @@
 from collections.abc import Sequence
-from typing import Literal
 
 from sigpipe.algorithms.dispersion.registry import DISPERSION_METHODS
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import MethodTransformer
 
 
-class Dispersion(Transformer[Stream, Stream | DispersionImage]):
-    """
-    Dispersion transformer.
-    """
+class Dispersion(MethodTransformer[Stream, Stream | DispersionImage]):
+    """Each stream's dispersion image (one or several)."""
 
-    def __init__(
-        self,
-        method: Literal["none", "group", "phase"],
-        **params: object,
-    ) -> None:
-        self.method = method
-        self.params = params
+    METHODS = (DISPERSION_METHODS,)
 
     def transform(self, data: Sequence[Stream]) -> list[Stream] | list[DispersionImage]:
-
         self.validate_sequence(data, Stream)
-
         if self.method == "none":
             return list(data)
-
-        algorithm = DISPERSION_METHODS.get(self.method)
-        if algorithm is None:
-            raise ValueError(
-                f"Unknown dispersion method '{self.method}'. "
-                f"Available methods: {list(DISPERSION_METHODS.keys())}"
-            )
-
-        dispersion_images_out: list[DispersionImage] = []
+        algorithm = self.function()
+        images: list[DispersionImage] = []
         for stream in data:
-            obj = algorithm(
-                stream=stream,
-                **self.params,
-            )
-            if isinstance(obj, Sequence):
-                dispersion_images_out.extend(obj)
+            made = algorithm(stream=stream, **self.params)
+            if isinstance(made, Sequence):
+                images.extend(made)
             else:
-                dispersion_images_out.append(obj)
-
-        return dispersion_images_out
+                images.append(made)
+        return images

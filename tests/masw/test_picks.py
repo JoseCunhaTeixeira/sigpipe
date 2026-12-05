@@ -139,7 +139,7 @@ def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
         ("tracking", {}),
     ]
     for method, params in cases:
-        (picked,) = Pick(method=method, **params).transform([image])
+        (picked,) = Pick(method=method, params=params).transform([image])
         assert picked.dispersion_curves is not None, method
         (curve,) = [one for one in picked.dispersion_curves if one.mode.number == 0]
         expected = np.interp(curve.fs, FS, TRUE_VS)

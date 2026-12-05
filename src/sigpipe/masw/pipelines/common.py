@@ -26,7 +26,9 @@ def load_record(record: Record, profile: Profile) -> Load:
     # A passive record has no source: the first receiver stands in, as in build_windows.
     source = record.source if record.source is not None else profile.receivers[0]
     acquisition = LinearAcquisition(source=source, receivers=profile.receivers)
-    return Load(file_paths=[record.path], acquisitions=[acquisition], data_type="seismic")
+    return Load(
+        file_paths=[record.path], data_type="seismic", params={"acquisitions": [acquisition]}
+    )
 
 
 def load_preprocessed(window: MASWWindow, records_folder: Path) -> Load:
@@ -37,13 +39,16 @@ def load_preprocessed(window: MASWWindow, records_folder: Path) -> Load:
     return Load(
         file_paths=paths,
         data_type="stream",
-        acquisitions=window.acquisitions,
-        receivers_to_load=window.record_receivers or window.receiver_indices,
+        params={
+            "acquisitions": window.acquisitions,
+            "receivers_to_load": window.record_receivers or window.receiver_indices,
+        },
     )
 
 
 def stage_kwargs(preset: ActivePreset | PassivePreset, stage: str) -> dict[str, Any]:
-    """Keyword arguments of the sigpipe transformer running `stage` of `preset`.
+    """The values of `stage` of `preset`: its method, where it offers a choice, and its
+    parameters.
 
     Values derived from the profile must have been filled in by resolve_preset: a None left over
     would otherwise reach sigpipe as a missing argument, deep inside a run. The others may be
@@ -63,3 +68,15 @@ def stage_kwargs(preset: ActivePreset | PassivePreset, stage: str) -> dict[str, 
             "(sigpipe.masw.presets.resolve_preset) before building pipelines."
         )
     return kwargs
+
+
+def transformer_kwargs(
+    preset: ActivePreset | PassivePreset, stage: str, **fixed: object
+) -> dict[str, Any]:
+    """The keyword arguments of the transformer running `stage` of `preset`: its method, where
+    the stage offers a choice, and its parameters (stage_kwargs), with `fixed`, those the
+    pipeline sets itself."""
+    values = stage_kwargs(preset, stage)
+    method = values.pop("method", None)
+    kwargs: dict[str, Any] = {"params": values | fixed}
+    return kwargs if method is None else kwargs | {"method": method}

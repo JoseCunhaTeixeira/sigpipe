@@ -1,4 +1,7 @@
 from collections.abc import Sequence
+from typing import Any
+
+from pydantic import Field
 
 from sigpipe.algorithms.inversion.registry import FORWARD_METHODS
 from sigpipe.base.dispersion_curve import DispersionCurve
@@ -8,28 +11,18 @@ from sigpipe.base.velocity_model import VelocityModel
 
 
 class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
-    """
-    Forward-modeling transformer: dispatches each input item to santiludo
-    rock physics (PetroModel) or a fixed Vp/Vs ratio (VelocityModel) by its
-    own type -- see `FORWARD_METHODS`.
-    """
+    """Each model's dispersion curve: santiludo's rock physics for a PetroModel, a fixed Vp/Vs
+    ratio for a VelocityModel (FORWARD_METHODS, by the item's type).
 
-    def __init__(
-        self,
-        **params: object,
-    ) -> None:
-        self.params = params
-        """Kwargs forwarded to whichever forward function each item's type is
-        registered to in FORWARD_METHODS: mode and fs for every type, then
-        under_layers/dz/kk/frac/grain_properties/fluid_properties/g for a
-        PetroModel, Vp_Vs_ratio and method ("count", the default, or
-        "thin_layers": see seismic.forward) for a VelocityModel. A mixed-type sequence
-        must only pass kwargs valid for every type present, since params is
-        shared across all items."""
+    `params` go to the function of each item's type: mode and fs for every type, then
+    under_layers/dz/kk/frac/grain_properties/fluid_properties/g for a PetroModel, Vp_Vs_ratio and
+    method ("count", the default, or "thin_layers": see seismic.forward) for a VelocityModel. A
+    sequence of both types takes only what both functions take."""
+
+    params: dict[str, Any] = Field(default_factory=dict)
 
     def transform(self, data: Sequence[PetroModel | VelocityModel]) -> list[DispersionCurve]:
         self.validate_sequence(data, PetroModel, VelocityModel)
-
         curves: list[DispersionCurve] = []
         for item in data:
             algorithm = FORWARD_METHODS.get(type(item))
@@ -39,5 +32,4 @@ class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
                     f"Available: {[t.__name__ for t in FORWARD_METHODS]}"
                 )
             curves.append(algorithm(item, **self.params))
-
         return curves

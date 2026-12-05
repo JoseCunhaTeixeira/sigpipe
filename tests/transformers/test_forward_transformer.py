@@ -19,7 +19,7 @@ MODEL = VelocityModel(
 
 
 def test_the_forward_transformer_takes_the_method() -> None:
-    count = Forward(mode=0, fs=FS).transform([MODEL])[0]
-    thin = Forward(mode=0, fs=FS, method="thin_layers").transform([MODEL])[0]
+    count = Forward(params={"mode": 0, "fs": FS}).transform([MODEL])[0]
+    thin = Forward(params={"mode": 0, "fs": FS, "method": "thin_layers"}).transform([MODEL])[0]
     np.testing.assert_allclose(thin.vs, count.vs, rtol=1e-3)
     assert not np.array_equal(thin.vs, count.vs)  # another method, not the count again

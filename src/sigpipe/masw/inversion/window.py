@@ -121,11 +121,13 @@ def build_inversion_pipeline(
     `seed` (None: unseeded), then the models saved in `output_folder`."""
     mcmc = Invert(
         method="mcmc",
-        Vp_Vs_ratio=VP_VS_RATIO,
-        dz=DZ,
-        chain_jobs=chain_jobs,
-        seed=seed,
-        **dict(parameters),
+        params={
+            "Vp_Vs_ratio": VP_VS_RATIO,
+            "dz": DZ,
+            "chain_jobs": chain_jobs,
+            "seed": seed,
+            **dict(parameters),
+        },
     )
     return mcmc >> Save(folder_path=output_folder, file_name="SeismicInversion_Model")
 

@@ -10,45 +10,16 @@ from sigpipe.transformers.flipping import Flip
 
 
 class BidirectionalCorrelate(Transformer[Stream, Stream]):
-    """
-    Double correlation transformer for linear arrays.
-    """
+    """Each stream of a linear array correlated on its first receiver, then on its last (that
+    one flipped, seen from the first receiver): both directions' gathers."""
 
-    def __init__(
-        self,
-        method: Literal["none", "cross"],
-    ) -> None:
-        self.method: Literal["none", "cross"] = method
+    method: Literal["none", "cross"]
 
-    def transform(
-        self,
-        data: Sequence[Stream],
-    ) -> list[Stream]:
-
+    def transform(self, data: Sequence[Stream]) -> list[Stream]:
         self.validate_sequence(data, Stream)
-
         if self.method == "none":
             return list(data)
-
-        left = Correlate(
-            method=self.method,
-            virtual_source_index=0,
-        ).transform(data)
-
-        right = Correlate(
-            method=self.method,
-            virtual_source_index=-1,
-        ).transform(data)
-
-        right = [
-            seen_from_first_receiver(flipped)
-            for flipped in Flip(
-                axis=FlipAxis.SPACE,
-                flip_acquisition=False,
-            ).transform(right)
-        ]
-
-        return [
-            *left,
-            *right,
-        ]
+        left = Correlate(method=self.method, params={"virtual_source_index": 0}).transform(data)
+        right = Correlate(method=self.method, params={"virtual_source_index": -1}).transform(data)
+        flip = Flip(params={"axis": FlipAxis.SPACE, "flip_acquisition": False})
+        return [*left, *(seen_from_first_receiver(f) for f in flip.transform(right))]

@@ -10,53 +10,31 @@ from sigpipe.transformers.flipping import Flip
 
 
 class ActiveShotCorrelation(Transformer[Stream, Stream]):
-    """
-    Correlation depending on the source position for active acquisitions.
-    """
+    """Each shot's gather correlated on its receiver nearest the source, seen from the first
+    receiver: a shot left of the line on its first receiver, one right of it on its last (then
+    flipped). A shot inside the line gives nothing."""
 
-    def __init__(
-        self,
-        method: Literal["none", "cross"],
-    ) -> None:
-        self.method: Literal["none", "cross"] = method
+    method: Literal["none", "cross"]
 
-    def transform(
-        self,
-        data: Sequence[Stream],
-    ) -> list[Stream]:
-
+    def transform(self, data: Sequence[Stream]) -> list[Stream]:
         self.validate_sequence(data, Stream)
-
         if self.method == "none":
             return list(data)
-
-        streams_out = []
-
+        streams_out: list[Stream] = []
         for stream in data:
-            if stream.acquisition.source.x <= stream.acquisition.receivers[0].x:  # Source at left
+            source, receivers = stream.acquisition.source, stream.acquisition.receivers
+            if source.x <= receivers[0].x:
                 virtual_source_index = 0
-            elif (
-                stream.acquisition.source.x >= stream.acquisition.receivers[-1].x
-            ):  # Source at right
+            elif source.x >= receivers[-1].x:
                 virtual_source_index = -1
             else:
                 continue
-
-            correl = Correlate(
+            correlated = Correlate(
                 method=self.method,
-                virtual_source_index=virtual_source_index,
-                part="causal",
+                params={"virtual_source_index": virtual_source_index, "part": "causal"},
             ).transform([stream])
-
             if virtual_source_index == -1:
-                correl = [
-                    seen_from_first_receiver(flipped)
-                    for flipped in Flip(
-                        axis=FlipAxis.SPACE,
-                        flip_acquisition=False,
-                    ).transform(correl)
-                ]
-
-            streams_out.extend(correl)
-
+                flip = Flip(params={"axis": FlipAxis.SPACE, "flip_acquisition": False})
+                correlated = [seen_from_first_receiver(f) for f in flip.transform(correlated)]
+            streams_out.extend(correlated)
         return streams_out

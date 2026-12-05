@@ -98,7 +98,7 @@ def invert_window_petro(
     out = output_folder or folder
     observed = fundamental_curve(folder)
     model_dir = bundled_silex_model_dir(model_name)
-    pipeline = Invert(method="silex", model_dir=model_dir) >> Save(
+    pipeline = Invert(method="silex", params={"model_dir": model_dir}) >> Save(
         folder_path=out, file_name="PetroInversion_Model"
     )
     result: PetroModel = pipeline.run(

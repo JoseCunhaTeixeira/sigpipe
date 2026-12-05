@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sigpipe.base import Pipeline
 from sigpipe.base.stream import Stream
-from sigpipe.masw.pipelines.common import load_preprocessed, stage_kwargs
+from sigpipe.masw.pipelines.common import load_preprocessed, transformer_kwargs
 from sigpipe.masw.presets import PassiveActivePreset
 from sigpipe.masw.windows import MASWWindow
 from sigpipe.transformers import (
@@ -32,23 +32,23 @@ def build_passive_active_pipeline(
         # In memory: the same steps, without a file written.
         return (
             load_preprocessed(window, records_folder)
-            >> Apodize(method="hanning", frac=0.1)
+            >> Apodize(method="hanning", params={"frac": 0.1})
             >> ActiveShotCorrelation(method="cross")
-            >> Stack(**stage_kwargs(preset, "stacking"))
-            >> Dispersion(method="phase", **stage_kwargs(preset, "dispersion"))
+            >> Stack(**transformer_kwargs(preset, "stacking"))
+            >> Dispersion(method="phase", **transformer_kwargs(preset, "dispersion"))
         )
     return (
         load_preprocessed(window, records_folder)
-        >> Apodize(method="hanning", frac=0.1)
+        >> Apodize(method="hanning", params={"frac": 0.1})
         >> ActiveShotCorrelation(method="cross")
-        >> Stack(**stage_kwargs(preset, "stacking"))
+        >> Stack(**transformer_kwargs(preset, "stacking"))
         >> Save(folder_path=output_folder)
         # The stacked correlations the image is made of, as PAC's gather view draws them, and
         # their spectra.
         >> Plot(folder_path=output_folder)
         >> PlotSpectra(folder_path=output_folder)
-        >> Dispersion(method="phase", **stage_kwargs(preset, "dispersion"))
-        >> Plot(folder_path=output_folder, normalize=True)
+        >> Dispersion(method="phase", **transformer_kwargs(preset, "dispersion"))
+        >> Plot(folder_path=output_folder, params={"normalize": True})
         >> Save(folder_path=output_folder)
     )
 
@@ -78,6 +78,8 @@ def window_correlations(
     """The window's stacked correlations made from `streams` as its pipeline makes them from
     the saved records: what G2 measures a muted line's correlations on, its records before their
     muting (a muting zeroes their noise, and the correlations' after the slowest arrival)."""
-    records = Apodize(method="hanning", frac=0.1).transform(window_records(window, streams))
+    records = Apodize(method="hanning", params={"frac": 0.1}).transform(
+        window_records(window, streams)
+    )
     correlated = ActiveShotCorrelation(method="cross").transform(records)
-    return Stack(**stage_kwargs(preset, "stacking")).transform(correlated)[0]
+    return Stack(**transformer_kwargs(preset, "stacking")).transform(correlated)[0]

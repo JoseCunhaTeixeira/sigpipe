@@ -1,36 +1,19 @@
 from collections.abc import Sequence
-from typing import Literal
 
 from sigpipe.algorithms.shifting.registry import SHIFTING_METHODS
 from sigpipe.base.stream import Stream
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import MethodTransformer
 
 
-class Shift(Transformer[Stream, Stream]):
-    """
-    Time origin shifting transformer.
-    """
+class Shift(MethodTransformer[Stream, Stream]):
+    """Each stream's time origin moved."""
 
-    def __init__(
-        self,
-        method: Literal["none", "shift"] = "shift",
-        **params: object,
-    ) -> None:
-        self.method = method
-        self.params = params
+    METHODS = (SHIFTING_METHODS,)
+    method: str = "shift"
 
     def transform(self, data: Sequence[Stream]) -> list[Stream]:
-
         self.validate_sequence(data, Stream)
-
         if self.method == "none":
             return list(data)
-
-        algorithm = SHIFTING_METHODS.get(self.method)
-        if algorithm is None:
-            raise ValueError(
-                f"Unknown shifting method '{self.method}'. "
-                f"Available methods: {list(SHIFTING_METHODS.keys())}"
-            )
-
+        algorithm = self.function()
         return [algorithm(stream=stream, **self.params) for stream in data]

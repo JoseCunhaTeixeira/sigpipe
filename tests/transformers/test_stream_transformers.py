@@ -17,9 +17,10 @@ def test_detrend_applies_named_algorithm(stream: Stream) -> None:
     np.testing.assert_allclose(out[0].xt.mean(axis=1), 0.0, atol=1e-4)
 
 
-def test_detrend_unknown_method_raises(stream: Stream) -> None:
-    with pytest.raises(ValueError, match="Unknown detrending method"):
-        Detrend(method="bogus").transform([stream])  # pyright: ignore[reportArgumentType]
+def test_detrend_unknown_method_raises() -> None:
+    # When built, not when it runs.
+    with pytest.raises(ValueError, match="unknown method 'bogus'"):
+        Detrend(method="bogus")
 
 
 def test_detrend_rejects_non_stream_elements() -> None:
@@ -33,13 +34,13 @@ def test_detrend_rejects_empty_sequence() -> None:
 
 
 def test_pad_extends_every_stream_in_sequence(stream: Stream) -> None:
-    out = Pad(n=5).transform([stream, stream])
+    out = Pad(params={"n": 5}).transform([stream, stream])
     assert len(out) == 2
     assert all(s.nt == stream.nt + 5 for s in out)
 
 
 def test_flip_applies_axis_to_every_stream(stream: Stream) -> None:
-    out = Flip(axis="space").transform([stream])
+    out = Flip(params={"axis": "space"}).transform([stream])
     np.testing.assert_array_equal(out[0].xt, stream.xt[::-1, :])
 
 
@@ -59,12 +60,12 @@ def test_apodize_hanning_tapers_edges(linear_acquisition: LinearAcquisition) -> 
     ts = np.arange(nt, dtype=np.float32)
     s = Stream(xt=xt, ts=ts, sampling_freq=1.0, acquisition=linear_acquisition)
 
-    out = Apodize(method="hanning", frac=0.1).transform([s])
+    out = Apodize(method="hanning", params={"frac": 0.1}).transform([s])
     assert out[0].xt[0, 0] == 0.0
 
 
 def test_pipeline_chains_stream_transformers(stream: Stream) -> None:
-    pipeline = Detrend(method="constant") >> Normalize(method="onebit") >> Pad(n=10)
+    pipeline = Detrend(method="constant") >> Normalize(method="onebit") >> Pad(params={"n": 10})
     result = pipeline.run([stream], show_log=False)
     assert len(result) == 1
     assert result[0].nt == stream.nt + 10

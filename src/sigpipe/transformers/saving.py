@@ -1,47 +1,28 @@
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
+
+from pydantic import Field
 
 from sigpipe.base.transformer import Transformer
 from sigpipe.dataio.registry import SAVE_HANDLERS, resolve_handler
 
 
 class Save[T](Transformer[T, T]):
-    """
-    Saving transformer.
-    """
+    """Each item saved in `folder_path` as `file_name`_<i> (its type's name by default); `params`
+    go to the writer of the items' type."""
 
-    def __init__(
-        self,
-        folder_path: Path,
-        file_name: str = "",
-        **params: object,
-    ) -> None:
-        self.folder_path = folder_path
-        self.file_name = file_name
-        self.params = params
+    folder_path: Path
+    file_name: str = ""
+    params: dict[str, Any] = Field(default_factory=dict)
 
     def transform(self, data: Sequence[T]) -> Sequence[T]:
-
         self.validate_homogeneous_sequence(data)
-
-        self.folder_path.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
-        first = data[0]
-        handler = resolve_handler(SAVE_HANDLERS, first)
+        self.folder_path.mkdir(parents=True, exist_ok=True)
+        handler = resolve_handler(SAVE_HANDLERS, data[0])
         if handler is None:
-            raise TypeError(f"No save handler for {type(first).__name__}")
-
-        for i, obj in enumerate(data):
-            file_name = (
-                f"{self.file_name}_{i:04d}" if self.file_name else f"{type(obj).__name__}_{i:04d}"
-            )
-            handler(
-                obj,
-                path=self.folder_path / file_name,
-                **self.params,
-            )
-
+            raise TypeError(f"No save handler for {type(data[0]).__name__}")
+        for i, item in enumerate(data):
+            stem = self.file_name or type(item).__name__
+            handler(item, path=self.folder_path / f"{stem}_{i:04d}", **self.params)
         return data

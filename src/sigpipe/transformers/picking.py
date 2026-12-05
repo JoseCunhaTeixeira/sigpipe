@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Literal, cast
+from typing import cast
 
 from sigpipe.algorithms.picking.registry import (
     DISPERSION_PICKING_METHODS,
@@ -7,47 +7,20 @@ from sigpipe.algorithms.picking.registry import (
 )
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import MethodTransformer
 
 
-class Pick[T: (Stream, DispersionImage)](Transformer[T, T]):
-    """
-    Picking transformer.
-    """
+class Pick[T: (Stream, DispersionImage)](MethodTransformer[T, T]):
+    """Arrivals picked on streams, or curves on dispersion images."""
 
-    def __init__(
-        self,
-        method: Literal["none", "maximum", "lasso", "tracking"],
-        **params: object,
-    ) -> None:
-        self.method = method
-        self.params = params
+    METHODS = (STREAM_PICKING_METHODS, DISPERSION_PICKING_METHODS)
 
     def transform(self, data: Sequence[T]) -> list[T]:
-
         self.validate_sequence(data, Stream, DispersionImage)
-
         if self.method == "none":
             return list(data)
-
-        first = data[0]
-
-        if isinstance(first, Stream):
-            algorithm_stream = STREAM_PICKING_METHODS.get(self.method)
-            if algorithm_stream is None:
-                raise ValueError(
-                    f"Unknown stream picking method '{self.method}'. "
-                    f"Available methods: {list(STREAM_PICKING_METHODS.keys())}"
-                )
-            return cast(list[T], [algorithm_stream(stream, **self.params) for stream in data])
-
-        if isinstance(first, DispersionImage):
-            algorithm_stream = DISPERSION_PICKING_METHODS.get(self.method)
-            if algorithm_stream is None:
-                raise ValueError(
-                    f"Unknown dispersion picking method '{self.method}'. "
-                    f"Available methods: {list(DISPERSION_PICKING_METHODS.keys())}"
-                )
-            return cast(list[T], [algorithm_stream(stream, **self.params) for stream in data])
-
-        raise TypeError(f"No picking handler for {type(first).__name__}")
+        methods = (
+            STREAM_PICKING_METHODS if isinstance(data[0], Stream) else DISPERSION_PICKING_METHODS
+        )
+        algorithm = self.function(methods)
+        return cast(list[T], [algorithm(item, **self.params) for item in data])

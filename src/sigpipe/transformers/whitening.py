@@ -1,51 +1,18 @@
 from collections.abc import Sequence
-from typing import Literal
 
 from sigpipe.algorithms.whitening.registry import WHITENING_METHODS
 from sigpipe.base.stream import Stream
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import MethodTransformer
 
 
-class Whiten(Transformer[Stream, Stream]):
-    """
-    Spectral whitening transformer.
-    """
+class Whiten(MethodTransformer[Stream, Stream]):
+    """Each stream's spectrum whitened."""
 
-    def __init__(
-        self,
-        method: Literal[
-            "none",
-            "onebit",
-            "onebit_apod",
-            "savgol",
-            "stft_onebit",
-            "stft_savgol",
-        ],
-        **params: object,
-    ) -> None:
-        self.method = method
-        self.params = params
+    METHODS = (WHITENING_METHODS,)
 
     def transform(self, data: Sequence[Stream]) -> list[Stream]:
-
         self.validate_sequence(data, Stream)
-
         if self.method == "none":
             return list(data)
-
-        algorithm = WHITENING_METHODS.get(self.method)
-        if algorithm is None:
-            raise ValueError(
-                f"Unknown whitening method '{self.method}'. "
-                f"Available methods: {list(WHITENING_METHODS.keys())}"
-            )
-
-        streams_out: list[Stream] = []
-        for stream in data:
-            stream_out = algorithm(
-                stream=stream,
-                **self.params,
-            )
-            streams_out.append(stream_out)
-
-        return streams_out
+        algorithm = self.function()
+        return [algorithm(stream=stream, **self.params) for stream in data]
