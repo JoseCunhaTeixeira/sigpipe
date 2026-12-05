@@ -98,7 +98,7 @@ The two grounds are symmetric (a material and a column each, built alike). A soi
   - `VelocityModel` → `DispersionCurve`: surf96, `dispersion` and `model_modes`;
   - `PetroModel` → `VelocityModel`: the rock physics, `elastic`;
   - elastic ground, acquisition and wavelet → `Stream`: modal summation;
-  - the same → `Stream`: SPECFEM2D, an outside program found on the PATH, by an environment variable or in a Docker image, needed only when called, saying how to get it when missing;
+  - the same → `Stream`: SPECFEM2D, an outside program (below), needed only when called;
   - passive records.
 - **Inversions**:
   - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free;
@@ -120,6 +120,22 @@ The two grounds are symmetric (a material and a column each, built alike). A soi
   - Objects of large arrays (`Stream`, `DispersionImage`, grids, `InversionResult`) are written as HDF5: the arrays as datasets, the rest as the object's JSON.
 - Raw seismic files (SEG-2, SEG-Y, MiniSEED…) are read into `Stream`s.
 - No CSV, GPDC or other text form of an object.
+
+## SPECFEM2D's programs
+
+The user, 2026-12-05: "since we use wheels for our rust code I was thinking having the same kind of stuff for specfem so people using sigpipe do not need to install and compile specfem by themselves".
+
+- **The wheel:** `sigpipe-specfem2d` is a package of its own, holding SPECFEM2D's `xmeshfem2D` and `xspecfem2D`. sigpipe's `fullwave` extra pulls it in.
+- **Its license:** GPL-3.0, as SPECFEM2D's, with SPECFEM2D's source in its sdist. sigpipe (MIT) only runs the programs and exchanges files with them, so it stays MIT. sigpipe-core keeps no GPL part.
+- **The build:**
+  - CI builds it with cibuildwheel, as `core-wheels.yml` builds sigpipe-core.
+  - The source is release v8.1.0 (commit dc4b653), serial, gfortran, no MPI: the build synthlines was validated on.
+  - The gfortran runtime goes inside the wheel.
+  - Wheels: Linux x86_64 and aarch64, macOS arm64 and x86_64. Windows has none at first (SPECFEM2D builds on Unix; WSL works).
+  - Its version is SPECFEM2D's (8.1.0.postN).
+- **Finding the programs:** `SIGPIPE_SPECFEM2D` (a folder of one's own build, a GPU one say), else the wheel's, else the PATH. Without them the full-wave model says to install `sigpipe[fullwave]`.
+- **Docker:** only for the GPU builds (CUDA, HIP: each tied to a toolkit and a driver, which wheels carry badly) and for serving synthlines' GUI. CPU runs need neither Docker nor a container per shot.
+- **The check:** records from the wheel's build may differ in the last bits from a local build of another gfortran, so they are compared by value.
 
 ## Around sigpipe
 
