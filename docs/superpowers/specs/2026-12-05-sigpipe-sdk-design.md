@@ -138,6 +138,7 @@ The user, 2026-12-05: "all checks should be saved, Visualisation should do 0 com
 - The sigpipe function that writes a unit writes its report beside it: `<Kind>_Report_<index>.json` (`Stream_0000.hdf5`, `Stream_Report_0000.json`). A check that needs the whole line (its reach) is made by the function that writes the line's records. A report older than its unit is no report.
 - The line's products (sections, pseudo-sections, their comparisons) are saved by the function that changes what they are made of.
 - Readers only read: PAC's views, PACo's workflow and agent, scripts. No view measures, builds or draws; nothing is measured in two places. A run from before shows its units as not measured, and a job measures it.
+- The user, the same day: "Computing should mostly only be done in sigpipe. PAC and synthlines are only GUI and PACo is the workflow and agent logic (maybe needs computing inside to make decisions) and silex the training." PAC's computing moves into sigpipe; PACo decides on sigpipe's reports, computing only what a decision needs.
 - The limits stay sigpipe's settings objects with their defaults (`SignalLimits`, `ImageLimits`, `CurveLimits`, `ModelLimits`, `SoilLimits`); each report keeps the thresholds it was judged at. (My call, in place of this design's first "their limits and verdicts go to PACo": a report is written where its unit is, and every repo writes its units through sigpipe.)
 
 ## SPECFEM2D's programs
