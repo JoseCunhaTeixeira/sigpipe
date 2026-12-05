@@ -55,9 +55,10 @@ def measure_records(
     run_folder: Path, preset: Preset, profile: Profile, records: Sequence[RecordOutcome]
 ) -> None:
     """Each of `records` that run `run_folder` preprocessed with `preset`, measured beside it:
-    its report and its spectra. A muted record's noise is measured before its muting. On an
-    active line, each trace's SNR first, and the line's reach from them (line_reach), each
-    record then measured within it."""
+    its report and its spectra; one `profile` no longer holds, not (its shot is the profile's to
+    say). A muted record's noise is measured before its muting. On an active line, each trace's
+    SNR first, and the line's reach from them (line_reach), each record then measured within
+    it."""
     limits = SignalLimits()
     active = profile.kind == ProfileKind.ACTIVE
     by_name = {record.path.name: record for record in profile.records}
@@ -65,6 +66,7 @@ def measure_records(
         (by_name[outcome.name], path)
         for outcome in records
         if outcome.status == "succeeded"
+        and outcome.name in by_name
         and (path := run_folder / outcome.folder / PREPROCESSED).exists()
     ]
     unmuted = {

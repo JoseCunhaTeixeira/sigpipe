@@ -34,7 +34,13 @@ from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream.loading import load_stream
 from sigpipe.runs import run_processing
-from sigpipe.runs.measuring import before_muting, measure_run, record_reports, unmeasured
+from sigpipe.runs.measuring import (
+    before_muting,
+    measure_records,
+    measure_run,
+    record_reports,
+    unmeasured,
+)
 from sigpipe.runs.processing import preprocess_records
 from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
 
@@ -95,6 +101,25 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     # A failed record has none.
     failed = (records[0].replace(status="failed"), *records[1:])
     assert records[0].name not in record_reports(run_folder, failed)
+
+
+def test_a_record_gone_from_its_profile_is_left_without_a_report(
+    workspace: Folders, tmp_path: Path
+) -> None:
+    # A run measured again once its profile lost one of its records: the others measured, that
+    # one left without a report (its shot is the profile's to say).
+    profile = load_profile("shots", workspace)
+    preset = resolve_preset(make_preset("active", WINDOWS), profile)
+    run_folder = tmp_path / "run"
+    records = preprocess_records(preset, profile, run_folder, 2)
+    for record in records:
+        report_path(run_folder / record.folder / PREPROCESSED).unlink()
+    gone, *kept = profile.records
+
+    measure_records(run_folder, preset, profile.replace(records=tuple(kept)), records)
+
+    assert set(record_reports(run_folder, records)) == {record.path.name for record in kept}
+    assert gone.path.name not in record_reports(run_folder, records)
 
 
 def test_a_muted_records_noise_is_measured_before_its_muting(
