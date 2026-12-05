@@ -50,14 +50,14 @@ def load_curves(folder: Path) -> DispersionCurvesImage | None:
 
 def save_curves(folder: Path, image: DispersionImage, curves: DispersionCurvesImage | None) -> None:
     """`curves` saved as the picks of window folder `folder` (None: the file removed), their
-    report beside them (save_curve_report), and the window's figure of `image` redrawn with
-    them."""
+    report beside them, of the curves as saved (save_curve_report: their file keeps six
+    decimals), and the window's figure of `image` redrawn with them."""
     path = folder / CURVES_FILE
     if curves:
         save_dispersion_curves(curves, path=path)
     else:
         path.unlink(missing_ok=True)
-    save_curve_report(folder, image, curves)
+    save_curve_report(folder, image, load_curves(folder))
     figure = plot_dispersion_image(
         image,
         picked_curves=curves,

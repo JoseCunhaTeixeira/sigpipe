@@ -19,12 +19,16 @@ def save_report(unit: Path, report: Report) -> None:
     write_atomic(report_path(unit), report.model_dump_json(indent=2))
 
 
-def load_report[R: Report](unit: Path, kind: type[R]) -> R | None:
-    """The report of the unit in file `unit`, read as `kind`; None without the unit or its
-    report, or when the report is older than the unit (the unit written again since)."""
+def reported(unit: Path) -> bool:
+    """Whether the unit in file `unit` holds its report: both saved, the report as new as the
+    unit (not written again since)."""
     path = report_path(unit)
-    if not unit.exists() or not path.exists():
+    return unit.exists() and path.exists() and path.stat().st_mtime_ns >= unit.stat().st_mtime_ns
+
+
+def load_report[R: Report](unit: Path, kind: type[R]) -> R | None:
+    """The report of the unit in file `unit`, read as `kind`; None when it holds none
+    (reported)."""
+    if not reported(unit):
         return None
-    if path.stat().st_mtime_ns < unit.stat().st_mtime_ns:
-        return None
-    return kind.model_validate_json(path.read_text(encoding="utf-8"))
+    return kind.model_validate_json(report_path(unit).read_text(encoding="utf-8"))

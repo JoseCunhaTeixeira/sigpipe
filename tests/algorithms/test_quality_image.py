@@ -325,3 +325,38 @@ def test_a_jump_is_a_step_or_a_slide_onto_a_faster_mode_not_a_bump_of_the_ridge(
     gap = (fs > 8) & (fs < 16)
     assert np.abs(steep[fs == 16][0] / steep[fs == 8][0] - 1) > limit
     assert _jump(fs[~gap], steep[~gap]) <= limit
+
+
+def test_a_curves_points_past_the_images_lines_are_measured() -> None:
+    # Under λmin (two spacings, 2 m) the aliasing zone, over λmax (three window lengths, 15 m)
+    # beyond the window's reach: measured on the curve. A point on each, a hair past it in
+    # float32, is within it.
+    acquisition = LinearAcquisition(
+        source=Coordinate(x=0.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(6)),
+    )
+    curve = DispersionCurve(
+        # 200 m, 15.0000004 m, 12 m, 3.2 m, 1.9999998 m, 1.5 m
+        fs=np.array([1.0, 6.666666507720947, 10, 50, 75.00000762939453, 100], dtype=np.float32),
+        vs=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
+        mode=Mode(wave="M", number=0),
+        acquisition=acquisition,
+        type=VelocityType.PHASE,
+    )
+    fs, vs = np.arange(1.0, 101.0), np.arange(50.0, 301.0)
+    image = DispersionImage(
+        fv_map=np.full((fs.size, vs.size), 0.5),
+        fs=fs,
+        vs=vs,
+        type=VelocityType.PHASE,
+        acquisition=acquisition,
+    )
+
+    report = measure_curve(image, pick_of(curve, image), CurveLimits())
+
+    measures = {one.name: one for one in report.measures}
+    for name in ("aliased_points", "beyond_reach_points"):
+        assert measures[name].value == 0.167 and not measures[name].passed
+        assert measures[name].of == "curve" and measures[name].over.startswith(
+            "the curve's 6 points"
+        )

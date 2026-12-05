@@ -3,7 +3,8 @@ preprocess_records ends (SignalReport: their measures, usable band, each trace's
 muting, the line's reach; and their spectra), its windows as each is imaged (the image's
 ImageReport; a passive or passive-active window's stacked correlations' SignalReport). Their
 picks, inversions and soil columns are measured by their writers (save_curves, finish_window,
-invert_window_petro); a run from before its reports, all of them again (measure_run)."""
+invert_window_petro); a run from before its reports, all of them again (measure_run), what
+holds none said by unmeasured."""
 
 import logging
 from collections.abc import Sequence
@@ -25,7 +26,7 @@ from sigpipe.base.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.base.stream import Stream
 from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Workspace
-from sigpipe.dataio.dispersion.picks import load_curves, save_curve_report
+from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
 from sigpipe.dataio.inversion.files import SAMPLES_FILE
 from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.petro_model.files import MODEL_FILE
@@ -34,7 +35,7 @@ from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import load_image, window_folders
 from sigpipe.dataio.run.finding import IMAGE_FILE, RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import RecordOutcome, RunManifest
-from sigpipe.dataio.run.reports import load_report, save_report
+from sigpipe.dataio.run.reports import load_report, reported, save_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
 from sigpipe.dataio.stream.loading import load_stream
@@ -126,6 +127,30 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
             save_model_report(folder)
         if silex_model is not None and (folder / MODEL_FILE).exists():
             save_soil_report(folder, silex_model)
+
+
+def unmeasured(run_folder: Path) -> tuple[Path, ...]:
+    """The units of run `run_folder` that measure_run measures and that hold no report
+    (reported: a run from before its reports, or a unit written again since): its preprocessed
+    records, its windows' images and stacked correlations, and, in a window with its M0 picked,
+    its curves, its inversion and its soil column, each measured against that M0."""
+    manifest = RunManifest.model_validate_json(
+        (run_folder / "run.json").read_text(encoding="utf-8")
+    )
+    units = [
+        run_folder / outcome.folder / PREPROCESSED
+        for outcome in manifest.records
+        if outcome.status == "succeeded"
+    ]
+    for unit in window_folders(run_folder):
+        folder = run_folder / unit
+        units += [folder / IMAGE_FILE, folder / PREPROCESSED]
+        picked = [folder / CURVES_FILE, folder / SAMPLES_FILE, folder / MODEL_FILE]
+        if any(path.exists() and not reported(path) for path in picked) and any(
+            curve.mode.number == 0 for curve in load_curves(folder) or ()
+        ):
+            units += picked
+    return tuple(unit for unit in units if unit.exists() and not reported(unit))
 
 
 def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[str, SignalReport]:

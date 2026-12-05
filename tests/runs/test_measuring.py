@@ -34,7 +34,7 @@ from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream.loading import load_stream
 from sigpipe.runs import run_processing
-from sigpipe.runs.measuring import before_muting, measure_run, record_reports
+from sigpipe.runs.measuring import before_muting, measure_run, record_reports, unmeasured
 from sigpipe.runs.processing import preprocess_records
 from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
 
@@ -226,16 +226,20 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     }
     for path in made:
         path.unlink()
+    # Each unit without its report, as measure_run measures them.
+    assert {report_path(unit) for unit in unmeasured(run_folder)} == set(made)
 
     measure_run(run_folder, workspace)
 
-    assert _reports(run_folder) == made
-    # A window whose M0 is gone keeps its inversion, without a report.
+    assert _reports(run_folder) == made and unmeasured(run_folder) == ()
+    # A window whose M0 is gone keeps its inversion, without a report: nothing to measure it
+    # against.
     save_curves(folder, image, None)
     save_model_report(folder)
     assert (folder / SAMPLES_FILE).exists()
     assert not report_path(folder / SAMPLES_FILE).exists()
     assert "not measured" in caplog.text
+    assert unmeasured(run_folder) == ()
 
 
 def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
@@ -250,7 +254,12 @@ def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
     }
     for path in made:
         path.unlink()
+    assert {report_path(unit) for unit in unmeasured(run_folder)} == set(made)
 
     measure_run(run_folder, workspace)
 
-    assert _reports(run_folder) == made
+    assert _reports(run_folder) == made and unmeasured(run_folder) == ()
+    # A unit written again since its report: its report stands for it no more.
+    stacked = run_folder / manifest.windows[0].folder / PREPROCESSED
+    stacked.touch()
+    assert unmeasured(run_folder) == (stacked,)

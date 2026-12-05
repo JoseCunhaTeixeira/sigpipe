@@ -161,12 +161,17 @@ def test_a_windows_m0_is_measured_as_it_is_saved(image: DispersionImage, tmp_pat
 
     save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
     assert load_report(tmp_path / CURVES_FILE, CurveReport) is None  # no M0, no report
-    save_pick(tmp_path, image, _curve(Mode(wave="M", number=0)))
+    # Its frequencies a hair off the grid: one, its file keeping six decimals, reads back as its
+    # float32 neighbour.
+    picked = _curve(Mode(wave="M", number=0))
+    picked = picked.replace(fs=picked.fs * np.float32(1.001))
+    save_pick(tmp_path, image, picked)
 
     # M0 as it was saved, measured on its image against the window's nearest shot.
     saved = load_curves(tmp_path)
     assert saved is not None
     m0 = next(curve for curve in saved if curve.mode.number == 0)
+    assert not np.array_equal(m0.fs, picked.fs)
     expected = measure_curve(image, pick_of(m0, image), CurveLimits(), 2.0)
     report = load_report(tmp_path / CURVES_FILE, CurveReport)
     assert report is not None and report.model_dump_json() == expected.model_dump_json()
