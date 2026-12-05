@@ -162,6 +162,7 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
 - **PAC, the GUI of MASW**:
   - its API answers with sigpipe's objects (its `*Out` copies go);
   - its runs are the line runner's folders, with its bookkeeping;
+  - it computes nothing: its views read saved results, its previews call sigpipe (records read through sigpipe, not obspy; a gather decimated and scaled by sigpipe; a curve's wavelengths the curve's own, not `vs / fs` written in each repo);
   - the chat stays.
 - **synthlines, the GUI of modeling**:
   - drawing a ground (its shapes become a `VelocityGrid` or `PetroGrid` through sigpipe) and a survey;
@@ -173,7 +174,7 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
   - the network, its training and evaluation;
   - the card it writes is sigpipe's `SilexCard`.
 - **PACo, the agent**:
-  - the workflow and the agent on sigpipe, used inside PAC by PAC;
+  - the workflow and the agent on sigpipe, used inside PAC by PAC, computing only what a decision needs, on sigpipe's reports;
   - its evaluation library, scoring and yardstick;
   - The old workflow and agent (`qc`, `autonomous`, `evaluation`, `inversion`, `choices`, the old server; PAC's quality views) are deleted, not ported. The chat and its model settings stay.
 
