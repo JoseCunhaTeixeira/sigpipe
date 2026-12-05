@@ -13,10 +13,10 @@ from sigpipe.algorithms.presets import (
 )
 from sigpipe.base import Pipeline
 from sigpipe.base.acquisition import LinearAcquisition
+from sigpipe.base.profile import Profile, Record
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
-from sigpipe.masw.profiles import Profile, Record
-from sigpipe.masw.windows import MASWWindow
+from sigpipe.base.window import MASWWindow
 from sigpipe.transformers.detrending import Detrend
 from sigpipe.transformers.filtering import Filter
 from sigpipe.transformers.loading import Load

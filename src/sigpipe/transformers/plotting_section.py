@@ -6,8 +6,8 @@ from matplotlib import pyplot as plt
 from pydantic import Field
 
 from sigpipe.base.transformer import Transformer
+from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.registry import SECTION_HANDLERS, resolve_handler
-from sigpipe.transformers.plotting import Plot
 
 
 class PlotSection[T](Transformer[T, T]):
@@ -25,8 +25,6 @@ class PlotSection[T](Transformer[T, T]):
             raise TypeError(f"No section-plot handler for {type(data[0]).__name__}")
         for i, item in enumerate(data):
             figure = handler(item, **self.params)
-            Plot.savefig(
-                path=self.folder_path / f"{type(item).__name__}_{i:04d}.png", figure=figure
-            )
+            save_figure(figure, self.folder_path / f"{type(item).__name__}_{i:04d}.png")
             plt.close(figure)
         return data

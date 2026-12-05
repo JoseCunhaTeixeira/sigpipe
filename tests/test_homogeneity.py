@@ -1,4 +1,5 @@
-"""sigpipe keeps one kind of data class: no dataclass, no NamedTuple, no pydantic base but Model."""
+"""sigpipe is homogeneous: one kind of data class (no dataclass, no NamedTuple, no pydantic base
+but Model), and its layers, each importing only itself and those below."""
 
 import ast
 from pathlib import Path
@@ -7,6 +8,8 @@ import sigpipe
 
 SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "base" / "model.py"
+# sigpipe's layers, lowest first.
+LAYERS = ("base", "algorithms", "dataio", "transformers", "runs")
 
 
 def _other_kinds(path: Path) -> list[str]:
@@ -31,3 +34,38 @@ def _other_kinds(path: Path) -> list[str]:
 def test_one_kind_of_data_class() -> None:
     found = [one for path in sorted(SOURCE.rglob("*.py")) for one in _other_kinds(path)]
     assert found == []
+
+
+def _imported(path: Path) -> list[tuple[int, str]]:
+    """The packages of sigpipe a module imports (`sigpipe.<package>`), with their lines."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.module == "sigpipe":
+            found += [(node.lineno, one.name) for one in node.names]
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sigpipe."):
+            found.append((node.lineno, (node.module or "").split(".")[1]))
+        elif isinstance(node, ast.Import):
+            found += [
+                (node.lineno, one.name.split(".")[1])
+                for one in node.names
+                if one.name.startswith("sigpipe.")
+            ]
+    return found
+
+
+def test_a_layer_imports_none_above_it() -> None:
+    found: list[str] = []
+    for path in sorted(SOURCE.rglob("*.py")):
+        layer = path.relative_to(SOURCE).parts[0]
+        if layer not in LAYERS:
+            continue
+        found += [
+            f"{path.relative_to(SOURCE)}:{line} imports sigpipe.{package}"
+            for line, package in _imported(path)
+            if package in LAYERS and LAYERS.index(package) > LAYERS.index(layer)
+        ]
+    assert found == []
+
+
+def test_masw_is_dissolved_into_the_layers() -> None:
+    assert not (SOURCE / "masw").exists()

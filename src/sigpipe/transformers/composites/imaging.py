@@ -15,10 +15,10 @@ from sigpipe.algorithms.presets import (
 )
 from sigpipe.base import Pipeline
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.profile import ProcessingMode
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
-from sigpipe.masw.profiles import ProcessingMode
-from sigpipe.masw.windows import MASWWindow
+from sigpipe.base.window import MASWWindow
 from sigpipe.transformers.apodization import Apodize
 from sigpipe.transformers.composites.active_shot_correlation import ActiveShotCorrelation
 from sigpipe.transformers.composites.preprocessing import load_preprocessed

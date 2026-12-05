@@ -13,7 +13,7 @@ An inversion runs in parts (inversion_sampling): the free layering's chains each
 the fixed layering's chains as one, as DREAM's chains propose from each other's states. A part
 runs in any process; inversion_result makes the models of the parts' outputs. inversion_mcmc
 runs the parts itself; a caller inverting many windows runs all their parts on whichever of its
-workers is free (sigpipe.masw.runs.scheduling).
+workers is free (sigpipe.runs.scheduling).
 """
 
 import math

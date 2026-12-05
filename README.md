@@ -19,23 +19,27 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 - **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)).
 - **Forward modeling** — 1D velocity or soil models to Rayleigh dispersion curves (soil models through rock physics, via [`santiludo`](https://github.com/JoseCunhaTeixeira/santiludo)), with one `Forward` transformer.
 - **I/O & plotting** — saving/loading and plotting for every data type above, plus section views across multiple acquisitions.
-- **MASW** (`sigpipe.masw`) — a line's records to its velocity section: profiles, windows along the line, the processing settings, runs on disk, picks, inversion per window and sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) (its AI agent) are built on it.
+- **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, the processing settings (presets), each window's preprocessing and imaging as composite transformers, runs over a line into folders, picks, the inversion of each window and the sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
+- **Configs** — a pipeline is a model: written to YAML and read back (`write_config`, `read_config`), each mistake in a file said on a line of its own.
 
 ## Project structure
 
 ```
 src/sigpipe/
-├── base/          # Core domain types: Stream, Acquisition, Coordinate, DispersionCurve(s),
-│                  # DispersionImage, VelocityModel(s), PetroModel(s), Beam, Pipeline, Transformer
+├── base/          # Core domain types, all on one Model: Stream, Acquisition, Coordinate,
+│                  # DispersionCurve(s), DispersionImage, VelocityModel(s), PetroModel(s), Beam,
+│                  # Profile, Record, MASWWindow; Pipeline, Transformer
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
 │                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
 │                  # flipping, inversion, mutting, normalization, padding, picking,
-│                  # residual_phase, segmentation, selection, shifting, stacking, whitening)
-├── transformers/  # Transformer wrappers around the algorithms, used to build pipelines
-├── dataio/        # Loading, saving, and plotting for streams, dispersion data,
-│                  # velocity models, and beamforming results
-└── masw/          # MASW on a line: profiles, windows, presets (the settings schema),
-                   # pipelines, runs, picks, inversion (per window, sections), quality measures
+│                  # residual_phase, segmentation, selection, shifting, stacking, whitening),
+│                  # the presets (presets.yaml), the windows of a line, the quality measures
+├── transformers/  # Transformers over the algorithms, used to build pipelines; composites
+│                  # (a window's preprocessing and imaging); configs
+├── dataio/        # Loading, saving and plotting for every data type; a profile's files, a
+│                  # run's folder, a window's picks and inversions, the line's sections
+└── runs/          # Runs over many items into a folder: a line processed, its windows
+                   # inverted, in worker processes, cached, stoppable
 
 core/              # sigpipe-core, the compiled core (Rust): the inversion's forward model and
                    # samplers, the phase shift's sum; its own package, prebuilt wheels
@@ -120,27 +124,29 @@ Every processing step follows the same pattern, so that a new method is a functi
 
 1. **An algorithm** is a plain function of one data object and keyword parameters, e.g. `mute(stream, *, tmin, tmax, vmin, vmax, taper)`.
 2. **A registry** names the algorithms of a category: `MUTTING_METHODS = {"mute": mute}`.
-3. **A transformer** takes a method name and its parameters, and runs the method on every element: `Mute(method="mute", vmin=80, vmax=1500, taper=50)`. `method="none"` passes the data through.
-4. **Settings schemas** are generated from the algorithms' signatures (`sigpipe.masw.presets`): a form or an agent validates the same parameters, with the same names, that the functions take.
-5. **An algorithm with many or nested parameters** validates them with a pydantic model defined next to it: the tracking picker with `PickingParameters`, the MCMC inversion with `InversionParameters` (its layering and priors, the Vs drop allowed and the chains' effort). The call stays a method and its parameters, `Invert(method="mcmc", free={"max_layers": 6})` or `Invert(method="mcmc", n_layers=3, vs_layers=[...], ...)`, and a form or an agent sends the same JSON.
+3. **A transformer** is a model of a method name and its parameters, both checked when it is built, and runs the method on every element: `Mute(method="mute", params={"vmin": 80, "vmax": 1500, "taper": 50})`. `method="none"` passes the data through.
+4. **Settings schemas** are generated from the algorithms' signatures (`sigpipe.algorithms.presets`, what each preset offers in `presets.yaml`): a form validates the same parameters, with the same names, that the functions take.
+5. **An algorithm with many or nested parameters** validates them with a pydantic model defined next to it: the tracking picker with `PickingParameters`, the MCMC inversion with `InversionParameters` (its layering and priors, the Vs drop allowed and the chains' effort). The call stays a method and its parameters, `Invert(method="mcmc", params={"free": {"max_layers": 6}})` or `Invert(method="mcmc", params={"n_layers": 3, "vs_layers": [...], ...})`, and a form sends the same JSON.
 
-Data (streams, dispersion images, curves, models) are frozen dataclasses in `sigpipe.base`; parameters, settings and records written to disk are pydantic models.
+Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.base.Model` (frozen pydantic models).
 
-To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionImage` in `algorithms/picking/dispersion/`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", model_path=...)` in any pipeline.
+To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionImage` in `algorithms/picking/dispersion/`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
 
-## The MASW layer
+## MASW on a line
 
-`sigpipe.masw` takes a line's records to its velocity section, the way PAC and PACo process them. A **profile** is a folder of records with a `receiver_positions.yaml` and, for shots, a `source_positions.yaml`; a **run** writes `<output>/<profile>/<run_id>/`, one `xmid_<x>/` folder per window.
+A line's records to its velocity section, the way PAC processes them. A **profile** is a folder of records with a `receiver_positions.yaml` and, for shots, a `source_positions.yaml`; a **run** writes `<output>/<profile>/<run_id>/`, one `xmid_<x>/` folder per window.
 
 ```python
 from pathlib import Path
 
+from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
-from sigpipe.masw.inversion import InversionParameters, invert_window
-from sigpipe.masw.inversion.section import save_section
-from sigpipe.masw.picks import save_pick
-from sigpipe.masw.runs import find_run, load_image, run_processing
-from sigpipe.masw.workspace import Folders
+from sigpipe.base.workspace import Folders
+from sigpipe.dataio.dispersion.picks import save_pick
+from sigpipe.dataio.inversion.line import save_section
+from sigpipe.dataio.inversion.window import invert_window
+from sigpipe.dataio.run import find_run, load_image
+from sigpipe.runs import run_processing
 
 workspace = Folders(input_dir=Path("data/input"), output_dir=Path("data/output"), workers=4)
 
@@ -156,21 +162,19 @@ if __name__ == "__main__":  # the run's worker processes need this guard
         image = load_image(run_folder / unit)
         modes = pick_modes(image)  # the automatic picker, with its diagnostics
         if modes and modes[0].curve is not None:
-            save_pick(run_folder / unit, image, modes[0].curve)  # M0, in PAC's layout
-            invert_window(run_folder / unit, InversionParameters())  # PAC's form defaults
+            save_pick(run_folder / unit, image, modes[0].curve)  # M0, in the run's layout
+            invert_window(run_folder / unit, InversionParameters())  # the form's defaults
 
     save_section(run_folder, units)  # the smooth median's Vs(x, z)
 ```
 
-- `profiles`: `load_profile`, `list_profiles`.
-- `windows`: `build_windows`, and the records and traces a run leaves out.
-- `presets`: the settings schema: `make_preset`, `resolve_preset`, `method_defaults`.
-- `pipelines`: the preprocessing and image pipelines of each mode.
-- `runs`: `run_processing`, `find_run`, `list_runs`; `scheduling`, work in parts on one pool of workers (a line's windows' chains, each on whichever worker is free).
-- `picks`: a window's curves in PAC's layout.
-- `inversion`: `invert_window` (or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), its `measuring`, its `priors` derived from the curve, and the line's `section`.
-- `quality`: the measures of a record's signal, a dispersion image, an M0 pick, and the lateral consistency along the line. Measures only: PACo's quality gates judge them.
-- `petro`: the petrophysical inversion of each window (a Silex model predicts the soils, their N values and the water table from the fundamental mode; santiludo's rock physics gives Vs and the shear modulus with depth), the line's sections, and the measures PACo's gates judge. Needs the `silex` and `santiludo` extras. The bundled Silex models, and the band and velocities each was trained on, are in `algorithms/inversion/rayleigh/petro/silex_catalog.py`, which needs neither.
+Each part sits in its layer:
+
+- `base`: a profile and its records (`profile`), a window and its parameters (`window`), where profiles are read and runs written (`workspace`).
+- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, an M0 pick, a model and a soil column, each with its limits; `inversion.priors` and `inversion.measuring`, a window's priors from its curve and what its models say.
+- `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
+- `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; santiludo's rock physics gives Vs and the shear modulus with depth; needs the `silex` and `santiludo` extras, the bundled models' catalog, `algorithms/inversion/rayleigh/petro/silex_catalog.py`, neither).
+- `runs`: `run_processing`, the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), a line's petrophysical inversion (`petro`).
 
 ## Development
 

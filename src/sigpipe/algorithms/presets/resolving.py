@@ -7,7 +7,7 @@ from typing import Any
 from sigpipe.algorithms.presets.making import make_preset
 from sigpipe.algorithms.presets.models import ActivePreset, PassivePreset, PresetError
 from sigpipe.algorithms.presets.stages import STAGES
-from sigpipe.masw.profiles import MODES, ProcessingMode, Profile
+from sigpipe.base.profile import MODES, ProcessingMode, Profile
 
 # A switched-on IIR filter without fmax stops just below the Nyquist frequency: sigpipe's filter
 # requires fmax < Nyquist.

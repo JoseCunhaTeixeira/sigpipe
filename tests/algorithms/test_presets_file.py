@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sigpipe.algorithms import FILTERING_METHODS
 from sigpipe.algorithms.presets import STAGES
 from sigpipe.algorithms.presets.stages import Stage
-from sigpipe.masw.profiles import ProcessingMode
+from sigpipe.base.profile import ProcessingMode
 
 
 def test_the_presets_and_their_stages_are_read_from_their_file() -> None:

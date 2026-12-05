@@ -3,12 +3,11 @@ from pathlib import Path
 from typing import Any
 
 from matplotlib import pyplot as plt
-from matplotlib.figure import Figure
 from pydantic import Field
 
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
-from sigpipe.dataio.plot_config import SAVING_DPI
+from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.registry import PLOT_HANDLERS, resolve_handler
 from sigpipe.dataio.signal_plotting import save_spectra
 
@@ -30,13 +29,9 @@ class Plot[T](Transformer[T, T]):
         for i, item in enumerate(data):
             figure = handler(item, **self.params)
             stem = self.file_name or type(item).__name__
-            self.savefig(path=self.folder_path / f"{stem}_{i:04d}.png", figure=figure)
+            save_figure(figure, self.folder_path / f"{stem}_{i:04d}.png")
             plt.close(figure)
         return data
-
-    @staticmethod
-    def savefig(path: Path, figure: Figure) -> None:
-        figure.savefig(path, bbox_inches="tight", dpi=SAVING_DPI)
 
 
 class PlotSpectra(Transformer[Stream, Stream]):

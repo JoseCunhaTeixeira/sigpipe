@@ -11,7 +11,7 @@ from sigpipe.algorithms.presets.models import (
     PassivePreset,
     PresetError,
 )
-from sigpipe.masw.profiles import ProcessingMode
+from sigpipe.base.profile import ProcessingMode
 
 PRESETS: dict[str, type[ActivePreset] | type[PassivePreset]] = {
     ProcessingMode.ACTIVE: ActivePreset,

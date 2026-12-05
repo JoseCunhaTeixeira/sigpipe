@@ -52,7 +52,7 @@ def pseudo_section_comparison_grids(
     """
     Build the (positions, ys, obs_grid, pred_grid, residual) grids underlying
     a pseudo-section comparison, with no plotting -- for a JSON API and the
-    figures a run saves (sigpipe.masw.inversion.section.save_comparison_figures).
+    figures a run saves (sigpipe.dataio.inversion.line.save_comparison_figures).
 
     `observed` and `predicted` must cover the same positions (one curve per
     position in each, same mode). ys are frequencies, or with

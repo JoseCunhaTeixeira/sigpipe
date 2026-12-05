@@ -12,8 +12,8 @@ from pydantic import Field, create_model
 from sigpipe.algorithms.presets.generation import stage_type
 from sigpipe.algorithms.presets.stages import ALL_STAGES, STAGES, Stage
 from sigpipe.base.model import Model
-from sigpipe.masw.profiles import ProcessingMode
-from sigpipe.masw.windows import MASWParameters
+from sigpipe.base.profile import ProcessingMode
+from sigpipe.base.window import MASWParameters
 
 
 class PresetError(ValueError):

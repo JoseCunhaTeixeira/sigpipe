@@ -1,7 +1,9 @@
 from collections.abc import Iterable
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
+from matplotlib.figure import Figure
 
 from sigpipe.base.dispersion_curve import VelocityType
 from sigpipe.base.petro_model import SoilType
@@ -12,6 +14,12 @@ DOUBLE_COLUMN_CM = 18.0
 HEIGHT_CM = 9.0
 DISP_DPI = 300
 SAVING_DPI = 300
+
+
+def save_figure(figure: Figure, path: Path) -> None:
+    """`figure` saved at `path`, as every figure of sigpipe is."""
+    figure.savefig(path, bbox_inches="tight", dpi=SAVING_DPI)
+
 
 VELOCITY_TYPE_LABELS: dict[VelocityType, str] = {
     VelocityType.PHASE: "Phase velocity [m/s]",

@@ -11,7 +11,7 @@ from matplotlib.figure import Figure
 
 from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
-from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, SAVING_DPI
+from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
 
 # The band drawn over the spectra: PAC's pass green.
 _BAND = "#1a9e4b"
@@ -117,7 +117,7 @@ def save_spectra(
     )
     figure = plot_trace_spectra(spectra.positions, spectra.freqs, spectra.amplitude, band)
     path = stem.with_suffix(".png")
-    figure.savefig(path, bbox_inches="tight", dpi=SAVING_DPI)
+    save_figure(figure, path)
     plt.close(figure)
     return path
 

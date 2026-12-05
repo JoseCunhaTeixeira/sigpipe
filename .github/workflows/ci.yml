@@ -67,10 +67,10 @@ jobs:
         run: uv pip install ./core
 
       - name: Import the runs
-        run: uv run --no-sync python -c "import sigpipe.masw.runs"
+        run: uv run --no-sync python -c "import sigpipe.runs, sigpipe.dataio.run"
 
       - name: Run the locks' tests, and the core's
         run: >-
-          uv run --no-sync pytest tests/masw/test_locking.py tests/masw/test_writing.py
-          tests/masw/test_history.py tests/algorithms/test_inversion_surf96.py
+          uv run --no-sync pytest tests/dataio/test_locking.py tests/dataio/test_writing.py
+          tests/dataio/test_history.py tests/algorithms/test_inversion_surf96.py
           tests/algorithms/test_phase_shift.py tests/algorithms/test_inversion_mcmc.py
