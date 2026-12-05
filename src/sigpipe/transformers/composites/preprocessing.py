@@ -81,11 +81,17 @@ def _muting(preset: ActivePreset | PassivePreset) -> dict[str, Any]:
     return stage_kwargs(preset, "muting") if "muting" in fields else {"method": "none"}
 
 
+def muting_on(preset: ActivePreset | PassivePreset) -> bool:
+    """Whether `preset`'s preprocessing mutes its records, the trigger's shift with it (a
+    passive line has neither)."""
+    return _muting(preset)["method"] != "none" and "trigger" in type(preset).model_fields
+
+
 def trigger_shift_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
     """The shift `preset`'s preprocessing gives `record`'s time origin, s: with its muting on,
     the trigger's t0 or, left to None, the record's own trigger from its file; off, none, the
     record left as recorded (a passive line has no trigger)."""
-    if "trigger" not in type(preset).model_fields or _muting(preset)["method"] == "none":
+    if not muting_on(preset):
         return 0.0
     t0 = stage_kwargs(preset, "trigger")["t0"]
     return float(t0 if t0 is not None else record.trigger_s or 0.0)
@@ -94,7 +100,7 @@ def trigger_shift_s(preset: ActivePreset | PassivePreset, record: Record) -> flo
 def shot_time_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
     """Where `record`'s shot is on it as recorded, s: where its muting's shift puts the time
     origin (trigger_shift_s), else its file's trigger, else 0."""
-    if _muting(preset)["method"] != "none" and "trigger" in type(preset).model_fields:
+    if muting_on(preset):
         return trigger_shift_s(preset, record)
     return float(record.trigger_s or 0.0)
 

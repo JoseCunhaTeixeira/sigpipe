@@ -10,7 +10,7 @@ common delay (the trigger) when nothing is muted. The SNR and the coherence are 
 signal's usable band (the frequencies where its surface waves stand over its noise), the noise and
 the arrivals on the record before its muting."""
 
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Sequence
 from typing import Literal
 
 import numpy as np
@@ -28,7 +28,6 @@ from sigpipe.algorithms.quality.signal import (
     snr_db,
     snr_reach,
     spectral_deviations,
-    trace_snrs,
     trigger_shift,
     usable_band,
 )
@@ -505,19 +504,13 @@ def measure_signal(
 
 
 def line_reach(
-    records: Iterable[tuple[Stream, float]], limits: SignalLimits, span_m: float
+    snrs: Sequence[tuple[np.ndarray, np.ndarray]], limits: SignalLimits, span_m: float
 ) -> float | None:
     """How far from the shots the line's traces still carry the wave: each trace's SNR over
-    every record (`records`: each before its muting, as the SNR is measured, and where its shot
-    is on it), binned every fifteenth of the line (`span_m`), where their median falls under
-    `reach_snr_db` (snr_reach); None when it never does."""
-    measured = [
-        found
-        for stream, shot_s in records
-        if (found := trace_snrs(stream, limits.vg_min, limits.vg_max, limits.pad_s, shot_s))
-        is not None
-    ]
-    return snr_reach(measured, limits.reach_snr_db, span_m / 15) if span_m > 0 else None
+    every record (`snrs`: each record's traces' distances from its shot and their SNRs, before
+    its muting, trace_snrs), binned every fifteenth of the line (`span_m`), where their median
+    falls under `reach_snr_db` (snr_reach); None when it never does."""
+    return snr_reach(snrs, limits.reach_snr_db, span_m / 15) if span_m > 0 else None
 
 
 def selection_measures(selection: SelectionScores, limits: SignalLimits) -> tuple[Measure, ...]:

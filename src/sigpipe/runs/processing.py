@@ -27,6 +27,7 @@ from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSIT
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
 from sigpipe.dataio.run.writing import write_atomic
 from sigpipe.runs.caching import CACHE, image_key
+from sigpipe.runs.measuring import measure_records
 from sigpipe.runs.stopping import STAGING, Stopped, check, commit, finished, staging, undo
 from sigpipe.transformers.composites import RecordPreprocessing, record_folder, window_imaging
 from sigpipe.workers import one_thread_each
@@ -200,12 +201,10 @@ def preprocess_records(
     profile: Profile,
     run_folder: Path,
     workers: int,
-    presets: Mapping[str, ActivePreset | PassivePreset] | None = None,
     stop: threading.Event | None = None,
 ) -> tuple[RecordOutcome, ...]:
-    """Every record of `profile` preprocessed once, into <run_folder>/records/<record>/; or, with
-    `presets` (by record file name), those records only, each with its own preset (a record's
-    trigger delay is its own).
+    """Every record of `profile` preprocessed once, into <run_folder>/records/<record>/, and
+    measured there (measure_records: its report and its spectra).
 
     `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
     those that finished."""
@@ -216,13 +215,10 @@ def preprocess_records(
     ) as executor:
         futures: dict[Future[float], tuple[int, Record, Path, bool]] = {}
         for index, record in enumerate(profile.records):
-            if presets is not None and record.path.name not in presets:
-                continue
-            chosen = presets[record.path.name] if presets is not None else preset
             folder = record_folder(run_folder / RECORDS_FOLDER, record)
             created = not folder.exists()
-            folder.mkdir(parents=True, exist_ok=presets is not None)
-            future = executor.submit(_preprocess_record, chosen, record, profile, staging(folder))
+            folder.mkdir(parents=True)
+            future = executor.submit(_preprocess_record, preset, record, profile, staging(folder))
             futures[future] = (index, record, folder, created)
 
         try:
@@ -241,7 +237,9 @@ def preprocess_records(
             for _, _, folder, created in futures.values():
                 undo(folder, created)
             raise Stopped(tuple(outcomes[index] for index in sorted(outcomes))) from None
-    return tuple(outcomes[index] for index in sorted(outcomes))
+    done = tuple(outcomes[index] for index in sorted(outcomes))
+    measure_records(run_folder, preset, profile, done)
+    return done
 
 
 def process_windows(
