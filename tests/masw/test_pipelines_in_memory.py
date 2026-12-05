@@ -5,11 +5,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.masw.pipelines import image_of
 from sigpipe.masw.runs import find_run, load_image
 from sigpipe.masw.runs.processing import RECORDS_FOLDER, run_processing
 from sigpipe.masw.windows import MASWWindow
 from sigpipe.masw.workspace import Folders
+from sigpipe.transformers.composites import image_of
 
 WINDOWS = {"masw": {"length": 6, "step": 3}}
 

@@ -5,8 +5,14 @@ from typing import Any
 from sigpipe.base.transformer import Transformer
 from sigpipe.transformers.apodization import Apodize
 from sigpipe.transformers.beamforming import Beamform
-from sigpipe.transformers.composites.active_shot_correlation import ActiveShotCorrelation
-from sigpipe.transformers.composites.bidirectional_correlation import BidirectionalCorrelate
+from sigpipe.transformers.composites import (
+    ActiveImaging,
+    ActiveShotCorrelation,
+    BidirectionalCorrelate,
+    PassiveActiveImaging,
+    PassiveImaging,
+    RecordPreprocessing,
+)
 from sigpipe.transformers.correlation import Correlate
 from sigpipe.transformers.detrending import Detrend
 from sigpipe.transformers.dispersion import Dispersion
@@ -35,6 +41,7 @@ from sigpipe.transformers.whitening import Whiten
 TRANSFORMERS: dict[str, type[Transformer[Any, Any]]] = {
     transformer.__name__: transformer
     for transformer in (
+        ActiveImaging,
         ActiveShotCorrelation,
         Apodize,
         ArrivalResidualPhase,
@@ -53,10 +60,13 @@ TRANSFORMERS: dict[str, type[Transformer[Any, Any]]] = {
         Mute,
         Normalize,
         Pad,
+        PassiveActiveImaging,
+        PassiveImaging,
         Pick,
         Plot,
         PlotSection,
         PlotSpectra,
+        RecordPreprocessing,
         Save,
         Selection,
         Shift,

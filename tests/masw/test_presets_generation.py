@@ -13,14 +13,14 @@ from sigpipe.algorithms import (
     STREAM_SELECTION_METHODS,
     WHITENING_METHODS,
 )
-from sigpipe.masw.presets import PresetError, generation, make_preset, override_schema
-from sigpipe.masw.presets.generation import stage_type
-from sigpipe.masw.presets.stages import WHITENING, Parameter, Stage, pac_methods
+from sigpipe.algorithms.presets import PresetError, generation, make_preset, override_schema
+from sigpipe.algorithms.presets.generation import stage_type
+from sigpipe.algorithms.presets.stages import ALL_STAGES, REGISTRIES, Parameter, Stage
 
 
 @pytest.fixture(autouse=True)
 def forget_generated_models() -> Iterator[None]:
-    """Models a test generates are registered in sigpipe.masw.presets.generation: remove them after."""
+    """Models a test generates are registered in sigpipe.algorithms.presets.generation: remove them after."""
     before = set(vars(generation))
     yield
     for name in set(vars(generation)) - before:
@@ -40,17 +40,25 @@ def _fake_band(
     """A method with a frequency band, like sigpipe's filters and whitenings."""
 
 
-BAND = Stage(
-    functions={"band": _fake_band},
-    parameters={
-        "band": {
-            "fmin": Parameter(unit="Hz", default=0.0, ge=0),
-            "fmax": Parameter(unit="Hz", derived=True, gt=0),
-            "taper": Parameter(unit="Hz", default=5.0, gt=0, le=50),
-        }
-    },
-    fixed=frozenset({"flip"}),
-)
+@pytest.fixture(autouse=True)
+def fake_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-ins, a registry a stage can name."""
+    monkeypatch.setitem(REGISTRIES, "FAKE_METHODS", {"fake": _fake, "band": _fake_band})
+
+
+def _band() -> Stage:
+    return Stage(
+        registry="FAKE_METHODS",
+        methods=("band",),
+        parameters={
+            "band": {
+                "fmin": Parameter(unit="Hz", default=0.0, ge=0),
+                "fmax": Parameter(unit="Hz", derived=True, gt=0),
+                "taper": Parameter(unit="Hz", default=5.0, gt=0, le=50),
+            }
+        },
+        fixed=frozenset({"flip"}),
+    )
 
 
 def _validator(name: str, stage: Stage) -> TypeAdapter[Any]:
@@ -62,7 +70,7 @@ def _validator(name: str, stage: Stage) -> TypeAdapter[Any]:
 
 
 def test_fields_come_from_the_signature() -> None:
-    fake = _validator("fake", Stage(functions={"fake": _fake}))
+    fake = _validator("fake", Stage(registry="FAKE_METHODS", methods=("fake",)))
 
     model = fake.validate_python({"method": "fake", "alpha": 1.5})
 
@@ -75,7 +83,7 @@ def test_fields_come_from_the_signature() -> None:
 
 
 def test_stage_definitions_complete_the_signature() -> None:
-    band = _validator("band", BAND).validate_python({"method": "band"})
+    band = _validator("band", _band()).validate_python({"method": "band"})
     properties = type(band).model_json_schema()["properties"]
 
     # Stage defaults replace the function's, a derived value starts at None, a fixed one is hidden.
@@ -94,7 +102,7 @@ def test_stage_definitions_complete_the_signature() -> None:
     ],
 )
 def test_bounds_and_min_max_order_are_checked(values: dict[str, Any], message: str) -> None:
-    band = _validator("band", BAND)
+    band = _validator("band", _band())
 
     with pytest.raises(ValidationError, match=message):
         band.validate_python({"method": "band", **values})
@@ -102,13 +110,13 @@ def test_bounds_and_min_max_order_are_checked(values: dict[str, Any], message: s
 
 def test_min_max_order_waits_for_derived_values() -> None:
     # fmax is still None: resolve_preset derives it later, and checks it then.
-    band = _validator("band", BAND).validate_python({"method": "band", "fmin": 10})
+    band = _validator("band", _band()).validate_python({"method": "band", "fmin": 10})
 
     assert band.model_dump()["fmax"] is None
 
 
 def test_a_stage_with_a_choice_of_methods_is_a_union_starting_at_none() -> None:
-    field_type, default = stage_type("band", BAND)
+    field_type, default = stage_type("band", _band())
     band = TypeAdapter(field_type)
 
     assert default.model_dump() == {"method": "none"}
@@ -119,7 +127,9 @@ def test_a_stage_with_a_choice_of_methods_is_a_union_starting_at_none() -> None:
 
 
 def test_a_stage_with_a_fixed_method_has_no_method_field() -> None:
-    stage = Stage(functions={"fake": _fake}, default="fake", none=False, selectable=False)
+    stage = Stage(
+        registry="FAKE_METHODS", methods=("fake",), default="fake", none=False, selectable=False
+    )
     fixed = stage.replace(parameters={"fake": {"alpha": Parameter(default=2.0)}})
 
     field_type, default = stage_type("fixed", fixed)
@@ -139,13 +149,13 @@ def test_a_parameter_keeps_its_numbers_as_given() -> None:
 
 
 def test_a_parameter_sigpipe_renamed_fails_generation() -> None:
-    renamed = WHITENING.replace(
+    renamed = ALL_STAGES["whitening"].replace(
         parameters={"onebit_apod": {"taper_width": Parameter(unit="Hz", default=5.0)}}
     )
 
     with pytest.raises(
         TypeError,
-        match=r"'onebit_apod' has no parameter taper_width: update sigpipe/masw/presets/stages\.py",
+        match=r"'onebit_apod' has no parameter taper_width: update sigpipe/algorithms/presets/presets\.yaml",
     ):
         # Its own name: the real whitening models are already registered.
         stage_type("drifted_whitening", renamed)
@@ -153,17 +163,17 @@ def test_a_parameter_sigpipe_renamed_fails_generation() -> None:
 
 def test_a_method_sigpipe_dropped_fails_generation() -> None:
     with pytest.raises(
-        TypeError,
-        match=r"no method onebit_apd \(it has .*onebit_apod.*\): update sigpipe/masw/presets/stages\.py",
+        ValidationError,
+        match=r"no method onebit_apd \(it has .*onebit_apod.*\): update sigpipe/algorithms/presets/presets\.yaml",
     ):
-        pac_methods(WHITENING_METHODS, "onebit", "onebit_apd")
+        Stage(registry="WHITENING_METHODS", methods=("onebit", "onebit_apd"))
 
 
 def test_two_generated_models_cannot_share_a_name() -> None:
-    stage_type("band", BAND)
+    stage_type("band", _band())
 
     with pytest.raises(TypeError, match="two generated models are named BandBand"):
-        stage_type("band", BAND)
+        stage_type("band", _band())
 
 
 # ---------------------------------------------------------------- the presets in use

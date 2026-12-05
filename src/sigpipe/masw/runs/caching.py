@@ -24,10 +24,10 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import sigpipe
+from sigpipe.algorithms.presets import ActivePreset, PassivePreset
 from sigpipe.base.model import Model
-from sigpipe.masw.pipelines.common import PREPROCESSED
-from sigpipe.masw.presets import ActivePreset, PassivePreset
 from sigpipe.masw.windows import MASWWindow
+from sigpipe.transformers.composites import PREPROCESSED
 
 # The libraries an image is computed and drawn with, besides sigpipe.
 LIBRARIES = ("numpy", "scipy", "h5py", "matplotlib", "obspy")

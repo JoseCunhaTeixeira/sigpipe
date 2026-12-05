@@ -3,8 +3,8 @@
 import json
 from typing import Any
 
-from sigpipe.masw.presets.making import PRESETS
-from sigpipe.masw.presets.models import PresetError
+from sigpipe.algorithms.presets.making import PRESETS
+from sigpipe.algorithms.presets.models import PresetError
 
 
 def override_schema(name: str) -> dict[str, Any]:

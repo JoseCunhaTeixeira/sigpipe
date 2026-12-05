@@ -4,8 +4,8 @@ from collections.abc import Mapping
 
 from pydantic import ValidationError
 
-from sigpipe.masw.presets.explaining import explain
-from sigpipe.masw.presets.models import (
+from sigpipe.algorithms.presets.explaining import explain
+from sigpipe.algorithms.presets.models import (
     ActivePreset,
     PassiveActivePreset,
     PassivePreset,

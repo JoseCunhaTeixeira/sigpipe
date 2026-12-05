@@ -16,10 +16,13 @@ from .models import (
     PresetBase,
     PresetError,
 )
-from .resolving import IIR_FMAX_NYQUIST_FRACTION, STAGES, method_defaults, resolve_preset
+from .resolving import IIR_FMAX_NYQUIST_FRACTION, method_defaults, resolve_preset
 from .schemas import override_schema, schema_size, without_titles
+from .stages import ALL_STAGES, STAGES
+from .values import stage_kwargs, transformer_kwargs
 
 __all__ = [
+    "ALL_STAGES",
     "IIR_FMAX_NYQUIST_FRACTION",
     "PRESETS",
     "STAGES",
@@ -35,5 +38,7 @@ __all__ = [
     "override_schema",
     "resolve_preset",
     "schema_size",
+    "stage_kwargs",
+    "transformer_kwargs",
     "without_titles",
 ]

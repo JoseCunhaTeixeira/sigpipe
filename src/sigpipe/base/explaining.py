@@ -57,6 +57,9 @@ def explain_error(details: ErrorDetails, root: type[BaseModel], prefix: str = ""
         return (
             f"{said}unknown parameter. Allowed: {', '.join(allowed)}.{did_you_mean(key, allowed)}"
         )
+    tag_key = str(context.get("discriminator", "")).strip("'")
+    if kind == "union_tag_not_found" and tag_key != "method":
+        return f'{said}missing "{tag_key}".'
     if kind in ("union_tag_invalid", "union_tag_not_found") and field is not None:
         methods = list(_methods(field.annotation))
         if kind == "union_tag_not_found":

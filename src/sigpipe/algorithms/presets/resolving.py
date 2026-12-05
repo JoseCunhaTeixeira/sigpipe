@@ -4,9 +4,9 @@ checks inside every window, checked once against the profile before any work."""
 import contextlib
 from typing import Any
 
-from sigpipe.masw.presets.making import make_preset
-from sigpipe.masw.presets.models import ActivePreset, PassivePreset, PresetError
-from sigpipe.masw.presets.stages import ACTIVE_STAGES, PASSIVE_ACTIVE_STAGES, PASSIVE_STAGES, Stage
+from sigpipe.algorithms.presets.making import make_preset
+from sigpipe.algorithms.presets.models import ActivePreset, PassivePreset, PresetError
+from sigpipe.algorithms.presets.stages import STAGES
 from sigpipe.masw.profiles import MODES, ProcessingMode, Profile
 
 # A switched-on IIR filter without fmax stops just below the Nyquist frequency: sigpipe's filter
@@ -36,13 +36,6 @@ def resolve_preset[P: ActivePreset | PassivePreset](preset: P, profile: Profile)
 
     # Validating again runs every other check on the completed values.
     return type(preset).model_validate(values)
-
-
-STAGES: dict[ProcessingMode, dict[str, Stage]] = {
-    ProcessingMode.ACTIVE: ACTIVE_STAGES,
-    ProcessingMode.PASSIVE: PASSIVE_STAGES,
-    ProcessingMode.PASSIVE_ACTIVE: PASSIVE_ACTIVE_STAGES,
-}
 
 
 def method_defaults(mode: str, profile: Profile) -> dict[str, dict[str, dict[str, Any]]]:

@@ -5,8 +5,8 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, model_validator
 
+from sigpipe.algorithms.presets import Preset
 from sigpipe.base.model import Model
-from sigpipe.masw.presets import Preset
 from sigpipe.masw.profiles import ProfileSummary
 from sigpipe.masw.windows import Exclusions
 

@@ -1,4 +1,4 @@
-"""Preset models, generated from sigpipe's functions and completed by the stages (stages.py).
+"""Preset models, generated from sigpipe's functions and completed by the stages (presets.yaml).
 
 A preset is a model built without arguments, from its defaults, and overrides are a partial dict
 validated by the same model. Values left to None are derived from the profile by resolve_preset.
@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, create_model
 
+from sigpipe.algorithms.presets.generation import stage_type
+from sigpipe.algorithms.presets.stages import ALL_STAGES, STAGES, Stage
 from sigpipe.base.model import Model
-from sigpipe.masw.presets.generation import stage_type
-from sigpipe.masw.presets.stages import ACTIVE_STAGES, PASSIVE_ACTIVE_STAGES, PASSIVE_STAGES, Stage
 from sigpipe.masw.profiles import ProcessingMode
 from sigpipe.masw.windows import MASWParameters
 
@@ -29,10 +29,7 @@ class PresetBase(Model):
 
 
 # One type per stage, shared by the presets that use it.
-_STAGE_TYPES = {
-    name: stage_type(name, stage)
-    for name, stage in (ACTIVE_STAGES | PASSIVE_STAGES | PASSIVE_ACTIVE_STAGES).items()
-}
+_STAGE_TYPES = {name: stage_type(name, stage) for name, stage in ALL_STAGES.items()}
 
 
 def _preset(
@@ -48,17 +45,19 @@ if TYPE_CHECKING:
     ActivePreset = PassivePreset = PassiveActivePreset = Preset = PresetBase
 else:
     ActivePreset = _preset(
-        "ActivePreset", (Literal[ProcessingMode.ACTIVE], ProcessingMode.ACTIVE), ACTIVE_STAGES
+        "ActivePreset",
+        (Literal[ProcessingMode.ACTIVE], ProcessingMode.ACTIVE),
+        STAGES[ProcessingMode.ACTIVE],
     )
     PassivePreset = _preset(
         "PassivePreset",
         (Literal[ProcessingMode.PASSIVE], ProcessingMode.PASSIVE),
-        PASSIVE_STAGES,
+        STAGES[ProcessingMode.PASSIVE],
     )
     PassiveActivePreset = _preset(
         "PassiveActivePreset",
         (Literal[ProcessingMode.PASSIVE_ACTIVE], ProcessingMode.PASSIVE_ACTIVE),
-        PASSIVE_ACTIVE_STAGES,
+        STAGES[ProcessingMode.PASSIVE_ACTIVE],
     )
     Preset = Annotated[
         ActivePreset | PassivePreset | PassiveActivePreset, Field(discriminator="mode")

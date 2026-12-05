@@ -1,0 +1,141 @@
+"""A record's first steps, on the whole record: trace editing, mute and filter, saved as a stream
+for the windows to read."""
+
+from pathlib import Path
+from typing import Any
+
+from sigpipe.algorithms.presets import (
+    ActivePreset,
+    PassivePreset,
+    Preset,
+    stage_kwargs,
+    transformer_kwargs,
+)
+from sigpipe.base import Pipeline
+from sigpipe.base.acquisition import LinearAcquisition
+from sigpipe.base.stream import Stream
+from sigpipe.base.transformer import Transformer
+from sigpipe.masw.profiles import Profile, Record
+from sigpipe.masw.windows import MASWWindow
+from sigpipe.transformers.detrending import Detrend
+from sigpipe.transformers.filtering import Filter
+from sigpipe.transformers.loading import Load
+from sigpipe.transformers.mutting import Mute
+from sigpipe.transformers.plotting import Plot
+from sigpipe.transformers.saving import Save
+from sigpipe.transformers.shifting import Shift
+
+# A preprocessed record, as sigpipe's Save names a single stream.
+PREPROCESSED = "Stream_0000.hdf5"
+
+
+class RecordPreprocessing(Transformer[object, Stream]):
+    """One record preprocessed as `preset` says, written to `output_folder` (None: in memory):
+    the same for every window that uses the record, since each step works trace by trace. In the
+    modes that process shots, the shot's time origin is corrected first (trigger_shift_s): the
+    trigger is part of the muting. Not `muted`, the record before its muting: neither its trigger
+    shifted nor muted. A passive line has neither (presets.yaml)."""
+
+    preset: Preset
+    record: Record
+    profile: Profile
+    output_folder: Path | None = None
+    muted: bool = True
+
+    def pipeline(self) -> Pipeline:
+        """Its steps."""
+        preset, muted = self.preset, self.muted
+        load = load_record(self.record, self.profile)
+        # The presets with a trigger stage: active and passive-active.
+        head = (
+            load >> Shift(params={"t0": trigger_shift_s(preset, self.record)})
+            if "trigger" in type(preset).model_fields and muted
+            else Pipeline(steps=[load])
+        )
+        # A muting of the trigger alone (no bound): the shift, and nothing muted.
+        muting = _muting(preset)
+        bounded = any(muting.get(bound) is not None for bound in ("tmin", "tmax", "vmin", "vmax"))
+        chain = (
+            head
+            >> Detrend(method="constant")
+            >> Detrend(method="linear")
+            >> (
+                Mute(**transformer_kwargs(preset, "muting"))
+                if bounded and muted
+                else Mute(method="none")
+            )
+            >> Filter(**transformer_kwargs(preset, "filtering"))
+        )
+        if self.output_folder is None:
+            return chain
+        # Saved, and its figure, as PAC's gather view draws it.
+        return chain >> Save(folder_path=self.output_folder) >> Plot(folder_path=self.output_folder)
+
+    def transform(self, data: object = None) -> list[Stream]:  # noqa: ARG002
+        streams: list[Stream] = self.pipeline().run(show_log=False)
+        return streams
+
+
+def _muting(preset: ActivePreset | PassivePreset) -> dict[str, Any]:
+    fields = type(preset).model_fields
+    return stage_kwargs(preset, "muting") if "muting" in fields else {"method": "none"}
+
+
+def trigger_shift_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
+    """The shift `preset`'s preprocessing gives `record`'s time origin, s: with its muting on,
+    the trigger's t0 or, left to None, the record's own trigger from its file; off, none, the
+    record left as recorded (a passive line has no trigger)."""
+    if "trigger" not in type(preset).model_fields or _muting(preset)["method"] == "none":
+        return 0.0
+    t0 = stage_kwargs(preset, "trigger")["t0"]
+    return float(t0 if t0 is not None else record.trigger_s or 0.0)
+
+
+def shot_time_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
+    """Where `record`'s shot is on it as recorded, s: where its muting's shift puts the time
+    origin (trigger_shift_s), else its file's trigger, else 0."""
+    if _muting(preset)["method"] != "none" and "trigger" in type(preset).model_fields:
+        return trigger_shift_s(preset, record)
+    return float(record.trigger_s or 0.0)
+
+
+def unmuted_record(
+    preset: ActivePreset | PassivePreset, record: Record, profile: Profile
+) -> Stream:
+    """`record` preprocessed as `preset` has it but before its muting, in memory: neither its
+    trigger shifted (part of the muting) nor muted, its times the file's, its shot at
+    shot_time_s. What its signal checks measure: a muting zeroes their noise window after the
+    slowest arrival, a trigger's shift drops the one before the trigger."""
+    return RecordPreprocessing(
+        preset=preset, record=record, profile=profile, muted=False
+    ).transform()[0]
+
+
+def record_folder(records_folder: Path, record: Record) -> Path:
+    """Where a record's preprocessed stream and figure go: <records_folder>/<its file's stem>."""
+    return records_folder / record.path.stem
+
+
+def load_record(record: Record, profile: Profile) -> Load:
+    """Load a whole record: every receiver of the profile."""
+    # A passive record has no source: the first receiver stands in, as in build_windows.
+    source = record.source if record.source is not None else profile.receivers[0]
+    acquisition = LinearAcquisition(source=source, receivers=profile.receivers)
+    return Load(
+        file_paths=[record.path], data_type="seismic", params={"acquisitions": [acquisition]}
+    )
+
+
+def load_preprocessed(window: MASWWindow, records_folder: Path) -> Load:
+    """The window's records, preprocessed, cut to the window's receivers (each record its own,
+    when some of its traces are excluded): what Load does on raw records with
+    receivers_to_load."""
+    paths = [records_folder / path.stem / PREPROCESSED for path in window.selected_files]
+    return Load(
+        file_paths=paths,
+        data_type="stream",
+        params={
+            "acquisitions": window.acquisitions,
+            "receivers_to_load": window.record_receivers or window.receiver_indices,
+        },
+    )

@@ -24,11 +24,8 @@ class ConfigError(ValueError):
 
 
 def write_config(pipeline: Pipeline, path: Path) -> None:
-    """`pipeline` written to `path`: each step's transformer and the settings not left to their
-    default."""
-    steps = [
-        {step.name: step.model_dump(mode="json", exclude_defaults=True)} for step in pipeline.steps
-    ]
+    """`pipeline` written to `path`: each step's transformer and all its settings."""
+    steps = [{step.name: step.model_dump(mode="json")} for step in pipeline.steps]
     path.write_text(yaml.safe_dump(steps, sort_keys=False), encoding="utf-8")
 
 

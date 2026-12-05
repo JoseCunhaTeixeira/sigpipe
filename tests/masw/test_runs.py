@@ -17,6 +17,13 @@ from pydantic import ValidationError
 from synthetic import N_RECEIVERS, SAMPLING, SOURCES
 
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.algorithms.presets import (
+    ActivePreset,
+    PresetError,
+    make_preset,
+    resolve_preset,
+    stage_kwargs,
+)
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
@@ -45,13 +52,6 @@ from sigpipe.masw.inversion.section import (
 from sigpipe.masw.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.masw.inversion.window import SAMPLES_FILE
 from sigpipe.masw.picks import PICKS_FIGURE_STEM, save_pick, save_picks_figures
-from sigpipe.masw.pipelines.common import stage_kwargs
-from sigpipe.masw.pipelines.preprocessing import (
-    build_preprocessing_pipeline,
-    shot_time_s,
-    unmuted_record,
-)
-from sigpipe.masw.presets import ActivePreset, PresetError, make_preset, resolve_preset
 from sigpipe.masw.profiles import ProfileError, ProfileKind, list_profiles, load_profile
 from sigpipe.masw.runs import (
     RunError,
@@ -65,6 +65,7 @@ from sigpipe.masw.runs import (
 from sigpipe.masw.runs.processing import preprocess_records
 from sigpipe.masw.workspace import Folders
 from sigpipe.transformers import Mute, Shift
+from sigpipe.transformers.composites import RecordPreprocessing, shot_time_s, unmuted_record
 
 WINDOWS = {"masw": {"length": 6, "step": 3}}
 
@@ -336,7 +337,9 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
 
     def shift(overrides: dict[str, object]) -> float:
         preset = resolve_preset(make_preset("active", windows | overrides), profile)
-        built = build_preprocessing_pipeline(preset, record, profile, tmp_path)
+        built = RecordPreprocessing(
+            preset=preset, record=record, profile=profile, output_folder=tmp_path
+        ).pipeline()
         (step,) = [step for step in built.steps if isinstance(step, Shift)]
         return float(step.params["t0"])  # pyright: ignore[reportArgumentType]
 
@@ -360,7 +363,9 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
         return resolve_preset(make_preset("active", windows | overrides), profile)
 
     muted = preset({"muting": mute})
-    built = build_preprocessing_pipeline(muted, record, profile, None, muted=False)
+    built = RecordPreprocessing(
+        preset=muted, record=record, profile=profile, muted=False
+    ).pipeline()
 
     # Neither its trigger shifted (part of the muting) nor muted: as recorded, filtered.
     assert not [step for step in built.steps if isinstance(step, Shift)]

@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
 from sigpipe.base import Model
-from sigpipe.masw.presets import PRESETS, PresetError, make_preset
 from sigpipe.masw.profiles import ProfileKind, ProfileSummary, Record
 from sigpipe.masw.runs import RunManifest
 

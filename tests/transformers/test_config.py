@@ -30,9 +30,10 @@ def test_a_pipeline_written_and_read_back_is_the_same(tmp_path: Path) -> None:
     path = tmp_path / "pipeline.yaml"
     write_config(PIPELINE, path)
     assert read_config(path) == PIPELINE
-    assert path.read_text(encoding="utf-8").splitlines()[:4] == [
+    assert path.read_text(encoding="utf-8").splitlines()[:5] == [
         "- Detrend:",
         "    method: linear",
+        "    params: {}",
         "- Filter:",
         "    method: iir",
     ]

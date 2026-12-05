@@ -17,8 +17,7 @@ from pathlib import Path
 
 import matplotlib
 
-from sigpipe.masw.pipelines import build_image_pipeline, build_preprocessing_pipeline, record_folder
-from sigpipe.masw.presets import ActivePreset, PassivePreset, make_preset, resolve_preset
+from sigpipe.algorithms.presets import ActivePreset, PassivePreset, make_preset, resolve_preset
 from sigpipe.masw.profiles import Profile, Record, load_profile, summarize
 from sigpipe.masw.profiles.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
 from sigpipe.masw.runs.caching import CACHE, image_key
@@ -40,6 +39,7 @@ from sigpipe.masw.windows import (
     build_windows,
 )
 from sigpipe.masw.workspace import Workspace
+from sigpipe.transformers.composites import RecordPreprocessing, record_folder, window_imaging
 from sigpipe.workers import one_thread_each
 
 # Called with (windows done, windows in the run).
@@ -399,7 +399,9 @@ def _preprocess_record(
 ) -> float:
     """Runs in a worker: the record's preprocessing, returning its duration in seconds."""
     start = time.perf_counter()
-    build_preprocessing_pipeline(preset, record, profile, folder).run(show_log=False)
+    RecordPreprocessing(
+        preset=preset, record=record, profile=profile, output_folder=folder
+    ).transform()
     return time.perf_counter() - start
 
 
@@ -408,7 +410,7 @@ def _process_window(
 ) -> float:
     """Runs in a worker: the window's image pipeline, returning its duration in seconds."""
     start = time.perf_counter()
-    build_image_pipeline(preset, window, records_folder, folder).run(show_log=False)
+    window_imaging(preset, window, records_folder, folder).transform()
     return time.perf_counter() - start
 
 

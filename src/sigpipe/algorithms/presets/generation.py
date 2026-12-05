@@ -9,9 +9,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, create_model, model_validator
 
+from sigpipe.algorithms.presets.stages import Parameter, Stage
 from sigpipe.base.methods import method_parameters
 from sigpipe.base.model import Model
-from sigpipe.masw.presets.stages import Parameter, Stage
 
 
 def stage_type(name: str, stage: Stage) -> tuple[Any, Model]:
@@ -44,7 +44,7 @@ def _method_model(
     if unknown := sorted(set(known) - set(names)):
         raise TypeError(
             f"sigpipe's {stage_name} method '{method}' has no parameter {', '.join(unknown)}: "
-            "update sigpipe/masw/presets/stages.py"
+            "update sigpipe/algorithms/presets/presets.yaml"
         )
 
     fields: dict[str, Any] = {}
@@ -63,7 +63,7 @@ def _method_model(
 
 def _field(annotation: Any, sigpipe_default: Any, parameter: Parameter | None) -> tuple[Any, Any]:  # noqa: ANN401
     parameter = parameter or Parameter()
-    if parameter.derived or parameter.null:
+    if parameter.derived or parameter.null_means:
         annotation, default = annotation | None, None
     elif parameter.default is not None:
         default = parameter.default
@@ -73,7 +73,7 @@ def _field(annotation: Any, sigpipe_default: Any, parameter: Parameter | None) -
         default = ...  # required: neither sigpipe nor the stage gives a default
     # The description says what a value is, for whoever sets it: its unit, and why it may be
     # null.
-    null = "from the profile" if parameter.derived else parameter.null
+    null = "from the profile" if parameter.derived else parameter.null_means
     notes = [parameter.unit, f"null: {null}" if null else ""]
     return annotation, Field(
         default,
