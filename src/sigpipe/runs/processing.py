@@ -190,6 +190,11 @@ def new_run_folder(profile_folder: Path) -> tuple[str, Path]:
         return run_id, folder
 
 
+def window_folder(xmid: float) -> str:
+    """The folder of the window at `xmid` (m) inside a run's folder: xmid_<x>, to the centimetre."""
+    return f"xmid_{xmid:.2f}"
+
+
 def preprocess_records(
     preset: ActivePreset | PassivePreset,
     profile: Profile,
@@ -273,7 +278,7 @@ def process_windows(
         # Each window's own shot range, kept in its outcome (run.json).
         ranges = {w.xmid: (w.distance_min, w.distance_max) for w in windows}
         for built in windows:
-            folder = run_folder / f"xmid_{built.xmid:.2f}"  # the window's folder
+            folder = run_folder / window_folder(built.xmid)
             created = not folder.exists()
             folder.mkdir(exist_ok=True)  # exists when the stage is done again
             window = apply_exclusions(built, exclusions, GEOMETRIES[preset.mode])

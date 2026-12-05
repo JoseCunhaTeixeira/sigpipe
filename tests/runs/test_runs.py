@@ -58,7 +58,7 @@ from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
 from sigpipe.runs import Stopped, run_processing
-from sigpipe.runs.processing import preprocess_records
+from sigpipe.runs.processing import preprocess_records, window_folder
 from sigpipe.transformers import Mute, Shift
 from sigpipe.transformers.composites import RecordPreprocessing, shot_time_s, unmuted_record
 
@@ -586,3 +586,8 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     }
     # A window inverted before the spreads were saved has none.
     assert load_spread(tmp_path) == {} and load_vs_spread(tmp_path) is None
+
+
+def test_a_windows_folder_is_named_by_its_xmid() -> None:
+    assert window_folder(12.5) == "xmid_12.50"
+    assert window_folder(-3.004) == "xmid_-3.00"
