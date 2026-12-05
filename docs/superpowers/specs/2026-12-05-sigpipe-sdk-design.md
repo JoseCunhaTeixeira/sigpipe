@@ -84,7 +84,7 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | | `InversionResult` | its models (best, median, ensemble, smoothed), the kept models, misfits, predicted curves, the chains' diagnostics | |
 | petro inversion | `GenerationConfig`, `SilexCard`, `Vocab`, `SilexModel` | how the training data were made (its under layers a `VelocityModel`, its `RockPhysics`); the card; the vocabulary; the trained network | silex's `GenerationConfig`, `RockPhysicsConstants`, vocab classes; the card's GPDC text |
 | picking | `Picking`, `LineRules` | the picker's settings; a line's | `PickingParameters`; `PickedMode` (a `DispersionCurve` and its measures) |
-| measures | `SignalReport`, `ImageReport`, `CurveReport`, `InversionMeasures`, `PetroMeasures` | numbers about an object | their limits and verdicts (pass or fail) go to PACo, the agent's |
+| measures | `Report`: `SignalReport`, `ImageReport`, `CurveReport`, `ModelReport` (with its `InversionMeasures`), `SoilReport` (with its `PetroMeasures`) | a unit's measures, each with its verdict at the limits used, and the numbers they were made of | |
 
 The two grounds are symmetric (a material and a column each, built alike). A soil column becomes an elastic one by the rock physics, and every forward and modeling algorithm takes elastic grounds only. A new way to describe a ground adds its conversion to an elastic one.
 
@@ -130,6 +130,16 @@ The user, 2026-12-05, asked whether the transformers make sigpipe easier or more
 - Raw seismic files (SEG-2, SEG-Y, MiniSEED…) are read into `Stream`s.
 - No CSV, GPDC or other text form of an object.
 
+## Saved, never computed on view
+
+The user, 2026-12-05: "all checks should be saved, Visualisation should do 0 computing, make it uniform for all checks at all steps, no weird stuff alike that anywhere in all repos."
+
+- A unit is one thing a run's folder holds: a record (preprocessed), a window's stacked correlations, its image, its curves, its inversion, its soil column. Each has one report: sigpipe's measures of it, each with its verdict at the limits used, and the numbers they were made of.
+- The sigpipe function that writes a unit writes its report beside it: `<Kind>_Report_<index>.json` (`Stream_0000.hdf5`, `Stream_Report_0000.json`). A check that needs the whole line (its reach) is made by the function that writes the line's records. A report older than its unit is no report.
+- The line's products (sections, pseudo-sections, their comparisons) are saved by the function that changes what they are made of.
+- Readers only read: PAC's views, PACo's workflow and agent, scripts. No view measures, builds or draws; nothing is measured in two places. A run from before shows its units as not measured, and a job measures it.
+- The limits stay sigpipe's settings objects with their defaults (`SignalLimits`, `ImageLimits`, `CurveLimits`, `ModelLimits`, `SoilLimits`); each report keeps the thresholds it was judged at. (My call, in place of this design's first "their limits and verdicts go to PACo": a report is written where its unit is, and every repo writes its units through sigpipe.)
+
 ## SPECFEM2D's programs
 
 The user, 2026-12-05: "since we use wheels for our rust code I was thinking having the same kind of stuff for specfem so people using sigpipe do not need to install and compile specfem by themselves".
@@ -164,7 +174,6 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
 - **PACo, the agent**:
   - the workflow and the agent on sigpipe, used inside PAC by PAC;
   - its evaluation library, scoring and yardstick;
-  - the measures' limits.
   - The old workflow and agent (`qc`, `autonomous`, `evaluation`, `inversion`, `choices`, the old server; PAC's quality views) are deleted, not ported. The chat and its model settings stay.
 
 ## Checks
@@ -178,6 +187,8 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
 ## Order, a plan each, sigpipe first and its users moved in the same plan
 
 0. The old workflow and agent deleted.
+   - 0b. Checks saved: every unit's report written by its writer; PAC's views and PACo read them.
+   - 0c. The line's products saved: sections, pseudo-sections and their comparisons; PAC's views read them.
 1. Objects and files, by domain: grounds; dispersion; signals and windows; inversion and Silex; measures.
 2. The forward models: surf96, rock physics, modal and SPECFEM2D moved from synthlines.
 3. Processing, picking and the inversions on the new objects.
