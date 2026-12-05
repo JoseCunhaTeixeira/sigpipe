@@ -89,27 +89,25 @@ def _nearest_rows(fs: np.ndarray, frequencies: np.ndarray) -> np.ndarray:
     return np.where(frequencies - fs[below] < fs[above] - frequencies, below, above)
 
 
-def _half_width(column: np.ndarray, peak: int, grid_v: np.ndarray) -> float:
-    """The width of the peak at `peak`, at half its height."""
-    level = column[peak] / 2
-    low = high = peak
-    while low > 0 and column[low - 1] >= level:
-        low -= 1
-    while high < column.size - 1 and column[high + 1] >= level:
-        high += 1
-    return float(grid_v[high] - grid_v[low])
+def half_widths(columns: np.ndarray, peaks: np.ndarray, grid_v: np.ndarray) -> np.ndarray:
+    """The width at half its height of each column's peak (`peaks`: its row in each): between
+    the last row under that height before the peak and the first after it, the grid's ends
+    where there is none."""
+    rows = np.arange(columns.shape[1])
+    under = columns < columns[np.arange(columns.shape[0]), peaks][:, None] / 2
+    low = np.where(under & (rows < peaks[:, None]), rows, -1).max(axis=1) + 1
+    high = np.where(under & (rows > peaks[:, None]), rows, rows.size).min(axis=1) - 1
+    return grid_v[high] - grid_v[low]
 
 
 def _sharpness(
     above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray, grid_v: np.ndarray
 ) -> float:
     """Median peak width at half its height above the floor, over a perfect plane wave's."""
-    ratios = [
-        _half_width(above[k], int(peak), grid_v) / width
-        for k, peak in enumerate(peaks)
-        if (width := _half_width(perfect[k], int(peak), grid_v)) > 0
-    ]
-    return float(np.median(ratios)) if ratios else 1.0
+    widths = half_widths(perfect, peaks, grid_v)
+    kept = widths > 0
+    ratios = half_widths(above, peaks, grid_v)[kept] / widths[kept]
+    return float(np.median(ratios)) if ratios.size else 1.0
 
 
 def _prominence(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> float:

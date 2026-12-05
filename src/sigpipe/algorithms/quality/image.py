@@ -5,7 +5,6 @@ import math
 
 import numpy as np
 from pydantic import ConfigDict, Field
-from scipy.signal import find_peaks
 
 from sigpipe.algorithms.picking.dispersion.curve import (
     max_resolvable_wavelength,
@@ -66,19 +65,21 @@ def competing_ridges(
     lie: from `floor` up (below lie artifacts) and at wavelengths of a receiver spacing or more
     (below lie the ridges' aliases)."""
     vs = np.asarray(image.vs, dtype=float)
-    searched = _searched(image, floor)
-    above = np.where(searched, image.fv_map, 0.0)
+    rows = np.flatnonzero(coherent)
+    values = image.fv_map[rows]
+    searched = _searched(image, floor)[rows]
+    above = np.where(searched, values, 0.0)
+    best = above.argmax(axis=1)
+    centre = vs[best][:, None]
+    # The maxima of the whole column: where the search starts, an alias's flank is no peak.
+    others = (
+        _peaks(values)
+        & (values >= ratio * above[np.arange(rows.size), best][:, None])
+        & searched
+        & (np.abs(vs - centre) >= separation * centre)
+    )
     result = np.zeros(image.fv_map.shape[0], dtype=bool)
-    for row in np.flatnonzero(coherent):
-        best = int(above[row].argmax())
-        # The maxima of the whole column: where the search starts, an alias's flank is no peak.
-        peaks, _ = find_peaks(image.fv_map[row], height=ratio * above[row][best])
-        others = [
-            peak
-            for peak in peaks
-            if searched[row][peak] and abs(vs[peak] - vs[best]) >= separation * vs[best]
-        ]
-        result[row] = bool(others)
+    result[rows] = others.any(axis=1)
     return result
 
 
@@ -91,16 +92,47 @@ def background(
     clean image is quiet off its ridge: noise, a hard mute's edges or a lateral change under the
     window raise it, unevenly from column to column (stripes)."""
     vs = np.asarray(image.vs, dtype=float)
-    searched = _searched(image, floor)
-    above = np.where(searched, image.fv_map, 0.0)
+    rows = np.flatnonzero(coherent)
+    values = image.fv_map[rows]
+    searched = _searched(image, floor)[rows]
+    above = np.where(searched, values, 0.0)
+    best = above.argmax(axis=1)
+    peak = above[np.arange(rows.size), best]
+    centre = vs[best][:, None]
+    away = searched & (np.abs(vs - centre) > separation * centre)
+    kept = (peak > 0) & away.any(axis=1)
     levels = np.full(image.fv_map.shape[0], np.nan)
-    for row in np.flatnonzero(coherent):
-        column = above[row]
-        best = int(column.argmax())
-        away = searched[row] & (np.abs(vs - vs[best]) > separation * vs[best])
-        if column[best] > 0 and away.any():
-            levels[row] = float(np.median(image.fv_map[row][away]) / column[best])
+    levels[rows[kept]] = _medians(np.where(away, values, np.nan)[kept]) / peak[kept]
     return levels
+
+
+def _medians(values: np.ndarray) -> np.ndarray:
+    """Each row's median (numpy's) of its values that are not NaN, each row holding one."""
+    ordered = np.sort(values, axis=1)  # NaN last
+    count = np.sum(~np.isnan(values), axis=1)[:, None]
+    low = np.take_along_axis(ordered, (count - 1) // 2, axis=1)[:, 0]
+    high = np.take_along_axis(ordered, count // 2, axis=1)[:, 0]
+    return (low + high) / 2
+
+
+def _peaks(values: np.ndarray) -> np.ndarray:
+    """Each row's local maxima as scipy's find_peaks finds them: a value over the one before it
+    and the one after; a flat top, its middle (the left one of two)."""
+    peaks = np.zeros(values.shape, dtype=bool)
+    if values.shape[1] < 3:
+        return peaks
+    middle = values[:, 1:-1]
+    rising = values[:, :-2] < middle
+    peaks[:, 1:-1] = rising & (values[:, 2:] < middle)
+    # Flat tops, rare on a measured image: to their end, a top when the next value is lower.
+    for row, start in zip(*np.nonzero(rising & (values[:, 2:] == middle)), strict=True):
+        top = start + 1
+        end = top + 1
+        while end < values.shape[1] - 1 and values[row, end] == values[row, top]:
+            end += 1
+        if values[row, end] < values[row, top]:
+            peaks[row, (top + end - 1) // 2] = True
+    return peaks
 
 
 def _searched(image: DispersionImage, floor: float) -> np.ndarray:

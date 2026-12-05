@@ -3,7 +3,9 @@
 import math
 
 import numpy as np
+from scipy.signal import find_peaks
 
+from sigpipe.algorithms.picking.dispersion.curve import shortest_picked_wavelength
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
 from sigpipe.algorithms.quality.image import (
@@ -15,7 +17,7 @@ from sigpipe.algorithms.quality.image import (
     measure_image,
     noise_floor,
 )
-from sigpipe.algorithms.quality.pick import measure_pick, strong_band
+from sigpipe.algorithms.quality.pick import half_widths, measure_pick, strong_band
 from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
@@ -154,6 +156,66 @@ def test_the_background_off_the_ridge_and_its_stripes() -> None:
     assert quiet["background"] < loud["background"]
     assert quiet["stripes"] is not None and banded["stripes"] is not None
     assert quiet["stripes"] < 0.01 < banded["stripes"]
+
+
+def _noisy_images(count: int) -> list[DispersionImage]:
+    """Two ridges over a random floor, every 17th column rounded to a tenth: equal neighbours,
+    flat tops and steps."""
+    generator = np.random.default_rng(7)
+    images: list[DispersionImage] = []
+    for _ in range(count):
+        second = np.full(FS.size, 400 + 300 * generator.random())
+        fv_map = _ridge(M0) + _ridge(second, 0.4 + 0.4 * generator.random())
+        fv_map += 0.3 * generator.random(fv_map.shape)
+        fv_map[::17] = fv_map[::17].round(1)
+        images.append(_image(fv_map))
+    return images
+
+
+def test_the_background_and_the_competing_ridges_are_each_columns_alone() -> None:
+    # Column by column, as their definitions read; the image at once gives the same.
+    for image in _noisy_images(6):
+        coherent = coherent_columns(image, level=0.3)
+        vs = np.asarray(image.vs, dtype=float)
+        shortest = shortest_picked_wavelength(image.acquisition) or 0.0
+        searched = (vs[None, :] >= 30.0) & (vs[None, :] >= shortest * FS[:, None])
+        above = np.where(searched, image.fv_map, 0.0)
+        levels = np.full(FS.size, np.nan)
+        competing = np.zeros(FS.size, dtype=bool)
+        for row in np.flatnonzero(coherent):
+            best = int(above[row].argmax())
+            away = searched[row] & (np.abs(vs - vs[best]) > 0.25 * vs[best])
+            if above[row][best] > 0 and away.any():
+                levels[row] = np.median(image.fv_map[row][away]) / above[row][best]
+            peaks, _ = find_peaks(image.fv_map[row], height=0.7 * above[row][best])
+            competing[row] = any(
+                searched[row][peak] and abs(vs[peak] - vs[best]) >= 0.15 * vs[best]
+                for peak in peaks
+            )
+
+        np.testing.assert_array_equal(background(image, coherent, 0.25, 30.0), levels)
+        np.testing.assert_array_equal(competing_ridges(image, coherent, 0.7, 0.15, 30.0), competing)
+
+
+def test_the_half_widths_are_each_peaks_alone() -> None:
+    # Each peak's width at half its height, walked out from it; on the grid's ends, flat
+    # columns and peaks below their neighbours too.
+    generator = np.random.default_rng(3)
+    columns = generator.random((60, VS.size)) ** 4
+    columns[:5] = 0.0
+    columns[5:10] = 1.0
+    peaks = generator.integers(0, VS.size, 60)
+    peaks[10:13] = (0, VS.size - 1, VS.size // 2)
+    expected = []
+    for column, peak in zip(columns, peaks, strict=True):
+        low = high = int(peak)
+        while low > 0 and column[low - 1] >= column[peak] / 2:
+            low -= 1
+        while high < VS.size - 1 and column[high + 1] >= column[peak] / 2:
+            high += 1
+        expected.append(VS[high] - VS[low])
+
+    np.testing.assert_array_equal(half_widths(columns, peaks, VS), expected)
 
 
 def test_an_images_measures_say_what_they_cover() -> None:
