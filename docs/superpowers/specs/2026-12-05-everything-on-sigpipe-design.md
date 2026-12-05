@@ -80,44 +80,56 @@ The user chose (2): "no remake".
 
 ## Design
 
+### Two kinds of ground, the same shape
+
+The user, 2026-12-05, when I had kept `Elastic` in synthlines and moved `Soil` to sigpipe: "why not both", "i would like symmetry between seismic/elastic and petro/soils" (typos corrected). Each kind has a layer's material and a column, both in sigpipe, the two columns built alike: each layer's values side by side, the top layer first. Objects per layer would make the inversion's 2,000-layer models several times slower to load (4.8 ms a model against 0.2 ms).
+
+| | seismic | petro |
+|---|---|---|
+| a layer's material | `Elastic`: vs, vp, rho | `Soil`: a type or its own properties, its N, its share of contacts that do not slip |
+| a column | `VelocityModel`: each layer's thickness, vs, vp, rho | `PetroModel`: each layer's thickness, soil, n, frac |
+| its own | the inversion's Vs spread | the water table, the under layers (a VelocityModel) |
+
+A soil column converts to an elastic one (`elastic`), and the forward takes elastic columns. The materials are what a drawing's regions hold (synthlines), each tagged by its kind, their checks moved with them.
+
 ### The elastic column: VelocityModel
 
 - **Fields.**
   - Each layer's `thickness`, `vs`, `vp` and `rho`, top down. The last is the half-space: its thickness is how deep it is drawn, 0 allowed, and the forward takes it as infinite.
-  - `vs_std`: an inverted model's Vs spread, None when it has none.
-  - `position`: its z is the ground's elevation.
+  - `vs_std`: each layer's Vs spread; zeros when not given, an exact model's (a true ground, a conversion's), as every such model holds today.
+  - `position`: its z is the ground's elevation; unknown when not given (a card's substratum, a forward's input).
+  - Its five columns of one length (today three are checked).
   - The field names are VelocityGrid's (my call): `thicknesses`, `vs_s`, `vs_p`, `rhos` and `vs_s_std` read badly beside every other model. No file holds those names: the CSVs name their own columns.
-- **Kept:** its sampling, smoothing, sections and CSV.
+- **Kept:** its sampling, smoothing, sections and CSV. A half-space without thickness is reached at its top when smoothed.
 - **Replaces:**
   - `UnderLayer`.
   - The GPDC text: read into a VelocityModel, and written back as GPDC where a file holds it (silex's cards), by one annotated field type.
-  - synthlines' `columns.column`, and its `Layers`: a line file's `layers` is a VelocityModel tagged by its kind, its YAML unchanged.
+  - synthlines' `Layers`: a line file's `layers` is a VelocityModel tagged by its kind, its YAML unchanged. synthlines keeps `column()`, which already builds a VelocityModel, checked as a column a person writes must be (two layers at least, Vp above Vs·√2), and its water table.
   - The bare lists.
-- **`VelocityModel.from_vs(thickness, vs, vp_vs, position)`:** the conversion of a Vs-only model. Vp is Vs at the ratio, density by Gardner from Vp, in float32 as the forward computes them today.
+- **`VelocityModel.from_vs(thickness, vs, vp_vs, position)`:** the conversion of a Vs-only model: Vp is Vs at the ratio, density by Gardner from Vp (the inversion's models are built so).
 
 ### The soil column: PetroModel
 
-- **Fields:**
-  - `soils`, from the surface down, each sigpipe's `Soil`: a SoilType or its own SoilProperties, its N, and its share of contacts that do not slip (0.3 by default);
-  - `thickness`, one per soil;
+- **Fields,** side by side as VelocityModel's:
+  - each layer's `thickness`, `soil` (a SoilType or its own SoilProperties), `n` (its grains' coordination number) and `frac` (its share of contacts that do not slip; 0.3 each when not given), from the surface down;
   - `water_table_depth`: 0 allowed, a saturated ground (my call: synthlines' drawings allow it, and the rock physics computes it);
   - `under`: its under layers, a VelocityModel. None means its deepest sample is the half-space, as today;
-  - `position`.
-- **Materials:** `Soil`, and `Elastic` (vs, vp, rho), each tagged by its kind. They are a drawn region's material in synthlines.
-- **`RockPhysics`:** the rock physics' settings as one model: dz, the pressure model, grains, fluids and g, with today's defaults.
-- **`rock_physics(model, settings)`:** the profile, as today. One function: `soil_rock_physics` merges into it.
-- **`elastic(model, settings) -> VelocityModel`:** the conversion. The profile every dz, over the under layers, exactly as the forward builds it today.
+  - `position`: unknown when not given.
+- **`RockPhysics`:** the rock physics' constants as one model: the grains' and fluids' moduli and densities, the pressure model and g, by the names and with the values of silex's cards (`GrainProperties` and `FluidProperties` merge into it).
+- **`rock_physics(model, settings, *, dz=0.01)`:** the profile, as today, its fields named for what they hold (depth, saturation, frame_shear, vs...), not silex's abbreviations (my call). One function: `soil_rock_physics` merges into it.
+- **`elastic(model, settings, *, dz=0.01) -> VelocityModel`:** the conversion: the profile every dz over the under layers, exactly as the forward builds it today.
 - **Its file keeps its form:** the soils, thicknesses, N and water table. The under layers are its Silex model's, on its card. The writer refuses a model its form cannot hold: a soil of its own properties, or another share.
 
 ### One forward
 
-- **`dispersion(model, fs, mode=0, *, wave="rayleigh", velocity="phase", method="count") -> DispersionCurve`:** one mode, NaN where it does not exist. Love waves come from sigpipe-core, group velocities from `group_velocities`.
-- **`dispersion_modes(model, fs, *, wave, method) -> DispersionCurves | None`:** every mode the model has (the images' overlays).
-- **`model_modes(model, fs, modes, *, wave, threads) -> ndarray`:** modes 0 to `modes` − 1 in one array, NaN at or above the half-space's Vs (synthlines' modal generator).
+- **`dispersion(model, fs, mode=0, *, method="count") -> DispersionCurve`:** one Rayleigh mode's phase velocities, NaN where it does not exist.
+- **`model_modes(model, fs, modes, *, threads=1) -> ndarray`:** modes 0 to `modes` − 1 in one array, NaN at or above the half-space's Vs (synthlines' modal generator).
+- **`group_velocities(c, fs)`**, as today.
+- No all-modes function, Love waves nor group curves: no caller asks for them (the two all-modes functions are only tested).
 - **Where:** `sigpipe.algorithms.forward`, with the rock physics beside it in `sigpipe.algorithms.rock_physics` (my call: neither is an inversion's, and synthlines and silex use both).
 - **The `Forward` transformer** takes VelocityModels. Its fs, mode, wave and method are its fields.
 - **Gone:**
-  - `fwd_seismic_phase`, `fwd_model_phase`, `fwd_seismic_all_modes`;
+  - `fwd_seismic_phase`, `fwd_model_phase`, `fwd_seismic_all_modes`, `by_period` made the forward's own;
   - `fwd_petro_phase`, `fwd_petro_all_modes`;
   - `fwd_function`, which nothing calls;
   - `FORWARD_METHODS`, `vp_rho_from_vs`, `parse_under_layers` and `UnderLayer`.
@@ -127,17 +139,18 @@ The user chose (2): "no remake".
 
 - **Seismic:** its models are VelocityModels, as today.
 - **Silex:**
-  - `SilexCard` is the whole `silex_params.json`. Its generation config, the prior of the training columns, is a sigpipe model: its under layers a VelocityModel, its rock physics a RockPhysics. Older cards' flat names are still read.
+  - `SilexCard` is the whole `silex_params.json`, and its folder's name. Its generation config, the prior of the training columns, is sigpipe's `GenerationConfig` (silex's fields): its under layers a VelocityModel written as GPDC text, its rock physics a RockPhysics. santiludo's four keys of older cards are dropped, as silex drops them.
   - `predict` gives a PetroModel on the card's under layers.
   - The vocabulary is one model, `Vocab`, read by sigpipe and written by silex.
-  - A Silex window's modelled curve keeps today's settings, numbers unchanged. It is computed at a 1 cm step while the training curves used 10 cm; that is for the user to decide, not changed here.
+  - A Silex window's modelled curve keeps today's settings, numbers unchanged: sigpipe's default rock physics at a 1 cm step, while the training curves used the card's constants at 10 cm. That is for the user to decide, not changed here.
+- **The inverted models' curves** (their files, figures and measures) are computed today from their Vs rounded to float32, not from their own Vp and density: an accident of an array's type. It is kept through plan 3, whose files must stay identical, then removed by its last task alone, a change of about 1e-7 checked as such (my call).
 
 ### Every repo on sigpipe's objects
 
 **The rule.** Every class of a repo is either a concept sigpipe does not have, built on sigpipe's `Model`, or it is replaced by sigpipe's. sigpipe gains the concepts two repos share. The plan lists each class with its fate. Known now:
 
 - **synthlines:**
-  - `Layers`, `Elastic`, `Soil` and `columns` (above);
+  - `Layers`, `Elastic` and `Soil` (above);
   - its soils' rock physics through sigpipe's PetroModel;
   - its app's `Gather`, a record, becomes sigpipe's `Stream`.
 - **silex:**
