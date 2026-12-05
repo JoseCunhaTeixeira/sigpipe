@@ -40,14 +40,14 @@ class Cache(Model):
     max_bytes: int
 
     def take(self, key: str, into: Path) -> bool:
-        """The files kept under `key` copied into folder `into`; False, nothing copied, when
-        none are kept."""
+        """The files kept under `key` copied into folder `into`, with their times (a report
+        stays as new as its unit); False, nothing copied, when none are kept."""
         entry = self._entry(key)
         copied: list[Path] = []
         try:
             for path in entry.iterdir():
                 copied.append(into / path.name)
-                shutil.copyfile(path, copied[-1])
+                shutil.copy2(path, copied[-1])
             os.utime(entry)  # used now: the last to go
         except FileNotFoundError:  # never kept, or removed meanwhile by another trim
             for path in copied:
@@ -56,15 +56,15 @@ class Cache(Model):
         return True
 
     def keep(self, key: str, folder: Path, names: Iterable[str]) -> None:
-        """Files `names` of `folder` kept under `key`; kept already (by another process), left
-        as they are."""
+        """Files `names` of `folder` kept under `key`, with their times; kept already (by
+        another process), left as they are."""
         entry = self._entry(key)
         if entry.exists():
             return
         partial = entry.parent / f".{key}.{secrets.token_hex(4)}"
         partial.mkdir(parents=True)
         for name in names:
-            shutil.copyfile(folder / name, partial / name)
+            shutil.copy2(folder / name, partial / name)
         try:
             partial.rename(entry)
         except OSError:

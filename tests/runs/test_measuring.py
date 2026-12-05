@@ -8,12 +8,25 @@ import numpy as np
 from synthetic import N_RECEIVERS, SPACING
 
 from sigpipe.algorithms.presets import make_preset, resolve_preset, stage_kwargs
-from sigpipe.algorithms.quality.measures import SignalLimits, line_reach, measure_signal
+from sigpipe.algorithms.quality.image import ImageLimits, ImageReport, measure_image
+from sigpipe.algorithms.quality.measures import (
+    SignalLimits,
+    SignalReport,
+    line_reach,
+    measure_signal,
+    selection_measures,
+)
 from sigpipe.algorithms.quality.signal import trace_snrs
+from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.profile import load_profile
+from sigpipe.dataio.run import find_run, load_image
+from sigpipe.dataio.run.finding import IMAGE_FILE
+from sigpipe.dataio.run.reports import load_report
+from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream.loading import load_stream
+from sigpipe.runs import run_processing
 from sigpipe.runs.measuring import before_muting, record_reports
 from sigpipe.runs.processing import preprocess_records
 from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
@@ -117,3 +130,49 @@ def test_the_lines_reach_is_where_its_traces_snr_falls_under_its_limit() -> None
     assert line_reach([near], LIMITS, 15.0) is None  # never under
     assert line_reach([], LIMITS, 15.0) is None
     assert line_reach([near], LIMITS, 0.0) is None  # a line of one receiver
+
+
+def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
+    manifest = run_processing("shots", "active", WINDOWS, workspace)
+    run_folder = find_run(manifest.run_id, workspace)
+    records = record_reports(run_folder, manifest.records)
+
+    assert manifest.windows
+    for outcome in manifest.windows:
+        folder = run_folder / outcome.folder
+        window = MASWWindow.model_validate_json((folder / "window.json").read_text("utf-8"))
+        # The band every record of the window keeps usable, as their reports say.
+        bands = [records[path.name].band for path in window.selected_files]
+        known = [band for band in bands if band is not None]
+        low, high = max(one[0] for one in known), min(one[1] for one in known)
+        expected = measure_image(load_image(folder), ImageLimits(), (low, high))
+        report = load_report(folder / IMAGE_FILE, ImageReport)
+        assert report is not None and report.model_dump_json() == expected.model_dump_json()
+
+
+def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Folders) -> None:
+    manifest = run_processing("noise", "passive", WINDOWS, workspace)
+    run_folder = find_run(manifest.run_id, workspace)
+    dispersion = stage_kwargs(manifest.preset, "dispersion")
+
+    assert manifest.windows
+    for outcome in manifest.windows:
+        folder = run_folder / outcome.folder
+        # Its stacked correlations measured from their virtual source, its fk selection with them.
+        path = folder / PREPROCESSED
+        expected = measure_signal(
+            load_stream([path])[0],
+            LIMITS,
+            source="virtual",
+            spectra=True,
+            image_band=(dispersion["fmin"], dispersion["fmax"]),
+        )
+        selection = load_selection(folder)
+        assert selection is not None
+        measures = (*expected.measures, *selection_measures(selection, LIMITS))
+        report = load_report(path, SignalReport)
+        assert report is not None
+        assert [one.model_dump_json() for one in report.measures] == [
+            one.model_dump_json() for one in measures
+        ]
+        assert load_report(folder / IMAGE_FILE, ImageReport) is not None

@@ -107,3 +107,21 @@ def test_a_trim_skips_what_another_process_removes_meanwhile(
     monkeypatch.undo()
 
     assert not (cache.folder / "bb" / "bb2").exists()
+
+
+def test_a_kept_entry_keeps_its_files_times(tmp_path: Path) -> None:
+    # A unit and its report keep their order in time through the cache: the report read as new
+    # as its unit when the window is taken from it.
+    cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
+    made, into = tmp_path / "made", tmp_path / "into"
+    made.mkdir()
+    into.mkdir()
+    names = ("DispersionImage_0000.hdf5", "DispersionImage_Report_0000.json")
+    for second, name in enumerate(names, start=1):
+        (made / name).write_text(name, encoding="utf-8")
+        os.utime(made / name, ns=(second * 1_000_000_000, second * 1_000_000_000))
+
+    cache.keep("key", made, names)
+    assert cache.take("key", into)
+
+    assert [(into / name).stat().st_mtime_ns for name in names] == [1_000_000_000, 2_000_000_000]

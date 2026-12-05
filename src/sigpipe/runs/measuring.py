@@ -1,6 +1,7 @@
-"""A line's records measured as they are made (preprocess_records ends with it): each preprocessed
-record's report beside it (SignalReport: its measures, its usable band, each trace's SNR before its
-muting, the line's reach) and its spectra, its usable band drawn; read back by record."""
+"""A line's units measured as they are made, each one's report beside it: its records as
+preprocess_records ends (SignalReport: their measures, usable band, each trace's SNR before its
+muting, the line's reach; and their spectra), its windows as each is imaged (the image's
+ImageReport; a passive or passive-active window's stacked correlations' SignalReport)."""
 
 import logging
 from collections.abc import Sequence
@@ -8,18 +9,24 @@ from pathlib import Path
 
 import numpy as np
 
-from sigpipe.algorithms.presets import Preset, stage_kwargs
+from sigpipe.algorithms.presets import PassiveActivePreset, Preset, stage_kwargs
+from sigpipe.algorithms.quality.image import ImageLimits, measure_image
 from sigpipe.algorithms.quality.measures import (
     SignalLimits,
     SignalReport,
     line_reach,
     measure_signal,
+    selection_measures,
 )
 from sigpipe.algorithms.quality.signal import trace_snrs
-from sigpipe.base.profile import Profile, ProfileKind, Record
+from sigpipe.base.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.base.stream import Stream
+from sigpipe.base.window import MASWWindow
+from sigpipe.dataio.run import load_image
+from sigpipe.dataio.run.finding import IMAGE_FILE
 from sigpipe.dataio.run.models import RecordOutcome
 from sigpipe.dataio.run.reports import load_report, save_report
+from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
 from sigpipe.dataio.stream.loading import load_stream
 from sigpipe.transformers.composites import (
@@ -28,6 +35,7 @@ from sigpipe.transformers.composites import (
     shot_time_s,
     trigger_shift_s,
     unmuted_record,
+    window_correlations,
 )
 
 logger = logging.getLogger(__name__)
@@ -96,6 +104,75 @@ def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[s
         and (report := load_report(run_folder / outcome.folder / PREPROCESSED, SignalReport))
         is not None
     }
+
+
+def measure_window(
+    preset: Preset, profile: Profile, window: MASWWindow, records_folder: Path, folder: Path
+) -> None:
+    """Window `window`, imaged into `folder` from the records of `records_folder`, measured
+    beside its units: its image, with the band every record of it keeps usable (records_band);
+    a passive or passive-active window's stacked correlations from their virtual source, its fk
+    selection's measures with them, a muted line's noise on its correlations made again from
+    its records before their muting (not measured without them)."""
+    save_report(
+        folder / IMAGE_FILE,
+        measure_image(load_image(folder), ImageLimits(), records_band(window, records_folder)),
+    )
+    stacked = folder / PREPROCESSED
+    if preset.mode == ProcessingMode.ACTIVE or not stacked.exists():
+        return
+    limits = SignalLimits()
+    before = _correlations_before_muting(preset, profile, window)
+    report = measure_signal(
+        load_stream([stacked])[0],
+        limits,
+        source="virtual",
+        spectra=True,
+        records_muted=muting_on(preset),
+        before_muting=None if before is None else (before, 0.0),
+        image_band=image_band(preset),
+    )
+    selection = load_selection(folder)
+    chosen = selection_measures(selection, limits) if selection is not None else ()
+    save_report(stacked, report.model_copy(update={"measures": (*report.measures, *chosen)}))
+
+
+def records_band(window: MASWWindow, records_folder: Path) -> tuple[float, float] | None:
+    """The band every record of `window` keeps usable, as their reports say: the highest low
+    edge, the lowest high edge; None when none says one, or they keep none in common."""
+    bands = [
+        band
+        for path in window.selected_files
+        if (report := load_report(records_folder / path.stem / PREPROCESSED, SignalReport))
+        is not None
+        and (band := report.band) is not None
+    ]
+    if not bands:
+        return None
+    low, high = max(band[0] for band in bands), min(band[1] for band in bands)
+    return (low, high) if low < high else None
+
+
+def _correlations_before_muting(
+    preset: Preset, profile: Profile, window: MASWWindow
+) -> Stream | None:
+    """A muted passive-active window's stacked correlations made again from its records before
+    their muting, as its pipeline made them; None on another line, or without them all."""
+    if preset.mode != ProcessingMode.PASSIVE_ACTIVE or not muting_on(preset):
+        return None
+    by_name = {record.path.name: record for record in profile.records}
+    streams: dict[str, Stream] = {}
+    for path in window.selected_files:
+        found = before_muting(preset, by_name[path.name], profile) if path.name in by_name else None
+        if found is None:
+            return None
+        streams[path.name] = found[0]
+    passive_active: PassiveActivePreset = preset
+    try:
+        return window_correlations(passive_active, window, streams)
+    except Exception:  # a measure must not lose the window
+        logger.exception("Could not correlate the records of %s before their muting", window.xmid)
+        return None
 
 
 def before_muting(preset: Preset, record: Record, profile: Profile) -> tuple[Stream, float] | None:

@@ -24,10 +24,11 @@ from sigpipe.base.window import Exclusions, MASWParameters, MASWWindow
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.profile import load_profile, summarize
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
+from sigpipe.dataio.run.finding import WINDOW_FILE
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
 from sigpipe.dataio.run.writing import write_atomic
 from sigpipe.runs.caching import CACHE, image_key
-from sigpipe.runs.measuring import measure_records
+from sigpipe.runs.measuring import measure_records, measure_window
 from sigpipe.runs.stopping import STAGING, Stopped, check, commit, finished, staging, undo
 from sigpipe.transformers.composites import RecordPreprocessing, record_folder, window_imaging
 from sigpipe.workers import one_thread_each
@@ -87,7 +88,14 @@ def run_processing(
         raise Stopped() from None
     try:
         outcomes = process_windows(
-            resolved, windows, records, run_folder, workspace.workers, on_progress, stop=stop
+            resolved,
+            loaded,
+            windows,
+            records,
+            run_folder,
+            workspace.workers,
+            on_progress,
+            stop=stop,
         )
     except Stopped as stopped:
         done: tuple[WindowOutcome, ...] = stopped.kept if isinstance(stopped.kept, tuple) else ()
@@ -244,6 +252,7 @@ def preprocess_records(
 
 def process_windows(
     preset: ActivePreset | PassivePreset,
+    profile: Profile,
     windows: list[MASWWindow],
     records: tuple[RecordOutcome, ...],
     run_folder: Path,
@@ -253,9 +262,10 @@ def process_windows(
     exclusions: Exclusions | None = None,
     stop: threading.Event | None = None,
 ) -> tuple[WindowOutcome, ...]:
-    """One image pipeline per window, into `run_folder`, on the preprocessed records of
-    `records_folder` (those of `run_folder` by default: trial windows read a run's records),
-    without the records and traces of `exclusions`.
+    """One image pipeline per window of `profile`, into `run_folder`, on the preprocessed
+    records of `records_folder` (those of `run_folder` by default: trial windows read a run's
+    records), without the records and traces of `exclusions`; each window measured as it is
+    imaged (measure_window: its reports beside its units).
 
     A window that uses a record that failed fails at once, with the record's error. An image
     the cache holds (caching.CACHE, when its caller set one) is taken from it, and each image
@@ -294,7 +304,7 @@ def process_windows(
                     )
                 )
                 continue
-            write_atomic(folder / "window.json", window.model_dump_json(indent=2))
+            write_atomic(folder / WINDOW_FILE, window.model_dump_json(indent=2))
             if missing := [path.name for path in window.selected_files if path.name in failed]:
                 error = f"record {missing[0]} failed preprocessing: {failed[missing[0]]}"
                 (folder / "error.log").write_text(error + "\n", encoding="utf-8")
@@ -324,7 +334,7 @@ def process_windows(
                 )
                 continue
             future = executor.submit(
-                _process_window, preset, window, records_folder, staging(folder)
+                _process_window, preset, profile, window, records_folder, staging(folder)
             )
             futures[future] = (window.xmid, folder, created, key)
 
@@ -398,11 +408,17 @@ def _preprocess_record(
 
 
 def _process_window(
-    preset: ActivePreset | PassivePreset, window: MASWWindow, records_folder: Path, folder: Path
+    preset: ActivePreset | PassivePreset,
+    profile: Profile,
+    window: MASWWindow,
+    records_folder: Path,
+    folder: Path,
 ) -> float:
-    """Runs in a worker: the window's image pipeline, returning its duration in seconds."""
+    """Runs in a worker: the window's image pipeline and its measures, returning their
+    duration in seconds."""
     start = time.perf_counter()
     window_imaging(preset, window, records_folder, folder).transform()
+    measure_window(preset, profile, window, records_folder, folder)
     return time.perf_counter() - start
 
 

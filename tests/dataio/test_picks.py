@@ -8,10 +8,12 @@ import pytest
 from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
+from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve, pick_of
 from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.window import MASWWindow
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
     FIGURE_FILE,
@@ -19,6 +21,7 @@ from sigpipe.dataio.dispersion.picks import (
     remove_pick,
     save_pick,
 )
+from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.transformers import Pick
 
 ACQUISITION = LinearAcquisition(
@@ -144,3 +147,29 @@ def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
         (curve,) = [one for one in picked.dispersion_curves if one.mode.number == 0]
         expected = np.interp(curve.fs, FS, TRUE_VS)
         np.testing.assert_allclose(curve.vs, expected, rtol=0.1, err_msg=method)
+
+
+def test_a_windows_m0_is_measured_as_it_is_saved(image: DispersionImage, tmp_path: Path) -> None:
+    # A window folder of a run: its window, its nearest shot 2 m from its receivers.
+    window = MASWWindow(
+        xmid=13.5,
+        selected_files=[Path("1.mseed")],
+        receiver_indices=list(range(24)),
+        acquisitions=[ACQUISITION],
+    )
+    (tmp_path / "window.json").write_text(window.model_dump_json(), encoding="utf-8")
+
+    save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
+    assert load_report(tmp_path / CURVES_FILE, CurveReport) is None  # no M0, no report
+    save_pick(tmp_path, image, _curve(Mode(wave="M", number=0)))
+
+    # M0 as it was saved, measured on its image against the window's nearest shot.
+    saved = load_curves(tmp_path)
+    assert saved is not None
+    m0 = next(curve for curve in saved if curve.mode.number == 0)
+    expected = measure_curve(image, pick_of(m0, image), CurveLimits(), 2.0)
+    report = load_report(tmp_path / CURVES_FILE, CurveReport)
+    assert report is not None and report.model_dump_json() == expected.model_dump_json()
+    # M0 removed, its report with it.
+    remove_pick(tmp_path, image, Mode(wave="M", number=0))
+    assert not report_path(tmp_path / CURVES_FILE).exists()

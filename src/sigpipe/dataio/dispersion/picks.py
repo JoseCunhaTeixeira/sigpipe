@@ -12,6 +12,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
+from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
 from sigpipe.base.dispersion_curve import (
     DispersionCurve,
     DispersionCurvesImage,
@@ -19,10 +20,15 @@ from sigpipe.base.dispersion_curve import (
     pseudo_section,
 )
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.base.profile import ProfileKind
+from sigpipe.base.window import MASWWindow, nearest_offset
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves
 from sigpipe.dataio.plot_config import save_figure
+from sigpipe.dataio.run.finding import WINDOW_FILE
+from sigpipe.dataio.run.models import RunManifest
+from sigpipe.dataio.run.reports import report_path, save_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 
 CURVES_FILE = "DispersionCurves_0000.csv"
@@ -43,13 +49,20 @@ def load_curves(folder: Path) -> DispersionCurvesImage | None:
 
 
 def save_curves(folder: Path, image: DispersionImage, curves: DispersionCurvesImage | None) -> None:
-    """`curves` saved as the picks of window folder `folder` (None: the file removed), and the
-    window's figure of `image` redrawn with them."""
+    """`curves` saved as the picks of window folder `folder` (None: the file removed), their M0
+    measured beside them on `image` (its report; none without an M0), and the window's figure
+    of `image` redrawn with them."""
     path = folder / CURVES_FILE
     if curves:
         save_dispersion_curves(curves, path=path)
     else:
         path.unlink(missing_ok=True)
+    m0 = next((curve for curve in curves or () if curve.mode.number == 0), None)
+    if m0 is not None:
+        report = measure_curve(image, pick_of(m0, image), CurveLimits(), near_field(folder))
+        save_report(path, report)
+    else:
+        report_path(path).unlink(missing_ok=True)
     figure = plot_dispersion_image(
         image,
         picked_curves=curves,
@@ -62,6 +75,21 @@ def save_curves(folder: Path, image: DispersionImage, curves: DispersionCurvesIm
     )
     save_figure(figure, folder / FIGURE_FILE)
     plt.close(figure)
+
+
+def near_field(folder: Path) -> float | None:
+    """How far window folder `folder`'s nearest shot is from its receivers (nearest_offset),
+    what its curve's longest wavelengths are read against; None without its window's file, or
+    on a passive line (as its run's record says), whose records hold no shot."""
+    window = folder / WINDOW_FILE
+    if not window.exists():
+        return None
+    run = folder.parent / "run.json"
+    if run.exists():
+        manifest = RunManifest.model_validate_json(run.read_text(encoding="utf-8"))
+        if manifest.profile.kind == ProfileKind.PASSIVE:
+            return None
+    return nearest_offset(MASWWindow.model_validate_json(window.read_text(encoding="utf-8")))
 
 
 def save_pick(folder: Path, image: DispersionImage, curve: DispersionCurve) -> bool:
