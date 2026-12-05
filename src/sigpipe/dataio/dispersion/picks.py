@@ -49,20 +49,15 @@ def load_curves(folder: Path) -> DispersionCurvesImage | None:
 
 
 def save_curves(folder: Path, image: DispersionImage, curves: DispersionCurvesImage | None) -> None:
-    """`curves` saved as the picks of window folder `folder` (None: the file removed), their M0
-    measured beside them on `image` (its report; none without an M0), and the window's figure
-    of `image` redrawn with them."""
+    """`curves` saved as the picks of window folder `folder` (None: the file removed), their
+    report beside them (save_curve_report), and the window's figure of `image` redrawn with
+    them."""
     path = folder / CURVES_FILE
     if curves:
         save_dispersion_curves(curves, path=path)
     else:
         path.unlink(missing_ok=True)
-    m0 = next((curve for curve in curves or () if curve.mode.number == 0), None)
-    if m0 is not None:
-        report = measure_curve(image, pick_of(m0, image), CurveLimits(), near_field(folder))
-        save_report(path, report)
-    else:
-        report_path(path).unlink(missing_ok=True)
+    save_curve_report(folder, image, curves)
     figure = plot_dispersion_image(
         image,
         picked_curves=curves,
@@ -75,6 +70,20 @@ def save_curves(folder: Path, image: DispersionImage, curves: DispersionCurvesIm
     )
     save_figure(figure, folder / FIGURE_FILE)
     plt.close(figure)
+
+
+def save_curve_report(
+    folder: Path, image: DispersionImage, curves: DispersionCurvesImage | None
+) -> None:
+    """The M0 of `curves`, window folder `folder`'s picks, measured on its image `image`, its
+    longest wavelengths against its window's near field: its report beside them; none without
+    an M0."""
+    path = folder / CURVES_FILE
+    m0 = next((curve for curve in curves or () if curve.mode.number == 0), None)
+    if m0 is None:
+        report_path(path).unlink(missing_ok=True)
+        return
+    save_report(path, measure_curve(image, pick_of(m0, image), CurveLimits(), near_field(folder)))
 
 
 def near_field(folder: Path) -> float | None:

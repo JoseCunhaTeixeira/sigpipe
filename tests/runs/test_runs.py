@@ -26,34 +26,38 @@ from sigpipe.algorithms.presets import (
     resolve_preset,
     stage_kwargs,
 )
+from sigpipe.algorithms.quality.model import ModelLimits, ModelReport, measure_model, model_depth
 from sigpipe.base.profile import ProfileKind
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import PICKS_FIGURE_STEM, save_pick, save_picks_figures
+from sigpipe.dataio.inversion.files import (
+    PARAMETERS_FILE,
+    SAMPLES_FILE,
+    WindowParameters,
+    load_parameters,
+    load_spread,
+    load_vs_spread,
+)
 from sigpipe.dataio.inversion.line import (
     COMPARISON_FIGURE,
     SECTION_FIGURE,
     save_comparison,
     save_section,
 )
-from sigpipe.dataio.inversion.measuring import MEASURES_FILE, measure_inversion
+from sigpipe.dataio.inversion.measuring import measure_inversion
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.inversion.window import (
     IMAGE_FIGURE,
     MARGINALS_FIGURE,
-    PARAMETERS_FILE,
-    SAMPLES_FILE,
     WINDOW_FIGURE,
-    WindowParameters,
     draw_figures,
     finish_window,
     invert_window,
-    load_parameters,
-    load_spread,
-    load_vs_spread,
     window_sampling,
 )
 from sigpipe.dataio.profile import ProfileError, list_profiles, load_profile
 from sigpipe.dataio.run import RunError, RunManifest, find_run, load_image, load_manifest
+from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
@@ -521,9 +525,12 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert vs is not None and vs.depths[0] == pytest.approx(0.025)
         assert vs.depths[-1] < ran.parameters.bottom
         assert (vs.low <= vs.middle).all() and (vs.middle <= vs.high).all()
-        # The chains' agreement measured on Vs at the depths the curve resolves.
-        measures = measure_inversion(folder / unit, parameters)
-        (folder / unit / MEASURES_FILE).write_text(measures.model_dump_json(), encoding="utf-8")
+        # Its report beside its samples: the inversion measured as it ran, at sigpipe's limits;
+        # the chains' agreement on Vs at the depths the curve resolves.
+        report = load_report(folder / unit / SAMPLES_FILE, ModelReport)
+        assert report is not None
+        assert report.model_dump_json() == _model_report(folder / unit).model_dump_json()
+        measures = report.inversion
         assert measures.useful_reference == USEFUL_REFERENCE
         assert measures.watched and set(measures.watched) <= set(measures.rhat)
         assert {"vs1", "vs2", "thick1", "noise"} <= set(measures.rhat)
@@ -537,8 +544,10 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     # How its chains moved, saved with it: each move's step and acceptance, the exchanges.
     assert {"vs", "noise"} <= set(window.steps) and {"birth", "death"} <= set(window.moves)
     assert window.exchanges is not None
-    measures = measure_inversion(folder / units[0], free)
-    (folder / units[0] / MEASURES_FILE).write_text(measures.model_dump_json(), encoding="utf-8")
+    report = load_report(folder / units[0] / SAMPLES_FILE, ModelReport)
+    assert report is not None
+    assert report.model_dump_json() == _model_report(folder / units[0]).model_dump_json()
+    measures = report.inversion
     assert {"layers", "top_vs", "half_space_vs", "deepest_interface"} <= {
         share.parameter for share in measures.at_bounds
     }
@@ -586,6 +595,20 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     }
     # A window inverted before the spreads were saved has none.
     assert load_spread(tmp_path) == {} and load_vs_spread(tmp_path) is None
+
+
+def _model_report(folder: Path) -> ModelReport:
+    """Window folder `folder`'s inversion measured as it ran, at sigpipe's limits."""
+    ran = load_parameters(folder / PARAMETERS_FILE).parameters
+    limits = ModelLimits()
+    measures = measure_inversion(
+        folder,
+        ran,
+        n_bands=limits.n_bands,
+        bound_edge=limits.bound_edge,
+        max_uncertainty=limits.useful_uncertainty,
+    )
+    return measure_model(measures, limits, model_depth(ran), ran.layering == "free")
 
 
 def test_a_windows_folder_is_named_by_its_xmid() -> None:

@@ -17,16 +17,18 @@ from matplotlib.figure import Figure
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
 from sigpipe.algorithms.inversion.measuring import INTERFACE_DZ, VsSpread, informed_depth
+from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
 from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityGrid, VelocityModel, VelocityModelsSection
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import CURVES_FILE
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
+from sigpipe.dataio.inversion.files import DZ, SAMPLES_FILE, load_vs_spread
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
-from sigpipe.dataio.inversion.measuring import saved_measures
-from sigpipe.dataio.inversion.window import DZ, M0, load_vs_spread
+from sigpipe.dataio.inversion.window import M0
 from sigpipe.dataio.plot_config import save_figure
+from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
 from sigpipe.dataio.velocity_model.section import save_velocity_models_sections
@@ -453,9 +455,10 @@ class VelocitySection(Model):
 
 def section_window(folder: Path, model: VelocityModel) -> SectionWindow:
     """Window folder `folder`'s column, its model `model`: what its inversion saved, nothing
-    measured (measures older than its kept models, or reading the depth informed by an older
+    measured (a report older than its kept models, or reading the depth informed by an older
     rule, not shown)."""
-    measures = saved_measures(folder)
+    report = load_report(folder / SAMPLES_FILE, ModelReport)
+    measures = report.inversion if report is not None else None
     # How deep its models were built (a layered model's own file ends half way into the
     # half-space); the model's own depth without measures.
     depth = round(

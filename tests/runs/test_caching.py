@@ -11,9 +11,9 @@ import pytest
 from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.run import find_run
+from sigpipe.dataio.run.finding import RECORDS_FOLDER
 from sigpipe.runs import run_processing
 from sigpipe.runs.caching import Cache, image_key, using
-from sigpipe.runs.processing import RECORDS_FOLDER
 
 WINDOWS = {"masw": {"length": 6, "step": 3}}
 IMAGE = "DispersionImage_0000.hdf5"

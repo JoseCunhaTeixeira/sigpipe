@@ -10,7 +10,8 @@ from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run
-from sigpipe.runs.processing import RECORDS_FOLDER, run_processing
+from sigpipe.dataio.run.finding import RECORDS_FOLDER
+from sigpipe.runs.processing import run_processing
 from sigpipe.transformers import read_config, write_config
 from sigpipe.transformers.composites import RecordPreprocessing, window_imaging
 

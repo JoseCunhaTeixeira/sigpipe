@@ -1,6 +1,8 @@
 """A window's inversion measured from its files: what sigpipe.algorithms.inversion.measuring
-measures of the models saved in its folder, and those measures saved beside them."""
+measures of the models saved in its folder, and its report beside them (those measures against
+sigpipe's limits: ModelReport)."""
 
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -26,23 +28,48 @@ from sigpipe.algorithms.inversion.measuring import (
     vs_spread,
 )
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.quality.model import ModelLimits, measure_model, model_depth
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import CURVES_FILE
-from sigpipe.dataio.inversion.window import (
+from sigpipe.dataio.inversion.files import (
+    LOG_FILE,
     PARAMETERS_FILE,
     SAMPLES_FILE,
     VP_VS_RATIO,
-    depth_of,
     load_parameters,
     load_profiles,
     load_samples,
 )
+from sigpipe.dataio.run.reports import report_path, save_report
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
 
-LOG_FILE = "SeismicInversion_Log_0000.log"
-# Where a window's measures are saved, beside its inversion.
-MEASURES_FILE = "SeismicInversion_Measures_0000.json"
+logger = logging.getLogger(__name__)
+
+
+def save_model_report(folder: Path, output_folder: Path | None = None) -> None:
+    """The inversion saved in window folder `folder` (or in `output_folder`, a staging folder,
+    beside the curves `folder` keeps) measured as it ran, at sigpipe's limits: its report beside
+    its samples. One that cannot be measured (no M0 picked to measure it against, a file
+    missing) has none, logged."""
+    out = output_folder or folder
+    limits = ModelLimits()
+    try:
+        ran = load_parameters(out / PARAMETERS_FILE).parameters
+        measures = measure_inversion(
+            folder,
+            ran,
+            n_bands=limits.n_bands,
+            bound_edge=limits.bound_edge,
+            max_uncertainty=limits.useful_uncertainty,
+            output_folder=output_folder,
+        )
+    except OSError, ValueError:
+        logger.warning("The inversion of %s was not measured", folder.name, exc_info=True)
+        report_path(out / SAMPLES_FILE).unlink(missing_ok=True)
+        return
+    report = measure_model(measures, limits, model_depth(ran), ran.layering == "free")
+    save_report(out / SAMPLES_FILE, report)
 
 
 def measure_inversion(
@@ -130,32 +157,24 @@ def measure_inversion(
     )
 
 
-def saved_measures(folder: Path) -> InversionMeasures | None:
-    """The measures saved with window folder `folder`'s inversion;
-    None without them, or when older than its kept models (an inversion from before they were
-    saved with it)."""
-    path, samples = folder / MEASURES_FILE, folder / SAMPLES_FILE
-    if not path.exists() or not samples.exists():
-        return None
-    if path.stat().st_mtime < samples.stat().st_mtime:
-        return None
-    return InversionMeasures.model_validate_json(path.read_text(encoding="utf-8"))
-
-
 def _picked_m0(folder: Path) -> DispersionCurve:
-    """The fundamental mode among window folder `folder`'s picked curves; StopIteration when
-    none is."""
-    return next(
-        curve
-        for curve in load_dispersion_curves([folder / CURVES_FILE])[0]
-        if curve.mode.number == 0
-    )
+    """The fundamental mode among window folder `folder`'s picked curves; ValueError when none
+    is."""
+    found = next((curve for curve in _picked(folder) if curve.mode.number == 0), None)
+    if found is None:
+        raise ValueError(f"No M0 picked in {folder.name}")
+    return found
 
 
 def watched_series(folder: Path, bottom: float) -> tuple[str, ...]:
     """The series of Vs at depths the chains' agreement is judged on ("vs@2.5m", ...): at
     convergence_depths of window folder `folder`'s picked M0, over models `bottom` m deep."""
     return tuple(f"vs@{depth:g}m" for depth in convergence_depths(_picked_m0(folder), bottom))
+
+
+def depth_of(name: str) -> float:
+    """The depth of a series of Vs at a depth (watched_series'): "vs@2.5m" is 2.5."""
+    return float(name.removeprefix("vs@").removesuffix("m"))
 
 
 def _picked(folder: Path) -> tuple[DispersionCurve, ...]:

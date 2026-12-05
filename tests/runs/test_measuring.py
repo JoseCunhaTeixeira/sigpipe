@@ -1,12 +1,15 @@
-"""A line's records measured as they are made: each preprocessed record's report beside it (its
-measures, its usable band, each trace's SNR before its muting, the line's reach) and its
-spectra, read back by record."""
+"""A line's units measured as they are made, each one's report beside it: its records' (their
+measures, their usable band, each trace's SNR before its muting, the line's reach) and their
+spectra, its windows' images and correlations; a run from before measured again."""
 
 from pathlib import Path
 
 import numpy as np
+import pytest
 from synthetic import N_RECEIVERS, SPACING
 
+from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.presets import make_preset, resolve_preset, stage_kwargs
 from sigpipe.algorithms.quality.image import ImageLimits, ImageReport, measure_image
 from sigpipe.algorithms.quality.measures import (
@@ -19,21 +22,34 @@ from sigpipe.algorithms.quality.measures import (
 from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
+from sigpipe.dataio.dispersion.picks import save_curves, save_pick
+from sigpipe.dataio.inversion.files import SAMPLES_FILE
+from sigpipe.dataio.inversion.measuring import save_model_report
+from sigpipe.dataio.inversion.window import invert_window
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run, load_image
 from sigpipe.dataio.run.finding import IMAGE_FILE
-from sigpipe.dataio.run.reports import load_report
+from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream.loading import load_stream
 from sigpipe.runs import run_processing
-from sigpipe.runs.measuring import before_muting, record_reports
+from sigpipe.runs.measuring import before_muting, measure_run, record_reports
 from sigpipe.runs.processing import preprocess_records
 from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
 
 WINDOWS = {"masw": {"length": 6, "step": 3}}
 MUTED = {"muting": {"method": "mute", "vmin": 150.0, "vmax": 1_500.0}}
 LIMITS = SignalLimits()
+PARAMETERS = InversionParameters.model_validate(
+    {
+        "n_layers": 2,
+        "vs_layers": [{"vs_min": 100, "vs_max": 400}] * 2,
+        "thickness_layers": [{"thickness_min": 1, "thickness_max": 5}],
+        "n_iterations": 1_000,
+        "n_chains": 2,
+    }
+)
 
 
 def test_an_active_lines_records_hold_their_reports_as_they_are_made(
@@ -176,3 +192,65 @@ def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Fo
             one.model_dump_json() for one in measures
         ]
         assert load_report(folder / IMAGE_FILE, ImageReport) is not None
+
+
+def _reports(run_folder: Path) -> dict[Path, str]:
+    """Every report run folder `run_folder` holds, as written."""
+    return {
+        path: path.read_text(encoding="utf-8")
+        for path in sorted(run_folder.rglob("*_Report_*.json"))
+    }
+
+
+def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
+    workspace: Folders,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.chdir(tmp_path)  # sigpipe's Pipeline.run writes logs/ where it runs
+    manifest = run_processing("shots", "active", WINDOWS, workspace)
+    run_folder = find_run(manifest.run_id, workspace)
+    folder = run_folder / manifest.windows[0].folder
+    image = load_image(folder)
+    (m0,) = pick_modes(image)
+    assert m0.curve is not None
+    save_pick(folder, image, m0.curve)
+    invert_window(folder, PARAMETERS)
+    made = _reports(run_folder)
+    assert {path.name for path in made} == {
+        "Stream_Report_0000.json",
+        "DispersionImage_Report_0000.json",
+        "DispersionCurves_Report_0000.json",
+        "SeismicInversion_Report_0000.json",
+    }
+    for path in made:
+        path.unlink()
+
+    measure_run(run_folder, workspace)
+
+    assert _reports(run_folder) == made
+    # A window whose M0 is gone keeps its inversion, without a report.
+    save_curves(folder, image, None)
+    save_model_report(folder)
+    assert (folder / SAMPLES_FILE).exists()
+    assert not report_path(folder / SAMPLES_FILE).exists()
+    assert "not measured" in caplog.text
+
+
+def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
+    workspace: Folders,
+) -> None:
+    manifest = run_processing("noise", "passive", WINDOWS, workspace)
+    run_folder = find_run(manifest.run_id, workspace)
+    made = _reports(run_folder)
+    assert {path.name for path in made} == {
+        "Stream_Report_0000.json",
+        "DispersionImage_Report_0000.json",
+    }
+    for path in made:
+        path.unlink()
+
+    measure_run(run_folder, workspace)
+
+    assert _reports(run_folder) == made

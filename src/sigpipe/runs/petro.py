@@ -12,6 +12,7 @@ from pathlib import Path
 
 from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel
+from sigpipe.dataio.petro_model.files import QUANTITIES
 from sigpipe.dataio.petro_model.line import (
     save_petro_comparison,
     save_petro_section,
@@ -19,7 +20,7 @@ from sigpipe.dataio.petro_model.line import (
     save_rock_physics_file,
     save_rock_physics_section,
 )
-from sigpipe.dataio.petro_model.window import QUANTITIES, invert_window_petro
+from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run.history import STAGE_FILES
 from sigpipe.runs import start_worker
 from sigpipe.runs.stopping import Stopped, commit, finished, staging, undo

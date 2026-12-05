@@ -12,11 +12,19 @@ import pytest
 if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
+from sigpipe.algorithms.quality.soil import SoilLimits, SoilReport, measure_soil
 from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.picks import save_pick
+from sigpipe.dataio.petro_model.files import (
+    MODEL_FILE,
+    QUANTITIES,
+    load_modeled_curve,
+    load_petro_model,
+    load_profile,
+)
 from sigpipe.dataio.petro_model.line import (
     COMPARISON_STEM,
     ROCK_PHYSICS_FIGURE,
@@ -32,15 +40,9 @@ from sigpipe.dataio.petro_model.line import (
     save_rock_physics_section,
     smoothed_name,
 )
-from sigpipe.dataio.petro_model.measuring import measure_petro
-from sigpipe.dataio.petro_model.window import (
-    QUANTITIES,
-    WINDOW_FIGURE,
-    invert_window_petro,
-    load_modeled_curve,
-    load_petro_model,
-    load_profile,
-)
+from sigpipe.dataio.petro_model.measuring import measure_petro, save_soil_report
+from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
+from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.runs.petro import invert_line_petro, save_line_sections
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
@@ -169,6 +171,23 @@ def test_a_windows_inversion_is_measured(run: tuple[Path, list[str]]) -> None:
     # 100 m is below the soil column: left out.
     assert [depth for depth, _ in measures.vs_at_depths] == [0.5, 1.0, 2.0]
     assert all(vs > 0 for _, vs in measures.vs_at_depths)
+
+
+def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> None:
+    run_folder, units = run
+    folder = run_folder / units[0]
+    limits = SoilLimits()
+    expected = measure_soil(measure_petro(folder, GRAND_EST, (), limits.n_bands), limits)
+
+    report = load_report(folder / MODEL_FILE, SoilReport)
+
+    # Measured as it was saved: its fit, at sigpipe's limits, and the column.
+    assert report is not None and report.model_dump_json() == expected.model_dump_json()
+    # Measured again from its files, as a run from before is: the same report.
+    report_path(folder / MODEL_FILE).unlink()
+    save_soil_report(folder, GRAND_EST)
+    again = load_report(folder / MODEL_FILE, SoilReport)
+    assert again is not None and again.model_dump_json() == report.model_dump_json()
 
 
 def test_one_window_makes_no_section(run: tuple[Path, list[str]]) -> None:

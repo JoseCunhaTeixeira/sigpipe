@@ -25,7 +25,7 @@ from sigpipe.dataio.inversion.line import (
     smoothed,
     smoothed_categories,
 )
-from sigpipe.dataio.petro_model.window import (
+from sigpipe.dataio.petro_model.files import (
     QUANTITIES,
     Quantity,
     fundamental_curve,

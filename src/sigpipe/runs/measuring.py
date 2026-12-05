@@ -1,7 +1,9 @@
 """A line's units measured as they are made, each one's report beside it: its records as
 preprocess_records ends (SignalReport: their measures, usable band, each trace's SNR before its
 muting, the line's reach; and their spectra), its windows as each is imaged (the image's
-ImageReport; a passive or passive-active window's stacked correlations' SignalReport)."""
+ImageReport; a passive or passive-active window's stacked correlations' SignalReport). Their
+picks, inversions and soil columns are measured by their writers (save_curves, finish_window,
+invert_window_petro); a run from before its reports, all of them again (measure_run)."""
 
 import logging
 from collections.abc import Sequence
@@ -22,9 +24,16 @@ from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.base.stream import Stream
 from sigpipe.base.window import MASWWindow
-from sigpipe.dataio.run import load_image
-from sigpipe.dataio.run.finding import IMAGE_FILE
-from sigpipe.dataio.run.models import RecordOutcome
+from sigpipe.base.workspace import Workspace
+from sigpipe.dataio.dispersion.picks import load_curves, save_curve_report
+from sigpipe.dataio.inversion.files import SAMPLES_FILE
+from sigpipe.dataio.inversion.measuring import save_model_report
+from sigpipe.dataio.petro_model.files import MODEL_FILE
+from sigpipe.dataio.petro_model.measuring import save_soil_report
+from sigpipe.dataio.profile import load_profile
+from sigpipe.dataio.run import load_image, window_folders
+from sigpipe.dataio.run.finding import IMAGE_FILE, RECORDS_FOLDER, WINDOW_FILE
+from sigpipe.dataio.run.models import RecordOutcome, RunManifest
 from sigpipe.dataio.run.reports import load_report, save_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
@@ -92,6 +101,31 @@ def measure_records(
             save_spectra(stream, path.parent, report.band)
         except Exception:  # a figure must not lose the report
             logger.exception("Could not draw the spectra of %s", path.parent)
+
+
+def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None = None) -> None:
+    """Every unit of run `run_folder` (its profile read from `workspace`) measured again from
+    its files, each one's report saved beside it as its writer saves it (a run from before its
+    reports): its records, its windows' images and correlations, their picks, their inversions
+    and, with `silex_model`, their soil columns of that Silex model."""
+    manifest = RunManifest.model_validate_json(
+        (run_folder / "run.json").read_text(encoding="utf-8")
+    )
+    preset = manifest.preset
+    profile = load_profile(manifest.profile.name, workspace)
+    measure_records(run_folder, preset, profile, manifest.records)
+    for unit in window_folders(run_folder):
+        folder = run_folder / unit
+        if (folder / IMAGE_FILE).exists():
+            window = MASWWindow.model_validate_json(
+                (folder / WINDOW_FILE).read_text(encoding="utf-8")
+            )
+            measure_window(preset, profile, window, run_folder / RECORDS_FOLDER, folder)
+            save_curve_report(folder, load_image(folder), load_curves(folder))
+        if (folder / SAMPLES_FILE).exists():
+            save_model_report(folder)
+        if silex_model is not None and (folder / MODEL_FILE).exists():
+            save_soil_report(folder, silex_model)
 
 
 def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[str, SignalReport]:

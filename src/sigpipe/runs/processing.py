@@ -24,7 +24,7 @@ from sigpipe.base.window import Exclusions, MASWParameters, MASWWindow
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.profile import load_profile, summarize
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
-from sigpipe.dataio.run.finding import WINDOW_FILE
+from sigpipe.dataio.run.finding import RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
 from sigpipe.dataio.run.writing import write_atomic
 from sigpipe.runs.caching import CACHE, image_key
@@ -36,7 +36,6 @@ from sigpipe.workers import one_thread_each
 # Called with (windows done, windows in the run).
 type ProgressCallback = Callable[[int, int], None]
 
-RECORDS_FOLDER = "records"  # inside the run folder: one folder per preprocessed record
 # How each mode's windows share their receivers once the exclusions are applied.
 GEOMETRIES: dict[str, Geometry] = {
     "active": "per_record",

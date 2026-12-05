@@ -13,6 +13,7 @@ from sigpipe.dataio.run.models import RunError, RunManifest
 # directory (e.g. "../x").
 _RUN_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
 _LISTED_RUNS = 5
+RECORDS_FOLDER = "records"  # inside the run folder: one folder per preprocessed record
 IMAGE_FILE = "DispersionImage_0000.hdf5"
 WINDOW_FILE = "window.json"  # the window a window folder's units were made of (MASWWindow)
 

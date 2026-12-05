@@ -9,8 +9,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from sigpipe.algorithms.inversion.measuring import MODELS, informed_depth
-from sigpipe.dataio.inversion.measuring import saved_measures
+from sigpipe.algorithms.quality.model import ModelReport
+from sigpipe.dataio.inversion.files import SAMPLES_FILE
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
+from sigpipe.dataio.run.reports import load_report
 
 LINE_SUMMARY_FIGURE = "SeismicInversion_LineSummary_0000.png"
 # The colours: the values, those past their limit, the limits, the models' bottom.
@@ -24,16 +26,17 @@ def save_line_summary(
     run_folder: Path, units: Sequence[str], max_misfit: float = 2.0, max_rhat: float = 1.1
 ) -> Path | None:
     """The figure of the line's inversions at a glance (LINE_SUMMARY_FIGURE, at run folder
-    `run_folder`'s root), from the measures saved with the windows of `units`: per window, the
+    `run_folder`'s root), from the reports saved with the windows of `units`: per window, the
     depth the data inform (its models' bottom beside it), the RMS misfit of the median of the
     ensemble (`max_misfit` dashed), the largest split R-hat of Vs at the depths watched
     (`max_rhat` dashed), and the layered median's number of layers; a value past its limit in
     red. None with fewer than two windows measured."""
     rows: list[tuple[float, float | None, float, float | None, float | None, int]] = []
     for unit in units:
-        measures = saved_measures(run_folder / unit)
-        if measures is None:
+        report = load_report(run_folder / unit / SAMPLES_FILE, ModelReport)
+        if report is None:
             continue
+        measures = report.inversion
         fit = next((one for one in measures.fits if one.model == MODELS[0]), None)
         agreement = [
             value
