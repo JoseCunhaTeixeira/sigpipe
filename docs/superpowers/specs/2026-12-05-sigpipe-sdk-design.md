@@ -1,0 +1,166 @@
+# sigpipe, the SDK: its objects, algorithms and transformers, and the repos around it
+
+Replaces `2026-12-05-everything-on-sigpipe-design.md` and its plan 3, which moved the repos' own shapes into sigpipe and kept their files' forms alive with adapters.
+
+## Why
+
+The user, 2026-12-05 (typos fixed):
+
+- "think about every object seismic processing, inversion, signal, petro uses and voila you got sigpipe, then you add the algorithms that serve to convert objects to others with physics and then transformers to write easy pipelines, that is all. pac then is the gui, synthlines the modeling tool, silex the training tool for petro inversion, paco the agent interfaced also on pac"
+- "do not try to glue the repos to sigpipe, go from sigpipe, a simple straightforward repo with very clear objects and then build repos around it using its objects"
+- "make a unified way to do everything. no text way to describe the layers for gpdc (gpdc is not even used anymore anyway)"
+- "synthlines is actually another 2 forward models (elastic -> signals) other than surf96 in core for seismic (elastic -> disp) and santiludo (soil -> elastic -> disp with surf96) for petrophysics. maybe it should go to sigpipe, and keep only the gui like pac is the gui for masw"; asked whether the training should go too: "this i think may be bad?". My answer: the forward models go (they convert objects with physics; SPECFEM2D stays an outside program sigpipe calls), the training stays in silex (an experiment with TensorFlow and GPUs, not a conversion; sigpipe holds what it uses and produces).
+
+Earlier and still binding: petro and seismic separate and symmetric, a soil column converted to an elastic one; no workflow or agent in sigpipe; one kind of data class; minimal, plain code; santiludo gone.
+
+## Goals
+
+- sigpipe is three layers and nothing else:
+  1. **objects**: every object seismic processing, signals, inversion, petrophysics and modeling use, one class per concept;
+  2. **algorithms**: the physics that turns objects into other objects;
+  3. **transformers**: one pipeline step per algorithm, chained in pipelines.
+- Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it.
+- The repos only use sigpipe:
+  - PAC, the GUI of MASW;
+  - synthlines, the GUI of modeling;
+  - silex, the training tool of the petrophysical network;
+  - PACo, the agent, also used inside PAC.
+- Every result stays the same number.
+
+## Non-goals
+
+- Training in sigpipe.
+- New physics.
+- PACo's new workflow steps and the agent's design (they come after, on this sigpipe).
+
+## Anti-goals
+
+- Any copy of a sigpipe object in a repo, any conversion between a repo's object and sigpipe's, any second form of an object (CSV beside the object's file, GPDC text, "Saved" twins, a dict of params beside typed settings).
+- An adapter that keeps an old file form loading. Old files are converted once by a script outside the SDK, and the script is deleted after.
+- A workflow, a GUI, jobs, an agent or a training loop in sigpipe.
+
+## Layout
+
+```
+sigpipe/
+  objects/        the objects, each with its file form (save, load)
+  algorithms/     the physics: functions from objects to objects
+  transformers/   the pipeline steps, Pipeline, the figures, the line runner
+```
+
+`base`, `dataio` and `runs` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the transformers. sigpipe-core (surf96, the samplers) stays the compiled part.
+
+## The objects
+
+Field names are mine unless they exist today and read well. Each plan settles its domain's fields against the code.
+
+| | object | holds | replaces |
+|---|---|---|---|
+| geometry | `Coordinate` | x, y, z | |
+| | `LinearAcquisition`, `PlanarAcquisition` | a source and the receivers, along a line or over a plane | |
+| signals | `Stream` | traces (receiver × time), time, sampling rate, acquisition, each trace's arrivals | `xt`, `ts`, `sampling_freq`, `TraceArrivals` |
+| | `Arrival` | label, time, amplitude, residual phase | |
+| | `Record`, `Profile` | a line's records (name, source, trigger, duration, rate) and receivers | `ProfileSummary` (its numbers become the profile's properties) |
+| | `Beam` | a beamforming map | |
+| | `Wavelet` (`Ricker`, `Ormsby`, `Klauder`, band, sinusoid, a file's) | a source's time function | synthlines' wavelets |
+| windows | `Windowing` | length, step, offset range | `MASWParameters` |
+| | `Window` | its middle, its receivers, the records it uses and the receivers each gives | `MASWWindow` (no file paths) |
+| | `Exclusions` | records and traces left out | |
+| dispersion | `DispersionImage` | energy by frequency and velocity, velocity type, acquisition | `fv_map`, `fs`, `vs`; its curves field |
+| | `Mode` | wave, number | |
+| | `DispersionCurve` | frequency, velocity, velocity spread, mode, velocity type, acquisition | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
+| | `DispersionCurves` | a window's modes | `DispersionCurvesImage` |
+| | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
+| seismic ground | `Elastic` | vs, vp, rho | synthlines' `Elastic` |
+| | `VelocityModel` | each layer's thickness, vs, vp, rho (and Vs spread when inverted), the top layer first, the last the half-space; position | `vs_s`, `vs_p`, `rhos`, `thicknesses`; `UnderLayer`; GPDC text; synthlines' `Layers` and columns |
+| | `VelocitySection`, `VelocityGrid` | models along a line; on a grid (also a drawn or gridded ground for modeling) | `VelocityModels(Section)` |
+| petro ground | `SoilType`, `SoilProperties`, `Soil` | a soil type or its own properties, its N, its share of contacts that do not slip | synthlines' `Soil` |
+| | `PetroModel` | each layer's thickness, soil, n and frac, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
+| | `PetroSection`, `PetroGrid` | models along a line; on a grid | `PetroModels(Section)` |
+| | `RockPhysics`, `RockPhysicsProfile` | the constants; the profile with depth, fields named for what they hold | `GrainProperties`, `FluidProperties`, `RockPhysicsResult`'s abbreviations; silex's `RockPhysicsConstants` |
+| modeling | `Modal`, `Specfem2D`, `PassiveField`, the noises | each generator's settings | synthlines' |
+| seismic inversion | `FreeLayers`, `FixedLayers` (of `LayerPrior`) | the prior: layers the data choose, or given | `VsLayer` with `ThicknessLayer`, `InversionParameters`, `SavedInversionParameters` |
+| | `Sampling` | iterations, burn-in, chains | |
+| | `InversionResult` | its models (best, median, ensemble, smoothed), the kept models, misfits, predicted curves, the chains' diagnostics | |
+| petro inversion | `GenerationConfig`, `SilexCard`, `Vocab`, `SilexModel` | how the training data were made (its under layers a `VelocityModel`, its `RockPhysics`); the card; the vocabulary; the trained network | silex's `GenerationConfig`, `RockPhysicsConstants`, vocab classes; the card's GPDC text |
+| picking | `Picking`, `LineRules` | the picker's settings; a line's | `PickingParameters`; `PickedMode` (a `DispersionCurve` and its measures) |
+| measures | `SignalReport`, `ImageReport`, `CurveReport`, `InversionMeasures`, `PetroMeasures` | numbers about an object | their limits and verdicts (pass or fail) go to PACo, the agent's |
+
+The two grounds are symmetric (a material and a column each, built alike). A soil column becomes an elastic one by the rock physics, and every forward and modeling algorithm takes elastic grounds only. A new way to describe a ground adds its conversion to an elastic one.
+
+## The algorithms
+
+- **Processing**, `Stream` → `Stream`: detrend, filter, whiten, normalize, pad, mute, shift, slice, flip, apodize, stack, correlate, select; the noises (white, bursts, traffic, bad traces).
+- **Imaging**: `Stream` → `DispersionImage` (phase shift; FTAN for group velocity); `Stream` → `Beam`.
+- **Picking**: `DispersionImage` → `DispersionCurves` (the tracker, the lasso); a line's images → its sections.
+- **Windowing**: `Profile` → `Window`s.
+- **Forward models**:
+  - `VelocityModel` → `DispersionCurve`: surf96, `dispersion` and `model_modes`;
+  - `PetroModel` → `VelocityModel`: the rock physics, `elastic`;
+  - elastic ground, acquisition and wavelet → `Stream`: modal summation;
+  - the same → `Stream`: SPECFEM2D, an outside program found on the PATH, by an environment variable or in a Docker image, needed only when called, saying how to get it when missing;
+  - passive records.
+- **Inversions**:
+  - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free;
+  - `DispersionCurve` → `PetroModel`: the Silex network, with the optional `silex` extra.
+- **Sections**: models → section → grid.
+- **Measures**: `Stream` → `SignalReport`, `DispersionImage` → `ImageReport`, `DispersionCurve` → `CurveReport`, `InversionResult` → `InversionMeasures`.
+
+## The transformers
+
+- One transformer per algorithm family. Its settings are typed: a method is a model tagged by its name, with no dict of params.
+- `Pipeline` chains them, and is written and read as YAML. A preset is a saved pipeline, so the presets' machinery goes. Values that come from the data (a band from the Nyquist) are the transformer's own, computed when it runs.
+- The figures of the objects, drawn by the `Plot` transformers.
+- The line runner: a pipeline over a profile's windows into a folder, the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed what, locks, jobs) is PAC's.
+
+## Files
+
+- `save(obj, path)` and `load(path)` save and load every object.
+  - Settings and small objects are written as their JSON; a pipeline as YAML, since people write it.
+  - Objects of large arrays (`Stream`, `DispersionImage`, grids, `InversionResult`) are written as HDF5: the arrays as datasets, the rest as the object's JSON.
+- Raw seismic files (SEG-2, SEG-Y, MiniSEED…) are read into `Stream`s.
+- No CSV, GPDC or other text form of an object.
+
+## Around sigpipe
+
+- **PAC, the GUI of MASW**:
+  - its API answers with sigpipe's objects (its `*Out` copies go);
+  - its runs are the line runner's folders, with its bookkeeping;
+  - the chat stays.
+- **synthlines, the GUI of modeling**:
+  - drawing a ground (its shapes become a `VelocityGrid` or `PetroGrid` through sigpipe) and a survey;
+  - running sigpipe's forward models and viewing the records;
+  - its line files are what it saves, and they run without the GUI.
+  - Its generators, grounds, wavelets, noises, meshes and SPECFEM2D runs move to sigpipe. The ground families of the evaluation library go to PACo (my call: only the library uses them).
+- **silex, the training tool**:
+  - the dataset from sigpipe's `GenerationConfig`, rock physics and forward;
+  - the network, its training and evaluation;
+  - the card it writes is sigpipe's `SilexCard`.
+- **PACo, the agent**:
+  - the workflow and the agent on sigpipe, used inside PAC by PAC;
+  - its evaluation library, scoring and yardstick;
+  - the measures' limits.
+  - The old workflow and agent (`qc`, `autonomous`, `evaluation`, `inversion`, `choices`, the old server; PAC's quality views) are deleted, not ported. The chat and its model settings stay.
+
+## Checks
+
+- The P2 baseline made before any change (`~/tmp/p3/before`), made again after each step:
+  - curves, images, models, sections and soil models equal by value;
+  - PAC's old P2 runs converted once and loading.
+- Every repo's suite green, pyright 0 and ruff clean after each plan.
+- Inversions, sections and lines within 5 % of their time today.
+
+## Order, a plan each, sigpipe first and its users moved in the same plan
+
+0. The old workflow and agent deleted.
+1. Objects and files, by domain: grounds; dispersion; signals and windows; inversion and Silex; measures.
+2. The forward models: surf96, rock physics, modal and SPECFEM2D moved from synthlines.
+3. Processing, picking and the inversions on the new objects.
+4. Transformers: typed methods, presets as pipelines, figures, the line runner.
+5. The repos: PAC; synthlines' GUI; silex; PACo.
+
+## Left to the builder
+
+- The fields of each object, within this design, after reading its code.
+- Where a step's results move by a float's rounding (a column now float64): the check is by value at that rounding, and the reason goes into the plan.
+- The conversion scripts' form, and when each old file kind is converted.
