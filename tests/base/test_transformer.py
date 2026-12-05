@@ -2,8 +2,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from sigpipe.base.pipeline import Pipeline
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import Pipeline, Transformer
 
 
 class Increment(Transformer[int, int]):

@@ -11,24 +11,18 @@ from sigpipe.algorithms import FlipAxis
 from sigpipe.transformers import Filter, Flip, Load, Plot, Stack
 
 
-def _problems(
-    error: pytest.ExceptionInfo[ValidationError],
-) -> list[tuple[tuple[int | str, ...], str]]:
-    return [(problem["loc"], problem["type"]) for problem in error.value.errors()]
-
-
 def test_a_method_and_its_parameters_are_checked_when_built() -> None:
     built = Filter(method="iir", params={"fmin": 5.0, "fmax": 50.0})
     assert built.params == {"fmin": 5.0, "fmax": 50.0}
-    with pytest.raises(ValidationError) as low:
+    # Each problem said as its writer reads it (base/explaining.py), under `params`.
+    with pytest.raises(ValidationError, match=r"params\n.*fmin: must be a number \(got 'low'\)"):
         Filter(method="iir", params={"fmin": "low", "fmax": 50.0})
-    assert _problems(low) == [(("params", "fmin"), "float_parsing")]
-    with pytest.raises(ValidationError) as missing:
+    with pytest.raises(ValidationError, match=r"fmin: required\. fmax: required\."):
         Filter(method="iir")
-    assert _problems(missing) == [(("params", "fmin"), "missing"), (("params", "fmax"), "missing")]
-    with pytest.raises(ValidationError) as unknown:
+    with pytest.raises(
+        ValidationError, match=r"nope: unknown parameter\. Allowed: fmin, fmax, order"
+    ):
         Filter(method="iir", params={"fmin": 5.0, "fmax": 50.0, "nope": 1})
-    assert _problems(unknown) == [(("params", "nope"), "extra_forbidden")]
     with pytest.raises(ValidationError, match=r"unknown method 'fir' \(methods: none, iir\)"):
         Filter(method="fir")
 
@@ -45,9 +39,8 @@ def test_none_passes_the_data_on() -> None:
 def test_a_transformer_on_two_kinds_of_data_takes_the_method_of_either() -> None:
     assert Stack(method="phase_weighted", params={"nu": 2.0}).method == "phase_weighted"  # streams
     assert Stack(method="entropy", params={"alpha": 0.5}).method == "entropy"  # images only
-    with pytest.raises(ValidationError) as refused:
+    with pytest.raises(ValidationError, match="nu: unknown parameter"):
         Stack(method="root", params={"nu": 2.0})
-    assert _problems(refused) == [(("params", "nu"), "extra_forbidden")]
 
 
 def test_a_transformer_is_a_model_copied_and_pickled() -> None:
@@ -63,12 +56,10 @@ def test_a_transformer_is_a_model_copied_and_pickled() -> None:
 def test_loading_checks_its_data_type_and_files() -> None:
     with pytest.raises(ValidationError, match="no reader for 'nope'"):
         Load(file_paths=[Path("a.hdf5")], data_type="nope")
-    with pytest.raises(ValidationError) as empty:
+    with pytest.raises(ValidationError, match="file_paths"):
         Load(file_paths=[], data_type="stream")
-    assert _problems(empty) == [(("file_paths",), "too_short")]
-    with pytest.raises(ValidationError) as unknown:
+    with pytest.raises(ValidationError, match="nope: unknown parameter"):
         Load(file_paths=[Path("a.hdf5")], data_type="stream", params={"nope": 1})
-    assert _problems(unknown) == [(("params", "nope"), "extra_forbidden")]
 
 
 def test_a_drawing_takes_its_settings_and_the_drawing_s_keywords() -> None:

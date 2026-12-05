@@ -3,8 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from sigpipe.base.pipeline import Pipeline
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import Pipeline, Transformer
 
 
 class Increment(Transformer[int, int]):
@@ -23,38 +22,38 @@ class Explode(Transformer[int, int]):
 
 
 def test_run_applies_steps_in_order() -> None:
-    pipeline = Pipeline([Increment(), Double()])
+    pipeline = Pipeline(steps=[Increment(), Double()])
     result = pipeline.run([1, 2, 3], show_log=False)
     assert result == [4, 6, 8]
 
 
 def test_rshift_with_transformer_appends_step() -> None:
-    pipeline = Pipeline([Increment()])
+    pipeline = Pipeline(steps=[Increment()])
     combined = pipeline >> Double()
     assert [type(s) for s in combined.steps] == [Increment, Double]
     assert [type(s) for s in pipeline.steps] == [Increment]
 
 
 def test_rshift_with_pipeline_concatenates_steps() -> None:
-    p1 = Pipeline([Increment()])
-    p2 = Pipeline([Double()])
+    p1 = Pipeline(steps=[Increment()])
+    p2 = Pipeline(steps=[Double()])
     combined = p1 >> p2
     assert [type(s) for s in combined.steps] == [Increment, Double]
 
 
 def test_repr_joins_step_names() -> None:
-    pipeline = Pipeline([Increment(), Double()])
+    pipeline = Pipeline(steps=[Increment(), Double()])
     assert repr(pipeline) == "Increment >> Double"
 
 
 def test_run_propagates_step_exceptions() -> None:
-    pipeline = Pipeline([Increment(), Explode()])
+    pipeline = Pipeline(steps=[Increment(), Explode()])
     with pytest.raises(RuntimeError, match="boom"):
         pipeline.run([1], show_log=False)
 
 
 def test_run_with_no_steps_returns_input_unchanged() -> None:
-    pipeline = Pipeline([])
+    pipeline = Pipeline(steps=[])
     assert pipeline.run("anything", show_log=False) == "anything"
 
 
@@ -62,7 +61,7 @@ def test_run_creates_log_file_when_save_log(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    pipeline = Pipeline([Increment()])
+    pipeline = Pipeline(steps=[Increment()])
     pipeline.run([1], save_log=True, show_log=True)
 
     log_dir = tmp_path / "logs"

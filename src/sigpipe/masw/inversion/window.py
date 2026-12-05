@@ -32,7 +32,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 from sigpipe.base.dispersion_curve import DispersionCurves, Mode
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.base.model import Array, Model
-from sigpipe.base.pipeline import Pipeline
+from sigpipe.base.transformer import Pipeline
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves

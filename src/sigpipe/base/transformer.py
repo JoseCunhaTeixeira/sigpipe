@@ -1,14 +1,20 @@
+"""A transformer, one step of processing, and a pipeline, transformers run one after the
+other."""
+
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from pathlib import Path
+from time import perf_counter
 from typing import Any, ClassVar
 
-from pydantic import Field, ValidationError, ValidationInfo, field_validator
+from pydantic import Field, SerializeAsAny, ValidationInfo, field_validator
 
-from sigpipe.base.methods import parameters_model
+from sigpipe.base.methods import refused_parameters
 from sigpipe.base.model import Model
-from sigpipe.base.pipeline import Pipeline
 
 
 class Transformer[InputT, OutputT](Model, ABC):
@@ -24,7 +30,7 @@ class Transformer[InputT, OutputT](Model, ABC):
         pass
 
     def __rshift__(self, other: Transformer[Any, Any] | Pipeline) -> Pipeline:
-        return Pipeline([self]) >> other
+        return Pipeline(steps=[self]) >> other
 
     @staticmethod
     def validate_sequence(data: object, *expected_types: type) -> None:
@@ -80,17 +86,14 @@ class MethodTransformer[InputT, OutputT](Transformer[InputT, OutputT]):
         method = info.data.get("method")
         if method is None:  # refused itself
             return params
-        refused: ValidationError | None = None
-        for function in (methods[method] for methods in cls.METHODS if method in methods):
-            try:
-                parameters_model(function, cls.GIVEN).model_validate(params)
-            except ValidationError as error:
-                refused = error
-            else:
-                return params
-        if refused is not None:
-            # Raised here, pydantic places its problems under `params`.
-            raise refused
+        problems: list[str] = []
+        for methods in cls.METHODS:
+            if method in methods:
+                problems = refused_parameters(methods[method], params, cls.GIVEN)
+                if not problems:
+                    return params
+        if problems:
+            raise ValueError(" ".join(problems))
         return params
 
     def function(
@@ -105,3 +108,106 @@ class MethodTransformer[InputT, OutputT](Transformer[InputT, OutputT]):
                 f"(methods: {', '.join(registry)})"
             )
         return registry[self.method]
+
+
+class Pipeline(Model):
+    """Transformers run one after the other, each on what the one before gave; composed with
+    `>>`. A model like its steps: written out, a pipeline is its config (transformers/config.py).
+    """
+
+    # pydantic checks a parametrized Transformer[Any, Any] as a class of its own, which no step is.
+    steps: list[SerializeAsAny[Transformer]]  # pyright: ignore[reportMissingTypeArgument]
+
+    def __rshift__(self, other: Transformer[Any, Any] | Pipeline) -> Pipeline:
+        added = other.steps if isinstance(other, Pipeline) else [other]
+        return Pipeline(steps=[*self.steps, *added])
+
+    def __repr__(self) -> str:
+        return " >> ".join(step.name for step in self.steps)
+
+    def run(
+        self,
+        data: Any = None,  # noqa: ANN401
+        save_log: bool = False,
+        show_log: bool = True,
+    ) -> Any:  # noqa: ANN401
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        log_path = Path("logs") / f"{timestamp}.log"
+        if save_log:
+            log_path.parent.mkdir(exist_ok=True)
+        logger = self._create_logger(log_path, save_log)
+
+        if show_log:
+            logger.info("=" * 80)
+            logger.info("Pipeline started")
+            logger.info("Pipeline: %s", self)
+
+        total_start = perf_counter()
+
+        for i, step in enumerate(self.steps):
+            if show_log:
+                logger.info(
+                    "[%d/%d] Running %s",
+                    i + 1,
+                    len(self.steps),
+                    step.name,
+                )
+
+            start = perf_counter()
+
+            try:
+                data = step.transform(data)
+
+                duration = perf_counter() - start
+
+                if show_log:
+                    logger.info(
+                        "%s completed in %.2f s",
+                        step.name,
+                        duration,
+                    )
+
+            except Exception:
+                if show_log:
+                    logger.exception(
+                        "%s failed",
+                        step.name,
+                    )
+                raise
+
+        total_duration = perf_counter() - total_start
+
+        if show_log:
+            logger.info(
+                "Pipeline completed in %.2f s",
+                total_duration,
+            )
+
+            logger.info("=" * 80)
+
+        return data
+
+    @staticmethod
+    def _create_logger(log_path: Path, save_log: bool = True) -> logging.Logger:
+
+        logger = logging.getLogger("pipeline")
+
+        logger.handlers.clear()
+
+        logger.setLevel(logging.INFO)
+
+        formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+
+        console_handler = logging.StreamHandler()
+        console_handler.setFormatter(formatter)
+
+        logger.addHandler(console_handler)
+
+        if save_log:
+            file_handler = logging.FileHandler(log_path, encoding="utf-8")
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+
+        return logger

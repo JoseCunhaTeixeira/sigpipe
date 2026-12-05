@@ -2,6 +2,7 @@ from .apodization import Apodize
 from .beamforming import Beamform
 from .composites.active_shot_correlation import ActiveShotCorrelation
 from .composites.bidirectional_correlation import BidirectionalCorrelate
+from .config import ConfigError, read_config, write_config
 from .correlation import Correlate
 from .detrending import Detrend
 from .dispersion import Dispersion
@@ -31,6 +32,7 @@ __all__ = [
     "ArrivalResidualPhase",
     "Beamform",
     "BidirectionalCorrelate",
+    "ConfigError",
     "Correlate",
     "Detrend",
     "Dispersion",
@@ -55,4 +57,6 @@ __all__ = [
     "Slice",
     "Stack",
     "Whiten",
+    "read_config",
+    "write_config",
 ]

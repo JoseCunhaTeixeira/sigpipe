@@ -6,7 +6,7 @@ from pydantic import Field, ValidationInfo, field_validator
 from sigpipe.base.beamforming import Beam
 from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.methods import parameters_model
+from sigpipe.base.methods import refused_parameters
 from sigpipe.base.petro_model import PetroModels
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
@@ -38,9 +38,10 @@ class Load(
     @classmethod
     def _fit(cls, params: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
         data_type = info.data.get("data_type")
-        if data_type is not None:
-            # Raised here, pydantic places its problems under `params`.
-            parameters_model(LOAD_HANDLERS[data_type]).model_validate(params)
+        if data_type is not None and (
+            problems := refused_parameters(LOAD_HANDLERS[data_type], params)
+        ):
+            raise ValueError(" ".join(problems))
         return params
 
     def transform(

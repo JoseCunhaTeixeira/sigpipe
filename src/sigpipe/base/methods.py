@@ -7,8 +7,9 @@ import typing
 from collections.abc import Callable
 from typing import Any
 
-from pydantic import ConfigDict, create_model
+from pydantic import ConfigDict, ValidationError, create_model
 
+from sigpipe.base.explaining import explain_errors
 from sigpipe.base.model import Model
 
 # Parameters that carry no value to describe: the data (or self), and **params.
@@ -57,3 +58,16 @@ def parameters_model(
     }
     base = _Open if takes_any_keyword(function) else Model
     return create_model(f"{function.__name__}_parameters", __base__=base, **fields)
+
+
+def refused_parameters(
+    function: Callable[..., object], params: dict[str, Any], given: frozenset[str] = frozenset()
+) -> list[str]:
+    """What is wrong with `params` as `function`'s parameters, one line per problem (none: they
+    fit). They are checked, not converted: they reach the function as given."""
+    model = parameters_model(function, given)
+    try:
+        model.model_validate(params)
+    except ValidationError as error:
+        return explain_errors(error, model)
+    return []

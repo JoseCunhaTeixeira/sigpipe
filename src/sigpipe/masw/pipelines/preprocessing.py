@@ -31,7 +31,7 @@ def build_preprocessing_pipeline(
     head = (
         load >> Shift(params={"t0": trigger_shift_s(preset, record)})
         if "trigger" in fields and muted
-        else Pipeline([load])
+        else Pipeline(steps=[load])
     )
     # A muting of the trigger alone (no bound): the shift, and nothing muted.
     bounded = any(muting.get(bound) is not None for bound in ("tmin", "tmax", "vmin", "vmax"))

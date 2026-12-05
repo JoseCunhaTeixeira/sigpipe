@@ -7,7 +7,6 @@ the preset is then fitted to a profile, which fills the
 values derived from the data (resolve_preset).
 """
 
-from .explaining import explain_parameters
 from .making import PRESETS, apply_overrides, make_preset
 from .models import (
     ActivePreset,
@@ -31,7 +30,6 @@ __all__ = [
     "PresetBase",
     "PresetError",
     "apply_overrides",
-    "explain_parameters",
     "make_preset",
     "method_defaults",
     "override_schema",

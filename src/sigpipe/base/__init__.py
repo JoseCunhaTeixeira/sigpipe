@@ -25,9 +25,8 @@ from .dispersion_curve import (
 )
 from .dispersion_image import DispersionImage
 from .model import Array, Model
-from .pipeline import Pipeline
 from .stream import Stream
-from .transformer import Transformer
+from .transformer import Pipeline, Transformer
 from .velocity_model import VelocityModel, VelocityModels, VelocityModelsSection
 
 __all__ = [
