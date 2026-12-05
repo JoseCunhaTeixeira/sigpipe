@@ -8,7 +8,7 @@ version = "0.2.0"
 description = "sigpipe's compiled core: Rayleigh- and Love-wave dispersion curves of layered models, the seismic inversion's samplers, and the phase-shift transform"
 readme = "README.md"
 # The stable ABI (tool.maturin's abi3-py310): one wheel a platform, for CPython 3.10 on, as
-# santiludo and silex need it, the coming versions included.
+# silex needs it, the coming versions included.
 requires-python = ">=3.10"
 # MIT, except src/surf96.rs: the BSD 3-Clause License of the code it derives from.
 license = "MIT AND BSD-3-Clause"

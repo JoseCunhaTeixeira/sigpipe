@@ -1,21 +1,153 @@
+"""A soil column (PetroModel) and its sections; a soil's type and properties, its grains' and
+pore fluids' (Solazzi et al., 2021: the rock physics their profile is computed by,
+sigpipe.algorithms.inversion.rayleigh.petro.rock_physics); the layers set under a column."""
+
 from collections.abc import Iterator, Sequence
 from enum import StrEnum
 from typing import Self
 
 import numpy as np
 import numpy.typing as npt
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.model import Array, Model
 
 
 class SoilType(StrEnum):
+    """A soil's type: Carsel and Parrish's (1988) classes and a clean sand, each one's
+    properties in SOILS; NONE, no soil (a cell outside a column)."""
+
     NONE = ""
     CLAY = "clay"
     SILT = "silt"
+    CLAY_LOAM = "clayloam"
     LOAM = "loam"
+    LOAMY_SAND = "loamysand"
+    CLEAN_SAND = "cleansand"
     SAND = "sand"
+    SANDY_CLAY = "sandyclay"
+    SANDY_CLAY_LOAM = "sandyclayloam"
+    SANDY_LOAM = "sandyloam"
+
+
+class SoilProperties(Model):
+    """A soil's grains and pores: its grains' shares of sand and clay (the silt the rest), its
+    porosity, van Genuchten's alpha (1/m, the inverse of its air-entry suction head) and n (how
+    spread its pores are), and its residual water content (the water its pores keep however dry,
+    a share of its volume)."""
+
+    sand: float = Field(ge=0, le=1)
+    clay: float = Field(ge=0, le=1)
+    porosity: float = Field(gt=0, lt=1)
+    vg_alpha: float = Field(gt=0)
+    vg_n: float = Field(gt=1)
+    residual_water: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _checks(self) -> Self:
+        if self.sand + self.clay > 1:
+            raise ValueError(
+                f"sand and clay are shares of the grains, together 1 at most, got {self.sand:g}"
+                f" and {self.clay:g}"
+            )
+        if self.residual_water >= self.porosity:
+            raise ValueError(
+                f"residual_water must be under the porosity, got {self.residual_water:g} and "
+                f"{self.porosity:g}"
+            )
+        return self
+
+    @property
+    def silt(self) -> float:
+        return 1 - self.sand - self.clay
+
+
+# Each type's properties (Carsel and Parrish, 1988; Solazzi et al., 2021).
+SOILS: dict[SoilType, SoilProperties] = {
+    soil: SoilProperties(sand=sand, clay=clay, porosity=porosity, vg_alpha=alpha, vg_n=n,
+                         residual_water=residual)
+    for soil, (sand, clay, porosity, alpha, n, residual) in {
+        SoilType.CLAY: (0.149, 0.552, 0.38, 0.8, 1.09, 0.068),
+        SoilType.SILT: (0.058, 0.095, 0.46, 1.6, 1.37, 0.034),
+        SoilType.CLAY_LOAM: (0.298, 0.326, 0.41, 1.9, 1.31, 0.095),
+        SoilType.LOAM: (0.4, 0.197, 0.43, 3.6, 1.56, 0.078),
+        SoilType.LOAMY_SAND: (0.809, 0.064, 0.41, 12.4, 1.28, 0.057),
+        SoilType.CLEAN_SAND: (1.0, 0.0, 0.43, 14.5, 2.68, 0.045),
+        SoilType.SAND: (0.927, 0.029, 0.43, 14.5, 2.68, 0.045),
+        SoilType.SANDY_CLAY: (0.52, 0.43, 0.38, 2.7, 1.23, 0.1),
+        SoilType.SANDY_CLAY_LOAM: (0.543, 0.274, 0.43, 1.0, 1.23, 0.089),
+        SoilType.SANDY_LOAM: (0.634, 0.111, 0.41, 7.5, 1.89, 0.065),
+    }.items()
+}  # fmt: skip
+
+
+class GrainProperties(Model):
+    """The shear and bulk moduli (GPa) and densities (kg/m³) of a soil's grains of clay, silt and
+    sand."""
+
+    mu_clay: float = 6.8
+    mu_silt: float = 45.0
+    mu_sand: float = 45.0
+    k_clay: float = 25.0
+    k_silt: float = 37.0
+    k_sand: float = 37.0
+    rho_clay: float = 2_580.0
+    rho_silt: float = 2_600.0
+    rho_sand: float = 2_600.0
+
+
+DEFAULT_GRAIN_PROPERTIES = GrainProperties()
+
+
+class FluidProperties(Model):
+    """The densities (kg/m³) and bulk moduli (Pa) of the water and the air in a soil's pores."""
+
+    rhow: float = 1_000.0
+    rhoa: float = 1.0
+    kw: float = 2.3e9
+    ka: float = 1.01e5
+
+
+DEFAULT_FLUID_PROPERTIES = FluidProperties()
+
+
+class RockPhysicsResult(Model):
+    """A soil column's rock physics, sampled every `dz` (m) from `dz` down (`zs`, m, negative
+    down; `thks`, the samples' spacings): each sample's pressure head `hs` (m, its height over
+    the water table, 0 or less under it), saturation `Sws` and effective saturation `Swes`, its
+    pore fluid's bulk modulus `kfs` (Pa) and density `rhofs`, its bulk density `rhobs` (kg/m³),
+    its frame's bulk and shear moduli `KHMs` and `muHMs` (Pa) and its P and S velocities `VPs`
+    and `VSs` (m/s); each layer's grains' shear and bulk moduli `mus` and `ks` (Pa), density
+    `rhos` and Poisson's ratio `nus`."""
+
+    zs: Array
+    dz: float
+    thks: Array
+    hs: Array
+    Sws: Array
+    Swes: Array
+    mus: Array
+    ks: Array
+    rhos: Array
+    nus: Array
+    kfs: Array
+    rhofs: Array
+    rhobs: Array
+    KHMs: Array
+    muHMs: Array
+    VPs: Array
+    VSs: Array
+
+
+class UnderLayer(Model):
+    """A layer set under a soil column (m, m/s, kg/m³), its thickness 0 for the half-space that
+    ends the ground."""
+
+    thickness: float
+    vp: float
+    vs: float
+    rho: float
 
 
 class PetroModel(Model):

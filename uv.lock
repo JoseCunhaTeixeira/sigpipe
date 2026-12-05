@@ -1631,22 +1631,6 @@ wheels = [
 ]
 
 [[package]]
-name = "santiludo"
-version = "0.2.0"
-source = { registry = "https://josecunhateixeira.github.io/santiludo/simple/" }
-dependencies = [
-    { name = "matplotlib" },
-    { name = "numpy" },
-    { name = "sigpipe-core" },
-]
-wheels = [
-    { url = "https://github.com/JoseCunhaTeixeira/santiludo/releases/download/v0.2.0/santiludo-0.2.0-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:9b1f288a9ec04d2f9624f01182f15a359698490c40a92c8fad9bcf56d6744116" },
-    { url = "https://github.com/JoseCunhaTeixeira/santiludo/releases/download/v0.2.0/santiludo-0.2.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:8cda414cd0b448b6eedfacd9cee7bd4b90ee4ca23b491a2c6da64090db99e0df" },
-    { url = "https://github.com/JoseCunhaTeixeira/santiludo/releases/download/v0.2.0/santiludo-0.2.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:625af59d626366ea7be3916380f7a45eda212d47ba39b550ae0f308de9a36f32" },
-    { url = "https://github.com/JoseCunhaTeixeira/santiludo/releases/download/v0.2.0/santiludo-0.2.0-cp314-cp314-win_amd64.whl", hash = "sha256:a782c52ec9e41e76fa2fe54e54fca312b2ad57c55305b3f8b73b2da27d9ef4c4" },
-]
-
-[[package]]
 name = "scipy"
 version = "1.18.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1725,9 +1709,6 @@ review = [
     { name = "plotly" },
     { name = "streamlit" },
 ]
-santiludo = [
-    { name = "santiludo" },
-]
 silex = [
     { name = "keras" },
     { name = "keras-nlp", version = "0.19.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
@@ -1755,7 +1736,6 @@ requires-dist = [
     { name = "plotly", marker = "extra == 'review'", specifier = ">=7.0.0" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyyaml" },
-    { name = "santiludo", marker = "extra == 'santiludo'", specifier = ">=0.2.0", index = "https://josecunhateixeira.github.io/santiludo/simple/" },
     { name = "scipy" },
     { name = "sigpipe-core", specifier = "==0.1.0", index = "https://josecunhateixeira.github.io/sigpipe/simple/" },
     { name = "streamlit", marker = "extra == 'review'", specifier = ">=1.63.0" },
@@ -1763,7 +1743,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'silex'", specifier = ">=2.13.0" },
     { name = "tqdm" },
 ]
-provides-extras = ["beamforming", "silex", "santiludo", "review"]
+provides-extras = ["beamforming", "silex", "review"]
 
 [package.metadata.requires-dev]
 dev = [

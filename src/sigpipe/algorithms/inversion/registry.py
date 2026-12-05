@@ -7,6 +7,7 @@ from sigpipe.base.inversion import InversionResult
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.base.velocity_model import VelocityModel
 
+from .rayleigh.petro.forward import fwd_petro_phase
 from .rayleigh.seismic.forward import Method, fwd_model_phase, fwd_seismic_phase
 from .rayleigh.seismic.mcmc import inversion_mcmc
 
@@ -27,16 +28,6 @@ DISPERSION_CURVE_INVERSION_METHODS: dict[str, Callable[..., InversionResult | Pe
 }
 
 
-def _fwd_petro(*args: object, **kwargs: object) -> DispersionCurve:
-    # Deferred import: `.petro.forward` requires santiludo, an optional
-    # dependency (`sigpipe[santiludo]`). Keeping it out of this module's top
-    # level means importing `sigpipe.algorithms`/`sigpipe.transformers`
-    # doesn't require santiludo unless a PetroModel is actually forward-modeled.
-    from .rayleigh.petro.forward import fwd_petro_phase
-
-    return fwd_petro_phase(*args, **kwargs)  # type: ignore[arg-type]
-
-
 def _fwd_rayleigh(
     velocity_model: VelocityModel,
     mode: int,
@@ -54,6 +45,6 @@ def _fwd_rayleigh(
 
 
 FORWARD_METHODS: dict[type, Callable[..., DispersionCurve]] = {
-    PetroModel: _fwd_petro,
+    PetroModel: fwd_petro_phase,
     VelocityModel: _fwd_rayleigh,
 }

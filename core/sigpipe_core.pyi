@@ -1,7 +1,7 @@
 """sigpipe's compiled core (Rust): Rayleigh- and Love-wave dispersion curves of layered models,
 the seismic inversion's samplers, and the phase-shift transform's sum. sigpipe's modules call it
 (data.py, forward.py, transdimensional.py, dream.py, phase_shift.py), which say what each
-computes, and santiludo for its dispersion curves."""
+computes."""
 
 from typing import Literal, TypedDict
 

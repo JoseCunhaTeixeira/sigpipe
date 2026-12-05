@@ -1,6 +1,5 @@
 """The petrophysical inversion of a line's windows and its sections, on three windows whose
-picked fundamental mode lies in the bundled Silex model's range. Needs the silex and santiludo
-extras."""
+picked fundamental mode lies in the bundled Silex model's range. Needs the silex extra."""
 
 import importlib.util
 from pathlib import Path
@@ -10,8 +9,8 @@ import numpy as np
 import pytest
 
 # Found, not imported: keras needs the backend silex.py sets before its import.
-if not all(importlib.util.find_spec(name) for name in ("santiludo", "keras", "keras_nlp")):
-    pytest.skip("needs sigpipe's silex and santiludo extras", allow_module_level=True)
+if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
+    pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
 from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.coordinate import Coordinate

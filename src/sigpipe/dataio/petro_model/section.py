@@ -11,6 +11,7 @@ from sigpipe.dataio.plot_config import (
     NO_DATA_COLOR,
     SOIL_TYPE_COLORS,
     n_value_colors,
+    soil_types_in,
 )
 
 
@@ -36,7 +37,7 @@ def plot_petro_models_section(
     # SOIL_TYPE_COLORS/soil_order at all -- it maps to NaN, which set_bad
     # below renders as plain white with no colorbar entry, rather than being
     # a labeled class of its own.
-    soil_order = list(SOIL_TYPE_COLORS.keys())
+    soil_order = soil_types_in(grid.soil_grid.ravel())
     soil_to_code = {soil: code for code, soil in enumerate(soil_order)}
 
     def _soil_code(soil: SoilType) -> float:
@@ -48,7 +49,7 @@ def plot_petro_models_section(
     # NaN from a later SoilType.NONE cell.
     soil_code_grid = np.vectorize(_soil_code, otypes=[np.float32])(grid.soil_grid)
 
-    soil_cmap = ListedColormap(list(SOIL_TYPE_COLORS.values()))
+    soil_cmap = ListedColormap([SOIL_TYPE_COLORS[soil] for soil in soil_order])
     soil_cmap.set_bad(NO_DATA_COLOR)
     soil_norm = BoundaryNorm(np.arange(-0.5, len(soil_order) + 0.5), soil_cmap.N)
 

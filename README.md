@@ -17,7 +17,7 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 - **Dispersion analysis** — phase-shift and FTAN dispersion imaging; curve picking within bounds (`maximum`), inside a hand-drawn polygon (`lasso`) or automatically, mode after mode (`tracking`).
 - **Seismic inversion** — Bayesian inversion (MCMC) of Rayleigh-wave dispersion curves into 1D Vs profiles, each model's curve computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
 - **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)).
-- **Forward modeling** — 1D velocity or soil models to Rayleigh dispersion curves (soil models through rock physics, via [`santiludo`](https://github.com/JoseCunhaTeixeira/santiludo)), with one `Forward` transformer.
+- **Forward modeling** — 1D velocity or soil models to Rayleigh dispersion curves (soil models through their rock physics: van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties), with one `Forward` transformer.
 - **I/O & plotting** — saving/loading and plotting for every data type above, plus section views across multiple acquisitions.
 - **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, the processing settings (presets), each window's preprocessing and imaging as composite transformers, runs over a line into folders, picks, the inversion of each window and the sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
 - **Configs** — a pipeline is a model: written to YAML and read back (`write_config`, `read_config`), each mistake in a file said on a line of its own.
@@ -58,12 +58,9 @@ uv sync
 Optional extras, each pulled in only where needed (importing `sigpipe.algorithms`/`sigpipe.transformers` doesn't require any of them):
 
 ```bash
-uv sync --extra santiludo    # petro forward modeling (fwd_petro_phase, Forward on a PetroModel)
 uv sync --extra silex        # petrophysical inversion (Invert(method="silex"))
 uv sync --extra beamforming  # beamforming transformer
 ```
-
-`santiludo` is a compiled Cython/C++ package installed from git (not on PyPI) — building it needs a C++ toolchain (on Windows, MSVC via Visual Studio Build Tools' "Desktop development with C++" workload).
 
 `sigpipe-core`, sigpipe's compiled core, comes as prebuilt wheels (CPython 3.14 on Linux x86_64 and aarch64, Windows x64, macOS) from its index, which `pyproject.toml` names: no Rust toolchain needed, for sigpipe as for PAC and PACo, which install it through sigpipe. Elsewhere it builds from source with Rust ([rustup.rs](https://rustup.rs)). How it is released: [core/README.md](core/README.md).
 

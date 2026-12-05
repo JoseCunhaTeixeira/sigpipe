@@ -11,8 +11,9 @@ from sigpipe.base.velocity_model import VelocityModel
 
 
 class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
-    """Each model's dispersion curve: santiludo's rock physics for a PetroModel, a fixed Vp/Vs
-    ratio for a VelocityModel, or its own Vp and density (FORWARD_METHODS, by the item's type).
+    """Each model's dispersion curve: its rock physics for a PetroModel (petro.rock_physics), a
+    fixed Vp/Vs ratio for a VelocityModel, or its own Vp and density (FORWARD_METHODS, by the
+    item's type).
 
     `params` go to the function of each item's type: mode and fs for every type, then
     under_layers/dz/kk/frac/grain_properties/fluid_properties/g for a PetroModel, Vp_Vs_ratio (None:

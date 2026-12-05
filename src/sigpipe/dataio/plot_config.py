@@ -35,9 +35,23 @@ VELOCITY_TYPE_LABELS: dict[VelocityType, str] = {
 SOIL_TYPE_COLORS: dict[SoilType, str] = {
     SoilType.CLAY: "#8B5A2B",
     SoilType.SILT: "#C2B280",
+    SoilType.CLAY_LOAM: "#A0522D",
     SoilType.LOAM: "#6B6B3A",
+    SoilType.LOAMY_SAND: "#D9B44A",
+    SoilType.CLEAN_SAND: "#FFF1C1",
     SoilType.SAND: "#F2D57E",
+    SoilType.SANDY_CLAY: "#C2763C",
+    SoilType.SANDY_CLAY_LOAM: "#8F7A3F",
+    SoilType.SANDY_LOAM: "#9E9A5A",
 }
+
+
+def soil_types_in(soils: Iterable[object]) -> list[SoilType]:
+    """The soil types among `soils` (a column's, a grid's cells: types or their names), in
+    SOIL_TYPE_COLORS' order, NONE left out: those a figure's legend lists."""
+    found = {str(soil) for soil in soils}
+    return [soil for soil in SOIL_TYPE_COLORS if soil in found]
+
 
 # Shared "no data" color for section plots (soil and N alike): cells above a
 # position's local topography, rendered via Colormap.set_bad on NaN rather

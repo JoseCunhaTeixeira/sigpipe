@@ -11,11 +11,8 @@ from typing import Literal
 import matplotlib.pyplot as plt
 import numpy as np
 
-from sigpipe.algorithms.inversion.rayleigh.petro.forward import (
-    fwd_petro_phase,
-    parse_under_layers,
-    rock_physics,
-)
+from sigpipe.algorithms.inversion.rayleigh.petro.forward import fwd_petro_phase, parse_under_layers
+from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
 from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,

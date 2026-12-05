@@ -33,7 +33,7 @@ from sigpipe.dataio.petro_model.window import (
     load_petro_model,
     load_profile,
 )
-from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, n_value_colors, save_figure
+from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, n_value_colors, save_figure, soil_types_in
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
@@ -151,7 +151,7 @@ def save_petro_section(
 def petro_figure(grid: PetroGrid) -> Figure:
     """The soils over the N values, as Visualization's petrophysical card draws them (the soils'
     own colours, N's categorical ones), the water table on both."""
-    kinds = list(SOIL_TYPE_COLORS)
+    kinds = soil_types_in(grid.soil_grid.ravel())
     soils = np.array(
         [
             [kinds.index(SoilType(str(soil))) if str(soil) else np.nan for soil in column]
@@ -160,7 +160,7 @@ def petro_figure(grid: PetroGrid) -> Figure:
         dtype=float,
     )
     soil_map, soil_norm, soil_ticks = categories(
-        [str(kind) for kind in kinds], list(SOIL_TYPE_COLORS.values())
+        [str(kind) for kind in kinds], [SOIL_TYPE_COLORS[kind] for kind in kinds]
     )
     rounded = np.round(grid.n_grid)
     found = sorted({int(n) for n in rounded[np.isfinite(rounded)]})

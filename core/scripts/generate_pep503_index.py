@@ -1,5 +1,4 @@
-"""Generate or update the static PEP 503 "simple" index of sigpipe-core on GitHub Pages, as
-santiludo's script does for its own.
+"""Generate or update the static PEP 503 "simple" index of sigpipe-core on GitHub Pages.
 
 Run from CI after a release's files are uploaded as GitHub Release assets: merges the release's
 wheels and source distribution into the index already on the gh-pages branch (if any), so that

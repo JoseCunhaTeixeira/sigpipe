@@ -13,6 +13,7 @@ from sigpipe.dataio.plot_config import (
     SINGLE_COLUMN_CM,
     SOIL_TYPE_COLORS,
     n_value_colors,
+    soil_types_in,
 )
 
 
@@ -89,9 +90,10 @@ def plot_petro_models(
     # Legends attached to each row's own rightmost axes (rather than floating
     # fig-level legends) so tight_layout accounts for them and they can't
     # overlap the plot or each other.
+    shown = soil_types_in(soil for model in petro_models.values() for soil in model.soils)
     soil_handles: list[Patch | Line2D] = [
-        Patch(facecolor=color, edgecolor="black", label=soil.value)
-        for soil, color in SOIL_TYPE_COLORS.items()
+        Patch(facecolor=SOIL_TYPE_COLORS[soil], edgecolor="black", label=soil.value)
+        for soil in shown
     ]
     soil_handles.append(Line2D([0], [0], color="royalblue", linestyle="--", label="Water table"))
     soil_axes[-1].legend(

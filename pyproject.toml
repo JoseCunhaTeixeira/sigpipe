@@ -26,7 +26,6 @@ dependencies = [
 [project.optional-dependencies]
 beamforming = ["torch"]
 silex = ["keras", "keras-nlp>=0.19.0", "torch>=2.13.0"]
-santiludo = ["santiludo>=0.2.0"]
 review = [
     "plotly>=7.0.0",
     "streamlit>=1.63.0",
@@ -50,13 +49,8 @@ sigpipe = ["py.typed", "models/silex/**/*", "algorithms/presets/presets.yaml"]
 
 
 # -------------------------
-# Santiludo and sigpipe-core: prebuilt-wheel indexes
+# sigpipe-core: its prebuilt-wheel index
 # -------------------------
-[[tool.uv.index]]
-name = "santiludo"
-url = "https://josecunhateixeira.github.io/santiludo/simple/"
-explicit = true
-
 # sigpipe-core's wheels, which .github/workflows/core-wheels.yml publishes from core/ on a tag
 # core-v<version>.
 [[tool.uv.index]]
@@ -65,7 +59,6 @@ url = "https://josecunhateixeira.github.io/sigpipe/simple/"
 explicit = true
 
 [tool.uv.sources]
-santiludo = { index = "santiludo" }
 sigpipe-core = { index = "sigpipe-core" }
 
 

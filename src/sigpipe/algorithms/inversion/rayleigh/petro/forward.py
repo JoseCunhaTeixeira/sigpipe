@@ -1,22 +1,24 @@
+"""A soil column's dispersion curves: its rock physics' profile (petro.rock_physics) over the
+layers set under it, forward-modelled by sigpipe-core."""
+
 from collections.abc import Sequence
 
 import numpy as np
 import sigpipe_core
-from santiludo import (
+
+from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
+from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
+from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
+from sigpipe.base.petro_model import (
     DEFAULT_FLUID_PROPERTIES,
     DEFAULT_GRAIN_PROPERTIES,
     FluidProperties,
     GrainProperties,
-    Layer,
+    PetroModel,
     RockPhysicsResult,
     UnderLayer,
-    compute_rock_physics,
 )
-
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
-from sigpipe.base.petro_model import PetroModel
 
 
 def parse_under_layers(gpdc_format: str) -> tuple[UnderLayer, ...]:
@@ -28,40 +30,11 @@ def parse_under_layers(gpdc_format: str) -> tuple[UnderLayer, ...]:
     model's card holds (`petro.silex_catalog.SilexCard.under_layers`).
     """
     return tuple(
-        UnderLayer(*(float(v) for v in line.split()))
+        UnderLayer(
+            **dict(zip(("thickness", "vp", "vs", "rho"), map(float, line.split()), strict=True))
+        )
         for line in gpdc_format.splitlines()
         if line.strip()
-    )
-
-
-def rock_physics(
-    petro_model: PetroModel,
-    *,
-    dz: float = 0.01,
-    kk: int = 3,
-    frac: float = 0.3,
-    grain_properties: GrainProperties = DEFAULT_GRAIN_PROPERTIES,
-    fluid_properties: FluidProperties = DEFAULT_FLUID_PROPERTIES,
-    g: float = 9.82,
-) -> RockPhysicsResult:
-    """Run santiludo's Van Genuchten / Hertz-Mindlin / Biot-Gassmann rock-physics
-    chain on a PetroModel, producing a fine (dz-spaced) Vp/Vs/density depth profile
-    (and the Hertz-Mindlin shear modulus): the chain the forward models below run,
-    with the same defaults."""
-    layers = [
-        Layer(soiltype=str(soil), thickness=thickness, N=float(n), frac=frac)
-        for soil, thickness, n in zip(
-            petro_model.soils, petro_model.thicknesses, petro_model.Ns, strict=True
-        )
-    ]
-    return compute_rock_physics(
-        layers,
-        WT=petro_model.water_table_depth,
-        dz=dz,
-        kk=kk,
-        grain_properties=grain_properties,
-        fluid_properties=fluid_properties,
-        g=g,
     )
 
 
@@ -76,8 +49,7 @@ def _layer_arrays(
     `rhobs` (inter-sample thickness vs. per-sample velocity/density), so it's paired with
     the first `nl` velocity/density samples, dropping the very last one, before appending
     `under_layers` (ordered shallowest to the terminating half-space, thickness 0 on the
-    last one). Mirrors (without importing -- it's a private helper) santiludo's own
-    `seismic._layer_arrays`.
+    last one).
 
     Without `under_layers`, the deepest layer is just the last rock-physics sample -- i.e.
     whatever soil happens to be at the bottom of the modeled column acts as the half-space
@@ -151,7 +123,7 @@ def fwd_petro_all_modes(
     the full given frequency axis, stopping at the first mode the forward model can't resolve.
 
     Petro-model counterpart of `seismic.forward.fwd_seismic_all_modes`, using
-    santiludo's rock-physics chain (see `rock_physics`) in place of
+    the rock physics (`rock_physics`) in place of
     a fixed Vp/Vs ratio to get Vp and density. Returns None if not even the
     fundamental mode can be resolved.
     """
