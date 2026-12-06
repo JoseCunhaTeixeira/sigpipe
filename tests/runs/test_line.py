@@ -1,13 +1,20 @@
 """The line's products on the synthetic shots' line: its three windows' M0 picked, the first two
-inverted. Each product holds what its builder makes of the windows' files, saved and read back
-the same, and its figures are drawn from it."""
+inverted, and with sigpipe's silex extra, their soil columns too. Each product holds what its
+builder makes of the windows' files, saved and read back the same, and its figures are drawn from
+it."""
 
+import importlib.util
 import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+    bundled_silex_model_dir,
+    load_silex_card,
+    range_gaps,
+)
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.base.dispersion_curve import Mode, pseudo_section
@@ -38,8 +45,22 @@ from sigpipe.dataio.inversion.line import (
 )
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE
 from sigpipe.dataio.inversion.window import invert_window
+from sigpipe.dataio.petro_model import line as petro
+from sigpipe.dataio.petro_model.files import QUANTITIES, fundamental_curve
+from sigpipe.dataio.petro_model.line import (
+    PetroComparison,
+    PetroSections,
+    petro_comparison,
+    petro_grid,
+    petro_models,
+    petro_sections,
+    rock_physics_grid,
+    save_petro_comparison,
+    save_petro_figures,
+)
+from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run import find_run, load_image, window_folders, window_length, xmid_of
-from sigpipe.dataio.run.history import STAGE_FILES
+from sigpipe.dataio.run.history import STAGE_FILES, Stage
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.runs import run_processing
 
@@ -55,6 +76,9 @@ PARAMETERS = InversionParameters.model_validate(
 )
 M0 = Mode(wave="M", number=0)
 M1 = Mode(wave="M", number=1)
+GRAND_EST = "grand_est_15-50hz_193-415mps"
+# Found, not imported: keras needs the backend silex.py sets before its import.
+SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
 
 
 @pytest.fixture(scope="module")
@@ -77,6 +101,18 @@ def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return run_folder
 
 
+@pytest.fixture(scope="module")
+def petro_line(line: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The line, its two inverted windows' soil columns too (the bundled Grand Est model, which
+    covers the shots' curves)."""
+    if not SILEX:
+        pytest.skip("needs sigpipe's silex extra")
+    run = Path(shutil.copytree(line, tmp_path_factory.mktemp("petro") / line.name))
+    for unit in window_folders(run)[:2]:
+        invert_window_petro(run / unit, GRAND_EST)
+    return run
+
+
 def _copy(line: Path, tmp_path: Path) -> Path:
     """A copy of the line to change, its files' times kept."""
     return Path(shutil.copytree(line, tmp_path / line.name))
@@ -97,10 +133,10 @@ def _picked_as(folder: Path, mode: Mode) -> None:
     save_pick(folder, load_image(folder), m0.replace(mode=mode))
 
 
-def _set_aside(folder: Path, into: Path) -> None:
-    """Window folder `folder`'s inversion moved out of the line, to `into`."""
+def _set_aside(folder: Path, into: Path, stage: Stage = "inversion") -> None:
+    """Window folder `folder`'s results of `stage` moved out of the line, to `into`."""
     into.mkdir()
-    for pattern in STAGE_FILES["inversion"]:
+    for pattern in STAGE_FILES[stage]:
         for path in folder.glob(pattern):
             shutil.move(path, into / path.name)
 
@@ -216,3 +252,103 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     save_picks_figures(run, fewer)
     assert not (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
     assert np.isfinite(fewer.sections["M0"].velocities_by_frequency).any()
+
+
+def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path) -> None:
+    units = window_folders(petro_line)
+    window_m = window_length(petro_line)
+    section = petro_models(petro_line, units)
+    assert section is not None
+
+    product = petro_sections(petro_line)
+
+    assert _same(product.soils, petro_grid(section, False, window_m))
+    assert _same(product.soils_smoothed, petro_grid(section, True, window_m))
+    assert set(product.rock_physics) == set(product.rock_physics_smoothed) == set(QUANTITIES)
+    for quantity in QUANTITIES:
+        plain = rock_physics_grid(petro_line, units, quantity, False, window_m)
+        smoothed = rock_physics_grid(petro_line, units, quantity, True, window_m)
+        assert _same(product.rock_physics[quantity], plain)
+        assert _same(product.rock_physics_smoothed[quantity], smoothed)
+    save_product(petro_line, product)
+    assert _same(load_product(petro_line, PetroSections), product)
+
+
+def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
+    petro_line: Path,
+) -> None:
+    units = window_folders(petro_line)
+    card = load_silex_card(bundled_silex_model_dir(GRAND_EST))
+
+    product = petro_comparison(petro_line, GRAND_EST)
+
+    assert product.silex_model == GRAND_EST and product.card == card
+    assert product.coverage == {
+        unit: range_gaps(card, fundamental_curve(petro_line / unit)) for unit in units
+    }
+    assert _same(product.comparison, petro.comparison_grids(petro_line, units))
+    save_product(petro_line, product)
+    assert _same(load_product(petro_line, PetroComparison), product)
+
+
+def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    units = window_folders(run)
+    # The third window's M0 from 30 Hz: past where the model needs a curve to start.
+    folder = run / units[2]
+    (picked,) = [curve for curve in load_curves(folder) or () if curve.mode == M0]
+    late = picked.fs >= 30.0
+    save_pick(
+        folder,
+        load_image(folder),
+        picked.replace(
+            fs=picked.fs[late],
+            vs=picked.vs[late],
+            vs_err=None if picked.vs_err is None else picked.vs_err[late],
+        ),
+    )
+
+    # No window holds a soil column, as after each failed.
+    product = petro_comparison(run, GRAND_EST)
+
+    assert product.comparison is None and set(product.coverage) == set(units)
+    assert product.coverage[units[2]] == ("starts_late",)
+    assert product.coverage[units[0]] == ()
+    # Saved, it is read back though no window holds a soil column.
+    save_product(run, product)
+    loaded = load_product(run, PetroComparison)
+    assert loaded is not None and loaded.coverage == product.coverage
+
+
+def test_the_petro_figures_are_drawn_from_the_products_alone(
+    petro_line: Path, tmp_path: Path
+) -> None:
+    sections, comparison = petro_sections(petro_line), petro_comparison(petro_line, GRAND_EST)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    save_petro_figures(elsewhere, sections)
+    save_petro_comparison(elsewhere, comparison)
+
+    assert {path.name for path in elsewhere.iterdir()} == {
+        petro.SECTION_FIGURE,
+        smoothed_name(petro.SECTION_FIGURE),
+        petro.ROCK_PHYSICS_FIGURE,
+        smoothed_name(petro.ROCK_PHYSICS_FIGURE),
+        *(found.section_file for found in QUANTITIES.values()),
+        f"{petro.COMPARISON_STEM}.png",
+        f"{petro.COMPARISON_STEM}_wavelength.png",
+    }
+    # Where the windows are, the soils' file at their own depths too.
+    run = _copy(petro_line, tmp_path)
+    save_petro_figures(run, sections)
+    assert (run / petro.SECTION_FILE).exists()
+    # One soil column left: the figures from before removed, none drawn.
+    _set_aside(run / window_folders(run)[1], tmp_path / "aside", "petro_inversion")
+    fewer = petro_sections(run)
+    assert fewer.soils is None and fewer.rock_physics == {}
+    save_petro_figures(run, fewer)
+    save_petro_comparison(run, petro_comparison(run, GRAND_EST))
+    assert not any(run.glob("PetroInversion_*.png")) and not (run / petro.SECTION_FILE).exists()

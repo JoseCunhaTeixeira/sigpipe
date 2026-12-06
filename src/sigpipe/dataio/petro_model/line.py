@@ -1,22 +1,35 @@
 """The line's petrophysical views and files, from its windows' petrophysical inversions: the
 soils and their N values, the rock physics with depth (shear modulus and Vs), and the picked
-curves against those the models give back. Functions take a run folder and window folders of it
+curves against those the models give back. Builders take a run folder and window folders of it
 (`units`); each needs two inverted windows, the least a section has, and returns None with
-fewer."""
+fewer. What the line shows of them, the run's products: its sections (PetroSections) and the
+Silex model's coverage of its curves with their comparison (PetroComparison), each figure drawn
+from them."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import ClassVar
 
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
+from pydantic import Field
 
+from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+    RangeGap,
+    SilexCard,
+    bundled_silex_model_dir,
+    list_bundled_silex_models,
+    load_silex_card,
+    range_gaps,
+)
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
 from sigpipe.base.model import Array, Model
 from sigpipe.base.petro_model import PetroGrid, PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.inversion.line import (
     VIEW_NZ,
+    WAVELENGTH_SUFFIX,
     ComparisonGrids,
     along_line,
     grids_of,
@@ -35,6 +48,9 @@ from sigpipe.dataio.petro_model.files import (
     load_profile,
 )
 from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, n_value_colors, save_figure, soil_types_in
+from sigpipe.dataio.run.finding import window_folders, window_length
+from sigpipe.dataio.run.history import Stage
+from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
@@ -125,22 +141,6 @@ def petro_grid(
         n_grid=n_grid[:, rows].astype(np.float32),
         water_table_elevations=water.astype(np.float32),
     )
-
-
-def save_petro_section(
-    run_folder: Path, units: Sequence[str], window_m: float | None = None
-) -> Path | None:
-    """The figure of the line's soils and N values, with the water table, as Visualization shows
-    them, in `run_folder`: one column per window (SECTION_FIGURE) and smoothed along the line
-    over a share of a window's length `window_m` (smoothed_name). The first's path."""
-    section = petro_models(run_folder, units)
-    if section is None:
-        return None
-    for lateral_smoothing, name in ((False, SECTION_FIGURE), (True, smoothed_name(SECTION_FIGURE))):
-        figure = petro_figure(petro_grid(section, lateral_smoothing, window_m))
-        save_figure(figure, run_folder / name)
-        plt.close(figure)
-    return run_folder / SECTION_FIGURE
 
 
 def petro_figure(grid: PetroGrid) -> Figure:
@@ -280,51 +280,97 @@ def rock_physics_grid(
     )
 
 
-def save_rock_physics_section(
-    run_folder: Path, units: Sequence[str], window_m: float | None = None
-) -> Path | None:
-    """The figure of the rock physics along the line (every quantity of QUANTITIES stacked), as
-    Visualization's card draws it, in `run_folder`: one column per window (ROCK_PHYSICS_FIGURE)
-    and smoothed along the line over a share of a window's length `window_m`
-    (smoothed_name). The first's path; None when no quantity has two windows."""
-    for lateral_smoothing, name in (
-        (False, ROCK_PHYSICS_FIGURE),
-        (True, smoothed_name(ROCK_PHYSICS_FIGURE)),
-    ):
-        panels = [
+def rock_physics_figure(grids: Mapping[Quantity, RockPhysicsGrid]) -> Figure:
+    """`grids` stacked, as Visualization's card draws them: each quantity's label and colours."""
+    return plot_sections(
+        [
             SectionPanel(
                 positions=grid.positions,
                 ys=grid.elevations,
                 values=grid.values,
-                label=found.label,
-                cmap=found.cmap,
+                label=QUANTITIES[quantity].label,
+                cmap=QUANTITIES[quantity].cmap,
             )
-            for quantity, found in QUANTITIES.items()
-            if (grid := rock_physics_grid(run_folder, units, quantity, lateral_smoothing, window_m))
-            is not None
+            for quantity, grid in grids.items()
         ]
-        if not panels:
-            return None
-        figure = plot_sections(panels)
-        save_figure(figure, run_folder / name)
-        plt.close(figure)
-    return run_folder / ROCK_PHYSICS_FIGURE
+    )
 
 
-def save_rock_physics_file(
-    run_folder: Path, units: Sequence[str], quantity: Quantity
-) -> Path | None:
-    """`quantity` along the line, on the figure's grid, in an HDF5 file in `run_folder`."""
-    grid = rock_physics_grid(run_folder, units, quantity)
-    if grid is None:
-        return None
+def _save_rock_physics_file(run_folder: Path, quantity: Quantity, grid: RockPhysicsGrid) -> None:
+    """`grid` of `quantity` in its HDF5 file in `run_folder`."""
     found = QUANTITIES[quantity]
-    path = run_folder / found.section_file
-    with h5py.File(path, "w") as file:
+    with h5py.File(run_folder / found.section_file, "w") as file:
         file.create_dataset("x", data=grid.positions)  # pyright: ignore[reportUnknownMemberType]
         file.create_dataset("z", data=grid.elevations)  # pyright: ignore[reportUnknownMemberType]
         file.create_dataset(found.dataset, data=grid.values)  # pyright: ignore[reportUnknownMemberType]
-    return path
+
+
+class PetroSections(LineProduct):
+    """The line's soils and N values (petro_grid) and each rock-physics quantity two windows hold
+    (rock_physics_grid), as the windows' columns and smoothed along the line over a share of a
+    window's length; none with fewer than two soil columns."""
+
+    FILE: ClassVar[str] = "PetroInversion_Sections_0000.json"
+    STAGE: ClassVar[Stage] = "petro_inversion"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("petro_inversion",)
+
+    soils: PetroGrid | None = None
+    soils_smoothed: PetroGrid | None = None
+    rock_physics: dict[Quantity, RockPhysicsGrid] = Field(default_factory=dict)
+    rock_physics_smoothed: dict[Quantity, RockPhysicsGrid] = Field(default_factory=dict)
+
+
+def petro_sections(run_folder: Path) -> PetroSections:
+    """Run `run_folder`'s sections, of the soil columns its windows hold now, smoothed over its
+    window length."""
+    made_of = product_inputs(run_folder, PetroSections)
+    units = window_folders(run_folder)
+    window_m = window_length(run_folder)
+    section = petro_models(run_folder, units)
+    plain: dict[Quantity, RockPhysicsGrid] = {
+        quantity: grid
+        for quantity in QUANTITIES
+        if (grid := rock_physics_grid(run_folder, units, quantity, False, window_m)) is not None
+    }
+    smoothed_grids: dict[Quantity, RockPhysicsGrid] = {
+        quantity: grid
+        for quantity in plain
+        if (grid := rock_physics_grid(run_folder, units, quantity, True, window_m)) is not None
+    }
+    return PetroSections(
+        soils=None if section is None else petro_grid(section, False, window_m),
+        soils_smoothed=None if section is None else petro_grid(section, True, window_m),
+        rock_physics=plain,
+        rock_physics_smoothed=smoothed_grids,
+        made_of=made_of,
+    )
+
+
+def save_petro_figures(run_folder: Path, product: PetroSections) -> None:
+    """The figures of `product` as Visualization shows them, at run folder `run_folder`'s root:
+    the soils and N values with the water table (petro_figure, SECTION_FIGURE) and the rock
+    physics stacked (rock_physics_figure, ROCK_PHYSICS_FIGURE), as the windows' columns and
+    smoothed along the line (smoothed_name); each quantity's grid in its HDF5 file, and the
+    soils at the windows' own depths in theirs (save_petro_sections_file). Those from before
+    removed."""
+    soils = {SECTION_FIGURE: product.soils, smoothed_name(SECTION_FIGURE): product.soils_smoothed}
+    rock_physics = {
+        ROCK_PHYSICS_FIGURE: product.rock_physics,
+        smoothed_name(ROCK_PHYSICS_FIGURE): product.rock_physics_smoothed,
+    }
+    files = (SECTION_FILE, *(found.section_file for found in QUANTITIES.values()))
+    for name in (*soils, *rock_physics, *files):
+        (run_folder / name).unlink(missing_ok=True)
+    figures = [
+        *((name, petro_figure(grid)) for name, grid in soils.items() if grid is not None),
+        *((name, rock_physics_figure(grids)) for name, grids in rock_physics.items() if grids),
+    ]
+    for name, figure in figures:
+        save_figure(figure, run_folder / name)
+        plt.close(figure)
+    for quantity, grid in product.rock_physics.items():
+        _save_rock_physics_file(run_folder, quantity, grid)
+    save_petro_sections_file(run_folder, window_folders(run_folder))
 
 
 def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids | None:
@@ -351,10 +397,56 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
     )
 
 
-def save_petro_comparison(run_folder: Path, units: Sequence[str]) -> Path | None:
-    """The figures of the fundamental modes picked along the line against the curves the
-    petrophysical models give back, as Visualization shows them (the seismic comparison's
-    save_comparison_figures), by frequency and by wavelength, in `run_folder`; the first's path,
-    None with fewer than two windows holding both."""
-    grids = comparison_grids(run_folder, units)
-    return None if grids is None else save_comparison_figures(grids, run_folder / COMPARISON_STEM)
+class PetroComparison(LineProduct):
+    """The Silex model the windows' soil columns were inverted with, what it was trained on
+    (`card`; None when sigpipe bundles it no longer), how each window's picked fundamental mode
+    falls outside its range (range_gaps, by window; none when it covers it), and those modes
+    against the curves the soil columns give back (comparison_grids; None with fewer than
+    two)."""
+
+    FILE: ClassVar[str] = "PetroInversion_Comparison_0000.json"
+    STAGE: ClassVar[Stage] = "petro_inversion"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "petro_inversion")
+
+    silex_model: str | None = None
+    card: SilexCard | None = None
+    coverage: dict[str, tuple[RangeGap, ...]] = Field(default_factory=dict)
+    comparison: ComparisonGrids | None = None
+
+
+def petro_comparison(run_folder: Path, silex_model: str) -> PetroComparison:
+    """Run `run_folder`'s comparison with Silex model `silex_model`, of the curves and soil
+    columns its windows hold now: each window's coverage though it holds no soil column (its
+    inversion refused, say)."""
+    made_of = product_inputs(run_folder, PetroComparison)
+    units = window_folders(run_folder)
+    card = (
+        load_silex_card(bundled_silex_model_dir(silex_model))
+        if silex_model in list_bundled_silex_models()
+        else None
+    )
+    coverage: dict[str, tuple[RangeGap, ...]] = {}
+    if card is not None:
+        for unit in units:
+            try:
+                curve = fundamental_curve(run_folder / unit)
+            except ValueError:
+                continue
+            coverage[unit] = range_gaps(card, curve)
+    return PetroComparison(
+        silex_model=silex_model,
+        card=card,
+        coverage=coverage,
+        comparison=comparison_grids(run_folder, units),
+        made_of=made_of,
+    )
+
+
+def save_petro_comparison(run_folder: Path, product: PetroComparison) -> None:
+    """The figures of `product`'s comparison, as Visualization shows them (the seismic
+    comparison's save_comparison_figures), by frequency and by wavelength, at run folder
+    `run_folder`'s root (COMPARISON_STEM); those from before removed."""
+    for suffix in ("", WAVELENGTH_SUFFIX):
+        (run_folder / f"{COMPARISON_STEM}{suffix}.png").unlink(missing_ok=True)
+    if product.comparison is not None:
+        save_comparison_figures(product.comparison, run_folder / COMPARISON_STEM)

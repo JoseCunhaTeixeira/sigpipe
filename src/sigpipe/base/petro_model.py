@@ -258,6 +258,14 @@ class PetroGrid(Model):
     n_grid: Array  # (positions, elevations)
     water_table_elevations: Array  # per column
 
+    @field_validator("soil_grid", mode="after")
+    @classmethod
+    def _soils(cls, soil_grid: np.ndarray) -> np.ndarray:
+        """Its soils as SoilTypes: a grid read back from a file holds their names."""
+        if soil_grid.dtype == object:
+            return soil_grid
+        return np.vectorize(SoilType, otypes=[object])(soil_grid)
+
 
 class PetroModelsSection(PetroModels):
     @field_validator("petro_models", mode="after")

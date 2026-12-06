@@ -1,7 +1,6 @@
 """The petrophysical inversion of a line: each window in a worker process, a window that fails
-kept to itself, then every section of the line. Stoppable: see sigpipe.runs.stopping."""
+kept to itself (the line's products: sigpipe.runs.line). Stoppable: see sigpipe.runs.stopping."""
 
-import functools
 import logging
 import threading
 import time
@@ -12,14 +11,6 @@ from pathlib import Path
 
 from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel
-from sigpipe.dataio.petro_model.files import QUANTITIES
-from sigpipe.dataio.petro_model.line import (
-    save_petro_comparison,
-    save_petro_section,
-    save_petro_sections_file,
-    save_rock_physics_file,
-    save_rock_physics_section,
-)
 from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run.history import STAGE_FILES
 from sigpipe.runs import start_worker
@@ -111,33 +102,3 @@ def _invert_timed(folder: Path, model_name: str, output_folder: Path) -> tuple[P
     start = time.perf_counter()
     model = invert_window_petro(folder, model_name, output_folder)
     return model, time.perf_counter() - start
-
-
-def save_line_sections(
-    run_folder: Path, units: Sequence[str], window_m: float | None = None
-) -> tuple[Path, ...]:
-    """Every section of the line over the window folders of `units` holding a model, as
-    Visualization shows them: the soils and N values, and the rock physics (the shear modulus
-    and Vs), each a figure as the windows' columns and one smoothed along the line over a share
-    of a window's length `window_m`, and an HDF5 file; the picked curves against those the
-    models give back, by frequency and by wavelength. Best effort: none with fewer than two
-    windows, and one that fails is logged and left out. The paths of the figures as the
-    windows' columns and by frequency, and of the files."""
-    saves: list[Callable[[], Path | None]] = [
-        functools.partial(save_petro_section, run_folder, units, window_m),
-        functools.partial(save_petro_sections_file, run_folder, units),
-        functools.partial(save_rock_physics_section, run_folder, units, window_m),
-        functools.partial(save_petro_comparison, run_folder, units),
-    ]
-    for quantity in QUANTITIES:
-        saves.append(functools.partial(save_rock_physics_file, run_folder, units, quantity))
-    saved: list[Path] = []
-    for save in saves:
-        try:
-            path = save()
-        except Exception:
-            logger.exception("A petrophysical section of %s could not be saved", run_folder)
-            continue
-        if path is not None:
-            saved.append(path)
-    return tuple(saved)

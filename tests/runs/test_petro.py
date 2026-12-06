@@ -32,18 +32,18 @@ from sigpipe.dataio.petro_model.line import (
     SECTION_FIGURE,
     SECTION_FILE,
     comparison_grids,
+    petro_comparison,
     petro_grid,
     petro_models,
+    petro_sections,
     rock_physics_grid,
-    save_petro_section,
-    save_petro_sections_file,
-    save_rock_physics_file,
-    save_rock_physics_section,
+    save_petro_comparison,
+    save_petro_figures,
 )
 from sigpipe.dataio.petro_model.measuring import measure_petro, save_soil_report
 from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
-from sigpipe.runs.petro import invert_line_petro, save_line_sections
+from sigpipe.runs.petro import invert_line_petro
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
 FS = np.arange(10.0, 52.0, 1.0, dtype=np.float32)
@@ -131,14 +131,8 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
     assert smooth.elevations.size <= grid.elevations.size
     assert np.isfinite(smooth.n_grid[:, -1]).any()
     assert smooth.water_table_elevations.shape == smooth.positions.shape
-    assert save_petro_section(run_folder, units) == run_folder / SECTION_FIGURE
-    # And smoothed along the line, as Visualization's switch shows it.
-    assert (run_folder / smoothed_name(SECTION_FIGURE)).exists()
-    assert save_petro_sections_file(run_folder, units) == run_folder / SECTION_FILE
-    with h5py.File(run_folder / SECTION_FILE) as file:
-        assert {"x", "z", "soil", "N", "water_table_elevation"} <= set(file.keys())
 
-    for quantity, found in QUANTITIES.items():
+    for quantity in QUANTITIES:
         rock = rock_physics_grid(run_folder, units, quantity)
         assert rock is not None and rock.values.shape == (3, rock.elevations.size)
         smooth_rock = rock_physics_grid(run_folder, units, quantity, True, window_m=12.0)
@@ -148,12 +142,21 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
             smooth_rock.elevations.size,
         )
         assert np.isfinite(smooth_rock.values[:, -1]).any()
-        assert save_rock_physics_file(run_folder, units, quantity) == (
-            run_folder / found.section_file
+    # The line's figures and files, from its sections: smoothed along the line too, as
+    # Visualization's switch shows them; every quantity in one figure.
+    save_petro_figures(run_folder, petro_sections(run_folder))
+    assert all(
+        (run_folder / name).exists()
+        for name in (
+            SECTION_FIGURE,
+            smoothed_name(SECTION_FIGURE),
+            ROCK_PHYSICS_FIGURE,
+            smoothed_name(ROCK_PHYSICS_FIGURE),
+            *(found.section_file for found in QUANTITIES.values()),
         )
-    # Every quantity in one figure, as the windows' columns and smoothed.
-    assert save_rock_physics_section(run_folder, units) == run_folder / ROCK_PHYSICS_FIGURE
-    assert (run_folder / smoothed_name(ROCK_PHYSICS_FIGURE)).exists()
+    )
+    with h5py.File(run_folder / SECTION_FILE) as file:
+        assert {"x", "z", "soil", "N", "water_table_elevation"} <= set(file.keys())
 
     comparison = comparison_grids(run_folder, units)
     assert comparison is not None and comparison.positions.tolist() == [6.0, 8.0, 10.0]
@@ -226,19 +229,17 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     failed = outcomes[2]
     assert failed.error_type == "ValueError" and "does not cover" in (failed.message or "")
     assert progress == [(1, 3), (2, 3), (3, 3)]
-    saved = save_line_sections(tmp_path, units)
-    assert {path.name for path in saved} == {
+    # The line's sections and comparison of the two windows inverted; the window that failed
+    # said outside the model's range with the others' coverage.
+    comparison = petro_comparison(tmp_path, GRAND_EST)
+    save_petro_figures(tmp_path, petro_sections(tmp_path))
+    save_petro_comparison(tmp_path, comparison)
+    assert {
         SECTION_FIGURE,
         SECTION_FILE,
         ROCK_PHYSICS_FIGURE,
         f"{COMPARISON_STEM}.png",
-        *(found.section_file for found in QUANTITIES.values()),
-    }
-    # Beside them, each smoothed along the line, and the comparison by wavelength.
-    assert {
-        smoothed_name(SECTION_FIGURE),
-        smoothed_name(ROCK_PHYSICS_FIGURE),
         f"{COMPARISON_STEM}_wavelength.png",
+        *(found.section_file for found in QUANTITIES.values()),
     } <= {path.name for path in tmp_path.iterdir()}
-    # One window with a model: no section, and nothing raised.
-    assert save_line_sections(tmp_path, units[:1]) == ()
+    assert comparison.coverage == {units[0]: (), units[1]: (), units[2]: ("ends_early",)}

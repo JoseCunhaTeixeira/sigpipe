@@ -87,6 +87,28 @@ def test_a_petrophysical_section_on_a_grid_holds_each_columns_nearest_model() ->
     assert np.array_equal(grid.water_table_elevations, [98.5, 97.5])
 
 
+def test_a_petrophysical_grid_reads_its_soils_back_from_their_names() -> None:
+    grid = PetroGrid(
+        positions=np.array([0.0, 1.0]),
+        elevations=np.array([10.0, 9.0]),
+        soil_grid=np.array(
+            [[SoilType.CLAY, SoilType.SAND], [SoilType.CLAY, SoilType.NONE]], dtype=object
+        ),
+        n_grid=np.array([[5.0, 10.0], [5.0, np.nan]]),
+        water_table_elevations=np.array([9.5, 9.5]),
+    )
+
+    # Saved, a grid holds its soils' names ("" outside a column): read back, SoilTypes again.
+    again = PetroGrid.model_validate_json(grid.model_dump_json())
+
+    assert again.soil_grid.dtype == object
+    assert again.soil_grid.tolist() == [
+        [SoilType.CLAY, SoilType.SAND],
+        [SoilType.CLAY, SoilType.NONE],
+    ]
+    assert all(isinstance(soil, SoilType) for soil in again.soil_grid.ravel())
+
+
 def test_a_dispersion_section_on_a_grid_is_its_pseudo_section() -> None:
     section = DispersionCurvesSection(dispersion_curves=(_curve(10.0, 300.0), _curve(5.0, 200.0)))
 
