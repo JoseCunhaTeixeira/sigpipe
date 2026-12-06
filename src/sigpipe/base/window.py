@@ -7,7 +7,7 @@ from typing import Self
 from pydantic import ConfigDict, Field, model_validator
 
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class MASWParameters(Model):

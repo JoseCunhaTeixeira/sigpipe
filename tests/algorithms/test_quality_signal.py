@@ -21,8 +21,8 @@ from sigpipe.algorithms.quality.signal import (
     usable_band,
 )
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.stream import Stream
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers import ActiveShotCorrelation, Apodize, Mute, Stack
 
 SAMPLING = 1_000.0

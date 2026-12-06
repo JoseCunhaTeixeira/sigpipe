@@ -10,7 +10,7 @@ from typing import Any
 from pydantic import ConfigDict, ValidationError, create_model
 
 from sigpipe.base.explaining import explain_errors
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 # Parameters that carry no value to describe: the data (or self), and **params.
 _SKIPPED_KINDS = {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}

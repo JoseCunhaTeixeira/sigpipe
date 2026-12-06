@@ -26,7 +26,7 @@ from sigpipe.dataio.profile import load_profile, summarize
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
 from sigpipe.dataio.run.finding import RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
-from sigpipe.dataio.run.writing import write_atomic
+from sigpipe.objects.model import write_atomic
 from sigpipe.runs.caching import CACHE, image_key
 from sigpipe.runs.measuring import measure_records, measure_window
 from sigpipe.runs.stopping import STAGING, Stopped, check, commit, finished, staging, undo

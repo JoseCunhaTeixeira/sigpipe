@@ -2,8 +2,8 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from sigpipe.base.coordinate import UNKNOWN_COORDINATE, Coordinate
 from sigpipe.base.petro_model import PetroModel, PetroModels, SoilType
+from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
 
 _HEADER = "soil,thickness_m,N"
 

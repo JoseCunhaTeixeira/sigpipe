@@ -32,8 +32,8 @@ from sigpipe.algorithms.quality.signal import (
     usable_band,
 )
 from sigpipe.algorithms.selection.scores import SelectionScores
-from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
+from sigpipe.objects.model import Array, Model
 
 # What a signal is measured from: a shot at a known time (a record), a virtual shot (stacked
 # correlations: their source a receiver, its own trace aside), or none (a noise record).

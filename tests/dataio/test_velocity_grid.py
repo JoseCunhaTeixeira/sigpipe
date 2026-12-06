@@ -4,7 +4,6 @@ smoothed along the line over a share of a window's length or not."""
 import numpy as np
 
 from sigpipe.algorithms.inversion.measuring import VsSpread
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.velocity_model import VelocityModel, VelocityModelsSection
 from sigpipe.dataio.inversion.line import (
     informed_levels,
@@ -12,6 +11,7 @@ from sigpipe.dataio.inversion.line import (
     uncertainty_grid,
     velocity_grid,
 )
+from sigpipe.objects.coordinate import Coordinate
 
 XS = np.arange(6) * 1.5  # the windows' middles
 

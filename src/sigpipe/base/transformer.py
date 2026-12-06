@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 from pydantic import Field, SerializeAsAny, ValidationInfo, field_validator
 
 from sigpipe.base.methods import refused_parameters
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class Transformer[InputT, OutputT](Model, ABC):

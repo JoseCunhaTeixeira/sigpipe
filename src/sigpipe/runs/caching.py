@@ -25,8 +25,8 @@ from pathlib import Path
 
 import sigpipe
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset
-from sigpipe.base.model import Model
 from sigpipe.base.window import MASWWindow
+from sigpipe.objects.model import Model
 from sigpipe.transformers.composites import PREPROCESSED
 
 # The libraries an image is computed and drawn with, besides sigpipe.

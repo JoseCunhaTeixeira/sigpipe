@@ -5,8 +5,8 @@ from typing import Self
 import numpy as np
 from pydantic import model_validator
 
-from sigpipe.base.coordinate import UNKNOWN_COORDINATE, Coordinate
-from sigpipe.base.model import Model
+from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
+from sigpipe.objects.model import Model
 
 
 class Acquisition(Model):

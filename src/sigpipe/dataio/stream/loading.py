@@ -8,10 +8,10 @@ import numpy as np
 from obspy import read as read_obspy
 
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION, Acquisition, acquisition_from_kind
-from sigpipe.base.coordinate import Coordinate, tuples_to_coordinates
-from sigpipe.base.model import Model
 from sigpipe.base.stream import Stream
 from sigpipe.dataio._h5 import dataset
+from sigpipe.objects.coordinate import Coordinate, tuples_to_coordinates
+from sigpipe.objects.model import Model
 
 
 def load_stream(

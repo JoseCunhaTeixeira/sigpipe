@@ -3,8 +3,8 @@ from typing import Any
 import numpy as np
 from pydantic import Field
 
-from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityModel
+from sigpipe.objects.model import Array, Model
 
 from ._repr import array_repr
 

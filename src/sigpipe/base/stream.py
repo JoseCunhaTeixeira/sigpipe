@@ -7,7 +7,7 @@ from scipy.signal import hilbert
 
 from sigpipe.base.acquisition import Acquisition
 from sigpipe.base.arrivals import TraceArrivals
-from sigpipe.base.model import Float32Array, Model
+from sigpipe.objects.model import Float32Array, Model
 
 from ._repr import array_repr
 

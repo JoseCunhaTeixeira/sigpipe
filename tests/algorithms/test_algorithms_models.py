@@ -6,7 +6,7 @@ import pickle
 import numpy as np
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.dream import Problem
-from sigpipe.base import Model
+from sigpipe.objects.model import Model
 
 
 def test_problem_pickles_with_its_derived_arrays() -> None:

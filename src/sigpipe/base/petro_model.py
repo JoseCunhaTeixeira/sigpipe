@@ -10,8 +10,8 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import Field, field_validator, model_validator
 
-from sigpipe.base.coordinate import Coordinate
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Array, Model
 
 
 class SoilType(StrEnum):

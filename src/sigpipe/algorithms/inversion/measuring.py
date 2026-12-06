@@ -19,7 +19,7 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_ph
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.inversion import LayeredSamples
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
 # the layered median (the kept model nearest it).

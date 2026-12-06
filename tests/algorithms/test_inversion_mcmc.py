@@ -34,8 +34,8 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.transdimensional import (
     Space,
     run_chain,
 )
-from sigpipe.base import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.acquisition import LinearAcquisition
+from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.inversion import InversionResult
 
 # A soft layer over a stiffer one, and its M0 from 10 to 40 Hz with 2 % noise.

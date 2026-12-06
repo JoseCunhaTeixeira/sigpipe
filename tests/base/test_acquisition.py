@@ -8,7 +8,7 @@ from sigpipe.base.acquisition import (
     acquisition_from_kind,
     acquisition_kind,
 )
-from sigpipe.base.coordinate import UNKNOWN_COORDINATE, Coordinate
+from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
 
 
 def test_base_offsets_and_mid_position_not_implemented() -> None:

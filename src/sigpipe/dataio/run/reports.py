@@ -4,7 +4,7 @@ function that writes the unit, read by whoever needs its checks (sigpipe's Repor
 from pathlib import Path
 
 from sigpipe.algorithms.quality.measures import Report
-from sigpipe.dataio.run.writing import write_atomic
+from sigpipe.objects.model import write_atomic
 
 
 def report_path(unit: Path) -> Path:

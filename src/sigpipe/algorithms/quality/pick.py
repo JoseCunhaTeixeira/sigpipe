@@ -21,7 +21,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.plane_waves import (
     prominences,
 )
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 # A point is on the data when its velocity is within this fraction of its column's brightest one.
 _ON_DATA_TOLERANCE = 0.1

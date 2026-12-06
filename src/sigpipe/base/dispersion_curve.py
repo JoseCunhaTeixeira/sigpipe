@@ -6,9 +6,10 @@ from typing import Self
 import numpy as np
 from pydantic import field_validator, model_validator
 
+from sigpipe.objects.model import Array, Float32Array, Model
+
 from ._repr import array_repr
 from .acquisition import Acquisition
-from .model import Array, Float32Array, Model
 
 # The frequencies, and the wavelengths, of a pseudo-section's grids.
 PSEUDO_SECTION_POINTS = 200

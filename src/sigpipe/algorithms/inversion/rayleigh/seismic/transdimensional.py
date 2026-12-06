@@ -43,7 +43,7 @@ References:
 import numpy as np
 import sigpipe_core
 
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 from .data import NOISE_BOUNDS, Curve
 

@@ -1,11 +1,10 @@
 import numpy as np
 import pytest
 
-from sigpipe.base import DispersionCurve, Mode
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
-from sigpipe.base.dispersion_curve import DispersionCurvesSection
+from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
+from sigpipe.objects.coordinate import Coordinate
 
 FS = np.array([10.0, 20.0, 30.0])
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 from sigpipe.base.dispersion_curve import Mode
-from sigpipe.dataio.run.writing import write_atomic
+from sigpipe.objects.model import write_atomic
 
 EDITS_FILE = "picks_edited.json"
 AUTO_FILE = "picks_auto.json"

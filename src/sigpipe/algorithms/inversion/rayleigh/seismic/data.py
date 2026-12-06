@@ -20,7 +20,7 @@ import numpy as np
 import sigpipe_core
 
 from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 NOISE_BOUNDS = (1 / 3, 1.0)
 # A curve is inverted on at most this many points, evenly spaced in the logarithm of wavelength.

@@ -12,8 +12,8 @@ from scipy.ndimage import uniform_filter1d
 from scipy.signal import correlate, hilbert, welch
 from scipy.stats import theilslopes
 
-from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
+from sigpipe.objects.model import Array, Model
 
 
 class Windows(Model):

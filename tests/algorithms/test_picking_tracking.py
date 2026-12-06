@@ -12,7 +12,10 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
     lowest_ridge,
     track,
 )
-from sigpipe.base import Coordinate, DispersionImage, LinearAcquisition, Mode, VelocityType
+from sigpipe.base.acquisition import LinearAcquisition
+from sigpipe.base.dispersion_curve import Mode, VelocityType
+from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.coordinate import Coordinate
 
 type Dispersion = Callable[[np.ndarray], np.ndarray]
 

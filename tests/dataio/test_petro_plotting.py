@@ -4,12 +4,12 @@ and Visualization's card (petro_figure)."""
 
 from matplotlib.figure import Figure
 
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.petro_model import SOILS, PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.petro_model.line import petro_figure, petro_grid
 from sigpipe.dataio.petro_model.plotting import plot_petro_models
 from sigpipe.dataio.petro_model.section import plot_petro_models_section
 from sigpipe.dataio.plot_config import soil_types_in
+from sigpipe.objects.coordinate import Coordinate
 
 
 def _model(x: float, soils: tuple[SoilType, ...]) -> PetroModel:

@@ -9,9 +9,9 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.base.acquisition import LinearAcquisition, PlanarAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import Mode
 from sigpipe.base.stream import Stream
+from sigpipe.objects.coordinate import Coordinate
 
 
 def test_mode_sorts_and_hashes_as_its_tuple_did() -> None:

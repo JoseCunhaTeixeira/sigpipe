@@ -4,8 +4,8 @@ from pathlib import Path
 
 import numpy as np
 
-from sigpipe.base.coordinate import UNKNOWN_COORDINATE, Coordinate
 from sigpipe.base.velocity_model import VelocityModel, VelocityModels
+from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
 
 _HEADER = "thickness_m,vp_m/s,vs_m/s,rho_kg/m3,vs_std_m/s"
 

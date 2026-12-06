@@ -12,10 +12,9 @@ from typing import ClassVar
 
 from pydantic import Field, ValidationError
 
-from sigpipe.base.model import Model
 from sigpipe.dataio.run.finding import window_folders
 from sigpipe.dataio.run.history import STAGE_FILES, Stage
-from sigpipe.dataio.run.writing import write_atomic
+from sigpipe.objects.model import Model, write_atomic
 
 logger = logging.getLogger(__name__)
 

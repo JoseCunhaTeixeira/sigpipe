@@ -8,7 +8,6 @@ which excludes them. A writer
 that finds the run held waits up to `wait_s`, then is refused with who holds it. A thread
 holding the run takes it again freely (a tool calling another that writes the same run)."""
 
-import os
 import threading
 import time
 from collections.abc import Generator
@@ -26,17 +25,6 @@ _POLL_S = 0.1
 
 class RunBusy(RunError):
     """Another application, or another task, writes the run."""
-
-
-def write_atomic(path: Path, text: str) -> None:
-    """`text` written to `path` whole or not at all: a temporary file beside it, renamed over it
-    (a crash leaves the old file or the new one, never half of one)."""
-    partial = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.partial")
-    try:
-        partial.write_text(text, encoding="utf-8")
-        partial.replace(path)
-    finally:
-        partial.unlink(missing_ok=True)
 
 
 _held = threading.local()

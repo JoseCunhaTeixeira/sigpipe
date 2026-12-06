@@ -27,7 +27,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     refined_peaks,
 )
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 # A curve picked by hand: its frequencies (Hz) and velocities (m/s), by mode number.
 type HandCurves = Mapping[int, tuple[np.ndarray, np.ndarray]]

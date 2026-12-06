@@ -5,8 +5,8 @@ import numpy as np
 import sigpipe_core
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import group_velocities, model_modes
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.velocity_model import VelocityModel
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers.forward import Forward
 
 FS = np.arange(5.0, 60.0, 5.0)

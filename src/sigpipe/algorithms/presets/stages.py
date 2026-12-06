@@ -13,8 +13,8 @@ import yaml
 from pydantic import Field, model_validator
 
 from sigpipe import algorithms
-from sigpipe.base.model import Model
 from sigpipe.base.profile import ProcessingMode
+from sigpipe.objects.model import Model
 
 # The registries a stage takes its methods from, by name.
 REGISTRIES: dict[str, Mapping[str, Callable[..., Any]]] = {

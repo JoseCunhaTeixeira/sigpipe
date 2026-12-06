@@ -25,7 +25,6 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     range_gaps,
 )
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
-from sigpipe.base.model import Array, Model
 from sigpipe.base.petro_model import PetroGrid, PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.inversion.line import (
     VIEW_NZ,
@@ -52,6 +51,7 @@ from sigpipe.dataio.run.finding import window_folders, window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
+from sigpipe.objects.model import Array, Model
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
 # smoothed laterally and by frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength,

@@ -4,7 +4,7 @@ sigpipe needs of an application's settings."""
 from pathlib import Path
 from typing import Protocol
 
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class Workspace(Protocol):

@@ -9,9 +9,9 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
-from sigpipe.base import Model
 from sigpipe.base.profile import ProfileKind, ProfileSummary, Record
 from sigpipe.dataio.run import RunManifest
+from sigpipe.objects.model import Model
 
 
 def _manifest() -> RunManifest:

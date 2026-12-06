@@ -13,11 +13,10 @@ from sigpipe.algorithms.presets import (
     PresetBase,
     transformer_kwargs,
 )
-from sigpipe.base import Pipeline
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.profile import ProcessingMode
 from sigpipe.base.stream import Stream
-from sigpipe.base.transformer import Transformer
+from sigpipe.base.transformer import Pipeline, Transformer
 from sigpipe.base.window import MASWWindow
 from sigpipe.transformers.apodization import Apodize
 from sigpipe.transformers.composites.active_shot_correlation import ActiveShotCorrelation

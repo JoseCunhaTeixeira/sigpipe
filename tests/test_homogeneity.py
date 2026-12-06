@@ -9,9 +9,9 @@ from pathlib import Path
 import sigpipe
 
 SOURCE = Path(sigpipe.__file__).parent
-MODEL = SOURCE / "base" / "model.py"
+MODEL = SOURCE / "objects" / "model.py"
 # sigpipe's layers, lowest first.
-LAYERS = ("base", "algorithms", "dataio", "transformers", "runs")
+LAYERS = ("objects", "base", "algorithms", "dataio", "transformers", "runs")
 # The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
 # gates (G1, G2, ...), the applications themselves.
 WORKFLOW = re.compile(r"\b(assistant|agents?|qc|gates?|workflows?|pac|paco)\b", re.IGNORECASE)

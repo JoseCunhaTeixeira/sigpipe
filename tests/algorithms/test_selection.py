@@ -2,8 +2,8 @@ import numpy as np
 
 from sigpipe.algorithms.selection.stream.fk import fk_ratio, fk_ratios, selection_fk
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.stream import Stream
+from sigpipe.objects.coordinate import Coordinate
 
 
 def test_the_fk_band_takes_each_velocity_given() -> None:

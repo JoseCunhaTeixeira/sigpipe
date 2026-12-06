@@ -8,13 +8,13 @@ from typing import Literal
 
 import numpy as np
 
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode
-from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.petro_model.loading import load_petro_models
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Model
 
 MODEL_FILE = "PetroInversion_Model_0000.csv"
 MODELED_CURVE_FILE = "PetroInversion_DispersionCurves_0000.csv"

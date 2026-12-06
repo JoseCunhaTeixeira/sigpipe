@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 from sigpipe.algorithms.inversion.measuring import ModelFit
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.model import BAND_NAMES
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class SoilLimits(Model):

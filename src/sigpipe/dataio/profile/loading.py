@@ -6,10 +6,10 @@ from typing import Any
 
 import yaml
 
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.profile import Profile, ProfileKind, Record
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.stream.loading import read_seismic_header
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.text import read_hand_written
 
 RECEIVER_POSITIONS_FILE = "receiver_positions.yaml"

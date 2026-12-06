@@ -43,7 +43,7 @@ import numpy as np
 import sigpipe_core
 from pydantic import PrivateAttr
 
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 from .data import (
     HALF_SPACE_M,

@@ -22,7 +22,6 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionPa
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.dispersion_curve import Mode, pseudo_section
-from sigpipe.base.model import Model
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import (
     PICKS_FIGURE_STEM,
@@ -86,6 +85,7 @@ from sigpipe.dataio.run import find_run, load_image, window_folders, window_leng
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
+from sigpipe.objects.model import Model
 from sigpipe.runs import line as runs_line
 from sigpipe.runs import run_processing
 from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved

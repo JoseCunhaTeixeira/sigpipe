@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.stream import Stream
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers import ActiveShotCorrelation, BidirectionalCorrelate
 
 

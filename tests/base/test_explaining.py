@@ -8,7 +8,7 @@ import pytest
 from pydantic import Field, ValidationError
 
 from sigpipe.base.explaining import explain_errors
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class _Layers(Model):

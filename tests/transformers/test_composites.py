@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sigpipe.base import Pipeline
+from sigpipe.base.transformer import Pipeline
 from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.profile import load_profile

@@ -11,7 +11,7 @@ from pydantic import Field, create_model, model_validator
 
 from sigpipe.algorithms.presets.stages import Parameter, Stage
 from sigpipe.base.methods import method_parameters
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 def stage_type(name: str, stage: Stage) -> tuple[Any, Model]:

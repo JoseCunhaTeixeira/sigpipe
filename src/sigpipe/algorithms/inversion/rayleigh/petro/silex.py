@@ -7,7 +7,7 @@ import os
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Self, cast
 
 import numpy as np
 
@@ -48,10 +48,10 @@ if "tensorflow" not in sys.modules:
 import keras
 import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
 
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
-from sigpipe.base.model import Model
 from sigpipe.base.petro_model import PetroModel, SoilType
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Model
 
 from .silex_catalog import SilexCard, bundled_silex_model_dir, load_silex_card, resampled_velocities
 
@@ -79,16 +79,17 @@ class SilexModel(Model):
     verbatim from the export -- see export_legacy_model.py."""
 
     @classmethod
-    def load(cls, model_dir: Path) -> SilexModel:
+    def load(cls, path: Path) -> Self:
+        """The Silex model saved in folder `path` (its network, vocabulary and card)."""
         loaded = keras.saving.load_model(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-            model_dir / "silex.keras"
+            path / "silex.keras"
         )
         keras_model = cast("keras.Model", loaded)
-        vocab = json.loads((model_dir / "vocab.json").read_text(encoding="utf-8"))
+        vocab = json.loads((path / "vocab.json").read_text(encoding="utf-8"))
 
         return cls(
             keras_model=keras_model,
-            card=load_silex_card(model_dir),
+            card=load_silex_card(path),
             word_to_index=vocab["word_to_index"],
             index_to_word={int(k): v for k, v in vocab["index_to_word"].items()},
             forbidden_tokens=tuple(tuple(step) for step in vocab["forbidden_tokens"]),

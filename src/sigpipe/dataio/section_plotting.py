@@ -12,8 +12,8 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.base.model import Array, Model
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
+from sigpipe.objects.model import Array, Model
 
 # The depth informed (light theme): its line, the veil below it; the water table.
 _INFORMED = "#d98a04"

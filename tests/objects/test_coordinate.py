@@ -3,7 +3,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.base.coordinate import (
+from sigpipe.objects.coordinate import (
     UNKNOWN_COORDINATE,
     Coordinate,
     coordinates_to_tuples,

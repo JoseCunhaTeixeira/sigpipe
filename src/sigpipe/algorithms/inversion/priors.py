@@ -28,7 +28,7 @@ from pydantic import Field, ValidationError
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 # The default steps against the default ranges: 20 m/s for Vs over 100-1000 m/s, 1 m for
 # thicknesses over 1-10 m. Derived bounds keep the same proportions.

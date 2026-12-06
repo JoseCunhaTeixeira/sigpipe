@@ -6,8 +6,8 @@ from pathlib import Path
 
 from pydantic import ConfigDict
 
-from sigpipe.base.coordinate import Coordinate
-from sigpipe.base.model import Model
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Model
 
 
 class ProfileKind(StrEnum):

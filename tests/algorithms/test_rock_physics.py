@@ -13,7 +13,6 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics, soil_rock_physics
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.petro_model import (
     SOILS,
     PetroModel,
@@ -21,6 +20,7 @@ from sigpipe.base.petro_model import (
     SoilProperties,
     SoilType,
 )
+from sigpipe.objects.coordinate import Coordinate
 
 REFERENCE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "data" / "santiludo_reference.json").read_text(encoding="utf-8")

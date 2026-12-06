@@ -4,9 +4,10 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.windowing import apply_exclusions, build_windows
-from sigpipe.base import Coordinate, LinearAcquisition
+from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.profile import Profile, ProfileKind, Record
 from sigpipe.base.window import Exclusions, MASWParameters, MASWWindow, nearest_offset
+from sigpipe.objects.coordinate import Coordinate
 
 RECEIVERS = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(10))
 

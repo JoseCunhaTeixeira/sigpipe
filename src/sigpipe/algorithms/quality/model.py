@@ -15,7 +15,7 @@ from sigpipe.algorithms.inversion.measuring import (
 )
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 # The fit's bands of wavelength, by name, as many as n_bands: short to long.
 BAND_NAMES = {3: ("short", "middle", "long")}

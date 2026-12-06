@@ -6,8 +6,8 @@ import numpy as np
 
 from sigpipe.base.acquisition import PlanarAcquisition, acquisition_from_kind
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.coordinate import Coordinate, tuples_to_coordinates
 from sigpipe.dataio._h5 import dataset
+from sigpipe.objects.coordinate import Coordinate, tuples_to_coordinates
 
 
 def load_beam(

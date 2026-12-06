@@ -16,7 +16,7 @@ from typing import Any, Literal, Self, cast
 import numpy as np
 from pydantic import Field, model_validator
 
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 # Each chain keeps one model every SAVE_EVERY iterations after the burn-in: iteration i when
 # i > n_burnin and (i - n_burnin) is a multiple of SAVE_EVERY.

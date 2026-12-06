@@ -3,7 +3,7 @@ from typing import Self
 from pydantic import model_validator
 
 from sigpipe.base.dispersion_curve import DispersionCurvesImage, VelocityType
-from sigpipe.base.model import Float32Array, Model
+from sigpipe.objects.model import Float32Array, Model
 
 from ._repr import array_repr
 from .acquisition import Acquisition

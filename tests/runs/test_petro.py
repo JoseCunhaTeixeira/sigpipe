@@ -14,7 +14,6 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
 
 from sigpipe.algorithms.quality.soil import SoilLimits, SoilReport, measure_soil
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.picks import save_pick
@@ -43,6 +42,7 @@ from sigpipe.dataio.petro_model.line import (
 from sigpipe.dataio.petro_model.measuring import measure_petro, save_soil_report
 from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.runs.petro import invert_line_petro
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"

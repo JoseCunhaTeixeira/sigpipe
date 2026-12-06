@@ -18,7 +18,7 @@ from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.pick import PickMeasures, measure_pick
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 
 class PickLimits(Model):

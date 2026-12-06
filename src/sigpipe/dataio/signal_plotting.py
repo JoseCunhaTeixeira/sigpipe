@@ -9,9 +9,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.base.model import Array, Model
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
+from sigpipe.objects.model import Array, Model
 
 # The band drawn over the spectra: a pass green.
 _BAND = "#1a9e4b"

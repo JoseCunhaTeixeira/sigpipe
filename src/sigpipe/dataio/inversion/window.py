@@ -34,7 +34,6 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.base.dispersion_curve import DispersionCurves, Mode
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.base.model import Model
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import CURVES_FILE
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
@@ -68,8 +67,8 @@ from sigpipe.dataio.inversion.plotting import (
 from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
-from sigpipe.dataio.run.writing import write_atomic
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
+from sigpipe.objects.model import Model, write_atomic
 
 logger = logging.getLogger(__name__)
 

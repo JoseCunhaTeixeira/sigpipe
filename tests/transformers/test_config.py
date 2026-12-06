@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from sigpipe.base import Pipeline
+from sigpipe.base.transformer import Pipeline
 from sigpipe.transformers import Detrend, Filter, GetArrivals, Plot, Stack
 from sigpipe.transformers.config import ConfigError, read_config, write_config
 

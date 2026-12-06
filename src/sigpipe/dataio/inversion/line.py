@@ -21,7 +21,6 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 from sigpipe.algorithms.inversion.measuring import INTERFACE_DZ, VsSpread, informed_depth
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
-from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityGrid, VelocityModel, VelocityModelsSection
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import CURVES_FILE
@@ -38,6 +37,7 @@ from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
 from sigpipe.dataio.velocity_model.section import save_velocity_models_sections
+from sigpipe.objects.model import Array, Model
 
 logger = logging.getLogger(__name__)
 

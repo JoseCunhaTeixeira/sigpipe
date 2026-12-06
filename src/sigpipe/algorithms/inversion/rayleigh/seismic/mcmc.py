@@ -24,11 +24,11 @@ from functools import partial
 import numpy as np
 from pydantic import Field
 
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, DispersionCurvesImage
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityModel
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Array, Model
 from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional

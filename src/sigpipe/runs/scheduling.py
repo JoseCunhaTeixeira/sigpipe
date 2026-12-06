@@ -18,7 +18,7 @@ from concurrent.futures import FIRST_COMPLETED, CancelledError, Future, ProcessP
 from types import TracebackType
 from typing import Any, Self
 
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 from sigpipe.runs.stopping import POLL_S, Stopped
 
 

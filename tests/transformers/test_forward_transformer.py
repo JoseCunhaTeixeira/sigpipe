@@ -3,8 +3,8 @@ method asked."""
 
 import numpy as np
 
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.velocity_model import VelocityModel
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers.forward import Forward
 
 FS = np.linspace(5.0, 60.0, 56)

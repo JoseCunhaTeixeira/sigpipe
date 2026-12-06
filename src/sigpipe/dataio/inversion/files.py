@@ -16,7 +16,7 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
 )
 from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
 DZ = 0.01  # m

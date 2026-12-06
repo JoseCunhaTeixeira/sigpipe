@@ -12,8 +12,8 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, ValidationError
 
-from sigpipe.base.model import Model
 from sigpipe.dataio.run.locking import lock_file, unlock_file
+from sigpipe.objects.model import Model
 
 type Stage = Literal["preprocessing", "phase_shift", "picking", "inversion", "petro_inversion"]
 STAGES: tuple[Stage, ...] = (

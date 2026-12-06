@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from sigpipe.dataio.run.writing import RunBusy, run_lock, write_atomic
+from sigpipe.dataio.run.writing import RunBusy, run_lock
+from sigpipe.objects.model import write_atomic
 
 
 def _in_thread(work: Callable[[], object]) -> BaseException | None:

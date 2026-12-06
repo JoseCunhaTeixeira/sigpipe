@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
-from sigpipe.base import Array, Model
+from sigpipe.objects.model import Array, Model
 
 
 class Sample(Model):

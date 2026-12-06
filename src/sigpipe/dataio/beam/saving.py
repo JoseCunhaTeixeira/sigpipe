@@ -4,7 +4,7 @@ import h5py
 
 from sigpipe.base.acquisition import acquisition_kind
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.coordinate import (
+from sigpipe.objects.coordinate import (
     coordinates_to_tuples,
 )
 

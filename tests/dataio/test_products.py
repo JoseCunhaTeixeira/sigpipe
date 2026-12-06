@@ -11,9 +11,9 @@ from typing import ClassVar
 import numpy as np
 import pytest
 
-from sigpipe.base.model import Array
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, load_product, product_inputs, save_product
+from sigpipe.objects.model import Array
 
 PICK = "DispersionCurves_0000.csv"
 MODEL = "SeismicInversion_Model_0000_ensemble.csv"

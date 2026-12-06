@@ -3,8 +3,8 @@ from pathlib import Path
 import h5py
 
 from sigpipe.base.acquisition import acquisition_kind
-from sigpipe.base.coordinate import coordinates_to_tuples
 from sigpipe.base.stream import Stream
+from sigpipe.objects.coordinate import coordinates_to_tuples
 
 
 def save_stream(

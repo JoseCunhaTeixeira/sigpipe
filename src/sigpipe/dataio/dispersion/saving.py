@@ -5,11 +5,11 @@ from typing import TextIO
 import h5py
 
 from sigpipe.base.acquisition import acquisition_kind
-from sigpipe.base.coordinate import (
-    coordinates_to_tuples,
-)
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.coordinate import (
+    coordinates_to_tuples,
+)
 
 
 def save_dispersion_image(

@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from sigpipe.base import Coordinate, PlanarAcquisition
+from sigpipe.base.acquisition import PlanarAcquisition
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers import (
     Apodize,
     Correlate,

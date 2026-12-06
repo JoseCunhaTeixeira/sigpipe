@@ -1,7 +1,7 @@
 import math
 from collections.abc import Sequence
 
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 type TupleCoordinate = tuple[float, float, float]
 

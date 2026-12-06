@@ -6,7 +6,6 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import (
     DispersionCurve,
     DispersionCurvesSection,
@@ -17,6 +16,7 @@ from sigpipe.base.dispersion_curve import (
 from sigpipe.base.petro_model import PetroGrid, PetroModel, PetroModelsSection, SoilType
 from sigpipe.base.velocity_model import VelocityGrid, VelocityModel, VelocityModelsSection
 from sigpipe.dataio.dispersion.section import plot_dispersion_curves_section
+from sigpipe.objects.coordinate import Coordinate
 
 
 def _velocity_model(x: float, z: float, vs: float) -> VelocityModel:

@@ -6,9 +6,9 @@ from typing import Any, Literal
 from pydantic import ConfigDict, model_validator
 
 from sigpipe.algorithms.presets import Preset
-from sigpipe.base.model import Model
 from sigpipe.base.profile import ProfileSummary
 from sigpipe.base.window import Exclusions
+from sigpipe.objects.model import Model
 
 # Stages an older run.json may record and sigpipe does not have: dropped when it is read, so
 # that the run still loads (its file keeps them). correlation_window: passive-active's own

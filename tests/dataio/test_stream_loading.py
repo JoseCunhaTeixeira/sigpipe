@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 
 from sigpipe.base.acquisition import LinearAcquisition
-from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.stream.loading import load_stream
 from sigpipe.dataio.stream.saving import save_stream
+from sigpipe.objects.coordinate import Coordinate
 
 
 @pytest.fixture

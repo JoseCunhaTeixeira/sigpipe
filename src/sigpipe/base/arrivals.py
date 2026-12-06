@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class Arrival(Model):

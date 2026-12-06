@@ -3,8 +3,8 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.coordinate import coordinates_to_tuples
 from sigpipe.dataio.plot_config import CM, DISP_DPI, HEIGHT_CM, SINGLE_COLUMN_CM
+from sigpipe.objects.coordinate import coordinates_to_tuples
 
 
 def plot_beamforming(

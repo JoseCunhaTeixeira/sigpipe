@@ -28,7 +28,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
 )
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 
 def pick_tracking(dispersion_image: DispersionImage, **parameters: object) -> DispersionImage:

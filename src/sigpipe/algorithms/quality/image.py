@@ -12,7 +12,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.model import Array, Model
 
 # How far from a column's peak (relative, in velocity) its background starts: past the ridge's
 # width on any window long enough to pick.

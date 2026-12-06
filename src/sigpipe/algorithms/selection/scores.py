@@ -5,7 +5,7 @@ from collections.abc import Sequence
 
 from pydantic import ConfigDict
 
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 
 class SelectionScores(Model):

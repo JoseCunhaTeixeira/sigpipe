@@ -5,8 +5,8 @@ import numpy as np
 from pydantic import field_validator, model_validator
 from scipy.interpolate import PchipInterpolator
 
-from sigpipe.base.coordinate import Coordinate
-from sigpipe.base.model import Array, Model
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Array, Model
 
 
 class VelocityModel(Model):

@@ -11,8 +11,8 @@ from sigpipe.algorithms.inversion.priors import (
     checkable,
     derive_inversion,
 )
-from sigpipe.base import DispersionCurve, Mode, VelocityType
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 
 # The layers given (the fixed layering): the rules' checks layer by layer.
 RULES = PriorRules(layering="fixed")

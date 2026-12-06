@@ -10,7 +10,7 @@ import numpy as np
 from scipy.interpolate import interp1d
 
 from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.base.model import Model
+from sigpipe.objects.model import Model
 
 BUNDLED_MODELS_ROOT = Path(str(importlib.resources.files("sigpipe") / "models" / "silex"))
 REQUIRED_FILES = ("silex.keras", "silex_params.json", "vocab.json")
