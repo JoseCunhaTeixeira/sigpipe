@@ -39,7 +39,7 @@ def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:
     return {
         curve.mode.number: (
             np.asarray(curve.frequencies, dtype=float),
-            np.asarray(curve.phase_velocities, dtype=float),
+            np.asarray(curve.velocities, dtype=float),
         )
         for curve in load_curves(folder)
         if curve_origin(folder, curve.mode, picked_at) == "hand"
@@ -129,10 +129,10 @@ def mode_curves(
         )
         curve = DispersionCurve(
             frequencies=fs,
-            phase_velocities=vs,
+            velocities=vs,
             mode=Mode(wave=WAVE, number=number),
             acquisition=image.acquisition,
-            phase_velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
+            velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
         )
         resampled = resample_runs(curve, rows, step=wavelength_step)
         if resampled.frequencies.size >= 2:

@@ -32,7 +32,7 @@ def dispersion_phase_shift(
     return DispersionImage(
         energies=fv_map,
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=stream.acquisition,
     )
 

@@ -36,7 +36,7 @@ def image() -> DispersionImage:
     return DispersionImage(
         energies=fv_map.astype(np.float32),
         frequencies=FS,
-        phase_velocities=VS,
+        velocities=VS,
         acquisition=acquisition,
     )
 
@@ -63,7 +63,7 @@ def test_short_curves_are_picked(image: DispersionImage, n_points: int) -> None:
     assert picked is not None
     (curve,) = picked.curves
     assert len(curve.frequencies) == n_points
-    np.testing.assert_allclose(curve.phase_velocities, TRUE_VS[:n_points], atol=20.0)
+    np.testing.assert_allclose(curve.velocities, TRUE_VS[:n_points], atol=20.0)
 
 
 def test_the_curve_ends_are_not_flattened(image: DispersionImage) -> None:
@@ -71,7 +71,7 @@ def test_the_curve_ends_are_not_flattened(image: DispersionImage) -> None:
     assert picked is not None
     (curve,) = picked.curves
     # Zero-padded, the median filter would take the two lowest frequencies for outliers.
-    assert abs(float(curve.phase_velocities[0]) - TRUE_VS[0]) < 20.0
+    assert abs(float(curve.velocities[0]) - TRUE_VS[0]) < 20.0
 
 
 # A steep branch and its knee, as a soft layer over a stiff one gives: 225 m/s at 4.7 Hz, 105 at
@@ -95,7 +95,7 @@ def steep() -> DispersionImage:
     return DispersionImage(
         energies=fv_map.astype(np.float32),
         frequencies=KNEE_FS,
-        phase_velocities=KNEE_VS,
+        velocities=KNEE_VS,
         acquisition=acquisition,
     )
 
@@ -112,7 +112,7 @@ def _band(lower: float, upper: float, f_lo: float, f_hi: float) -> list[tuple[fl
 def _m0(picked: DispersionCurve | DispersionCurves | None) -> tuple[np.ndarray, np.ndarray]:
     assert picked is not None
     (curve,) = picked.curves if isinstance(picked, DispersionCurves) else (picked,)
-    return curve.frequencies.astype(float), curve.phase_velocities.astype(float)
+    return curve.frequencies.astype(float), curve.velocities.astype(float)
 
 
 @pytest.mark.parametrize("start", [0, 25, 60, 100])
@@ -171,8 +171,8 @@ def test_the_pickers_lasso_is_pacs_and_pins_where_its_edge_cuts_the_ridge(
 
     assert mode.curve is not None
     np.testing.assert_array_equal(mode.curve.frequencies.astype(float), fs)
-    np.testing.assert_array_equal(mode.curve.phase_velocities.astype(float), vs)
-    rows, _ = brightest_peaks(steep.energies, steep.phase_velocities, lasso_cells(steep, polygon))
+    np.testing.assert_array_equal(mode.curve.velocities.astype(float), vs)
+    rows, _ = brightest_peaks(steep.energies, steep.velocities, lasso_cells(steep, polygon))
     np.testing.assert_array_equal(mode.kept, np.isin(mode.frequencies, steep.frequencies[rows]))
     np.testing.assert_array_equal(mode.pinned, ~mode.kept)
     assert mode.pinned[(mode.frequencies > 5.05) & (mode.frequencies < 5.95)].all()
@@ -220,7 +220,7 @@ def test_a_resampled_box_makes_nothing_up_across_a_gap(steep: DispersionImage) -
     image = DispersionImage(
         energies=fv_map,
         frequencies=steep.frequencies,
-        phase_velocities=steep.phase_velocities,
+        velocities=steep.velocities,
         acquisition=steep.acquisition,
     )
 
@@ -240,7 +240,7 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
     fs = np.arange(10.0, 30.01, 0.25)
     curve = DispersionCurve(
         frequencies=fs.astype(np.float32),
-        phase_velocities=course(fs).astype(np.float32),
+        velocities=course(fs).astype(np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=LinearAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -251,16 +251,16 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
     resampled = resample_wavelength(curve, step=0.5, along=True)
 
     np.testing.assert_allclose(
-        resampled.phase_velocities, course(resampled.frequencies.astype(float)), rtol=0.01
+        resampled.velocities, course(resampled.frequencies.astype(float)), rtol=0.01
     )
     # 13.5 to 15 m met on the flat stretch under 15 Hz, on the rise, and above 20 Hz.
-    wavelengths = resampled.phase_velocities / resampled.frequencies
+    wavelengths = resampled.velocities / resampled.frequencies
     assert np.count_nonzero(np.isclose(wavelengths, 14.0, atol=1e-3)) == 3
     # Not along it (the tracker's resampling): one point a
     # wavelength, as before.
     sorted_once = resample_wavelength(curve, step=0.5)
     assert (
-        np.unique(np.round(sorted_once.phase_velocities / sorted_once.frequencies, 6)).size
+        np.unique(np.round(sorted_once.velocities / sorted_once.frequencies, 6)).size
         == sorted_once.frequencies.size
     )
 

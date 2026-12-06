@@ -59,7 +59,7 @@ def image(ridges: Sequence[Ridge]) -> DispersionImage:
     return DispersionImage(
         energies=floor + (1 - floor) * values,
         frequencies=FS,
-        phase_velocities=VS,
+        velocities=VS,
         acquisition=ACQUISITION,
     )
 
@@ -102,7 +102,7 @@ def wide_image(
     return DispersionImage(
         energies=floor + (1 - floor) * values,
         frequencies=FS,
-        phase_velocities=VS,
+        velocities=VS,
         acquisition=ACQUISITION,
     )
 

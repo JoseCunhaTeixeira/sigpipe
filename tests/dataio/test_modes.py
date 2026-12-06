@@ -49,7 +49,7 @@ def _image(m0_to: float = 60.0) -> DispersionImage:
         receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(N)),
     )
     return DispersionImage(
-        energies=floor + (1 - floor) * values, frequencies=FS, phase_velocities=VS, acquisition=acquisition,
+        energies=floor + (1 - floor) * values, frequencies=FS, velocities=VS, acquisition=acquisition,
     )  # fmt: skip
 
 
@@ -71,10 +71,8 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
 
     assert sorted(curve.mode for curve in curves) == [M0, M1]
     fundamental = next(curve for curve in curves if curve.mode == M0)
-    assert np.allclose(fundamental.phase_velocities, m0(fundamental.frequencies), rtol=0.03)
-    assert fundamental.phase_velocity_stds is not None and np.all(
-        fundamental.phase_velocity_stds > 0
-    )
+    assert np.allclose(fundamental.velocities, m0(fundamental.frequencies), rtol=0.03)
+    assert fundamental.velocity_stds is not None and np.all(fundamental.velocity_stds > 0)
 
 
 def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> None:
@@ -101,7 +99,7 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
     image = _image()
     fs = FS[FS >= 20]
     hand = DispersionCurve(
-        frequencies=fs, phase_velocities=m1(fs), mode=M1, acquisition=image.acquisition
+        frequencies=fs, velocities=m1(fs), mode=M1, acquisition=image.acquisition
     )
     save_curves(folders[2], image, (hand,))
     mark_edited(folders[2], M1)

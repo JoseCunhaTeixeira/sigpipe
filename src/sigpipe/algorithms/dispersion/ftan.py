@@ -3,7 +3,7 @@ from scipy.fft import fft, fftfreq, ifft
 from scipy.signal import hilbert
 
 from sigpipe.base.stream import Stream
-from sigpipe.objects.dispersion import GroupDispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 
 
 def dispersion_ftan(
@@ -17,7 +17,7 @@ def dispersion_ftan(
     nv: int = 1_000,
     alpha: float = 10.0,
     normalize: bool = False,
-) -> list[GroupDispersionImage]:
+) -> list[DispersionImage]:
     """Frequency-Time Analysis (FTAN) for dispersion imaging.
 
     Computes group velocity versus frequency energy map from a single trace using
@@ -42,10 +42,11 @@ def dispersion_ftan(
             normalize=normalize,
         )
         dispersion_images.append(
-            GroupDispersionImage(
+            DispersionImage(
                 energies=fv_map,
                 frequencies=f0s,
-                group_velocities=vs,
+                velocities=vs,
+                velocity_type="group",
                 acquisition=stream.acquisition,
             )
         )

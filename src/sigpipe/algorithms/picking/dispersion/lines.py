@@ -188,7 +188,7 @@ def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
     from λmin (`min_spacings` receiver spacings) up in wavelength (to `max_lengths` window lengths
     when given) and above `vmin`, each linked to the ridge it continues across frequency."""
     fs = np.asarray(image.frequencies, dtype=np.float64)
-    vs = np.asarray(image.phase_velocities, dtype=np.float64)
+    vs = np.asarray(image.velocities, dtype=np.float64)
     floor = 1 / math.sqrt(len(image.acquisition.receivers))
     heights = np.clip((np.asarray(image.energies, dtype=np.float64) - floor) / (1 - floor), 0, 1)
     spacings = receiver_spacings(image.acquisition)

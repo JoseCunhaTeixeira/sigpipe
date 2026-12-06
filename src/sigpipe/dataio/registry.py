@@ -32,7 +32,6 @@ from sigpipe.objects.dispersion import (
     DispersionCurves,
     DispersionImage,
     DispersionSection,
-    GroupDispersionImage,
 )
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, PetroSection
@@ -73,7 +72,6 @@ def objects_loader[M: Model](kind: type[M]) -> Callable[[Sequence[Path]], list[M
 SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     Stream: save_stream,
     DispersionImage: save_object,
-    GroupDispersionImage: save_object,
     DispersionCurves: save_object,
     VelocityModel: save_object,
     VelocitySection: save_object,
@@ -87,7 +85,6 @@ LOAD_HANDLERS: dict[
     str,
     Callable[..., list[Stream]]
     | Callable[..., list[DispersionImage]]
-    | Callable[..., list[GroupDispersionImage]]
     | Callable[..., list[DispersionCurves]]
     | Callable[..., list[VelocityModel]]
     | Callable[..., list[Beam]]
@@ -98,7 +95,6 @@ LOAD_HANDLERS: dict[
     "gero_active": load_gero_active,
     "seismic": load_seismic,
     "dispersion_image": objects_loader(DispersionImage),
-    "group_dispersion_image": objects_loader(GroupDispersionImage),
     "dispersion_curves": objects_loader(DispersionCurves),
     "velocity_models": objects_loader(VelocityModel),
     "beam": load_beams,
@@ -107,7 +103,6 @@ LOAD_HANDLERS: dict[
 
 PLOT_HANDLERS: dict[type, Callable[..., Figure]] = {
     DispersionImage: plot_dispersion_image,
-    GroupDispersionImage: plot_dispersion_image,
     DispersionCurves: plot_dispersion_curves,
     Stream: plot_stream,
     VelocityModel: plot_velocity_models,

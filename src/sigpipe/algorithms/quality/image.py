@@ -40,7 +40,7 @@ def edge_peaks(
     velocity from an infinite one: a window of aperture L resolves slowness to about 1 / (f L),
     so below f = vmax / L a peak at vmax is energy with no moveout (noise common to every
     trace), not a ridge beyond the grid."""
-    vs = np.asarray(image.phase_velocities, dtype=float)
+    vs = np.asarray(image.velocities, dtype=float)
     fs = np.asarray(image.frequencies, dtype=float)
     span = vs.max() - vs.min()
     peaks = vs[image.energies[coherent].argmax(axis=1)] if coherent.any() else np.array([])
@@ -64,7 +64,7 @@ def competing_ridges(
     while lying at least `separation` (relative) away from it in velocity, both where a ridge can
     lie: from `floor` up (below lie artifacts) and at wavelengths of a receiver spacing or more
     (below lie the ridges' aliases)."""
-    vs = np.asarray(image.phase_velocities, dtype=float)
+    vs = np.asarray(image.velocities, dtype=float)
     rows = np.flatnonzero(coherent)
     values = image.energies[rows]
     searched = _searched(image, floor)[rows]
@@ -91,7 +91,7 @@ def background(
     (from `floor` up, at wavelengths of a receiver spacing or more); NaN for the other columns. A
     clean image is quiet off its ridge: noise, a hard mute's edges or a lateral change under the
     window raise it, unevenly from column to column (stripes)."""
-    vs = np.asarray(image.phase_velocities, dtype=float)
+    vs = np.asarray(image.velocities, dtype=float)
     rows = np.flatnonzero(coherent)
     values = image.energies[rows]
     searched = _searched(image, floor)[rows]
@@ -141,7 +141,7 @@ def _searched(image: DispersionImage, floor: float) -> np.ndarray:
     wavelengths of one receiver spacing or more. Under one spacing lie the aliases of the
     ridges above it, at 1 / (1 / v + n / (f dx)): on evenly spaced receivers as bright as the
     ridge itself."""
-    vs = np.asarray(image.phase_velocities, dtype=float)
+    vs = np.asarray(image.velocities, dtype=float)
     fs = np.asarray(image.frequencies, dtype=float)
     shortest = shortest_picked_wavelength(image.acquisition) or 0.0
     return (vs[None, :] >= floor) & (vs[None, :] >= shortest * fs[:, None])
@@ -216,7 +216,7 @@ def measure_image(
     with a second ridge, and, with the records' `usable_band`, the coherent band over the part
     of it the image spans. One definition for whoever reads them."""
     fs = np.asarray(image.frequencies, dtype=float)
-    vs = np.asarray(image.phase_velocities, dtype=float)
+    vs = np.asarray(image.velocities, dtype=float)
     coherent = coherent_columns(image, limits.coherent_level)
     n_coherent = int(coherent.sum())
     share = n_coherent / max(coherent.size, 1)

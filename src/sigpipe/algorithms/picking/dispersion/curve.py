@@ -124,7 +124,7 @@ def resample_wavelength(
     mixes points of both stretches (the tracker's).
     """
     fs = np.asarray(curve.frequencies, dtype=np.float64)
-    vs = np.asarray(curve.phase_velocities, dtype=np.float64)
+    vs = np.asarray(curve.velocities, dtype=np.float64)
     w = vs / fs
 
     w_min = float(np.ceil(np.min(w) / step) * step)
@@ -133,12 +133,10 @@ def resample_wavelength(
     if w_min >= w_max:
         return DispersionCurve(
             frequencies=fs[:1],
-            phase_velocities=vs[:1],
+            velocities=vs[:1],
             mode=curve.mode,
             acquisition=curve.acquisition,
-            phase_velocity_stds=curve.phase_velocity_stds[:1]
-            if curve.phase_velocity_stds is not None
-            else None,
+            velocity_stds=curve.velocity_stds[:1] if curve.velocity_stds is not None else None,
         )
 
     n_steps = round((w_max - w_min) / step) + 1
@@ -150,8 +148,8 @@ def resample_wavelength(
         w_resamp, vs_resamp, vs_err_resamp = _crossings(
             w[by_frequency],
             vs[by_frequency],
-            np.asarray(curve.phase_velocity_stds, dtype=np.float64)[by_frequency]
-            if curve.phase_velocity_stds is not None
+            np.asarray(curve.velocity_stds, dtype=np.float64)[by_frequency]
+            if curve.velocity_stds is not None
             else None,
             w_resamp,
         )
@@ -160,11 +158,11 @@ def resample_wavelength(
         vs_err_resamp = (
             interp1d(
                 w,
-                np.asarray(curve.phase_velocity_stds, dtype=np.float64),
+                np.asarray(curve.velocity_stds, dtype=np.float64),
                 kind="linear",
                 fill_value="extrapolate",  # pyright: ignore[reportArgumentType] -- scipy's stub omits this valid literal
             )(w_resamp)
-            if curve.phase_velocity_stds is not None
+            if curve.velocity_stds is not None
             else None
         )
 
@@ -186,10 +184,10 @@ def resample_wavelength(
 
     return DispersionCurve(
         frequencies=fs_resamp,
-        phase_velocities=vs_resamp,
+        velocities=vs_resamp,
         mode=curve.mode,
         acquisition=curve.acquisition,
-        phase_velocity_stds=vs_err_resamp,
+        velocity_stds=vs_err_resamp,
     )
 
 
@@ -246,12 +244,10 @@ def resample_runs(
         resample_wavelength(
             DispersionCurve(
                 frequencies=curve.frequencies[run],
-                phase_velocities=curve.phase_velocities[run],
+                velocities=curve.velocities[run],
                 mode=curve.mode,
                 acquisition=curve.acquisition,
-                phase_velocity_stds=curve.phase_velocity_stds[run]
-                if curve.phase_velocity_stds is not None
-                else None,
+                velocity_stds=curve.velocity_stds[run] if curve.velocity_stds is not None else None,
             ),
             step=step,
             along=True,
@@ -262,13 +258,13 @@ def resample_runs(
         return resample_wavelength(curve, step=step, along=True)
     fs = np.concatenate([piece.frequencies for piece in pieces])
     order = np.argsort(fs, kind="stable")
-    errors = [piece.phase_velocity_stds for piece in pieces]
+    errors = [piece.velocity_stds for piece in pieces]
     return DispersionCurve(
         frequencies=fs[order],
-        phase_velocities=np.concatenate([piece.phase_velocities for piece in pieces])[order],
+        velocities=np.concatenate([piece.velocities for piece in pieces])[order],
         mode=curve.mode,
         acquisition=curve.acquisition,
-        phase_velocity_stds=np.concatenate([e for e in errors if e is not None])[order]
+        velocity_stds=np.concatenate([e for e in errors if e is not None])[order]
         if all(e is not None for e in errors)
         else None,
     )
@@ -366,7 +362,7 @@ def pick_curves(
         if modeled_dv is not None and modeled_dv <= 0:
             raise ValueError(f"modeled_dvs must be > 0, got {modeled_dv} for label '{label}'")
         fs = dispersion_image.frequencies
-        vs = dispersion_image.phase_velocities
+        vs = dispersion_image.velocities
 
         F, V = np.meshgrid(fs, vs, indexing="ij")
         within = np.isfinite(dispersion_image.energies)
@@ -382,7 +378,7 @@ def pick_curves(
             # here" into a flat band at an arbitrary velocity -- mask those
             # frequencies out entirely instead, so nothing is picked where
             # the modeled curve says nothing.
-            modeled_vs = np.interp(fs, modeled_curve.frequencies, modeled_curve.phase_velocities)
+            modeled_vs = np.interp(fs, modeled_curve.frequencies, modeled_curve.velocities)
             in_modeled_range = (fs >= modeled_curve.frequencies.min()) & (
                 fs <= modeled_curve.frequencies.max()
             )
@@ -419,10 +415,10 @@ def pick_curves(
 
         picked_curve = DispersionCurve(
             frequencies=picked_fs,
-            phase_velocities=picked_vs,
+            velocities=picked_vs,
             mode=Mode(wave=label if label else "M", number=mode),
             acquisition=dispersion_image.acquisition,
-            phase_velocity_stds=lorentzian_uncertainty(
+            velocity_stds=lorentzian_uncertainty(
                 picked_fs, picked_vs, dispersion_image.acquisition
             ),
         )

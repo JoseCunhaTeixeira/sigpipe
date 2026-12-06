@@ -127,7 +127,7 @@ def inversion_sampling(
 
     settings = settings.resolved(
         np.concatenate([np.asarray(curve.frequencies, dtype=float) for curve in picked]),
-        np.concatenate([np.asarray(curve.phase_velocities, dtype=float) for curve in picked]),
+        np.concatenate([np.asarray(curve.velocities, dtype=float) for curve in picked]),
     )
     curves = curves_of(picked)
     seeds = np.random.SeedSequence(seed).generate_state(settings.n_chains + 1).tolist()

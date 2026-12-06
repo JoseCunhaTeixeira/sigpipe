@@ -171,7 +171,7 @@ def convergence_depths(
     resolves the models for sure, and so where the chains must agree. Deeper, down to half the
     longest wavelength, the curve still says something, but the deepest interfaces allowed sit
     there, and the Vs of a depth an interface may be above or below takes two values."""
-    wavelengths = np.asarray(picked.phase_velocities, dtype=float) / np.asarray(
+    wavelengths = np.asarray(picked.velocities, dtype=float) / np.asarray(
         picked.frequencies, dtype=float
     )
     top = max(0.1, float(np.min(wavelengths)) / 3)
@@ -187,17 +187,17 @@ def fit_by_band(
     point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
     fs, vs = (
         np.asarray(picked.frequencies, dtype=float),
-        np.asarray(picked.phase_velocities, dtype=float),
+        np.asarray(picked.velocities, dtype=float),
     )
     errors = np.asarray(
-        picked.phase_velocity_stds if picked.phase_velocity_stds is not None else vs, dtype=float
+        picked.velocity_stds if picked.velocity_stds is not None else vs, dtype=float
     )
     predicted = np.full_like(vs, np.nan)
     if modelled is not None:
         predicted = np.interp(
             fs,
             np.asarray(modelled.frequencies, dtype=float),
-            np.asarray(modelled.phase_velocities, dtype=float),
+            np.asarray(modelled.velocities, dtype=float),
         )
     order = np.argsort(vs / fs)
     bands = tuple(
@@ -469,19 +469,17 @@ def mode_checks(
     checks: list[ModeCheck] = []
     for curve in curves:
         fs = np.asarray(curve.frequencies, dtype=float)
-        picked = np.asarray(curve.phase_velocities, dtype=float)
+        picked = np.asarray(curve.velocities, dtype=float)
         errors = (
-            np.asarray(curve.phase_velocity_stds, dtype=float)
-            if curve.phase_velocity_stds is not None
+            np.asarray(curve.velocity_stds, dtype=float)
+            if curve.velocity_stds is not None
             else 0.1 * picked
         )
         misfits: dict[int, float | None] = {}
         for number in range(max(modes, curve.mode.number + 2)):
             try:
                 predicted = np.asarray(
-                    fwd_seismic_phase(
-                        list(thicknesses), list(vs), number, fs, vp_vs
-                    ).phase_velocities,
+                    fwd_seismic_phase(list(thicknesses), list(vs), number, fs, vp_vs).velocities,
                     dtype=float,
                 )
             except DispersionError:

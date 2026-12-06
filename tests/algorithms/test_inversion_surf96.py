@@ -116,7 +116,7 @@ def test_the_drawn_curve_is_the_reference_curve() -> None:
     drawn = fwd_seismic_phase(entry["thickness_m"], entry["vs"], 0, fs, REFERENCE["vp_vs"])
 
     expected = np.array(reference["velocity_km_s"])[::-1] * 1_000
-    np.testing.assert_allclose(drawn.phase_velocities, expected, rtol=2 * TOLERANCE, atol=0.0)
+    np.testing.assert_allclose(drawn.velocities, expected, rtol=2 * TOLERANCE, atol=0.0)
 
 
 # The thin-layer method as an option of the forward model (sigpipe-core's thin_layer_curves).
@@ -133,8 +133,8 @@ def test_the_thin_layer_method_gives_the_counts_modes() -> None:
     # An independent method (the eigenvalues of a banded matrix, no root search) gives the
     # count's M0 and M1 to its accuracy where both hold them.
     for mode in (0, 1):
-        count = fwd_seismic_phase(*SOIL, mode, FS, 1.77).phase_velocities
-        thin = fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="thin_layers").phase_velocities
+        count = fwd_seismic_phase(*SOIL, mode, FS, 1.77).velocities
+        thin = fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="thin_layers").velocities
         both = np.isfinite(count) & np.isfinite(thin)
         assert both.sum() > 20
         np.testing.assert_allclose(thin[both], count[both], rtol=1e-3)
@@ -143,8 +143,8 @@ def test_the_thin_layer_method_gives_the_counts_modes() -> None:
 def test_the_count_stays_the_default() -> None:
     for mode in (0, 1):
         np.testing.assert_array_equal(
-            fwd_seismic_phase(*SOIL, mode, FS, 1.77).phase_velocities,
-            fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="count").phase_velocities,
+            fwd_seismic_phase(*SOIL, mode, FS, 1.77).velocities,
+            fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="count").velocities,
         )
 
 
@@ -169,7 +169,7 @@ def test_every_mode_with_the_thin_layer_method_is_the_counts() -> None:
             a.frequencies.round(4), b.frequencies.round(4), return_indices=True
         )
         assert common.size >= a.frequencies.size - 2 and common.size == b.frequencies.size
-        np.testing.assert_allclose(b.phase_velocities[ib], a.phase_velocities[ia], rtol=1e-3)
+        np.testing.assert_allclose(b.velocities[ib], a.velocities[ia], rtol=1e-3)
     assert fwd_seismic_all_modes(*STIFF_OVER_SOFT, FS, 1.77, method="thin_layers") is None
 
 
@@ -184,9 +184,7 @@ def test_a_higher_mode_missing_inside_the_band_is_missing_at_its_own_frequencies
     5.5 to 1 Hz (surf96's continuation): each velocity stays at its own frequency."""
     thickness, vs = [3.0, 2.0, 4.0, 1_000.0], [200.0, 470.0, 285.0, 430.0]
     fs = np.arange(1.0, 60.5, 0.5)
-    got = np.asarray(
-        fwd_seismic_phase(thickness, vs, 1, fs, 1.77).phase_velocities, dtype=np.float64
-    )
+    got = np.asarray(fwd_seismic_phase(thickness, vs, 1, fs, 1.77).velocities, dtype=np.float64)
     vs32 = np.array(vs, dtype=np.float32)
     vp, rho = vp_rho_from_vs(vs32, 1.77)
     d, a, b, r = (

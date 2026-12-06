@@ -117,7 +117,7 @@ def stack_ridge_entropy(
             raise ValueError("All images' energies must have the same shape.")
         if not np.allclose(disp.frequencies, reference.frequencies):
             raise ValueError("All frequency axes must match.")
-        if not np.allclose(disp.phase_velocities, reference.phase_velocities):
+        if not np.allclose(disp.velocities, reference.velocities):
             raise ValueError("All velocity axes must match.")
         if disp.acquisition.receivers != reference.acquisition.receivers:
             warnings.warn(
@@ -175,7 +175,7 @@ def stack_ridge_entropy(
     stacked = DispersionImage(
         energies=fv_stack,
         frequencies=reference.frequencies,
-        phase_velocities=reference.phase_velocities,
+        velocities=reference.velocities,
         acquisition=acquisition,
     )
     return stacked, weights, ridge_entropies

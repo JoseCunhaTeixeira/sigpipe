@@ -126,7 +126,7 @@ def _phase(layers: Layers, mode: int, fs: np.ndarray, method: Method) -> Dispers
     vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
     return DispersionCurve(
         frequencies=fs,
-        phase_velocities=vr,
+        velocities=vr,
         mode=Mode(wave="R", number=mode),
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -200,7 +200,7 @@ def fwd_seismic_all_modes(
         curves.append(
             DispersionCurve(
                 frequencies=(1 / found[::-1]).astype(np.float32),
-                phase_velocities=(velocity[::-1] * 1_000).astype(np.float32),
+                velocities=(velocity[::-1] * 1_000).astype(np.float32),
                 mode=Mode(wave="R", number=mode),
                 acquisition=UNKNOWN_ACQUISITION,
             )
@@ -230,7 +230,7 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
         curves.append(
             DispersionCurve(
                 frequencies=(1 / periods[found][::-1]).astype(np.float32),
-                phase_velocities=(row[found][::-1] * 1_000).astype(np.float32),
+                velocities=(row[found][::-1] * 1_000).astype(np.float32),
                 mode=Mode(wave="R", number=mode),
                 acquisition=UNKNOWN_ACQUISITION,
             )
@@ -257,4 +257,4 @@ def fwd_function(
     thickness_per_layer = [value(f"thick{i + 1}") for i in range(n_layers - 1)]
     thickness_per_layer.append(1_000)
     dispersion_curve = fwd_seismic_phase(thickness_per_layer, Vs_per_layer, mode, fs, Vp_Vs_ratio)
-    return dispersion_curve.phase_velocities
+    return dispersion_curve.velocities

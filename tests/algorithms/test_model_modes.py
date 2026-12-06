@@ -64,7 +64,7 @@ def test_the_rayleigh_forward_takes_a_models_own_vp_and_density() -> None:
     own = Forward(params={"mode": 0, "fs": FS, "Vp_Vs_ratio": None}).transform([MODEL])[0]
     ratio = Forward(params={"mode": 0, "fs": FS}).transform([MODEL])[0]
 
-    np.testing.assert_allclose(own.phase_velocities, model_modes(MODEL, FS, 1)[0], rtol=1e-6)
+    np.testing.assert_allclose(own.velocities, model_modes(MODEL, FS, 1)[0], rtol=1e-6)
     assert not np.allclose(
-        own.phase_velocities, ratio.phase_velocities, rtol=1e-3
+        own.velocities, ratio.velocities, rtol=1e-3
     )  # the model's own, not the ratio's

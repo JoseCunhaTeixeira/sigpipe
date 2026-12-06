@@ -125,7 +125,7 @@ def pick_of(curve: DispersionCurve, image: DispersionImage) -> PickedMode:
     would read less on the data than the picker's own."""
     order = np.argsort(np.asarray(curve.frequencies, dtype=float))
     fs = np.asarray(curve.frequencies, dtype=float)[order]
-    vs = np.asarray(curve.phase_velocities, dtype=float)[order]
+    vs = np.asarray(curve.velocities, dtype=float)[order]
     grid = np.asarray(image.frequencies, dtype=float)
     frequencies = grid[(grid >= fs.min()) & (grid <= fs.max())] if fs.size else grid[:0]
     velocities = np.interp(frequencies, fs, vs) if fs.size else frequencies
@@ -212,7 +212,7 @@ def measure_curve(
     curve = m0.curve
     fs, vs = (
         np.asarray(curve.frequencies, dtype=float),
-        np.asarray(curve.phase_velocities, dtype=float),
+        np.asarray(curve.velocities, dtype=float),
     )
     lengths = vs / fs
     order = np.argsort(lengths)
@@ -276,8 +276,8 @@ def measure_curve(
     trend = _spearman(lengths, vs) if n_points >= 3 else float("nan")
     # Over the points with an uncertainty: one without must not make the median unknown.
     relative = (
-        np.asarray(curve.phase_velocity_stds, dtype=float)[order] / vs
-        if curve.phase_velocity_stds is not None and n_points
+        np.asarray(curve.velocity_stds, dtype=float)[order] / vs
+        if curve.velocity_stds is not None and n_points
         else np.array([])
     )
     known = relative[np.isfinite(relative)]

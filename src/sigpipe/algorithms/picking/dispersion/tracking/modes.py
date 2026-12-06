@@ -55,7 +55,7 @@ def pick_modes(
     """
     parameters = parameters or PickingParameters()
     frequencies = image.frequencies.astype(float)
-    velocities = image.phase_velocities.astype(float)
+    velocities = image.velocities.astype(float)
     values = image.energies.astype(float)
     n_v = velocities.size
 
@@ -183,7 +183,7 @@ def _searched(
     ridge does, where the lowest ridge drops under it onto a dimmer sidelobe or alias: further to
     the low and high frequencies, on the same ridge."""
     values = image.energies.astype(float)[span]
-    velocities = image.phase_velocities.astype(float)
+    velocities = image.velocities.astype(float)
     ridge = lowest_ridge(values, start[span], stop[span], parameters.threshold, floor)
     tracked = _tracked(image, span, ridge, start, stop, parameters, noise_floor)
     if tracked.kept.any():
@@ -241,7 +241,7 @@ def _tracked(
     along its level there (_levelled), the columns `bridged` holding no point of the mode's: left
     out, the run going on across them."""
     frequencies = image.frequencies.astype(float)[span]
-    velocities = image.phase_velocities.astype(float)
+    velocities = image.velocities.astype(float)
     values = image.energies.astype(float)[span]
     low, high = corridor(velocities, ridge, start[span], stop[span], parameters.corridor)
     path, on_edge = track(values, velocities, frequencies, low, high, parameters.smoothness)
@@ -328,8 +328,8 @@ def _resolved(
     indices = np.flatnonzero(kept)
     columns = plane_wave_columns(image, frequencies[indices], velocities[indices], floor)
     peaks = np.minimum(
-        np.searchsorted(image.phase_velocities, velocities[indices]),
-        image.phase_velocities.size - 1,
+        np.searchsorted(image.velocities, velocities[indices]),
+        image.velocities.size - 1,
     )
     resolved[indices] = prominences(columns, peaks) >= 1 + contrast
     return resolved
@@ -642,7 +642,7 @@ def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarra
     that frequency's velocity."""
     kept = tracked.kept
     rows = np.arange(image.frequencies.size)[span][kept]
-    grid = image.phase_velocities.astype(np.float64)
+    grid = image.velocities.astype(np.float64)
     if rows.size == 0:
         return np.empty(0, dtype=np.float64)
     cells = np.arange(grid.size)
@@ -672,7 +672,7 @@ def _lassoed(
     curve resampled every wavelength_step metres of wavelength. With where the next mode is
     searched from, above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
     polygon = parameters.lasso or ()
-    grid = image.phase_velocities.astype(np.float64)
+    grid = image.velocities.astype(np.float64)
     cells = np.arange(grid.size)
     inside = (
         lasso_cells(image, polygon)
@@ -682,7 +682,7 @@ def _lassoed(
     rows, picked = lasso_picks(image, inside, parameters.point_min_ratio * noise_floor)
     if rows.size < 2:
         return None
-    peaked, _ = brightest_peaks(image.energies, image.phase_velocities, inside)
+    peaked, _ = brightest_peaks(image.energies, image.velocities, inside)
     held = np.flatnonzero(inside.any(axis=1))
     span = slice(int(held[0]), int(held[-1]) + 1)
     frequencies = image.frequencies[span].astype(np.float64)
@@ -745,9 +745,9 @@ def _curve(
     vs = velocities.astype(np.float32)
     curve = DispersionCurve(
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         mode=Mode(wave="M", number=number),
         acquisition=image.acquisition,
-        phase_velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
+        velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
     )
     return resample_wavelength(curve, step=step, along=True)

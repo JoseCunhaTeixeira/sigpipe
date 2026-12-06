@@ -43,7 +43,7 @@ def image() -> DispersionImage:
     return DispersionImage(
         energies=fv_map.astype(np.float32),
         frequencies=FS,
-        phase_velocities=VS,
+        velocities=VS,
         acquisition=ACQUISITION,
     )
 
@@ -51,7 +51,7 @@ def image() -> DispersionImage:
 def _curve(mode: Mode, scale: float = 1.0) -> DispersionCurve:
     return DispersionCurve(
         frequencies=FS[10:40],
-        phase_velocities=TRUE_VS[10:40] * scale,
+        velocities=TRUE_VS[10:40] * scale,
         mode=mode,
         acquisition=ACQUISITION,
     )
@@ -68,7 +68,7 @@ def test_a_pick_replaces_its_modes_curve_and_keeps_the_others(
 
     m0, m1 = load_curves(tmp_path)
     assert (m0.mode, m1.mode) == (Mode(wave="M", number=0), Mode(wave="M", number=1))
-    np.testing.assert_allclose(m0.phase_velocities, TRUE_VS[10:40] * 1.1, rtol=1e-5)
+    np.testing.assert_allclose(m0.velocities, TRUE_VS[10:40] * 1.1, rtol=1e-5)
     # M1 kept as it was.
     expected = _curve(Mode(wave="M", number=1), scale=1.5)
     assert m1.model_dump_json() == expected.model_dump_json()
@@ -104,7 +104,7 @@ def test_the_lasso_picks_the_ridge_inside_it(image: DispersionImage) -> None:
 
     assert curve.mode == Mode(wave="M", number=0)
     expected = np.interp(curve.frequencies, FS, TRUE_VS)
-    np.testing.assert_allclose(curve.phase_velocities, expected, rtol=0.05)
+    np.testing.assert_allclose(curve.velocities, expected, rtol=0.05)
 
 
 def test_the_lassos_curve_stays_inside_it() -> None:
@@ -114,7 +114,7 @@ def test_the_lassos_curve_stays_inside_it() -> None:
     image = DispersionImage(
         energies=np.exp(-(((VS[None, :] - ridge[:, None]) / 15.0) ** 2)).astype(np.float32),
         frequencies=FS,
-        phase_velocities=VS,
+        velocities=VS,
         acquisition=ACQUISITION,
     )
     polygon = [(10.0, 230.0), (10.0, 420.0), (40.0, 400.0), (40.0, 230.0)]
@@ -122,7 +122,7 @@ def test_the_lassos_curve_stays_inside_it() -> None:
     curve = pick_lasso(image, polygon, Mode(wave="M", number=0))
 
     assert len(curve.frequencies) > 2
-    points = np.column_stack([curve.frequencies, curve.phase_velocities])
+    points = np.column_stack([curve.frequencies, curve.velocities])
     assert PolygonPath(polygon).contains_points(points).all()
 
 
@@ -147,7 +147,7 @@ def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
         assert isinstance(picked, DispersionCurves), method
         (curve,) = [one for one in picked.curves if one.mode.number == 0]
         expected = np.interp(curve.frequencies, FS, TRUE_VS)
-        np.testing.assert_allclose(curve.phase_velocities, expected, rtol=0.1, err_msg=method)
+        np.testing.assert_allclose(curve.velocities, expected, rtol=0.1, err_msg=method)
     # "none" picks none.
     assert Pick(method="none").transform([image]) == []
 

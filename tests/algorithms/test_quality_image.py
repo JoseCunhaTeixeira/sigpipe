@@ -38,7 +38,7 @@ def _ridge(velocities: np.ndarray, height: float = 0.8) -> np.ndarray:
 
 def _image(fv_map: np.ndarray) -> DispersionImage:
     return DispersionImage(
-        energies=FLOOR + fv_map, frequencies=FS, phase_velocities=VS, acquisition=ACQUISITION
+        energies=FLOOR + fv_map, frequencies=FS, velocities=VS, acquisition=ACQUISITION
     )
 
 
@@ -175,7 +175,7 @@ def test_the_background_and_the_competing_ridges_are_each_columns_alone() -> Non
     # Column by column, as their definitions read; the image at once gives the same.
     for image in _noisy_images(6):
         coherent = coherent_columns(image, level=0.3)
-        vs = np.asarray(image.phase_velocities, dtype=float)
+        vs = np.asarray(image.velocities, dtype=float)
         shortest = shortest_picked_wavelength(image.acquisition) or 0.0
         searched = (vs[None, :] >= 30.0) & (vs[None, :] >= shortest * FS[:, None])
         above = np.where(searched, image.energies, 0.0)
@@ -288,7 +288,7 @@ def test_the_nearest_shot_is_reported() -> None:
 def _jump(fs: np.ndarray, vs: np.ndarray) -> float:
     curve = DispersionCurve(
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         mode=Mode(wave="M", number=0),
         acquisition=ACQUISITION,
     )
@@ -338,7 +338,7 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
         frequencies=np.array(
             [1.0, 6.666666507720947, 10, 50, 75.00000762939453, 100], dtype=np.float32
         ),
-        phase_velocities=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
+        velocities=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
     )
@@ -346,7 +346,7 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     image = DispersionImage(
         energies=np.full((fs.size, vs.size), 0.5),
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=acquisition,
     )
 

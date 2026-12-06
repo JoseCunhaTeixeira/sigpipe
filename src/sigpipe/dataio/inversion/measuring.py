@@ -97,7 +97,7 @@ def measure_inversion(
     # As the chains ran: the free layering's bounds as found from the curves.
     fs, vs = (
         np.asarray(picked.frequencies, dtype=float),
-        np.asarray(picked.phase_velocities, dtype=float),
+        np.asarray(picked.velocities, dtype=float),
     )
     ran = window.parameters if window is not None else parameters.resolved(fs, vs)
     samples, n_chains = load_samples(out / SAMPLES_FILE)

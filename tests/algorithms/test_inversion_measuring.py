@@ -59,10 +59,10 @@ def _profiles(samples: dict[str, np.ndarray]) -> LayeredSamples:
 def _curve(vs: np.ndarray, fs: np.ndarray, errors: np.ndarray | None = None) -> DispersionCurve:
     return DispersionCurve(
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
-        phase_velocity_stds=errors,
+        velocity_stds=errors,
     )
 
 
@@ -353,17 +353,17 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     )
     m0 = fwd_seismic_phase(thicknesses, vs, 0, fs, 1.77)
     m1 = fwd_seismic_phase(thicknesses, vs, 1, fs, 1.77)
-    known = np.isfinite(m1.phase_velocities)
+    known = np.isfinite(m1.velocities)
     # M1's points labelled M0, beside a true M0.
     curves = [
-        DispersionCurve(frequencies=fs, phase_velocities=m0.phase_velocities, mode=Mode(wave="M", number=0), acquisition=line, phase_velocity_stds=0.03 * m0.phase_velocities),
+        DispersionCurve(frequencies=fs, velocities=m0.velocities, mode=Mode(wave="M", number=0), acquisition=line, velocity_stds=0.03 * m0.velocities),
         DispersionCurve(
-            frequencies=fs[known], phase_velocities=m1.phase_velocities[known], mode=Mode(wave="M", number=1), acquisition=line,
-            phase_velocity_stds=0.03 * m1.phase_velocities[known],
+            frequencies=fs[known], velocities=m1.velocities[known], mode=Mode(wave="M", number=1), acquisition=line,
+            velocity_stds=0.03 * m1.velocities[known],
         ),
         DispersionCurve(
-            frequencies=fs[known], phase_velocities=m1.phase_velocities[known], mode=Mode(wave="M", number=2), acquisition=line,
-            phase_velocity_stds=0.03 * m1.phase_velocities[known],
+            frequencies=fs[known], velocities=m1.velocities[known], mode=Mode(wave="M", number=2), acquisition=line,
+            velocity_stds=0.03 * m1.velocities[known],
         ),
     ]  # fmt: skip
 

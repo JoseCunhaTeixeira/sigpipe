@@ -49,16 +49,14 @@ def _truth(depths: np.ndarray) -> np.ndarray:
 
 def _picked(acquisition: LinearAcquisition, n: int = FS.size) -> DispersionCurve:
     fs = np.geomspace(10.0, 40.0, n)
-    clean = fwd_seismic_phase(
-        [TRUTH_THICKNESS, 1_000.0], list(TRUTH_VS), 0, fs, 1.77
-    ).phase_velocities
+    clean = fwd_seismic_phase([TRUTH_THICKNESS, 1_000.0], list(TRUTH_VS), 0, fs, 1.77).velocities
     noisy = clean * (1 + 0.02 * np.random.default_rng(3).standard_normal(n))
     return DispersionCurve(
         frequencies=fs,
-        phase_velocities=noisy,
+        velocities=noisy,
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
-        phase_velocity_stds=0.25 * noisy,  # as wide as an array's resolving power makes them
+        velocity_stds=0.25 * noisy,  # as wide as an array's resolving power makes them
     )
 
 
@@ -158,7 +156,7 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     assert float(np.median(result.samples["layers"])) <= 4
     # The bounds left out, found from the picks.
     free = result.parameters["free"]
-    wavelengths = _picked(linear_acquisition).phase_velocities / FS
+    wavelengths = _picked(linear_acquisition).velocities / FS
     assert free["depth_max"] == round(float(wavelengths.max()) / 2, 2)
     assert 0 < free["vs_min"] < free["vs_max"]
     assert result.n_layers == len(result.median.vs)
@@ -274,13 +272,11 @@ def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcq
 
     assert curve.observed.size <= MAX_POINTS
     assert np.all(np.diff(curve.periods) > 0)
-    assert picked.phase_velocity_stds is not None
-    assert float(curve.sigma.mean()) == pytest.approx(
-        float(np.mean(picked.phase_velocity_stds)), rel=0.1
-    )
+    assert picked.velocity_stds is not None
+    assert float(curve.sigma.mean()) == pytest.approx(float(np.mean(picked.velocity_stds)), rel=0.1)
     # Every pick, in the picked order, when asked.
     (whole,) = curves_of([picked], max_points=None)
-    assert np.allclose(whole.observed[whole.order], picked.phase_velocities)
+    assert np.allclose(whole.observed[whole.order], picked.velocities)
 
 
 def test_a_stiff_layer_over_a_soft_one_is_refused_beyond_the_drop_allowed() -> None:

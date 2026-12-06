@@ -37,5 +37,5 @@ def test_an_image_made_in_memory_is_the_one_the_run_saved(
     saved = load_image(window_folder)
     assert np.allclose(image.energies, saved.energies, atol=1e-6)
     assert np.allclose(image.frequencies, saved.frequencies) and np.allclose(
-        image.phase_velocities, saved.phase_velocities
+        image.velocities, saved.velocities
     )

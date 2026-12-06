@@ -55,7 +55,7 @@ def beamform_cross(
 
     if isinstance(medium_velocity, DispersionCurve):
         vs = torch.from_numpy(
-            np.interp(freqs_lim, medium_velocity.frequencies, medium_velocity.phase_velocities)
+            np.interp(freqs_lim, medium_velocity.frequencies, medium_velocity.velocities)
         ).to(freqs_lim.device)
         traveltimes = distances_to_all_gridpoints[:, :, None] / vs
         greens_functions = torch.exp(-1j * omegas_lim[None, None, :] * traveltimes[:, :, :]).type(

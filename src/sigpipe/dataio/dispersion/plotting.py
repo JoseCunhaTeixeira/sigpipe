@@ -10,17 +10,11 @@ from matplotlib.figure import Figure
 from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
-    GROUP_VELOCITY_LABEL,
     HEIGHT_CM,
-    PHASE_VELOCITY_LABEL,
     SINGLE_COLUMN_CM,
+    VELOCITY_LABELS,
 )
-from sigpipe.objects.dispersion import (
-    DispersionCurve,
-    DispersionCurves,
-    DispersionImage,
-    GroupDispersionImage,
-)
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage
 
 
 class FrequencyUnity(StrEnum):
@@ -30,7 +24,7 @@ class FrequencyUnity(StrEnum):
 
 
 def plot_dispersion_image(
-    dispersion_image: DispersionImage | GroupDispersionImage,
+    dispersion_image: DispersionImage,
     *,
     picked_curves: Sequence[DispersionCurve] = (),
     modeled_curves: Sequence[DispersionCurve] = (),
@@ -74,7 +68,7 @@ def plot_dispersion_image(
 
 def draw_dispersion_image(
     ax: Axes,
-    dispersion_image: DispersionImage | GroupDispersionImage,
+    dispersion_image: DispersionImage,
     *,
     picked_curves: Sequence[DispersionCurve] = (),
     modeled_curves: Sequence[DispersionCurve] = (),
@@ -100,11 +94,8 @@ def draw_dispersion_image(
     ones.
     """
     _validate_bounds(lbmin, lbmax)
-    velocities, velocity_label = (
-        (dispersion_image.phase_velocities, PHASE_VELOCITY_LABEL)
-        if isinstance(dispersion_image, DispersionImage)
-        else (dispersion_image.group_velocities, GROUP_VELOCITY_LABEL)
-    )
+    velocities = dispersion_image.velocities
+    velocity_label = VELOCITY_LABELS[dispersion_image.velocity_type]
     fv_plot = _normalize_rows(dispersion_image.energies) if normalize else dispersion_image.energies
     fs_plot, xlabel = _scale_frequency(
         fs=dispersion_image.frequencies,
@@ -143,8 +134,8 @@ def draw_dispersion_image(
         )
         ax.errorbar(
             picked_fs,
-            picked_curve.phase_velocities,
-            yerr=picked_curve.phase_velocity_stds if show_errorbars else None,
+            picked_curve.velocities,
+            yerr=picked_curve.velocity_stds if show_errorbars else None,
             fmt="o-",
             color="white",
             ms=0.5,
@@ -162,7 +153,7 @@ def draw_dispersion_image(
         )
         ax.errorbar(
             model_fs,
-            modeled_curve.phase_velocities,
+            modeled_curve.velocities,
             fmt="o",
             color="orange",
             ms=0.5,
@@ -180,7 +171,7 @@ def draw_dispersion_image(
         )
         ax.plot(
             full_model_fs,
-            full_modeled_curve.phase_velocities,
+            full_modeled_curve.velocities,
             color="orange",
             linewidth=1.0,
             zorder=4,
@@ -225,8 +216,8 @@ def plot_dispersion_curves(
         )
         ax.errorbar(
             picked_fs,
-            picked_curve.phase_velocities,
-            yerr=picked_curve.phase_velocity_stds if show_errorbars else None,
+            picked_curve.velocities,
+            yerr=picked_curve.velocity_stds if show_errorbars else None,
             fmt="-",
             color=cmap(i / max(len(picked) - 1, 1)),
             linewidth=0.5,
@@ -243,14 +234,15 @@ def plot_dispersion_curves(
         )
         ax.plot(
             model_fs,
-            modeled_curve.phase_velocities,
+            modeled_curve.velocities,
             color="red",
             linewidth=0.5,
             label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
             zorder=3,
         )
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(PHASE_VELOCITY_LABEL)
+    shown = next(iter((*picked, *modeled)), None)
+    ax.set_ylabel(VELOCITY_LABELS[shown.velocity_type if shown is not None else "phase"])
     ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
     if fmin is not None and fmax is not None:
         ax.set_xlim(0.90 * fmin * 1e-3, 1.05 * fmax * 1e-3)

@@ -64,15 +64,15 @@ def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
     image = DispersionImage(
         energies=np.exp(-(((VS[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(np.float32),
         frequencies=fs,
-        phase_velocities=VS,
+        velocities=VS,
         acquisition=acquisition,
     )
     curve = DispersionCurve(
         frequencies=fs,
-        phase_velocities=velocities.astype(np.float32),
+        velocities=velocities.astype(np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
-        phase_velocity_stds=np.full(fs.size, 10.0, dtype=np.float32),
+        velocity_stds=np.full(fs.size, 10.0, dtype=np.float32),
     )
     folder = run / f"xmid_{x:.2f}"
     folder.mkdir(parents=True)
@@ -116,7 +116,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     expected = fwd_petro_resolved(
         model, FS, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
     )
-    np.testing.assert_allclose(modeled.phase_velocities, expected.phase_velocities, rtol=1e-6)
+    np.testing.assert_allclose(modeled.velocities, expected.velocities, rtol=1e-6)
     # Its figure, as PAC's card shows it: the curves and the soil column.
     assert (folder / WINDOW_FIGURE).stat().st_size > 10_000
 

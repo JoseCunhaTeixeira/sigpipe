@@ -47,7 +47,7 @@ def lasso_cells(image: DispersionImage, polygon: Sequence[tuple[float, float]]) 
     """[n_f, n_v] mask: the cells of `image` inside `polygon`, its (frequency, velocity)
     vertices closed as drawn."""
     lasso = Path(np.asarray(polygon, dtype=np.float64))
-    F, V = np.meshgrid(image.frequencies, image.phase_velocities, indexing="ij")
+    F, V = np.meshgrid(image.frequencies, image.velocities, indexing="ij")
     return lasso.contains_points(np.column_stack([F.ravel(), V.ravel()])).reshape(F.shape)
 
 
@@ -57,11 +57,9 @@ def lasso_picks(
     """The rows of `image` whose column peaks `inside` the lasso's cells (brightest_peaks) at
     `floor` or above, and their velocities, cleaned (clean_picks) from 2 rows on. A peak under
     the noise floor, where random phases sum, is noise."""
-    rows, peaks = brightest_peaks(image.energies, image.phase_velocities, inside)
+    rows, peaks = brightest_peaks(image.energies, image.velocities, inside)
     if floor > 0 and rows.size:
-        cells = np.clip(
-            np.searchsorted(image.phase_velocities, peaks), 0, image.phase_velocities.size - 1
-        )
+        cells = np.clip(np.searchsorted(image.velocities, peaks), 0, image.velocities.size - 1)
         above = image.energies[rows, cells] >= floor
         rows, peaks = rows[above], peaks[above]
     if rows.size < 2:
@@ -89,26 +87,24 @@ def lasso_curve(
     resampled = resample_runs(
         DispersionCurve(
             frequencies=fs,
-            phase_velocities=vs,
+            velocities=vs,
             mode=mode,
             acquisition=image.acquisition,
-            phase_velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
+            velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
         ),
         rows,
         step=step,
     )
     lasso = Path(np.asarray(polygon, dtype=np.float64))
-    kept = lasso.contains_points(
-        np.column_stack([resampled.frequencies, resampled.phase_velocities])
-    )
+    kept = lasso.contains_points(np.column_stack([resampled.frequencies, resampled.velocities]))
     if np.count_nonzero(kept) < 2:
         return None
     return DispersionCurve(
         frequencies=resampled.frequencies[kept],
-        phase_velocities=resampled.phase_velocities[kept],
+        velocities=resampled.velocities[kept],
         mode=resampled.mode,
         acquisition=resampled.acquisition,
-        phase_velocity_stds=resampled.phase_velocity_stds[kept]
-        if resampled.phase_velocity_stds is not None
+        velocity_stds=resampled.velocity_stds[kept]
+        if resampled.velocity_stds is not None
         else None,
     )

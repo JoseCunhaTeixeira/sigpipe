@@ -58,9 +58,7 @@ def _shot(
     fs, vs, fv_map = phase_shift(
         traces, SAMPLING_FREQ, offsets, fmin=0.0, fmax=100.0, vmin=1.0, vmax=1_000.0
     )
-    return DispersionImage(
-        energies=fv_map, frequencies=fs, phase_velocities=vs, acquisition=ACQUISITION
-    )
+    return DispersionImage(energies=fv_map, frequencies=fs, velocities=vs, acquisition=ACQUISITION)
 
 
 # ---------------------------------------------------------------- synthetic shots
@@ -80,7 +78,7 @@ def test_m0_is_the_lowest_ridge_not_the_brightest() -> None:
     image = _shot([(m0, 0.8), (m1, 1.0)], noise=0.3)
     # At 30 Hz, the brightest value of the image is on M1.
     row = int(np.searchsorted(image.frequencies, 30.0))
-    brightest = float(image.phase_velocities[np.argmax(image.energies[row])])
+    brightest = float(image.velocities[np.argmax(image.energies[row])])
     assert brightest == pytest.approx(float(m1(np.array(30.0))), rel=0.05)
 
     modes = pick_modes(image, PickingParameters(max_modes=2))
@@ -189,7 +187,7 @@ def _ridges(*ridges: tuple[np.ndarray, np.ndarray]) -> DispersionImage:
         ridge = 0.9 * np.exp(-0.5 * ((VS_FINE - centre[:, None]) / (0.1 * centre[:, None])) ** 2)
         fv_map[band] = np.maximum(fv_map[band], 0.05 + ridge)
     return DispersionImage(
-        energies=fv_map, frequencies=FS_FINE, phase_velocities=VS_FINE, acquisition=ACQUISITION
+        energies=fv_map, frequencies=FS_FINE, velocities=VS_FINE, acquisition=ACQUISITION
     )
 
 
@@ -329,7 +327,7 @@ def test_a_faster_ridge_the_pick_leaves_m0_for_and_comes_back_from_is_bridged() 
     assert not ((kept >= 20) & (kept < 25)).any()
     assert mode.velocities[mode.kept] == pytest.approx(m0(kept), rel=0.05)
     assert mode.curve is not None
-    assert np.asarray(mode.curve.phase_velocities) == pytest.approx(
+    assert np.asarray(mode.curve.velocities) == pytest.approx(
         m0(np.asarray(mode.curve.frequencies)), rel=0.06
     )
 
@@ -373,7 +371,7 @@ def _ridge_image(heights: float | np.ndarray) -> DispersionImage:
     return DispersionImage(
         energies=peaks * noise_floor * ridge,
         frequencies=RIDGE_FREQUENCIES,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=ACQUISITION,
     )
 
@@ -402,7 +400,7 @@ def _two_ridges(lower: tuple[float, float], upper: tuple[float, float]) -> Dispe
     return DispersionImage(
         energies=np.maximum(ridge(*lower), ridge(*upper)),
         frequencies=RIDGE_FREQUENCIES,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=ACQUISITION,
     )
 
@@ -480,9 +478,7 @@ def test_0_hz_is_never_kept(zero_hz_row: str) -> None:
     fv_map = np.tile(0.05 + 0.85 * np.exp(-0.5 * ((vs - 55) / 3) ** 2), (fs.size, 1))
     if zero_hz_row == "flat":
         fv_map[0] = 0.9
-    image = DispersionImage(
-        energies=fv_map, frequencies=fs, phase_velocities=vs, acquisition=ACQUISITION
-    )
+    image = DispersionImage(energies=fv_map, frequencies=fs, velocities=vs, acquisition=ACQUISITION)
 
     (mode,) = pick_modes(image)
 
@@ -495,16 +491,14 @@ def test_the_curve_is_the_kept_points_over_wavelength() -> None:
 
     assert curve is not None
     assert curve.mode == Mode(wave="M", number=0)
-    assert curve.phase_velocity_stds is not None
-    assert (curve.phase_velocity_stds > 0).all()
+    assert curve.velocity_stds is not None
+    assert (curve.velocity_stds > 0).all()
     # Like PAC's picks: one point per metre of wavelength, sorted by frequency.
     assert (np.diff(curve.frequencies) > 0).all()
-    assert np.diff(curve.phase_velocities / curve.frequencies) == pytest.approx(
-        -1.0, rel=1e-3
-    )  # float32
+    assert np.diff(curve.velocities / curve.frequencies) == pytest.approx(-1.0, rel=1e-3)  # float32
     kept_wavelengths = mode.velocities[mode.kept] / mode.frequencies[mode.kept]
-    assert kept_wavelengths.min() <= (curve.phase_velocities / curve.frequencies).min()
-    assert (curve.phase_velocities / curve.frequencies).max() <= kept_wavelengths.max()
+    assert kept_wavelengths.min() <= (curve.velocities / curve.frequencies).min()
+    assert (curve.velocities / curve.frequencies).max() <= kept_wavelengths.max()
 
 
 def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
@@ -533,9 +527,7 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     fs, vs, fv_map = phase_shift(
         traces, sampling_freq, offsets, fmin=0.0, fmax=30.0, vmin=30.0, vmax=400.0, nv=371
     )
-    image = DispersionImage(
-        energies=fv_map, frequencies=fs, phase_velocities=vs, acquisition=acquisition
-    )
+    image = DispersionImage(energies=fv_map, frequencies=fs, velocities=vs, acquisition=acquisition)
 
     (mode,) = pick_modes(image)
     curve = mode.curve
@@ -543,7 +535,7 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     assert curve is not None
     band = (curve.frequencies >= 6) & (curve.frequencies <= 16)
     assert band.sum() >= 10
-    assert curve.phase_velocities[band] == pytest.approx(knee(curve.frequencies[band]), rel=0.01)
+    assert curve.velocities[band] == pytest.approx(knee(curve.frequencies[band]), rel=0.01)
     # Its steepest stretch, within the window's reach, is one run with the rest: a ridge turning
     # fast, at 2 to 3.3 in |d ln v / d ln f|, steps less than a jump.
     steepest = (mode.frequencies >= 4.7) & (mode.frequencies <= 6)
@@ -561,7 +553,7 @@ def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     image = DispersionImage(
         energies=0.05 + 0.9 * np.exp(-0.5 * ((vs - centre) / (0.1 * centre)) ** 2),
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=ACQUISITION,
     )
 
@@ -616,7 +608,7 @@ def test_a_maximum_under_the_noise_floor_does_not_pull_the_pick() -> None:
     image = DispersionImage(
         energies=fv_map.astype(np.float32),
         frequencies=fs,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=acquisition,
     )
 
@@ -744,7 +736,7 @@ def test_a_guide_centres_the_corridor_on_the_curve_given() -> None:
     image = DispersionImage(
         energies=np.maximum(ridge(lower), ridge(upper)),
         frequencies=RIDGE_FREQUENCIES,
-        phase_velocities=vs,
+        velocities=vs,
         acquisition=ACQUISITION,
     )
     guide = tuple(

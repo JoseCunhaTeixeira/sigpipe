@@ -1,17 +1,15 @@
-"""FTAN: each trace's energies by frequency and group velocity, an image of its own
-(GroupDispersionImage), saved and read as one."""
+"""FTAN: each trace's energies by frequency and group velocity, an image of its own (a
+DispersionImage of group velocities), saved and read as one."""
 
 from pathlib import Path
 
 import numpy as np
-import pytest
-from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.registry import DISPERSION_METHODS
 from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionImage, GroupDispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 
 
 def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
@@ -32,11 +30,9 @@ def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
 
     assert isinstance(images, list) and len(images) == 3
     image = images[0]
-    assert isinstance(image, GroupDispersionImage)
+    assert isinstance(image, DispersionImage) and image.velocity_type == "group"
     assert image.energies.shape == (12, 20)
-    assert image.group_velocities[[0, -1]].tolist() == [100.0, 600.0]
-    image.save(tmp_path / "GroupDispersionImage_0000.hdf5")
-    loaded = GroupDispersionImage.load(tmp_path / "GroupDispersionImage_0000.hdf5")
+    assert image.velocities[[0, -1]].tolist() == [100.0, 600.0]
+    image.save(tmp_path / "DispersionImage_0000.hdf5")
+    loaded = DispersionImage.load(tmp_path / "DispersionImage_0000.hdf5")
     assert loaded.model_dump_json() == image.model_dump_json()
-    with pytest.raises(ValidationError):
-        DispersionImage.load(tmp_path / "GroupDispersionImage_0000.hdf5")

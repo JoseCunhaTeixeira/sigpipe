@@ -58,10 +58,10 @@ def curves_of(
     curves: list[Curve] = []
     for curve in sorted(dispersion_curves, key=lambda one: one.mode.number):
         fs = np.asarray(curve.frequencies, dtype=np.float64)
-        vs = np.asarray(curve.phase_velocities, dtype=np.float64)
+        vs = np.asarray(curve.velocities, dtype=np.float64)
         sigma = (
-            np.asarray(curve.phase_velocity_stds, dtype=np.float64)
-            if curve.phase_velocity_stds is not None
+            np.asarray(curve.velocity_stds, dtype=np.float64)
+            if curve.velocity_stds is not None
             else FALLBACK_UNCERTAINTY * vs
         )
         if max_points is not None and fs.size > max_points:

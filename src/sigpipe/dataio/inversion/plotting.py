@@ -182,8 +182,8 @@ def plot_density_curves(
         # it's never hidden by a model that fits closely on top of it.
         ax_fit.errorbar(
             observed_curve.frequencies,
-            observed_curve.phase_velocities,
-            yerr=observed_curve.phase_velocity_stds,
+            observed_curve.velocities,
+            yerr=observed_curve.velocity_stds,
             fmt="o",
             color="tab:blue",
             markersize=1.5,
@@ -207,7 +207,7 @@ def plot_density_curves(
                 continue
             ax_fit.plot(
                 modeled.frequencies,
-                modeled.phase_velocities,
+                modeled.velocities,
                 "o",
                 color=color,
                 markersize=1.5,
@@ -350,10 +350,10 @@ def plot_inversion_window(
             )
         ax_fit.errorbar(
             fs,
-            np.asarray(observed.phase_velocities)[order],
+            np.asarray(observed.velocities)[order],
             yerr=None
-            if observed.phase_velocity_stds is None
-            else np.asarray(observed.phase_velocity_stds)[order],
+            if observed.velocity_stds is None
+            else np.asarray(observed.velocity_stds)[order],
             fmt="o",
             color=_PICKED,
             markersize=1.8,
@@ -366,7 +366,7 @@ def plot_inversion_window(
         order = np.argsort(modelled.frequencies)
         ax_fit.plot(
             np.asarray(modelled.frequencies)[order],
-            np.asarray(modelled.phase_velocities)[order],
+            np.asarray(modelled.velocities)[order],
             color=_MODELLED,
             linestyle="--",
             linewidth=1.0,

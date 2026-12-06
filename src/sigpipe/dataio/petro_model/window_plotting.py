@@ -31,10 +31,8 @@ def plot_petro_window(
     order = np.argsort(observed.frequencies)
     ax_fit.errorbar(
         np.asarray(observed.frequencies)[order],
-        np.asarray(observed.phase_velocities)[order],
-        yerr=None
-        if observed.phase_velocity_stds is None
-        else np.asarray(observed.phase_velocity_stds)[order],
+        np.asarray(observed.velocities)[order],
+        yerr=None if observed.velocity_stds is None else np.asarray(observed.velocity_stds)[order],
         fmt="o",
         color=_PICKED,
         markersize=1.8,
@@ -46,7 +44,7 @@ def plot_petro_window(
         order = np.argsort(modelled.frequencies)
         ax_fit.plot(
             np.asarray(modelled.frequencies)[order],
-            np.asarray(modelled.phase_velocities)[order],
+            np.asarray(modelled.velocities)[order],
             color=_MODELLED,
             linestyle="--",
             linewidth=1.0,

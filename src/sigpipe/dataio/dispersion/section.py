@@ -8,8 +8,8 @@ from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
     HEIGHT_CM,
-    PHASE_VELOCITY_LABEL,
     SINGLE_COLUMN_CM,
+    VELOCITY_LABELS,
 )
 from sigpipe.objects.dispersion import DispersionCurve, DispersionSection
 
@@ -38,7 +38,7 @@ def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
     ax.set_xlim(grid.positions[0], grid.positions[-1])
 
     cbar = fig.colorbar(pcm, ax=ax)
-    cbar.set_label(PHASE_VELOCITY_LABEL)
+    cbar.set_label(VELOCITY_LABELS["phase"])
 
     ax.set_xlabel("Position [m]")
     ax.set_ylabel("Frequency [Hz]")
@@ -81,9 +81,9 @@ def pseudo_section_comparison_grids(
 
     def along_curve(dc: DispersionCurve) -> tuple[np.ndarray, np.ndarray]:
         """The curve's abscissae along the axis, increasing, and its velocities with them."""
-        xs = dc.frequencies if along == "frequency" else dc.phase_velocities / dc.frequencies
+        xs = dc.frequencies if along == "frequency" else dc.velocities / dc.frequencies
         order = np.argsort(xs)
-        return xs[order], dc.phase_velocities[order]
+        return xs[order], dc.velocities[order]
 
     curves = [along_curve(dc) for dc in (*observed.curves, *predicted.curves)]
     ys = np.linspace(

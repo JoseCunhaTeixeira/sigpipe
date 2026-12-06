@@ -147,7 +147,7 @@ def derive_inversion(
     if layering_of(given or {}, rules) == "free":
         return _derive_free(curve, rules, given or {}, locked)
     given = broadcast_layers(given or {}, rules.n_layers)
-    velocities = np.asarray(curve.phase_velocities, dtype=float)
+    velocities = np.asarray(curve.velocities, dtype=float)
     wavelengths = velocities / np.asarray(curve.frequencies, dtype=float)
     vr_min, vr_max = float(velocities.min()), float(velocities.max())
     thinnest = rules.min_thickness * float(wavelengths.min())
@@ -306,7 +306,7 @@ def _derive_free(
 ) -> Derived:
     """The free layering's bounds from the curve, those `given` kept where they pass, and those
     `locked` kept where they fail, with a note."""
-    velocities = np.asarray(curve.phase_velocities, dtype=float)
+    velocities = np.asarray(curve.velocities, dtype=float)
     wavelengths = velocities / np.asarray(curve.frequencies, dtype=float)
     vr_min, vr_max = float(velocities.min()), float(velocities.max())
     floor, ceiling = round(rules.vs_low * vr_min), round(rules.vs_high * vr_max)

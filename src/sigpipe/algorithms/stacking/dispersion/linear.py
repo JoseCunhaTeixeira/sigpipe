@@ -19,7 +19,7 @@ def stack_linear(
         if not np.allclose(disp.frequencies, reference.frequencies):
             raise ValueError("All frequency axes must match.")
 
-        if not np.allclose(disp.phase_velocities, reference.phase_velocities):
+        if not np.allclose(disp.velocities, reference.velocities):
             raise ValueError("All velocity axes must match.")
 
         if disp.acquisition.receivers != reference.acquisition.receivers:
@@ -46,6 +46,6 @@ def stack_linear(
     return DispersionImage(
         energies=fv_stack,
         frequencies=reference.frequencies,
-        phase_velocities=reference.phase_velocities,
+        velocities=reference.velocities,
         acquisition=acquisition,
     )

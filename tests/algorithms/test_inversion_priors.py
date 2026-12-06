@@ -21,7 +21,7 @@ WAVELENGTHS = np.array([30.0, 15.0, 9.0, 6.0, 3.0])
 VELOCITIES = np.array([150.0, 180.0, 220.0, 260.0, 300.0])
 CURVE = DispersionCurve(
     frequencies=VELOCITIES / WAVELENGTHS,
-    phase_velocities=VELOCITIES,
+    velocities=VELOCITIES,
     mode=Mode(wave="M", number=0),
     acquisition=UNKNOWN_ACQUISITION,
 )
@@ -188,7 +188,7 @@ def _two_points(longest: float, shortest: float = 5.0) -> DispersionCurve:
     velocities = np.array([200.0, 250.0])
     return DispersionCurve(
         frequencies=velocities / np.array([longest, shortest]),
-        phase_velocities=velocities,
+        velocities=velocities,
         mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -223,7 +223,7 @@ def test_the_default_count_is_fitted_to_the_curve_without_a_note() -> None:
     # fewer than the default 4; nobody gave the count, so nothing to report.
     short = DispersionCurve(
         frequencies=np.array([200.0, 250.0]) / np.array([10.0, 5.0]),
-        phase_velocities=np.array([200.0, 250.0]),
+        velocities=np.array([200.0, 250.0]),
         mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -246,7 +246,7 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     velocities = np.array([1_900.0, 400.0, 80.0])
     curve = DispersionCurve(
         frequencies=velocities / np.array([30.0, 10.0, 3.0]),
-        phase_velocities=velocities,
+        velocities=velocities,
         mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -259,7 +259,7 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     # A curve too fast at its slowest for layers of 1000 m/s: 1.5 times its slowest velocity.
     fast = DispersionCurve(
         frequencies=np.array([1_200.0, 950.0]) / np.array([30.0, 3.0]),
-        phase_velocities=np.array([1_200.0, 950.0]),
+        velocities=np.array([1_200.0, 950.0]),
         mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
     )

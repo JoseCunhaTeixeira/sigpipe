@@ -92,7 +92,7 @@ def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
     acquisition = LinearAcquisition(source=Coordinate(x=-3.0, y=0.0, z=0.0), receivers=receivers)
     curve = DispersionCurve(
         frequencies=fs,
-        phase_velocities=300.0 - 2.0 * fs,
+        velocities=300.0 - 2.0 * fs,
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
     )

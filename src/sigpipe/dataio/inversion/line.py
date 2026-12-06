@@ -610,7 +610,7 @@ def predicted_curve(
         return None
     return DispersionCurve(
         frequencies=predicted.frequencies,
-        phase_velocities=predicted.phase_velocities,
+        velocities=predicted.velocities,
         mode=predicted.mode,
         acquisition=observed.acquisition,
     )

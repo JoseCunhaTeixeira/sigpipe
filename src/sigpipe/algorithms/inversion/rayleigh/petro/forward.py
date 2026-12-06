@@ -67,7 +67,7 @@ def fwd_petro_phase(
     vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
     return DispersionCurve(
         frequencies=fs,
-        phase_velocities=vr,
+        velocities=vr,
         mode=Mode(wave="R", number=mode),
         acquisition=UNKNOWN_ACQUISITION,
     )
@@ -89,7 +89,7 @@ def fwd_petro_resolved(
             if finest:
                 raise
         else:
-            if finest or np.isfinite(curve.phase_velocities).all():
+            if finest or np.isfinite(curve.velocities).all():
                 return curve
         step /= 10
 
@@ -124,7 +124,7 @@ def fwd_petro_all_modes(
         curves.append(
             DispersionCurve(
                 frequencies=(1 / found[::-1]).astype(np.float32),
-                phase_velocities=(velocity[::-1] * 1_000).astype(np.float32),
+                velocities=(velocity[::-1] * 1_000).astype(np.float32),
                 mode=Mode(wave="R", number=mode),
                 acquisition=UNKNOWN_ACQUISITION,
             )

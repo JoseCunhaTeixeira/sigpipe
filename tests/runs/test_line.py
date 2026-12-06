@@ -335,10 +335,8 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
         load_image(folder),
         picked.replace(
             frequencies=picked.frequencies[late],
-            phase_velocities=picked.phase_velocities[late],
-            phase_velocity_stds=None
-            if picked.phase_velocity_stds is None
-            else picked.phase_velocity_stds[late],
+            velocities=picked.velocities[late],
+            velocity_stds=None if picked.velocity_stds is None else picked.velocity_stds[late],
         ),
     )
 

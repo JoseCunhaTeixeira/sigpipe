@@ -1,7 +1,8 @@
-"""A dispersion image: the energies by frequency and phase velocity under its acquisition, saved
-as HDF5. A dispersion curve: the phase velocities of one mode at its frequencies, their spread when
-known, under its acquisition; a window's curves, a mode each (DispersionCurves), saved as their
-JSON; a mode's curves along a line (DispersionSection) and on grids (PseudoSection)."""
+"""A dispersion image: the energies by frequency and velocity (phase or group velocity, as it
+says) under its acquisition, saved as HDF5. A dispersion curve: the velocities of one mode at its
+frequencies, phase or group velocities as it says, their spread when known, under its acquisition;
+a window's curves, a mode each (DispersionCurves), saved as their JSON; a mode's curves along a
+line (DispersionSection) and its phase velocities on grids (PseudoSection)."""
 
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from sigpipe.objects.dispersion import (
     DispersionSection,
     Mode,
     PseudoSection,
+    VelocityType,
     pseudo_section,
 )
 
@@ -33,12 +35,17 @@ def _acquisition(xmid: float) -> LinearAcquisition:
 
 
 def _curve(
-    mode: Mode = M0, xmid: float = 10.0, velocity: float = 300.0, stds: bool = False
+    mode: Mode = M0,
+    xmid: float = 10.0,
+    velocity: float = 300.0,
+    stds: bool = False,
+    velocity_type: VelocityType = "phase",
 ) -> DispersionCurve:
     return DispersionCurve(
         frequencies=np.array([10.0, 20.0, 30.0]),
-        phase_velocities=np.full(3, velocity),
-        phase_velocity_stds=np.full(3, 5.0) if stds else None,
+        velocities=np.full(3, velocity),
+        velocity_stds=np.full(3, 5.0) if stds else None,
+        velocity_type=velocity_type,
         mode=mode,
         acquisition=_acquisition(xmid),
     )
@@ -48,7 +55,7 @@ def _image() -> DispersionImage:
     return DispersionImage(
         energies=np.arange(24.0).reshape(4, 6) / 24,
         frequencies=np.linspace(5.0, 50.0, 4),
-        phase_velocities=np.linspace(100.0, 600.0, 6),
+        velocities=np.linspace(100.0, 600.0, 6),
         acquisition=_acquisition(10.0),
     )
 
@@ -61,8 +68,9 @@ def test_an_image_file_is_its_hdf5(tmp_path: Path) -> None:
     loaded = DispersionImage.load(tmp_path / "DispersionImage_0000.hdf5")
     assert loaded.model_dump_json() == image.model_dump_json()
     assert type(loaded.acquisition) is LinearAcquisition
+    assert loaded.velocity_type == "phase"  # phase velocities unless it says
     with h5py.File(tmp_path / "DispersionImage_0000.hdf5", "r") as file:
-        assert sorted(file) == ["energies", "frequencies", "phase_velocities"]
+        assert sorted(file) == ["energies", "frequencies", "velocities"]
         assert {file[name].dtype for name in file} == {np.dtype(np.float32)}
 
 
@@ -106,22 +114,37 @@ def test_a_windows_curves_file_is_their_json(tmp_path: Path) -> None:
     m0 = loaded.curves[0]
     assert type(m0.acquisition) is LinearAcquisition
     assert m0.frequencies.dtype == np.float32
-    assert m0.phase_velocity_stds is not None and m0.phase_velocity_stds.dtype == np.float32
+    assert m0.velocity_stds is not None and m0.velocity_stds.dtype == np.float32
 
 
-def test_a_window_holds_one_curve_a_mode() -> None:
+def test_a_curve_says_whether_its_velocities_are_phase_or_group(tmp_path: Path) -> None:
+    assert _curve().velocity_type == "phase"  # phase velocities unless it says
+    curves = DispersionCurves(curves=(_curve(velocity_type="group"),))
+
+    curves.save(tmp_path / "DispersionCurves_0000.json")
+
+    assert DispersionCurves.load(tmp_path / "DispersionCurves_0000.json").curves[
+        0
+    ].velocity_type == ("group")
+    with pytest.raises(ValidationError, match="velocity_type"):
+        _curve(velocity_type="energy")  # pyright: ignore[reportArgumentType]
+
+
+def test_a_window_holds_one_curve_a_mode_of_one_velocity_type() -> None:
     with pytest.raises(ValidationError, match="M0"):
         DispersionCurves(curves=(_curve(M0), _curve(M0, velocity=310.0)))
+    with pytest.raises(ValidationError, match="one velocity type"):
+        DispersionCurves(curves=(_curve(M0), _curve(M1, velocity_type="group")))
     with pytest.raises(ValidationError):
         DispersionCurves(curves=())
 
 
 def test_a_curves_spread_is_as_long_as_its_frequencies() -> None:
-    with pytest.raises(ValidationError, match="phase_velocity_stds"):
+    with pytest.raises(ValidationError, match="velocity_stds"):
         DispersionCurve(
             frequencies=np.array([10.0, 20.0, 30.0]),
-            phase_velocities=np.array([300.0, 250.0, 200.0]),
-            phase_velocity_stds=np.array([5.0, 5.0]),
+            velocities=np.array([300.0, 250.0, 200.0]),
+            velocity_stds=np.array([5.0, 5.0]),
             mode=M0,
             acquisition=_acquisition(10.0),
         )
@@ -150,3 +173,7 @@ def test_a_section_holds_one_mode_along_the_line() -> None:
     assert np.array_equal(grid.phase_velocities_by_frequency[:, 2], [200.0, 300.0])
     with pytest.raises(ValidationError, match="one mode"):
         DispersionSection(curves=(_curve(M0), _curve(M1, xmid=5.0)))
+    with pytest.raises(ValidationError, match="one velocity type"):
+        DispersionSection(curves=(_curve(), _curve(xmid=5.0, velocity_type="group")))
+    with pytest.raises(ValueError, match="phase velocities"):  # wavelengths are c / f
+        DispersionSection(curves=(_curve(velocity_type="group"),)).to_grid()

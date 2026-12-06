@@ -24,7 +24,7 @@ def _section(velocity: float) -> DispersionSection:
         curves.append(
             DispersionCurve(
                 frequencies=FS,
-                phase_velocities=np.full(3, velocity),
+                velocities=np.full(3, velocity),
                 mode=Mode(wave="M", number=0),
                 acquisition=acquisition,
             )

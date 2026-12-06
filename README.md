@@ -31,7 +31,7 @@ src/sigpipe/
 │                  # PlanarAcquisition, LinearAcquisition); the seismic ground (Elastic,
 │                  # VelocityModel, VelocitySection, VelocityGrid); the soil ground (Soil,
 │                  # PetroModel, PetroSection, PetroGrid) and its rock physics (RockPhysics,
-│                  # RockPhysicsProfile); dispersion (DispersionImage, GroupDispersionImage,
+│                  # RockPhysicsProfile); dispersion (DispersionImage, VelocityType,
 │                  # Mode, DispersionCurve, DispersionCurves, DispersionSection, PseudoSection)
 ├── base/          # The other domain types, each on objects' Model: Stream, Beam, Profile,
 │                  # Record, MASWWindow; Pipeline, Transformer
