@@ -24,7 +24,7 @@ from sigpipe.dataio.petro_model.line import (
     save_petro_comparison,
     save_petro_figures,
 )
-from sigpipe.dataio.run.products import LineProduct, load_product, save_product
+from sigpipe.dataio.run.products import LineProduct, load_product, save_product, saved_product
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,5 @@ def unsaved(run_folder: Path) -> tuple[type[LineProduct], ...]:
 def _saved_model(run_folder: Path) -> str | None:
     """The Silex model of run `run_folder`'s comparison as saved, its windows changed since or
     not; None without one."""
-    path = run_folder / PetroComparison.FILE
-    if not path.exists():
-        return None
-    return PetroComparison.model_validate_json(path.read_bytes()).silex_model
+    saved = saved_product(run_folder, PetroComparison)
+    return None if saved is None else saved.silex_model

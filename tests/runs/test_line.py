@@ -4,6 +4,7 @@ builder makes of the windows' files, saved and read back the same, and its figur
 it."""
 
 import importlib.util
+import json
 import logging
 import shutil
 import threading
@@ -443,6 +444,28 @@ def test_another_silex_model_saves_the_comparison_again(petro_line: Path, tmp_pa
     assert comparison.card is None and comparison.coverage == {}
 
 
+def _another_form(path: Path) -> None:
+    """File `path` as another sigpipe would have saved it: with a field this one does not know."""
+    path.write_text(json.dumps({**json.loads(path.read_bytes()), "gone": 1}), encoding="utf-8")
+
+
+def test_a_line_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(
+    petro_line: Path, tmp_path: Path
+) -> None:
+    run = _copy(petro_line, tmp_path)
+    save_line(run, GRAND_EST)
+
+    for kind in (PseudoSections, PetroComparison):
+        _another_form(run / kind.FILE)
+
+    assert unsaved(run) == (PseudoSections, PetroComparison)
+    # As a pick saves it: the comparison's Silex model unknown, it waits for one.
+    assert save_line(run) == (PseudoSections,)
+    # As the Measure job saves it, with the model.
+    assert save_line(run, GRAND_EST) == (PetroComparison,)
+    assert unsaved(run) == ()
+
+
 def test_a_run_from_before_is_measured_into_its_products(
     petro_line: Path, input_dir: Path, tmp_path: Path
 ) -> None:
@@ -563,6 +586,18 @@ def test_a_windows_chains_are_none_once_its_samples_are_written_again(
     assert load_chains(folder) is None
 
 
+def test_a_windows_chains_saved_in_a_form_this_sigpipe_cannot_read_are_measured_again(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    folder = run / window_folders(run)[0]
+
+    _another_form(folder / CHAINS_FILE)
+
+    assert load_chains(folder) is None
+    assert unmeasured(run) == (folder / SAMPLES_FILE,)
+
+
 def test_an_inversion_from_before_its_chains_is_measured_into_them(
     line: Path, input_dir: Path, tmp_path: Path
 ) -> None:
@@ -587,7 +622,8 @@ def test_a_product_that_cannot_be_read_is_left_out_of_the_figures(
     saved = save_line(run)
     (run / PseudoSections.FILE).write_text("{", encoding="utf-8")
 
-    with caplog.at_level(logging.ERROR):
+    # Read as not saved, as one whose windows changed since.
+    with caplog.at_level(logging.WARNING):
         save_line_figures(run, saved)
 
     assert not (run / f"{PICKS_FIGURE_STEM}_M0.png").exists() and "PseudoSections" in caplog.text

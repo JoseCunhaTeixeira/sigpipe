@@ -10,6 +10,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
+from pydantic import ValidationError
 
 from sigpipe.algorithms.inversion.measuring import (
     interface_shares,
@@ -455,14 +456,19 @@ def save_chains(folder: Path, output_folder: Path | None = None) -> None:
 
 
 def load_chains(folder: Path) -> Chains | None:
-    """The chains saved beside the inversion in window folder `folder`; None without them, or
-    when its samples were written again since (as a report: sigpipe.dataio.run.reports)."""
+    """The chains saved beside the inversion in window folder `folder`; None without them, when
+    its samples were written again since (as a report: sigpipe.dataio.run.reports), or when saved
+    in a form this sigpipe cannot read (logged), as ones not measured."""
     path, samples = folder / CHAINS_FILE, folder / SAMPLES_FILE
     if not (path.exists() and samples.exists()):
         return None
     if path.stat().st_mtime_ns < samples.stat().st_mtime_ns:
         return None
-    return Chains.model_validate_json(path.read_bytes())
+    try:
+        return Chains.model_validate_json(path.read_bytes())
+    except ValidationError as error:
+        logger.warning("%s cannot be read, read as not measured: %s", path, error)
+        return None
 
 
 def _curves(folder: Path, modes: Collection[Mode]) -> DispersionCurves:

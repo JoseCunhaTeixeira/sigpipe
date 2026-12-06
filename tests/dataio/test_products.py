@@ -1,6 +1,8 @@
 """A line product at a run's root, read only while the run's windows hold the files it was made of
 (sigpipe.dataio.run.products)."""
 
+import json
+import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -92,6 +94,21 @@ def test_a_product_whose_windows_changed_reads_as_not_saved(
     change(run)
 
     assert load_product(run, Toy) is None
+
+
+def test_a_product_saved_in_a_form_this_sigpipe_cannot_read_reads_as_not_saved(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = _run(tmp_path)
+    _saved(run)
+    path = run / Toy.FILE
+    # As another sigpipe would have saved it: a field this one does not know.
+    path.write_text(json.dumps({**json.loads(path.read_bytes()), "gone": 1}), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING):
+        assert load_product(run, Toy) is None
+
+    assert Toy.FILE in caplog.text
 
 
 def test_a_figure_beside_the_files_changes_nothing(tmp_path: Path) -> None:
