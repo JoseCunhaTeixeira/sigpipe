@@ -2,7 +2,7 @@ from typing import Self
 
 from pydantic import field_validator, model_validator
 
-from sigpipe.base.acquisition import PlanarAcquisition
+from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.model import Float32Array, Model
 
 from ._repr import array_repr

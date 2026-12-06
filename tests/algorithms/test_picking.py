@@ -12,9 +12,9 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.picking.dispersion.lasso import lasso_cells, pick_lasso
 from sigpipe.algorithms.picking.dispersion.tracking import PickingParameters, pick_modes
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 FS = np.linspace(5.0, 50.0, 46, dtype=np.float32)

@@ -5,7 +5,6 @@ PetroGrid, in tests/objects)."""
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import (
     DispersionCurve,
     DispersionCurvesSection,
@@ -14,6 +13,7 @@ from sigpipe.base.dispersion_curve import (
     pseudo_section,
 )
 from sigpipe.dataio.dispersion.section import plot_dispersion_curves_section
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 

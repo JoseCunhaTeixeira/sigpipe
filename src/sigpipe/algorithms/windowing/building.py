@@ -4,9 +4,9 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.profile import Profile
 from sigpipe.base.window import Exclusions, MASWParameters, MASWWindow
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 logger = logging.getLogger(__name__)

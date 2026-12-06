@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.base.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.base.dispersion_curve import Mode
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 

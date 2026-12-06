@@ -6,10 +6,10 @@ from typing import Self
 import numpy as np
 from pydantic import field_validator, model_validator
 
+from sigpipe.objects.acquisition import AnyAcquisition
 from sigpipe.objects.model import Array, Float32Array, Model
 
 from ._repr import array_repr
-from .acquisition import Acquisition
 
 # The frequencies, and the wavelengths, of a pseudo-section's grids.
 PSEUDO_SECTION_POINTS = 200
@@ -52,7 +52,7 @@ class DispersionCurve(Model):
     fs: Float32Array
     vs: Float32Array
     mode: Mode
-    acquisition: Acquisition
+    acquisition: AnyAcquisition
     vs_err: Float32Array | None = None
     type: VelocityType = VelocityType.UNKNOWN
 

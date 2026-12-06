@@ -9,7 +9,6 @@ from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
 from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve, pick_of
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.window import MASWWindow
@@ -21,6 +20,7 @@ from sigpipe.dataio.dispersion.picks import (
     save_pick,
 )
 from sigpipe.dataio.run.reports import load_report, report_path
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers import Pick
 

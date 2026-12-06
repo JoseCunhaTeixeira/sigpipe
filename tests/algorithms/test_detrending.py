@@ -3,8 +3,8 @@ import numpy as np
 from sigpipe.algorithms.detrending.constant import detrend_constant
 from sigpipe.algorithms.detrending.linear import detrend_linear
 from sigpipe.algorithms.detrending.registry import DETRENDING_METHODS
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import LinearAcquisition
 
 
 def _stream_with_trend(acquisition: LinearAcquisition, offset: float, slope: float) -> Stream:

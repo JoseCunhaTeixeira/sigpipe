@@ -1,14 +1,21 @@
+"""An acquisition: its sources and receivers, of a kind (any, planar or linear) that says how
+its offsets and middle are measured, and that its JSON keeps."""
+
+import json
+
 import numpy as np
 import pytest
 
-from sigpipe.base.acquisition import (
+from sigpipe.base.window import MASWWindow
+from sigpipe.objects.acquisition import (
+    UNKNOWN_ACQUISITION,
     Acquisition,
+    AnyAcquisition,
     LinearAcquisition,
     PlanarAcquisition,
-    acquisition_from_kind,
-    acquisition_kind,
 )
 from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
+from sigpipe.objects.model import Model
 
 
 def test_base_offsets_and_mid_position_not_implemented() -> None:
@@ -143,28 +150,46 @@ def test_equality_compares_source_and_receivers() -> None:
     assert a != "not an acquisition"
 
 
-@pytest.mark.parametrize(
-    ("cls", "kind"),
-    [
-        (Acquisition, "Acquisition"),
-        (PlanarAcquisition, "PlanarAcquisition"),
-        (LinearAcquisition, "LinearAcquisition"),
-    ],
+class Holding(Model):
+    acquisition: AnyAcquisition
+
+
+LINE = LinearAcquisition(
+    source=Coordinate(x=-2.0, y=0.0, z=0.0),
+    receivers=(Coordinate(x=0.0, y=0.0, z=0.0), Coordinate(x=1.0, y=0.0, z=0.5)),
 )
-def test_acquisition_kind_roundtrip(cls: type[Acquisition], kind: str) -> None:
-    source = Coordinate(x=0.0, y=0.0, z=0.0)
-    receivers = (Coordinate(x=1.0, y=0.0, z=0.0),)
-    acquisition = cls(source=source, receivers=receivers)
-
-    assert acquisition_kind(acquisition) == kind
-
-    rebuilt = acquisition_from_kind(kind, source, receivers)
-    assert type(rebuilt) is cls
-    assert rebuilt == acquisition
+PLANE = PlanarAcquisition(
+    source=Coordinate(x=0.0, y=0.0, z=0.0),
+    receivers=(Coordinate(x=1.0, y=2.0, z=0.0),),
+)
 
 
-def test_acquisition_from_kind_falls_back_to_base_for_unknown_kind() -> None:
-    source = Coordinate(x=0.0, y=0.0, z=0.0)
-    receivers = (Coordinate(x=1.0, y=0.0, z=0.0),)
-    rebuilt = acquisition_from_kind("SomeFutureKind", source, receivers)
-    assert type(rebuilt) is Acquisition
+@pytest.mark.parametrize("acquisition", [LINE, PLANE, UNKNOWN_ACQUISITION])
+def test_an_acquisition_is_read_back_of_its_class(acquisition: Acquisition) -> None:
+    text = Holding(acquisition=acquisition).model_dump_json()
+
+    read = Holding.model_validate_json(text)
+
+    assert type(read.acquisition) is type(acquisition)
+    assert read.model_dump_json() == text  # its positions, the unknown ones (NaN) too
+
+
+def test_a_window_from_before_reads_its_acquisitions_as_linear() -> None:
+    """A window.json written before an acquisition named its kind."""
+    acquisition = {
+        "source": {"x": -1.0, "y": 0.0, "z": 0.0},
+        "receivers": [{"x": 1.0, "y": 0.0, "z": 0.0}, {"x": 2.0, "y": 0.0, "z": 0.0}],
+    }
+    text = json.dumps(
+        {
+            "xmid": 1.5,
+            "selected_files": ["a.segy"],
+            "receiver_indices": [0, 1],
+            "acquisitions": [acquisition],
+        }
+    )
+
+    window = MASWWindow.model_validate_json(text)
+
+    assert type(window.acquisitions[0]) is LinearAcquisition
+    assert json.loads(window.model_dump_json())["acquisitions"][0]["kind"] == "linear"

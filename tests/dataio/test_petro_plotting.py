@@ -6,13 +6,13 @@ card (petro_figure)."""
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode
 from sigpipe.dataio.petro_model.line import petro_figure, petro_grid
 from sigpipe.dataio.petro_model.plotting import plot_petro_models
 from sigpipe.dataio.petro_model.section import plot_petro_models_section
 from sigpipe.dataio.petro_model.window_plotting import plot_petro_window
 from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, soil_colors
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.petro_model import (
     SOILS,

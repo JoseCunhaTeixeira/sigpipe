@@ -13,8 +13,8 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     range_gaps,
     resampled_velocities,
 )
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode
+from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.rock_physics import RockPhysics
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"

@@ -5,13 +5,13 @@ import numpy as np
 from scipy.interpolate import interp1d, make_smoothing_spline
 from scipy.ndimage import median_filter
 
-from sigpipe.base.acquisition import Acquisition
 from sigpipe.base.dispersion_curve import (
     DispersionCurve,
     DispersionCurvesImage,
     Mode,
 )
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.acquisition import Acquisition
 
 
 def lorentzian_uncertainty(

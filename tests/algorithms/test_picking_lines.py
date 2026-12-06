@@ -15,9 +15,9 @@ from sigpipe.algorithms.picking.dispersion.lines import (
     mode_points,
     segments_of,
 )
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 SPACING = 1.0  # m

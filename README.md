@@ -27,13 +27,13 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 ```
 src/sigpipe/
 ├── objects/       # The objects, each a Model (its file JSON, or HDF5 for large arrays, written
-│                  # whole or not at all): Coordinate; the seismic ground (Elastic, VelocityModel,
-│                  # VelocitySection, VelocityGrid); the soil ground (Soil, PetroModel,
-│                  # PetroSection, PetroGrid) and its rock physics (RockPhysics,
+│                  # whole or not at all): Coordinate; the acquisitions (Acquisition,
+│                  # PlanarAcquisition, LinearAcquisition); the seismic ground (Elastic,
+│                  # VelocityModel, VelocitySection, VelocityGrid); the soil ground (Soil,
+│                  # PetroModel, PetroSection, PetroGrid) and its rock physics (RockPhysics,
 │                  # RockPhysicsProfile)
-├── base/          # The other domain types, each on objects' Model: Stream, Acquisition,
-│                  # DispersionCurve(s), DispersionImage, Beam, Profile, Record, MASWWindow;
-│                  # Pipeline, Transformer
+├── base/          # The other domain types, each on objects' Model: Stream, DispersionCurve(s),
+│                  # DispersionImage, Beam, Profile, Record, MASWWindow; Pipeline, Transformer
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
 │                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
 │                  # flipping, inversion, mutting, normalization, padding, picking,

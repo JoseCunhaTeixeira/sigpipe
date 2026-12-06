@@ -7,9 +7,9 @@ import h5py
 import numpy as np
 from obspy import read as read_obspy
 
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION, Acquisition, acquisition_from_kind
 from sigpipe.base.stream import Stream
-from sigpipe.dataio._h5 import dataset
+from sigpipe.dataio._h5 import acquisition_from_kind, dataset
+from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION, Acquisition
 from sigpipe.objects.coordinate import Coordinate, tuples_to_coordinates
 from sigpipe.objects.model import Model
 

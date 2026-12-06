@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.padding.padding import pad
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import LinearAcquisition
 
 
 def test_pad_appends_zeros(stream: Stream) -> None:

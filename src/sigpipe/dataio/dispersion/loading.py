@@ -8,7 +8,6 @@ import h5py
 import numpy as np
 import pandas as pd
 
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION, acquisition_from_kind
 from sigpipe.base.dispersion_curve import (
     DispersionCurve,
     DispersionCurves,
@@ -17,7 +16,8 @@ from sigpipe.base.dispersion_curve import (
     VelocityType,
 )
 from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.dataio._h5 import dataset
+from sigpipe.dataio._h5 import acquisition_from_kind, dataset
+from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.coordinate import (
     Coordinate,
     tuples_to_coordinates,

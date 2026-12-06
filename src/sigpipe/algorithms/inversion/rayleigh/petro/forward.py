@@ -6,8 +6,8 @@ import sigpipe_core
 
 from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
+from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.rock_physics import RockPhysics
 

@@ -5,10 +5,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import QuadMesh
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.plotting import draw_dispersion_image, plot_dispersion_image
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 FS = np.arange(5.0, 50.5, 0.5, dtype=np.float32)

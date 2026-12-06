@@ -1,8 +1,8 @@
 import numpy as np
 
 from sigpipe.algorithms.apodization.hanning import apodize_hanning
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import LinearAcquisition
 
 
 def _constant_stream(acquisition: LinearAcquisition, nt: int = 40) -> Stream:

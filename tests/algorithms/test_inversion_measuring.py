@@ -24,9 +24,9 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
     ThicknessLayer,
     VsLayer,
 )
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.inversion import LayeredSamples
+from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 
 RNG = np.random.default_rng(7)
 PARAMETERS = InversionParameters.model_validate(
@@ -342,8 +342,8 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
 def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     from sigpipe.algorithms.inversion.measuring import mode_checks
     from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
-    from sigpipe.base.acquisition import LinearAcquisition
     from sigpipe.base.dispersion_curve import DispersionCurve, Mode
+    from sigpipe.objects.acquisition import LinearAcquisition
     from sigpipe.objects.coordinate import Coordinate
 
     thicknesses, vs = [5.0, 10.0, 0.0], [180.0, 350.0, 600.0]

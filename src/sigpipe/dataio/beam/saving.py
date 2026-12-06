@@ -2,8 +2,8 @@ from pathlib import Path
 
 import h5py
 
-from sigpipe.base.acquisition import acquisition_kind
 from sigpipe.base.beamforming import Beam
+from sigpipe.dataio._h5 import acquisition_kind
 from sigpipe.objects.coordinate import (
     coordinates_to_tuples,
 )

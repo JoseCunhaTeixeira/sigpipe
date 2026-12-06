@@ -1,10 +1,10 @@
 import numpy as np
 import torch
 
-from sigpipe.base.acquisition import PlanarAcquisition
 from sigpipe.base.beamforming import Beam
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.coordinate import coordinates_to_tuples
 
 

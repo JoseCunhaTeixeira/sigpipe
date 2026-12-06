@@ -4,9 +4,9 @@ from typing import TextIO
 
 import h5py
 
-from sigpipe.base.acquisition import acquisition_kind
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.dataio._h5 import acquisition_kind
 from sigpipe.objects.coordinate import (
     coordinates_to_tuples,
 )

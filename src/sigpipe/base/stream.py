@@ -5,8 +5,8 @@ from pydantic import field_validator, model_validator
 from scipy.fft import next_fast_len
 from scipy.signal import hilbert
 
-from sigpipe.base.acquisition import Acquisition
 from sigpipe.base.arrivals import TraceArrivals
+from sigpipe.objects.acquisition import Acquisition
 from sigpipe.objects.model import Float32Array, Model
 
 from ._repr import array_repr

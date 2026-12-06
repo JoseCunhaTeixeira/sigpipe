@@ -7,7 +7,6 @@ from pathlib import Path
 import numpy as np
 
 from sigpipe.algorithms.picking.dispersion.lines import LineRules
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.modes import (
@@ -19,6 +18,7 @@ from sigpipe.dataio.dispersion.modes import (
 )
 from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run.origin import curve_origin, mark_edited
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.transformers import Save
 

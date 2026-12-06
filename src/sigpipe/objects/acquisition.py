@@ -1,9 +1,13 @@
+"""An acquisition: a source and its receivers, of a kind that says how its offsets and middle
+are measured (any: neither; planar: over a plane; linear: along a profiled line), its JSON
+keeping its kind (`AnyAcquisition`, read back of its class)."""
+
 import math
 from itertools import pairwise
-from typing import Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
 from sigpipe.objects.model import Model
@@ -18,6 +22,7 @@ class Acquisition(Model):
     PlanarAcquisition or LinearAcquisition for that.
     """
 
+    kind: Literal["any"] = "any"
     source: Coordinate
     receivers: tuple[Coordinate, ...]
 
@@ -26,6 +31,10 @@ class Acquisition(Model):
             return NotImplemented
 
         return self.source == other.source and self.receivers == other.receivers
+
+    def __hash__(self) -> int:
+        """By its points, as it compares: an acquisition of another kind on them is equal."""
+        return hash((self.source, self.receivers))
 
     @property
     def is_unknown(self) -> bool:
@@ -70,6 +79,8 @@ class PlanarAcquisition(Acquisition):
     is the centroid of source and receivers together, correct when there's
     no implied travel path or ordering between them.
     """
+
+    kind: Literal["planar"] = "planar"  # pyright: ignore[reportIncompatibleVariableOverride]
 
     @model_validator(mode="after")
     def _flat(self) -> Self:
@@ -122,6 +133,8 @@ class LinearAcquisition(Acquisition):
     straight chords/centroid, since that's the path a surface wave (and
     the physical receiver line) actually takes over real topography.
     """
+
+    kind: Literal["linear"] = "linear"  # pyright: ignore[reportIncompatibleVariableOverride]
 
     @model_validator(mode="after")
     def _on_a_line(self) -> Self:
@@ -211,31 +224,7 @@ UNKNOWN_ACQUISITION = Acquisition(
     receivers=(UNKNOWN_COORDINATE,),
 )
 
-_ACQUISITION_KINDS: dict[str, type[Acquisition]] = {
-    "Acquisition": Acquisition,
-    "PlanarAcquisition": PlanarAcquisition,
-    "LinearAcquisition": LinearAcquisition,
-}
-
-
-def acquisition_kind(acquisition: Acquisition) -> str:
-    """Name identifying `acquisition`'s concrete geometry, to persist
-    alongside its source/receivers so a loader can reconstruct the same
-    subclass later -- the saved positions alone don't say whether they're
-    a scattered plane or a profiled line.
-    """
-    return type(acquisition).__name__
-
-
-def acquisition_from_kind(
-    kind: str,
-    source: Coordinate,
-    receivers: tuple[Coordinate, ...],
-) -> Acquisition:
-    """Reconstruct the Acquisition subclass named by `kind` (as produced
-    by `acquisition_kind`). Falls back to the geometry-agnostic base class
-    for a missing or unrecognized kind (e.g. a file saved without this
-    tag) rather than guessing a specific one.
-    """
-    cls = _ACQUISITION_KINDS.get(kind, Acquisition)
-    return cls(source=source, receivers=receivers)
+# An acquisition of any kind, read back of its kind's class.
+AnyAcquisition = Annotated[
+    Acquisition | PlanarAcquisition | LinearAcquisition, Field(discriminator="kind")
+]

@@ -13,8 +13,8 @@ import numpy as np
 import sigpipe_core
 from sigpipe_core import DispersionError
 
-from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
+from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.velocity_model import VelocityModel
 
 # The forward methods: the root count (the default) and the thin-layer method.

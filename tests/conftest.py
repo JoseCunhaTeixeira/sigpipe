@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from synthetic import write_profiles
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.stream import Stream
 from sigpipe.base.workspace import Folders
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 

@@ -4,9 +4,9 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from sigpipe.base.acquisition import PlanarAcquisition, acquisition_from_kind
 from sigpipe.base.beamforming import Beam
-from sigpipe.dataio._h5 import dataset
+from sigpipe.dataio._h5 import acquisition_from_kind, dataset
+from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate, tuples_to_coordinates
 
 

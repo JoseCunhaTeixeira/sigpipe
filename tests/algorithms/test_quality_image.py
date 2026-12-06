@@ -18,9 +18,9 @@ from sigpipe.algorithms.quality.image import (
     noise_floor,
 )
 from sigpipe.algorithms.quality.pick import half_widths, measure_pick, strong_band
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 ACQUISITION = LinearAcquisition(

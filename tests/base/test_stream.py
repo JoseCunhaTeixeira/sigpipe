@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.arrivals import TraceArrivals
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import LinearAcquisition
 
 
 def test_nt_and_nx(stream: Stream) -> None:

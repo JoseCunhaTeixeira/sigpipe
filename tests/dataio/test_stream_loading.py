@@ -3,10 +3,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.base.acquisition import LinearAcquisition
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.stream.loading import load_stream
 from sigpipe.dataio.stream.saving import save_stream
+from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 
