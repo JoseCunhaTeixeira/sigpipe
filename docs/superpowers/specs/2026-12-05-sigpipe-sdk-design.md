@@ -20,7 +20,7 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
   2. **algorithms**: the physics that turns objects into other objects;
   3. **pipelines**: one typed step per algorithm, chained in pipelines (the user's "transformers to write easy pipelines").
 - Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it.
-- Every name in full (the user, 2026-12-06): an array in the plural with its quantity (frequencies, wavelengths, phase_velocities in dispersion curves and images, group_velocities, shear_velocities, energies, depths, thicknesses…), a single value in the singular, a spread `<quantity>_stds`; no abbreviation (fs, vs, vs_err, fv_map, lambdas, rho). "Etc for everything, so things become clear and explicit." The fields, the functions' parameters and the variables alike, in every repo, PAC's API and its frontend: "find and do the rest of variables that should be more explicit too" (the user, 2026-12-06, on `VelocityModel.vs`). The names, below.
+- Every name in full (the user, 2026-12-06): an array in the plural with its quantity (frequencies, wavelengths, velocities, shear_velocities, energies, depths, thicknesses…), a single value in the singular, a spread `<quantity>_stds`; no abbreviation (fs, vs, vs_err, fv_map, lambdas, rho). "Etc for everything, so things become clear and explicit." The fields, the functions' parameters and the variables alike, in every repo, PAC's API and its frontend: "find and do the rest of variables that should be more explicit too" (the user, 2026-12-06, on `VelocityModel.vs`). The names, below.
 - The repos only use sigpipe:
   - PAC, the GUI of MASW;
   - synthlines, the GUI of modeling;
@@ -94,9 +94,9 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | windows | `Windowing` | length, step, offset range | `MASWParameters` |
 | | `Window` | its middle, its receivers, the records it uses and the receivers each gives | `MASWWindow` (no file paths) |
 | | `Exclusions` | records and traces left out | |
-| dispersion | `DispersionImage`, `GroupDispersionImage` | energies by frequency and phase velocity (FTAN's: by group velocity), acquisition | `fv_map`, `fs`, `vs`, its velocity type; its curves field |
+| dispersion | `DispersionImage` | energies by frequency and velocity, its velocity type (phase, or group: FTAN's), acquisition | `fv_map`, `fs`, `vs`; its curves field |
 | | `Mode` | wave, number | |
-| | `DispersionCurve` | frequencies, phase velocities and their spread, mode, acquisition | `fs`, `vs`, `vs_err`, its velocity type; the inversion's `Curve` |
+| | `DispersionCurve` | frequencies, velocities and their spread, its velocity type (phase or group), mode, acquisition: one class for both (the user, 2026-12-06: "a single DispersionCurve for both would be better since nothing is different between both except the parameters names"), as disba's and evodcinv's curves | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
 | | `DispersionCurves` | a window's modes | `DispersionCurvesImage` |
 | | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
 | seismic ground | `Elastic` | shear_velocity, compressional_velocity, density | synthlines' `Elastic` |
@@ -123,8 +123,8 @@ The rule (Goals): every name in full, an array in the plural with its quantity, 
 | old | new |
 |---|---|
 | `fs`, `freqs`, `f0s`; `f` | `frequencies`; `frequency` |
-| a curve's or an image's `vs`; FTAN's | `phase_velocities`; `group_velocities` |
-| a ground's `vs`, `vp`, `rho`, `thickness`; `vs_std`, `vs_err` | `shear_velocities`, `compressional_velocities`, `densities`, `thicknesses`; `shear_velocity_stds`, `phase_velocity_stds` |
+| a curve's or an image's `vs`, `vs_err`, `type` | `velocities`, `velocity_stds`, `velocity_type` ("phase" or "group") |
+| a ground's `vs`, `vp`, `rho`, `thickness`; `vs_std` | `shear_velocities`, `compressional_velocities`, `densities`, `thicknesses`; `shear_velocity_stds` |
 | `Elastic`'s `vs`, `vp`, `rho` | `shear_velocity`, `compressional_velocity`, `density` |
 | `vp_vs` | `compressional_to_shear_ratio` |
 | a soil's `n`, `frac`, `vg_alpha`, `vg_n`; a column's `soil` | `coordination_number(s)`, `non_slipping_fraction(s)`, `van_genuchten_alpha`, `van_genuchten_n`; `soils` |
@@ -144,12 +144,12 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
 ## The algorithms
 
 - **Processing**, `Stream` → `Stream`: detrend, filter, whiten, normalize, pad, mute, shift, slice, flip, apodize, stack, correlate, select; the noises (white, bursts, traffic, bad traces).
-- **Imaging**: `Stream` → `DispersionImage` (phase shift); `Stream` → `GroupDispersionImage` (FTAN); `Stream` → `Beam`.
+- **Imaging**: `Stream` → `DispersionImage` of phase velocities (phase shift), of group velocities a trace each (FTAN); `Stream` → `Beam`.
 - **Picking**: `DispersionImage` → `DispersionCurves` (the tracker, the lasso); a line's images → its sections.
 - **Windowing**: `Profile` → `Window`s.
 - **Forward models**:
   - `VelocityModel` → dispersion, generalist as disba is (the user, 2026-12-06: "Do the forward models able us to model phase and group velocities as disba would, and Rayleigh and Love waves? Make them generalist"):
-    - one function, `dispersion(model, frequencies, wave, velocity, modes)`: Rayleigh or Love waves, phase velocities (`DispersionCurve`) or group velocities (`GroupDispersionCurve`: frequencies, group_velocities, their spread, mode, acquisition), every mode; a group velocity differentiated at its own frequency, from the phase velocities at f(1 ± h), as surf96 and disba do, not along the frequency grid;
+    - one function, `dispersion(model, frequencies, wave, velocity, modes)`: Rayleigh or Love waves, phase or group velocities (`DispersionCurve`, its velocity type saying which), every mode; a group velocity differentiated at its own frequency, from the phase velocities at f(1 ± h), as surf96 and disba do, not along the frequency grid;
     - Rayleigh waves' ellipticity (H/V); each mode's eigenfunctions (displacement and stress with depth), in sigpipe-core as CPS computes them (sregn96, slegn96); the sensitivity kernels of phase and group velocities to each layer's shear and compressional velocities, density and thickness;
     - checked against disba's numbers, saved once as reference values (disba is no dependency);
     - sigpipe-core's root count (no mode skipped where modes crowd) and its thin-layer method stay the two ways to the roots;
