@@ -24,6 +24,13 @@ SAVE_EVERY = 150
 # Keys of older runs, accepted and dropped: the trial runs that tuned an older sampler's steps.
 _RETIRED = ("tune_steps",)
 _FIXED_KEYS = ("n_layers", "vs_layers", "thickness_layers")
+# The highest Vp/Vs the samplers' forward model (sigpipe_core's rayleigh_phase) is checked at, Vp
+# following Vs by it in every layer (test_core_located.py): locating its roots from the period
+# before, it finds the count's whatever the Vs drop. Above it, a deep Vs drop can fold a mode's
+# branch back, a pair of roots it can skip: a mode misidentified. On 10,000 grounds drawn as the
+# samplers draw them at each Vs drop (2026-12-06): none up to 2.25 at 20 to 100 %; mode 2 from 2.5
+# (1 or 2 of them at 20 %), modes 1 and 2 from 2.75 at 80 % (up to 7 at 4); mode 0 never, to 5.
+HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO = 2.25
 
 # The descriptions say what each value is, for whoever sets it.
 
@@ -150,7 +157,7 @@ class FreeLayers(Model):
 
 class InversionParameters(Model):
     """The inversion's parameters, validated by inversion_mcmc: the layering and its priors,
-    the Vs drop allowed, and the chains' effort, as their callers send them."""
+    the Vs drop allowed, the Vp/Vs ratio, and the chains' effort, as their callers send them."""
 
     layering: Literal["free", "fixed"] = Field(
         default="free",
@@ -178,6 +185,14 @@ class InversionParameters(Model):
         "1: any). A layer much stiffer than the one below lets the forward model's fundamental "
         "mode be a wave trapped in the soft layer, which fits slow picks the surface never "
         "recorded.",
+    )
+    # 1.77 unless chosen (a Poisson's ratio of 0.27), as every run saved before it was a
+    # setting ran with; above √2: a positive Poisson's ratio, as an elastic material's (Elastic).
+    compressional_to_shear_ratio: float = Field(
+        default=1.77,
+        gt=2**0.5,
+        description="Vp over Vs in every layer. Above "
+        f"{HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO:g}, modes may be misidentified.",
     )
     n_iterations: int = Field(
         default=200_000,

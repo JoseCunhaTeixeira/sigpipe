@@ -10,7 +10,7 @@ MODEL_NAMES = ("best", "smooth_best", "median", "smooth_median", "ensemble")
 def forward_model_all(
     result: InversionResult,
     observed_curves: DispersionCurves,
-    Vp_Vs_ratio: float,
+    compressional_to_shear_ratio: float,
 ) -> dict[str, DispersionCurves | None]:
     """Forward-model every named model (best, smooth_best, median, smooth_median,
     ensemble) at each observed curve's own frequencies.
@@ -33,7 +33,7 @@ def forward_model_all(
                         model.shear_velocities.tolist(),
                         observed_curve.mode,
                         observed_curve.frequencies,
-                        Vp_Vs_ratio,
+                        compressional_to_shear_ratio,
                     )
                 )
             except DispersionError:

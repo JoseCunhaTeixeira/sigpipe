@@ -14,6 +14,8 @@ import h5py
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.inversion.measuring import mode_checks
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,
@@ -38,6 +40,8 @@ from sigpipe.dataio.inversion.files import (
     load_parameters,
     load_profiles,
     load_samples,
+    model_path,
+    predicted_path,
 )
 from sigpipe.dataio.inversion.line import (
     COMPARISON_STEM,
@@ -85,8 +89,9 @@ from sigpipe.dataio.run import find_run, load_image, window_folders, window_leng
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
-from sigpipe.objects.dispersion import pseudo_section
+from sigpipe.objects.dispersion import DispersionCurves, pseudo_section
 from sigpipe.objects.model import Model
+from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.runs import line as runs_line
 from sigpipe.runs import run_processing
 from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved
@@ -167,6 +172,29 @@ def _set_aside(folder: Path, into: Path, stage: Stage = "inversion") -> None:
     for pattern in STAGE_FILES[stage]:
         for path in folder.glob(pattern):
             shutil.move(path, into / path.name)
+
+
+def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    folder = run / window_folders(run)[2]  # picked, not inverted
+    chosen = PARAMETERS.model_copy(update={"compressional_to_shear_ratio": 2.0})
+    invert_window(folder, chosen, (0,), seed=0)
+
+    assert load_parameters(folder / PARAMETERS_FILE).parameters.compressional_to_shear_ratio == 2.0
+    # The median's curve saved beside it, and its modes checked against the picks, at 2.0.
+    median = VelocityModel.load(model_path(folder, "median"))
+    layers = (median.thicknesses.tolist(), median.shear_velocities.tolist())
+    (picked,) = load_curves(folder)
+    (modelled,) = DispersionCurves.load(predicted_path(folder, "median")).curves
+    assert modelled.velocities == pytest.approx(
+        fwd_seismic_phase(*layers, 0, picked.frequencies, 2.0).velocities
+    )
+    report = load_report(folder / SAMPLES_FILE, ModelReport)
+    assert report is not None
+    assert report.inversion.mode_checks == mode_checks(*layers, (picked,), 2.0)
+    assert report.inversion.mode_checks != mode_checks(*layers, (picked,), 1.77)
 
 
 def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_path: Path) -> None:

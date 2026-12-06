@@ -22,7 +22,9 @@ UNITS = (
 
 
 def _report() -> SignalReport:
-    snr = Measure(name="snr_db", value=21.5, threshold=6.0, bound="min", passed=True, of="signal")
+    snr = Measure(
+        name="snr_db", value=21.5, threshold=6.0, bound="min", passed=True, of="signal", unit="dB"
+    )
     return SignalReport(
         measures=(snr,),
         band=(5.0, 42.0),

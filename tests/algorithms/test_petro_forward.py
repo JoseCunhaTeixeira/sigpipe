@@ -10,6 +10,7 @@ import pytest
 from sigpipe.algorithms.forward import petro
 from sigpipe.algorithms.forward.petro import fwd_petro_phase, fwd_petro_resolved
 from sigpipe.algorithms.inversion.petro.silex_catalog import text_column
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilType
 from sigpipe.objects.rock_physics import RockPhysics
@@ -25,6 +26,7 @@ def test_a_soil_columns_curve_is_p2s_with_and_without_its_substratum() -> None:
         coordination_numbers=np.array([7, 9]),
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
 
     over_substratum = fwd_petro_phase(column.replace(substratum=text_column(SUBSTRATUM)), 0, FS)
@@ -51,6 +53,7 @@ def test_a_curve_not_resolved_at_its_step_is_computed_at_a_tenth_of_it(
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
         substratum=text_column(SUBSTRATUM),
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
     asked: list[float] = []
 

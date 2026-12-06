@@ -17,7 +17,7 @@ def test_problem_pickles_with_its_derived_arrays() -> None:
         high=np.array([400.0, 10.0]),
         fixed={"vs2": 600.0},
         n_layers=2,
-        vp_vs=1.8,
+        compressional_to_shear_ratio=1.8,
     )
     copy = pickle.loads(pickle.dumps(problem))
     for name in ("_vs", "_thickness", "_vs_from", "_vs_to", "_thickness_from", "_thickness_to"):

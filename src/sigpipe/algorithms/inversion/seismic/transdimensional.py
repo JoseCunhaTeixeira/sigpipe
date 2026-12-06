@@ -59,7 +59,7 @@ class Space(Model):
     depth_bounds: tuple[float, float]  # m: the shallowest and deepest interface
     max_layers: int  # the half-space included
     least_ratio: float  # a layer's Vs over the one above it, at least (0: any)
-    vp_vs: float
+    compressional_to_shear_ratio: float
 
     @property
     def n_points(self) -> int:
@@ -108,7 +108,7 @@ def run_chain(space: Space, settings: Settings, seed: int) -> Chain:
         (float(space.depth_bounds[0]), float(space.depth_bounds[1])),
         space.max_layers,
         space.least_ratio,
-        space.vp_vs,
+        space.compressional_to_shear_ratio,
         NOISE_BOUNDS,
         THINNEST,
         settings.n_iterations,

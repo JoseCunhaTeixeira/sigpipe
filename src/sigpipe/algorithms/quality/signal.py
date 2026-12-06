@@ -97,7 +97,7 @@ def rms_decay_outliers(
 
 
 def trace_snrs(
-    stream: Stream, vmin: float, vmax: float, pad: float, shot_s: float = 0.0
+    stream: Stream, vmin: float, vmax: float, pad: float, shot_s: float
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Each trace's distance from the shot and its SNR in dB (surface-wave window against noise
     window, see signal_windows), its times from the shot at `shot_s` (a record whose time

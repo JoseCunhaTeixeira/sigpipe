@@ -130,7 +130,7 @@ def test_a_stage_with_a_fixed_method_has_no_method_field() -> None:
     stage = Stage(
         registry="FAKE_METHODS", methods=("fake",), default="fake", none=False, selectable=False
     )
-    fixed = stage.replace(parameters={"fake": {"alpha": Parameter(default=2.0)}})
+    fixed = stage.replace(parameters={"fake": {"alpha": Parameter(unit="", default=2.0)}})
 
     field_type, default = stage_type("fixed", fixed)
 
@@ -140,7 +140,7 @@ def test_a_stage_with_a_fixed_method_has_no_method_field() -> None:
 
 def test_a_parameter_keeps_its_numbers_as_given() -> None:
     # An int stays an int: the presets' schema says "minimum": 0, not 0.0.
-    parameter = Parameter(default=3, ge=0, gt=1, le=2.5)
+    parameter = Parameter(unit="", default=3, ge=0, gt=1, le=2.5)
     numbers = (parameter.default, parameter.ge, parameter.gt, parameter.le)
     assert [type(number) for number in numbers] == [int, int, int, float]
 

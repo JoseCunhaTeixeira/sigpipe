@@ -131,8 +131,8 @@ class Soil(Model):
 
     kind: Literal["soil"] = "soil"
     soil: AnySoil
-    coordination_number: float = Field(default=9.0, ge=1, allow_inf_nan=False)
-    non_slipping_fraction: float = Field(default=0.3, ge=0.0, le=1.0)
+    coordination_number: float = Field(ge=1, allow_inf_nan=False)
+    non_slipping_fraction: float = Field(ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _a_type(self) -> Self:
@@ -163,7 +163,7 @@ class PetroModel(Model):
     non_slipping_fractions: Float64Array
     water_table_depth: NonNegativeFloat
     substratum: VelocityModel | None = None
-    position: Coordinate = Coordinate(x=0.0, y=0.0, z=0.0)
+    position: Coordinate
 
     @model_validator(mode="after")
     def _layers(self) -> Self:

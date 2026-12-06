@@ -62,7 +62,7 @@ def _method_model(
 
 
 def _field(annotation: Any, sigpipe_default: Any, parameter: Parameter | None) -> tuple[Any, Any]:  # noqa: ANN401
-    parameter = parameter or Parameter()
+    parameter = parameter or Parameter(unit="")  # one presets.yaml does not describe
     if parameter.derived or parameter.null_means:
         annotation, default = annotation | None, None
     elif parameter.default is not None:

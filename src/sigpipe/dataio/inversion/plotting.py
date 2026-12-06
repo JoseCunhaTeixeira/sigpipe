@@ -136,7 +136,7 @@ def plot_posterior_marginals(
 def plot_density_curves(
     result: InversionResult,
     observed_curves: DispersionCurves,
-    Vp_Vs_ratio: float,
+    compressional_to_shear_ratio: float,
 ) -> Figure:
     """
     Dispersion fit (left) and sampled-models cloud (right) for one inversion run.
@@ -202,7 +202,7 @@ def plot_density_curves(
                     model.shear_velocities.tolist(),
                     mode_number,
                     observed_curve.frequencies,
-                    Vp_Vs_ratio,
+                    compressional_to_shear_ratio,
                 )
             except DispersionError:
                 continue

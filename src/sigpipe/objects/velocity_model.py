@@ -45,7 +45,7 @@ class VelocityModel(Model):
     compressional_velocities: Float64Array
     densities: Float64Array
     shear_velocity_stds: Float64Array | None = None
-    position: Coordinate = Coordinate(x=0.0, y=0.0, z=0.0)
+    position: Coordinate
 
     @model_validator(mode="after")
     def _layers(self) -> Self:

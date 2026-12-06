@@ -10,6 +10,7 @@ from typing import Any, Literal
 import numpy as np
 from scipy.interpolate import interp1d
 
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Model
 from sigpipe.objects.rock_physics import EffectivePressure, RockPhysics
@@ -98,7 +99,8 @@ def bundled_silex_model_dir(name: str) -> Path:
 def text_column(text: str) -> VelocityModel:
     """The elastic column of `text`, as GPDC writes one (silex_params.json's substratum): a layer
     a line, its thickness (m), Vp and Vs (m/s) and density (kg/m³), the last line's thickness 0
-    (the half-space, not drawn)."""
+    (the half-space, not drawn). At the origin: a column under a soil column (PetroModel's
+    substratum) is placed by it, its own position unread."""
     rows = np.array([line.split() for line in text.splitlines() if line.strip()], dtype=float)
     thicknesses, compressional_velocities, shear_velocities, densities = rows.T
     return VelocityModel(
@@ -106,6 +108,7 @@ def text_column(text: str) -> VelocityModel:
         shear_velocities=shear_velocities,
         compressional_velocities=compressional_velocities,
         densities=densities,
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
 
 

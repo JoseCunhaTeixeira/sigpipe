@@ -31,11 +31,13 @@ type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
 
 def _layers(
-    thickness_m: Sequence[float] | np.ndarray, vs: Sequence[float] | np.ndarray, vp_vs: float = 1.77
+    thickness_m: Sequence[float] | np.ndarray,
+    vs: Sequence[float] | np.ndarray,
+    compressional_to_shear_ratio: float = 1.77,
 ) -> Model:
     """A layered model in km, km/s and g/cm3, Vp following Vs, Gardner's densities."""
     s = np.asarray(vs, dtype=float)
-    vp = s * vp_vs
+    vp = s * compressional_to_shear_ratio
     rho = 0.32 * vp + 770.0
     return np.asarray(thickness_m, dtype=float) / 1_000, vp / 1_000, s / 1_000, rho / 1_000
 

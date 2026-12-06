@@ -64,6 +64,7 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
             threshold=limits.max_misfit,
             bound="max",
             passed=band.misfit is None or band.misfit <= limits.max_misfit,
+            unit="",
             of="fit",
             over=over(band.n_points, band.wavelength_m),
         )

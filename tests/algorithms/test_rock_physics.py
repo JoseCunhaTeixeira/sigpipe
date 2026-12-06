@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.forward.rock_physics import rock_physics
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.petro_model import SOILS, PetroModel, SoilProperties, SoilType
 from sigpipe.objects.rock_physics import EffectivePressure, RockPhysics, RockPhysicsProfile
 
@@ -57,6 +58,7 @@ def test_the_rock_physics_is_santiludos_on_its_ten_soil_types(name: str) -> None
         coordination_numbers=case["N"],
         non_slipping_fractions=case["frac"],
         water_table_depth=REFERENCE["water_table_m"],
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
     found = rock_physics(
         column,
@@ -78,6 +80,7 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
         coordination_numbers=np.array([9.0, 9.0]),
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.0,
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
     found = rock_physics(column, depth_step=0.01)
     depths = found.depths
@@ -104,6 +107,7 @@ def _column(soil: SoilProperties) -> RockPhysicsProfile:
         coordination_numbers=np.array([9.0]),
         non_slipping_fractions=np.array([0.3]),
         water_table_depth=2.0,
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
     return rock_physics(column, depth_step=0.05)
 
@@ -172,6 +176,7 @@ def test_a_soil_columns_rock_physics_is_its_soils_properties() -> None:
         coordination_numbers=np.array([8, 10]),
         non_slipping_fractions=np.array([0.25, 0.35]),
         water_table_depth=1.5,
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
     found = rock_physics(model)
     # The same column, each soil of its own properties: its type's.
@@ -203,6 +208,7 @@ def test_a_rock_physics_profile_saves_by_full_names(tmp_path: Path) -> None:
         coordination_numbers=np.array([9.0, 9.0]),
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
 
     rock_physics(column, depth_step=0.1).save(tmp_path / "rock_physics.hdf5")

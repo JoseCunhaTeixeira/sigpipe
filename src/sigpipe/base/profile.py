@@ -78,4 +78,4 @@ class ProfileSummary(Model):
     record_duration_range_s: tuple[float, float]
     source_x_range_m: tuple[float, float] | None
     # How it can be processed (run_processing's "mode"), its own first.
-    modes: tuple[ProcessingMode, ...] = ()
+    modes: tuple[ProcessingMode, ...]

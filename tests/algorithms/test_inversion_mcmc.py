@@ -3,10 +3,12 @@ the layers chosen by the data (reversible jump), the prior they sample without d
 parameters they refuse."""
 
 import math
+import warnings
 from typing import Any
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
 from sigpipe.algorithms.inversion.seismic.data import (
@@ -125,6 +127,30 @@ def test_runs_saved_before_read_as_their_fixed_layers() -> None:
     assert InversionParameters().layering == "free"
     # Only the iterations given: a quarter of them burn in.
     assert InversionParameters(n_iterations=2_000).n_burnin_iterations == 500
+
+
+def test_the_ratio_chosen_is_the_inversions_one_above_the_highest_checked_said_risky(
+    linear_acquisition: LinearAcquisition,
+) -> None:
+    # 1.77 unless chosen, as every run saved before it was a setting ran with; above √2, a
+    # positive Poisson's ratio, as an elastic material's (Elastic).
+    assert InversionParameters().compressional_to_shear_ratio == 1.77
+    with pytest.raises(ValidationError, match=r"greater than 1\.414"):
+        InversionParameters(compressional_to_shear_ratio=1.4)
+    parameters: dict[str, Any] = {"n_iterations": 3_000, "n_chains": 2, **FIXED}
+    # Up to the highest the samplers' forward model is checked at (test_core_located.py): said
+    # nothing of.
+    with warnings.catch_warnings(action="error", category=UserWarning):
+        checked = _invert(linear_acquisition, compressional_to_shear_ratio=2.25, **parameters)
+    # A higher one: the samplers model with it, and so do the models made of their outputs; said
+    # to risk modes misidentified where Vs drops with depth.
+    with pytest.warns(UserWarning, match=r"Vp/Vs 3 is above 2\.25: modes may be misidentified"):
+        chosen = _invert(linear_acquisition, compressional_to_shear_ratio=3.0, **parameters)
+
+    assert not np.array_equal(chosen.misfits, checked.misfits)
+    median = chosen.median
+    assert np.allclose(median.compressional_velocities / median.shear_velocities, 3.0)
+    assert chosen.parameters["compressional_to_shear_ratio"] == 3.0
 
 
 def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> None:
@@ -250,7 +276,7 @@ def test_without_data_the_chains_sample_the_prior() -> None:
         depth_bounds=(1.0, 30.0),
         max_layers=4,
         least_ratio=1.0,
-        vp_vs=1.77,
+        compressional_to_shear_ratio=1.77,
     )
     chain = run_chain(
         space,

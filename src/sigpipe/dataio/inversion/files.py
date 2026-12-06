@@ -20,12 +20,6 @@ from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
 DEPTH_STEP = 0.01  # m
-# The samplers' forward model (sigpipe_core.rayleigh_phase) locates its roots from the period
-# before: the count's below the half-space's Vs at this ratio (no skip seen whatever the Vs
-# drop). A high Vp/Vs, as in saturated layers, with a deep Vs drop (max_vs_drop) folds mode
-# branches back, a pair of roots it can skip, mode 0 too, which the forward models' count
-# (mode_curves, phase_dispersion) finds: test_core_located.py checks this model.
-VP_VS_RATIO = 1.77
 SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"
 PARAMETERS_FILE = "SeismicInversion_Parameters_0000.json"
 LOG_FILE = "SeismicInversion_Log_0000.log"

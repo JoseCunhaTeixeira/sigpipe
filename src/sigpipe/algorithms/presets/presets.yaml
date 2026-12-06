@@ -8,9 +8,9 @@
 # data passed on) is not a value it takes; `optional: false`, always on in a new run ("none" read
 # in older runs only); `selectable: false`, one method, set by the pipeline, and no `method`
 # field; `fixed`, the parameters the pipeline sets itself; `parameters`, per method, what a
-# signature cannot say of each: `unit`, `default` (sigpipe's own unless given), `derived` (left
-# to null, then filled from the profile), `null_means` (left to null, what null means: the value
-# may stay null), and bounds `ge`, `gt`, `le`.
+# signature cannot say of each: `unit` ("" for none), `default` (sigpipe's own unless given),
+# `derived` (left to null, then filled from the profile), `null_means` (left to null, what null
+# means: the value may stay null), and bounds `ge`, `gt`, `le`.
 
 presets:
   active: [trigger, muting, filtering, dispersion, image_stacking]
@@ -59,7 +59,7 @@ stages:
       iir:
         fmin: {unit: Hz, default: 0.0, ge: 0}
         fmax: {unit: Hz, derived: true, gt: 0}
-        order: {gt: 0}
+        order: {unit: "", gt: 0}
 
   # 1 s segments end to end, whitened and normalized one-bit: a segment's length sets its
   # frequency step (1 Hz; 0.1 s, 10 Hz), and noise bursts outweigh the rest unless whitened.
@@ -84,7 +84,7 @@ stages:
     fixed: [flip_negatives]
     parameters:
       fk:
-        threshold: {default: 0.2, ge: 0, le: 1}
+        threshold: {unit: "", default: 0.2, ge: 0, le: 1}
         vmin: {unit: m/s, null_means: none, ge: 0}
         vmax: {unit: m/s, null_means: none, gt: 0}
 
@@ -115,9 +115,9 @@ stages:
     # sigpipe: nu >= 0, n >= 1.
     parameters:
       phase_weighted:
-        nu: {ge: 0}
+        nu: {unit: "", ge: 0}
       root:
-        n: {ge: 1}
+        n: {unit: "", ge: 1}
 
   dispersion:
     registry: DISPERSION_METHODS
@@ -132,7 +132,7 @@ stages:
         fmax: {unit: Hz, default: 100.0, gt: 0}
         vmin: {unit: m/s, default: 1.0, gt: 0}
         vmax: {unit: m/s, default: 1_000.0, gt: 0}
-        nv: {gt: 0}
+        nv: {unit: "", gt: 0}
 
   # The active mode's shot images of a window, stacked: linearly by default (on p2's 7-receiver
   # windows, 89 of 90 give a clean pick against 79 with the nth root). The nth root keeps what
@@ -145,4 +145,4 @@ stages:
     # As sigpipe checks it: n of at least 1.
     parameters:
       root:
-        n: {ge: 1}
+        n: {unit: "", ge: 1}

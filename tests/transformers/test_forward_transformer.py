@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.transformers import Load, Save
 from sigpipe.transformers.forward import Forward
@@ -15,12 +16,14 @@ MODEL = VelocityModel(
     shear_velocities=np.array([150.0, 250.0, 600.0]),
     compressional_velocities=np.array([265.5, 442.5, 1_062.0]),
     densities=np.array([1_700.0, 1_800.0, 2_000.0]),
+    position=Coordinate(x=0.0, y=0.0, z=0.0),
 )
 
 
 def test_the_forward_transformer_takes_the_method() -> None:
-    count = Forward(params={"mode": 0, "fs": FS}).transform([MODEL])[0]
-    thin = Forward(params={"mode": 0, "fs": FS, "method": "thin_layers"}).transform([MODEL])[0]
+    params = {"mode": 0, "fs": FS, "compressional_to_shear_ratio": 1.77}
+    count = Forward(params=params).transform([MODEL])[0]
+    thin = Forward(params=params | {"method": "thin_layers"}).transform([MODEL])[0]
     np.testing.assert_allclose(thin.velocities, count.velocities, rtol=1e-3)
     assert not np.array_equal(
         thin.velocities, count.velocities

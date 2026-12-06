@@ -134,7 +134,7 @@ class InversionMeasures(Model):
     interfaces: tuple[float, ...] = ()
     # Each picked curve against the layered median's modes (mode_checks); empty in older
     # measures.
-    modes: tuple[ModeCheck, ...] = ()
+    mode_checks: tuple[ModeCheck, ...] = ()
 
     def fit(self, model: str) -> ModelFit:
         return next(fit for fit in self.fits if fit.model == model)
@@ -449,22 +449,22 @@ def mode_checks(
     thicknesses: Sequence[float],
     vs: Sequence[float],
     curves: Sequence[DispersionCurve],
-    vp_vs: float,
-    modes: int = 3,
+    compressional_to_shear_ratio: float,
+    mode_count: int = 3,
 ) -> tuple[ModeCheck, ...]:
     """Each of `curves` against the modes of the layered model (`thicknesses`, the last the
-    half-space's, and `vs`, top down) up to `modes` (and the one past its own): its misfit to
-    each and the one it fits best."""
+    half-space's, and `vs`, top down), its first `mode_count` (and the one past its own): its misfit
+    to each and the one it fits best."""
     checks: list[ModeCheck] = []
     for curve in curves:
         fs = curve.frequencies
         picked = curve.velocities
         errors = curve.velocity_stds if curve.velocity_stds is not None else 0.1 * picked
         misfits: dict[int, float | None] = {}
-        for number in range(max(modes, curve.mode + 2)):
+        for number in range(max(mode_count, curve.mode + 2)):
             try:
                 predicted = fwd_seismic_phase(
-                    list(thicknesses), list(vs), number, fs, vp_vs
+                    list(thicknesses), list(vs), number, fs, compressional_to_shear_ratio
                 ).velocities
             except DispersionError:
                 misfits[number] = None

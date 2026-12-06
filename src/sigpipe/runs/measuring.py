@@ -200,6 +200,7 @@ def measure_window(
         load_stream([stacked])[0],
         limits,
         source="virtual",
+        shot_s=0.0,  # the virtual source at the correlations' zero lag
         spectra=True,
         records_muted=muting_on(preset),
         before_muting=None if before is None else (before, 0.0),

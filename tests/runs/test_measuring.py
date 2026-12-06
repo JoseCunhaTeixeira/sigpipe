@@ -85,12 +85,18 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
         # Each record measured as sigpipe measures a shot, within the line's reach, its SNR in
         # the band its images use; its traces' SNRs as trace_snrs gives them.
         expected = measure_signal(
-            stream, LIMITS, source="shot", reach_m=reach, spectra=True, image_band=(fmin, fmax)
+            stream,
+            LIMITS,
+            source="shot",
+            reach_m=reach,
+            spectra=True,
+            image_band=(fmin, fmax),
+            shot_s=0.0,
         )
         assert report.model_dump_json(include={"measures", "band"}) == expected.model_dump_json(
             include={"measures", "band"}
         )
-        found = trace_snrs(stream, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s)
+        found = trace_snrs(stream, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s, shot_s=0.0)
         assert found is not None and report.snrs is not None
         assert np.array_equal(report.snrs[0], found[0])
         assert np.allclose(report.snrs[1], found[1])
@@ -141,7 +147,7 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     assert before_muting(unmuted_preset, profile.records[0], profile) is None
     # Its traces' SNRs on the record before its muting: the muted one has no noise left.
     unmuted = unmuted_record(preset, profile.records[0], profile)
-    found = trace_snrs(unmuted, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s)
+    found = trace_snrs(unmuted, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s, shot_s=0.0)
     assert found is not None and report.snrs is not None
     assert np.allclose(report.snrs[1], found[1], atol=1e-3)
 
@@ -207,6 +213,7 @@ def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Fo
             source="virtual",
             spectra=True,
             image_band=(dispersion["fmin"], dispersion["fmax"]),
+            shot_s=0.0,
         )
         selection = load_selection(folder)
         assert selection is not None

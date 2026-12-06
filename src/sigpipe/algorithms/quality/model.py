@@ -128,6 +128,7 @@ def measure_model(
             # A band with no point to weigh (no mode, no uncertainty) is not measured: a picked
             # point without a mode is no_mode's to judge.
             passed=band.misfit is None or band.misfit <= limits.max_misfit,
+            unit="",
             of="fit",
             over=_band_over(band.n_points, band.wavelength_m, monitored.model),
         )
@@ -154,6 +155,7 @@ def measure_model(
             threshold=limits.max_misfit,
             bound="max",
             passed=fits_within(layered, limits.max_misfit),
+            unit="",
             of="fit",
             over=f"the layered median's curve against every picked point, "
             f"{layered.n_missing} without its mode",
@@ -191,6 +193,7 @@ def measure_model(
             threshold=limits.max_rhat,
             bound="max",
             passed=rhat is not None and rhat <= limits.max_rhat,
+            unit="",
             of="chains",
             over=f"{watched}: the worst",
         ),
@@ -200,6 +203,7 @@ def measure_model(
             threshold=limits.min_ess,
             bound="min",
             passed=ess is None or ess >= limits.min_ess,
+            unit="",
             of="chains",
             over=f"{watched}: the fewest",
         ),
@@ -207,6 +211,7 @@ def measure_model(
             name="autocorrelation",
             value=max(correlations) if correlations else None,
             passed=True,
+            unit="",
             of="chains",
             over=f"{watched}: lag 1, the most",
         ),
@@ -217,6 +222,7 @@ def measure_model(
             threshold=limits.min_samples_per_chain,
             bound="min",
             passed=measures.samples_per_chain >= limits.min_samples_per_chain,
+            unit="",
             of="chains",
             over=f"each of the {chains} chains, after its burn-in",
         ),
@@ -226,6 +232,7 @@ def measure_model(
             threshold=limits.max_at_bound,
             bound="max",
             passed=piled is None or piled.share <= limits.max_at_bound,
+            unit="",
             of="chains",
             over=f"each parameter's samples within {limits.bound_edge:.0%} of a prior's bound"
             + (f": the most, {piled.parameter} at its {piled.bound}" if piled else ""),

@@ -203,7 +203,7 @@ def test_each_traces_snr_falls_where_its_wave_ends() -> None:
     xt = shot.xt.copy()
     xt[8:] = (rng.standard_normal(xt[8:].shape) * 0.02).astype(np.float32)
 
-    measured = trace_snrs(shot.replace(xt=xt), VMIN, VMAX, PAD)
+    measured = trace_snrs(shot.replace(xt=xt), VMIN, VMAX, PAD, shot_s=0.0)
 
     assert measured is not None
     offsets, snrs = measured
@@ -232,7 +232,7 @@ def test_a_trace_with_a_dead_band_or_a_gain_of_its_own_stands_out_of_its_neighbo
 
 def test_one_definition_measures_a_shot_and_says_what_each_measure_covers() -> None:
     # Each measure with its object and what it covers.
-    report = measure_signal(_shot(), SignalLimits(), reach_m=12.0)
+    report = measure_signal(_shot(), SignalLimits(), reach_m=12.0, source="shot", shot_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     assert list(measures)[:4] == ["dead_traces", "clipped_traces", "nan_traces", "rms_outliers"]
@@ -255,7 +255,7 @@ def test_the_snr_and_the_coherence_are_measured_in_the_usable_band() -> None:
     hum = 0.5 * np.sin(2 * np.pi * 150.0 * np.asarray(shot.ts, dtype=float))
     humming = shot.replace(xt=(shot.xt + hum[None, :]).astype(np.float32))
 
-    report = measure_signal(humming, SignalLimits())
+    report = measure_signal(humming, SignalLimits(), source="shot", shot_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     snr = measures["snr_db"]
@@ -269,7 +269,9 @@ def test_the_snr_and_the_coherence_are_measured_in_the_usable_band() -> None:
 def test_the_snr_and_the_coherence_are_measured_where_the_images_look() -> None:
     # The usable band (0 to 44.5 Hz here) within the band the dispersion images use: its part
     # under 30 Hz; a record whose band misses theirs has nothing they could use.
-    report = measure_signal(_shot(), SignalLimits(), image_band=(0.0, 30.0))
+    report = measure_signal(
+        _shot(), SignalLimits(), image_band=(0.0, 30.0), source="shot", shot_s=0.0
+    )
 
     measures = {one.name: one for one in report.measures}
     assert report.band is not None and report.band[1] > 30.0
@@ -278,7 +280,9 @@ def test_the_snr_and_the_coherence_are_measured_where_the_images_look() -> None:
         measures["snr_db"].over
     )
     assert measures["lateral_coherence"].over.endswith("in its usable band within the images'")
-    missed = measure_signal(_shot(), SignalLimits(), image_band=(200.0, 300.0))
+    missed = measure_signal(
+        _shot(), SignalLimits(), image_band=(200.0, 300.0), source="shot", shot_s=0.0
+    )
     band = {one.name: one for one in missed.measures}["usable_band_hz"]
     assert missed.imaged is None and not band.passed
     assert band.over.endswith("; reaching the images' band, 200-300 Hz")
@@ -286,7 +290,7 @@ def test_the_snr_and_the_coherence_are_measured_where_the_images_look() -> None:
 
 def test_a_band_of_a_frequency_or_two_is_no_band() -> None:
     # Narrower than min_band_hz: no dispersion to see, and no band to measure the SNR in.
-    report = measure_signal(_shot(), SignalLimits(min_band_hz=500.0))
+    report = measure_signal(_shot(), SignalLimits(min_band_hz=500.0), source="shot", shot_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     band = measures["usable_band_hz"]
@@ -300,8 +304,11 @@ def test_a_record_is_long_enough_when_it_leaves_its_reach_room_for_noise() -> No
     # noise window after it; within 10 m of the shot, at 0.18 s: room.
     short = _shot(duration_s=0.5)
 
-    assert measure_signal(short, SignalLimits()).noise_where is None
-    assert measure_signal(short, SignalLimits(), reach_m=10.0).noise_where is not None
+    assert measure_signal(short, SignalLimits(), source="shot", shot_s=0.0).noise_where is None
+    assert (
+        measure_signal(short, SignalLimits(), reach_m=10.0, source="shot", shot_s=0.0).noise_where
+        is not None
+    )
 
 
 def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> None:
@@ -312,7 +319,9 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
         [late]
     )[0]
 
-    report = measure_signal(muted, SignalLimits(), applied_s=0.0, before_muting=(late, 0.0))
+    report = measure_signal(
+        muted, SignalLimits(), applied_s=0.0, before_muting=(late, 0.0), source="shot", shot_s=0.0
+    )
 
     measures = {one.name: one for one in report.measures}
     trigger = measures["trigger_error_s"]
@@ -321,10 +330,18 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
     assert trigger.over.endswith(", before the muting")
     assert measures["pulse_s"].value == pytest.approx(0.12, abs=0.02)
     # Without the record before its muting, neither is measured.
-    alone = {one.name: one for one in measure_signal(muted, SignalLimits(), applied_s=0.0).measures}
+    alone = {
+        one.name: one
+        for one in measure_signal(
+            muted, SignalLimits(), applied_s=0.0, source="shot", shot_s=0.0
+        ).measures
+    }
     assert alone["trigger_error_s"].value is None and "pulse_s" not in alone
     # Unmuted, the trigger is reported alone: a common delay changes no image.
-    unmuted = {one.name: one for one in measure_signal(late, SignalLimits()).measures}
+    unmuted = {
+        one.name: one
+        for one in measure_signal(late, SignalLimits(), source="shot", shot_s=0.0).measures
+    }
     error = unmuted["trigger_error_s"]
     assert error.value == pytest.approx(0.03, abs=0.005)
     assert error.passed and error.threshold is None
@@ -352,7 +369,7 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     receivers = shot.acquisition.receivers
     virtual = shot.replace(acquisition=LinearAcquisition(source=receivers[0], receivers=receivers))
 
-    report = measure_signal(virtual, SignalLimits(), source="virtual")
+    report = measure_signal(virtual, SignalLimits(), source="virtual", shot_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     assert "trigger_error_s" not in measures and "pulse_s" not in measures
@@ -363,7 +380,9 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     )
     # Its records muted before correlating, without their correlations before the muting: its
     # noise window zeroed, its SNR and band not measured (hundreds of dB whatever the data).
-    zeroed = measure_signal(virtual, SignalLimits(), source="virtual", records_muted=True)
+    zeroed = measure_signal(
+        virtual, SignalLimits(), source="virtual", records_muted=True, shot_s=0.0
+    )
     said = {one.name: one for one in zeroed.measures}
     assert said["snr_db"].value is None and said["snr_db"].passed
     assert said["snr_db"].over.startswith("not measured: its records muted before correlating")
@@ -384,6 +403,6 @@ def test_noise_alone_correlated_reads_under_the_limit() -> None:
         ActiveShotCorrelation(method="cross").transform(chain)
     )[0]
 
-    report = measure_signal(stacked, SignalLimits(), source="virtual")
+    report = measure_signal(stacked, SignalLimits(), source="virtual", shot_s=0.0)
 
     assert report.median_snr is not None and report.median_snr < 4.0

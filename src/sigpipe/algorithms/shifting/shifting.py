@@ -7,7 +7,7 @@ from sigpipe.base.stream import Stream
 def shift(
     stream: Stream,
     *,
-    t0: float = 0.0,
+    t0: float,
 ) -> Stream:
     """
     Move the time origin to `t0` seconds, keeping the record's length: a

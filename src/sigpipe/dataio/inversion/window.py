@@ -43,7 +43,6 @@ from sigpipe.dataio.inversion.files import (
     PARAMETERS_FILE,
     SAMPLES_FILE,
     SHEAR_VELOCITY_SPREAD_FILE,
-    VP_VS_RATIO,
     load_dispersion_spread,
     load_misfits,
     load_parameters,
@@ -125,7 +124,6 @@ def window_sampling(
     sampling = inversion_sampling(
         curves,
         curves.curves[0].acquisition.mid_position,
-        Vp_Vs_ratio=VP_VS_RATIO,
         dz=DEPTH_STEP,
         seed=seed,
         **dict(parameters),
@@ -159,7 +157,9 @@ def finish_window(
 
     # Each model's curves at the picked frequencies, saved beside it; the figures drawn from the
     # files saved.
-    forward_modeled = forward_model_all(result, curves, VP_VS_RATIO)
+    forward_modeled = forward_model_all(
+        result, curves, window.parameters.compressional_to_shear_ratio
+    )
     for model_name in MODEL_NAMES:
         modeled = forward_modeled[model_name]
         if modeled is None:

@@ -86,7 +86,9 @@ class LineRules(Model):
     constant_rise: float = Field(
         default=0.8, gt=0, description="A segment rising this steeply with f (log-log): artefact."
     )
-    modes: int = Field(default=3, ge=1, description="Modes labelled: mode 0 up to mode <modes-1>.")
+    mode_count: int = Field(
+        default=3, ge=1, description="Modes labelled: mode 0 up to mode <mode_count - 1>."
+    )
     most_segments: int = Field(default=8, ge=1, description="Strongest segments labelled a window.")
     states: int = Field(default=64, ge=1, description="Labellings kept a window.")
     label_cost: float = Field(default=1.0, ge=0, description="Each segment given a mode.")
@@ -506,7 +508,7 @@ def _states(window: _Prepared, rules: LineRules) -> list[tuple[tuple[int, ...], 
             return
         segment = segments[chosen[at]]
         allowed = window.allowed[chosen[at]] if reviewed else None
-        for label in range(-1, rules.modes):
+        for label in range(-1, rules.mode_count):
             if allowed is not None and label not in allowed:
                 continue
             if label >= 0 and not _fits(window, segment, label, chosen[:at], labels, rules):

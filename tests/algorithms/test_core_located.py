@@ -1,11 +1,11 @@
 """The samplers' forward model (sigpipe-core's rayleigh_phase): each Rayleigh root located from
 the roots at the period before by the modes below a velocity, the period scanned where that count
 cannot vouch for them. Below the half-space's Vs it is the count's (mode_curves) on models drawn
-as the samplers propose them, Vp following Vs by the inversion's own ratio and the Vs drops the
-inversion allows, and on the fixture's grounds where modes crowd; the inversion's forward model
-is the one these models are drawn in. Where a mode's branch folds back, which took a high Vp/Vs
-and a deep Vs drop together, it can skip the pair, mode 0 too, which is why the synthetic truth and
-the forward models keep the count."""
+as the samplers propose them, Vp following Vs by the inversion's default ratio and by the highest
+it is checked at, and the Vs drops the inversion allows, and on the fixture's grounds where modes
+crowd; the inversion's forward model is the one these models are drawn in. Where a mode's branch
+folds back, which took a high Vp/Vs and a deep Vs drop together, it can skip the pair, mode 0 too,
+which is why the synthetic truth and the forward models keep the count."""
 
 import json
 from pathlib import Path
@@ -17,8 +17,13 @@ from drawn_grounds import GRID
 
 from sigpipe.algorithms.forward.surf96 import vp_rho_from_vs
 from sigpipe.algorithms.inversion.seismic import data
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
-from sigpipe.dataio.inversion.files import VP_VS_RATIO
+from sigpipe.algorithms.inversion.seismic.parameters import (
+    HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
+    InversionParameters,
+)
+
+# The inversion's Vp/Vs ratio, unless a person chooses theirs.
+COMPRESSIONAL_TO_SHEAR_RATIO = InversionParameters().compressional_to_shear_ratio
 
 TOLERANCE = sigpipe_core.TOLERANCE
 DC_KM_S = 0.005  # the samplers' step
@@ -34,10 +39,12 @@ CROWDED = json.loads(
 type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
 
-def _following(thickness_m: np.ndarray, vs_m_s: np.ndarray) -> Model:
-    """Layers of Vs `vs_m_s`, Vp following it by the inversion's ratio and Gardner's density, in
-    km, km/s and g/cm³."""
-    vp, rho = vp_rho_from_vs(vs_m_s, VP_VS_RATIO)
+def _following(
+    thickness_m: np.ndarray, vs_m_s: np.ndarray, ratio: float = COMPRESSIONAL_TO_SHEAR_RATIO
+) -> Model:
+    """Layers of Vs `vs_m_s`, Vp following it by `ratio` (the inversion's by default) and
+    Gardner's density, in km, km/s and g/cm³."""
+    vp, rho = vp_rho_from_vs(vs_m_s, ratio)
     return thickness_m / 1_000, vp / 1_000, vs_m_s / 1_000, rho / 1_000
 
 
@@ -81,12 +88,15 @@ def _assert_counts_below_the_half_space(
         )
 
 
-def test_the_samplers_curves_are_the_counts_where_vp_follows_vs() -> None:
+@pytest.mark.parametrize(
+    "ratio", [COMPRESSIONAL_TO_SHEAR_RATIO, HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO]
+)
+def test_the_samplers_curves_are_the_counts_where_vp_follows_vs(ratio: float) -> None:
     # Seed 2's stack 337 holds three roots within 0.06 m/s at its slower half-space's Vs at
     # 46.4 Hz, which the count finds and the shortcut leaves out but mode 0.
     rng = np.random.default_rng(2)
     for stack in range(STACKS):
-        model = _following(*_draw(rng))
+        model = _following(*_draw(rng), ratio)
         _assert_counts_below_the_half_space(PERIODS, model, 2, f"stack {stack}")
 
 
@@ -108,9 +118,9 @@ def test_the_samplers_curves_are_the_counts_where_modes_crowd(ground: dict[str, 
 
 def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> None:
     # data.phase_velocities, the inversion's forward model (as the samplers' data.rs), is
-    # rayleigh_phase on Vp following Vs by VP_VS_RATIO and Gardner's density, the model the tests
-    # above check the shortcut on: a change of it (Vp/Vs free by layer, say) is to be checked as
-    # they check this one.
+    # rayleigh_phase on Vp following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and Gardner's density, the
+    # model the tests above check the shortcut on: a change of it (Vp/Vs free by layer, say) is to
+    # be checked as they check this one.
     rng = np.random.default_rng(0)
     for _ in range(50):
         thickness, vs = _draw(rng)
@@ -123,7 +133,7 @@ def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> Non
         )
         located = sigpipe_core.rayleigh_phase(PERIODS, *_following(thickness, vs), 0, DC_KM_S)
 
-        predicted = data.phase_velocities([curve], thickness, vs, VP_VS_RATIO)
+        predicted = data.phase_velocities([curve], thickness, vs, COMPRESSIONAL_TO_SHEAR_RATIO)
 
         assert (predicted is None) == (located is None)
         if predicted is not None and located is not None:

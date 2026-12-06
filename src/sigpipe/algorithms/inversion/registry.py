@@ -32,19 +32,19 @@ def _fwd_rayleigh(
     velocity_model: VelocityModel,
     mode: int,
     fs: np.ndarray,
-    Vp_Vs_ratio: float | None = 1.77,
+    compressional_to_shear_ratio: float | None,
     method: Method = "count",
 ) -> DispersionCurve:
-    """Mode `mode` of `velocity_model`, its Vp and density from Vs at `Vp_Vs_ratio`, or its own
-    (None)."""
-    if Vp_Vs_ratio is None:
+    """Mode `mode` of `velocity_model`, its Vp and density from Vs at
+    `compressional_to_shear_ratio`, or its own (None)."""
+    if compressional_to_shear_ratio is None:
         return fwd_model_phase(velocity_model, mode, fs, method)
     return fwd_seismic_phase(
         velocity_model.thicknesses.tolist(),
         velocity_model.shear_velocities.tolist(),
         mode,
         fs,
-        Vp_Vs_ratio,
+        compressional_to_shear_ratio,
         method,
     )
 

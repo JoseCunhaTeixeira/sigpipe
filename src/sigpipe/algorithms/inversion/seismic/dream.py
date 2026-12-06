@@ -65,7 +65,7 @@ class Problem(Model):
     high: Array
     fixed: Mapping[str, float]  # the values not sampled, by name
     n_layers: int  # the half-space included
-    vp_vs: float
+    compressional_to_shear_ratio: float
     least_ratio: float = 0.0  # a layer's Vs over the one above it, at least (0: any)
     # Where each value goes: the layers' Vs and thicknesses with the fixed ones in place, and
     # the sampled ones' places in them.
@@ -131,7 +131,7 @@ class Problem(Model):
         thickness, vs = self.layers(values)
         if not allowed(vs, self.least_ratio):
             return None
-        return phase_velocities(self.curves, thickness, vs, self.vp_vs)
+        return phase_velocities(self.curves, thickness, vs, self.compressional_to_shear_ratio)
 
     def misfit(self, predicted: Sequence[np.ndarray]) -> float:
         return misfit(self.curves, predicted)
@@ -197,7 +197,7 @@ def sample(problem: Problem, settings: Settings, seed: int) -> Sampled:
         thickness_to,
         [i for i, name in enumerate(problem.names) if name.startswith("vs")],
         problem.least_ratio,
-        problem.vp_vs,
+        problem.compressional_to_shear_ratio,
         NOISE_BOUNDS,
         settings.n_iterations,
         settings.n_burnin,

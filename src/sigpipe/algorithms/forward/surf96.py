@@ -28,10 +28,10 @@ _FIRST_MODES = 4
 
 def vp_rho_from_vs(
     Vs: np.ndarray,
-    Vp_Vs_ratio: float,
+    compressional_to_shear_ratio: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Derive Vp and density from Vs using a fixed Vp/Vs ratio (Gardner's relation for rho)."""
-    Vp = Vs * Vp_Vs_ratio
+    Vp = Vs * compressional_to_shear_ratio
     rho = 0.32 * Vp + 0.77 * 1_000
     return Vp, rho
 
@@ -76,7 +76,7 @@ def fwd_seismic_phase(
     Vs_per_layer: list[float],
     mode: int,
     fs: np.ndarray,
-    Vp_Vs_ratio: float,
+    compressional_to_shear_ratio: float,
     method: Method = "count",
 ) -> DispersionCurve:
     """The phase velocities of Rayleigh mode `mode` at frequencies `fs` (m/s, NaN where the mode
@@ -84,7 +84,9 @@ def fwd_seismic_phase(
     mode is not found, ValueError for another method."""
     _checked(method)
     Vs_per_layer_arr = np.array(Vs_per_layer)
-    Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(Vs_per_layer_arr, Vp_Vs_ratio)
+    Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(
+        Vs_per_layer_arr, compressional_to_shear_ratio
+    )
     velocity_model = (
         np.column_stack(
             (
@@ -172,7 +174,7 @@ def fwd_seismic_all_modes(
     thickness_per_layer: list[float],
     Vs_per_layer: list[float],
     fs: np.ndarray,
-    Vp_Vs_ratio: float,
+    compressional_to_shear_ratio: float,
     method: Method = "count",
 ) -> DispersionCurves | None:
     """Forward-model every Rayleigh mode (0, 1, 2, ...) the model supports, across
@@ -185,7 +187,9 @@ def fwd_seismic_all_modes(
     """
     _checked(method)
     Vs_per_layer_arr = np.array(Vs_per_layer)
-    Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(Vs_per_layer_arr, Vp_Vs_ratio)
+    Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(
+        Vs_per_layer_arr, compressional_to_shear_ratio
+    )
     velocity_model = (
         np.column_stack(
             (thickness_per_layer, Vp_per_layer_arr, Vs_per_layer_arr, rho_per_layer_arr)
@@ -256,7 +260,7 @@ def fwd_function(
     n_layers: int,
     mode: int,
     fs: np.ndarray,
-    Vp_Vs_ratio: float,
+    compressional_to_shear_ratio: float,
     fixed: Mapping[str, float] | None = None,
 ) -> np.ndarray:
     """The curve of the model in `state`, the values `fixed` (by name: vs1, thick1, ...) taken
@@ -269,5 +273,7 @@ def fwd_function(
     Vs_per_layer = [value(f"vs{i + 1}") for i in range(n_layers)]
     thickness_per_layer = [value(f"thick{i + 1}") for i in range(n_layers - 1)]
     thickness_per_layer.append(1_000)
-    dispersion_curve = fwd_seismic_phase(thickness_per_layer, Vs_per_layer, mode, fs, Vp_Vs_ratio)
+    dispersion_curve = fwd_seismic_phase(
+        thickness_per_layer, Vs_per_layer, mode, fs, compressional_to_shear_ratio
+    )
     return dispersion_curve.velocities

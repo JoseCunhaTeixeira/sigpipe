@@ -5,6 +5,7 @@ import numpy as np
 import sigpipe_core
 
 from sigpipe.algorithms.forward.surf96 import group_velocities, model_modes
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.transformers.forward import Forward
 
@@ -21,6 +22,7 @@ def _model(
         shear_velocities=np.array(shear_velocities),
         compressional_velocities=np.array(compressional_velocities),
         densities=np.array(densities),
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
 
 
@@ -77,8 +79,12 @@ def test_group_velocities_follow_their_definition() -> None:
 
 
 def test_the_rayleigh_forward_takes_a_models_own_vp_and_density() -> None:
-    own = Forward(params={"mode": 0, "fs": FS, "Vp_Vs_ratio": None}).transform([MODEL])[0]
-    ratio = Forward(params={"mode": 0, "fs": FS}).transform([MODEL])[0]
+    own = Forward(params={"mode": 0, "fs": FS, "compressional_to_shear_ratio": None}).transform(
+        [MODEL]
+    )[0]
+    ratio = Forward(params={"mode": 0, "fs": FS, "compressional_to_shear_ratio": 1.77}).transform(
+        [MODEL]
+    )[0]
 
     np.testing.assert_allclose(own.velocities, model_modes(MODEL, FS, 1)[0], rtol=1e-6)
     assert not np.allclose(

@@ -44,4 +44,4 @@ def test_a_shift_as_long_as_the_record_raises(stream: Stream) -> None:
 
 
 def test_no_shift_passes_through(stream: Stream) -> None:
-    assert Shift().transform([stream]) == [stream]
+    assert Shift(params={"t0": 0.0}).transform([stream]) == [stream]

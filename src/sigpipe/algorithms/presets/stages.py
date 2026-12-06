@@ -26,7 +26,7 @@ class Parameter(Model):
     """What a sigpipe signature cannot say about one parameter."""
 
     # int | float: a number kept as given (as float, an int bound reads 0.0 in the schema).
-    unit: str = ""
+    unit: str  # "" for none
     default: int | float | None = None  # None keeps sigpipe's own default
     derived: bool = False  # left to None, then filled from the profile by resolve_preset
     # Left to None, what None means (no bound; each record's own): the value may stay None.

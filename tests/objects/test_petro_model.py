@@ -41,8 +41,8 @@ def column_at(x: float, z: float = 10.0) -> PetroModel:
 
 
 def _clay(**columns: object) -> PetroModel:
-    """A column of 1 m of clay, its N 9, 0.3 of its contacts not slipping, its water table 1 m
-    down: `columns` in place of any of these."""
+    """A column of 1 m of clay at the line's start, its N 9, 0.3 of its contacts not slipping, its
+    water table 1 m down: `columns` in place of any of these."""
     return PetroModel.model_validate(
         {
             "thicknesses": [1],
@@ -50,6 +50,7 @@ def _clay(**columns: object) -> PetroModel:
             "coordination_numbers": [9],
             "non_slipping_fractions": [0.3],
             "water_table_depth": 1,
+            "position": Coordinate(x=0.0, y=0.0, z=0.0),
         }
         | columns
     )
@@ -122,18 +123,31 @@ def test_a_soil_column_samples_its_soils_as_text_and_its_coordination_numbers_wi
 def test_a_soil_is_a_type_or_its_own_properties() -> None:
     own = SOILS[SoilType.LOAM].model_copy(update={"porosity": 0.5})
 
-    assert Soil(soil=SoilType.LOAM).properties == SOILS[SoilType.LOAM]
-    assert Soil(soil=own, coordination_number=7.5).properties == own
-    assert Soil.model_validate_json(Soil(soil=own).model_dump_json()).soil == own
     assert (
-        Soil.model_validate_json(Soil(soil=SoilType.SAND).model_dump_json()).soil is SoilType.SAND
+        Soil(soil=SoilType.LOAM, coordination_number=9.0, non_slipping_fraction=0.3).properties
+        == SOILS[SoilType.LOAM]
+    )
+    assert Soil(soil=own, coordination_number=7.5, non_slipping_fraction=0.3).properties == own
+    assert (
+        Soil.model_validate_json(
+            Soil(soil=own, coordination_number=9.0, non_slipping_fraction=0.3).model_dump_json()
+        ).soil
+        == own
+    )
+    assert (
+        Soil.model_validate_json(
+            Soil(
+                soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3
+            ).model_dump_json()
+        ).soil
+        is SoilType.SAND
     )
     with pytest.raises(ValidationError, match="or of its own properties, got none"):
-        Soil(soil=SoilType.NONE)
+        Soil(soil=SoilType.NONE, coordination_number=9.0, non_slipping_fraction=0.3)
     with pytest.raises(ValidationError):
-        Soil(soil=SoilType.LOAM, coordination_number=0.5)
+        Soil(soil=SoilType.LOAM, coordination_number=0.5, non_slipping_fraction=0.3)
     with pytest.raises(ValidationError, match="finite"):
-        Soil(soil=SoilType.LOAM, coordination_number=math.inf)
+        Soil(soil=SoilType.LOAM, coordination_number=math.inf, non_slipping_fraction=0.3)
     with pytest.raises(ValidationError):
         SoilProperties.model_validate(own.model_dump() | {"porosity": 1.0})
 
@@ -246,6 +260,7 @@ def test_a_soil_column_saves_by_full_names(tmp_path: Path) -> None:
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
         substratum=text_column("5 2000 1000 2000\n0 4000 2000 2500\n"),
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
 
     model.save(tmp_path / "column.json")

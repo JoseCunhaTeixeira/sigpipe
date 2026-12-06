@@ -17,6 +17,7 @@ workers is free (sigpipe.runs.scheduling).
 """
 
 import math
+import warnings
 from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
@@ -34,7 +35,11 @@ from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
 from .data import Curve, curves_of, phase_velocities
-from .parameters import SAVE_EVERY, InversionParameters
+from .parameters import (
+    HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
+    SAVE_EVERY,
+    InversionParameters,
+)
 
 # The free layering's tempered copies of each chain, and the hottest one's temperature.
 TEMPERATURES = 5
@@ -71,7 +76,6 @@ class Sampling(Model):
     settings: InversionParameters  # the free layering's bounds found from the curves
     picked: tuple[DispersionCurve, ...]
     position: Coordinate
-    vp_vs: float
     dz: float
     parts: tuple[Callable[[], Ran], ...]
     # A part's expected time, relative to other inversions' parts: the forward models it
@@ -83,7 +87,6 @@ def inversion_mcmc(
     dispersion_curves: DispersionCurves,
     position: Coordinate,
     *,
-    Vp_Vs_ratio: float = 1.77,
     dz: float = 0.01,
     chain_jobs: int = 1,
     seed: int | None = None,
@@ -92,17 +95,14 @@ def inversion_mcmc(
     """The layered Vs models that fit `dispersion_curves`, sampled by Markov chains.
 
     `parameters` are InversionParameters' fields, which validate them: the layering (the data
-    choosing the layers within bounds, or the layers given), the Vs drop allowed and the chains'
-    effort. The free layering's chains run in `chain_jobs` processes (1: one after the other, in
-    this process, as when a caller already runs windows in parallel); the fixed layering's run
-    together in this one. Vp and density follow Vs by `Vp_Vs_ratio`, a low ratio as 1.77 (the
-    samplers' forward model locates its roots from the period before, which a high one with a
-    deep Vs drop can make skip a folded pair of roots: test_core_located); the smooth and ensemble
-    models are sampled every `dz` metres. `seed` makes a run repeatable.
+    choosing the layers within bounds, or the layers given), the Vs drop allowed, the Vp/Vs ratio
+    Vp and density follow Vs by (`compressional_to_shear_ratio`, 1.77 unless given) and the
+    chains' effort. The free layering's chains run in `chain_jobs` processes (1: one after the
+    other, in this process, as when a caller already runs windows in parallel); the fixed
+    layering's run together in this one. The smooth and ensemble models are sampled every `dz`
+    metres. `seed` makes a run repeatable.
     """
-    sampling = inversion_sampling(
-        dispersion_curves, position, Vp_Vs_ratio=Vp_Vs_ratio, dz=dz, seed=seed, **parameters
-    )
+    sampling = inversion_sampling(dispersion_curves, position, dz=dz, seed=seed, **parameters)
     return inversion_result(sampling, run_parts(sampling.parts, chain_jobs))
 
 
@@ -110,7 +110,6 @@ def inversion_sampling(
     dispersion_curves: DispersionCurves,
     position: Coordinate,
     *,
-    Vp_Vs_ratio: float = 1.77,
     dz: float = 0.01,
     seed: int | None = None,
     **parameters: object,
@@ -120,6 +119,13 @@ def inversion_sampling(
     bounds the free layering leaves out found from the curves, as inversion_mcmc does. The
     parts of a `seed` run the chains inversion_mcmc runs with it."""
     settings = InversionParameters.model_validate(parameters)
+    if settings.compressional_to_shear_ratio > HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO:
+        warnings.warn(
+            f"Vp/Vs {settings.compressional_to_shear_ratio:g} is above "
+            f"{HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO:g}: modes may be misidentified.",
+            UserWarning,
+            stacklevel=2,
+        )
     picked = dispersion_curves.curves
     modes = [curve.mode for curve in picked]
     if len(set(modes)) != len(modes):
@@ -133,11 +139,11 @@ def inversion_sampling(
     seeds = np.random.SeedSequence(seed).generate_state(settings.n_chains + 1).tolist()
     parts: tuple[Callable[[], Ran], ...]
     if settings.layering == "fixed":
-        problem = _problem(settings, curves, Vp_Vs_ratio)
+        problem = _problem(settings, curves)
         parts = (partial(dream.sample, problem, _dream_settings(settings), seeds[0]),)
         copies = settings.n_chains
     else:
-        space = _space(settings, curves, Vp_Vs_ratio)
+        space = _space(settings, curves)
         chain_settings = _chain_settings(settings)
         parts = tuple(
             partial(transdimensional.run_chain, space, chain_settings, chain_seed)
@@ -149,7 +155,6 @@ def inversion_sampling(
         settings=settings,
         picked=picked,
         position=position,
-        vp_vs=Vp_Vs_ratio,
         dz=dz,
         parts=parts,
         cost=float(settings.n_iterations * copies * points),
@@ -179,19 +184,17 @@ def inversion_result(sampling: Sampling, ran: Sequence[Ran]) -> InversionResult:
         (sampled,) = ran
         if not isinstance(sampled, dream.Sampled):
             raise TypeError(f"The fixed layering's chains ran as one, not as {type(sampled)}")
-        problem = _problem(settings, curves_of(sampling.picked), sampling.vp_vs)
+        problem = _problem(settings, curves_of(sampling.picked))
         run = _fixed(settings, problem, sampled)
     else:
         chains = [chain for chain in ran if isinstance(chain, transdimensional.Chain)]
         if len(chains) != len(ran):
             raise TypeError("The free layering's parts are its chains, one each")
         run = _free(settings, chains)
-    return _result(settings, run, sampling.picked, sampling.vp_vs, sampling.dz, sampling.position)
+    return _result(settings, run, sampling.picked, sampling.dz, sampling.position)
 
 
-def _problem(
-    settings: InversionParameters, curves: tuple[Curve, ...], vp_vs: float
-) -> dream.Problem:
+def _problem(settings: InversionParameters, curves: tuple[Curve, ...]) -> dream.Problem:
     """The layers given: the values sampled, their priors, and the values fixed."""
     fixed = settings.fixed()
     bounds = {
@@ -208,7 +211,7 @@ def _problem(
         high=np.array([high for _, high in bounds.values()]),
         fixed=fixed,
         n_layers=settings.n_layers,
-        vp_vs=vp_vs,
+        compressional_to_shear_ratio=settings.compressional_to_shear_ratio,
         least_ratio=settings.least_ratio,
     )
 
@@ -260,9 +263,7 @@ def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream
     )
 
 
-def _space(
-    settings: InversionParameters, curves: tuple[Curve, ...], vp_vs: float
-) -> transdimensional.Space:
+def _space(settings: InversionParameters, curves: tuple[Curve, ...]) -> transdimensional.Space:
     """The layers chosen by the data: the data and the priors."""
     free = settings.free
     assert free.vs_min is not None and free.vs_max is not None  # resolved
@@ -273,7 +274,7 @@ def _space(
         depth_bounds=(free.depth_min, free.depth_max),
         max_layers=free.max_layers,
         least_ratio=settings.least_ratio,
-        vp_vs=vp_vs,
+        compressional_to_shear_ratio=settings.compressional_to_shear_ratio,
     )
 
 
@@ -341,18 +342,20 @@ def _result(
     settings: InversionParameters,
     run: _Run,
     picked: Sequence[DispersionCurve],
-    vp_vs: float,
     dz: float,
     position: Coordinate,
 ) -> InversionResult:
     """The models the kept ones make, and each one's curves at the picked frequencies."""
+    compressional_to_shear_ratio = settings.compressional_to_shear_ratio
     bottom = settings.bottom
     rows = int(np.ceil(bottom / dz))
     grid = (np.arange(rows) + 0.5) * dz
     rasters = run.profiles.at(grid)  # models x depths
     median_shear_velocities = np.median(rasters, axis=0)
     spread = np.std(rasters, axis=0)
-    compressional_velocities, densities = vp_rho_from_vs(median_shear_velocities, vp_vs)
+    compressional_velocities, densities = vp_rho_from_vs(
+        median_shear_velocities, compressional_to_shear_ratio
+    )
     ensemble = VelocityModel(
         thicknesses=np.full(rows, dz),
         shear_velocities=median_shear_velocities,
@@ -365,12 +368,16 @@ def _result(
     nearest = int(
         np.argmin(np.mean((coarse - np.log(median_shear_velocities[::_EVERY])) ** 2, axis=1))
     )
-    median = _layered(*run.profiles.model(nearest), spread, grid, bottom, vp_vs, position)
-    best = _layered(*run.best, spread, grid, bottom, vp_vs, position)
+    median = _layered(
+        *run.profiles.model(nearest), spread, grid, bottom, compressional_to_shear_ratio, position
+    )
+    best = _layered(*run.best, spread, grid, bottom, compressional_to_shear_ratio, position)
 
     full = curves_of(picked, max_points=None)
     dpred: dict[int, np.ndarray] = {}
-    predictions = [_predicted(full, run.profiles, i, vp_vs) for i in range(len(run.rms))]
+    predictions = [
+        _predicted(full, run.profiles, i, compressional_to_shear_ratio) for i in range(len(run.rms))
+    ]
     for c, curve in enumerate(full):
         rows_predicted = [
             prediction[c][curve.order]
@@ -406,7 +413,7 @@ def _layered(
     spread: np.ndarray,
     grid: np.ndarray,
     bottom: float,
-    vp_vs: float,
+    compressional_to_shear_ratio: float,
     position: Coordinate,
 ) -> VelocityModel:
     """A layered model, each layer's spread the ensemble's mean spread over its depths; the
@@ -423,7 +430,9 @@ def _layered(
             for top, base in zip(tops, below, strict=True)
         ]
     )
-    compressional_velocities, densities = vp_rho_from_vs(np.asarray(shear_velocities), vp_vs)
+    compressional_velocities, densities = vp_rho_from_vs(
+        np.asarray(shear_velocities), compressional_to_shear_ratio
+    )
     return VelocityModel(
         thicknesses=thicknesses,
         shear_velocities=shear_velocities,
@@ -435,11 +444,14 @@ def _layered(
 
 
 def _predicted(
-    curves: Sequence[Curve], profiles: LayeredSamples, index: int, vp_vs: float
+    curves: Sequence[Curve],
+    profiles: LayeredSamples,
+    index: int,
+    compressional_to_shear_ratio: float,
 ) -> list[np.ndarray] | None:
     depths, vs = profiles.model(index)
     thickness = np.append(np.diff(np.concatenate(([0.0], depths))), 1_000.0)
-    return phase_velocities(curves, thickness, vs, vp_vs)
+    return phase_velocities(curves, thickness, vs, compressional_to_shear_ratio)
 
 
 def _grouped(value: int) -> str:

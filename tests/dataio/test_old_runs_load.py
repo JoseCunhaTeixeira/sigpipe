@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
-from sigpipe.base.profile import ProfileKind, ProfileSummary, Record
+from sigpipe.base.profile import ProcessingMode, ProfileKind, ProfileSummary, Record
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
 from sigpipe.dataio.inversion.line import is_inverted, window_model
 from sigpipe.dataio.petro_model.files import load_petro_model, load_rock_physics
@@ -30,6 +30,7 @@ def _manifest() -> RunManifest:
         nyquist_hz=500.0,
         record_duration_range_s=(1.0, 1.0),
         source_x_range_m=(-1.0, -1.0),
+        modes=(ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE),
     )
     moment = datetime(2026, 12, 4, tzinfo=UTC)
     return RunManifest(

@@ -47,15 +47,16 @@ def figure(value: float) -> str:
 
 class Measure(Model):
     """One measurement against its limit: the value must stay above it (min) or below it (max);
-    without one, reported only. `of`: the object it describes (signal, spectrum, ...); `over`:
-    what it covers ("52 of 96 traces, within 63.35 m of the shot")."""
+    without one, reported only. `unit`: its value's ("" for none: a count, a share, a ratio);
+    `of`: the object it describes (signal, spectrum, ...); `over`: what it covers ("52 of 96
+    traces, within 63.35 m of the shot")."""
 
     name: str
     value: float | None  # None: could not be measured
     threshold: float | None = None
     bound: Literal["min", "max"] | None = None
     passed: bool
-    unit: str = ""
+    unit: str
     of: str = ""
     over: str = ""
 
@@ -221,8 +222,8 @@ def measure_signal(
     stream: Stream,
     limits: SignalLimits,
     *,
-    source: Source = "shot",
-    shot_s: float = 0.0,
+    source: Source,
+    shot_s: float,
     applied_s: float | None = None,
     excluded: Collection[int] = (),
     reach_m: float | None = None,
@@ -262,6 +263,7 @@ def measure_signal(
             threshold=0,
             bound="max",
             passed=not mask.any(),
+            unit="",
             of="signal",
             over=considered,
         )
@@ -277,6 +279,7 @@ def measure_signal(
                 name="spectral_outliers",
                 value=int(off.sum()),
                 passed=True,
+                unit="",
                 of="spectrum",
                 over=f"{_traces(int(judged.sum()), n_traces)}, "
                 f"{figure(band_hz[0])}-{figure(band_hz[1])} Hz"
@@ -315,6 +318,7 @@ def measure_signal(
                 name="rms_outliers",
                 value=int(outliers.sum()),
                 passed=True,
+                unit="",
                 of="signal",
                 over=f"{_traces(int(fitted.sum()), n_traces)} alive" + _reach(reach_m, within),
             )
@@ -402,6 +406,7 @@ def measure_signal(
             threshold=limits.min_coherence,
             bound="min",
             passed=median_coherence >= limits.min_coherence,
+            unit="",
             of="signal",
             over=f"{int(pair_ok.sum())} pairs of neighbouring traces, in the surface-wave window"
             + (f", in its usable band{within}" if imaged is not None else ""),
@@ -519,7 +524,12 @@ def selection_measures(selection: SelectionScores, limits: SignalLimits) -> tupl
     over = f"the window's {selection.segments} segments, |f-k ratio| > {selection.threshold:g}"
     return (
         Measure(
-            name="fk_segments", value=selection.segments, passed=True, of="selection", over=over
+            name="fk_segments",
+            value=selection.segments,
+            passed=True,
+            unit="",
+            of="selection",
+            over=over,
         ),
         Measure(
             name="fk_kept",
@@ -527,6 +537,7 @@ def selection_measures(selection: SelectionScores, limits: SignalLimits) -> tupl
             threshold=limits.min_fk_kept_share,
             bound="min",
             passed=selection.kept_share >= limits.min_fk_kept_share,
+            unit="",
             of="selection",
             over=over,
         ),
@@ -534,6 +545,7 @@ def selection_measures(selection: SelectionScores, limits: SignalLimits) -> tupl
             name="fk_flipped",
             value=selection.flipped_count,
             passed=True,
+            unit="",
             of="selection",
             over=over,
         ),

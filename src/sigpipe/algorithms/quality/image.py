@@ -227,6 +227,7 @@ def measure_image(
             threshold=limits.min_coherent_columns,
             bound="min",
             passed=share >= limits.min_coherent_columns,
+            unit="",
             of="image",
             over=f"the image's {coherent.size} columns, {figure(fs.min())}-{figure(fs.max())} "
             f"Hz: a peak {limits.coherent_level:.0%} of the way from the noise floor to 1",
@@ -248,6 +249,7 @@ def measure_image(
                 threshold=limits.max_edge_columns,
                 bound="max",
                 passed=count / n_coherent <= limits.max_edge_columns,
+                unit="",
                 of="image",
                 over=f"the {n_coherent} coherent columns: a peak within "
                 f"{limits.edge_share:.0%} of {figure(edge)} m/s",
@@ -266,6 +268,7 @@ def measure_image(
                 threshold=0,
                 bound="max",
                 passed=not touches,
+                unit="",
                 of="image",
                 over=f"{ends}{figure(end)} Hz",
             )
@@ -281,6 +284,7 @@ def measure_image(
             threshold=limits.max_competing_columns,
             bound="max",
             passed=competing_share <= limits.max_competing_columns,
+            unit="",
             of="image",
             over=f"the {n_coherent} coherent columns: a second peak {limits.competing_ratio:.0%} "
             f"of the first at least, {limits.competing_separation:.0%} away, both at wavelengths "
@@ -297,6 +301,7 @@ def measure_image(
                 name="background",
                 value=round(float(np.median(known)), 3),
                 passed=True,
+                unit="",
                 of="image",
                 over=f"the {n_coherent} coherent columns: the median level farther than "
                 f"{BACKGROUND_SEPARATION:.0%} from each one's peak, over that peak, at "
@@ -306,6 +311,7 @@ def measure_image(
                 name="stripes",
                 value=round(float(np.median(jumps)), 4) if jumps.size else 0.0,
                 passed=True,
+                unit="",
                 of="image",
                 over="that level's jumps between neighbouring coherent columns: stripes",
             ),
@@ -326,6 +332,7 @@ def measure_image(
                 threshold=limits.min_band_share,
                 bound="min",
                 passed=band_share >= limits.min_band_share,
+                unit="",
                 of="image",
                 over=f"the coherent band, {figure(band[0])}-{figure(band[1])} Hz, over the "
                 "records' usable band within the image's, "
