@@ -74,6 +74,27 @@ def fwd_petro_phase(
     )
 
 
+def fwd_petro_resolved(
+    model: PetroModel, fs: np.ndarray, *, dz: float, min_dz: float, constants: RockPhysics
+) -> DispersionCurve:
+    """`model`'s fundamental Rayleigh mode at `fs` (Hz) as Silex's training computes its curves:
+    its rock physics sampled every `dz`, or a tenth of it while a frequency is not resolved, down
+    to `min_dz`; the finest step's curve NaN where it is not resolved either. Raises
+    sigpipe_core's DispersionError where the finest step resolves no frequency."""
+    step = dz
+    while True:
+        finest = step / 10 < min_dz
+        try:
+            curve = fwd_petro_phase(model, 0, fs, dz=step, constants=constants)
+        except sigpipe_core.DispersionError:
+            if finest:
+                raise
+        else:
+            if finest or np.isfinite(curve.vs).all():
+                return curve
+        step /= 10
+
+
 def fwd_petro_all_modes(
     model: PetroModel,
     fs: np.ndarray,

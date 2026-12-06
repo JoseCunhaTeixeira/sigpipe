@@ -1,5 +1,8 @@
 """The bundled Silex models, and the range each takes, read without keras."""
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -12,6 +15,7 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
 )
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode
+from sigpipe.objects.rock_physics import RockPhysics
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
 
@@ -38,6 +42,28 @@ def test_a_model_says_what_it_was_trained_on() -> None:
     # The substratum under every soil column it was trained on, its half-space not drawn.
     assert card.under.thickness.tolist() == [5.0, 0.0] and card.under.vs.tolist() == [1_000, 2_000]
     assert card.frac == 0.3
+
+
+def test_a_card_holds_how_its_training_curves_were_computed(tmp_path: Path) -> None:
+    # silex_params.json's names and units (the grains' moduli in GPa, the effective pressure by
+    # its number), as sigpipe's rock physics takes them.
+    params = json.loads(
+        (bundled_silex_model_dir(GRAND_EST) / "silex_params.json").read_text(encoding="utf-8")
+    )
+    generation = params["generation_config"]
+    generation |= {"dz": 0.05, "min_dz": 0.0005}
+    generation["rock_physics"] |= {"mu_clay": 7.5, "k_sand": 36.0, "pressure_model": 2}
+    (tmp_path / "silex_params.json").write_text(json.dumps(params), encoding="utf-8")
+
+    bundled = load_silex_card(bundled_silex_model_dir(GRAND_EST))
+    card = load_silex_card(tmp_path)
+
+    # The bundled model's constants are sigpipe's.
+    assert (bundled.dz, bundled.min_dz, bundled.rock_physics) == (0.1, 0.001, RockPhysics())
+    assert (card.dz, card.min_dz) == (0.05, 0.0005)
+    assert card.rock_physics == RockPhysics(
+        clay_shear_modulus=7.5e9, sand_bulk_modulus=36e9, effective_pressure="overburden"
+    )
 
 
 def test_a_curve_is_checked_against_the_trained_range() -> None:

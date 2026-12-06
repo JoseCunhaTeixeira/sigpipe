@@ -58,8 +58,8 @@ from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, Soi
 SECTION_FIGURE = "PetroInversion_Section_0000.png"
 ROCK_PHYSICS_FIGURE = "PetroInversion_RockPhysicsSection_0000.png"
 COMPARISON_STEM = "PetroInversion_PseudoSectionComparison_0000_M0"
-# The rock physics' sampling step (petro.forward.rock_physics' default), the grid its sections
-# share.
+# The grid the rock physics' sections share (m): each window's profile, sampled at its Silex
+# model's step, interpolated onto it.
 PROFILE_DZ = 0.01
 # Smoothed along the line, a section's columns at least: a soil boundary deeper in a window than
 # in the next runs straight between them, not in a window's two columns (and the rock physics as

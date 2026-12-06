@@ -9,9 +9,12 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from sigpipe.algorithms.inversion.rayleigh.petro.forward import fwd_petro_phase
+from sigpipe.algorithms.inversion.rayleigh.petro.forward import fwd_petro_resolved
 from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import bundled_silex_model_dir
+from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+    bundled_silex_model_dir,
+    load_silex_card,
+)
 from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
 from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves
@@ -40,8 +43,9 @@ def invert_window_petro(
     """Invert the fundamental mode picked in window folder `folder` with the bundled Silex model
     `model_name`, and write its files beside it, or in `output_folder` (a staging folder: see
     sigpipe.runs.stopping): the model (over the elastic column the Silex model was trained on),
-    the curve it gives back, its rock physics, and its report (save_soil_report). Raises ValueError when the curve falls outside the range the
-    model was trained on."""
+    the curve it gives back and its rock physics (both as the model's training computed its
+    curves), and its report (save_soil_report). Raises ValueError when the curve falls outside
+    the range the model was trained on."""
     out = output_folder or folder
     observed = fundamental_curve(folder)
     model_dir = bundled_silex_model_dir(model_name)
@@ -53,12 +57,16 @@ def invert_window_petro(
     )
     out.mkdir(parents=True, exist_ok=True)
     result.save(out / MODEL_FILE)
-    modeled = fwd_petro_phase(result, mode=0, fs=observed.fs)
+    # As the model's training computed its curves: its card's constants and depth step.
+    card = load_silex_card(model_dir)
+    modeled = fwd_petro_resolved(
+        result, observed.fs, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
+    )
     save_dispersion_curves(
         DispersionCurves(dispersion_curves=(modeled,)), path=out / MODELED_CURVE_FILE
     )
-    # The rock physics of the forward model above, computed once: the sections read it back.
-    rock_physics(result).save(out / ROCK_PHYSICS_FILE)
+    # Computed once: the sections read it back.
+    rock_physics(result, dz=card.dz, constants=card.rock_physics).save(out / ROCK_PHYSICS_FILE)
     save_soil_report(folder, model_name, output_folder)
     draw_petro_figure(folder, output_folder)
     return result

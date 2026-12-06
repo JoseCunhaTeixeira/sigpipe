@@ -3,6 +3,7 @@ silex extra): a model can be chosen, and a curve checked against it, before one 
 
 import importlib.resources
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,6 +12,7 @@ from scipy.interpolate import interp1d
 
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.objects.model import Model
+from sigpipe.objects.rock_physics import RockPhysics
 from sigpipe.objects.velocity_model import VelocityModel
 
 BUNDLED_MODELS_ROOT = Path(str(importlib.resources.files("sigpipe") / "models" / "silex"))
@@ -23,6 +25,12 @@ RANGE_MARGIN_FRACTION = 0.20
 
 # How a curve falls outside a model's trained range.
 type RangeGap = Literal["starts_late", "ends_early", "too_slow", "too_fast"]
+# The effective pressures by the number silex_params.json gives each.
+SILEX_PRESSURES: dict[int, Literal["constant", "overburden", "suction"]] = {
+    1: "constant",
+    2: "overburden",
+    3: "suction",
+}
 
 
 class SilexCard(Model):
@@ -44,6 +52,12 @@ class SilexCard(Model):
     max_layers: int
     max_depth: float  # m, the deepest its soil columns reach
     water_table: tuple[float, float]  # m, the depths it was trained on
+    # How its training curves were computed (petro.forward's fwd_petro_resolved): the rock
+    # physics' constants, sampled every `dz` (m), or a tenth of it while a curve was not
+    # resolved, down to `min_dz`.
+    rock_physics: RockPhysics
+    dz: float
+    min_dz: float
 
     @property
     def band_needed(self) -> tuple[float, float]:
@@ -90,6 +104,29 @@ def text_column(text: str) -> VelocityModel:
     return VelocityModel(thickness=thickness, vs=vs, vp=vp, rho=rho)
 
 
+def silex_rock_physics(raw: Mapping[str, float]) -> RockPhysics:
+    """The rock physics' constants as silex_params.json names them (the grains' moduli in GPa,
+    the effective pressure by its number, SILEX_PRESSURES), as sigpipe takes them."""
+    giga = 1e9
+    return RockPhysics(
+        clay_shear_modulus=raw["mu_clay"] * giga,
+        silt_shear_modulus=raw["mu_silt"] * giga,
+        sand_shear_modulus=raw["mu_sand"] * giga,
+        clay_bulk_modulus=raw["k_clay"] * giga,
+        silt_bulk_modulus=raw["k_silt"] * giga,
+        sand_bulk_modulus=raw["k_sand"] * giga,
+        clay_density=raw["rho_clay"],
+        silt_density=raw["rho_silt"],
+        sand_density=raw["rho_sand"],
+        water_density=raw["rho_water"],
+        air_density=raw["rho_air"],
+        water_bulk_modulus=raw["k_water"],
+        air_bulk_modulus=raw["k_air"],
+        gravity=raw["gravity"],
+        effective_pressure=SILEX_PRESSURES[int(raw["pressure_model"])],
+    )
+
+
 def load_silex_card(model_dir: Path) -> SilexCard:
     """What the Silex model in `model_dir` was trained on."""
     params: dict[str, Any] = json.loads(
@@ -111,6 +148,9 @@ def load_silex_card(model_dir: Path) -> SilexCard:
         max_layers=int(generation["max_n_layers"]),
         max_depth=float(generation["max_depth"]),
         water_table=(float(generation["min_water_table"]), float(generation["max_water_table"])),
+        rock_physics=silex_rock_physics(generation["rock_physics"]),
+        dz=float(generation["dz"]),
+        min_dz=float(generation["min_dz"]),
     )
 
 
