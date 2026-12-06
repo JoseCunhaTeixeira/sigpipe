@@ -5,8 +5,8 @@ from pydantic import Field
 
 from sigpipe.algorithms.inversion.registry import FORWARD_METHODS
 from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.base.petro_model import PetroModel
 from sigpipe.base.transformer import Transformer
+from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.velocity_model import VelocityModel
 
 
@@ -16,7 +16,7 @@ class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
     item's type).
 
     `params` go to the function of each item's type: mode and fs for every type, then
-    under_layers/dz/kk/frac/grain_properties/fluid_properties/g for a PetroModel, Vp_Vs_ratio (None:
+    dz/constants (its RockPhysics) for a PetroModel, over its own under column, Vp_Vs_ratio (None:
     the model's own Vp and density) and method ("count", the default, or "thin_layers": see
     seismic.forward) for a VelocityModel. A sequence of both types takes only what both functions
     take."""

@@ -7,8 +7,8 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
 from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.base.petro_model import PetroModel
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, SOIL_TYPE_COLORS
+from sigpipe.objects.petro_model import PetroModel
 
 # The colours: the picks, the curve a model gives back, the water table.
 _PICKED = "#2a78d6"
@@ -57,10 +57,10 @@ def plot_petro_window(
         loc="upper center", bbox_to_anchor=(0.5, -0.16), fontsize=_SMALL - 1, frameon=False, ncol=2
     )
 
-    thicknesses = np.asarray(model.thicknesses, dtype=float)
+    thicknesses = model.thickness
     tops = np.concatenate(([0.0], np.cumsum(thicknesses)[:-1]))
     total = float(thicknesses.sum())
-    for top, thickness, soil, n in zip(tops, thicknesses, model.soils, model.Ns, strict=True):
+    for top, thickness, soil, n in zip(tops, thicknesses, model.soil, model.n, strict=True):
         colour = SOIL_TYPE_COLORS.get(soil, "#cfd4da")
         ax_column.add_patch(
             Rectangle((0.0, top), 1.0, thickness, facecolor=colour, edgecolor="white", linewidth=1)
@@ -69,17 +69,17 @@ def plot_petro_window(
             ax_column.text(
                 0.5,
                 top + thickness / 2,
-                f"{soil} · N {n}",
+                f"{soil} · N {n:g}",
                 ha="center",
                 va="center",
                 fontsize=_SMALL - 1,
                 color="#1a1a1a",
             )
-    ax_column.axhline(model.water_table_depth, color=_WATER, linestyle=(0, (4, 3)), linewidth=1.0)
+    ax_column.axhline(model.water_table, color=_WATER, linestyle=(0, (4, 3)), linewidth=1.0)
     ax_column.text(
         0.98,
-        model.water_table_depth,
-        f"water table {model.water_table_depth:.1f} m",
+        model.water_table,
+        f"water table {model.water_table:.1f} m",
         ha="right",
         va="bottom",
         fontsize=_SMALL - 1,

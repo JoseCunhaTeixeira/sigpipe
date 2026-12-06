@@ -13,18 +13,10 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.base.petro_model import (
-    DEFAULT_FLUID_PROPERTIES,
-    DEFAULT_GRAIN_PROPERTIES,
-    SOILS,
-    FluidProperties,
-    GrainProperties,
-    PetroModel,
-    RockPhysicsResult,
-    SoilProperties,
-)
+from sigpipe.objects.petro_model import PetroModel, SoilProperties
+from sigpipe.objects.rock_physics import RockPhysics, RockPhysicsProfile
 
-# The effective pressure on the frame when it is held constant (kk 1, Zyserman et al., 2017), Pa.
+# The effective pressure on the frame when it is held constant (Zyserman et al., 2017), Pa.
 CONSTANT_PRESSURE_PA = 101_325.0
 
 
@@ -40,7 +32,7 @@ def van_genuchten(
 
 
 def hill_average(
-    soils: Sequence[SoilProperties], grains: GrainProperties
+    soils: Sequence[SoilProperties], constants: RockPhysics
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Each soil's grains' shear and bulk moduli (Pa), density (kg/m³) and Poisson's ratio: of
     their clay, silt and sand by their shares, Hill's average of the Voigt and Reuss bounds for
@@ -51,22 +43,24 @@ def hill_average(
     def hill(of_clay: float, of_silt: float, of_sand: float) -> np.ndarray:
         reuss = 1 / (clay / of_clay + silt / of_silt + sand / of_sand)
         voigt = clay * of_clay + silt * of_silt + sand * of_sand
-        return 0.5 * (reuss + voigt) * 1e9  # GPa to Pa
+        return 0.5 * (reuss + voigt)
 
-    shear = hill(grains.mu_clay, grains.mu_silt, grains.mu_sand)
-    bulk = hill(grains.k_clay, grains.k_silt, grains.k_sand)
-    density = clay * grains.rho_clay + silt * grains.rho_silt + sand * grains.rho_sand
+    c = constants
+    shear = hill(c.clay_shear_modulus, c.silt_shear_modulus, c.sand_shear_modulus)
+    bulk = hill(c.clay_bulk_modulus, c.silt_bulk_modulus, c.sand_bulk_modulus)
+    density = clay * c.clay_density + silt * c.silt_density + sand * c.sand_density
     return shear, bulk, density, (3 * bulk - 2 * shear) / (2 * (3 * bulk + shear))
 
 
 def effective_fluid(
-    saturation: np.ndarray, porosity: np.ndarray, grain_density: np.ndarray, fluids: FluidProperties
+    saturation: np.ndarray, porosity: np.ndarray, grain_density: np.ndarray, constants: RockPhysics
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The pore fluid's bulk modulus (Pa, Wood's: its water's and air's by their volumes) and
     density (kg/m³) at `saturation`, and the bulk density of a soil of `porosity` between grains
     of `grain_density`."""
-    bulk = 1.0 / (saturation / fluids.kw + (1.0 - saturation) / fluids.ka)
-    density = saturation * fluids.rhow + (1.0 - saturation) * fluids.rhoa
+    c = constants
+    bulk = 1.0 / (saturation / c.water_bulk_modulus + (1.0 - saturation) / c.air_bulk_modulus)
+    density = saturation * c.water_density + (1.0 - saturation) * c.air_density
     return bulk, density, (1.0 - porosity) * grain_density + porosity * density
 
 
@@ -81,22 +75,24 @@ def hertz_mindlin(
     contacts: np.ndarray,
     frac: np.ndarray,
     *,
-    kk: int,
     dz: float,
-    fluids: FluidProperties,
-    g: float,
+    constants: RockPhysics,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The frame's bulk and shear moduli (Pa) at `depths` (m, sampled every `dz` from `dz`
     down), Hertz and Mindlin's: grains of `grain_shear` (Pa) and `grain_poisson`, `contacts` a
-    grain, a share `frac` of them not slipping, under the effective pressure `kk`: 1, constant
-    (CONSTANT_PRESSURE_PA); 2, the weight of the column over them less the air's pressure; 3,
-    with the suction above the water table too (`heads` over it, `effective_saturation`)."""
-    if kk == 1:
+    grain, a share `frac` of them not slipping, under the constants' effective pressure:
+    constant (CONSTANT_PRESSURE_PA); the weight of the column over them less the air's pressure
+    (overburden); or that with the suction above the water table too (suction: `heads` over it,
+    `effective_saturation`)."""
+    g = constants.gravity
+    if constants.effective_pressure == "constant":
         pressure = np.full(depths.shape, CONSTANT_PRESSURE_PA)
     else:
-        pressure = np.cumsum(bulk_density * g * dz) - fluids.rhoa * g * depths
-        if kk == 3:
-            suction = np.where(heads <= 0, 0.0, effective_saturation * fluids.rhow * g * heads)
+        pressure = np.cumsum(bulk_density * g * dz) - constants.air_density * g * depths
+        if constants.effective_pressure == "suction":
+            suction = np.where(
+                heads <= 0, 0.0, effective_saturation * constants.water_density * g * heads
+            )
             pressure = pressure + suction
     stress = (contacts**2 * (1 - porosity) ** 2 * grain_shear**2 * pressure
               / (np.pi**2 * (1 - grain_poisson) ** 2))  # fmt: skip
@@ -124,34 +120,28 @@ def biot_gassmann(
 
 def soil_rock_physics(
     soils: Sequence[SoilProperties],
-    thicknesses: Sequence[float],
-    ns: Sequence[float],
-    fracs: Sequence[float],
-    water_table_depth: float,
+    thickness: Sequence[float] | np.ndarray,
+    n: Sequence[float] | np.ndarray,
+    frac: Sequence[float] | np.ndarray,
+    water_table: float,
     *,
     dz: float = 0.01,
-    kk: int = 3,
-    grain_properties: GrainProperties = DEFAULT_GRAIN_PROPERTIES,
-    fluid_properties: FluidProperties = DEFAULT_FLUID_PROPERTIES,
-    g: float = 9.82,
-) -> RockPhysicsResult:
-    """The rock physics of a column of `soils`, `thicknesses` (m) thick from its surface down,
-    each its grains' contacts `ns` and the share `fracs` of them not slipping, its water table
-    `water_table_depth` (m) down: sampled every `dz` from `dz` to its bottom, a layer holding a
-    sample for each `dz` of its thickness (rounded), the deepest any left; `kk` the effective
-    pressure on the frame (hertz_mindlin)."""
+    constants: RockPhysics = RockPhysics(),
+) -> RockPhysicsProfile:
+    """The rock physics of a column of `soils`, each layer `thickness` (m) thick from its surface
+    down, its grains' contacts `n` and the share `frac` of them not slipping, its water table
+    `water_table` (m) down: sampled every `dz` from `dz` to its bottom, a layer holding a sample
+    for each `dz` of its thickness (rounded), the deepest any left; under `constants`."""
     if not soils:
         raise ValueError("A soil column needs a layer at least")
-    if not len(soils) == len(thicknesses) == len(ns) == len(fracs):
+    if not len(soils) == len(thickness) == len(n) == len(frac):
         raise ValueError(
-            "soils, thicknesses, ns and fracs must have one value a layer, got "
-            f"{len(soils)}, {len(thicknesses)}, {len(ns)} and {len(fracs)}"
+            "soils, thickness, n and frac must have one value a layer, got "
+            f"{len(soils)}, {len(thickness)}, {len(n)} and {len(frac)}"
         )
-    if kk not in (1, 2, 3):
-        raise ValueError(f"kk must be 1, 2 or 3, got {kk}")
-    zs = -np.arange(dz, float(np.sum(thicknesses)) + dz, dz)
+    zs = -np.arange(dz, float(np.sum(thickness)) + dz, dz)
     depths = np.abs(zs)
-    counts = np.floor(np.asarray(thicknesses, dtype=float) / dz + 0.5)
+    counts = np.floor(np.asarray(thickness, dtype=float) / dz + 0.5)
     layer = np.searchsorted(np.cumsum(counts), np.arange(zs.size), side="right")
     layer = np.minimum(layer, len(soils) - 1)
 
@@ -159,15 +149,15 @@ def soil_rock_physics(
         return np.asarray(values, dtype=float)[layer]
 
     porosity = by_sample([soil.porosity for soil in soils])
-    heads = zs + water_table_depth
+    heads = zs + water_table
     effective, saturation = van_genuchten(
         heads,
         by_sample([soil.vg_alpha for soil in soils]),
         by_sample([soil.vg_n for soil in soils]),
         by_sample([soil.residual_water / soil.porosity for soil in soils]),
     )
-    mus, ks, rhos, nus = hill_average(soils, grain_properties)
-    kfs, rhofs, rhobs = effective_fluid(saturation, porosity, rhos[layer], fluid_properties)
+    mus, ks, rhos, nus = hill_average(soils, constants)
+    kfs, rhofs, rhobs = effective_fluid(saturation, porosity, rhos[layer], constants)
     frame_bulk, frame_shear = hertz_mindlin(
         depths,
         heads,
@@ -176,56 +166,42 @@ def soil_rock_physics(
         porosity,
         mus[layer],
         nus[layer],
-        by_sample(ns),
-        by_sample(fracs),
-        kk=kk,
+        by_sample(n),
+        by_sample(frac),
         dz=dz,
-        fluids=fluid_properties,
-        g=g,
+        constants=constants,
     )
     vps, vss = biot_gassmann(frame_bulk, frame_shear, ks[layer], kfs, porosity, rhobs)
-    return RockPhysicsResult(
-        zs=zs,
-        dz=dz,
-        thks=np.diff(depths),
-        hs=heads,
-        Sws=saturation,
-        Swes=effective,
-        mus=mus,
-        ks=ks,
-        rhos=rhos,
-        nus=nus,
-        kfs=kfs,
-        rhofs=rhofs,
-        rhobs=rhobs,
-        KHMs=frame_bulk,
-        muHMs=frame_shear,
-        VPs=vps,
-        VSs=vss,
+    return RockPhysicsProfile(
+        depth=depths,
+        pressure_head=heads,
+        saturation=saturation,
+        effective_saturation=effective,
+        fluid_bulk_modulus=kfs,
+        fluid_density=rhofs,
+        bulk_density=rhobs,
+        frame_bulk_modulus=frame_bulk,
+        frame_shear_modulus=frame_shear,
+        vp=vps,
+        vs=vss,
+        grain_shear_modulus=mus,
+        grain_bulk_modulus=ks,
+        grain_density=rhos,
+        grain_poisson_ratio=nus,
     )
 
 
 def rock_physics(
-    petro_model: PetroModel,
-    *,
-    dz: float = 0.01,
-    kk: int = 3,
-    frac: float = 0.3,
-    grain_properties: GrainProperties = DEFAULT_GRAIN_PROPERTIES,
-    fluid_properties: FluidProperties = DEFAULT_FLUID_PROPERTIES,
-    g: float = 9.82,
-) -> RockPhysicsResult:
-    """The rock physics of `petro_model`'s column (soil_rock_physics): each layer its type's
-    properties (SOILS) and its N, a share `frac` of every layer's contacts not slipping."""
+    model: PetroModel, *, dz: float = 0.01, constants: RockPhysics = RockPhysics()
+) -> RockPhysicsProfile:
+    """The rock physics of `model`'s column (soil_rock_physics): each layer its type's
+    properties (SOILS), its n and its frac."""
     return soil_rock_physics(
-        [SOILS[soil] for soil in petro_model.soils],
-        petro_model.thicknesses,
-        petro_model.Ns,
-        [frac] * petro_model.n_layers,
-        petro_model.water_table_depth,
+        model.properties,
+        model.thickness,
+        model.n,
+        model.frac,
+        model.water_table,
         dz=dz,
-        kk=kk,
-        grain_properties=grain_properties,
-        fluid_properties=fluid_properties,
-        g=g,
+        constants=constants,
     )

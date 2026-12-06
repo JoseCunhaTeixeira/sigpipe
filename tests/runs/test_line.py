@@ -309,7 +309,7 @@ def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
 
     product = petro_comparison(petro_line, GRAND_EST)
 
-    assert product.silex_model == GRAND_EST and product.card == card
+    assert product.silex_model == GRAND_EST and _same(product.card, card)
     assert product.coverage == {
         unit: range_gaps(card, fundamental_curve(petro_line / unit)) for unit in units
     }
@@ -365,21 +365,18 @@ def test_the_petro_figures_are_drawn_from_the_products_alone(
         smoothed_name(petro.SECTION_FIGURE),
         petro.ROCK_PHYSICS_FIGURE,
         smoothed_name(petro.ROCK_PHYSICS_FIGURE),
-        *(found.section_file for found in QUANTITIES.values()),
         f"{petro.COMPARISON_STEM}.png",
         f"{petro.COMPARISON_STEM}_wavelength.png",
     }
-    # Where the windows are, the soils' file at their own depths too.
+    # One soil column left: the figures from before removed, none drawn.
     run = _copy(petro_line, tmp_path)
     save_petro_figures(run, sections)
-    assert (run / petro.SECTION_FILE).exists()
-    # One soil column left: the figures from before removed, none drawn.
     _set_aside(run / window_folders(run)[1], tmp_path / "aside", "petro_inversion")
     fewer = petro_sections(run)
     assert fewer.soils is None and fewer.rock_physics == {}
     save_petro_figures(run, fewer)
     save_petro_comparison(run, petro_comparison(run, GRAND_EST))
-    assert not any(run.glob("PetroInversion_*.png")) and not (run / petro.SECTION_FILE).exists()
+    assert not any(run.glob("PetroInversion_*.png"))
 
 
 def test_the_line_is_saved_once_until_its_windows_change(petro_line: Path, tmp_path: Path) -> None:

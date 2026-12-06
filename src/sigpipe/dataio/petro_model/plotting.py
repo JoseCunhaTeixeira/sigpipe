@@ -5,7 +5,6 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.base.petro_model import PetroModel
 from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
@@ -15,6 +14,7 @@ from sigpipe.dataio.plot_config import (
     n_value_colors,
     soil_types_in,
 )
+from sigpipe.objects.petro_model import PetroModel
 
 
 def _bar_column(ax: Axes, petro_model: PetroModel, colors: list[str]) -> None:
@@ -23,7 +23,7 @@ def _bar_column(ax: Axes, petro_model: PetroModel, colors: list[str]) -> None:
     already put the surface at the top and read out in negative meters,
     with no invert_yaxis() needed."""
     tops = np.insert(np.asarray(petro_model.depths[:-1], dtype=np.float32), 0, 0.0)
-    for top, thickness, color in zip(tops, petro_model.thicknesses, colors, strict=True):
+    for top, thickness, color in zip(tops, petro_model.thickness, colors, strict=True):
         ax.barh(
             y=-(top + thickness / 2),
             width=1.0,
@@ -32,7 +32,7 @@ def _bar_column(ax: Axes, petro_model: PetroModel, colors: list[str]) -> None:
             edgecolor="black",
             linewidth=0.5,
         )
-    ax.axhline(-petro_model.water_table_depth, color="royalblue", linestyle="--", linewidth=1.5)
+    ax.axhline(-petro_model.water_table, color="royalblue", linestyle="--", linewidth=1.5)
     ax.set_xlim(0, 1)
     ax.set_xticks([])
 
@@ -42,8 +42,8 @@ def plot_petro_models(
 ) -> Figure:
     """
     Plot one or more named profiles (depth on the y-axis, inverted) side by
-    side, each as a soil-type column and an N-value (blow count) column, with
-    the water table marked on both.
+    side, each as a soil-type column and a column of its grains' coordination
+    numbers (N), with the water table marked on both.
 
     petro_models maps a label (e.g. "Best", "Median") to the profile to draw
     under that label, or a single PetroModel.
@@ -51,11 +51,11 @@ def plot_petro_models(
     if isinstance(petro_models, PetroModel):
         petro_models = {"Model": petro_models}
 
-    # N is an open-ended integer, not a fixed enum like SoilType, so its color
-    # mapping is built from whatever values are actually present across all
-    # profiles being plotted here -- keeps a given N the same color in every
+    # N is open-ended, not a fixed enum like SoilType, so its color mapping is
+    # built from whatever values are actually present across all profiles being
+    # plotted here (as integers) -- keeps a given N the same color in every
     # column of this figure.
-    all_ns = [n for petro_model in petro_models.values() for n in petro_model.Ns]
+    all_ns = [int(n) for petro_model in petro_models.values() for n in petro_model.n]
     n_colors = n_value_colors(all_ns)
 
     fig, axes = plt.subplots(
@@ -73,10 +73,10 @@ def plot_petro_models(
     for ax_soil, ax_n, (label, petro_model) in zip(
         soil_axes, n_axes, petro_models.items(), strict=True
     ):
-        _bar_column(ax_soil, petro_model, [SOIL_TYPE_COLORS[soil] for soil in petro_model.soils])
+        _bar_column(ax_soil, petro_model, [SOIL_TYPE_COLORS[soil] for soil in petro_model.soil])
         ax_soil.set_title(label)
 
-        _bar_column(ax_n, petro_model, [n_colors[n] for n in petro_model.Ns])
+        _bar_column(ax_n, petro_model, [n_colors[int(n)] for n in petro_model.n])
 
     # sharey="row" only shares within each row (all soil columns together, all
     # N columns together) -- it does NOT share soil's row with N's row, so
@@ -90,7 +90,7 @@ def plot_petro_models(
     # Legends attached to each row's own rightmost axes (rather than floating
     # fig-level legends) so tight_layout accounts for them and they can't
     # overlap the plot or each other.
-    shown = soil_types_in(soil for model in petro_models.values() for soil in model.soils)
+    shown = soil_types_in(soil for model in petro_models.values() for soil in model.soil)
     soil_handles: list[Patch | Line2D] = [
         Patch(facecolor=SOIL_TYPE_COLORS[soil], edgecolor="black", label=soil.value)
         for soil in shown

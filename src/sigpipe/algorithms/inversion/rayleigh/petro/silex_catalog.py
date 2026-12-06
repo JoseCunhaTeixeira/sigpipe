@@ -11,6 +11,7 @@ from scipy.interpolate import interp1d
 
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.objects.model import Model
+from sigpipe.objects.velocity_model import VelocityModel
 
 BUNDLED_MODELS_ROOT = Path(str(importlib.resources.files("sigpipe") / "models" / "silex"))
 REQUIRED_FILES = ("silex.keras", "silex_params.json", "vocab.json")
@@ -35,10 +36,10 @@ class SilexCard(Model):
     min_vel: float  # m/s, the phase velocities it was trained on
     max_vel: float
     output_seq_length: int
-    # The substratum every training sample sat on, in GPDC format (thickness vp vs rho per
-    # line, the last line's thickness 0 for the half-space): a curve forward-modelled from a
-    # prediction needs it (petro.forward.parse_under_layers).
-    under_layers: str
+    # The elastic column every training sample sat on, its half-space not drawn: a curve
+    # forward-modelled from a prediction needs it under the soil column.
+    under: VelocityModel
+    frac: float  # the share of the grains' contacts that do not slip, in every layer
     soils: tuple[str, ...]  # the soil types it predicts
     max_layers: int
     max_depth: float  # m, the deepest its soil columns reach
@@ -80,6 +81,15 @@ def bundled_silex_model_dir(name: str) -> Path:
     return model_dir
 
 
+def text_column(text: str) -> VelocityModel:
+    """The elastic column of `text`, as GPDC writes one (silex_params.json's substratum): a layer
+    a line, its thickness (m), Vp and Vs (m/s) and density (kg/m³), the last line's thickness 0
+    (the half-space, not drawn)."""
+    rows = np.array([line.split() for line in text.splitlines() if line.strip()], dtype=float)
+    thickness, vp, vs, rho = rows.T
+    return VelocityModel(thickness=thickness, vs=vs, vp=vp, rho=rho)
+
+
 def load_silex_card(model_dir: Path) -> SilexCard:
     """What the Silex model in `model_dir` was trained on."""
     params: dict[str, Any] = json.loads(
@@ -95,7 +105,8 @@ def load_silex_card(model_dir: Path) -> SilexCard:
         min_vel=float(params["min_vel"]),
         max_vel=float(params["max_vel"]),
         output_seq_length=int(params["output_seq_length"]),
-        under_layers=str(generation["under_layers"]),
+        under=text_column(str(generation["under_layers"])),
+        frac=float(generation["frac"]),
         soils=tuple(str(soil) for soil in generation["soils"]),
         max_layers=int(generation["max_n_layers"]),
         max_depth=float(generation["max_depth"]),

@@ -49,9 +49,9 @@ import keras
 import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
 
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
-from sigpipe.base.petro_model import PetroModel, SoilType
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Model
+from sigpipe.objects.petro_model import PetroModel, SoilType
 
 from .silex_catalog import SilexCard, bundled_silex_model_dir, load_silex_card, resampled_velocities
 
@@ -145,7 +145,9 @@ class SilexModel(Model):
         return decoded
 
     def predict(self, dispersion_curve: DispersionCurve, position: Coordinate) -> PetroModel:
-        """Predict a PetroModel from one Rayleigh fundamental-mode dispersion curve."""
+        """Predict a PetroModel from one Rayleigh fundamental-mode dispersion curve: its soils,
+        their coordination numbers and the water table, each layer the card's frac, over the
+        card's elastic column."""
         x = self._preprocess(dispersion_curve)
         decoded_ids = self._decode(x)
         words = [self.index_to_word[i] for i in decoded_ids]
@@ -154,16 +156,18 @@ class SilexModel(Model):
         # words[0:2] = [WT] <value>, then per layer i: [SOILi] <soil>
         # [THICKNESSi] <thickness> [Ni] <N> -- identical strides to
         # run_invertion.py's decoded_GM parsing.
-        water_table_depth = float(words[1])
+        water_table = float(words[1])
         soil_words = [w for w in words[3::6] if w not in ("[PAD]", "[END]")]
         thickness_words = [w for w in words[5::6] if w not in ("[PAD]", "[END]")]
         n_words = [w for w in words[7::6] if w not in ("[PAD]", "[END]")]
 
         return PetroModel(
-            soils=tuple(SoilType(w) for w in soil_words),
-            thicknesses=tuple(float(w) for w in thickness_words),
-            Ns=tuple(round(float(w)) for w in n_words),
-            water_table_depth=water_table_depth,
+            thickness=np.array([float(w) for w in thickness_words]),
+            soil=tuple(SoilType(w) for w in soil_words),
+            n=np.array([float(w) for w in n_words]),
+            frac=np.full(len(soil_words), self.card.frac),
+            water_table=water_table,
+            under=self.card.under,
             position=position,
         )
 

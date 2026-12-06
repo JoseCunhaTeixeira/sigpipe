@@ -4,7 +4,6 @@ picked fundamental mode lies in the bundled Silex model's range. Needs the silex
 import importlib.util
 from pathlib import Path
 
-import h5py
 import numpy as np
 import pytest
 
@@ -23,13 +22,12 @@ from sigpipe.dataio.petro_model.files import (
     QUANTITIES,
     load_modeled_curve,
     load_petro_model,
-    load_profile,
+    load_rock_physics,
 )
 from sigpipe.dataio.petro_model.line import (
     COMPARISON_STEM,
     ROCK_PHYSICS_FIGURE,
     SECTION_FIGURE,
-    SECTION_FILE,
     comparison_grids,
     petro_comparison,
     petro_grid,
@@ -95,17 +93,18 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
 
     model = load_petro_model(folder)
     modeled = load_modeled_curve(folder)
-    profile = load_profile(folder, "vs")
+    profile = load_rock_physics(folder)
 
     assert model is not None and model.position.x == pytest.approx(6.0)
-    assert {str(soil) for soil in model.soils} <= {"clay", "loam", "silt", "sand"}
+    assert {str(soil) for soil in model.soil} <= {"clay", "loam", "silt", "sand"}
+    # Each layer the Silex model's frac, over the elastic column it was trained on.
+    assert model.frac.tolist() == [0.3] * model.n_layers
+    assert model.under is not None and model.under.thickness.tolist() == [5.0, 0.0]
     assert modeled is not None and modeled.mode == Mode(wave="R", number=0)
     assert np.array_equal(modeled.fs, FS)
     assert profile is not None
-    elevations, values = profile
-    assert elevations[0] > elevations[-1]  # deepest last
-    assert np.all(values > 0)
-    assert load_profile(folder, "shear_modulus") is not None
+    assert np.all(np.diff(profile.depth) > 0)  # deepest last
+    assert np.all(profile.vs > 0) and np.all(profile.frame_shear_modulus > 0)
     # Its figure, as PAC's card shows it: the curves and the soil column.
     assert (folder / WINDOW_FIGURE).stat().st_size > 10_000
 
@@ -117,20 +116,17 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
     assert section is not None
     grid = petro_grid(section)
     assert grid.positions.tolist() == [6.0, 8.0, 10.0]
-    assert grid.n_grid.shape == (3, grid.elevations.size) and grid.elevations.size <= 200
+    assert grid.n.shape == (3, grid.elevations.size) and grid.elevations.size <= 200
     # Smoothed along the line: more columns, from the first window's middle to the last's.
     smooth = petro_grid(section, lateral_smoothing=True, window_m=12.0)
     assert smooth.positions[0] == 6.0 and smooth.positions[-1] == 10.0
-    assert len(smooth.soil_grid) == smooth.positions.size > 3
-    assert {str(soil) for column in smooth.soil_grid for soil in column} <= {
-        "",
-        *(str(soil) for column in grid.soil_grid for soil in column),
-    }
-    assert smooth.n_grid.shape == (smooth.positions.size, smooth.elevations.size)
+    assert len(smooth.soil) == smooth.positions.size > 3
+    assert set(smooth.soil.ravel().tolist()) <= {"", *grid.soil.ravel().tolist()}
+    assert smooth.n.shape == (smooth.positions.size, smooth.elevations.size)
     # Refocused on the depths with data: its bottom smoothed shallower than the deepest window's.
     assert smooth.elevations.size <= grid.elevations.size
-    assert np.isfinite(smooth.n_grid[:, -1]).any()
-    assert smooth.water_table_elevations.shape == smooth.positions.shape
+    assert np.isfinite(smooth.n[:, -1]).any()
+    assert smooth.water_table.shape == smooth.positions.shape
 
     for quantity in QUANTITIES:
         rock = rock_physics_grid(run_folder, units, quantity)
@@ -142,8 +138,8 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
             smooth_rock.elevations.size,
         )
         assert np.isfinite(smooth_rock.values[:, -1]).any()
-    # The line's figures and files, from its sections: smoothed along the line too, as
-    # Visualization's switch shows them; every quantity in one figure.
+    # The line's figures, from its sections: smoothed along the line too, as Visualization's
+    # switch shows them; every quantity in one figure.
     save_petro_figures(run_folder, petro_sections(run_folder))
     assert all(
         (run_folder / name).exists()
@@ -152,11 +148,8 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
             smoothed_name(SECTION_FIGURE),
             ROCK_PHYSICS_FIGURE,
             smoothed_name(ROCK_PHYSICS_FIGURE),
-            *(found.section_file for found in QUANTITIES.values()),
         )
     )
-    with h5py.File(run_folder / SECTION_FILE) as file:
-        assert {"x", "z", "soil", "N", "water_table_elevation"} <= set(file.keys())
 
     comparison = comparison_grids(run_folder, units)
     assert comparison is not None and comparison.positions.tolist() == [6.0, 8.0, 10.0]
@@ -236,10 +229,8 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     save_petro_comparison(tmp_path, comparison)
     assert {
         SECTION_FIGURE,
-        SECTION_FILE,
         ROCK_PHYSICS_FIGURE,
         f"{COMPARISON_STEM}.png",
         f"{COMPARISON_STEM}_wavelength.png",
-        *(found.section_file for found in QUANTITIES.values()),
     } <= {path.name for path in tmp_path.iterdir()}
     assert comparison.coverage == {units[0]: (), units[1]: (), units[2]: ("ends_early",)}

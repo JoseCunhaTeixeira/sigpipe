@@ -1,5 +1,5 @@
-"""The line's petrophysical views and files, from its windows' petrophysical inversions: the
-soils and their N values, the rock physics with depth (shear modulus and Vs), and the picked
+"""The line's petrophysical views, from its windows' petrophysical inversions: the soils and
+their coordination numbers, the rock physics with depth (shear modulus and Vs), and the picked
 curves against those the models give back. Builders take a run folder and window folders of it
 (`units`); each needs two inverted windows, the least a section has, and returns None with
 fewer. What the line shows of them, the run's products: its sections (PetroSections) and the
@@ -10,7 +10,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import ClassVar
 
-import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
@@ -25,7 +24,6 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     range_gaps,
 )
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
-from sigpipe.base.petro_model import PetroGrid, PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.inversion.line import (
     VIEW_NZ,
     WAVELENGTH_SUFFIX,
@@ -44,7 +42,7 @@ from sigpipe.dataio.petro_model.files import (
     fundamental_curve,
     load_modeled_curve,
     load_petro_model,
-    load_profile,
+    load_rock_physics,
 )
 from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, n_value_colors, save_figure, soil_types_in
 from sigpipe.dataio.run.finding import window_folders, window_length
@@ -52,12 +50,12 @@ from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
 from sigpipe.objects.model import Array, Model
+from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
 # smoothed laterally and by frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength,
 # "_wavelength".
 SECTION_FIGURE = "PetroInversion_Section_0000.png"
-SECTION_FILE = "PetroInversion_Section_0000.hdf5"
 ROCK_PHYSICS_FIGURE = "PetroInversion_RockPhysicsSection_0000.png"
 COMPARISON_STEM = "PetroInversion_PseudoSectionComparison_0000_M0"
 # The rock physics' sampling step (petro.forward.rock_physics' default), the grid its sections
@@ -69,30 +67,30 @@ PROFILE_DZ = 0.01
 SMOOTHED_COLUMNS = 300
 
 
-def petro_models(run_folder: Path, units: Sequence[str]) -> PetroModelsSection | None:
+def petro_models(run_folder: Path, units: Sequence[str]) -> PetroSection | None:
     """The petrophysical model of each window folder of `units` that holds one, sorted by
     position."""
     models = [found for unit in units if (found := load_petro_model(run_folder / unit)) is not None]
     if len(models) < 2:
         return None
-    return PetroModelsSection(petro_models=tuple(sorted(models, key=lambda one: one.position.x)))
+    return PetroSection(models=tuple(models))
 
 
 def petro_grid(
-    section: PetroModelsSection, lateral_smoothing: bool = False, window_m: float | None = None
+    section: PetroSection, lateral_smoothing: bool = False, window_m: float | None = None
 ) -> PetroGrid:
     """`section` on a grid: one column per window, each from its ground down to its column's
     depth.
 
     Smoothed along the line (`lateral_smoothing`), as the velocity section is (inversion.section's
-    `smoothed`, over a share of a window's length `window_m`): the N values and the water table's
-    depth as Vs; the soils as categories (`smoothed_categories`: a boundary runs straight from a
-    window to the next, a soil one window alone holds does not spread).
+    `smoothed`, over a share of a window's length `window_m`): the coordination numbers and the
+    water table's depth as Vs; the soils as categories (`smoothed_categories`: a boundary runs
+    straight from a window to the next, a soil one window alone holds does not spread).
     """
-    models: Sequence[PetroModel] = section.petro_models
+    models: Sequence[PetroModel] = section.models
     tops = [model.position.z for model in models]
-    bottoms = [model.position.z - sum(model.thicknesses) for model in models]
-    dz = min(min(model.thicknesses) for model in models) / 10
+    bottoms = [model.position.z - sum(model.thickness.tolist()) for model in models]
+    dz = min(float(np.min(model.thickness)) for model in models) / 10
     nz = int(np.floor((max(tops) - min(bottoms)) / dz)) + 1
     elevations = (max(tops) - np.arange(nz, dtype=np.float32) * dz).astype(np.float32)
     stride = max(nz // VIEW_NZ, 1)
@@ -100,10 +98,10 @@ def petro_grid(
     plain = PetroGrid(
         positions=np.array([model.position.x for model in models], dtype=np.float32),
         elevations=kept,
-        soil_grid=np.array([model.sample_soil(kept) for model in models], dtype=object),
-        n_grid=np.array([model.sample_N(kept) for model in models], dtype=np.float32),
-        water_table_elevations=np.array(
-            [model.position.z - model.water_table_depth for model in models], dtype=np.float32
+        soil=np.array([model.sample_soil(kept) for model in models]),
+        n=np.array([model.sample_n(kept) for model in models], dtype=np.float32),
+        water_table=np.array(
+            [model.position.z - model.water_table for model in models], dtype=np.float32
         ),
     )
     if not lateral_smoothing:
@@ -112,52 +110,45 @@ def petro_grid(
     frame = along_line(
         xs, np.array(tops), np.array(tops) - np.array(bottoms), kept, window_m, SMOOTHED_COLUMNS
     )
-    # No soil (SoilType.NONE): -1.
-    kinds = [soil for soil in SoilType if soil is not SoilType.NONE]
+    # No soil (""): -1.
+    kinds = [soil.value for soil in SoilType if soil is not SoilType.NONE]
     labels = np.array(
-        [
-            [kinds.index(soil) if soil is not SoilType.NONE else -1 for soil in column]
-            for column in plain.soil_grid
-        ]
+        [[kinds.index(soil) if soil else -1 for soil in column] for column in plain.soil.tolist()]
     )
     step = float(kept[0] - kept[1]) if kept.size > 1 else dz
     smoothed_labels = smoothed_categories(labels, xs, frame.positions, step, frame.empty)
-    depths = np.array(tops) - plain.water_table_elevations
+    depths = np.array(tops) - plain.water_table
     water = frame.ground - smoothed(depths[:, None], xs, frame.positions, frame.window_m)[:, 0]
-    n_grid = smoothed(plain.n_grid, xs, frame.positions, frame.window_m, frame.empty)
+    n = smoothed(plain.n, xs, frame.positions, frame.window_m, frame.empty)
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
-    filled = (np.asarray(smoothed_labels) >= 0) | np.isfinite(n_grid)
+    filled = (np.asarray(smoothed_labels) >= 0) | np.isfinite(n)
     rows = rows_with_data(np.where(filled, 1.0, np.nan))
     return PetroGrid(
         positions=frame.positions,
         elevations=kept[rows],
-        soil_grid=np.array(
-            [
-                [kinds[k] if k >= 0 else SoilType.NONE for k in column[rows]]
-                for column in smoothed_labels
-            ],
-            dtype=object,
+        soil=np.array(
+            [[kinds[k] if k >= 0 else "" for k in column[rows]] for column in smoothed_labels]
         ),
-        n_grid=n_grid[:, rows].astype(np.float32),
-        water_table_elevations=water.astype(np.float32),
+        n=n[:, rows].astype(np.float32),
+        water_table=water.astype(np.float32),
     )
 
 
 def petro_figure(grid: PetroGrid) -> Figure:
-    """The soils over the N values, as Visualization's petrophysical card draws them (the soils'
-    own colours, N's categorical ones), the water table on both."""
-    kinds = soil_types_in(grid.soil_grid.ravel())
+    """The soils over the coordination numbers, as Visualization's petrophysical card draws them
+    (the soils' own colours, N's categorical ones), the water table on both."""
+    kinds = soil_types_in(grid.soil.ravel())
     soils = np.array(
         [
-            [kinds.index(SoilType(str(soil))) if str(soil) else np.nan for soil in column]
-            for column in grid.soil_grid
+            [kinds.index(SoilType(soil)) if soil else np.nan for soil in column]
+            for column in grid.soil.tolist()
         ],
         dtype=float,
     )
     soil_map, soil_norm, soil_ticks = categories(
         [str(kind) for kind in kinds], [SOIL_TYPE_COLORS[kind] for kind in kinds]
     )
-    rounded = np.round(grid.n_grid)
+    rounded = np.round(grid.n)
     found = sorted({int(n) for n in rounded[np.isfinite(rounded)]})
     colours = n_value_colors(found)
     index = {n: i for i, n in enumerate(found)}
@@ -167,7 +158,7 @@ def petro_figure(grid: PetroGrid) -> Figure:
         otypes=[float],
     )(rounded)
     n_map, n_norm, n_ticks = categories([f"{n}" for n in found], [colours[n] for n in found])
-    water = grid.water_table_elevations
+    water = grid.water_table
     return plot_sections(
         [
             SectionPanel(
@@ -194,27 +185,6 @@ def petro_figure(grid: PetroGrid) -> Figure:
     )
 
 
-def save_petro_sections_file(run_folder: Path, units: Sequence[str]) -> Path | None:
-    """The line's soils, N values and water table on the figure's grid, in one HDF5 file in
-    `run_folder`, with the velocity section file's x and z."""
-    section = petro_models(run_folder, units)
-    if section is None:
-        return None
-    grid = section.to_grid(dz=0.01, dx=None)
-    soils = np.array(  # pyright: ignore[reportUnknownVariableType]
-        [[str(soil) for soil in row] for row in grid.soil_grid],
-        dtype=h5py.string_dtype(),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    )
-    path = run_folder / SECTION_FILE
-    with h5py.File(path, "w") as file:
-        file.create_dataset("x", data=grid.positions)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("z", data=grid.elevations)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("soil", data=soils)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("N", data=grid.n_grid)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("water_table_elevation", data=grid.water_table_elevations)  # pyright: ignore[reportUnknownMemberType]
-    return path
-
-
 class RockPhysicsGrid(Model):
     """A rock-physics quantity along the line, in the section's units: one column per inverted
     window, at most VIEW_NZ elevations."""
@@ -231,18 +201,20 @@ def rock_physics_grid(
     lateral_smoothing: bool = False,
     window_m: float | None = None,
 ) -> RockPhysicsGrid | None:
-    """Each window's saved profile of `quantity`, interpolated within itself onto the line's
-    elevations: shear modulus and Vs vary continuously with depth, within a soil layer too
-    (saturation and effective pressure do). Smoothed along the line (`lateral_smoothing`) as the
-    velocity section's Vs, over a share of a window's length `window_m`."""
+    """Each window's saved rock physics' `quantity`, interpolated within itself onto the line's
+    elevations (each sample's, its column's top less its depth): shear modulus and Vs vary
+    continuously with depth, within a soil layer too (saturation and effective pressure do).
+    Smoothed along the line (`lateral_smoothing`) as the velocity section's Vs, over a share of a
+    window's length `window_m`."""
     found = QUANTITIES[quantity]
     entries: list[tuple[float, float, np.ndarray, np.ndarray]] = []  # x, top, elevations, values
     for unit in units:
         model = load_petro_model(run_folder / unit)
-        profile = None if model is None else load_profile(run_folder / unit, quantity)
+        profile = None if model is None else load_rock_physics(run_folder / unit)
         if model is None or profile is None:
             continue
-        entries.append((model.position.x, model.position.z, *profile))
+        top = model.position.z
+        entries.append((model.position.x, top, top - profile.depth, getattr(profile, found.field)))
     if len(entries) < 2:
         return None
     entries.sort(key=lambda entry: entry[0])
@@ -296,17 +268,8 @@ def rock_physics_figure(grids: Mapping[Quantity, RockPhysicsGrid]) -> Figure:
     )
 
 
-def _save_rock_physics_file(run_folder: Path, quantity: Quantity, grid: RockPhysicsGrid) -> None:
-    """`grid` of `quantity` in its HDF5 file in `run_folder`."""
-    found = QUANTITIES[quantity]
-    with h5py.File(run_folder / found.section_file, "w") as file:
-        file.create_dataset("x", data=grid.positions)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset("z", data=grid.elevations)  # pyright: ignore[reportUnknownMemberType]
-        file.create_dataset(found.dataset, data=grid.values)  # pyright: ignore[reportUnknownMemberType]
-
-
 class PetroSections(LineProduct):
-    """The line's soils and N values (petro_grid) and each rock-physics quantity two windows hold
+    """The line's soils and coordination numbers (petro_grid) and each rock-physics quantity two windows hold
     (rock_physics_grid), as the windows' columns and smoothed along the line over a share of a
     window's length; none with fewer than two soil columns."""
 
@@ -348,18 +311,15 @@ def petro_sections(run_folder: Path) -> PetroSections:
 
 def save_petro_figures(run_folder: Path, product: PetroSections) -> None:
     """The figures of `product` as Visualization shows them, at run folder `run_folder`'s root:
-    the soils and N values with the water table (petro_figure, SECTION_FIGURE) and the rock
-    physics stacked (rock_physics_figure, ROCK_PHYSICS_FIGURE), as the windows' columns and
-    smoothed along the line (smoothed_name); each quantity's grid in its HDF5 file, and the
-    soils at the windows' own depths in theirs (save_petro_sections_file). Those from before
-    removed."""
+    the soils and coordination numbers with the water table (petro_figure, SECTION_FIGURE) and
+    the rock physics stacked (rock_physics_figure, ROCK_PHYSICS_FIGURE), as the windows' columns
+    and smoothed along the line (smoothed_name). Those from before removed."""
     soils = {SECTION_FIGURE: product.soils, smoothed_name(SECTION_FIGURE): product.soils_smoothed}
     rock_physics = {
         ROCK_PHYSICS_FIGURE: product.rock_physics,
         smoothed_name(ROCK_PHYSICS_FIGURE): product.rock_physics_smoothed,
     }
-    files = (SECTION_FILE, *(found.section_file for found in QUANTITIES.values()))
-    for name in (*soils, *rock_physics, *files):
+    for name in (*soils, *rock_physics):
         (run_folder / name).unlink(missing_ok=True)
     figures = [
         *((name, petro_figure(grid)) for name, grid in soils.items() if grid is not None),
@@ -368,9 +328,6 @@ def save_petro_figures(run_folder: Path, product: PetroSections) -> None:
     for name, figure in figures:
         save_figure(figure, run_folder / name)
         plt.close(figure)
-    for quantity, grid in product.rock_physics.items():
-        _save_rock_physics_file(run_folder, quantity, grid)
-    save_petro_sections_file(run_folder, window_folders(run_folder))
 
 
 def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids | None:

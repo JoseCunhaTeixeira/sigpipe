@@ -10,7 +10,6 @@ from sigpipe.base.dispersion_curve import (
 )
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.inversion import InversionResult
-from sigpipe.base.petro_model import PetroModel, PetroModels, PetroModelsSection
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.beam.loading import load_beams
 from sigpipe.dataio.beam.plotting import plot_beamforming
@@ -24,9 +23,7 @@ from sigpipe.dataio.dispersion.saving import save_dispersion_curves, save_disper
 from sigpipe.dataio.dispersion.section import plot_dispersion_curves_section
 from sigpipe.dataio.inversion.plotting import plot_density_curves
 from sigpipe.dataio.inversion.saving import save_inversion_result
-from sigpipe.dataio.petro_model.loading import load_petro_models
 from sigpipe.dataio.petro_model.plotting import plot_petro_models
-from sigpipe.dataio.petro_model.saving import save_petro_model, save_petro_models
 from sigpipe.dataio.petro_model.section import plot_petro_models_section
 from sigpipe.dataio.stream.loading import (
     load_gero_active,
@@ -39,6 +36,7 @@ from sigpipe.dataio.stream.saving import save_stream
 from sigpipe.dataio.velocity_model.plotting import plot_velocity_models
 from sigpipe.dataio.velocity_model.section import plot_velocity_models_section
 from sigpipe.objects.model import Model
+from sigpipe.objects.petro_model import PetroModel, PetroSection
 from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
 
 
@@ -68,6 +66,11 @@ def load_velocity_models(file_paths: Sequence[Path]) -> list[VelocityModel]:
     return [VelocityModel.load(path) for path in file_paths]
 
 
+def load_petro_models(file_paths: Sequence[Path]) -> list[PetroModel]:
+    """The PetroModel each of `file_paths` holds."""
+    return [PetroModel.load(path) for path in file_paths]
+
+
 SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     Stream: save_stream,
     DispersionImage: save_dispersion_image,
@@ -76,8 +79,8 @@ SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     VelocitySection: save_object,
     InversionResult: save_inversion_result,
     Beam: save_beam,
-    PetroModel: save_petro_model,
-    PetroModels: save_petro_models,
+    PetroModel: save_object,
+    PetroSection: save_object,
 }
 
 LOAD_HANDLERS: dict[
@@ -87,7 +90,7 @@ LOAD_HANDLERS: dict[
     | Callable[..., list[DispersionCurves]]
     | Callable[..., list[VelocityModel]]
     | Callable[..., list[Beam]]
-    | Callable[..., list[PetroModels]],
+    | Callable[..., list[PetroModel]],
 ] = {
     "stream": load_stream,
     "gero_passive": load_gero_passive,
@@ -114,5 +117,5 @@ PLOT_HANDLERS: dict[type, Callable[..., Figure]] = {
 SECTION_HANDLERS: dict[type, Callable[..., Figure]] = {
     VelocitySection: plot_velocity_models_section,
     DispersionCurvesSection: plot_dispersion_curves_section,
-    PetroModelsSection: plot_petro_models_section,
+    PetroSection: plot_petro_models_section,
 }

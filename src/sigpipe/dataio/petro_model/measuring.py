@@ -15,7 +15,7 @@ from sigpipe.dataio.petro_model.files import (
     fundamental_curve,
     load_modeled_curve,
     load_petro_model,
-    load_profile,
+    load_rock_physics,
 )
 from sigpipe.dataio.run.reports import report_path, save_report
 
@@ -54,20 +54,19 @@ def measure_petro(
         raise ValueError(f"{folder.name} holds no petrophysical model")
     fit = fit_by_band("petro", fundamental_curve(folder), load_modeled_curve(out), n_bands)
     vs_at_depths: tuple[tuple[float, float], ...] = ()
-    if (profile := load_profile(out, "vs")) is not None:
-        elevations, values = profile
-        found = np.asarray(model.position.z - elevations, dtype=float)  # increasing
+    if (profile := load_rock_physics(out)) is not None:
+        found = profile.depth  # increasing
         vs_at_depths = tuple(
-            (float(depth), round(float(np.interp(depth, found, values)), 1))
+            (float(depth), round(float(np.interp(depth, found, profile.vs)), 1))
             for depth in depths
             if found[0] <= depth <= found[-1]
         )
     return PetroMeasures(
         silex_model=silex_model,
         fit=fit,
-        soils=tuple(str(soil) for soil in model.soils),
-        thicknesses_m=tuple(float(thickness) for thickness in model.thicknesses),
-        ns=tuple(int(n) for n in model.Ns),
-        water_table_m=float(model.water_table_depth),
+        soils=tuple(str(soil) for soil in model.soil),
+        thicknesses_m=tuple(model.thickness.tolist()),
+        ns=tuple(model.n.tolist()),
+        water_table_m=model.water_table,
         vs_at_depths=vs_at_depths,
     )

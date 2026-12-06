@@ -33,7 +33,7 @@ class PetroMeasures(Model):
     fit: ModelFit  # the curve the soil column gives back, against the pick
     soils: tuple[str, ...]  # top down
     thicknesses_m: tuple[float, ...]
-    ns: tuple[int, ...]  # SPT N values
+    ns: tuple[float, ...]  # the grains' coordination numbers
     water_table_m: float
     vs_at_depths: tuple[tuple[float, float], ...]  # (depth m, Vs m/s of the rock physics)
 

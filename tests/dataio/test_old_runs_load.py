@@ -13,6 +13,7 @@ from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
 from sigpipe.base.profile import ProfileKind, ProfileSummary, Record
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
 from sigpipe.dataio.inversion.line import is_inverted, window_model
+from sigpipe.dataio.petro_model.files import load_petro_model, load_rock_physics
 from sigpipe.dataio.run import RunManifest
 from sigpipe.objects.model import Model
 
@@ -73,3 +74,11 @@ def test_a_window_of_a_run_from_before_reads_as_not_inverted(tmp_path: Path) -> 
         (tmp_path / f"SeismicInversion_Model_0000_{name}.csv").write_text("position: [0, 0, 0]\n")
     assert not is_inverted(tmp_path)
     assert window_model(tmp_path) is None
+
+
+def test_a_window_of_a_run_from_before_has_no_soil_column(tmp_path: Path) -> None:
+    (tmp_path / "PetroInversion_Model_0000.csv").write_text(
+        "position: [0, 0, 0]\nwater_table_depth_m: 1.5\nsoil,thickness_m,N\nclay,2.0,9\n"
+    )
+    (tmp_path / "PetroInversion_Vs_0000.csv").write_text("position: [0, 0, 0]\n")
+    assert load_petro_model(tmp_path) is None and load_rock_physics(tmp_path) is None

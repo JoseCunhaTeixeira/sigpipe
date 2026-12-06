@@ -4,21 +4,22 @@ and Visualization's card (petro_figure)."""
 
 from matplotlib.figure import Figure
 
-from sigpipe.base.petro_model import SOILS, PetroModel, PetroModelsSection, SoilType
 from sigpipe.dataio.petro_model.line import petro_figure, petro_grid
 from sigpipe.dataio.petro_model.plotting import plot_petro_models
 from sigpipe.dataio.petro_model.section import plot_petro_models_section
 from sigpipe.dataio.plot_config import soil_types_in
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.petro_model import SOILS, PetroModel, PetroSection, SoilType
 
 
 def _model(x: float, soils: tuple[SoilType, ...]) -> PetroModel:
-    return PetroModel(soils=soils, thicknesses=(2.0,) * len(soils), Ns=(9,) * len(soils),
-                      water_table_depth=1.5, position=Coordinate(x=x, y=0.0, z=0.0))  # fmt: skip
+    return PetroModel(thickness=[2.0] * len(soils), soil=soils, n=[9] * len(soils),
+                      frac=[0.3] * len(soils), water_table=1.5,
+                      position=Coordinate(x=x, y=0.0, z=0.0))  # fmt: skip
 
 
-SECTION = PetroModelsSection(
-    petro_models=(
+SECTION = PetroSection(
+    models=(
         _model(0.0, (SoilType.SAND, SoilType.CLAY)),
         _model(2.0, (SoilType.SAND, SoilType.LOAMY_SAND)),
     )
@@ -38,7 +39,7 @@ def test_the_soil_types_held_come_in_their_colours_order() -> None:
 
 
 def test_a_windows_columns_name_the_soils_they_hold() -> None:
-    figure = plot_petro_models({"Best": SECTION.petro_models[0], "Median": SECTION.petro_models[1]})
+    figure = plot_petro_models({"Best": SECTION.models[0], "Median": SECTION.models[1]})
     (legend,) = [found for ax in figure.axes if (found := ax.get_legend()) is not None
                  and found.get_title().get_text() == "Soil"]  # fmt: skip
     assert [text.get_text() for text in legend.get_texts()] == [*HELD, "Water table"]

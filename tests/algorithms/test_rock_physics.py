@@ -2,7 +2,8 @@
 average of the grains, the pore fluid's mix, Hertz-Mindlin's frame and Biot-Gassmann's velocities,
 each step as santiludo 0.2.0 gave it on its ten soil types, sigpipe's (santiludo_reference.json,
 pinned from it: two columns of the ten, 0.5 m each, in its order and reversed, the water table
-2.5 m down, kk 1 to 3); a soil's own properties, and their refusals."""
+2.5 m down, its three effective pressures); a soil's own properties, and their refusals; the
+profile saved and loaded as it was."""
 
 import json
 from pathlib import Path
@@ -13,23 +14,36 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics, soil_rock_physics
-from sigpipe.base.petro_model import (
-    SOILS,
-    PetroModel,
-    RockPhysicsResult,
-    SoilProperties,
-    SoilType,
-)
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.petro_model import SOILS, PetroModel, SoilProperties, SoilType
+from sigpipe.objects.rock_physics import RockPhysics, RockPhysicsProfile
 
 REFERENCE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "data" / "santiludo_reference.json").read_text(encoding="utf-8")
 )
 CASES = {f"{case['column']}, kk {case['kk']}": case for case in REFERENCE["cases"]}
-# Each step's outputs: by the sample (van Genuchten's, the fluid's, the frame's, the velocities),
-# and by the layer (Hill's average of the grains).
-SAMPLED = ("zs", "hs", "Sws", "Swes", "kfs", "rhofs", "rhobs", "KHMs", "muHMs", "VPs", "VSs")
-LAYERED = ("mus", "ks", "rhos", "nus")
+# santiludo's effective pressures, by its kk.
+PRESSURES = {1: "constant", 2: "overburden", 3: "suction"}
+# Each step's outputs, by the profile's field and santiludo's name: by the sample (van
+# Genuchten's, the fluid's, the frame's, the velocities), and by the layer (Hill's average of the
+# grains). The depth is santiludo's zs, negated.
+SAMPLED = {
+    "pressure_head": "hs",
+    "saturation": "Sws",
+    "effective_saturation": "Swes",
+    "fluid_bulk_modulus": "kfs",
+    "fluid_density": "rhofs",
+    "bulk_density": "rhobs",
+    "frame_bulk_modulus": "KHMs",
+    "frame_shear_modulus": "muHMs",
+    "vp": "VPs",
+    "vs": "VSs",
+}
+LAYERED = {
+    "grain_shear_modulus": "mus",
+    "grain_bulk_modulus": "ks",
+    "grain_density": "rhos",
+    "grain_poisson_ratio": "nus",
+}
 LOAM = SOILS[SoilType.LOAM]
 
 
@@ -43,10 +57,11 @@ def test_the_rock_physics_is_santiludos_on_its_ten_soil_types(name: str) -> None
         case["frac"],
         REFERENCE["water_table_m"],
         dz=REFERENCE["dz"],
-        kk=case["kk"],
+        constants=RockPhysics(effective_pressure=PRESSURES[case["kk"]]),
     )
-    for field in SAMPLED + LAYERED:
-        np.testing.assert_allclose(getattr(found, field), case[field], rtol=1e-9, atol=1e-9)
+    np.testing.assert_allclose(found.depth, -np.asarray(case["zs"]), rtol=1e-9, atol=1e-9)
+    for field, name in (SAMPLED | LAYERED).items():
+        np.testing.assert_allclose(getattr(found, field), case[name], rtol=1e-9, atol=1e-9)
 
 
 def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_samples() -> None:
@@ -54,29 +69,29 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
     # empty (Vs 0); here the sand holds the samples down to 1.23 m, the clay the rest.
     sand, clay = SOILS[SoilType.SAND], SOILS[SoilType.CLAY]
     found = soil_rock_physics([sand, clay], [1.234, 2.0], [9.0, 9.0], [0.3, 0.3], 1.0, dz=0.01)
-    depths = -found.zs
-    assert (found.VSs > 0).all() and depths[-1] >= 3.234 - 1e-9
+    depths = found.depth
+    assert (found.vs > 0).all() and depths[-1] >= 3.234 - 1e-9
     wet = 1_000.0  # the water's density, every sample under the table saturated
-    rho_sand, rho_clay = found.rhos
+    rho_sand, rho_clay = found.grain_density
     np.testing.assert_allclose(
-        found.rhobs[depths > 1.235],
+        found.bulk_density[depths > 1.235],
         (1 - clay.porosity) * rho_clay + clay.porosity * wet,
         rtol=1e-12,
     )
     np.testing.assert_allclose(
-        found.rhobs[(depths > 1.0 + 1e-9) & (depths < 1.235)],
+        found.bulk_density[(depths > 1.0 + 1e-9) & (depths < 1.235)],
         (1 - sand.porosity) * rho_sand + sand.porosity * wet,
         rtol=1e-12,
     )
 
 
-def _column(soil: SoilProperties) -> RockPhysicsResult:
+def _column(soil: SoilProperties) -> RockPhysicsProfile:
     return soil_rock_physics([soil], [4.0], [9.0], [0.3], 2.0, dz=0.05)
 
 
 def test_a_soils_own_properties_move_its_profile() -> None:
     loam = _column(LOAM)
-    depths = -loam.zs  # the table 2 m down
+    depths = loam.depth  # the table 2 m down
     above, under = depths < 1.9, depths > 2.1
     # Its own properties, a type's: the type's profile.
     for field in SAMPLED:
@@ -84,13 +99,13 @@ def test_a_soils_own_properties_move_its_profile() -> None:
             getattr(_column(LOAM.model_copy()), field), getattr(loam, field)
         )
     porous = _column(LOAM.model_copy(update={"porosity": 0.5}))
-    assert (porous.rhobs < loam.rhobs).all()
+    assert (porous.bulk_density < loam.bulk_density).all()
     drained = _column(LOAM.model_copy(update={"vg_alpha": 10.0}))  # drains at a lower suction
-    assert (drained.Sws[above] < loam.Sws[above]).all()
-    np.testing.assert_array_equal(drained.Sws[under], loam.Sws[under])  # saturated alike
+    assert (drained.saturation[above] < loam.saturation[above]).all()
+    np.testing.assert_array_equal(drained.saturation[under], loam.saturation[under])  # alike
     sandy = _column(LOAM.model_copy(update={"sand": 0.6, "clay": 0.1}))
-    assert sandy.mus[0] > loam.mus[0]  # stiffer grains: the sand's
-    assert (sandy.VSs > loam.VSs).all()
+    assert sandy.grain_shear_modulus[0] > loam.grain_shear_modulus[0]  # the sand's, stiffer
+    assert (sandy.vs > loam.vs).all()
 
 
 @pytest.mark.parametrize(
@@ -127,20 +142,31 @@ def test_each_soil_type_is_carsel_and_parrishs() -> None:
 
 def test_a_petro_models_rock_physics_is_its_soil_types() -> None:
     model = PetroModel(
-        soils=(SoilType.SAND, SoilType.CLAY),
-        thicknesses=(2.0, 3.0),
-        Ns=(8, 10),
-        water_table_depth=1.5,
-        position=Coordinate(x=0.0, y=0.0, z=0.0),
+        thickness=[2.0, 3.0],
+        soil=(SoilType.SAND, SoilType.CLAY),
+        n=[8, 10],
+        frac=[0.25, 0.35],
+        water_table=1.5,
     )
-    found = rock_physics(model, frac=0.25)
+    found = rock_physics(model)
     expected = soil_rock_physics(
-        [SOILS[SoilType.SAND], SOILS[SoilType.CLAY]], [2.0, 3.0], [8.0, 10.0], [0.25, 0.25], 1.5
+        [SOILS[SoilType.SAND], SOILS[SoilType.CLAY]], [2.0, 3.0], [8.0, 10.0], [0.25, 0.35], 1.5
     )
-    for field in SAMPLED + LAYERED:
+    for field in RockPhysicsProfile.model_fields:
         np.testing.assert_array_equal(getattr(found, field), getattr(expected, field))
 
 
+def test_a_rock_physics_profile_saved_loads_as_it_was(tmp_path: Path) -> None:
+    profile = _column(LOAM)
+    profile.save(tmp_path / "rock_physics.hdf5")
+    loaded = RockPhysicsProfile.load(tmp_path / "rock_physics.hdf5")
+    for field in RockPhysicsProfile.model_fields:
+        np.testing.assert_array_equal(getattr(loaded, field), getattr(profile, field))
+        assert getattr(loaded, field).dtype == np.float64
+    assert loaded.depth.size == loaded.vs.size == 80
+    assert loaded.grain_density.size == 1
+
+
 def test_an_effective_pressure_other_than_santiludos_three_is_refused() -> None:
-    with pytest.raises(ValueError, match="kk"):
-        soil_rock_physics([LOAM], [1.0], [9.0], [0.3], 0.5, kk=4)
+    with pytest.raises(ValidationError, match="effective_pressure"):
+        RockPhysics(effective_pressure="hydrostatic")  # pyright: ignore[reportArgumentType]

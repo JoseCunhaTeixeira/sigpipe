@@ -4,7 +4,7 @@ import numpy as np
 
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.inversion import InversionResult
-from sigpipe.base.petro_model import PetroModel
+from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.velocity_model import VelocityModel
 
 from .rayleigh.petro.forward import fwd_petro_phase

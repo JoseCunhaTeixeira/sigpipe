@@ -1,7 +1,5 @@
 """A soil column's dispersion curves: its rock physics' profile (petro.rock_physics) over the
-layers set under it, forward-modelled by sigpipe-core."""
-
-from collections.abc import Sequence
+elastic column under it (its `under`), forward-modelled by sigpipe-core."""
 
 import numpy as np
 import sigpipe_core
@@ -10,91 +8,60 @@ from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physic
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
-from sigpipe.base.petro_model import (
-    DEFAULT_FLUID_PROPERTIES,
-    DEFAULT_GRAIN_PROPERTIES,
-    FluidProperties,
-    GrainProperties,
-    PetroModel,
-    RockPhysicsResult,
-    UnderLayer,
-)
-
-
-def parse_under_layers(gpdc_format: str) -> tuple[UnderLayer, ...]:
-    """Parse a GPDC-format substratum string (thickness vp vs rho per line,
-    one blank-separated quadruplet per line, last line's thickness 0 for the
-    terminating half-space) into `UnderLayer`s for `fwd_petro_phase`/
-    `fwd_petro_all_modes`. Matches `silex.generation._forward_model`'s own
-    parsing of `GenerationConfig.under_layers` -- e.g. the string a Silex
-    model's card holds (`petro.silex_catalog.SilexCard.under_layers`).
-    """
-    return tuple(
-        UnderLayer(
-            **dict(zip(("thickness", "vp", "vs", "rho"), map(float, line.split()), strict=True))
-        )
-        for line in gpdc_format.splitlines()
-        if line.strip()
-    )
+from sigpipe.objects.petro_model import PetroModel
+from sigpipe.objects.rock_physics import RockPhysics
 
 
 def _layer_arrays(
-    profile: RockPhysicsResult,
-    under_layers: Sequence[UnderLayer],
+    model: PetroModel, dz: float, constants: RockPhysics
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Flat thickness/Vp/Vs/rho arrays for sigpipe_core.phase_dispersion, in (km, km/s, km/s,
-    g/cm3).
+    g/cm3): `model`'s rock physics sampled every `dz`, over its `under` column.
 
-    `profile.thks` (`np.diff(np.abs(zs))`) has one fewer element than `VPs`/`VSs`/
-    `rhobs` (inter-sample thickness vs. per-sample velocity/density), so it's paired with
-    the first `nl` velocity/density samples, dropping the very last one, before appending
-    `under_layers` (ordered shallowest to the terminating half-space, thickness 0 on the
-    last one).
+    The samples' spacings (`np.diff` of their depths) are one fewer than the samples, so they
+    are paired with the first ones' velocities and densities, the very last one dropped, before
+    `under`'s layers (shallowest first, its half-space last).
 
-    Without `under_layers`, the deepest layer is just the last rock-physics sample -- i.e.
-    whatever soil happens to be at the bottom of the modeled column acts as the half-space
-    the forward model extends to infinity. That's rarely physically intended (real soil
-    columns sit on a stiffer substrate), so callers comparing against a model that assumes a
-    specific substrate -- e.g. Silex, trained with a fixed bedrock under every synthetic
-    sample -- must pass the same `under_layers` or the low-frequency end of the curve won't
-    correspond.
+    Without `under`, the deepest layer is just the last rock-physics sample -- i.e. whatever
+    soil happens to be at the bottom of the modeled column acts as the half-space the forward
+    model extends to infinity. That's rarely physically intended (real soil columns sit on a
+    stiffer substrate), so a column compared against a model that assumes a specific substrate
+    -- e.g. Silex, trained with a fixed bedrock under every synthetic sample -- must hold the
+    same `under` or the low-frequency end of the curve won't correspond.
     """
-    nl = len(profile.thks)
-    thks = np.concatenate((profile.thks, [layer.thickness for layer in under_layers]))
-    vps = np.concatenate((profile.VPs[:nl], [layer.vp for layer in under_layers]))
-    vss = np.concatenate((profile.VSs[:nl], [layer.vs for layer in under_layers]))
-    rhobs = np.concatenate((profile.rhobs[:nl], [layer.rho for layer in under_layers]))
+    profile = rock_physics(model, dz=dz, constants=constants)
+    thickness = np.diff(profile.depth)
+    nl = thickness.size
+    under = model.under
+    if under is None:
+        layers = (thickness, profile.vp[:nl], profile.vs[:nl], profile.bulk_density[:nl])
+    else:
+        layers = (
+            np.concatenate((thickness, under.thickness)),
+            np.concatenate((profile.vp[:nl], under.vp)),
+            np.concatenate((profile.vs[:nl], under.vs)),
+            np.concatenate((profile.bulk_density[:nl], under.rho)),
+        )
 
     def per_thousand(values: np.ndarray) -> np.ndarray:
         """m to km and kg/m^3 to g/cm^3, contiguous in float64 as sigpipe_core takes them."""
         return np.ascontiguousarray(values / 1_000, dtype=np.float64)
 
-    return per_thousand(thks), per_thousand(vps), per_thousand(vss), per_thousand(rhobs)
+    thicknesses, vps, vss, rhos = (per_thousand(values) for values in layers)
+    return thicknesses, vps, vss, rhos
 
 
 def fwd_petro_phase(
-    petro_model: PetroModel,
+    model: PetroModel,
     mode: int,
     fs: np.ndarray,
     *,
-    under_layers: Sequence[UnderLayer] = (),
     dz: float = 0.01,
-    kk: int = 3,
-    frac: float = 0.3,
-    grain_properties: GrainProperties = DEFAULT_GRAIN_PROPERTIES,
-    fluid_properties: FluidProperties = DEFAULT_FLUID_PROPERTIES,
-    g: float = 9.82,
+    constants: RockPhysics = RockPhysics(),
 ) -> DispersionCurve:
-    profile = rock_physics(
-        petro_model,
-        dz=dz,
-        kk=kk,
-        frac=frac,
-        grain_properties=grain_properties,
-        fluid_properties=fluid_properties,
-        g=g,
-    )
-    layers = _layer_arrays(profile, under_layers)
+    """`model`'s Rayleigh mode `mode` at `fs` (Hz): its phase velocities (m/s), NaN where the
+    mode does not exist."""
+    layers = _layer_arrays(model, dz, constants)
     periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
     vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
     vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
@@ -108,16 +75,11 @@ def fwd_petro_phase(
 
 
 def fwd_petro_all_modes(
-    petro_model: PetroModel,
+    model: PetroModel,
     fs: np.ndarray,
     *,
-    under_layers: Sequence[UnderLayer] = (),
     dz: float = 0.01,
-    kk: int = 3,
-    frac: float = 0.3,
-    grain_properties: GrainProperties = DEFAULT_GRAIN_PROPERTIES,
-    fluid_properties: FluidProperties = DEFAULT_FLUID_PROPERTIES,
-    g: float = 9.82,
+    constants: RockPhysics = RockPhysics(),
 ) -> DispersionCurves | None:
     """Forward-model every Rayleigh mode (0, 1, 2, ...) the model supports, across
     the full given frequency axis, stopping at the first mode the forward model can't resolve.
@@ -127,16 +89,7 @@ def fwd_petro_all_modes(
     a fixed Vp/Vs ratio to get Vp and density. Returns None if not even the
     fundamental mode can be resolved.
     """
-    profile = rock_physics(
-        petro_model,
-        dz=dz,
-        kk=kk,
-        frac=frac,
-        grain_properties=grain_properties,
-        fluid_properties=fluid_properties,
-        g=g,
-    )
-    layers = _layer_arrays(profile, under_layers)
+    layers = _layer_arrays(model, dz, constants)
     periods = np.ascontiguousarray((1 / fs[fs > 0])[::-1], dtype=np.float64)  # s, increasing
 
     curves: list[DispersionCurve] = []

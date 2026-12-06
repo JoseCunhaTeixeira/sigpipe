@@ -3,8 +3,8 @@ from collections.abc import Sequence
 from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
 from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult
-from sigpipe.base.petro_model import PetroModel
 from sigpipe.base.transformer import MethodTransformer
+from sigpipe.objects.petro_model import PetroModel
 
 
 class Invert(MethodTransformer[DispersionCurves, DispersionCurves | InversionResult | PetroModel]):
