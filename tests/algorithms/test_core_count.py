@@ -17,27 +17,29 @@ import resource
 import subprocess
 import sys
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 import numpy as np
 import pytest
 import sigpipe_core
 from drawn_grounds import GRID, drawn
 
+from sigpipe.objects.dispersion import WaveType
+
 
 class Ground(TypedDict):
-    """A ground of the fixture, in km, km/s and g/cm³, the half-space last; its line and x (m)
-    in step 0's library, and the axes today's tracked search derails on there (none for the
-    grounds made by hand)."""
+    """A ground of the fixture, in m, m/s and kg/m³, the half-space last; its line and x (m) in
+    step 0's library, and the axes today's tracked search derails on there (none for the grounds
+    made by hand)."""
 
     name: str
     line: int | None
-    x_m: float | None
+    x: float | None
     derails_on: list[str]
-    thickness_km: list[float]
-    vp_km_s: list[float]
-    vs_km_s: list[float]
-    rho_g_cm3: list[float]
+    thicknesses: list[float]
+    compressional_velocities: list[float]
+    shear_velocities: list[float]
+    densities: list[float]
 
 
 GROUNDS: list[Ground] = json.loads(
@@ -54,87 +56,117 @@ HIGH = np.arange(120, 241) / 2.0  # Hz, 0.5 Hz from 60 to 120 Hz
 # floor (a grid holding the count's fine steps, so that it sees whatever dip they see), sampled
 # again a thousand times as finely across the two steps of each dip of its samples and the step
 # holding each cusp, a velocity of the half-space below the top.
-REFERENCE_DC = 1e-4  # km/s
+REFERENCE_VELOCITY_STEP = 0.1  # m/s
 DIP_SAMPLES = 2_000
+VELOCITY_STEP = 5.0  # m/s, the core's own
 
 type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-type Wave = Literal["rayleigh", "love"]
-WAVES: tuple[Wave, ...] = ("rayleigh", "love")
+WAVE_TYPES: tuple[WaveType, ...] = ("rayleigh", "love")
 LINE_GROUNDS = [ground for ground in GROUNDS if ground["line"] is not None]
-# Soft layers over a half-space (thickness m, Vs and the half-space's Vs km/s): at high
+# Soft layers over a half-space (thickness m, Vs and the half-space's Vs m/s): at high
 # frequencies their higher modes crowd just above the layer's Vs, a fraction of a m/s apart, the
 # closer the thicker and softer the layer.
 SOFT_LAYERS = [
     (thickness, vs, half_space)
     for thickness in (10.0, 20.0, 40.0)
-    for vs in (0.1, 0.15, 0.2)
-    for half_space in (0.4, 0.8)
+    for vs in (100.0, 150.0, 200.0)
+    for half_space in (400.0, 800.0)
 ]
-# A stiff crust over soft ground over a half-space softer than the crust (thickness m and Vs km/s
+# A stiff crust over soft ground over a half-space softer than the crust (thickness m and Vs m/s
 # of the two layers, the half-space's Vs): its Vs lies below the top, a cusp of the period
 # equation, which is about even across it (surf96 takes the half-space's decay past it as before
 # it), so that a mode just above its cut-off has a root just below the cusp and another just
 # above it.
-CUSPED = [(1.0, 0.6, 4.0, 0.15, 0.4), (2.0, 0.5, 6.0, 0.2, 0.3), (1.0, 0.4, 3.0, 0.12, 0.25)]
-# Soft waveguides each under stiff layers their waves decay through (thicknesses m and Vs km/s,
+CUSPED = [
+    (1.0, 600.0, 4.0, 150.0, 400.0),
+    (2.0, 500.0, 6.0, 200.0, 300.0),
+    (1.0, 400.0, 3.0, 120.0, 250.0),
+]
+# Soft waveguides each under stiff layers their waves decay through (thicknesses m and Vs m/s,
 # the half-space last): their resonances are seen through those layers as jumps of the period
 # equation of one flat magnitude inside and out, two guides' a fraction of a m/s apart. The first
 # is a random stack's (the second review's), the others are made alike by hand.
 BURIED = [
-    ([1.8, 1.33, 7.69, 9.93, 12.38, 16.96], [0.423, 0.579, 0.51, 0.1515, 0.411, 0.149, 0.94]),
-    ([2.0, 8.0, 10.0, 15.0], [0.45, 0.15, 0.42, 0.14, 0.9]),
-    ([1.5, 6.0, 12.0, 18.0], [0.5, 0.18, 0.48, 0.16, 1.0]),
+    (
+        [1.8, 1.33, 7.69, 9.93, 12.38, 16.96],
+        [423.0, 579.0, 510.0, 151.5, 411.0, 149.0, 940.0],
+    ),
+    ([2.0, 8.0, 10.0, 15.0], [450.0, 150.0, 420.0, 140.0, 900.0]),
+    ([1.5, 6.0, 12.0, 18.0], [500.0, 180.0, 480.0, 160.0, 1_000.0]),
 ]
 # Two soft waveguides under stiff layers, parted by a layer their S wave decays through only
-# weakly (thicknesses m and Vs km/s, the half-space last): coupled through it, their resonances
+# weakly (thicknesses m and Vs m/s, the half-space last): coupled through it, their resonances
 # repel where they would cross, to 0.15 m/s at 92 Hz on the first, both within one flat stretch
 # of the period equation. Random stacks: the third review's, and one of the fourth round's census.
 COUPLED = [
     (
         [8.25, 20.63, 4.17, 21.92, 15.74, 16.97],
-        [0.5787, 0.324, 0.32, 0.3074, 0.3193, 0.3129, 0.766],
+        [578.7, 324.0, 320.0, 307.4, 319.3, 312.9, 766.0],
     ),
-    ([24.82, 14.54, 21.9, 17.38, 6.79], [0.4793, 0.3446, 0.3131, 0.3171, 0.3109, 0.8592]),
+    ([24.82, 14.54, 21.9, 17.38, 6.79], [479.3, 344.6, 313.1, 317.1, 310.9, 859.2]),
 ]
-# A random stack of the fourth round's census (thicknesses m and Vs km/s, to the last digit): at
+# A random stack of the fourth round's census (thicknesses m and Vs m/s, to the last digit): at
 # 63.5 Hz its soft layer's resonance, behind 24 m the S wave decays through, flips the period
-# equation's sign at 0.243565 km/s, and on the floats either side of the flip the equation is
+# equation's sign at 243.565 m/s, and on the floats either side of the flip the equation is
 # thousands of times what it is around them, as beside a pole.
 OVERSHOT = (
     [23.715772329742306, 6.064322276474426, 14.270748983532987],
-    [0.277610872237655, 0.1531986889328952, 0.5472493057760535, 0.9428887897219729],
+    [277.610872237655, 153.1986889328952, 547.2493057760535, 942.8887897219729],
 )
 # Two alike waveguides under a stiff layer, parted by layers their S wave decays through only
-# weakly (thicknesses m and Vs km/s, the half-space last; the fourth review's random stack): at
+# weakly (thicknesses m and Vs m/s, the half-space last; the fourth review's random stack): at
 # 35.5 and 36 Hz two of their resonances, 0.02 and 0.06 m/s apart, lie 0.2 m/s below a third
 # root, the three within one step of 5 m/s.
 TRIPLET = (
     [4.14, 23.405, 13.047, 25.219, 6.538, 20.865],
-    [0.5937, 0.2352, 0.246, 0.2354, 0.2812, 0.2339, 0.8649],
+    [593.7, 235.2, 246.0, 235.4, 281.2, 233.9, 864.9],
 )
-# Very soft layers over a fast half-space (thickness m, Vs and the half-space's Vs km/s): at 100
+# Very soft layers over a fast half-space (thickness m, Vs and the half-space's Vs m/s): at 100
 # and 120 Hz their first modes above the layer's Vs lie a few mm/s apart, closer than a tolerance
-# of the half-space's Vs, the count's top. A plain scan every LADDER_DC sees each of them.
-LADDERS = [(60.0, 0.05, 2.0), (30.0, 0.03, 2.0), (150.0, 0.1, 2.0)]
-LADDER_DC = 2e-8  # km/s
+# of the half-space's Vs, the count's top. A plain scan every LADDER_VELOCITY_STEP sees each of
+# them.
+LADDERS = [(60.0, 50.0, 2_000.0), (30.0, 30.0, 2_000.0), (150.0, 100.0, 2_000.0)]
+LADDER_VELOCITY_STEP = 2e-5  # m/s
 
 
 def _model(ground: Ground) -> Model:
-    """The ground as the core takes it: thicknesses, Vp, Vs, densities."""
+    """The ground as the core takes it: thicknesses, compressional and shear velocities,
+    densities."""
     return (
-        np.array(ground["thickness_km"]),
-        np.array(ground["vp_km_s"]),
-        np.array(ground["vs_km_s"]),
-        np.array(ground["rho_g_cm3"]),
+        np.array(ground["thicknesses"]),
+        np.array(ground["compressional_velocities"]),
+        np.array(ground["shear_velocities"]),
+        np.array(ground["densities"]),
     )
 
 
-def _of_vs(thickness_m: list[float], vs: list[float]) -> Model:
-    """Layers of thickness `thickness_m` (m) and Vs `vs` (km/s), Vp twice as much, Gardner's
-    densities."""
-    s = np.array(vs)
-    vp = 2 * s
-    return np.array(thickness_m) / 1_000, vp, s, (0.32 * vp * 1_000 + 770) / 1_000
+def _of_vs(thicknesses: list[float], shear_velocities: list[float]) -> Model:
+    """Layers of `thicknesses` (m) and `shear_velocities` (m/s), their compressional velocities
+    twice as much, Gardner's densities (kg/m³)."""
+    shear = np.array(shear_velocities)
+    compressional = 2 * shear
+    return np.array(thicknesses), compressional, shear, 0.32 * compressional + 770
+
+
+def _count(
+    periods: np.ndarray,
+    model: Model,
+    max_mode: int,
+    wave_type: WaveType,
+    velocity_step: float = VELOCITY_STEP,
+    thread_count: int = 1,
+) -> np.ndarray:
+    """The count's phase velocities of `model` at `periods`, modes 0 to `max_mode` (m/s, NaN where
+    a mode is missing)."""
+    return sigpipe_core.mode_curves(
+        periods,
+        *model,
+        max_mode,
+        wave_type=wave_type,
+        velocity_type="phase",
+        velocity_step=velocity_step,
+        thread_count=thread_count,
+    )
 
 
 # The grounds where modes crowd, by name: the fixture's, and those of the tests of buried and
@@ -152,12 +184,12 @@ CROWDED: dict[str, Model] = {ground["name"]: _model(ground) for ground in GROUND
 
 
 def _bounds(model: Model) -> tuple[float, float]:
-    """surf96's floor and top (km/s), found here on their own: 0.9 times the half-space Rayleigh
+    """surf96's floor and top (m/s), found here on their own: 0.9 times the half-space Rayleigh
     velocity of the slowest layer (a fluid layer's P velocity where that is the slowest), and the
     fastest Vs."""
     _, vp, vs, _ = model
-    slowest = min(range(vs.size), key=lambda i: vs[i] if vs[i] > 0.01 else vp[i])
-    if vs[slowest] <= 0.01:
+    slowest = min(range(vs.size), key=lambda i: vs[i] if vs[i] > 10.0 else vp[i])
+    if vs[slowest] <= 10.0:
         return 0.9 * float(vp[slowest]), float(vs.max())
     gamma = float(vs[slowest] / vp[slowest])
 
@@ -173,28 +205,32 @@ def _bounds(model: Model) -> tuple[float, float]:
     return 0.9 * k * float(vs[slowest]), float(vs.max())
 
 
-def _cusps(model: Model, wave: Wave) -> list[float]:
-    """The half-space's velocities (km/s) where the period equation has a cusp: its Vs, and its Vp
+def _cusps(model: Model, wave_type: WaveType) -> list[float]:
+    """The half-space's velocities (m/s) where the period equation has a cusp: its Vs, and its Vp
     for Rayleigh waves."""
     _, vp, vs, _ = model
-    return [float(vs[-1])] + ([float(vp[-1])] if wave == "rayleigh" else [])
+    return [float(vs[-1])] + ([float(vp[-1])] if wave_type == "rayleigh" else [])
 
 
 def _plain_roots(
-    model: Model, period: float, wave: Wave, up_to: float
+    model: Model, period: float, wave_type: WaveType, up_to: float
 ) -> list[tuple[float, float]]:
-    """Brackets (km/s) of the sign changes of the period equation at `period`, from surf96's floor
-    to `up_to` (the top at most, sampled itself): those of a scan by REFERENCE_DC, its steps
+    """Brackets (m/s) of the sign changes of the period equation at `period`, from surf96's floor
+    to `up_to` (the top at most, sampled itself): those of a scan by REFERENCE_VELOCITY_STEP, its steps
     sampled again DIP_SAMPLES / 2 times as finely on either side of each dip of its samples
     (three of one sign, the middle least in magnitude) and where a velocity of the half-space
     lies below the top, a cusp of the equation."""
     floor, top = _bounds(model)
     end = min(up_to, top)
-    cs = np.minimum(floor + REFERENCE_DC * np.arange(int((end - floor) / REFERENCE_DC) + 2), top)
+    step = REFERENCE_VELOCITY_STEP
+    cs = np.minimum(floor + step * np.arange(int((end - floor) / step) + 2), top)
 
     def equation(cs: np.ndarray) -> np.ndarray:
         return np.array(
-            [sigpipe_core.period_equation(period, float(c), *model, wave=wave) for c in cs]
+            [
+                sigpipe_core.period_equation(period, float(c), *model, wave_type=wave_type)
+                for c in cs
+            ]
         )
 
     values = equation(cs)
@@ -208,10 +244,10 @@ def _plain_roots(
             and magnitude[i] < magnitude[i + 1]
         ):
             again[i : i + 2] = True
-    for cusp in _cusps(model, wave):
-        step = int(np.searchsorted(cs, cusp))
-        if cusp < top and 1 <= step < cs.size:
-            again[step] = True
+    for cusp in _cusps(model, wave_type):
+        at = int(np.searchsorted(cs, cusp))
+        if cusp < top and 1 <= at < cs.size:
+            again[at] = True
     brackets: list[tuple[float, float]] = []
     for i in range(1, cs.size):
         if again[i]:
@@ -227,20 +263,27 @@ def _plain_roots(
     return brackets
 
 
-def _changes_sign(model: Model, period: float, wave: Wave, root: float, top: float) -> bool:
+def _changes_sign(
+    model: Model, period: float, wave_type: WaveType, root: float, top: float
+) -> bool:
     """Whether the period equation changes sign within 4 tolerances of `root` (to `top` at most),
     sampled 80 times across them and at a cusp among them, so that a pair closer than that shows
     too."""
     span = 4 * sigpipe_core.TOLERANCE * root
     cs = np.linspace(root - span, min(root + span, top), 81)
-    cs = np.sort(np.append(cs, [v for v in _cusps(model, wave) if cs[0] < v < cs[-1]]))
+    cs = np.sort(np.append(cs, [v for v in _cusps(model, wave_type) if cs[0] < v < cs[-1]]))
     below = np.array(
-        [sigpipe_core.period_equation(period, float(c), *model, wave=wave) < 0 for c in cs]
+        [
+            sigpipe_core.period_equation(period, float(c), *model, wave_type=wave_type) < 0
+            for c in cs
+        ]
     )
     return bool((below[1:] != below[:-1]).any())
 
 
-def _misses(model: Model, periods: np.ndarray, curves: np.ndarray, wave: Wave) -> list[str]:
+def _misses(
+    model: Model, periods: np.ndarray, curves: np.ndarray, wave_type: WaveType
+) -> list[str]:
     """The periods where a root the plain scan finds below the count's highest root (`curves`:
     modes x periods, NaN where missing) is not counted, each by a root of its own, or where a
     root counted is none: the equation does not change sign within 4 tolerances of it. The count
@@ -252,7 +295,9 @@ def _misses(model: Model, periods: np.ndarray, curves: np.ndarray, wave: Wave) -
         if roots.size == 0:
             continue
         tolerance = 4 * sigpipe_core.TOLERANCE * float(roots[-1])
-        brackets = _plain_roots(model, float(period), wave, float(roots[-1]) + 3 * REFERENCE_DC)
+        brackets = _plain_roots(
+            model, float(period), wave_type, float(roots[-1]) + 3 * REFERENCE_VELOCITY_STEP
+        )
         uncounted: list[tuple[float, float]] = []
         k = 0  # the roots before k are matched, or lie below the brackets left
         for lo, hi in (bracket for bracket in brackets if bracket[0] <= roots[-1] + tolerance):
@@ -265,12 +310,12 @@ def _misses(model: Model, periods: np.ndarray, curves: np.ndarray, wave: Wave) -
         spurious = [
             root
             for root in roots.tolist()
-            if not _changes_sign(model, float(period), wave, root, top)
+            if not _changes_sign(model, float(period), wave_type, root, top)
         ]
         if uncounted or spurious:
             missed.append(
-                f"{1 / period:.4f} Hz: counted {np.round(roots, 6).tolist()}, plain roots not "
-                f"counted {[round((lo + hi) / 2, 6) for lo, hi in uncounted]}, counted roots "
+                f"{1 / period:.4f} Hz: counted {np.round(roots, 3).tolist()}, plain roots not "
+                f"counted {[round((lo + hi) / 2, 3) for lo, hi in uncounted]}, counted roots "
                 f"with no sign change {spurious}"
             )
     return missed
@@ -328,107 +373,114 @@ def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.nda
     return [np.array(curves) for curves in json.loads(done.stdout)]
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])
 def test_every_mode_is_counted_from_the_bottom_on_crowded_grounds(
-    ground: Ground, wave: Wave
+    ground: Ground, wave_type: WaveType
 ) -> None:
     max_mode = 2 if ground["line"] is not None else 5
     model = _model(ground)
 
-    coarse = sigpipe_core.mode_curves(PERIODS, *model, max_mode, wave=wave, dc=0.005)
-    fine = sigpipe_core.mode_curves(PERIODS, *model, max_mode, wave=wave, dc=sigpipe_core.FINE_DC)
+    coarse = _count(PERIODS, model, max_mode, wave_type)
+    fine = _count(PERIODS, model, max_mode, wave_type, sigpipe_core.FINE_VELOCITY_STEP)
 
     assert coarse.shape == (max_mode + 1, PERIODS.size)
     np.testing.assert_allclose(coarse, fine, rtol=1e-5, atol=0.0, equal_nan=True)
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])
-def test_every_sign_change_below_the_highest_root_is_counted(ground: Ground, wave: Wave) -> None:
+def test_every_sign_change_below_the_highest_root_is_counted(
+    ground: Ground, wave_type: WaveType
+) -> None:
     max_mode = 2 if ground["line"] is not None else 5
     model = _model(ground)
-    curves = sigpipe_core.mode_curves(PERIODS, *model, max_mode, wave=wave, dc=0.005)
+    curves = _count(PERIODS, model, max_mode, wave_type)
 
-    missed = _misses(model, PERIODS, curves, wave)
+    missed = _misses(model, PERIODS, curves, wave_type)
 
     assert not missed, "\n".join(missed)
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize(
     "layer", SOFT_LAYERS, ids=lambda layer: "{:g} m of {:g} over {:g}".format(*layer)
 )
 def test_every_mode_above_a_soft_layer_is_counted(
-    layer: tuple[float, float, float], wave: Wave
+    layer: tuple[float, float, float], wave_type: WaveType
 ) -> None:
     thickness, vs, half_space = layer
     model = _of_vs([thickness, 1_000.0], [vs, half_space])
-    curves = sigpipe_core.mode_curves(1.0 / HIGH, *model, 5, wave=wave, dc=0.005)
+    curves = _count(1.0 / HIGH, model, 5, wave_type)
 
-    missed = _misses(model, 1.0 / HIGH, curves, wave)
+    missed = _misses(model, 1.0 / HIGH, curves, wave_type)
 
     assert curves.shape == (6, HIGH.size)
     assert not missed, "\n".join(missed)
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize(
     "layers", CUSPED, ids=lambda layers: "{:g} m of {:g}, {:g} m of {:g} over {:g}".format(*layers)
 )
 def test_the_roots_either_side_of_a_cusp_are_counted(
-    layers: tuple[float, float, float, float, float], wave: Wave
+    layers: tuple[float, float, float, float, float], wave_type: WaveType
 ) -> None:
     crust, crust_vs, soft, soft_vs, half_space = layers
     model = _of_vs([crust, soft, 1_000.0], [crust_vs, soft_vs, half_space])
-    curves = sigpipe_core.mode_curves(1.0 / FINE_FROM_10, *model, 5, wave=wave, dc=0.005)
+    curves = _count(1.0 / FINE_FROM_10, model, 5, wave_type)
 
-    missed = _misses(model, 1.0 / FINE_FROM_10, curves, wave)
+    missed = _misses(model, 1.0 / FINE_FROM_10, curves, wave_type)
 
     assert not missed, "\n".join(missed)
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("layers", BURIED, ids=lambda layers: f"{len(layers[0])} layers")
 def test_the_resonances_behind_stiff_layers_are_counted(
-    layers: tuple[list[float], list[float]], wave: Wave
+    layers: tuple[list[float], list[float]], wave_type: WaveType
 ) -> None:
     thickness, vs = layers
     model = _of_vs([*thickness, 1_000.0], vs)
-    curves = sigpipe_core.mode_curves(PERIODS, *model, 5, wave=wave, dc=0.005)
+    curves = _count(PERIODS, model, 5, wave_type)
 
-    missed = _misses(model, PERIODS, curves, wave)
+    missed = _misses(model, PERIODS, curves, wave_type)
 
     assert not missed, "\n".join(missed)
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("layers", COUPLED, ids=lambda layers: f"{len(layers[0])} layers")
 def test_the_resonances_of_two_coupled_waveguides_are_counted(
-    layers: tuple[list[float], list[float]], wave: Wave
+    layers: tuple[list[float], list[float]], wave_type: WaveType
 ) -> None:
     thickness, vs = layers
     model = _of_vs([*thickness, 1_000.0], vs)
-    curves = sigpipe_core.mode_curves(PERIODS, *model, 5, wave=wave, dc=0.005)
+    curves = _count(PERIODS, model, 5, wave_type)
 
-    missed = _misses(model, PERIODS, curves, wave)
+    missed = _misses(model, PERIODS, curves, wave_type)
 
     assert not missed, "\n".join(missed)
 
 
 def test_two_rayleigh_roots_closer_than_the_tolerance_are_both_counted() -> None:
     # Near 47.6907 Hz the resonances of the second buried ground's two waveguides cross, mode 3 and
-    # mode 4 closer than the tolerance: a plain scan every 1e-9 km/s shows the two sign changes, and
+    # mode 4 closer than the tolerance: a plain scan every 1e-6 m/s shows the two sign changes, and
     # the count has a root for each.
     thickness, vs = BURIED[1]
     model = _of_vs([*thickness, 1_000.0], vs)
 
     for frequency in (47.6906, 47.6907, 47.6908):
         period = 1.0 / frequency
-        counted = sigpipe_core.mode_curves(np.array([period]), *model, 5)[:, 0]
+        counted = _count(np.array([period]), model, 5, "rayleigh")[:, 0]
         span = 2 * sigpipe_core.TOLERANCE * counted[3]
-        cs = np.arange(counted[3] - span, counted[3] + span, 1e-9)
-        below = np.array([sigpipe_core.period_equation(period, float(c), *model) < 0 for c in cs])
+        cs = np.arange(counted[3] - span, counted[3] + span, 1e-6)
+        below = np.array(
+            [
+                sigpipe_core.period_equation(period, float(c), *model, wave_type="rayleigh") < 0
+                for c in cs
+            ]
+        )
         changes = cs[1:][below[1:] != below[:-1]]
 
         assert changes.size == 2, (frequency, counted.tolist(), changes.tolist())
@@ -439,82 +491,102 @@ def test_a_root_beside_which_the_equation_overshoots_is_counted() -> None:
     thickness, vs = OVERSHOT
     model = _of_vs([*thickness, 1_000.0], vs)
     periods = np.array([1 / 63.5])
-    curves = sigpipe_core.mode_curves(periods, *model, 5, dc=0.005)
+    curves = _count(periods, model, 5, "rayleigh")
 
     missed = _misses(model, periods, curves, "rayleigh")
 
     assert not missed, "\n".join(missed)
-    assert abs(curves[3, 0] - 0.243565) < 1e-6
+    assert abs(curves[3, 0] - 243.565) < 1e-3
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("frequency", [100.0, 120.0])
 @pytest.mark.parametrize(
     "layer", LADDERS, ids=lambda layer: "{:g} m of {:g} over {:g}".format(*layer)
 )
 def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
-    layer: tuple[float, float, float], frequency: float, wave: Wave
+    layer: tuple[float, float, float], frequency: float, wave_type: WaveType
 ) -> None:
     thickness, vs, half_space = layer
     model = _of_vs([thickness, 1_000.0], [vs, half_space])
     period = 1.0 / frequency
-    counted = sigpipe_core.mode_curves(np.array([period]), *model, 5, wave=wave, dc=0.005)[:, 0]
+    counted = _count(np.array([period]), model, 5, wave_type)[:, 0]
 
     # The sign changes of a plain scan from the layer's Vs to past the highest root counted.
-    cs = np.arange(vs, counted[-1] + 10 * LADDER_DC, LADDER_DC)
+    step = LADDER_VELOCITY_STEP
+    cs = np.arange(vs, counted[-1] + 10 * step, step)
     below = np.array(
-        [sigpipe_core.period_equation(period, float(c), *model, wave=wave) < 0 for c in cs]
+        [
+            sigpipe_core.period_equation(period, float(c), *model, wave_type=wave_type) < 0
+            for c in cs
+        ]
     )
     rungs = cs[1:][below[1:] != below[:-1]]
 
     above = counted[counted > vs]
-    assert above.size == (
-        5 if wave == "rayleigh" else 6
-    )  # Rayleigh mode 0 lies below the layer's Vs
+    # Rayleigh mode 0 lies below the layer's Vs.
+    assert above.size == (5 if wave_type == "rayleigh" else 6)
     assert rungs.size >= above.size
     np.testing.assert_allclose(
-        above, rungs[: above.size], rtol=4 * sigpipe_core.TOLERANCE, atol=LADDER_DC
+        above, rungs[: above.size], rtol=4 * sigpipe_core.TOLERANCE, atol=step
     )
 
 
-@pytest.mark.parametrize("dc", [0.005, sigpipe_core.FINE_DC])
+@pytest.mark.parametrize("velocity_step", [VELOCITY_STEP, sigpipe_core.FINE_VELOCITY_STEP])
 @pytest.mark.parametrize("frequency", [35.5, 36.0])
 def test_mode_0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
-    frequency: float, dc: float
+    frequency: float, velocity_step: float
 ) -> None:
     thickness, vs = TRIPLET
     model = _of_vs([*thickness, 1_000.0], vs)
     periods = np.array([1.0 / frequency])
-    # The sign changes of a plain scan every 2e-9 km/s across the three roots.
-    cs = np.arange(0.2369, 0.2373, 2e-9)
-    below = np.array([sigpipe_core.period_equation(periods[0], float(c), *model) < 0 for c in cs])
+    # The sign changes of a plain scan every 2e-6 m/s across the three roots.
+    cs = np.arange(236.9, 237.3, 2e-6)
+    below = np.array(
+        [
+            sigpipe_core.period_equation(periods[0], float(c), *model, wave_type="rayleigh") < 0
+            for c in cs
+        ]
+    )
     roots = cs[1:][below[1:] != below[:-1]]
 
-    alone = sigpipe_core.mode_curves(periods, *model, 0, dc=dc)[0]
-    each = [sigpipe_core.rayleigh_phase(periods, *model, mode, dc) for mode in range(3)]
+    alone = _count(periods, model, 0, "rayleigh", velocity_step)[0]
+    # Each mode located as a curve asks it, as the highest of the modes it locates.
+    each = [
+        sigpipe_core.located_curves(
+            periods,
+            *model,
+            mode,
+            wave_type="rayleigh",
+            velocity_type="phase",
+            velocity_step=velocity_step,
+        )[mode]
+        for mode in range(3)
+    ]
 
     assert roots.size == 3
     np.testing.assert_allclose(alone, roots[:1], rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
     for velocity, root in zip(each, roots, strict=True):
-        assert velocity is not None
         np.testing.assert_allclose(velocity, root, rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("model", list(CROWDED.values()), ids=list(CROWDED))
-def test_a_mode_is_the_same_whatever_the_highest_mode_asked(model: Model, wave: Wave) -> None:
-    for dc in (0.005, sigpipe_core.FINE_DC):
-        most = sigpipe_core.mode_curves(PERIODS, *model, 7, wave=wave, dc=dc)
+def test_a_mode_is_the_same_whatever_the_highest_mode_asked(
+    model: Model, wave_type: WaveType
+) -> None:
+    for velocity_step in (VELOCITY_STEP, sigpipe_core.FINE_VELOCITY_STEP):
+        most = _count(PERIODS, model, 7, wave_type, velocity_step)
 
         for max_mode in range(7):
-            curves = sigpipe_core.mode_curves(PERIODS, *model, max_mode, wave=wave, dc=dc)
+            curves = _count(PERIODS, model, max_mode, wave_type, velocity_step)
             np.testing.assert_allclose(
                 curves,
                 most[: max_mode + 1],
                 rtol=1e-5,
                 atol=0.0,
                 equal_nan=True,
-                err_msg=f"max_mode {max_mode}, dc {dc}",
+                err_msg=f"max_mode {max_mode}, velocity_step {velocity_step}",
             )
 
 
@@ -527,7 +599,8 @@ def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> 
     curves, mode_0 = _counted_apart(
         model,
         periods,
-        "(sigpipe_core.mode_curves(periods, *model, n, wave='love') for n in (2, 0))",
+        "(sigpipe_core.mode_curves(periods, *model, n, wave_type='love', velocity_type='phase')"
+        " for n in (2, 0))",
     )
 
     assert not _misses(model, periods, curves, "love")
@@ -537,11 +610,11 @@ def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> 
 def test_the_count_ends_on_any_ground() -> None:
     # Grounds the count makes little or nothing of, at periods from a nanosecond to 30 years.
     grounds = [
-        _of_vs([10.0, 1_000.0], [0.2, float("inf")]),
-        _of_vs([10.0, 10.0, 1_000.0], [0.2, float("nan"), 0.6]),
-        _of_vs([0.0, 10.0, 1_000.0], [0.3, 0.2, 0.6]),
-        _of_vs([10.0, 10.0, 1_000.0], [0.2, 0.0, 0.6]),
-        _of_vs([1.0e5, 1_000.0], [0.2, 0.8]),
+        _of_vs([10.0, 1_000.0], [200.0, float("inf")]),
+        _of_vs([10.0, 10.0, 1_000.0], [200.0, float("nan"), 600.0]),
+        _of_vs([0.0, 10.0, 1_000.0], [300.0, 200.0, 600.0]),
+        _of_vs([10.0, 10.0, 1_000.0], [200.0, 0.0, 600.0]),
+        _of_vs([1.0e5, 1_000.0], [200.0, 800.0]),
     ]
     periods = np.array([1e-9, 1 / 120, 1 / 5, 1e9])
 
@@ -549,7 +622,8 @@ def test_the_count_ends_on_any_ground() -> None:
         counted = _counted_apart(
             model,
             periods,
-            "(sigpipe_core.mode_curves(periods, *model, 5, wave=w) for w in ('rayleigh', 'love'))",
+            "(sigpipe_core.mode_curves(periods, *model, 5, wave_type=w, velocity_type='phase')"
+            " for w in ('rayleigh', 'love'))",
         )
 
         assert [curves.shape for curves in counted] == [(6, periods.size)] * 2
@@ -559,21 +633,23 @@ def test_the_count_ends_on_any_step() -> None:
     # A step below the floats' resolution at the floor, through each of the core's calls: taken as
     # a tolerance of the top, it gives the roots the fine step gives. And a half-space so fast that
     # the caller's step would take billions of samples to its top.
-    model = _of_vs([20.0, 1_000.0], [0.15, 0.8])
+    model = _of_vs([20.0, 1_000.0], [150.0, 800.0])
     periods = np.array([1 / 60])
-    fine = sigpipe_core.mode_curves(periods, *model, 0, dc=sigpipe_core.FINE_DC)[0]
+    fine = _count(periods, model, 0, "rayleigh", sigpipe_core.FINE_VELOCITY_STEP)[0]
+    keywords = "wave_type='rayleigh', velocity_type='phase', velocity_step=1e-15"
 
     counted = _counted_apart(
         model,
         periods,
-        "(sigpipe_core.mode_curves(periods, *model, 0, dc=1e-18)[0],"
-        " sigpipe_core.rayleigh_phase(periods, *model, 0, 1e-18),"
-        " sigpipe_core.phase_dispersion(periods, *model, 0, dc=1e-18)[1])",
+        f"(sigpipe_core.mode_curves(periods, *model, 0, {keywords})[0],"
+        f" sigpipe_core.located_curves(periods, *model, 0, {keywords})[0],"
+        " sigpipe_core.phase_dispersion("
+        "periods, *model, 0, wave_type='rayleigh', velocity_step=1e-15)[1])",
     )
     fastest = _counted_apart(
-        _of_vs([10.0, 1_000.0], [0.2, 1e7]),
+        _of_vs([10.0, 1_000.0], [200.0, 1e10]),
         np.array([1.0]),
-        "(sigpipe_core.mode_curves(periods, *model, 5, wave='love'),)",
+        "(sigpipe_core.mode_curves(periods, *model, 5, wave_type='love', velocity_type='phase'),)",
     )
 
     for curve in counted:
@@ -584,44 +660,53 @@ def test_the_count_ends_on_any_step() -> None:
 @pytest.mark.parametrize("ground", GROUNDS[:3], ids=lambda ground: ground["name"])
 def test_the_curves_are_the_same_on_any_number_of_threads(ground: Ground) -> None:
     model = _model(ground)
-    one = sigpipe_core.mode_curves(PERIODS, *model, 3)
+    one = _count(PERIODS, model, 3, "rayleigh")
 
-    for threads in (2, 5, 1_000):
+    for thread_count in (2, 5, 1_000):
         np.testing.assert_array_equal(
-            sigpipe_core.mode_curves(PERIODS, *model, 3, threads=threads), one
+            _count(PERIODS, model, 3, "rayleigh", thread_count=thread_count), one
         )
     np.testing.assert_array_equal(
-        sigpipe_core.mode_curves(PERIODS[:1], *model, 3, threads=4), one[:, :1]
+        _count(PERIODS[:1], model, 3, "rayleigh", thread_count=4), one[:, :1]
     )
 
 
 def test_the_core_refuses_no_thread() -> None:
-    model = _of_vs([20.0, 1_000.0], [0.15, 0.8])
+    model = _of_vs([20.0, 1_000.0], [150.0, 800.0])
 
-    with pytest.raises(ValueError, match="threads must be 1 or more"):
-        sigpipe_core.mode_curves(np.array([1 / 60]), *model, 0, threads=0)
+    with pytest.raises(ValueError, match="thread_count must be 1 or more"):
+        _count(np.array([1 / 60]), model, 0, "rayleigh", thread_count=0)
 
 
-@pytest.mark.parametrize("dc", [0.0, -0.005, float("nan"), float("inf")])
-def test_the_core_refuses_a_step_that_is_not_positive_and_finite(dc: float) -> None:
-    model = _of_vs([20.0, 1_000.0], [0.15, 0.8])
+@pytest.mark.parametrize("velocity_step", [0.0, -5.0, float("nan"), float("inf")])
+def test_the_core_refuses_a_step_that_is_not_positive_and_finite(velocity_step: float) -> None:
+    model = _of_vs([20.0, 1_000.0], [150.0, 800.0])
     periods = np.array([1 / 60])
 
     calls = [
-        lambda: sigpipe_core.mode_curves(periods, *model, 0, dc=dc),
-        lambda: sigpipe_core.rayleigh_phase(periods, *model, 0, dc),
-        lambda: sigpipe_core.phase_dispersion(periods, *model, 0, dc=dc),
+        lambda: _count(periods, model, 0, "rayleigh", velocity_step),
+        lambda: sigpipe_core.located_curves(
+            periods,
+            *model,
+            0,
+            wave_type="rayleigh",
+            velocity_type="phase",
+            velocity_step=velocity_step,
+        ),
+        lambda: sigpipe_core.phase_dispersion(
+            periods, *model, 0, wave_type="rayleigh", velocity_step=velocity_step
+        ),
     ]
 
     for call in calls:
-        with pytest.raises(ValueError, match="dc must be positive and finite"):
+        with pytest.raises(ValueError, match="velocity_step must be positive and finite"):
             call()
 
 
-@pytest.mark.parametrize("wave", WAVES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
 @pytest.mark.parametrize("ground", LINE_GROUNDS, ids=lambda ground: ground["name"])
-def test_mode_0_has_no_isolated_spike_along_grid(ground: Ground, wave: Wave) -> None:
-    mode_0 = sigpipe_core.mode_curves(PERIODS, *_model(ground), 0, wave=wave)[0]  # by GRID's order
+def test_mode_0_has_no_isolated_spike_along_grid(ground: Ground, wave_type: WaveType) -> None:
+    mode_0 = _count(PERIODS, _model(ground), 0, wave_type)[0]  # by GRID's order
 
     spikes = _spikes(mode_0)
 
@@ -638,7 +723,7 @@ def test_a_modes_velocity_is_the_same_on_any_axis(ground: Ground) -> None:
     shared = np.arange(10.0, 61.0, 10.0)  # Hz, on both axes
 
     curves = [
-        sigpipe_core.mode_curves(1.0 / axis, *model, 2)[:, np.isin(axis, shared)]
+        _count(1.0 / axis, model, 2, "rayleigh")[:, np.isin(axis, shared)]
         for axis in (FINE_FROM_10, QUARTER_FROM_5)
     ]
 
@@ -660,11 +745,14 @@ FOLDED_DRAWS = [
 
 
 def _drawn(family: str, seed: int) -> Model:
-    """The family's draw `seed`, in km, km/s and g/cm³."""
-    thickness, vp, vs, rho = (
-        np.asarray(values, dtype=np.float64) / 1_000.0 for values in drawn(family, seed)
+    """The family's draw `seed`."""
+    thicknesses, compressional_velocities, shear_velocities, densities = drawn(family, seed)
+    return (
+        np.array(thicknesses),
+        np.array(compressional_velocities),
+        np.array(shear_velocities),
+        np.array(densities),
     )
-    return thickness, vp, vs, rho
 
 
 def test_mode_0_is_the_slowest_root_where_its_own_branch_folds() -> None:
@@ -672,15 +760,15 @@ def test_mode_0_is_the_slowest_root_where_its_own_branch_folds() -> None:
     # changes sign at 328.7, 490.6, 702.0 and 955.9 m/s, mode 0's branch folding back past the
     # first. Asked alone, by increasing period (from 8 Hz) and by decreasing period (from 4 Hz).
     model = (
-        np.array([5.6, 0.9, 7.3, 1_000.0]) / 1_000.0,
-        np.array([1.345, 1.253, 0.385, 2.337]),
-        np.array([0.755, 0.394, 0.113, 1.058]),
-        np.full(4, 1.9),
+        np.array([5.6, 0.9, 7.3, 1_000.0]),
+        np.array([1_345.0, 1_253.0, 385.0, 2_337.0]),
+        np.array([755.0, 394.0, 113.0, 1_058.0]),
+        np.full(4, 1_900.0),
     )
     for axis in (np.array([5.4]), np.arange(40, 26, -1) / 5.0, np.arange(20, 28) / 5.0):
         at = np.flatnonzero(axis == 5.4)
 
-        curves = sigpipe_core.mode_curves(1.0 / axis, *model, 1)
+        curves = _count(1.0 / axis, model, 1, "rayleigh")
 
         assert _misses(model, 1.0 / axis[at], curves[:, at], "rayleigh") == [], axis
 
@@ -691,10 +779,10 @@ def test_a_folded_pair_is_counted_on_any_axis(draw: tuple[str, int, float]) -> N
     model = _drawn(family, seed)
     at = np.flatnonzero(np.isclose(FINE_FROM_10, folds_hz))
 
-    down = sigpipe_core.mode_curves(1.0 / FINE_FROM_10, *model, 2)  # as the synthetic modes ask
-    up = sigpipe_core.mode_curves(1.0 / FINE_FROM_10[::-1], *model, 2)[:, ::-1]
+    down = _count(1.0 / FINE_FROM_10, model, 2, "rayleigh")  # as the synthetic modes ask
+    up = _count(1.0 / FINE_FROM_10[::-1], model, 2, "rayleigh")[:, ::-1]
     alone = np.column_stack(
-        [sigpipe_core.mode_curves(np.array([1.0 / f]), *model, 2)[:, 0] for f in FINE_FROM_10]
+        [_count(np.array([1.0 / f]), model, 2, "rayleigh")[:, 0] for f in FINE_FROM_10]
     )
 
     assert _misses(model, 1.0 / FINE_FROM_10[at], down[:, at], "rayleigh") == []
@@ -704,13 +792,15 @@ def test_a_folded_pair_is_counted_on_any_axis(draw: tuple[str, int, float]) -> N
 
 @pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])
 def test_phase_dispersion_reads_the_count(ground: Ground) -> None:
-    # The samplers' rayleigh_phase locates its roots from the period before (test_core_located).
+    # The samplers' located_curves locates its roots from the period before (test_core_located).
     model = _model(ground)
     periods = np.sort(PERIODS)  # increasing, as phase_dispersion takes them
     for mode in range(3):
-        row = sigpipe_core.mode_curves(periods, *model, mode, dc=0.005)[mode]
+        row = _count(periods, model, mode, "rayleigh")[mode]
 
-        found, dispersion = sigpipe_core.phase_dispersion(periods, *model, mode, dc=0.005)
+        found, dispersion = sigpipe_core.phase_dispersion(
+            periods, *model, mode, wave_type="rayleigh"
+        )
 
         exists = np.isfinite(row)
         np.testing.assert_array_equal(found, periods[exists])
@@ -727,12 +817,13 @@ def test_the_core_has_one_search() -> None:
     )
     model = _model(ground)
     periods = np.sort(1.0 / FINE_FROM_10)
-    count = sigpipe_core.mode_curves(periods, *model, 0, dc=sigpipe_core.FINE_DC)[0]
+    count = _count(periods, model, 0, "rayleigh", sigpipe_core.FINE_VELOCITY_STEP)[0]
     script = (
         "import json, numpy as np, sigpipe_core\n"
         f"model = [np.array(column) for column in {json.dumps([c.tolist() for c in model])}]\n"
         f"periods = np.array({json.dumps(periods.tolist())})\n"
-        "found, velocity = sigpipe_core.phase_dispersion(periods, *model, 0, dc=sigpipe_core.FINE_DC)\n"
+        "found, velocity = sigpipe_core.phase_dispersion(periods, *model, 0,"
+        " wave_type='rayleigh', velocity_step=sigpipe_core.FINE_VELOCITY_STEP)\n"
         "print(json.dumps([hasattr(sigpipe_core, 'search'), found.tolist(), velocity.tolist()]))\n"
     )
 

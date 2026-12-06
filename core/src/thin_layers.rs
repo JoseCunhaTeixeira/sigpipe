@@ -31,7 +31,7 @@ const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 /// The share of the half-space's Vs below which the modes are resolved: the half-space is
 /// continued down to where a mode this fast has decayed, so that the fixed base below it holds
 /// the faster modes back.
-pub const VS_FRACTION: f64 = 0.995;
+pub const SHEAR_VELOCITY_FRACTION: f64 = 0.995;
 
 /// A mode's velocity errs by about this constant times the largest (q h)⁴ q²/k² of its
 /// sublayers, h their thickness, q the vertical wavenumber of the P and S waves crossing them
@@ -43,7 +43,7 @@ const ERROR_SCALE: f64 = 1.5e-3;
 const INCOMPRESSIBLE: f64 = 2.4;
 /// Each sublayer continuing the half-space is this many times as thick as the one above it.
 const GROWTH: f64 = 1.25;
-/// The half-space is continued down to where a mode at VS_FRACTION of its Vs has decayed by
+/// The half-space is continued down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed by
 /// e^-(DECAY ln(1 / accuracy)).
 const DECAY: f64 = 1.0;
 /// The modes are located to this share of the accuracy asked.
@@ -70,7 +70,7 @@ struct Rule {
     scale: f64,
     /// Each sublayer continuing the half-space is this many times as thick as the one above.
     growth: f64,
-    /// The half-space is continued down to where a mode at VS_FRACTION of its Vs has decayed
+    /// The half-space is continued down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed
     /// by e^-decay.
     decay: f64,
     /// The modes are located to this share of their velocity.
@@ -195,7 +195,7 @@ impl Mesh {
     /// The sublayers at `period` (s): each layer cut evenly into sublayers no thicker than
     /// `scale` over its rate (`Ground::rates`) and the angular frequency, and the half-space
     /// continued from its own such thickness by sublayers each `rule.growth` times the one
-    /// above, down to where a mode at VS_FRACTION of its Vs has decayed by e^-`rule.decay`.
+    /// above, down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed by e^-`rule.decay`.
     fn cut(&mut self, ground: &Ground, rates: &[f64], period: f64, scale: f64, rule: &Rule) {
         self.sublayers.clear();
         let omega = TWO_PI / period;
@@ -206,9 +206,9 @@ impl Mesh {
             self.sublayers
                 .extend(std::iter::repeat_n((d / count, j), count as usize));
         }
-        // A mode at VS_FRACTION of the half-space's Vs decays with depth as e^-(ν z).
-        let fastest = VS_FRACTION * ground.half_space_vs;
-        let nu = omega / fastest * (1.0 - VS_FRACTION * VS_FRACTION).sqrt();
+        // A mode at SHEAR_VELOCITY_FRACTION of the half-space's Vs decays with depth as e^-(ν z).
+        let fastest = SHEAR_VELOCITY_FRACTION * ground.half_space_vs;
+        let nu = omega / fastest * (1.0 - SHEAR_VELOCITY_FRACTION * SHEAR_VELOCITY_FRACTION).sqrt();
         let depth = rule.decay / nu;
         let (mut z, mut h) = (0.0, thickest(layers));
         while z < depth {
@@ -642,7 +642,10 @@ fn curves(
         return curves;
     };
     let ground = Ground::new(d, a, b, rho, wave);
-    let bounds = (0.9 * ground.slowest, VS_FRACTION * ground.half_space_vs);
+    let bounds = (
+        0.9 * ground.slowest,
+        SHEAR_VELOCITY_FRACTION * ground.half_space_vs,
+    );
     let survey = Rule {
         scale: SURVEY_COARSER * rule.scale,
         decay: rule.decay - 4.0 * SURVEY_COARSER.ln(),
@@ -722,7 +725,7 @@ fn curves(
 /// (km, the last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s, Vs >
 /// 0, and Vp > Vs for Rayleigh waves) and densities `rho` (g/cm3), top down, by the thin-layer
 /// method to the relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not
-/// resolve a mode: at or above VS_FRACTION of the half-space's Vs, and from where the final
+/// resolve a mode: at or above SHEAR_VELOCITY_FRACTION of the half-space's Vs, and from where the final
 /// cut's factorisations show the count falling as the velocity rises (a branch running
 /// backward, its group velocity negative); a backward branch they do not show shifts the
 /// numbering above it by two (see the module).
@@ -957,7 +960,10 @@ mod tests {
             assert!(resolved >= 1, "{column:?}");
             assert!(column[resolved..].iter().all(|&c| c == 0.0), "{column:?}");
             assert!(column[..resolved].windows(2).all(|pair| pair[0] <= pair[1]));
-            assert!(column[resolved - 1] < VS_FRACTION * 0.4, "{column:?}");
+            assert!(
+                column[resolved - 1] < SHEAR_VELOCITY_FRACTION * 0.4,
+                "{column:?}"
+            );
             for (curve, other) in curves.iter().zip(&backward) {
                 assert_eq!(curve[k], other[periods.len() - 1 - k]);
             }

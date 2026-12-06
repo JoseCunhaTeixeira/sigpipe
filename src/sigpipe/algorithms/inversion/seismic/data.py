@@ -31,9 +31,6 @@ NOISE_BOUNDS = (1 / 3, 1.0)
 MAX_POINTS = 30
 # A pick without an uncertainty gets this share of its velocity, before the noise factor.
 FALLBACK_UNCERTAINTY = 0.1
-# The phase-velocity increment of the roots' bracketing, in km/s, as in sigpipe's other forward
-# models.
-_DC_KM_S = 0.005
 # The half-space's thickness given to the forward model, which treats the last layer as a
 # half-space whatever its thickness.
 HALF_SPACE_M = 1_000.0
@@ -109,23 +106,23 @@ def phase_velocities(
     compressional_to_shear_ratio: float,
 ) -> list[np.ndarray] | None:
     """Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s, top
-    down; the last layer a half-space), or None where a mode does not exist over its curve's
-    periods: the samplers' roots (rayleigh_phase), located from the period before, the count's below
-    the half-space's Vs at a low ratio such as the inversion's 1.77
-    (sigpipe.dataio.inversion.files.COMPRESSIONAL_TO_SHEAR_RATIO); a high one with a deep Vs drop
-    folds branches back, a pair they can skip."""
-    vs = np.asarray(vs)
-    vp = vs * compressional_to_shear_ratio
-    rho = 0.32 * vp + 770.0  # kg/m3, Gardner's as vp_rho_from_vs
-    d = np.asarray(thickness) / 1_000
-    a, b, r = vp / 1_000, vs / 1_000, rho / 1_000
+    down; the last layer a half-space), or None where the fundamental mode or a curve's own does
+    not exist over its periods: the samplers' roots (sigpipe_core's located_curves), located from
+    the period before, the count's below the half-space's Vs at a low ratio such as the
+    inversion's 1.77 (sigpipe.dataio.inversion.files.COMPRESSIONAL_TO_SHEAR_RATIO); a high one with
+    a deep Vs drop folds branches back, a pair they can skip."""
+    shear_velocities = np.asarray(vs)
+    compressional_velocities = shear_velocities * compressional_to_shear_ratio
+    densities = 0.32 * compressional_velocities + 770.0  # kg/m3, Gardner's as vp_rho_from_vs
+    layers = (thickness, compressional_velocities, shear_velocities, densities)
     predicted: list[np.ndarray] = []
     for curve in curves:
-        periods = np.ascontiguousarray(curve.periods, dtype=np.float64)
-        c = sigpipe_core.rayleigh_phase(periods, d, a, b, r, curve.mode, _DC_KM_S)
-        if c is None or not np.all(c > 0):
+        located = sigpipe_core.located_curves(
+            curve.periods, *layers, curve.mode, wave_type="rayleigh", velocity_type="phase"
+        )
+        if np.isnan(located[[0, curve.mode]]).any():
             return None
-        predicted.append(c * 1_000)
+        predicted.append(located[curve.mode])
     return predicted
 
 

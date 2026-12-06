@@ -1,7 +1,7 @@
 //! What both samplers share (sigpipe's data.py): the picked curves, the forward model on a
 //! layered model in m and m/s, and the likelihood with its noise factor.
 
-use crate::surf96::rayleigh_phase;
+use crate::surf96::{Wave, located_curves};
 
 /// The phase-velocity increment of the roots' bracketing, km/s, as in sigpipe's other forward
 /// models.
@@ -24,10 +24,10 @@ pub fn n_points(curves: &[Curve]) -> usize {
 
 /// Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s, top
 /// down; the last layer a half-space), or None where a mode does not exist over its curve's
-/// periods. Vp and density follow Vs by `vp_vs` and Gardner's relation; the roots are
-/// `rayleigh_phase`'s, located from the period before: the count's below the half-space's Vs at
-/// a low `vp_vs` such as the inversion's 1.77 (a high one with a deep Vs drop folds branches
-/// back, a pair they can skip).
+/// periods, or mode 0 over them. Vp and density follow Vs by `vp_vs` and Gardner's relation; the
+/// Rayleigh roots are `located_curves`', located from the period before: the count's below the
+/// half-space's Vs at a low `vp_vs` such as the inversion's 1.77 (a high one with a deep Vs drop
+/// folds branches back, a pair they can skip).
 pub fn phase_velocities(
     curves: &[Curve],
     thickness: &[f64],
@@ -51,11 +51,16 @@ pub fn phase_velocities(
     }
     let mut predicted = Vec::with_capacity(curves.len());
     for curve in curves {
-        let c = rayleigh_phase(&curve.periods, &d, &a, &b, &r, curve.mode, DC_KM_S).ok()?;
-        if !c.iter().all(|&value| value > 0.0) {
+        let (t, mode) = (&curve.periods, curve.mode);
+        let located = located_curves(t, &d, &a, &b, &r, mode, Wave::Rayleigh, DC_KM_S);
+        if !located[0]
+            .iter()
+            .chain(&located[mode])
+            .all(|&value| value > 0.0)
+        {
             return None;
         }
-        predicted.push(c.into_iter().map(|value| value * 1_000.0).collect());
+        predicted.push(located[mode].iter().map(|value| value * 1_000.0).collect());
     }
     Some(predicted)
 }

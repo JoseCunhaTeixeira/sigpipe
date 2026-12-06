@@ -15,8 +15,9 @@ from sigpipe.objects.rock_physics import RockPhysics
 def _layer_arrays(
     model: PetroModel, dz: float, constants: RockPhysics
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Flat thickness/Vp/Vs/rho arrays for sigpipe_core.phase_dispersion, in (km, km/s, km/s,
-    g/cm3): `model`'s rock physics sampled every `dz`, over its substratum.
+    """The layers' thicknesses (m), compressional and shear velocities (m/s) and densities
+    (kg/m³) for sigpipe_core.phase_dispersion: `model`'s rock physics sampled every `dz`, over its
+    substratum.
 
     The samples' spacings (`np.diff` of their depths) are one fewer than the samples, so they
     are paired with the first ones' velocities and densities, the very last one dropped, before
@@ -37,21 +38,13 @@ def _layer_arrays(
     densities = profile.bulk_densities[:layer_count]
     substratum = model.substratum
     if substratum is None:
-        layers = (spacings, compressional_velocities, shear_velocities, densities)
-    else:
-        layers = (
-            np.concatenate((spacings, substratum.thicknesses)),
-            np.concatenate((compressional_velocities, substratum.compressional_velocities)),
-            np.concatenate((shear_velocities, substratum.shear_velocities)),
-            np.concatenate((densities, substratum.densities)),
-        )
-
-    def per_thousand(values: np.ndarray) -> np.ndarray:
-        """m to km and kg/m^3 to g/cm^3, contiguous in float64 as sigpipe_core takes them."""
-        return np.ascontiguousarray(values / 1_000, dtype=np.float64)
-
-    thicknesses, vps, vss, rhos = (per_thousand(values) for values in layers)
-    return thicknesses, vps, vss, rhos
+        return spacings, compressional_velocities, shear_velocities, densities
+    return (
+        np.concatenate((spacings, substratum.thicknesses)),
+        np.concatenate((compressional_velocities, substratum.compressional_velocities)),
+        np.concatenate((shear_velocities, substratum.shear_velocities)),
+        np.concatenate((densities, substratum.densities)),
+    )
 
 
 def fwd_petro_phase(
@@ -65,12 +58,11 @@ def fwd_petro_phase(
     """`model`'s Rayleigh mode `mode` at `fs` (Hz): its phase velocities (m/s), NaN where the
     mode does not exist."""
     layers = _layer_arrays(model, dz, constants)
-    periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
-    vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
-    vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
+    periods = 1 / fs[::-1]  # Hz to s, increasing
+    found = sigpipe_core.phase_dispersion(periods, *layers, mode, wave_type="rayleigh")
     return DispersionCurve(
         frequencies=fs,
-        velocities=vr,
+        velocities=by_period(periods, *found)[::-1],
         wave_type="rayleigh",
         velocity_type="phase",
         mode=mode,
@@ -115,13 +107,15 @@ def fwd_petro_all_modes(
     fundamental mode can be resolved.
     """
     layers = _layer_arrays(model, dz, constants)
-    periods = np.ascontiguousarray((1 / fs[fs > 0])[::-1], dtype=np.float64)  # s, increasing
+    periods = (1 / fs[fs > 0])[::-1]  # s, increasing
 
     curves: list[DispersionCurve] = []
     mode = 0
     while True:
         try:
-            found, velocity = sigpipe_core.phase_dispersion(periods, *layers, mode)
+            found, velocity = sigpipe_core.phase_dispersion(
+                periods, *layers, mode, wave_type="rayleigh"
+            )
         except sigpipe_core.DispersionError:
             break
         if found.shape[0] == 0:
@@ -129,7 +123,7 @@ def fwd_petro_all_modes(
         curves.append(
             DispersionCurve(
                 frequencies=1 / found[::-1],
-                velocities=velocity[::-1] * 1_000,
+                velocities=velocity[::-1],
                 wave_type="rayleigh",
                 velocity_type="phase",
                 mode=mode,

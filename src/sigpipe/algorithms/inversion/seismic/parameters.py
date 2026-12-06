@@ -24,7 +24,7 @@ SAVE_EVERY = 150
 # Keys of older runs, accepted and dropped: the trial runs that tuned an older sampler's steps.
 _RETIRED = ("tune_steps",)
 _FIXED_KEYS = ("n_layers", "vs_layers", "thickness_layers")
-# The highest Vp/Vs the samplers' forward model (sigpipe_core's rayleigh_phase) is checked at, Vp
+# The highest Vp/Vs the samplers' forward model (sigpipe_core's located_curves) is checked at, Vp
 # following Vs by it in every layer (test_core_located.py): locating its roots from the period
 # before, it finds the count's whatever the Vs drop. Above it, a deep Vs drop can fold a mode's
 # branch back, a pair of roots it can skip: a mode misidentified. On 10,000 grounds drawn as the

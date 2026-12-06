@@ -1,0 +1,6029 @@
+{
+ "periods": [
+  0.016666666666666666,
+  0.020890851195384835,
+  0.02618565982006272,
+  0.03282244336523387,
+  0.041141326812722825,
+  0.05156864018551733,
+  0.06463876730783907,
+  0.08102153215687033,
+  0.10155652631467595,
+  0.12729613674960477,
+  0.15955947903500112,
+  0.2
+ ],
+ "eigenfunction_periods": [
+  0.02,
+  0.05,
+  0.1
+ ],
+ "compressional_to_shear_ratio": 1.77,
+ "models": [
+  {
+   "name": "two layers",
+   "thicknesses": [
+    4.0,
+    1000.0
+   ],
+   "shear_velocities": [
+    200.0,
+    450.0
+   ],
+   "compressional_velocities": [
+    354.0,
+    796.5
+   ],
+   "densities": [
+    883.28,
+    1024.88
+   ],
+   "curves": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      184.769373014,
+      185.844965055,
+      188.982935025,
+      197.436151578,
+      221.165247037,
+      285.239191129,
+      333.534784391,
+      354.429864957,
+      368.720331266,
+      379.462823941,
+      387.563104703,
+      393.681573941
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      268.524969937,
+      309.666022184,
+      326.988715055,
+      339.059943082,
+      356.327704312,
+      403.666266324
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      367.217242887,
+      398.578021695,
+      425.380084684,
+      446.626117398
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      182.323210896,
+      178.221183643,
+      169.250901403,
+      151.955499884,
+      123.798908047,
+      131.420371783,
+      243.540642855,
+      293.523161478,
+      321.194037123,
+      342.318155194,
+      358.823851425,
+      371.488139927
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      148.210145041,
+      226.053751228,
+      279.208898854,
+      290.132039428,
+      272.141190733,
+      216.959333884
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272
+     ],
+     "velocities": [
+      261.793201437,
+      301.154406977,
+      338.851220131
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      204.256372525,
+      206.715326383,
+      210.65865524,
+      217.089166715,
+      227.855615689,
+      246.560602262,
+      280.040674283,
+      334.234705045,
+      388.169946744,
+      418.332605436,
+      432.74636276,
+      440.058679654
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      251.069525602,
+      298.505896451,
+      398.312720182,
+      447.767371061
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666
+     ],
+     "velocities": [
+      444.028155973
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      196.045558012,
+      193.925621076,
+      190.741515266,
+      186.028884395,
+      179.350281677,
+      170.964738124,
+      165.387844147,
+      185.290337379,
+      261.928849834,
+      344.262629736,
+      392.777402336,
+      417.898141919
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      162.724962326,
+      145.662072366,
+      186.200844625,
+      398.621635777
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666
+     ],
+     "velocities": [
+      314.013250648
+     ]
+    }
+   ],
+   "ellipticities": [
+    {
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "ellipticities": [
+      0.672142838195,
+      0.668351635912,
+      0.658655620696,
+      0.637532648471,
+      0.5976584182,
+      0.629570724444,
+      1.07708652229,
+      1.32424689377,
+      1.31222834494,
+      1.21323682105,
+      1.10689363894,
+      1.01567937417
+     ]
+    },
+    {
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "ellipticities": [
+      0.109808428073,
+      -0.772606322347,
+      -1.63293674505,
+      -2.00848704718,
+      -1.59021748347,
+      -0.950626437768
+     ]
+    }
+   ],
+   "eigenfunctions": [
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 185.532922818,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      0.669415349305,
+      -0.010438393181
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.0176403140818
+     ],
+     "vertical_stresses": [
+      0.0,
+      -10287900.2756
+     ],
+     "horizontal_stresses": [
+      0.0,
+      8474364.17241
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 274.618311002,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      0.601592513957,
+      -0.00559326375573
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.271103839158
+     ],
+     "vertical_stresses": [
+      0.0,
+      -29918896.3549
+     ],
+     "horizontal_stresses": [
+      0.0,
+      14816933.704
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 367.869196012,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      1.31725999534,
+      0.513858666781
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.954152794887
+     ],
+     "vertical_stresses": [
+      0.0,
+      -15068135.5286
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -634836.363758
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 304.145697477,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      -0.580273965691,
+      -0.0414975184285
+     ],
+     "vertical_displacements": [
+      1.0,
+      -0.393092089862
+     ],
+     "vertical_stresses": [
+      0.0,
+      83936628.3641
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -36020938.1727
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 393.516882779,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      -0.982849246864,
+      -0.294409094763
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.0152455674925
+     ],
+     "vertical_stresses": [
+      0.0,
+      -13869054.4479
+     ],
+     "horizontal_stresses": [
+      0.0,
+      23118086.0302
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 206.147546842,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -13467580.6524
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 243.324670865,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -12767610.3717
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 385.219049527,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -10790894.3991
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 285.959051969,
+     "depths": [
+      0.0,
+      4.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      40660512.1279
+     ]
+    }
+   ],
+   "sensitivity_kernels": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.839631096596,
+      0.000806342230903
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0758341490037,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.000184153033473,
+      0.000170918447465
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -1.72981262207,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.08562108683,
+      0.318505181207
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.787439414993,
+      0.0294229300308
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0703322931688,
+      0.060151085047
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -87.4384307861,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.0189554374165,
+      0.60342203776
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.226864263819,
+      0.10663259426
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0497213190378,
+      0.0436574548667
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -13.8635253906,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.73238574637,
+      -0.00335062770916
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0400784526317,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.000860189584155,
+      -0.000519573727499
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      6.1129450305,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      2.06070048988,
+      -0.135016599636
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.123728763401,
+      -0.0354606093083
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0132863555301,
+      -0.0124780359057
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -79.8901168901,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.0380807630809,
+      0.372336646266
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.618499892002,
+      0.0966852712713
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0797192775238,
+      0.0697448894013
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -26.6242660053,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.08674718546,
+      0.00205756293403
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.000439134156743,
+      0.000390670737062
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -3.23127746582,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.59649449992,
+      0.0535522460937
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0110066851545,
+      0.00960805843962
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -26.2975311279,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.17245580363,
+      0.79850124783
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0867502443839,
+      0.0756924553057
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -47.7215576172,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.928467351938,
+      -0.00340451131312
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.000814814540729,
+      -0.000702529179938
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      2.76152095472,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.800852795976,
+      -0.0668312669905
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0126391257365,
+      -0.0111175062232
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      9.61486086261,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      2.91817175417,
+      0.221505727408
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.109902464618,
+      0.0925597257347
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -104.263773294,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "three layers",
+   "thicknesses": [
+    2.5,
+    6.0,
+    1000.0
+   ],
+   "shear_velocities": [
+    180.0,
+    320.0,
+    550.0
+   ],
+   "compressional_velocities": [
+    318.6,
+    566.4,
+    973.5
+   ],
+   "densities": [
+    871.952,
+    951.248,
+    1081.52
+   ],
+   "curves": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      168.321534223,
+      172.671357221,
+      183.288880414,
+      206.819611616,
+      239.310914106,
+      270.579377241,
+      317.92465312,
+      377.683259077,
+      415.361786909,
+      438.238068647,
+      454.213105268,
+      466.075593061
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907
+     ],
+     "velocities": [
+      271.570234174,
+      281.968946332,
+      295.730390424,
+      324.424543256,
+      370.080976362,
+      422.255964155,
+      490.00224101
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      327.354181928,
+      351.233271284,
+      401.635187787,
+      479.41930644,
+      514.953669233,
+      546.219233198
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      157.426915551,
+      147.572547902,
+      132.563700714,
+      124.14253488,
+      152.60581677,
+      170.995131085,
+      172.909944337,
+      238.231046229,
+      319.227166586,
+      368.509371528,
+      400.905900295,
+      424.595011784
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907
+     ],
+     "velocities": [
+      227.536848393,
+      241.997761556,
+      230.149558908,
+      211.390080992,
+      232.465191048,
+      265.600420301,
+      278.920376085
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      259.571367412,
+      251.488018391,
+      214.892240674,
+      334.604857158,
+      402.242950281,
+      462.15429275
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      187.507020063,
+      191.729889936,
+      198.386231489,
+      208.890534467,
+      225.157471723,
+      248.780976362,
+      280.476075239,
+      323.533021039,
+      383.345337934,
+      448.403626508,
+      493.568726606,
+      518.186341352
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      284.419660444,
+      321.88517558,
+      347.046613569,
+      384.761152143,
+      462.833967084,
+      544.821576948
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272
+     ],
+     "velocities": [
+      357.157953901,
+      433.376520795,
+      538.097284955
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      173.796892708,
+      170.991598154,
+      167.402305919,
+      163.652960703,
+      162.121348488,
+      167.050688256,
+      178.155040311,
+      190.614242135,
+      216.219736337,
+      285.789064179,
+      380.020770141,
+      450.280524831
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      161.521307849,
+      235.946881861,
+      256.066130013,
+      240.398144491,
+      231.082182875,
+      432.621582373
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272
+     ],
+     "velocities": [
+      234.827106966,
+      203.431096703,
+      367.419915115
+     ]
+    }
+   ],
+   "ellipticities": [
+    {
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "ellipticities": [
+      0.664626954411,
+      0.651458703292,
+      0.628319753085,
+      0.611398100415,
+      0.700542971354,
+      0.89694034492,
+      1.11120989916,
+      1.4080511565,
+      1.58412905776,
+      1.5284752197,
+      1.38521973186,
+      1.240250855
+     ]
+    },
+    {
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907
+     ],
+     "ellipticities": [
+      -0.66471095746,
+      -0.958371207647,
+      -0.955712607471,
+      -0.950689365419,
+      -1.15930895324,
+      -1.22423387054,
+      -1.05148052872
+     ]
+    }
+   ],
+   "eigenfunctions": [
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 171.497193403,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      0.654730905542,
+      -0.0382764024825,
+      -5.03526229553e-06
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.0824440150692,
+      6.30386822022e-06
+     ],
+     "vertical_stresses": [
+      0.0,
+      -21878209.398,
+      -6894.63588559
+     ],
+     "horizontal_stresses": [
+      0.0,
+      17364387.0096,
+      6342.82718583
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 265.861207075,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      0.868699137728,
+      0.141199873801,
+      -0.0321828866522
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.730632978672,
+      0.0836830293348
+     ],
+     "vertical_stresses": [
+      0.0,
+      -27595629.8754,
+      -19354236.5171
+     ],
+     "horizontal_stresses": [
+      0.0,
+      10111279.439,
+      13813872.0919
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 413.399506635,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      1.58085077248,
+      0.941506135088,
+      0.221884406079
+     ],
+     "vertical_displacements": [
+      1.0,
+      1.04107164012,
+      0.783487047776
+     ],
+     "vertical_stresses": [
+      0.0,
+      -10081309.256,
+      -29443329.281
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -4734510.1316,
+      9272661.51183
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 279.989728803,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      -0.928181349856,
+      -0.564247962563,
+      0.0134016891319
+     ],
+     "vertical_displacements": [
+      1.0,
+      -1.07975532796,
+      -0.0231424477404
+     ],
+     "vertical_stresses": [
+      0.0,
+      34650641.4462,
+      13369170.4437
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -8391399.01044,
+      -11408071.3242
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 414.6810435,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      -1.23555083174,
+      -0.715414208742,
+      -0.0825385515407
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.360435560388,
+      -0.054430327638
+     ],
+     "vertical_stresses": [
+      0.0,
+      -15225274.0215,
+      68475.5807419
+     ],
+     "horizontal_stresses": [
+      0.0,
+      23054584.8404,
+      7143879.58877
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 190.759888715,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.125748646142,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -16196345.4186,
+      -11612.3902722
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 245.093079633,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.37236843707,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -12423575.5824,
+      -3373312.00272
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 378.78402812,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.542855099348,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -7613601.22058,
+      -9424947.35802
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 316.522474164,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -0.895344458557,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      18073027.6186,
+      12832044.5439
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 539.467115278,
+     "depths": [
+      0.0,
+      2.5,
+      8.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -1.57971368168,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      -16451952.4517,
+      51354742.6661
+     ]
+    }
+   ],
+   "sensitivity_kernels": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.905431403128,
+      0.014271736145,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.101663648578,
+      0.000176726088012,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.00228159453499,
+      0.0021308612886,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -10.5002441406,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.0402817991786,
+      0.625649452209,
+      0.0290965687145
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.461831415947,
+      0.109017905542,
+      0.000719757158448
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0763975427941,
+      0.0629787891965,
+      0.00684890391532
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -39.0581054688,
+      -8.73143513997,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.0920684338358,
+      -0.0747604370117,
+      0.48642911044
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.168819562023,
+      0.331405596545,
+      0.0709731969456
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0600102411654,
+      -0.0217558306874,
+      0.0693451521426
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -26.42578125,
+      -10.3267415365,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.639042970219,
+      -0.04629461594,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      -0.00640666232184,
+      -0.000827764629284,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.00735979240709,
+      -0.00693831647261,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      21.2611506054,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.355176627682,
+      0.368260967936,
+      -0.0718168530012
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.330968102036,
+      -0.0945899156504,
+      -0.00283917860318
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0298802934625,
+      0.0453380020573,
+      -0.0166643394625
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -36.7637060334,
+      12.4478503348,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.147963008174,
+      -0.135451831274,
+      0.263993637265
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.453391432574,
+      0.628322049317,
+      0.0103613189465
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.117646961044,
+      0.00792554661264,
+      0.089986417195
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -56.2277129445,
+      -24.2236627507,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.15067066094,
+      0.0152883529663,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.00212374837219,
+      0.00197301971167,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -8.84362792969,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.43761727552,
+      0.342560768127,
+      0.00159246271307
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.038988002211,
+      0.035211825121,
+      0.000358641927999
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -46.5504150391,
+      -0.575561523437,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.763139804278,
+      1.23597145081,
+      0.275450550426
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.120364873959,
+      0.0574543340039,
+      0.0483356766186
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -63.7822265625,
+      -22.8139241536,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.917316485628,
+      -0.0247393583484,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.0032283471126,
+      -0.00314583184798,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      5.58234602442,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.44143821314,
+      -0.178359933747,
+      -0.00648244784099
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0112634651454,
+      -0.00885021411732,
+      -0.00137601813319
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -19.9825540411,
+      1.89360191775,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.08041175114,
+      0.929317879717,
+      -0.198766750626
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0851608401223,
+      0.100342876775,
+      -0.0207759071039
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -60.1914123676,
+      -5.59893063279,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "four layers",
+   "thicknesses": [
+    1.5,
+    3.0,
+    6.0,
+    1000.0
+   ],
+   "shear_velocities": [
+    150.0,
+    240.0,
+    380.0,
+    700.0
+   ],
+   "compressional_velocities": [
+    265.5,
+    424.8,
+    672.6,
+    1239.0
+   ],
+   "densities": [
+    854.96,
+    905.936,
+    985.232,
+    1166.48
+   ],
+   "curves": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      145.875346716,
+      156.061351354,
+      173.491923864,
+      193.842723425,
+      219.210918005,
+      257.822520788,
+      317.780101354,
+      409.859263952,
+      483.76276737,
+      533.159434851,
+      565.504100378,
+      586.76844364
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033
+     ],
+     "velocities": [
+      229.689232214,
+      247.981010778,
+      276.266991003,
+      306.888023718,
+      342.937523229,
+      394.17806278,
+      476.048485144,
+      617.822777136
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      295.953068884,
+      336.71509281,
+      374.689641149,
+      458.853154333,
+      588.362126501,
+      651.645207556
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      120.684234204,
+      111.736213544,
+      115.435185971,
+      130.105030088,
+      134.874787009,
+      142.985628787,
+      152.138953004,
+      207.644256779,
+      312.30350942,
+      400.547462837,
+      470.151467196,
+      518.787751959
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033
+     ],
+     "velocities": [
+      183.818075652,
+      172.848753497,
+      186.312504497,
+      210.283500839,
+      222.276691543,
+      232.080413699,
+      234.326851182,
+      298.716654685
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      195.759761071,
+      223.847736094,
+      240.508651107,
+      194.523655644,
+      368.877184681,
+      464.942465904
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      161.149470861,
+      167.064845617,
+      175.839412268,
+      188.281581457,
+      205.112483557,
+      227.906825598,
+      260.202510412,
+      308.815486486,
+      389.888789709,
+      513.302791174,
+      609.442622717,
+      654.04528385
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      254.035011633,
+      277.120491369,
+      317.896553381,
+      382.688728674,
+      471.327339514,
+      621.395088537
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      364.44115177,
+      411.815724523,
+      488.68736759,
+      693.586659582
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      142.452483659,
+      140.309519635,
+      139.10738688,
+      140.434286915,
+      144.569384265,
+      149.945953766,
+      156.67170652,
+      164.80302641,
+      177.63495894,
+      246.985112356,
+      412.795882453,
+      546.300063351
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      191.014301105,
+      188.380794929,
+      181.506553662,
+      207.741056453,
+      226.296342757,
+      298.097204483
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      208.432480437,
+      274.497724262,
+      217.937710443,
+      470.137828505
+     ]
+    }
+   ],
+   "ellipticities": [
+    {
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "ellipticities": [
+      0.646238578493,
+      0.62697761675,
+      0.6352661986,
+      0.720546363129,
+      0.856323194472,
+      1.04344818763,
+      1.3821186247,
+      2.2305431733,
+      2.79414225631,
+      2.31955177737,
+      1.8051409094,
+      1.46434035181
+     ]
+    },
+    {
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033
+     ],
+     "ellipticities": [
+      -0.591740523283,
+      -0.727354893006,
+      -0.99922714351,
+      -1.18706472809,
+      -1.18938078979,
+      -1.09983645285,
+      -0.81776656497,
+      -0.943091825312
+     ]
+    }
+   ],
+   "eigenfunctions": [
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 153.513972814,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      0.630268704742,
+      -0.0696251743796,
+      -0.0011615665863,
+      -1.25193817269e-08
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.233065764998,
+      0.00169515387084,
+      1.47445039642e-08
+     ],
+     "vertical_stresses": [
+      0.0,
+      -31783877.1046,
+      -845396.600881,
+      -32.5829400061
+     ],
+     "horizontal_stresses": [
+      0.0,
+      23826959.0372,
+      741952.04743,
+      30.3942299835
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 251.593196447,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      1.0120742164,
+      0.304645197366,
+      -0.047935080162,
+      -0.0101508162775
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.91557369637,
+      0.362478982548,
+      0.0209518485368
+     ],
+     "vertical_stresses": [
+      0.0,
+      -20064161.6578,
+      -31852575.1055,
+      -9814853.08528
+     ],
+     "horizontal_stresses": [
+      0.0,
+      2385208.56055,
+      17789309.7823,
+      7254915.47988
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 479.609401281,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      2.8010088016,
+      2.20964944433,
+      1.09517212743,
+      0.247842215289
+     ],
+     "vertical_displacements": [
+      1.0,
+      1.10804464867,
+      1.07639182807,
+      0.741112573755
+     ],
+     "vertical_stresses": [
+      0.0,
+      -6381579.75931,
+      -23098916.9492,
+      -47196762.4106
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -9325862.07725,
+      -12939250.5697,
+      7197145.02047
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 243.507057531,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      -0.691152870979,
+      -0.643488771045,
+      0.0417838796299,
+      0.000132797345033
+     ],
+     "vertical_displacements": [
+      1.0,
+      -0.53818962393,
+      -0.122442392888,
+      -0.000183062138241
+     ],
+     "vertical_stresses": [
+      0.0,
+      -20547748.8291,
+      29179636.6155,
+      238770.082113
+     ],
+     "horizontal_stresses": [
+      0.0,
+      17561059.492,
+      -22817061.2608,
+      -211570.001782
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 385.915962561,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      -1.11975355988,
+      -0.93808066113,
+      -0.300921955224,
+      -0.0135902157851
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.60244350615,
+      0.103849141587,
+      -0.0161663278308
+     ],
+     "vertical_stresses": [
+      0.0,
+      -13060603.4871,
+      -10939332.2013,
+      2333878.93001
+     ],
+     "horizontal_stresses": [
+      0.0,
+      15038197.5418,
+      18475704.8578,
+      1921718.35455
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 165.728633459,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.232796633172,
+      0.00173389415379,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -16660684.0831,
+      -420791.978904,
+      -30.2041847335
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 224.331233557,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.594119877922,
+      0.115579662141,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -9638962.13662,
+      -7500417.44267,
+      -990903.5858
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 382.81191593,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.767669088273,
+      0.366932936373,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -4844481.91042,
+      -8658618.89806,
+      -8721363.57849
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 271.741920812,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -0.866838468967,
+      -0.271698593004,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      -16750065.465,
+      31240938.9506,
+      489718.472015
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 599.626900061,
+     "depths": [
+      0.0,
+      1.5,
+      4.5,
+      10.5
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -0.12882092231,
+      -0.704964630784,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      -17378482.9415,
+      922315.59868,
+      25672712.3063
+     ]
+    }
+   ],
+   "sensitivity_kernels": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.948883517657,
+      0.112036387126,
+      3.29268606063e-05,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.171501871314,
+      0.00273925436419,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.0127615847891,
+      0.012098750198,
+      1.26997570424e-05,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -38.3957926432,
+      -0.0125122070315,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.00652775757045,
+      0.406646728516,
+      0.305231997841,
+      0.00341404506138
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.413298504932,
+      0.309565197501,
+      0.0234394600942,
+      7.06904352045e-05
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0843406113983,
+      0.0253990886006,
+      0.0504053357047,
+      0.000997561256007
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -56.8638102214,
+      -33.7537638346,
+      -1.99569702148,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.201341708575,
+      0.197588602702,
+      -0.126702559622,
+      0.34494367327
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.132468969342,
+      0.340492262903,
+      0.38515125539,
+      0.0735786444146
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.085672382288,
+      -0.0325395610348,
+      0.0170684734662,
+      0.0766942255962
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -59.8750813802,
+      -35.0592041016,
+      -12.7124023437,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.926152391518,
+      -0.211014312758,
+      -0.00015554075797,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      -0.0456082018734,
+      -0.0087656771799,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.0220412942083,
+      -0.0208085747132,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      21.2087097843,
+      0.122078192114,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.0444699922019,
+      0.952851991444,
+      -0.138792975104,
+      -0.0123371732588
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.344054791966,
+      -0.0506651285214,
+      -0.0436174779914,
+      -0.000325505976031
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0511326318514,
+      0.0765035074626,
+      -0.021426558881,
+      -0.00362442820264
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -32.6977943882,
+      -13.5199758353,
+      5.57807593813,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.441300982619,
+      0.17845898562,
+      -0.242534739459,
+      0.0564772139896
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.31230767635,
+      0.70885715492,
+      0.534462164322,
+      -0.0138907123944
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.139915795765,
+      -0.00847241278456,
+      0.0714211763392,
+      0.0517410471813
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -105.781599906,
+      -51.1999504927,
+      -19.383420934,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.20857437459,
+      0.0628217061361,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.00589784251146,
+      0.00560741162145,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -20.3365071615,
+      -0.00417073567717,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.03440445272,
+      0.704437255859,
+      0.0464598003187,
+      5.36237444192e-05
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.0534903582615,
+      0.0428566459639,
+      0.00703566540197,
+      1.07264651176e-05
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -59.3245442708,
+      -8.51247151693,
+      -0.0375366210936,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.544176181232,
+      1.32827504476,
+      0.954286274157,
+      0.11454031808
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.139645690433,
+      -0.0195568838817,
+      0.108608322234,
+      0.028189150331
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -99.8807779948,
+      -65.1135253906,
+      -18.4263102214,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.994629275916,
+      -0.082623398806,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.00685783944013,
+      -0.00666402824002,
+      -0.0,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      5.93260181543,
+      -0.00407546702957,
+      -0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      1.22130950717,
+      0.106896239302,
+      -0.0855286049477,
+      -0.000418791259006
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.00982886996383,
+      0.0213971960154,
+      -0.0120473364839,
+      -8.05945044334e-05
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -35.6401060367,
+      8.6424235996,
+      0.186124723227,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.535642609633,
+      0.91011565097,
+      0.126791275797,
+      -0.115048534407
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0635145040906,
+      0.0501715429013,
+      0.0368724870136,
+      -0.0245723681734
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -53.4492185025,
+      -19.2955613651,
+      6.17273695906,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a drop of 15 %",
+   "thicknesses": [
+    2.0,
+    3.0,
+    1000.0
+   ],
+   "shear_velocities": [
+    260.0,
+    220.0,
+    520.0
+   ],
+   "compressional_velocities": [
+    460.2,
+    389.4,
+    920.4
+   ],
+   "densities": [
+    917.264,
+    894.608,
+    1064.528
+   ],
+   "curves": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      228.518847546,
+      226.070574841,
+      225.059985242,
+      227.886981091,
+      240.722216687,
+      285.28291615,
+      371.65590199,
+      407.373370252,
+      425.045184216,
+      437.47041615,
+      446.852435193,
+      454.020098767
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      301.814849744,
+      363.675506482,
+      389.449127087,
+      403.493011365,
+      418.389556775,
+      447.98336781
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      410.790936169,
+      463.151470837,
+      492.628094373,
+      514.021832166
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      241.166623046,
+      235.233632569,
+      223.536700737,
+      203.320265861,
+      170.342942796,
+      130.184943193,
+      216.797667986,
+      327.621923278,
+      369.548207882,
+      394.633569525,
+      413.392680914,
+      427.907120636
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      160.231102417,
+      240.165455953,
+      327.547179561,
+      352.740961556,
+      350.021721646,
+      301.291293599
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      263.293767276,
+      339.2060695,
+      403.986854611,
+      447.18541862
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      243.320788464,
+      248.949603162,
+      254.664782605,
+      261.759966931,
+      272.167834363,
+      289.025897107,
+      318.019122205,
+      367.38649281,
+      430.674151502,
+      474.812029919,
+      496.263751111,
+      506.688860974
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      289.54373158,
+      330.998504529,
+      429.682281384,
+      511.369598279
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666
+     ],
+     "velocities": [
+      499.391400037
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      220.078756016,
+      226.717251067,
+      230.096841683,
+      229.323848862,
+      224.789999987,
+      216.966089426,
+      208.262077134,
+      212.342785216,
+      269.553393758,
+      369.286757114,
+      439.530442683,
+      476.1163432
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387
+     ],
+     "velocities": [
+      206.938203458,
+      179.983865654,
+      184.523035385,
+      409.766968086
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666
+     ],
+     "velocities": [
+      269.88732081
+     ]
+    }
+   ],
+   "ellipticities": [
+    {
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "ellipticities": [
+      0.68856989677,
+      0.680250317409,
+      0.662778622754,
+      0.632623930769,
+      0.583357474757,
+      0.509378300073,
+      0.655553079428,
+      1.02830878859,
+      1.16847345228,
+      1.15479630568,
+      1.08820240735,
+      1.01404603786
+     ]
+    },
+    {
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "ellipticities": [
+      0.396375193083,
+      -0.434912450282,
+      -1.65822223467,
+      -2.36688207517,
+      -2.13903278379,
+      -1.25794720431
+     ]
+    }
+   ],
+   "eigenfunctions": [
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 226.478442273,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      0.682478863554,
+      -0.245321423394,
+      -0.0139599958622
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.802919889688,
+      0.0234589213902
+     ],
+     "vertical_stresses": [
+      0.0,
+      -23617786.9034,
+      -15399595.7145
+     ],
+     "horizontal_stresses": [
+      0.0,
+      50870932.0351,
+      12836194.4601
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 275.518969617,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      0.519336701215,
+      -0.175930737982,
+      -0.0321300871771
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.9188077066,
+      0.159405273217
+     ],
+     "vertical_stresses": [
+      0.0,
+      -22828000.4591,
+      -28345319.2472
+     ],
+     "horizontal_stresses": [
+      0.0,
+      9827531.22299,
+      16984685.3897
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 424.048480115,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      1.16529624332,
+      0.863029869319,
+      0.447763422725
+     ],
+     "vertical_displacements": [
+      1.0,
+      1.07040014602,
+      0.88936178762
+     ],
+     "vertical_stresses": [
+      0.0,
+      -7497236.28581,
+      -17942899.8109
+     ],
+     "horizontal_stresses": [
+      0.0,
+      573238.96793,
+      814260.188117
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 354.528015027,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      -0.207235998204,
+      -1.54122833089,
+      -0.0639464208916
+     ],
+     "vertical_displacements": [
+      1.0,
+      -0.386959854575,
+      -0.591745803771
+     ],
+     "vertical_stresses": [
+      0.0,
+      -113634697.591,
+      148691684.702
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -36333657.8204,
+      -64392263.1633
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 441.81439198,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      -1.37498201396,
+      -1.75911934703,
+      -0.47539519027
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.543642527679,
+      -0.303776134683
+     ],
+     "vertical_stresses": [
+      0.0,
+      -21875996.4373,
+      -7937319.7111
+     ],
+     "horizontal_stresses": [
+      0.0,
+      5172849.70335,
+      29537596.6002
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 247.885302625,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      1.14217012259,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      13882927.2487,
+      -35379514.8665
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 286.168078503,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.851204727743,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -6922524.53286,
+      -15138703.8555
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 426.641253552,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.771006635814,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -9053267.16663,
+      -12194047.5923
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 319.907043347,
+     "depths": [
+      0.0,
+      2.0,
+      5.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -0.0311471347716,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      -44461068.4488,
+      44483046.9029
+     ]
+    }
+   ],
+   "sensitivity_kernels": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.441392164964,
+      0.370104840382,
+      0.00101060133714
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0526099969697,
+      0.00149030357944,
+      1.35943144615e-05
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.0151958418,
+      0.015454801175,
+      0.000235075207627
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      8.29559326172,
+      -2.24385579427,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.159915630634,
+      1.40213442579,
+      0.12492957482
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.119738721785,
+      0.271881218238,
+      0.00675637428785
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.147252344911,
+      0.116869066623,
+      0.0280444722699
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -53.7399291992,
+      -65.4930623372,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.0738220214844,
+      -0.0773771819905,
+      0.594955444336
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0775419696939,
+      0.177766543367,
+      0.100271663475
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0267905146276,
+      -0.0294270603368,
+      0.0491307183941
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -11.4611816406,
+      -14.0303548177,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.749411790942,
+      0.0223054468511,
+      -0.00214751773795
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0346543034289,
+      -0.00132229955833,
+      -0.000290352019865
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.018972650984,
+      -0.0189139108488,
+      -0.000542036126034
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      11.952561754,
+      3.30113476919,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.246742298,
+      0.473436030604,
+      -0.16857957242
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0177352431785,
+      -0.299001720044,
+      -0.0156030849141
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0213935497776,
+      0.0136367198738,
+      -0.0352831179906
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      33.1334673794,
+      23.8864329509,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.128683689243,
+      -0.245688069316,
+      0.393038008836
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.187603488763,
+      0.492318580059,
+      0.0829128670886
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0588346864583,
+      -0.032240554908,
+      0.0806428638953
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -24.0775768087,
+      -29.3941953996,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.457609910231,
+      0.74069366318,
+      0.00589517446664
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.00668398786534,
+      -0.00826587103566,
+      0.00123414484004
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      2.13958740234,
+      -9.66776529948,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.737883347731,
+      0.734039443986,
+      0.0442017775316
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.020924974256,
+      0.011230955062,
+      0.00872129020297
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -10.7229614258,
+      -23.22265625,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.454770601713,
+      1.10195520437,
+      0.658142089844
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.0944215591916,
+      0.00377628625995,
+      0.0805367661331
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -47.7090454102,
+      -55.9629313151,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.0441096587739,
+      1.32472465586,
+      0.000675568017711
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.0122561026689,
+      -0.0128226008606,
+      0.000244554456126
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      1.4941399493,
+      -10.0760248448,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.588270830846,
+      0.238718332965,
+      -0.0479511900378
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0255111132023,
+      -0.01576489574,
+      -0.00869959614909
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      13.6607289375,
+      4.1621195412,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.95451718146,
+      1.94085407121,
+      -0.0381623552135
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.130905782351,
+      0.0709772918518,
+      0.0531958966441
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -68.6420667908,
+      -87.7343096917,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a soft layer",
+   "thicknesses": [
+    3.0,
+    4.0,
+    1000.0
+   ],
+   "shear_velocities": [
+    300.0,
+    150.0,
+    450.0
+   ],
+   "compressional_velocities": [
+    531.0,
+    265.5,
+    796.5
+   ],
+   "densities": [
+    939.92,
+    854.96,
+    1024.88
+   ],
+   "curves": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      160.720088537,
+      169.510524328,
+      188.158748205,
+      209.882838781,
+      206.881587561,
+      200.946376379,
+      197.198970373,
+      200.485255773,
+      227.63323551,
+      320.68224674,
+      365.101497228,
+      380.455195959
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595
+     ],
+     "velocities": [
+      205.997291906,
+      228.063179357,
+      230.582252844,
+      267.619453771,
+      318.872810705,
+      351.591011389,
+      376.707283361,
+      398.183418615,
+      429.649177893
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825
+     ],
+     "velocities": [
+      249.335713537,
+      263.670888098,
+      285.747151525,
+      358.024678381,
+      446.019368322
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      137.515691072,
+      128.220449451,
+      115.797345426,
+      192.747916144,
+      236.496259279,
+      228.054411378,
+      203.521503826,
+      163.886541096,
+      108.88865828,
+      150.047303375,
+      286.276636784,
+      338.358750462
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595
+     ],
+     "velocities": [
+      121.667483375,
+      198.744420693,
+      215.539688804,
+      117.481926386,
+      211.366414891,
+      257.849091128,
+      299.174539204,
+      317.390813995,
+      291.598916947
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825
+     ],
+     "velocities": [
+      211.479525715,
+      200.105717474,
+      200.072148695,
+      98.8467087637,
+      401.839885368
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      157.296016271,
+      161.683681066,
+      168.999812658,
+      181.601893957,
+      203.41448551,
+      233.658473547,
+      258.005549963,
+      275.860621984,
+      294.924800451,
+      321.674373205,
+      360.563228186,
+      401.533992346
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907
+     ],
+     "velocities": [
+      186.859718664,
+      218.476692541,
+      271.235634191,
+      302.044197424,
+      339.275337561,
+      420.038582189,
+      448.599068029
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272
+     ],
+     "velocities": [
+      277.190327795,
+      311.134114416,
+      388.28590885
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "velocities": [
+      143.573208041,
+      140.260599759,
+      135.512371612,
+      129.578234122,
+      127.303380655,
+      150.003244348,
+      192.67601115,
+      215.84285425,
+      222.046730095,
+      222.076794303,
+      234.737606224,
+      292.054279771
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733
+     ],
+     "velocities": [
+      123.905117861,
+      114.665155226,
+      156.354580611,
+      218.113676235,
+      193.656167229,
+      244.429721787
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 2,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272
+     ],
+     "velocities": [
+      139.655896236,
+      218.485300299,
+      145.788687071
+     ]
+    }
+   ],
+   "ellipticities": [
+    {
+     "mode": 0,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595,
+      0.12729613674960477,
+      0.15955947903500112,
+      0.2
+     ],
+     "ellipticities": [
+      0.692084318835,
+      0.840303300934,
+      0.787183517776,
+      0.707856091583,
+      0.664009968043,
+      0.620049076652,
+      0.566530849584,
+      0.496934957525,
+      0.394264793562,
+      0.339672732217,
+      0.552843700096,
+      0.727731185172
+     ]
+    },
+    {
+     "mode": 1,
+     "periods": [
+      0.016666666666666666,
+      0.020890851195384835,
+      0.02618565982006272,
+      0.03282244336523387,
+      0.041141326812722825,
+      0.05156864018551733,
+      0.06463876730783907,
+      0.08102153215687033,
+      0.10155652631467595
+     ],
+     "ellipticities": [
+      0.787748395593,
+      0.730948211123,
+      0.695287919276,
+      0.433599717284,
+      3.15889539511,
+      18.7835870421,
+      -4.39270602126,
+      -1.86861628777,
+      -0.932915535657
+     ]
+    }
+   ],
+   "eigenfunctions": [
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 167.296321447,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      0.81612185145,
+      7.58894134196,
+      -3.1304605067
+     ],
+     "vertical_displacements": [
+      1.0,
+      17.3470597169,
+      5.83986817604
+     ],
+     "vertical_stresses": [
+      0.0,
+      3984689405.5,
+      -3775759910.64
+     ],
+     "horizontal_stresses": [
+      0.0,
+      3158362305.39,
+      2931444520.42
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 201.70367008,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      0.626515706286,
+      -0.471674343441,
+      -0.0319570664762
+     ],
+     "vertical_displacements": [
+      1.0,
+      1.00677027761,
+      0.039269679901
+     ],
+     "vertical_stresses": [
+      0.0,
+      -989268.223793,
+      -8868555.344
+     ],
+     "horizontal_stresses": [
+      0.0,
+      11738197.0048,
+      8550073.0299
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 224.012324865,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      0.402922191234,
+      -0.311276733906,
+      -0.0266221566595
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.962487234008,
+      0.13170149963
+     ],
+     "vertical_stresses": [
+      0.0,
+      -8056767.05481,
+      -10633888.9083
+     ],
+     "horizontal_stresses": [
+      0.0,
+      2809973.46717,
+      6202797.87527
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 226.149574621,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      0.738698668281,
+      -0.594990776725,
+      0.00745700618984
+     ],
+     "vertical_displacements": [
+      1.0,
+      1.83056442456,
+      -0.32313257643
+     ],
+     "vertical_stresses": [
+      0.0,
+      123912101.516,
+      120058303.065
+     ],
+     "horizontal_stresses": [
+      0.0,
+      61860027.596,
+      -51798174.2333
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 347.567573889,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      10.366838391,
+      15.7367661629,
+      10.755614108
+     ],
+     "vertical_displacements": [
+      1.0,
+      6.0742909644,
+      16.9399794938
+     ],
+     "vertical_stresses": [
+      0.0,
+      127418311.092,
+      -633523549.53
+     ],
+     "horizontal_stresses": [
+      0.0,
+      533610927.951,
+      -238430023.891
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "mode": 1,
+     "period": 0.1,
+     "phase_velocity": 426.596199377,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      -0.975663648108,
+      -1.43531197544,
+      -0.636424520758
+     ],
+     "vertical_displacements": [
+      1.0,
+      0.745835989028,
+      -0.384356854535
+     ],
+     "vertical_stresses": [
+      0.0,
+      -10730217.101,
+      -10401887.3027
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -3773802.96957,
+      11133580.4067
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.02,
+     "phase_velocity": 160.658748205,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.0518142353474,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      5268182.2064,
+      -5320977.06073
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.05,
+     "phase_velocity": 229.557063635,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      1.15749354958,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      20424014.2823,
+      -24830049.0463
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 0,
+     "period": 0.1,
+     "phase_velocity": 293.44774967,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.960326724972,
+      0.0
+     ],
+     "horizontal_stresses": [
+      0.0,
+      -874368.304847,
+      -6708019.91492
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.02,
+     "phase_velocity": 210.421120031,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      0.296981330359,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      19417891.9134,
+      21153426.9095
+     ]
+    },
+    {
+     "wave_type": "love",
+     "mode": 1,
+     "period": 0.05,
+     "phase_velocity": 409.725777014,
+     "depths": [
+      0.0,
+      3.0,
+      7.0
+     ],
+     "horizontal_displacements": [
+      1.0,
+      -0.0511111092464,
+      -0.0
+     ],
+     "horizontal_stresses": [
+      -0.0,
+      -33029856.3496,
+      33038749.0385
+     ]
+    }
+   ],
+   "sensitivity_kernels": [
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.0135548909505,
+      1.35596817342,
+      0.00275268554687
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.000188507827213,
+      0.0195999077983,
+      3.14179712028e-05
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.00187699079858,
+      -0.00270744631419,
+      0.000573797645059
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      0.00417073567717,
+      -12.4684143066,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.249576822917,
+      0.488121493732,
+      0.0031975640191
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0491062889889,
+      0.0146515773339,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      -0.00737484327955,
+      0.00733205731573,
+      0.00064704840826
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      15.2315266927,
+      -5.17379760742,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.17475382487,
+      1.57292984334,
+      0.0907274034288
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0489177811617,
+      0.335727534034,
+      0.00523109220516
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      -0.115015606381,
+      0.100673098353,
+      0.0188010292211
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      -17.8674316406,
+      -45.2128601074,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.0280592075808,
+      0.681072927393,
+      -0.00546815022045
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      -0.000668467266669,
+      -0.0396884250322,
+      -0.000153519750047
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.00369326311655,
+      0.00504168514354,
+      -0.00122315944818
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -0.0934249745303,
+      12.5252266271,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.419020288736,
+      -0.000128879540628,
+      -0.00483012216233
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0511782275384,
+      0.0696811317111,
+      -0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0410882131036,
+      -0.0426203523775,
+      -0.000951658452147
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      21.3254288142,
+      1.98457219281,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.170628864385,
+      -0.0264199468224,
+      -0.148762081863
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.034026775892,
+      -0.516974804239,
+      -0.0144476898385
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      0.0744545888747,
+      -0.0500996742145,
+      -0.0297994940481
+     ]
+    },
+    {
+     "wave_type": "rayleigh",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      42.5772613595,
+      28.8909727242,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.00638122558594,
+      1.20014948852,
+      0.00141805013021
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      0.000838655463199,
+      -0.00122932697509,
+      0.000280794592265
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -0.0,
+      -5.8275604248,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.334659830729,
+      1.73316950805,
+      0.0388712565104
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.0256522075807,
+      -0.0366163820438,
+      0.00711753249084
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      4.2041015625,
+      -37.1675109863,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.762619018555,
+      0.819111077065,
+      0.0865010579427
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      0.00537804455765,
+      -0.021542491754,
+      0.0135513911918
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "phase",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      1.66412353516,
+      -25.1745605469,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.0110549008836,
+      0.85775202744,
+      -0.00247276997993
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "densities",
+     "kernels": [
+      -0.00143689611771,
+      0.00194387647103,
+      -0.000475751473914
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.02,
+     "parameter": "thicknesses",
+     "kernels": [
+      -0.0,
+      4.25557977986,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "shear_velocities",
+     "kernels": [
+      -0.223042810174,
+      2.42609627435,
+      0.00889529245351
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "densities",
+     "kernels": [
+      0.00267560639441,
+      -0.0059429687506,
+      0.00234282876142
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.05,
+     "parameter": "thicknesses",
+     "kernels": [
+      -4.184316789,
+      -40.6918390603,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "shear_velocities",
+     "kernels": [
+      0.613994803654,
+      0.445625121309,
+      -0.0445491583577
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "compressional_velocities",
+     "kernels": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "densities",
+     "kernels": [
+      0.048184615719,
+      -0.0474669019201,
+      -0.00455379155791
+     ]
+    },
+    {
+     "wave_type": "love",
+     "velocity_type": "group",
+     "mode": 0,
+     "period": 0.1,
+     "parameter": "thicknesses",
+     "kernels": [
+      14.7439760008,
+      -12.6001577563,
+      0.0
+     ]
+    }
+   ]
+  }
+ ]
+}

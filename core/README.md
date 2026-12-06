@@ -2,13 +2,15 @@
 
 sigpipe's compiled core, in Rust:
 
-- Rayleigh- and Love-wave dispersion curves of layered models: surf96's period equations
-  (Computer Programs in Seismology, R. B. Herrmann), their roots counted up from the bottom at
-  each period, root n being mode n, and refined by Illinois' regula falsi; the samplers' forward
-  model (`rayleigh_phase`) locates each root from those at the period before instead: the same
-  below the half-space's Vs but where a mode's branch folds back, which took a high Vp/Vs with
-  a deep Vs drop (the seismic inversion's Vp follows Vs by 1.77), and a higher mode may differ
-  at or above a slower half-space's Vs;
+- Rayleigh- and Love-wave dispersion curves of layered models, their phase and group velocities:
+  surf96's period equations (Computer Programs in Seismology, R. B. Herrmann), their roots
+  counted up from the bottom at each period, root n being mode n, and refined by Illinois'
+  regula falsi (`mode_curves`); the samplers' forward model (`located_curves`) locates each root
+  from those at the period before instead: the same below the half-space's shear velocity but
+  where a Rayleigh mode's branch folds back, which took a high Vp/Vs with a deep drop of the
+  shear velocity (the seismic inversion's Vp follows Vs by 1.77), and a higher mode may differ at
+  or above a slower half-space's shear velocity. A group velocity is surf96's, from the phase
+  velocities at two periods about its own;
 - the same curves by the thin-layer method (Kausel's matrices, every mode at once by the inertia
   of a banded symmetric matrix, `thin_layer_curves`): a check of that count, blind as any count of
   the modes below a velocity to a pair of roots where a mode's branch folds back;
@@ -16,19 +18,18 @@ sigpipe's compiled core, in Rust:
   DREAM(ZS);
 - the phase-shift transform's delay and sum.
 
+The dispersion functions take and give SI units (m, m/s and kg/m³, periods in s) and any float
+array, each kind named (`wave_type="rayleigh"` or `"love"`, `velocity_type="phase"` or
+`"group"`); they compute in CPS's km, km/s and g/cm³. `sigpipe_core.pyi` says what each takes.
 sigpipe's modules call it (`data.py`, `forward.py`, `transdimensional.py`, `dream.py`,
-`phase_shift.py`, and the petrophysical forward model). `sigpipe_core.phase_dispersion` gives
-a mode's curve: the periods where the mode exists
-and its phase velocities there, raising `sigpipe_core.DispersionError` where the fundamental
-mode is not found.
+`phase_shift.py`, and the petrophysical forward model).
 
 ## Installing
 
 Prebuilt wheels, built on Python's stable ABI: one per platform for CPython 3.10 and later, on
 Linux (x86_64, aarch64), Windows (x64) and macOS (Apple Silicon, Intel). They are published on
-sigpipe's index, which the `pyproject.toml` of sigpipe, silex and synthetics name; uv reads it
-from there
-when PAC or PACo install sigpipe from git, so no Rust toolchain is needed. Elsewhere pip and uv
+sigpipe's index, which sigpipe's `pyproject.toml` names; uv reads it from there when PAC, PACo,
+synthlines or silex install sigpipe from git, so no Rust toolchain is needed. Elsewhere pip and uv
 build the source distribution, which needs Rust (rustup.rs).
 
 ## Releasing

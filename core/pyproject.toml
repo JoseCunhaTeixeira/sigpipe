@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "sigpipe-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "sigpipe's compiled core: Rayleigh- and Love-wave dispersion curves of layered models, the seismic inversion's samplers, and the phase-shift transform"
 readme = "README.md"
 # The stable ABI (tool.maturin's abi3-py310): one wheel a platform, for CPython 3.10 on, as

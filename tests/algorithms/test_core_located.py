@@ -1,14 +1,16 @@
-"""The samplers' forward model (sigpipe-core's rayleigh_phase): each Rayleigh root located from
-the roots at the period before by the modes below a velocity, the period scanned where that count
-cannot vouch for them. Below the half-space's Vs it is the count's (mode_curves) on models drawn
-as the samplers propose them, Vp following Vs by the inversion's default ratio and by the highest
-it is checked at, and the Vs drops the inversion allows, and on the fixture's grounds where modes
-crowd; the inversion's forward model is the one these models are drawn in. Where a mode's branch
-folds back, which took a high Vp/Vs and a deep Vs drop together, it can skip the pair, mode 0 too,
-which is why the synthetic truth and the forward models keep the count."""
+"""The samplers' forward model (sigpipe-core's located_curves): each root located from the roots
+at the period before by the modes below a velocity, the period scanned where that count cannot
+vouch for them. Below the half-space's Vs it is the count's (mode_curves), Rayleigh and Love waves,
+on models drawn as the samplers propose them, Vp following Vs by the inversion's default ratio and
+by the highest it is checked at, and the Vs drops the inversion allows, and on the fixture's
+grounds where modes crowd; the inversion's forward model is the one these models are drawn in.
+Where a Rayleigh mode's branch folds back, which took a high Vp/Vs and a deep Vs drop together, it
+can skip the pair, mode 0 too, which is why the synthetic truth and the forward models keep the
+count."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -21,12 +23,13 @@ from sigpipe.algorithms.inversion.seismic.parameters import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     InversionParameters,
 )
+from sigpipe.objects.dispersion import WaveType
 
 # The inversion's Vp/Vs ratio, unless a person chooses theirs.
 COMPRESSIONAL_TO_SHEAR_RATIO = InversionParameters().compressional_to_shear_ratio
 
 TOLERANCE = sigpipe_core.TOLERANCE
-DC_KM_S = 0.005  # the samplers' step
+VELOCITY_STEP = 5.0  # m/s, the samplers' step
 # The samplers' axis: 30 frequencies log-spaced from 5 to 60 Hz, by increasing period.
 PERIODS = np.sort(1.0 / np.geomspace(5.0, 60.0, 30))
 STACKS = 1_000
@@ -40,12 +43,14 @@ type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
 
 def _following(
-    thickness_m: np.ndarray, vs_m_s: np.ndarray, ratio: float = COMPRESSIONAL_TO_SHEAR_RATIO
+    thicknesses: np.ndarray,
+    shear_velocities: np.ndarray,
+    ratio: float = COMPRESSIONAL_TO_SHEAR_RATIO,
 ) -> Model:
-    """Layers of Vs `vs_m_s`, Vp following it by `ratio` (the inversion's by default) and
-    Gardner's density, in km, km/s and g/cm³."""
-    vp, rho = vp_rho_from_vs(vs_m_s, ratio)
-    return thickness_m / 1_000, vp / 1_000, vs_m_s / 1_000, rho / 1_000
+    """Layers of `thicknesses` (m) and `shear_velocities` (m/s), Vp following them by `ratio`
+    (the inversion's by default) and Gardner's density (kg/m³)."""
+    compressional_velocities, densities = vp_rho_from_vs(shear_velocities, ratio)
+    return thicknesses, compressional_velocities, shear_velocities, densities
 
 
 def _draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -63,62 +68,66 @@ def _draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _assert_counts_below_the_half_space(
-    periods: np.ndarray, model: Model, highest: int, what: str
+    periods: np.ndarray, model: Model, highest: int, wave_type: WaveType, what: str
 ) -> None:
-    """`rayleigh_phase`'s mode 0 to `highest` are `mode_curves`' to 4 tolerances, 0 alike, wherever
-    both lie below 0.9999 of the half-space's Vs. At or above a slower half-space's Vs (a layer
-    faster than it), each search scans at its step from where it starts (the count from the
-    floor, the shortcut above the roots it located), and either can miss a pair of roots there."""
+    """`located_curves`' modes 0 to `highest` are `mode_curves`' to 4 tolerances wherever both lie
+    below 0.9999 of the half-space's Vs, a missing mode as 0 (missing alike there). At or above a
+    slower half-space's Vs (a layer faster than it), each search scans at its step from where it
+    starts (the count from the floor, the shortcut above the roots it located), and either can miss
+    a pair of roots there."""
     top = 0.9999 * model[2][-1]
-    count = sigpipe_core.mode_curves(periods, *model, highest)  # NaN where a mode is missing
-    for mode in range(highest + 1):
-        located = sigpipe_core.rayleigh_phase(periods, *model, mode, DC_KM_S)
-
-        if located is None:
-            assert not np.isfinite(count[0]).all(), what
-            continue
-        expected = np.where(np.isfinite(count[mode]), count[mode], 0.0)
-        below = (located < top) & (expected < top)
-        np.testing.assert_allclose(
-            located[below],
-            expected[below],
-            rtol=4 * TOLERANCE,
-            atol=0.0,
-            err_msg=f"{what}, M{mode}",
-        )
+    count, located = (
+        np.nan_to_num(search(periods, *model, highest, wave_type=wave_type, velocity_type="phase"))
+        for search in (sigpipe_core.mode_curves, sigpipe_core.located_curves)
+    )
+    below = (located < top) & (count < top)
+    np.testing.assert_allclose(
+        located[below], count[below], rtol=4 * TOLERANCE, atol=0.0, err_msg=what
+    )
 
 
 @pytest.mark.parametrize(
-    "ratio", [COMPRESSIONAL_TO_SHEAR_RATIO, HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO]
+    ("ratio", "wave_type"),
+    [
+        (COMPRESSIONAL_TO_SHEAR_RATIO, "rayleigh"),
+        (HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO, "rayleigh"),
+        (COMPRESSIONAL_TO_SHEAR_RATIO, "love"),  # Love waves do not see Vp
+    ],
 )
-def test_the_samplers_curves_are_the_counts_where_vp_follows_vs(ratio: float) -> None:
+def test_the_samplers_curves_are_the_counts_where_vp_follows_vs(
+    ratio: float, wave_type: WaveType
+) -> None:
     # Seed 2's stack 337 holds three roots within 0.06 m/s at its slower half-space's Vs at
     # 46.4 Hz, which the count finds and the shortcut leaves out but mode 0.
     rng = np.random.default_rng(2)
     for stack in range(STACKS):
         model = _following(*_draw(rng), ratio)
-        _assert_counts_below_the_half_space(PERIODS, model, 2, f"stack {stack}")
+        _assert_counts_below_the_half_space(PERIODS, model, 2, wave_type, f"stack {stack}")
 
 
+@pytest.mark.parametrize("wave_type", ["rayleigh", "love"])
 @pytest.mark.parametrize("ground", CROWDED, ids=lambda ground: ground["name"])
-def test_the_samplers_curves_are_the_counts_where_modes_crowd(ground: dict[str, object]) -> None:
+def test_the_samplers_curves_are_the_counts_where_modes_crowd(
+    ground: dict[str, Any], wave_type: WaveType
+) -> None:
     # The fixture's grounds, where the old search derailed and modes lie a fraction of a m/s
     # apart, by increasing period on GRID, on 0.1 Hz from 10 Hz and on the samplers' axis.
-    d, a, b, r = (
-        np.asarray(ground[key], dtype=np.float64)
-        for key in ("thickness_km", "vp_km_s", "vs_km_s", "rho_g_cm3")
+    model = (
+        np.array(ground["thicknesses"]),
+        np.array(ground["compressional_velocities"]),
+        np.array(ground["shear_velocities"]),
+        np.array(ground["densities"]),
     )
-    model = (d, a, b, r)
     fine = np.arange(100, 601) / 10.0
     for periods in (np.sort(1.0 / np.asarray(GRID)), np.sort(1.0 / fine), PERIODS):
         _assert_counts_below_the_half_space(
-            periods, model, 2, f"{ground['name']}, {periods.size} periods"
+            periods, model, 2, wave_type, f"{ground['name']}, {periods.size} periods"
         )
 
 
 def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> None:
     # data.phase_velocities, the inversion's forward model (as the samplers' data.rs), is
-    # rayleigh_phase on Vp following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and Gardner's density, the
+    # located_curves on Vp following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and Gardner's density, the
     # model the tests above check the shortcut on: a change of it (Vp/Vs free by layer, say) is to
     # be checked as they check this one.
     rng = np.random.default_rng(0)
@@ -131,13 +140,15 @@ def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> Non
             sigma=np.ones(PERIODS.size),
             order=np.arange(PERIODS.size),
         )
-        located = sigpipe_core.rayleigh_phase(PERIODS, *_following(thickness, vs), 0, DC_KM_S)
+        located = sigpipe_core.located_curves(
+            PERIODS, *_following(thickness, vs), 0, wave_type="rayleigh", velocity_type="phase"
+        )[0]
 
         predicted = data.phase_velocities([curve], thickness, vs, COMPRESSIONAL_TO_SHEAR_RATIO)
 
-        assert (predicted is None) == (located is None)
-        if predicted is not None and located is not None:
-            np.testing.assert_array_equal(predicted[0], located * 1_000)
+        assert (predicted is None) == np.isnan(located).any()
+        if predicted is not None:
+            np.testing.assert_array_equal(predicted[0], located)
 
 
 def test_the_samplers_shortcut_can_skip_a_folded_pair_where_vp_vs_is_high() -> None:
@@ -150,24 +161,31 @@ def test_the_samplers_shortcut_can_skip_a_folded_pair_where_vp_vs_is_high() -> N
     thickness = np.array([5.6, 0.9, 7.3, 1_000.0])
     vs = np.array([755.0, 394.0, 113.0, 1_058.0])
     period = np.array([1.0 / 5.4])
-    high = (thickness / 1_000, np.array([1.345, 1.253, 0.385, 2.337]), vs / 1_000, np.full(4, 1.9))
+    high = (thickness, np.array([1_345.0, 1_253.0, 385.0, 2_337.0]), vs, np.full(4, 1_900.0))
 
-    roots = sigpipe_core.mode_curves(period, *high, 3)[:, 0]
-    located = sigpipe_core.rayleigh_phase(period, *high, 0, DC_KM_S)
+    curves = sigpipe_core.mode_curves(period, *high, 3, wave_type="rayleigh", velocity_type="phase")
+    roots = curves[:, 0]
+    located = sigpipe_core.located_curves(
+        period, *high, 0, wave_type="rayleigh", velocity_type="phase"
+    )[0]
 
-    assert located is not None
     assert not np.isclose(located[0], roots[0], rtol=0.01)  # not the slowest root, 328.7 m/s
     assert np.isclose(located[0], roots[1:], rtol=4 * TOLERANCE, atol=0.0).any()
 
     following = _following(thickness, vs)
-    count = sigpipe_core.mode_curves(period, *following, 0)[0]
-    located = sigpipe_core.rayleigh_phase(period, *following, 0, DC_KM_S)
+    count = sigpipe_core.mode_curves(
+        period, *following, 0, wave_type="rayleigh", velocity_type="phase"
+    )[0]
+    located = sigpipe_core.located_curves(
+        period, *following, 0, wave_type="rayleigh", velocity_type="phase"
+    )[0]
 
-    assert located is not None
     np.testing.assert_allclose(located, count, rtol=4 * TOLERANCE, atol=0.0)
 
 
 def test_the_samplers_periods_must_increase() -> None:
     model = _following(*_draw(np.random.default_rng(0)))
     with pytest.raises(ValueError, match="sorted"):
-        sigpipe_core.rayleigh_phase(np.ascontiguousarray(PERIODS[::-1]), *model, 0, DC_KM_S)
+        sigpipe_core.located_curves(
+            PERIODS[::-1], *model, 0, wave_type="rayleigh", velocity_type="phase"
+        )

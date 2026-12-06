@@ -97,9 +97,7 @@ def phase_shift(
     xf_norm = np.ascontiguousarray(xf / (np.abs(xf) + 1e-12), dtype=np.complex64)
     grid = regular_grid(offsets)
     if grid is None:
-        energies = sigpipe_core.phase_shift_at_offsets(
-            xf_norm, fs, vs, np.ascontiguousarray(offsets, dtype=np.float64)
-        )
+        energies = sigpipe_core.phase_shift_at_offsets(xf_norm, fs, vs, offsets)
     else:
         # The same sum by Horner's rule over the grid's steps (an empty step holds no trace):
         # two exponentials a frequency and velocity, where the sum takes one a trace.

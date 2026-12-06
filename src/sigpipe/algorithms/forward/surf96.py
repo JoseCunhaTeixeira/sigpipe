@@ -20,7 +20,8 @@ from sigpipe.objects.velocity_model import VelocityModel
 # The forward methods: the root count (the default) and the thin-layer method.
 type Method = Literal["count", "thin_layers"]
 METHODS: tuple[Method, ...] = ("count", "thin_layers")
-# A model's columns as sigpipe_core takes them: thickness, Vp, Vs and density.
+# A model's columns as sigpipe_core takes them: its thicknesses (m), compressional and shear
+# velocities (m/s) and densities (kg/m³).
 type Layers = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 # The thin-layer method asked for this many modes first, twice as many until one is missing.
 _FIRST_MODES = 4
@@ -36,15 +37,17 @@ def vp_rho_from_vs(
     return Vp, rho
 
 
-def _layer_arrays(
-    velocity_model: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """The columns of a layers x (thickness, Vp, Vs, density) array, each contiguous in float64,
-    as sigpipe_core takes them."""
-    thickness, vp, vs, rho = (
-        np.ascontiguousarray(column, dtype=np.float64) for column in velocity_model.T
+def _layers(
+    thickness_per_layer: list[float], Vs_per_layer: list[float], compressional_to_shear_ratio: float
+) -> Layers:
+    """The layers of thicknesses `thickness_per_layer` (m) and shear velocities `Vs_per_layer`
+    (m/s), Vp and density following Vs (vp_rho_from_vs)."""
+    shear_velocities = np.asarray(Vs_per_layer, dtype=np.float64)
+    compressional_velocities, densities = vp_rho_from_vs(
+        shear_velocities, compressional_to_shear_ratio
     )
-    return thickness, vp, vs, rho
+    thicknesses = np.asarray(thickness_per_layer, dtype=np.float64)
+    return thicknesses, compressional_velocities, shear_velocities, densities
 
 
 def by_period(periods: np.ndarray, found: np.ndarray, velocities: np.ndarray) -> np.ndarray:
@@ -63,9 +66,11 @@ def _checked(method: str) -> None:
 
 
 def _thin_layers(periods: np.ndarray, layers: Layers, top: int) -> np.ndarray:
-    """The thin-layer method's modes 0 to `top` at `periods` (km/s, NaN where missing).
+    """The thin-layer method's modes 0 to `top` at `periods` (m/s, NaN where missing).
     DispersionError where the fundamental mode is missing at a period, as the count raises."""
-    curves = np.asarray(sigpipe_core.thin_layer_curves(periods, *layers, top))
+    curves = sigpipe_core.thin_layer_curves(
+        periods, *layers, top, wave_type="rayleigh", velocity_type="phase"
+    )
     if not np.isfinite(curves[0]).all():
         raise DispersionError("the fundamental mode was not found (the thin-layer method)")
     return curves
@@ -83,22 +88,8 @@ def fwd_seismic_phase(
     does not exist), by `method` (the module's). Raises DispersionError where the fundamental
     mode is not found, ValueError for another method."""
     _checked(method)
-    Vs_per_layer_arr = np.array(Vs_per_layer)
-    Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(
-        Vs_per_layer_arr, compressional_to_shear_ratio
-    )
-    velocity_model = (
-        np.column_stack(
-            (
-                thickness_per_layer,
-                Vp_per_layer_arr,
-                Vs_per_layer_arr,
-                rho_per_layer_arr,
-            )
-        )
-        / 1_000
-    )  # m to km and kg/m^3 to g/cm^3
-    return _phase(_layer_arrays(velocity_model), mode, fs, method)
+    layers = _layers(thickness_per_layer, Vs_per_layer, compressional_to_shear_ratio)
+    return _phase(layers, mode, fs, method)
 
 
 def fwd_model_phase(
@@ -110,30 +101,26 @@ def fwd_model_phase(
 
 
 def _own_layers(model: VelocityModel) -> Layers:
-    """`model`'s own layers as sigpipe_core takes them: km, km/s and g/cm^3, in float64."""
-    thicknesses, compressional_velocities, shear_velocities, densities = (
-        np.array(column, dtype=np.float64) / 1_000.0
-        for column in (
-            model.thicknesses,
-            model.compressional_velocities,
-            model.shear_velocities,
-            model.densities,
-        )
+    """`model`'s own layers."""
+    return (
+        model.thicknesses,
+        model.compressional_velocities,
+        model.shear_velocities,
+        model.densities,
     )
-    return thicknesses, compressional_velocities, shear_velocities, densities
 
 
 def _phase(layers: Layers, mode: int, fs: np.ndarray, method: Method) -> DispersionCurve:
     """Mode `mode`'s phase velocities of `layers` at `fs`, as fwd_seismic_phase gives them."""
-    periods = np.ascontiguousarray(1 / fs[::-1], dtype=np.float64)  # Hz to s, increasing
+    periods = 1 / fs[::-1]  # Hz to s, increasing
     if method == "thin_layers":
         vr = _thin_layers(periods, layers, mode)[mode]
     else:
-        vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
-    vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
+        found = sigpipe_core.phase_dispersion(periods, *layers, mode, wave_type="rayleigh")
+        vr = by_period(periods, *found)
     return DispersionCurve(
         frequencies=fs,
-        velocities=vr,
+        velocities=vr[::-1],
         wave_type="rayleigh",
         velocity_type="phase",
         mode=mode,
@@ -151,8 +138,13 @@ def model_modes(
     the count continues its equation past it, and no wave trapped near the surface travels
     there."""
     frequencies = np.asarray(fs, dtype=np.float64)
-    curves = 1_000.0 * sigpipe_core.mode_curves(
-        1.0 / frequencies, *_own_layers(model), modes - 1, threads=threads
+    curves = sigpipe_core.mode_curves(
+        1.0 / frequencies,
+        *_own_layers(model),
+        modes - 1,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        thread_count=threads,
     )
     curves[curves >= model.shear_velocities[-1]] = (
         np.nan
@@ -186,18 +178,8 @@ def fwd_seismic_all_modes(
     can be resolved.
     """
     _checked(method)
-    Vs_per_layer_arr = np.array(Vs_per_layer)
-    Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(
-        Vs_per_layer_arr, compressional_to_shear_ratio
-    )
-    velocity_model = (
-        np.column_stack(
-            (thickness_per_layer, Vp_per_layer_arr, Vs_per_layer_arr, rho_per_layer_arr)
-        )
-        / 1_000
-    )  # m to km and kg/m^3 to g/cm^3
-    layers = _layer_arrays(velocity_model)
-    periods = np.ascontiguousarray((1 / fs[fs > 0])[::-1], dtype=np.float64)  # s, increasing
+    layers = _layers(thickness_per_layer, Vs_per_layer, compressional_to_shear_ratio)
+    periods = (1 / fs[fs > 0])[::-1]  # s, increasing
     if method == "thin_layers":
         return _all_thin_layers(periods, layers)
 
@@ -205,7 +187,9 @@ def fwd_seismic_all_modes(
     mode = 0
     while True:
         try:
-            found, velocity = sigpipe_core.phase_dispersion(periods, *layers, mode)
+            found, velocity = sigpipe_core.phase_dispersion(
+                periods, *layers, mode, wave_type="rayleigh"
+            )
         except DispersionError:
             break
         if found.shape[0] == 0:
@@ -213,7 +197,7 @@ def fwd_seismic_all_modes(
         curves.append(
             DispersionCurve(
                 frequencies=1 / found[::-1],
-                velocities=velocity[::-1] * 1_000,
+                velocities=velocity[::-1],
                 wave_type="rayleigh",
                 velocity_type="phase",
                 mode=mode,
@@ -245,7 +229,7 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
         curves.append(
             DispersionCurve(
                 frequencies=1 / periods[found][::-1],
-                velocities=row[found][::-1] * 1_000,
+                velocities=row[found][::-1],
                 wave_type="rayleigh",
                 velocity_type="phase",
                 mode=mode,

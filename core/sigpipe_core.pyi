@@ -1,24 +1,29 @@
 """sigpipe's compiled core (Rust): Rayleigh- and Love-wave dispersion curves of layered models,
-the seismic inversion's samplers, and the phase-shift transform's sum. sigpipe's modules call it
-(data.py, forward.py, transdimensional.py, dream.py, phase_shift.py), which say what each
-computes."""
+their phase and group velocities, the seismic inversion's samplers, and the phase-shift
+transform's sum. Its dispersion takes and gives m, m/s and kg/m³, periods in s, and any float
+array. sigpipe's modules call it (data.py, forward.py, transdimensional.py, dream.py,
+phase_shift.py), which say what each computes."""
 
 from typing import Literal, TypedDict
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 type Floats = NDArray[np.float64]
+type WaveType = Literal["rayleigh", "love"]
+type VelocityType = Literal["phase", "group"]
 # A curve: its mode (0: the fundamental), its periods (s, increasing), picked velocities and
 # their uncertainties (m/s).
 type Curve = tuple[int, Floats, Floats, Floats]
 
 # A root is refined until its bracket is this share of it wide.
 TOLERANCE: float
-# The step (km/s) the count samples again by where roots may hide in its own steps.
-FINE_DC: float
-# The share of the half-space's Vs below which thin_layer_curves resolves the modes.
-THIN_LAYER_VS_FRACTION: float
+# The step (m/s) the count samples again by where roots may hide in its own steps.
+FINE_VELOCITY_STEP: float
+# A group velocity's two periods, t / (1 + GROUP_PERIOD_STEP) and t / (1 - GROUP_PERIOD_STEP).
+GROUP_PERIOD_STEP: float
+# The share of the half-space's shear velocity below which thin_layer_curves resolves the modes.
+THIN_LAYER_SHEAR_VELOCITY_FRACTION: float
 
 class DispersionError(Exception):
     """The fundamental mode of a layered model was not found over the periods asked."""
@@ -51,55 +56,64 @@ class DreamChains(TypedDict):
     best_predicted: list[Floats]
     crossover: list[float]
 
-def rayleigh_phase(
-    periods: Floats,
-    thickness: Floats,
-    vp: Floats,
-    vs: Floats,
-    rho: Floats,
-    mode: int,
-    dc: float,
-) -> Floats | None: ...
-def phase_dispersion(
-    periods: Floats,
-    thickness: Floats,
-    vp: Floats,
-    vs: Floats,
-    rho: Floats,
-    mode: int = 0,
-    wave: Literal["rayleigh", "love"] = "rayleigh",
-    dc: float = 0.005,
-) -> tuple[Floats, Floats]: ...
 def mode_curves(
-    periods: Floats,
-    thickness: Floats,
-    vp: Floats,
-    vs: Floats,
-    rho: Floats,
+    periods: ArrayLike,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
     max_mode: int,
-    wave: Literal["rayleigh", "love"] = "rayleigh",
-    dc: float = 0.005,
-    threads: int = 1,
-) -> Floats: ...  # (max_mode + 1) x periods, km/s, NaN where a mode does not exist
+    *,
+    wave_type: WaveType,
+    velocity_type: VelocityType,
+    velocity_step: float = 5.0,
+    thread_count: int = 1,
+) -> Floats: ...  # (max_mode + 1) x periods, m/s, NaN where a mode does not exist
+def located_curves(
+    periods: ArrayLike,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
+    max_mode: int,
+    *,
+    wave_type: WaveType,
+    velocity_type: VelocityType,
+    velocity_step: float = 5.0,
+) -> Floats: ...  # as mode_curves, the periods increasing
+def phase_dispersion(
+    periods: ArrayLike,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
+    mode: int,
+    *,
+    wave_type: WaveType,
+    velocity_step: float = 5.0,
+) -> tuple[Floats, Floats]: ...  # the periods where the mode exists, its phase velocities (m/s)
 def period_equation(
     period: float,
-    c: float,
-    thickness: Floats,
-    vp: Floats,
-    vs: Floats,
-    rho: Floats,
-    wave: Literal["rayleigh", "love"] = "rayleigh",
+    phase_velocity: float,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
+    *,
+    wave_type: WaveType,
 ) -> float: ...
 def thin_layer_curves(
-    periods: Floats,
-    thickness: Floats,
-    vp: Floats,
-    vs: Floats,
-    rho: Floats,
+    periods: ArrayLike,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
     max_mode: int,
-    wave: Literal["rayleigh", "love"] = "rayleigh",
+    *,
+    wave_type: WaveType,
+    velocity_type: VelocityType,
     accuracy: float = 1e-4,
-) -> Floats: ...  # (max_mode + 1) x periods, km/s, NaN where the method does not resolve a mode
+) -> Floats: ...  # (max_mode + 1) x periods, m/s, NaN where the method does not resolve a mode
 def transdimensional_chain(
     curves: list[Curve],
     vs_bounds: tuple[float, float],
@@ -137,8 +151,15 @@ def dream_chains(
     seed: int,
 ) -> DreamChains: ...
 def phase_shift_on_grid(
-    held: NDArray[np.complex128], fs: Floats, vs: Floats, x0: float, dx: float
+    spectra: NDArray[np.complex128],
+    frequencies: ArrayLike,
+    velocities: ArrayLike,
+    first_offset: float,
+    receiver_spacing: float,
 ) -> Floats: ...
 def phase_shift_at_offsets(
-    xf: NDArray[np.complex64], fs: Floats, vs: Floats, offsets: Floats
+    spectra: NDArray[np.complex64],
+    frequencies: ArrayLike,
+    velocities: ArrayLike,
+    offsets: ArrayLike,
 ) -> Floats: ...

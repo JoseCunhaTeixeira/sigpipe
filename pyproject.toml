@@ -20,7 +20,7 @@ dependencies = [
     # sigpipe's compiled core (core/): dispersion curves, the inversion's samplers, the phase
     # shift. Prebuilt wheels from its index (below), which uv reads from here when PAC, PACo or
     # synthlines install sigpipe from git.
-    "sigpipe-core==0.2.0",
+    "sigpipe-core==0.3.0",
 ]
 
 [project.optional-dependencies]

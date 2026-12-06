@@ -1,7 +1,9 @@
 //! sigpipe-core: sigpipe's compiled core. Rayleigh- and Love-wave dispersion curves of layered
-//! models, the seismic inversion's two samplers, and the phase-shift transform's sum, for
-//! sigpipe's Python modules (data.py, forward.py, transdimensional.py, dream.py, phase_shift.py).
-//! Every function releases the GIL while it computes.
+//! models, their phase and group velocities, the seismic inversion's two samplers, and the
+//! phase-shift transform's sum, for sigpipe's Python modules (data.py, forward.py,
+//! transdimensional.py, dream.py, phase_shift.py). The dispersion functions take and give SI
+//! units (m, m/s and kg/m³, periods in s), converted here to CPS's km, km/s and g/cm³, in which
+//! the computations run. Every function releases the GIL while it computes.
 
 mod data;
 mod dream;
@@ -13,8 +15,8 @@ mod transdimensional;
 
 use numpy::ndarray::Array2;
 use numpy::{
-    Complex32, Complex64, IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2,
-    PyUntypedArrayMethods,
+    AllowTypeChange, Complex32, Complex64, IntoPyArray, PyArray1, PyArray2, PyArrayLike1,
+    PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
@@ -28,28 +30,83 @@ create_exception!(
     "The fundamental mode of a layered model was not found over the periods asked."
 );
 
-fn wave_of(wave: &str) -> PyResult<surf96::Wave> {
-    match wave {
+/// A float array as the dispersion functions take it: any array numpy makes float64 values of
+/// (a list, a float32 array, a strided view).
+type Floats<'py> = PyArrayLike1<'py, f64, AllowTypeChange>;
+
+/// An SI value (m, m/s, kg/m³) per its value in CPS's units (km, km/s, g/cm³).
+const SI_PER_CPS: f64 = 1_000.0;
+
+fn wave_of(wave_type: &str) -> PyResult<surf96::Wave> {
+    match wave_type {
         "rayleigh" => Ok(surf96::Wave::Rayleigh),
         "love" => Ok(surf96::Wave::Love),
         _ => Err(PyValueError::new_err(format!(
-            "wave must be 'rayleigh' or 'love', not {wave:?}"
+            "wave_type must be 'rayleigh' or 'love', not {wave_type:?}"
         ))),
     }
 }
 
-/// `dc` (km/s), the count's step, if it is positive and finite; else a ValueError.
-fn step_of(dc: f64) -> PyResult<f64> {
-    if dc > 0.0 && dc.is_finite() {
-        Ok(dc)
+/// What a curve's velocities are.
+#[derive(Clone, Copy)]
+enum VelocityType {
+    Phase,
+    Group,
+}
+
+fn velocity_type_of(velocity_type: &str) -> PyResult<VelocityType> {
+    match velocity_type {
+        "phase" => Ok(VelocityType::Phase),
+        "group" => Ok(VelocityType::Group),
+        _ => Err(PyValueError::new_err(format!(
+            "velocity_type must be 'phase' or 'group', not {velocity_type:?}"
+        ))),
+    }
+}
+
+/// The velocities of `velocity_type` at the periods `t`: `phase`'s (km/s, a row a mode, 0 where a
+/// mode does not exist, at any periods asked), or the group velocities computed from them
+/// (`surf96::group_velocities`).
+fn velocities_of(
+    velocity_type: VelocityType,
+    t: &[f64],
+    phase: impl Fn(&[f64]) -> Vec<Vec<f64>>,
+) -> Vec<Vec<f64>> {
+    match velocity_type {
+        VelocityType::Phase => phase(t),
+        VelocityType::Group => surf96::group_velocities(t, phase),
+    }
+}
+
+/// A count's step `velocity_step` (m/s) in km/s, if it is positive and finite; else a ValueError.
+fn step_of(velocity_step: f64) -> PyResult<f64> {
+    if velocity_step > 0.0 && velocity_step.is_finite() {
+        Ok(velocity_step / SI_PER_CPS)
     } else {
         Err(PyValueError::new_err(format!(
-            "dc must be positive and finite, not {dc}"
+            "velocity_step must be positive and finite, not {velocity_step}"
         )))
     }
 }
 
-/// A dispersion curve as phase_dispersion returns it: the periods (s) and phase velocities (km/s).
+/// The periods (s), if they are positive and finite, and sorted where `increasing`; else a
+/// ValueError.
+fn periods_of(periods: &Floats, increasing: bool) -> PyResult<Vec<f64>> {
+    let t = periods.as_array().to_vec();
+    if !t.iter().all(|&p| p > 0.0 && p.is_finite()) {
+        return Err(PyValueError::new_err(
+            "the periods must be positive and finite",
+        ));
+    }
+    if increasing && t.windows(2).any(|pair| pair[1] < pair[0]) {
+        return Err(PyValueError::new_err(
+            "the periods must be sorted, increasing",
+        ));
+    }
+    Ok(t)
+}
+
+/// A dispersion curve as phase_dispersion returns it: the periods (s) and phase velocities (m/s).
 type Dispersion<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 
 /// A curve as the Python side sends it: its mode (0: the fundamental), then its periods (s,
@@ -95,18 +152,28 @@ fn matrix<'py>(
         .map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
-fn layers_of<'a>(
-    thickness: &'a PyReadonlyArray1<f64>,
-    vp: &'a PyReadonlyArray1<f64>,
-    vs: &'a PyReadonlyArray1<f64>,
-    rho: &'a PyReadonlyArray1<f64>,
-) -> PyResult<[&'a [f64]; 4]> {
+/// The layers in CPS's units, from their `thicknesses` (m; the last layer a half-space, its own
+/// ignored), `compressional_velocities` and `shear_velocities` (m/s) and `densities` (kg/m³), top
+/// down: as many of each, one at least; else a ValueError.
+fn layers_of(
+    thicknesses: &Floats,
+    compressional_velocities: &Floats,
+    shear_velocities: &Floats,
+    densities: &Floats,
+) -> PyResult<[Vec<f64>; 4]> {
     let layers = [
-        thickness.as_slice()?,
-        vp.as_slice()?,
-        vs.as_slice()?,
-        rho.as_slice()?,
-    ];
+        thicknesses,
+        compressional_velocities,
+        shear_velocities,
+        densities,
+    ]
+    .map(|column| {
+        let values = column.as_array();
+        values
+            .iter()
+            .map(|&value| value / SI_PER_CPS)
+            .collect::<Vec<f64>>()
+    });
     let count = layers[0].len();
     if count == 0 || layers.iter().any(|values| values.len() != count) {
         return Err(PyValueError::new_err(
@@ -116,166 +183,202 @@ fn layers_of<'a>(
     Ok(layers)
 }
 
-/// The phase velocities (km/s) of Rayleigh mode `mode` at `periods` (s, increasing) of the
-/// layered model (km, km/s, g/cm3, top down; the last layer a half-space), 0 where a higher
-/// mode does not exist; None where the fundamental mode is missing at a period: the samplers'
-/// forward model. Its roots are located from those at the period before (`dc` the step of the
-/// scans it falls back on, km/s, positive and finite): `mode_curves`' below the half-space's Vs
-/// but where a mode's branch folds back among them (a high Vp/Vs with a deep Vs drop), and a
-/// higher mode's possibly not at or above a slower half-space's Vs. Raises ValueError where the
-/// periods do not increase.
-#[pyfunction]
-#[allow(clippy::too_many_arguments)]
-fn rayleigh_phase<'py>(
-    py: Python<'py>,
-    periods: PyReadonlyArray1<'py, f64>,
-    thickness: PyReadonlyArray1<'py, f64>,
-    vp: PyReadonlyArray1<'py, f64>,
-    vs: PyReadonlyArray1<'py, f64>,
-    rho: PyReadonlyArray1<'py, f64>,
-    mode: usize,
-    dc: f64,
-) -> PyResult<Option<Bound<'py, PyArray1<f64>>>> {
-    let t = periods.as_slice()?;
-    if t.windows(2).any(|pair| pair[1] < pair[0]) {
-        return Err(PyValueError::new_err(
-            "the periods must be sorted, increasing",
-        ));
-    }
-    let dc = step_of(dc)?;
-    let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
-    let found = py.detach(|| surf96::rayleigh_phase(t, d, a, b, r, mode, dc));
-    Ok(found.ok().map(|c| c.into_pyarray(py)))
+/// `curves` (km/s, a row a mode, 0 where a mode does not exist) as `rows` x `columns` in m/s, NaN
+/// where a mode does not exist.
+fn curves_out(
+    py: Python<'_>,
+    curves: Vec<Vec<f64>>,
+    columns: usize,
+) -> PyResult<Bound<'_, PyArray2<f64>>> {
+    let rows = curves.len();
+    let values = curves
+        .into_iter()
+        .flatten()
+        .map(|v| if v > 0.0 { v * SI_PER_CPS } else { f64::NAN })
+        .collect();
+    matrix(py, rows, columns, values)
 }
 
-/// The dispersion curve of `wave`'s mode `mode` (0: the fundamental) over `periods` (s,
-/// increasing) of the layered model (km, km/s, g/cm3, top down; the last layer a half-space):
-/// the periods where the mode exists and its phase velocities there (km/s). The roots are
-/// `mode_curves`' (`dc` its step, km/s, positive and finite). Raises
-/// DispersionError where the fundamental mode is missing at a period.
+/// The velocities (m/s) of `wave_type`'s modes 0 to `max_mode` (0: the fundamental) of
+/// `velocity_type` at `periods` (s, positive, in any order) of the layered model (`thicknesses` in
+/// m, the last layer a half-space; `compressional_velocities` and `shear_velocities` in m/s;
+/// `densities` in kg/m³; top down): (max_mode + 1) x periods, NaN where a mode does not exist.
+/// Each period's roots are counted up from the bottom by steps of `velocity_step` (m/s, positive
+/// and finite; a step below TOLERANCE times the fastest shear velocity is taken as that), closer
+/// where modes crowd, and of FINE_VELOCITY_STEP where roots may hide, root n being mode n: a
+/// velocity is the same whichever periods are asked with it, and both roots are counted where a
+/// mode's branch folds back. A group velocity is computed from the phase velocities at two
+/// periods about its own (GROUP_PERIOD_STEP), NaN where either lacks the mode. The periods are
+/// dealt to `thread_count` threads in turn (1 or more), the same bits whatever their number: for
+/// a caller that does not already keep every core busy (the inversions' chains do).
 #[pyfunction]
-#[pyo3(signature = (periods, thickness, vp, vs, rho, mode=0, wave="rayleigh", dc=0.005))]
+#[pyo3(signature = (
+    periods, thicknesses, compressional_velocities, shear_velocities, densities, max_mode, *,
+    wave_type, velocity_type, velocity_step=5.0, thread_count=1,
+))]
+#[allow(clippy::too_many_arguments)]
+fn mode_curves<'py>(
+    py: Python<'py>,
+    periods: Floats<'py>,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
+    max_mode: usize,
+    wave_type: &str,
+    velocity_type: &str,
+    velocity_step: f64,
+    thread_count: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let t = periods_of(&periods, false)?;
+    if thread_count == 0 {
+        return Err(PyValueError::new_err("thread_count must be 1 or more"));
+    }
+    let (wave, velocity_type) = (wave_of(wave_type)?, velocity_type_of(velocity_type)?);
+    let dc = step_of(velocity_step)?;
+    let [d, a, b, r] = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
+    let curves = py.detach(|| {
+        velocities_of(velocity_type, &t, |t| {
+            surf96::mode_curves_on(thread_count, t, &d, &a, &b, &r, max_mode, wave, dc)
+        })
+    });
+    curves_out(py, curves, t.len())
+}
+
+/// `mode_curves`' velocities at `periods` (s, increasing), the samplers' forward model: each root
+/// located from those at the period before (`velocity_step` the step of the scans it falls back
+/// on, m/s): `mode_curves`' below the half-space's shear velocity but where a Rayleigh mode's
+/// branch folds back among them (a high Vp/Vs with a deep drop of the shear velocity), and a
+/// higher mode's possibly not at or above a slower half-space's. Raises ValueError where the
+/// periods do not increase.
+#[pyfunction]
+#[pyo3(signature = (
+    periods, thicknesses, compressional_velocities, shear_velocities, densities, max_mode, *,
+    wave_type, velocity_type, velocity_step=5.0,
+))]
+#[allow(clippy::too_many_arguments)]
+fn located_curves<'py>(
+    py: Python<'py>,
+    periods: Floats<'py>,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
+    max_mode: usize,
+    wave_type: &str,
+    velocity_type: &str,
+    velocity_step: f64,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let t = periods_of(&periods, true)?;
+    let (wave, velocity_type) = (wave_of(wave_type)?, velocity_type_of(velocity_type)?);
+    let dc = step_of(velocity_step)?;
+    let [d, a, b, r] = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
+    let curves = py.detach(|| {
+        velocities_of(velocity_type, &t, |t| {
+            surf96::located_curves(t, &d, &a, &b, &r, max_mode, wave, dc)
+        })
+    });
+    curves_out(py, curves, t.len())
+}
+
+/// The dispersion curve of `wave_type`'s mode `mode` (0: the fundamental) over `periods` (s,
+/// increasing) of the layered model: the periods where the mode exists and its phase velocities
+/// there (m/s), `mode_curves`' (`velocity_step` its step, m/s). Raises DispersionError where the
+/// fundamental mode is missing at a period.
+#[pyfunction]
+#[pyo3(signature = (
+    periods, thicknesses, compressional_velocities, shear_velocities, densities, mode, *,
+    wave_type, velocity_step=5.0,
+))]
 #[allow(clippy::too_many_arguments)]
 fn phase_dispersion<'py>(
     py: Python<'py>,
-    periods: PyReadonlyArray1<'py, f64>,
-    thickness: PyReadonlyArray1<'py, f64>,
-    vp: PyReadonlyArray1<'py, f64>,
-    vs: PyReadonlyArray1<'py, f64>,
-    rho: PyReadonlyArray1<'py, f64>,
+    periods: Floats<'py>,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
     mode: usize,
-    wave: &str,
-    dc: f64,
+    wave_type: &str,
+    velocity_step: f64,
 ) -> PyResult<Dispersion<'py>> {
-    let t = periods.as_slice()?;
-    if t.windows(2).any(|pair| pair[1] < pair[0]) {
-        return Err(PyValueError::new_err(
-            "the periods must be sorted, increasing",
-        ));
-    }
-    let dc = step_of(dc)?;
-    let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
-    let wave = wave_of(wave)?;
+    let t = periods_of(&periods, true)?;
+    let wave = wave_of(wave_type)?;
+    let dc = step_of(velocity_step)?;
+    let [d, a, b, r] = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
     let c = py
-        .detach(|| surf96::phase_velocities(t, d, a, b, r, mode, wave, dc))
+        .detach(|| surf96::phase_velocities(&t, &d, &a, &b, &r, mode, wave, dc))
         .map_err(|_| DispersionError::new_err("the fundamental mode was not found"))?;
     let (found, velocities): (Vec<f64>, Vec<f64>) = t
         .iter()
         .zip(&c)
         .filter(|&(_, &v)| v > 0.0)
-        .map(|(&p, &v)| (p, v))
+        .map(|(&p, &v)| (p, v * SI_PER_CPS))
         .unzip();
     Ok((found.into_pyarray(py), velocities.into_pyarray(py)))
 }
 
-/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental) at
-/// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
-/// last layer a half-space): (max_mode + 1) x periods, NaN where a mode does not exist; root n
-/// is mode n. Each period's roots are counted up from the bottom by steps of `dc` (km/s, positive
-/// and finite; a step below TOLERANCE times the fastest Vs is taken as that), closer where modes
-/// crowd, and of FINE_DC where roots may hide, so a velocity is the same whichever periods are
-/// asked with it, and both roots are counted where a mode's branch folds back. The periods are
-/// dealt to `threads` threads in turn (1 or more), the same bits whatever their number: for a
-/// caller that does not already keep every core busy (the inversions' chains do).
+/// `wave_type`'s period equation at `phase_velocity` (m/s) and `period` (s) of the layered model
+/// (in CPS's units): a check of the roots found.
 #[pyfunction]
-#[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", dc=0.005, threads=1))]
-#[allow(clippy::too_many_arguments)]
-fn mode_curves<'py>(
-    py: Python<'py>,
-    periods: PyReadonlyArray1<'py, f64>,
-    thickness: PyReadonlyArray1<'py, f64>,
-    vp: PyReadonlyArray1<'py, f64>,
-    vs: PyReadonlyArray1<'py, f64>,
-    rho: PyReadonlyArray1<'py, f64>,
-    max_mode: usize,
-    wave: &str,
-    dc: f64,
-    threads: usize,
-) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let t = periods.as_slice()?;
-    if !t.iter().all(|&p| p > 0.0 && p.is_finite()) {
-        return Err(PyValueError::new_err(
-            "the periods must be positive and finite",
-        ));
-    }
-    if threads == 0 {
-        return Err(PyValueError::new_err("threads must be 1 or more"));
-    }
-    let dc = step_of(dc)?;
-    let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
-    let wave = wave_of(wave)?;
-    let curves = py.detach(|| surf96::mode_curves_on(threads, t, d, a, b, r, max_mode, wave, dc));
-    let values = curves
-        .into_iter()
-        .flatten()
-        .map(|v| if v > 0.0 { v } else { f64::NAN })
-        .collect();
-    matrix(py, max_mode + 1, t.len(), values)
-}
-
-/// `wave`'s period equation at phase velocity `c` (km/s) and `period` (s) of the layered model:
-/// a check of the roots found.
-#[pyfunction]
-#[pyo3(signature = (period, c, thickness, vp, vs, rho, wave="rayleigh"))]
-fn period_equation(
+#[pyo3(signature = (
+    period, phase_velocity, thicknesses, compressional_velocities, shear_velocities, densities, *,
+    wave_type,
+))]
+fn period_equation<'py>(
     period: f64,
-    c: f64,
-    thickness: PyReadonlyArray1<f64>,
-    vp: PyReadonlyArray1<f64>,
-    vs: PyReadonlyArray1<f64>,
-    rho: PyReadonlyArray1<f64>,
-    wave: &str,
+    phase_velocity: f64,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
+    wave_type: &str,
 ) -> PyResult<f64> {
-    let [d, a, b, r] = layers_of(&thickness, &vp, &vs, &rho)?;
+    let [d, a, b, r] = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
+    let c = phase_velocity / SI_PER_CPS;
     Ok(surf96::period_equation(
-        wave_of(wave)?,
+        wave_of(wave_type)?,
         period,
         c,
-        d,
-        a,
-        b,
-        r,
+        &d,
+        &a,
+        &b,
+        &r,
     ))
 }
 
-/// The periods and layers `thin_layer_curves` takes, checked: periods positive and finite, the
-/// layers' thicknesses above the half-space and densities positive, Vs positive (no fluid
-/// layer), Vp above Vs for Rayleigh waves, all finite.
+/// The layers `thin_layer_curves` takes, checked: their thicknesses above the half-space and
+/// densities positive, their shear velocities positive (no fluid layer), their compressional
+/// velocities above those for Rayleigh waves, all finite; and the accuracy.
 fn check_thin_layers(
-    t: &[f64],
-    [d, a, b, rho]: [&[f64]; 4],
+    [d, a, b, rho]: &[Vec<f64>; 4],
     wave: surf96::Wave,
     accuracy: f64,
 ) -> PyResult<()> {
     let positive = |values: &[f64]| values.iter().all(|&v| v > 0.0 && v.is_finite());
-    if !positive(t) {
-        return Err(PyValueError::new_err(
-            "the periods must be positive and finite",
-        ));
-    }
     if !positive(&d[..d.len() - 1]) || !positive(rho) || !positive(b) {
         return Err(PyValueError::new_err(
-            "the layers' thicknesses, Vs and densities must be positive and finite",
+            "the layers' thicknesses, shear velocities and densities must be positive and finite",
         ));
     }
     let solid = a
@@ -284,7 +387,8 @@ fn check_thin_layers(
         .all(|(&p, &s)| p.is_finite() && (wave == surf96::Wave::Love || p > s));
     if !solid {
         return Err(PyValueError::new_err(
-            "Vp must be finite, and above Vs for Rayleigh waves",
+            "the compressional velocities must be finite, and above the shear velocities for \
+             Rayleigh waves",
         ));
     }
     if !(accuracy > 0.0 && accuracy <= 0.01) {
@@ -295,42 +399,50 @@ fn check_thin_layers(
     Ok(())
 }
 
-/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental) at
-/// `periods` (s, positive, in any order) of the layered model (km, km/s, g/cm3, top down; the
-/// last layer a half-space) by the thin-layer method, to the relative error `accuracy` (0 to
-/// 0.01): (max_mode + 1) x periods, NaN where the method does not resolve a mode: at or above
-/// THIN_LAYER_VS_FRACTION of the half-space's Vs, and from where the final cut's factorisations
-/// show the count falling as c rises (a branch running backward, its group velocity negative); a
-/// backward branch they do not show shifts the numbering above it by two, and M0's own makes M0
-/// the root above the pair, where `mode_curves` counts both. Every mode at once, with no root
-/// search: a check of `mode_curves`.
+/// The velocities (m/s) of `wave_type`'s modes 0 to `max_mode` (0: the fundamental) of
+/// `velocity_type` at `periods` (s, positive, in any order) of the layered model, as `mode_curves`
+/// takes it, by the thin-layer method, to the relative error `accuracy` (0 to 0.01): (max_mode +
+/// 1) x periods, NaN where the method does not resolve a mode: at or above
+/// THIN_LAYER_SHEAR_VELOCITY_FRACTION of the half-space's shear velocity, and from where the final
+/// cut's factorisations show the count falling as c rises (a branch running backward, its group
+/// velocity negative); a backward branch they do not show shifts the numbering above it by two,
+/// and mode 0's own makes mode 0 the root above the pair, where `mode_curves` counts both. A group
+/// velocity as `mode_curves` computes it, from the method's phase velocities. Every mode at once,
+/// with no root search: a check of `mode_curves`.
 #[pyfunction]
-#[pyo3(signature = (periods, thickness, vp, vs, rho, max_mode, wave="rayleigh", accuracy=1e-4))]
+#[pyo3(signature = (
+    periods, thicknesses, compressional_velocities, shear_velocities, densities, max_mode, *,
+    wave_type, velocity_type, accuracy=1e-4,
+))]
 #[allow(clippy::too_many_arguments)]
 fn thin_layer_curves<'py>(
     py: Python<'py>,
-    periods: PyReadonlyArray1<'py, f64>,
-    thickness: PyReadonlyArray1<'py, f64>,
-    vp: PyReadonlyArray1<'py, f64>,
-    vs: PyReadonlyArray1<'py, f64>,
-    rho: PyReadonlyArray1<'py, f64>,
+    periods: Floats<'py>,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
     max_mode: usize,
-    wave: &str,
+    wave_type: &str,
+    velocity_type: &str,
     accuracy: f64,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let t = periods.as_slice()?;
-    let layers = layers_of(&thickness, &vp, &vs, &rho)?;
-    let wave = wave_of(wave)?;
-    check_thin_layers(t, layers, wave, accuracy)?;
+    let t = periods_of(&periods, false)?;
+    let (wave, velocity_type) = (wave_of(wave_type)?, velocity_type_of(velocity_type)?);
+    let layers = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
+    check_thin_layers(&layers, wave, accuracy)?;
     let [d, a, b, r] = layers;
-    let curves =
-        py.detach(|| thin_layers::thin_layer_curves(t, d, a, b, r, max_mode, wave, accuracy));
-    let values = curves
-        .into_iter()
-        .flatten()
-        .map(|v| if v > 0.0 { v } else { f64::NAN })
-        .collect();
-    matrix(py, max_mode + 1, t.len(), values)
+    let curves = py.detach(|| {
+        velocities_of(velocity_type, &t, |t| {
+            thin_layers::thin_layer_curves(t, &d, &a, &b, &r, max_mode, wave, accuracy)
+        })
+    });
+    curves_out(py, curves, t.len())
 }
 
 /// One reversible-jump chain and its hotter copies (transdimensional.py's run_chain), from the
@@ -520,65 +632,74 @@ fn dream_chains<'py>(
     Ok(out)
 }
 
-/// The phase-shift sum on a regular grid of offsets (x0 + s dx), by Horner's rule: `held` is
-/// steps x frequencies, each step's normalized spectra summed; the image's magnitudes,
-/// frequencies x velocities.
+/// The phase-shift sum on a regular grid of offsets (`first_offset` + s `receiver_spacing`, m),
+/// by Horner's rule: `spectra` is steps x frequencies, each step's normalized spectra summed; the
+/// image's magnitudes at `frequencies` (Hz) and `velocities` (m/s), frequencies x velocities.
 #[pyfunction]
 fn phase_shift_on_grid<'py>(
     py: Python<'py>,
-    held: PyReadonlyArray2<'py, Complex64>,
-    fs: PyReadonlyArray1<'py, f64>,
-    vs: PyReadonlyArray1<'py, f64>,
-    x0: f64,
-    dx: f64,
+    spectra: PyReadonlyArray2<'py, Complex64>,
+    frequencies: Floats<'py>,
+    velocities: Floats<'py>,
+    first_offset: f64,
+    receiver_spacing: f64,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let (steps, columns) = (held.shape()[0], held.shape()[1]);
-    let (h, f, v) = (held.as_slice()?, fs.as_slice()?, vs.as_slice()?);
+    let (steps, columns) = (spectra.shape()[0], spectra.shape()[1]);
+    let (s, f, v) = (
+        spectra.as_slice()?,
+        frequencies.as_array().to_vec(),
+        velocities.as_array().to_vec(),
+    );
     if steps == 0 || columns != f.len() {
         return Err(PyValueError::new_err(
-            "held must be steps x frequencies, a step at least",
+            "spectra must be steps x frequencies, a step at least",
         ));
     }
-    let out = py.detach(|| phase_shift::on_grid(h, steps, f, v, x0, dx));
+    let out = py.detach(|| phase_shift::on_grid(s, steps, &f, &v, first_offset, receiver_spacing));
     matrix(py, f.len(), v.len(), out)
 }
 
-/// The phase-shift sum at any offsets, directly: `xf` is traces x frequencies, each trace's
-/// normalized spectrum; the image's magnitudes, frequencies x velocities.
+/// The phase-shift sum at any `offsets` (m), directly: `spectra` is traces x frequencies, each
+/// trace's normalized spectrum; the image's magnitudes at `frequencies` (Hz) and `velocities`
+/// (m/s), frequencies x velocities.
 #[pyfunction]
 fn phase_shift_at_offsets<'py>(
     py: Python<'py>,
-    xf: PyReadonlyArray2<'py, Complex32>,
-    fs: PyReadonlyArray1<'py, f64>,
-    vs: PyReadonlyArray1<'py, f64>,
-    offsets: PyReadonlyArray1<'py, f64>,
+    spectra: PyReadonlyArray2<'py, Complex32>,
+    frequencies: Floats<'py>,
+    velocities: Floats<'py>,
+    offsets: Floats<'py>,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let (traces, columns) = (xf.shape()[0], xf.shape()[1]);
-    let (x, f, v, o) = (
-        xf.as_slice()?,
-        fs.as_slice()?,
-        vs.as_slice()?,
-        offsets.as_slice()?,
+    let (traces, columns) = (spectra.shape()[0], spectra.shape()[1]);
+    let (s, f, v, o) = (
+        spectra.as_slice()?,
+        frequencies.as_array().to_vec(),
+        velocities.as_array().to_vec(),
+        offsets.as_array().to_vec(),
     );
     if traces != o.len() || columns != f.len() {
         return Err(PyValueError::new_err(
-            "xf must be traces x frequencies, an offset a trace",
+            "spectra must be traces x frequencies, an offset a trace",
         ));
     }
-    let out = py.detach(|| phase_shift::at_offsets(x, f, v, o));
+    let out = py.detach(|| phase_shift::at_offsets(s, &f, &v, &o));
     matrix(py, f.len(), v.len(), out)
 }
 
 #[pymodule]
 fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TOLERANCE", surf96::TOLERANCE)?;
-    m.add("FINE_DC", surf96::FINE_DC_KM_S)?;
+    m.add("FINE_VELOCITY_STEP", surf96::FINE_DC_KM_S * SI_PER_CPS)?;
+    m.add("GROUP_PERIOD_STEP", surf96::GROUP_PERIOD_STEP)?;
+    m.add(
+        "THIN_LAYER_SHEAR_VELOCITY_FRACTION",
+        thin_layers::SHEAR_VELOCITY_FRACTION,
+    )?;
     m.add("DispersionError", m.py().get_type::<DispersionError>())?;
-    m.add_function(wrap_pyfunction!(rayleigh_phase, m)?)?;
-    m.add_function(wrap_pyfunction!(phase_dispersion, m)?)?;
     m.add_function(wrap_pyfunction!(mode_curves, m)?)?;
+    m.add_function(wrap_pyfunction!(located_curves, m)?)?;
+    m.add_function(wrap_pyfunction!(phase_dispersion, m)?)?;
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
-    m.add("THIN_LAYER_VS_FRACTION", thin_layers::VS_FRACTION)?;
     m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;
     m.add_function(wrap_pyfunction!(transdimensional_chain, m)?)?;
     m.add_function(wrap_pyfunction!(dream_chains, m)?)?;

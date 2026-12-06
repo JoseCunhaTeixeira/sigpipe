@@ -28,7 +28,12 @@ _DRAWN: dict[tuple[str, int], dict[str, Any]] = {
 
 
 def drawn(family: str, seed: int) -> tuple[list[float], list[float], list[float], list[float]]:
-    """The family's draw `seed`: thickness (m, the half-space's last), Vp, Vs (m/s), density
-    (kg/m³)."""
+    """The family's draw `seed`: thicknesses (m, the half-space's last), compressional and shear
+    velocities (m/s), densities (kg/m³)."""
     ground = _DRAWN[(family, seed)]
-    return ground["thickness_m"], ground["vp_m_s"], ground["vs_m_s"], ground["rho_kg_m3"]
+    return (
+        ground["thicknesses"],
+        ground["compressional_velocities"],
+        ground["shear_velocities"],
+        ground["densities"],
+    )

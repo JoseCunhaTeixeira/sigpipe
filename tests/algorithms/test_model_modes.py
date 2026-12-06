@@ -31,17 +31,15 @@ MODEL = _model((200.0, 350.0, 600.0), (520.0, 900.0, 1_400.0), (1_700.0, 1_900.0
 
 
 def _core(model: VelocityModel, modes: int) -> np.ndarray:
-    thicknesses, compressional_velocities, shear_velocities, densities = (
-        np.array(column, dtype=np.float64) / 1_000.0
-        for column in (
-            model.thicknesses,
-            model.compressional_velocities,
-            model.shear_velocities,
-            model.densities,
-        )
-    )
-    return 1_000.0 * sigpipe_core.mode_curves(
-        1.0 / FS, thicknesses, compressional_velocities, shear_velocities, densities, modes - 1
+    return sigpipe_core.mode_curves(
+        1.0 / FS,
+        model.thicknesses,
+        model.compressional_velocities,
+        model.shear_velocities,
+        model.densities,
+        modes - 1,
+        wave_type="rayleigh",
+        velocity_type="phase",
     )
 
 
