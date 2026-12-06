@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics, soil_rock_physics
+from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
 from sigpipe.objects.petro_model import SOILS, PetroModel, SoilProperties, SoilType
 from sigpipe.objects.rock_physics import RockPhysics, RockPhysicsProfile
 
@@ -50,14 +50,15 @@ LOAM = SOILS[SoilType.LOAM]
 @pytest.mark.parametrize("name", CASES)
 def test_the_rock_physics_is_santiludos_on_its_ten_soil_types(name: str) -> None:
     case = CASES[name]
-    found = soil_rock_physics(
-        [SOILS[SoilType(soil)] for soil in case["soils"]],
-        [REFERENCE["thickness_m"]] * len(case["soils"]),
-        case["N"],
-        case["frac"],
-        REFERENCE["water_table_m"],
-        dz=REFERENCE["dz"],
-        constants=RockPhysics(effective_pressure=PRESSURES[case["kk"]]),
+    column = PetroModel(
+        thickness=[REFERENCE["thickness_m"]] * len(case["soils"]),
+        soil=tuple(SoilType(soil) for soil in case["soils"]),
+        n=case["N"],
+        frac=case["frac"],
+        water_table=REFERENCE["water_table_m"],
+    )
+    found = rock_physics(
+        column, dz=REFERENCE["dz"], constants=RockPhysics(effective_pressure=PRESSURES[case["kk"]])
     )
     np.testing.assert_allclose(found.depth, -np.asarray(case["zs"]), rtol=1e-9, atol=1e-9)
     for field, name in (SAMPLED | LAYERED).items():
@@ -68,7 +69,9 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
     # 1.234 m of sand over 2 m of clay, sampled every 0.01 m: santiludo left the last sample
     # empty (Vs 0); here the sand holds the samples down to 1.23 m, the clay the rest.
     sand, clay = SOILS[SoilType.SAND], SOILS[SoilType.CLAY]
-    found = soil_rock_physics([sand, clay], [1.234, 2.0], [9.0, 9.0], [0.3, 0.3], 1.0, dz=0.01)
+    column = PetroModel(thickness=[1.234, 2.0], soil=(SoilType.SAND, SoilType.CLAY),
+                        n=[9.0, 9.0], frac=[0.3, 0.3], water_table=1.0)  # fmt: skip
+    found = rock_physics(column, dz=0.01)
     depths = found.depth
     assert (found.vs > 0).all() and depths[-1] >= 3.234 - 1e-9
     wet = 1_000.0  # the water's density, every sample under the table saturated
@@ -86,7 +89,9 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
 
 
 def _column(soil: SoilProperties) -> RockPhysicsProfile:
-    return soil_rock_physics([soil], [4.0], [9.0], [0.3], 2.0, dz=0.05)
+    # A column of one soil of its own properties.
+    column = PetroModel(thickness=[4.0], soil=(soil,), n=[9.0], frac=[0.3], water_table=2.0)
+    return rock_physics(column, dz=0.05)
 
 
 def test_a_soils_own_properties_move_its_profile() -> None:
@@ -140,7 +145,7 @@ def test_each_soil_type_is_carsel_and_parrishs() -> None:
     assert SOILS[SoilType.SANDY_CLAY].silt == pytest.approx(0.05)
 
 
-def test_a_petro_models_rock_physics_is_its_soil_types() -> None:
+def test_a_soil_columns_rock_physics_is_its_soils_properties() -> None:
     model = PetroModel(
         thickness=[2.0, 3.0],
         soil=(SoilType.SAND, SoilType.CLAY),
@@ -149,9 +154,8 @@ def test_a_petro_models_rock_physics_is_its_soil_types() -> None:
         water_table=1.5,
     )
     found = rock_physics(model)
-    expected = soil_rock_physics(
-        [SOILS[SoilType.SAND], SOILS[SoilType.CLAY]], [2.0, 3.0], [8.0, 10.0], [0.25, 0.35], 1.5
-    )
+    # The same column, each soil of its own properties: its type's.
+    expected = rock_physics(model.replace(soil=model.properties))
     for field in RockPhysicsProfile.model_fields:
         np.testing.assert_array_equal(getattr(found, field), getattr(expected, field))
 

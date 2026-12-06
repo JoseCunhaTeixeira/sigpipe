@@ -46,11 +46,20 @@ SOIL_TYPE_COLORS: dict[SoilType, str] = {
 }
 
 
-def soil_types_in(soils: Iterable[object]) -> list[SoilType]:
-    """The soil types among `soils` (a column's, a grid's cells: types or their names), in
-    SOIL_TYPE_COLORS' order, NONE left out: those a figure's legend lists."""
-    found = {str(soil) for soil in soils}
-    return [soil for soil in SOIL_TYPE_COLORS if soil in found]
+# The soils of their own properties', in turn: cool hues, apart from the types' earthy ones.
+OWN_SOIL_COLORS = ("#4C78A8", "#72B7B2", "#B279A2", "#54A24B", "#E45756", "#79706E")
+
+
+def soil_colors(names: Iterable[str]) -> dict[str, str]:
+    """Each soil among `names` (soils' names, soil_name: a column's, a grid's cells) with its
+    colour, "" left out: the types' first, in SOIL_TYPE_COLORS' order, then those of their own
+    properties by name, each one of OWN_SOIL_COLORS in turn; those a figure's legend lists."""
+    found = set(names) - {""}
+    types = [soil.value for soil in SOIL_TYPE_COLORS if soil in found]
+    own = sorted(found - set(types))
+    return {soil: SOIL_TYPE_COLORS[SoilType(soil)] for soil in types} | {
+        soil: OWN_SOIL_COLORS[i % len(OWN_SOIL_COLORS)] for i, soil in enumerate(own)
+    }
 
 
 # Shared "no data" color for section plots (soil and N alike): cells above a

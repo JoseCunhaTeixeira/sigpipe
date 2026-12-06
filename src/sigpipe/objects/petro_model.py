@@ -1,6 +1,8 @@
 """The petrophysical ground: a soil's type and properties (SoilType, SoilProperties, SOILS), a soil
-(Soil), a column of soil layers under a position over the elastic column under it (PetroModel),
-columns along a line (PetroSection) and a section on a grid (PetroGrid); in m. The rock physics
+of a type or of its own properties (AnySoil; its properties and its name, soil_properties and
+soil_name) and with its grains' contacts (Soil), a column of soil layers under a position over
+the elastic column under it (PetroModel), columns along a line (PetroSection) and a section on a
+grid (PetroGrid); in m. The rock physics
 by which a soil column gives its velocities and density (Solazzi et al., 2021):
 sigpipe.algorithms.inversion.rayleigh.petro.rock_physics, its constants in
 sigpipe.objects.rock_physics."""
@@ -96,16 +98,37 @@ def _soil_kind(soil: object) -> str:
     return "type" if isinstance(soil, str) else "properties"
 
 
+# A soil: one of the types (its name in a file), or its own properties.
+AnySoil = Annotated[
+    Annotated[SoilType, Tag("type")] | Annotated[SoilProperties, Tag("properties")],
+    Discriminator(_soil_kind),
+]
+
+
+def soil_properties(soil: AnySoil) -> SoilProperties:
+    """`soil`'s grains' and pores' properties: its type's (SOILS), or its own."""
+    return soil if isinstance(soil, SoilProperties) else SOILS[soil]
+
+
+def soil_name(soil: AnySoil) -> str:
+    """`soil`'s name, in a grid's cells and a figure's legend: its type's, or its own properties'
+    ("own soil (sand 0.6, clay 0.1, porosity 0.4, alpha 2, n 1.5, residual 0.05)", each soil of
+    its own properties its own name)."""
+    if isinstance(soil, SoilType):
+        return soil.value
+    return (
+        f"own soil (sand {soil.sand:g}, clay {soil.clay:g}, porosity {soil.porosity:g}, "
+        f"alpha {soil.vg_alpha:g}, n {soil.vg_n:g}, residual {soil.residual_water:g})"
+    )
+
+
 class Soil(Model):
     """A soil of one of the types (its properties SOILS') or of its own properties, its grains'
     coordination number `n` (their contacts a grain) and the share `frac` of those contacts that
     do not slip."""
 
     kind: Literal["soil"] = "soil"
-    soil: Annotated[
-        Annotated[SoilType, Tag("type")] | Annotated[SoilProperties, Tag("properties")],
-        Discriminator(_soil_kind),
-    ]
+    soil: AnySoil
     n: float = Field(default=9.0, ge=1, allow_inf_nan=False)
     frac: float = Field(default=0.3, ge=0.0, le=1.0)
 
@@ -113,24 +136,27 @@ class Soil(Model):
     def _a_type(self) -> Self:
         if self.soil is SoilType.NONE:
             kinds = [kind.value for kind in SoilType if kind is not SoilType.NONE]
-            raise ValueError(f"A soil needs a soil's type, one of {', '.join(kinds)}")
+            raise ValueError(
+                f"A soil is of a type, one of {', '.join(kinds)}, or of its own properties, "
+                "got none"
+            )
         return self
 
     @property
     def properties(self) -> SoilProperties:
         """Its grains' and pores' properties: its type's, or its own."""
-        return self.soil if isinstance(self.soil, SoilProperties) else SOILS[self.soil]
+        return soil_properties(self.soil)
 
 
 class PetroModel(Model):
     """A column of soil layers under `position` (its ground; z its elevation), the top layer
-    first: each one's thickness (m, above 0), soil type, its grains' coordination number `n` (1
-    or more) and the share `frac` of their contacts that do not slip; the water table's depth
-    under its ground (m); and the elastic column under its last soil (`under`, its last layer
-    the half-space), None when that soil reaches down for ever."""
+    first: each one's thickness (m, above 0), soil (a type, or its own properties), its grains'
+    coordination number `n` (1 or more) and the share `frac` of their contacts that do not slip;
+    the water table's depth under its ground (m); and the elastic column under its last soil
+    (`under`, its last layer the half-space), None when that soil reaches down for ever."""
 
     thickness: Float64Array
-    soil: tuple[SoilType, ...]
+    soil: tuple[AnySoil, ...]
     n: Float64Array
     frac: Float64Array
     water_table: NonNegativeFloat
@@ -151,7 +177,8 @@ class PetroModel(Model):
             raise ValueError("a column holds one layer at least")
         if SoilType.NONE in self.soil:
             raise ValueError(
-                f"every layer holds a soil type, got soil {[str(soil) for soil in self.soil]}"
+                "every layer holds a soil, a type or its own properties, got soil "
+                f"{[soil_name(soil) for soil in self.soil]}"
             )
         if not np.all(self.thickness > 0):
             raise ValueError(f"thickness must be above 0, got {self.thickness.tolist()}")
@@ -172,8 +199,8 @@ class PetroModel(Model):
 
     @property
     def properties(self) -> tuple[SoilProperties, ...]:
-        """Each layer's grains' and pores' properties, its type's."""
-        return tuple(SOILS[soil] for soil in self.soil)
+        """Each layer's grains' and pores' properties: its type's, or its own."""
+        return tuple(soil_properties(soil) for soil in self.soil)
 
     def _sample(self, elevations: np.ndarray, values: np.ndarray, outside: object) -> np.ndarray:
         """`values`, one a layer, at `elevations` (float32): `outside` above its ground and below
@@ -188,8 +215,8 @@ class PetroModel(Model):
         return sampled
 
     def sample_soil(self, elevations: np.ndarray) -> np.ndarray:
-        """Its soils' types at `elevations`, as text: "" outside the column."""
-        return self._sample(elevations, np.array([soil.value for soil in self.soil]), "")
+        """Its soils' names at `elevations` (soil_name): "" outside the column."""
+        return self._sample(elevations, np.array([soil_name(soil) for soil in self.soil]), "")
 
     def sample_n(self, elevations: np.ndarray) -> np.ndarray:
         """Its coordination numbers at `elevations` (float32): NaN outside the column."""
@@ -197,9 +224,9 @@ class PetroModel(Model):
 
 
 class PetroGrid(Model):
-    """A petrophysical section on a grid: the soils (their types' text, "" outside a column's
-    model) and coordination numbers (NaN outside) by position and elevation, and each column's
-    water table's elevation."""
+    """A petrophysical section on a grid: the soils (their names, soil_name; "" outside a
+    column's model) and coordination numbers (NaN outside) by position and elevation, and each
+    column's water table's elevation."""
 
     HDF5: ClassVar[bool] = True
 
@@ -211,9 +238,9 @@ class PetroGrid(Model):
 
     @field_validator("soil", mode="after")
     @classmethod
-    def _types(cls, soil: np.ndarray) -> np.ndarray:
-        if unknown := set(soil.ravel().tolist()) - set(SoilType):
-            raise ValueError(f"soil holds types' names or '', got {sorted(unknown)}")
+    def _names(cls, soil: np.ndarray) -> np.ndarray:
+        if soil.dtype.kind != "U":
+            raise ValueError(f"soil holds the soils' names as text, got {soil.dtype}")
         return soil
 
 

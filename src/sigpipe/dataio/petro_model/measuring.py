@@ -18,6 +18,7 @@ from sigpipe.dataio.petro_model.files import (
     load_rock_physics,
 )
 from sigpipe.dataio.run.reports import report_path, save_report
+from sigpipe.objects.petro_model import soil_name
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ def measure_petro(
     return PetroMeasures(
         silex_model=silex_model,
         fit=fit,
-        soils=tuple(str(soil) for soil in model.soil),
+        soils=tuple(soil_name(soil) for soil in model.soil),
         thicknesses_m=tuple(model.thickness.tolist()),
         ns=tuple(model.n.tolist()),
         water_table_m=model.water_table,

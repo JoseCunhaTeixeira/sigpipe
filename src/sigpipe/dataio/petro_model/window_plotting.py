@@ -7,8 +7,8 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
 from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, SOIL_TYPE_COLORS
-from sigpipe.objects.petro_model import PetroModel
+from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, soil_colors
+from sigpipe.objects.petro_model import PetroModel, SoilType, soil_name
 
 # The colours: the picks, the curve a model gives back, the water table.
 _PICKED = "#2a78d6"
@@ -60,16 +60,22 @@ def plot_petro_window(
     thicknesses = model.thickness
     tops = np.concatenate(([0.0], np.cumsum(thicknesses)[:-1]))
     total = float(thicknesses.sum())
-    for top, thickness, soil, n in zip(tops, thicknesses, model.soil, model.n, strict=True):
-        colour = SOIL_TYPE_COLORS.get(soil, "#cfd4da")
+    names = [soil_name(soil) for soil in model.soil]
+    colours = soil_colors(names)
+    for top, thickness, soil, name, n in zip(
+        tops, thicknesses, model.soil, names, model.n, strict=True
+    ):
         ax_column.add_patch(
-            Rectangle((0.0, top), 1.0, thickness, facecolor=colour, edgecolor="white", linewidth=1)
+            Rectangle(
+                (0.0, top), 1.0, thickness, facecolor=colours[name], edgecolor="white", linewidth=1
+            )
         )
         if thickness >= 0.035 * total:
             ax_column.text(
                 0.5,
                 top + thickness / 2,
-                f"{soil} · N {n:g}",
+                # A soil of its own properties named briefly: its name does not fit.
+                f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · N {n:g}",
                 ha="center",
                 va="center",
                 fontsize=_SMALL - 1,

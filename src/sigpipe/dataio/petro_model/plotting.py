@@ -10,11 +10,10 @@ from sigpipe.dataio.plot_config import (
     DISP_DPI,
     HEIGHT_CM,
     SINGLE_COLUMN_CM,
-    SOIL_TYPE_COLORS,
     n_value_colors,
-    soil_types_in,
+    soil_colors,
 )
-from sigpipe.objects.petro_model import PetroModel
+from sigpipe.objects.petro_model import PetroModel, soil_name
 
 
 def _bar_column(ax: Axes, petro_model: PetroModel, colors: list[str]) -> None:
@@ -57,6 +56,10 @@ def plot_petro_models(
     # column of this figure.
     all_ns = [int(n) for petro_model in petro_models.values() for n in petro_model.n]
     n_colors = n_value_colors(all_ns)
+    # Each soil the same colour in every column, those of their own properties too.
+    colours = soil_colors(
+        soil_name(soil) for petro_model in petro_models.values() for soil in petro_model.soil
+    )
 
     fig, axes = plt.subplots(
         2,
@@ -73,7 +76,7 @@ def plot_petro_models(
     for ax_soil, ax_n, (label, petro_model) in zip(
         soil_axes, n_axes, petro_models.items(), strict=True
     ):
-        _bar_column(ax_soil, petro_model, [SOIL_TYPE_COLORS[soil] for soil in petro_model.soil])
+        _bar_column(ax_soil, petro_model, [colours[soil_name(soil)] for soil in petro_model.soil])
         ax_soil.set_title(label)
 
         _bar_column(ax_n, petro_model, [n_colors[int(n)] for n in petro_model.n])
@@ -90,10 +93,8 @@ def plot_petro_models(
     # Legends attached to each row's own rightmost axes (rather than floating
     # fig-level legends) so tight_layout accounts for them and they can't
     # overlap the plot or each other.
-    shown = soil_types_in(soil for model in petro_models.values() for soil in model.soil)
     soil_handles: list[Patch | Line2D] = [
-        Patch(facecolor=SOIL_TYPE_COLORS[soil], edgecolor="black", label=soil.value)
-        for soil in shown
+        Patch(facecolor=colour, edgecolor="black", label=soil) for soil, colour in colours.items()
     ]
     soil_handles.append(Line2D([0], [0], color="royalblue", linestyle="--", label="Water table"))
     soil_axes[-1].legend(

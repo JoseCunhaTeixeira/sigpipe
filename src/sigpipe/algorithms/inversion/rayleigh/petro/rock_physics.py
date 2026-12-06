@@ -118,30 +118,17 @@ def biot_gassmann(
     return np.sqrt((bulk + 4 / 3 * frame_shear) / bulk_density), np.sqrt(frame_shear / bulk_density)
 
 
-def soil_rock_physics(
-    soils: Sequence[SoilProperties],
-    thickness: Sequence[float] | np.ndarray,
-    n: Sequence[float] | np.ndarray,
-    frac: Sequence[float] | np.ndarray,
-    water_table: float,
-    *,
-    dz: float = 0.01,
-    constants: RockPhysics = RockPhysics(),
+def rock_physics(
+    model: PetroModel, *, dz: float = 0.01, constants: RockPhysics = RockPhysics()
 ) -> RockPhysicsProfile:
-    """The rock physics of a column of `soils`, each layer `thickness` (m) thick from its surface
-    down, its grains' contacts `n` and the share `frac` of them not slipping, its water table
-    `water_table` (m) down: sampled every `dz` from `dz` to its bottom, a layer holding a sample
-    for each `dz` of its thickness (rounded), the deepest any left; under `constants`."""
-    if not soils:
-        raise ValueError("A soil column needs a layer at least")
-    if not len(soils) == len(thickness) == len(n) == len(frac):
-        raise ValueError(
-            "soils, thickness, n and frac must have one value a layer, got "
-            f"{len(soils)}, {len(thickness)}, {len(n)} and {len(frac)}"
-        )
-    zs = -np.arange(dz, float(np.sum(thickness)) + dz, dz)
+    """The rock physics of soil column `model`, each layer its soil's properties (its type's or
+    its own), its n and its frac, under its water table's head: sampled every `dz` from `dz` to
+    its bottom, a layer holding a sample for each `dz` of its thickness (rounded), the deepest
+    any left; under `constants`."""
+    soils = model.properties
+    zs = -np.arange(dz, float(np.sum(model.thickness)) + dz, dz)
     depths = np.abs(zs)
-    counts = np.floor(np.asarray(thickness, dtype=float) / dz + 0.5)
+    counts = np.floor(model.thickness / dz + 0.5)
     layer = np.searchsorted(np.cumsum(counts), np.arange(zs.size), side="right")
     layer = np.minimum(layer, len(soils) - 1)
 
@@ -149,7 +136,7 @@ def soil_rock_physics(
         return np.asarray(values, dtype=float)[layer]
 
     porosity = by_sample([soil.porosity for soil in soils])
-    heads = zs + water_table
+    heads = zs + model.water_table
     effective, saturation = van_genuchten(
         heads,
         by_sample([soil.vg_alpha for soil in soils]),
@@ -166,8 +153,8 @@ def soil_rock_physics(
         porosity,
         mus[layer],
         nus[layer],
-        by_sample(n),
-        by_sample(frac),
+        by_sample(model.n),
+        by_sample(model.frac),
         dz=dz,
         constants=constants,
     )
@@ -188,20 +175,4 @@ def soil_rock_physics(
         grain_bulk_modulus=ks,
         grain_density=rhos,
         grain_poisson_ratio=nus,
-    )
-
-
-def rock_physics(
-    model: PetroModel, *, dz: float = 0.01, constants: RockPhysics = RockPhysics()
-) -> RockPhysicsProfile:
-    """The rock physics of `model`'s column (soil_rock_physics): each layer its type's
-    properties (SOILS), its n and its frac."""
-    return soil_rock_physics(
-        model.properties,
-        model.thickness,
-        model.n,
-        model.frac,
-        model.water_table,
-        dz=dz,
-        constants=constants,
     )

@@ -8,9 +8,8 @@ from sigpipe.dataio.plot_config import (
     DISP_DPI,
     DOUBLE_COLUMN_CM,
     NO_DATA_COLOR,
-    SOIL_TYPE_COLORS,
     n_value_colors,
-    soil_types_in,
+    soil_colors,
 )
 from sigpipe.objects.petro_model import PetroSection
 
@@ -34,17 +33,18 @@ def plot_petro_models_section(
     grid = petro_section.to_grid(dz=dz, dx=dx)
 
     # No soil ("", above a shallower position's local topography) isn't in
-    # SOIL_TYPE_COLORS/soil_order at all -- it maps to NaN, which set_bad
+    # soil_colors/soil_order at all -- it maps to NaN, which set_bad
     # below renders as plain white with no colorbar entry, rather than being
     # a labeled class of its own.
-    soil_order = soil_types_in(grid.soil.ravel())
-    soil_to_code = {soil.value: code for code, soil in enumerate(soil_order)}
+    colours = soil_colors(grid.soil.ravel().tolist())
+    soil_order = list(colours)
+    soil_to_code = {soil: code for code, soil in enumerate(soil_order)}
     soil_code_grid = np.array(
         [[soil_to_code.get(soil, np.nan) for soil in column] for column in grid.soil.tolist()],
         dtype=np.float32,
     )
 
-    soil_cmap = ListedColormap([SOIL_TYPE_COLORS[soil] for soil in soil_order])
+    soil_cmap = ListedColormap(list(colours.values()))
     soil_cmap.set_bad(NO_DATA_COLOR)
     soil_norm = BoundaryNorm(np.arange(-0.5, len(soil_order) + 0.5), soil_cmap.N)
 
@@ -83,7 +83,7 @@ def plot_petro_models_section(
     # class, no extra interpolated ticks in between (BoundaryNorm's continuous
     # default locator would otherwise add those).
     cbar_soil = fig.colorbar(pcm_soil, ax=ax_soil, ticks=range(len(soil_order)))
-    cbar_soil.ax.set_yticklabels([soil.value for soil in soil_order])
+    cbar_soil.ax.set_yticklabels(soil_order)
     ax_soil.set_ylabel("Elevation [m]")
     ax_soil.legend(loc="lower right")
 

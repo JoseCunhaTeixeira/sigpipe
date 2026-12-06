@@ -19,8 +19,12 @@ from sigpipe.objects.petro_model import (
     Soil,
     SoilProperties,
     SoilType,
+    soil_name,
 )
 from sigpipe.objects.rock_physics import RockPhysics
+
+# A soil of its own properties: a loam more porous than the type's.
+OWN = SOILS[SoilType.LOAM].replace(porosity=0.5)
 
 
 def column_at(x: float, z: float = 10.0) -> PetroModel:
@@ -102,7 +106,7 @@ def test_a_soil_is_a_type_or_its_own_properties() -> None:
     assert (
         Soil.model_validate_json(Soil(soil=SoilType.SAND).model_dump_json()).soil is SoilType.SAND
     )
-    with pytest.raises(ValidationError, match="soil's type"):
+    with pytest.raises(ValidationError, match="or of its own properties, got none"):
         Soil(soil=SoilType.NONE)
     with pytest.raises(ValidationError):
         Soil(soil=SoilType.LOAM, n=0.5)
@@ -110,6 +114,46 @@ def test_a_soil_is_a_type_or_its_own_properties() -> None:
         Soil(soil=SoilType.LOAM, n=math.inf)
     with pytest.raises(ValidationError):
         SoilProperties.model_validate(own.model_dump() | {"porosity": 1.0})
+
+
+def test_a_soil_column_holds_soils_of_their_own_properties_in_its_file(tmp_path: Path) -> None:
+    model = column_at(0.0).replace(soil=(SoilType.CLAY, OWN))
+
+    model.save(tmp_path / "column.json")
+    loaded = PetroModel.load(tmp_path / "column.json")
+
+    assert loaded.soil == (SoilType.CLAY, OWN) and loaded.soil[0] is SoilType.CLAY
+    assert loaded.properties == (SOILS[SoilType.CLAY], OWN)
+    # A column of types alone reads as it did before soils of their own properties.
+    assert PetroModel.model_validate_json(column_at(0.0).model_dump_json()).soil == (
+        SoilType.CLAY,
+        SoilType.SAND,
+    )
+
+
+def test_a_soil_is_named_by_its_type_or_by_its_own_properties() -> None:
+    own = SoilProperties(
+        sand=0.6, clay=0.1, porosity=0.4, vg_alpha=2.0, vg_n=1.5, residual_water=0.05
+    )
+
+    assert soil_name(SoilType.SANDY_LOAM) == "sandyloam"
+    assert soil_name(own) == (
+        "own soil (sand 0.6, clay 0.1, porosity 0.4, alpha 2, n 1.5, residual 0.05)"
+    )
+    assert soil_name(own.replace(vg_n=1.6)) != soil_name(own)
+
+
+def test_a_soil_grid_names_a_soil_of_its_own_properties(tmp_path: Path) -> None:
+    model = column_at(0.0).replace(soil=(SoilType.CLAY, OWN))
+
+    assert model.sample_soil(np.array([10.0, 8.0, 6.5])).tolist() == ["clay", soil_name(OWN), ""]
+    grid = PetroSection(models=(model, column_at(4.0))).to_grid(dz=0.5, dx=1)
+    grid.save(tmp_path / "grid.hdf5")
+    assert set(PetroGrid.load(tmp_path / "grid.hdf5").soil.ravel().tolist()) == {
+        "clay",
+        "sand",
+        soil_name(OWN),
+    }
 
 
 def test_a_petrophysical_section_on_a_grid_holds_each_columns_nearest_model() -> None:

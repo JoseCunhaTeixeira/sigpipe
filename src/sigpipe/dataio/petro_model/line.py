@@ -44,7 +44,7 @@ from sigpipe.dataio.petro_model.files import (
     load_petro_model,
     load_rock_physics,
 )
-from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, n_value_colors, save_figure, soil_types_in
+from sigpipe.dataio.plot_config import n_value_colors, save_figure, soil_colors
 from sigpipe.dataio.run.finding import window_folders, window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
@@ -110,8 +110,9 @@ def petro_grid(
     frame = along_line(
         xs, np.array(tops), np.array(tops) - np.array(bottoms), kept, window_m, SMOOTHED_COLUMNS
     )
-    # No soil (""): -1.
-    kinds = [soil.value for soil in SoilType if soil is not SoilType.NONE]
+    # Each soil by its code, no soil ("") -1: the types', then those of their own properties.
+    types = [soil.value for soil in SoilType if soil is not SoilType.NONE]
+    kinds = types + sorted(set(plain.soil.ravel().tolist()) - {"", *types})
     labels = np.array(
         [[kinds.index(soil) if soil else -1 for soil in column] for column in plain.soil.tolist()]
     )
@@ -137,27 +138,26 @@ def petro_grid(
 def petro_figure(grid: PetroGrid) -> Figure:
     """The soils over the coordination numbers, as Visualization's petrophysical card draws them
     (the soils' own colours, N's categorical ones), the water table on both."""
-    kinds = soil_types_in(grid.soil.ravel())
+    soil_colours = soil_colors(grid.soil.ravel().tolist())
+    kinds = list(soil_colours)
     soils = np.array(
         [
-            [kinds.index(SoilType(soil)) if soil else np.nan for soil in column]
+            [kinds.index(soil) if soil else np.nan for soil in column]
             for column in grid.soil.tolist()
         ],
         dtype=float,
     )
-    soil_map, soil_norm, soil_ticks = categories(
-        [str(kind) for kind in kinds], [SOIL_TYPE_COLORS[kind] for kind in kinds]
-    )
+    soil_map, soil_norm, soil_ticks = categories(kinds, list(soil_colours.values()))
     rounded = np.round(grid.n)
     found = sorted({int(n) for n in rounded[np.isfinite(rounded)]})
-    colours = n_value_colors(found)
+    n_colours = n_value_colors(found)
     index = {n: i for i, n in enumerate(found)}
     # Each cell's category; float, empty cells NaN (vectorize would take the first cell's type).
     n_values = np.vectorize(
         lambda n: index.get(int(n), np.nan) if np.isfinite(n) else np.nan,  # pyright: ignore[reportUnknownLambdaType]
         otypes=[float],
     )(rounded)
-    n_map, n_norm, n_ticks = categories([f"{n}" for n in found], [colours[n] for n in found])
+    n_map, n_norm, n_ticks = categories([f"{n}" for n in found], [n_colours[n] for n in found])
     water = grid.water_table
     return plot_sections(
         [

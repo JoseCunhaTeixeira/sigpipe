@@ -2,6 +2,7 @@
 picked fundamental mode lies in the bundled Silex model's range. Needs the silex extra."""
 
 import importlib.util
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +47,7 @@ from sigpipe.dataio.petro_model.measuring import measure_petro, save_soil_report
 from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.petro_model import soil_name
 from sigpipe.runs.petro import invert_line_petro
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
@@ -179,6 +181,21 @@ def test_a_windows_inversion_is_measured(run: tuple[Path, list[str]]) -> None:
     # 100 m is below the soil column: left out.
     assert [depth for depth, _ in measures.vs_at_depths] == [0.5, 1.0, 2.0]
     assert all(vs > 0 for _, vs in measures.vs_at_depths)
+
+
+def test_a_soil_of_its_own_properties_is_measured_by_its_name(
+    run: tuple[Path, list[str]], tmp_path: Path
+) -> None:
+    folder = tmp_path / "window"
+    shutil.copytree(run[0] / run[1][0], folder)
+    column = load_petro_model(folder)
+    assert column is not None
+    own = column.properties[0].replace(porosity=0.45)
+    column.replace(soil=(own, *column.soil[1:])).save(folder / MODEL_FILE)
+
+    measures = measure_petro(folder, GRAND_EST, ())
+
+    assert measures.soils[0] == soil_name(own) == soil_name(load_petro_model(folder).soil[0])
 
 
 def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> None:
