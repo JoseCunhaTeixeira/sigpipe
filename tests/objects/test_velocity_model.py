@@ -19,22 +19,22 @@ LAYERS = ("thicknesses", "shear_velocities", "compressional_velocities", "densit
 
 def _column(x: float, z: float, shear_velocity: float) -> VelocityModel:
     return VelocityModel(
-        thicknesses=[2.0, 3.0],
-        shear_velocities=[shear_velocity, 2 * shear_velocity],
-        compressional_velocities=[3 * shear_velocity, 6 * shear_velocity],
-        densities=[1_800.0, 2_000.0],
-        shear_velocity_stds=[shear_velocity / 10, shear_velocity / 5],
+        thicknesses=np.array([2.0, 3.0]),
+        shear_velocities=np.array([shear_velocity, 2 * shear_velocity]),
+        compressional_velocities=np.array([3 * shear_velocity, 6 * shear_velocity]),
+        densities=np.array([1_800.0, 2_000.0]),
+        shear_velocity_stds=np.array([shear_velocity / 10, shear_velocity / 5]),
         position=Coordinate(x=x, y=0.0, z=z),
     )
 
 
 def test_a_velocity_model_saved_loads_as_it_was(tmp_path: Path) -> None:
     model = VelocityModel(
-        thicknesses=[2, 5],
-        shear_velocities=[200, 400],
-        compressional_velocities=[400, 800],
-        densities=[1_800, 2_000],
-        shear_velocity_stds=[10, 20],
+        thicknesses=np.array([2, 5]),
+        shear_velocities=np.array([200, 400]),
+        compressional_velocities=np.array([400, 800]),
+        densities=np.array([1_800, 2_000]),
+        shear_velocity_stds=np.array([10, 20]),
         position=Coordinate(x=12.5, y=0, z=101),
     )
     model.save(tmp_path / "model.json")
@@ -49,11 +49,11 @@ def test_a_velocity_model_saved_loads_as_it_was(tmp_path: Path) -> None:
 
 def test_a_column_saves_its_layers_by_their_full_names(tmp_path: Path) -> None:
     model = VelocityModel(
-        thicknesses=[2.0, 0.0],
-        shear_velocities=[200.0, 400.0],
-        compressional_velocities=[400.0, 800.0],
-        densities=[1_800.0, 2_000.0],
-        shear_velocity_stds=[10.0, 20.0],
+        thicknesses=np.array([2.0, 0.0]),
+        shear_velocities=np.array([200.0, 400.0]),
+        compressional_velocities=np.array([400.0, 800.0]),
+        densities=np.array([1_800.0, 2_000.0]),
+        shear_velocity_stds=np.array([10.0, 20.0]),
     )
     model.save(tmp_path / "model.json")
     saved = json.loads((tmp_path / "model.json").read_text(encoding="utf-8"))
@@ -67,10 +67,10 @@ def test_a_column_saves_its_layers_by_their_full_names(tmp_path: Path) -> None:
 
 def test_a_columns_half_space_may_be_drawn_or_not() -> None:
     model = VelocityModel(
-        thicknesses=[5, 0],
-        shear_velocities=[1_000, 2_000],
-        compressional_velocities=[2_000, 4_000],
-        densities=[2_000, 2_500],
+        thicknesses=np.array([5, 0]),
+        shear_velocities=np.array([1_000, 2_000]),
+        compressional_velocities=np.array([2_000, 4_000]),
+        densities=np.array([2_000, 2_500]),
     )
     assert model.depths.tolist() == [5, 5]
     assert model.sample_shear_velocities(np.array([-1.0, -4.0, -5.0, -50.0])).tolist() == [
@@ -81,23 +81,26 @@ def test_a_columns_half_space_may_be_drawn_or_not() -> None:
     ]
     with pytest.raises(ValidationError, match="thicknesses"):
         VelocityModel(
-            thicknesses=[0, 5],
-            shear_velocities=[1, 2],
-            compressional_velocities=[2, 4],
-            densities=[1, 1],
+            thicknesses=np.array([0, 5]),
+            shear_velocities=np.array([1, 2]),
+            compressional_velocities=np.array([2, 4]),
+            densities=np.array([1, 1]),
         )
     with pytest.raises(ValidationError, match="one value a layer"):
         VelocityModel(
-            thicknesses=[1, 2],
-            shear_velocities=[1],
-            compressional_velocities=[2, 4],
-            densities=[1, 1],
+            thicknesses=np.array([1, 2]),
+            shear_velocities=np.array([1]),
+            compressional_velocities=np.array([2, 4]),
+            densities=np.array([1, 1]),
         )
 
 
 def test_a_column_without_a_spread_has_none_to_sample() -> None:
     model = VelocityModel(
-        thicknesses=[1], shear_velocities=[100], compressional_velocities=[200], densities=[1_800]
+        thicknesses=np.array([1]),
+        shear_velocities=np.array([100]),
+        compressional_velocities=np.array([200]),
+        densities=np.array([1_800]),
     )
     assert model.shear_velocity_stds is None and model.position == Coordinate(x=0, y=0, z=0)
     with pytest.raises(ValueError, match="spread"):
@@ -133,10 +136,10 @@ def test_an_elastic_material_holds_finite_values() -> None:
 def test_a_section_holds_its_models_by_position_each_position_once() -> None:
     a, b = (
         VelocityModel(
-            thicknesses=[1],
-            shear_velocities=[1],
-            compressional_velocities=[2],
-            densities=[1],
+            thicknesses=np.array([1]),
+            shear_velocities=np.array([1]),
+            compressional_velocities=np.array([2]),
+            densities=np.array([1]),
             position=Coordinate(x=x, y=0, z=z),
         )
         for x, z in ((5, 3), (1, 2))
@@ -196,8 +199,8 @@ def test_a_grid_saves_its_cells_by_their_full_names(tmp_path: Path) -> None:
 
 def test_a_grid_holds_a_spread_only_where_every_column_does(tmp_path: Path) -> None:
     bare = VelocityModel(
-        thicknesses=[2, 0], shear_velocities=[200, 400], compressional_velocities=[400, 800],
-        densities=[1_800, 2_000], position=Coordinate(x=10, y=0, z=99),
+        thicknesses=np.array([2, 0]), shear_velocities=np.array([200, 400]), compressional_velocities=np.array([400, 800]),
+        densities=np.array([1_800, 2_000]), position=Coordinate(x=10, y=0, z=99),
     )  # fmt: skip
     section = VelocitySection(models=(_column(0.0, 100.0, 200.0), bare))
     grid = section.to_grid(depth_step=0.5, position_step=5.0)
@@ -232,11 +235,11 @@ def test_a_smoothed_column_keeps_its_spread_or_its_lack_of_one() -> None:
 def test_a_smoothed_column_keeps_its_values() -> None:
     # Pinned at plan 1b+'s start, before the ground's fields were named in full.
     model = VelocityModel(
-        thicknesses=[2.0, 3.0, 4.0],
-        shear_velocities=[200.0, 300.0, 500.0],
-        compressional_velocities=[400.0, 600.0, 1_000.0],
-        densities=[1_800.0, 1_900.0, 2_000.0],
-        shear_velocity_stds=[10.0, 20.0, 30.0],
+        thicknesses=np.array([2.0, 3.0, 4.0]),
+        shear_velocities=np.array([200.0, 300.0, 500.0]),
+        compressional_velocities=np.array([400.0, 600.0, 1_000.0]),
+        densities=np.array([1_800.0, 1_900.0, 2_000.0]),
+        shear_velocity_stds=np.array([10.0, 20.0, 30.0]),
     )
     smoothed = model.smoothed(depth_step=0.1, max_depth=20.0)
     assert smoothed.layer_count == 200 and smoothed.thicknesses[0] == 0.1

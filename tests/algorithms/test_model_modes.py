@@ -17,10 +17,10 @@ def _model(
     densities: tuple[float, ...],
 ) -> VelocityModel:
     return VelocityModel(
-        thicknesses=[3.0, 5.0, 1_000.0],
-        shear_velocities=shear_velocities,
-        compressional_velocities=compressional_velocities,
-        densities=densities,
+        thicknesses=np.array([3.0, 5.0, 1_000.0]),
+        shear_velocities=np.array(shear_velocities),
+        compressional_velocities=np.array(compressional_velocities),
+        densities=np.array(densities),
     )
 
 
@@ -29,7 +29,7 @@ MODEL = _model((200.0, 350.0, 600.0), (520.0, 900.0, 1_400.0), (1_700.0, 1_900.0
 
 
 def _core(model: VelocityModel, modes: int) -> np.ndarray:
-    layers = (
+    thicknesses, compressional_velocities, shear_velocities, densities = (
         np.array(column, dtype=np.float64) / 1_000.0
         for column in (
             model.thicknesses,
@@ -38,7 +38,9 @@ def _core(model: VelocityModel, modes: int) -> np.ndarray:
             model.densities,
         )
     )
-    return 1_000.0 * sigpipe_core.mode_curves(1.0 / FS, *layers, modes - 1)
+    return 1_000.0 * sigpipe_core.mode_curves(
+        1.0 / FS, thicknesses, compressional_velocities, shear_velocities, densities, modes - 1
+    )
 
 
 def test_a_models_own_modes_are_the_cores_count() -> None:

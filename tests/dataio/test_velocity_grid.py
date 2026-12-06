@@ -30,11 +30,11 @@ def _model(
     top = 200.0 + 10.0 * position if shear_velocity is None else shear_velocity
     elevation = _ground_elevation(position) if ground_elevation is None else ground_elevation
     return VelocityModel(
-        thicknesses=[5.0, 15.0],
-        shear_velocities=[top, 2 * top],
-        compressional_velocities=[1.8 * top, 3.6 * top],
-        densities=[1_800.0, 1_900.0],
-        shear_velocity_stds=[10.0, 20.0],
+        thicknesses=np.array([5.0, 15.0]),
+        shear_velocities=np.array([top, 2 * top]),
+        compressional_velocities=np.array([1.8 * top, 3.6 * top]),
+        densities=np.array([1_800.0, 1_900.0]),
+        shear_velocity_stds=np.array([10.0, 20.0]),
         position=Coordinate(x=float(position), y=0.0, z=elevation),
     )
 

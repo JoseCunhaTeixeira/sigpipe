@@ -234,7 +234,9 @@ def test_a_soil_of_its_own_properties_is_measured_by_its_name(
 
     measures = measure_petro(folder, GRAND_EST, ())
 
-    assert measures.soils[0] == soil_name(own) == soil_name(load_petro_model(folder).soils[0])
+    saved = load_petro_model(folder)
+    assert saved is not None
+    assert measures.soils[0] == soil_name(own) == soil_name(saved.soils[0])
 
 
 def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> None:

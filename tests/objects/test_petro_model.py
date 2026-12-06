@@ -31,10 +31,10 @@ OWN = SOILS[SoilType.LOAM].replace(porosity=0.5)
 
 def column_at(x: float, z: float = 10.0) -> PetroModel:
     return PetroModel(
-        thicknesses=[1.0, 2.0],
+        thicknesses=np.array([1.0, 2.0]),
         soils=(SoilType.CLAY, SoilType.SAND),
-        coordination_numbers=[10, 30],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([10, 30]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
         position=Coordinate(x=x, y=0.0, z=z),
     )
@@ -58,10 +58,10 @@ def _clay(**columns: object) -> PetroModel:
 def test_a_soil_column_saved_loads_as_it_was_with_its_substratum(tmp_path: Path) -> None:
     substratum = text_column("5 2000 1000 2000\n0 4000 2000 2500\n")
     model = PetroModel(
-        thicknesses=[2, 3],
+        thicknesses=np.array([2, 3]),
         soils=(SoilType.CLAY, SoilType.SAND),
-        coordination_numbers=[9, 7],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([9, 7]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=4.0,
         substratum=substratum,
         position=Coordinate(x=3, y=0, z=10),
@@ -240,10 +240,10 @@ def test_a_soil_column_saves_by_full_names(tmp_path: Path) -> None:
         residual_water_content=0.05,
     )
     model = PetroModel(
-        thicknesses=[1.0, 2.0],
+        thicknesses=np.array([1.0, 2.0]),
         soils=(SoilType.SAND, own),
-        coordination_numbers=[9.0, 9.0],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([9.0, 9.0]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
         substratum=text_column("5 2000 1000 2000\n0 4000 2000 2500\n"),
     )

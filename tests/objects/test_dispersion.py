@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from sigpipe.dataio._h5 import dataset
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -76,8 +77,8 @@ def test_an_image_file_is_its_hdf5(tmp_path: Path) -> None:
     assert type(loaded.acquisition) is LinearAcquisition
     with h5py.File(tmp_path / "DispersionImage_0000.hdf5", "r") as file:
         assert sorted(file) == ["energies", "frequencies", "velocities"]
-        assert file["energies"].dtype == np.float32
-        assert file["frequencies"].dtype == file["velocities"].dtype == np.float64
+        assert dataset(file, "energies").dtype == np.float32
+        assert dataset(file, "frequencies").dtype == dataset(file, "velocities").dtype == np.float64
 
 
 def test_an_images_energies_are_by_frequency_and_velocity() -> None:

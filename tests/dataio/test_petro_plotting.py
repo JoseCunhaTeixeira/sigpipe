@@ -26,10 +26,10 @@ from sigpipe.objects.petro_model import (
 
 def _model(x: float, soils: tuple[SoilType | SoilProperties, ...]) -> PetroModel:
     return PetroModel(
-        thicknesses=[2.0] * len(soils),
+        thicknesses=np.array([2.0] * len(soils)),
         soils=soils,
-        coordination_numbers=[9] * len(soils),
-        non_slipping_fractions=[0.3] * len(soils),
+        coordination_numbers=np.array([9] * len(soils)),
+        non_slipping_fractions=np.array([0.3] * len(soils)),
         water_table_depth=1.5,
         position=Coordinate(x=x, y=0.0, z=0.0),
     )

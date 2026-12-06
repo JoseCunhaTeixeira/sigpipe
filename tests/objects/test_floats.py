@@ -107,11 +107,11 @@ def test_an_image_saved_with_float32_axes_loads_float64_axes(tmp_path: Path) -> 
 def test_grids_hold_float32_values_on_float64_axes() -> None:
     velocity_models = tuple(
         VelocityModel(
-            thicknesses=[2.0, 3.0],
-            shear_velocities=[200.0, 400.0],
-            compressional_velocities=[600.0, 1_200.0],
-            densities=[1_800.0, 2_000.0],
-            shear_velocity_stds=[20.0, 40.0],
+            thicknesses=np.array([2.0, 3.0]),
+            shear_velocities=np.array([200.0, 400.0]),
+            compressional_velocities=np.array([600.0, 1_200.0]),
+            densities=np.array([1_800.0, 2_000.0]),
+            shear_velocity_stds=np.array([20.0, 40.0]),
             position=Coordinate(x=x, y=0.0, z=100.0),
         )
         for x in (0.0, 4.4)
@@ -122,10 +122,10 @@ def test_grids_hold_float32_values_on_float64_axes() -> None:
     petro_grid = PetroSection(
         models=tuple(
             PetroModel(
-                thicknesses=[1.0, 2.0],
+                thicknesses=np.array([1.0, 2.0]),
                 soils=(SoilType.CLAY, SoilType.SAND),
-                coordination_numbers=[10, 30],
-                non_slipping_fractions=[0.3, 0.3],
+                coordination_numbers=np.array([10, 30]),
+                non_slipping_fractions=np.array([0.3, 0.3]),
                 water_table_depth=1.5,
                 position=Coordinate(x=x, y=0.0, z=10.0),
             )
@@ -161,9 +161,9 @@ def test_grids_hold_float32_values_on_float64_axes() -> None:
 def test_acquisitions_and_columns_hold_float64() -> None:
     column = VelocityModel(
         thicknesses=np.array([2.0, 3.0], dtype=SINGLE),
-        shear_velocities=[200.0, 400.0],
-        compressional_velocities=[600.0, 1_200.0],
-        densities=[1_800.0, 2_000.0],
+        shear_velocities=np.array([200.0, 400.0]),
+        compressional_velocities=np.array([600.0, 1_200.0]),
+        densities=np.array([1_800.0, 2_000.0]),
         position=Coordinate(x=0.0, y=0.0, z=100.0),
     )
     floats = [
@@ -180,6 +180,6 @@ class _Held(Model):
 
 def test_any_array_field_holds_floats_as_float64_and_the_rest_as_given() -> None:
     assert _Held(values=np.arange(3, dtype=SINGLE)).values.dtype == np.float64
-    assert _Held(values=[1, 2]).values.dtype.kind == "i"
-    assert _Held(values=[True, False]).values.dtype == np.bool_
-    assert _Held(values=["clay", "sand"]).values.dtype.kind == "U"
+    assert _Held(values=np.array([1, 2])).values.dtype.kind == "i"
+    assert _Held(values=np.array([True, False])).values.dtype == np.bool_
+    assert _Held(values=np.array(["clay", "sand"])).values.dtype.kind == "U"

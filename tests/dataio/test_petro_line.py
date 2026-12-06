@@ -1,5 +1,7 @@
 """The line's soil section on a grid (petro_grid), on columns made by hand."""
 
+import numpy as np
+
 from sigpipe.dataio.petro_model.line import petro_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
@@ -7,10 +9,10 @@ from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
 
 def _column(x: float, depth: float) -> PetroModel:
     return PetroModel(
-        thicknesses=[2.0, depth - 2.0],
+        thicknesses=np.array([2.0, depth - 2.0]),
         soils=(SoilType.SAND, SoilType.CLAY),
-        coordination_numbers=[9, 6],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([9, 6]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
         position=Coordinate(x=x, y=0.0, z=0.0),
     )

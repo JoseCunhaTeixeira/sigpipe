@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from pydantic import Field
 
+from sigpipe.dataio._h5 import dataset
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
@@ -60,7 +61,7 @@ class Keyed(Model):
 
 
 def test_an_object_is_saved_as_its_json_and_loads_as_it_was(tmp_path: Path) -> None:
-    point = Point(name="a", at=Coordinate(x=1, y=2, z=3), values=[1.5, np.nan])
+    point = Point(name="a", at=Coordinate(x=1, y=2, z=3), values=np.array([1.5, np.nan]))
     point.save(tmp_path / "point.json")
     assert json.loads((tmp_path / "point.json").read_text(encoding="utf-8"))["name"] == "a"
     loaded = Point.load(tmp_path / "point.json")
@@ -79,7 +80,8 @@ def test_an_object_of_arrays_keeps_them_as_datasets_and_the_rest_as_json(tmp_pat
     grid.save(tmp_path / "grid.hdf5")
     with h5py.File(tmp_path / "grid.hdf5") as file:
         assert set(file) == {"values", "labels"}
-        assert json.loads(file.attrs["step"]) == 0.5
+        attributes = {name: json.loads(text) for name, text in file.attrs.items()}
+        assert attributes["step"] == 0.5
     loaded = Grid.load(tmp_path / "grid.hdf5")
     assert loaded.values.dtype == np.float32
     np.testing.assert_array_equal(loaded.values, grid.values)
@@ -93,12 +95,14 @@ def test_a_save_leaves_no_partial_file_beside_its_own(tmp_path: Path) -> None:
     Grid(values=np.zeros(2), labels=np.array(["a"]), at=Coordinate(x=0, y=0, z=0), step=1).save(
         tmp_path / "grid.hdf5"
     )
-    Point(name="a", at=Coordinate(x=0, y=0, z=0), values=[1]).save(tmp_path / "point.json")
+    Point(name="a", at=Coordinate(x=0, y=0, z=0), values=np.array([1])).save(
+        tmp_path / "point.json"
+    )
     assert sorted(path.name for path in tmp_path.iterdir()) == ["grid.hdf5", "point.json"]
 
 
 def test_a_models_numbers_are_read_only_float64() -> None:
-    point = Point(name="a", at=Coordinate(x=0, y=0, z=0), values=[1, 2])
+    point = Point(name="a", at=Coordinate(x=0, y=0, z=0), values=np.array([1, 2]))
     assert point.values.dtype == np.float64
     with pytest.raises(ValueError, match="read-only"):
         point.values[0] = 3.0
@@ -106,10 +110,10 @@ def test_a_models_numbers_are_read_only_float64() -> None:
 
 def test_an_hdf5_object_keeps_the_arrays_of_the_objects_it_holds(tmp_path: Path) -> None:
     outer = Outer(
-        top=[1.0, np.nan],
-        one=Inner(values=[1, 2], names=np.array(["clay", ""])),
-        by_kind={Kind.A: Inner(values=[3])},
-        many=(Inner(values=[np.nan, 5], label="x"), Inner(values=[])),
+        top=np.array([1.0, np.nan]),
+        one=Inner(values=np.array([1, 2]), names=np.array(["clay", ""])),
+        by_kind={Kind.A: Inner(values=np.array([3]))},
+        many=(Inner(values=np.array([np.nan, 5]), label="x"), Inner(values=np.array([]))),
         at=Coordinate(x=1, y=0, z=2),
     )
 
@@ -120,17 +124,18 @@ def test_an_hdf5_object_keeps_the_arrays_of_the_objects_it_holds(tmp_path: Path)
     assert loaded.one is not None and loaded.one.values.dtype == np.float32
     assert list(loaded.by_kind) == [Kind.A]
     with h5py.File(tmp_path / "outer.hdf5") as file:
-        assert file["one/values"].dtype == np.float32
-        assert file["many/1/values"].shape == (0,)
-        assert h5py.check_string_dtype(file["one/names"].dtype) is not None
-        assert json.loads(file.attrs["many"])[0] == {"values": None, "names": None, "label": "x"}
-        assert json.loads(file.attrs["at"]) == {"x": 1.0, "y": 0.0, "z": 2.0}
+        assert dataset(file, "one/values").dtype == np.float32
+        assert dataset(file, "many/1/values").shape == (0,)
+        assert h5py.check_string_dtype(dataset(file, "one/names").dtype) is not None
+        attributes = {name: json.loads(text) for name, text in file.attrs.items()}
+        assert attributes["many"][0] == {"values": None, "names": None, "label": "x"}
+        assert attributes["at"] == {"x": 1.0, "y": 0.0, "z": 2.0}
 
 
 def test_an_hdf5_object_holding_none_of_its_objects_reads_back_without_them(
     tmp_path: Path,
 ) -> None:
-    outer = Outer(top=[1.0])
+    outer = Outer(top=np.array([1.0]))
 
     outer.save(tmp_path / "outer.hdf5")
 
@@ -139,7 +144,7 @@ def test_an_hdf5_object_holding_none_of_its_objects_reads_back_without_them(
 
 @pytest.mark.parametrize("key", ["a/b", "", "."])
 def test_a_key_holding_arrays_must_be_one_step_of_their_path(tmp_path: Path, key: str) -> None:
-    keyed = Keyed(by_name={key: Inner(values=[1])})
+    keyed = Keyed(by_name={key: Inner(values=np.array([1]))})
 
     with pytest.raises(ValueError, match=repr(key)):
         keyed.save(tmp_path / "keyed.hdf5")

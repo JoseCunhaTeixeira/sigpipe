@@ -16,14 +16,14 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.forward.rock_physics import rock_physics
 from sigpipe.objects.petro_model import SOILS, PetroModel, SoilProperties, SoilType
-from sigpipe.objects.rock_physics import RockPhysics, RockPhysicsProfile
+from sigpipe.objects.rock_physics import EffectivePressure, RockPhysics, RockPhysicsProfile
 
 REFERENCE: dict[str, Any] = json.loads(
     (Path(__file__).parent / "data" / "santiludo_reference.json").read_text(encoding="utf-8")
 )
 CASES = {f"{case['column']}, kk {case['kk']}": case for case in REFERENCE["cases"]}
 # santiludo's effective pressures, by its kk.
-PRESSURES = {1: "constant", 2: "overburden", 3: "suction"}
+PRESSURES: dict[int, EffectivePressure] = {1: "constant", 2: "overburden", 3: "suction"}
 # Each step's outputs, by the profile's field and santiludo's name: by the sample (van
 # Genuchten's, the fluid's, the frame's, the velocities), and by the layer (Hill's average of the
 # grains). The depths are santiludo's zs, negated.
@@ -52,7 +52,7 @@ LOAM = SOILS[SoilType.LOAM]
 def test_the_rock_physics_is_santiludos_on_its_ten_soil_types(name: str) -> None:
     case = CASES[name]
     column = PetroModel(
-        thicknesses=[REFERENCE["thickness_m"]] * len(case["soils"]),
+        thicknesses=np.array([REFERENCE["thickness_m"]] * len(case["soils"])),
         soils=tuple(SoilType(soil) for soil in case["soils"]),
         coordination_numbers=case["N"],
         non_slipping_fractions=case["frac"],
@@ -73,10 +73,10 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
     # empty (Vs 0); here the sand holds the samples down to 1.23 m, the clay the rest.
     sand, clay = SOILS[SoilType.SAND], SOILS[SoilType.CLAY]
     column = PetroModel(
-        thicknesses=[1.234, 2.0],
+        thicknesses=np.array([1.234, 2.0]),
         soils=(SoilType.SAND, SoilType.CLAY),
-        coordination_numbers=[9.0, 9.0],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([9.0, 9.0]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.0,
     )
     found = rock_physics(column, depth_step=0.01)
@@ -99,10 +99,10 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
 def _column(soil: SoilProperties) -> RockPhysicsProfile:
     # A column of one soil of its own properties.
     column = PetroModel(
-        thicknesses=[4.0],
+        thicknesses=np.array([4.0]),
         soils=(soil,),
-        coordination_numbers=[9.0],
-        non_slipping_fractions=[0.3],
+        coordination_numbers=np.array([9.0]),
+        non_slipping_fractions=np.array([0.3]),
         water_table_depth=2.0,
     )
     return rock_physics(column, depth_step=0.05)
@@ -167,10 +167,10 @@ def test_each_soil_type_is_carsel_and_parrishs() -> None:
 
 def test_a_soil_columns_rock_physics_is_its_soils_properties() -> None:
     model = PetroModel(
-        thicknesses=[2.0, 3.0],
+        thicknesses=np.array([2.0, 3.0]),
         soils=(SoilType.SAND, SoilType.CLAY),
-        coordination_numbers=[8, 10],
-        non_slipping_fractions=[0.25, 0.35],
+        coordination_numbers=np.array([8, 10]),
+        non_slipping_fractions=np.array([0.25, 0.35]),
         water_table_depth=1.5,
     )
     found = rock_physics(model)
@@ -198,10 +198,10 @@ def test_an_effective_pressure_other_than_santiludos_three_is_refused() -> None:
 
 def test_a_rock_physics_profile_saves_by_full_names(tmp_path: Path) -> None:
     column = PetroModel(
-        thicknesses=[1.0, 2.0],
+        thicknesses=np.array([1.0, 2.0]),
         soils=(SoilType.SAND, SoilType.CLAY),
-        coordination_numbers=[9.0, 9.0],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([9.0, 9.0]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
     )
 

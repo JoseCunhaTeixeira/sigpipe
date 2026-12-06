@@ -20,10 +20,10 @@ FS = np.array([10.0, 20.0, 40.0])
 
 def test_a_soil_columns_curve_is_p2s_with_and_without_its_substratum() -> None:
     column = PetroModel(
-        thicknesses=[2.0, 3.0],
+        thicknesses=np.array([2.0, 3.0]),
         soils=(SoilType.CLAY, SoilType.SAND),
-        coordination_numbers=[7, 9],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([7, 9]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
     )
 
@@ -45,10 +45,10 @@ def test_a_curve_not_resolved_at_its_step_is_computed_at_a_tenth_of_it(
     # resolved, down to min_dz, the finest step's curve kept (NaN where it fails too). No column
     # of the training's fails at its step (4_000 tried): the forward is made to, above a step.
     column = PetroModel(
-        thicknesses=[2.0, 3.0],
+        thicknesses=np.array([2.0, 3.0]),
         soils=(SoilType.CLAY, SoilType.SAND),
-        coordination_numbers=[7, 9],
-        non_slipping_fractions=[0.3, 0.3],
+        coordination_numbers=np.array([7, 9]),
+        non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
         substratum=text_column(SUBSTRATUM),
     )

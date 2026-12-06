@@ -12,7 +12,7 @@ from scipy.interpolate import interp1d
 
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Model
-from sigpipe.objects.rock_physics import RockPhysics
+from sigpipe.objects.rock_physics import EffectivePressure, RockPhysics
 from sigpipe.objects.velocity_model import VelocityModel
 
 BUNDLED_MODELS_ROOT = Path(str(importlib.resources.files("sigpipe") / "models" / "silex"))
@@ -26,7 +26,7 @@ RANGE_MARGIN_FRACTION = 0.20
 # How a curve falls outside a model's trained range.
 type RangeGap = Literal["starts_late", "ends_early", "too_slow", "too_fast"]
 # The effective pressures by the number silex_params.json gives each.
-SILEX_PRESSURES: dict[int, Literal["constant", "overburden", "suction"]] = {
+SILEX_PRESSURES: dict[int, EffectivePressure] = {
     1: "constant",
     2: "overburden",
     3: "suction",

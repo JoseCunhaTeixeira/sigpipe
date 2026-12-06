@@ -8,6 +8,9 @@ from pydantic import PositiveFloat, model_validator
 
 from sigpipe.objects.model import Float64Array, Model
 
+# The effective pressure on a soil's frame (RockPhysics.effective_pressure).
+type EffectivePressure = Literal["constant", "overburden", "suction"]
+
 
 class RockPhysics(Model):
     """The rock physics' constants, in SI units: the shear and bulk moduli (Pa) and the densities
@@ -30,7 +33,7 @@ class RockPhysics(Model):
     water_bulk_modulus: PositiveFloat = 2.3e9
     air_bulk_modulus: PositiveFloat = 1.01e5
     gravity: PositiveFloat = 9.82
-    effective_pressure: Literal["constant", "overburden", "suction"] = "suction"
+    effective_pressure: EffectivePressure = "suction"
 
 
 # A profile's values by the sample, and by the layer.

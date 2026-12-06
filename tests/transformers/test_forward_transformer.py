@@ -11,10 +11,10 @@ from sigpipe.transformers.forward import Forward
 
 FS = np.linspace(5.0, 60.0, 56)
 MODEL = VelocityModel(
-    thicknesses=[2.0, 4.0, 1_000.0],
-    shear_velocities=[150.0, 250.0, 600.0],
-    compressional_velocities=[265.5, 442.5, 1_062.0],
-    densities=[1_700.0, 1_800.0, 2_000.0],
+    thicknesses=np.array([2.0, 4.0, 1_000.0]),
+    shear_velocities=np.array([150.0, 250.0, 600.0]),
+    compressional_velocities=np.array([265.5, 442.5, 1_062.0]),
+    densities=np.array([1_700.0, 1_800.0, 2_000.0]),
 )
 
 
