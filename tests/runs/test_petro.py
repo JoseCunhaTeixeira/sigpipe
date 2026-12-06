@@ -18,6 +18,7 @@ from sigpipe.base.coordinate import Coordinate
 from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.picks import save_pick
+from sigpipe.dataio.inversion.line import smoothed_name
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
     QUANTITIES,
@@ -38,7 +39,6 @@ from sigpipe.dataio.petro_model.line import (
     save_petro_sections_file,
     save_rock_physics_file,
     save_rock_physics_section,
-    smoothed_name,
 )
 from sigpipe.dataio.petro_model.measuring import measure_petro, save_soil_report
 from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro

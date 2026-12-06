@@ -24,6 +24,7 @@ from sigpipe.dataio.inversion.line import (
     save_comparison_figures,
     smoothed,
     smoothed_categories,
+    smoothed_name,
 )
 from sigpipe.dataio.petro_model.files import (
     QUANTITIES,
@@ -43,7 +44,6 @@ SECTION_FIGURE = "PetroInversion_Section_0000.png"
 SECTION_FILE = "PetroInversion_Section_0000.hdf5"
 ROCK_PHYSICS_FIGURE = "PetroInversion_RockPhysicsSection_0000.png"
 COMPARISON_STEM = "PetroInversion_PseudoSectionComparison_0000_M0"
-SMOOTHED_SUFFIX = "_lateralsmooth"
 # The rock physics' sampling step (petro.forward.rock_physics' default), the grid its sections
 # share.
 PROFILE_DZ = 0.01
@@ -125,11 +125,6 @@ def petro_grid(
         n_grid=n_grid[:, rows].astype(np.float32),
         water_table_elevations=water.astype(np.float32),
     )
-
-
-def smoothed_name(name: str) -> str:
-    """A figure's name smoothed along the line: "_lateralsmooth" before its ".png"."""
-    return name.removesuffix(".png") + SMOOTHED_SUFFIX + ".png"
 
 
 def save_petro_section(

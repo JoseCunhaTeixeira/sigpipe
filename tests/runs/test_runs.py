@@ -29,7 +29,7 @@ from sigpipe.algorithms.presets import (
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport, measure_model, model_depth
 from sigpipe.base.profile import ProfileKind
 from sigpipe.base.workspace import Folders
-from sigpipe.dataio.dispersion.picks import PICKS_FIGURE_STEM, save_pick, save_picks_figures
+from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.files import (
     PARAMETERS_FILE,
     SAMPLES_FILE,
@@ -37,12 +37,6 @@ from sigpipe.dataio.inversion.files import (
     load_parameters,
     load_spread,
     load_vs_spread,
-)
-from sigpipe.dataio.inversion.line import (
-    COMPARISON_FIGURE,
-    SECTION_FIGURE,
-    save_comparison,
-    save_section,
 )
 from sigpipe.dataio.inversion.measuring import measure_inversion
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
@@ -582,17 +576,8 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert sorted(made.files) == sorted(run.files)
         assert all(np.array_equal(made[key], run[key], equal_nan=True) for key in run.files)
 
-    assert save_section(folder, units) == folder / SECTION_FIGURE
-    # Smoothed along the line too, and the comparison by wavelength beside the one by frequency.
-    assert (folder / SECTION_FIGURE.replace(".png", "_lateralsmooth.png")).exists()
-    assert save_comparison(folder, units) == folder / COMPARISON_FIGURE
-    assert (folder / COMPARISON_FIGURE.replace(".png", "_wavelength.png")).exists()
-    # The line at a glance, from each window's measures; its picks along it, before any inversion.
+    # The line at a glance, from each window's measures (its products: tests/runs/test_line.py).
     assert save_line_summary(folder, units) == folder / LINE_SUMMARY_FIGURE
-    assert {path.name for path in save_picks_figures(folder, units)} == {
-        f"{PICKS_FIGURE_STEM}_M0.png",
-        f"{PICKS_FIGURE_STEM}_M0_wavelength.png",
-    }
     # A window inverted before the spreads were saved has none.
     assert load_spread(tmp_path) == {} and load_vs_spread(tmp_path) is None
 

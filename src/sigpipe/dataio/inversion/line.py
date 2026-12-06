@@ -1,23 +1,25 @@
 """The line's velocity section and pseudo-section comparison, from its windows' inversions: its
 views and files. Each inverted window folder holds the five model variants sigpipe's inversion
 saves (MODEL_NAMES), and the curves each predicts; the default view is the median of the
-ensemble (DEFAULT_MODEL). Functions take a run folder and window folders of it (`units`, named
-xmid_<x>)."""
+ensemble (DEFAULT_MODEL). Builders take a run folder and window folders of it (`units`, named
+xmid_<x>). What the line shows of them, the run's products: its section (InversionSection) and
+its picked curves against those modelled (InversionComparisons), each figure drawn from them."""
 
 import logging
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors
 from matplotlib.figure import Figure
+from pydantic import Field
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
 from sigpipe.algorithms.inversion.measuring import INTERFACE_DZ, VsSpread, informed_depth
-from sigpipe.algorithms.quality.model import ModelReport
+from sigpipe.algorithms.quality.model import ModelLimits, ModelReport
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
 from sigpipe.base.model import Array, Model
 from sigpipe.base.velocity_model import VelocityGrid, VelocityModel, VelocityModelsSection
@@ -26,8 +28,12 @@ from sigpipe.dataio.dispersion.picks import CURVES_FILE
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
 from sigpipe.dataio.inversion.files import DZ, SAMPLES_FILE, load_vs_spread
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
+from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.inversion.window import M0
 from sigpipe.dataio.plot_config import save_figure
+from sigpipe.dataio.run.finding import window_folders, window_length
+from sigpipe.dataio.run.history import Stage
+from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
@@ -42,11 +48,12 @@ type ModelName = Literal["best", "smooth_best", "median", "smooth_median", "ense
 DEFAULT_MODEL: ModelName = "ensemble"
 
 # The figures of the line a run saves, as Visualization shows them: the views not smoothed
-# laterally and by frequency; smoothed, "_lateralsmooth" before ".png" (section_suffix), by
-# wavelength "_wavelength".
+# laterally and by frequency; smoothed, "_lateralsmooth" before ".png" (smoothed_name), by
+# wavelength "_wavelength"; a mode's comparison <stem>_<label>.png.
 SECTION_FIGURE = "SeismicInversion_VelocitySection_0000.png"
 SECTION_FILE = "SeismicInversion_VelocitySection_0000.hdf5"
-COMPARISON_FIGURE = "SeismicInversion_PseudoSectionComparison_0000_M0.png"
+COMPARISON_STEM = "SeismicInversion_PseudoSectionComparison_0000"
+SMOOTHED_SUFFIX = "_lateralsmooth"
 WAVELENGTH_SUFFIX = "_wavelength"
 # The depths of a section drawn on screen (a canvas 200 to 320 px high): at the
 # inversion's 1 cm, a modest line has about 4,000, 60 MB of JSON, for no visible difference.
@@ -414,15 +421,9 @@ def uncertainty_grid(
     return along
 
 
-def section_suffix(model: ModelName, lateral_smoothing: bool) -> str:
-    """The file name suffix of a view other than the default (DEFAULT_MODEL, not smoothed
-    laterally), which has none."""
-    parts: list[str] = []
-    if model != DEFAULT_MODEL:
-        parts.append(model)
-    if lateral_smoothing:
-        parts.append("lateralsmooth")
-    return ("_" + "_".join(parts)) if parts else ""
+def smoothed_name(name: str) -> str:
+    """A figure's name smoothed along the line: "_lateralsmooth" before its ".png"."""
+    return name.removesuffix(".png") + SMOOTHED_SUFFIX + ".png"
 
 
 class SectionWindow(Model):
@@ -516,29 +517,50 @@ def line_section(
     )
 
 
-def save_section(
-    run_folder: Path,
-    units: Sequence[str],
-    model: ModelName = DEFAULT_MODEL,
-    window_m: float | None = None,
-) -> Path | None:
-    """The figure of the line's model `model` as Visualization shows it (its Vs, their
-    uncertainty U, where they place interfaces; below the depth the data inform, veiled), in
-    `run_folder`: as the windows' columns (SECTION_FIGURE, the model's section_suffix), and
-    smoothed along the line over a share of a window's length `window_m` ("_lateralsmooth").
-    The first's path; None with fewer than two windows holding the model."""
-    first: Path | None = None
-    for lateral_smoothing in (False, True):
-        section = line_section(run_folder, units, model, lateral_smoothing, window_m)
-        if section is None:
-            return None
-        suffix = section_suffix(model, lateral_smoothing)
-        path = run_folder / f"SeismicInversion_VelocitySection_0000{suffix}.png"
-        figure = section_figure(section)
-        save_figure(figure, path)
-        plt.close(figure)
-        first = first or path
-    return first
+class InversionSection(LineProduct):
+    """The line's section of DEFAULT_MODEL (line_section) as the windows' columns (`plain`) and
+    smoothed along the line over a share of a window's length (`smoothed`); None with fewer than
+    two windows inverted."""
+
+    FILE: ClassVar[str] = "SeismicInversion_Section_0000.json"
+    STAGE: ClassVar[Stage] = "inversion"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("inversion",)
+
+    plain: VelocitySection | None = None
+    smoothed: VelocitySection | None = None
+
+
+def inversion_section(run_folder: Path) -> InversionSection:
+    """Run `run_folder`'s section, of the inversions its windows hold now, smoothed over its
+    window length."""
+    made_of = product_inputs(run_folder, InversionSection)
+    units = window_folders(run_folder)
+    window_m = window_length(run_folder)
+    return InversionSection(
+        plain=line_section(run_folder, units, DEFAULT_MODEL, False, window_m),
+        smoothed=line_section(run_folder, units, DEFAULT_MODEL, True, window_m),
+        made_of=made_of,
+    )
+
+
+def save_section(run_folder: Path, product: InversionSection) -> None:
+    """The figures of `product` as Visualization shows them (section_figure), at run folder
+    `run_folder`'s root: as the windows' columns (SECTION_FIGURE) and smoothed along the line
+    (smoothed_name); with them, every model variant's section in one file (save_sections_file)
+    and the line at a glance at sigpipe's limits (save_line_summary). Those from before
+    removed."""
+    figures = {SECTION_FIGURE: product.plain, smoothed_name(SECTION_FIGURE): product.smoothed}
+    for name in (*figures, SECTION_FILE, LINE_SUMMARY_FIGURE):
+        (run_folder / name).unlink(missing_ok=True)
+    for name, section in figures.items():
+        if section is not None:
+            figure = section_figure(section)
+            save_figure(figure, run_folder / name)
+            plt.close(figure)
+    units = window_folders(run_folder)
+    save_sections_file(run_folder, units)
+    limits = ModelLimits()
+    save_line_summary(run_folder, units, limits.max_misfit, limits.max_rhat)
 
 
 def section_figure(section: VelocitySection) -> Figure:
@@ -666,24 +688,6 @@ def comparison_sections(
     )
 
 
-def save_comparison(
-    run_folder: Path,
-    units: Sequence[str],
-    mode: Mode = M0,
-    model: ModelName = DEFAULT_MODEL,
-) -> Path | None:
-    """The figures of the picked curves of `mode` against the curves `model` predicts, along
-    the line, as Visualization shows them, in `run_folder`: by frequency and by wavelength
-    (save_comparison_figures). The first's path; None with fewer than two windows holding
-    both."""
-    grids = comparison_grids(run_folder, units, mode, model)
-    if grids is None:
-        return None
-    suffix = section_suffix(model, lateral_smoothing=False)
-    stem = f"SeismicInversion_PseudoSectionComparison_0000{suffix}_{mode.label}"
-    return save_comparison_figures(grids, run_folder / stem)
-
-
 def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
     """`grids` as Visualization's pseudo-section comparison draws them (picked and modelled on
     one cividis scale, the residual on bwr around 0), by frequency (`stem`.png) and by
@@ -784,8 +788,47 @@ def comparison_grids(
     mode: Mode = M0,
     model: ModelName = DEFAULT_MODEL,
 ) -> ComparisonGrids | None:
-    """The data behind save_comparison's figure; None with fewer than two windows."""
+    """The picked curves of `mode` against those `model` gives back, on grids; None with fewer
+    than two windows holding both."""
     sections = comparison_sections(run_folder, units, mode, model)
     if sections is None:
         return None
     return grids_of(*sections)
+
+
+class InversionComparisons(LineProduct):
+    """Each mode's picked curves against those DEFAULT_MODEL gives back (comparison_grids), by
+    label: the modes picked and modelled in two windows or more."""
+
+    FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.json"
+    STAGE: ClassVar[Stage] = "inversion"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "inversion")
+
+    comparisons: dict[str, ComparisonGrids] = Field(default_factory=dict)
+
+
+def inversion_comparisons(run_folder: Path) -> InversionComparisons:
+    """Run `run_folder`'s comparisons, of the curves and inversions its windows hold now."""
+    made_of = product_inputs(run_folder, InversionComparisons)
+    units = window_folders(run_folder)
+    picked = {
+        curve.mode  # pyright: ignore[reportUnhashable]
+        for unit in units
+        if (run_folder / unit / CURVES_FILE).exists()
+        for curve in load_dispersion_curves([run_folder / unit / CURVES_FILE])[0]
+    }
+    comparisons: dict[str, ComparisonGrids] = {}
+    for mode in sorted(picked, key=lambda one: one.number):
+        grids = comparison_grids(run_folder, units, mode)
+        if grids is not None:
+            comparisons[mode.label] = grids
+    return InversionComparisons(comparisons=comparisons, made_of=made_of)
+
+
+def save_comparisons(run_folder: Path, product: InversionComparisons) -> None:
+    """The figures of `product`'s comparisons (save_comparison_figures), at run folder
+    `run_folder`'s root (COMPARISON_STEM), those from before removed."""
+    for path in run_folder.glob(f"{COMPARISON_STEM}_*.png"):
+        path.unlink(missing_ok=True)
+    for label, grids in product.comparisons.items():
+        save_comparison_figures(grids, run_folder / f"{COMPARISON_STEM}_{label}")

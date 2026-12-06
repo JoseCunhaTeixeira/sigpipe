@@ -1,12 +1,13 @@
 """A window's picked curves, in a run's layout: DispersionCurves_0000.csv beside the window's
 dispersion image, whose figure is redrawn with them. Whoever picks (by hand, a lasso or a box,
 or an automatic picker), a curve replaces the window's curve of the same mode and keeps the
-others."""
+others. Along the line, each mode's pseudo-section (PseudoSections), a product of the run."""
 
-from collections.abc import Sequence
 from pathlib import Path
+from typing import ClassVar
 
 import matplotlib.pyplot as plt
+from pydantic import Field
 
 from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
@@ -17,6 +18,7 @@ from sigpipe.base.dispersion_curve import (
     DispersionCurve,
     DispersionCurvesImage,
     Mode,
+    PseudoSection,
     pseudo_section,
 )
 from sigpipe.base.dispersion_image import DispersionImage
@@ -26,17 +28,30 @@ from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.dispersion.saving import save_dispersion_curves
 from sigpipe.dataio.plot_config import save_figure
-from sigpipe.dataio.run.finding import WINDOW_FILE
+from sigpipe.dataio.run.finding import WINDOW_FILE, window_folders, xmid_of
+from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.models import RunManifest
+from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import report_path, save_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 
 CURVES_FILE = "DispersionCurves_0000.csv"
 FIGURE_FILE = "DispersionImage_0000.png"
-# The picked curves' pseudo-sections a run saves at its root, a mode's by frequency
-# (<stem>_<label>.png) and by wavelength (<stem>_<label>_wavelength.png), as Visualization's
-# dispersion tab draws them.
+# The figures of the picked curves' pseudo-sections a run saves at its root, a mode's by
+# frequency (<stem>_<label>.png) and by wavelength (<stem>_<label>_wavelength.png), as
+# Visualization's dispersion tab draws them.
 PICKS_FIGURE_STEM = "DispersionPicking_PseudoSection_0000"
+
+
+class PseudoSections(LineProduct):
+    """Each mode's picked curves along the line (pseudo_section, over every window), by label:
+    the modes picked in two windows or more."""
+
+    FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.json"
+    STAGE: ClassVar[Stage] = "picking"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("picking",)
+
+    sections: dict[str, PseudoSection] = Field(default_factory=dict)
 
 
 def load_curves(folder: Path) -> DispersionCurvesImage | None:
@@ -122,29 +137,32 @@ def remove_pick(folder: Path, image: DispersionImage, mode: Mode) -> DispersionC
     return left
 
 
-def save_picks_figures(
-    run_folder: Path, units: Sequence[str], modes: Sequence[Mode] | None = None
-) -> tuple[Path, ...]:
-    """The pseudo-section of each mode's curves picked in the window folders of `units` (`modes`,
-    by default every mode picked), as Visualization's dispersion tab draws them (cividis), by
-    frequency and by wavelength (downward), at run folder `run_folder`'s root (PICKS_FIGURE_STEM);
-    a mode picked in fewer than two windows has none (its figures from before removed). The
-    figures' paths."""
-    positions = [float(unit.removeprefix("xmid_")) for unit in units]
+def pseudo_sections(run_folder: Path) -> PseudoSections:
+    """Run `run_folder`'s pseudo-sections, of the curves its windows hold now."""
+    made_of = product_inputs(run_folder, PseudoSections)
+    units = window_folders(run_folder)
+    positions = [xmid_of(unit) for unit in units]
     picked = [load_curves(run_folder / unit) or () for unit in units]
     found = sorted(
         {curve.mode for curves in picked for curve in curves},  # pyright: ignore[reportUnhashable]
         key=lambda one: one.number,
     )
-    saved: list[Path] = []
-    for mode in modes if modes is not None else found:
+    sections: dict[str, PseudoSection] = {}
+    for mode in found:
         curves = [next((one for one in curves if one.mode == mode), None) for curves in picked]
-        stem = f"{PICKS_FIGURE_STEM}_{mode.label}"
-        if sum(curve is not None for curve in curves) < 2:
-            for suffix in ("", "_wavelength"):
-                (run_folder / f"{stem}{suffix}.png").unlink(missing_ok=True)
-            continue
-        section = pseudo_section(positions, curves)
+        if sum(curve is not None for curve in curves) >= 2:
+            sections[mode.label] = pseudo_section(positions, curves)
+    return PseudoSections(sections=sections, made_of=made_of)
+
+
+def save_picks_figures(run_folder: Path, product: PseudoSections) -> tuple[Path, ...]:
+    """The figures of `product`'s pseudo-sections, as Visualization's dispersion tab draws them
+    (cividis), by frequency and by wavelength (downward), at run folder `run_folder`'s root
+    (PICKS_FIGURE_STEM), those from before removed. Their paths."""
+    for path in run_folder.glob(f"{PICKS_FIGURE_STEM}_*.png"):
+        path.unlink(missing_ok=True)
+    saved: list[Path] = []
+    for label, section in product.sections.items():
         views = (
             ("", "Frequency [Hz]", False, section.fs_grid, section.velocities_by_frequency),
             (
@@ -155,7 +173,7 @@ def save_picks_figures(
                 section.velocities_by_wavelength,
             ),
         )
-        for suffix, label, downward, ys, values in views:
+        for suffix, axis, downward, ys, values in views:
             panel = SectionPanel(
                 positions=section.positions,
                 ys=ys,
@@ -163,8 +181,8 @@ def save_picks_figures(
                 label="Phase velocity [m/s]",
                 cmap="cividis",
             )
-            figure = plot_sections([panel], label, downward)
-            path = run_folder / f"{stem}{suffix}.png"
+            figure = plot_sections([panel], axis, downward)
+            path = run_folder / f"{PICKS_FIGURE_STEM}_{label}{suffix}.png"
             save_figure(figure, path)
             plt.close(figure)
             saved.append(path)

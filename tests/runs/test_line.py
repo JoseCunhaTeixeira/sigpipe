@@ -1,0 +1,218 @@
+"""The line's products on the synthetic shots' line: its three windows' M0 picked, the first two
+inverted. Each product holds what its builder makes of the windows' files, saved and read back
+the same, and its figures are drawn from it."""
+
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.base.dispersion_curve import Mode, pseudo_section
+from sigpipe.base.model import Model
+from sigpipe.base.workspace import Folders
+from sigpipe.dataio.dispersion.picks import (
+    PICKS_FIGURE_STEM,
+    PseudoSections,
+    load_curves,
+    pseudo_sections,
+    save_pick,
+    save_picks_figures,
+)
+from sigpipe.dataio.inversion.line import (
+    COMPARISON_STEM,
+    DEFAULT_MODEL,
+    SECTION_FIGURE,
+    SECTION_FILE,
+    InversionSection,
+    comparison_grids,
+    inversion_comparisons,
+    inversion_section,
+    line_section,
+    picked_curve,
+    save_comparisons,
+    save_section,
+    smoothed_name,
+)
+from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE
+from sigpipe.dataio.inversion.window import invert_window
+from sigpipe.dataio.run import find_run, load_image, window_folders, window_length, xmid_of
+from sigpipe.dataio.run.history import STAGE_FILES
+from sigpipe.dataio.run.products import load_product, save_product
+from sigpipe.runs import run_processing
+
+WINDOWS = {"masw": {"length": 6, "step": 3}}
+PARAMETERS = InversionParameters.model_validate(
+    {
+        "n_layers": 2,
+        "vs_layers": [{"vs_min": 100, "vs_max": 400}] * 2,
+        "thickness_layers": [{"thickness_min": 1, "thickness_max": 5}],
+        "n_iterations": 1_000,
+        "n_chains": 2,
+    }
+)
+M0 = Mode(wave="M", number=0)
+M1 = Mode(wave="M", number=1)
+
+
+@pytest.fixture(scope="module")
+def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The shots' line: M0 picked in its three windows, the first two inverted."""
+    root = tmp_path_factory.mktemp("line")
+    workspace = Folders(input_dir=input_dir, output_dir=root / "output", workers=2)
+    with pytest.MonkeyPatch.context() as patch:
+        # sigpipe's Pipeline.run writes a logs/ folder in the working directory.
+        patch.chdir(root)
+        manifest = run_processing("shots", "active", WINDOWS, workspace)
+    run_folder = find_run(manifest.run_id, workspace)
+    for window in manifest.windows:
+        image = load_image(run_folder / window.folder)
+        (m0,) = pick_modes(image)
+        assert m0.curve is not None
+        save_pick(run_folder / window.folder, image, m0.curve)
+    for window in manifest.windows[:2]:
+        invert_window(run_folder / window.folder, PARAMETERS, seed=0)
+    return run_folder
+
+
+def _copy(line: Path, tmp_path: Path) -> Path:
+    """A copy of the line to change, its files' times kept."""
+    return Path(shutil.copytree(line, tmp_path / line.name))
+
+
+def _same(one: Model | None, other: Model | None) -> bool:
+    """Whether `one` and `other` hold the same values (NaN where the other has NaN)."""
+    return (
+        one is not None
+        and other is not None
+        and one.model_dump_json(exclude={"made_of"}) == other.model_dump_json(exclude={"made_of"})
+    )
+
+
+def _picked_as(folder: Path, mode: Mode) -> None:
+    """Window folder `folder`'s M0 picked as `mode` too."""
+    (m0,) = [curve for curve in load_curves(folder) or () if curve.mode == M0]
+    save_pick(folder, load_image(folder), m0.replace(mode=mode))
+
+
+def _set_aside(folder: Path, into: Path) -> None:
+    """Window folder `folder`'s inversion moved out of the line, to `into`."""
+    into.mkdir()
+    for pattern in STAGE_FILES["inversion"]:
+        for path in folder.glob(pattern):
+            shutil.move(path, into / path.name)
+
+
+def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_path: Path) -> None:
+    run = _copy(line, tmp_path)
+    units = window_folders(run)
+    _picked_as(run / units[0], M1)
+
+    product = pseudo_sections(run)
+
+    # M1 in one window: none.
+    assert list(product.sections) == ["M0"]
+    m0 = [picked_curve(run / unit) for unit in units]
+    assert _same(product.sections["M0"], pseudo_section([xmid_of(unit) for unit in units], m0))
+    save_product(run, product)
+    assert _same(load_product(run, PseudoSections), product)
+
+
+def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line: Path) -> None:
+    units = window_folders(line)
+    window_m = window_length(line)
+
+    product = inversion_section(line)
+
+    plain = line_section(line, units, DEFAULT_MODEL, False, window_m)
+    smoothed = line_section(line, units, DEFAULT_MODEL, True, window_m)
+    assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
+
+
+def test_the_comparisons_hold_each_mode_picked_and_modelled_in_two_windows(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    # Picked in the two windows inverted, but not inverted: nothing modelled to compare it with.
+    for unit in window_folders(run)[:2]:
+        _picked_as(run / unit, M1)
+
+    product = inversion_comparisons(run)
+
+    assert list(product.comparisons) == ["M0"]
+    assert _same(product.comparisons["M0"], comparison_grids(run, window_folders(run), M0))
+
+
+def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Path) -> None:
+    run = _copy(line, tmp_path)
+
+    for product in (inversion_section(run), inversion_comparisons(run)):
+        save_product(run, product)
+        assert _same(load_product(run, type(product)), product)
+
+
+def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    save_section(run, inversion_section(run))
+    save_comparisons(run, inversion_comparisons(run))
+    assert (run / SECTION_FIGURE).exists()
+    _set_aside(run / window_folders(run)[1], tmp_path / "aside")
+
+    section, comparisons = inversion_section(run), inversion_comparisons(run)
+    save_section(run, section)
+    save_comparisons(run, comparisons)
+
+    assert section.plain is None and section.smoothed is None and comparisons.comparisons == {}
+    # Saved as they are: the views say two windows are needed, not that the line is not saved.
+    save_product(run, section)
+    loaded = load_product(run, InversionSection)
+    assert loaded is not None and loaded.plain is None
+    # Its figures from before removed.
+    figures = (SECTION_FIGURE, smoothed_name(SECTION_FIGURE), f"{COMPARISON_STEM}_M0.png")
+    assert not any((run / name).exists() for name in figures)
+
+
+def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Path) -> None:
+    run = _copy(line, tmp_path)
+    for unit in window_folders(run)[:2]:
+        _picked_as(run / unit, M1)
+    picks, section, comparisons = (
+        pseudo_sections(run),
+        inversion_section(run),
+        inversion_comparisons(run),
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    drawn = save_picks_figures(elsewhere, picks)
+    save_section(elsewhere, section)
+    save_comparisons(elsewhere, comparisons)
+
+    assert {path.name for path in drawn} == {
+        f"{PICKS_FIGURE_STEM}_{label}{suffix}.png"
+        for label in ("M0", "M1")
+        for suffix in ("", "_wavelength")
+    }
+    assert {path.name for path in elsewhere.iterdir()} == {
+        *(path.name for path in drawn),
+        SECTION_FIGURE,
+        smoothed_name(SECTION_FIGURE),
+        f"{COMPARISON_STEM}_M0.png",
+        f"{COMPARISON_STEM}_M0_wavelength.png",
+    }
+    # Where the windows are, the section's file of every model variant and the line at a glance.
+    save_section(run, section)
+    assert (run / SECTION_FILE).exists() and (run / LINE_SUMMARY_FIGURE).exists()
+    # A mode no longer picked in two windows: its figures removed with the others drawn again.
+    (run / window_folders(run)[1] / "DispersionCurves_0000.csv").unlink()
+    save_picks_figures(run, picks)
+    assert (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
+    fewer = pseudo_sections(run)
+    assert list(fewer.sections) == ["M0"]
+    save_picks_figures(run, fewer)
+    assert not (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
+    assert np.isfinite(fewer.sections["M0"].velocities_by_frequency).any()
