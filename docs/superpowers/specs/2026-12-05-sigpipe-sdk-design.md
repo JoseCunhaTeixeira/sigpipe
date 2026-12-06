@@ -31,7 +31,7 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
 ## Non-goals
 
 - Training in sigpipe.
-- New physics.
+- New physics, but for the dispersion forward models made generalist (the user, below).
 - PACo's new workflow steps and the agent's design (they come after, on this sigpipe).
 
 ## Anti-goals
@@ -148,8 +148,12 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
 - **Picking**: `DispersionImage` → `DispersionCurves` (the tracker, the lasso); a line's images → its sections.
 - **Windowing**: `Profile` → `Window`s.
 - **Forward models**:
-  - `VelocityModel` → `DispersionCurve`: surf96, `dispersion` and `model_modes`;
-  - `PetroModel` → `VelocityModel`: the rock physics, `elastic`;
+  - `VelocityModel` → dispersion, generalist as disba is (the user, 2026-12-06: "Do the forward models able us to model phase and group velocities as disba would, and Rayleigh and Love waves? Make them generalist"):
+    - one function, `dispersion(model, frequencies, wave, velocity, modes)`: Rayleigh or Love waves, phase velocities (`DispersionCurve`) or group velocities (`GroupDispersionCurve`: frequencies, group_velocities, their spread, mode, acquisition), every mode; a group velocity differentiated at its own frequency, from the phase velocities at f(1 ± h), as surf96 and disba do, not along the frequency grid;
+    - Rayleigh waves' ellipticity (H/V); each mode's eigenfunctions (displacement and stress with depth), in sigpipe-core as CPS computes them (sregn96, slegn96); the sensitivity kernels of phase and group velocities to each layer's shear and compressional velocities, density and thickness;
+    - checked against disba's numbers, saved once as reference values (disba is no dependency);
+    - sigpipe-core's root count (no mode skipped where modes crowd) and its thin-layer method stay the two ways to the roots;
+  - `PetroModel` → `VelocityModel`: the rock physics, `elastic`; a soil column's dispersion is that conversion, then the one dispersion function (no forward of its own);
   - elastic ground, acquisition and wavelet → `Stream`: modal summation;
   - the same → `Stream`: SPECFEM2D, an outside program (below), needed only when called;
   - passive records.
@@ -246,7 +250,9 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
    - 0c. The line's products saved: sections, pseudo-sections and their comparisons; PAC's views read them.
 1. Objects and files, by domain: grounds; dispersion; signals and windows; inversion and Silex; measures.
    - 1b+ (after 1b, before 1c): the grounds named in full (their fields, the parameters and variables of the code that holds them; their files converted), and the forward models (`algorithms/forward/`) and the inversions (`algorithms/inversion/`) apart.
-2. The forward models: surf96, rock physics, modal and SPECFEM2D moved from synthlines, into `algorithms/forward/`.
+2. The forward models, into `algorithms/forward/`:
+   - 2a (after 1b+): dispersion generalist (Rayleigh and Love, phase and group velocities, ellipticity, eigenfunctions, sensitivity kernels) and the rock physics;
+   - 2b (after 1c): the records' forward models, modal and SPECFEM2D moved from synthlines, and the passive records; whether the modal generator takes its modes' amplitudes from the eigenfunctions (every synthetic record and PACo's scores change) is the user's, asked by survey when 2b starts.
 3. Processing, imaging, picking, the inversions and the measures on the new objects, in their folders (`processing/`, `imaging/`, `picking/`, `inversion/`, `measures/`), named in full.
 4. Pipelines: typed steps, presets as saved pipelines, figures, the line runner.
 5. The repos: PAC; synthlines' GUI; silex; PACo.
