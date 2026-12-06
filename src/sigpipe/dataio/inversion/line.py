@@ -501,7 +501,7 @@ class InversionSection(LineProduct):
     smoothed along the line over a share of a window's length (`smoothed`); None with fewer than
     two windows inverted."""
 
-    FILE: ClassVar[str] = "SeismicInversion_Section_0000.json"
+    FILE: ClassVar[str] = "SeismicInversion_Section_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("inversion",)
 
@@ -757,7 +757,7 @@ class InversionComparisons(LineProduct):
     """Each mode's picked curves against those DEFAULT_MODEL gives back (comparison_grids), by
     label: the modes picked and modelled in two windows or more."""
 
-    FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.json"
+    FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "inversion")
 

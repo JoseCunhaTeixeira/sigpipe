@@ -10,6 +10,7 @@ import shutil
 import threading
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 
@@ -439,7 +440,11 @@ def test_another_silex_model_saves_the_comparison_again(petro_line: Path, tmp_pa
 
 def _another_form(path: Path) -> None:
     """File `path` as another sigpipe would have saved it: with a field this one does not know."""
-    path.write_text(json.dumps({**json.loads(path.read_bytes()), "gone": 1}), encoding="utf-8")
+    if path.suffix == ".hdf5":
+        with h5py.File(path, "a") as file:
+            file.attrs["gone"] = json.dumps(1)
+    else:
+        path.write_text(json.dumps({**json.loads(path.read_bytes()), "gone": 1}), encoding="utf-8")
 
 
 def test_a_line_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(

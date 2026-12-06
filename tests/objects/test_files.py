@@ -1,16 +1,19 @@
 """An object's file: its JSON, or for an object of large arrays its HDF5 (the arrays as datasets,
-the rest as their JSON), each written whole or not at all; a model's numbers read-only."""
+at any depth, the rest as their JSON), each written whole or not at all; a model's numbers
+read-only."""
 
 import json
+from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
 import h5py
 import numpy as np
 import pytest
+from pydantic import Field
 
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.model import Array, Float64Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
 
 class Point(Model):
@@ -27,6 +30,33 @@ class Grid(Model):
     at: Coordinate
     step: float
     spread: Array | None = None
+
+
+class Kind(StrEnum):
+    A = "a"
+    B = "b"
+
+
+class Inner(Model):
+    values: Float32Array
+    names: Array | None = None
+    label: str = ""
+
+
+class Outer(Model):
+    HDF5: ClassVar[bool] = True
+
+    top: Float64Array
+    one: Inner | None = None
+    by_kind: dict[Kind, Inner] = Field(default_factory=dict[Kind, Inner])
+    many: tuple[Inner, ...] = ()
+    at: Coordinate | None = None
+
+
+class Keyed(Model):
+    HDF5: ClassVar[bool] = True
+
+    by_name: dict[str, Inner]
 
 
 def test_an_object_is_saved_as_its_json_and_loads_as_it_was(tmp_path: Path) -> None:
@@ -72,3 +102,81 @@ def test_a_models_numbers_are_read_only_float64() -> None:
     assert point.values.dtype == np.float64
     with pytest.raises(ValueError, match="read-only"):
         point.values[0] = 3.0
+
+
+def test_an_hdf5_object_keeps_the_arrays_of_the_objects_it_holds(tmp_path: Path) -> None:
+    outer = Outer(
+        top=[1.0, np.nan],
+        one=Inner(values=[1, 2], names=np.array(["clay", ""])),
+        by_kind={Kind.A: Inner(values=[3])},
+        many=(Inner(values=[np.nan, 5], label="x"), Inner(values=[])),
+        at=Coordinate(x=1, y=0, z=2),
+    )
+
+    outer.save(tmp_path / "outer.hdf5")
+
+    loaded = Outer.load(tmp_path / "outer.hdf5")
+    assert loaded.model_dump_json() == outer.model_dump_json()  # NaN, text, empty, keys kept
+    assert loaded.one is not None and loaded.one.values.dtype == np.float32
+    assert list(loaded.by_kind) == [Kind.A]
+    with h5py.File(tmp_path / "outer.hdf5") as file:
+        assert file["one/values"].dtype == np.float32
+        assert file["many/1/values"].shape == (0,)
+        assert h5py.check_string_dtype(file["one/names"].dtype) is not None
+        assert json.loads(file.attrs["many"])[0] == {"values": None, "names": None, "label": "x"}
+        assert json.loads(file.attrs["at"]) == {"x": 1.0, "y": 0.0, "z": 2.0}
+
+
+def test_an_hdf5_object_holding_none_of_its_objects_reads_back_without_them(
+    tmp_path: Path,
+) -> None:
+    outer = Outer(top=[1.0])
+
+    outer.save(tmp_path / "outer.hdf5")
+
+    assert Outer.load(tmp_path / "outer.hdf5").model_dump_json() == outer.model_dump_json()
+
+
+@pytest.mark.parametrize("key", ["a/b", "", "."])
+def test_a_key_holding_arrays_must_be_one_step_of_their_path(tmp_path: Path, key: str) -> None:
+    keyed = Keyed(by_name={key: Inner(values=[1])})
+
+    with pytest.raises(ValueError, match=repr(key)):
+        keyed.save(tmp_path / "keyed.hdf5")
+
+    assert not (tmp_path / "keyed.hdf5").exists()
+
+
+def test_a_file_that_holds_no_such_object_raises_value_error(tmp_path: Path) -> None:
+    """Read as a file that does not read is (OSError, ValueError), whatever it holds."""
+    (tmp_path / "text.hdf5").write_bytes(b"not an HDF5 file")
+    with h5py.File(tmp_path / "stray.hdf5", "w") as file:
+        file.create_dataset("one/values", data=np.zeros(2))  # an array of no object it holds
+        file.attrs["top"] = json.dumps([1.0])
+    with h5py.File(tmp_path / "number.hdf5", "w") as file:
+        file.create_dataset("top", data=np.zeros(2))
+        file.attrs["many"] = 3  # not JSON text
+
+    with pytest.raises(OSError):
+        Outer.load(tmp_path / "text.hdf5")
+    for name in ("stray.hdf5", "number.hdf5"):
+        with pytest.raises(ValueError, match=name):
+            Outer.load(tmp_path / name)
+
+
+def test_an_hdf5_file_of_plan_1a_reads_as_it_was(tmp_path: Path) -> None:
+    """As plan 1a's save wrote an object of arrays: a dataset each array, every other field its
+    JSON in an attribute of its name (None as null)."""
+    with h5py.File(tmp_path / "grid.hdf5", "w") as file:
+        file.create_dataset("values", data=np.arange(4, dtype=np.float32).reshape(2, 2))
+        file.create_dataset("labels", data=["clay", ""], dtype=h5py.string_dtype())
+        file.attrs["at"] = json.dumps({"x": 0.0, "y": 0.0, "z": 1.0})
+        file.attrs["step"] = json.dumps(0.5)
+        file.attrs["spread"] = json.dumps(None)
+
+    loaded = Grid.load(tmp_path / "grid.hdf5")
+
+    assert loaded.values.dtype == np.float32 and loaded.values.tolist() == [[0, 1], [2, 3]]
+    assert loaded.labels.tolist() == ["clay", ""]
+    assert loaded.at == Coordinate(x=0, y=0, z=1) and loaded.step == 0.5
+    assert loaded.spread is None

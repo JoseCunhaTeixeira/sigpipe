@@ -8,11 +8,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import ClassVar
 
+import h5py
 import numpy as np
 import pytest
 
+from sigpipe.base.dispersion_curve import PseudoSection
+from sigpipe.dataio.dispersion.picks import PseudoSections
 from sigpipe.dataio.run.history import Stage
-from sigpipe.dataio.run.products import LineProduct, load_product, product_inputs, save_product
+from sigpipe.dataio.run.products import (
+    LineProduct,
+    load_product,
+    product_inputs,
+    save_product,
+    saved_product,
+)
 from sigpipe.objects.model import Array
 
 PICK = "DispersionCurves_0000.csv"
@@ -20,7 +29,7 @@ MODEL = "SeismicInversion_Model_0000_ensemble.json"
 
 
 class Toy(LineProduct):
-    FILE: ClassVar[str] = "Toy_Line_0000.json"
+    FILE: ClassVar[str] = "Toy_Line_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "inversion")
 
@@ -101,9 +110,9 @@ def test_a_product_saved_in_a_form_this_sigpipe_cannot_read_reads_as_not_saved(
 ) -> None:
     run = _run(tmp_path)
     _saved(run)
-    path = run / Toy.FILE
     # As another sigpipe would have saved it: a field this one does not know.
-    path.write_text(json.dumps({**json.loads(path.read_bytes()), "gone": 1}), encoding="utf-8")
+    with h5py.File(run / Toy.FILE, "a") as file:
+        file.attrs["gone"] = json.dumps(1)
 
     with caplog.at_level(logging.WARNING):
         assert load_product(run, Toy) is None
@@ -135,3 +144,33 @@ def test_a_stage_whose_windows_hold_files_but_no_product_reads_as_not_saved(
     tmp_path: Path,
 ) -> None:
     assert load_product(_run(tmp_path), Toy) is None
+
+
+def test_a_product_is_saved_as_its_hdf5(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    section = PseudoSection(
+        positions=np.array([1.0, 2.0], dtype=np.float32),
+        fs_grid=np.array([5.0, 10.0, 20.0], dtype=np.float32),
+        velocities_by_frequency=np.array([[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]),
+        lambdas_grid=np.array([10.0, 60.0], dtype=np.float32),
+        velocities_by_wavelength=np.array([[np.nan, 300.0], [200.0, 310.0]]),
+    )
+    product = PseudoSections(sections={"M0": section}, made_of=product_inputs(run, PseudoSections))
+
+    path = save_product(run, product)
+
+    assert path.suffix == ".hdf5" and h5py.is_hdf5(path)
+    loaded = saved_product(run, PseudoSections)
+    assert loaded is not None and loaded.model_dump_json() == product.model_dump_json()
+
+
+def test_a_product_file_that_does_not_read_is_not_saved(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = _run(tmp_path)
+    (run / Toy.FILE).write_bytes(b"not an HDF5 file")
+
+    with caplog.at_level(logging.WARNING):
+        assert saved_product(run, Toy) is None
+
+    assert Toy.FILE in caplog.text

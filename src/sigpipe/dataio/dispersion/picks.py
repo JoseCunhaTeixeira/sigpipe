@@ -47,7 +47,7 @@ class PseudoSections(LineProduct):
     """Each mode's picked curves along the line (pseudo_section, over every window), by label:
     the modes picked in two windows or more."""
 
-    FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.json"
+    FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.hdf5"
     STAGE: ClassVar[Stage] = "picking"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking",)
 

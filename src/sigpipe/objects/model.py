@@ -2,17 +2,19 @@
 (Float32Array and Float64Array, read-only ones); an object's file, its own (`save`, `load`), and
 a file written whole or not at all (`write_atomic`)."""
 
+import functools
 import json
 import os
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, Any, ClassVar, Self
 
 import h5py
 import numpy as np
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, PlainSerializer
+from pydantic_core import to_jsonable_python
 
 
 def _as_array(value: object) -> object:
@@ -69,8 +71,10 @@ def write_atomic(path: Path, text: str) -> None:
 class Model(BaseModel):
     """The base of sigpipe's objects: frozen, an unknown field refused, numpy arrays allowed
     (`Array`). Its file is its JSON (`save`, `load`); an object of large arrays (`HDF5`) is
-    written as HDF5 instead, each array a dataset of its name (text as UTF-8) and every other
-    field its JSON in an attribute of its name."""
+    written as HDF5 instead: each array field a dataset of its name (text as UTF-8), every other
+    field its JSON in an attribute of its name, and the arrays of the objects it holds (a model,
+    a dict or a sequence of them) datasets at their path from the field (`plain/grid/vs`, a
+    dict's key or a sequence's index a step each), null in its JSON where each one is."""
 
     # NaN and the infinities written as JSON's constants (NaN, Infinity), which pydantic reads
     # back, not as null, which it cannot: a model's file read back as it was saved.
@@ -96,32 +100,71 @@ class Model(BaseModel):
         if not self.HDF5:
             write_atomic(path, self.model_dump_json())
             return
-        arrays = {
-            name for name in type(self).model_fields if isinstance(getattr(self, name), np.ndarray)
-        }
-        rest = self.model_dump(mode="json", exclude=arrays)
+        arrays: dict[str, np.ndarray] = {}
+        texts: dict[str, str] = {}
+        for name, value in self.model_dump().items():
+            if isinstance(value, np.ndarray):
+                arrays[name] = value
+            else:
+                texts[name] = json.dumps(_split(value, name, arrays), default=to_jsonable_python)
         with replacing(path) as partial, h5py.File(partial, "w") as file:
-            for name in arrays:
-                values: np.ndarray = getattr(self, name)
+            for name, values in arrays.items():
                 if values.dtype.kind == "U":
                     file.create_dataset(name, data=values.astype(object), dtype=h5py.string_dtype())
                 else:
                     file.create_dataset(name, data=values)
-            for name, value in rest.items():
-                file.attrs[name] = json.dumps(value)
+            for name, text in texts.items():
+                file.attrs[name] = text
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """The object `save` wrote to `path`."""
+        """The object `save` wrote to `path`. Raises OSError when the file cannot be read and
+        ValueError (pydantic's ValidationError among them) when it holds no such object."""
         if not cls.HDF5:
             return cls.model_validate_json(path.read_bytes())
         with h5py.File(path, "r") as file:
-            values: dict[str, object] = {
-                name: json.loads(text) for name, text in file.attrs.items()
-            }
-            for name, dataset in file.items():
-                if not isinstance(dataset, h5py.Dataset):
-                    raise TypeError(f"{path}: {name} is not a dataset")
-                text = h5py.check_string_dtype(dataset.dtype) is not None
-                values[name] = np.asarray(dataset.asstr()[()], dtype=str) if text else dataset[()]
+            try:
+                values = {name: json.loads(text) for name, text in file.attrs.items()}
+                file.visititems(functools.partial(_put, values))
+            except (LookupError, TypeError) as error:
+                raise ValueError(f"{path} holds no {cls.__name__}: {error!r}") from error
         return cls.model_validate(values)
+
+
+def _split(value: object, path: str, arrays: dict[str, np.ndarray]) -> object:
+    """`value`, a field's Python dump, with each array in it (in a model, a dict or a sequence)
+    taken out into `arrays` by its path in the file (a dict's key, a sequence's index a step
+    each), None in its place. Raises ValueError for a key holding arrays that would not be one
+    step of their path ("", "." or one holding "/")."""
+    if isinstance(value, np.ndarray):
+        arrays[path] = value
+        return None
+    if isinstance(value, dict):
+        split: dict[object, object] = {}
+        for key, item in value.items():  # pyright: ignore[reportUnknownVariableType]
+            held = len(arrays)
+            split[key] = _split(item, f"{path}/{key}", arrays)  # pyright: ignore[reportUnknownArgumentType]
+            if len(arrays) > held and (str(key) in ("", ".") or "/" in str(key)):  # pyright: ignore[reportUnknownArgumentType]
+                raise ValueError(
+                    f"The key {key!r} of {path} holds arrays: it would not be one step of their "
+                    "path in an HDF5 file"
+                )
+        return split
+    if isinstance(value, list | tuple):
+        items: list[object] = list(value)  # pyright: ignore[reportUnknownArgumentType]
+        return [_split(item, f"{path}/{index}", arrays) for index, item in enumerate(items)]
+    return value
+
+
+def _put(values: dict[str, Any], name: str, item: h5py.Group | h5py.Dataset) -> None:
+    """Dataset `item` of a file put back in `values`, its attributes' JSON, at its path `name`
+    (a list's index where the node is a list), text as str; a group, nothing."""
+    if not isinstance(item, h5py.Dataset):
+        return
+    *steps, last = name.split("/")
+    node: Any = values
+    for step in steps:
+        node = node[int(step)] if isinstance(node, list) else node[step]
+    text = h5py.check_string_dtype(item.dtype) is not None
+    array = np.asarray(item.asstr()[()], dtype=str) if text else item[()]
+    node[int(last) if isinstance(node, list) else last] = array

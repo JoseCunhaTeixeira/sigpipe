@@ -10,11 +10,11 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from sigpipe.dataio.run.finding import window_folders
 from sigpipe.dataio.run.history import STAGE_FILES, Stage
-from sigpipe.objects.model import Model, write_atomic
+from sigpipe.objects.model import Model
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +23,10 @@ class LineProduct(Model):
     """A product of the line, and the window files it was made of ("<unit>/<file name>") with
     their times (st_mtime_ns). Each kind names its file at the run's root (FILE), the stage whose
     window files give it something to hold (STAGE) and the stages whose window files it is made
-    of (INPUTS); each of its fields has a default, `Kind()` holding nothing."""
+    of (INPUTS); each of its fields has a default, `Kind()` holding nothing. Its file is its
+    HDF5 (`Model.save`), as an object of large arrays is."""
 
+    HDF5: ClassVar[bool] = True
     FILE: ClassVar[str]
     STAGE: ClassVar[Stage]
     INPUTS: ClassVar[tuple[Stage, ...]]
@@ -41,7 +43,7 @@ def product_inputs(run_folder: Path, kind: type[LineProduct]) -> dict[str, int]:
 def save_product(run_folder: Path, product: LineProduct) -> Path:
     """`product` saved at run `run_folder`'s root, whole or not at all."""
     path = run_folder / type(product).FILE
-    write_atomic(path, product.model_dump_json())
+    product.save(path)
     return path
 
 
@@ -64,8 +66,8 @@ def saved_product[P: LineProduct](run_folder: Path, kind: type[P]) -> P | None:
     if not path.exists():
         return None
     try:
-        return kind.model_validate_json(path.read_bytes())
-    except ValidationError as error:
+        return kind.load(path)
+    except (OSError, ValueError) as error:
         logger.warning("%s cannot be read, read as not saved: %s", path, error)
         return None
 

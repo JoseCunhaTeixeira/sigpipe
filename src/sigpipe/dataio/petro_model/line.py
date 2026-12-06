@@ -273,7 +273,7 @@ class PetroSections(LineProduct):
     (rock_physics_grid), as the windows' columns and smoothed along the line over a share of a
     window's length; none with fewer than two soil columns."""
 
-    FILE: ClassVar[str] = "PetroInversion_Sections_0000.json"
+    FILE: ClassVar[str] = "PetroInversion_Sections_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("petro_inversion",)
 
@@ -361,7 +361,7 @@ class PetroComparison(LineProduct):
     against the curves the soil columns give back (comparison_grids; None with fewer than
     two)."""
 
-    FILE: ClassVar[str] = "PetroInversion_Comparison_0000.json"
+    FILE: ClassVar[str] = "PetroInversion_Comparison_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "petro_inversion")
 
