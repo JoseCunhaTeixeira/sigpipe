@@ -203,7 +203,7 @@ def test_a_layer_without_shear_is_refused() -> None:
     )
     shear_velocities[0] = 0.0
 
-    with pytest.raises(ValueError, match="shear velocities"):
+    with pytest.raises(ValueError, match=r"solid: shear_velocities\[0\] is 0"):
         _rayleigh_phase(
             np.array([0.05]),
             (thicknesses, compressional_velocities, shear_velocities, densities),

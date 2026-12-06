@@ -75,17 +75,17 @@
 //! The samplers' forward model (`located_curves`) takes a shortcut: each root located from the
 //! roots at the period before by the modes below a velocity (`Isolated`; Love waves' by their
 //! half-turns), the period scanned where that count cannot vouch for them. Below the half-space's
-//! Vs it is the count's but where a Rayleigh mode's branch folds back among the roots asked, a
-//! pair that count does not see: that took a high Vp/Vs and a deep Vs drop together, not seen with
-//! Vp 1.77 times Vs, the seismic inversion's ratio. At or above a slower half-space's Vs (a layer faster
-//! than it), its scan starts above the roots located and the count's at the floor, and either can
-//! miss a pair closer than its step there: a higher mode may then differ (modes 1 and 2, about one
-//! model in 12,000 at 1.77 and drops to 0.8, by up to 11 %).
+//! Vs it is the count's but where a Rayleigh mode's branch folds back among the roots asked, a pair
+//! that count does not see: that took a high Vp/Vs and a deep Vs drop together, not seen with Vp
+//! 1.77 times Vs, the seismic inversion's ratio. At or above a slower half-space's Vs (a layer
+//! faster than it), its scan starts above the roots located and the count's at the floor, and
+//! either can miss a pair closer than its step there: a higher mode may then differ (modes 1 and 2,
+//! about one model in 12,000 at 1.77 and drops to 0.8, by up to 11 %).
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
 use std::mem::take;
 
-const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
+pub(crate) const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 /// A root is refined until its bracket is this share of it wide.
 pub const TOLERANCE: f64 = 1.0e-6;
 
@@ -102,16 +102,16 @@ pub enum Wave {
 
 /// A layered model in km, km/s and g/cm3, top down, the last layer a half-space; `llw` is 0
 /// when the top layer is water (no S wave), -1 otherwise.
-struct Model<'a> {
-    d: &'a [f64],
-    a: &'a [f64],
-    b: &'a [f64],
-    rho: &'a [f64],
+pub(crate) struct Model<'a> {
+    pub(crate) d: &'a [f64],
+    pub(crate) a: &'a [f64],
+    pub(crate) b: &'a [f64],
+    pub(crate) rho: &'a [f64],
     llw: isize,
 }
 
 impl<'a> Model<'a> {
-    fn new(d: &'a [f64], a: &'a [f64], b: &'a [f64], rho: &'a [f64]) -> Self {
+    pub(crate) fn new(d: &'a [f64], a: &'a [f64], b: &'a [f64], rho: &'a [f64]) -> Self {
         Model {
             d,
             a,
@@ -123,7 +123,7 @@ impl<'a> Model<'a> {
 }
 
 /// The sign of `x`: 0 at 0, NaN for NaN.
-fn sign(x: f64) -> f64 {
+pub(crate) fn sign(x: f64) -> f64 {
     if x > 0.0 {
         1.0
     } else if x < 0.0 {
@@ -135,8 +135,9 @@ fn sign(x: f64) -> f64 {
     }
 }
 
-/// Dunkin's vector normalized by its largest component.
-fn normc(ee: &mut [f64; 5]) {
+/// A vector divided by its largest component's magnitude (by 1 where that is below 1e-40),
+/// which it gives.
+pub(crate) fn normc<const N: usize>(ee: &mut [f64; N]) -> f64 {
     let mut t1 = 0.0_f64;
     for value in ee.iter() {
         t1 = t1.max(value.abs());
@@ -147,6 +148,7 @@ fn normc(ee: &mut [f64; 5]) {
     for value in ee.iter_mut() {
         *value /= t1;
     }
+    t1
 }
 
 /// A layer's eigenfunction products, for the compound matrices.
@@ -393,22 +395,23 @@ fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Facto
     del
 }
 
-/// A wave's eigenfunctions across a layer `dpth` thick, as `var` has them, of its vertical
+/// A wave's functions across a layer `dpth` thick, as `var` has them, of its vertical
 /// wavenumber's square `squared` (positive where the wave decays): its cosine, its sine over the
-/// wavenumber, the wavenumber times its sine (negative where the wave propagates), and what the
-/// three are scaled by so as not to overflow, e^(-decay) (1 where it propagates).
-fn eigenfunctions(squared: f64, dpth: f64) -> (f64, f64, f64, f64) {
+/// wavenumber, the wavenumber times its sine (negative where the wave propagates), the three
+/// scaled by e^(-exponent) so as not to overflow, and that exponent, the decay (0 where it
+/// propagates).
+pub(crate) fn layer_functions(squared: f64, dpth: f64) -> (f64, f64, f64, f64) {
     let r = squared.abs().sqrt();
     let p = r * dpth;
     if squared == 0.0 {
-        (1.0, dpth, 0.0, 1.0)
+        (1.0, dpth, 0.0, 0.0)
     } else if squared > 0.0 {
         let fac = (-2.0 * p).exp();
         let sine = 0.5 * (1.0 - fac);
-        (0.5 * (1.0 + fac), sine / r, r * sine, (-p).exp())
+        (0.5 * (1.0 + fac), sine / r, r * sine, p)
     } else {
         let sine = p.sin();
-        (p.cos(), sine / r, -r * sine, 1.0)
+        (p.cos(), sine / r, -r * sine, 0.0)
     }
 }
 
@@ -482,8 +485,9 @@ fn modes_below(wvno: f64, omega: f64, m: &Model) -> f64 {
         }
         let (xka, xkb) = (omega / m.a[i], omega / m.b[i]);
         let (pa, pb) = ((wvno + xka) * (wvno - xka), (wvno + xkb) * (wvno - xkb));
-        let (cosp, w, x, pex) = eigenfunctions(pa, dpth);
-        let (cosq, y, z, sex) = eigenfunctions(pb, dpth);
+        let (cosp, w, x, p_exponent) = layer_functions(pa, dpth);
+        let (cosq, y, z, s_exponent) = layer_functions(pb, dpth);
+        let (pex, sex) = ((-p_exponent).exp(), (-s_exponent).exp());
         let (one, cpcq) = (pex * sex, cosp * cosq);
         // What the layer's stiffness is over: zero at its modes with both faces held.
         let (pp, qq) = (wvno2 * w * y, x * z / wvno2);
@@ -544,7 +548,7 @@ fn modes_below(wvno: f64, omega: f64, m: &Model) -> f64 {
     if m.llw == 0 {
         let xka = omega / m.a[0];
         let pa = (wvno + xka) * (wvno - xka);
-        let (cosp, w, _, _) = eigenfunctions(pa, m.d[0]);
+        let (cosp, w, _, _) = layer_functions(pa, m.d[0]);
         zd -= m.rho[0] * omega * omega * w / cosp;
         if pa < 0.0 {
             modes += half_turns((-pa).sqrt() * m.d[0] + FRAC_PI_2, cosp > 0.0);
@@ -649,7 +653,7 @@ fn love_propagation(wvno: f64, omega: f64, m: &Model, count: bool) -> (f64, f64)
 }
 
 /// The period equation of `wave` at wavenumber `wvno` and angular frequency `omega`.
-fn dltar(wave: Wave, wvno: f64, omega: f64, m: &Model) -> f64 {
+pub(crate) fn dltar(wave: Wave, wvno: f64, omega: f64, m: &Model) -> f64 {
     match wave {
         Wave::Rayleigh => dltar4(wvno, omega, m),
         Wave::Love => dltar1(wvno, omega, m),
@@ -2323,10 +2327,10 @@ mod tests {
 
     #[test]
     fn a_folded_pair_is_counted_on_any_axis() {
-        // A ground of the steps family whose mode 1 folds back near 18 Hz: there the period equation
-        // changes sign at 0.2724, 0.4426, 0.6745 and 0.9393 km/s, the middle two a pair the modes
-        // below a velocity do not see. Then grounds as steep. On GRID by increasing and by
-        // decreasing period and period by period, the same roots, every plain root counted at
+        // A ground of the steps family whose mode 1 folds back near 18 Hz: there the period
+        // equation changes sign at 0.2724, 0.4426, 0.6745 and 0.9393 km/s, the middle two a pair
+        // the modes below a velocity do not see. Then grounds as steep. On GRID by increasing and
+        // by decreasing period and period by period, the same roots, every plain root counted at
         // 18, 6 and 25 Hz.
         let folded = [
             vec![0.001424733935, 0.004146148834, 0.004877858732, 1.0],

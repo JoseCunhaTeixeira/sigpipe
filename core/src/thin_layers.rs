@@ -43,8 +43,8 @@ const ERROR_SCALE: f64 = 1.5e-3;
 const INCOMPRESSIBLE: f64 = 2.4;
 /// Each sublayer continuing the half-space is this many times as thick as the one above it.
 const GROWTH: f64 = 1.25;
-/// The half-space is continued down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed by
-/// e^-(DECAY ln(1 / accuracy)).
+/// The half-space is continued down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has
+/// decayed by e^-(DECAY ln(1 / accuracy)).
 const DECAY: f64 = 1.0;
 /// The modes are located to this share of the accuracy asked.
 const LOCATION: f64 = 0.01;
@@ -70,8 +70,8 @@ struct Rule {
     scale: f64,
     /// Each sublayer continuing the half-space is this many times as thick as the one above.
     growth: f64,
-    /// The half-space is continued down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed
-    /// by e^-decay.
+    /// The half-space is continued down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has
+    /// decayed by e^-decay.
     decay: f64,
     /// The modes are located to this share of their velocity.
     location: f64,
@@ -192,10 +192,10 @@ struct Mesh {
 }
 
 impl Mesh {
-    /// The sublayers at `period` (s): each layer cut evenly into sublayers no thicker than
-    /// `scale` over its rate (`Ground::rates`) and the angular frequency, and the half-space
-    /// continued from its own such thickness by sublayers each `rule.growth` times the one
-    /// above, down to where a mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed by e^-`rule.decay`.
+    /// The sublayers at `period` (s): each layer cut evenly into sublayers no thicker than `scale`
+    /// over its rate (`Ground::rates`) and the angular frequency, and the half-space continued from
+    /// its own such thickness by sublayers each `rule.growth` times the one above, down to where a
+    /// mode at SHEAR_VELOCITY_FRACTION of its Vs has decayed by e^-`rule.decay`.
     fn cut(&mut self, ground: &Ground, rates: &[f64], period: f64, scale: f64, rule: &Rule) {
         self.sublayers.clear();
         let omega = TWO_PI / period;
@@ -720,15 +720,15 @@ fn curves(
     curves
 }
 
-/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row
-/// each, at the periods `t` (s, positive, in any order) of the layered ground of thicknesses `d`
-/// (km, the last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s, Vs >
-/// 0, and Vp > Vs for Rayleigh waves) and densities `rho` (g/cm3), top down, by the thin-layer
-/// method to the relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not
-/// resolve a mode: at or above SHEAR_VELOCITY_FRACTION of the half-space's Vs, and from where the final
-/// cut's factorisations show the count falling as the velocity rises (a branch running
-/// backward, its group velocity negative); a backward branch they do not show shifts the
-/// numbering above it by two (see the module).
+/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row each,
+/// at the periods `t` (s, positive, in any order) of the layered ground of thicknesses `d` (km, the
+/// last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s, Vs > 0, and Vp >
+/// Vs for Rayleigh waves) and densities `rho` (g/cm3), top down, by the thin-layer method to the
+/// relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not resolve a mode: at
+/// or above SHEAR_VELOCITY_FRACTION of the half-space's Vs, and from where the final cut's
+/// factorisations show the count falling as the velocity rises (a branch running backward, its
+/// group velocity negative); a backward branch they do not show shifts the numbering above it by
+/// two (see the module).
 #[allow(clippy::too_many_arguments)]
 pub fn thin_layer_curves(
     t: &[f64],

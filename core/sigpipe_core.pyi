@@ -1,8 +1,8 @@
 """sigpipe's compiled core (Rust): Rayleigh- and Love-wave dispersion curves of layered models,
-their phase and group velocities, the seismic inversion's samplers, and the phase-shift
-transform's sum. Its dispersion takes and gives m, m/s and kg/m³, periods in s, and any float
-array. sigpipe's modules call it (data.py, forward.py, transdimensional.py, dream.py,
-phase_shift.py), which say what each computes."""
+their phase and group velocities and each mode's eigenfunctions, the seismic inversion's
+samplers, and the phase-shift transform's sum. Its dispersion takes and gives m, m/s and kg/m³,
+periods in s, and any float array. sigpipe's modules call it (data.py, forward.py,
+transdimensional.py, dream.py, phase_shift.py), which say what each computes."""
 
 from typing import Literal, TypedDict
 
@@ -15,6 +15,9 @@ type VelocityType = Literal["phase", "group"]
 # A curve: its mode (0: the fundamental), its periods (s, increasing), picked velocities and
 # their uncertainties (m/s).
 type Curve = tuple[int, Floats, Floats, Floats]
+# A mode's phase velocity (m/s) and its rows at each layer's top, layers x (displacements (m),
+# then stresses (Pa)).
+type Eigenfunctions = tuple[float, Floats]
 
 # A root is refined until its bracket is this share of it wide.
 TOLERANCE: float
@@ -150,6 +153,17 @@ def dream_chains(
     n_chains: int,
     seed: int,
 ) -> DreamChains: ...
+def eigenfunctions(
+    period: float,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
+    mode: int,
+    *,
+    wave_type: WaveType,
+    velocity_step: float = 5.0,
+) -> Eigenfunctions | None: ...
 def phase_shift_on_grid(
     spectra: NDArray[np.complex128],
     frequencies: ArrayLike,

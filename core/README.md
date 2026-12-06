@@ -11,6 +11,8 @@ sigpipe's compiled core, in Rust:
   shear velocity (the seismic inversion's Vp follows Vs by 1.77), and a higher mode may differ at
   or above a slower half-space's shear velocity. A group velocity is surf96's, from the phase
   velocities at two periods about its own;
+- each mode's eigenfunctions at a period, as CPS's sregn96 and slegn96 compute them
+  (`eigenfunctions`): its displacements and stresses at each layer's top, for solid layers;
 - the same curves by the thin-layer method (Kausel's matrices, every mode at once by the inertia
   of a banded symmetric matrix, `thin_layer_curves`): a check of that count, blind as any count of
   the modes below a velocity to a pair of roots where a mode's branch folds back;

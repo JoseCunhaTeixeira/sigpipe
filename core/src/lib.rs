@@ -1,12 +1,13 @@
 //! sigpipe-core: sigpipe's compiled core. Rayleigh- and Love-wave dispersion curves of layered
-//! models, their phase and group velocities, the seismic inversion's two samplers, and the
-//! phase-shift transform's sum, for sigpipe's Python modules (data.py, forward.py,
-//! transdimensional.py, dream.py, phase_shift.py). The dispersion functions take and give SI
-//! units (m, m/s and kg/m³, periods in s), converted here to CPS's km, km/s and g/cm³, in which
-//! the computations run. Every function releases the GIL while it computes.
+//! models, their phase and group velocities and each mode's eigenfunctions, the seismic
+//! inversion's two samplers, and the phase-shift transform's sum, for sigpipe's Python modules
+//! (data.py, forward.py, transdimensional.py, dream.py, phase_shift.py). The dispersion functions
+//! take and give SI units (m, m/s and kg/m³, periods in s), converted here to CPS's km, km/s and
+//! g/cm³, in which the computations run. Every function releases the GIL while it computes.
 
 mod data;
 mod dream;
+mod eigen;
 mod phase_shift;
 mod rng;
 mod surf96;
@@ -367,14 +368,16 @@ fn period_equation<'py>(
     ))
 }
 
-/// The layers `thin_layer_curves` takes, checked: their thicknesses above the half-space and
-/// densities positive, their shear velocities positive (no fluid layer), their compressional
-/// velocities above those for Rayleigh waves, all finite; and the accuracy.
-fn check_thin_layers(
-    [d, a, b, rho]: &[Vec<f64>; 4],
-    wave: surf96::Wave,
-    accuracy: f64,
-) -> PyResult<()> {
+/// The layers the thin-layer method and the eigenfunctions take, checked: solid (no shear velocity
+/// of 0, a fluid's), their thicknesses above the half-space, shear velocities and densities
+/// positive, their compressional velocities above the shear velocities for Rayleigh waves, all
+/// finite.
+fn check_solid_layers([d, a, b, rho]: &[Vec<f64>; 4], wave: surf96::Wave) -> PyResult<()> {
+    if let Some(layer) = b.iter().position(|&v| v == 0.0) {
+        return Err(PyValueError::new_err(format!(
+            "the layers must be solid: shear_velocities[{layer}] is 0 (a fluid's)"
+        )));
+    }
     let positive = |values: &[f64]| values.iter().all(|&v| v > 0.0 && v.is_finite());
     if !positive(&d[..d.len() - 1]) || !positive(rho) || !positive(b) {
         return Err(PyValueError::new_err(
@@ -390,11 +393,6 @@ fn check_thin_layers(
             "the compressional velocities must be finite, and above the shear velocities for \
              Rayleigh waves",
         ));
-    }
-    if !(accuracy > 0.0 && accuracy <= 0.01) {
-        return Err(PyValueError::new_err(format!(
-            "the accuracy must be in (0, 0.01], not {accuracy}"
-        )));
     }
     Ok(())
 }
@@ -435,7 +433,12 @@ fn thin_layer_curves<'py>(
         &shear_velocities,
         &densities,
     )?;
-    check_thin_layers(&layers, wave, accuracy)?;
+    check_solid_layers(&layers, wave)?;
+    if !(accuracy > 0.0 && accuracy <= 0.01) {
+        return Err(PyValueError::new_err(format!(
+            "the accuracy must be in (0, 0.01], not {accuracy}"
+        )));
+    }
     let [d, a, b, r] = layers;
     let curves = py.detach(|| {
         velocities_of(velocity_type, &t, |t| {
@@ -632,6 +635,69 @@ fn dream_chains<'py>(
     Ok(out)
 }
 
+/// `wave_type`'s mode `mode` (0: the fundamental) at `period` (s) of the layered model, as
+/// `mode_curves` takes it, every layer solid: its phase velocity (m/s, `mode_curves`' at step
+/// `velocity_step`, refined to the float) and its eigenfunctions at each layer's top, layers x columns, the
+/// displacements then the stresses: Rayleigh waves' horizontal and vertical displacements and
+/// vertical and horizontal stresses, Love waves' displacement and stress, for a displacement of
+/// 1 m at the surface (the vertical one for Rayleigh waves), the stresses in Pa. None where the
+/// mode does not exist at the period, or not below the half-space's shear velocity.
+#[pyfunction]
+#[pyo3(signature = (
+    period, thicknesses, compressional_velocities, shear_velocities, densities, mode, *,
+    wave_type, velocity_step=5.0,
+))]
+#[allow(clippy::too_many_arguments)]
+fn eigenfunctions<'py>(
+    py: Python<'py>,
+    period: f64,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
+    mode: usize,
+    wave_type: &str,
+    velocity_step: f64,
+) -> PyResult<Option<(f64, Bound<'py, PyArray2<f64>>)>> {
+    if !(period > 0.0 && period.is_finite()) {
+        return Err(PyValueError::new_err(format!(
+            "the period must be positive and finite, not {period}"
+        )));
+    }
+    let wave = wave_of(wave_type)?;
+    let dc = step_of(velocity_step)?;
+    let layers = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
+    check_solid_layers(&layers, wave)?;
+    let [d, a, b, r] = layers;
+    let found = py.detach(|| eigen::eigenfunctions(period, &d, &a, &b, &r, mode, wave, dc));
+    let Some((c, rows)) = found else {
+        return Ok(None);
+    };
+    let (layer_count, column_count) = (rows.len(), rows[0].len());
+    // The stresses from CPS's units, for a surface displacement of 1 km, to Pa for one of 1 m.
+    let values = rows
+        .into_iter()
+        .flat_map(|row| {
+            row.into_iter().enumerate().map(move |(column, value)| {
+                if column < column_count / 2 {
+                    value
+                } else {
+                    value * SI_PER_CPS * SI_PER_CPS
+                }
+            })
+        })
+        .collect::<Vec<f64>>();
+    Ok(Some((
+        c * SI_PER_CPS,
+        matrix(py, layer_count, column_count, values)?,
+    )))
+}
+
 /// The phase-shift sum on a regular grid of offsets (`first_offset` + s `receiver_spacing`, m),
 /// by Horner's rule: `spectra` is steps x frequencies, each step's normalized spectra summed; the
 /// image's magnitudes at `frequencies` (Hz) and `velocities` (m/s), frequencies x velocities.
@@ -701,6 +767,7 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(phase_dispersion, m)?)?;
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
     m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;
+    m.add_function(wrap_pyfunction!(eigenfunctions, m)?)?;
     m.add_function(wrap_pyfunction!(transdimensional_chain, m)?)?;
     m.add_function(wrap_pyfunction!(dream_chains, m)?)?;
     m.add_function(wrap_pyfunction!(phase_shift_on_grid, m)?)?;
