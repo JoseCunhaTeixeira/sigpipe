@@ -4,7 +4,7 @@ changed with a note when they do not; the layers chosen by the data by default, 
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.priors import (
+from sigpipe.algorithms.inversion.seismic.priors import (
     InversionError,
     PriorRules,
     broadcast_layers,

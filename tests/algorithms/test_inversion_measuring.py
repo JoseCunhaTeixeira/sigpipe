@@ -19,7 +19,7 @@ from sigpipe.algorithms.inversion.measuring import (
     vs_at,
     vs_spread,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
+from sigpipe.algorithms.inversion.seismic.parameters import (
     InversionParameters,
     ThicknessLayer,
     VsLayer,
@@ -339,8 +339,8 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
 
 
 def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
+    from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
     from sigpipe.algorithms.inversion.measuring import mode_checks
-    from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
     from sigpipe.objects.acquisition import LinearAcquisition
     from sigpipe.objects.coordinate import Coordinate
     from sigpipe.objects.dispersion import DispersionCurve, Mode

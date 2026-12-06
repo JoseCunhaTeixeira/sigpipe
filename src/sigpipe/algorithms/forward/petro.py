@@ -1,11 +1,11 @@
-"""A soil column's dispersion curves: its rock physics' profile (petro.rock_physics) over the
+"""A soil column's dispersion curves: its rock physics' profile (forward.rock_physics) over the
 elastic column under it (its `under`), forward-modelled by sigpipe-core."""
 
 import numpy as np
 import sigpipe_core
 
-from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
+from sigpipe.algorithms.forward.rock_physics import rock_physics
+from sigpipe.algorithms.forward.surf96 import by_period
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 from sigpipe.objects.petro_model import PetroModel

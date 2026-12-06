@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from synthetic import N_RECEIVERS, SAMPLING, SOURCES
 
 from sigpipe.algorithms.inversion.measuring import USEFUL_REFERENCE
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.presets import (
     ActivePreset,

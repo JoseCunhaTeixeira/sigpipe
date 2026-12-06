@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import sigpipe_core
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import (
+from sigpipe.algorithms.forward.surf96 import (
     by_period,
     fwd_seismic_all_modes,
     fwd_seismic_phase,

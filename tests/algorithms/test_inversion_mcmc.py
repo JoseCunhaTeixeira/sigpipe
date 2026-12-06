@@ -8,27 +8,27 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.data import (
+from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.inversion.seismic.data import (
     MAX_POINTS,
     NOISE_BOUNDS,
     Curve,
     allowed,
     curves_of,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
-from sigpipe.algorithms.inversion.rayleigh.seismic.mcmc import (
+from sigpipe.algorithms.inversion.seismic.mcmc import (
     TEMPERATURES,
     inversion_mcmc,
     inversion_result,
     inversion_sampling,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
+from sigpipe.algorithms.inversion.seismic.parameters import (
     SAVE_EVERY,
     InversionParameters,
     ThicknessLayer,
     VsLayer,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.transdimensional import (
+from sigpipe.algorithms.inversion.seismic.transdimensional import (
     THINNEST,
     Settings,
     Space,

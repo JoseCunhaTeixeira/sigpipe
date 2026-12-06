@@ -4,7 +4,7 @@ group velocities from phase velocities."""
 import numpy as np
 import sigpipe_core
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import group_velocities, model_modes
+from sigpipe.algorithms.forward.surf96 import group_velocities, model_modes
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.transformers.forward import Forward
 

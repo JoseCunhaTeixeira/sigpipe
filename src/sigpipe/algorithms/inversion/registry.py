@@ -2,14 +2,14 @@ from collections.abc import Callable
 
 import numpy as np
 
+from sigpipe.algorithms.forward.petro import fwd_petro_phase
+from sigpipe.algorithms.forward.surf96 import Method, fwd_model_phase, fwd_seismic_phase
 from sigpipe.base.inversion import InversionResult
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.velocity_model import VelocityModel
 
-from .rayleigh.petro.forward import fwd_petro_phase
-from .rayleigh.seismic.forward import Method, fwd_model_phase, fwd_seismic_phase
-from .rayleigh.seismic.mcmc import inversion_mcmc
+from .seismic.mcmc import inversion_mcmc
 
 
 def _inversion_silex(*args: object, **kwargs: object) -> PetroModel:
@@ -17,7 +17,7 @@ def _inversion_silex(*args: object, **kwargs: object) -> PetroModel:
     # dependency (`sigpipe[silex]`). Keeping it out of this module's top level
     # means importing `sigpipe.algorithms`/`sigpipe.transformers` doesn't
     # require keras unless the "silex" method is actually invoked.
-    from .rayleigh.petro.silex import inversion_silex
+    from .petro.silex import inversion_silex
 
     return inversion_silex(*args, **kwargs)  # type: ignore[arg-type]
 

@@ -12,8 +12,8 @@ import pytest
 if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
-from sigpipe.algorithms.inversion.rayleigh.petro.forward import fwd_petro_resolved
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+from sigpipe.algorithms.forward.petro import fwd_petro_resolved
+from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,
 )

@@ -13,7 +13,7 @@ from sigpipe.algorithms.inversion.measuring import (
     ModelFit,
     informed_depth,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.objects.model import Model
 

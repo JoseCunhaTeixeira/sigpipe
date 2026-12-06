@@ -1,6 +1,6 @@
 from sigpipe_core import DispersionError
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
+from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
 from sigpipe.base.inversion import InversionResult
 from sigpipe.objects.dispersion import DispersionCurves
 

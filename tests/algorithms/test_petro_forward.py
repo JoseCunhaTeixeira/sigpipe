@@ -1,4 +1,4 @@
-"""The curve a soil column gives back (petro.forward): its rock physics' samples over the elastic
+"""The curve a soil column gives back (forward.petro): its rock physics' samples over the elastic
 column under it (`under`, the Silex model's substratum), or with its last sample as the half-space
 when it holds none; P2's numbers, pinned before the column held what is under it."""
 
@@ -7,9 +7,9 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.rayleigh.petro import forward
-from sigpipe.algorithms.inversion.rayleigh.petro.forward import fwd_petro_phase, fwd_petro_resolved
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import text_column
+from sigpipe.algorithms.forward import petro
+from sigpipe.algorithms.forward.petro import fwd_petro_phase, fwd_petro_resolved
+from sigpipe.algorithms.inversion.petro.silex_catalog import text_column
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilType
 from sigpipe.objects.rock_physics import RockPhysics
@@ -58,7 +58,7 @@ def test_a_curve_not_resolved_at_its_step_is_computed_at_a_tenth_of_it(
 
         return phase
 
-    monkeypatch.setattr(forward, "fwd_petro_phase", failing_above(0.05))
+    monkeypatch.setattr(petro, "fwd_petro_phase", failing_above(0.05))
     resolved = fwd_petro_resolved(column, FS, dz=0.1, min_dz=0.001, constants=RockPhysics())
     assert asked == pytest.approx([0.1, 0.01])
     np.testing.assert_array_equal(
@@ -66,7 +66,7 @@ def test_a_curve_not_resolved_at_its_step_is_computed_at_a_tenth_of_it(
     )
 
     asked.clear()
-    monkeypatch.setattr(forward, "fwd_petro_phase", failing_above(0.0))
+    monkeypatch.setattr(petro, "fwd_petro_phase", failing_above(0.0))
     unresolved = fwd_petro_resolved(column, FS, dz=0.1, min_dz=0.001, constants=RockPhysics())
     assert asked == pytest.approx([0.1, 0.01, 0.001])
     assert np.isnan(unresolved.velocities).all()

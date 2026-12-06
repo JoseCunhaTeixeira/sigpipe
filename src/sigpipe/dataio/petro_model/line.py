@@ -15,7 +15,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from pydantic import Field
 
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.silex_catalog import (
     RangeGap,
     SilexCard,
     bundled_silex_model_dir,

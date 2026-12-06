@@ -27,7 +27,7 @@ from sigpipe.algorithms.inversion.measuring import (
     vs_at,
     vs_spread,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.model import ModelLimits, measure_model, model_depth
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.inversion.files import (

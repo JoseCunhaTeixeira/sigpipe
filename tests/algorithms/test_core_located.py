@@ -15,9 +15,9 @@ import pytest
 import sigpipe_core
 from drawn_grounds import GRID
 
-from sigpipe.algorithms.inversion.rayleigh.seismic import data
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import vp_rho_from_vs
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.forward.surf96 import vp_rho_from_vs
+from sigpipe.algorithms.inversion.seismic import data
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.dataio.inversion.files import VP_VS_RATIO
 
 TOLERANCE = sigpipe_core.TOLERANCE

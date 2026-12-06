@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import text_column
+from sigpipe.algorithms.inversion.petro.silex_catalog import text_column
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.petro_model import (
     SOILS,

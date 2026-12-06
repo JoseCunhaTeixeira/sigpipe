@@ -4,7 +4,7 @@ soil_name) and with its grains' contacts (Soil), a column of soil layers under a
 the elastic column under it (PetroModel), columns along a line (PetroSection) and a section on a
 grid (PetroGrid); in m. The rock physics
 by which a soil column gives its velocities and density (Solazzi et al., 2021):
-sigpipe.algorithms.inversion.rayleigh.petro.rock_physics, its constants in
+sigpipe.algorithms.forward.rock_physics, its constants in
 sigpipe.objects.rock_physics."""
 
 from enum import StrEnum

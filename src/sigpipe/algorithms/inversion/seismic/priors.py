@@ -26,7 +26,7 @@ from typing import Any, Literal, cast
 import numpy as np
 from pydantic import Field, ValidationError
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Model
 

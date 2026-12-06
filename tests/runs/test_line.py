@@ -14,12 +14,12 @@ import h5py
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,
     range_gaps,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.workspace import Folders

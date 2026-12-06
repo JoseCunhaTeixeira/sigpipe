@@ -1,4 +1,4 @@
-"""The rock physics of a soil column (petro.rock_physics): van Genuchten's saturation, Hill's
+"""The rock physics of a soil column (forward.rock_physics): van Genuchten's saturation, Hill's
 average of the grains, the pore fluid's mix, Hertz-Mindlin's frame and Biot-Gassmann's velocities,
 each step as santiludo 0.2.0 gave it on its ten soil types, sigpipe's (santiludo_reference.json,
 pinned from it: two columns of the ten, 0.5 m each, in its order and reversed, the water table
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
+from sigpipe.algorithms.forward.rock_physics import rock_physics
 from sigpipe.objects.petro_model import SOILS, PetroModel, SoilProperties, SoilType
 from sigpipe.objects.rock_physics import RockPhysics, RockPhysicsProfile
 

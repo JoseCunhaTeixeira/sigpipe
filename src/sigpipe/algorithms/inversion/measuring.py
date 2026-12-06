@@ -15,8 +15,8 @@ from pydantic import ConfigDict, Field
 from scipy.stats import norm, rankdata
 from sigpipe_core import DispersionError
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model

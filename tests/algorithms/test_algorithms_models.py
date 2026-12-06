@@ -5,7 +5,7 @@ import pickle
 
 import numpy as np
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.dream import Problem
+from sigpipe.algorithms.inversion.seismic.dream import Problem
 from sigpipe.objects.model import Model
 
 

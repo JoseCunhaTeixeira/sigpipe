@@ -10,7 +10,7 @@ import numpy as np
 from pydantic import ConfigDict, Field
 
 from sigpipe.algorithms.inversion.measuring import SPREAD_PERCENTILES, VsSpread
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
+from sigpipe.algorithms.inversion.seismic.parameters import (
     InversionParameters,
     SavedInversionParameters,
 )

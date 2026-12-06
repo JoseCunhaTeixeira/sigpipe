@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from synthetic import N_RECEIVERS, SPACING
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.presets import make_preset, resolve_preset, stage_kwargs
 from sigpipe.algorithms.quality.image import ImageLimits, ImageReport, measure_image

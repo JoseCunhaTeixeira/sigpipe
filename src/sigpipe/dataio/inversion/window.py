@@ -17,15 +17,15 @@ from sigpipe.algorithms.inversion.measuring import (
     useful_depth,
     vs_spread,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.data import NOISE_BOUNDS
-from sigpipe.algorithms.inversion.rayleigh.seismic.mcmc import (
+from sigpipe.algorithms.inversion.seismic.data import NOISE_BOUNDS
+from sigpipe.algorithms.inversion.seismic.mcmc import (
     Ran,
     Sampling,
     inversion_result,
     inversion_sampling,
     run_parts,
 )
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
+from sigpipe.algorithms.inversion.seismic.parameters import (
     InversionParameters,
 )
 from sigpipe.algorithms.picking.dispersion.curve import (

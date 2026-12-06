@@ -9,9 +9,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from sigpipe.algorithms.inversion.rayleigh.petro.forward import fwd_petro_resolved
-from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+from sigpipe.algorithms.forward.petro import fwd_petro_resolved
+from sigpipe.algorithms.forward.rock_physics import rock_physics
+from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,
 )

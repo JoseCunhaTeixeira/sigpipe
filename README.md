@@ -152,7 +152,7 @@ A line's records to its velocity section, the way PAC processes them. A **profil
 ```python
 from pathlib import Path
 
-from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
+from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
@@ -184,9 +184,9 @@ if __name__ == "__main__":  # the run's worker processes need this guard
 Each part sits in its layer:
 
 - `base`: a profile and its records (`profile`), a window and its parameters (`window`), where profiles are read and runs written (`workspace`).
-- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, an M0 pick, a model and a soil column, each with its limits; `inversion.priors` and `inversion.measuring`, a window's priors from its curve and what its models say.
+- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, an M0 pick, a model and a soil column, each with its limits; `forward`, the forward models (a ground's curves: `surf96` for a seismic ground, `petro` for a soil column, through its `rock_physics`); `inversion`, the inversions (a ground from its curves: `seismic`, its parameters, priors and samplers; `petro`, Silex) and `inversion.measuring`, what a window's models say.
 - `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
-- `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/inversion/rayleigh/petro/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/rayleigh/petro/silex_catalog.py`) and the rock physics none).
+- `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).
 - `runs`: `run_processing`, the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), a line's petrophysical inversion (`petro`).
 
 ## Development
@@ -203,7 +203,7 @@ Working on the core takes Rust: `uv pip install ./core` puts this checkout's ove
 
 ## References
 
-The seismic inversion's samplers (`sigpipe/algorithms/inversion/rayleigh/seismic/`):
+The seismic inversion's samplers (`sigpipe/algorithms/inversion/seismic/`):
 
 - **DREAM(ZS)**, the layers given (`dream.py`):
   - ter Braak, C. J. F., & Vrugt, J. A. (2008). Differential Evolution Markov Chain with snooker updater and fewer chains. *Statistics and Computing*, 18(4), 435–446. https://doi.org/10.1007/s11222-008-9104-9

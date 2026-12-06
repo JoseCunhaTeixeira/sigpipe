@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     list_bundled_silex_models,
     load_silex_card,

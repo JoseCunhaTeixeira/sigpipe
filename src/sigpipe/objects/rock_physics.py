@@ -1,6 +1,6 @@
 """A soil column's rock physics (Solazzi et al., 2021): its constants (RockPhysics, in SI units)
 and its profile with depth (RockPhysicsProfile), as
-sigpipe.algorithms.inversion.rayleigh.petro.rock_physics computes it."""
+sigpipe.algorithms.forward.rock_physics computes it."""
 
 from typing import ClassVar, Literal, Self
 

@@ -24,6 +24,7 @@ from functools import partial
 import numpy as np
 from pydantic import Field
 
+from sigpipe.algorithms.forward.surf96 import vp_rho_from_vs
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
@@ -33,7 +34,6 @@ from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
 from .data import Curve, curves_of, phase_velocities
-from .forward import vp_rho_from_vs
 from .parameters import SAVE_EVERY, InversionParameters
 
 # The free layering's tempered copies of each chain, and the hottest one's temperature.

@@ -11,14 +11,14 @@ from sigpipe.objects.velocity_model import VelocityModel
 
 
 class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
-    """Each model's dispersion curve: its rock physics for a PetroModel (petro.rock_physics), a
+    """Each model's dispersion curve: its rock physics for a PetroModel (forward.rock_physics), a
     fixed Vp/Vs ratio for a VelocityModel, or its own Vp and density (FORWARD_METHODS, by the
     item's type).
 
     `params` go to the function of each item's type: mode and fs for every type, then
     dz/constants (its RockPhysics) for a PetroModel, over its own under column, Vp_Vs_ratio (None:
     the model's own Vp and density) and method ("count", the default, or "thin_layers": see
-    seismic.forward) for a VelocityModel. A sequence of both types takes only what both functions
+    forward.surf96) for a VelocityModel. A sequence of both types takes only what both functions
     take."""
 
     params: dict[str, Any] = Field(default_factory=dict)
