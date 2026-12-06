@@ -25,7 +25,7 @@ from sigpipe.objects.model import Array, Model
 # the layered median (the kept model nearest it).
 MODELS = ("ensemble", "median")
 # The depth bins the kept models' interfaces are counted in (m).
-INTERFACE_DZ = 0.5
+INTERFACE_DEPTH_STEP = 0.5
 # The acceptance rates in the log of runs saved by older versions, which their parameters lack.
 _RATE = re.compile(r"ACCEPTANCE RATE: \d+/\d+ \(([\d.]+) %\)")
 # Depths the chains' agreement is measured at, between a third of the shortest and of the longest
@@ -36,10 +36,10 @@ WATCHED = 5
 # it or just below it: about all of them then, a fifth to a third when a layer lies in it whose Vs
 # they leave open.
 EXPLAINED_SHARE = 0.8
-# The kept models' spread, at each depth (VsSpread) and along the picked curves: their 10th, 50th
-# and 90th percentiles.
+# The kept models' spread, at each depth (ShearVelocitySpread) and along the picked curves: their
+# 10th, 50th and 90th percentiles.
 SPREAD_PERCENTILES = (10.0, 50.0, 90.0)
-VS_SPREAD_DZ = 0.05  # m between the depths of a VsSpread
+SHEAR_VELOCITY_SPREAD_DEPTH_STEP = 0.05  # m between the depths of a ShearVelocitySpread
 
 
 class BandFit(Model):
@@ -129,8 +129,8 @@ class InversionMeasures(Model):
     vs_at_depths: tuple[tuple[float, float], ...]  # (depth m, the monitored model's Vs m/s)
     vs_layers: tuple[float, ...]  # the layered median, top down
     interfaces_m: tuple[float, ...]  # the layered median's interface depths
-    # Per INTERFACE_DZ from the surface down to the bottom, the share of the kept models with an
-    # interface there; empty in older measures.
+    # Per INTERFACE_DEPTH_STEP from the surface down to the bottom, the share of the kept models
+    # with an interface there; empty in older measures.
     interfaces: tuple[float, ...] = ()
     # Each picked curve against the layered median's modes (mode_checks); empty in older
     # measures.
@@ -149,14 +149,14 @@ def informed_depth(measures: InversionMeasures) -> float | None:
 
 
 def interface_shares(
-    profiles: LayeredSamples, bottom: float, dz: float = INTERFACE_DZ
+    profiles: LayeredSamples, bottom: float, depth_step: float = INTERFACE_DEPTH_STEP
 ) -> tuple[float, ...]:
-    """Per `dz` from the surface down to `bottom`: the share of the kept models with an interface
-    there (once a model), where the data put the layering."""
-    bins = int(np.ceil(bottom / dz))
+    """Per `depth_step` from the surface down to `bottom`: the share of the kept models with an
+    interface there (once a model), where the data put the layering."""
+    bins = int(np.ceil(bottom / depth_step))
     depths = np.asarray(profiles.depths, dtype=float)
     rows, columns = np.nonzero(~np.isnan(depths))
-    which = np.floor(depths[rows, columns] / dz).astype(int)
+    which = np.floor(depths[rows, columns] / depth_step).astype(int)
     inside = (which >= 0) & (which < bins)
     hit = np.zeros((depths.shape[0], bins), dtype=bool)
     hit[rows[inside], which[inside]] = True
@@ -379,7 +379,7 @@ def _ends(low: float, high: float) -> tuple[tuple[Literal["min", "max"], float],
 
 
 def useful_depth(
-    spread: VsSpread,
+    spread: ShearVelocitySpread,
     profiles: LayeredSamples,
     max_uncertainty: float,
     explained: float = EXPLAINED_SHARE,
@@ -392,7 +392,7 @@ def useful_depth(
     in it, whose Vs they disagree on). Where that much is, they only place an interface at depths a
     little apart, the layers either side pinned, and the depth informed goes on past it. 0 when U
     is never that low, None when no stretch ends it."""
-    narrow = spread.uncertainty() <= max_uncertainty
+    narrow = spread.uncertainties() <= max_uncertainty
     first = int(np.argmax(narrow))
     if not narrow[first]:
         return 0.0
@@ -529,22 +529,35 @@ def _rms(picked: np.ndarray, predicted: np.ndarray, errors: np.ndarray) -> float
     return round(float(np.sqrt(np.mean(((picked - predicted) / errors) ** 2))), 3)
 
 
-class VsSpread(Model):
-    """The kept models' Vs at depths from the surface down: their SPREAD_PERCENTILES."""
+class ShearVelocitySpread(Model):
+    """The kept models' shear velocities at depths from the surface down: their
+    SPREAD_PERCENTILES."""
 
-    depths: Array  # m, each cell's middle, VS_SPREAD_DZ apart
-    low: Array  # m/s, the 10th percentile
-    middle: Array  # the 50th
-    high: Array  # the 90th
+    depths: Array  # m, each cell's middle, SHEAR_VELOCITY_SPREAD_DEPTH_STEP apart
+    low_shear_velocities: Array  # m/s, the 10th percentile
+    median_shear_velocities: Array  # the 50th
+    high_shear_velocities: Array  # the 90th
 
-    def uncertainty(self) -> np.ndarray:
-        """U(z), the relative uncertainty of Vs at each depth: (P90 - P10) / (2 P50)."""
-        return (self.high - self.low) / (2 * self.middle)
+    def uncertainties(self) -> np.ndarray:
+        """U(z), the relative uncertainty of the shear velocity at each depth:
+        (P90 - P10) / (2 P50)."""
+        return (self.high_shear_velocities - self.low_shear_velocities) / (
+            2 * self.median_shear_velocities
+        )
 
 
-def vs_spread(profiles: LayeredSamples, bottom: float, dz: float = VS_SPREAD_DZ) -> VsSpread:
-    """The kept models' (`profiles`) Vs in cells `dz` thick down to `bottom` (m), at each cell's
-    middle, as their SPREAD_PERCENTILES."""
-    depths = (np.arange(max(int(np.ceil(bottom / dz)), 1)) + 0.5) * dz
-    low, middle, high = np.percentile(profiles.at(depths), SPREAD_PERCENTILES, axis=0)
-    return VsSpread(depths=depths, low=low, middle=middle, high=high)
+def shear_velocity_spread(
+    profiles: LayeredSamples,
+    bottom: float,
+    depth_step: float = SHEAR_VELOCITY_SPREAD_DEPTH_STEP,
+) -> ShearVelocitySpread:
+    """The kept models' (`profiles`) shear velocities in cells `depth_step` thick down to `bottom`
+    (m), at each cell's middle, as their SPREAD_PERCENTILES."""
+    depths = (np.arange(max(int(np.ceil(bottom / depth_step)), 1)) + 0.5) * depth_step
+    low, median, high = np.percentile(profiles.at(depths), SPREAD_PERCENTILES, axis=0)
+    return ShearVelocitySpread(
+        depths=depths,
+        low_shear_velocities=low,
+        median_shear_velocities=median,
+        high_shear_velocities=high,
+    )

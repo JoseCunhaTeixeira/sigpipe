@@ -14,10 +14,10 @@ from sigpipe.algorithms.inversion.measuring import (
     interface_shares,
     lag1_autocorrelation,
     report_depths,
+    shear_velocity_spread,
     split_rhat,
     useful_depth,
     vs_at,
-    vs_spread,
 )
 from sigpipe.algorithms.inversion.seismic.parameters import (
     InversionParameters,
@@ -44,7 +44,9 @@ def _useful(
 ) -> float | None:
     """The depth informed of two-layer samples, read from their relative uncertainty U(z)."""
     profiles = _profiles(samples)
-    return useful_depth(vs_spread(profiles, parameters.bottom), profiles, max_uncertainty)
+    return useful_depth(
+        shear_velocity_spread(profiles, parameters.bottom), profiles, max_uncertainty
+    )
 
 
 def _profiles(samples: dict[str, np.ndarray]) -> LayeredSamples:
@@ -200,7 +202,7 @@ def test_a_layer_the_models_disagree_on_ends_the_depth_informed_though_they_agre
             n_chains=1,
         )
 
-        depth = useful_depth(vs_spread(profiles, 10.0), profiles, 0.25)
+        depth = useful_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
         assert depth is not None and 2.9 <= depth <= 3.05
 
 
@@ -331,7 +333,7 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
     )
     profiles = LayeredSamples(depths=depths, vs=np.full((4, 3), 300.0), n_chains=1)
 
-    shares = interface_shares(profiles, bottom=10.0, dz=0.5)
+    shares = interface_shares(profiles, bottom=10.0, depth_step=0.5)
 
     assert len(shares) == 20
     assert (shares[5], shares[6], shares[12], shares[16]) == (0.25, 0.5, 0.25, 0.25)

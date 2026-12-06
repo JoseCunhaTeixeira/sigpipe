@@ -24,7 +24,7 @@ from sigpipe.algorithms.inversion.petro.silex_catalog import (
     range_gaps,
 )
 from sigpipe.dataio.inversion.line import (
-    VIEW_NZ,
+    VIEW_ELEVATION_COUNT,
     WAVELENGTH_SUFFIX,
     ComparisonGrids,
     along_line,
@@ -93,7 +93,7 @@ def petro_grid(
     dz = min(float(np.min(model.thickness)) for model in models) / 10
     nz = int(np.floor((max(tops) - min(bottoms)) / dz)) + 1
     elevations = (max(tops) - np.arange(nz, dtype=np.float32) * dz).astype(np.float32)
-    stride = max(nz // VIEW_NZ, 1)
+    stride = max(nz // VIEW_ELEVATION_COUNT, 1)
     kept = elevations[::stride]
     plain = PetroGrid(
         positions=np.array([model.position.x for model in models], dtype=np.float32),
@@ -119,7 +119,10 @@ def petro_grid(
     step = float(kept[0] - kept[1]) if kept.size > 1 else dz
     smoothed_labels = smoothed_categories(labels, xs, frame.positions, step, frame.empty)
     depths = np.array(tops) - plain.water_table
-    water = frame.ground - smoothed(depths[:, None], xs, frame.positions, frame.window_m)[:, 0]
+    water = (
+        frame.ground_elevations
+        - smoothed(depths[:, None], xs, frame.positions, frame.window_m)[:, 0]
+    )
     n = smoothed(plain.n, xs, frame.positions, frame.window_m, frame.empty)
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
     filled = (np.asarray(smoothed_labels) >= 0) | np.isfinite(n)
@@ -187,7 +190,7 @@ def petro_figure(grid: PetroGrid) -> Figure:
 
 class RockPhysicsGrid(Model):
     """A rock-physics quantity along the line, in the section's units: one column per inverted
-    window, at most VIEW_NZ elevations."""
+    window, at most VIEW_ELEVATION_COUNT elevations."""
 
     positions: Array
     elevations: Array
@@ -231,7 +234,7 @@ def rock_physics_grid(
         values[i, inside] = np.interp(
             elevations[inside], ascending, profile_values[::-1] * found.scale
         )
-    stride = max(nz // VIEW_NZ, 1)
+    stride = max(nz // VIEW_ELEVATION_COUNT, 1)
     plain = RockPhysicsGrid(
         positions=np.array([entry[0] for entry in entries], dtype=np.float32),
         elevations=elevations[::stride],

@@ -100,8 +100,13 @@ def text_column(text: str) -> VelocityModel:
     a line, its thickness (m), Vp and Vs (m/s) and density (kg/m³), the last line's thickness 0
     (the half-space, not drawn)."""
     rows = np.array([line.split() for line in text.splitlines() if line.strip()], dtype=float)
-    thickness, vp, vs, rho = rows.T
-    return VelocityModel(thickness=thickness, vs=vs, vp=vp, rho=rho)
+    thicknesses, compressional_velocities, shear_velocities, densities = rows.T
+    return VelocityModel(
+        thicknesses=thicknesses,
+        shear_velocities=shear_velocities,
+        compressional_velocities=compressional_velocities,
+        densities=densities,
+    )
 
 
 def silex_rock_physics(raw: Mapping[str, float]) -> RockPhysics:

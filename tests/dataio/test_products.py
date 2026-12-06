@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from sigpipe.dataio.dispersion.picks import PseudoSections
+from sigpipe.dataio.inversion.line import InversionSection, LineSection, SectionWindow
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import (
     LineProduct,
@@ -23,6 +24,8 @@ from sigpipe.dataio.run.products import (
 )
 from sigpipe.objects.dispersion import PseudoSection
 from sigpipe.objects.model import Array
+from sigpipe.objects.velocity_model import VelocityGrid
+from sigpipe.runs.line import unsaved
 
 PICK = "DispersionCurves_0000.json"
 MODEL = "SeismicInversion_Model_0000_ensemble.json"
@@ -174,3 +177,40 @@ def test_a_product_file_that_does_not_read_is_not_saved(
         assert saved_product(run, Toy) is None
 
     assert Toy.FILE in caplog.text
+
+
+def test_a_section_of_old_names_reads_as_not_saved(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = _run(tmp_path)
+    grid = VelocityGrid(
+        positions=np.array([1.0, 2.0], dtype=np.float32),
+        elevations=np.array([0.0, -1.0], dtype=np.float32),
+        shear_velocities=np.full((2, 2), 200.0, dtype=np.float32),
+        ground_elevations=np.zeros(2, dtype=np.float32),
+        floor_elevations=np.full(2, -1.0, dtype=np.float32),
+    )
+    section = LineSection(
+        grid=grid,
+        windows=[
+            SectionWindow(position=1.0, ground_elevation=0.0, max_depth=1.0, informed_depth=None)
+        ],
+        informed_elevations=np.full(2, np.nan),
+        interface_shares=np.full((2, 2), np.nan),
+        shear_velocity_uncertainties=np.full((2, 2), np.nan),
+    )
+    save_product(
+        run, InversionSection(plain=section, made_of=product_inputs(run, InversionSection))
+    )
+    assert saved_product(run, InversionSection) is not None
+    assert InversionSection not in unsaved(run)
+    # As plan 1b's sigpipe saved it: the grid's shear velocities under their old name.
+    with h5py.File(run / InversionSection.FILE, "a") as file:
+        file.move("plain/grid/shear_velocities", "plain/grid/vs")
+        file.attrs["plain"] = str(file.attrs["plain"]).replace('"shear_velocities"', '"vs"')
+
+    with caplog.at_level(logging.WARNING):
+        assert saved_product(run, InversionSection) is None
+
+    assert InversionSection.FILE in caplog.text
+    assert InversionSection in unsaved(run)

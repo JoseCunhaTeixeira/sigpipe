@@ -14,8 +14,8 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.inversion.measuring import (
     interface_shares,
+    shear_velocity_spread,
     useful_depth,
-    vs_spread,
 )
 from sigpipe.algorithms.inversion.seismic.data import NOISE_BOUNDS
 from sigpipe.algorithms.inversion.seismic.mcmc import (
@@ -36,26 +36,26 @@ from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.inversion.files import (
-    DZ,
+    DEPTH_STEP,
+    DISPERSION_SPREAD_FILE,
     LOG_FILE,
     MODEL_STEM,
     PARAMETERS_FILE,
     SAMPLES_FILE,
-    SPREAD_FILE,
+    SHEAR_VELOCITY_SPREAD_FILE,
     VP_VS_RATIO,
-    VS_SPREAD_FILE,
+    load_dispersion_spread,
     load_misfits,
     load_parameters,
     load_profiles,
     load_samples,
-    load_spread,
-    load_vs_spread,
+    load_shear_velocity_spread,
     model_path,
     predicted_path,
+    save_dispersion_spread,
     save_parameters,
     save_samples,
-    save_spread,
-    save_vs_spread,
+    save_shear_velocity_spread,
 )
 from sigpipe.dataio.inversion.forward import MODEL_NAMES, forward_model_all
 from sigpipe.dataio.inversion.measuring import depth_of, save_model_report, watched_series
@@ -127,7 +127,7 @@ def window_sampling(
         curves,
         curves.curves[0].acquisition.mid_position,
         Vp_Vs_ratio=VP_VS_RATIO,
-        dz=DZ,
+        dz=DEPTH_STEP,
         seed=seed,
         **dict(parameters),
     )
@@ -150,11 +150,13 @@ def finish_window(
     (out / LOG_FILE).write_text(result.log, encoding="utf-8")
     save_parameters(window.parameters, result, out / PARAMETERS_FILE)
     save_samples(result, out / SAMPLES_FILE)
-    save_spread(result, curves, out / SPREAD_FILE)
+    save_dispersion_spread(result, curves, out / DISPERSION_SPREAD_FILE)
     profiles = result.profiles
     assert profiles is not None  # the MCMC keeps its models as layers
-    spread = vs_spread(profiles, load_parameters(out / PARAMETERS_FILE).parameters.bottom)
-    save_vs_spread(spread, out / VS_SPREAD_FILE)
+    bottom = load_parameters(out / PARAMETERS_FILE).parameters.bottom
+    save_shear_velocity_spread(
+        shear_velocity_spread(profiles, bottom), out / SHEAR_VELOCITY_SPREAD_FILE
+    )
 
     # Each model's curves at the picked frequencies, saved beside it; the figures drawn from the
     # files saved.
@@ -231,17 +233,20 @@ def _image_figure(folder: Path, out: Path) -> Figure:
 
 def _window_figure(folder: Path, out: Path) -> Figure:
     """The window: the picks with the median of the ensemble's curves and the kept models'
-    10-90 %; the median of the ensemble's Vs with the models' band, its uncertainty
+    10-90 %; the median of the ensemble's shear velocities with the models' band, their uncertainty
     U, the depth informed at the checks' default limit and where the models place interfaces."""
     curves, modelled = _drawn_curves(folder, out)
     ran = load_parameters(out / PARAMETERS_FILE).parameters
     profiles = load_profiles(out / SAMPLES_FILE)
-    spread = load_vs_spread(out)
+    spread = load_shear_velocity_spread(out)
     if spread is None:  # an inversion saved before its band was
-        spread = vs_spread(profiles, ran.bottom)
-    saved = load_spread(out)
+        spread = shear_velocity_spread(profiles, ran.bottom)
+    saved = load_dispersion_spread(out)
     curve_spreads = {
-        curve.mode.number: (saved[curve.mode.label].low, saved[curve.mode.label].high)
+        curve.mode.number: (
+            saved[curve.mode.label].low_velocities,
+            saved[curve.mode.label].high_velocities,
+        )
         for curve in curves
         if curve.mode.label in saved
     }
@@ -250,7 +255,7 @@ def _window_figure(folder: Path, out: Path) -> Figure:
         modelled,
         curve_spreads,
         VelocityModel.load(model_path(out, "ensemble")),
-        (spread.depths, spread.low, spread.high, spread.uncertainty()),
+        spread,
         useful_depth(spread, profiles, 0.25),
         interface_shares(profiles, ran.bottom),
         explored=(profiles, load_misfits(out / SAMPLES_FILE)),

@@ -14,102 +14,112 @@ from sigpipe.objects.model import Array, Float64Array, Model
 
 
 class Elastic(Model):
-    """An elastic material: its Vs and Vp (m/s) and density (kg/m³), finite, Vp above Vs·√2 (a
-    positive Poisson's ratio)."""
+    """An elastic material: its shear and compressional velocities (m/s) and density (kg/m³),
+    finite, the compressional velocity above the shear velocity·√2 (a positive Poisson's
+    ratio)."""
 
     kind: Literal["elastic"] = "elastic"
-    vs: float = Field(gt=0, allow_inf_nan=False)
-    vp: float = Field(gt=0, allow_inf_nan=False)
-    rho: float = Field(gt=0, allow_inf_nan=False)
+    shear_velocity: float = Field(gt=0, allow_inf_nan=False)
+    compressional_velocity: float = Field(gt=0, allow_inf_nan=False)
+    density: float = Field(gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _poisson(self) -> Self:
-        if not self.vp > self.vs * math.sqrt(2):
+        if not self.compressional_velocity > self.shear_velocity * math.sqrt(2):
             raise ValueError(
-                f"vp must be above vs * sqrt(2), got vp {self.vp:g} and vs {self.vs:g} m/s"
+                "compressional_velocity must be above shear_velocity * sqrt(2), got "
+                f"{self.compressional_velocity:g} and {self.shear_velocity:g} m/s"
             )
         return self
 
 
 class VelocityModel(Model):
     """A column of elastic layers under `position` (its ground; z its elevation), the top layer
-    first: each one's thickness (m), Vs and Vp (m/s), density (kg/m³) and, when known, its Vs's
-    spread (`vs_std`, m/s). Its last layer is the half-space: its thickness is how deep it is
-    drawn, 0 when it is not (as GPDC writes it); every other layer's is above 0."""
+    first: each one's thickness (m), shear and compressional velocities (m/s), density (kg/m³)
+    and, when known, its shear velocity's spread (m/s). Its last layer is the half-space: its
+    thickness is how deep it is drawn, 0 when it is not (as GPDC writes it); every other layer's
+    is above 0."""
 
-    thickness: Float64Array
-    vs: Float64Array
-    vp: Float64Array
-    rho: Float64Array
-    vs_std: Float64Array | None = None
+    thicknesses: Float64Array
+    shear_velocities: Float64Array
+    compressional_velocities: Float64Array
+    densities: Float64Array
+    shear_velocity_stds: Float64Array | None = None
     position: Coordinate = Coordinate(x=0.0, y=0.0, z=0.0)
 
     @model_validator(mode="after")
     def _layers(self) -> Self:
-        columns = {"thickness": self.thickness, "vs": self.vs, "vp": self.vp, "rho": self.rho}
-        if self.vs_std is not None:
-            columns["vs_std"] = self.vs_std
+        columns = {
+            "thicknesses": self.thicknesses,
+            "shear_velocities": self.shear_velocities,
+            "compressional_velocities": self.compressional_velocities,
+            "densities": self.densities,
+        }
+        if self.shear_velocity_stds is not None:
+            columns["shear_velocity_stds"] = self.shear_velocity_stds
         if any(values.ndim != 1 for values in columns.values()) or (
             len({values.size for values in columns.values()}) != 1
         ):
             sizes = ", ".join(f"{name} {values.shape}" for name, values in columns.items())
             raise ValueError(f"one value a layer in each column, got {sizes}")
-        if self.thickness.size == 0:
+        if self.thicknesses.size == 0:
             raise ValueError("a column holds one layer at least")
-        if not (np.all(self.thickness[:-1] > 0) and self.thickness[-1] >= 0):
+        if not (np.all(self.thicknesses[:-1] > 0) and self.thicknesses[-1] >= 0):
             raise ValueError(
-                "thickness must be above 0, the half-space's 0 or more, "
-                f"got {self.thickness.tolist()}"
+                "thicknesses must be above 0, the half-space's 0 or more, "
+                f"got {self.thicknesses.tolist()}"
             )
-        for name in ("vs", "vp", "rho"):
+        for name in ("shear_velocities", "compressional_velocities", "densities"):
             if not np.all(columns[name] > 0):
                 raise ValueError(f"{name} must be above 0, got {columns[name].tolist()}")
-        if self.vs_std is not None and not np.all(self.vs_std >= 0):
-            raise ValueError(f"vs_std must be 0 or more, got {self.vs_std.tolist()}")
+        if self.shear_velocity_stds is not None and not np.all(self.shear_velocity_stds >= 0):
+            raise ValueError(
+                f"shear_velocity_stds must be 0 or more, got {self.shear_velocity_stds.tolist()}"
+            )
         return self
 
     @property
-    def n_layers(self) -> int:
-        return self.thickness.size
+    def layer_count(self) -> int:
+        return self.thicknesses.size
 
     @property
     def depths(self) -> np.ndarray:
         """Each layer's bottom, its depth (m) under the ground."""
-        return np.cumsum(self.thickness)
+        return np.cumsum(self.thicknesses)
 
     def _sample(self, elevations: np.ndarray, values: np.ndarray) -> np.ndarray:
         """`values`, one a layer, at `elevations` (float32): NaN above the ground only, the
         half-space's below every other layer, however deep."""
         elevations = np.asarray(elevations, dtype=np.float32)
         depths = self.position.z - elevations
-        bottoms = np.cumsum(np.asarray(self.thickness, dtype=np.float32))
-        index = np.minimum(np.searchsorted(bottoms, depths, side="right"), values.size - 1)
+        bottoms = np.cumsum(np.asarray(self.thicknesses, dtype=np.float32))
+        layers = np.minimum(np.searchsorted(bottoms, depths, side="right"), values.size - 1)
         sampled = np.full(elevations.shape, np.nan, dtype=np.float32)
         under = depths >= 0
-        sampled[under] = np.asarray(values, dtype=np.float32)[index[under]]
+        sampled[under] = np.asarray(values, dtype=np.float32)[layers[under]]
         return sampled
 
-    def sample_vs(self, elevations: np.ndarray) -> np.ndarray:
-        return self._sample(elevations, self.vs)
+    def sample_shear_velocities(self, elevations: np.ndarray) -> np.ndarray:
+        return self._sample(elevations, self.shear_velocities)
 
-    def sample_vp(self, elevations: np.ndarray) -> np.ndarray:
-        return self._sample(elevations, self.vp)
+    def sample_compressional_velocities(self, elevations: np.ndarray) -> np.ndarray:
+        return self._sample(elevations, self.compressional_velocities)
 
-    def sample_rho(self, elevations: np.ndarray) -> np.ndarray:
-        return self._sample(elevations, self.rho)
+    def sample_densities(self, elevations: np.ndarray) -> np.ndarray:
+        return self._sample(elevations, self.densities)
 
-    def sample_vs_std(self, elevations: np.ndarray) -> np.ndarray:
-        """Vs's spread at `elevations`; ValueError when the column holds no spread."""
-        if self.vs_std is None:
-            raise ValueError("the column holds no spread of its Vs")
-        return self._sample(elevations, self.vs_std)
+    def sample_shear_velocity_stds(self, elevations: np.ndarray) -> np.ndarray:
+        """The shear velocities' spread at `elevations`; ValueError when the column holds none."""
+        if self.shear_velocity_stds is None:
+            raise ValueError("the column holds no spread of its shear velocities")
+        return self._sample(elevations, self.shear_velocity_stds)
 
     def _transition_depths(self) -> np.ndarray:
         """Depths of layer centers and layer-boundary midpoints, from the surface down."""
         depths = [0.0]
-        for i, thickness in enumerate(self.thickness.tolist()):
+        for i, thickness in enumerate(self.thicknesses.tolist()):
             depths.append(depths[-1] + thickness / 2)
-            if i == self.n_layers - 1:
+            if i == self.layer_count - 1:
                 break
             depths.append(depths[-1] + thickness / 2)
         return np.array(depths, dtype=np.float64)
@@ -118,70 +128,79 @@ class VelocityModel(Model):
         """Values at layer centers, with boundaries softened to the average of adjacent layers."""
         listed = values.tolist()
         profile = [listed[0]]
-        for i in range(self.n_layers):
+        for i in range(self.layer_count):
             profile.append(listed[i])
-            if i == self.n_layers - 1:
+            if i == self.layer_count - 1:
                 break
             profile.append((listed[i] + listed[i + 1]) / 2)
         return np.array(profile, dtype=np.float64)
 
-    def smoothed(self, dz: float, depth_max: float) -> VelocityModel:
+    def smoothed(self, depth_step: float, max_depth: float) -> VelocityModel:
         """
-        Resample the blocky layered model onto a continuous, uniform-dz depth profile.
+        Resample the blocky layered model onto a continuous depth profile, `depth_step` apart.
 
         Layer boundaries are softened by averaging adjacent layers, then the
-        profile is extended flat down to depth_max and interpolated with a
+        profile is extended flat down to `max_depth` and interpolated with a
         shape-preserving PCHIP spline (stays within the local data range --
         unlike a natural cubic spline, it can't ring/overshoot past nearby
         control points on sharp, tightly-spaced layer contrasts). The half-space
         must be drawn (a thickness above 0): its middle is one of the profile's points.
         """
-        if self.thickness[-1] == 0:
+        if self.thicknesses[-1] == 0:
             raise ValueError("a column is smoothed with its half-space drawn (a thickness above 0)")
         depths = self._transition_depths()
-        columns = {"vs": self.vs, "vp": self.vp, "rho": self.rho, "vs_std": self.vs_std}
+        columns = {
+            "shear_velocities": self.shear_velocities,
+            "compressional_velocities": self.compressional_velocities,
+            "densities": self.densities,
+            "shear_velocity_stds": self.shear_velocity_stds,
+        }
         profiles = {
             name: self._transition_values(values)
             for name, values in columns.items()
             if values is not None
         }
 
-        if depths[-1] < depth_max:
-            extra_depths = np.arange(depths[-1] + dz, depth_max, dz)
-            extra_depths = np.append(extra_depths, depth_max)
+        if depths[-1] < max_depth:
+            extra_depths = np.arange(depths[-1] + depth_step, max_depth, depth_step)
+            extra_depths = np.append(extra_depths, max_depth)
             depths = np.concatenate((depths, extra_depths))
             pad = np.ones_like(extra_depths)
-            profiles = {key: np.concatenate((p, pad * p[-1])) for key, p in profiles.items()}
+            profiles = {name: np.concatenate((p, pad * p[-1])) for name, p in profiles.items()}
 
-        smooth_depths = np.arange(depths[0], depths[-1], dz)
-        smoothed = {key: PchipInterpolator(depths, p)(smooth_depths) for key, p in profiles.items()}
+        smooth_depths = np.arange(depths[0], depths[-1], depth_step)
+        smoothed = {
+            name: PchipInterpolator(depths, p)(smooth_depths) for name, p in profiles.items()
+        }
         return VelocityModel(
-            thickness=np.full(smooth_depths.shape[0], dz),
+            thicknesses=np.full(smooth_depths.shape[0], depth_step),
             position=self.position,
             **smoothed,
         )
 
 
 class VelocityGrid(Model):
-    """A velocity section on a grid: Vs (and its spread, Vp and density, when sampled) by
-    position and elevation, and each column's ground and floor (the elevation its model ends
-    at)."""
+    """A velocity section on a grid: shear velocities (and their spread, the compressional
+    velocities and densities, when sampled) by position and elevation, and each column's ground
+    and floor elevations (the floor where its model ends)."""
 
     HDF5: ClassVar[bool] = True
 
     positions: Array
     elevations: Array
-    vs: Array  # (positions, elevations)
-    ground: Array  # per column
-    floor: Array  # per column
-    vs_std: Array | None = None
-    vp: Array | None = None
-    rho: Array | None = None
+    shear_velocities: Array  # (positions, elevations)
+    ground_elevations: Array  # per column
+    floor_elevations: Array  # per column
+    shear_velocity_stds: Array | None = None
+    compressional_velocities: Array | None = None
+    densities: Array | None = None
 
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""
-        z = self.elevations[None, :]
-        return (z > self.ground[:, None] + 1e-3) | (z < self.floor[:, None] - 1e-3)
+        elevations = self.elevations[None, :]
+        return (elevations > self.ground_elevations[:, None] + 1e-3) | (
+            elevations < self.floor_elevations[:, None] - 1e-3
+        )
 
 
 class VelocitySection(Model):
@@ -192,67 +211,77 @@ class VelocitySection(Model):
 
     @field_validator("models", mode="after")
     @classmethod
-    def _by_x(cls, models: tuple[VelocityModel, ...]) -> tuple[VelocityModel, ...]:
+    def _by_position(cls, models: tuple[VelocityModel, ...]) -> tuple[VelocityModel, ...]:
         if not models:
             raise ValueError("a section holds one model at least")
-        xs = [model.position.x for model in models]
-        if len(set(xs)) != len(xs):
-            raise ValueError(f"a section holds one model a position, got positions x {xs}")
+        positions = [model.position.x for model in models]
+        if len(set(positions)) != len(positions):
+            raise ValueError(f"a section holds one model a position, got positions x {positions}")
         return tuple(sorted(models, key=lambda model: model.position.x))
 
     @property
-    def xs(self) -> np.ndarray:
+    def positions(self) -> np.ndarray:
         return np.array([model.position.x for model in self.models], dtype=np.float32)
 
     @property
-    def topography(self) -> np.ndarray:
+    def ground_elevations(self) -> np.ndarray:
         return np.array([model.position.z for model in self.models], dtype=np.float32)
 
-    def to_grid(self, dz: float | None = None, dx: float | None = None) -> VelocityGrid:
-        """The section on a grid `dz` m by `dx` m (by default a hundredth of the thinnest layer
-        drawn and of the closest models' spacing), from the highest ground to the deepest floor:
-        each column its nearest model's values; a spread where every model holds one."""
-        profile_xs = self.xs
-        if dx is None:
-            if len(profile_xs) < 2:
-                raise ValueError("dx must be given when there is only one profile")
-            dx = float(np.min(np.diff(profile_xs))) / 100
+    def to_grid(
+        self, depth_step: float | None = None, position_step: float | None = None
+    ) -> VelocityGrid:
+        """The section on a grid `depth_step` m by `position_step` m (by default a hundredth of
+        the thinnest layer drawn and of the closest models' spacing), from the highest ground to
+        the deepest floor: each column its nearest model's values; a spread where every model
+        holds one."""
+        model_positions = self.positions
+        if position_step is None:
+            if len(model_positions) < 2:
+                raise ValueError("position_step must be given when there is only one model")
+            position_step = float(np.min(np.diff(model_positions))) / 100
 
         min_thickness = min(
-            float(np.min(model.thickness[model.thickness > 0])) for model in self.models
+            float(np.min(model.thicknesses[model.thicknesses > 0])) for model in self.models
         )
-        if dz is None:
-            dz = min_thickness / 100
-        if dz > min_thickness:
+        if depth_step is None:
+            depth_step = min_thickness / 100
+        if depth_step > min_thickness:
             raise ValueError(
-                f"dz ({dz}) must be smaller than the minimum layer thickness ({min_thickness})"
+                f"depth_step ({depth_step}) must be smaller than the minimum layer thickness "
+                f"({min_thickness})"
             )
 
-        tops = [model.position.z for model in self.models]
-        bases = [
-            model.position.z - float(np.sum(np.asarray(model.thickness, dtype=np.float32)))
+        ground_elevations = [model.position.z for model in self.models]
+        floor_elevations = [
+            model.position.z - float(np.sum(np.asarray(model.thicknesses, dtype=np.float32)))
             for model in self.models
         ]
-        top = max(tops)
-        bottom = min(bases)
-        nz = int(np.floor((top - bottom) / dz)) + 1
-        zs = (top - np.arange(nz, dtype=np.float32) * dz).astype(np.float32)
-        nx = int(np.floor((profile_xs.max() - profile_xs.min()) / dx)) + 1
-        xs = (profile_xs.min() + np.arange(nx, dtype=np.float32) * dx).astype(np.float32)
-        nearest = np.abs(xs[:, None] - profile_xs[None, :]).argmin(axis=1)
+        top = max(ground_elevations)
+        bottom = min(floor_elevations)
+        elevation_count = int(np.floor((top - bottom) / depth_step)) + 1
+        elevations = (top - np.arange(elevation_count, dtype=np.float32) * depth_step).astype(
+            np.float32
+        )
+        position_count = (
+            int(np.floor((model_positions.max() - model_positions.min()) / position_step)) + 1
+        )
+        positions = (
+            model_positions.min() + np.arange(position_count, dtype=np.float32) * position_step
+        ).astype(np.float32)
+        nearest = np.abs(positions[:, None] - model_positions[None, :]).argmin(axis=1)
 
         def sampled(name: str) -> np.ndarray:
-            columns = [getattr(model, f"sample_{name}")(zs) for model in self.models]
+            columns = [getattr(model, f"sample_{name}")(elevations) for model in self.models]
             return np.array(columns, dtype=np.float32)[nearest]
 
-        spread = all(model.vs_std is not None for model in self.models)
+        spread = all(model.shear_velocity_stds is not None for model in self.models)
         return VelocityGrid(
-            positions=xs,
-            elevations=zs,
-            vs=sampled("vs"),
-            ground=np.asarray(tops, dtype=np.float32)[nearest],
-            floor=np.asarray(bases, dtype=np.float32)[nearest],
-            vs_std=sampled("vs_std") if spread else None,
-            vp=sampled("vp"),
-            rho=sampled("rho"),
+            positions=positions,
+            elevations=elevations,
+            shear_velocities=sampled("shear_velocities"),
+            ground_elevations=np.asarray(ground_elevations, dtype=np.float32)[nearest],
+            floor_elevations=np.asarray(floor_elevations, dtype=np.float32)[nearest],
+            shear_velocity_stds=sampled("shear_velocity_stds") if spread else None,
+            compressional_velocities=sampled("compressional_velocities"),
+            densities=sampled("densities"),
         )

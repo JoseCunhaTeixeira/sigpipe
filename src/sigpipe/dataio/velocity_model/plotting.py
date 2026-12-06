@@ -9,13 +9,13 @@ from sigpipe.objects.velocity_model import VelocityModel
 def plot_velocity_models(
     velocity_models: dict[str, VelocityModel] | VelocityModel,
     *,
-    show_std: bool = False,
+    show_spread: bool = False,
 ) -> Figure:
     """
     Plot one or more named Vs profiles (depth on the y-axis, inverted).
 
     velocity_models maps a label (e.g. "Best", "Median", "Ensemble") to the
-    profile to draw with that label, or a single VelocityModel; with `show_std`, each
+    profile to draw with that label, or a single VelocityModel; with `show_spread`, each
     one's spread around it where it holds one.
     """
     if isinstance(velocity_models, VelocityModel):
@@ -26,24 +26,27 @@ def plot_velocity_models(
         dpi=DISP_DPI,
     )
 
-    depth_max = 0.0
+    max_depth = 0.0
     for label, velocity_model in velocity_models.items():
         depths = np.insert(np.asarray(velocity_model.depths, dtype=np.float32), 0, 0.0)
-        depth_max = max(depth_max, float(depths[-1]))
+        max_depth = max(max_depth, float(depths[-1]))
 
-        vs = np.append(velocity_model.vs, velocity_model.vs[-1])
+        shear_velocities = np.append(
+            velocity_model.shear_velocities, velocity_model.shear_velocities[-1]
+        )
 
         # where="pre": each layer's own Vs spans its own depth range (depths[i]
         # to depths[i+1]); where="post" would draw the *next* layer's Vs there
         # instead, collapsing the first layer to a zero-length point at depth 0.
-        (line,) = ax_v.step(vs, depths, where="pre", label=label, linewidth=1)
+        (line,) = ax_v.step(shear_velocities, depths, where="pre", label=label, linewidth=1)
         color = line.get_color()
 
-        if show_std and velocity_model.vs_std is not None:
-            vs_std = np.append(velocity_model.vs_std, velocity_model.vs_std[-1])
+        stds = velocity_model.shear_velocity_stds
+        if show_spread and stds is not None:
+            stds = np.append(stds, stds[-1])
             for sign in (-1, 1):
                 ax_v.step(
-                    vs + sign * vs_std,
+                    shear_velocities + sign * stds,
                     depths,
                     where="pre",
                     color=color,
@@ -53,7 +56,7 @@ def plot_velocity_models(
                 )
 
     ax_v.invert_yaxis()
-    ax_v.set_ylim(depth_max, 0)
+    ax_v.set_ylim(max_depth, 0)
     ax_v.set_ylabel("Depth [m]")
     ax_v.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
     ax_v.set_xlabel("$v_S$ [m/s]")

@@ -29,8 +29,8 @@ def forward_model_all(
             try:
                 curves.append(
                     fwd_seismic_phase(
-                        model.thickness.tolist(),
-                        model.vs.tolist(),
+                        model.thicknesses.tolist(),
+                        model.shear_velocities.tolist(),
                         observed_curve.mode.number,
                         observed_curve.frequencies,
                         Vp_Vs_ratio,

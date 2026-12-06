@@ -115,7 +115,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     assert {str(soil) for soil in model.soil} <= {"clay", "loam", "silt", "sand"}
     # Each layer the Silex model's frac, over the elastic column it was trained on.
     assert model.frac.tolist() == [0.3] * model.n_layers
-    assert model.under is not None and model.under.thickness.tolist() == [5.0, 0.0]
+    assert model.under is not None and model.under.thicknesses.tolist() == [5.0, 0.0]
     assert modeled is not None and modeled.mode == Mode(wave="R", number=0)
     assert np.array_equal(modeled.frequencies, FS)
     assert profile is not None

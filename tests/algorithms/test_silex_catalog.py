@@ -40,7 +40,8 @@ def test_a_model_says_what_it_was_trained_on() -> None:
     assert card.soils == ("clay", "loam", "silt", "sand")
     assert (card.max_layers, card.max_depth, card.water_table) == (4, 20.0, (1.0, 10.0))
     # The substratum under every soil column it was trained on, its half-space not drawn.
-    assert card.under.thickness.tolist() == [5.0, 0.0] and card.under.vs.tolist() == [1_000, 2_000]
+    assert card.under.thicknesses.tolist() == [5.0, 0.0]
+    assert card.under.shear_velocities.tolist() == [1_000, 2_000]
     assert card.frac == 0.3
 
 

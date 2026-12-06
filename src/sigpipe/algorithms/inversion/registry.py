@@ -40,7 +40,12 @@ def _fwd_rayleigh(
     if Vp_Vs_ratio is None:
         return fwd_model_phase(velocity_model, mode, fs, method)
     return fwd_seismic_phase(
-        velocity_model.thickness.tolist(), velocity_model.vs.tolist(), mode, fs, Vp_Vs_ratio, method
+        velocity_model.thicknesses.tolist(),
+        velocity_model.shear_velocities.tolist(),
+        mode,
+        fs,
+        Vp_Vs_ratio,
+        method,
     )
 
 

@@ -53,8 +53,8 @@ def test_a_soil_column_saved_loads_as_it_was_with_its_under_column(tmp_path: Pat
     loaded = PetroModel.load(tmp_path / "column.json")
     assert loaded.soil == model.soil and loaded.water_table == 4.0
     assert loaded.under is not None
-    np.testing.assert_array_equal(loaded.under.thickness, [5, 0])
-    np.testing.assert_array_equal(loaded.under.vs, [1_000, 2_000])
+    np.testing.assert_array_equal(loaded.under.thicknesses, [5, 0])
+    np.testing.assert_array_equal(loaded.under.shear_velocities, [1_000, 2_000])
     np.testing.assert_array_equal(loaded.n, [9, 7])
     assert loaded.n.dtype == np.float64 and loaded.position == model.position
     model.replace(under=None).save(tmp_path / "bare.json")

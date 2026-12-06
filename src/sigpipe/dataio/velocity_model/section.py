@@ -6,30 +6,39 @@ from matplotlib.figure import Figure
 from sigpipe.dataio.plot_config import CM, DISP_DPI, HEIGHT_CM, SINGLE_COLUMN_CM
 from sigpipe.objects.velocity_model import VelocitySection
 
-_QUANTITY_LABELS = {
-    "vs": "Shear wave velocity $v_{S}$ [m/s]",
-    "vp": "Compression wave velocity $v_{P}$ [m/s]",
-    "rho": "Density [kg/m$^3$]",
-    "vs_std": "Shear wave velocity std [m/s]",
+type Quantity = Literal[
+    "shear_velocities", "compressional_velocities", "densities", "shear_velocity_stds"
+]
+
+_QUANTITY_LABELS: dict[Quantity, str] = {
+    "shear_velocities": "Shear wave velocity $v_{S}$ [m/s]",
+    "compressional_velocities": "Compression wave velocity $v_{P}$ [m/s]",
+    "densities": "Density [kg/m$^3$]",
+    "shear_velocity_stds": "Shear wave velocity std [m/s]",
 }
 
 
 def plot_velocity_models_section(
     velocity_section: VelocitySection,
     *,
-    quantity: Literal["vs", "vp", "rho", "vs_std"] = "vs",
-    dz: float = 0.01,
-    dx: float | None = None,
+    quantity: Quantity = "shear_velocities",
+    depth_step: float = 0.01,
+    position_step: float | None = None,
 ) -> Figure:
     """
     Velocity section.
 
     X-axis: position [m]
     Y-axis: elevation [m] (decreasing downward)
-    Color: requested quantity
+    Color: the grid's field `quantity`
     """
-    grid = velocity_section.to_grid(dz=dz, dx=dx)
-    values = {"vs": grid.vs, "vp": grid.vp, "rho": grid.rho, "vs_std": grid.vs_std}[quantity]
+    grid = velocity_section.to_grid(depth_step=depth_step, position_step=position_step)
+    values = {
+        "shear_velocities": grid.shear_velocities,
+        "compressional_velocities": grid.compressional_velocities,
+        "densities": grid.densities,
+        "shear_velocity_stds": grid.shear_velocity_stds,
+    }[quantity]
     if values is None:
         raise ValueError(f"The section's grid holds no {quantity}")
 

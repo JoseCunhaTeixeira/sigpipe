@@ -109,11 +109,16 @@ def fwd_model_phase(
 
 def _own_layers(model: VelocityModel) -> Layers:
     """`model`'s own layers as sigpipe_core takes them: km, km/s and g/cm^3, in float64."""
-    thickness, vp, vs, rho = (
+    thicknesses, compressional_velocities, shear_velocities, densities = (
         np.array(column, dtype=np.float64) / 1_000.0
-        for column in (model.thickness, model.vp, model.vs, model.rho)
+        for column in (
+            model.thicknesses,
+            model.compressional_velocities,
+            model.shear_velocities,
+            model.densities,
+        )
     )
-    return thickness, vp, vs, rho
+    return thicknesses, compressional_velocities, shear_velocities, densities
 
 
 def _phase(layers: Layers, mode: int, fs: np.ndarray, method: Method) -> DispersionCurve:
@@ -145,7 +150,9 @@ def model_modes(
     curves = 1_000.0 * sigpipe_core.mode_curves(
         1.0 / frequencies, *_own_layers(model), modes - 1, threads=threads
     )
-    curves[curves >= model.vs[-1]] = np.nan  # a NaN compares False: a missing mode stays so
+    curves[curves >= model.shear_velocities[-1]] = (
+        np.nan
+    )  # a NaN compares False: a missing mode stays so
     return curves
 
 

@@ -37,10 +37,10 @@ def _layer_arrays(
         layers = (thickness, profile.vp[:nl], profile.vs[:nl], profile.bulk_density[:nl])
     else:
         layers = (
-            np.concatenate((thickness, under.thickness)),
-            np.concatenate((profile.vp[:nl], under.vp)),
-            np.concatenate((profile.vs[:nl], under.vs)),
-            np.concatenate((profile.bulk_density[:nl], under.rho)),
+            np.concatenate((thickness, under.thicknesses)),
+            np.concatenate((profile.vp[:nl], under.compressional_velocities)),
+            np.concatenate((profile.vs[:nl], under.shear_velocities)),
+            np.concatenate((profile.bulk_density[:nl], under.densities)),
         )
 
     def per_thousand(values: np.ndarray) -> np.ndarray:

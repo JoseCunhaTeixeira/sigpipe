@@ -22,10 +22,10 @@ from sigpipe.algorithms.inversion.measuring import (
     lag1_autocorrelation,
     mode_checks,
     parameter_steps,
+    shear_velocity_spread,
     split_rhat,
     useful_depth,
     vs_at,
-    vs_spread,
 )
 from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.model import ModelLimits, measure_model, model_depth
@@ -102,7 +102,7 @@ def measure_inversion(
     ran = window.parameters if window is not None else parameters.resolved(fs, vs)
     samples, n_chains = load_samples(out / SAMPLES_FILE)
     profiles = load_profiles(out / SAMPLES_FILE)
-    spread = vs_spread(profiles, ran.bottom)
+    spread = shear_velocity_spread(profiles, ran.bottom)
     watched = watched_series(folder, ran.bottom)
     at_depths = profiles.at(np.asarray([depth_of(name) for name in watched]))
     series = {name: at_depths[:, j] for j, name in enumerate(watched)}
@@ -144,15 +144,18 @@ def measure_inversion(
             (float(depth), value)
             for depth, value in zip(
                 depths,
-                vs_at(monitored.thickness.tolist(), monitored.vs.tolist(), depths),
+                vs_at(monitored.thicknesses.tolist(), monitored.shear_velocities.tolist(), depths),
                 strict=True,
             )
         ),
-        vs_layers=tuple(round(float(value), 1) for value in median.vs),
-        interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thickness[:-1])),
+        vs_layers=tuple(round(float(value), 1) for value in median.shear_velocities),
+        interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thicknesses[:-1])),
         interfaces=interface_shares(profiles, ran.bottom),
         modes=mode_checks(
-            median.thickness.tolist(), median.vs.tolist(), _picked(folder), VP_VS_RATIO
+            median.thicknesses.tolist(),
+            median.shear_velocities.tolist(),
+            _picked(folder),
+            VP_VS_RATIO,
         ),
     )
 

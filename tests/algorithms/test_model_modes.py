@@ -11,8 +11,17 @@ from sigpipe.transformers.forward import Forward
 FS = np.arange(5.0, 60.0, 5.0)
 
 
-def _model(vs: tuple[float, ...], vp: tuple[float, ...], rho: tuple[float, ...]) -> VelocityModel:
-    return VelocityModel(thickness=[3.0, 5.0, 1_000.0], vs=vs, vp=vp, rho=rho)
+def _model(
+    shear_velocities: tuple[float, ...],
+    compressional_velocities: tuple[float, ...],
+    densities: tuple[float, ...],
+) -> VelocityModel:
+    return VelocityModel(
+        thicknesses=[3.0, 5.0, 1_000.0],
+        shear_velocities=shear_velocities,
+        compressional_velocities=compressional_velocities,
+        densities=densities,
+    )
 
 
 # Vp and density that follow no ratio of Vs.
@@ -20,16 +29,21 @@ MODEL = _model((200.0, 350.0, 600.0), (520.0, 900.0, 1_400.0), (1_700.0, 1_900.0
 
 
 def _core(model: VelocityModel, modes: int) -> np.ndarray:
-    thickness, vp, vs, rho = (
+    layers = (
         np.array(column, dtype=np.float64) / 1_000.0
-        for column in (model.thickness, model.vp, model.vs, model.rho)
+        for column in (
+            model.thicknesses,
+            model.compressional_velocities,
+            model.shear_velocities,
+            model.densities,
+        )
     )
-    return 1_000.0 * sigpipe_core.mode_curves(1.0 / FS, thickness, vp, vs, rho, modes - 1)
+    return 1_000.0 * sigpipe_core.mode_curves(1.0 / FS, *layers, modes - 1)
 
 
 def test_a_models_own_modes_are_the_cores_count() -> None:
     expected = _core(MODEL, 3)
-    expected[expected >= MODEL.vs[-1]] = np.nan
+    expected[expected >= MODEL.shear_velocities[-1]] = np.nan
 
     found = model_modes(MODEL, FS, 3)
 

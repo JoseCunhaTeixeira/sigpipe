@@ -1,6 +1,6 @@
 """A window's inversion as saved beside its curves: the values every window is inverted and read
 back with, its files' names, and what writes and reads each (the parameters it ran with, its
-kept models, their curves' and their Vs's spreads)."""
+kept models, their curves' and their shear velocities' spreads)."""
 
 import warnings
 from pathlib import Path
@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 from pydantic import ConfigDict, Field
 
-from sigpipe.algorithms.inversion.measuring import SPREAD_PERCENTILES, VsSpread
+from sigpipe.algorithms.inversion.measuring import SPREAD_PERCENTILES, ShearVelocitySpread
 from sigpipe.algorithms.inversion.seismic.parameters import (
     InversionParameters,
     SavedInversionParameters,
@@ -19,7 +19,7 @@ from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
-DZ = 0.01  # m
+DEPTH_STEP = 0.01  # m
 # The samplers' forward model (sigpipe_core.rayleigh_phase) locates its roots from the period
 # before: the count's below the half-space's Vs at this ratio (no skip seen whatever the Vs
 # drop). A high Vp/Vs, as in saturated layers, with a deep Vs drop (max_vs_drop) folds mode
@@ -33,10 +33,10 @@ LOG_FILE = "SeismicInversion_Log_0000.log"
 MODEL_STEM = "SeismicInversion_Model_0000"
 # The kept models' curves at the picked frequencies, as the density figure's band: their 10th,
 # 50th and 90th percentiles.
-SPREAD_FILE = "SeismicInversion_DispersionSpread_0000.csv"
-# The kept models' Vs at each depth, as the same percentiles: the profile's band, the section's
-# uncertainty and the depth informed read from it (measuring.useful_depth).
-VS_SPREAD_FILE = "SeismicInversion_VsSpread_0000.csv"
+DISPERSION_SPREAD_FILE = "SeismicInversion_DispersionSpread_0000.csv"
+# The kept models' shear velocities at each depth, as the same percentiles: the profile's band,
+# the section's uncertainty and the depth informed read from it (measuring.useful_depth).
+SHEAR_VELOCITY_SPREAD_FILE = "SeismicInversion_VsSpread_0000.csv"
 _SPREAD_HEADER = "depth_m,p10_m/s,p50_m/s,p90_m/s"
 # The samples file's arrays that are no named value: the layers, and what describes the file.
 _DEPTHS = "profile_depths"
@@ -126,16 +126,16 @@ def load_samples(path: Path) -> tuple[dict[str, np.ndarray], int]:
     return samples, n_chains
 
 
-class Spread(Model):
+class DispersionSpread(Model):
     """The kept models' curves at one mode's picked frequencies: their SPREAD_PERCENTILES."""
 
-    fs: Array  # Hz, in the picked order
-    low: Array  # m/s, the 10th percentile
-    middle: Array  # the 50th
-    high: Array  # the 90th
+    frequencies: Array  # Hz, in the picked order
+    low_velocities: Array  # m/s, the 10th percentile
+    median_velocities: Array  # the 50th
+    high_velocities: Array  # the 90th
 
 
-def save_spread(result: InversionResult, curves: DispersionCurves, path: Path) -> None:
+def save_dispersion_spread(result: InversionResult, curves: DispersionCurves, path: Path) -> None:
     """The kept models' curves at each mode's picked frequencies, as their SPREAD_PERCENTILES (the
     band the density figure draws): a row per mode and frequency. A model with no such mode at a
     frequency counts for none there."""
@@ -146,54 +146,71 @@ def save_spread(result: InversionResult, curves: DispersionCurves, path: Path) -
             continue
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
-            low, middle, high = np.nanpercentile(predicted, SPREAD_PERCENTILES, axis=0)
-        for row in zip(np.asarray(curve.frequencies, dtype=float), low, middle, high, strict=True):
+            low, median, high = np.nanpercentile(predicted, SPREAD_PERCENTILES, axis=0)
+        for row in zip(np.asarray(curve.frequencies, dtype=float), low, median, high, strict=True):
             lines.append(",".join([curve.mode.label, *(f"{value:.6g}" for value in row)]))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def load_spread(folder: Path) -> dict[str, Spread]:
-    """Per mode label, the spread `save_spread` wrote in window folder `folder`; empty without
-    its file (inversions saved by older versions)."""
-    path = folder / SPREAD_FILE
+def load_dispersion_spread(folder: Path) -> dict[str, DispersionSpread]:
+    """Per mode label, the spread `save_dispersion_spread` wrote in window folder `folder`; empty
+    without its file (inversions saved by older versions)."""
+    path = folder / DISPERSION_SPREAD_FILE
     if not path.exists():
         return {}
     rows: dict[str, list[tuple[float, float, float, float]]] = {}
     for line in path.read_text(encoding="utf-8").splitlines()[1:]:
         label, *values = line.split(",")
-        f, low, middle, high = (float(value) for value in values)
-        rows.setdefault(label, []).append((f, low, middle, high))
-    spreads: dict[str, Spread] = {}
+        frequency, low, median, high = (float(value) for value in values)
+        rows.setdefault(label, []).append((frequency, low, median, high))
+    spreads: dict[str, DispersionSpread] = {}
     for label, values in rows.items():
-        fs, low, middle, high = (np.array(column) for column in zip(*values, strict=True))
-        spreads[label] = Spread(fs=fs, low=low, middle=middle, high=high)
+        frequencies, low, median, high = (np.array(column) for column in zip(*values, strict=True))
+        spreads[label] = DispersionSpread(
+            frequencies=frequencies,
+            low_velocities=low,
+            median_velocities=median,
+            high_velocities=high,
+        )
     return spreads
 
 
-def save_vs_spread(spread: VsSpread, path: Path) -> None:
+def save_shear_velocity_spread(spread: ShearVelocitySpread, path: Path) -> None:
     """`spread` as a row per depth. Written whole, then moved in place: a reader never finds half
-    of it (a reader may write it for an inversion saved before it was, see load_vs_spread)."""
+    of it (a reader may write it for an inversion saved before it was, see
+    load_shear_velocity_spread)."""
     lines = [_SPREAD_HEADER]
-    for row in zip(spread.depths, spread.low, spread.middle, spread.high, strict=True):
+    for row in zip(
+        spread.depths,
+        spread.low_shear_velocities,
+        spread.median_shear_velocities,
+        spread.high_shear_velocities,
+        strict=True,
+    ):
         lines.append(",".join(f"{value:.6g}" for value in row))
     partial = path.with_name(f".{path.name}.partial")
     partial.write_text("\n".join(lines) + "\n", encoding="utf-8")
     partial.replace(path)
 
 
-def load_vs_spread(folder: Path) -> VsSpread | None:
-    """The kept models' Vs spread `save_vs_spread` wrote in window folder `folder`; None without
-    its file, or with one of an earlier version (its header another: vs_spread makes it from the
-    inversion's samples)."""
-    path = folder / VS_SPREAD_FILE
+def load_shear_velocity_spread(folder: Path) -> ShearVelocitySpread | None:
+    """The kept models' shear velocity spread `save_shear_velocity_spread` wrote in window folder
+    `folder`; None without its file, or with one of an earlier version (its header another:
+    shear_velocity_spread makes it from the inversion's samples)."""
+    path = folder / SHEAR_VELOCITY_SPREAD_FILE
     if not path.exists():
         return None
     with path.open(encoding="utf-8") as file:
         if file.readline().strip() != _SPREAD_HEADER:
             return None
     rows = np.loadtxt(path, delimiter=",", skiprows=1, ndmin=2, encoding="utf-8")
-    depths, low, middle, high = (rows[:, k].copy() for k in range(4))
-    return VsSpread(depths=depths, low=low, middle=middle, high=high)
+    depths, low, median, high = (rows[:, k].copy() for k in range(4))
+    return ShearVelocitySpread(
+        depths=depths,
+        low_shear_velocities=low,
+        median_shear_velocities=median,
+        high_shear_velocities=high,
+    )
 
 
 def load_profiles(path: Path) -> LayeredSamples:

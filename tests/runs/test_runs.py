@@ -34,9 +34,9 @@ from sigpipe.dataio.inversion.files import (
     PARAMETERS_FILE,
     SAMPLES_FILE,
     WindowParameters,
+    load_dispersion_spread,
     load_parameters,
-    load_spread,
-    load_vs_spread,
+    load_shear_velocity_spread,
 )
 from sigpipe.dataio.inversion.measuring import measure_inversion
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
@@ -499,7 +499,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     )
     for unit in units:
         result = invert_window(folder / unit, parameters)
-        assert 100 <= result.median.vs[0] <= 400
+        assert 100 <= result.median.shear_velocities[0] <= 400
         assert (folder / unit / "SeismicInversion_Model_0000_smooth_median.json").exists()
         # What the chains ran with, next to the models: each chain's acceptance, each value's
         # typical move.
@@ -508,17 +508,26 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert (ran.parameters.layering, len(ran.acceptance)) == ("fixed", 2)
         # The kept models' curves at the picked frequencies, as the density figure's band: their
         # 10th, 50th and 90th percentiles, for PAC's plot.
-        (spread,) = load_spread(folder / unit).values()
+        (spread,) = load_dispersion_spread(folder / unit).values()
         predicted = result.dpred[0]
-        assert spread.fs.size == predicted.shape[1]
-        assert spread.middle == pytest.approx(np.nanpercentile(predicted, 50, axis=0), rel=1e-5)
-        assert (spread.low <= spread.middle).all() and (spread.middle <= spread.high).all()
-        # The kept models' Vs at each depth as the same percentiles, down to the models' bottom,
-        # for PAC's profile band and section, and the depth informed read from it.
-        vs = load_vs_spread(folder / unit)
-        assert vs is not None and vs.depths[0] == pytest.approx(0.025)
-        assert vs.depths[-1] < ran.parameters.bottom
-        assert (vs.low <= vs.middle).all() and (vs.middle <= vs.high).all()
+        assert spread.frequencies.size == predicted.shape[1]
+        assert spread.median_velocities == pytest.approx(
+            np.nanpercentile(predicted, 50, axis=0), rel=1e-5
+        )
+        assert (spread.low_velocities <= spread.median_velocities).all()
+        assert (spread.median_velocities <= spread.high_velocities).all()
+        # The kept models' shear velocities at each depth as the same percentiles, down to the
+        # models' bottom, for PAC's profile band and section, and the depth informed read from it.
+        shear_velocities = load_shear_velocity_spread(folder / unit)
+        assert shear_velocities is not None
+        assert shear_velocities.depths[0] == pytest.approx(0.025)
+        assert shear_velocities.depths[-1] < ran.parameters.bottom
+        low, median, high = (
+            shear_velocities.low_shear_velocities,
+            shear_velocities.median_shear_velocities,
+            shear_velocities.high_shear_velocities,
+        )
+        assert (low <= median).all() and (median <= high).all()
         # Its report beside its samples: the inversion measured as it ran, at sigpipe's limits;
         # the chains' agreement on Vs at the depths the curve resolves.
         report = load_report(folder / unit / SAMPLES_FILE, ModelReport)
@@ -579,7 +588,8 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     # The line at a glance, from each window's measures (its products: tests/runs/test_line.py).
     assert save_line_summary(folder, units) == folder / LINE_SUMMARY_FIGURE
     # A window inverted before the spreads were saved has none.
-    assert load_spread(tmp_path) == {} and load_vs_spread(tmp_path) is None
+    assert load_dispersion_spread(tmp_path) == {}
+    assert load_shear_velocity_spread(tmp_path) is None
 
 
 def _model_report(folder: Path) -> ModelReport:

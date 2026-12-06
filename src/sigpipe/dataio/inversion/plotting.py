@@ -12,6 +12,7 @@ from scipy.stats import gaussian_kde
 from sigpipe_core import DispersionError
 
 from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.inversion.measuring import ShearVelocitySpread
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
@@ -143,13 +144,13 @@ def plot_density_curves(
     Left: observed data, the posterior-predicted-data percentile band, and all
     5 named models (best, smooth_best, median, smooth_median, ensemble), each
     forward-modeled at the observed frequencies.
-    Right: every sampled model as a misfit-colored (greyscale) Vs(depth) step
+    Right: every sampled model as a misfit-colored (greyscale) shear velocity step
     profile, plus the 5 named models, plus the smooth median's std band.
     """
     models = {name: getattr(result, name) for name in _MODEL_STYLE}
-    depth_max = max(float(np.sum(model.thickness)) for model in models.values())
+    max_depth = max(float(np.sum(model.thicknesses)) for model in models.values())
 
-    fig, (ax_fit, ax_vs) = plt.subplots(
+    fig, (ax_fit, ax_profiles) = plt.subplots(
         1, 2, figsize=(DOUBLE_COLUMN_CM * CM, 12 * CM), dpi=DISP_DPI
     )
 
@@ -197,8 +198,8 @@ def plot_density_curves(
             model = models[name]
             try:
                 modeled = fwd_seismic_phase(
-                    model.thickness.tolist(),
-                    model.vs.tolist(),
+                    model.thicknesses.tolist(),
+                    model.shear_velocities.tolist(),
                     mode_number,
                     observed_curve.frequencies,
                     Vp_Vs_ratio,
@@ -226,25 +227,28 @@ def plot_density_curves(
     )
     worst_first = np.argsort(result.misfits)[::-1]  # best (lowest misfit) drawn last, on top
     for s in worst_first if result.profiles is not None else ():
-        interfaces, vs_vals = result.profiles.model(int(s))  # pyright: ignore[reportOptionalMemberAccess]
-        bottom = max(depth_max, float(interfaces[-1]) if interfaces.size else 0.0)
+        interfaces, shear_velocities = result.profiles.model(int(s))  # pyright: ignore[reportOptionalMemberAccess]
+        bottom = max(max_depth, float(interfaces[-1]) if interfaces.size else 0.0)
         depths = np.concatenate(([0.0], interfaces, [bottom]))
-        vs_step = np.append(vs_vals, vs_vals[-1])
+        stepped = np.append(shear_velocities, shear_velocities[-1])
         # where="pre": each layer's own Vs spans its own depth range (depths[i]
         # to depths[i+1]); where="post" would draw the *next* layer's Vs there
         # instead, collapsing the first layer to a zero-length point at depth 0.
-        ax_vs.step(vs_step, depths, where="pre", color=cmap(norm(result.misfits[s])), linewidth=0.5)
+        ax_profiles.step(
+            stepped, depths, where="pre", color=cmap(norm(result.misfits[s])), linewidth=0.5
+        )
 
     for name, (color, label) in _MODEL_STYLE.items():
         model = models[name]
         depths = np.insert(model.depths, 0, 0.0)
-        vs_step = np.append(model.vs, model.vs[-1])
-        ax_vs.step(vs_step, depths, where="pre", color=color, label=label, linewidth=1)
+        stepped = np.append(model.shear_velocities, model.shear_velocities[-1])
+        ax_profiles.step(stepped, depths, where="pre", color=color, label=label, linewidth=1)
         # The kept models' own spread at each depth, the ensemble's.
-        if name == "ensemble" and model.vs_std is not None:
-            std_step = np.append(model.vs_std, model.vs_std[-1])
-            ax_vs.step(
-                vs_step - std_step,
+        stds = model.shear_velocity_stds
+        if name == "ensemble" and stds is not None:
+            stepped_stds = np.append(stds, stds[-1])
+            ax_profiles.step(
+                stepped - stepped_stds,
                 depths,
                 where="pre",
                 color=color,
@@ -252,8 +256,8 @@ def plot_density_curves(
                 linestyle="dotted",
                 label="Standard deviation",
             )
-            ax_vs.step(
-                vs_step + std_step,
+            ax_profiles.step(
+                stepped + stepped_stds,
                 depths,
                 where="pre",
                 color=color,
@@ -262,10 +266,10 @@ def plot_density_curves(
                 label="_nolegend_",
             )
 
-    ax_vs.set_ylim(depth_max, 0)
-    ax_vs.set_xlabel("Shear wave velocity $v_{S}$ [m/s]")
-    ax_vs.set_ylabel("Depth [m]")
-    ax_vs.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
+    ax_profiles.set_ylim(max_depth, 0)
+    ax_profiles.set_xlabel("Shear wave velocity $v_{S}$ [m/s]")
+    ax_profiles.set_ylabel("Depth [m]")
+    ax_profiles.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
 
     fig.tight_layout()
     return fig
@@ -275,8 +279,8 @@ def plot_density_curves(
 _PICKED = "#2a78d6"
 _MODELLED = "#d63c3c"
 _MODELLED_SOFT = (214 / 255, 60 / 255, 60 / 255, 0.2)
-_VS = "#2a78d6"
-_VS_SOFT = (42 / 255, 120 / 255, 214 / 255, 0.18)
+_PROFILE = "#2a78d6"
+_PROFILE_SOFT = (42 / 255, 120 / 255, 214 / 255, 0.18)
 _UNCERTAINTY = "#b23200"  # afmhot_r at 0.65, as U's section
 _INTERFACES = "#653e9b"  # Purples at 0.8, as the interfaces' section
 _INFORMED = "#d98a04"
@@ -302,25 +306,26 @@ def plot_inversion_window(
     modelled_curves: Sequence[DispersionCurve],
     curve_spreads: dict[int, tuple[np.ndarray, np.ndarray]],
     ensemble: VelocityModel,
-    spread: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
-    informed: float | None,
+    spread: ShearVelocitySpread,
+    informed_depth: float | None,
     interfaces: tuple[float, ...] = (),
-    interface_dz: float = 0.5,
+    interface_depth_step: float = 0.5,
     explored: tuple[LayeredSamples, np.ndarray] | None = None,
 ) -> Figure:
     """One window's inversion, the median of the ensemble alone.
 
     Left: the picked curves with their uncertainties, the median of the ensemble's curves
     (`modelled_curves`) and the kept models' 10-90 % at the picked frequencies (`curve_spreads`,
-    their 10th and 90th percentiles by mode number). Middle: the median of the ensemble's Vs with
-    the kept models' 10-90 % (`spread`: depths, 10th, 90th percentiles, and the relative
-    uncertainty U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept
-    models place interfaces (`interfaces`: the share of them per `interface_dz` m from the
-    surface down). Below the depth informed (`informed`, m; None: all of it), veiled.
+    their 10th and 90th percentiles by mode number). Middle: the median of the ensemble's shear
+    velocities with the kept models' 10-90 % (`spread`'s, and their relative uncertainty
+    U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models place
+    interfaces (`interfaces`: the share of them per `interface_depth_step` m from the surface
+    down). Below the depth informed (`informed_depth`, m; None: all of it), veiled.
     Every kept model (`explored`: the models and their misfits) under the profile, thin, grey,
     darker the better it fits, the best on top; the Vs axis framed on their 10-90 %.
     """
-    depths, low, high, uncertainty = spread
+    depths, uncertainties = spread.depths, spread.uncertainties()
+    low, high = spread.low_shear_velocities, spread.high_shear_velocities
     bottom = float(depths[-1] + (depths[1] - depths[0]) / 2) if depths.size > 1 else 1.0
     fig = plt.figure(figsize=(DOUBLE_COLUMN_CM * CM, 11.5 * CM), dpi=DISP_DPI)
     # The curve, then the profile with U and the interfaces on its depths: room between the two
@@ -328,9 +333,9 @@ def plot_inversion_window(
     outer = fig.add_gridspec(1, 2, width_ratios=(1.3, 1.9), wspace=0.2)
     ax_fit = fig.add_subplot(outer[0])
     grid = outer[1].subgridspec(1, 3, width_ratios=(1.0, 0.45, 0.45), wspace=0.08)
-    ax_vs = fig.add_subplot(grid[0])
-    ax_u = fig.add_subplot(grid[1], sharey=ax_vs)
-    ax_i = fig.add_subplot(grid[2], sharey=ax_vs)
+    ax_profile = fig.add_subplot(grid[0])
+    ax_u = fig.add_subplot(grid[1], sharey=ax_profile)
+    ax_i = fig.add_subplot(grid[2], sharey=ax_profile)
     small = 7
 
     # The curves: the models' band, the median of the ensemble's, the picks over them.
@@ -378,18 +383,21 @@ def plot_inversion_window(
     ax_fit.set_title("Picked and modelled curve", fontsize=small + 1, loc="left")
 
     # The profile: the band, the median of the ensemble, what the data inform.
-    ax_vs.fill_betweenx(
-        depths, low, high, color=_VS_SOFT, linewidth=0, label="10-90 % of the models"
+    ax_profile.fill_betweenx(
+        depths, low, high, color=_PROFILE_SOFT, linewidth=0, label="10-90 % of the models"
     )
     if explored is not None:
         profiles, misfits = explored
         lines = []
         for index in range(profiles.vs.shape[0]):
-            boundaries, vs = profiles.model(index)
+            boundaries, shear_velocities = profiles.model(index)
             edges = np.concatenate(([0.0], boundaries, [max(bottom, *boundaries, 0.0)]))
             lines.append(
                 np.column_stack(
-                    (np.repeat(vs, 2), np.column_stack((edges[:-1], edges[1:])).ravel())
+                    (
+                        np.repeat(shear_velocities, 2),
+                        np.column_stack((edges[:-1], edges[1:])).ravel(),
+                    )
                 )
             )
         order = np.argsort(misfits)[::-1]  # the best drawn last, on top
@@ -398,7 +406,7 @@ def plot_inversion_window(
             vmax=max(float(np.max(misfits)), float(np.min(misfits)) * 1.001, 1e-12),
         )
         greys = plt.get_cmap("Greys_r")
-        ax_vs.add_collection(
+        ax_profile.add_collection(
             LineCollection(
                 [lines[i] for i in order],
                 colors=[greys(0.25 + 0.6 * float(fit(misfits[i]))) for i in order],
@@ -406,23 +414,25 @@ def plot_inversion_window(
                 zorder=0.8,  # over the grid, under the band and the median
             )
         )
-        ax_vs.plot([], [], color=_EXPLORED, linewidth=0.8, label="each kept model")
+        ax_profile.plot([], [], color=_EXPLORED, linewidth=0.8, label="each kept model")
         span = float(np.nanmax(high) - np.nanmin(low)) or 1.0
-        ax_vs.set_xlim(float(np.nanmin(low)) - 0.25 * span, float(np.nanmax(high)) + 0.25 * span)
-    tops = np.concatenate(([0.0], np.cumsum(ensemble.thickness)[:-1]))
-    ax_vs.step(
-        ensemble.vs,
-        tops,
+        ax_profile.set_xlim(
+            float(np.nanmin(low)) - 0.25 * span, float(np.nanmax(high)) + 0.25 * span
+        )
+    top_depths = np.concatenate(([0.0], np.cumsum(ensemble.thicknesses)[:-1]))
+    ax_profile.step(
+        ensemble.shear_velocities,
+        top_depths,
         where="post",
-        color=_VS,
+        color=_PROFILE,
         linewidth=1.2,
         label="median of the ensemble",
         zorder=3,
     )
-    ax_u.plot(100 * uncertainty, depths, color=_UNCERTAINTY, linewidth=1.0, label="uncertainty")
+    ax_u.plot(100 * uncertainties, depths, color=_UNCERTAINTY, linewidth=1.0, label="uncertainty")
     if interfaces:
         shares = 100 * np.asarray(interfaces, dtype=float)
-        edges = np.arange(shares.size + 1) * interface_dz
+        edges = np.arange(shares.size + 1) * interface_depth_step
         ax_i.stairs(
             shares,
             edges,
@@ -431,15 +441,15 @@ def plot_inversion_window(
             linewidth=1.0,
             label="interfaces",
         )
-    if informed is not None and informed < bottom:
-        for ax in (ax_vs, ax_u, ax_i):
-            ax.axhspan(informed, bottom, color=_VEIL, linewidth=0, zorder=0)
-            ax.axhline(informed, color=_INFORMED, linestyle="--", linewidth=0.8, zorder=4)
-        ax_vs.text(
+    if informed_depth is not None and informed_depth < bottom:
+        for ax in (ax_profile, ax_u, ax_i):
+            ax.axhspan(informed_depth, bottom, color=_VEIL, linewidth=0, zorder=0)
+            ax.axhline(informed_depth, color=_INFORMED, linestyle="--", linewidth=0.8, zorder=4)
+        ax_profile.text(
             0.98,
-            informed,
-            f"informed to {informed:g} m" if informed > 0 else "not informed",
-            transform=ax_vs.get_yaxis_transform(),
+            informed_depth,
+            f"informed to {informed_depth:g} m" if informed_depth > 0 else "not informed",
+            transform=ax_profile.get_yaxis_transform(),
             ha="right",
             va="bottom",
             fontsize=small - 1,
@@ -447,13 +457,13 @@ def plot_inversion_window(
             bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
             zorder=4,
         )
-        ax_vs.fill_between([], [], color=_VEIL, label="not informed by the data")
+        ax_profile.fill_between([], [], color=_VEIL, label="not informed by the data")
     else:  # said too when the data inform all of it: no line drawn is no depth left out
-        ax_vs.text(
+        ax_profile.text(
             0.98,
             bottom,
             "informed to the whole model",
-            transform=ax_vs.get_yaxis_transform(),
+            transform=ax_profile.get_yaxis_transform(),
             ha="right",
             va="bottom",
             fontsize=small - 1,
@@ -461,18 +471,18 @@ def plot_inversion_window(
             bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
             zorder=4,
         )
-    ax_vs.set_ylim(bottom, 0)
-    ax_vs.set_xlabel("Vs [m/s]", fontsize=small)
-    ax_vs.set_ylabel("Depth [m]", fontsize=small)
-    ax_vs.set_title("Vs profile", fontsize=small + 1, loc="left")
+    ax_profile.set_ylim(bottom, 0)
+    ax_profile.set_xlabel("Vs [m/s]", fontsize=small)
+    ax_profile.set_ylabel("Depth [m]", fontsize=small)
+    ax_profile.set_title("Vs profile", fontsize=small + 1, loc="left")
     ax_u.set_xlabel("Uncertainty [%]", fontsize=small)
-    ax_u.set_xlim(0, max(10.0, float(np.nanmax(100 * uncertainty)) * 1.08))
+    ax_u.set_xlim(0, max(10.0, float(np.nanmax(100 * uncertainties)) * 1.08))
     ax_u.tick_params(labelleft=False)
     ax_i.set_xlabel("Interfaces [%]", fontsize=small)
     ax_i.set_xlim(0, max(10.0, 100 * max(interfaces, default=0.0)) * 1.08)
     ax_i.tick_params(labelleft=False)
 
-    for ax in (ax_fit, ax_vs, ax_u, ax_i):
+    for ax in (ax_fit, ax_profile, ax_u, ax_i):
         ax.tick_params(labelsize=small - 1)
         ax.grid(color="#ecebe6", linewidth=0.5)
         ax.set_axisbelow(True)
@@ -489,7 +499,7 @@ def plot_inversion_window(
         ncol=2,
     )
     found: dict[str, Any] = {}
-    for ax in (ax_vs, ax_u, ax_i):
+    for ax in (ax_profile, ax_u, ax_i):
         for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
             found[label] = handle
     first = ["each kept model", "10-90 % of the models", "median of the ensemble"]
@@ -499,7 +509,7 @@ def plot_inversion_window(
         [found[label] for label in shown],
         shown,
         loc="upper center",
-        bbox_to_anchor=((ax_vs.get_position().x0 + ax_i.get_position().x1) / 2, under),
+        bbox_to_anchor=((ax_profile.get_position().x0 + ax_i.get_position().x1) / 2, under),
         fontsize=small - 1,
         frameon=False,
         ncol=3 if len(shown) > 5 else 2,

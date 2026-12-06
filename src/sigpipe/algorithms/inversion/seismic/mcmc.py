@@ -350,19 +350,21 @@ def _result(
     rows = int(np.ceil(bottom / dz))
     grid = (np.arange(rows) + 0.5) * dz
     rasters = run.profiles.at(grid)  # models x depths
-    median_vs = np.median(rasters, axis=0)
+    median_shear_velocities = np.median(rasters, axis=0)
     spread = np.std(rasters, axis=0)
-    median_vp, median_rho = vp_rho_from_vs(median_vs, vp_vs)
+    compressional_velocities, densities = vp_rho_from_vs(median_shear_velocities, vp_vs)
     ensemble = VelocityModel(
-        thickness=np.full(rows, dz),
-        vs=median_vs,
-        vp=median_vp,
-        rho=median_rho,
-        vs_std=spread,
+        thicknesses=np.full(rows, dz),
+        shear_velocities=median_shear_velocities,
+        compressional_velocities=compressional_velocities,
+        densities=densities,
+        shear_velocity_stds=spread,
         position=position,
     )
     coarse = np.log(rasters[:, ::_EVERY])
-    nearest = int(np.argmin(np.mean((coarse - np.log(median_vs[::_EVERY])) ** 2, axis=1)))
+    nearest = int(
+        np.argmin(np.mean((coarse - np.log(median_shear_velocities[::_EVERY])) ** 2, axis=1))
+    )
     median = _layered(*run.profiles.model(nearest), spread, grid, bottom, vp_vs, position)
     best = _layered(*run.best, spread, grid, bottom, vp_vs, position)
 
@@ -384,7 +386,7 @@ def _result(
         median=median,
         smooth_median=median.smoothed(dz, bottom),
         ensemble=ensemble,
-        n_layers=median.n_layers,
+        n_layers=median.layer_count,
         samples=run.samples,
         misfits=run.rms,
         dpred=dpred,
@@ -400,7 +402,7 @@ def _result(
 
 def _layered(
     depths: np.ndarray,
-    vs: np.ndarray,
+    shear_velocities: np.ndarray,
     spread: np.ndarray,
     grid: np.ndarray,
     bottom: float,
@@ -410,10 +412,10 @@ def _layered(
     """A layered model, each layer's spread the ensemble's mean spread over its depths; the
     half-space drawn half way down to `bottom`, as the smoothing extends it."""
     tops = np.concatenate(([0.0], depths))
-    thickness = np.diff(np.append(tops, bottom))
-    thickness[-1] = max((bottom - float(tops[-1])) / 2, float(grid[1] - grid[0]))
+    thicknesses = np.diff(np.append(tops, bottom))
+    thicknesses[-1] = max((bottom - float(tops[-1])) / 2, float(grid[1] - grid[0]))
     below = np.append(tops[1:], math.inf)
-    std = np.array(
+    shear_velocity_stds = np.array(
         [
             float(np.mean(spread[(grid >= top) & (grid < base)]))
             if np.any((grid >= top) & (grid < base))
@@ -421,8 +423,17 @@ def _layered(
             for top, base in zip(tops, below, strict=True)
         ]
     )
-    vp, rho = vp_rho_from_vs(np.asarray(vs, dtype=float), vp_vs)
-    return VelocityModel(thickness=thickness, vs=vs, vp=vp, rho=rho, vs_std=std, position=position)
+    compressional_velocities, densities = vp_rho_from_vs(
+        np.asarray(shear_velocities, dtype=float), vp_vs
+    )
+    return VelocityModel(
+        thicknesses=thicknesses,
+        shear_velocities=shear_velocities,
+        compressional_velocities=compressional_velocities,
+        densities=densities,
+        shear_velocity_stds=shear_velocity_stds,
+        position=position,
+    )
 
 
 def _predicted(

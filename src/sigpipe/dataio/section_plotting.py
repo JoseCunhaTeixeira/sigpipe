@@ -25,8 +25,9 @@ _SMALL = 7
 class SectionPanel(Model):
     """One section: `values` (positions x ys, NaN: empty) at `positions` and `ys` (elevations,
     or a pseudo-section's frequencies or wavelengths), coloured by `cmap` over `norm`; with, per
-    position, the elevation down to which the data inform it (`informed`, NaN: not known) above
-    the lowest one drawn (`floors`), and the water table's elevation (`water_table`)."""
+    position, the elevation down to which the data inform it (`informed_elevations`, NaN: not
+    known) above the lowest one drawn (`floor_elevations`), and the water table's elevation
+    (`water_table`)."""
 
     positions: Array
     ys: Array
@@ -36,8 +37,8 @@ class SectionPanel(Model):
     norm: colors.Normalize | None = None
     # Categories (soils, N): the colour bar's ticks, a value's name.
     ticks: dict[float, str] | None = None
-    informed: Array | None = None
-    floors: Array | None = None
+    informed_elevations: Array | None = None
+    floor_elevations: Array | None = None
     water_table: Array | None = None
 
 
@@ -71,26 +72,32 @@ def plot_sections(
         if panel.ticks:
             bar.set_ticks(list(panel.ticks), labels=list(panel.ticks.values()))
         bar.ax.tick_params(labelsize=_SMALL - 1)
-        if panel.informed is not None:
-            floors = (
-                panel.floors
-                if panel.floors is not None
+        if panel.informed_elevations is not None:
+            floor_elevations = (
+                panel.floor_elevations
+                if panel.floor_elevations is not None
                 else np.full(panel.positions.size, float(np.nanmin(panel.ys)))
             )
-            known = ~np.isnan(panel.informed)
+            known = ~np.isnan(panel.informed_elevations)
             ax.fill_between(
                 panel.positions,
-                np.where(known, panel.informed, floors),
-                floors,
+                np.where(known, panel.informed_elevations, floor_elevations),
+                floor_elevations,
                 where=known,
                 step="mid",
                 color=_VEIL,
                 linewidth=0,
             )
-            ax.step(panel.positions, panel.informed, where="mid", color="white", linewidth=2.2)
             ax.step(
                 panel.positions,
-                panel.informed,
+                panel.informed_elevations,
+                where="mid",
+                color="white",
+                linewidth=2.2,
+            )
+            ax.step(
+                panel.positions,
+                panel.informed_elevations,
                 where="mid",
                 color=_INFORMED,
                 linewidth=1.0,
