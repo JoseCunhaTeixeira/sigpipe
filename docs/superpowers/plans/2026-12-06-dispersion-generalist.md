@@ -13,7 +13,7 @@
 ## Decisions
 
 1. **Floats.** float32 where the memory goes, the values sampled in time or on a grid: `Stream.xt` (and what has a record's shape: its envelope, its phase, its spectra), `DispersionImage.energies`, `Beam.xy_map`, and the grids' values (`VelocityGrid`'s, `PetroGrid.coordination_numbers`, a `PseudoSection`'s and a `ComparisonGrids`' grids, the line's other grids), as `Float32Array`. Every other float field float64 (`Float64Array`, or `Array`, whose floats are float64): the axes (`Stream.ts`, an image's frequencies and velocities, a beam's `xs`, `ys`, a grid's positions and elevations), the curves, the models, the coordinates, the chains, the measures: kilobytes, where float64 spares the algorithms their casts (the user, 2026-12-06: "if float64 is not strictly required float32 everywhere was ok to use less ram": the memory is in the sampled values). Algorithms write no `float32`, `float64` or `.astype` of a float, except to allocate float32 values (a record, an image, or an array multiplied into a record, which would otherwise make it float64), and the torch tensors (Silex, beamforming).
-2. **sigpipe-core 0.3.0's API**, named by the spec's table, in SI units, converted to CPS's km, km/s and g/cm³ inside: `thickness, vp, vs, rho` → `thicknesses, compressional_velocities, shear_velocities, densities`; `dc` (km/s) → `velocity_step` (m/s, 5.0); `c` → `phase_velocity`; `threads` → `thread_count`; `rayleigh_phase` → `located_curves`, for both waves, NaN where a mode does not exist; `FINE_DC` → `FINE_VELOCITY_STEP` (m/s); `THIN_LAYER_VS_FRACTION` → `THIN_LAYER_SHEAR_VELOCITY_FRACTION`; new `GROUP_PERIOD_STEP = 0.025`; the phase shift's `fs, vs, x0, dx, xf, held` → `frequencies, velocities, first_offset, receiver_spacing, spectra`; the samplers' parameters and returned keys (Task 6). It takes any float array (numpy's `PyArrayLike1<f64, AllowTypeChange>`).
+2. **sigpipe-core 0.3.0's API**, named by the spec's table, in SI units, converted to CPS's km, km/s and g/cm³ inside: `thickness, vp, vs, rho` → `thicknesses, compressional_velocities, shear_velocities, densities`; `dc` (km/s) → `velocity_step` (m/s, 5.0); `c` → `phase_velocity`; `threads` → `thread_count`; `rayleigh_phase` → `located_curves`, for both waves, NaN where a mode does not exist; `FINE_DC` → `FINE_VELOCITY_STEP` (m/s); `THIN_LAYER_VS_FRACTION` → `THIN_LAYER_SHEAR_VELOCITY_FRACTION`; new `GROUP_PERIOD_STEP = 0.025`; the phase shift's `fs, vs, x0, dx, xf, held` → `frequencies, velocities, first_offset, receiver_spacing, spectra`; the samplers' parameters and returned keys (Task 7). It takes any float array (numpy's `PyArrayLike1<f64, AllowTypeChange>`).
 3. **A group velocity** (surf96's, disba's): U = (1/t₁ − 1/t₂) / ((1/t₁)/c₁ − (1/t₂)/c₂), with c₁, c₂ the phase velocities at t₁ = t / (1 + 0.025) and t₂ = t / (1 − 0.025). It is NaN where either does not exist. One function in the core serves the count, the thin layers and the located search. synthlines' records keep their own group velocities until 2b (`_grid_group_velocities`, moved from surf96 into its `modes.py`): differentiated along the record's frequencies, of attenuated phase velocities. 2b's survey asks whether they switch to the core's.
 4. **A missing mode** is NaN in an array. A curve object holds only the frequencies where its mode exists, and a mode found nowhere gives no curve. `phase_dispersion`, `DispersionError`, `by_period` and every catch of the error go.
 5. **An image's and a curve's wave, as their velocity type; a mode, a number** (the user, 2026-12-06: no letter for the waves or the modes; "people should give the good type of wave to their dispersion curve and images, like phase and group"; "pac will only deal with rayleigh").
@@ -21,11 +21,12 @@
    - `DispersionImage.wave_type` and `DispersionCurve.wave_type: WaveType`, beside their `velocity_type: VelocityType`, both required, no default (the user: "request users to precise so they do not mistake"): whoever makes one says both. The image makers take the wave type (`wave_type`, required; their method gives the velocity type), the pickers give a curve its image's, the forward and the core model the wave type and velocity type asked, never one by default. PAC and PACo say "rayleigh" where they make an image, written once each. The images and curves saved before get theirs by the conversion (Task 2).
    - `DispersionCurve.mode: int` (0 the fundamental mode). `Mode`, its labels and every letter go. `mode_name(mode)` ("M0") is for people: figures' names and legends, PAC's labels, the keys of the picks' records (`picks_auto.json`, the edits) and of the line's products. Data hold the number: the curve's field, the spread file's column, PAC's API.
    - **No mixing** (the user: "we should not be able to mix wave types and velocity types… make it secure and logical"): a window's curves (`DispersionCurves`) are of one wave and one velocity type, a curve a mode, and they are saved only beside an image of that wave and velocity type (`save_curves`). A section (`DispersionSection`) and a pseudo-section are of one wave, one velocity type and one mode. A pseudo-section, and a comparison's grids, are of phase velocities, and they say their wave and mode. The line's products hold one wave, each section under its mode's name. Stacked images, and a curve measured on an image (`pick_of`), are of one wave and one velocity type. An inversion alone takes curves of several kinds, one curve of each (wave, velocity type, mode).
-   - PAC deals with Rayleigh waves only, its users knowing it: its images and picks are Rayleigh's (the defaults), a person picks a mode by its number, shown as M0, M1…, and nothing asks for a wave.
+   - PAC deals with Rayleigh waves only, its users knowing it: its images and picks are Rayleigh's (PAC says so where it makes an image), a person picks a mode by its number, shown as M0, M1…, and nothing asks for a wave.
 6. **A `VelocityModel`'s dispersion takes its own columns.** A model from shear velocities alone is `VelocityModel.from_shear_velocities(thicknesses, shear_velocities, compressional_to_shear_ratio)`: Vp = ratio × Vs, density 0.32 × Vp + 770 kg/m³. That replaces `vp_rho_from_vs`, the forward's Vp/Vs option and data.py's copy of it; the samplers in Rust keep their own (data.rs).
 7. **Waiting for 1d:** the inversion's saved settings and results named in full, with their files converted: `InversionParameters`, `VsLayer`…, `InversionResult.n_layers`, the samples' names (vs1, thick1), the moves' labels, `LayeredSamples.vs`, the CSV files. 2a changes only what generality forces. `InversionResult.dpred` (in memory) becomes `predicted_velocities`, one per inverted curve. The spread file's rows say their curve's wave, velocity type and mode (its number), the runs' files converted (Task 2).
 8. **Kernels** as disba's srfker96: each layer's parameter divided by 1.025, the curve again, kernel = (v′ − v) / (p′ − p) per layer (m/s per the parameter's unit). The half-space's thickness kernel is 0, and so is a Love wave's to the compressional velocities. **Eigenfunctions** as CPS normalizes them, at the layers' tops, stresses in Pa (CPS's × 10⁶). No fluid layer (the `VelocityModel` has none): the core refuses a shear velocity of 0.
 9. **disba's reference values:** `sigpipe/tests/algorithms/disba_reference.py`, run once in the scratch venv with disba 0.7.0, writes `disba_reference.json`, replacing `surf96_reference.json`. Models: surf96_reference's four, with each layer's Vp = 1.77 Vs and density 0.32 Vp + 770 kg/m³, and "a soft layer" (Vs 300, 150, 450 m/s over 3, 4 m and the half-space). Each holds the phase and group velocities of modes 0–2 for both waves at its 12 periods; ellipticities of M0 and M1; the eigenfunctions of modes 0 and 1 for both waves at periods 0.02, 0.05 and 0.1 s; the kernels of M0 for both waves and both velocity types at those periods, to the four parameters. Names in full.
+10. **No default says what the data are** (the user, 2026-12-06: "Required. And look for other defaults that should instead have a required value"). A default that says what the data or the ground are (their kinds, place, time, unit; a soil's grains; the ground's Vp/Vs ratio), or which of them a function works on (a mode, the modes inverted), goes: whoever calls says it. A default that tunes how a computation runs (a step, a count, a tolerance, threads, a prior's bounds, a figure's options), a universal constant (the minerals' moduli, gravity), and None for "not known" stay. Task 3 removes those found and a test keeps them out.
 
 ## Global Constraints
 
@@ -39,11 +40,11 @@
 
 ## Review Focus
 
-1. A higher mode with its cutoff inside the band: NaN below it in an array, its curve holding only where it exists, its group velocity NaN where a shifted period lacks it (Task 3, `test_a_cut_off_mode_is_missing_below_its_cutoff_for_both_velocity_types`).
+1. A higher mode with its cutoff inside the band: NaN below it in an array, its curve holding only where it exists, its group velocity NaN where a shifted period lacks it (Task 4, `test_a_cut_off_mode_is_missing_below_its_cutoff_for_both_velocity_types`).
 2. Kinds mixed where one is meant: a Love curve saved beside a Rayleigh image, a group curve in a window of phase curves, two modes in a pseudo-section, a wave not modelled ("lamb", a letter): each refused, naming what it is and what is wanted (Task 2, `test_a_windows_curves_are_saved_only_of_its_images_kind` and its neighbours).
-3. A window with a phase and a group curve of one mode: each predicted, its spread saved and read apart (Task 6, `test_a_phase_and_a_group_curve_of_one_mode_are_saved_apart`).
+3. A window with a phase and a group curve of one mode: each predicted, its spread saved and read apart (Task 7, `test_a_phase_and_a_group_curve_of_one_mode_are_saved_apart`).
 4. Files saved before: float32 curves and axes read as float64 (Task 1, `test_an_image_saved_with_float32_axes_loads_float64_axes`); curves with lettered modes, spreads without their kinds, converted by the script for people, every value kept (Task 2, `test_a_run_from_before_2a_is_converted`).
-5. Love waves under a soft layer: the located roots the count's (Task 3, `test_located_curves_are_the_counts_for_both_waves`).
+5. Love waves under a soft layer: the located roots the count's (Task 4, `test_located_curves_are_the_counts_for_both_waves`).
 
 ---
 
@@ -107,7 +108,21 @@ Also:
 - [ ] **Step 6: Your runs converted:** `df` checked; `cp -a --reflink=always data/output data/output-before-plan2a`; the script for people with `--no-measure` on `data/output`. PAC's API on them answers as before, but for the modes' numbers (`~/tmp/p3/api_dump.py`, compared).
 - [ ] **Step 7: Every suite** (`$J/suites.sh sigpipe PAC PACo synthlines silex upgrade-runs`). Expected: all green. Commit each repo: "An image's and a curve's wave named in full (rayleigh, love), as its velocity type; a mode a number, M0 its name; no object or product mixes kinds; Mode and its letters gone; PAC's picks by number".
 
-### Task 3: sigpipe-core 0.3.0: dispersion named in full, in SI units; Love waves located; group velocities as surf96
+### Task 3: No default that says what the data are
+
+**Files:**
+- Modify: `objects/velocity_model.py`, `objects/petro_model.py` (positions, `Soil`), `algorithms/quality/measures.py` (`shot_s`, `Measure.unit`), `algorithms/inversion/seismic/{mcmc,data}.py` (the Vp/Vs ratio, named in full by the spec's table: `compressional_to_shear_ratio`), the mode defaults Task 2 leaves (`comparison_grids`, `invert_window`, `InversionMeasures.modes`, `ProfileSummary.modes`), and every caller in sigpipe, PAC, PACo, synthlines and silex; each `Measure(` its `unit` ("" where a measure has none).
+- Test: `tests/test_no_default_says_what_the_data_are.py`.
+
+**Interfaces:** Produces the rule (Decision 10) every later task follows: `mode_velocities`, `eigenfunctions`, `sensitivity_kernels` and the core take `wave_type`, `velocity_type` and `mode` without defaults (Tasks 4–7).
+
+- [ ] **Step 1: Write the failing test** `test_no_default_says_what_the_data_are`: over sigpipe's public functions, methods and objects' fields (walked from `sigpipe`'s modules), none named `wave_type`, `velocity_type`, `mode`, `modes`, `position`, `shot_s`, `compressional_to_shear_ratio`, `coordination_number`, `non_slipping_fraction` or `unit` has a default; one that tunes a count of modes is named so (`mode_count`, `max_modes`). The failure lists each one found, where.
+- [ ] **Step 2: Run it.** Expected: FAIL, listing the found ones (2026-12-06's audit: `VelocityModel.position`, `PetroModel.position`, `Soil.coordination_number`, `Soil.non_slipping_fraction`, `measure_signal`'s and `trace_snrs`' `shot_s`, `inversion_mcmc`'s and `inversion_sampling`'s `Vp_Vs_ratio`, `Measure.unit`, the modes' defaults; `LineRules.modes` (a count) renamed `mode_count`).
+- [ ] **Step 3: Remove them**, every caller saying its value: a column its position, a soil its grains, a record its shot time, an inversion its ratio, a measure its unit, a product its mode.
+- [ ] **Step 4: Every suite.** Expected: all green, the same numbers (only where a default was, a value is said).
+- [ ] **Step 5: Commit** each repo: "No default that says what the data are: a column's position, a soil's grains, a record's shot time, the ground's Vp/Vs ratio, a measure's unit and a product's mode said by whoever makes them".
+
+### Task 4: sigpipe-core 0.3.0: dispersion named in full, in SI units; Love waves located; group velocities as surf96
 
 **Files:** Create `sigpipe/tests/algorithms/disba_reference.py`, `disba_reference.json`; delete `surf96_reference.json`. Modify `core/src/{lib,surf96,thin_layers}.rs`, `core/sigpipe_core.pyi`, `core/{Cargo.toml,pyproject.toml}` (0.3.0), `sigpipe/pyproject.toml` (`sigpipe-core==0.3.0`), the core's Python callers (`algorithms/forward/{surf96,petro}.py`, `algorithms/inversion/seismic/data.py`, `algorithms/dispersion/phase_shift.py`), tests `tests/algorithms/test_{inversion_surf96,thin_layers,core_located,core_count}.py`.
 
@@ -116,7 +131,7 @@ Also:
 - `located_curves(periods, …, max_mode, *, wave_type, velocity_type, velocity_step=5.0)`: the same shape, periods increasing;
 - `thin_layer_curves(periods, …, max_mode, *, wave_type, velocity_type, accuracy=1e-4)`;
 - `period_equation(period, phase_velocity, thicknesses, …, *, wave_type) -> float`;
-- `phase_dispersion` and `DispersionError` stay until Task 5, renamed alike.
+- `phase_dispersion` and `DispersionError` stay until Task 6, renamed alike.
 
 - [ ] **Step 1: The reference values.** Write `disba_reference.py` (Decision 9; disba's `PhaseDispersion`, `GroupDispersion`, `Ellipticity`, `EigenFunction`, `PhaseSensitivity`, `GroupSensitivity` in km, converted to SI; a module docstring saying how it was run), run it: `$J/disba-venv/bin/python tests/algorithms/disba_reference.py`. Its phase velocities equal surf96_reference.json's to 1e-9 relative (checked, then that file deleted, its tests on the new one).
 - [ ] **Step 2: Write the failing tests.** Rust, in surf96.rs: `love_roots_located_are_the_counts` (both models of `layered()` and a soft layer); `a_half_space_group_velocity_is_its_phase_velocity`; `the_group_formula_is_surf96s` (c₁ = 0.2, c₂ = 0.21 at t = 0.1: U by hand). Python (renamed from test_inversion_surf96.py: `test_core_dispersion.py`):
@@ -129,10 +144,10 @@ Also:
   - `test_the_core_answers_in_si_units` (a half-space's Rayleigh wave √(2 − 2/√3) × 300 m/s).
 - [ ] **Step 3: Run them.** `cd core && cargo test` and the Python tests (on the 0.2.0 core). Expected: FAIL (no Love located, no group, km units).
 - [ ] **Step 4: The core.** `Isolated` takes the wave: its count is `modes_below`, or for Love waves `love_propagation`'s half-turns. That count must be 0 below M0: a Rust test asserts it. Its period equation and refinement are the wave's. `located_curves` replaces `rayleigh_phase`'s Rayleigh-only one. `group_velocities(periods, phase)` holds the formula (Decision 3) for the count, the thin layers and the located search. The bindings follow Decision 2; units are converted at the binding.
-- [ ] **Step 5: The callers.** surf96.py and petro.py call the renamed API in SI units with the same results (their public functions unchanged until Task 5); data.py calls `located_curves`; phase_shift.py the renamed phase shift. `$J/core.sh` builds and installs the core. Expected: every test green, the reference's numbers unchanged.
+- [ ] **Step 5: The callers.** surf96.py and petro.py call the renamed API in SI units with the same results (their public functions unchanged until Task 6); data.py calls `located_curves`; phase_shift.py the renamed phase shift. `$J/core.sh` builds and installs the core. Expected: every test green, the reference's numbers unchanged.
 - [ ] **Step 6: Every suite**, then commit sigpipe: "sigpipe-core 0.3.0: dispersion in m, m/s and kg/m3, named in full; Love waves located as Rayleigh waves are; group velocities as surf96 computes them; disba's reference values".
 
-### Task 4: sigpipe-core: each mode's eigenfunctions
+### Task 5: sigpipe-core: each mode's eigenfunctions
 
 **Files:** Create `core/src/eigen.rs`; modify `core/src/lib.rs`, `core/sigpipe_core.pyi`. Test: `sigpipe/tests/algorithms/test_core_eigenfunctions.py`, Rust tests in eigen.rs.
 
@@ -147,7 +162,7 @@ Also:
 - [ ] **Step 4: Run them**, `cargo clippy`, `$J/core.sh`. Expected: PASS.
 - [ ] **Step 5: Commit**: "sigpipe-core: each mode's eigenfunctions as CPS computes them (disba's port), in Pa".
 
-### Task 5: sigpipe's dispersion forward; a soil column through its elastic column
+### Task 6: sigpipe's dispersion forward; a soil column through its elastic column
 
 **Files:** Create `src/sigpipe/algorithms/forward/dispersion.py`. Modify:
 - `objects/dispersion.py` (`Eigenfunctions`), `objects/velocity_model.py` (`from_shear_velocities`), `algorithms/forward/rock_physics.py` (`elastic`, `soil_dispersion`);
@@ -157,7 +172,7 @@ Also:
 
 Delete `algorithms/forward/{surf96,petro}.py`. Tests: create `tests/algorithms/test_forward_dispersion.py` and `test_forward_soil.py` (absorbing `test_model_modes.py` and `test_petro_forward.py`); update `tests/transformers/test_forward_transformer.py`, synthlines `tests/algorithms/test_modes.py`, silex's.
 
-**Interfaces:** Consumes Tasks 2–4. Produces, in `forward/dispersion.py` (`WaveType`, `Method = Literal["count", "thin_layers"]`, `PARAMETER_STEP = 0.025`; `KernelParameter = Literal["shear_velocities", "compressional_velocities", "densities", "thicknesses"]`):
+**Interfaces:** Consumes Tasks 2–5. Produces, in `forward/dispersion.py` (`WaveType`, `Method = Literal["count", "thin_layers"]`, `PARAMETER_STEP = 0.025`; `KernelParameter = Literal["shear_velocities", "compressional_velocities", "densities", "thicknesses"]`):
 - `mode_velocities(model: VelocityModel, frequencies, *, wave_type, velocity_type, mode_count=1, method="count", thread_count=1) -> np.ndarray`: (mode_count, frequencies) m/s, NaN where a mode does not exist, frequencies in any order;
 - `dispersion(…the same…) -> DispersionCurves | None`: each mode's curve where it exists, of the `wave_type` and `velocity_type` asked, its `mode` the number, `UNKNOWN_ACQUISITION`; None where no mode exists;
 - `ellipticities(model, frequencies, mode=0) -> np.ndarray`: H/V (ur/uz at the surface), NaN where the mode does not exist;
@@ -186,7 +201,7 @@ Also produced:
 - [ ] **Step 4: Run them**, then every suite. Expected: all green; synthlines' records the same bits (its suite's pinned values).
 - [ ] **Step 5: Commit** sigpipe, synthlines, silex: "One dispersion function for every curve (Rayleigh or Love, phase or group, every mode), with ellipticities, eigenfunctions and sensitivity kernels; a soil column's curves those of its elastic column; surf96.py and petro.py gone".
 
-### Task 6: Every kind of curve inverted
+### Task 7: Every kind of curve inverted
 
 **Files:** Modify:
 - the core: `core/src/{data,lib,transdimensional,dream}.rs`, `core/sigpipe_core.pyi`;
@@ -195,7 +210,7 @@ Also produced:
 
 Tests: `tests/algorithms/test_inversion_kinds.py` (new), updated `test_inversion_mcmc.py`, `test_inversion_measuring.py`, PAC `tests/test_quality.py`.
 
-**Interfaces:** Consumes Task 5's `mode_velocities`. Produces:
+**Interfaces:** Consumes Task 6's `mode_velocities`. Produces:
 - core `Curve = tuple[WaveType, VelocityType, int, periods, velocities, velocity_stds]`;
 - `predicted_velocities(curves, thicknesses, shear_velocities, compressional_to_shear_ratio) -> list[NDArray] | None` (data.rs's forward, its group velocities from `located_curves` at the shifted periods);
 - the samplers' parameters and keys in full (`min_shear_velocity`, `max_shear_velocity`, `min_depth`, `max_depth`, `max_layer_count`, `min_shear_velocity_ratio`, `compressional_to_shear_ratio`, `min_noise`, `max_noise`, `min_thickness`, `iteration_count`, `burn_in_count`, `temperature_count`, `max_temperature`, `chain_count`; keys `layer_counts`, `shear_velocities`, `noise_factors`, `exchanges`, `best_shear_velocities`…; the moves' labels kept, Decision 7);
@@ -218,13 +233,13 @@ Tests: `tests/algorithms/test_inversion_kinds.py` (new), updated `test_inversion
 - [ ] **Step 4: Every suite**, `$J/core.sh` first. Expected: all green; the pinned chains the same bits.
 - [ ] **Step 5: Commit** sigpipe, PAC: "Every kind of curve inverted, one of each: each predicted as its own wave and velocity type, its spread saved by its kind; the samplers named in full".
 
-### Task 7: The same numbers and times
+### Task 8: The same numbers and times
 
 - [ ] **Step 1:** `CODE= ~/tmp/p3/make.sh after-2a` detached (`setsid nohup`), with `df` checked first (14 GB).
 - [ ] **Step 2:** `~/tmp/p3/compare.sh after-1bplus after-2a`, after-1bplus's twin converted by the script for people first (as 1b's), with `same_outputs.py`'s tolerance relative 1e-6 (`--rtol`, added if missing) for the floats now float64. Expected: every part equal at that tolerance. Each difference beyond it is named, with its cause (a near tie in a pick, an accept in a chain), in the ledger.
 - [ ] **Step 3:** The times side by side. Expected: inversions, sections and lines within 5 %.
 - [ ] **Step 4:** Your runs (converted in Task 2): PAC's API on `data/output` (`~/tmp/p3/api_dump.py`) answers as after Task 2; the script for people's suite green.
 
-### Task 8: Records and review
+### Task 9: Records and review
 
 - [ ] TASKS.md's 2a line; REPOS.md (sigpipe-core 0.3.0, your release before sigpipe's push); the ledger's rulings; the final self-review against this plan and the spec; the workspace deleted.
