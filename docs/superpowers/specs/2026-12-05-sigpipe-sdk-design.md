@@ -116,6 +116,8 @@ Field names are mine unless they exist today and read well. Each plan settles it
 
 The two grounds are symmetric (a material and a column each, built alike). A soil column becomes an elastic one by the rock physics, and every forward and modeling algorithm takes elastic grounds only. A new way to describe a ground adds its conversion to an elastic one.
 
+Floats (the user, 2026-12-06: "If you believe float64 is better or to not precise that do it homogenous everywhere. Only the places it is really needed let it"; "Or maybe not wrote float64 but let python deal with it alone?"): an object's field says its type, the one place a type is written. float32 for the values sampled in time or on a grid, large and measured below float32's precision: a record's amplitudes, an image's energies, a beam's powers. float64 for everything else, their axes included. The algorithms write none (numpy's default is float64), but where they allocate such values, in their object's type; sigpipe-core takes any float array; the networks' tensors stay float32 (Silex, the beamforming on a GPU).
+
 ## Names
 
 The rule (Goals): every name in full, an array in the plural with its quantity, a single value in the singular, a spread `<quantity>_stds`, a bound `min_<quantity>` and `max_<quantity>`, a count `<thing>_count`. An acronym the field writes as one stays one (`snr`, `rms`, `ess`, `rhat`, `fk`); a quantity's abbreviation does not. Kept: `xmid`, the user's word and the run folders' (`xmid_5.00`); a coordinate's `x`, `y`, `z`; `i`, `j` and `_` as loop indices.
@@ -149,7 +151,7 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
 - **Windowing**: `Profile` → `Window`s.
 - **Forward models**:
   - `VelocityModel` → dispersion, generalist as disba is (the user, 2026-12-06: "Do the forward models able us to model phase and group velocities as disba would, and Rayleigh and Love waves? Make them generalist"):
-    - one function, `dispersion(model, frequencies, wave, velocity, modes)`: Rayleigh or Love waves, phase or group velocities (`DispersionCurve`, its velocity type saying which), every mode; a group velocity differentiated at its own frequency, from the phase velocities at f(1 ± h), as surf96 and disba do, not along the frequency grid;
+    - one function, `dispersion(model, frequencies, wave, velocity_type, mode_count)`: Rayleigh or Love waves, phase or group velocities (`DispersionCurve`, its velocity type saying which), every mode; a group velocity differentiated at its own frequency, from the phase velocities at f(1 ± h), as surf96 and disba do, not along the frequency grid;
     - Rayleigh waves' ellipticity (H/V); each mode's eigenfunctions (displacement and stress with depth), in sigpipe-core as CPS computes them (sregn96, slegn96); the sensitivity kernels of phase and group velocities to each layer's shear and compressional velocities, density and thickness;
     - checked against disba's numbers, saved once as reference values (disba is no dependency);
     - sigpipe-core's root count (no mode skipped where modes crowd) and its thin-layer method stay the two ways to the roots;
@@ -158,7 +160,7 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
   - the same → `Stream`: SPECFEM2D, an outside program (below), needed only when called;
   - passive records.
 - **Inversions**:
-  - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free;
+  - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free, on curves of either wave and either velocity type, each predicted as its own kind (the user, 2026-12-06: "Add also the possibility to invert them all so everything is general"); a pick labelled M (the pickers' label) a Rayleigh wave's until the records say their component (1c);
   - `DispersionCurve` → `PetroModel`: the Silex network, with the optional `silex` extra.
 - **Sections**: models → section → grid.
 - **Measures**: `Stream` → `SignalReport`, `DispersionImage` → `ImageReport`, `DispersionCurve` → `CurveReport`, `InversionResult` → `InversionMeasures`.
@@ -251,7 +253,7 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
 1. Objects and files, by domain: grounds; dispersion; signals and windows; inversion and Silex; measures.
    - 1b+ (after 1b, before 1c): the grounds named in full (their fields, the parameters and variables of the code that holds them; their files converted), and the forward models (`algorithms/forward/`) and the inversions (`algorithms/inversion/`) apart.
 2. The forward models, into `algorithms/forward/`:
-   - 2a (after 1b+): dispersion generalist (Rayleigh and Love, phase and group velocities, ellipticity, eigenfunctions, sensitivity kernels) and the rock physics;
+   - 2a (after 1b+): dispersion generalist (Rayleigh and Love, phase and group velocities, ellipticity, eigenfunctions, sensitivity kernels) and the rock physics; the MCMC inverting every kind of curve; the floats' rule (The objects); every name of the code it moves in full (the user: "do not forget to rename the variables compression_velocities, shear_velocities etc"), sigpipe-core's API with them, in m, m/s and kg/m3; the inversion's saved settings and results (their files) named with 1d;
    - 2b (after 1c): the records' forward models, modal and SPECFEM2D moved from synthlines, and the passive records; whether the modal generator takes its modes' amplitudes from the eigenfunctions (every synthetic record and PACo's scores change) is the user's, asked by survey when 2b starts.
 3. Processing, imaging, picking, the inversions and the measures on the new objects, in their folders (`processing/`, `imaging/`, `picking/`, `inversion/`, `measures/`), named in full.
 4. Pipelines: typed steps, presets as saved pipelines, figures, the line runner.
