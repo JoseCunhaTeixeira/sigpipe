@@ -18,7 +18,7 @@
 4. **A missing mode** is NaN in an array. A curve object holds only the frequencies where its mode exists, and a mode found nowhere gives no curve. `phase_dispersion`, `DispersionError`, `by_period` and every catch of the error go.
 5. **An image's and a curve's wave, as their velocity type; a mode, a number** (the user, 2026-12-06: no letter for the waves or the modes; "people should give the good type of wave to their dispersion curve and images, like phase and group"; "pac will only deal with rayleigh").
    - `WaveType = Literal["rayleigh", "love"]`, beside `VelocityType`; a wave sigpipe models later (Lamb, Scholte) is one more name, with its forward.
-   - `DispersionImage.wave_type` and `DispersionCurve.wave_type: WaveType = "rayleigh"`, as their `velocity_type: VelocityType = "phase"`: whoever makes one says it. The image makers take it (`wave_type="rayleigh"`), the pickers give a curve its image's, the forward models the wave asked.
+   - `DispersionImage.wave_type` and `DispersionCurve.wave_type: WaveType`, beside their `velocity_type: VelocityType`, both required, no default (the user: "request users to precise so they do not mistake"): whoever makes one says both. The image makers take the wave type (`wave_type`, required; their method gives the velocity type), the pickers give a curve its image's, the forward and the core model the wave type and velocity type asked, never one by default. PAC and PACo say "rayleigh" where they make an image, written once each. The images and curves saved before get theirs by the conversion (Task 2).
    - `DispersionCurve.mode: int` (0 the fundamental mode). `Mode`, its labels and every letter go. `mode_name(mode)` ("M0") is for people: figures' names and legends, PAC's labels, the keys of the picks' records (`picks_auto.json`, the edits) and of the line's products. Data hold the number: the curve's field, the spread file's column, PAC's API.
    - **No mixing** (the user: "we should not be able to mix wave types and velocity types… make it secure and logical"): a window's curves (`DispersionCurves`) are of one wave and one velocity type, a curve a mode, and they are saved only beside an image of that wave and velocity type (`save_curves`). A section (`DispersionSection`) and a pseudo-section are of one wave, one velocity type and one mode. A pseudo-section, and a comparison's grids, are of phase velocities, and they say their wave and mode. The line's products hold one wave, each section under its mode's name. Stacked images, and a curve measured on an image (`pick_of`), are of one wave and one velocity type. An inversion alone takes curves of several kinds, one curve of each (wave, velocity type, mode).
    - PAC deals with Rayleigh waves only, its users knowing it: its images and picks are Rayleigh's (the defaults), a person picks a mode by its number, shown as M0, M1…, and nothing asks for a wave.
@@ -74,18 +74,19 @@
 Tests: sigpipe `tests/objects/test_dispersion.py`, `tests/dataio/test_picks.py`, `tests/algorithms/test_{picking,phase_shift,stacking,quality_curve}.py`, `tests/dataio/test_products.py`; PAC `tests/test_api.py`; upgrade-runs `test_upgrade_runs.py`.
 
 **Interfaces:** Produces, in `sigpipe.objects.dispersion`:
-- `type WaveType = Literal["rayleigh", "love"]`; `DispersionImage.wave_type`, `DispersionCurve.wave_type: WaveType = "rayleigh"`; `DispersionCurve.mode: int` (≥ 0); `mode_name(mode: int) -> str`;
+- `type WaveType = Literal["rayleigh", "love"]`; `DispersionImage.wave_type`, `DispersionCurve.wave_type: WaveType` and their `velocity_type: VelocityType`, all required; `DispersionCurve.mode: int` (≥ 0); `mode_name(mode: int) -> str`;
 - `PseudoSection.wave_type: WaveType`, `PseudoSection.mode: int`; `pseudo_section(positions, curves, points)` as before, its curves of one wave and one mode, of phase velocities.
 
 Also:
-- `dispersion_phase_shift(…, wave_type: WaveType = "rayleigh")`, `dispersion_ftan(…, wave_type="rayleigh")`; `curve_from_picks(image, frequencies, velocities, mode: int)`;
+- `dispersion_phase_shift(stream, *, wave_type: WaveType, …)`, `dispersion_ftan(stream, *, wave_type: WaveType, …)`, the wave type required; `curve_from_picks(image, frequencies, velocities, mode: int)`;
 - the pickers, the lasso, `dataio.run.origin`, `dataio.dispersion.picks` and `dataio.inversion` on `mode: int`;
 - `ComparisonGrids.wave_type`, `ComparisonGrids.mode`;
 - the spread file's columns `wave_type,velocity_type,mode,frequency_Hz,p10_m/s,p50_m/s,p90_m/s`; `load_dispersion_spread(folder) -> dict[tuple[WaveType, VelocityType, int], DispersionSpread]`;
 - PAC's API: a curve's `wave_type`, `velocity_type` and `mode` (no `label`); the lasso's `mode: int`; `DELETE …/pick/{mode}`, `GET /dispersion_pseudo_section/{folder}/{mode}` and `GET /inversion/pseudo_section_comparison/{folder}/{mode}`; `GET /dispersion_image_modes/{folder} -> list[ModeCountOut]` (`mode`, `window_count`), in place of `/dispersion_image_labels`; a position's picks' `modes: list[int]`; the inversion's request `modes: list[int]`.
 
 - [ ] **Step 1: Write the failing tests.** sigpipe:
-  - `test_an_image_and_a_curve_say_their_wave_as_their_velocity_type`: Rayleigh and phase unless told; a Love image and a Love group curve saved and loaded as they were.
+  - `test_an_image_and_a_curve_say_their_wave_type_and_velocity_type`: neither made without both (ValidationError naming the missing one); a Love image and a Love group curve saved and loaded as they were.
+  - `test_an_image_maker_needs_the_wave_type`: `dispersion_phase_shift` without `wave_type` refused (TypeError).
   - `test_a_wave_sigpipe_does_not_model_is_refused`: "lamb" and "R" refused (ValidationError naming "rayleigh" and "love").
   - `test_a_mode_is_a_number_named_m0`: `mode_name(0) == "M0"`, `mode_name(2) == "M2"`; a mode of −1 refused.
   - `test_a_windows_curves_are_of_one_wave_and_one_velocity_type`: a Rayleigh and a Love curve refused, a phase and a group curve refused, two curves of mode 1 refused naming M1.
@@ -96,10 +97,10 @@ Also:
   - `test_a_pick_takes_its_images_wave_and_velocity_type`: a Love image (`dispersion_phase_shift(…, wave_type="love")`) lassoed for mode 1 gives a Love phase curve of mode 1.
   - `test_images_of_two_waves_are_not_stacked`; `test_a_curve_is_measured_only_on_an_image_of_its_kind` (`pick_of`); `test_a_comparison_is_of_one_kind` (`grids_of`, a Love predicted section against a Rayleigh picked one).
   - PAC: `test_a_lasso_pick_takes_a_mode_number` (`"label": "R0"` refused, 422; `mode: 1` gives a Rayleigh curve of mode 1); the modes' counts and the positions' picks by number.
-  - upgrade-runs: `test_a_run_from_before_2a_is_converted`. A run's picks (`"mode": {"wave": "M", "number": 1}`), an inversion's modelled curves (`"R"`), a truth folder's `curves_M0.json` and a spread (`mode` "M0") become Rayleigh curves of mode 1 or 0, the spread's rows `rayleigh,phase,0,…`, every value as it was; a run converted once is left as it is.
+  - upgrade-runs: `test_a_run_from_before_2a_is_converted`. A run's picks (`"mode": {"wave": "M", "number": 1}`), an inversion's modelled curves (`"R"`), a truth folder's `curves_M0.json`, an image and a spread (`mode` "M0") become Rayleigh curves of mode 1 or 0 and a Rayleigh image, the spread's rows `rayleigh,phase,0,…`, every value as it was; a run converted once is left as it is.
 - [ ] **Step 2: Run them.** Expected: FAIL (no `wave_type`; `Mode` required).
 - [ ] **Step 3: sigpipe.** The objects and their checks, then every user of `Mode` by the grep; the records keyed by `mode_name`. silex checks `wave_type == "rayleigh"`, `mode == 0` and `velocity_type == "phase"`, saying so in words. Then synthlines and PACo on the same.
-- [ ] **Step 4: The script for people:** 2a's conversion, as its 1b+ one. In every curve file of a run and of a truth folder, `"mode": {"wave", "number"}` becomes `"wave": "rayleigh", "mode": number`. A spread CSV gets the columns `wave_type,velocity_type,mode`. The README says so.
+- [ ] **Step 4: The script for people:** 2a's conversion, as its 1b+ one. In every curve file of a run and of a truth folder, `"mode": {"wave", "number"}` becomes `"wave_type": "rayleigh", "mode": number`; every image file (a window's, a coherence trial's) gets its `wave_type` "rayleigh". A spread CSV gets the columns `wave_type,velocity_type,mode`. The README says so.
 - [ ] **Step 5: PAC.** The API on numbers. The lasso asks for the mode as a number (0 the fundamental mode, M0), the next free one by default; every label shown is `modeName(mode)`; the soil column's page takes mode 0. eslint, `tsc -b --force`, the build, and a screenshot of the picking page.
 - [ ] **Step 6: Your runs converted:** `df` checked; `cp -a --reflink=always data/output data/output-before-plan2a`; the script for people with `--no-measure` on `data/output`. PAC's API on them answers as before, but for the modes' numbers (`~/tmp/p3/api_dump.py`, compared).
 - [ ] **Step 7: Every suite** (`$J/suites.sh sigpipe PAC PACo synthlines silex upgrade-runs`). Expected: all green. Commit each repo: "An image's and a curve's wave named in full (rayleigh, love), as its velocity type; a mode a number, M0 its name; no object or product mixes kinds; Mode and its letters gone; PAC's picks by number".
@@ -109,10 +110,10 @@ Also:
 **Files:** Create `sigpipe/tests/algorithms/disba_reference.py`, `disba_reference.json`; delete `surf96_reference.json`. Modify `core/src/{lib,surf96,thin_layers}.rs`, `core/sigpipe_core.pyi`, `core/{Cargo.toml,pyproject.toml}` (0.3.0), `sigpipe/pyproject.toml` (`sigpipe-core==0.3.0`), the core's Python callers (`algorithms/forward/{surf96,petro}.py`, `algorithms/inversion/seismic/data.py`, `algorithms/dispersion/phase_shift.py`), tests `tests/algorithms/test_{inversion_surf96,thin_layers,core_located,core_count}.py`.
 
 **Interfaces:** Produces (sigpipe_core, m, m/s, kg/m³, periods in s; `WaveType = Literal["rayleigh", "love"]`, `VelocityType = Literal["phase", "group"]`):
-- `mode_curves(periods, thicknesses, compressional_velocities, shear_velocities, densities, max_mode, wave_type="rayleigh", velocity_type="phase", velocity_step=5.0, thread_count=1) -> (max_mode + 1, periods)`, NaN where a mode does not exist;
-- `located_curves(periods, …, max_mode, wave_type="rayleigh", velocity_type="phase", velocity_step=5.0)`: the same shape, periods increasing;
-- `thin_layer_curves(periods, …, max_mode, wave_type="rayleigh", velocity_type="phase", accuracy=1e-4)`;
-- `period_equation(period, phase_velocity, thicknesses, …, wave_type="rayleigh") -> float`;
+- `mode_curves(periods, thicknesses, compressional_velocities, shear_velocities, densities, max_mode, *, wave_type, velocity_type, velocity_step=5.0, thread_count=1) -> (max_mode + 1, periods)`, NaN where a mode does not exist;
+- `located_curves(periods, …, max_mode, *, wave_type, velocity_type, velocity_step=5.0)`: the same shape, periods increasing;
+- `thin_layer_curves(periods, …, max_mode, *, wave_type, velocity_type, accuracy=1e-4)`;
+- `period_equation(period, phase_velocity, thicknesses, …, *, wave_type) -> float`;
 - `phase_dispersion` and `DispersionError` stay until Task 5, renamed alike.
 
 - [ ] **Step 1: The reference values.** Write `disba_reference.py` (Decision 9; disba's `PhaseDispersion`, `GroupDispersion`, `Ellipticity`, `EigenFunction`, `PhaseSensitivity`, `GroupSensitivity` in km, converted to SI; a module docstring saying how it was run), run it: `$J/disba-venv/bin/python tests/algorithms/disba_reference.py`. Its phase velocities equal surf96_reference.json's to 1e-9 relative (checked, then that file deleted, its tests on the new one).
@@ -133,7 +134,7 @@ Also:
 
 **Files:** Create `core/src/eigen.rs`; modify `core/src/lib.rs`, `core/sigpipe_core.pyi`. Test: `sigpipe/tests/algorithms/test_core_eigenfunctions.py`, Rust tests in eigen.rs.
 
-**Interfaces:** Produces `eigenfunctions(period, thicknesses, compressional_velocities, shear_velocities, densities, mode, wave_type="rayleigh", velocity_step=5.0) -> tuple[float, NDArray] | None`. It gives the phase velocity (m/s), and a row per layer at its top: Rayleigh waves' (horizontal displacement, vertical displacement, vertical stress, horizontal stress), Love waves' (displacement, stress); stresses in Pa. None where the mode does not exist.
+**Interfaces:** Produces `eigenfunctions(period, thicknesses, compressional_velocities, shear_velocities, densities, mode, *, wave_type, velocity_step=5.0) -> tuple[float, NDArray] | None`. It gives the phase velocity (m/s), and a row per layer at its top: Rayleigh waves' (horizontal displacement, vertical displacement, vertical stress, horizontal stress), Love waves' (displacement, stress); stresses in Pa. None where the mode does not exist.
 
 - [ ] **Step 1: Write the failing tests.**
   - Rust: `a_poisson_half_space_has_its_known_ellipticity` (|ur/uz| at the surface 0.6812, rtol 1e-4); `love_eigenfunctions_of_a_layer_over_a_half_space_hold_no_stress_at_the_surface`.
@@ -155,11 +156,11 @@ Also:
 Delete `algorithms/forward/{surf96,petro}.py`. Tests: create `tests/algorithms/test_forward_dispersion.py` and `test_forward_soil.py` (absorbing `test_model_modes.py` and `test_petro_forward.py`); update `tests/transformers/test_forward_transformer.py`, synthlines `tests/algorithms/test_modes.py`, silex's.
 
 **Interfaces:** Consumes Tasks 2–4. Produces, in `forward/dispersion.py` (`WaveType`, `Method = Literal["count", "thin_layers"]`, `PARAMETER_STEP = 0.025`; `KernelParameter = Literal["shear_velocities", "compressional_velocities", "densities", "thicknesses"]`):
-- `mode_velocities(model: VelocityModel, frequencies, wave_type="rayleigh", velocity_type="phase", mode_count=1, method="count", thread_count=1) -> np.ndarray`: (mode_count, frequencies) m/s, NaN where a mode does not exist, frequencies in any order;
+- `mode_velocities(model: VelocityModel, frequencies, *, wave_type, velocity_type, mode_count=1, method="count", thread_count=1) -> np.ndarray`: (mode_count, frequencies) m/s, NaN where a mode does not exist, frequencies in any order;
 - `dispersion(…the same…) -> DispersionCurves | None`: each mode's curve where it exists, of the `wave_type` and `velocity_type` asked, its `mode` the number, `UNKNOWN_ACQUISITION`; None where no mode exists;
 - `ellipticities(model, frequencies, mode=0) -> np.ndarray`: H/V (ur/uz at the surface), NaN where the mode does not exist;
-- `eigenfunctions(model, frequency, wave_type="rayleigh", mode=0) -> Eigenfunctions | None`;
-- `sensitivity_kernels(model, frequencies, parameter: KernelParameter, wave_type="rayleigh", velocity_type="phase", mode=0) -> np.ndarray` (frequencies, layers), as Decision 8.
+- `eigenfunctions(model, frequency, *, wave_type, mode) -> Eigenfunctions | None`;
+- `sensitivity_kernels(model, frequencies, parameter: KernelParameter, *, wave_type, velocity_type, mode) -> np.ndarray` (frequencies, layers), as Decision 8.
 
 Also produced:
 - `Eigenfunctions(Model)`: `frequency`, `wave_type`, `mode: int`, `phase_velocity`, `depths`, `horizontal_displacements`, `horizontal_stresses`, `vertical_displacements | None`, `vertical_stresses | None` (None for Love waves).
