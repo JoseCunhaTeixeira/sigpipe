@@ -4,18 +4,15 @@ from pathlib import Path
 from matplotlib.figure import Figure
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.inversion import InversionResult
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.beam.loading import load_beams
 from sigpipe.dataio.beam.plotting import plot_beamforming
 from sigpipe.dataio.beam.saving import save_beam
-from sigpipe.dataio.dispersion.loading import load_dispersion_image
 from sigpipe.dataio.dispersion.plotting import (
     plot_dispersion_curves,
     plot_dispersion_image,
 )
-from sigpipe.dataio.dispersion.saving import save_dispersion_image
 from sigpipe.dataio.dispersion.section import plot_dispersion_curves_section
 from sigpipe.dataio.inversion.plotting import plot_density_curves
 from sigpipe.dataio.inversion.saving import save_inversion_result
@@ -31,7 +28,12 @@ from sigpipe.dataio.stream.plotting import plot_stream
 from sigpipe.dataio.stream.saving import save_stream
 from sigpipe.dataio.velocity_model.plotting import plot_velocity_models
 from sigpipe.dataio.velocity_model.section import plot_velocity_models_section
-from sigpipe.objects.dispersion import DispersionCurves, DispersionSection
+from sigpipe.objects.dispersion import (
+    DispersionCurves,
+    DispersionImage,
+    DispersionSection,
+    GroupDispersionImage,
+)
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, PetroSection
 from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
@@ -58,24 +60,20 @@ def save_object(item: Model, path: Path) -> None:
     item.save(path.with_name(f"{path.name}{'.hdf5' if item.HDF5 else '.json'}"))
 
 
-def load_dispersion_curves(file_paths: Sequence[Path]) -> list[DispersionCurves]:
-    """The DispersionCurves each of `file_paths` holds."""
-    return [DispersionCurves.load(path) for path in file_paths]
+def objects_loader[M: Model](kind: type[M]) -> Callable[[Sequence[Path]], list[M]]:
+    """The reader of files each holding an object of `kind`."""
 
+    def load(file_paths: Sequence[Path]) -> list[M]:
+        """The object each of `file_paths` holds."""
+        return [kind.load(path) for path in file_paths]
 
-def load_velocity_models(file_paths: Sequence[Path]) -> list[VelocityModel]:
-    """The VelocityModel each of `file_paths` holds."""
-    return [VelocityModel.load(path) for path in file_paths]
-
-
-def load_petro_models(file_paths: Sequence[Path]) -> list[PetroModel]:
-    """The PetroModel each of `file_paths` holds."""
-    return [PetroModel.load(path) for path in file_paths]
+    return load
 
 
 SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     Stream: save_stream,
-    DispersionImage: save_dispersion_image,
+    DispersionImage: save_object,
+    GroupDispersionImage: save_object,
     DispersionCurves: save_object,
     VelocityModel: save_object,
     VelocitySection: save_object,
@@ -89,6 +87,7 @@ LOAD_HANDLERS: dict[
     str,
     Callable[..., list[Stream]]
     | Callable[..., list[DispersionImage]]
+    | Callable[..., list[GroupDispersionImage]]
     | Callable[..., list[DispersionCurves]]
     | Callable[..., list[VelocityModel]]
     | Callable[..., list[Beam]]
@@ -98,15 +97,17 @@ LOAD_HANDLERS: dict[
     "gero_passive": load_gero_passive,
     "gero_active": load_gero_active,
     "seismic": load_seismic,
-    "dispersion_image": load_dispersion_image,
-    "dispersion_curves": load_dispersion_curves,
-    "velocity_models": load_velocity_models,
+    "dispersion_image": objects_loader(DispersionImage),
+    "group_dispersion_image": objects_loader(GroupDispersionImage),
+    "dispersion_curves": objects_loader(DispersionCurves),
+    "velocity_models": objects_loader(VelocityModel),
     "beam": load_beams,
-    "petro_models": load_petro_models,
+    "petro_models": objects_loader(PetroModel),
 }
 
 PLOT_HANDLERS: dict[type, Callable[..., Figure]] = {
     DispersionImage: plot_dispersion_image,
+    GroupDispersionImage: plot_dispersion_image,
     DispersionCurves: plot_dispersion_curves,
     Stream: plot_stream,
     VelocityModel: plot_velocity_models,

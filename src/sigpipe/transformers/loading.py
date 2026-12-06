@@ -4,24 +4,30 @@ from typing import Any
 from pydantic import Field, ValidationInfo, field_validator
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.methods import refused_parameters
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
 from sigpipe.dataio.registry import LOAD_HANDLERS
-from sigpipe.objects.dispersion import DispersionCurves
+from sigpipe.objects.dispersion import DispersionCurves, DispersionImage, GroupDispersionImage
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.velocity_model import VelocityModel
 
 
 class Load(
     Transformer[
-        object, Stream | DispersionImage | DispersionCurves | VelocityModel | Beam | PetroModel
+        object,
+        Stream
+        | DispersionImage
+        | GroupDispersionImage
+        | DispersionCurves
+        | VelocityModel
+        | Beam
+        | PetroModel,
     ]
 ):
-    """Files read as data of a kind (`data_type`: stream, dispersion_image, dispersion_curves,
-    seismic, gero_active, gero_passive, velocity_models, beam, petro_models), with the reader's
-    parameters, checked when built."""
+    """Files read as data of a kind (`data_type`: stream, dispersion_image,
+    group_dispersion_image, dispersion_curves, seismic, gero_active, gero_passive,
+    velocity_models, beam, petro_models), with the reader's parameters, checked when built."""
 
     file_paths: list[Path] = Field(min_length=1)
     data_type: str
@@ -50,6 +56,7 @@ class Load(
     ) -> (
         list[Stream]
         | list[DispersionImage]
+        | list[GroupDispersionImage]
         | list[DispersionCurves]
         | list[VelocityModel]
         | list[Beam]

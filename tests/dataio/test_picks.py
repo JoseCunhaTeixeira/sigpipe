@@ -9,7 +9,6 @@ from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
 from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve, pick_of
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.window import MASWWindow
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
@@ -21,7 +20,12 @@ from sigpipe.dataio.dispersion.picks import (
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode, VelocityType
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    Mode,
+)
 from sigpipe.transformers import Pick
 
 ACQUISITION = LinearAcquisition(
@@ -37,10 +41,9 @@ TRUE_VS = 150.0 + 300.0 * np.exp(-(FS - 5.0) / 10.0)
 def image() -> DispersionImage:
     fv_map = np.exp(-(((VS[None, :] - TRUE_VS[:, None]) / 15.0) ** 2))
     return DispersionImage(
-        fv_map=fv_map.astype(np.float32),
-        fs=FS,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=fv_map.astype(np.float32),
+        frequencies=FS,
+        phase_velocities=VS,
         acquisition=ACQUISITION,
     )
 
@@ -109,10 +112,9 @@ def test_the_lassos_curve_stays_inside_it() -> None:
     # smoothing would carry some of them past it.
     ridge = np.select([FS < 16, FS < 24, FS < 32], [285.0, 430.0, 365.0], 385.0)
     image = DispersionImage(
-        fv_map=np.exp(-(((VS[None, :] - ridge[:, None]) / 15.0) ** 2)).astype(np.float32),
-        fs=FS,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=np.exp(-(((VS[None, :] - ridge[:, None]) / 15.0) ** 2)).astype(np.float32),
+        frequencies=FS,
+        phase_velocities=VS,
         acquisition=ACQUISITION,
     )
     polygon = [(10.0, 230.0), (10.0, 420.0), (40.0, 400.0), (40.0, 230.0)]

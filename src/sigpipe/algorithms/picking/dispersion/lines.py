@@ -26,7 +26,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     receiver_spacings,
     refined_peaks,
 )
-from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 from sigpipe.objects.model import Array, Model
 
 # A curve picked by hand: its frequencies (Hz) and velocities (m/s), by mode number.
@@ -187,10 +187,10 @@ def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
     """The ridges of `image`: each column's peaks, from its floor 1/√N (N its receivers) up,
     from λmin (`min_spacings` receiver spacings) up in wavelength (to `max_lengths` window lengths
     when given) and above `vmin`, each linked to the ridge it continues across frequency."""
-    fs = np.asarray(image.fs, dtype=np.float64)
-    vs = np.asarray(image.vs, dtype=np.float64)
+    fs = np.asarray(image.frequencies, dtype=np.float64)
+    vs = np.asarray(image.phase_velocities, dtype=np.float64)
     floor = 1 / math.sqrt(len(image.acquisition.receivers))
-    heights = np.clip((np.asarray(image.fv_map, dtype=np.float64) - floor) / (1 - floor), 0, 1)
+    heights = np.clip((np.asarray(image.energies, dtype=np.float64) - floor) / (1 - floor), 0, 1)
     spacings = receiver_spacings(image.acquisition)
     aperture = max_resolvable_wavelength(image.acquisition)
     v, f = vs[None, :], fs[:, None]

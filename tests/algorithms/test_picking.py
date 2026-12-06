@@ -12,10 +12,14 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.picking.dispersion.lasso import lasso_cells, pick_lasso
 from sigpipe.algorithms.picking.dispersion.tracking import PickingParameters, pick_modes
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode, VelocityType
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    Mode,
+)
 
 FS = np.linspace(5.0, 50.0, 46, dtype=np.float32)
 VS = np.linspace(50.0, 800.0, 751, dtype=np.float32)
@@ -30,10 +34,9 @@ def image() -> DispersionImage:
     )
     fv_map = np.exp(-(((VS[None, :] - TRUE_VS[:, None]) / 20.0) ** 2))
     return DispersionImage(
-        fv_map=fv_map.astype(np.float32),
-        fs=FS,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=fv_map.astype(np.float32),
+        frequencies=FS,
+        phase_velocities=VS,
         acquisition=acquisition,
     )
 
@@ -90,10 +93,9 @@ def steep() -> DispersionImage:
         receivers=tuple(Coordinate(x=5.0 + 5.0 * k, y=0.0, z=0.0) for k in range(6)),
     )
     return DispersionImage(
-        fv_map=fv_map.astype(np.float32),
-        fs=KNEE_FS,
-        vs=KNEE_VS,
-        type=VelocityType.PHASE,
+        energies=fv_map.astype(np.float32),
+        frequencies=KNEE_FS,
+        phase_velocities=KNEE_VS,
         acquisition=acquisition,
     )
 
@@ -170,8 +172,8 @@ def test_the_pickers_lasso_is_pacs_and_pins_where_its_edge_cuts_the_ridge(
     assert mode.curve is not None
     np.testing.assert_array_equal(mode.curve.frequencies.astype(float), fs)
     np.testing.assert_array_equal(mode.curve.phase_velocities.astype(float), vs)
-    rows, _ = brightest_peaks(steep.fv_map, steep.vs, lasso_cells(steep, polygon))
-    np.testing.assert_array_equal(mode.kept, np.isin(mode.frequencies, steep.fs[rows]))
+    rows, _ = brightest_peaks(steep.energies, steep.phase_velocities, lasso_cells(steep, polygon))
+    np.testing.assert_array_equal(mode.kept, np.isin(mode.frequencies, steep.frequencies[rows]))
     np.testing.assert_array_equal(mode.pinned, ~mode.kept)
     assert mode.pinned[(mode.frequencies > 5.05) & (mode.frequencies < 5.95)].all()
     # Resampled finer as the picking asks (G3's fix for too few points), on the same picks.
@@ -213,10 +215,13 @@ def test_a_resampled_box_makes_nothing_up_across_a_gap(steep: DispersionImage) -
     # From 6 to 7.5 Hz the columns only rise to the top of the image: no peak, no pick, and the
     # resampling over wavelength draws no chord across.
     gap = (KNEE_FS >= 6.0) & (KNEE_FS <= 7.5)
-    fv_map = steep.fv_map.copy()
+    fv_map = steep.energies.copy()
     fv_map[gap] = np.linspace(0.1, 0.9, KNEE_VS.size, dtype=np.float32)
     image = DispersionImage(
-        fv_map=fv_map, fs=steep.fs, vs=steep.vs, type=steep.type, acquisition=steep.acquisition
+        energies=fv_map,
+        frequencies=steep.frequencies,
+        phase_velocities=steep.phase_velocities,
+        acquisition=steep.acquisition,
     )
 
     fs, vs = _m0(pick_curves(image, fmins=[4.0], fmaxs=[16.0], resample_over_wavelength=True))

@@ -7,7 +7,6 @@ from pathlib import Path
 import numpy as np
 
 from sigpipe.algorithms.picking.dispersion.lines import LineRules
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.modes import (
     hand_curves,
     label_run,
@@ -19,7 +18,7 @@ from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run.origin import curve_origin, mark_edited
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, Mode, VelocityType
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
 from sigpipe.transformers import Save
 
 M0, M1 = Mode(wave="M", number=0), Mode(wave="M", number=1)
@@ -50,8 +49,7 @@ def _image(m0_to: float = 60.0) -> DispersionImage:
         receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(N)),
     )
     return DispersionImage(
-        fv_map=floor + (1 - floor) * values, fs=FS, vs=VS, type=VelocityType.PHASE,
-        acquisition=acquisition,
+        energies=floor + (1 - floor) * values, frequencies=FS, phase_velocities=VS, acquisition=acquisition,
     )  # fmt: skip
 
 

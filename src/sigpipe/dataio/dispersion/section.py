@@ -8,10 +8,10 @@ from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
     HEIGHT_CM,
+    PHASE_VELOCITY_LABEL,
     SINGLE_COLUMN_CM,
-    VELOCITY_TYPE_LABELS,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, VelocityType
+from sigpipe.objects.dispersion import DispersionCurve, DispersionSection
 
 
 def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
@@ -38,7 +38,7 @@ def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
     ax.set_xlim(grid.positions[0], grid.positions[-1])
 
     cbar = fig.colorbar(pcm, ax=ax)
-    cbar.set_label(VELOCITY_TYPE_LABELS[VelocityType.PHASE])
+    cbar.set_label(PHASE_VELOCITY_LABEL)
 
     ax.set_xlabel("Position [m]")
     ax.set_ylabel("Frequency [Hz]")

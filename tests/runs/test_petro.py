@@ -18,7 +18,6 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     load_silex_card,
 )
 from sigpipe.algorithms.quality.soil import SoilLimits, SoilReport, measure_soil
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import smoothed_name
 from sigpipe.dataio.petro_model.files import (
@@ -46,7 +45,7 @@ from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, Mode, VelocityType
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
 from sigpipe.objects.petro_model import soil_name
 from sigpipe.runs.petro import invert_line_petro
 
@@ -63,10 +62,9 @@ def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
     )
     velocities = 210.0 + 190.0 * np.exp(-(fs - 10.0) / slowness)
     image = DispersionImage(
-        fv_map=np.exp(-(((VS[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(np.float32),
-        fs=fs,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=np.exp(-(((VS[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(np.float32),
+        frequencies=fs,
+        phase_velocities=VS,
         acquisition=acquisition,
     )
     curve = DispersionCurve(

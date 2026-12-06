@@ -5,7 +5,6 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
-from sigpipe.objects.dispersion import VelocityType
 from sigpipe.objects.petro_model import SoilType
 
 CM = 0.3937008  # cm to inch
@@ -21,11 +20,8 @@ def save_figure(figure: Figure, path: Path) -> None:
     figure.savefig(path, bbox_inches="tight", dpi=SAVING_DPI)
 
 
-VELOCITY_TYPE_LABELS: dict[VelocityType, str] = {
-    VelocityType.PHASE: "Phase velocity [m/s]",
-    VelocityType.GROUP: "Group velocity [m/s]",
-    VelocityType.UNKNOWN: "Velocity [m/s]",
-}
+PHASE_VELOCITY_LABEL = "Phase velocity [m/s]"
+GROUP_VELOCITY_LABEL = "Group velocity [m/s]"
 
 # Fixed order/colors shared by every soil-type plot (single-profile columns and
 # sections alike) so the same soil always reads as the same color everywhere.

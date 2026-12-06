@@ -11,7 +11,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     shortest_picked_wavelength,
 )
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
-from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 from sigpipe.objects.model import Array, Model
 
 # How far from a column's peak (relative, in velocity) its background starts: past the ridge's
@@ -28,7 +28,7 @@ def coherent_columns(image: DispersionImage, level: float) -> np.ndarray:
     """The frequencies (rows of fv_map) whose peak lies `level` of the way from the noise floor
     to 1."""
     floor = noise_floor(image)
-    return image.fv_map.max(axis=1) > floor + level * (1 - floor)
+    return image.energies.max(axis=1) > floor + level * (1 - floor)
 
 
 def edge_peaks(
@@ -40,11 +40,11 @@ def edge_peaks(
     velocity from an infinite one: a window of aperture L resolves slowness to about 1 / (f L),
     so below f = vmax / L a peak at vmax is energy with no moveout (noise common to every
     trace), not a ridge beyond the grid."""
-    vs = np.asarray(image.vs, dtype=float)
-    fs = np.asarray(image.fs, dtype=float)
+    vs = np.asarray(image.phase_velocities, dtype=float)
+    fs = np.asarray(image.frequencies, dtype=float)
     span = vs.max() - vs.min()
-    peaks = vs[image.fv_map[coherent].argmax(axis=1)] if coherent.any() else np.array([])
-    above = np.where(_searched(image, floor), image.fv_map, 0.0)[coherent]
+    peaks = vs[image.energies[coherent].argmax(axis=1)] if coherent.any() else np.array([])
+    above = np.where(_searched(image, floor), image.energies, 0.0)[coherent]
     peaks_above = vs[above.argmax(axis=1)] if coherent.any() else np.array([])
     aperture = max_resolvable_wavelength(image.acquisition) or 0.0
     resolved = (fs * aperture > vs.max())[coherent]
@@ -64,9 +64,9 @@ def competing_ridges(
     while lying at least `separation` (relative) away from it in velocity, both where a ridge can
     lie: from `floor` up (below lie artifacts) and at wavelengths of a receiver spacing or more
     (below lie the ridges' aliases)."""
-    vs = np.asarray(image.vs, dtype=float)
+    vs = np.asarray(image.phase_velocities, dtype=float)
     rows = np.flatnonzero(coherent)
-    values = image.fv_map[rows]
+    values = image.energies[rows]
     searched = _searched(image, floor)[rows]
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
@@ -78,7 +78,7 @@ def competing_ridges(
         & searched
         & (np.abs(vs - centre) >= separation * centre)
     )
-    result = np.zeros(image.fv_map.shape[0], dtype=bool)
+    result = np.zeros(image.energies.shape[0], dtype=bool)
     result[rows] = others.any(axis=1)
     return result
 
@@ -91,9 +91,9 @@ def background(
     (from `floor` up, at wavelengths of a receiver spacing or more); NaN for the other columns. A
     clean image is quiet off its ridge: noise, a hard mute's edges or a lateral change under the
     window raise it, unevenly from column to column (stripes)."""
-    vs = np.asarray(image.vs, dtype=float)
+    vs = np.asarray(image.phase_velocities, dtype=float)
     rows = np.flatnonzero(coherent)
-    values = image.fv_map[rows]
+    values = image.energies[rows]
     searched = _searched(image, floor)[rows]
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
@@ -101,7 +101,7 @@ def background(
     centre = vs[best][:, None]
     away = searched & (np.abs(vs - centre) > separation * centre)
     kept = (peak > 0) & away.any(axis=1)
-    levels = np.full(image.fv_map.shape[0], np.nan)
+    levels = np.full(image.energies.shape[0], np.nan)
     levels[rows[kept]] = _medians(np.where(away, values, np.nan)[kept]) / peak[kept]
     return levels
 
@@ -141,8 +141,8 @@ def _searched(image: DispersionImage, floor: float) -> np.ndarray:
     wavelengths of one receiver spacing or more. Under one spacing lie the aliases of the
     ridges above it, at 1 / (1 / v + n / (f dx)): on evenly spaced receivers as bright as the
     ridge itself."""
-    vs = np.asarray(image.vs, dtype=float)
-    fs = np.asarray(image.fs, dtype=float)
+    vs = np.asarray(image.phase_velocities, dtype=float)
+    fs = np.asarray(image.frequencies, dtype=float)
     shortest = shortest_picked_wavelength(image.acquisition) or 0.0
     return (vs[None, :] >= floor) & (vs[None, :] >= shortest * fs[:, None])
 
@@ -215,8 +215,8 @@ def measure_image(
     those peaking on the grid's edges, the coherent band against the image's ends, the columns
     with a second ridge, and, with the records' `usable_band`, the coherent band over the part
     of it the image spans. One definition for whoever reads them."""
-    fs = np.asarray(image.fs, dtype=float)
-    vs = np.asarray(image.vs, dtype=float)
+    fs = np.asarray(image.frequencies, dtype=float)
+    vs = np.asarray(image.phase_velocities, dtype=float)
     coherent = coherent_columns(image, limits.coherent_level)
     n_coherent = int(coherent.sum())
     share = n_coherent / max(coherent.size, 1)

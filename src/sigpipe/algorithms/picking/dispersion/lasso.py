@@ -12,8 +12,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     lorentzian_uncertainty,
     resample_runs,
 )
-from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.objects.dispersion import DispersionCurve, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
 
 
 def pick_lasso(
@@ -48,7 +47,7 @@ def lasso_cells(image: DispersionImage, polygon: Sequence[tuple[float, float]]) 
     """[n_f, n_v] mask: the cells of `image` inside `polygon`, its (frequency, velocity)
     vertices closed as drawn."""
     lasso = Path(np.asarray(polygon, dtype=np.float64))
-    F, V = np.meshgrid(image.fs, image.vs, indexing="ij")
+    F, V = np.meshgrid(image.frequencies, image.phase_velocities, indexing="ij")
     return lasso.contains_points(np.column_stack([F.ravel(), V.ravel()])).reshape(F.shape)
 
 
@@ -58,14 +57,16 @@ def lasso_picks(
     """The rows of `image` whose column peaks `inside` the lasso's cells (brightest_peaks) at
     `floor` or above, and their velocities, cleaned (clean_picks) from 2 rows on. A peak under
     the noise floor, where random phases sum, is noise."""
-    rows, peaks = brightest_peaks(image.fv_map, image.vs, inside)
+    rows, peaks = brightest_peaks(image.energies, image.phase_velocities, inside)
     if floor > 0 and rows.size:
-        cells = np.clip(np.searchsorted(image.vs, peaks), 0, image.vs.size - 1)
-        above = image.fv_map[rows, cells] >= floor
+        cells = np.clip(
+            np.searchsorted(image.phase_velocities, peaks), 0, image.phase_velocities.size - 1
+        )
+        above = image.energies[rows, cells] >= floor
         rows, peaks = rows[above], peaks[above]
     if rows.size < 2:
         return rows, peaks.astype(np.float32)
-    fs = image.fs[rows].astype(np.float32)
+    fs = image.frequencies[rows].astype(np.float32)
     return rows, np.asarray(clean_picks(fs, peaks), dtype=np.float32)
 
 
@@ -83,7 +84,7 @@ def lasso_curve(
 
     Between two picks the resampling may step out of a lasso drawn close to the ridge, and the
     smoothing move a pick at its edge: the curve keeps the points inside the lasso."""
-    fs = image.fs[rows].astype(np.float32)
+    fs = image.frequencies[rows].astype(np.float32)
     vs = np.asarray(velocities, dtype=np.float32)
     resampled = resample_runs(
         DispersionCurve(

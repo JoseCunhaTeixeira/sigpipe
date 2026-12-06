@@ -20,7 +20,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.plane_waves import (
     plane_wave_columns,
     prominences,
 )
-from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 from sigpipe.objects.model import Model
 
 # A point is on the data when its velocity is within this fraction of its column's brightest one.
@@ -58,10 +58,10 @@ def measure_pick(image: DispersionImage, m0: PickedMode | None) -> PickMeasures:
     if frequencies.size < 2:
         return PickMeasures(n_points=int(frequencies.size))
 
-    grid_v = image.vs.astype(float)
-    rows = _nearest_rows(np.asarray(image.fs, dtype=float), frequencies)
+    grid_v = image.phase_velocities.astype(float)
+    rows = _nearest_rows(np.asarray(image.frequencies, dtype=float), frequencies)
     peaks = _peak_rows(grid_v, velocities)
-    above = np.clip(image.fv_map[rows].astype(float) - m0.noise_floor, 0, None)
+    above = np.clip(image.energies[rows].astype(float) - m0.noise_floor, 0, None)
     perfect = plane_wave_columns(image, frequencies, velocities, m0.noise_floor)
     brightest = grid_v[np.argmax(above, axis=1)]
     return PickMeasures(
@@ -141,10 +141,10 @@ def strong_band(
     if frequencies.size < max(min_points, 2):
         return None
 
-    grid_v = image.vs.astype(float)
-    rows = _nearest_rows(np.asarray(image.fs, dtype=float), frequencies)
+    grid_v = image.phase_velocities.astype(float)
+    rows = _nearest_rows(np.asarray(image.frequencies, dtype=float), frequencies)
     peaks = _peak_rows(grid_v, velocities)
-    above = np.clip(image.fv_map[rows].astype(float) - m0.noise_floor, 0, None)
+    above = np.clip(image.energies[rows].astype(float) - m0.noise_floor, 0, None)
     perfect = plane_wave_columns(image, frequencies, velocities, m0.noise_floor)
     brightest = grid_v[np.argmax(above, axis=1)]
     on = np.abs(brightest - velocities) / velocities < _ON_DATA_TOLERANCE

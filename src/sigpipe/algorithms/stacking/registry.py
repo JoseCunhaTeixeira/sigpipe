@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
+from sigpipe.objects.dispersion import DispersionImage
 
 from .dispersion.entropy import stack_ridge_entropy_image as entropy_dispersion_image
 from .dispersion.linear import stack_linear as ls_dispersion_image

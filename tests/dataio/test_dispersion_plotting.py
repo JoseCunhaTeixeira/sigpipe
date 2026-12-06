@@ -5,11 +5,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import QuadMesh
 
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.plotting import draw_dispersion_image, plot_dispersion_image
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import VelocityType
+from sigpipe.objects.dispersion import DispersionImage
 
 FS = np.arange(5.0, 50.5, 0.5, dtype=np.float32)
 VS = np.arange(50.0, 801.0, 1.0, dtype=np.float32)
@@ -20,10 +19,9 @@ def test_an_image_drawn_on_given_axes_as_on_its_own_figure() -> None:
     # A short window's image: a ridge over a high floor, its peak under 1.
     fv_map = 0.45 + 0.35 * np.exp(-(((VS[None, :] - RIDGE[:, None]) / 60.0) ** 2))
     image = DispersionImage(
-        fv_map=fv_map.astype(np.float32),
-        fs=FS,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=fv_map.astype(np.float32),
+        frequencies=FS,
+        phase_velocities=VS,
         acquisition=LinearAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
             receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),

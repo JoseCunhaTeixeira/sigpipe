@@ -7,15 +7,20 @@ from matplotlib.axes import Axes
 from matplotlib.collections import QuadMesh
 from matplotlib.figure import Figure
 
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
+    GROUP_VELOCITY_LABEL,
     HEIGHT_CM,
+    PHASE_VELOCITY_LABEL,
     SINGLE_COLUMN_CM,
-    VELOCITY_TYPE_LABELS,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, VelocityType
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    GroupDispersionImage,
+)
 
 
 class FrequencyUnity(StrEnum):
@@ -25,7 +30,7 @@ class FrequencyUnity(StrEnum):
 
 
 def plot_dispersion_image(
-    dispersion_image: DispersionImage,
+    dispersion_image: DispersionImage | GroupDispersionImage,
     *,
     picked_curves: Sequence[DispersionCurve] = (),
     modeled_curves: Sequence[DispersionCurve] = (),
@@ -69,7 +74,7 @@ def plot_dispersion_image(
 
 def draw_dispersion_image(
     ax: Axes,
-    dispersion_image: DispersionImage,
+    dispersion_image: DispersionImage | GroupDispersionImage,
     *,
     picked_curves: Sequence[DispersionCurve] = (),
     modeled_curves: Sequence[DispersionCurve] = (),
@@ -84,8 +89,8 @@ def draw_dispersion_image(
 ) -> QuadMesh:
     """
     Draw a frequency-velocity dispersion image on `ax`, a panel of a larger
-    figure; its mesh returned, for a colorbar. `normalize` scales each
-    frequency's row from its least value to its largest.
+    figure, by phase velocity or, FTAN's, by group velocity; its mesh returned, for a colorbar.
+    `normalize` scales each frequency's row from its least value to its largest.
 
     `picked_curves`/`modeled_curves` are drawn at their own frequencies
     (dots+line for picked, dots only for modeled). `full_modeled_curves` is
@@ -95,15 +100,20 @@ def draw_dispersion_image(
     ones.
     """
     _validate_bounds(lbmin, lbmax)
-    fv_plot = _normalize_rows(dispersion_image.fv_map) if normalize else dispersion_image.fv_map
+    velocities, velocity_label = (
+        (dispersion_image.phase_velocities, PHASE_VELOCITY_LABEL)
+        if isinstance(dispersion_image, DispersionImage)
+        else (dispersion_image.group_velocities, GROUP_VELOCITY_LABEL)
+    )
+    fv_plot = _normalize_rows(dispersion_image.energies) if normalize else dispersion_image.energies
     fs_plot, xlabel = _scale_frequency(
-        fs=dispersion_image.fs,
+        fs=dispersion_image.frequencies,
         thickness=thickness,
         unity=unity,
     )
     mesh = ax.pcolormesh(
         fs_plot,
-        dispersion_image.vs,
+        velocities,
         fv_plot.T,
         cmap="gist_stern_r",
         shading="auto",
@@ -176,9 +186,9 @@ def draw_dispersion_image(
             zorder=4,
         )
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(VELOCITY_TYPE_LABELS[dispersion_image.type])
+    ax.set_ylabel(velocity_label)
     ax.set_xlim(fs_plot[0], fs_plot[-1])
-    ax.set_ylim(dispersion_image.vs[0], dispersion_image.vs[-1])
+    ax.set_ylim(velocities[0], velocities[-1])
     if show_legend is True:
         ax.legend(frameon=False, fontsize=6)
     return mesh
@@ -240,7 +250,7 @@ def plot_dispersion_curves(
             zorder=3,
         )
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(VELOCITY_TYPE_LABELS[VelocityType.PHASE])
+    ax.set_ylabel(PHASE_VELOCITY_LABEL)
     ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
     if fmin is not None and fmax is not None:
         ax.set_xlim(0.90 * fmin * 1e-3, 1.05 * fmax * 1e-3)

@@ -4,9 +4,8 @@ import numpy as np
 import sigpipe_core
 from scipy.fft import rfft, rfftfreq
 
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
-from sigpipe.objects.dispersion import VelocityType
+from sigpipe.objects.dispersion import DispersionImage
 
 
 def dispersion_phase_shift(
@@ -31,10 +30,9 @@ def dispersion_phase_shift(
         nv=nv,
     )
     return DispersionImage(
-        fv_map=fv_map,
-        fs=fs,
-        vs=vs,
-        type=VelocityType.PHASE,
+        energies=fv_map,
+        frequencies=fs,
+        phase_velocities=vs,
         acquisition=stream.acquisition,
     )
 

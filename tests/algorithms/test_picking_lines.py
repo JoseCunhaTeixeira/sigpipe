@@ -15,10 +15,9 @@ from sigpipe.algorithms.picking.dispersion.lines import (
     mode_points,
     segments_of,
 )
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import VelocityType
+from sigpipe.objects.dispersion import DispersionImage
 
 SPACING = 1.0  # m
 N = 24  # receivers: the floor 1/sqrt(24)
@@ -58,10 +57,9 @@ def image(ridges: Sequence[Ridge]) -> DispersionImage:
             values, amplitude(FS)[:, None] * np.exp(-0.5 * ((VS[None, :] - v) / (0.04 * v)) ** 2)
         )
     return DispersionImage(
-        fv_map=floor + (1 - floor) * values,
-        fs=FS,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=floor + (1 - floor) * values,
+        frequencies=FS,
+        phase_velocities=VS,
         acquisition=ACQUISITION,
     )
 
@@ -102,10 +100,9 @@ def wide_image(
             )
     floor = 1 / math.sqrt(N)
     return DispersionImage(
-        fv_map=floor + (1 - floor) * values,
-        fs=FS,
-        vs=VS,
-        type=VelocityType.PHASE,
+        energies=floor + (1 - floor) * values,
+        frequencies=FS,
+        phase_velocities=VS,
         acquisition=ACQUISITION,
     )
 

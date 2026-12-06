@@ -1,12 +1,10 @@
 from .beam.loading import load_beam, load_beams
 from .beam.plotting import plot_beamforming
 from .beam.saving import save_beam
-from .dispersion.loading import load_dispersion_image
 from .dispersion.plotting import (
     plot_dispersion_curves,
     plot_dispersion_image,
 )
-from .dispersion.saving import save_dispersion_image
 from .dispersion.section import plot_dispersion_curves_section
 from .inversion.plotting import plot_posterior_marginals
 from .plot_config import (
@@ -30,7 +28,6 @@ __all__ = [
     "SINGLE_COLUMN_CM",
     "load_beam",
     "load_beams",
-    "load_dispersion_image",
     "load_gero_active",
     "load_gero_passive",
     "load_stream",
@@ -41,6 +38,5 @@ __all__ = [
     "plot_posterior_marginals",
     "plot_stream",
     "save_beam",
-    "save_dispersion_image",
     "save_stream",
 ]

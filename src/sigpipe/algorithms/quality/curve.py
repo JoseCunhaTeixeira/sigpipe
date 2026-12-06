@@ -16,8 +16,7 @@ from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
 from sigpipe.algorithms.quality.image import noise_floor
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.pick import PickMeasures, measure_pick
-from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.model import Array, Model
 
 
@@ -127,7 +126,7 @@ def pick_of(curve: DispersionCurve, image: DispersionImage) -> PickedMode:
     order = np.argsort(np.asarray(curve.frequencies, dtype=float))
     fs = np.asarray(curve.frequencies, dtype=float)[order]
     vs = np.asarray(curve.phase_velocities, dtype=float)[order]
-    grid = np.asarray(image.fs, dtype=float)
+    grid = np.asarray(image.frequencies, dtype=float)
     frequencies = grid[(grid >= fs.min()) & (grid <= fs.max())] if fs.size else grid[:0]
     velocities = np.interp(frequencies, fs, vs) if fs.size else frequencies
     return PickedMode(

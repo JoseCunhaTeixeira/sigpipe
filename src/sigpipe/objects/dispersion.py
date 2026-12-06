@@ -1,12 +1,12 @@
-"""Dispersion: a mode (`Mode`), a curve of its phase velocities at its frequencies under an
-acquisition (`DispersionCurve`), a window's curves, a mode each (`DispersionCurves`), a mode's
-curves along a line (`DispersionSection`), and those on grids by frequency and by wavelength
-(`PseudoSection`)."""
+"""Dispersion: the energies recorded under an acquisition by frequency and phase velocity
+(`DispersionImage`), or by group velocity (`GroupDispersionImage`, FTAN's); a mode (`Mode`), a
+curve of its phase velocities at its frequencies under an acquisition (`DispersionCurve`), a
+window's curves, a mode each (`DispersionCurves`), a mode's curves along a line
+(`DispersionSection`), and those on grids by frequency and by wavelength (`PseudoSection`)."""
 
 from collections.abc import Sequence
-from enum import StrEnum
 from functools import total_ordering
-from typing import Self
+from typing import ClassVar, Self
 
 import numpy as np
 from pydantic import Field, field_validator, model_validator
@@ -18,10 +18,56 @@ from sigpipe.objects.model import Array, Float32Array, Model
 PSEUDO_SECTION_POINTS = 200
 
 
-class VelocityType(StrEnum):
-    UNKNOWN = ""
-    PHASE = "phase"
-    GROUP = "group"
+def _a_row_a_frequency(
+    energies: np.ndarray, frequencies: np.ndarray, velocities: np.ndarray, quantity: str
+) -> None:
+    """Raises ValueError unless `energies` holds a row a frequency and a column a velocity."""
+    shape = (len(frequencies), len(velocities))
+    if energies.shape != shape:
+        raise ValueError(
+            f"energies of shape {energies.shape} for {shape[0]} frequencies and {shape[1]} "
+            f"{quantity}: a row a frequency, a column a velocity"
+        )
+
+
+class DispersionImage(Model):
+    """The energies (normalized, no unit) of the waves recorded under `acquisition`, by
+    frequency (Hz) and phase velocity (m/s): `energies[i, j]` at `frequencies[i]` and
+    `phase_velocities[j]`. Its file is HDF5."""
+
+    HDF5: ClassVar[bool] = True
+
+    energies: Float32Array
+    frequencies: Float32Array
+    phase_velocities: Float32Array
+    acquisition: AnyAcquisition
+
+    @model_validator(mode="after")
+    def _by_frequency_and_velocity(self) -> Self:
+        _a_row_a_frequency(
+            self.energies, self.frequencies, self.phase_velocities, "phase velocities"
+        )
+        return self
+
+
+class GroupDispersionImage(Model):
+    """The energies (no unit) of a trace recorded under `acquisition`, by frequency (Hz) and
+    group velocity (m/s), as FTAN gives them: `energies[i, j]` at `frequencies[i]` and
+    `group_velocities[j]`. Its file is HDF5."""
+
+    HDF5: ClassVar[bool] = True
+
+    energies: Float32Array
+    frequencies: Float32Array
+    group_velocities: Float32Array
+    acquisition: AnyAcquisition
+
+    @model_validator(mode="after")
+    def _by_frequency_and_velocity(self) -> Self:
+        _a_row_a_frequency(
+            self.energies, self.frequencies, self.group_velocities, "group velocities"
+        )
+        return self
 
 
 @total_ordering

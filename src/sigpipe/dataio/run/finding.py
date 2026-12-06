@@ -4,10 +4,9 @@ it is processed."""
 import re
 from pathlib import Path
 
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.workspace import Workspace
-from sigpipe.dataio.dispersion.loading import load_dispersion_image
 from sigpipe.dataio.run.models import RunError, RunManifest
+from sigpipe.objects.dispersion import DispersionImage
 
 # Only names shaped like run IDs are looked up, so an ID can never reach outside the output
 # directory (e.g. "../x").
@@ -78,5 +77,4 @@ def window_length(run_folder: Path) -> float | None:
 
 def load_image(folder: Path) -> DispersionImage:
     """The dispersion image a window's pipeline saved in `folder`."""
-    (image,) = load_dispersion_image([folder / IMAGE_FILE])
-    return image
+    return DispersionImage.load(folder / IMAGE_FILE)

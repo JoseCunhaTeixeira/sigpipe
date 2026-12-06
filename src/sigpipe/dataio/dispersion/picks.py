@@ -15,7 +15,6 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     min_resolvable_wavelength,
 )
 from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.profile import ProfileKind
 from sigpipe.base.window import MASWWindow, nearest_offset
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
@@ -29,6 +28,7 @@ from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionCurves,
+    DispersionImage,
     Mode,
     PseudoSection,
     pseudo_section,

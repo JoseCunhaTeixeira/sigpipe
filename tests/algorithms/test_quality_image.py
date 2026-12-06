@@ -18,10 +18,9 @@ from sigpipe.algorithms.quality.image import (
     noise_floor,
 )
 from sigpipe.algorithms.quality.pick import half_widths, measure_pick, strong_band
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, Mode, VelocityType
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
 
 ACQUISITION = LinearAcquisition(
     source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -39,7 +38,7 @@ def _ridge(velocities: np.ndarray, height: float = 0.8) -> np.ndarray:
 
 def _image(fv_map: np.ndarray) -> DispersionImage:
     return DispersionImage(
-        fv_map=FLOOR + fv_map, fs=FS, vs=VS, type=VelocityType.PHASE, acquisition=ACQUISITION
+        energies=FLOOR + fv_map, frequencies=FS, phase_velocities=VS, acquisition=ACQUISITION
     )
 
 
@@ -176,18 +175,18 @@ def test_the_background_and_the_competing_ridges_are_each_columns_alone() -> Non
     # Column by column, as their definitions read; the image at once gives the same.
     for image in _noisy_images(6):
         coherent = coherent_columns(image, level=0.3)
-        vs = np.asarray(image.vs, dtype=float)
+        vs = np.asarray(image.phase_velocities, dtype=float)
         shortest = shortest_picked_wavelength(image.acquisition) or 0.0
         searched = (vs[None, :] >= 30.0) & (vs[None, :] >= shortest * FS[:, None])
-        above = np.where(searched, image.fv_map, 0.0)
+        above = np.where(searched, image.energies, 0.0)
         levels = np.full(FS.size, np.nan)
         competing = np.zeros(FS.size, dtype=bool)
         for row in np.flatnonzero(coherent):
             best = int(above[row].argmax())
             away = searched[row] & (np.abs(vs - vs[best]) > 0.25 * vs[best])
             if above[row][best] > 0 and away.any():
-                levels[row] = np.median(image.fv_map[row][away]) / above[row][best]
-            peaks, _ = find_peaks(image.fv_map[row], height=0.7 * above[row][best])
+                levels[row] = np.median(image.energies[row][away]) / above[row][best]
+            peaks, _ = find_peaks(image.energies[row], height=0.7 * above[row][best])
             competing[row] = any(
                 searched[row][peak] and abs(vs[peak] - vs[best]) >= 0.15 * vs[best]
                 for peak in peaks
@@ -345,10 +344,9 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     )
     fs, vs = np.arange(1.0, 101.0), np.arange(50.0, 301.0)
     image = DispersionImage(
-        fv_map=np.full((fs.size, vs.size), 0.5),
-        fs=fs,
-        vs=vs,
-        type=VelocityType.PHASE,
+        energies=np.full((fs.size, vs.size), 0.5),
+        frequencies=fs,
+        phase_velocities=vs,
         acquisition=acquisition,
     )
 

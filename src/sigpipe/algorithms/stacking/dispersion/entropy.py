@@ -2,7 +2,7 @@ import warnings
 
 import numpy as np
 
-from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 
 _LOG_EPS = 1e-12  # inside log(p + eps), just avoids log(0) for an exactly-zero bin
 _REL_ENERGY_EPS = 1e-9  # column considered "empty" below this fraction of the image's own max
@@ -13,12 +13,12 @@ def stack_ridge_entropy(
     *,
     alpha: float = 5.0,
 ) -> tuple[DispersionImage, np.ndarray, np.ndarray]:
-    r"""Stack `fv_map`s with weights favoring images whose energy, at each
+    r"""Stack images' `energies` with weights favoring images whose energy, at each
     frequency, sits in a sharp, well-defined ridge over velocity rather
     than smeared broadly across it -- a proxy for "how confidently does
     this image see a dispersion curve" that doesn't need to know the
     curve itself. Companion to `stack_linear`/`stack_root` in this same
-    package: those combine fv_maps with a fixed formula, this estimates a
+    package: those combine energies with a fixed formula, this estimates a
     per-image quality first and stacks with weights favoring the better
     ones.
 
@@ -39,9 +39,9 @@ def stack_ridge_entropy(
     Weights are then a softmax-like function of H_ridge -- see
     "Deviations" for why this isn't literally `exp(-alpha * H_ridge)` --
     normalized to sum to 1, and the stack is their weighted sum of the
-    *original* (unclipped) fv_maps:
+    *original* (unclipped) energies:
 
-        stack = sum_i w_i * fv_map_i
+        stack = sum_i w_i * energies_i
 
     Returns `(stacked_image, weights, ridge_entropies)`: `weights` and
     `ridge_entropies` are 1D arrays parallel to `dispersion_images`, for
@@ -63,7 +63,7 @@ def stack_ridge_entropy(
        image in the same stack, which has nothing to do with the ridge
        quality this is meant to weight. "Empty" is judged relative to the
        image's own peak amplitude (`_REL_ENERGY_EPS`), not an absolute
-       threshold, since `fv_map` amplitude scale isn't fixed across
+       threshold, since the `energies` scale isn't fixed across
        acquisitions.
 
     2. Weights are computed from H_ridge *standardized against the
@@ -113,11 +113,11 @@ def stack_ridge_entropy(
     reference = dispersion_images[0]
 
     for disp in dispersion_images[1:]:
-        if disp.fv_map.shape != reference.fv_map.shape:
-            raise ValueError("All fv_maps must have the same shape.")
-        if not np.allclose(disp.fs, reference.fs):
+        if disp.energies.shape != reference.energies.shape:
+            raise ValueError("All images' energies must have the same shape.")
+        if not np.allclose(disp.frequencies, reference.frequencies):
             raise ValueError("All frequency axes must match.")
-        if not np.allclose(disp.vs, reference.vs):
+        if not np.allclose(disp.phase_velocities, reference.phase_velocities):
             raise ValueError("All velocity axes must match.")
         if disp.acquisition.receivers != reference.acquisition.receivers:
             warnings.warn(
@@ -128,9 +128,12 @@ def stack_ridge_entropy(
                 stacklevel=2,
             )
 
-    n_v = reference.fv_map.shape[1]
+    n_v = reference.energies.shape[1]
     maps = np.stack(
-        [np.clip(np.asarray(disp.fv_map, dtype=np.float64), 0, None) for disp in dispersion_images],
+        [
+            np.clip(np.asarray(disp.energies, dtype=np.float64), 0, None)
+            for disp in dispersion_images
+        ],
         axis=0,
     )  # (K, Nf, Nv)
 
@@ -159,7 +162,9 @@ def stack_ridge_entropy(
 
     fv_stack = np.tensordot(
         weights,
-        np.stack([np.asarray(disp.fv_map, dtype=np.float64) for disp in dispersion_images], axis=0),
+        np.stack(
+            [np.asarray(disp.energies, dtype=np.float64) for disp in dispersion_images], axis=0
+        ),
         axes=(0, 0),
     )
 
@@ -168,10 +173,9 @@ def stack_ridge_entropy(
     )
 
     stacked = DispersionImage(
-        fv_map=fv_stack,
-        fs=reference.fs,
-        vs=reference.vs,
-        type=reference.type,
+        energies=fv_stack,
+        frequencies=reference.frequencies,
+        phase_velocities=reference.phase_velocities,
         acquisition=acquisition,
     )
     return stacked, weights, ridge_entropies

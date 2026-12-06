@@ -5,9 +5,8 @@ import numpy as np
 from scipy.interpolate import interp1d, make_smoothing_spline
 from scipy.ndimage import median_filter
 
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import Acquisition
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage, Mode
 
 
 def lorentzian_uncertainty(
@@ -366,11 +365,11 @@ def pick_curves(
             )
         if modeled_dv is not None and modeled_dv <= 0:
             raise ValueError(f"modeled_dvs must be > 0, got {modeled_dv} for label '{label}'")
-        fs = dispersion_image.fs
-        vs = dispersion_image.vs
+        fs = dispersion_image.frequencies
+        vs = dispersion_image.phase_velocities
 
         F, V = np.meshgrid(fs, vs, indexing="ij")
-        within = np.isfinite(dispersion_image.fv_map)
+        within = np.isfinite(dispersion_image.energies)
         wavelength = V / (F + 1e-12)
         if lbdmin is not None:
             within &= wavelength >= lbdmin
@@ -407,7 +406,7 @@ def pick_curves(
                 "too few to pick a curve -- widen fmin/fmax, vmin/vmax, lbdmin/lbdmax, "
                 "or modeled_dv"
             )
-        rows, peaks = brightest_peaks(dispersion_image.fv_map, vs, within)
+        rows, peaks = brightest_peaks(dispersion_image.energies, vs, within)
         if rows.size < 2:
             raise ValueError(
                 f"label '{label}': the image peaks within the bounds at {rows.size} "

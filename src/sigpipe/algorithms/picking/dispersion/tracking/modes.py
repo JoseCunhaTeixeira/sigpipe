@@ -26,8 +26,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
     lowest_ridge,
     track,
 )
-from sigpipe.base.dispersion_image import DispersionImage
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage, Mode
 from sigpipe.objects.model import Array, Model
 
 
@@ -55,9 +54,9 @@ def pick_modes(
     fewer than 2 peaks), each higher mode searched above it.
     """
     parameters = parameters or PickingParameters()
-    frequencies = image.fs.astype(float)
-    velocities = image.vs.astype(float)
-    values = image.fv_map.astype(float)
+    frequencies = image.frequencies.astype(float)
+    velocities = image.phase_velocities.astype(float)
+    values = image.energies.astype(float)
     n_v = velocities.size
 
     # Phase-shift images are coherences: random phases sum to about 1/sqrt(N), not to 0.
@@ -183,8 +182,8 @@ def _searched(
     where one reaches it), or None. The pick found, it goes on past its run's ends as far as its
     ridge does, where the lowest ridge drops under it onto a dimmer sidelobe or alias: further to
     the low and high frequencies, on the same ridge."""
-    values = image.fv_map.astype(float)[span]
-    velocities = image.vs.astype(float)
+    values = image.energies.astype(float)[span]
+    velocities = image.phase_velocities.astype(float)
     ridge = lowest_ridge(values, start[span], stop[span], parameters.threshold, floor)
     tracked = _tracked(image, span, ridge, start, stop, parameters, noise_floor)
     if tracked.kept.any():
@@ -241,9 +240,9 @@ def _tracked(
     (_faster_ridge: a higher mode brighter there, M0 a shoulder under it), it is tracked again
     along its level there (_levelled), the columns `bridged` holding no point of the mode's: left
     out, the run going on across them."""
-    frequencies = image.fs.astype(float)[span]
-    velocities = image.vs.astype(float)
-    values = image.fv_map.astype(float)[span]
+    frequencies = image.frequencies.astype(float)[span]
+    velocities = image.phase_velocities.astype(float)
+    values = image.energies.astype(float)[span]
     low, high = corridor(velocities, ridge, start[span], stop[span], parameters.corridor)
     path, on_edge = track(values, velocities, frequencies, low, high, parameters.smoothness)
     # A ridge cut by a search bound stays pinned, wherever the smoothing moved the pick.
@@ -328,7 +327,10 @@ def _resolved(
     resolved = np.zeros_like(kept)
     indices = np.flatnonzero(kept)
     columns = plane_wave_columns(image, frequencies[indices], velocities[indices], floor)
-    peaks = np.minimum(np.searchsorted(image.vs, velocities[indices]), image.vs.size - 1)
+    peaks = np.minimum(
+        np.searchsorted(image.phase_velocities, velocities[indices]),
+        image.phase_velocities.size - 1,
+    )
     resolved[indices] = prominences(columns, peaks) >= 1 + contrast
     return resolved
 
@@ -639,20 +641,20 @@ def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarra
     its knee, a bump) and where a column's maxima pull its corridor away. Each column's peak is
     that frequency's velocity."""
     kept = tracked.kept
-    rows = np.arange(image.fs.size)[span][kept]
-    grid = image.vs.astype(np.float64)
+    rows = np.arange(image.frequencies.size)[span][kept]
+    grid = image.phase_velocities.astype(np.float64)
     if rows.size == 0:
         return np.empty(0, dtype=np.float64)
     cells = np.arange(grid.size)
     within = (cells[None, :] >= tracked.low[kept, None]) & (
         cells[None, :] <= tracked.high[kept, None]
     )
-    values = image.fv_map[rows]
+    values = image.energies[rows]
     found, peaks = brightest_peaks(values, grid, within)
     velocities = grid[tracked.path[kept]]
     velocities[found] = peaks
     neighbours = np.asarray(median_filter(velocities, size=5, mode="nearest"), dtype=np.float64)
-    cleaned = clean_picks(image.fs[rows], velocities, fallback=neighbours)
+    cleaned = clean_picks(image.frequencies[rows], velocities, fallback=neighbours)
     return np.asarray(cleaned, dtype=np.float64)
 
 
@@ -670,7 +672,7 @@ def _lassoed(
     curve resampled every wavelength_step metres of wavelength. With where the next mode is
     searched from, above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
     polygon = parameters.lasso or ()
-    grid = image.vs.astype(np.float64)
+    grid = image.phase_velocities.astype(np.float64)
     cells = np.arange(grid.size)
     inside = (
         lasso_cells(image, polygon)
@@ -680,11 +682,11 @@ def _lassoed(
     rows, picked = lasso_picks(image, inside, parameters.point_min_ratio * noise_floor)
     if rows.size < 2:
         return None
-    peaked, _ = brightest_peaks(image.fv_map, image.vs, inside)
+    peaked, _ = brightest_peaks(image.energies, image.phase_velocities, inside)
     held = np.flatnonzero(inside.any(axis=1))
     span = slice(int(held[0]), int(held[-1]) + 1)
-    frequencies = image.fs[span].astype(np.float64)
-    values = image.fv_map[span].astype(np.float64)
+    frequencies = image.frequencies[span].astype(np.float64)
+    values = image.energies[span].astype(np.float64)
     within = inside[span]
     some = within.any(axis=1)
     found = rows - span.start

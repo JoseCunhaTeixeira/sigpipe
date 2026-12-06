@@ -2,7 +2,7 @@ import warnings
 
 import numpy as np
 
-from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 
 
 def stack_linear(
@@ -13,13 +13,13 @@ def stack_linear(
     reference = dispersion_images[0]
 
     for disp in dispersion_images[1:]:
-        if disp.fv_map.shape != reference.fv_map.shape:
-            raise ValueError("All fv_maps must have the same shape.")
+        if disp.energies.shape != reference.energies.shape:
+            raise ValueError("All images' energies must have the same shape.")
 
-        if not np.allclose(disp.fs, reference.fs):
+        if not np.allclose(disp.frequencies, reference.frequencies):
             raise ValueError("All frequency axes must match.")
 
-        if not np.allclose(disp.vs, reference.vs):
+        if not np.allclose(disp.phase_velocities, reference.phase_velocities):
             raise ValueError("All velocity axes must match.")
 
         if disp.acquisition.receivers != reference.acquisition.receivers:
@@ -33,7 +33,7 @@ def stack_linear(
 
     fv_stack = np.mean(
         np.stack(
-            [disp.fv_map for disp in dispersion_images],
+            [disp.energies for disp in dispersion_images],
             axis=0,
         ),
         axis=0,
@@ -44,9 +44,8 @@ def stack_linear(
     )
 
     return DispersionImage(
-        fv_map=fv_stack,
-        fs=reference.fs,
-        vs=reference.vs,
-        type=reference.type,
+        energies=fv_stack,
+        frequencies=reference.frequencies,
+        phase_velocities=reference.phase_velocities,
         acquisition=acquisition,
     )

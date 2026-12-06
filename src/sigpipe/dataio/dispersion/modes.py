@@ -124,7 +124,9 @@ def mode_curves(
         fs, vs = fs[keep], vs[keep]
         if fs.size < 2:
             continue
-        rows = np.argmin(np.abs(np.asarray(image.fs, dtype=float)[None, :] - fs[:, None]), axis=1)
+        rows = np.argmin(
+            np.abs(np.asarray(image.frequencies, dtype=float)[None, :] - fs[:, None]), axis=1
+        )
         curve = DispersionCurve(
             frequencies=fs,
             phase_velocities=vs,

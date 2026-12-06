@@ -1,9 +1,11 @@
-"""A dispersion curve: the phase velocities of one mode at its frequencies, their spread when
+"""A dispersion image: the energies by frequency and phase velocity under its acquisition, saved
+as HDF5. A dispersion curve: the phase velocities of one mode at its frequencies, their spread when
 known, under its acquisition; a window's curves, a mode each (DispersionCurves), saved as their
 JSON; a mode's curves along a line (DispersionSection) and on grids (PseudoSection)."""
 
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -13,6 +15,7 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionCurves,
+    DispersionImage,
     DispersionSection,
     Mode,
     PseudoSection,
@@ -39,6 +42,50 @@ def _curve(
         mode=mode,
         acquisition=_acquisition(xmid),
     )
+
+
+def _image() -> DispersionImage:
+    return DispersionImage(
+        energies=np.arange(24.0).reshape(4, 6) / 24,
+        frequencies=np.linspace(5.0, 50.0, 4),
+        phase_velocities=np.linspace(100.0, 600.0, 6),
+        acquisition=_acquisition(10.0),
+    )
+
+
+def test_an_image_file_is_its_hdf5(tmp_path: Path) -> None:
+    image = _image()
+
+    image.save(tmp_path / "DispersionImage_0000.hdf5")
+
+    loaded = DispersionImage.load(tmp_path / "DispersionImage_0000.hdf5")
+    assert loaded.model_dump_json() == image.model_dump_json()
+    assert type(loaded.acquisition) is LinearAcquisition
+    with h5py.File(tmp_path / "DispersionImage_0000.hdf5", "r") as file:
+        assert sorted(file) == ["energies", "frequencies", "phase_velocities"]
+        assert {file[name].dtype for name in file} == {np.dtype(np.float32)}
+
+
+def test_an_images_energies_are_by_frequency_and_velocity() -> None:
+    image = _image()
+
+    with pytest.raises(ValidationError, match="energies"):
+        image.replace(energies=image.energies.T)
+
+
+def test_an_image_file_from_before_does_not_read(tmp_path: Path) -> None:
+    path = tmp_path / "DispersionImage_0000.hdf5"
+    with h5py.File(path, "w") as file:
+        file.create_dataset("fv_map", data=np.zeros((4, 6), dtype=np.float32))
+        file.create_dataset("fs", data=np.linspace(5.0, 50.0, 4, dtype=np.float32))
+        file.create_dataset("vs", data=np.linspace(100.0, 600.0, 6, dtype=np.float32))
+        file.create_dataset("type", data="phase")
+        file.create_dataset("source", data=(7.0, 0.0, 0.0))
+        file.create_dataset("receivers", data=[(8.5 + i, 0.0, 0.0) for i in range(4)])
+        file.create_dataset("acquisition_kind", data="linear")
+
+    with pytest.raises(ValidationError):
+        DispersionImage.load(path)
 
 
 def test_mode_sorts_and_hashes_as_its_tuple_did() -> None:

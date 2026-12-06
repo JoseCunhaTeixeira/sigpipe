@@ -2,7 +2,7 @@ import warnings
 
 import numpy as np
 
-from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage
 
 
 def stack_root(
@@ -10,14 +10,14 @@ def stack_root(
     *,
     n: int = 2,
 ) -> DispersionImage:
-    """Nth-root stack of dispersion images' fv_maps: each is raised to the
+    """Nth-root stack of dispersion images' energies: each is raised to the
     power 1/n, averaged, then the average is raised back to the nth power.
 
     This is the same family as `stream.root.stack_root` (Schimmel and
     Paulssen, 1997), but *not* the same mechanism: that version signs the
     root (`sign(xt) * |xt|**(1/n)`) because its noise-suppression relies
     on randomly-signed noise partially cancelling under averaging, which
-    only makes sense for a signed time-domain waveform. `fv_map` is a
+    only makes sense for a signed time-domain waveform. `energies` is a
     non-negative amplitude/energy map (no sign to exploit), so raising it
     straight to a fractional power instead pulls the average toward a
     power/geometric mean of the stacked values, which is much more
@@ -43,13 +43,13 @@ def stack_root(
     reference = dispersion_images[0]
 
     for disp in dispersion_images[1:]:
-        if disp.fv_map.shape != reference.fv_map.shape:
-            raise ValueError("All fv_maps must have the same shape.")
+        if disp.energies.shape != reference.energies.shape:
+            raise ValueError("All images' energies must have the same shape.")
 
-        if not np.allclose(disp.fs, reference.fs):
+        if not np.allclose(disp.frequencies, reference.frequencies):
             raise ValueError("All frequency axes must match.")
 
-        if not np.allclose(disp.vs, reference.vs):
+        if not np.allclose(disp.phase_velocities, reference.phase_velocities):
             raise ValueError("All velocity axes must match.")
 
         if disp.acquisition.receivers != reference.acquisition.receivers:
@@ -63,7 +63,7 @@ def stack_root(
 
     powered_mean = np.mean(
         np.stack(
-            [disp.fv_map ** (1.0 / n) for disp in dispersion_images],
+            [disp.energies ** (1.0 / n) for disp in dispersion_images],
             axis=0,
         ),
         axis=0,
@@ -75,9 +75,8 @@ def stack_root(
     )
 
     return DispersionImage(
-        fv_map=fv_stack,
-        fs=reference.fs,
-        vs=reference.vs,
-        type=reference.type,
+        energies=fv_stack,
+        frequencies=reference.frequencies,
+        phase_velocities=reference.phase_velocities,
         acquisition=acquisition,
     )
