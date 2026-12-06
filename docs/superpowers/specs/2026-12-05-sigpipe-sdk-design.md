@@ -96,7 +96,7 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | | `Exclusions` | records and traces left out | |
 | dispersion | `DispersionImage` | energies by frequency and velocity, its velocity type (phase, or group: FTAN's), acquisition | `fv_map`, `fs`, `vs`; its curves field |
 | | `Mode` | wave, number | |
-| | `DispersionCurve` | frequencies, velocities and their spread, its velocity type (phase or group), mode, acquisition: one class for both (the user, 2026-12-06: "a single DispersionCurve for both would be better since nothing is different between both except the parameters names"), as disba's and evodcinv's curves | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
+| | `DispersionCurve` | frequencies, velocities and their spread (picked phase velocities: their Lorentzian uncertainty; group velocities: none until a function computes one, the user: "The lorentzian error is true only for phase velocities"), its velocity type (phase or group), mode, acquisition: one class for both (the user, 2026-12-06: "a single DispersionCurve for both would be better since nothing is different between both except the parameters names"), as disba's and evodcinv's curves | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
 | | `DispersionCurves` | a window's modes | `DispersionCurvesImage` |
 | | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
 | seismic ground | `Elastic` | shear_velocity, compressional_velocity, density | synthlines' `Elastic` |
