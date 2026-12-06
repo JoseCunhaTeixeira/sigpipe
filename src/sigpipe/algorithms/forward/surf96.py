@@ -83,7 +83,7 @@ def fwd_seismic_phase(
     does not exist), by `method` (the module's). Raises DispersionError where the fundamental
     mode is not found, ValueError for another method."""
     _checked(method)
-    Vs_per_layer_arr = np.array(Vs_per_layer, dtype=np.float32)
+    Vs_per_layer_arr = np.array(Vs_per_layer)
     Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(Vs_per_layer_arr, Vp_Vs_ratio)
     velocity_model = (
         np.column_stack(
@@ -160,7 +160,7 @@ def group_velocities(c: np.ndarray, fs: np.ndarray) -> np.ndarray:
     """The group velocities (m/s) of the phase velocities `c` (m/s; a curve a row, along the
     last axis) at the frequencies `fs` (Hz, two or more): U = c / (1 - (f / c) dc/df), dc/df by
     central differences (one-sided at the two ends). NaN where c, or a neighbour of it, is."""
-    frequencies = np.asarray(fs, dtype=np.float64)
+    frequencies = np.asarray(fs)
     if frequencies.size < 2:
         raise ValueError(f"Group velocities need two frequencies or more, got {frequencies.size}")
     return c / (1.0 - frequencies / c * np.gradient(c, frequencies, axis=-1))
@@ -182,7 +182,7 @@ def fwd_seismic_all_modes(
     can be resolved.
     """
     _checked(method)
-    Vs_per_layer_arr = np.array(Vs_per_layer, dtype=np.float32)
+    Vs_per_layer_arr = np.array(Vs_per_layer)
     Vp_per_layer_arr, rho_per_layer_arr = vp_rho_from_vs(Vs_per_layer_arr, Vp_Vs_ratio)
     velocity_model = (
         np.column_stack(
@@ -206,8 +206,8 @@ def fwd_seismic_all_modes(
             break
         curves.append(
             DispersionCurve(
-                frequencies=(1 / found[::-1]).astype(np.float32),
-                velocities=(velocity[::-1] * 1_000).astype(np.float32),
+                frequencies=1 / found[::-1],
+                velocities=velocity[::-1] * 1_000,
                 mode=Mode(wave="R", number=mode),
                 acquisition=UNKNOWN_ACQUISITION,
             )
@@ -236,8 +236,8 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
             break
         curves.append(
             DispersionCurve(
-                frequencies=(1 / periods[found][::-1]).astype(np.float32),
-                velocities=(row[found][::-1] * 1_000).astype(np.float32),
+                frequencies=1 / periods[found][::-1],
+                velocities=row[found][::-1] * 1_000,
                 mode=Mode(wave="R", number=mode),
                 acquisition=UNKNOWN_ACQUISITION,
             )

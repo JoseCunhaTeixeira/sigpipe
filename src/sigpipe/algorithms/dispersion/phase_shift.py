@@ -90,25 +90,19 @@ def phase_shift(
     if vs.size == 0:
         raise ValueError("velocity range produced an empty array")
     xf_norm = np.ascontiguousarray(xf / (np.abs(xf) + 1e-12), dtype=np.complex64)
-    fs = np.ascontiguousarray(fs, dtype=np.float64)
     grid = regular_grid(offsets)
     if grid is None:
-        fv_map = sigpipe_core.phase_shift_at_offsets(
+        energies = sigpipe_core.phase_shift_at_offsets(
             xf_norm, fs, vs, np.ascontiguousarray(offsets, dtype=np.float64)
-        ).astype(np.float32)
+        )
     else:
         # The same sum by Horner's rule over the grid's steps (an empty step holds no trace):
         # two exponentials a frequency and velocity, where the sum takes one a trace.
         steps, x0, dx = grid
         held = np.zeros((int(steps.max()) + 1, len(fs)), dtype=np.complex128)
         np.add.at(held, steps, xf_norm)
-        fv_map = sigpipe_core.phase_shift_on_grid(held, fs, vs, x0, dx).astype(np.float32)
-    fv_map /= len(np.unique(offsets))
-    return (
-        fs.astype(np.float32),
-        vs.astype(np.float32),
-        fv_map.astype(np.float32),
-    )
+        energies = sigpipe_core.phase_shift_on_grid(held, fs, vs, x0, dx)
+    return fs, vs, energies / len(np.unique(offsets))
 
 
 def regular_grid(

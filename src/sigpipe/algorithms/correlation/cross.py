@@ -27,12 +27,10 @@ def correlate_cross(
     # to -(nt-1), padded so that no lag wraps onto another.
     nt = stream.nt
     n = next_fast_len(2 * nt - 1)
-    spectra = np.asarray(rfft(np.asarray(stream.xt, dtype=np.float64), n=n, axis=1))
+    spectra = np.asarray(rfft(np.asarray(stream.xt, dtype=float), n=n, axis=1))
     full = np.asarray(irfft(spectra * np.conj(spectra[virtual_source_index])[None, :], n=n, axis=1))
-    xt_out_causal = full[:, :nt].astype(np.float32)
-    xt_out_acausal = np.concatenate((full[:, :1], full[:, : n - nt : -1]), axis=1).astype(
-        np.float32
-    )
+    xt_out_causal = full[:, :nt]
+    xt_out_acausal = np.concatenate((full[:, :1], full[:, : n - nt : -1]), axis=1)
 
     acquisition_out = type(stream.acquisition)(
         source=stream.acquisition.receivers[virtual_source_index],

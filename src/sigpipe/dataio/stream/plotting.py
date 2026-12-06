@@ -29,16 +29,16 @@ def draw_stream(ax: Axes, stream: Stream, normalize: bool = True) -> None:
     each trace scaled to its own largest value (`normalize`; else the gather's), the whole of it,
     at most GATHER_SAMPLES samples a trace; time down. A shot off the receivers is a star above
     its position (a virtual source or a passive record's stand-in, on a receiver, none)."""
-    full = np.asarray(stream.xt, dtype=np.float32)
+    full = stream.xt
     peaks = np.max(np.abs(full), axis=1, keepdims=True) if normalize else np.max(np.abs(full))
     full = full / (peaks + 1e-12)
     stride = max(1, -(-stream.nt // GATHER_SAMPLES))
     xt = full[:, ::stride]
-    ts = np.asarray(stream.ts[::stride], dtype=np.float32)
+    ts = stream.ts[::stride]
     receivers = stream.acquisition.receivers
-    xs = np.array([receiver.x for receiver in receivers], dtype=float)
+    xs = np.array([receiver.x for receiver in receivers])
     if np.ptp(xs) == 0 and xs.size > 1:
-        xs = np.asarray(stream.acquisition.offsets, dtype=float)
+        xs = stream.acquisition.offsets
     gaps = np.diff(np.sort(xs))
     gap = float(np.min(gaps[gaps > 0])) if (gaps > 0).any() else 1.0
     half = 0.9 * gap

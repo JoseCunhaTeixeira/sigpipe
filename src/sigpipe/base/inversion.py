@@ -32,7 +32,7 @@ class LayeredSamples(Model):
     def at(self, depths: np.ndarray) -> np.ndarray:
         """Every model's Vs at `depths` (models x depths); a depth on an interface belongs to the
         layer below."""
-        depths = np.asarray(depths, dtype=float)
+        depths = np.asarray(depths)
         # The interfaces at or above each depth; the padding (NaN) never is.
         interfaces = np.nan_to_num(self.depths, nan=np.inf)
         above = np.sum(interfaces[:, None, :] <= depths[None, :, None], axis=2)

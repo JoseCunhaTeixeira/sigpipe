@@ -114,7 +114,7 @@ def test_a_soil_column_samples_its_soils_as_text_and_its_coordination_numbers_wi
         [np.nan, 10, 10, 30, 30, np.nan],
         equal_nan=True,
     )
-    assert model.sample_coordination_numbers(elevations).dtype == np.float32
+    assert model.sample_coordination_numbers(elevations).dtype == np.float64
     assert model.depths.tolist() == [1.0, 3.0] and model.layer_count == 2
     assert model.properties == (SOILS[SoilType.CLAY], SOILS[SoilType.SAND])
 

@@ -187,8 +187,8 @@ def sample(problem: Problem, settings: Settings, seed: int) -> Sampled:
             )
             for curve in problem.curves
         ],
-        np.asarray(problem.low, dtype=float).tolist(),
-        np.asarray(problem.high, dtype=float).tolist(),
+        problem.low.tolist(),
+        problem.high.tolist(),
         vs_template,
         thickness_template,
         vs_from,

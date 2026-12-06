@@ -11,7 +11,7 @@ from matplotlib.figure import Figure
 
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Float32Array, Model
 
 # The band drawn over the spectra: a pass green.
 _BAND = "#1a9e4b"
@@ -30,7 +30,7 @@ class TraceSpectra(Model):
 
     positions: Array  # m
     freqs: Array  # Hz, 0 to Nyquist
-    amplitude: Array  # traces x freqs, 0 to 1 of each trace's largest
+    amplitude: Float32Array  # traces x freqs, 0 to 1 of each trace's largest
     band: tuple[float, float] | None  # the band drawn over them, Hz
 
 
@@ -92,9 +92,9 @@ def plot_trace_spectra(
 def stream_spectra(stream: Stream, band: tuple[float, float] | None = None) -> TraceSpectra:
     """`stream`'s spectra (trace_spectra) at its receivers along the line: their x, or their
     offsets when the line runs along y."""
-    positions = np.array([receiver.x for receiver in stream.acquisition.receivers], dtype=float)
+    positions = np.array([receiver.x for receiver in stream.acquisition.receivers])
     if np.ptp(positions) == 0 and positions.size > 1:
-        positions = np.asarray(stream.acquisition.offsets, dtype=float)
+        positions = stream.acquisition.offsets
     freqs, amplitude = trace_spectra(stream.xt, stream.sampling_freq)
     return TraceSpectra(positions=positions, freqs=freqs, amplitude=amplitude, band=band)
 
@@ -111,9 +111,9 @@ def save_spectra(
     np.savez_compressed(
         stem.with_suffix(".npz"),
         positions=spectra.positions,
-        freqs=spectra.freqs.astype(np.float32),
+        freqs=spectra.freqs,
         amplitude=np.round(spectra.amplitude * _LEVELS).astype(np.uint8),
-        band=np.asarray(band if band is not None else (), dtype=float),
+        band=np.asarray(band if band is not None else ()),
     )
     figure = plot_trace_spectra(spectra.positions, spectra.freqs, spectra.amplitude, band)
     path = stem.with_suffix(".png")
@@ -131,7 +131,7 @@ def load_spectra(folder: Path, index: int = 0) -> TraceSpectra | None:
         band = tuple(float(one) for one in saved["band"])
         return TraceSpectra(
             positions=saved["positions"],
-            freqs=saved["freqs"].astype(float),
-            amplitude=saved["amplitude"].astype(float) / _LEVELS,
+            freqs=saved["freqs"],
+            amplitude=saved["amplitude"] / _LEVELS,
             band=(band[0], band[1]) if len(band) == 2 else None,
         )

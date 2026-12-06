@@ -21,7 +21,7 @@ def _bar_column(ax: Axes, petro_model: PetroModel, colors: list[str]) -> None:
     surface, more negative going down) -- plain non-inverted axes then
     already put the surface at the top and read out in negative meters,
     with no invert_yaxis() needed."""
-    top_depths = np.insert(np.asarray(petro_model.depths[:-1], dtype=np.float32), 0, 0.0)
+    top_depths = np.insert(petro_model.depths[:-1], 0, 0.0)
     for top_depth, thickness, color in zip(
         top_depths, petro_model.thicknesses, colors, strict=True
     ):

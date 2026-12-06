@@ -13,7 +13,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Float32Array, Model
 
 # The depth informed (light theme): its line, the veil below it; the water table.
 _INFORMED = "#d98a04"
@@ -31,7 +31,7 @@ class SectionPanel(Model):
 
     positions: Array
     ys: Array
-    values: Array
+    values: Float32Array
     label: str  # its colour bar's
     cmap: str | colors.Colormap
     norm: colors.Normalize | None = None

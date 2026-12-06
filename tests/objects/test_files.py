@@ -25,7 +25,7 @@ class Point(Model):
 class Grid(Model):
     HDF5: ClassVar[bool] = True
 
-    values: Array
+    values: Float32Array  # a grid's values, as the objects' grids
     labels: Array
     at: Coordinate
     step: float

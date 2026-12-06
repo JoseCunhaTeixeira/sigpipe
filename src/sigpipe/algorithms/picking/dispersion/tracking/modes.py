@@ -54,8 +54,8 @@ def pick_modes(
     fewer than 2 peaks), each higher mode searched above it.
     """
     parameters = parameters or PickingParameters()
-    frequencies = image.frequencies.astype(float)
-    velocities = image.velocities.astype(float)
+    frequencies = image.frequencies
+    velocities = image.velocities
     values = image.energies.astype(float)
     n_v = velocities.size
 
@@ -183,7 +183,7 @@ def _searched(
     ridge does, where the lowest ridge drops under it onto a dimmer sidelobe or alias: further to
     the low and high frequencies, on the same ridge."""
     values = image.energies.astype(float)[span]
-    velocities = image.velocities.astype(float)
+    velocities = image.velocities
     ridge = lowest_ridge(values, start[span], stop[span], parameters.threshold, floor)
     tracked = _tracked(image, span, ridge, start, stop, parameters, noise_floor)
     if tracked.kept.any():
@@ -240,8 +240,8 @@ def _tracked(
     (_faster_ridge: a higher mode brighter there, M0 a shoulder under it), it is tracked again
     along its level there (_levelled), the columns `bridged` holding no point of the mode's: left
     out, the run going on across them."""
-    frequencies = image.frequencies.astype(float)[span]
-    velocities = image.velocities.astype(float)
+    frequencies = image.frequencies[span]
+    velocities = image.velocities
     values = image.energies.astype(float)[span]
     low, high = corridor(velocities, ridge, start[span], stop[span], parameters.corridor)
     path, on_edge = track(values, velocities, frequencies, low, high, parameters.smoothness)
@@ -514,7 +514,7 @@ def _faster_ridge(
     f = frequencies[indices]
     v = velocities[indices]
     s = strength[indices]
-    medians = np.asarray(median_filter(v, size=5, mode="nearest"), dtype=np.float64)
+    medians = median_filter(v, size=5, mode="nearest")
     position = min_points
     while position < v.size:
         before = medians[position - min_points : position]
@@ -642,9 +642,9 @@ def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarra
     that frequency's velocity."""
     kept = tracked.kept
     rows = np.arange(image.frequencies.size)[span][kept]
-    grid = image.velocities.astype(np.float64)
+    grid = image.velocities
     if rows.size == 0:
-        return np.empty(0, dtype=np.float64)
+        return np.empty(0)
     cells = np.arange(grid.size)
     within = (cells[None, :] >= tracked.low[kept, None]) & (
         cells[None, :] <= tracked.high[kept, None]
@@ -653,9 +653,8 @@ def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarra
     found, peaks = brightest_peaks(values, grid, within)
     velocities = grid[tracked.path[kept]]
     velocities[found] = peaks
-    neighbours = np.asarray(median_filter(velocities, size=5, mode="nearest"), dtype=np.float64)
-    cleaned = clean_picks(image.frequencies[rows], velocities, fallback=neighbours)
-    return np.asarray(cleaned, dtype=np.float64)
+    neighbours = median_filter(velocities, size=5, mode="nearest")
+    return clean_picks(image.frequencies[rows], velocities, fallback=neighbours)
 
 
 def _lassoed(
@@ -672,7 +671,7 @@ def _lassoed(
     curve resampled every wavelength_step metres of wavelength. With where the next mode is
     searched from, above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
     polygon = parameters.lasso or ()
-    grid = image.velocities.astype(np.float64)
+    grid = image.velocities
     cells = np.arange(grid.size)
     inside = (
         lasso_cells(image, polygon)
@@ -685,8 +684,8 @@ def _lassoed(
     peaked, _ = brightest_peaks(image.energies, image.velocities, inside)
     held = np.flatnonzero(inside.any(axis=1))
     span = slice(int(held[0]), int(held[-1]) + 1)
-    frequencies = image.frequencies[span].astype(np.float64)
-    values = image.energies[span].astype(np.float64)
+    frequencies = image.frequencies[span]
+    values = image.energies[span].astype(float)
     within = inside[span]
     some = within.any(axis=1)
     found = rows - span.start
@@ -741,7 +740,5 @@ def _curve(
     back."""
     if frequencies.size < 2:
         return None
-    fs = frequencies.astype(np.float32)
-    vs = velocities.astype(np.float32)
-    curve = curve_from_picks(image, fs, vs, Mode(wave="M", number=number))
+    curve = curve_from_picks(image, frequencies, velocities, Mode(wave="M", number=number))
     return resample_wavelength(curve, step=step, along=True)

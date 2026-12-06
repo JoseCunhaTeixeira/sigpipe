@@ -2,7 +2,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import h5py
-import numpy as np
 
 from sigpipe.base.beamforming import Beam
 from sigpipe.dataio._h5 import acquisition_from_kind, dataset
@@ -16,20 +15,9 @@ def load_beam(
     path = path.with_suffix(".hdf5")
 
     with h5py.File(path, "r") as file:
-        xy_map = np.asarray(
-            dataset(file, "xy_map")[:],
-            dtype=np.float32,
-        )
-
-        xs = np.asarray(
-            dataset(file, "xs")[:],
-            dtype=np.float32,
-        )
-
-        ys = np.asarray(
-            dataset(file, "ys")[:],
-            dtype=np.float32,
-        )
+        xy_map = dataset(file, "xy_map")[:]
+        xs = dataset(file, "xs")[:]
+        ys = dataset(file, "ys")[:]
 
         source = tuple(dataset(file, "source")[:])
         receivers = list(dataset(file, "receivers")[:])

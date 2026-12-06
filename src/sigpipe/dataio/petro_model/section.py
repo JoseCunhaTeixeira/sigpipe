@@ -40,11 +40,7 @@ def plot_petro_models_section(
     soil_order = list(colours)
     soil_to_code = {soil: code for code, soil in enumerate(soil_order)}
     soil_code_grid = np.array(
-        [
-            [soil_to_code.get(soil, np.nan) for soil in column]
-            for column in grid.soil_names.tolist()
-        ],
-        dtype=np.float32,
+        [[soil_to_code.get(soil, np.nan) for soil in column] for column in grid.soil_names.tolist()]
     )
 
     soil_cmap = ListedColormap(list(colours.values()))

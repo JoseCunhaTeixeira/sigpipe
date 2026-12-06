@@ -208,4 +208,4 @@ def _on_axis(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     """`curve`'s velocities on the model's frequency axis, extrapolated past its ends."""
     fs_grid = card.min_freq + np.arange(card.n_freqs) * card.d_freq
     resample = interp1d(curve.frequencies, curve.velocities, fill_value="extrapolate")  # pyright: ignore[reportArgumentType]
-    return np.asarray(resample(fs_grid), dtype=np.float64)
+    return resample(fs_grid)

@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.model import Array, Float64Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 from sigpipe.objects.velocity_model import VelocityModel
 
 
@@ -214,13 +214,12 @@ class PetroModel(Model):
         return tuple(soil_properties(soil) for soil in self.soils)
 
     def _sample(self, elevations: np.ndarray, values: np.ndarray, outside: object) -> np.ndarray:
-        """`values`, one a layer, at `elevations` (float32): `outside` above its ground and below
-        its last soil, a column never read past what it describes."""
-        elevations = np.asarray(elevations, dtype=np.float32)
-        depths = self.position.z - elevations
-        bottoms = np.cumsum(np.asarray(self.thicknesses, dtype=np.float32))
+        """`values`, one a layer, at `elevations`: `outside` above its ground and below its last
+        soil, a column never read past what it describes."""
+        depths = self.position.z - np.asarray(elevations)
+        bottoms = self.depths
         index = np.minimum(np.searchsorted(bottoms, depths, side="right"), values.size - 1)
-        sampled = np.full(elevations.shape, outside, dtype=values.dtype)
+        sampled = np.full(depths.shape, outside, dtype=values.dtype)
         inside = (depths >= 0) & (depths <= bottoms[-1])
         sampled[inside] = values[index[inside]]
         return sampled
@@ -230,10 +229,8 @@ class PetroModel(Model):
         return self._sample(elevations, np.array([soil_name(soil) for soil in self.soils]), "")
 
     def sample_coordination_numbers(self, elevations: np.ndarray) -> np.ndarray:
-        """Its coordination numbers at `elevations` (float32): NaN outside the column."""
-        return self._sample(
-            elevations, np.asarray(self.coordination_numbers, dtype=np.float32), np.nan
-        )
+        """Its coordination numbers at `elevations`: NaN outside the column."""
+        return self._sample(elevations, self.coordination_numbers, np.nan)
 
 
 class PetroGrid(Model):
@@ -246,7 +243,7 @@ class PetroGrid(Model):
     positions: Array
     elevations: Array
     soil_names: Array  # (positions, elevations)
-    coordination_numbers: Array  # (positions, elevations)
+    coordination_numbers: Float32Array  # (positions, elevations)
     water_table_elevations: Array  # per column
 
     @field_validator("soil_names", mode="after")
@@ -275,11 +272,11 @@ class PetroSection(Model):
 
     @property
     def positions(self) -> np.ndarray:
-        return np.array([model.position.x for model in self.models], dtype=np.float32)
+        return np.array([model.position.x for model in self.models])
 
     @property
     def ground_elevations(self) -> np.ndarray:
-        return np.array([model.position.z for model in self.models], dtype=np.float32)
+        return np.array([model.position.z for model in self.models])
 
     def to_grid(self, depth_step: float | None, position_step: float | None = None) -> PetroGrid:
         """The section on a grid `depth_step` m by `position_step` m (by default a hundredth of
@@ -302,25 +299,19 @@ class PetroSection(Model):
 
         ground_elevations = [model.position.z for model in self.models]
         floor_elevations = [
-            model.position.z - float(np.sum(np.asarray(model.thicknesses, dtype=np.float32)))
-            for model in self.models
+            model.position.z - float(np.sum(model.thicknesses)) for model in self.models
         ]
         top = max(ground_elevations)
         bottom = min(floor_elevations)
         elevation_count = int(np.floor((top - bottom) / depth_step)) + 1
-        elevations = (top - np.arange(elevation_count, dtype=np.float32) * depth_step).astype(
-            np.float32
-        )
+        elevations = top - np.arange(elevation_count) * depth_step
         position_count = (
             int(np.floor((model_positions.max() - model_positions.min()) / position_step)) + 1
         )
-        positions = (
-            model_positions.min() + np.arange(position_count, dtype=np.float32) * position_step
-        ).astype(np.float32)
+        positions = model_positions.min() + np.arange(position_count) * position_step
         nearest = np.abs(positions[:, None] - model_positions[None, :]).argmin(axis=1)
         water_table_elevations = np.array(
-            [model.position.z - model.water_table_depth for model in self.models],
-            dtype=np.float32,
+            [model.position.z - model.water_table_depth for model in self.models]
         )
         soil_names = np.array([model.sample_soil_names(elevations) for model in self.models])
         coordination_numbers = np.array(

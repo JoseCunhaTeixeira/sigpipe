@@ -123,10 +123,10 @@ def pick_of(curve: DispersionCurve, image: DispersionImage) -> PickedMode:
     within the curve's band, every point kept. A curve resampled over wavelength crowds its
     points into the long wavelengths, where the ridge is broadest: measured on them, a pick
     would read less on the data than the picker's own."""
-    order = np.argsort(np.asarray(curve.frequencies, dtype=float))
-    fs = np.asarray(curve.frequencies, dtype=float)[order]
-    vs = np.asarray(curve.velocities, dtype=float)[order]
-    grid = np.asarray(image.frequencies, dtype=float)
+    order = np.argsort(curve.frequencies)
+    fs = curve.frequencies[order]
+    vs = curve.velocities[order]
+    grid = image.frequencies
     frequencies = grid[(grid >= fs.min()) & (grid <= fs.max())] if fs.size else grid[:0]
     velocities = np.interp(frequencies, fs, vs) if fs.size else frequencies
     return PickedMode(
@@ -210,10 +210,7 @@ def measure_curve(
         return CurveReport(measures=tuple(measures), pick=pick)
 
     curve = m0.curve
-    fs, vs = (
-        np.asarray(curve.frequencies, dtype=float),
-        np.asarray(curve.velocities, dtype=float),
-    )
+    fs, vs = curve.frequencies, curve.velocities
     lengths = vs / fs
     order = np.argsort(lengths)
     fs, vs, lengths = fs[order], vs[order], lengths[order]
@@ -222,8 +219,8 @@ def measure_curve(
     # The picker follows its ridge as far as it holds, at either end: its points under twice the
     # spacing (the aliasing zone, where the ridge may be its alias) and over three window lengths
     # (beyond the window's reach, where it resolves no velocity). A point on a limit is within it:
-    # resampled every metre, a curve can hold one at exactly twice a 1.5 m spacing, which its
-    # float32 values put a hair under.
+    # resampled every metre, a curve can hold one at exactly twice a 1.5 m spacing, which
+    # rounding puts a hair under.
     shortest = min_resolvable_wavelength(image.acquisition)
     aliased = float(np.mean(_past(lengths, shortest, below=True))) if shortest else 0.0
     longest = longest_reached_wavelength(image.acquisition)
@@ -276,7 +273,7 @@ def measure_curve(
     trend = _spearman(lengths, vs) if n_points >= 3 else float("nan")
     # Over the points with an uncertainty: one without must not make the median unknown.
     relative = (
-        np.asarray(curve.velocity_stds, dtype=float)[order] / vs
+        curve.velocity_stds[order] / vs
         if curve.velocity_stds is not None and n_points
         else np.array([])
     )
@@ -370,8 +367,8 @@ def jump_steps(frequencies: np.ndarray, velocities: np.ndarray) -> np.ndarray:
     """The relative velocity step from each point to the next (`frequencies` sorted), where it is
     steeper than JUMP_SLOPE, 0 elsewhere: a step onto another mode, not the ridge's dispersion
     across a gap in the picks. Empty under 2 points."""
-    log_f = np.log(np.asarray(frequencies, dtype=float))
-    log_v = np.log(np.asarray(velocities, dtype=float))
+    log_f = np.log(frequencies)
+    log_v = np.log(velocities)
     steps = np.abs(np.expm1(np.diff(log_v)))
     slopes = np.abs(np.diff(log_v)) / np.maximum(np.diff(log_f), 1e-9)
     return np.where(slopes > JUMP_SLOPE, steps, 0.0)
@@ -395,8 +392,8 @@ def slide_of(frequencies: np.ndarray, velocities: np.ndarray) -> Slide | None:
     steps little from each to the next; the ridge's bumps fall back, more slowly than they
     rose."""
     order = np.argsort(frequencies, kind="stable")
-    frequencies = np.asarray(frequencies, dtype=float)[order]
-    velocities = np.asarray(velocities, dtype=float)[order]
+    frequencies = np.asarray(frequencies)[order]
+    velocities = np.asarray(velocities)[order]
     grows = np.diff(velocities / frequencies) > 0
     largest: Slide | None = None
     i = 0
@@ -422,7 +419,7 @@ def slide_of(frequencies: np.ndarray, velocities: np.ndarray) -> Slide | None:
 
 def _past(wavelengths: np.ndarray, limit: float | None, below: bool) -> np.ndarray:
     """The points strictly past `limit` (under it with `below`, else over it): a point on the
-    limit, to float32's precision, is within it."""
+    limit, to rounding, is within it."""
     if limit is None:
         return np.zeros(wavelengths.size, dtype=bool)
     past = wavelengths < limit if below else wavelengths > limit

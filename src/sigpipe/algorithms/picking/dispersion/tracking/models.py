@@ -195,11 +195,11 @@ class PickedMode(Model):
             return None
         indices = np.flatnonzero(self.kept)
         within = slice(int(indices[0]), int(indices[-1]) + 1)
-        fs = self.frequencies[within].astype(float)
+        fs = self.frequencies[within]
         column = float(np.min(np.diff(self.frequencies))) / 2 if self.frequencies.size > 1 else 0.5
         edges = np.concatenate(([fs[0] - column], fs, [fs[-1] + column]))
-        low = self.low[within].astype(float)
-        high = self.high[within].astype(float)
+        low = self.low[within]
+        high = self.high[within]
         bottom = np.concatenate(([low[0]], low, [low[-1]]))
         top = np.concatenate(([high[0]], high, [high[-1]]))
         vertices = [*zip(edges.tolist(), bottom.tolist(), strict=True)]

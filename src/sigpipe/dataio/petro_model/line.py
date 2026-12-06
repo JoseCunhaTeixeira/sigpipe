@@ -49,7 +49,7 @@ from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
 from sigpipe.objects.dispersion import DispersionCurve, DispersionSection
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
@@ -94,20 +94,18 @@ def petro_grid(
     depth_step = min(float(np.min(model.thicknesses)) for model in models) / 10
     max_elevation, min_elevation = max(ground_elevations), min(floor_elevations)
     elevation_count = int(np.floor((max_elevation - min_elevation) / depth_step)) + 1
-    elevations = (max_elevation - np.arange(elevation_count, dtype=np.float32) * depth_step).astype(
-        np.float32
-    )
+    elevations = max_elevation - np.arange(elevation_count) * depth_step
     stride = max(elevation_count // VIEW_ELEVATION_COUNT, 1)
     kept = elevations[::stride]
     plain = PetroGrid(
-        positions=np.array([model.position.x for model in models], dtype=np.float32),
+        positions=np.array([model.position.x for model in models]),
         elevations=kept,
         soil_names=np.array([model.sample_soil_names(kept) for model in models]),
         coordination_numbers=np.array(
             [model.sample_coordination_numbers(kept) for model in models], dtype=np.float32
         ),
         water_table_elevations=np.array(
-            [model.position.z - model.water_table_depth for model in models], dtype=np.float32
+            [model.position.z - model.water_table_depth for model in models]
         ),
     )
     if not lateral_smoothing:
@@ -156,8 +154,8 @@ def petro_grid(
                 for column in smoothed_labels
             ]
         ),
-        coordination_numbers=coordination_numbers[:, rows].astype(np.float32),
-        water_table_elevations=water_table_elevations.astype(np.float32),
+        coordination_numbers=coordination_numbers[:, rows],
+        water_table_elevations=water_table_elevations,
     )
 
 
@@ -170,8 +168,7 @@ def petro_figure(grid: PetroGrid) -> Figure:
         [
             [kinds.index(soil) if soil else np.nan for soil in column]
             for column in grid.soil_names.tolist()
-        ],
-        dtype=float,
+        ]
     )
     soil_map, soil_norm, soil_ticks = categories(kinds, list(soil_colours.values()))
     rounded = np.round(grid.coordination_numbers)
@@ -219,7 +216,7 @@ class RockPhysicsGrid(Model):
 
     positions: Array
     elevations: Array
-    values: Array
+    values: Float32Array
 
 
 def rock_physics_grid(
@@ -258,9 +255,7 @@ def rock_physics_grid(
     max_elevation = max(entry[1] for entry in entries)
     min_elevation = min(float(entry[2][-1]) for entry in entries)
     elevation_count = int(np.floor((max_elevation - min_elevation) / PROFILE_DEPTH_STEP)) + 1
-    elevations = (
-        max_elevation - np.arange(elevation_count, dtype=np.float32) * PROFILE_DEPTH_STEP
-    ).astype(np.float32)
+    elevations = max_elevation - np.arange(elevation_count) * PROFILE_DEPTH_STEP
     values = np.full((len(entries), elevation_count), np.nan, dtype=np.float32)
     for i, (_position, _ground, profile_elevations, profile_values) in enumerate(entries):
         # Saved deepest last; np.interp takes its points in ascending order.
@@ -271,7 +266,7 @@ def rock_physics_grid(
         )
     stride = max(elevation_count // VIEW_ELEVATION_COUNT, 1)
     plain = RockPhysicsGrid(
-        positions=np.array([entry[0] for entry in entries], dtype=np.float32),
+        positions=np.array([entry[0] for entry in entries]),
         elevations=elevations[::stride],
         values=values[:, ::stride],
     )
@@ -288,7 +283,7 @@ def rock_physics_grid(
     return RockPhysicsGrid(
         positions=frame.positions,
         elevations=plain.elevations[rows],
-        values=values[:, rows].astype(np.float32),
+        values=values[:, rows],
     )
 
 

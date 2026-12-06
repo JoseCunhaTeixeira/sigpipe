@@ -28,7 +28,7 @@ def plot_velocity_models(
 
     max_depth = 0.0
     for label, velocity_model in velocity_models.items():
-        depths = np.insert(np.asarray(velocity_model.depths, dtype=np.float32), 0, 0.0)
+        depths = np.insert(velocity_model.depths, 0, 0.0)
         max_depth = max(max_depth, float(depths[-1]))
 
         shear_velocities = np.append(

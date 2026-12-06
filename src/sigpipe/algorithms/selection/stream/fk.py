@@ -25,7 +25,7 @@ def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]
 
     # Time FFT (real signal -> non-negative frequencies only)
     nf_fft = next_fast_len(stream.nt)
-    fs = rfftfreq(nf_fft, d=1.0 / stream.sampling_freq).astype(np.float32)
+    fs = rfftfreq(nf_fft, d=1.0 / stream.sampling_freq)
     xf = np.asarray(rfft(stream.xt, n=nf_fft, axis=1), dtype=np.complex64)
 
     # Space FFT -> f-k spectrum, shape (nk_fft, n_freq)
@@ -33,7 +33,7 @@ def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]
     if not np.allclose(dx, dx[0]):
         raise ValueError("Non-uniform receiver spacing")
     nk_fft = next_fast_len(stream.nx)
-    ks = fftfreq(nk_fft, d=dx[0]).astype(np.float32)
+    ks = fftfreq(nk_fft, d=dx[0])
     kf = np.abs(fft(xf, n=nk_fft, axis=0)).astype(np.float32)
 
     # Keep, per wavenumber row, only frequencies inside the velocity band, each bound when given:

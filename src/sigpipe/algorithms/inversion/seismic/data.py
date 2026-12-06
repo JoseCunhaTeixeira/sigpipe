@@ -63,12 +63,10 @@ def curves_of(
         )
     curves: list[Curve] = []
     for curve in sorted(dispersion_curves, key=lambda one: one.mode.number):
-        fs = np.asarray(curve.frequencies, dtype=np.float64)
-        vs = np.asarray(curve.velocities, dtype=np.float64)
+        fs = curve.frequencies
+        vs = curve.velocities
         sigma = (
-            np.asarray(curve.velocity_stds, dtype=np.float64)
-            if curve.velocity_stds is not None
-            else FALLBACK_UNCERTAINTY * vs
+            curve.velocity_stds if curve.velocity_stds is not None else FALLBACK_UNCERTAINTY * vs
         )
         if max_points is not None and fs.size > max_points:
             fs, vs, sigma = _by_wavelength(fs, vs, sigma, max_points)
@@ -110,10 +108,10 @@ def phase_velocities(
     count's below the half-space's Vs at a low ratio such as the inversion's 1.77
     (sigpipe.dataio.inversion.files.VP_VS_RATIO); a high one with a deep Vs drop folds branches
     back, a pair they can skip."""
-    vs = np.asarray(vs, dtype=np.float64)
+    vs = np.asarray(vs)
     vp = vs * vp_vs
     rho = 0.32 * vp + 770.0  # kg/m3, Gardner's as vp_rho_from_vs
-    d = np.ascontiguousarray(thickness, dtype=np.float64) / 1_000
+    d = np.asarray(thickness) / 1_000
     a, b, r = vp / 1_000, vs / 1_000, rho / 1_000
     predicted: list[np.ndarray] = []
     for curve in curves:

@@ -126,7 +126,7 @@ class FreeLayers(Model):
 
     def resolved(self, fs: np.ndarray, vs: np.ndarray) -> FreeLayers:
         """Each bound left out, from the picks (frequencies Hz, phase velocities m/s)."""
-        wavelengths = np.asarray(vs, dtype=float) / np.asarray(fs, dtype=float)
+        wavelengths = vs / fs
         vs_min = self.vs_min if self.vs_min is not None else round(0.5 * float(np.min(vs)))
         vs_max = self.vs_max if self.vs_max is not None else round(3.0 * float(np.max(vs)))
         depth_min = (

@@ -154,7 +154,7 @@ def interface_shares(
     """Per `depth_step` from the surface down to `bottom`: the share of the kept models with an
     interface there (once a model), where the data put the layering."""
     bins = int(np.ceil(bottom / depth_step))
-    depths = np.asarray(profiles.depths, dtype=float)
+    depths = profiles.depths
     rows, columns = np.nonzero(~np.isnan(depths))
     which = np.floor(depths[rows, columns] / depth_step).astype(int)
     inside = (which >= 0) & (which < bins)
@@ -171,9 +171,7 @@ def convergence_depths(
     resolves the models for sure, and so where the chains must agree. Deeper, down to half the
     longest wavelength, the curve still says something, but the deepest interfaces allowed sit
     there, and the Vs of a depth an interface may be above or below takes two values."""
-    wavelengths = np.asarray(picked.velocities, dtype=float) / np.asarray(
-        picked.frequencies, dtype=float
-    )
+    wavelengths = picked.velocities / picked.frequencies
     top = max(0.1, float(np.min(wavelengths)) / 3)
     base = max(top * 1.5, min(float(np.max(wavelengths)) / 3, bottom))
     return tuple(sorted({round(float(depth), 1) for depth in np.geomspace(top, base, count)}))
@@ -185,20 +183,11 @@ def fit_by_band(
     """`modelled`, the model's M0 at the picked frequencies (None: no mode at all), against
     `picked`, over bands holding equal numbers of points, from the short wavelengths up. A
     point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
-    fs, vs = (
-        np.asarray(picked.frequencies, dtype=float),
-        np.asarray(picked.velocities, dtype=float),
-    )
-    errors = np.asarray(
-        picked.velocity_stds if picked.velocity_stds is not None else vs, dtype=float
-    )
+    fs, vs = picked.frequencies, picked.velocities
+    errors = picked.velocity_stds if picked.velocity_stds is not None else vs
     predicted = np.full_like(vs, np.nan)
     if modelled is not None:
-        predicted = np.interp(
-            fs,
-            np.asarray(modelled.frequencies, dtype=float),
-            np.asarray(modelled.velocities, dtype=float),
-        )
+        predicted = np.interp(fs, modelled.frequencies, modelled.velocities)
     order = np.argsort(vs / fs)
     bands = tuple(
         _band(vs[band], predicted[band], errors[band], (vs / fs)[band])
@@ -301,7 +290,7 @@ def bound_shares(
     priors = {name: prior for name, prior in priors.items() if name not in fixed}
     shares: list[BoundShare] = []
     for name, (low, high) in priors.items():
-        values = np.asarray(samples[name], dtype=float)
+        values = np.asarray(samples[name])
         width = edge * (high - low)
         shares += [
             BoundShare(
@@ -437,7 +426,7 @@ def vs_at(
     thicknesses: Sequence[float], vs: Sequence[float], depths: Sequence[float]
 ) -> tuple[float, ...]:
     """A layered model's Vs at `depths` (a depth on an interface belongs to the layer below)."""
-    bottoms = np.cumsum(np.asarray(thicknesses, dtype=float))
+    bottoms = np.cumsum(thicknesses)
     index = np.minimum(np.searchsorted(bottoms, np.asarray(depths), side="right"), len(vs) - 1)
     return tuple(round(float(vs[i]), 1) for i in index)
 
@@ -468,20 +457,15 @@ def mode_checks(
     each and the one it fits best."""
     checks: list[ModeCheck] = []
     for curve in curves:
-        fs = np.asarray(curve.frequencies, dtype=float)
-        picked = np.asarray(curve.velocities, dtype=float)
-        errors = (
-            np.asarray(curve.velocity_stds, dtype=float)
-            if curve.velocity_stds is not None
-            else 0.1 * picked
-        )
+        fs = curve.frequencies
+        picked = curve.velocities
+        errors = curve.velocity_stds if curve.velocity_stds is not None else 0.1 * picked
         misfits: dict[int, float | None] = {}
         for number in range(max(modes, curve.mode.number + 2)):
             try:
-                predicted = np.asarray(
-                    fwd_seismic_phase(list(thicknesses), list(vs), number, fs, vp_vs).velocities,
-                    dtype=float,
-                )
+                predicted = fwd_seismic_phase(
+                    list(thicknesses), list(vs), number, fs, vp_vs
+                ).velocities
             except DispersionError:
                 misfits[number] = None
                 continue

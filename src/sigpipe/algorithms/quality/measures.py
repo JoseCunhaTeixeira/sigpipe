@@ -33,7 +33,7 @@ from sigpipe.algorithms.quality.signal import (
 )
 from sigpipe.algorithms.selection.scores import SelectionScores
 from sigpipe.base.stream import Stream
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
 # What a signal is measured from: a shot at a known time (a record), a virtual shot (stacked
 # correlations: their source a receiver, its own trace aside), or none (a noise record).
@@ -286,12 +286,12 @@ def measure_signal(
 
     if source == "none":
         return SignalReport(measures=tuple(measures), reach_m=reach_m)
-    offsets = np.asarray(stream.acquisition.offsets, dtype=float)
+    offsets = stream.acquisition.offsets
     within = _within(offsets, reach_m)
     if source == "virtual":
         within &= offsets > 0  # the virtual source's own trace: its autocorrelation
     # Times from the shot where it should be: its windows on its arrivals, muted or not.
-    ts = np.asarray(stream.ts, dtype=float) - shot_s
+    ts = stream.ts - shot_s
     windows = signal_windows(offsets, ts, limits.vg_min, limits.vg_max, limits.pad_s, within)
     if windows is None:
         return SignalReport(measures=tuple(measures), reach_m=reach_m)
@@ -551,7 +551,7 @@ def decay_outliers(
     xt = stream.xt
     left_out = _left_out(xt.shape[0], excluded)
     dead, clipped, nan = dead_clipped_nan(xt, limits.dead_ratio, limits.clip_share)
-    offsets = np.asarray(stream.acquisition.offsets, dtype=float)
+    offsets = stream.acquisition.offsets
     rms = np.sqrt(np.mean(np.nan_to_num(xt) ** 2, axis=1))
     return _off_decay(
         rms, offsets, ~(dead | clipped | nan), _within(offsets, reach_m), left_out, limits
@@ -573,7 +573,7 @@ def spectral_outliers(
     dead, clipped, nan = dead_clipped_nan(xt, limits.dead_ratio, limits.clip_share)
     usable = ~(dead | clipped | nan | _left_out(xt.shape[0], excluded))
     if shots:
-        offsets = np.asarray(stream.acquisition.offsets, dtype=float)
+        offsets = stream.acquisition.offsets
         aside = limits.spectra_near_traces if near is None else near
         usable[np.argsort(offsets)[:aside]] = False
     band = (limits.spectra_fmin_hz, limits.spectra_fmax_share * stream.sampling_freq / 2)
@@ -603,8 +603,8 @@ class _Unmuted(Model):
     """The traces a signal's noise, usable band and arrivals are measured on: its own, or, when
     muted, the record's before its muting (its times from its shot)."""
 
-    xt: Array
-    ts: Array
+    xt: Float32Array
+    ts: Float64Array
     windows: Windows
     muted: bool  # the record before its muting's
 
@@ -625,7 +625,7 @@ def _unmuted(
     if before_muting is None:
         return _Unmuted(xt=finite, ts=ts, windows=windows, muted=False)
     stream, shot_s = before_muting
-    its_ts = np.asarray(stream.ts, dtype=float) - shot_s
+    its_ts = stream.ts - shot_s
     found = signal_windows(offsets, its_ts, limits.vg_min, limits.vg_max, limits.pad_s, within)
     if found is None or stream.xt.shape != finite.shape:
         return _Unmuted(xt=finite, ts=ts, windows=windows, muted=False)

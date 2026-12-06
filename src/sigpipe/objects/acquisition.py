@@ -103,10 +103,7 @@ class PlanarAcquisition(Acquisition):
 
     @property
     def offsets(self) -> np.ndarray:
-        return np.array(
-            [self.source.distance_to(r) for r in self.receivers],
-            dtype=np.float32,
-        )
+        return np.array([self.source.distance_to(r) for r in self.receivers])
 
     @property
     def mid_position(self) -> Coordinate:
@@ -175,7 +172,7 @@ class LinearAcquisition(Acquisition):
             arc_length[original_idx] = cumulative[sorted_pos]
 
         source_arc = arc_length[0]
-        receiver_arcs = np.array(arc_length[1:], dtype=np.float32)
+        receiver_arcs = np.array(arc_length[1:])
         result: np.ndarray = np.abs(receiver_arcs - source_arc)
         return result
 

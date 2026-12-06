@@ -1,6 +1,11 @@
 """Model, the one base of sigpipe's objects, and Array, the field type of numpy arrays
 (Float32Array and Float64Array, read-only ones); an object's file, its own (`save`, `load`), and
-a file written whole or not at all (`write_atomic`)."""
+a file written whole or not at all (`write_atomic`).
+
+The floats' rule (the SDK design's Floats): an object's field says its type, the one place a type
+is written. Float32Array for the values sampled in time or on a grid (a record's amplitudes, an
+image's energies, a beam's powers); every other float field float64, whatever it is given or its
+file holds (Float64Array, or Array, whose floats are float64)."""
 
 import functools
 import json
@@ -26,6 +31,13 @@ def _as_list(array: np.ndarray) -> object:
     return array.tolist()
 
 
+def _floats_as_float64(array: np.ndarray) -> np.ndarray:
+    """`array`, its floats float64 (itself when they are, or when it holds none: integers,
+    booleans, strings)."""
+    floats = array.dtype.kind == "f" and array.dtype != np.float64
+    return array.astype(np.float64) if floats else array
+
+
 def _read_only_float32(array: np.ndarray) -> np.ndarray:
     """`array` as float32 (itself when it is float32), made read-only."""
     converted = np.asarray(array, dtype=np.float32)
@@ -40,14 +52,17 @@ def _read_only_float64(array: np.ndarray) -> np.ndarray:
     return converted
 
 
-# A numpy array field: given a list, an array; written to JSON as a list.
-Array = Annotated[
+# A numpy array as a field holds it: given a list, an array; written to JSON as a list.
+_NumpyArray = Annotated[
     np.ndarray, BeforeValidator(_as_array), PlainSerializer(_as_list, when_used="json")
 ]
-# An Array made float32 and read-only, as the signals, images and curves hold theirs.
-Float32Array = Annotated[Array, AfterValidator(_read_only_float32)]
-# An Array made float64 and read-only, as the models hold theirs.
-Float64Array = Annotated[Array, AfterValidator(_read_only_float64)]
+# A numpy array field, its floats float64, anything else as given.
+Array = Annotated[_NumpyArray, AfterValidator(_floats_as_float64)]
+# A numpy array made float32 and read-only: a record's amplitudes, an image's energies, a beam's
+# powers.
+Float32Array = Annotated[_NumpyArray, AfterValidator(_read_only_float32)]
+# A numpy array made float64 and read-only: the models' columns, the curves, the axes.
+Float64Array = Annotated[_NumpyArray, AfterValidator(_read_only_float64)]
 
 
 @contextmanager

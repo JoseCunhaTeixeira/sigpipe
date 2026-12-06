@@ -90,7 +90,6 @@ def pseudo_section_comparison_grids(
         min(float(xs.min()) for xs, _ in curves),
         max(float(xs.max()) for xs, _ in curves),
         n_f,
-        dtype=np.float32,
     )
 
     pred_by_x = {float(dc.acquisition.xmid): dc for dc in predicted.curves}

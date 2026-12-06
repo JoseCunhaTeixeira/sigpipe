@@ -18,9 +18,9 @@ def test_arrays_are_read_only(stream: Stream) -> None:
         stream.ts[0] = 1.0
 
 
-def test_xt_and_ts_cast_to_float32(stream: Stream) -> None:
+def test_amplitudes_float32_at_float64_times(stream: Stream) -> None:
     assert stream.xt.dtype == np.float32
-    assert stream.ts.dtype == np.float32
+    assert stream.ts.dtype == np.float64
 
 
 def test_sampling_freq_cast_to_float(linear_acquisition: LinearAcquisition) -> None:

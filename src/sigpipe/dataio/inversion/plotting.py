@@ -431,7 +431,7 @@ def plot_inversion_window(
     )
     ax_u.plot(100 * uncertainties, depths, color=_UNCERTAINTY, linewidth=1.0, label="uncertainty")
     if interfaces:
-        shares = 100 * np.asarray(interfaces, dtype=float)
+        shares = 100 * np.asarray(interfaces)
         edges = np.arange(shares.size + 1) * interface_depth_step
         ax_i.stairs(
             shares,
@@ -537,7 +537,7 @@ def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, fl
     small = 7
     n_chains = max((chains.shape[0] for chains in traces.values()), default=0)
     for ax, label in zip(axes.flat, labels, strict=False):
-        chains = np.asarray(traces[label], dtype=float)
+        chains = np.asarray(traces[label])
         samples = np.arange(chains.shape[1])
         for c, chain in enumerate(chains):
             colour = _CHAIN_COLOURS[c % len(_CHAIN_COLOURS)]

@@ -13,7 +13,7 @@ import numpy as np
 from pydantic import Field, field_validator, model_validator
 
 from sigpipe.objects.acquisition import AnyAcquisition
-from sigpipe.objects.model import Array, Float32Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
 # The frequencies, and the wavelengths, of a pseudo-section's grids.
 PSEUDO_SECTION_POINTS = 200
@@ -31,8 +31,8 @@ class DispersionImage(Model):
     HDF5: ClassVar[bool] = True
 
     energies: Float32Array
-    frequencies: Float32Array
-    velocities: Float32Array
+    frequencies: Float64Array
+    velocities: Float64Array
     velocity_type: VelocityType = "phase"
     acquisition: AnyAcquisition
 
@@ -79,9 +79,9 @@ class DispersionCurve(Model):
     velocities as `velocity_type` says, and their spread when known (m/s, one a frequency), under
     `acquisition`."""
 
-    frequencies: Float32Array
-    velocities: Float32Array
-    velocity_stds: Float32Array | None = None
+    frequencies: Float64Array
+    velocities: Float64Array
+    velocity_stds: Float64Array | None = None
     velocity_type: VelocityType = "phase"
     mode: Mode
     acquisition: AnyAcquisition
@@ -141,7 +141,7 @@ class DispersionSection(Model):
     @property
     def positions(self) -> np.ndarray:
         """Its curves' positions (m), in order."""
-        return np.array([curve.acquisition.xmid for curve in self.curves], dtype=np.float32)
+        return np.array([curve.acquisition.xmid for curve in self.curves])
 
     def to_grid(self, points: int = PSEUDO_SECTION_POINTS) -> PseudoSection:
         """The section on grids of `points` frequencies and wavelengths (pseudo_section)."""
@@ -154,9 +154,9 @@ class PseudoSection(Model):
 
     positions: Array
     frequencies: Array
-    phase_velocities_by_frequency: Array
+    phase_velocities_by_frequency: Float32Array
     wavelengths: Array
-    phase_velocities_by_wavelength: Array
+    phase_velocities_by_wavelength: Float32Array
 
 
 def pseudo_section(
@@ -178,7 +178,6 @@ def pseudo_section(
         min(float(curve.frequencies.min()) for curve in picked),
         max(float(curve.frequencies.max()) for curve in picked),
         points,
-        dtype=np.float32,
     )
     by_frequency = np.full((len(positions), points), np.nan, dtype=np.float32)
     lengths = [None if curve is None else curve.velocities / curve.frequencies for curve in curves]
@@ -186,7 +185,6 @@ def pseudo_section(
         min(float(one.min()) for one in lengths if one is not None),
         max(float(one.max()) for one in lengths if one is not None),
         points,
-        dtype=np.float32,
     )
     by_wavelength = np.full((len(positions), points), np.nan, dtype=np.float32)
     for i, (curve, length) in enumerate(zip(curves, lengths, strict=True)):
@@ -201,7 +199,7 @@ def pseudo_section(
         within = (wavelengths >= ordered.min()) & (wavelengths <= ordered.max())
         by_wavelength[i, within] = np.interp(wavelengths[within], ordered, velocities)
     return PseudoSection(
-        positions=np.asarray(positions, dtype=np.float32),
+        positions=np.asarray(positions),
         frequencies=frequencies,
         phase_velocities_by_frequency=by_frequency,
         wavelengths=wavelengths,

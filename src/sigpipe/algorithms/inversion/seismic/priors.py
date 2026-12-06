@@ -23,7 +23,6 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, cast
 
-import numpy as np
 from pydantic import Field, ValidationError
 
 from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
@@ -147,8 +146,8 @@ def derive_inversion(
     if layering_of(given or {}, rules) == "free":
         return _derive_free(curve, rules, given or {}, locked)
     given = broadcast_layers(given or {}, rules.n_layers)
-    velocities = np.asarray(curve.velocities, dtype=float)
-    wavelengths = velocities / np.asarray(curve.frequencies, dtype=float)
+    velocities = curve.velocities
+    wavelengths = velocities / curve.frequencies
     vr_min, vr_max = float(velocities.min()), float(velocities.max())
     thinnest = rules.min_thickness * float(wavelengths.min())
     deepest = rules.max_depth * float(wavelengths.max())
@@ -306,8 +305,8 @@ def _derive_free(
 ) -> Derived:
     """The free layering's bounds from the curve, those `given` kept where they pass, and those
     `locked` kept where they fail, with a note."""
-    velocities = np.asarray(curve.velocities, dtype=float)
-    wavelengths = velocities / np.asarray(curve.frequencies, dtype=float)
+    velocities = curve.velocities
+    wavelengths = velocities / curve.frequencies
     vr_min, vr_max = float(velocities.min()), float(velocities.max())
     floor, ceiling = round(rules.vs_low * vr_min), round(rules.vs_high * vr_max)
     deepest = round(rules.max_depth * float(wavelengths.max()), 2)

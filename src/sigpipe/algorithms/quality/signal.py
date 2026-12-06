@@ -87,7 +87,7 @@ def rms_decay_outliers(
     if fit_on.sum() < 4:
         return outliers
     x, y = np.log(offsets[fit_on]), np.log(rms[fit_on])
-    fit = np.asarray(theilslopes(y, x), dtype=float)  # robust: one bad trace does not tilt it
+    fit = np.asarray(theilslopes(y, x))  # robust: one bad trace does not tilt it
     slope, intercept = fit[0], fit[1]
     residuals = y - (slope * x + intercept)
     mad = np.median(np.abs(residuals - np.median(residuals)))
@@ -103,8 +103,8 @@ def trace_snrs(
     window, see signal_windows), its times from the shot at `shot_s` (a record whose time
     origin was left where its file puts the trigger); None when the record leaves no room for a
     noise window."""
-    offsets = np.asarray(stream.acquisition.offsets, dtype=float)
-    ts = np.asarray(stream.ts, dtype=float) - shot_s
+    offsets = stream.acquisition.offsets
+    ts = stream.ts - shot_s
     windows = signal_windows(offsets, ts, vmin, vmax, pad)
     if windows is None:
         return None
@@ -255,7 +255,7 @@ def trigger_shift(
     span = offsets[valid].max() - offsets[valid].min()
     if nearest is None and span < 0.5 * (offsets.max() - offsets.min()):
         return None
-    fit = np.asarray(theilslopes(breaks[valid], offsets[valid]), dtype=float)
+    fit = np.asarray(theilslopes(breaks[valid], offsets[valid]))
     slowness, t0 = float(fit[0]), float(fit[1])
     if slowness <= 0:
         return None

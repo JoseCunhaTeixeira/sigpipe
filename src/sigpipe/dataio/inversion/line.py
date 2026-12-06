@@ -43,7 +43,7 @@ from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionSection, Mode
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.velocity_model import VelocityGrid, VelocityModel, VelocitySection
 
 logger = logging.getLogger(__name__)
@@ -103,15 +103,15 @@ def velocity_grid(
     the ground straight from a window's middle to the next.
     """
     models = section.models
-    ground_elevations = np.array([model.position.z for model in models], dtype=float)
+    ground_elevations = np.array([model.position.z for model in models])
     if max_depths is None:
         max_depths = [sum(model.thicknesses.tolist()) for model in models]
-    floor_elevations = ground_elevations - np.asarray(max_depths, dtype=float)
+    floor_elevations = ground_elevations - np.asarray(max_depths)
     top = ground_elevations.max()
     row_count = int(np.floor((top - floor_elevations.min()) / DEPTH_STEP)) + 1
-    rows = np.arange(row_count, dtype=np.float32)
+    rows = np.arange(row_count)
     elevations = (top - rows * DEPTH_STEP)[:: max(row_count // elevation_count, 1)]
-    window_positions = np.array([model.position.x for model in models], dtype=np.float32)
+    window_positions = np.array([model.position.x for model in models])
     shear_velocities = np.array(
         [model.sample_shear_velocities(elevations) for model in models], dtype=np.float32
     )
@@ -126,8 +126,12 @@ def velocity_grid(
         ground_elevations=ground_elevations,
         floor_elevations=floor_elevations,
     )
-    shear_velocities[plain.outside()] = np.nan
-    shear_velocity_stds[plain.outside()] = np.nan
+    outside = plain.outside()
+    shear_velocities = np.where(outside, np.nan, shear_velocities)
+    shear_velocity_stds = np.where(outside, np.nan, shear_velocity_stds)
+    plain = plain.replace(
+        shear_velocities=shear_velocities, shear_velocity_stds=shear_velocity_stds
+    )
     if not lateral_smoothing:
         return plain
     positions = smoothed_positions(window_positions)
@@ -149,7 +153,7 @@ def velocity_grid(
     empty = grid.outside()
     smoothed_shear_velocities = smoothed(
         shear_velocities, window_positions, positions, width, empty
-    ).astype(np.float32)
+    )
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
     with_data = rows_with_data(smoothed_shear_velocities)
     smoothed_stds = smoothed(shear_velocity_stds, window_positions, positions, width, empty)
@@ -157,7 +161,7 @@ def velocity_grid(
         positions=positions,
         elevations=elevations[with_data],
         shear_velocities=smoothed_shear_velocities[:, with_data],
-        shear_velocity_stds=smoothed_stds.astype(np.float32)[:, with_data],
+        shear_velocity_stds=smoothed_stds[:, with_data],
         ground_elevations=grid.ground_elevations,
         floor_elevations=grid.floor_elevations,
     )
@@ -181,7 +185,7 @@ def smoothed_positions(window_positions: np.ndarray, at_least: int = 0) -> np.nd
     span = window_positions[-1] - window_positions[0]
     count = min(max(int(np.floor(span / step)) + 1, at_least), VIEW_POSITION_COUNT)
     first, last = float(window_positions[0]), float(window_positions[-1])
-    return np.linspace(first, last, max(count, 2), dtype=np.float32)
+    return np.linspace(first, last, max(count, 2))
 
 
 def default_window(window_positions: np.ndarray) -> float:
@@ -343,9 +347,7 @@ def along_line(
     positions = smoothed_positions(window_positions, at_least)
     width = window_m or default_window(window_positions)
     column_ground_elevations = np.interp(positions, window_positions, ground_elevations)
-    reached = smoothed(
-        np.asarray(max_depths, dtype=float)[:, None], window_positions, positions, width
-    )
+    reached = smoothed(np.asarray(max_depths)[:, None], window_positions, positions, width)
     column_floor_elevations = column_ground_elevations - reached[:, 0]
     cell_elevations = elevations[None, :]
     empty = (cell_elevations > column_ground_elevations[:, None] + 1e-3) | (
@@ -371,10 +373,8 @@ def informed_elevations(
     (m; None: not known), NaN where not known. Smoothed along the line as the grid's shear
     velocities when `lateral_smoothing`: the depths, so that no elevation rises above its ground;
     a column nearest a window without one left without."""
-    window_positions = np.array([position for position, _, _ in windows], dtype=np.float32)
-    informed_depths = np.array(
-        [np.nan if depth is None else depth for _, _, depth in windows], dtype=float
-    )
+    window_positions = np.array([position for position, _, _ in windows])
+    informed_depths = np.array([np.nan if depth is None else depth for _, _, depth in windows])
     positions = grid.positions
     # Each column's window: its own unsmoothed, the nearest smoothed.
     nearest = np.abs(positions[:, None] - window_positions[None, :]).argmin(axis=1)
@@ -398,12 +398,12 @@ def interface_share_grid(
     the grid's columns (above their ground, below their floor). Smoothed along the line as the
     grid's shear velocities when `lateral_smoothing`; a column nearest a window without shares
     left without."""
-    window_positions = np.array([position for position, _, _ in windows], dtype=np.float32)
+    window_positions = np.array([position for position, _, _ in windows])
     values = np.full((len(windows), grid.elevations.size), np.nan)
     for i, (_, ground_elevation, shares) in enumerate(windows):
         steps = np.floor((ground_elevation - grid.elevations) / INTERFACE_DEPTH_STEP).astype(int)
         inside = (steps >= 0) & (steps < len(shares))
-        values[i, inside] = np.asarray(shares, dtype=float)[steps[inside]]
+        values[i, inside] = np.asarray(shares)[steps[inside]]
     nearest = np.abs(grid.positions[:, None] - window_positions[None, :]).argmin(axis=1)
     unknown = np.array([not shares for _, _, shares in windows])[nearest]
     known = [i for i, (_, _, shares) in enumerate(windows) if shares]
@@ -431,7 +431,7 @@ def shear_velocity_uncertainty_grid(
     not known, and outside the grid's columns. Smoothed along the line as the grid's shear
     velocities when `lateral_smoothing`; a column nearest a window without a spread left
     without."""
-    window_positions = np.array([position for position, _, _ in windows], dtype=np.float32)
+    window_positions = np.array([position for position, _, _ in windows])
     values = np.full((len(windows), grid.elevations.size), np.nan)
     for i, (_, ground_elevation, spread) in enumerate(windows):
         if spread is not None:
@@ -485,10 +485,10 @@ class LineSection(Model):
     # smoothed across positions as the grid is.
     informed_elevations: Array
     # On the grid, the share of the kept models with an interface (NaN: not known).
-    interface_shares: Array
+    interface_shares: Float32Array
     # On the grid, the kept models' relative uncertainty of their shear velocities,
     # U(z) = (P90 - P10) / (2 P50) (NaN: not known): what the depth informed is read from.
-    shear_velocity_uncertainties: Array
+    shear_velocity_uncertainties: Float32Array
 
 
 def section_window(folder: Path, model: VelocityModel) -> SectionWindow:
@@ -777,12 +777,12 @@ class ComparisonGrids(Model):
     positions: Array
     frequencies: Array
     wavelengths: Array
-    observed_phase_velocities_by_frequency: Array
-    predicted_phase_velocities_by_frequency: Array
-    phase_velocity_residuals_by_frequency: Array
-    observed_phase_velocities_by_wavelength: Array
-    predicted_phase_velocities_by_wavelength: Array
-    phase_velocity_residuals_by_wavelength: Array
+    observed_phase_velocities_by_frequency: Float32Array
+    predicted_phase_velocities_by_frequency: Float32Array
+    phase_velocity_residuals_by_frequency: Float32Array
+    observed_phase_velocities_by_wavelength: Float32Array
+    predicted_phase_velocities_by_wavelength: Float32Array
+    phase_velocity_residuals_by_wavelength: Float32Array
 
 
 def grids_of(observed: DispersionSection, predicted: DispersionSection) -> ComparisonGrids:

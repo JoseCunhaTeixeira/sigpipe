@@ -114,7 +114,7 @@ def save_samples(result: InversionResult, path: Path) -> None:
 def load_misfits(path: Path) -> np.ndarray:
     """Each kept model's misfit, as `save_samples` wrote them, the models' order."""
     with np.load(path) as saved:
-        return np.asarray(saved["misfits"], dtype=float)
+        return saved["misfits"]
 
 
 def load_samples(path: Path) -> tuple[dict[str, np.ndarray], int]:
@@ -147,7 +147,7 @@ def save_dispersion_spread(result: InversionResult, curves: DispersionCurves, pa
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
             low, median, high = np.nanpercentile(predicted, SPREAD_PERCENTILES, axis=0)
-        for row in zip(np.asarray(curve.frequencies, dtype=float), low, median, high, strict=True):
+        for row in zip(curve.frequencies, low, median, high, strict=True):
             lines.append(",".join([curve.mode.label, *(f"{value:.6g}" for value in row)]))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

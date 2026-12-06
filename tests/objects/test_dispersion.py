@@ -71,7 +71,8 @@ def test_an_image_file_is_its_hdf5(tmp_path: Path) -> None:
     assert loaded.velocity_type == "phase"  # phase velocities unless it says
     with h5py.File(tmp_path / "DispersionImage_0000.hdf5", "r") as file:
         assert sorted(file) == ["energies", "frequencies", "velocities"]
-        assert {file[name].dtype for name in file} == {np.dtype(np.float32)}
+        assert file["energies"].dtype == np.float32
+        assert file["frequencies"].dtype == file["velocities"].dtype == np.float64
 
 
 def test_an_images_energies_are_by_frequency_and_velocity() -> None:
@@ -113,8 +114,8 @@ def test_a_windows_curves_file_is_their_json(tmp_path: Path) -> None:
     assert loaded.model_dump_json() == curves.model_dump_json()
     m0 = loaded.curves[0]
     assert type(m0.acquisition) is LinearAcquisition
-    assert m0.frequencies.dtype == np.float32
-    assert m0.velocity_stds is not None and m0.velocity_stds.dtype == np.float32
+    assert m0.frequencies.dtype == np.float64
+    assert m0.velocity_stds is not None and m0.velocity_stds.dtype == np.float64
 
 
 def test_a_curve_says_whether_its_velocities_are_phase_or_group(tmp_path: Path) -> None:

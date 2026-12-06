@@ -55,7 +55,7 @@ def plot_selection(scores: Sequence[tuple[float, bool]], threshold: float) -> Fi
     window met them, record after record), from -1 (energy all towards negative wavenumbers) to
     1: kept beyond ±`threshold` (dashed; the band between them shaded), those positive flipped
     so that every kept segment runs one way."""
-    ratios = np.array([ratio for ratio, _ in scores], dtype=float)
+    ratios = np.array([ratio for ratio, _ in scores])
     kept = np.array([one for _, one in scores], dtype=bool)
     segments = np.arange(1, ratios.size + 1)
     fig, ax = plt.subplots(

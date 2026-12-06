@@ -126,8 +126,8 @@ def inversion_sampling(
         raise ValueError("All dispersion curves must have a different mode.")
 
     settings = settings.resolved(
-        np.concatenate([np.asarray(curve.frequencies, dtype=float) for curve in picked]),
-        np.concatenate([np.asarray(curve.velocities, dtype=float) for curve in picked]),
+        np.concatenate([curve.frequencies for curve in picked]),
+        np.concatenate([curve.velocities for curve in picked]),
     )
     curves = curves_of(picked)
     seeds = np.random.SeedSequence(seed).generate_state(settings.n_chains + 1).tolist()
@@ -204,8 +204,8 @@ def _problem(
     return dream.Problem(
         curves=curves,
         names=tuple(bounds),
-        low=np.array([low for low, _ in bounds.values()], dtype=float),
-        high=np.array([high for _, high in bounds.values()], dtype=float),
+        low=np.array([low for low, _ in bounds.values()]),
+        high=np.array([high for _, high in bounds.values()]),
         fixed=fixed,
         n_layers=settings.n_layers,
         vp_vs=vp_vs,
@@ -423,9 +423,7 @@ def _layered(
             for top, base in zip(tops, below, strict=True)
         ]
     )
-    compressional_velocities, densities = vp_rho_from_vs(
-        np.asarray(shear_velocities, dtype=float), vp_vs
-    )
+    compressional_velocities, densities = vp_rho_from_vs(np.asarray(shear_velocities), vp_vs)
     return VelocityModel(
         thicknesses=thicknesses,
         shear_velocities=shear_velocities,

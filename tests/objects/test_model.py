@@ -52,8 +52,8 @@ def test_models_refuse_unknown_fields() -> None:
         Sample(x=1.0, y=2.0)  # pyright: ignore[reportCallIssue]
 
 
-def test_arrays_keep_their_dtype_and_lists_become_arrays() -> None:
-    a = np.array([1, 2], dtype=np.float32)
+def test_arrays_are_kept_and_lists_become_arrays() -> None:
+    a = np.array([1.0, 2.0])
     assert Sample(x=1.0, a=a).a is a
     assert Sample.model_validate({"x": 1.0, "a": [1.0, 2.0]}).a.dtype == np.float64
 

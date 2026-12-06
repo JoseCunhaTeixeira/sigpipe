@@ -34,9 +34,6 @@ def lorentzian_uncertainty(
     n_receivers = len(receivers)
     dx = abs(receivers[1].x - receivers[0].x)
 
-    fs = np.asarray(fs, dtype=np.float64)
-    vs = np.asarray(vs, dtype=np.float64)
-
     fac = 10 ** (1 / np.sqrt(n_receivers * dx))
     dc_left = 1 / (1 / vs + 1e-12 - 1 / (2 * fs * n_receivers * fac * dx + 1e-12))
     dc_right = 1 / (1 / vs + 1e-12 + 1 / (2 * fs * n_receivers * fac * dx + 1e-12))
@@ -44,9 +41,7 @@ def lorentzian_uncertainty(
 
     raw = (10**-a) * resolution
     uncertainty = np.where(raw > 0.4 * vs, 0.4 * vs, raw)
-    uncertainty = np.where(raw < 5, 5, uncertainty)
-
-    return uncertainty.astype(np.float32)
+    return np.where(raw < 5, 5, uncertainty)
 
 
 def curve_from_picks(
@@ -141,8 +136,8 @@ def resample_wavelength(
     (_crossings: a hand pick's), where interpolating over the wavelengths sorted
     mixes points of both stretches (the tracker's).
     """
-    fs = np.asarray(curve.frequencies, dtype=np.float64)
-    vs = np.asarray(curve.velocities, dtype=np.float64)
+    fs = curve.frequencies
+    vs = curve.velocities
     w = vs / fs
 
     w_min = float(np.ceil(np.min(w) / step) * step)
@@ -164,9 +159,7 @@ def resample_wavelength(
         w_resamp, vs_resamp, vs_err_resamp = _crossings(
             w[by_frequency],
             vs[by_frequency],
-            np.asarray(curve.velocity_stds, dtype=np.float64)[by_frequency]
-            if curve.velocity_stds is not None
-            else None,
+            curve.velocity_stds[by_frequency] if curve.velocity_stds is not None else None,
             w_resamp,
         )
     else:
@@ -174,7 +167,7 @@ def resample_wavelength(
         vs_err_resamp = (
             interp1d(
                 w,
-                np.asarray(curve.velocity_stds, dtype=np.float64),
+                curve.velocity_stds,
                 kind="linear",
                 fill_value="extrapolate",  # pyright: ignore[reportArgumentType] -- scipy's stub omits this valid literal
             )(w_resamp)
@@ -226,7 +219,7 @@ def _crossings(
         if errors is not None:
             uncertainties.append(errors[i] + share * (errors[i + 1] - errors[i]))
     if not met:
-        empty = np.empty(0, dtype=np.float64)
+        empty = np.empty(0)
         return empty, empty, empty if errors is not None else None
     return (
         np.concatenate(met),
@@ -451,14 +444,14 @@ def brightest_peaks(
     ridge's maximum lies beyond, and the edge is not where the image peaks. Each column of a
     phase-shift image is a frequency's own delay and sum, so its peak is that frequency's
     velocity, however steep the curve there."""
-    column = np.nan_to_num(np.asarray(values, dtype=np.float64), nan=0.0)
+    column = np.nan_to_num(np.asarray(values, dtype=float), nan=0.0)
     peaks = column_peaks(column)
     held = np.where(within, column, -np.inf)
     brightest = held.max(axis=1, initial=-np.inf)
     candidates = peaks & within & (column >= share * brightest[:, None])
     rows = np.flatnonzero(candidates.any(axis=1))
     cells = np.argmax(np.where(candidates[rows], column[rows], -np.inf), axis=1)
-    return rows, refined_peaks(column, np.asarray(velocities, dtype=np.float64), rows, cells)
+    return rows, refined_peaks(column, velocities, rows, cells)
 
 
 def column_peaks(values: np.ndarray) -> np.ndarray:
@@ -489,7 +482,7 @@ def refined_peaks(
     """The velocity of each peak (`rows`, `cells`: inner cells of `values`), between cells: the
     vertex of the parabola through the peak and its two neighbours, at most half a cell away."""
     if rows.size == 0:
-        return np.empty(0, dtype=np.float64)
+        return np.empty(0)
     left, peak, right = (values[rows, cells + k] for k in (-1, 0, 1))
     curvature = left - 2 * peak + right
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -508,8 +501,7 @@ def clean_picks(fs: np.ndarray, vs: np.ndarray, fallback: np.ndarray | None = No
     5 neighbours (beyond 2.5 times the median distance, and 1 % of its velocity) replaced, by
     `fallback` there when given (their median, for the tracker's picks), else by the others'
     interpolation, then the curve smoothed (smoothed)."""
-    fs = np.asarray(fs, dtype=np.float64)
-    vs = np.array(vs, dtype=np.float64)
+    vs = vs.copy()  # its outliers replaced in place
     # The ends padded with their own values: zeros would make them outliers.
     median_vs = median_filter(vs, size=5, mode="nearest")
     residual = np.abs(vs - median_vs) / median_vs
@@ -517,11 +509,11 @@ def clean_picks(fs: np.ndarray, vs: np.ndarray, fallback: np.ndarray | None = No
     # such, the median distance is 0, and without a floor any point off it would be an outlier.
     outliers = residual > max(2.5 * float(np.median(residual)), 0.01)
     if fallback is not None:
-        vs[outliers] = np.asarray(fallback, dtype=np.float64)[outliers]
+        vs[outliers] = fallback[outliers]
     elif np.any(outliers) and np.count_nonzero(~outliers) >= 2:
         valid = ~outliers
         vs[outliers] = np.interp(fs[outliers], fs[valid], vs[valid])
-    return smoothed(fs, vs).astype(np.float32)
+    return smoothed(fs, vs)
 
 
 def smoothed(fs: np.ndarray, vs: np.ndarray) -> np.ndarray:
@@ -530,10 +522,8 @@ def smoothed(fs: np.ndarray, vs: np.ndarray) -> np.ndarray:
     calls for. Where they follow a steep branch and its knee, so does the curve, which one
     polynomial over much of it would cut across; where they scatter about a flat stretch, it is
     smoothed as much. Under 5 points, or frequencies not increasing, kept as picked."""
-    fs = np.asarray(fs, dtype=np.float64)
-    vs = np.array(vs, dtype=np.float64)
     if fs.size < 5 or np.any(fs <= 0) or np.any(vs <= 0) or np.any(np.diff(fs) <= 0):
         return vs
     x = np.log(fs)
     spline = make_smoothing_spline(x, np.log(vs))
-    return np.exp(np.asarray(spline(x), dtype=np.float64))
+    return np.exp(spline(x))

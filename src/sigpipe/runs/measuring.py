@@ -251,13 +251,12 @@ def _correlations_before_muting(
 def before_muting(preset: Preset, record: Record, profile: Profile) -> tuple[Stream, float] | None:
     """`record` before its muting, and where its shot is on it (s): what its noise is measured
     on, a muting zeroing the noise window after the slowest arrival and a trigger's shift the
-    one before the trigger (unmuted_record). In single precision: a line's records are held at
-    once. None when it is not muted (its preprocessed record is the same), or its input is not
-    at hand."""
+    one before the trigger (unmuted_record). None when it is not muted (its preprocessed record
+    is the same), or its input is not at hand."""
     if not muting_on(preset) or not record.path.exists():
         return None
     stream = unmuted_record(preset, record, profile)
-    return stream.replace(xt=np.asarray(stream.xt, dtype=np.float32)), shot_time_s(preset, record)
+    return stream, shot_time_s(preset, record)
 
 
 def shot_context(preset: Preset, record: Record) -> tuple[float, float | None]:

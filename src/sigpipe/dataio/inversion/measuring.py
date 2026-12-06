@@ -96,8 +96,8 @@ def measure_inversion(
     window = load_parameters(ran_file) if ran_file.exists() else None
     # As the chains ran: the free layering's bounds as found from the curves.
     fs, vs = (
-        np.asarray(picked.frequencies, dtype=float),
-        np.asarray(picked.velocities, dtype=float),
+        picked.frequencies,
+        picked.velocities,
     )
     ran = window.parameters if window is not None else parameters.resolved(fs, vs)
     samples, n_chains = load_samples(out / SAMPLES_FILE)
@@ -109,9 +109,7 @@ def measure_inversion(
     # The convergence of what was sampled: a value fixed has none to measure.
     fixed = ran.fixed()
     series |= {name: values for name, values in samples.items() if name not in fixed}
-    chains = {
-        name: profiles.per_chain(np.asarray(values, dtype=float)) for name, values in series.items()
-    }
+    chains = {name: profiles.per_chain(np.asarray(values)) for name, values in series.items()}
     per_chain = profiles.vs.shape[0] // n_chains
     monitored = VelocityModel.load(model_path(out, MODELS[0]))
     median = VelocityModel.load(model_path(out, "median"))

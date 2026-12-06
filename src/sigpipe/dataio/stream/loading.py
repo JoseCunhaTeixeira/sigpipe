@@ -41,10 +41,7 @@ def load_stream(
                 dtype=np.float32,
             )
 
-            ts = np.asarray(
-                dataset(file, "ts")[:],
-                dtype=np.float32,
-            )
+            ts = dataset(file, "ts")[:]
 
             sampling_freq = float(dataset(file, "sampling_freq")[()])
 
@@ -399,7 +396,7 @@ def compute_time_vector(
         raise ValueError(f"nt ({nt}) must be greather than 0")
     if sampling_freq <= 0:
         raise ValueError(f"sampling_freq ({sampling_freq}) must be greather than 0")
-    time = np.arange(nt, dtype=np.float32) / sampling_freq
+    time = np.arange(nt) / sampling_freq
     if delay is not None:
         time += delay
     return time

@@ -58,8 +58,8 @@ def measure_pick(image: DispersionImage, m0: PickedMode | None) -> PickMeasures:
     if frequencies.size < 2:
         return PickMeasures(n_points=int(frequencies.size))
 
-    grid_v = image.velocities.astype(float)
-    rows = _nearest_rows(np.asarray(image.frequencies, dtype=float), frequencies)
+    grid_v = image.velocities
+    rows = _nearest_rows(image.frequencies, frequencies)
     peaks = _peak_rows(grid_v, velocities)
     above = np.clip(image.energies[rows].astype(float) - m0.noise_floor, 0, None)
     perfect = plane_wave_columns(image, frequencies, velocities, m0.noise_floor)
@@ -141,8 +141,8 @@ def strong_band(
     if frequencies.size < max(min_points, 2):
         return None
 
-    grid_v = image.velocities.astype(float)
-    rows = _nearest_rows(np.asarray(image.frequencies, dtype=float), frequencies)
+    grid_v = image.velocities
+    rows = _nearest_rows(image.frequencies, frequencies)
     peaks = _peak_rows(grid_v, velocities)
     above = np.clip(image.energies[rows].astype(float) - m0.noise_floor, 0, None)
     perfect = plane_wave_columns(image, frequencies, velocities, m0.noise_floor)

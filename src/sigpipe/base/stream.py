@@ -7,14 +7,14 @@ from scipy.signal import hilbert
 
 from sigpipe.base.arrivals import TraceArrivals
 from sigpipe.objects.acquisition import Acquisition
-from sigpipe.objects.model import Float32Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model
 
 from ._repr import array_repr
 
 
 class Stream(Model):
     xt: Float32Array
-    ts: Float32Array
+    ts: Float64Array
     sampling_freq: float
     acquisition: Acquisition
     arrivals: tuple[TraceArrivals, ...] | None = None

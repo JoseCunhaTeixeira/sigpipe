@@ -126,8 +126,8 @@ def fwd_petro_all_modes(
             break
         curves.append(
             DispersionCurve(
-                frequencies=(1 / found[::-1]).astype(np.float32),
-                velocities=(velocity[::-1] * 1_000).astype(np.float32),
+                frequencies=1 / found[::-1],
+                velocities=velocity[::-1] * 1_000,
                 mode=Mode(wave="R", number=mode),
                 acquisition=UNKNOWN_ACQUISITION,
             )

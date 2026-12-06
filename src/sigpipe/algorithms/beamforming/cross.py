@@ -86,8 +86,8 @@ def beamform_cross(
     bp = (bp - bp.min()) / (bp.max() - bp.min() + 1e-12)
 
     return Beam(
-        xy_map=bp.cpu().numpy().astype(np.float32),
-        xs=xgrid_coords.cpu().numpy().astype(np.float32),
-        ys=ygrid_coords.cpu().numpy().astype(np.float32),
+        xy_map=bp.cpu().numpy(),
+        xs=xgrid_coords.cpu().numpy(),
+        ys=ygrid_coords.cpu().numpy(),
         acquisition=stream.acquisition,
     )

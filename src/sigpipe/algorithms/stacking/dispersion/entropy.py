@@ -112,10 +112,7 @@ def stack_ridge_entropy(
 
     n_v = reference.energies.shape[1]
     maps = np.stack(
-        [
-            np.clip(np.asarray(disp.energies, dtype=np.float64), 0, None)
-            for disp in dispersion_images
-        ],
+        [np.clip(np.asarray(disp.energies, dtype=float), 0, None) for disp in dispersion_images],
         axis=0,
     )  # (K, Nf, Nv)
 
@@ -144,9 +141,7 @@ def stack_ridge_entropy(
 
     fv_stack = np.tensordot(
         weights,
-        np.stack(
-            [np.asarray(disp.energies, dtype=np.float64) for disp in dispersion_images], axis=0
-        ),
+        np.stack([np.asarray(disp.energies, dtype=float) for disp in dispersion_images], axis=0),
         axes=(0, 0),
     )
 

@@ -14,9 +14,9 @@ def plane_wave_columns(
     through the window's receivers and on the image's velocity grid, above the noise floor
     `floor`. The shots' offsets add a phase common to every receiver, which the magnitude
     drops, so every shot gives the same columns."""
-    positions = np.array([receiver.x for receiver in image.acquisition.receivers], dtype=float)
+    positions = np.array([receiver.x for receiver in image.acquisition.receivers])
     positions -= positions[0]
-    slowness = 1 / image.velocities.astype(float)
+    slowness = 1 / image.velocities
     columns = np.empty((frequencies.size, slowness.size))
     for k, (frequency, velocity) in enumerate(zip(frequencies, velocities, strict=True)):
         phases = 2j * np.pi * frequency * np.outer(positions, slowness - 1 / velocity)

@@ -105,4 +105,4 @@ def ftan(
     if normalize:
         eps = 1e-12
         fv_map /= np.max(fv_map, axis=1, keepdims=True) + eps
-    return f0s.astype(np.float32), vs.astype(np.float32), fv_map.astype(np.float32)
+    return f0s, vs, fv_map

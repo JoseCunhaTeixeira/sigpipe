@@ -3,15 +3,15 @@ from typing import Self
 from pydantic import field_validator, model_validator
 
 from sigpipe.objects.acquisition import PlanarAcquisition
-from sigpipe.objects.model import Float32Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model
 
 from ._repr import array_repr
 
 
 class Beam(Model):
     xy_map: Float32Array
-    xs: Float32Array
-    ys: Float32Array
+    xs: Float64Array
+    ys: Float64Array
     acquisition: PlanarAcquisition
 
     @field_validator("acquisition", mode="before")

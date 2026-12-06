@@ -10,7 +10,7 @@ from pydantic import Field, field_validator, model_validator
 from scipy.interpolate import PchipInterpolator
 
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.model import Array, Float64Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
 
 class Elastic(Model):
@@ -88,15 +88,13 @@ class VelocityModel(Model):
         return np.cumsum(self.thicknesses)
 
     def _sample(self, elevations: np.ndarray, values: np.ndarray) -> np.ndarray:
-        """`values`, one a layer, at `elevations` (float32): NaN above the ground only, the
-        half-space's below every other layer, however deep."""
-        elevations = np.asarray(elevations, dtype=np.float32)
-        depths = self.position.z - elevations
-        bottoms = np.cumsum(np.asarray(self.thicknesses, dtype=np.float32))
-        layers = np.minimum(np.searchsorted(bottoms, depths, side="right"), values.size - 1)
-        sampled = np.full(elevations.shape, np.nan, dtype=np.float32)
+        """`values`, one a layer, at `elevations`: NaN above the ground only, the half-space's
+        below every other layer, however deep."""
+        depths = self.position.z - np.asarray(elevations)
+        layers = np.minimum(np.searchsorted(self.depths, depths, side="right"), values.size - 1)
+        sampled = np.full(depths.shape, np.nan)
         under = depths >= 0
-        sampled[under] = np.asarray(values, dtype=np.float32)[layers[under]]
+        sampled[under] = values[layers[under]]
         return sampled
 
     def sample_shear_velocities(self, elevations: np.ndarray) -> np.ndarray:
@@ -122,7 +120,7 @@ class VelocityModel(Model):
             if i == self.layer_count - 1:
                 break
             depths.append(depths[-1] + thickness / 2)
-        return np.array(depths, dtype=np.float64)
+        return np.array(depths)
 
     def _transition_values(self, values: np.ndarray) -> np.ndarray:
         """Values at layer centers, with boundaries softened to the average of adjacent layers."""
@@ -133,7 +131,7 @@ class VelocityModel(Model):
             if i == self.layer_count - 1:
                 break
             profile.append((listed[i] + listed[i + 1]) / 2)
-        return np.array(profile, dtype=np.float64)
+        return np.array(profile)
 
     def smoothed(self, depth_step: float, max_depth: float) -> VelocityModel:
         """
@@ -188,12 +186,12 @@ class VelocityGrid(Model):
 
     positions: Array
     elevations: Array
-    shear_velocities: Array  # (positions, elevations)
+    shear_velocities: Float32Array  # (positions, elevations)
     ground_elevations: Array  # per column
     floor_elevations: Array  # per column
-    shear_velocity_stds: Array | None = None
-    compressional_velocities: Array | None = None
-    densities: Array | None = None
+    shear_velocity_stds: Float32Array | None = None
+    compressional_velocities: Float32Array | None = None
+    densities: Float32Array | None = None
 
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""
@@ -221,11 +219,11 @@ class VelocitySection(Model):
 
     @property
     def positions(self) -> np.ndarray:
-        return np.array([model.position.x for model in self.models], dtype=np.float32)
+        return np.array([model.position.x for model in self.models])
 
     @property
     def ground_elevations(self) -> np.ndarray:
-        return np.array([model.position.z for model in self.models], dtype=np.float32)
+        return np.array([model.position.z for model in self.models])
 
     def to_grid(
         self, depth_step: float | None = None, position_step: float | None = None
@@ -253,21 +251,16 @@ class VelocitySection(Model):
 
         ground_elevations = [model.position.z for model in self.models]
         floor_elevations = [
-            model.position.z - float(np.sum(np.asarray(model.thicknesses, dtype=np.float32)))
-            for model in self.models
+            model.position.z - float(np.sum(model.thicknesses)) for model in self.models
         ]
         top = max(ground_elevations)
         bottom = min(floor_elevations)
         elevation_count = int(np.floor((top - bottom) / depth_step)) + 1
-        elevations = (top - np.arange(elevation_count, dtype=np.float32) * depth_step).astype(
-            np.float32
-        )
+        elevations = top - np.arange(elevation_count) * depth_step
         position_count = (
             int(np.floor((model_positions.max() - model_positions.min()) / position_step)) + 1
         )
-        positions = (
-            model_positions.min() + np.arange(position_count, dtype=np.float32) * position_step
-        ).astype(np.float32)
+        positions = model_positions.min() + np.arange(position_count) * position_step
         nearest = np.abs(positions[:, None] - model_positions[None, :]).argmin(axis=1)
 
         def sampled(name: str) -> np.ndarray:
@@ -279,8 +272,8 @@ class VelocitySection(Model):
             positions=positions,
             elevations=elevations,
             shear_velocities=sampled("shear_velocities"),
-            ground_elevations=np.asarray(ground_elevations, dtype=np.float32)[nearest],
-            floor_elevations=np.asarray(floor_elevations, dtype=np.float32)[nearest],
+            ground_elevations=np.asarray(ground_elevations)[nearest],
+            floor_elevations=np.asarray(floor_elevations)[nearest],
             shear_velocity_stds=sampled("shear_velocity_stds") if spread else None,
             compressional_velocities=sampled("compressional_velocities"),
             densities=sampled("densities"),

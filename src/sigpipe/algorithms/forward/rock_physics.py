@@ -166,7 +166,7 @@ def rock_physics(
     layers = np.minimum(layers, len(soils) - 1)
 
     def by_sample(values: Sequence[float] | np.ndarray) -> np.ndarray:
-        return np.asarray(values, dtype=float)[layers]
+        return np.asarray(values)[layers]
 
     porosities = by_sample([soil.porosity for soil in soils])
     pressure_heads = elevations + model.water_table_depth

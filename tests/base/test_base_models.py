@@ -34,7 +34,7 @@ def test_stream_arrays_are_float32_and_read_only(linear_acquisition: LinearAcqui
         acquisition=linear_acquisition,
     )
     assert stream.xt.dtype == np.float32 and not stream.xt.flags.writeable
-    assert stream.ts.dtype == np.float32 and not stream.ts.flags.writeable
+    assert stream.ts.dtype == np.float64 and not stream.ts.flags.writeable
 
 
 def test_a_bad_acquisition_says_why() -> None:

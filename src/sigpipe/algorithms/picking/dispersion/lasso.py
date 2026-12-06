@@ -46,7 +46,7 @@ def pick_lasso(
 def lasso_cells(image: DispersionImage, polygon: Sequence[tuple[float, float]]) -> np.ndarray:
     """[n_f, n_v] mask: the cells of `image` inside `polygon`, its (frequency, velocity)
     vertices closed as drawn."""
-    lasso = Path(np.asarray(polygon, dtype=np.float64))
+    lasso = Path(polygon)
     F, V = np.meshgrid(image.frequencies, image.velocities, indexing="ij")
     return lasso.contains_points(np.column_stack([F.ravel(), V.ravel()])).reshape(F.shape)
 
@@ -63,9 +63,8 @@ def lasso_picks(
         above = image.energies[rows, cells] >= floor
         rows, peaks = rows[above], peaks[above]
     if rows.size < 2:
-        return rows, peaks.astype(np.float32)
-    fs = image.frequencies[rows].astype(np.float32)
-    return rows, np.asarray(clean_picks(fs, peaks), dtype=np.float32)
+        return rows, peaks
+    return rows, clean_picks(image.frequencies[rows], peaks)
 
 
 def lasso_curve(
@@ -82,14 +81,12 @@ def lasso_curve(
 
     Between two picks the resampling may step out of a lasso drawn close to the ridge, and the
     smoothing move a pick at its edge: the curve keeps the points inside the lasso."""
-    fs = image.frequencies[rows].astype(np.float32)
-    vs = np.asarray(velocities, dtype=np.float32)
     resampled = resample_runs(
-        curve_from_picks(image, fs, vs, mode),
+        curve_from_picks(image, image.frequencies[rows], velocities, mode),
         rows,
         step=step,
     )
-    lasso = Path(np.asarray(polygon, dtype=np.float64))
+    lasso = Path(polygon)
     kept = lasso.contains_points(np.column_stack([resampled.frequencies, resampled.velocities]))
     if np.count_nonzero(kept) < 2:
         return None

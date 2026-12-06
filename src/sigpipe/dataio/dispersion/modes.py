@@ -38,8 +38,8 @@ def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:
     anchors."""
     return {
         curve.mode.number: (
-            np.asarray(curve.frequencies, dtype=float),
-            np.asarray(curve.velocities, dtype=float),
+            curve.frequencies,
+            curve.velocities,
         )
         for curve in load_curves(folder)
         if curve_origin(folder, curve.mode, picked_at) == "hand"
@@ -124,9 +124,7 @@ def mode_curves(
         fs, vs = fs[keep], vs[keep]
         if fs.size < 2:
             continue
-        rows = np.argmin(
-            np.abs(np.asarray(image.frequencies, dtype=float)[None, :] - fs[:, None]), axis=1
-        )
+        rows = np.argmin(np.abs(image.frequencies[None, :] - fs[:, None]), axis=1)
         curve = curve_from_picks(image, fs, vs, Mode(wave=WAVE, number=number))
         resampled = resample_runs(curve, rows, step=wavelength_step)
         if resampled.frequencies.size >= 2:
