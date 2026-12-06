@@ -45,7 +45,7 @@ from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode, VelocityType
 from sigpipe.objects.petro_model import soil_name
 from sigpipe.runs.petro import invert_line_petro
 
@@ -54,8 +54,15 @@ FS = np.arange(10.0, 52.0, 1.0, dtype=np.float32)
 VS = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
 
 
-def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
-    """A window centred on `x` whose image, over `fs`, holds one ridge, picked as M0."""
+def _window(
+    run: Path,
+    x: float,
+    slowness: float,
+    fs: np.ndarray = FS,
+    velocity_type: VelocityType = "phase",
+) -> str:
+    """A window centred on `x` whose image, over `fs` and of `velocity_type`, holds one ridge,
+    picked as M0."""
     acquisition = LinearAcquisition(
         source=Coordinate(x=x - 6.0, y=0.0, z=0.0),
         receivers=tuple(Coordinate(x=x - 5.5 + k, y=0.0, z=0.0) for k in range(12)),
@@ -65,6 +72,7 @@ def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
         energies=np.exp(-(((VS[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(np.float32),
         frequencies=fs,
         velocities=VS,
+        velocity_type=velocity_type,
         acquisition=acquisition,
     )
     curve = DispersionCurve(
@@ -72,7 +80,10 @@ def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
         velocities=velocities.astype(np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
-        velocity_stds=np.full(fs.size, 10.0, dtype=np.float32),
+        velocity_stds=np.full(fs.size, 10.0, dtype=np.float32)
+        if velocity_type == "phase"
+        else None,
+        velocity_type=velocity_type,
     )
     folder = run / f"xmid_{x:.2f}"
     folder.mkdir(parents=True)
@@ -226,6 +237,15 @@ def test_a_curve_outside_the_models_range_is_refused(tmp_path: Path) -> None:
     unit = _window(tmp_path, 6.0, 8.0, fs=np.arange(10.0, 36.0, 1.0, dtype=np.float32))
 
     with pytest.raises(ValueError, match="does not cover Silex model grand_est"):
+        invert_window_petro(tmp_path / unit, GRAND_EST)
+    assert load_petro_model(tmp_path / unit) is None
+
+
+def test_a_curve_of_group_velocities_is_refused(tmp_path: Path) -> None:
+    # Silex's models were trained on phase velocities.
+    unit = _window(tmp_path, 6.0, 8.0, velocity_type="group")
+
+    with pytest.raises(ValueError, match="group velocities"):
         invert_window_petro(tmp_path / unit, GRAND_EST)
     assert load_petro_model(tmp_path / unit) is None
 

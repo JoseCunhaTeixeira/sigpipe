@@ -1,13 +1,20 @@
-"""The phase-weighted stack: the same, whether it measures its streams' phases or is given them."""
+"""Stacks: the phase-weighted stack the same, whether it measures its streams' phases or is given
+them; a stack of dispersion images of the velocity type they share, images of two velocity types
+stacked by none."""
 
 import numpy as np
+import pytest
 
+from sigpipe.algorithms.stacking.registry import DISPERSION_IMAGE_STACKING_METHODS
 from sigpipe.algorithms.stacking.stream.phase_weighted import (
     instantaneous_phase,
     stack_phase_weighted,
     stack_phase_weighted_given,
 )
 from sigpipe.base.stream import Stream
+from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionImage, VelocityType
 
 
 def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
@@ -28,3 +35,33 @@ def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
     )
 
     np.testing.assert_array_equal(given.xt, made.xt)
+
+
+def _image(velocity_type: VelocityType, seed: int) -> DispersionImage:
+    return DispersionImage(
+        energies=np.random.default_rng(seed).random((4, 6)),
+        frequencies=np.linspace(5.0, 50.0, 4),
+        velocities=np.linspace(100.0, 600.0, 6),
+        velocity_type=velocity_type,
+        acquisition=LinearAcquisition(
+            source=Coordinate(x=0.0, y=0.0, z=0.0),
+            receivers=tuple(Coordinate(x=2.0 + i, y=0.0, z=0.0) for i in range(4)),
+        ),
+    )
+
+
+@pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
+def test_a_stack_of_group_velocity_images_is_of_group_velocities(method: str) -> None:
+    stack = DISPERSION_IMAGE_STACKING_METHODS[method]
+
+    stacked = stack([_image("group", seed) for seed in range(3)])
+
+    assert stacked.velocity_type == "group"
+
+
+@pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
+def test_images_of_phase_and_group_velocities_do_not_stack(method: str) -> None:
+    stack = DISPERSION_IMAGE_STACKING_METHODS[method]
+
+    with pytest.raises(ValueError, match="velocity type"):
+        stack([_image("phase", 0), _image("group", 1)])

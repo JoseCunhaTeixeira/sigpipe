@@ -185,11 +185,17 @@ def inversion_silex(
     """Predict a PetroModel from the fundamental-mode Rayleigh curve in
     `dispersion_curves`, using the Silex model artifact at `model_dir`
     (loaded once and cached -- see `_load_silex_model`). Defaults to the
-    checkpoint bundled with sigpipe (`DEFAULT_MODEL_DIR`) when not given."""
+    checkpoint bundled with sigpipe (`DEFAULT_MODEL_DIR`) when not given. Phase velocities only,
+    those its models were trained on: ValueError for a curve of group velocities."""
     curve = next((dc for dc in dispersion_curves.curves if dc.mode == _FUNDAMENTAL_RAYLEIGH), None)
     if curve is None:
         raise ValueError(
             "Silex requires a fundamental-mode Rayleigh dispersion curve (Mode('R', 0))"
+        )
+    if curve.velocity_type != "phase":
+        raise ValueError(
+            "Silex inverts phase velocities, those its models were trained on: "
+            "a curve of group velocities is not inverted"
         )
 
     model = _load_silex_model(model_dir if model_dir is not None else DEFAULT_MODEL_DIR)
