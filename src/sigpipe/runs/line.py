@@ -1,6 +1,6 @@
 """The line's products (sigpipe.dataio.run.products) saved again by whoever changes what they are
-made of, and their figures drawn from them: PAC's pages and jobs, PACo's workflow, the Measure job
-(measure_run). What a run's windows changed since its products were saved, unsaved says."""
+made of, and their figures drawn from them; those of a run from before them, by measure_run. What a
+run's windows changed since its products were saved, unsaved says."""
 
 import logging
 from collections.abc import Iterable

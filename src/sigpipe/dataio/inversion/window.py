@@ -1,6 +1,6 @@
 """One window's inversion, on a window folder of a run: sigpipe's MCMC on the window's picked
-curves, its files beside them (sigpipe.dataio.inversion.files) and its report (measuring's
-save_model_report). In one call (invert_window), or in two around its chains, for a caller
+curves, its files beside them (sigpipe.dataio.inversion.files), its report (measuring's
+save_model_report) and its chains (save_chains). In one call (invert_window), or in two around its chains, for a caller
 that runs them itself (window_sampling, then finish_window)."""
 
 import logging
@@ -67,6 +67,7 @@ from sigpipe.dataio.inversion.plotting import (
 from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
+from sigpipe.dataio.run.writing import write_atomic
 from sigpipe.dataio.velocity_model.loading import load_velocity_models
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,10 @@ IMAGE_FIGURE = "SeismicInversion_DispersionImage_0000.png"
 WINDOW_FIGURE = "SeismicInversion_DensityCurves_0000.png"
 MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
 CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
+# Its chains, saved beside it for whoever shows them (save_chains).
+CHAINS_FILE = "SeismicInversion_Chains_0000.json"
+TRACE_POINTS = 400  # the most samples of a chain its trace keeps
+BINS = 40  # a marginal's bins between its prior's bounds
 M0 = Mode(wave="M", number=0)  # the fundamental mode, as the pickers label it
 
 
@@ -133,7 +138,8 @@ def finish_window(
 ) -> InversionResult:
     """The window's inversion made of its parts' outputs (in its parts' order), and its files
     written next to its curves, or in `output_folder` (a staging folder: see
-    sigpipe.runs.stopping), its report (save_model_report) and its figures with them."""
+    sigpipe.runs.stopping), its report (save_model_report), its chains (save_chains) and its
+    figures with them."""
     folder, curves = window.folder, window.curves
     out = output_folder or folder
     result = inversion_result(window.sampling, ran)
@@ -163,6 +169,7 @@ def finish_window(
             modeled, path=out / f"SeismicInversion_DispersionCurves_0000_{model_name}.csv"
         )
     save_model_report(folder, output_folder)
+    save_chains(folder, output_folder)
     draw_figures(folder, output_folder)
     return result
 
@@ -373,6 +380,89 @@ def marginals(
     if "noise" in samples:
         shown["Noise factor"] = samples["noise"]
     return {name: values for name, values in shown.items() if np.ptp(values) > 0}
+
+
+class ChainTraces(Model):
+    """A series' samples along each chain, every `step`-th kept."""
+
+    parameter: str
+    step: int
+    chains: tuple[tuple[float, ...], ...]
+
+
+class Marginal(Model):
+    """A series' samples per chain in BINS bins between its prior's bounds."""
+
+    parameter: str
+    low: float
+    high: float
+    counts: tuple[tuple[int, ...], ...]
+
+
+class Chains(Model):
+    """A window's chains as its chains figure draws them: each series' trace and marginal per
+    chain, in series_order."""
+
+    traces: tuple[ChainTraces, ...]
+    marginals: tuple[Marginal, ...]
+
+
+def window_chains(folder: Path, output_folder: Path | None = None) -> Chains:
+    """The chains of the inversion saved in window folder `folder` (or in `output_folder`, a
+    staging folder, beside the curves `folder` keeps) as its chains figure draws them
+    (chain_series, Vs at the depths watched included): each chain's trace of each series, every
+    step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of each series whose
+    prior spans. ValueError without an M0 picked to watch Vs at its depths."""
+    out = output_folder or folder
+    ran = load_parameters(out / PARAMETERS_FILE).parameters
+    samples, _ = load_samples(out / SAMPLES_FILE)
+    profiles = load_profiles(out / SAMPLES_FILE)
+    series = chain_series(samples, profiles, ran, watched_series(folder, ran.bottom))
+    per_chain = {name: profiles.per_chain(values) for name, values in series.items()}
+    traces: list[ChainTraces] = []
+    for name, chains in per_chain.items():
+        step = max(1, -(-chains.shape[1] // TRACE_POINTS))
+        kept = tuple(tuple(round(float(value), 3) for value in chain[::step]) for chain in chains)
+        traces.append(ChainTraces(parameter=name, step=step, chains=kept))
+    marginals = tuple(
+        Marginal(
+            parameter=name,
+            low=low,
+            high=high,
+            counts=tuple(
+                tuple(int(count) for count in np.histogram(chain, bins=BINS, range=(low, high))[0])
+                for chain in per_chain[name]
+            ),
+        )
+        for name, (low, high) in series_priors(ran, series).items()
+        if high > low
+    )
+    return Chains(traces=tuple(traces), marginals=marginals)
+
+
+def save_chains(folder: Path, output_folder: Path | None = None) -> None:
+    """The chains of the inversion saved in window folder `folder` (or in `output_folder`) saved
+    beside its samples (window_chains), whole or not at all; ones that cannot be made (no M0
+    picked, a file missing) not, logged, as its report (save_model_report)."""
+    out = output_folder or folder
+    try:
+        chains = window_chains(folder, output_folder)
+    except OSError, ValueError:
+        logger.warning("The chains of %s were not saved", folder.name, exc_info=True)
+        (out / CHAINS_FILE).unlink(missing_ok=True)
+        return
+    write_atomic(out / CHAINS_FILE, chains.model_dump_json())
+
+
+def load_chains(folder: Path) -> Chains | None:
+    """The chains saved beside the inversion in window folder `folder`; None without them, or
+    when its samples were written again since (as a report: sigpipe.dataio.run.reports)."""
+    path, samples = folder / CHAINS_FILE, folder / SAMPLES_FILE
+    if not (path.exists() and samples.exists()):
+        return None
+    if path.stat().st_mtime_ns < samples.stat().st_mtime_ns:
+        return None
+    return Chains.model_validate_json(path.read_bytes())
 
 
 def _curves(folder: Path, modes: Collection[Mode]) -> DispersionCurves:

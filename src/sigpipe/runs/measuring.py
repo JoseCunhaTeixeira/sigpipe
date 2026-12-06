@@ -29,6 +29,7 @@ from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
 from sigpipe.dataio.inversion.files import SAMPLES_FILE
 from sigpipe.dataio.inversion.measuring import save_model_report
+from sigpipe.dataio.inversion.window import load_chains, save_chains
 from sigpipe.dataio.petro_model.files import MODEL_FILE
 from sigpipe.dataio.petro_model.measuring import save_soil_report
 from sigpipe.dataio.profile import load_profile
@@ -111,7 +112,8 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
     """Every unit of run `run_folder` (its profile read from `workspace`) measured again from
     its files, each one's report saved beside it as its writer saves it (a run from before its
     reports): its records, its windows' images and correlations, their picks, their inversions
-    and, with `silex_model`, their soil columns of that Silex model; then the line's products
+    (and their chains) and, with `silex_model`, their soil columns of that Silex model; then the
+    line's products
     not saved since, saved with their figures (save_line)."""
     manifest = RunManifest.model_validate_json(
         (run_folder / "run.json").read_text(encoding="utf-8")
@@ -129,6 +131,7 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
             save_curve_report(folder, load_image(folder), load_curves(folder))
         if (folder / SAMPLES_FILE).exists():
             save_model_report(folder)
+            save_chains(folder)
         if silex_model is not None and (folder / MODEL_FILE).exists():
             save_soil_report(folder, silex_model)
     save_line_figures(run_folder, save_line(run_folder, silex_model))
@@ -138,7 +141,8 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
     """The units of run `run_folder` that measure_run measures and that hold no report
     (reported: a run from before its reports, or a unit written again since): its preprocessed
     records, its windows' images and stacked correlations, and, in a window with its M0 picked,
-    its curves, its inversion and its soil column, each measured against that M0."""
+    its curves, its inversion (its chains too) and its soil column, each measured against that
+    M0."""
     manifest = RunManifest.model_validate_json(
         (run_folder / "run.json").read_text(encoding="utf-8")
     )
@@ -151,11 +155,17 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
         folder = run_folder / unit
         units += [folder / IMAGE_FILE, folder / PREPROCESSED]
         picked = [folder / CURVES_FILE, folder / SAMPLES_FILE, folder / MODEL_FILE]
-        if any(path.exists() and not reported(path) for path in picked) and any(
+        if any(path.exists() and not _measured(path) for path in picked) and any(
             curve.mode.number == 0 for curve in load_curves(folder) or ()
         ):
             units += picked
-    return tuple(unit for unit in units if unit.exists() and not reported(unit))
+    return tuple(unit for unit in units if unit.exists() and not _measured(unit))
+
+
+def _measured(unit: Path) -> bool:
+    """Whether the unit in file `unit` holds what measure_run saves of it: its report, and an
+    inversion its chains too."""
+    return reported(unit) and (unit.name != SAMPLES_FILE or load_chains(unit.parent) is not None)
 
 
 def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[str, SignalReport]:

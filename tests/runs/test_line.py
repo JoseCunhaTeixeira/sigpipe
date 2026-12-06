@@ -18,6 +18,7 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
 )
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.dispersion_curve import Mode, pseudo_section
 from sigpipe.base.model import Model
 from sigpipe.base.workspace import Folders
@@ -28,6 +29,13 @@ from sigpipe.dataio.dispersion.picks import (
     pseudo_sections,
     save_pick,
     save_picks_figures,
+)
+from sigpipe.dataio.inversion.files import (
+    PARAMETERS_FILE,
+    SAMPLES_FILE,
+    load_parameters,
+    load_profiles,
+    load_samples,
 )
 from sigpipe.dataio.inversion.line import (
     COMPARISON_STEM,
@@ -46,7 +54,18 @@ from sigpipe.dataio.inversion.line import (
     smoothed_name,
 )
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE
-from sigpipe.dataio.inversion.window import invert_window
+from sigpipe.dataio.inversion.window import (
+    CHAINS_FILE,
+    TRACE_POINTS,
+    Chains,
+    ChainTraces,
+    Marginal,
+    chain_series,
+    invert_window,
+    load_chains,
+    series_order,
+    series_priors,
+)
 from sigpipe.dataio.petro_model import line as petro
 from sigpipe.dataio.petro_model.files import QUANTITIES, fundamental_curve
 from sigpipe.dataio.petro_model.line import (
@@ -64,9 +83,10 @@ from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run import find_run, load_image, window_folders, window_length, xmid_of
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
+from sigpipe.dataio.run.reports import load_report
 from sigpipe.runs import run_processing
 from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved
-from sigpipe.runs.measuring import measure_run
+from sigpipe.runs.measuring import measure_run, unmeasured
 
 WINDOWS = {"masw": {"length": 6, "step": 3}}
 PARAMETERS = InversionParameters.model_validate(
@@ -453,3 +473,83 @@ def test_the_figures_of_the_products_saved_are_drawn_one_failing_left_out(
     assert (run / f"{PICKS_FIGURE_STEM}_M0.png").exists()
     assert (run / f"{COMPARISON_STEM}_M0.png").exists()
     assert not (run / SECTION_FIGURE).exists() and "no figure" in caplog.text
+
+
+def _chains_as_pac_answered(folder: Path) -> Chains:
+    """Window folder `folder`'s chains as PAC's inversion_chains answered them from its files,
+    before they were saved (masw.io.quality.inversion's _series, _traces and _marginals)."""
+    parameters = load_parameters(folder / PARAMETERS_FILE).parameters
+    report = load_report(folder / SAMPLES_FILE, ModelReport)
+    samples, n_chains = load_samples(folder / SAMPLES_FILE)
+    profiles = load_profiles(folder / SAMPLES_FILE)
+    watched = report.inversion.watched if report else ()
+    series = chain_series(samples, profiles, parameters, watched)
+
+    def chains(values: np.ndarray) -> np.ndarray:
+        per_chain = values.size // n_chains
+        return np.asarray(values[: per_chain * n_chains], dtype=float).reshape(n_chains, -1)
+
+    traces = []
+    for name, values in series.items():
+        each = chains(values)
+        step = max(1, -(-each.shape[1] // 400))
+        kept = tuple(tuple(round(float(v), 3) for v in chain[::step]) for chain in each)
+        traces.append(ChainTraces(parameter=name, step=step, chains=kept))
+    marginals = [
+        Marginal(
+            parameter=name,
+            low=low,
+            high=high,
+            counts=tuple(
+                tuple(int(count) for count in np.histogram(chain, bins=40, range=(low, high))[0])
+                for chain in chains(series[name])
+            ),
+        )
+        for name, (low, high) in series_priors(parameters, series).items()
+        if high > low
+    ]
+    return Chains(
+        traces=tuple(sorted(traces, key=lambda one: series_order(one.parameter))),
+        marginals=tuple(sorted(marginals, key=lambda one: series_order(one.parameter))),
+    )
+
+
+def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line: Path) -> None:
+    for unit in window_folders(line)[:2]:
+        folder = line / unit
+
+        chains = load_chains(folder)
+
+        assert chains is not None and chains == _chains_as_pac_answered(folder)
+        # Vs at the depths watched among them, each trace kept short.
+        assert any(trace.parameter.startswith("vs@") for trace in chains.traces)
+        assert all(len(one) <= TRACE_POINTS for trace in chains.traces for one in trace.chains)
+
+
+def test_a_windows_chains_are_none_once_its_samples_are_written_again(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    folder = run / window_folders(run)[0]
+    samples = folder / SAMPLES_FILE
+
+    samples.write_bytes(samples.read_bytes())
+
+    assert load_chains(folder) is None
+
+
+def test_an_inversion_from_before_its_chains_is_measured_into_them(
+    line: Path, input_dir: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    inverted = [run / unit for unit in window_folders(run)[:2]]
+    saved = [load_chains(folder) for folder in inverted]
+    assert unmeasured(run) == ()
+    for folder in inverted:
+        (folder / CHAINS_FILE).unlink()
+
+    assert unmeasured(run) == tuple(folder / SAMPLES_FILE for folder in inverted)
+    measure_run(run, Folders(input_dir=input_dir, output_dir=tmp_path))
+
+    assert [load_chains(folder) for folder in inverted] == saved
+    assert unmeasured(run) == ()
