@@ -12,6 +12,7 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.picking.dispersion.lasso import lasso_cells, pick_lasso
 from sigpipe.algorithms.picking.dispersion.tracking import PickingParameters, pick_modes
+from sigpipe.algorithms.picking.dispersion.tracking.modes import pick_tracking
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -19,6 +20,7 @@ from sigpipe.objects.dispersion import (
     DispersionCurves,
     DispersionImage,
     Mode,
+    VelocityType,
 )
 
 FS = np.linspace(5.0, 50.0, 46, dtype=np.float32)
@@ -41,12 +43,16 @@ def image() -> DispersionImage:
     )
 
 
-def test_the_pickers_give_the_curves_they_pick(image: DispersionImage) -> None:
-    box = pick_curves(image, fmaxs=[30.0, None], labels=["R", "R"], modes=[0, 1])
-    # Around the ridge from 10 to 40 Hz, 60 m/s on either side.
+def _around_the_ridge() -> list[tuple[float, float]]:
+    """A lasso around the ridge from 10 to 40 Hz, 60 m/s on either side."""
     upper = [(float(f), float(v) + 60.0) for f, v in zip(FS[5:36], TRUE_VS[5:36], strict=True)]
     lower = [(float(f), float(v) - 60.0) for f, v in zip(FS[5:36], TRUE_VS[5:36], strict=True)]
-    lasso = pick_lasso(image, [*lower, *reversed(upper)], Mode(wave="M", number=0))
+    return [*lower, *reversed(upper)]
+
+
+def test_the_pickers_give_the_curves_they_pick(image: DispersionImage) -> None:
+    box = pick_curves(image, fmaxs=[30.0, None], labels=["R", "R"], modes=[0, 1])
+    lasso = pick_lasso(image, _around_the_ridge(), Mode(wave="M", number=0))
 
     assert isinstance(box, DispersionCurves)
     assert [curve.mode for curve in box.curves] == [
@@ -55,6 +61,23 @@ def test_the_pickers_give_the_curves_they_pick(image: DispersionImage) -> None:
     ]
     assert float(box.curves[0].frequencies.max()) == 30.0
     assert isinstance(lasso, DispersionCurve) and lasso.mode == Mode(wave="M", number=0)
+
+
+@pytest.mark.parametrize("velocity_type", ["phase", "group"])
+def test_picks_are_of_their_images_velocity_type_their_spread_a_phase_velocitys(
+    image: DispersionImage, velocity_type: VelocityType
+) -> None:
+    # The Lorentzian uncertainty is a phase velocity's: none is known for a group velocity.
+    on = image.replace(velocity_type=velocity_type)
+
+    box = pick_curves(on)
+    lasso = pick_lasso(on, _around_the_ridge(), Mode(wave="M", number=0))
+    tracked = pick_tracking(on)
+
+    assert box is not None and lasso is not None and tracked is not None
+    for curve in (*box.curves, lasso, *tracked.curves):
+        assert curve.velocity_type == velocity_type
+        assert (curve.velocity_stds is not None) == (velocity_type == "phase")
 
 
 @pytest.mark.parametrize("n_points", [2, 3, 4, 5])

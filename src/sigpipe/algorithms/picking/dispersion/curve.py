@@ -49,6 +49,24 @@ def lorentzian_uncertainty(
     return uncertainty.astype(np.float32)
 
 
+def curve_from_picks(
+    image: DispersionImage, frequencies: np.ndarray, velocities: np.ndarray, mode: Mode
+) -> DispersionCurve:
+    """`mode`'s picks on `image` as a curve of the image's velocity type, under its
+    acquisition: phase velocities with their Lorentzian uncertainties (lorentzian_uncertainty),
+    group velocities with none, no spread being known for them yet."""
+    return DispersionCurve(
+        frequencies=frequencies,
+        velocities=velocities,
+        velocity_stds=lorentzian_uncertainty(frequencies, velocities, image.acquisition)
+        if image.velocity_type == "phase"
+        else None,
+        velocity_type=image.velocity_type,
+        mode=mode,
+        acquisition=image.acquisition,
+    )
+
+
 def receiver_spacings(acquisition: Acquisition) -> list[float] | None:
     """Distances between consecutive receivers of a line (ordered by x),
     along the ground (x, z), or None when the array geometry isn't known.
@@ -131,11 +149,9 @@ def resample_wavelength(
     w_max = float(np.floor(np.max(w) / step) * step)
 
     if w_min >= w_max:
-        return DispersionCurve(
+        return curve.replace(
             frequencies=fs[:1],
             velocities=vs[:1],
-            mode=curve.mode,
-            acquisition=curve.acquisition,
             velocity_stds=curve.velocity_stds[:1] if curve.velocity_stds is not None else None,
         )
 
@@ -182,13 +198,7 @@ def resample_wavelength(
     if vs_err_resamp is not None:
         vs_err_resamp = vs_err_resamp[order]
 
-    return DispersionCurve(
-        frequencies=fs_resamp,
-        velocities=vs_resamp,
-        mode=curve.mode,
-        acquisition=curve.acquisition,
-        velocity_stds=vs_err_resamp,
-    )
+    return curve.replace(frequencies=fs_resamp, velocities=vs_resamp, velocity_stds=vs_err_resamp)
 
 
 def _crossings(
@@ -242,11 +252,9 @@ def resample_runs(
     runs = [run for run in np.split(np.arange(rows.size), breaks) if run.size >= 2]
     pieces = [
         resample_wavelength(
-            DispersionCurve(
+            curve.replace(
                 frequencies=curve.frequencies[run],
                 velocities=curve.velocities[run],
-                mode=curve.mode,
-                acquisition=curve.acquisition,
                 velocity_stds=curve.velocity_stds[run] if curve.velocity_stds is not None else None,
             ),
             step=step,
@@ -259,11 +267,9 @@ def resample_runs(
     fs = np.concatenate([piece.frequencies for piece in pieces])
     order = np.argsort(fs, kind="stable")
     errors = [piece.velocity_stds for piece in pieces]
-    return DispersionCurve(
+    return curve.replace(
         frequencies=fs[order],
         velocities=np.concatenate([piece.velocities for piece in pieces])[order],
-        mode=curve.mode,
-        acquisition=curve.acquisition,
         velocity_stds=np.concatenate([e for e in errors if e is not None])[order]
         if all(e is not None for e in errors)
         else None,
@@ -413,14 +419,11 @@ def pick_curves(
         picked_fs = fs[rows]
         picked_vs = clean_picks(picked_fs, peaks)
 
-        picked_curve = DispersionCurve(
-            frequencies=picked_fs,
-            velocities=picked_vs,
-            mode=Mode(wave=label if label else "M", number=mode),
-            acquisition=dispersion_image.acquisition,
-            velocity_stds=lorentzian_uncertainty(
-                picked_fs, picked_vs, dispersion_image.acquisition
-            ),
+        picked_curve = curve_from_picks(
+            dispersion_image,
+            picked_fs,
+            picked_vs,
+            Mode(wave=label if label else "M", number=mode),
         )
 
         if resample_over_wavelength:

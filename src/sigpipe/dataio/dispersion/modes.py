@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from sigpipe.algorithms.picking.dispersion.curve import lorentzian_uncertainty, resample_runs
+from sigpipe.algorithms.picking.dispersion.curve import curve_from_picks, resample_runs
 from sigpipe.algorithms.picking.dispersion.lines import (
     HandCurves,
     LineRules,
@@ -127,13 +127,7 @@ def mode_curves(
         rows = np.argmin(
             np.abs(np.asarray(image.frequencies, dtype=float)[None, :] - fs[:, None]), axis=1
         )
-        curve = DispersionCurve(
-            frequencies=fs,
-            velocities=vs,
-            mode=Mode(wave=WAVE, number=number),
-            acquisition=image.acquisition,
-            velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
-        )
+        curve = curve_from_picks(image, fs, vs, Mode(wave=WAVE, number=number))
         resampled = resample_runs(curve, rows, step=wavelength_step)
         if resampled.frequencies.size >= 2:
             curves.append(resampled)

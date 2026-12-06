@@ -54,7 +54,13 @@ def curves_of(
     dispersion_curves: Sequence[DispersionCurve], max_points: int | None = MAX_POINTS
 ) -> tuple[Curve, ...]:
     """The picked curves as the samplers take them, one per mode, by mode: each on at most
-    `max_points` points (None: every pick), in the picked order when it is not resampled."""
+    `max_points` points (None: every pick), in the picked order when it is not resampled.
+    Phase velocities only, the forward model's: ValueError for a curve of group velocities."""
+    if any(curve.velocity_type != "phase" for curve in dispersion_curves):
+        raise ValueError(
+            "The seismic inversion inverts phase velocities, those its forward model gives: "
+            "a curve of group velocities is not inverted"
+        )
     curves: list[Curve] = []
     for curve in sorted(dispersion_curves, key=lambda one: one.mode.number):
         fs = np.asarray(curve.frequencies, dtype=np.float64)

@@ -9,7 +9,7 @@ from matplotlib.path import Path
 from sigpipe.algorithms.picking.dispersion.curve import (
     brightest_peaks,
     clean_picks,
-    lorentzian_uncertainty,
+    curve_from_picks,
     resample_runs,
 )
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
@@ -76,7 +76,7 @@ def lasso_curve(
     mode: Mode,
     step: float = 1.0,
 ) -> DispersionCurve | None:
-    """The picks at `rows` as `mode`'s curve: with Lorentzian uncertainties, resampled over
+    """The picks at `rows` as `mode`'s curve (curve_from_picks), resampled over
     wavelength every `step` metres run by run (resample_runs), its points kept inside `polygon`;
     None under 2.
 
@@ -85,13 +85,7 @@ def lasso_curve(
     fs = image.frequencies[rows].astype(np.float32)
     vs = np.asarray(velocities, dtype=np.float32)
     resampled = resample_runs(
-        DispersionCurve(
-            frequencies=fs,
-            velocities=vs,
-            mode=mode,
-            acquisition=image.acquisition,
-            velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
-        ),
+        curve_from_picks(image, fs, vs, mode),
         rows,
         step=step,
     )
@@ -99,11 +93,9 @@ def lasso_curve(
     kept = lasso.contains_points(np.column_stack([resampled.frequencies, resampled.velocities]))
     if np.count_nonzero(kept) < 2:
         return None
-    return DispersionCurve(
+    return resampled.replace(
         frequencies=resampled.frequencies[kept],
         velocities=resampled.velocities[kept],
-        mode=resampled.mode,
-        acquisition=resampled.acquisition,
         velocity_stds=resampled.velocity_stds[kept]
         if resampled.velocity_stds is not None
         else None,

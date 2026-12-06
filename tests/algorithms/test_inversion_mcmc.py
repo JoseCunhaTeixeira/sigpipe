@@ -279,6 +279,16 @@ def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcq
     assert np.allclose(whole.observed[whole.order], picked.velocities)
 
 
+def test_the_inversion_inverts_phase_velocities_only(
+    linear_acquisition: LinearAcquisition,
+) -> None:
+    # Its forward model gives phase velocities: a group curve would be fit to them.
+    picked = _picked(linear_acquisition, n=20).replace(velocity_type="group", velocity_stds=None)
+
+    with pytest.raises(ValueError, match="phase velocities"):
+        curves_of([picked])
+
+
 def test_a_stiff_layer_over_a_soft_one_is_refused_beyond_the_drop_allowed() -> None:
     assert allowed(np.array([300.0, 250.0, 400.0]), 0.8)
     assert not allowed(np.array([700.0, 200.0, 400.0]), 0.8)

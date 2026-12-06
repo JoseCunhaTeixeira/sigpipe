@@ -608,12 +608,7 @@ def predicted_curve(
     )
     if predicted is None:
         return None
-    return DispersionCurve(
-        frequencies=predicted.frequencies,
-        velocities=predicted.velocities,
-        mode=predicted.mode,
-        acquisition=observed.acquisition,
-    )
+    return predicted.replace(acquisition=observed.acquisition, velocity_stds=None)
 
 
 def comparison_sections(

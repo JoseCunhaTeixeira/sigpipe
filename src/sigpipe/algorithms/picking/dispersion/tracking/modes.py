@@ -8,8 +8,8 @@ from scipy.ndimage import median_filter
 from sigpipe.algorithms.picking.dispersion.curve import (
     brightest_peaks,
     clean_picks,
+    curve_from_picks,
     longest_reached_wavelength,
-    lorentzian_uncertainty,
     min_resolvable_wavelength,
     resample_wavelength,
     shortest_picked_wavelength,
@@ -736,18 +736,12 @@ def _curve(
     number: int,
     step: float,
 ) -> DispersionCurve | None:
-    """The kept points as a sigpipe curve, like hand picks: labelled M<n>, with Lorentzian
-    uncertainties, resampled over wavelength every `step` metres, along the curve where its
-    wavelength turns back."""
+    """The kept points as a sigpipe curve, like hand picks (curve_from_picks): labelled M<n>,
+    resampled over wavelength every `step` metres, along the curve where its wavelength turns
+    back."""
     if frequencies.size < 2:
         return None
     fs = frequencies.astype(np.float32)
     vs = velocities.astype(np.float32)
-    curve = DispersionCurve(
-        frequencies=fs,
-        velocities=vs,
-        mode=Mode(wave="M", number=number),
-        acquisition=image.acquisition,
-        velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
-    )
+    curve = curve_from_picks(image, fs, vs, Mode(wave="M", number=number))
     return resample_wavelength(curve, step=step, along=True)
