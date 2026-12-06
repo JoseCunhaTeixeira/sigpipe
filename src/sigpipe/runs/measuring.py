@@ -113,8 +113,7 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
     its files, each one's report saved beside it as its writer saves it (a run from before its
     reports): its records, its windows' images and correlations, their picks, their inversions
     (and their chains) and, with `silex_model`, their soil columns of that Silex model; then the
-    line's products
-    not saved since, saved with their figures (save_line)."""
+    line's products not saved since, saved with their figures (save_line)."""
     manifest = RunManifest.model_validate_json(
         (run_folder / "run.json").read_text(encoding="utf-8")
     )

@@ -1,7 +1,7 @@
 """One window's inversion, on a window folder of a run: sigpipe's MCMC on the window's picked
 curves, its files beside them (sigpipe.dataio.inversion.files), its report (measuring's
-save_model_report) and its chains (save_chains). In one call (invert_window), or in two around its chains, for a caller
-that runs them itself (window_sampling, then finish_window)."""
+save_model_report) and its chains (save_chains). In one call (invert_window), or in two around
+its chains, for a caller that runs them itself (window_sampling, then finish_window)."""
 
 import logging
 from collections.abc import Collection, Iterable, Sequence
