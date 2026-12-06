@@ -20,7 +20,7 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
   2. **algorithms**: the physics that turns objects into other objects;
   3. **pipelines**: one typed step per algorithm, chained in pipelines (the user's "transformers to write easy pipelines").
 - Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it.
-- Every name in full (the user, 2026-12-06): an array in the plural with its quantity (frequencies, wavelengths, phase_velocities in dispersion curves and images, group_velocities, shear_velocities, energies, depths, thicknesses…), a single value in the singular, a spread `<quantity>_stds`; no abbreviation (fs, vs, vs_err, fv_map, lambdas, rho). "Etc for everything, so things become clear and explicit."
+- Every name in full (the user, 2026-12-06): an array in the plural with its quantity (frequencies, wavelengths, phase_velocities in dispersion curves and images, group_velocities, shear_velocities, energies, depths, thicknesses…), a single value in the singular, a spread `<quantity>_stds`; no abbreviation (fs, vs, vs_err, fv_map, lambdas, rho). "Etc for everything, so things become clear and explicit." The fields, the functions' parameters and the variables alike, in every repo, PAC's API and its frontend: "find and do the rest of variables that should be more explicit too" (the user, 2026-12-06, on `VelocityModel.vs`). The names, below.
 - The repos only use sigpipe:
   - PAC, the GUI of MASW;
   - synthlines, the GUI of modeling;
@@ -51,6 +51,33 @@ sigpipe/
 
 `base`, `dataio`, `runs` and `transformers` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the pipelines. sigpipe-core (surf96, the samplers) stays the compiled part.
 
+`algorithms/` by what each part computes (the user, 2026-12-06: "everything that belongs to forward and inversion in separate folders… do not hesitate to find better architectures, same for picking"):
+
+```
+algorithms/
+  processing/   Stream → Stream, a module a family: apodization, correlation, detrending,
+                filtering, flipping, muting, normalization, padding, residual_phase,
+                segmentation, selection, shifting, stacking, whitening
+  imaging/      Stream → an image: phase_shift, ftan, beamforming; stacking (of images)
+  picking/      an image → its curves: peaks (what every picker shares: a column's peaks,
+                their width and the spread it gives, a curve resampled by wavelength),
+                box, lasso, tracking/ (one image's modes), line (a line's modes at once);
+                arrivals (a stream's)
+  resolution.py what an acquisition resolves: the shortest and longest wavelengths
+  windowing/    Profile → its windows
+  forward/      a ground → its curves: surf96 (VelocityModel → DispersionCurve),
+                rock_physics (PetroModel → VelocityModel); a ground → records: modal,
+                specfem2d, passive
+  inversion/    curves → a ground: seismic/ (parameters, priors, the samplers), petro/ (Silex)
+  sections/     models along a line → a section → its grid
+  measures/     an object → its report: signal, image, pick, curve, model, soil
+```
+
+- Today the forward models sit in `inversion/rayleigh/{seismic,petro}/forward.py` and are registered with the inversions; a forward model is not an inversion, and the MCMC and the measures call it as anyone does.
+- Today what the pickers share lives in one picker's module (`picking/dispersion/curve.py`, the box picker), which the other pickers, the measures and the inversion import, and the measures read the tracker's internals; the shared part becomes its own module, each picker one module, a measure reads curves and images.
+- The two places measuring an inversion (`inversion/measuring.py`, `quality/model.py`) become one, `measures/model.py`.
+- The registries and presets go with plan 4 (the pipelines).
+
 ## The objects
 
 Field names are mine unless they exist today and read well. Each plan settles its domain's fields against the code.
@@ -72,11 +99,11 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | | `DispersionCurve` | frequencies, phase velocities and their spread, mode, acquisition | `fs`, `vs`, `vs_err`, its velocity type; the inversion's `Curve` |
 | | `DispersionCurves` | a window's modes | `DispersionCurvesImage` |
 | | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
-| seismic ground | `Elastic` | vs, vp, rho | synthlines' `Elastic` |
-| | `VelocityModel` | each layer's thickness, vs, vp, rho (and Vs spread when inverted), the top layer first, the last the half-space; position | `vs_s`, `vs_p`, `rhos`, `thicknesses`; `UnderLayer`; GPDC text; synthlines' `Layers` and columns |
+| seismic ground | `Elastic` | shear_velocity, compressional_velocity, density | synthlines' `Elastic` |
+| | `VelocityModel` | thicknesses, shear_velocities, compressional_velocities, densities (and shear_velocity_stds when inverted), a layer each, the top layer first, the last the half-space; position | `vs_s`, `vs_p`, `rhos`, `thicknesses`; `UnderLayer`; GPDC text; synthlines' `Layers` and columns |
 | | `VelocitySection`, `VelocityGrid` | models along a line; on a grid (also a drawn or gridded ground for modeling) | `VelocityModels(Section)` |
 | petro ground | `SoilType`, `SoilProperties`, `Soil` | a soil type or its own properties, its N, its share of contacts that do not slip | synthlines' `Soil` |
-| | `PetroModel` | each layer's thickness, soil, n and frac, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
+| | `PetroModel` | thicknesses, soils, coordination_numbers, non_slipping_fractions, a layer each, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
 | | `PetroSection`, `PetroGrid` | models along a line; on a grid | `PetroModels(Section)` |
 | | `RockPhysics`, `RockPhysicsProfile` | the constants; the profile with depth, fields named for what they hold | `GrainProperties`, `FluidProperties`, `RockPhysicsResult`'s abbreviations; silex's `RockPhysicsConstants` |
 | modeling | `Modal`, `Specfem2D`, `PassiveField`, the noises | each generator's settings | synthlines' |
@@ -88,6 +115,31 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | measures | `Report`: `SignalReport`, `ImageReport`, `CurveReport`, `ModelReport` (with its `InversionMeasures`), `SoilReport` (with its `PetroMeasures`) | a unit's measures, each with its verdict at the limits used, and the numbers they were made of | |
 
 The two grounds are symmetric (a material and a column each, built alike). A soil column becomes an elastic one by the rock physics, and every forward and modeling algorithm takes elastic grounds only. A new way to describe a ground adds its conversion to an elastic one.
+
+## Names
+
+The rule (Goals): every name in full, an array in the plural with its quantity, a single value in the singular, a spread `<quantity>_stds`, a bound `min_<quantity>` and `max_<quantity>`, a count `<thing>_count`. An acronym the field writes as one stays one (`snr`, `rms`, `ess`, `rhat`, `fk`); a quantity's abbreviation does not. Kept: `xmid`, the user's word and the run folders' (`xmid_5.00`); a coordinate's `x`, `y`, `z`; `i`, `j` and `_` as loop indices.
+
+| old | new |
+|---|---|
+| `fs`, `freqs`, `f0s`; `f` | `frequencies`; `frequency` |
+| a curve's or an image's `vs`; FTAN's | `phase_velocities`; `group_velocities` |
+| a ground's `vs`, `vp`, `rho`, `thickness`; `vs_std`, `vs_err` | `shear_velocities`, `compressional_velocities`, `densities`, `thicknesses`; `shear_velocity_stds`, `phase_velocity_stds` |
+| `Elastic`'s `vs`, `vp`, `rho` | `shear_velocity`, `compressional_velocity`, `density` |
+| `vp_vs` | `compressional_to_shear_ratio` |
+| a soil's `n`, `frac`, `vg_alpha`, `vg_n`; a column's `soil` | `coordination_number(s)`, `non_slipping_fraction(s)`, `van_genuchten_alpha`, `van_genuchten_n`; `soils` |
+| `fv_map`; a beam's `xy_map` | `energies`; `powers` |
+| `xt`, `ts`, `t`, `sampling_freq`, `dt` | `amplitudes`, `times`, `time`, `sampling_frequency`, `time_step` |
+| `nt`, `nx`, `nf`, `n_freqs`, `nv`, `nz` | `sample_count`, `trace_count`, `frequency_count`, `frequency_count`, `velocity_count`, `depth_count` |
+| `xs`, `ys`, `zs` | `positions` (`x_positions`, `y_positions` on a plane), `depths` or `elevations` |
+| `dz`, `dx` | `depth_step`, `receiver_spacing` |
+| `fmin`, `fmax`, `vmin`, `vmax`, `vs_min`, `depth_max`, `distance_min`… | `min_frequency`, `max_frequency`, `min_velocity`, `max_velocity`, `min_shear_velocity`, `max_depth`, `min_distance`… |
+| `lambdas`, `lam`, `wl`; `k`; `omega` | `wavelengths`; `wavenumbers`; `angular_frequencies` |
+| `dc`, `disp`, `img`, `obs`, `pred`, `corr`, `seg`, `src`, `rec`, `dist`, `amp`, `pos`, `idx` | `curve`, `image`, `observed`, `predicted`, `correlation`, `segment`, `source`, `receiver`, `distance`, `amplitude`, `position`, `index` |
+| `params`, `cfg`, `arr`, `val`, `tmp`, `res`, `info` | `parameters`, `config`, or a name for what it holds |
+| `fig`, `ax` | `figure`, `axes` |
+
+Each plan names its domain in full as it moves it: the fields of its objects, the parameters of its functions and the variables in them; their files and the user's runs converted by the script for people.
 
 ## The algorithms
 
@@ -193,13 +245,14 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
    - 0b. Checks saved: every unit's report written by its writer; PAC's views and PACo read them.
    - 0c. The line's products saved: sections, pseudo-sections and their comparisons; PAC's views read them.
 1. Objects and files, by domain: grounds; dispersion; signals and windows; inversion and Silex; measures.
-2. The forward models: surf96, rock physics, modal and SPECFEM2D moved from synthlines.
-3. Processing, picking and the inversions on the new objects.
+   - 1b+ (after 1b, before 1c): the grounds named in full (their fields, the parameters and variables of the code that holds them; their files converted), and the forward models (`algorithms/forward/`) and the inversions (`algorithms/inversion/`) apart.
+2. The forward models: surf96, rock physics, modal and SPECFEM2D moved from synthlines, into `algorithms/forward/`.
+3. Processing, imaging, picking, the inversions and the measures on the new objects, in their folders (`processing/`, `imaging/`, `picking/`, `inversion/`, `measures/`), named in full.
 4. Pipelines: typed steps, presets as saved pipelines, figures, the line runner.
 5. The repos: PAC; synthlines' GUI; silex; PACo.
 
 ## Left to the builder
 
-- The fields of each object, within this design, after reading its code.
+- The fields of each object, and the parameters and variables of each function, within this design and its names, after reading its code.
 - Where a step's results move by a float's rounding (a column now float64): the check is by value at that rounding, and the reason goes into the plan.
 - The conversion scripts' form, and when each old file kind is converted.
