@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans (the user's standing choice: inline, no subagents). Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The dispersion objects become sigpipe's objects in `sigpipe.objects`, each with one way to save and load it, and every repo uses them. The line's products are saved as HDF5. The old files are converted by the script for people.
-- The dispersion objects: `DispersionImage`, `Mode`, `DispersionCurve`, `DispersionCurves`, `DispersionSection`, `PseudoSection`.
+- The dispersion objects: `DispersionImage`, `GroupDispersionImage`, `Mode`, `DispersionCurve`, `DispersionCurves`, `DispersionSection`, `PseudoSection`, each field named in full (Decision 1).
 - The acquisitions they hold move with them: `Acquisition`, `PlanarAcquisition`, `LinearAcquisition`.
 - The old files are converted in P2's baseline and in the user's runs, in place after a copy.
 
@@ -25,7 +25,8 @@
 - From the spec:
   - "Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it."
   - "Objects of large arrays (`Stream`, `DispersionImage`, grids, `InversionResult`) are written as HDF5: the arrays as datasets, the rest as the object's JSON." "No CSV, GPDC or other text form of an object."
-  - The objects table: `DispersionImage` "energy by frequency and velocity, velocity type, acquisition", replacing "`fv_map`, `fs`, `vs`; its curves field". `DispersionCurve` "frequency, velocity, velocity spread, mode, velocity type, acquisition", replacing "`fs`, `vs`, `vs_err`". `DispersionCurves` "a window's modes", replacing `DispersionCurvesImage`. `DispersionSection`, `PseudoSection` "a mode's curves along a line; on grids by frequency and by wavelength", replacing `DispersionCurvesSection`.
+  - The objects table (its two dispersion rows updated with the user's names, 2026-12-06): `DispersionImage`, `GroupDispersionImage` "energies by frequency and phase velocity (FTAN's: by group velocity), acquisition", replacing "`fv_map`, `fs`, `vs`, its velocity type; its curves field". `DispersionCurve` "frequencies, phase velocities and their spread, mode, acquisition", replacing "`fs`, `vs`, `vs_err`, its velocity type". `DispersionCurves` "a window's modes", replacing `DispersionCurvesImage`. `DispersionSection`, `PseudoSection` "a mode's curves along a line; on grids by frequency and by wavelength", replacing `DispersionCurvesSection`.
+  - The user's names (2026-12-06, added to the spec): "frequencies", "wavelengths", "phase_velocities for phase velocity in dispersion curves and dispersion images", "shear_velocities for shear velocity", "group_velocities", "Etc for everything, So things become clear and explicit"; the image's values `energies`; a spread `<quantity>_stds`.
   - Anti-goals: "Any copy of a sigpipe object in a repo, any conversion between a repo's object and sigpipe's, any second form of an object"; "An adapter that keeps an old file form loading."
   - "Every result stays the same number." Checks: the P2 baseline made again, "curves, images, models, sections and soil models equal by value"; "PAC's old P2 runs converted once and loading"; every repo's suite green, pyright 0 and ruff clean; "Inversions, sections and lines within 5 % of their time today."
 - Code conventions:
@@ -43,13 +44,13 @@
 
 ## Decisions (mine, within the spec; each a ruling in the ledger when taken)
 
-1. **Names.**
-   - `DispersionImage(energy, frequency, velocity, type, acquisition)`.
-   - `DispersionCurve(frequency, velocity, velocity_std, mode, type, acquisition)`.
+1. **Names: in full, an array plural with its quantity (the user's).**
+   - `DispersionImage(energies, frequencies, phase_velocities, acquisition)`; FTAN's image of group velocities is its own object, `GroupDispersionImage(energies, frequencies, group_velocities, acquisition)`. The class says the velocity: `VelocityType` goes.
+   - `DispersionCurve(frequencies, phase_velocities, phase_velocity_stds, mode, acquisition)`, a curve of phase velocities (every picker picks a `DispersionImage`; none picks a group image).
    - `DispersionCurves(curves)` and `DispersionSection(curves)`, the section's `positions` in place of `xs`.
-   - `PseudoSection(positions, frequency, velocity_by_frequency, wavelength, velocity_by_wavelength)`.
-   - The products' `ComparisonGrids` rename their axes alike: `fs` → `frequency`, `lambdas` → `wavelength`.
-   - The convention: an axis or a quantity is named singular, as `RockPhysicsProfile.depth`, `VelocityModel.vs` and the spec's "frequency, velocity". `positions` stays the line's axis, as every grid names it.
+   - `PseudoSection(positions, frequencies, phase_velocities_by_frequency, wavelengths, phase_velocities_by_wavelength)`.
+   - The products' `ComparisonGrids(positions, frequencies, wavelengths, observed_phase_velocities_by_frequency, predicted_phase_velocities_by_frequency, phase_velocity_residuals_by_frequency, observed_phase_velocities_by_wavelength, predicted_phase_velocities_by_wavelength, phase_velocity_residuals_by_wavelength)`.
+   - The grounds plan 1a moved (`VelocityModel.vs`, `thickness`, `rho`, `PetroModel.n`, `frac`, …) are named in full in their own plan, right after this one; 1c–1e name their objects as they move them.
 2. **Acquisitions.**
    - `objects/acquisition.py` holds the three classes, each with a `kind`: "any", "planar" or "linear", as Elastic's "elastic". `AnyAcquisition` is their union by kind, the type of the dispersion objects' `acquisition`. A curve or an image read back is of its acquisition's class.
    - `Stream`, `Beam` and `MASWWindow` keep their acquisitions' types until plan 1c.
@@ -66,7 +67,7 @@
      - `pick_lasso` gives a `DispersionCurve`;
      - `pick_tracking` gives `DispersionCurves | None`.
    - A window's picks are their file, read with `load_curves` and replaced mode by mode with `save_pick`, which replaces the mode's curve and keeps the others.
-   - `Pick` on images gives each image's picked curves (an image where none is picked gives none, as `GetDispersionCurves` did; "none" gives none). `GetDispersionCurves` goes.
+   - `Pick` on images gives each image's picked curves (an image where none is picked gives none, as `GetDispersionCurves` did; "none" gives none; a lasso's one curve as a `DispersionCurves` of it). `GetDispersionCurves` goes.
 5. **The line's products are HDF5.**
    - `LineProduct.HDF5 = True`, so `save_product` is the product's `save` and `saved_product` its `load`.
    - A file that does not read is logged and read as not saved, as now.
@@ -84,11 +85,11 @@
    - Typed steps (one Pick per kind) wait for plan 4.
    - The moved objects drop their custom `__repr__`, as 1a's objects hold none (numpy summarizes long arrays). `base/_repr.py` stays for `Stream`, `Beam` and `InversionResult`.
 9. **PAC's answers name a dispersion object's arrays as the object does:**
-   - the image (energy, frequency, velocity);
-   - a curve (frequency, velocity, velocity_std);
+   - the image (energies, frequencies, phase_velocities);
+   - a curve (frequencies, phase_velocities, phase_velocity_stds);
    - a pseudo-section (its fields);
-   - a comparison (frequency, wavelength);
-   - a window's fit card's two curves (`observed_frequency`, `observed_velocity`, `predicted_frequency`, `predicted_velocity`).
+   - a comparison (its fields);
+   - a window's fit card's two curves (`observed_frequencies`, `observed_phase_velocities`, `predicted_frequencies`, `predicted_phase_velocities`).
 
    As in 1a (PetroSectionOut), PAC's other answers stay its own.
 10. **A conversion keeps what was measured as it was.**
@@ -224,27 +225,27 @@ def test_a_window_from_before_reads_its_acquisitions_as_linear():
   - `dataio/petro_model/{files,window,line,window_plotting}.py`: `MODELED_CURVE_FILE = "PetroInversion_DispersionCurves_0000.json"`.
   - `dataio/registry.py`: `DispersionCurves` saved with `save_object` and loaded with `DispersionCurves.load`; `SECTION_HANDLERS` keyed by `DispersionSection`.
   - The measures (`algorithms/quality/{curve,pick}.py`), the inversions (`algorithms/inversion/**`), the transformers (`forward`, `invert`, `loading`) and `runs/line.py`.
-  - Every curve's fields: `fs` → `frequency`, `vs` → `velocity`, `vs_err` → `velocity_std`. `DispersionCurvesImage(dispersion_curves=…)` becomes `DispersionCurves(curves=…)`, no longer iterable: a caller reads `.curves`.
+  - Every curve's fields: `fs` → `frequencies`, `vs` → `phase_velocities`, `vs_err` → `phase_velocity_stds`; its `type` goes (a curve holds phase velocities). `DispersionCurvesImage(dispersion_curves=…)` becomes `DispersionCurves(curves=…)`, no longer iterable: a caller reads `.curves`.
   - The tests reading them.
 
 **Interfaces:**
 - Consumes Task 1's `save`/`load` and Task 2's `AnyAcquisition`.
 - Produces, in `sigpipe.objects.dispersion`:
-  - `VelocityType`; `Mode` (as before).
-  - `DispersionCurve(frequency: Float32Array, velocity: Float32Array, velocity_std: Float32Array | None = None, mode: Mode, type: VelocityType = VelocityType.UNKNOWN, acquisition: AnyAcquisition)`. `velocity` and `velocity_std` are as long as `frequency`.
+  - `Mode` (as before); `VelocityType`, for the image alone until Task 4 removes it.
+  - `DispersionCurve(frequencies: Float32Array, phase_velocities: Float32Array, phase_velocity_stds: Float32Array | None = None, mode: Mode, acquisition: AnyAcquisition)`. `phase_velocities` and `phase_velocity_stds` are as long as `frequencies`.
   - `DispersionCurves(curves: tuple[DispersionCurve, ...])`: one or more, a mode each, sorted by mode.
   - `DispersionSection(curves: tuple[DispersionCurve, ...])`: one mode, a position each, sorted by position; `.positions`; `.to_grid(points=PSEUDO_SECTION_POINTS) -> PseudoSection`.
-  - `PseudoSection(positions, frequency, velocity_by_frequency, wavelength, velocity_by_wavelength)`.
+  - `PseudoSection(positions, frequencies, phase_velocities_by_frequency, wavelengths, phase_velocities_by_wavelength)`.
   - `pseudo_section(positions, curves, points=PSEUDO_SECTION_POINTS) -> PseudoSection`.
 - The pickers give `DispersionCurves | None` (`pick_curves`, `pick_tracking`) and `DispersionCurve` (`pick_lasso`).
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_a_windows_curves_file_is_their_json`:
-    - Setup: M1 then M0, on a `LinearAcquisition`, M0 with a `velocity_std`.
+    - Setup: M1 then M0, on a `LinearAcquisition`, M0 with its `phase_velocity_stds`.
     - Expected after `save` and `load`: M0 is first; the JSON is equal; the acquisition's class and float32 are kept.
   - `test_a_window_holds_one_curve_a_mode`: duplicate modes raise ValidationError.
-  - `test_a_curves_spread_is_as_long_as_its_frequencies`: a spread of another length raises ValidationError.
-  - `test_a_section_holds_one_mode_along_the_line` (moved): `to_grid`'s fields are `positions`, `frequency`, `velocity_by_frequency`, `wavelength`, `velocity_by_wavelength`.
+  - `test_a_curves_spread_is_as_long_as_its_frequencies`: `phase_velocity_stds` of another length raises ValidationError.
+  - `test_a_section_holds_one_mode_along_the_line` (moved): `to_grid`'s fields are `positions`, `frequencies`, `phase_velocities_by_frequency`, `wavelengths`, `phase_velocities_by_wavelength`.
   - In `tests/dataio/test_picks.py`:
     - `test_a_window_of_a_run_from_before_has_no_picks`: a `DispersionCurves_0000.csv` alone gives `load_curves(folder) is None`.
     - `test_a_pick_replaces_its_modes_curve_and_keeps_the_others`: a window holds M0 and M1. `save_pick` of a new M1 keeps M0 as it was, and its M1 is the new one.
@@ -253,34 +254,37 @@ def test_a_window_from_before_reads_its_acquisitions_as_linear():
 - [ ] **Step 3: Write the module and move every sigpipe user**, with sigpipe's suite failing until done. PAC, PACo and synthlines move in Tasks 5 and 6.
 - [ ] **Step 4: Run sigpipe's suite.** Expected: all pass.
 - [ ] **Step 5: Run ruff and pyright.** Expected: clean, 0.
-- [ ] **Step 6: Commit (sigpipe):** "The curves in sigpipe.objects: DispersionCurve (frequency, velocity, velocity_std), DispersionCurves, DispersionSection, PseudoSection; a window's picks and modelled curves their JSON; the pickers give the curves they pick, the image holds none".
+- [ ] **Step 6: Commit (sigpipe):** "The curves in sigpipe.objects: DispersionCurve (frequencies, phase_velocities, phase_velocity_stds), DispersionCurves, DispersionSection, PseudoSection; a window's picks and modelled curves their JSON; the pickers give the curves they pick, the image holds none".
 
 ### Task 4: the image in `sigpipe.objects`, its file HDF5
 
 **Files:**
-- Modify: `objects/dispersion.py` (`DispersionImage`).
+- Modify: `objects/dispersion.py` (`DispersionImage`, `GroupDispersionImage`; `VelocityType` gone, and `plot_config`'s labels by it).
 - Delete: `base/dispersion_image.py`, `dataio/dispersion/saving.py`, `dataio/dispersion/loading.py`.
 - Move onto it:
-  - the imaging (`algorithms/dispersion/*`, `algorithms/stacking/**`, `algorithms/beamforming/cross.py`);
+  - the imaging (`algorithms/dispersion/*`, FTAN giving a `GroupDispersionImage`; `algorithms/stacking/**`, `algorithms/beamforming/cross.py`);
   - the pickers' readers of the image;
   - the image's measures (`algorithms/quality/image.py`);
   - the figures (`dataio/dispersion/plotting.py`);
   - `dataio/run/finding.py` (`load_image` is `DispersionImage.load(folder / IMAGE_FILE)`) and `runs/measuring.py`;
   - the transformers (`dispersion`, `stacking`, `loading`, `composites/imaging.py`);
-  - `dataio/registry.py` (Save is `save_object`; the Load of "dispersion_image" is `DispersionImage.load` each);
+  - `dataio/registry.py` (Save is `save_object`; the Load of "dispersion_image" is `DispersionImage.load` each, of "group_dispersion_image" `GroupDispersionImage.load`; Plot draws either, its axis named by its class);
   - the tests.
 
 **Interfaces:**
-- Produces: `DispersionImage(energy: Float32Array, frequency: Float32Array, velocity: Float32Array, type: VelocityType, acquisition: AnyAcquisition)`, `HDF5 = True`, `energy` of shape `(len(frequency), len(velocity))`.
+- Produces:
+  - `DispersionImage(energies: Float32Array, frequencies: Float32Array, phase_velocities: Float32Array, acquisition: AnyAcquisition)`, `HDF5 = True`, `energies` of shape `(len(frequencies), len(phase_velocities))`.
+  - `GroupDispersionImage(energies, frequencies, group_velocities, acquisition)`, alike, what FTAN gives.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `test_an_image_file_is_its_hdf5`: `save` then `load` gives back an equal image. Its datasets are `energy`, `frequency` and `velocity`, in float32, and the acquisition keeps its class.
-  - `test_an_images_energy_is_by_frequency_and_velocity`: a transposed energy raises ValidationError.
+  - `test_an_image_file_is_its_hdf5`: `save` then `load` gives back an equal image. Its datasets are `energies`, `frequencies` and `phase_velocities`, in float32, and the acquisition keeps its class.
+  - `test_an_images_energies_are_by_frequency_and_velocity`: transposed energies raise ValidationError.
+  - `test_ftan_gives_an_image_of_group_velocities`: the "group" method of the imaging registry gives a `GroupDispersionImage`, saved and loaded as one, its `group_velocities` its axis.
   - `test_an_image_file_from_before_does_not_read`: a file of `fv_map`, `fs`, `vs`, `type`, `source`, `receivers` and `acquisition_kind` datasets makes `DispersionImage.load` raise ValidationError.
 - [ ] **Step 2: Run them to see them fail.** Expected: ImportError (no `DispersionImage` in `sigpipe.objects.dispersion`).
 - [ ] **Step 3: Write it and move every sigpipe user.**
 - [ ] **Step 4: Run sigpipe's suite, ruff and pyright.** Expected: all pass, clean, 0.
-- [ ] **Step 5: Commit (sigpipe):** "The dispersion image in sigpipe.objects: energy by frequency and velocity, its file sigpipe's HDF5; the old savers and loaders gone".
+- [ ] **Step 5: Commit (sigpipe):** "The dispersion image in sigpipe.objects: energies by frequency and phase velocity (FTAN's by group velocity, GroupDispersionImage), its file sigpipe's HDF5; the old savers and loaders gone".
 
 ### Task 5: synthlines and PACo on the dispersion objects
 
@@ -319,10 +323,10 @@ def test_a_window_from_before_reads_its_acquisitions_as_linear():
   - The tests reading these answers.
 
 **Interfaces:** consumes Tasks 2–4. The API's keys:
-- the image: `energy`, `frequency`, `velocity`, `type`;
-- a curve: `label`, `frequency`, `velocity`, `velocity_std`;
-- a pseudo-section: `positions`, `frequency`, `velocity_by_frequency`, `wavelength`, `velocity_by_wavelength`;
-- a comparison: `positions`, `frequency`, `observed`, `predicted`, `residual`, `wavelength`, `observed_by_wavelength`, `predicted_by_wavelength`, `residual_by_wavelength`.
+- the image: `energies`, `frequencies`, `phase_velocities`;
+- a curve: `label`, `frequencies`, `phase_velocities`, `phase_velocity_stds`;
+- a pseudo-section: `positions`, `frequencies`, `phase_velocities_by_frequency`, `wavelengths`, `phase_velocities_by_wavelength`;
+- a comparison: `ComparisonGrids`' fields (Decision 1).
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_api.py`, or the dispersion routes' test module:
   - `test_a_windows_image_answers_with_the_images_fields`: the keys above.
@@ -350,7 +354,7 @@ Each run converts all or nothing, read and checked first. A file in the new form
 
 - [ ] **Step 1: Write the failing tests.** They run on each folder of runs `UPGRADE_RUNS_OLD` names (`os.pathsep`-separated; by default `~/tmp/p3/pre-1a/output` and `~/tmp/p3/pre-1b/output`, the second with its line saved). After the upgrade:
   - every window's image loads;
-  - its picks hold the CSV's values (frequency, velocity, velocity_std);
+  - its picks hold the CSV's values (frequencies, phase_velocities, phase_velocity_stds);
   - no curve CSV is left;
   - every report current before is current after, with the same bytes;
   - `unsaved(run) == ()` where the line was saved;

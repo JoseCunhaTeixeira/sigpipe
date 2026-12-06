@@ -20,6 +20,7 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
   2. **algorithms**: the physics that turns objects into other objects;
   3. **pipelines**: one typed step per algorithm, chained in pipelines (the user's "transformers to write easy pipelines").
 - Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it.
+- Every name in full (the user, 2026-12-06): an array in the plural with its quantity (frequencies, wavelengths, phase_velocities in dispersion curves and images, group_velocities, shear_velocities, energies, depths, thicknesses…), a single value in the singular, a spread `<quantity>_stds`; no abbreviation (fs, vs, vs_err, fv_map, lambdas, rho). "Etc for everything, so things become clear and explicit."
 - The repos only use sigpipe:
   - PAC, the GUI of MASW;
   - synthlines, the GUI of modeling;
@@ -66,9 +67,9 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | windows | `Windowing` | length, step, offset range | `MASWParameters` |
 | | `Window` | its middle, its receivers, the records it uses and the receivers each gives | `MASWWindow` (no file paths) |
 | | `Exclusions` | records and traces left out | |
-| dispersion | `DispersionImage` | energy by frequency and velocity, velocity type, acquisition | `fv_map`, `fs`, `vs`; its curves field |
+| dispersion | `DispersionImage`, `GroupDispersionImage` | energies by frequency and phase velocity (FTAN's: by group velocity), acquisition | `fv_map`, `fs`, `vs`, its velocity type; its curves field |
 | | `Mode` | wave, number | |
-| | `DispersionCurve` | frequency, velocity, velocity spread, mode, velocity type, acquisition | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
+| | `DispersionCurve` | frequencies, phase velocities and their spread, mode, acquisition | `fs`, `vs`, `vs_err`, its velocity type; the inversion's `Curve` |
 | | `DispersionCurves` | a window's modes | `DispersionCurvesImage` |
 | | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
 | seismic ground | `Elastic` | vs, vp, rho | synthlines' `Elastic` |
@@ -91,7 +92,7 @@ The two grounds are symmetric (a material and a column each, built alike). A soi
 ## The algorithms
 
 - **Processing**, `Stream` → `Stream`: detrend, filter, whiten, normalize, pad, mute, shift, slice, flip, apodize, stack, correlate, select; the noises (white, bursts, traffic, bad traces).
-- **Imaging**: `Stream` → `DispersionImage` (phase shift; FTAN for group velocity); `Stream` → `Beam`.
+- **Imaging**: `Stream` → `DispersionImage` (phase shift); `Stream` → `GroupDispersionImage` (FTAN); `Stream` → `Beam`.
 - **Picking**: `DispersionImage` → `DispersionCurves` (the tracker, the lasso); a line's images → its sections.
 - **Windowing**: `Profile` → `Window`s.
 - **Forward models**:
