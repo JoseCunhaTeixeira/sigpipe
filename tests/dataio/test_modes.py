@@ -7,7 +7,6 @@ from pathlib import Path
 import numpy as np
 
 from sigpipe.algorithms.picking.dispersion.lines import LineRules
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.modes import (
     hand_curves,
@@ -20,6 +19,7 @@ from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run.origin import curve_origin, mark_edited
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, Mode, VelocityType
 from sigpipe.transformers import Save
 
 M0, M1 = Mode(wave="M", number=0), Mode(wave="M", number=1)
@@ -73,8 +73,10 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
 
     assert sorted(curve.mode for curve in curves) == [M0, M1]
     fundamental = next(curve for curve in curves if curve.mode == M0)
-    assert np.allclose(fundamental.vs, m0(fundamental.fs), rtol=0.03)
-    assert fundamental.vs_err is not None and np.all(fundamental.vs_err > 0)
+    assert np.allclose(fundamental.phase_velocities, m0(fundamental.frequencies), rtol=0.03)
+    assert fundamental.phase_velocity_stds is not None and np.all(
+        fundamental.phase_velocity_stds > 0
+    )
 
 
 def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> None:
@@ -84,8 +86,8 @@ def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> Non
     curves = {one.mode: one for one in mode_curves(folders[2], labels[folders[2].name], 1.0)}
 
     assert set(curves) == {M0, M1}  # pyright: ignore[reportUnhashable]
-    assert float(np.max(curves[M1].fs)) <= 30.5
-    assert float(np.min(curves[M1].fs)) <= 16.0
+    assert float(np.max(curves[M1].frequencies)) <= 30.5
+    assert float(np.min(curves[M1].frequencies)) <= 16.0
 
 
 def test_a_reviews_low_end_cuts_its_mode_below_it(tmp_path: Path) -> None:
@@ -93,15 +95,17 @@ def test_a_reviews_low_end_cuts_its_mode_below_it(tmp_path: Path) -> None:
     labels = label_run(folders, LineRules())
     cut = mode_curves(folders[2], labels[folders[2].name], 1.0, low_ends={0: 20.0})
     fundamental = next(curve for curve in cut if curve.mode == M0)
-    assert float(np.min(fundamental.fs)) >= 20.0
+    assert float(np.min(fundamental.frequencies)) >= 20.0
 
 
 def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) -> None:
     folders = _run(tmp_path)
     image = _image()
     fs = FS[FS >= 20]
-    hand = DispersionCurve(fs=fs, vs=m1(fs), mode=M1, acquisition=image.acquisition)
-    save_curves(folders[2], image, DispersionCurvesImage(dispersion_curves=(hand,)))
+    hand = DispersionCurve(
+        frequencies=fs, phase_velocities=m1(fs), mode=M1, acquisition=image.acquisition
+    )
+    save_curves(folders[2], image, (hand,))
     mark_edited(folders[2], M1)
 
     assert set(hand_curves(folders[2], None)) == {1}
@@ -113,11 +117,9 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
     save_modes(folders[2], curves, hand={M1})  # pyright: ignore[reportUnhashable]
 
-    saved = load_curves(folders[2])
-    assert saved is not None
-    by_mode = {curve.mode: curve for curve in saved}
+    by_mode = {curve.mode: curve for curve in load_curves(folders[2])}
     assert set(by_mode) == {M0, M1}  # pyright: ignore[reportUnhashable]
-    assert np.allclose(by_mode[M1].fs, fs)  # the person's, unchanged
+    assert np.allclose(by_mode[M1].frequencies, fs)  # the person's, unchanged
     assert curve_origin(folders[2], M1, None) == "hand"
     assert curve_origin(folders[2], M0, None) == "auto"
 
@@ -135,6 +137,5 @@ def test_saving_replaces_the_automatic_curves_of_an_earlier_pick(tmp_path: Path)
         set(),
     )
     saved = load_curves(folders[1])
-    assert saved is not None
     assert [curve.mode for curve in saved] == [M0]
-    assert float(np.max(saved[0].fs)) <= 14.0
+    assert float(np.max(saved[0].frequencies)) <= 14.0

@@ -16,8 +16,6 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     load_silex_card,
 )
 from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
-from sigpipe.base.dispersion_curve import DispersionCurves
-from sigpipe.dataio.dispersion.saving import save_dispersion_curves
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
     MODELED_CURVE_FILE,
@@ -29,6 +27,7 @@ from sigpipe.dataio.petro_model.files import (
 from sigpipe.dataio.petro_model.measuring import save_soil_report
 from sigpipe.dataio.petro_model.window_plotting import plot_petro_window
 from sigpipe.dataio.plot_config import save_figure
+from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.petro_model import PetroModel
 
 logger = logging.getLogger(__name__)
@@ -51,7 +50,7 @@ def invert_window_petro(
     model_dir = bundled_silex_model_dir(model_name)
     # The registry's silex, which imports its optional libraries when it runs, gives a PetroModel.
     result: PetroModel = DISPERSION_CURVE_INVERSION_METHODS["silex"](  # pyright: ignore[reportAssignmentType]
-        dispersion_curves=DispersionCurves(dispersion_curves=(observed,)),
+        dispersion_curves=DispersionCurves(curves=(observed,)),
         position=observed.acquisition.mid_position,
         model_dir=model_dir,
     )
@@ -60,11 +59,9 @@ def invert_window_petro(
     # As the model's training computed its curves: its card's constants and depth step.
     card = load_silex_card(model_dir)
     modeled = fwd_petro_resolved(
-        result, observed.fs, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
+        result, observed.frequencies, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
     )
-    save_dispersion_curves(
-        DispersionCurves(dispersion_curves=(modeled,)), path=out / MODELED_CURVE_FILE
-    )
+    DispersionCurves(curves=(modeled,)).save(out / MODELED_CURVE_FILE)
     # Computed once: the sections read it back.
     rock_physics(result, dz=card.dz, constants=card.rock_physics).save(out / ROCK_PHYSICS_FILE)
     save_soil_report(folder, model_name, output_folder)

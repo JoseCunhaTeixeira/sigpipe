@@ -1,8 +1,8 @@
 from sigpipe_core import DispersionError
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
-from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult
+from sigpipe.objects.dispersion import DispersionCurves
 
 MODEL_NAMES = ("best", "smooth_best", "median", "smooth_median", "ensemble")
 
@@ -25,21 +25,19 @@ def forward_model_all(
     forward_modeled: dict[str, DispersionCurves | None] = {}
     for name, model in models.items():
         curves = []
-        for observed_curve in observed_curves:
+        for observed_curve in observed_curves.curves:
             try:
                 curves.append(
                     fwd_seismic_phase(
                         model.thickness.tolist(),
                         model.vs.tolist(),
                         observed_curve.mode.number,
-                        observed_curve.fs,
+                        observed_curve.frequencies,
                         Vp_Vs_ratio,
                     )
                 )
             except DispersionError:
                 continue
-        forward_modeled[name] = (
-            DispersionCurves(dispersion_curves=tuple(curves)) if curves else None
-        )
+        forward_modeled[name] = DispersionCurves(curves=tuple(curves)) if curves else None
 
     return forward_modeled

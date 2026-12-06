@@ -34,9 +34,9 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.transdimensional import (
     Space,
     run_chain,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.inversion import InversionResult
 from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 
 # A soft layer over a stiffer one, and its M0 from 10 to 40 Hz with 2 % noise.
 TRUTH_THICKNESS, TRUTH_VS = 4.0, (200.0, 450.0)
@@ -49,20 +49,22 @@ def _truth(depths: np.ndarray) -> np.ndarray:
 
 def _picked(acquisition: LinearAcquisition, n: int = FS.size) -> DispersionCurve:
     fs = np.geomspace(10.0, 40.0, n)
-    clean = fwd_seismic_phase([TRUTH_THICKNESS, 1_000.0], list(TRUTH_VS), 0, fs, 1.77).vs
+    clean = fwd_seismic_phase(
+        [TRUTH_THICKNESS, 1_000.0], list(TRUTH_VS), 0, fs, 1.77
+    ).phase_velocities
     noisy = clean * (1 + 0.02 * np.random.default_rng(3).standard_normal(n))
     return DispersionCurve(
-        fs=fs,
-        vs=noisy,
+        frequencies=fs,
+        phase_velocities=noisy,
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
-        vs_err=0.25 * noisy,  # as wide as an array's resolving power makes them
+        phase_velocity_stds=0.25 * noisy,  # as wide as an array's resolving power makes them
     )
 
 
 def _invert(acquisition: LinearAcquisition, **parameters: Any) -> InversionResult:  # noqa: ANN401
     return inversion_mcmc(
-        DispersionCurvesImage(dispersion_curves=(_picked(acquisition),)),
+        DispersionCurves(curves=(_picked(acquisition),)),
         position=acquisition.mid_position,
         seed=1,
         **parameters,
@@ -107,7 +109,7 @@ def test_the_parameters_are_checked_before_sampling(
         _invert(linear_acquisition, free={"depth_min": 5.0, "depth_max": 2.0})
     with pytest.raises(ValueError, match="chain_jobs must be at least 1"):
         inversion_mcmc(
-            DispersionCurvesImage(dispersion_curves=(_picked(linear_acquisition),)),
+            DispersionCurves(curves=(_picked(linear_acquisition),)),
             position=linear_acquisition.mid_position,
             chain_jobs=0,
         )
@@ -156,7 +158,7 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     assert float(np.median(result.samples["layers"])) <= 4
     # The bounds left out, found from the picks.
     free = result.parameters["free"]
-    wavelengths = _picked(linear_acquisition).vs / FS
+    wavelengths = _picked(linear_acquisition).phase_velocities / FS
     assert free["depth_max"] == round(float(wavelengths.max()) / 2, 2)
     assert 0 < free["vs_min"] < free["vs_max"]
     assert result.n_layers == len(result.median.vs)
@@ -185,7 +187,7 @@ def test_the_parts_run_apart_make_the_same_inversion(
         parameters |= FIXED
     expected = _invert(linear_acquisition, **parameters)
     sampling = inversion_sampling(
-        DispersionCurvesImage(dispersion_curves=(_picked(linear_acquisition),)),
+        DispersionCurves(curves=(_picked(linear_acquisition),)),
         position=linear_acquisition.mid_position,
         seed=1,
         **parameters,
@@ -272,11 +274,13 @@ def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcq
 
     assert curve.observed.size <= MAX_POINTS
     assert np.all(np.diff(curve.periods) > 0)
-    assert picked.vs_err is not None
-    assert float(curve.sigma.mean()) == pytest.approx(float(np.mean(picked.vs_err)), rel=0.1)
+    assert picked.phase_velocity_stds is not None
+    assert float(curve.sigma.mean()) == pytest.approx(
+        float(np.mean(picked.phase_velocity_stds)), rel=0.1
+    )
     # Every pick, in the picked order, when asked.
     (whole,) = curves_of([picked], max_points=None)
-    assert np.allclose(whole.observed[whole.order], picked.vs)
+    assert np.allclose(whole.observed[whole.order], picked.phase_velocities)
 
 
 def test_a_stiff_layer_over_a_soft_one_is_refused_beyond_the_drop_allowed() -> None:

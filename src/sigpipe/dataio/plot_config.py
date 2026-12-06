@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
-from sigpipe.base.dispersion_curve import VelocityType
+from sigpipe.objects.dispersion import VelocityType
 from sigpipe.objects.petro_model import SoilType
 
 CM = 0.3937008  # cm to inch

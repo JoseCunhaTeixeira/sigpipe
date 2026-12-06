@@ -155,7 +155,7 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
         units += [folder / IMAGE_FILE, folder / PREPROCESSED]
         picked = [folder / CURVES_FILE, folder / SAMPLES_FILE, folder / MODEL_FILE]
         if any(path.exists() and not _measured(path) for path in picked) and any(
-            curve.mode.number == 0 for curve in load_curves(folder) or ()
+            curve.mode.number == 0 for curve in load_curves(folder)
         ):
             units += picked
     return tuple(unit for unit in units if unit.exists() and not _measured(unit))

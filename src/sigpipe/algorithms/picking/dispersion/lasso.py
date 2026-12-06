@@ -12,20 +12,19 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     lorentzian_uncertainty,
     resample_runs,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionCurve, Mode
 
 
 def pick_lasso(
     image: DispersionImage, polygon: Sequence[tuple[float, float]], mode: Mode
-) -> DispersionImage:
-    """`image` with the curve of `mode` picked inside `polygon`, its (frequency, velocity)
+) -> DispersionCurve:
+    """The curve of `mode` picked on `image` inside `polygon`, its (frequency, velocity)
     vertices, closed as drawn: at each frequency, the velocity of the brightest peak of the
     image's column inside it (brightest_peaks), none where the lasso's edge cuts a ridge still
     rising there; the curve cleaned (outliers replaced, then smoothed: clean_picks) and
     resampled over wavelength run by run (resample_runs: nothing made up across a gap in the
-    picks), its points kept inside the lasso. It replaces the mode's curve, if `image` had
-    one."""
+    picks), its points kept inside the lasso."""
     if len(polygon) < 3:
         raise ValueError("polygon must have at least 3 points")
 
@@ -42,16 +41,7 @@ def pick_lasso(
     new_curve = lasso_curve(image, rows, vs, polygon, mode)
     if new_curve is None:
         raise ValueError("too few of the curve's points stay inside the lasso to pick a curve")
-
-    existing = [curve for curve in image.dispersion_curves or () if curve.mode != mode]
-    return DispersionImage(
-        fv_map=image.fv_map,
-        fs=image.fs,
-        vs=image.vs,
-        type=image.type,
-        acquisition=image.acquisition,
-        dispersion_curves=DispersionCurvesImage(dispersion_curves=(*existing, new_curve)),
-    )
+    return new_curve
 
 
 def lasso_cells(image: DispersionImage, polygon: Sequence[tuple[float, float]]) -> np.ndarray:
@@ -97,25 +87,27 @@ def lasso_curve(
     vs = np.asarray(velocities, dtype=np.float32)
     resampled = resample_runs(
         DispersionCurve(
-            fs=fs,
-            vs=vs,
+            frequencies=fs,
+            phase_velocities=vs,
             mode=mode,
-            type=image.type,
             acquisition=image.acquisition,
-            vs_err=lorentzian_uncertainty(fs, vs, image.acquisition),
+            phase_velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
         ),
         rows,
         step=step,
     )
     lasso = Path(np.asarray(polygon, dtype=np.float64))
-    kept = lasso.contains_points(np.column_stack([resampled.fs, resampled.vs]))
+    kept = lasso.contains_points(
+        np.column_stack([resampled.frequencies, resampled.phase_velocities])
+    )
     if np.count_nonzero(kept) < 2:
         return None
     return DispersionCurve(
-        fs=resampled.fs[kept],
-        vs=resampled.vs[kept],
+        frequencies=resampled.frequencies[kept],
+        phase_velocities=resampled.phase_velocities[kept],
         mode=resampled.mode,
         acquisition=resampled.acquisition,
-        vs_err=resampled.vs_err[kept] if resampled.vs_err is not None else None,
-        type=resampled.type,
+        phase_velocity_stds=resampled.phase_velocity_stds[kept]
+        if resampled.phase_velocity_stds is not None
+        else None,
     )

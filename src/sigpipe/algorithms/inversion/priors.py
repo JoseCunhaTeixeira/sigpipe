@@ -27,7 +27,7 @@ import numpy as np
 from pydantic import Field, ValidationError
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
-from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Model
 
 # The default steps against the default ranges: 20 m/s for Vs over 100-1000 m/s, 1 m for
@@ -147,8 +147,8 @@ def derive_inversion(
     if layering_of(given or {}, rules) == "free":
         return _derive_free(curve, rules, given or {}, locked)
     given = broadcast_layers(given or {}, rules.n_layers)
-    velocities = np.asarray(curve.vs, dtype=float)
-    wavelengths = velocities / np.asarray(curve.fs, dtype=float)
+    velocities = np.asarray(curve.phase_velocities, dtype=float)
+    wavelengths = velocities / np.asarray(curve.frequencies, dtype=float)
     vr_min, vr_max = float(velocities.min()), float(velocities.max())
     thinnest = rules.min_thickness * float(wavelengths.min())
     deepest = rules.max_depth * float(wavelengths.max())
@@ -306,8 +306,8 @@ def _derive_free(
 ) -> Derived:
     """The free layering's bounds from the curve, those `given` kept where they pass, and those
     `locked` kept where they fail, with a note."""
-    velocities = np.asarray(curve.vs, dtype=float)
-    wavelengths = velocities / np.asarray(curve.fs, dtype=float)
+    velocities = np.asarray(curve.phase_velocities, dtype=float)
+    wavelengths = velocities / np.asarray(curve.frequencies, dtype=float)
     vr_min, vr_max = float(velocities.min()), float(velocities.max())
     floor, ceiling = round(rules.vs_low * vr_min), round(rules.vs_high * vr_max)
     deepest = round(rules.max_depth * float(wavelengths.max()), 2)

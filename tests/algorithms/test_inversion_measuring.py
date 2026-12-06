@@ -24,9 +24,9 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
     ThicknessLayer,
     VsLayer,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.objects.dispersion import DispersionCurve, Mode
 
 RNG = np.random.default_rng(7)
 PARAMETERS = InversionParameters.model_validate(
@@ -58,12 +58,11 @@ def _profiles(samples: dict[str, np.ndarray]) -> LayeredSamples:
 
 def _curve(vs: np.ndarray, fs: np.ndarray, errors: np.ndarray | None = None) -> DispersionCurve:
     return DispersionCurve(
-        fs=fs,
-        vs=vs,
+        frequencies=fs,
+        phase_velocities=vs,
         mode=Mode(wave="M", number=0),
-        type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
-        vs_err=errors,
+        phase_velocity_stds=errors,
     )
 
 
@@ -342,9 +341,9 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
 def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     from sigpipe.algorithms.inversion.measuring import mode_checks
     from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
-    from sigpipe.base.dispersion_curve import DispersionCurve, Mode
     from sigpipe.objects.acquisition import LinearAcquisition
     from sigpipe.objects.coordinate import Coordinate
+    from sigpipe.objects.dispersion import DispersionCurve, Mode
 
     thicknesses, vs = [5.0, 10.0, 0.0], [180.0, 350.0, 600.0]
     fs = np.linspace(15.0, 60.0, 25)
@@ -354,17 +353,17 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     )
     m0 = fwd_seismic_phase(thicknesses, vs, 0, fs, 1.77)
     m1 = fwd_seismic_phase(thicknesses, vs, 1, fs, 1.77)
-    known = np.isfinite(m1.vs)
+    known = np.isfinite(m1.phase_velocities)
     # M1's points labelled M0, beside a true M0.
     curves = [
-        DispersionCurve(fs=fs, vs=m0.vs, mode=Mode(wave="M", number=0), acquisition=line, vs_err=0.03 * m0.vs),
+        DispersionCurve(frequencies=fs, phase_velocities=m0.phase_velocities, mode=Mode(wave="M", number=0), acquisition=line, phase_velocity_stds=0.03 * m0.phase_velocities),
         DispersionCurve(
-            fs=fs[known], vs=m1.vs[known], mode=Mode(wave="M", number=1), acquisition=line,
-            vs_err=0.03 * m1.vs[known],
+            frequencies=fs[known], phase_velocities=m1.phase_velocities[known], mode=Mode(wave="M", number=1), acquisition=line,
+            phase_velocity_stds=0.03 * m1.phase_velocities[known],
         ),
         DispersionCurve(
-            fs=fs[known], vs=m1.vs[known], mode=Mode(wave="M", number=2), acquisition=line,
-            vs_err=0.03 * m1.vs[known],
+            frequencies=fs[known], phase_velocities=m1.phase_velocities[known], mode=Mode(wave="M", number=2), acquisition=line,
+            phase_velocity_stds=0.03 * m1.phase_velocities[known],
         ),
     ]  # fmt: skip
 

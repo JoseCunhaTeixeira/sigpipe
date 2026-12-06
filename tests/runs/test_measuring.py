@@ -259,7 +259,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     assert _reports(run_folder) == made and unmeasured(run_folder) == ()
     # A window whose M0 is gone keeps its inversion, without a report: nothing to measure it
     # against.
-    save_curves(folder, image, None)
+    save_curves(folder, image, ())
     save_model_report(folder)
     assert (folder / SAMPLES_FILE).exists()
     assert not report_path(folder / SAMPLES_FILE).exists()

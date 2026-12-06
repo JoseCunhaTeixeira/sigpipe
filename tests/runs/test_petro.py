@@ -18,7 +18,6 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     load_silex_card,
 )
 from sigpipe.algorithms.quality.soil import SoilLimits, SoilReport, measure_soil
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import smoothed_name
@@ -47,6 +46,7 @@ from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, Mode, VelocityType
 from sigpipe.objects.petro_model import soil_name
 from sigpipe.runs.petro import invert_line_petro
 
@@ -70,11 +70,11 @@ def _window(run: Path, x: float, slowness: float, fs: np.ndarray = FS) -> str:
         acquisition=acquisition,
     )
     curve = DispersionCurve(
-        fs=fs,
-        vs=velocities.astype(np.float32),
+        frequencies=fs,
+        phase_velocities=velocities.astype(np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
-        vs_err=np.full(fs.size, 10.0, dtype=np.float32),
+        phase_velocity_stds=np.full(fs.size, 10.0, dtype=np.float32),
     )
     folder = run / f"xmid_{x:.2f}"
     folder.mkdir(parents=True)
@@ -108,7 +108,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     assert model.frac.tolist() == [0.3] * model.n_layers
     assert model.under is not None and model.under.thickness.tolist() == [5.0, 0.0]
     assert modeled is not None and modeled.mode == Mode(wave="R", number=0)
-    assert np.array_equal(modeled.fs, FS)
+    assert np.array_equal(modeled.frequencies, FS)
     assert profile is not None
     assert np.all(np.diff(profile.depth) > 0)  # deepest last
     assert np.all(profile.vs > 0) and np.all(profile.frame_shear_modulus > 0)
@@ -118,7 +118,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     expected = fwd_petro_resolved(
         model, FS, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
     )
-    np.testing.assert_allclose(modeled.vs, expected.vs, rtol=1e-6)
+    np.testing.assert_allclose(modeled.phase_velocities, expected.phase_velocities, rtol=1e-6)
     # Its figure, as PAC's card shows it: the curves and the soil column.
     assert (folder / WINDOW_FIGURE).stat().st_size > 10_000
 

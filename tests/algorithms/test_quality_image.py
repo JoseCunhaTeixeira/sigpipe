@@ -18,10 +18,10 @@ from sigpipe.algorithms.quality.image import (
     noise_floor,
 )
 from sigpipe.algorithms.quality.pick import half_widths, measure_pick, strong_band
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, Mode, VelocityType
 
 ACQUISITION = LinearAcquisition(
     source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -288,11 +288,10 @@ def test_the_nearest_shot_is_reported() -> None:
 
 def _jump(fs: np.ndarray, vs: np.ndarray) -> float:
     curve = DispersionCurve(
-        fs=fs,
-        vs=vs,
+        frequencies=fs,
+        phase_velocities=vs,
         mode=Mode(wave="M", number=0),
         acquisition=ACQUISITION,
-        type=VelocityType.PHASE,
     )
     image = _image(_ridge(M0))
     measures = measure_curve(image, pick_of(curve, image), CurveLimits()).measures
@@ -337,11 +336,12 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     )
     curve = DispersionCurve(
         # 200 m, 15.0000004 m, 12 m, 3.2 m, 1.9999998 m, 1.5 m
-        fs=np.array([1.0, 6.666666507720947, 10, 50, 75.00000762939453, 100], dtype=np.float32),
-        vs=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
+        frequencies=np.array(
+            [1.0, 6.666666507720947, 10, 50, 75.00000762939453, 100], dtype=np.float32
+        ),
+        phase_velocities=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=acquisition,
-        type=VelocityType.PHASE,
     )
     fs, vs = np.arange(1.0, 101.0), np.arange(50.0, 301.0)
     image = DispersionImage(

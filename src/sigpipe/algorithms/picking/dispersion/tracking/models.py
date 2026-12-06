@@ -6,7 +6,7 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from sigpipe.algorithms.picking.dispersion.curve import PICKED_SPACINGS
-from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
 
 

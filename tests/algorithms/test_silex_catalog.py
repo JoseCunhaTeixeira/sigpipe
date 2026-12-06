@@ -13,8 +13,8 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     range_gaps,
     resampled_velocities,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.objects.dispersion import DispersionCurve, Mode
 from sigpipe.objects.rock_physics import RockPhysics
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
@@ -23,8 +23,8 @@ GRAND_EST = "grand_est_15-50hz_193-415mps"
 def _curve(f_start: float, f_end: float, v_high: float, v_low: float) -> DispersionCurve:
     fs = np.linspace(f_start, f_end, 30)
     return DispersionCurve(
-        fs=fs,
-        vs=np.linspace(v_high, v_low, 30),
+        frequencies=fs,
+        phase_velocities=np.linspace(v_high, v_low, 30),
         mode=Mode(wave="M", number=0),
         acquisition=UNKNOWN_ACQUISITION,
     )

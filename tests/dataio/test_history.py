@@ -25,7 +25,7 @@ def _run(tmp_path: Path) -> Path:
         window = run / unit
         window.mkdir(parents=True)
         (window / "DispersionImage_0000.hdf5").write_text("image", encoding="utf-8")
-        (window / "DispersionCurves_0000.csv").write_text("picks", encoding="utf-8")
+        (window / "DispersionCurves_0000.json").write_text("picks", encoding="utf-8")
         (window / "DispersionCurves_Report_0000.json").write_text("{}", encoding="utf-8")
         (window / "SeismicInversion_Samples_0000.npz").write_text("models", encoding="utf-8")
         (window / "SeismicInversion_Model_0000_best.json").write_text("best", encoding="utf-8")
@@ -69,13 +69,13 @@ def test_picks_changed_by_hand_erase_what_was_made_of_the_old_ones(tmp_path: Pat
     window = run / "xmid_5.00"
 
     # The picks just saved kept; the picking's other results, and every later stage's.
-    forgotten = forget(run, "xmid_5.00", "picking", keep=("DispersionCurves_*.csv",))
+    forgotten = forget(run, "xmid_5.00", "picking", keep=("DispersionCurves_0000.json",))
 
     assert forgotten == ("picking", "inversion", "petro_inversion")
-    assert (window / "DispersionCurves_0000.csv").exists()
+    assert (window / "DispersionCurves_0000.json").exists()
     assert (window / "DispersionImage_0000.hdf5").exists()
     left = {path.name for path in window.iterdir()}
-    assert left == {"DispersionImage_0000.hdf5", "DispersionCurves_0000.csv", REPLACED_FOLDER}
+    assert left == {"DispersionImage_0000.hdf5", "DispersionCurves_0000.json", REPLACED_FOLDER}
     # What was made of the old picks, set aside.
     assert {path.name for path in _replaced(window).iterdir()} == {
         ATTEMPTS_FOLDER,
@@ -104,7 +104,7 @@ def test_new_results_replace_every_old_file_of_their_kind(tmp_path: Path) -> Non
         encoding="utf-8"
     ) == "new models"
     assert not (window / "SeismicInversion_Model_0000_best.json").exists()
-    assert (window / "DispersionCurves_0000.csv").exists()
+    assert (window / "DispersionCurves_0000.json").exists()
 
 
 def test_a_change_sets_aside_what_it_replaces(tmp_path: Path) -> None:
@@ -115,9 +115,9 @@ def test_a_change_sets_aside_what_it_replaces(tmp_path: Path) -> None:
     curves = set_aside(window, "picking", copy=True)
     assert curves is not None and curves.startswith(f"{REPLACED_FOLDER}/")
     assert curves.endswith("_picking")
-    assert (window / curves / "DispersionCurves_0000.csv").read_text(encoding="utf-8") == "picks"
+    assert (window / curves / "DispersionCurves_0000.json").read_text(encoding="utf-8") == "picks"
     assert (window / curves / "DispersionCurves_Report_0000.json").exists()
-    assert (window / "DispersionCurves_0000.csv").exists()
+    assert (window / "DispersionCurves_0000.json").exists()
     # A window inverted again: its models moved aside, the archived attempts left to forget.
     models = set_aside(window, "inversion")
     assert models is not None and models.endswith("_inversion")

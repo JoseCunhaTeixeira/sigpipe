@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from sigpipe.base.dispersion_curve import Mode
+from sigpipe.objects.dispersion import Mode
 from sigpipe.objects.model import write_atomic
 
 EDITS_FILE = "picks_edited.json"

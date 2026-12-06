@@ -20,11 +20,15 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
 from sigpipe.algorithms.inversion.measuring import INTERFACE_DZ, VsSpread, informed_depth
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
-from sigpipe.dataio.dispersion.loading import load_dispersion_curves
-from sigpipe.dataio.dispersion.picks import CURVES_FILE
+from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
-from sigpipe.dataio.inversion.files import DZ, SAMPLES_FILE, load_vs_spread, model_path
+from sigpipe.dataio.inversion.files import (
+    DZ,
+    SAMPLES_FILE,
+    load_vs_spread,
+    model_path,
+    predicted_path,
+)
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.inversion.window import M0
@@ -34,6 +38,7 @@ from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionSection, Mode
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityGrid, VelocityModel, VelocitySection
 
@@ -62,11 +67,6 @@ STEPS_PER_WINDOW = 8
 # The smoothing's full width at half height, of a window's length: over the whole of it (what a
 # window's model describes) the section blurred; a third keeps what is a few windows wide.
 SMOOTHED_SHARE = 1 / 3
-
-
-def predicted_path(folder: Path, model: ModelName) -> Path:
-    """Where window folder `folder` keeps the curves its model `model` predicts."""
-    return folder / f"SeismicInversion_DispersionCurves_0000_{model}.csv"
 
 
 def is_inverted(folder: Path) -> bool:
@@ -588,10 +588,7 @@ def section_figure(section: LineSection) -> Figure:
 
 def picked_curve(folder: Path, mode: Mode = M0) -> DispersionCurve | None:
     """The curve of `mode` picked in window folder `folder`; None when it has none."""
-    path = folder / CURVES_FILE
-    if not path.exists():
-        return None
-    return next((curve for curve in load_dispersion_curves([path])[0] if curve.mode == mode), None)
+    return next((curve for curve in load_curves(folder) if curve.mode == mode), None)
 
 
 def predicted_curve(
@@ -606,17 +603,16 @@ def predicted_curve(
         return None
     number = observed.mode.number
     predicted = next(
-        (curve for curve in load_dispersion_curves([path])[0] if curve.mode.number == number),
+        (curve for curve in DispersionCurves.load(path).curves if curve.mode.number == number),
         None,
     )
     if predicted is None:
         return None
     return DispersionCurve(
-        fs=predicted.fs,
-        vs=predicted.vs,
+        frequencies=predicted.frequencies,
+        phase_velocities=predicted.phase_velocities,
         mode=predicted.mode,
         acquisition=observed.acquisition,
-        type=predicted.type,
     )
 
 
@@ -625,7 +621,7 @@ def comparison_sections(
     units: Sequence[str],
     mode: Mode = M0,
     model: ModelName = DEFAULT_MODEL,
-) -> tuple[DispersionCurvesSection, DispersionCurvesSection] | None:
+) -> tuple[DispersionSection, DispersionSection] | None:
     """The picked curves of `mode` along the line, and the curves `model` predicts for them,
     over the window folders of `units` holding both; None with fewer than two."""
     observed: list[DispersionCurve] = []
@@ -640,8 +636,8 @@ def comparison_sections(
     if len(observed) < 2:
         return None
     return (
-        DispersionCurvesSection(dispersion_curves=tuple(observed)),
-        DispersionCurvesSection(dispersion_curves=tuple(predicted)),
+        DispersionSection(curves=tuple(observed)),
+        DispersionSection(curves=tuple(predicted)),
     )
 
 
@@ -650,15 +646,23 @@ def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
     one cividis scale, the residual on bwr around 0), by frequency (`stem`.png) and by
     wavelength, increasing downward (`stem`_wavelength.png); the first's path."""
     views = (
-        ("", "Frequency [Hz]", False, grids.fs, grids.observed, grids.predicted, grids.residual),
+        (
+            "",
+            "Frequency [Hz]",
+            False,
+            grids.frequencies,
+            grids.observed_phase_velocities_by_frequency,
+            grids.predicted_phase_velocities_by_frequency,
+            grids.phase_velocity_residuals_by_frequency,
+        ),
         (
             WAVELENGTH_SUFFIX,
             "Wavelength [m]",
             True,
-            grids.lambdas,
-            grids.observed_by_wavelength,
-            grids.predicted_by_wavelength,
-            grids.residual_by_wavelength,
+            grids.wavelengths,
+            grids.observed_phase_velocities_by_wavelength,
+            grids.predicted_phase_velocities_by_wavelength,
+            grids.phase_velocity_residuals_by_wavelength,
         ),
     )
     paths: list[Path] = []
@@ -702,40 +706,39 @@ def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
 
 
 class ComparisonGrids(Model):
-    """The pseudo-section comparison on grids: picked, predicted and their residual, by
-    position and frequency, and by position and wavelength (as a pseudo-section's)."""
+    """The pseudo-section comparison on grids: picked, predicted and their residual (%, of the
+    predicted), by position and frequency, and by position and wavelength (as a
+    pseudo-section's)."""
 
     positions: Array
-    fs: Array
-    observed: Array
-    predicted: Array
-    residual: Array
-    lambdas: Array
-    observed_by_wavelength: Array
-    predicted_by_wavelength: Array
-    residual_by_wavelength: Array
+    frequencies: Array
+    wavelengths: Array
+    observed_phase_velocities_by_frequency: Array
+    predicted_phase_velocities_by_frequency: Array
+    phase_velocity_residuals_by_frequency: Array
+    observed_phase_velocities_by_wavelength: Array
+    predicted_phase_velocities_by_wavelength: Array
+    phase_velocity_residuals_by_wavelength: Array
 
 
-def grids_of(
-    observed: DispersionCurvesSection, predicted: DispersionCurvesSection
-) -> ComparisonGrids:
+def grids_of(observed: DispersionSection, predicted: DispersionSection) -> ComparisonGrids:
     """`observed` against `predicted` on both grids."""
-    positions, fs, by_f_observed, by_f_predicted, by_f_residual = pseudo_section_comparison_grids(
-        observed, predicted
+    positions, frequencies, by_f_observed, by_f_predicted, by_f_residual = (
+        pseudo_section_comparison_grids(observed, predicted)
     )
-    _, lambdas, by_l_observed, by_l_predicted, by_l_residual = pseudo_section_comparison_grids(
+    _, wavelengths, by_l_observed, by_l_predicted, by_l_residual = pseudo_section_comparison_grids(
         observed, predicted, along="wavelength"
     )
     return ComparisonGrids(
         positions=positions,
-        fs=fs,
-        observed=by_f_observed,
-        predicted=by_f_predicted,
-        residual=by_f_residual,
-        lambdas=lambdas,
-        observed_by_wavelength=by_l_observed,
-        predicted_by_wavelength=by_l_predicted,
-        residual_by_wavelength=by_l_residual,
+        frequencies=frequencies,
+        wavelengths=wavelengths,
+        observed_phase_velocities_by_frequency=by_f_observed,
+        predicted_phase_velocities_by_frequency=by_f_predicted,
+        phase_velocity_residuals_by_frequency=by_f_residual,
+        observed_phase_velocities_by_wavelength=by_l_observed,
+        predicted_phase_velocities_by_wavelength=by_l_predicted,
+        phase_velocity_residuals_by_wavelength=by_l_residual,
     )
 
 
@@ -771,8 +774,7 @@ def inversion_comparisons(run_folder: Path) -> InversionComparisons:
     picked = {
         curve.mode  # pyright: ignore[reportUnhashable]
         for unit in units
-        if (run_folder / unit / CURVES_FILE).exists()
-        for curve in load_dispersion_curves([run_folder / unit / CURVES_FILE])[0]
+        for curve in load_curves(run_folder / unit)
     }
     comparisons: dict[str, ComparisonGrids] = {}
     for mode in sorted(picked, key=lambda one: one.number):

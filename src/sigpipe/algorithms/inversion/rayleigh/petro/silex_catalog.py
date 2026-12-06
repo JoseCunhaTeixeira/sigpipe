@@ -10,7 +10,7 @@ from typing import Any, Literal
 import numpy as np
 from scipy.interpolate import interp1d
 
-from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Model
 from sigpipe.objects.rock_physics import RockPhysics
 from sigpipe.objects.velocity_model import VelocityModel
@@ -160,9 +160,9 @@ def range_gaps(card: SilexCard, curve: DispersionCurve) -> tuple[RangeGap, ...]:
     extrapolated over a missing band has velocities of no meaning."""
     gaps: list[RangeGap] = []
     start_by, end_from = card.band_needed
-    if float(np.nanmin(curve.fs)) > start_by:
+    if float(np.nanmin(curve.frequencies)) > start_by:
         gaps.append("starts_late")
-    if float(np.nanmax(curve.fs)) < end_from:
+    if float(np.nanmax(curve.frequencies)) < end_from:
         gaps.append("ends_early")
     if gaps:
         return tuple(gaps)
@@ -182,8 +182,8 @@ def resampled_velocities(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     gaps = range_gaps(card, curve)
     if "starts_late" in gaps or "ends_early" in gaps:
         raise ValueError(
-            f"dispersion_curve frequency range [{float(np.nanmin(curve.fs)):g}, "
-            f"{float(np.nanmax(curve.fs)):g}] Hz does not cover Silex model {card.name}'s "
+            f"dispersion_curve frequency range [{float(np.nanmin(curve.frequencies)):g}, "
+            f"{float(np.nanmax(curve.frequencies)):g}] Hz does not cover Silex model {card.name}'s "
             f"trained range [{card.min_freq:g}, {card.max_freq:g}] Hz within a "
             f"{RANGE_MARGIN_FRACTION:.0%} margin"
         )
@@ -202,5 +202,5 @@ def resampled_velocities(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
 def _on_axis(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     """`curve`'s velocities on the model's frequency axis, extrapolated past its ends."""
     fs_grid = card.min_freq + np.arange(card.n_freqs) * card.d_freq
-    resample = interp1d(curve.fs, curve.vs, fill_value="extrapolate")  # pyright: ignore[reportArgumentType]
+    resample = interp1d(curve.frequencies, curve.phase_velocities, fill_value="extrapolate")  # pyright: ignore[reportArgumentType]
     return np.asarray(resample(fs_grid), dtype=np.float64)

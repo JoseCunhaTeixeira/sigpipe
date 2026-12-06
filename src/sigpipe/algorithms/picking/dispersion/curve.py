@@ -5,13 +5,9 @@ import numpy as np
 from scipy.interpolate import interp1d, make_smoothing_spline
 from scipy.ndimage import median_filter
 
-from sigpipe.base.dispersion_curve import (
-    DispersionCurve,
-    DispersionCurvesImage,
-    Mode,
-)
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import Acquisition
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 
 
 def lorentzian_uncertainty(
@@ -128,8 +124,8 @@ def resample_wavelength(
     (_crossings: a hand pick's), where interpolating over the wavelengths sorted
     mixes points of both stretches (the tracker's).
     """
-    fs = np.asarray(curve.fs, dtype=np.float64)
-    vs = np.asarray(curve.vs, dtype=np.float64)
+    fs = np.asarray(curve.frequencies, dtype=np.float64)
+    vs = np.asarray(curve.phase_velocities, dtype=np.float64)
     w = vs / fs
 
     w_min = float(np.ceil(np.min(w) / step) * step)
@@ -137,12 +133,13 @@ def resample_wavelength(
 
     if w_min >= w_max:
         return DispersionCurve(
-            fs=fs[:1],
-            vs=vs[:1],
+            frequencies=fs[:1],
+            phase_velocities=vs[:1],
             mode=curve.mode,
             acquisition=curve.acquisition,
-            vs_err=curve.vs_err[:1] if curve.vs_err is not None else None,
-            type=curve.type,
+            phase_velocity_stds=curve.phase_velocity_stds[:1]
+            if curve.phase_velocity_stds is not None
+            else None,
         )
 
     n_steps = round((w_max - w_min) / step) + 1
@@ -154,8 +151,8 @@ def resample_wavelength(
         w_resamp, vs_resamp, vs_err_resamp = _crossings(
             w[by_frequency],
             vs[by_frequency],
-            np.asarray(curve.vs_err, dtype=np.float64)[by_frequency]
-            if curve.vs_err is not None
+            np.asarray(curve.phase_velocity_stds, dtype=np.float64)[by_frequency]
+            if curve.phase_velocity_stds is not None
             else None,
             w_resamp,
         )
@@ -164,11 +161,11 @@ def resample_wavelength(
         vs_err_resamp = (
             interp1d(
                 w,
-                np.asarray(curve.vs_err, dtype=np.float64),
+                np.asarray(curve.phase_velocity_stds, dtype=np.float64),
                 kind="linear",
                 fill_value="extrapolate",  # pyright: ignore[reportArgumentType] -- scipy's stub omits this valid literal
             )(w_resamp)
-            if curve.vs_err is not None
+            if curve.phase_velocity_stds is not None
             else None
         )
 
@@ -189,12 +186,11 @@ def resample_wavelength(
         vs_err_resamp = vs_err_resamp[order]
 
     return DispersionCurve(
-        fs=fs_resamp,
-        vs=vs_resamp,
+        frequencies=fs_resamp,
+        phase_velocities=vs_resamp,
         mode=curve.mode,
         acquisition=curve.acquisition,
-        vs_err=vs_err_resamp,
-        type=curve.type,
+        phase_velocity_stds=vs_err_resamp,
     )
 
 
@@ -250,12 +246,13 @@ def resample_runs(
     pieces = [
         resample_wavelength(
             DispersionCurve(
-                fs=curve.fs[run],
-                vs=curve.vs[run],
+                frequencies=curve.frequencies[run],
+                phase_velocities=curve.phase_velocities[run],
                 mode=curve.mode,
                 acquisition=curve.acquisition,
-                vs_err=curve.vs_err[run] if curve.vs_err is not None else None,
-                type=curve.type,
+                phase_velocity_stds=curve.phase_velocity_stds[run]
+                if curve.phase_velocity_stds is not None
+                else None,
             ),
             step=step,
             along=True,
@@ -264,18 +261,17 @@ def resample_runs(
     ]
     if not pieces:
         return resample_wavelength(curve, step=step, along=True)
-    fs = np.concatenate([piece.fs for piece in pieces])
+    fs = np.concatenate([piece.frequencies for piece in pieces])
     order = np.argsort(fs, kind="stable")
-    errors = [piece.vs_err for piece in pieces]
+    errors = [piece.phase_velocity_stds for piece in pieces]
     return DispersionCurve(
-        fs=fs[order],
-        vs=np.concatenate([piece.vs for piece in pieces])[order],
+        frequencies=fs[order],
+        phase_velocities=np.concatenate([piece.phase_velocities for piece in pieces])[order],
         mode=curve.mode,
         acquisition=curve.acquisition,
-        vs_err=np.concatenate([e for e in errors if e is not None])[order]
+        phase_velocity_stds=np.concatenate([e for e in errors if e is not None])[order]
         if all(e is not None for e in errors)
         else None,
-        type=curve.type,
     )
 
 
@@ -292,9 +288,9 @@ def pick_curves(
     labels: list[str] | None = None,
     modes: list[int] | None = None,
     resample_over_wavelength: bool = False,
-) -> DispersionImage:
-    """Pick one curve per label as the per-frequency energy maximum of
-    `fv_map`, within whatever bounds that label is given: the brightest peak of each column
+) -> DispersionCurves | None:
+    """The curves picked on `dispersion_image`, one per label, each the per-frequency energy
+    maximum of `fv_map` within whatever bounds that label is given: the brightest peak of each column
     within them (brightest_peaks), so that a column whose ridge a bound cuts gives no pick.
 
     `modeled_curves`/`modeled_dvs` restrict a label's search to a band
@@ -305,7 +301,7 @@ def pick_curves(
     modeled curve's own frequency range there is no band to search, so
     nothing is picked there.
 
-    A mode that already has a curve on `dispersion_image` gets the new one.
+    None when no label is given.
     """
 
     if labels is None:
@@ -329,11 +325,6 @@ def pick_curves(
     if modes is None:
         modes = list(range(len(labels)))
 
-    dispersion_curves: list[DispersionCurve] = (
-        list(dispersion_image.dispersion_curves)
-        if dispersion_image.dispersion_curves is not None
-        else []
-    )
     picked_curves: list[DispersionCurve] = []
 
     lengths = {
@@ -392,8 +383,10 @@ def pick_curves(
             # here" into a flat band at an arbitrary velocity -- mask those
             # frequencies out entirely instead, so nothing is picked where
             # the modeled curve says nothing.
-            modeled_vs = np.interp(fs, modeled_curve.fs, modeled_curve.vs)
-            in_modeled_range = (fs >= modeled_curve.fs.min()) & (fs <= modeled_curve.fs.max())
+            modeled_vs = np.interp(fs, modeled_curve.frequencies, modeled_curve.phase_velocities)
+            in_modeled_range = (fs >= modeled_curve.frequencies.min()) & (
+                fs <= modeled_curve.frequencies.max()
+            )
             v_lo = (modeled_vs - modeled_dv)[:, None]
             v_hi = (modeled_vs + modeled_dv)[:, None]
             within &= (v_lo <= V) & (v_hi >= V) & in_modeled_range[:, None]
@@ -426,12 +419,13 @@ def pick_curves(
         picked_vs = clean_picks(picked_fs, peaks)
 
         picked_curve = DispersionCurve(
-            fs=picked_fs,
-            vs=picked_vs,
+            frequencies=picked_fs,
+            phase_velocities=picked_vs,
             mode=Mode(wave=label if label else "M", number=mode),
             acquisition=dispersion_image.acquisition,
-            type=dispersion_image.type,
-            vs_err=lorentzian_uncertainty(picked_fs, picked_vs, dispersion_image.acquisition),
+            phase_velocity_stds=lorentzian_uncertainty(
+                picked_fs, picked_vs, dispersion_image.acquisition
+            ),
         )
 
         if resample_over_wavelength:
@@ -439,17 +433,7 @@ def pick_curves(
 
         picked_curves.append(picked_curve)
 
-    repicked = {curve.mode for curve in picked_curves}  # pyright: ignore[reportUnhashable]
-    kept = [curve for curve in dispersion_curves if curve.mode not in repicked]
-
-    return DispersionImage(
-        fv_map=dispersion_image.fv_map,
-        fs=dispersion_image.fs,
-        vs=dispersion_image.vs,
-        type=dispersion_image.type,
-        acquisition=dispersion_image.acquisition,
-        dispersion_curves=DispersionCurvesImage(dispersion_curves=(*kept, *picked_curves)),
-    )
+    return DispersionCurves(curves=tuple(picked_curves)) if picked_curves else None
 
 
 # The faintest peak a pick takes, as a share of the brightest value it may take in its column:

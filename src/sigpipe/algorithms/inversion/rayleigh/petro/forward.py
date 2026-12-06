@@ -6,8 +6,8 @@ import sigpipe_core
 
 from sigpipe.algorithms.inversion.rayleigh.petro.rock_physics import rock_physics
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import by_period
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.rock_physics import RockPhysics
 
@@ -66,10 +66,9 @@ def fwd_petro_phase(
     vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
     vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
     return DispersionCurve(
-        fs=fs,
-        vs=vr,
+        frequencies=fs,
+        phase_velocities=vr,
         mode=Mode(wave="R", number=mode),
-        type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -90,7 +89,7 @@ def fwd_petro_resolved(
             if finest:
                 raise
         else:
-            if finest or np.isfinite(curve.vs).all():
+            if finest or np.isfinite(curve.phase_velocities).all():
                 return curve
         step /= 10
 
@@ -124,13 +123,12 @@ def fwd_petro_all_modes(
             break
         curves.append(
             DispersionCurve(
-                fs=(1 / found[::-1]).astype(np.float32),
-                vs=(velocity[::-1] * 1_000).astype(np.float32),
+                frequencies=(1 / found[::-1]).astype(np.float32),
+                phase_velocities=(velocity[::-1] * 1_000).astype(np.float32),
                 mode=Mode(wave="R", number=mode),
-                type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
             )
         )
         mode += 1
 
-    return DispersionCurves(dispersion_curves=tuple(curves)) if curves else None
+    return DispersionCurves(curves=tuple(curves)) if curves else None

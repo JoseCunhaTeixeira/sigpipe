@@ -24,9 +24,9 @@ from functools import partial
 import numpy as np
 from pydantic import Field
 
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, DispersionCurvesImage
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
@@ -80,7 +80,7 @@ class Sampling(Model):
 
 
 def inversion_mcmc(
-    dispersion_curves: DispersionCurvesImage,
+    dispersion_curves: DispersionCurves,
     position: Coordinate,
     *,
     Vp_Vs_ratio: float = 1.77,
@@ -120,16 +120,14 @@ def inversion_sampling(
     bounds the free layering leaves out found from the curves, as inversion_mcmc does. The
     parts of a `seed` run the chains inversion_mcmc runs with it."""
     settings = InversionParameters.model_validate(parameters)
-    if len(dispersion_curves) == 0:
-        raise ValueError("At least one dispersion curve must be provided for inversion.")
-    picked = tuple(dispersion_curves)
+    picked = dispersion_curves.curves
     modes = [curve.mode.number for curve in picked]
     if len(set(modes)) != len(modes):
         raise ValueError("All dispersion curves must have a different mode.")
 
     settings = settings.resolved(
-        np.concatenate([np.asarray(curve.fs, dtype=float) for curve in picked]),
-        np.concatenate([np.asarray(curve.vs, dtype=float) for curve in picked]),
+        np.concatenate([np.asarray(curve.frequencies, dtype=float) for curve in picked]),
+        np.concatenate([np.asarray(curve.phase_velocities, dtype=float) for curve in picked]),
     )
     curves = curves_of(picked)
     seeds = np.random.SeedSequence(seed).generate_state(settings.n_chains + 1).tolist()

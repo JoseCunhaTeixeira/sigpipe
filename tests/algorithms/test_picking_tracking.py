@@ -12,10 +12,10 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
     lowest_ridge,
     track,
 )
-from sigpipe.base.dispersion_curve import Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import Mode, VelocityType
 
 type Dispersion = Callable[[np.ndarray], np.ndarray]
 
@@ -330,7 +330,9 @@ def test_a_faster_ridge_the_pick_leaves_m0_for_and_comes_back_from_is_bridged() 
     assert not ((kept >= 20) & (kept < 25)).any()
     assert mode.velocities[mode.kept] == pytest.approx(m0(kept), rel=0.05)
     assert mode.curve is not None
-    assert np.asarray(mode.curve.vs) == pytest.approx(m0(np.asarray(mode.curve.fs)), rel=0.06)
+    assert np.asarray(mode.curve.phase_velocities) == pytest.approx(
+        m0(np.asarray(mode.curve.frequencies)), rel=0.06
+    )
 
 
 def test_a_wide_faster_stretch_is_not_bridged() -> None:
@@ -496,14 +498,16 @@ def test_the_curve_is_the_kept_points_over_wavelength() -> None:
 
     assert curve is not None
     assert curve.mode == Mode(wave="M", number=0)
-    assert curve.vs_err is not None
-    assert (curve.vs_err > 0).all()
+    assert curve.phase_velocity_stds is not None
+    assert (curve.phase_velocity_stds > 0).all()
     # Like PAC's picks: one point per metre of wavelength, sorted by frequency.
-    assert (np.diff(curve.fs) > 0).all()
-    assert np.diff(curve.vs / curve.fs) == pytest.approx(-1.0, rel=1e-3)  # float32
+    assert (np.diff(curve.frequencies) > 0).all()
+    assert np.diff(curve.phase_velocities / curve.frequencies) == pytest.approx(
+        -1.0, rel=1e-3
+    )  # float32
     kept_wavelengths = mode.velocities[mode.kept] / mode.frequencies[mode.kept]
-    assert kept_wavelengths.min() <= (curve.vs / curve.fs).min()
-    assert (curve.vs / curve.fs).max() <= kept_wavelengths.max()
+    assert kept_wavelengths.min() <= (curve.phase_velocities / curve.frequencies).min()
+    assert (curve.phase_velocities / curve.frequencies).max() <= kept_wavelengths.max()
 
 
 def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
@@ -540,9 +544,9 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     curve = mode.curve
 
     assert curve is not None
-    band = (curve.fs >= 6) & (curve.fs <= 16)
+    band = (curve.frequencies >= 6) & (curve.frequencies <= 16)
     assert band.sum() >= 10
-    assert curve.vs[band] == pytest.approx(knee(curve.fs[band]), rel=0.01)
+    assert curve.phase_velocities[band] == pytest.approx(knee(curve.frequencies[band]), rel=0.01)
     # Its steepest stretch, within the window's reach, is one run with the rest: a ridge turning
     # fast, at 2 to 3.3 in |d ln v / d ln f|, steps less than a jump.
     steepest = (mode.frequencies >= 4.7) & (mode.frequencies <= 6)

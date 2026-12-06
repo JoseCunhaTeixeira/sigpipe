@@ -31,9 +31,10 @@ src/sigpipe/
 │                  # PlanarAcquisition, LinearAcquisition); the seismic ground (Elastic,
 │                  # VelocityModel, VelocitySection, VelocityGrid); the soil ground (Soil,
 │                  # PetroModel, PetroSection, PetroGrid) and its rock physics (RockPhysics,
-│                  # RockPhysicsProfile)
-├── base/          # The other domain types, each on objects' Model: Stream, DispersionCurve(s),
-│                  # DispersionImage, Beam, Profile, Record, MASWWindow; Pipeline, Transformer
+│                  # RockPhysicsProfile); dispersion (Mode, DispersionCurve, DispersionCurves,
+│                  # DispersionSection, PseudoSection)
+├── base/          # The other domain types, each on objects' Model: Stream, DispersionImage,
+│                  # Beam, Profile, Record, MASWWindow; Pipeline, Transformer
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
 │                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
 │                  # flipping, inversion, mutting, normalization, padding, picking,
@@ -142,7 +143,7 @@ Every processing step follows the same pattern, so that a new method is a functi
 
 Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.base.Model` (frozen pydantic models).
 
-To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionImage` in `algorithms/picking/dispersion/`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
+To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in `algorithms/picking/dispersion/`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
 
 ## MASW on a line
 

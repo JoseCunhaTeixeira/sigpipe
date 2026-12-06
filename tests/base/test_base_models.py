@@ -1,5 +1,4 @@
-"""sigpipe's base objects on Model: built by keyword, Mode ordered and hashed as its tuple was,
-acquisitions compared across their kinds, numbers and arrays converted as before, and a check's
+"""sigpipe's base objects on Model: built by keyword, acquisitions compared across their kinds, numbers and arrays converted as before, and a check's
 error saying why."""
 
 import re
@@ -8,17 +7,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.base.dispersion_curve import Mode
 from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
-
-
-def test_mode_sorts_and_hashes_as_its_tuple_did() -> None:
-    m0, m1, r0 = Mode(wave="M", number=0), Mode(wave="M", number=1), Mode(wave="R", number=0)
-    assert sorted([r0, m1, m0]) == [m0, m1, r0]
-    assert {m0: "fundamental"}[Mode(wave="M", number=0)] == "fundamental"  # pyright: ignore[reportUnhashable]
-    assert len({m0, Mode(wave="M", number=0), m1}) == 2  # pyright: ignore[reportUnhashable]
 
 
 def test_acquisitions_compare_and_hash_by_their_points() -> None:

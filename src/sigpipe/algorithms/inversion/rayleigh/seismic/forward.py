@@ -13,8 +13,8 @@ import numpy as np
 import sigpipe_core
 from sigpipe_core import DispersionError
 
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 from sigpipe.objects.velocity_model import VelocityModel
 
 # The forward methods: the root count (the default) and the thin-layer method.
@@ -125,10 +125,9 @@ def _phase(layers: Layers, mode: int, fs: np.ndarray, method: Method) -> Dispers
         vr = by_period(periods, *sigpipe_core.phase_dispersion(periods, *layers, mode))
     vr = vr[::-1] * 1_000  # Reverse back and km/s to m/s
     return DispersionCurve(
-        fs=fs,
-        vs=vr,
+        frequencies=fs,
+        phase_velocities=vr,
         mode=Mode(wave="R", number=mode),
-        type=VelocityType.PHASE,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -200,16 +199,15 @@ def fwd_seismic_all_modes(
             break
         curves.append(
             DispersionCurve(
-                fs=(1 / found[::-1]).astype(np.float32),
-                vs=(velocity[::-1] * 1_000).astype(np.float32),
+                frequencies=(1 / found[::-1]).astype(np.float32),
+                phase_velocities=(velocity[::-1] * 1_000).astype(np.float32),
                 mode=Mode(wave="R", number=mode),
-                type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
             )
         )
         mode += 1
 
-    return DispersionCurves(dispersion_curves=tuple(curves)) if curves else None
+    return DispersionCurves(curves=tuple(curves)) if curves else None
 
 
 def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | None:
@@ -231,14 +229,13 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
             break
         curves.append(
             DispersionCurve(
-                fs=(1 / periods[found][::-1]).astype(np.float32),
-                vs=(row[found][::-1] * 1_000).astype(np.float32),
+                frequencies=(1 / periods[found][::-1]).astype(np.float32),
+                phase_velocities=(row[found][::-1] * 1_000).astype(np.float32),
                 mode=Mode(wave="R", number=mode),
-                type=VelocityType.PHASE,
                 acquisition=UNKNOWN_ACQUISITION,
             )
         )
-    return DispersionCurves(dispersion_curves=tuple(curves))
+    return DispersionCurves(curves=tuple(curves))
 
 
 def fwd_function(
@@ -260,4 +257,4 @@ def fwd_function(
     thickness_per_layer = [value(f"thick{i + 1}") for i in range(n_layers - 1)]
     thickness_per_layer.append(1_000)
     dispersion_curve = fwd_seismic_phase(thickness_per_layer, Vs_per_layer, mode, fs, Vp_Vs_ratio)
-    return dispersion_curve.vs
+    return dispersion_curve.phase_velocities

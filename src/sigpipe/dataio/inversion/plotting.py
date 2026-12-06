@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -11,9 +12,9 @@ from scipy.stats import gaussian_kde
 from sigpipe_core import DispersionError
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
-from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.velocity_model import VelocityModel
 
 _MODEL_STYLE: dict[str, tuple[str, str]] = {
@@ -153,13 +154,13 @@ def plot_density_curves(
     )
 
     labeled: set[str] = set()
-    for i, observed_curve in enumerate(observed_curves):
+    for i, observed_curve in enumerate(observed_curves.curves):
         mode_number = observed_curve.mode.number
         d_pred = result.dpred.get(mode_number)
         if d_pred is not None:
             p10, p50, p90 = np.nanpercentile(d_pred, (10, 50, 90), axis=0)
             ax_fit.fill_between(
-                observed_curve.fs,
+                observed_curve.frequencies,
                 p10,
                 p90,
                 color="k",
@@ -168,7 +169,7 @@ def plot_density_curves(
                 zorder=1,
             )
             ax_fit.plot(
-                observed_curve.fs,
+                observed_curve.frequencies,
                 p50,
                 color="k",
                 linewidth=0.2,
@@ -180,9 +181,9 @@ def plot_density_curves(
         # Observed data always renders behind the modeled markers below, so
         # it's never hidden by a model that fits closely on top of it.
         ax_fit.errorbar(
-            observed_curve.fs,
-            observed_curve.vs,
-            yerr=observed_curve.vs_err,
+            observed_curve.frequencies,
+            observed_curve.phase_velocities,
+            yerr=observed_curve.phase_velocity_stds,
             fmt="o",
             color="tab:blue",
             markersize=1.5,
@@ -199,14 +200,14 @@ def plot_density_curves(
                     model.thickness.tolist(),
                     model.vs.tolist(),
                     mode_number,
-                    observed_curve.fs,
+                    observed_curve.frequencies,
                     Vp_Vs_ratio,
                 )
             except DispersionError:
                 continue
             ax_fit.plot(
-                modeled.fs,
-                modeled.vs,
+                modeled.frequencies,
+                modeled.phase_velocities,
                 "o",
                 color=color,
                 markersize=1.5,
@@ -297,8 +298,8 @@ _LIMIT = "#898781"
 
 
 def plot_inversion_window(
-    observed_curves: DispersionCurves,
-    modelled_curves: DispersionCurves | None,
+    observed_curves: Sequence[DispersionCurve],
+    modelled_curves: Sequence[DispersionCurve],
     curve_spreads: dict[int, tuple[np.ndarray, np.ndarray]],
     ensemble: VelocityModel,
     spread: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -334,8 +335,8 @@ def plot_inversion_window(
 
     # The curves: the models' band, the median of the ensemble's, the picks over them.
     for i, observed in enumerate(observed_curves):
-        order = np.argsort(observed.fs)
-        fs = np.asarray(observed.fs)[order]
+        order = np.argsort(observed.frequencies)
+        fs = np.asarray(observed.frequencies)[order]
         band = curve_spreads.get(observed.mode.number)
         if band is not None:
             ax_fit.fill_between(
@@ -349,8 +350,10 @@ def plot_inversion_window(
             )
         ax_fit.errorbar(
             fs,
-            np.asarray(observed.vs)[order],
-            yerr=None if observed.vs_err is None else np.asarray(observed.vs_err)[order],
+            np.asarray(observed.phase_velocities)[order],
+            yerr=None
+            if observed.phase_velocity_stds is None
+            else np.asarray(observed.phase_velocity_stds)[order],
             fmt="o",
             color=_PICKED,
             markersize=1.8,
@@ -359,11 +362,11 @@ def plot_inversion_window(
             label="picked, ± its uncertainty" if i == 0 else "_nolegend_",
             zorder=2,
         )
-    for i, modelled in enumerate(modelled_curves or ()):
-        order = np.argsort(modelled.fs)
+    for i, modelled in enumerate(modelled_curves):
+        order = np.argsort(modelled.frequencies)
         ax_fit.plot(
-            np.asarray(modelled.fs)[order],
-            np.asarray(modelled.vs)[order],
+            np.asarray(modelled.frequencies)[order],
+            np.asarray(modelled.phase_velocities)[order],
             color=_MODELLED,
             linestyle="--",
             linewidth=1.0,

@@ -16,8 +16,8 @@ from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
 from sigpipe.algorithms.quality.image import noise_floor
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.pick import PickMeasures, measure_pick
-from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
 
 
@@ -124,9 +124,9 @@ def pick_of(curve: DispersionCurve, image: DispersionImage) -> PickedMode:
     within the curve's band, every point kept. A curve resampled over wavelength crowds its
     points into the long wavelengths, where the ridge is broadest: measured on them, a pick
     would read less on the data than the picker's own."""
-    order = np.argsort(np.asarray(curve.fs, dtype=float))
-    fs = np.asarray(curve.fs, dtype=float)[order]
-    vs = np.asarray(curve.vs, dtype=float)[order]
+    order = np.argsort(np.asarray(curve.frequencies, dtype=float))
+    fs = np.asarray(curve.frequencies, dtype=float)[order]
+    vs = np.asarray(curve.phase_velocities, dtype=float)[order]
     grid = np.asarray(image.fs, dtype=float)
     frequencies = grid[(grid >= fs.min()) & (grid <= fs.max())] if fs.size else grid[:0]
     velocities = np.interp(frequencies, fs, vs) if fs.size else frequencies
@@ -211,7 +211,10 @@ def measure_curve(
         return CurveReport(measures=tuple(measures), pick=pick)
 
     curve = m0.curve
-    fs, vs = np.asarray(curve.fs, dtype=float), np.asarray(curve.vs, dtype=float)
+    fs, vs = (
+        np.asarray(curve.frequencies, dtype=float),
+        np.asarray(curve.phase_velocities, dtype=float),
+    )
     lengths = vs / fs
     order = np.argsort(lengths)
     fs, vs, lengths = fs[order], vs[order], lengths[order]
@@ -274,8 +277,8 @@ def measure_curve(
     trend = _spearman(lengths, vs) if n_points >= 3 else float("nan")
     # Over the points with an uncertainty: one without must not make the median unknown.
     relative = (
-        np.asarray(curve.vs_err, dtype=float)[order] / vs
-        if curve.vs_err is not None and n_points
+        np.asarray(curve.phase_velocity_stds, dtype=float)[order] / vs
+        if curve.phase_velocity_stds is not None and n_points
         else np.array([])
     )
     known = relative[np.isfinite(relative)]

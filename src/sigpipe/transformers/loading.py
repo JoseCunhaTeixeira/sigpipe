@@ -4,12 +4,12 @@ from typing import Any
 from pydantic import Field, ValidationInfo, field_validator
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.methods import refused_parameters
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
 from sigpipe.dataio.registry import LOAD_HANDLERS
+from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.velocity_model import VelocityModel
 

@@ -12,7 +12,6 @@ import h5py
 import numpy as np
 import pytest
 
-from sigpipe.base.dispersion_curve import PseudoSection
 from sigpipe.dataio.dispersion.picks import PseudoSections
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import (
@@ -22,9 +21,10 @@ from sigpipe.dataio.run.products import (
     save_product,
     saved_product,
 )
+from sigpipe.objects.dispersion import PseudoSection
 from sigpipe.objects.model import Array
 
-PICK = "DispersionCurves_0000.csv"
+PICK = "DispersionCurves_0000.json"
 MODEL = "SeismicInversion_Model_0000_ensemble.json"
 
 
@@ -150,10 +150,10 @@ def test_a_product_is_saved_as_its_hdf5(tmp_path: Path) -> None:
     run = _run(tmp_path)
     section = PseudoSection(
         positions=np.array([1.0, 2.0], dtype=np.float32),
-        fs_grid=np.array([5.0, 10.0, 20.0], dtype=np.float32),
-        velocities_by_frequency=np.array([[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]),
-        lambdas_grid=np.array([10.0, 60.0], dtype=np.float32),
-        velocities_by_wavelength=np.array([[np.nan, 300.0], [200.0, 310.0]]),
+        frequencies=np.array([5.0, 10.0, 20.0], dtype=np.float32),
+        phase_velocities_by_frequency=np.array([[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]),
+        wavelengths=np.array([10.0, 60.0], dtype=np.float32),
+        phase_velocities_by_wavelength=np.array([[np.nan, 300.0], [200.0, 310.0]]),
     )
     product = PseudoSections(sections={"M0": section}, made_of=product_inputs(run, PseudoSections))
 

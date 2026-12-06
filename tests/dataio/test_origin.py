@@ -4,7 +4,6 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sigpipe.base.dispersion_curve import Mode
 from sigpipe.dataio.run.origin import (
     AUTO_FILE,
     EDITS_FILE,
@@ -14,6 +13,7 @@ from sigpipe.dataio.run.origin import (
     mark_auto,
     mark_edited,
 )
+from sigpipe.objects.dispersion import Mode
 
 M0, M1 = Mode(wave="M", number=0), Mode(wave="M", number=1)
 

@@ -23,7 +23,6 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
     load_silex_card,
     range_gaps,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
 from sigpipe.dataio.inversion.line import (
     VIEW_NZ,
     WAVELENGTH_SUFFIX,
@@ -49,6 +48,7 @@ from sigpipe.dataio.run.finding import window_folders, window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
+from sigpipe.objects.dispersion import DispersionCurve, DispersionSection
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 
@@ -349,8 +349,8 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
     if len(observed) < 2:
         return None
     return grids_of(
-        DispersionCurvesSection(dispersion_curves=tuple(observed)),
-        DispersionCurvesSection(dispersion_curves=tuple(predicted)),
+        DispersionSection(curves=tuple(observed)),
+        DispersionSection(curves=tuple(predicted)),
     )
 
 

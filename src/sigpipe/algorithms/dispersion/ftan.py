@@ -2,9 +2,9 @@ import numpy as np
 from scipy.fft import fft, fftfreq, ifft
 from scipy.signal import hilbert
 
-from sigpipe.base.dispersion_curve import VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
+from sigpipe.objects.dispersion import VelocityType
 
 
 def dispersion_ftan(

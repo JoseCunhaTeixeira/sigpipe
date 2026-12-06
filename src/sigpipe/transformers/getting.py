@@ -1,26 +1,8 @@
 from collections.abc import Sequence
 
 from sigpipe.base.arrivals import TraceArrivals
-from sigpipe.base.dispersion_curve import DispersionCurves
-from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
-
-
-class GetDispersionCurves(Transformer[DispersionImage, DispersionCurves]):
-    """
-    Get dispersion curves from Dispersion images transformer.
-    """
-
-    def transform(self, data: Sequence[DispersionImage]) -> list[DispersionCurves]:
-
-        self.validate_sequence(data, DispersionImage)
-
-        return [
-            dispersion_image.dispersion_curves
-            for dispersion_image in data
-            if dispersion_image.dispersion_curves is not None
-        ]
 
 
 class GetArrivals(Transformer[Stream, tuple[TraceArrivals, ...]]):

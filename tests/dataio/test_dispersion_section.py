@@ -1,15 +1,19 @@
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
-from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
+from sigpipe.dataio.dispersion.section import (
+    plot_dispersion_curves_section,
+    pseudo_section_comparison_grids,
+)
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, Mode
 
 FS = np.array([10.0, 20.0, 30.0])
 
 
-def _section(velocity: float) -> DispersionCurvesSection:
+def _section(velocity: float) -> DispersionSection:
     """Two windows, each a curve of one velocity at every frequency."""
     curves = []
     for start in (0.0, 5.0):
@@ -19,13 +23,13 @@ def _section(velocity: float) -> DispersionCurvesSection:
         )
         curves.append(
             DispersionCurve(
-                fs=FS,
-                vs=np.full(3, velocity),
+                frequencies=FS,
+                phase_velocities=np.full(3, velocity),
                 mode=Mode(wave="M", number=0),
                 acquisition=acquisition,
             )
         )
-    return DispersionCurvesSection(dispersion_curves=tuple(curves))
+    return DispersionSection(curves=tuple(curves))
 
 
 @pytest.mark.parametrize("along", ["frequency", "wavelength"])
@@ -48,3 +52,7 @@ def test_a_model_10_percent_faster_shows_the_same_residual_along_either_axis(alo
         # From the picks' shortest wavelength (300 m/s at 30 Hz) to the model's longest.
         assert ys[0] == pytest.approx(10.0) and ys[-1] == pytest.approx(33.0)
         np.testing.assert_allclose(observed[~np.isnan(observed)], 300.0)
+
+
+def test_a_section_is_drawn() -> None:
+    assert isinstance(plot_dispersion_curves_section(_section(300.0)), Figure)

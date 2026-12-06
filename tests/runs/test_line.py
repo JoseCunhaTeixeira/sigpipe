@@ -22,9 +22,9 @@ from sigpipe.algorithms.inversion.rayleigh.petro.silex_catalog import (
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.quality.model import ModelReport
-from sigpipe.base.dispersion_curve import Mode, pseudo_section
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import (
+    CURVES_FILE,
     PICKS_FIGURE_STEM,
     PseudoSections,
     load_curves,
@@ -85,6 +85,7 @@ from sigpipe.dataio.run import find_run, load_image, window_folders, window_leng
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
+from sigpipe.objects.dispersion import Mode, pseudo_section
 from sigpipe.objects.model import Model
 from sigpipe.runs import line as runs_line
 from sigpipe.runs import run_processing
@@ -156,7 +157,7 @@ def _same(one: Model | None, other: Model | None) -> bool:
 
 def _picked_as(folder: Path, mode: Mode) -> None:
     """Window folder `folder`'s M0 picked as `mode` too."""
-    (m0,) = [curve for curve in load_curves(folder) or () if curve.mode == M0]
+    (m0,) = [curve for curve in load_curves(folder) if curve.mode == M0]
     save_pick(folder, load_image(folder), m0.replace(mode=mode))
 
 
@@ -271,14 +272,14 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     save_section(run, section)
     assert (run / LINE_SUMMARY_FIGURE).exists()
     # A mode no longer picked in two windows: its figures removed with the others drawn again.
-    (run / window_folders(run)[1] / "DispersionCurves_0000.csv").unlink()
+    (run / window_folders(run)[1] / CURVES_FILE).unlink()
     save_picks_figures(run, picks)
     assert (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
     fewer = pseudo_sections(run)
     assert list(fewer.sections) == ["M0"]
     save_picks_figures(run, fewer)
     assert not (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
-    assert np.isfinite(fewer.sections["M0"].velocities_by_frequency).any()
+    assert np.isfinite(fewer.sections["M0"].phase_velocities_by_frequency).any()
 
 
 def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
@@ -327,15 +328,17 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
     units = window_folders(run)
     # The third window's M0 from 30 Hz: past where the model needs a curve to start.
     folder = run / units[2]
-    (picked,) = [curve for curve in load_curves(folder) or () if curve.mode == M0]
-    late = picked.fs >= 30.0
+    (picked,) = [curve for curve in load_curves(folder) if curve.mode == M0]
+    late = picked.frequencies >= 30.0
     save_pick(
         folder,
         load_image(folder),
         picked.replace(
-            fs=picked.fs[late],
-            vs=picked.vs[late],
-            vs_err=None if picked.vs_err is None else picked.vs_err[late],
+            frequencies=picked.frequencies[late],
+            phase_velocities=picked.phase_velocities[late],
+            phase_velocity_stds=None
+            if picked.phase_velocity_stds is None
+            else picked.phase_velocity_stds[late],
         ),
     )
 

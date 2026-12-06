@@ -32,12 +32,9 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
-from sigpipe.base.dispersion_curve import DispersionCurves, Mode
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.dataio.dispersion.loading import load_dispersion_curves
-from sigpipe.dataio.dispersion.picks import CURVES_FILE
+from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
-from sigpipe.dataio.dispersion.saving import save_dispersion_curves
 from sigpipe.dataio.inversion.files import (
     DZ,
     LOG_FILE,
@@ -54,6 +51,7 @@ from sigpipe.dataio.inversion.files import (
     load_spread,
     load_vs_spread,
     model_path,
+    predicted_path,
     save_parameters,
     save_samples,
     save_spread,
@@ -69,6 +67,7 @@ from sigpipe.dataio.inversion.plotting import (
 from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 from sigpipe.objects.model import Model, write_atomic
 from sigpipe.objects.velocity_model import VelocityModel
 
@@ -126,7 +125,7 @@ def window_sampling(
     curves = _curves(folder, modes)
     sampling = inversion_sampling(
         curves,
-        curves[0].acquisition.mid_position,
+        curves.curves[0].acquisition.mid_position,
         Vp_Vs_ratio=VP_VS_RATIO,
         dz=DZ,
         seed=seed,
@@ -167,9 +166,7 @@ def finish_window(
                 "Could not forward-model '%s' in %s; skipping its curves", model_name, folder
             )
             continue
-        save_dispersion_curves(
-            modeled, path=out / f"SeismicInversion_DispersionCurves_0000_{model_name}.csv"
-        )
+        modeled.save(predicted_path(out, model_name))
     save_model_report(folder, output_folder)
     save_chains(folder, output_folder)
     draw_figures(folder, output_folder)
@@ -202,16 +199,17 @@ def draw_figures(folder: Path, output_folder: Path | None = None) -> None:
                 plt.close(figure)
 
 
-def _drawn_curves(folder: Path, out: Path) -> tuple[DispersionCurves, DispersionCurves | None]:
+def _drawn_curves(
+    folder: Path, out: Path
+) -> tuple[tuple[DispersionCurve, ...], tuple[DispersionCurve, ...]]:
     """The picked curves the inversion inverted, and the median of the ensemble's at their
-    frequencies (None without them): the modes it modelled, by number (the picks label M0 what
+    frequencies (none without them): the modes it modelled, by number (the picks label M0 what
     the forward model labels R0), M0 when it modelled none."""
-    path = out / "SeismicInversion_DispersionCurves_0000_ensemble.csv"
-    modelled = load_dispersion_curves([path])[0] if path.exists() else None
-    numbers = {curve.mode.number for curve in modelled} if modelled is not None else {0}
-    picked = load_dispersion_curves([folder / CURVES_FILE])[0]
-    modes = tuple(curve.mode for curve in picked if curve.mode.number in numbers)
-    return _curves(folder, modes or (M0,)), modelled
+    path = predicted_path(out, "ensemble")
+    modelled = DispersionCurves.load(path).curves if path.exists() else ()
+    numbers = {curve.mode.number for curve in modelled} if modelled else {0}
+    modes = tuple(curve.mode for curve in load_curves(folder) if curve.mode.number in numbers)
+    return _curves(folder, modes or (M0,)).curves, modelled
 
 
 def _image_figure(folder: Path, out: Path) -> Figure:
@@ -473,10 +471,8 @@ def load_chains(folder: Path) -> Chains | None:
 
 
 def _curves(folder: Path, modes: Collection[Mode]) -> DispersionCurves:
-    path = folder / CURVES_FILE
-    saved = load_dispersion_curves([path])[0] if path.exists() else ()
-    chosen = tuple(curve for curve in saved if curve.mode in modes)
+    chosen = tuple(curve for curve in load_curves(folder) if curve.mode in modes)
     if not chosen:
         labels = " or ".join(sorted(mode.label for mode in modes))
         raise ValueError(f"No {labels} curve in {folder.name}: pick it, or pick it again by hand.")
-    return DispersionCurves(dispersion_curves=chosen)
+    return DispersionCurves(curves=chosen)

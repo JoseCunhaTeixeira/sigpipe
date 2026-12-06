@@ -6,8 +6,8 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
-from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, soil_colors
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilType, soil_name
 
 # The colours: the picks, the curve a model gives back, the water table.
@@ -28,11 +28,13 @@ def plot_petro_window(
     ax_fit = fig.add_subplot(grid[0])
     ax_column = fig.add_subplot(grid[1])
 
-    order = np.argsort(observed.fs)
+    order = np.argsort(observed.frequencies)
     ax_fit.errorbar(
-        np.asarray(observed.fs)[order],
-        np.asarray(observed.vs)[order],
-        yerr=None if observed.vs_err is None else np.asarray(observed.vs_err)[order],
+        np.asarray(observed.frequencies)[order],
+        np.asarray(observed.phase_velocities)[order],
+        yerr=None
+        if observed.phase_velocity_stds is None
+        else np.asarray(observed.phase_velocity_stds)[order],
         fmt="o",
         color=_PICKED,
         markersize=1.8,
@@ -41,10 +43,10 @@ def plot_petro_window(
         label="picked, ± its uncertainty",
     )
     if modelled is not None:
-        order = np.argsort(modelled.fs)
+        order = np.argsort(modelled.frequencies)
         ax_fit.plot(
-            np.asarray(modelled.fs)[order],
-            np.asarray(modelled.vs)[order],
+            np.asarray(modelled.frequencies)[order],
+            np.asarray(modelled.phase_velocities)[order],
             color=_MODELLED,
             linestyle="--",
             linewidth=1.0,

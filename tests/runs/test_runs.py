@@ -485,7 +485,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         (m0,) = pick_modes(image)
         assert m0.curve is not None
         # The wave moves out at 200 m/s at every frequency: the pick finds it.
-        assert np.median(m0.curve.vs) == pytest.approx(200.0, rel=0.1)
+        assert np.median(m0.curve.phase_velocities) == pytest.approx(200.0, rel=0.1)
         save_pick(folder / unit, image, m0.curve)
 
     parameters = InversionParameters.model_validate(

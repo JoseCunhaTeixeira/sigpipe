@@ -48,8 +48,8 @@ if "tensorflow" not in sys.modules:
 import keras
 import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
 
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, SoilType
 
@@ -178,7 +178,7 @@ def _load_silex_model(model_dir: Path) -> SilexModel:
 
 
 def inversion_silex(
-    dispersion_curves: DispersionCurvesImage,
+    dispersion_curves: DispersionCurves,
     position: Coordinate,
     model_dir: Path | None = None,
 ) -> PetroModel:
@@ -186,7 +186,7 @@ def inversion_silex(
     `dispersion_curves`, using the Silex model artifact at `model_dir`
     (loaded once and cached -- see `_load_silex_model`). Defaults to the
     checkpoint bundled with sigpipe (`DEFAULT_MODEL_DIR`) when not given."""
-    curve = next((dc for dc in dispersion_curves if dc.mode == _FUNDAMENTAL_RAYLEIGH), None)
+    curve = next((dc for dc in dispersion_curves.curves if dc.mode == _FUNDAMENTAL_RAYLEIGH), None)
     if curve is None:
         raise ValueError(
             "Silex requires a fundamental-mode Rayleigh dispersion curve (Mode('R', 0))"

@@ -17,8 +17,8 @@ from sigpipe_core import DispersionError
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
-from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.inversion import LayeredSamples
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
@@ -171,7 +171,9 @@ def convergence_depths(
     resolves the models for sure, and so where the chains must agree. Deeper, down to half the
     longest wavelength, the curve still says something, but the deepest interfaces allowed sit
     there, and the Vs of a depth an interface may be above or below takes two values."""
-    wavelengths = np.asarray(picked.vs, dtype=float) / np.asarray(picked.fs, dtype=float)
+    wavelengths = np.asarray(picked.phase_velocities, dtype=float) / np.asarray(
+        picked.frequencies, dtype=float
+    )
     top = max(0.1, float(np.min(wavelengths)) / 3)
     base = max(top * 1.5, min(float(np.max(wavelengths)) / 3, bottom))
     return tuple(sorted({round(float(depth), 1) for depth in np.geomspace(top, base, count)}))
@@ -183,12 +185,19 @@ def fit_by_band(
     """`modelled`, the model's M0 at the picked frequencies (None: no mode at all), against
     `picked`, over bands holding equal numbers of points, from the short wavelengths up. A
     point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
-    fs, vs = np.asarray(picked.fs, dtype=float), np.asarray(picked.vs, dtype=float)
-    errors = np.asarray(picked.vs_err if picked.vs_err is not None else vs, dtype=float)
+    fs, vs = (
+        np.asarray(picked.frequencies, dtype=float),
+        np.asarray(picked.phase_velocities, dtype=float),
+    )
+    errors = np.asarray(
+        picked.phase_velocity_stds if picked.phase_velocity_stds is not None else vs, dtype=float
+    )
     predicted = np.full_like(vs, np.nan)
     if modelled is not None:
         predicted = np.interp(
-            fs, np.asarray(modelled.fs, dtype=float), np.asarray(modelled.vs, dtype=float)
+            fs,
+            np.asarray(modelled.frequencies, dtype=float),
+            np.asarray(modelled.phase_velocities, dtype=float),
         )
     order = np.argsort(vs / fs)
     bands = tuple(
@@ -459,14 +468,20 @@ def mode_checks(
     each and the one it fits best."""
     checks: list[ModeCheck] = []
     for curve in curves:
-        fs = np.asarray(curve.fs, dtype=float)
-        picked = np.asarray(curve.vs, dtype=float)
-        errors = np.asarray(curve.vs_err, dtype=float) if curve.vs_err is not None else 0.1 * picked
+        fs = np.asarray(curve.frequencies, dtype=float)
+        picked = np.asarray(curve.phase_velocities, dtype=float)
+        errors = (
+            np.asarray(curve.phase_velocity_stds, dtype=float)
+            if curve.phase_velocity_stds is not None
+            else 0.1 * picked
+        )
         misfits: dict[int, float | None] = {}
         for number in range(max(modes, curve.mode.number + 2)):
             try:
                 predicted = np.asarray(
-                    fwd_seismic_phase(list(thicknesses), list(vs), number, fs, vp_vs).vs,
+                    fwd_seismic_phase(
+                        list(thicknesses), list(vs), number, fs, vp_vs
+                    ).phase_velocities,
                     dtype=float,
                 )
             except DispersionError:

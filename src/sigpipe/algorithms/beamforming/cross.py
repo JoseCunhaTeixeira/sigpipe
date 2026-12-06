@@ -2,10 +2,10 @@ import numpy as np
 import torch
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.coordinate import coordinates_to_tuples
+from sigpipe.objects.dispersion import DispersionCurve
 
 
 def beamform_cross(
@@ -46,17 +46,17 @@ def beamform_cross(
     fmax = min(fmax, max(freqs)) if fmax is not None else max(freqs)
 
     if isinstance(medium_velocity, DispersionCurve):
-        fmin = max(fmin, min(medium_velocity.fs))
-        fmax = min(fmax, max(medium_velocity.fs))
+        fmin = max(fmin, min(medium_velocity.frequencies))
+        fmax = min(fmax, max(medium_velocity.frequencies))
 
     freq_idx = torch.where((freqs >= fmin) & (freqs <= fmax))[0]
     freqs_lim = freqs[freq_idx]
     omegas_lim = omegas[freq_idx]
 
     if isinstance(medium_velocity, DispersionCurve):
-        vs = torch.from_numpy(np.interp(freqs_lim, medium_velocity.fs, medium_velocity.vs)).to(
-            freqs_lim.device
-        )
+        vs = torch.from_numpy(
+            np.interp(freqs_lim, medium_velocity.frequencies, medium_velocity.phase_velocities)
+        ).to(freqs_lim.device)
         traveltimes = distances_to_all_gridpoints[:, :, None] / vs
         greens_functions = torch.exp(-1j * omegas_lim[None, None, :] * traveltimes[:, :, :]).type(
             torch.complex64

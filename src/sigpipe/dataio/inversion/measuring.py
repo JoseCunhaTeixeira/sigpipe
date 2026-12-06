@@ -29,9 +29,7 @@ from sigpipe.algorithms.inversion.measuring import (
 )
 from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.model import ModelLimits, measure_model, model_depth
-from sigpipe.base.dispersion_curve import DispersionCurve
-from sigpipe.dataio.dispersion.loading import load_dispersion_curves
-from sigpipe.dataio.dispersion.picks import CURVES_FILE
+from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.inversion.files import (
     LOG_FILE,
     PARAMETERS_FILE,
@@ -41,8 +39,10 @@ from sigpipe.dataio.inversion.files import (
     load_profiles,
     load_samples,
     model_path,
+    predicted_path,
 )
 from sigpipe.dataio.run.reports import report_path, save_report
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.velocity_model import VelocityModel
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,10 @@ def measure_inversion(
     ran_file = out / PARAMETERS_FILE
     window = load_parameters(ran_file) if ran_file.exists() else None
     # As the chains ran: the free layering's bounds as found from the curves.
-    fs, vs = np.asarray(picked.fs, dtype=float), np.asarray(picked.vs, dtype=float)
+    fs, vs = (
+        np.asarray(picked.frequencies, dtype=float),
+        np.asarray(picked.phase_velocities, dtype=float),
+    )
     ran = window.parameters if window is not None else parameters.resolved(fs, vs)
     samples, n_chains = load_samples(out / SAMPLES_FILE)
     profiles = load_profiles(out / SAMPLES_FILE)
@@ -181,15 +184,12 @@ def depth_of(name: str) -> float:
 
 
 def _picked(folder: Path) -> tuple[DispersionCurve, ...]:
-    """Every curve picked in window folder `folder`, by mode."""
-    path = folder / CURVES_FILE
-    if not path.exists():
-        return ()
-    return tuple(sorted(load_dispersion_curves([path])[0], key=lambda one: one.mode.number))
+    """Every curve picked in window folder `folder`, by mode number."""
+    return tuple(sorted(load_curves(folder), key=lambda one: one.mode.number))
 
 
 def _forward(folder: Path, model: str) -> DispersionCurve | None:
-    path = folder / f"SeismicInversion_DispersionCurves_0000_{model}.csv"
+    path = predicted_path(folder, model)
     if not path.exists():  # the forward model found no mode of this model at all
         return None
-    return load_dispersion_curves([path])[0][0]
+    return DispersionCurves.load(path).curves[0]

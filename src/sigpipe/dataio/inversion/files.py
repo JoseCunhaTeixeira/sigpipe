@@ -14,8 +14,8 @@ from sigpipe.algorithms.inversion.rayleigh.seismic.parameters import (
     InversionParameters,
     SavedInversionParameters,
 )
-from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult, LayeredSamples
+from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
@@ -47,6 +47,12 @@ _NOT_NAMED = ("n_chains", "misfits", _DEPTHS, _VS)
 def model_path(folder: Path, model: str) -> Path:
     """Where window folder `folder` keeps its model variant `model` (MODEL_NAMES')."""
     return folder / f"{MODEL_STEM}_{model}.json"
+
+
+def predicted_path(folder: Path, model: str) -> Path:
+    """Where window folder `folder` keeps the curves its model variant `model` predicts at the
+    picked frequencies (a DispersionCurves)."""
+    return folder / f"SeismicInversion_DispersionCurves_0000_{model}.json"
 
 
 class WindowParameters(Model):
@@ -134,14 +140,14 @@ def save_spread(result: InversionResult, curves: DispersionCurves, path: Path) -
     band the density figure draws): a row per mode and frequency. A model with no such mode at a
     frequency counts for none there."""
     lines = ["mode,frequency_Hz,p10_m/s,p50_m/s,p90_m/s"]
-    for curve in curves:
+    for curve in curves.curves:
         predicted = result.dpred.get(curve.mode.number)
         if predicted is None or not np.isfinite(predicted).any():
             continue
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
             low, middle, high = np.nanpercentile(predicted, SPREAD_PERCENTILES, axis=0)
-        for row in zip(np.asarray(curve.fs, dtype=float), low, middle, high, strict=True):
+        for row in zip(np.asarray(curve.frequencies, dtype=float), low, middle, high, strict=True):
             lines.append(",".join([curve.mode.label, *(f"{value:.6g}" for value in row)]))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

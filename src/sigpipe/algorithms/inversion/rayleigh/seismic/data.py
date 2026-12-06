@@ -19,7 +19,7 @@ from collections.abc import Sequence
 import numpy as np
 import sigpipe_core
 
-from sigpipe.base.dispersion_curve import DispersionCurve
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
 
 NOISE_BOUNDS = (1 / 3, 1.0)
@@ -57,11 +57,11 @@ def curves_of(
     `max_points` points (None: every pick), in the picked order when it is not resampled."""
     curves: list[Curve] = []
     for curve in sorted(dispersion_curves, key=lambda one: one.mode.number):
-        fs = np.asarray(curve.fs, dtype=np.float64)
-        vs = np.asarray(curve.vs, dtype=np.float64)
+        fs = np.asarray(curve.frequencies, dtype=np.float64)
+        vs = np.asarray(curve.phase_velocities, dtype=np.float64)
         sigma = (
-            np.asarray(curve.vs_err, dtype=np.float64)
-            if curve.vs_err is not None
+            np.asarray(curve.phase_velocity_stds, dtype=np.float64)
+            if curve.phase_velocity_stds is not None
             else FALLBACK_UNCERTAINTY * vs
         )
         if max_points is not None and fs.size > max_points:

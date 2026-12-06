@@ -4,7 +4,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection
 from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
@@ -12,9 +11,10 @@ from sigpipe.dataio.plot_config import (
     SINGLE_COLUMN_CM,
     VELOCITY_TYPE_LABELS,
 )
+from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, VelocityType
 
 
-def plot_dispersion_curves_section(pseudo_section: DispersionCurvesSection) -> Figure:
+def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
     """
     Velocity pseudo-section, built directly from dispersion curves (no inversion).
 
@@ -29,8 +29,8 @@ def plot_dispersion_curves_section(pseudo_section: DispersionCurvesSection) -> F
     )
     pcm = ax.pcolormesh(
         grid.positions,
-        grid.fs_grid,
-        grid.velocities_by_frequency.T,
+        grid.frequencies,
+        grid.phase_velocities_by_frequency.T,
         shading="nearest",
         cmap="viridis",
     )
@@ -38,7 +38,7 @@ def plot_dispersion_curves_section(pseudo_section: DispersionCurvesSection) -> F
     ax.set_xlim(grid.positions[0], grid.positions[-1])
 
     cbar = fig.colorbar(pcm, ax=ax)
-    cbar.set_label(VELOCITY_TYPE_LABELS[pseudo_section.dispersion_curves[0].type])
+    cbar.set_label(VELOCITY_TYPE_LABELS[VelocityType.PHASE])
 
     ax.set_xlabel("Position [m]")
     ax.set_ylabel("Frequency [Hz]")
@@ -48,8 +48,8 @@ def plot_dispersion_curves_section(pseudo_section: DispersionCurvesSection) -> F
 
 
 def pseudo_section_comparison_grids(
-    observed: DispersionCurvesSection,
-    predicted: DispersionCurvesSection,
+    observed: DispersionSection,
+    predicted: DispersionSection,
     along: Literal["frequency", "wavelength"] = "frequency",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
@@ -63,27 +63,29 @@ def pseudo_section_comparison_grids(
     as many either way. obs_grid/pred_grid/residual have shape
     (n_positions, n_f). residual is (pred-obs)/pred*100.
     """
-    positions = observed.xs
-    if positions.shape != predicted.xs.shape or not np.allclose(positions, predicted.xs):
+    positions = observed.positions
+    if positions.shape != predicted.positions.shape or not np.allclose(
+        positions, predicted.positions
+    ):
         raise ValueError("observed and predicted sections must cover the same positions")
 
     f_min = min(
-        min(float(dc.fs.min()) for dc in observed),
-        min(float(dc.fs.min()) for dc in predicted),
+        min(float(dc.frequencies.min()) for dc in observed.curves),
+        min(float(dc.frequencies.min()) for dc in predicted.curves),
     )
     f_max = max(
-        max(float(dc.fs.max()) for dc in observed),
-        max(float(dc.fs.max()) for dc in predicted),
+        max(float(dc.frequencies.max()) for dc in observed.curves),
+        max(float(dc.frequencies.max()) for dc in predicted.curves),
     )
     n_f = round(f_max - f_min) + 1
 
     def along_curve(dc: DispersionCurve) -> tuple[np.ndarray, np.ndarray]:
         """The curve's abscissae along the axis, increasing, and its velocities with them."""
-        xs = dc.fs if along == "frequency" else dc.vs / dc.fs
+        xs = dc.frequencies if along == "frequency" else dc.phase_velocities / dc.frequencies
         order = np.argsort(xs)
-        return xs[order], dc.vs[order]
+        return xs[order], dc.phase_velocities[order]
 
-    curves = [along_curve(dc) for dc in (*observed, *predicted)]
+    curves = [along_curve(dc) for dc in (*observed.curves, *predicted.curves)]
     ys = np.linspace(
         min(float(xs.min()) for xs, _ in curves),
         max(float(xs.max()) for xs, _ in curves),
@@ -91,11 +93,11 @@ def pseudo_section_comparison_grids(
         dtype=np.float32,
     )
 
-    pred_by_x = {float(dc.acquisition.xmid): dc for dc in predicted}
+    pred_by_x = {float(dc.acquisition.xmid): dc for dc in predicted.curves}
 
     obs_grid = np.full((len(positions), n_f), np.nan, dtype=np.float32)
     pred_grid = np.full((len(positions), n_f), np.nan, dtype=np.float32)
-    for i, obs_curve in enumerate(observed):
+    for i, obs_curve in enumerate(observed.curves):
         xs, vs = along_curve(obs_curve)
         mask = (ys >= xs.min()) & (ys <= xs.max())
         obs_grid[i, mask] = np.interp(ys[mask], xs, vs)

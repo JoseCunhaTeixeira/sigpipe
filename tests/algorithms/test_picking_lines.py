@@ -15,10 +15,10 @@ from sigpipe.algorithms.picking.dispersion.lines import (
     mode_points,
     segments_of,
 )
-from sigpipe.base.dispersion_curve import VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import VelocityType
 
 SPACING = 1.0  # m
 N = 24  # receivers: the floor 1/sqrt(24)

@@ -21,8 +21,10 @@ MODEL = VelocityModel(
 def test_the_forward_transformer_takes_the_method() -> None:
     count = Forward(params={"mode": 0, "fs": FS}).transform([MODEL])[0]
     thin = Forward(params={"mode": 0, "fs": FS, "method": "thin_layers"}).transform([MODEL])[0]
-    np.testing.assert_allclose(thin.vs, count.vs, rtol=1e-3)
-    assert not np.array_equal(thin.vs, count.vs)  # another method, not the count again
+    np.testing.assert_allclose(thin.phase_velocities, count.phase_velocities, rtol=1e-3)
+    assert not np.array_equal(
+        thin.phase_velocities, count.phase_velocities
+    )  # another method, not the count again
 
 
 def test_a_model_saved_by_the_pipeline_loads_back_as_it_was(tmp_path: Path) -> None:

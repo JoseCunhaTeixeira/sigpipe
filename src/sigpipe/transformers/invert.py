@@ -1,9 +1,9 @@
 from collections.abc import Sequence
 
 from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
-from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult
 from sigpipe.base.transformer import MethodTransformer
+from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.petro_model import PetroModel
 
 
@@ -22,7 +22,9 @@ class Invert(MethodTransformer[DispersionCurves, DispersionCurves | InversionRes
         algorithm = self.function()
         return [
             algorithm(
-                dispersion_curves=curves, position=curves[0].acquisition.mid_position, **self.params
+                dispersion_curves=curves,
+                position=curves.curves[0].acquisition.mid_position,
+                **self.params,
             )
             for curves in data
         ]

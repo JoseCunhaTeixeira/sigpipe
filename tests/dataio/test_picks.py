@@ -9,7 +9,6 @@ from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
 from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve, pick_of
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.window import MASWWindow
 from sigpipe.dataio.dispersion.picks import (
@@ -22,6 +21,7 @@ from sigpipe.dataio.dispersion.picks import (
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode, VelocityType
 from sigpipe.transformers import Pick
 
 ACQUISITION = LinearAcquisition(
@@ -47,31 +47,36 @@ def image() -> DispersionImage:
 
 def _curve(mode: Mode, scale: float = 1.0) -> DispersionCurve:
     return DispersionCurve(
-        fs=FS[10:40],
-        vs=TRUE_VS[10:40] * scale,
+        frequencies=FS[10:40],
+        phase_velocities=TRUE_VS[10:40] * scale,
         mode=mode,
         acquisition=ACQUISITION,
-        type=VelocityType.PHASE,
     )
 
 
 def test_a_pick_replaces_its_modes_curve_and_keeps_the_others(
     image: DispersionImage, tmp_path: Path
 ) -> None:
-    assert load_curves(tmp_path) is None
+    assert load_curves(tmp_path) == ()
 
     assert not save_pick(tmp_path, image, _curve(Mode(wave="M", number=0)))
     assert not save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
     assert save_pick(tmp_path, image, _curve(Mode(wave="M", number=0), scale=1.1))
 
-    curves = load_curves(tmp_path)
-    assert curves is not None
-    by_mode = {curve.mode: curve for curve in curves}
-    assert set(by_mode) == {Mode(wave="M", number=0), Mode(wave="M", number=1)}  # pyright: ignore[reportUnhashable]
-    np.testing.assert_allclose(
-        by_mode[Mode(wave="M", number=0)].vs, TRUE_VS[10:40] * 1.1, rtol=1e-5
-    )
+    m0, m1 = load_curves(tmp_path)
+    assert (m0.mode, m1.mode) == (Mode(wave="M", number=0), Mode(wave="M", number=1))
+    np.testing.assert_allclose(m0.phase_velocities, TRUE_VS[10:40] * 1.1, rtol=1e-5)
+    # M1 kept as it was.
+    expected = _curve(Mode(wave="M", number=1), scale=1.5)
+    assert m1.model_dump_json() == expected.model_dump_json()
     assert (tmp_path / CURVES_FILE).exists() and (tmp_path / FIGURE_FILE).exists()
+
+
+def test_a_window_of_a_run_from_before_has_no_picks(tmp_path: Path) -> None:
+    """Its picks a CSV, their form before: none read, until the run is converted."""
+    (tmp_path / "DispersionCurves_0000.csv").write_text("type:phase\n", encoding="utf-8")
+
+    assert load_curves(tmp_path) == ()
 
 
 def test_removing_the_last_curve_removes_the_file(image: DispersionImage, tmp_path: Path) -> None:
@@ -79,8 +84,8 @@ def test_removing_the_last_curve_removes_the_file(image: DispersionImage, tmp_pa
     save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
 
     left = remove_pick(tmp_path, image, Mode(wave="M", number=1))
-    assert left is not None and [curve.mode for curve in left] == [Mode(wave="M", number=0)]
-    assert remove_pick(tmp_path, image, Mode(wave="M", number=0)) is None
+    assert [curve.mode for curve in left] == [Mode(wave="M", number=0)]
+    assert remove_pick(tmp_path, image, Mode(wave="M", number=0)) == ()
     assert not (tmp_path / CURVES_FILE).exists()
     with pytest.raises(ValueError, match="No curve labelled 'M0'"):
         remove_pick(tmp_path, image, Mode(wave="M", number=0))
@@ -92,16 +97,11 @@ def test_the_lasso_picks_the_ridge_inside_it(image: DispersionImage) -> None:
     lower = [(float(f), float(v) - 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
     polygon = [*lower, *reversed(upper)]
 
-    picked = pick_lasso(image, polygon, Mode(wave="M", number=0))
+    curve = pick_lasso(image, polygon, Mode(wave="M", number=0))
 
-    assert picked.dispersion_curves is not None
-    (curve,) = picked.dispersion_curves
     assert curve.mode == Mode(wave="M", number=0)
-    expected = np.interp(curve.fs, FS, TRUE_VS)
-    np.testing.assert_allclose(curve.vs, expected, rtol=0.05)
-    # Picked again, the mode's curve is replaced.
-    again = pick_lasso(picked, polygon, Mode(wave="M", number=0))
-    assert again.dispersion_curves is not None and len(again.dispersion_curves) == 1
+    expected = np.interp(curve.frequencies, FS, TRUE_VS)
+    np.testing.assert_allclose(curve.phase_velocities, expected, rtol=0.05)
 
 
 def test_the_lassos_curve_stays_inside_it() -> None:
@@ -117,12 +117,11 @@ def test_the_lassos_curve_stays_inside_it() -> None:
     )
     polygon = [(10.0, 230.0), (10.0, 420.0), (40.0, 400.0), (40.0, 230.0)]
 
-    picked = pick_lasso(image, polygon, Mode(wave="M", number=0))
+    curve = pick_lasso(image, polygon, Mode(wave="M", number=0))
 
-    assert picked.dispersion_curves is not None
-    (curve,) = picked.dispersion_curves
-    assert len(curve.fs) > 2
-    assert PolygonPath(polygon).contains_points(np.column_stack([curve.fs, curve.vs])).all()
+    assert len(curve.frequencies) > 2
+    points = np.column_stack([curve.frequencies, curve.phase_velocities])
+    assert PolygonPath(polygon).contains_points(points).all()
 
 
 def test_a_lasso_too_small_is_refused(image: DispersionImage) -> None:
@@ -143,10 +142,12 @@ def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
     ]
     for method, params in cases:
         (picked,) = Pick(method=method, params=params).transform([image])
-        assert picked.dispersion_curves is not None, method
-        (curve,) = [one for one in picked.dispersion_curves if one.mode.number == 0]
-        expected = np.interp(curve.fs, FS, TRUE_VS)
-        np.testing.assert_allclose(curve.vs, expected, rtol=0.1, err_msg=method)
+        assert isinstance(picked, DispersionCurves), method
+        (curve,) = [one for one in picked.curves if one.mode.number == 0]
+        expected = np.interp(curve.frequencies, FS, TRUE_VS)
+        np.testing.assert_allclose(curve.phase_velocities, expected, rtol=0.1, err_msg=method)
+    # "none" picks none.
+    assert Pick(method="none").transform([image]) == []
 
 
 def test_a_windows_m0_is_measured_as_it_is_saved(image: DispersionImage, tmp_path: Path) -> None:
@@ -161,17 +162,14 @@ def test_a_windows_m0_is_measured_as_it_is_saved(image: DispersionImage, tmp_pat
 
     save_pick(tmp_path, image, _curve(Mode(wave="M", number=1), scale=1.5))
     assert load_report(tmp_path / CURVES_FILE, CurveReport) is None  # no M0, no report
-    # Its frequencies a hair off the grid: one, its file keeping six decimals, reads back as its
-    # float32 neighbour.
+    # Its frequencies a hair off the grid: its file keeps them as they are.
     picked = _curve(Mode(wave="M", number=0))
-    picked = picked.replace(fs=picked.fs * np.float32(1.001))
+    picked = picked.replace(frequencies=picked.frequencies * np.float32(1.001))
     save_pick(tmp_path, image, picked)
 
     # M0 as it was saved, measured on its image against the window's nearest shot.
-    saved = load_curves(tmp_path)
-    assert saved is not None
-    m0 = next(curve for curve in saved if curve.mode.number == 0)
-    assert not np.array_equal(m0.fs, picked.fs)
+    m0 = next(curve for curve in load_curves(tmp_path) if curve.mode.number == 0)
+    assert m0.model_dump_json() == picked.model_dump_json()
     expected = measure_curve(image, pick_of(m0, image), CurveLimits(), 2.0)
     report = load_report(tmp_path / CURVES_FILE, CurveReport)
     assert report is not None and report.model_dump_json() == expected.model_dump_json()

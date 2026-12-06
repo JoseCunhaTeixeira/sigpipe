@@ -9,7 +9,7 @@ from .dispersion import Dispersion
 from .filtering import Filter
 from .flipping import Flip
 from .forward import Forward
-from .getting import GetArrivals, GetDispersionCurves
+from .getting import GetArrivals
 from .invert import Invert
 from .loading import Load
 from .mutting import Mute
@@ -40,7 +40,6 @@ __all__ = [
     "Flip",
     "Forward",
     "GetArrivals",
-    "GetDispersionCurves",
     "Invert",
     "Load",
     "Mute",

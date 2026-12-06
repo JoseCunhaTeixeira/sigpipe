@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from enum import StrEnum
 
 import matplotlib.pyplot as plt
@@ -6,7 +7,6 @@ from matplotlib.axes import Axes
 from matplotlib.collections import QuadMesh
 from matplotlib.figure import Figure
 
-from sigpipe.base.dispersion_curve import DispersionCurves, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.dataio.plot_config import (
     CM,
@@ -15,6 +15,7 @@ from sigpipe.dataio.plot_config import (
     SINGLE_COLUMN_CM,
     VELOCITY_TYPE_LABELS,
 )
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, VelocityType
 
 
 class FrequencyUnity(StrEnum):
@@ -26,9 +27,9 @@ class FrequencyUnity(StrEnum):
 def plot_dispersion_image(
     dispersion_image: DispersionImage,
     *,
-    picked_curves: DispersionCurves | None = None,
-    modeled_curves: DispersionCurves | None = None,
-    full_modeled_curves: DispersionCurves | None = None,
+    picked_curves: Sequence[DispersionCurve] = (),
+    modeled_curves: Sequence[DispersionCurve] = (),
+    full_modeled_curves: Sequence[DispersionCurve] = (),
     thickness: float | None = None,
     lbmin: float | None = None,
     lbmax: float | None = None,
@@ -70,9 +71,9 @@ def draw_dispersion_image(
     ax: Axes,
     dispersion_image: DispersionImage,
     *,
-    picked_curves: DispersionCurves | None = None,
-    modeled_curves: DispersionCurves | None = None,
-    full_modeled_curves: DispersionCurves | None = None,
+    picked_curves: Sequence[DispersionCurve] = (),
+    modeled_curves: Sequence[DispersionCurve] = (),
+    full_modeled_curves: Sequence[DispersionCurve] = (),
     thickness: float | None = None,
     lbmin: float | None = None,
     lbmax: float | None = None,
@@ -124,81 +125,56 @@ def draw_dispersion_image(
     # Observed/picked curves always render behind modeled/full_modeled ones,
     # regardless of draw order, so they're never hidden by a curve drawn on
     # top of them.
-    if picked_curves is not None:
-        for picked_curve in picked_curves:
-            picked_fs, _ = _scale_frequency(
-                fs=picked_curve.fs,
-                thickness=thickness,
-                unity=unity,
-            )
-            ax.errorbar(
-                picked_fs,
-                picked_curve.vs,
-                yerr=picked_curve.vs_err if show_errorbars else None,
-                fmt="o-",
-                color="white",
-                ms=0.5,
-                linewidth=0.5,
-                elinewidth=0.5,
-                capsize=0,
-                label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
-                zorder=2,
-            )
-    else:
-        if dispersion_image.dispersion_curves:
-            for picked_curve in dispersion_image.dispersion_curves:
-                picked_fs, _ = _scale_frequency(
-                    fs=picked_curve.fs,
-                    thickness=thickness,
-                    unity=unity,
-                )
-                ax.errorbar(
-                    picked_fs,
-                    picked_curve.vs,
-                    yerr=picked_curve.vs_err if show_errorbars else None,
-                    fmt="o-",
-                    color="white",
-                    ms=0.5,
-                    linewidth=0.5,
-                    elinewidth=0.5,
-                    capsize=0,
-                    label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
-                    zorder=2,
-                )
+    for picked_curve in picked_curves:
+        picked_fs, _ = _scale_frequency(
+            fs=picked_curve.frequencies,
+            thickness=thickness,
+            unity=unity,
+        )
+        ax.errorbar(
+            picked_fs,
+            picked_curve.phase_velocities,
+            yerr=picked_curve.phase_velocity_stds if show_errorbars else None,
+            fmt="o-",
+            color="white",
+            ms=0.5,
+            linewidth=0.5,
+            elinewidth=0.5,
+            capsize=0,
+            label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
+            zorder=2,
+        )
+    for modeled_curve in modeled_curves:
+        model_fs, _ = _scale_frequency(
+            fs=modeled_curve.frequencies,
+            thickness=thickness,
+            unity=unity,
+        )
+        ax.errorbar(
+            model_fs,
+            modeled_curve.phase_velocities,
+            fmt="o",
+            color="orange",
+            ms=0.5,
+            linewidth=1.0,
+            elinewidth=0.5,
+            label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
+            zorder=3,
+        )
 
-    if modeled_curves is not None:
-        for modeled_curve in modeled_curves:
-            model_fs, _ = _scale_frequency(
-                fs=modeled_curve.fs,
-                thickness=thickness,
-                unity=unity,
-            )
-            ax.errorbar(
-                model_fs,
-                modeled_curve.vs,
-                fmt="o",
-                color="orange",
-                ms=0.5,
-                linewidth=1.0,
-                elinewidth=0.5,
-                label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
-                zorder=3,
-            )
-
-    if full_modeled_curves is not None:
-        for full_modeled_curve in full_modeled_curves:
-            full_model_fs, _ = _scale_frequency(
-                fs=full_modeled_curve.fs,
-                thickness=thickness,
-                unity=unity,
-            )
-            ax.plot(
-                full_model_fs,
-                full_modeled_curve.vs,
-                color="orange",
-                linewidth=1.0,
-                zorder=4,
-            )
+    for full_modeled_curve in full_modeled_curves:
+        full_model_fs, _ = _scale_frequency(
+            fs=full_modeled_curve.frequencies,
+            thickness=thickness,
+            unity=unity,
+        )
+        ax.plot(
+            full_model_fs,
+            full_modeled_curve.phase_velocities,
+            color="orange",
+            linewidth=1.0,
+            zorder=4,
+        )
     ax.set_xlabel(xlabel)
     ax.set_ylabel(VELOCITY_TYPE_LABELS[dispersion_image.type])
     ax.set_xlim(fs_plot[0], fs_plot[-1])
@@ -228,46 +204,43 @@ def plot_dispersion_curves(
         dpi=DISP_DPI,
     )
     xlabel = "Frequency [kHz]"
-    vtype = VelocityType.UNKNOWN
-    if picked_curves is not None:
-        cmap = plt.colormaps["viridis"]
-        for i, picked_curve in enumerate(picked_curves):
-            picked_fs, xlabel = _scale_frequency(
-                fs=picked_curve.fs,
-                thickness=thickness,
-                unity=unity,
-            )
-            ax.errorbar(
-                picked_fs,
-                picked_curve.vs,
-                yerr=picked_curve.vs_err if show_errorbars else None,
-                fmt="-",
-                color=cmap(i / max(len(picked_curves) - 1, 1)),
-                linewidth=0.5,
-                elinewidth=0.5,
-                capsize=0,
-                label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
-                zorder=2,
-            )
-        vtype = picked_curves[0].type
-    if modeled_curves is not None:
-        for modeled_curve in modeled_curves:
-            model_fs, xlabel = _scale_frequency(
-                fs=modeled_curve.fs,
-                thickness=thickness,
-                unity=unity,
-            )
-            ax.plot(
-                model_fs,
-                modeled_curve.vs,
-                color="red",
-                linewidth=0.5,
-                label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
-                zorder=3,
-            )
-        vtype = modeled_curves[0].type
+    picked = picked_curves.curves if picked_curves is not None else ()
+    modeled = modeled_curves.curves if modeled_curves is not None else ()
+    cmap = plt.colormaps["viridis"]
+    for i, picked_curve in enumerate(picked):
+        picked_fs, xlabel = _scale_frequency(
+            fs=picked_curve.frequencies,
+            thickness=thickness,
+            unity=unity,
+        )
+        ax.errorbar(
+            picked_fs,
+            picked_curve.phase_velocities,
+            yerr=picked_curve.phase_velocity_stds if show_errorbars else None,
+            fmt="-",
+            color=cmap(i / max(len(picked) - 1, 1)),
+            linewidth=0.5,
+            elinewidth=0.5,
+            capsize=0,
+            label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
+            zorder=2,
+        )
+    for modeled_curve in modeled:
+        model_fs, xlabel = _scale_frequency(
+            fs=modeled_curve.frequencies,
+            thickness=thickness,
+            unity=unity,
+        )
+        ax.plot(
+            model_fs,
+            modeled_curve.phase_velocities,
+            color="red",
+            linewidth=0.5,
+            label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
+            zorder=3,
+        )
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(VELOCITY_TYPE_LABELS[vtype])
+    ax.set_ylabel(VELOCITY_TYPE_LABELS[VelocityType.PHASE])
     ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
     if fmin is not None and fmax is not None:
         ax.set_xlim(0.90 * fmin * 1e-3, 1.05 * fmax * 1e-3)

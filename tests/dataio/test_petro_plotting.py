@@ -6,7 +6,6 @@ card (petro_figure)."""
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode
 from sigpipe.dataio.petro_model.line import petro_figure, petro_grid
 from sigpipe.dataio.petro_model.plotting import plot_petro_models
 from sigpipe.dataio.petro_model.section import plot_petro_models_section
@@ -14,6 +13,7 @@ from sigpipe.dataio.petro_model.window_plotting import plot_petro_window
 from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, soil_colors
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, Mode
 from sigpipe.objects.petro_model import (
     SOILS,
     PetroModel,
@@ -91,7 +91,10 @@ def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
     receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(4))
     acquisition = LinearAcquisition(source=Coordinate(x=-3.0, y=0.0, z=0.0), receivers=receivers)
     curve = DispersionCurve(
-        fs=fs, vs=300.0 - 2.0 * fs, mode=Mode(wave="M", number=0), acquisition=acquisition
+        frequencies=fs,
+        phase_velocities=300.0 - 2.0 * fs,
+        mode=Mode(wave="M", number=0),
+        acquisition=acquisition,
     )
 
     figure = plot_petro_window(curve, None, MIXED.models[0])

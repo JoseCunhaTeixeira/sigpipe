@@ -26,25 +26,20 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
     lowest_ridge,
     track,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.base.dispersion_image import DispersionImage
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
 from sigpipe.objects.model import Array, Model
 
 
-def pick_tracking(dispersion_image: DispersionImage, **parameters: object) -> DispersionImage:
-    """`dispersion_image` with the curves of the modes the picker finds, PickingParameters'
-    fields given as keyword arguments: the "tracking" method of the picking registry, as Pick
-    runs it. A mode that already has a curve gets the new one."""
+def pick_tracking(
+    dispersion_image: DispersionImage, **parameters: object
+) -> DispersionCurves | None:
+    """The curves of the modes the picker finds on `dispersion_image`, PickingParameters'
+    fields given as keyword arguments (the "tracking" method of the picking registry, as Pick
+    runs it); None when it finds none."""
     modes = pick_modes(dispersion_image, PickingParameters.model_validate(parameters))
-    picked = [mode.curve for mode in modes if mode.curve is not None]
-    repicked = {curve.mode for curve in picked}  # pyright: ignore[reportUnhashable]
-    kept = [
-        curve for curve in dispersion_image.dispersion_curves or () if curve.mode not in repicked
-    ]
-    curves = (*kept, *picked)
-    return dispersion_image.replace(
-        dispersion_curves=DispersionCurvesImage(dispersion_curves=curves) if curves else None,
-    )
+    picked = tuple(mode.curve for mode in modes if mode.curve is not None)
+    return DispersionCurves(curves=picked) if picked else None
 
 
 def pick_modes(
@@ -747,11 +742,10 @@ def _curve(
     fs = frequencies.astype(np.float32)
     vs = velocities.astype(np.float32)
     curve = DispersionCurve(
-        fs=fs,
-        vs=vs,
+        frequencies=fs,
+        phase_velocities=vs,
         mode=Mode(wave="M", number=number),
         acquisition=image.acquisition,
-        vs_err=lorentzian_uncertainty(fs, vs, image.acquisition),
-        type=image.type,
+        phase_velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
     )
     return resample_wavelength(curve, step=step, along=True)

@@ -12,10 +12,10 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.picking.dispersion.lasso import lasso_cells, pick_lasso
 from sigpipe.algorithms.picking.dispersion.tracking import PickingParameters, pick_modes
-from sigpipe.base.dispersion_curve import DispersionCurve, Mode, VelocityType
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode, VelocityType
 
 FS = np.linspace(5.0, 50.0, 46, dtype=np.float32)
 VS = np.linspace(50.0, 800.0, 751, dtype=np.float32)
@@ -38,31 +38,37 @@ def image() -> DispersionImage:
     )
 
 
-def test_picking_a_mode_again_replaces_its_curve(image: DispersionImage) -> None:
-    both = pick_curves(image, fmaxs=[30.0, None], labels=["R", "R"], modes=[0, 1])
-    again = pick_curves(both, fmaxs=[20.0], labels=["R"], modes=[0])
-    assert again.dispersion_curves is not None
-    curves = {curve.mode: curve for curve in again.dispersion_curves}
-    assert set(curves) == {Mode(wave="R", number=0), Mode(wave="R", number=1)}  # pyright: ignore[reportUnhashable]
-    assert float(curves[Mode(wave="R", number=0)].fs.max()) == 20.0
-    assert float(curves[Mode(wave="R", number=1)].fs.max()) == 50.0
+def test_the_pickers_give_the_curves_they_pick(image: DispersionImage) -> None:
+    box = pick_curves(image, fmaxs=[30.0, None], labels=["R", "R"], modes=[0, 1])
+    # Around the ridge from 10 to 40 Hz, 60 m/s on either side.
+    upper = [(float(f), float(v) + 60.0) for f, v in zip(FS[5:36], TRUE_VS[5:36], strict=True)]
+    lower = [(float(f), float(v) - 60.0) for f, v in zip(FS[5:36], TRUE_VS[5:36], strict=True)]
+    lasso = pick_lasso(image, [*lower, *reversed(upper)], Mode(wave="M", number=0))
+
+    assert isinstance(box, DispersionCurves)
+    assert [curve.mode for curve in box.curves] == [
+        Mode(wave="R", number=0),
+        Mode(wave="R", number=1),
+    ]
+    assert float(box.curves[0].frequencies.max()) == 30.0
+    assert isinstance(lasso, DispersionCurve) and lasso.mode == Mode(wave="M", number=0)
 
 
 @pytest.mark.parametrize("n_points", [2, 3, 4, 5])
 def test_short_curves_are_picked(image: DispersionImage, n_points: int) -> None:
     picked = pick_curves(image, fmins=[5.0], fmaxs=[5.0 + n_points - 1])
-    assert picked.dispersion_curves is not None
-    (curve,) = picked.dispersion_curves
-    assert len(curve.fs) == n_points
-    np.testing.assert_allclose(curve.vs, TRUE_VS[:n_points], atol=20.0)
+    assert picked is not None
+    (curve,) = picked.curves
+    assert len(curve.frequencies) == n_points
+    np.testing.assert_allclose(curve.phase_velocities, TRUE_VS[:n_points], atol=20.0)
 
 
 def test_the_curve_ends_are_not_flattened(image: DispersionImage) -> None:
     picked = pick_curves(image)
-    assert picked.dispersion_curves is not None
-    (curve,) = picked.dispersion_curves
+    assert picked is not None
+    (curve,) = picked.curves
     # Zero-padded, the median filter would take the two lowest frequencies for outliers.
-    assert abs(float(curve.vs[0]) - TRUE_VS[0]) < 20.0
+    assert abs(float(curve.phase_velocities[0]) - TRUE_VS[0]) < 20.0
 
 
 # A steep branch and its knee, as a soft layer over a stiff one gives: 225 m/s at 4.7 Hz, 105 at
@@ -101,10 +107,10 @@ def _band(lower: float, upper: float, f_lo: float, f_hi: float) -> list[tuple[fl
     return top + bottom
 
 
-def _m0(picked: DispersionImage) -> tuple[np.ndarray, np.ndarray]:
-    assert picked.dispersion_curves is not None
-    (curve,) = picked.dispersion_curves
-    return curve.fs.astype(float), curve.vs.astype(float)
+def _m0(picked: DispersionCurve | DispersionCurves | None) -> tuple[np.ndarray, np.ndarray]:
+    assert picked is not None
+    (curve,) = picked.curves if isinstance(picked, DispersionCurves) else (picked,)
+    return curve.frequencies.astype(float), curve.phase_velocities.astype(float)
 
 
 @pytest.mark.parametrize("start", [0, 25, 60, 100])
@@ -162,8 +168,8 @@ def test_the_pickers_lasso_is_pacs_and_pins_where_its_edge_cuts_the_ridge(
     fs, vs = _m0(pick_lasso(steep, polygon, Mode(wave="M", number=0)))
 
     assert mode.curve is not None
-    np.testing.assert_array_equal(mode.curve.fs.astype(float), fs)
-    np.testing.assert_array_equal(mode.curve.vs.astype(float), vs)
+    np.testing.assert_array_equal(mode.curve.frequencies.astype(float), fs)
+    np.testing.assert_array_equal(mode.curve.phase_velocities.astype(float), vs)
     rows, _ = brightest_peaks(steep.fv_map, steep.vs, lasso_cells(steep, polygon))
     np.testing.assert_array_equal(mode.kept, np.isin(mode.frequencies, steep.fs[rows]))
     np.testing.assert_array_equal(mode.pinned, ~mode.kept)
@@ -171,7 +177,7 @@ def test_the_pickers_lasso_is_pacs_and_pins_where_its_edge_cuts_the_ridge(
     # Resampled finer as the picking asks (G3's fix for too few points), on the same picks.
     (finer,) = pick_modes(steep, PickingParameters(lasso=tuple(polygon), wavelength_step=0.5))
     assert finer.curve is not None
-    assert finer.curve.fs.size > 1.5 * mode.curve.fs.size
+    assert finer.curve.frequencies.size > 1.5 * mode.curve.frequencies.size
     np.testing.assert_array_equal(finer.velocities, mode.velocities)
 
 
@@ -228,8 +234,8 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
 
     fs = np.arange(10.0, 30.01, 0.25)
     curve = DispersionCurve(
-        fs=fs.astype(np.float32),
-        vs=course(fs).astype(np.float32),
+        frequencies=fs.astype(np.float32),
+        phase_velocities=course(fs).astype(np.float32),
         mode=Mode(wave="M", number=0),
         acquisition=LinearAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -239,14 +245,19 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
 
     resampled = resample_wavelength(curve, step=0.5, along=True)
 
-    np.testing.assert_allclose(resampled.vs, course(resampled.fs.astype(float)), rtol=0.01)
+    np.testing.assert_allclose(
+        resampled.phase_velocities, course(resampled.frequencies.astype(float)), rtol=0.01
+    )
     # 13.5 to 15 m met on the flat stretch under 15 Hz, on the rise, and above 20 Hz.
-    wavelengths = resampled.vs / resampled.fs
+    wavelengths = resampled.phase_velocities / resampled.frequencies
     assert np.count_nonzero(np.isclose(wavelengths, 14.0, atol=1e-3)) == 3
     # Not along it (the tracker's resampling): one point a
     # wavelength, as before.
     sorted_once = resample_wavelength(curve, step=0.5)
-    assert np.unique(np.round(sorted_once.vs / sorted_once.fs, 6)).size == sorted_once.fs.size
+    assert (
+        np.unique(np.round(sorted_once.phase_velocities / sorted_once.frequencies, 6)).size
+        == sorted_once.frequencies.size
+    )
 
 
 def test_resolvable_wavelengths_follow_the_ground() -> None:

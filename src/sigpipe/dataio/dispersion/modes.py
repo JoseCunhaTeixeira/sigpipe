@@ -23,10 +23,10 @@ from sigpipe.algorithms.picking.dispersion.lines import (
     mode_points,
     segments_of,
 )
-from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesImage, Mode
 from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run import load_image, xmid_of
 from sigpipe.dataio.run.origin import curve_origin, mark_auto
+from sigpipe.objects.dispersion import DispersionCurve, Mode
 
 # The label the line's modes take: M0, M1, M2, as hand picks.
 WAVE = "M"
@@ -37,8 +37,11 @@ def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:
     automatic picker's last pick of M0 at `picked_at`), by mode number: the labelling's
     anchors."""
     return {
-        curve.mode.number: (np.asarray(curve.fs, dtype=float), np.asarray(curve.vs, dtype=float))
-        for curve in load_curves(folder) or ()
+        curve.mode.number: (
+            np.asarray(curve.frequencies, dtype=float),
+            np.asarray(curve.phase_velocities, dtype=float),
+        )
+        for curve in load_curves(folder)
         if curve_origin(folder, curve.mode, picked_at) == "hand"
     }
 
@@ -123,15 +126,14 @@ def mode_curves(
             continue
         rows = np.argmin(np.abs(np.asarray(image.fs, dtype=float)[None, :] - fs[:, None]), axis=1)
         curve = DispersionCurve(
-            fs=fs,
-            vs=vs,
+            frequencies=fs,
+            phase_velocities=vs,
             mode=Mode(wave=WAVE, number=number),
             acquisition=image.acquisition,
-            vs_err=lorentzian_uncertainty(fs, vs, image.acquisition),
-            type=image.type,
+            phase_velocity_stds=lorentzian_uncertainty(fs, vs, image.acquisition),
         )
         resampled = resample_runs(curve, rows, step=wavelength_step)
-        if resampled.fs.size >= 2:
+        if resampled.frequencies.size >= 2:
             curves.append(resampled)
     return curves
 
@@ -143,12 +145,9 @@ def save_modes(
     automatic ones, its curves of the modes in `hand` (a person's) kept as they are and never
     replaced; those modes marked picked automatically. The modes saved."""
     image = load_image(folder)
-    kept = [curve for curve in load_curves(folder) or () if curve.mode in hand]
+    kept = [curve for curve in load_curves(folder) if curve.mode in hand]
     made = [curve for curve in curves if curve.mode not in hand]
-    every = sorted((*kept, *made), key=lambda curve: curve.mode.number)
-    save_curves(
-        folder, image, DispersionCurvesImage(dispersion_curves=tuple(every)) if every else None
-    )
+    save_curves(folder, image, (*kept, *made))
     modes = [curve.mode for curve in made]
     if modes:
         mark_auto(folder, modes)

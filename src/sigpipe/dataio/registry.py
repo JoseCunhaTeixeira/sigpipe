@@ -4,22 +4,18 @@ from pathlib import Path
 from matplotlib.figure import Figure
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.dispersion_curve import (
-    DispersionCurves,
-    DispersionCurvesSection,
-)
 from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.inversion import InversionResult
 from sigpipe.base.stream import Stream
 from sigpipe.dataio.beam.loading import load_beams
 from sigpipe.dataio.beam.plotting import plot_beamforming
 from sigpipe.dataio.beam.saving import save_beam
-from sigpipe.dataio.dispersion.loading import load_dispersion_curves, load_dispersion_image
+from sigpipe.dataio.dispersion.loading import load_dispersion_image
 from sigpipe.dataio.dispersion.plotting import (
     plot_dispersion_curves,
     plot_dispersion_image,
 )
-from sigpipe.dataio.dispersion.saving import save_dispersion_curves, save_dispersion_image
+from sigpipe.dataio.dispersion.saving import save_dispersion_image
 from sigpipe.dataio.dispersion.section import plot_dispersion_curves_section
 from sigpipe.dataio.inversion.plotting import plot_density_curves
 from sigpipe.dataio.inversion.saving import save_inversion_result
@@ -35,6 +31,7 @@ from sigpipe.dataio.stream.plotting import plot_stream
 from sigpipe.dataio.stream.saving import save_stream
 from sigpipe.dataio.velocity_model.plotting import plot_velocity_models
 from sigpipe.dataio.velocity_model.section import plot_velocity_models_section
+from sigpipe.objects.dispersion import DispersionCurves, DispersionSection
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, PetroSection
 from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
@@ -61,6 +58,11 @@ def save_object(item: Model, path: Path) -> None:
     item.save(path.with_name(f"{path.name}{'.hdf5' if item.HDF5 else '.json'}"))
 
 
+def load_dispersion_curves(file_paths: Sequence[Path]) -> list[DispersionCurves]:
+    """The DispersionCurves each of `file_paths` holds."""
+    return [DispersionCurves.load(path) for path in file_paths]
+
+
 def load_velocity_models(file_paths: Sequence[Path]) -> list[VelocityModel]:
     """The VelocityModel each of `file_paths` holds."""
     return [VelocityModel.load(path) for path in file_paths]
@@ -74,7 +76,7 @@ def load_petro_models(file_paths: Sequence[Path]) -> list[PetroModel]:
 SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     Stream: save_stream,
     DispersionImage: save_dispersion_image,
-    DispersionCurves: save_dispersion_curves,
+    DispersionCurves: save_object,
     VelocityModel: save_object,
     VelocitySection: save_object,
     InversionResult: save_inversion_result,
@@ -116,6 +118,6 @@ PLOT_HANDLERS: dict[type, Callable[..., Figure]] = {
 
 SECTION_HANDLERS: dict[type, Callable[..., Figure]] = {
     VelocitySection: plot_velocity_models_section,
-    DispersionCurvesSection: plot_dispersion_curves_section,
+    DispersionSection: plot_dispersion_curves_section,
     PetroSection: plot_petro_models_section,
 }

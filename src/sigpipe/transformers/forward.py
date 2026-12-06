@@ -4,8 +4,8 @@ from typing import Any
 from pydantic import Field
 
 from sigpipe.algorithms.inversion.registry import FORWARD_METHODS
-from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.transformer import Transformer
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.velocity_model import VelocityModel
 

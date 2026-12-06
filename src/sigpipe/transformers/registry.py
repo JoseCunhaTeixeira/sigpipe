@@ -19,7 +19,7 @@ from sigpipe.transformers.dispersion import Dispersion
 from sigpipe.transformers.filtering import Filter
 from sigpipe.transformers.flipping import Flip
 from sigpipe.transformers.forward import Forward
-from sigpipe.transformers.getting import GetArrivals, GetDispersionCurves
+from sigpipe.transformers.getting import GetArrivals
 from sigpipe.transformers.invert import Invert
 from sigpipe.transformers.loading import Load
 from sigpipe.transformers.mutting import Mute
@@ -54,7 +54,6 @@ TRANSFORMERS: dict[str, type[Transformer[Any, Any]]] = {
         Flip,
         Forward,
         GetArrivals,
-        GetDispersionCurves,
         Invert,
         Load,
         Mute,
