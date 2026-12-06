@@ -106,7 +106,7 @@ class Soil(Model):
         Annotated[SoilType, Tag("type")] | Annotated[SoilProperties, Tag("properties")],
         Discriminator(_soil_kind),
     ]
-    n: float = Field(default=9.0, ge=1)
+    n: float = Field(default=9.0, ge=1, allow_inf_nan=False)
     frac: float = Field(default=0.3, ge=0.0, le=1.0)
 
     @model_validator(mode="after")

@@ -2,6 +2,7 @@
 it (PetroModel), columns along a line and their grid (PetroSection, PetroGrid), and the rock
 physics' constants (RockPhysics, in SI units); each saved as its file and loaded as it was."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -105,6 +106,8 @@ def test_a_soil_is_a_type_or_its_own_properties() -> None:
         Soil(soil=SoilType.NONE)
     with pytest.raises(ValidationError):
         Soil(soil=SoilType.LOAM, n=0.5)
+    with pytest.raises(ValidationError, match="finite"):
+        Soil(soil=SoilType.LOAM, n=math.inf)
     with pytest.raises(ValidationError):
         SoilProperties.model_validate(own.model_dump() | {"porosity": 1.0})
 

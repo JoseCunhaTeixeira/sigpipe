@@ -2,6 +2,7 @@
 drawn to its thickness or not drawn), columns along a line and their grid; each saved as its file
 and loaded as it was."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -72,6 +73,12 @@ def test_an_elastic_material_has_a_positive_poisson_ratio() -> None:
     with pytest.raises(ValidationError):
         Elastic(vs=0, vp=250, rho=1_800)
     assert Elastic(vs=200, vp=400, rho=1_800).kind == "elastic"
+
+
+def test_an_elastic_material_holds_finite_values() -> None:
+    for values in ({"vp": math.inf}, {"rho": math.inf}, {"vs": math.nan}):
+        with pytest.raises(ValidationError, match="finite"):
+            Elastic.model_validate({"vs": 200, "vp": 400, "rho": 1_800} | values)
 
 
 def test_a_section_holds_its_models_by_position_each_position_once() -> None:

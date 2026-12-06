@@ -6,7 +6,7 @@ import math
 from typing import ClassVar, Literal, Self
 
 import numpy as np
-from pydantic import PositiveFloat, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from scipy.interpolate import PchipInterpolator
 
 from sigpipe.objects.coordinate import Coordinate
@@ -14,13 +14,13 @@ from sigpipe.objects.model import Array, Float64Array, Model
 
 
 class Elastic(Model):
-    """An elastic material: its Vs and Vp (m/s) and density (kg/m³), Vp above Vs·√2 (a positive
-    Poisson's ratio)."""
+    """An elastic material: its Vs and Vp (m/s) and density (kg/m³), finite, Vp above Vs·√2 (a
+    positive Poisson's ratio)."""
 
     kind: Literal["elastic"] = "elastic"
-    vs: PositiveFloat
-    vp: PositiveFloat
-    rho: PositiveFloat
+    vs: float = Field(gt=0, allow_inf_nan=False)
+    vp: float = Field(gt=0, allow_inf_nan=False)
+    rho: float = Field(gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _poisson(self) -> Self:
