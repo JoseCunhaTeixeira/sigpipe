@@ -4,6 +4,7 @@ builder makes of the windows' files, saved and read back the same, and its figur
 it."""
 
 import importlib.util
+import logging
 import shutil
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from sigpipe.dataio.inversion.line import (
     DEFAULT_MODEL,
     SECTION_FIGURE,
     SECTION_FILE,
+    InversionComparisons,
     InversionSection,
     comparison_grids,
     inversion_comparisons,
@@ -60,9 +62,11 @@ from sigpipe.dataio.petro_model.line import (
 )
 from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run import find_run, load_image, window_folders, window_length, xmid_of
-from sigpipe.dataio.run.history import STAGE_FILES, Stage
+from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.runs import run_processing
+from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved
+from sigpipe.runs.measuring import measure_run
 
 WINDOWS = {"masw": {"length": 6, "step": 3}}
 PARAMETERS = InversionParameters.model_validate(
@@ -254,7 +258,7 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     assert np.isfinite(fewer.sections["M0"].velocities_by_frequency).any()
 
 
-def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path) -> None:
+def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
     units = window_folders(petro_line)
     window_m = window_length(petro_line)
     section = petro_models(petro_line, units)
@@ -270,12 +274,13 @@ def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path) -> None
         smoothed = rock_physics_grid(petro_line, units, quantity, True, window_m)
         assert _same(product.rock_physics[quantity], plain)
         assert _same(product.rock_physics_smoothed[quantity], smoothed)
-    save_product(petro_line, product)
-    assert _same(load_product(petro_line, PetroSections), product)
+    run = _copy(petro_line, tmp_path)
+    save_product(run, product)
+    assert _same(load_product(run, PetroSections), product)
 
 
 def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
-    petro_line: Path,
+    petro_line: Path, tmp_path: Path
 ) -> None:
     units = window_folders(petro_line)
     card = load_silex_card(bundled_silex_model_dir(GRAND_EST))
@@ -287,8 +292,9 @@ def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
         unit: range_gaps(card, fundamental_curve(petro_line / unit)) for unit in units
     }
     assert _same(product.comparison, petro.comparison_grids(petro_line, units))
-    save_product(petro_line, product)
-    assert _same(load_product(petro_line, PetroComparison), product)
+    run = _copy(petro_line, tmp_path)
+    save_product(run, product)
+    assert _same(load_product(run, PetroComparison), product)
 
 
 def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
@@ -352,3 +358,98 @@ def test_the_petro_figures_are_drawn_from_the_products_alone(
     save_petro_figures(run, fewer)
     save_petro_comparison(run, petro_comparison(run, GRAND_EST))
     assert not any(run.glob("PetroInversion_*.png")) and not (run / petro.SECTION_FILE).exists()
+
+
+def test_the_line_is_saved_once_until_its_windows_change(petro_line: Path, tmp_path: Path) -> None:
+    run = _copy(petro_line, tmp_path)
+
+    assert save_line(run, GRAND_EST) == PRODUCTS
+
+    assert save_line(run) == () and save_line(run, GRAND_EST) == ()
+    assert unsaved(run) == ()
+
+
+def test_a_pick_saves_again_what_is_made_of_the_picks(petro_line: Path, tmp_path: Path) -> None:
+    run = _copy(petro_line, tmp_path)
+    save_line(run, GRAND_EST)
+
+    # Picked again in the window not inverted.
+    _picked_as(run / window_folders(run)[2], M0)
+
+    assert unsaved(run) == (PseudoSections, InversionComparisons, PetroComparison)
+    assert save_line(run) == (PseudoSections, InversionComparisons, PetroComparison)
+    # With the model it was saved with.
+    comparison = load_product(run, PetroComparison)
+    assert comparison is not None and comparison.silex_model == GRAND_EST
+
+
+def test_a_soil_column_set_aside_then_put_back_is_saved_again_each_time(
+    petro_line: Path, tmp_path: Path
+) -> None:
+    run = _copy(petro_line, tmp_path)
+    save_line(run, GRAND_EST)
+    unit = window_folders(run)[0]
+
+    forget(run, unit, "petro_inversion", later=False)
+
+    assert unsaved(run) == (PetroSections, PetroComparison)
+    assert save_line(run) == (PetroSections, PetroComparison)
+    fewer = load_product(run, PetroSections)
+    assert fewer is not None and fewer.soils is None
+    # Put back as they were, their times kept: the line made of them again.
+    (aside,) = (run / unit / REPLACED_FOLDER).iterdir()
+    for path in aside.iterdir():
+        shutil.move(path, run / unit / path.name)
+    assert unsaved(run) == (PetroSections, PetroComparison)
+    assert save_line(run) == (PetroSections, PetroComparison)
+    again = load_product(run, PetroSections)
+    assert again is not None and again.soils is not None
+
+
+def test_another_silex_model_saves_the_comparison_again(petro_line: Path, tmp_path: Path) -> None:
+    run = _copy(petro_line, tmp_path)
+    save_line(run, GRAND_EST)
+
+    assert save_line(run, "not_bundled") == (PetroComparison,)
+
+    comparison = load_product(run, PetroComparison)
+    assert comparison is not None and comparison.silex_model == "not_bundled"
+    # sigpipe bundles no such model: what it was trained on unknown, and so its coverage.
+    assert comparison.card is None and comparison.coverage == {}
+
+
+def test_a_run_from_before_is_measured_into_its_products(
+    petro_line: Path, input_dir: Path, tmp_path: Path
+) -> None:
+    run = _copy(petro_line, tmp_path)
+    save_line(run, GRAND_EST)
+    saved = {kind: load_product(run, kind) for kind in PRODUCTS}
+    for kind in PRODUCTS:
+        (run / kind.FILE).unlink()
+    assert unsaved(run) == PRODUCTS
+
+    measure_run(run, Folders(input_dir=input_dir, output_dir=tmp_path), GRAND_EST)
+
+    assert unsaved(run) == ()
+    assert all(_same(load_product(run, kind), saved[kind]) for kind in PRODUCTS)
+    assert (run / SECTION_FIGURE).exists() and (run / petro.SECTION_FIGURE).exists()
+
+
+def test_the_figures_of_the_products_saved_are_drawn_one_failing_left_out(
+    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = _copy(line, tmp_path)
+    # No soil column: nothing of the Silex model to save.
+    saved = save_line(run)
+    assert saved == (PseudoSections, InversionSection, InversionComparisons)
+
+    def fail(*_: object) -> None:
+        raise RuntimeError("no figure")
+
+    monkeypatch.setattr("sigpipe.runs.line.save_section", fail)
+    with caplog.at_level(logging.ERROR):
+        save_line_figures(run, saved)
+
+    assert (run / f"{PICKS_FIGURE_STEM}_M0.png").exists()
+    assert (run / f"{COMPARISON_STEM}_M0.png").exists()
+    assert not (run / SECTION_FIGURE).exists() and "no figure" in caplog.text

@@ -4,7 +4,7 @@ muting, the line's reach; and their spectra), its windows as each is imaged (the
 ImageReport; a passive or passive-active window's stacked correlations' SignalReport). Their
 picks, inversions and soil columns are measured by their writers (save_curves, finish_window,
 invert_window_petro); a run from before its reports, all of them again (measure_run), what
-holds none said by unmeasured."""
+holds none said by unmeasured; and the line's products not saved, saved (sigpipe.runs.line)."""
 
 import logging
 from collections.abc import Sequence
@@ -39,6 +39,7 @@ from sigpipe.dataio.run.reports import load_report, reported, save_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
 from sigpipe.dataio.stream.loading import load_stream
+from sigpipe.runs.line import save_line, save_line_figures
 from sigpipe.transformers.composites import (
     PREPROCESSED,
     muting_on,
@@ -110,7 +111,8 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
     """Every unit of run `run_folder` (its profile read from `workspace`) measured again from
     its files, each one's report saved beside it as its writer saves it (a run from before its
     reports): its records, its windows' images and correlations, their picks, their inversions
-    and, with `silex_model`, their soil columns of that Silex model."""
+    and, with `silex_model`, their soil columns of that Silex model; then the line's products
+    not saved since, saved with their figures (save_line)."""
     manifest = RunManifest.model_validate_json(
         (run_folder / "run.json").read_text(encoding="utf-8")
     )
@@ -129,6 +131,7 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
             save_model_report(folder)
         if silex_model is not None and (folder / MODEL_FILE).exists():
             save_soil_report(folder, silex_model)
+    save_line_figures(run_folder, save_line(run_folder, silex_model))
 
 
 def unmeasured(run_folder: Path) -> tuple[Path, ...]:

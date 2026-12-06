@@ -84,8 +84,9 @@ def test_picks_changed_by_hand_erase_what_was_made_of_the_old_ones(tmp_path: Pat
         "SeismicInversion_Model_0000_best.csv",
         "PetroInversion_Model_0000.csv",
     }
-    # The line's section made of its old model, gone; the run's configuration kept.
-    assert not (run / "SeismicInversion_VelocitySection_0000.png").exists()
+    # The line's files left to whoever saves the line again (sigpipe.runs.line: its products
+    # record what they were made of); the run's configuration kept.
+    assert (run / "SeismicInversion_VelocitySection_0000.png").exists()
     assert (run / "seismic_inversion_config.json").exists()
     assert (run / "xmid_6.50" / "SeismicInversion_Samples_0000.npz").exists()
 

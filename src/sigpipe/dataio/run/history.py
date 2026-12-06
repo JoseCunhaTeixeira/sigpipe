@@ -39,12 +39,6 @@ STAGE_FILES: dict[Stage, tuple[str, ...]] = {
     "inversion": ("SeismicInversion_*", "inversion_error.log"),
     "petro_inversion": ("PetroInversion_*",),
 }
-# What a stage's results make of the whole line, in the run's folder: its sections and figures,
-# made again at the end of the stage's next run.
-LINE_FILES: dict[Stage, tuple[str, ...]] = {
-    "inversion": ("SeismicInversion_*",),
-    "petro_inversion": ("PetroInversion_*",),
-}
 
 
 def downstream(stage: Stage) -> tuple[Stage, ...]:
@@ -71,8 +65,8 @@ def forget(
     results, forgotten: the results of its earlier attempts (attempts/<n>_<stage>/) and with
     `results` the results at the top of its folder (but those matching `keep`) set aside in its
     replaced/<time>_<stage>/ (`into`: the folder a change set aside what it replaced in
-    already); the line's figures and sections made from them removed (made again from the
-    windows). `folder`: the unit's, when not a window's (a record's, in records/). The stages
+    already). The line's products made of them are no longer current (sigpipe.runs.line saves
+    them again). `folder`: the unit's, when not a window's (a record's, in records/). The stages
     forgotten."""
     stages = downstream(stage) if later else (stage,)
     window = folder if folder is not None else run_folder / unit
@@ -86,10 +80,6 @@ def forget(
                 for path in sorted(window.glob(pattern)):
                     if not any(path.match(kept) for kept in keep):
                         _set_aside(path, aside / path.name)
-            for pattern in LINE_FILES.get(one, ()):
-                for path in run_folder.glob(pattern):
-                    if path.is_file():
-                        path.unlink(missing_ok=True)
     if archives.is_dir() and not any(archives.iterdir()):
         archives.rmdir()
     return stages
