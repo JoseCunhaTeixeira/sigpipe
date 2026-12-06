@@ -290,8 +290,8 @@ def pick_curves(
     modes: list[int] | None = None,
     resample_over_wavelength: bool = False,
 ) -> DispersionCurves | None:
-    """The curves picked on `dispersion_image`, one per label, each the per-frequency energy
-    maximum of `fv_map` within whatever bounds that label is given: the brightest peak of each column
+    """The curves picked on `dispersion_image`, one per label, each the per-frequency maximum of
+    its energies within whatever bounds that label is given: the brightest peak of each column
     within them (brightest_peaks), so that a column whose ridge a bound cuts gives no pick.
 
     `modeled_curves`/`modeled_dvs` restrict a label's search to a band
