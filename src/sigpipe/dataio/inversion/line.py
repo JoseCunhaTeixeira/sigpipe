@@ -546,9 +546,9 @@ def inversion_section(run_folder: Path) -> InversionSection:
 def save_section(run_folder: Path, product: InversionSection) -> None:
     """The figures of `product` as Visualization shows them (section_figure), at run folder
     `run_folder`'s root: as the windows' columns (SECTION_FIGURE) and smoothed along the line
-    (smoothed_name); with them, every model variant's section in one file (save_sections_file)
-    and the line at a glance at sigpipe's limits (save_line_summary). Those from before
-    removed."""
+    (smoothed_name); with them, every model variant's section in one file when it holds one
+    (save_sections_file: the variants come from the same windows) and the line at a glance at
+    sigpipe's limits (save_line_summary). Those from before removed."""
     figures = {SECTION_FIGURE: product.plain, smoothed_name(SECTION_FIGURE): product.smoothed}
     for name in (*figures, SECTION_FILE, LINE_SUMMARY_FIGURE):
         (run_folder / name).unlink(missing_ok=True)
@@ -558,7 +558,8 @@ def save_section(run_folder: Path, product: InversionSection) -> None:
             save_figure(figure, run_folder / name)
             plt.close(figure)
     units = window_folders(run_folder)
-    save_sections_file(run_folder, units)
+    if product.plain is not None:
+        save_sections_file(run_folder, units)
     limits = ModelLimits()
     save_line_summary(run_folder, units, limits.max_misfit, limits.max_rhat)
 

@@ -3,6 +3,7 @@ made of, and their figures drawn from them; those of a run from before them, by 
 run's windows changed since its products were saved, unsaved says."""
 
 import logging
+import threading
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -27,6 +28,11 @@ from sigpipe.dataio.run.products import LineProduct, load_product, save_product
 
 logger = logging.getLogger(__name__)
 
+# One save of a line at a time in a process, so the last saves what the windows hold when it
+# starts; one drawing of its figures at a time, each drawing the products as saved when it starts.
+_SAVING = threading.Lock()
+_DRAWING = threading.Lock()
+
 PRODUCTS: tuple[type[LineProduct], ...] = (
     PseudoSections,
     InversionSection,
@@ -40,6 +46,11 @@ def save_line(run_folder: Path, silex_model: str | None = None) -> tuple[type[Li
     """Each product of run `run_folder` whose windows changed since it was saved, or never saved,
     made again and saved; the Silex model's comparison with `silex_model`, else the one it was
     saved with, made again for another model too, and not saved without one. The kinds saved."""
+    with _SAVING:
+        return _save_line(run_folder, silex_model)
+
+
+def _save_line(run_folder: Path, silex_model: str | None) -> tuple[type[LineProduct], ...]:
     builders = (
         (PseudoSections, pseudo_sections),
         (InversionSection, inversion_section),
@@ -63,28 +74,30 @@ def save_line(run_folder: Path, silex_model: str | None = None) -> tuple[type[Li
 def save_line_figures(run_folder: Path, kinds: Iterable[type[LineProduct]]) -> None:
     """The figures and files of each of `kinds`, drawn from its product as saved; one whose
     windows changed since left to whoever saves it again, one that fails logged and left out."""
-    for kind in kinds:
-        product = load_product(run_folder, kind)
-        if product is None:
-            continue
-        try:
-            match product:
-                case PseudoSections():
-                    save_picks_figures(run_folder, product)
-                case InversionSection():
-                    save_section(run_folder, product)
-                case InversionComparisons():
-                    save_comparisons(run_folder, product)
-                case PetroSections():
-                    save_petro_figures(run_folder, product)
-                case PetroComparison():
-                    save_petro_comparison(run_folder, product)
-                case _:
-                    raise TypeError(f"No figures of {kind.__name__}")
-        except Exception:
-            logger.exception(
-                "The figures of %s of %s could not be drawn", kind.__name__, run_folder
-            )
+    with _DRAWING:
+        for kind in kinds:
+            _draw(run_folder, kind)
+
+
+def _draw(run_folder: Path, kind: type[LineProduct]) -> None:
+    try:
+        match load_product(run_folder, kind):
+            case None:
+                return
+            case PseudoSections() as product:
+                save_picks_figures(run_folder, product)
+            case InversionSection() as product:
+                save_section(run_folder, product)
+            case InversionComparisons() as product:
+                save_comparisons(run_folder, product)
+            case PetroSections() as product:
+                save_petro_figures(run_folder, product)
+            case PetroComparison() as product:
+                save_petro_comparison(run_folder, product)
+            case _:
+                raise TypeError(f"No figures of {kind.__name__}")
+    except Exception:
+        logger.exception("The figures of %s of %s could not be drawn", kind.__name__, run_folder)
 
 
 def unsaved(run_folder: Path) -> tuple[type[LineProduct], ...]:

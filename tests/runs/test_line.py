@@ -6,6 +6,7 @@ it."""
 import importlib.util
 import logging
 import shutil
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -84,6 +85,7 @@ from sigpipe.dataio.run import find_run, load_image, window_folders, window_leng
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
+from sigpipe.runs import line as runs_line
 from sigpipe.runs import run_processing
 from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved
 from sigpipe.runs.measuring import measure_run, unmeasured
@@ -214,7 +216,7 @@ def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Pat
 
 
 def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
-    line: Path, tmp_path: Path
+    line: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     run = _copy(line, tmp_path)
     save_section(run, inversion_section(run))
@@ -223,7 +225,8 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     _set_aside(run / window_folders(run)[1], tmp_path / "aside")
 
     section, comparisons = inversion_section(run), inversion_comparisons(run)
-    save_section(run, section)
+    with caplog.at_level(logging.WARNING):
+        save_section(run, section)
     save_comparisons(run, comparisons)
 
     assert section.plain is None and section.smoothed is None and comparisons.comparisons == {}
@@ -233,7 +236,9 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     assert loaded is not None and loaded.plain is None
     # Its figures from before removed.
     figures = (SECTION_FIGURE, smoothed_name(SECTION_FIGURE), f"{COMPARISON_STEM}_M0.png")
-    assert not any((run / name).exists() for name in figures)
+    assert not any((run / name).exists() for name in (*figures, SECTION_FILE))
+    # No section of any model to export: none sought.
+    assert "fewer than two windows" not in caplog.text
 
 
 def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Path) -> None:
@@ -553,3 +558,80 @@ def test_an_inversion_from_before_its_chains_is_measured_into_them(
 
     assert [load_chains(folder) for folder in inverted] == saved
     assert unmeasured(run) == ()
+
+
+def test_a_product_that_cannot_be_read_is_left_out_of_the_figures(
+    line: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = _copy(line, tmp_path)
+    saved = save_line(run)
+    (run / PseudoSections.FILE).write_text("{", encoding="utf-8")
+
+    with caplog.at_level(logging.ERROR):
+        save_line_figures(run, saved)
+
+    assert not (run / f"{PICKS_FIGURE_STEM}_M0.png").exists() and "PseudoSections" in caplog.text
+    assert (run / f"{COMPARISON_STEM}_M0.png").exists()
+
+
+def test_two_saves_at_once_leave_the_line_made_of_the_last_pick(
+    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _copy(line, tmp_path)
+    save_line(run)
+    building, release = threading.Event(), threading.Event()
+
+    def slow(run_folder: Path) -> PseudoSections:
+        made = pseudo_sections(run_folder)
+        if not building.is_set():  # the first save, made of the picks before the second
+            building.set()
+            release.wait(5)
+        return made
+
+    monkeypatch.setattr(runs_line, "pseudo_sections", slow)
+    _picked_as(run / window_folders(run)[2], M1)
+    first = threading.Thread(target=save_line, args=(run,))
+    first.start()
+    building.wait(5)
+    # Picked again while the first save makes the line of the picks before.
+    _picked_as(run / window_folders(run)[1], M1)
+    second = threading.Thread(target=save_line, args=(run,))
+    second.start()
+    second.join(timeout=0.5)  # one that does not wait for the first is done by now
+    release.set()
+    first.join()
+    second.join()
+
+    assert unsaved(run) == ()
+
+
+def test_two_drawings_at_once_leave_the_figures_of_the_last_save(
+    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _copy(line, tmp_path)
+    save_line(run)
+    drawing, release = threading.Event(), threading.Event()
+    drawn: list[PseudoSections] = []
+
+    def draw(_: Path, product: PseudoSections) -> tuple[Path, ...]:
+        if not drawing.is_set():  # the first drawing, of the line before the second save
+            drawing.set()
+            release.wait(5)
+        drawn.append(product)
+        return ()
+
+    monkeypatch.setattr(runs_line, "save_picks_figures", draw)
+    first = threading.Thread(target=save_line_figures, args=(run, [PseudoSections]))
+    first.start()
+    drawing.wait(5)
+    _picked_as(run / window_folders(run)[2], M1)
+    second = threading.Thread(target=save_line_figures, args=(run, save_line(run)))
+    second.start()
+    second.join(timeout=0.5)  # one that does not wait for the first is done by now
+    release.set()
+    first.join()
+    second.join()
+
+    # The figures drawn last are those of the line as saved last.
+    saved = load_product(run, PseudoSections)
+    assert saved is not None and drawn[-1].made_of == saved.made_of
