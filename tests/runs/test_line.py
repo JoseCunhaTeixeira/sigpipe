@@ -531,6 +531,26 @@ def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line
         assert all(len(one) <= TRACE_POINTS for trace in chains.traces for one in trace.chains)
 
 
+def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> None:
+    for unit in window_folders(line)[:2]:
+        folder = line / unit
+        report = load_report(folder / SAMPLES_FILE, ModelReport)
+        assert report is not None
+        samples, _ = load_samples(folder / SAMPLES_FILE)
+        parameters = load_parameters(folder / PARAMETERS_FILE).parameters
+        series = chain_series(
+            samples, load_profiles(folder / SAMPLES_FILE), parameters, report.inversion.watched
+        )
+
+        # Each series' 10th, 50th and 90th percentiles over every chain, as PAC's inversion card
+        # read them from the samples (masw.io.quality.inversion's _rows): one per series measured.
+        assert report.inversion.percentiles == {
+            name: tuple(round(float(one), 3) for one in np.percentile(values, [10, 50, 90]))
+            for name, values in series.items()
+        }
+        assert report.inversion.percentiles.keys() == report.inversion.rhat.keys()
+
+
 def test_a_windows_chains_are_none_once_its_samples_are_written_again(
     line: Path, tmp_path: Path
 ) -> None:

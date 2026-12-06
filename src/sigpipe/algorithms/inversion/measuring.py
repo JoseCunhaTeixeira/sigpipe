@@ -113,8 +113,9 @@ class InversionMeasures(Model):
     ess: dict[str, float | None] = Field(default_factory=dict)
     autocorrelation: dict[str, float | None] = Field(default_factory=dict)
     acceptance: tuple[float, ...]  # per chain, %
-    # Each parameter's 5th and 95th percentiles over every chain: where its samples lie.
-    quantiles: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    # Each series' 10th, 50th and 90th percentiles over every chain: its median and where the
+    # middle 80 % of its samples lie (empty in older measures).
+    percentiles: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
     # Each parameter's step as the sampler ran it.
     steps: dict[str, float] = Field(default_factory=dict)
     samples_per_chain: int

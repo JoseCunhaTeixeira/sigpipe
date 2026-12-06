@@ -134,13 +134,7 @@ def measure_inversion(
         ),
         useful_depth_m=useful_depth(spread, profiles, max_uncertainty),
         useful_reference=USEFUL_REFERENCE,
-        quantiles={
-            name: (
-                round(float(np.percentile(values, 5)), 3),
-                round(float(np.percentile(values, 95)), 3),
-            )
-            for name, values in series.items()
-        },
+        percentiles={name: _percentiles(values) for name, values in series.items()},
         depth_max_m=ran.bottom,
         vs_at_depths=tuple(
             (float(depth), value)
@@ -155,6 +149,12 @@ def measure_inversion(
             list(median.thicknesses), list(median.vs_s), _picked(folder), VP_VS_RATIO
         ),
     )
+
+
+def _percentiles(values: np.ndarray) -> tuple[float, float, float]:
+    """`values`' 10th, 50th and 90th percentiles, to 3 decimals."""
+    low, median, high = (round(float(one), 3) for one in np.percentile(values, [10, 50, 90]))
+    return low, median, high
 
 
 def _picked_m0(folder: Path) -> DispersionCurve:
