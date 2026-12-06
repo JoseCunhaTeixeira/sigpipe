@@ -26,6 +26,7 @@ from pathlib import Path
 import sigpipe
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset
 from sigpipe.base.window import MASWWindow
+from sigpipe.objects.dispersion import WaveType
 from sigpipe.objects.model import Model
 from sigpipe.transformers.composites import PREPROCESSED
 
@@ -111,10 +112,12 @@ def image_key(
     window: MASWWindow,
     records_folder: Path,
     hashes: dict[Path, str],
+    *,
+    wave_type: WaveType,
 ) -> str:
-    """The key of `window`'s image made with `preset` on the preprocessed records of
-    `records_folder`; `hashes`, the records' hashes by path, those hashed already (a record read
-    by several windows hashed once), the others added."""
+    """The key of `window`'s image of `wave_type` waves made with `preset` on the preprocessed
+    records of `records_folder`; `hashes`, the records' hashes by path, those hashed already (a
+    record read by several windows hashed once), the others added."""
     streams: dict[str, str] = {}
     for path in window.selected_files:
         stream = records_folder / path.stem / PREPROCESSED
@@ -128,6 +131,7 @@ def image_key(
         "preset": preset.model_dump(mode="json"),
         "window": window.model_dump(mode="json"),
         "records": streams,
+        "wave_type": wave_type,
     }
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 

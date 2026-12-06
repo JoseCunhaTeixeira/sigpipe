@@ -1,13 +1,14 @@
-"""Dispersion: the energies recorded under an acquisition by frequency and velocity, phase or
-group velocity as it says (`DispersionImage`; FTAN's by group velocity); a mode (`Mode`), a curve
-of its velocities at its frequencies under an acquisition, phase or group velocities as it says
-(`DispersionCurve`), a window's curves, a mode each (`DispersionCurves`), a mode's curves along a
-line (`DispersionSection`), and its phase velocities on grids by frequency and by wavelength
-(`PseudoSection`)."""
+"""Dispersion: the energies of one wave (Rayleigh or Love) recorded under an acquisition, by
+frequency and velocity, phase or group velocity as it says (`DispersionImage`; FTAN's by group
+velocity); a curve of a mode's velocities at its frequencies (a mode a number, named with its wave
+by `mode_name`: rayleigh_0 the fundamental mode of Rayleigh waves), of one wave, phase or group
+velocities as it says (`DispersionCurve`); a window's curves, a mode each (`DispersionCurves`); a
+mode's curves along a line (`DispersionSection`), and its phase velocities on grids by frequency
+and by wavelength (`PseudoSection`). No object mixes kinds: waves, velocity types, or a section's
+modes (`of_one`)."""
 
-from collections.abc import Sequence
-from functools import total_ordering
-from typing import ClassVar, Literal, Self
+from collections.abc import Iterable, Mapping, Sequence
+from typing import ClassVar, Literal, Protocol, Self
 
 import numpy as np
 from pydantic import Field, field_validator, model_validator
@@ -17,13 +18,29 @@ from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
 # The frequencies, and the wavelengths, of a pseudo-section's grids.
 PSEUDO_SECTION_POINTS = 200
+# Which wave a curve or an image is of: Rayleigh waves, or Love waves.
+type WaveType = Literal["rayleigh", "love"]
 # Which velocities a curve or an image holds: the waves' phase velocities, or their group
 # velocities (FTAN's).
 type VelocityType = Literal["phase", "group"]
 
 
+def mode_name(wave_type: WaveType, mode: int) -> str:
+    """A mode's name, of its wave and its number: rayleigh_0 the fundamental mode of Rayleigh
+    waves, love_1 the first higher mode of Love waves."""
+    return f"{wave_type}_{mode}"
+
+
+def of_one(subject: str, kind: str, values: Iterable[str]) -> None:
+    """Raises ValueError naming `values` unless they are all one: "`subject` are of one `kind`:
+    rayleigh and love given"."""
+    given = list(dict.fromkeys(values))
+    if len(given) > 1:
+        raise ValueError(f"{subject} are of one {kind}: {' and '.join(given)} given")
+
+
 class DispersionImage(Model):
-    """The energies (normalized, no unit) of the waves recorded under `acquisition`, by
+    """The energies (normalized, no unit) of `wave_type` waves recorded under `acquisition`, by
     frequency (Hz) and velocity (m/s), phase velocity or group velocity as `velocity_type` says
     (FTAN's by group velocity, a trace each): `energies[i, j]` at `frequencies[i]` and
     `velocities[j]`. Its file is HDF5."""
@@ -33,7 +50,8 @@ class DispersionImage(Model):
     energies: Float32Array
     frequencies: Float64Array
     velocities: Float64Array
-    velocity_type: VelocityType = "phase"
+    wave_type: WaveType
+    velocity_type: VelocityType
     acquisition: AnyAcquisition
 
     @model_validator(mode="after")
@@ -47,43 +65,17 @@ class DispersionImage(Model):
         return self
 
 
-@total_ordering
-class Mode(Model):
-    """Wave type (e.g. "R" for Rayleigh, "L" for Love, "SH") and mode number; ordered and hashed
-    as the tuple (wave, number)."""
-
-    wave: str = Field(min_length=1)
-    number: int = Field(ge=0)
-
-    def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Mode):
-            return NotImplemented
-        return (self.wave, self.number) < (other.wave, other.number)
-
-    @property
-    def label(self) -> str:
-        """The mode as a label, its wave then its number: "M0", "R1"."""
-        return f"{self.wave}{self.number}"
-
-    @classmethod
-    def from_label(cls, label: str) -> Mode:
-        """The mode a label names: "M0" is Mode(wave="M", number=0)."""
-        wave = label.rstrip("0123456789")
-        if not wave or wave == label:
-            raise ValueError(f"A mode label is a wave then a number, e.g. M0; got {label!r}")
-        return cls(wave=wave, number=int(label[len(wave) :]))
-
-
 class DispersionCurve(Model):
-    """The velocities (m/s) of `mode` at its frequencies (Hz), phase velocities or group
-    velocities as `velocity_type` says, and their spread when known (m/s, one a frequency), under
-    `acquisition`."""
+    """The velocities (m/s) of mode `mode` (0 the fundamental mode) of `wave_type` waves at its
+    frequencies (Hz), phase velocities or group velocities as `velocity_type` says, and their
+    spread when known (m/s, one a frequency), under `acquisition`."""
 
     frequencies: Float64Array
     velocities: Float64Array
     velocity_stds: Float64Array | None = None
-    velocity_type: VelocityType = "phase"
-    mode: Mode
+    wave_type: WaveType
+    velocity_type: VelocityType
+    mode: int = Field(ge=0)
     acquisition: AnyAcquisition
 
     @model_validator(mode="after")
@@ -98,30 +90,43 @@ class DispersionCurve(Model):
         return self
 
 
-def _of_one_velocity_type(curves: tuple[DispersionCurve, ...]) -> None:
-    """Raises ValueError unless `curves` are all phase velocities, or all group velocities."""
-    if len({curve.velocity_type for curve in curves}) > 1:
-        raise ValueError("A window's curves, and a section's, are of one velocity type")
+class OfAKind(Protocol):
+    """A dispersion object of one wave and one velocity type (an image, a curve, a section)."""
+
+    @property
+    def wave_type(self) -> WaveType: ...
+
+    @property
+    def velocity_type(self) -> VelocityType: ...
+
+
+def of_one_kind(subject: str, objects: Iterable[OfAKind]) -> None:
+    """Raises ValueError unless `objects` (images, curves, sections) are of one wave and one
+    velocity type (of_one)."""
+    given = list(objects)
+    of_one(subject, "wave", (one.wave_type for one in given))
+    of_one(subject, "velocity type", (one.velocity_type for one in given))
 
 
 class DispersionCurves(Model):
-    """A window's curves, of one velocity type, one a mode, in the modes' order."""
+    """A window's curves, of one wave and one velocity type, one a mode, in the modes' order."""
 
     curves: tuple[DispersionCurve, ...] = Field(min_length=1)
 
     @field_validator("curves")
     @classmethod
     def _a_curve_a_mode(cls, curves: tuple[DispersionCurve, ...]) -> tuple[DispersionCurve, ...]:
-        _of_one_velocity_type(curves)
+        of_one_kind("A window's curves", curves)
         modes = [curve.mode for curve in curves]
-        if twice := sorted({mode.label for mode in modes if modes.count(mode) > 1}):
-            raise ValueError(f"A window holds one curve a mode; given twice: {', '.join(twice)}")
+        if twice := sorted({mode for mode in modes if modes.count(mode) > 1}):
+            given = ", ".join(mode_name(curves[0].wave_type, mode) for mode in twice)
+            raise ValueError(f"A window holds one curve a mode; given twice: {given}")
         return tuple(sorted(curves, key=lambda curve: curve.mode))
 
 
 class DispersionSection(Model):
-    """A mode's curves along a line, of one velocity type, one a position (its acquisition's
-    middle), in the positions' order."""
+    """A mode's curves along a line, of one wave and one velocity type, one a position (its
+    acquisition's middle), in the positions' order."""
 
     curves: tuple[DispersionCurve, ...] = Field(min_length=1)
 
@@ -130,13 +135,28 @@ class DispersionSection(Model):
     def _a_curve_a_position(
         cls, curves: tuple[DispersionCurve, ...]
     ) -> tuple[DispersionCurve, ...]:
-        if len({curve.mode for curve in curves}) != 1:  # pyright: ignore[reportUnhashable]
-            raise ValueError("A section holds the curves of one mode")
-        _of_one_velocity_type(curves)
+        of_one_kind("A section's curves", curves)
+        of_one(
+            "A section's curves",
+            "mode",
+            (mode_name(curve.wave_type, curve.mode) for curve in curves),
+        )
         positions = [curve.acquisition.xmid for curve in curves]
         if len(positions) != len(set(positions)):
             raise ValueError("A section holds one curve a position")
         return tuple(sorted(curves, key=lambda curve: curve.acquisition.xmid))
+
+    @property
+    def wave_type(self) -> WaveType:
+        return self.curves[0].wave_type
+
+    @property
+    def velocity_type(self) -> VelocityType:
+        return self.curves[0].velocity_type
+
+    @property
+    def mode(self) -> int:
+        return self.curves[0].mode
 
     @property
     def positions(self) -> np.ndarray:
@@ -149,9 +169,12 @@ class DispersionSection(Model):
 
 
 class PseudoSection(Model):
-    """A mode's phase velocities along the line, on common grids: by position and frequency, and
-    by position and wavelength (NaN where a window's curve does not reach)."""
+    """Mode `mode`'s phase velocities of `wave_type` waves along the line, on common grids: by
+    position and frequency, and by position and wavelength (NaN where a window's curve does not
+    reach)."""
 
+    wave_type: WaveType
+    mode: int = Field(ge=0)
     positions: Array
     frequencies: Array
     phase_velocities_by_frequency: Float32Array
@@ -159,16 +182,43 @@ class PseudoSection(Model):
     phase_velocities_by_wavelength: Float32Array
 
 
+class OfAMode(Protocol):
+    """A product of one wave's mode along a line (a pseudo-section, a comparison's grids)."""
+
+    @property
+    def wave_type(self) -> WaveType: ...
+
+    @property
+    def mode(self) -> int: ...
+
+
+def under_mode_names(subject: str, products: Mapping[str, OfAMode]) -> None:
+    """Raises ValueError unless each of `products` is under its mode's name (mode_name) and all
+    are of one wave."""
+    for name, product in products.items():
+        named = mode_name(product.wave_type, product.mode)
+        if name != named:
+            raise ValueError(f"{subject}: the one under {name} is of {named}")
+    of_one(subject, "wave", (product.wave_type for product in products.values()))
+
+
 def pseudo_section(
     positions: Sequence[float],
     curves: Sequence[DispersionCurve | None],
     points: int = PSEUDO_SECTION_POINTS,
 ) -> PseudoSection:
-    """The pseudo-section of `curves`, phase velocities one per position (None where a window
-    has none), on grids of `points` frequencies and wavelengths spanning them all."""
+    """The pseudo-section of `curves`, one wave's mode's phase velocities one per position (None
+    where a window has none), on grids of `points` frequencies and wavelengths spanning them
+    all."""
     picked = [curve for curve in curves if curve is not None]
     if not picked:
         raise ValueError("A pseudo-section needs at least one curve")
+    of_one("A pseudo-section's curves", "wave", (curve.wave_type for curve in picked))
+    of_one(
+        "A pseudo-section's curves",
+        "mode",
+        (mode_name(curve.wave_type, curve.mode) for curve in picked),
+    )
     if any(curve.velocity_type != "phase" for curve in picked):
         raise ValueError(
             "A pseudo-section is of phase velocities: a wavelength is a phase velocity over its "
@@ -199,6 +249,8 @@ def pseudo_section(
         within = (wavelengths >= ordered.min()) & (wavelengths <= ordered.max())
         by_wavelength[i, within] = np.interp(wavelengths[within], ordered, velocities)
     return PseudoSection(
+        wave_type=picked[0].wave_type,
+        mode=picked[0].mode,
         positions=np.asarray(positions),
         frequencies=frequencies,
         phase_velocities_by_frequency=by_frequency,

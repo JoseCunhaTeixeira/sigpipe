@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from sigpipe.dataio.dispersion.picks import load_curves
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.rock_physics import RockPhysicsProfile
@@ -15,9 +15,6 @@ from sigpipe.objects.rock_physics import RockPhysicsProfile
 MODEL_FILE = "PetroInversion_Model_0000.json"
 MODELED_CURVE_FILE = "PetroInversion_DispersionCurves_0000.json"
 ROCK_PHYSICS_FILE = "PetroInversion_RockPhysics_0000.hdf5"
-# Silex takes the fundamental mode as Mode("R", 0): a pick of mode number 0 is relabelled so,
-# whatever its letter (the pickers label it M0).
-FUNDAMENTAL = Mode(wave="R", number=0)
 
 type Quantity = Literal["shear_modulus", "shear_velocity"]
 
@@ -45,11 +42,12 @@ QUANTITIES: dict[Quantity, RockPhysicsQuantity] = {
 
 
 def fundamental_curve(folder: Path) -> DispersionCurve:
-    """The fundamental mode picked in window folder `folder`, labelled as Silex takes it."""
-    curve = next((one for one in load_curves(folder) if one.mode.number == 0), None)
+    """The curve of the fundamental mode (mode 0) picked in window folder `folder`, as Silex
+    takes it."""
+    curve = next((one for one in load_curves(folder) if one.mode == 0), None)
     if curve is None:
-        raise ValueError(f"No fundamental-mode (mode number 0) pick in {folder.name}")
-    return curve if curve.mode == FUNDAMENTAL else curve.replace(mode=FUNDAMENTAL)
+        raise ValueError(f"No curve of mode 0 picked in {folder.name}")
+    return curve
 
 
 def load_petro_model(folder: Path) -> PetroModel | None:

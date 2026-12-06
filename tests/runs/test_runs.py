@@ -245,7 +245,7 @@ def test_settings_that_would_leave_nothing_are_refused(
     ("profile", "mode"), [("shots", "active"), ("shots", "passive-active"), ("noise", "passive")]
 )
 def test_every_mode_runs_into_pacs_layout(workspace: Folders, profile: str, mode: str) -> None:
-    manifest = run_processing(profile, mode, WINDOWS, workspace, packages=())
+    manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
 
     assert manifest.preset.mode == mode
     assert set(manifest.versions) == {"sigpipe"}
@@ -290,7 +290,9 @@ def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
 ) -> None:
     selecting = WINDOWS | {"selection": {"method": "fk", "threshold": 0.0}}
 
-    manifest = run_processing("noise", "passive", selecting, workspace, packages=())
+    manifest = run_processing(
+        "noise", "passive", selecting, workspace, wave_type="rayleigh", packages=()
+    )
 
     folder = find_run(manifest.run_id, workspace)
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
@@ -393,7 +395,7 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
 def test_a_run_made_with_a_removed_stage_still_loads(
     workspace: Folders, profile: str, mode: str, removed: dict[str, object]
 ) -> None:
-    manifest = run_processing(profile, mode, WINDOWS, workspace, packages=())
+    manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
     path = find_run(manifest.run_id, workspace) / "run.json"
     older = json.loads(path.read_text(encoding="utf-8"))
     older["preset"] |= removed
@@ -425,6 +427,7 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
             "active",
             {"masw": {"length": 6, "step": 1}},
             workspace,
+            wave_type="rayleigh",
             on_progress=lambda done, _: stop.set() if done >= 1 else None,
             stop=stop,
         )
@@ -445,7 +448,7 @@ def test_a_run_stopped_before_any_window_leaves_nothing(workspace: Folders) -> N
     stop.set()
 
     with pytest.raises(Stopped) as stopped:
-        run_processing("shots", "active", WINDOWS, workspace, stop=stop)
+        run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh", stop=stop)
 
     assert stopped.value.kept is None
     assert not list(workspace.output_dir.glob("shots/*"))
@@ -477,16 +480,16 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
 ) -> None:
     # sigpipe's Pipeline.run writes a logs/ folder in the working directory.
     monkeypatch.chdir(tmp_path)
-    manifest = run_processing("shots", "active", WINDOWS, workspace)
+    manifest = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     folder = find_run(manifest.run_id, workspace)
     units = [window.folder for window in manifest.windows[:2]]
     for unit in units:
         image = load_image(folder / unit)
-        (m0,) = pick_modes(image)
-        assert m0.curve is not None
+        (mode_0,) = pick_modes(image)
+        assert mode_0.curve is not None
         # The wave moves out at 200 m/s at every frequency: the pick finds it.
-        assert np.median(m0.curve.velocities) == pytest.approx(200.0, rel=0.1)
-        save_pick(folder / unit, image, m0.curve)
+        assert np.median(mode_0.curve.velocities) == pytest.approx(200.0, rel=0.1)
+        save_pick(folder / unit, image, mode_0.curve)
 
     parameters = InversionParameters.model_validate(
         {
@@ -498,7 +501,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         }
     )
     for unit in units:
-        result = invert_window(folder / unit, parameters)
+        result = invert_window(folder / unit, parameters, (0,))
         assert 100 <= result.median.shear_velocities[0] <= 400
         assert (folder / unit / "SeismicInversion_Model_0000_smooth_median.json").exists()
         # What the chains ran with, next to the models: each chain's acceptance, each value's
@@ -540,7 +543,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
 
     # The data choosing the layers: the bounds left out found from the curve, saved as run.
     free = InversionParameters(n_iterations=1_500, n_chains=2)
-    invert_window(folder / units[0], free)
+    invert_window(folder / units[0], free, (0,))
     window = load_parameters(folder / units[0] / PARAMETERS_FILE)
     ran = window.parameters
     assert ran.layering == "free" and ran.free.depth_max is not None
@@ -567,8 +570,8 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     # pickled to the workers, its chains run apart, in any order, then its files made of their
     # outputs. The inversion invert_window makes for the same seed, and the same files.
     one_call, two_steps = tmp_path / "one_call", tmp_path / "two_steps"
-    expected = invert_window(folder / units[0], free, output_folder=one_call, seed=4)
-    window = pickle.loads(pickle.dumps(window_sampling(folder / units[0], free, seed=4)))
+    expected = invert_window(folder / units[0], free, (0,), output_folder=one_call, seed=4)
+    window = pickle.loads(pickle.dumps(window_sampling(folder / units[0], free, (0,), seed=4)))
     parts = window.sampling.parts
     ran = {index: parts[index]() for index in reversed(range(len(parts)))}
     result = finish_window(window, [ran[index] for index in range(len(parts))], two_steps)

@@ -156,7 +156,7 @@ def plot_density_curves(
 
     labeled: set[str] = set()
     for i, observed_curve in enumerate(observed_curves.curves):
-        mode_number = observed_curve.mode.number
+        mode_number = observed_curve.mode
         d_pred = result.dpred.get(mode_number)
         if d_pred is not None:
             p10, p50, p90 = np.nanpercentile(d_pred, (10, 50, 90), axis=0)
@@ -342,7 +342,7 @@ def plot_inversion_window(
     for i, observed in enumerate(observed_curves):
         order = np.argsort(observed.frequencies)
         fs = np.asarray(observed.frequencies)[order]
-        band = curve_spreads.get(observed.mode.number)
+        band = curve_spreads.get(observed.mode)
         if band is not None:
             ax_fit.fill_between(
                 fs,

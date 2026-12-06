@@ -54,7 +54,7 @@ class BandFit(Model):
 
 
 class ModelFit(Model):
-    """A model's forward-modelled M0 against the picked curve."""
+    """A model's forward-modelled mode 0 against the picked curve."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -180,7 +180,7 @@ def convergence_depths(
 def fit_by_band(
     model: str, picked: DispersionCurve, modelled: DispersionCurve | None, n_bands: int
 ) -> ModelFit:
-    """`modelled`, the model's M0 at the picked frequencies (None: no mode at all), against
+    """`modelled`, the model's mode 0 at the picked frequencies (None: no mode at all), against
     `picked`, over bands holding equal numbers of points, from the short wavelengths up. A
     point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
     fs, vs = picked.frequencies, picked.velocities
@@ -461,7 +461,7 @@ def mode_checks(
         picked = curve.velocities
         errors = curve.velocity_stds if curve.velocity_stds is not None else 0.1 * picked
         misfits: dict[int, float | None] = {}
-        for number in range(max(modes, curve.mode.number + 2)):
+        for number in range(max(modes, curve.mode + 2)):
             try:
                 predicted = fwd_seismic_phase(
                     list(thicknesses), list(vs), number, fs, vp_vs
@@ -478,7 +478,7 @@ def mode_checks(
         found = {number: value for number, value in misfits.items() if value is not None}
         checks.append(
             ModeCheck(
-                mode=curve.mode.number,
+                mode=curve.mode,
                 misfits=misfits,
                 best=min(found, key=lambda number: found[number]) if found else None,
             )

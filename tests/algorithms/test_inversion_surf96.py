@@ -125,13 +125,13 @@ SOIL = (
     [2.0, 4.0, 1_000.0],
     [150.0, 250.0, 600.0],
 )  # thickness (m) and Vs (m/s), the half-space's last
-STIFF_OVER_SOFT = ([5.0, 1_000.0], [500.0, 200.0])  # no M0 trapped under a stiff top
+STIFF_OVER_SOFT = ([5.0, 1_000.0], [500.0, 200.0])  # no mode 0 trapped under a stiff top
 FS = np.linspace(5.0, 60.0, 56)
 
 
 def test_the_thin_layer_method_gives_the_counts_modes() -> None:
     # An independent method (the eigenvalues of a banded matrix, no root search) gives the
-    # count's M0 and M1 to its accuracy where both hold them.
+    # count's mode 0 and mode 1 to its accuracy where both hold them.
     for mode in (0, 1):
         count = fwd_seismic_phase(*SOIL, mode, FS, 1.77).velocities
         thin = fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="thin_layers").velocities
@@ -148,7 +148,7 @@ def test_the_count_stays_the_default() -> None:
         )
 
 
-def test_the_thin_layer_method_refuses_a_model_without_m0() -> None:
+def test_the_thin_layer_method_refuses_a_model_without_mode_0() -> None:
     for method in ("count", "thin_layers"):
         with pytest.raises(sigpipe_core.DispersionError):
             fwd_seismic_phase(*STIFF_OVER_SOFT, 0, FS, 1.77, method=method)
@@ -180,7 +180,7 @@ def test_velocities_found_are_put_at_their_own_periods() -> None:
 
 
 def test_a_higher_mode_missing_inside_the_band_is_missing_at_its_own_frequencies() -> None:
-    """Over a layer faster than the half-space, M1 exists from 60 down to 18.5 Hz and again from
+    """Over a layer faster than the half-space, mode 1 exists from 60 down to 18.5 Hz and again from
     5.5 to 1 Hz (surf96's continuation): each velocity stays at its own frequency."""
     thickness, vs = [3.0, 2.0, 4.0, 1_000.0], [200.0, 470.0, 285.0, 430.0]
     fs = np.arange(1.0, 60.5, 0.5)

@@ -99,7 +99,7 @@ def _aside(folder: Path, stage: Stage) -> Path:
 class Change(Model):
     """One change of a unit's results: when, by whom (any name), at which stage and how (its
     method: a curve's "lasso", "box", "auto" or "delete"; a model's "inversion"; a soil
-    column's "petro"), a curve's mode, what the method took (`inputs`), what
+    column's "petro"), a curve's mode (its number), what the method took (`inputs`), what
     it made (`result`, its summary), where the results it replaced were set aside (`aside`, in
     the unit's folder; None when it replaced none), and the later stages whose results, made of
     the older ones, were set aside with them (`later`)."""
@@ -111,7 +111,7 @@ class Change(Model):
     actor: str = "user"
     stage: Stage
     how: str
-    mode: str | None = None
+    mode: int | None = Field(default=None, ge=0)
     inputs: dict[str, Any] = Field(default_factory=dict[str, Any])
     result: dict[str, Any] = Field(default_factory=dict[str, Any])
     aside: str | None = None

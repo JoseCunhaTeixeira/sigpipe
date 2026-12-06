@@ -26,23 +26,21 @@ from sigpipe.algorithms.picking.dispersion.lines import (
 from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run import load_image, xmid_of
 from sigpipe.dataio.run.origin import curve_origin, mark_auto
-from sigpipe.objects.dispersion import DispersionCurve, Mode
-
-# The label the line's modes take: M0, M1, M2, as hand picks.
-WAVE = "M"
+from sigpipe.objects.dispersion import DispersionCurve, WaveType, mode_name
 
 
 def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:
     """The curves of window folder `folder` a person picked (the origin rule, with an
-    automatic picker's last pick of M0 at `picked_at`), by mode number: the labelling's
+    automatic picker's last pick of mode 0 at `picked_at`), by mode number: the labelling's
     anchors."""
     return {
-        curve.mode.number: (
+        curve.mode: (
             curve.frequencies,
             curve.velocities,
         )
         for curve in load_curves(folder)
-        if curve_origin(folder, curve.mode, picked_at) == "hand"
+        if curve_origin(folder, wave_type=curve.wave_type, mode=curve.mode, picked_at=picked_at)
+        == "hand"
     }
 
 
@@ -71,7 +69,7 @@ def label_run(
     return {folder.name: one for folder, one in zip(folders, labelled, strict=True)}
 
 
-def labels_said(labels: WindowLabels) -> dict[str, Any]:
+def labels_said(labels: WindowLabels, *, wave_type: WaveType) -> dict[str, Any]:
     """What a window's labels say, as a record of its pick keeps them: each mode's band and its
     least margin (how much worse the best labelling giving one of its pieces another mode is), and
     the modes a person picked (the anchors)."""
@@ -80,13 +78,14 @@ def labels_said(labels: WindowLabels) -> dict[str, Any]:
         if label is None:
             continue
         said = modes.setdefault(
-            f"{WAVE}{label}", {"fmin": float(segment.fs[0]), "fmax": float(segment.fs[-1])}
+            mode_name(wave_type, label),
+            {"fmin": float(segment.fs[0]), "fmax": float(segment.fs[-1])},
         )
         said["fmin"] = round(min(said["fmin"], float(segment.fs[0])), 3)
         said["fmax"] = round(max(said["fmax"], float(segment.fs[-1])), 3)
         if margin is not None:
             said["margin"] = round(min(said.get("margin", margin), margin), 2)
-    return {"modes": modes, "hand": sorted(f"{WAVE}{n}" for n in labels.hand)}
+    return {"modes": modes, "hand": [mode_name(wave_type, mode) for mode in sorted(labels.hand)]}
 
 
 def mode_curves(
@@ -125,16 +124,14 @@ def mode_curves(
         if fs.size < 2:
             continue
         rows = np.argmin(np.abs(image.frequencies[None, :] - fs[:, None]), axis=1)
-        curve = curve_from_picks(image, fs, vs, Mode(wave=WAVE, number=number))
+        curve = curve_from_picks(image, fs, vs, number)
         resampled = resample_runs(curve, rows, step=wavelength_step)
         if resampled.frequencies.size >= 2:
             curves.append(resampled)
     return curves
 
 
-def save_modes(
-    folder: Path, curves: Sequence[DispersionCurve], hand: Collection[Mode]
-) -> list[Mode]:
+def save_modes(folder: Path, curves: Sequence[DispersionCurve], hand: Collection[int]) -> list[int]:
     """`curves` saved as window folder `folder`'s automatic curves, in place of its earlier
     automatic ones, its curves of the modes in `hand` (a person's) kept as they are and never
     replaced; those modes marked picked automatically. The modes saved."""
@@ -144,5 +141,5 @@ def save_modes(
     save_curves(folder, image, (*kept, *made))
     modes = [curve.mode for curve in made]
     if modes:
-        mark_auto(folder, modes)
+        mark_auto(folder, wave_type=image.wave_type, modes=modes)
     return modes

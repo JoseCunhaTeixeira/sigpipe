@@ -121,7 +121,7 @@ def inversion_sampling(
     parts of a `seed` run the chains inversion_mcmc runs with it."""
     settings = InversionParameters.model_validate(parameters)
     picked = dispersion_curves.curves
-    modes = [curve.mode.number for curve in picked]
+    modes = [curve.mode for curve in picked]
     if len(set(modes)) != len(modes):
         raise ValueError("All dispersion curves must have a different mode.")
 

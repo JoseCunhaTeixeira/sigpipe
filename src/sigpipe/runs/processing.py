@@ -26,6 +26,7 @@ from sigpipe.dataio.profile import load_profile, summarize
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
 from sigpipe.dataio.run.finding import RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
+from sigpipe.objects.dispersion import WaveType
 from sigpipe.objects.model import write_atomic
 from sigpipe.runs.caching import CACHE, image_key
 from sigpipe.runs.measuring import measure_records, measure_window
@@ -49,12 +50,15 @@ def run_processing(
     preset: str,
     overrides: Mapping[str, object] | None,
     workspace: Workspace,
+    *,
+    wave_type: WaveType,
     on_progress: ProgressCallback | None = None,
     packages: Sequence[str] = (),
     stop: threading.Event | None = None,
 ) -> RunManifest:
-    """Process `profile` with `preset` and `overrides`, and write the run to disk: its manifest,
-    which records the versions of sigpipe and of `packages` (the application's).
+    """Process `profile` with `preset` and `overrides`, its windows' images of the `wave_type`
+    waves its records hold, and write the run to disk: its manifest, which records the versions
+    of sigpipe and of `packages` (the application's).
 
     Unknown names and invalid overrides raise before anything is written. A record or a window
     that fails does not stop the run: its error goes to run.json and to its folder's error.log,
@@ -93,7 +97,8 @@ def run_processing(
             records,
             run_folder,
             workspace.workers,
-            on_progress,
+            wave_type=wave_type,
+            on_progress=on_progress,
             stop=stop,
         )
     except Stopped as stopped:
@@ -256,15 +261,18 @@ def process_windows(
     records: tuple[RecordOutcome, ...],
     run_folder: Path,
     workers: int,
+    *,
+    wave_type: WaveType,
     on_progress: ProgressCallback | None = None,
     records_folder: Path | None = None,
     exclusions: Exclusions | None = None,
     stop: threading.Event | None = None,
 ) -> tuple[WindowOutcome, ...]:
-    """One image pipeline per window of `profile`, into `run_folder`, on the preprocessed
-    records of `records_folder` (those of `run_folder` by default: trial windows read a run's
-    records), without the records and traces of `exclusions`; each window measured as it is
-    imaged (measure_window: its reports beside its units).
+    """One image pipeline per window of `profile`, its image of the `wave_type` waves the
+    records hold, into `run_folder`, on the preprocessed records of `records_folder` (those of
+    `run_folder` by default: trial windows read a run's records), without the records and traces
+    of `exclusions`; each window measured as it is imaged (measure_window: its reports beside its
+    units).
 
     A window that uses a record that failed fails at once, with the record's error. An image
     the cache holds (caching.CACHE, when its caller set one) is taken from it, and each image
@@ -318,7 +326,11 @@ def process_windows(
                     )
                 )
                 continue
-            key = image_key(preset, window, records_folder, hashes) if cache is not None else None
+            key = (
+                image_key(preset, window, records_folder, hashes, wave_type=wave_type)
+                if cache is not None
+                else None
+            )
             if cache is not None and key is not None and cache.take(key, staging(folder)):
                 commit(folder)
                 outcomes.append(
@@ -333,7 +345,7 @@ def process_windows(
                 )
                 continue
             future = executor.submit(
-                _process_window, preset, profile, window, records_folder, staging(folder)
+                _process_window, preset, profile, window, records_folder, staging(folder), wave_type
             )
             futures[future] = (window.xmid, folder, created, key)
 
@@ -413,11 +425,12 @@ def _process_window(
     window: MASWWindow,
     records_folder: Path,
     folder: Path,
+    wave_type: WaveType,
 ) -> float:
     """Runs in a worker: the window's image pipeline and its measures, returning their
     duration in seconds."""
     start = time.perf_counter()
-    window_imaging(preset, window, records_folder, folder).transform()
+    window_imaging(preset, window, records_folder, folder, wave_type=wave_type).transform()
     measure_window(preset, profile, window, records_folder, folder)
     return time.perf_counter() - start
 

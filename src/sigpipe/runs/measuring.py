@@ -139,9 +139,9 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
 def unmeasured(run_folder: Path) -> tuple[Path, ...]:
     """The units of run `run_folder` that measure_run measures and that hold no report
     (reported: a run from before its reports, or a unit written again since): its preprocessed
-    records, its windows' images and stacked correlations, and, in a window with its M0 picked,
+    records, its windows' images and stacked correlations, and, in a window with its mode 0 picked,
     its curves, its inversion (its chains too) and its soil column, each measured against that
-    M0."""
+    mode 0."""
     manifest = RunManifest.model_validate_json(
         (run_folder / "run.json").read_text(encoding="utf-8")
     )
@@ -155,7 +155,7 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
         units += [folder / IMAGE_FILE, folder / PREPROCESSED]
         picked = [folder / CURVES_FILE, folder / SAMPLES_FILE, folder / MODEL_FILE]
         if any(path.exists() and not _measured(path) for path in picked) and any(
-            curve.mode.number == 0 for curve in load_curves(folder)
+            curve.mode == 0 for curve in load_curves(folder)
         ):
             units += picked
     return tuple(unit for unit in units if unit.exists() and not _measured(unit))

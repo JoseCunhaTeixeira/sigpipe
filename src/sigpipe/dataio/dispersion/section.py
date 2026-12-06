@@ -11,7 +11,13 @@ from sigpipe.dataio.plot_config import (
     SINGLE_COLUMN_CM,
     VELOCITY_LABELS,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionSection
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionSection,
+    mode_name,
+    of_one,
+    of_one_kind,
+)
 
 
 def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
@@ -58,11 +64,20 @@ def pseudo_section_comparison_grids(
     figures a run saves (sigpipe.dataio.inversion.line.save_comparison_figures).
 
     `observed` and `predicted` must cover the same positions (one curve per
-    position in each, same mode). ys are frequencies, or with
+    position in each), of one wave, velocity type and mode. ys are frequencies, or with
     along="wavelength" wavelengths (each curve's velocity over its frequency),
     as many either way. obs_grid/pred_grid/residual have shape
     (n_positions, n_f). residual is (pred-obs)/pred*100.
     """
+    of_one_kind("A comparison's sections", (observed, predicted))
+    of_one(
+        "A comparison's sections",
+        "mode",
+        (
+            mode_name(observed.wave_type, observed.mode),
+            mode_name(predicted.wave_type, predicted.mode),
+        ),
+    )
     positions = observed.positions
     if positions.shape != predicted.positions.shape or not np.allclose(
         positions, predicted.positions

@@ -1,4 +1,5 @@
-"""Picking the modes of one dispersion image: M0, then each higher mode above the previous one."""
+"""Picking the modes of one dispersion image: mode 0, then each higher mode above the previous
+one."""
 
 import math
 
@@ -26,7 +27,7 @@ from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
     lowest_ridge,
     track,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage
 from sigpipe.objects.model import Array, Model
 
 
@@ -44,13 +45,14 @@ def pick_tracking(
 def pick_modes(
     image: DispersionImage, parameters: PickingParameters | None = None
 ) -> list[PickedMode]:
-    """The modes of `image`, from M0 up; empty when not even M0 stands above the noise floor.
+    """The modes of `image`, from mode 0 up; empty when not even mode 0 stands above the noise
+    floor.
 
     Each mode is searched above the corridor of the one below it, then its pick goes on past
     its run's ends as far as its ridge does, its kept points picked as a lasso drawn along its
     corridor picks them. The search stops at the first mode with fewer than `min_frequencies`
     kept points, or whose kept points have a median coherence under `mode_min_ratio` times the
-    noise floor. With a lasso, M0 is picked inside it as pick_lasso picks (none when it holds
+    noise floor. With a lasso, mode 0 is picked inside it as pick_lasso picks (none when it holds
     fewer than 2 peaks), each higher mode searched above it.
     """
     parameters = parameters or PickingParameters()
@@ -237,7 +239,7 @@ def _tracked(
 ) -> _Tracked:
     """`ridge` (over the columns of `span`) fenced in by its corridor and tracked, and the points
     of the track kept. Where the ridge leaves its level for a faster ridge and comes back to it
-    (_faster_ridge: a higher mode brighter there, M0 a shoulder under it), it is tracked again
+    (_faster_ridge: a higher mode brighter there, mode 0 a shoulder under it), it is tracked again
     along its level there (_levelled), the columns `bridged` holding no point of the mode's: left
     out, the run going on across them."""
     frequencies = image.frequencies[span]
@@ -360,8 +362,8 @@ def _continuous_run(
 
     A run starting more than HIGHER_RISE faster than the end of a run of the mode's below it (at
     least `min_points`, its wavelengths mostly within what the window resolves, its velocity
-    falling with frequency), over a slower ridge in most of its columns (`slower`: M0, fainter
-    there), is a higher mode's, brighter there: M0 is the slowest mode. A run
+    falling with frequency), over a slower ridge in most of its columns (`slower`: mode 0, fainter
+    there), is a higher mode's, brighter there: mode 0 is the slowest mode. A run
     rising with frequency as a constant wavelength does, or slower than any surface wave, is an
     artefact. Where another run is left, neither is kept; of the others with at least
     `min_points`, the widest in octaves within what the window resolves (the wavelengths it
@@ -474,11 +476,11 @@ JUMP_SLOPE = 2.0
 # a 7-shot test line) stays.
 BRIDGED_RISE = 0.4
 # How close to the level it held a ridge comes back, as a share of it, to be on it again: at most
-# LEVEL_BAND faster (the share that also bounds the columns holding the level) and LEVEL_FALL
-# slower (M0 slowing with frequency across the faster ridge; a ridge far slower is an artefact's).
+# LEVEL_BAND faster (the share that also bounds the columns holding the level) and LEVEL_FALL slower
+# (mode 0 slowing with frequency across the faster ridge; a ridge far slower is an artefact's).
 LEVEL_BAND = 0.12
 LEVEL_FALL = 0.2
-# How bright the level's ridge is, at least, as a share of the faster ridge's: M0 holding its
+# How bright the level's ridge is, at least, as a share of the faster ridge's: mode 0 holding its
 # level, not a faint ridge under the mode (an alias, a smear's edge) the mode would seem to leave.
 LEVEL_STRENGTH = 0.75
 # The widest faster ridge bridged, as the log of its frequencies' ratio (0.4: a third wider at its
@@ -496,17 +498,17 @@ def _faster_ridge(
     kept: np.ndarray,
     min_points: int,
 ) -> np.ndarray:
-    """The columns where the ridge followed (`velocities` and its value `strength`, at each
-    column) has left its level for a faster ridge it comes back to the level from: those between
-    the last kept column within LEVEL_BAND of the level before the rise and the first kept one
-    back within it, its median over 5 kept columns too and the next `min_points` kept columns'.
-    The ridge rises more than BRIDGED_RISE above the level, by a step steeper than JUMP_SLOPE
-    from that last column. The level is the one the ridge holds just before: the slowest of its medians
-    over 5 kept columns at the `min_points` kept columns before the rise, all within LEVEL_BAND of
-    it (a ridge falling fast, or a stray column far below, holds none), the ridge there at least
-    LEVEL_STRENGTH as bright as the faster one. M0 is the slowest mode: the faster ridge is a
-    higher mode's, brighter there, M0 under it a shoulder whose columns hold no peak of it. A ridge
-    that rises gently (a bump of its own) or does not come back stays."""
+    """The columns where the ridge followed (`velocities` and its value `strength`, at each column)
+    has left its level for a faster ridge it comes back to the level from: those between the last
+    kept column within LEVEL_BAND of the level before the rise and the first kept one back within
+    it, its median over 5 kept columns too and the next `min_points` kept columns'. The ridge rises
+    more than BRIDGED_RISE above the level, by a step steeper than JUMP_SLOPE from that last column.
+    The level is the one the ridge holds just before: the slowest of its medians over 5 kept columns
+    at the `min_points` kept columns before the rise, all within LEVEL_BAND of it (a ridge falling
+    fast, or a stray column far below, holds none), the ridge there at least LEVEL_STRENGTH as
+    bright as the faster one. Mode 0 is the slowest mode: the faster ridge is a higher mode's,
+    brighter there, mode 0 under it a shoulder whose columns hold no peak of it. A ridge that rises
+    gently (a bump of its own) or does not come back stays."""
     faster = np.zeros_like(kept)
     indices = np.flatnonzero(kept)
     if indices.size <= 2 * min_points:
@@ -577,7 +579,7 @@ def _slower_below(
     values: np.ndarray, velocities: np.ndarray, path: np.ndarray, floor: float
 ) -> np.ndarray:
     """Per column, whether a slower ridge stands under the pick: a local maximum reaching `floor`
-    between SLOWER_BAND times the pick's velocity, where M0 lies under a higher mode."""
+    between SLOWER_BAND times the pick's velocity, where mode 0 lies under a higher mode."""
     low, high = SLOWER_BAND
     inner = (values[:, 1:-1] >= values[:, :-2]) & (values[:, 1:-1] >= values[:, 2:])
     peaks = np.zeros(values.shape, dtype=bool)
@@ -587,8 +589,8 @@ def _slower_below(
     return (peaks & within).any(axis=1)  # pyright: ignore[reportReturnType]
 
 
-# Where a slower ridge under a pick lies, as shares of its velocity: M0 under a higher mode (at
-# 1.3 to 2.5 times M0), beyond its own corridor.
+# Where a slower ridge under a pick lies, as shares of its velocity: mode 0 under a higher mode (at
+# 1.3 to 2.5 times mode 0), beyond its own corridor.
 SLOWER_BAND = (0.4, 0.8)
 
 
@@ -664,7 +666,7 @@ def _lassoed(
     stop: np.ndarray,
     noise_floor: float,
 ) -> tuple[PickedMode, np.ndarray] | None:
-    """M0 picked inside the picking's lasso as pick_lasso picks, within the search
+    """Mode 0 picked inside the picking's lasso as pick_lasso picks, within the search
     bounds `start` to `stop`: each column's brightest peak inside, cleaned, kept where it reaches
     the noise floor as the tracker's points must (point_min_ratio); pinned where the lasso's edge
     cuts a ridge still rising there (no peak inside: its brightest cell inside reported); its
@@ -717,9 +719,7 @@ def _lassoed(
         pinned=pinned,
         kept=kept,
         noise_floor=noise_floor,
-        curve=lasso_curve(
-            image, rows, picked, polygon, Mode(wave="M", number=0), parameters.wavelength_step
-        ),
+        curve=lasso_curve(image, rows, picked, polygon, 0, parameters.wavelength_step),
         low=low,
         high=high,
     )
@@ -735,10 +735,10 @@ def _curve(
     number: int,
     step: float,
 ) -> DispersionCurve | None:
-    """The kept points as a sigpipe curve, like hand picks (curve_from_picks): labelled M<n>,
+    """The kept points as a sigpipe curve, like hand picks (curve_from_picks): labelled mode <n>,
     resampled over wavelength every `step` metres, along the curve where its wavelength turns
     back."""
     if frequencies.size < 2:
         return None
-    curve = curve_from_picks(image, frequencies, velocities, Mode(wave="M", number=number))
+    curve = curve_from_picks(image, frequencies, velocities, number)
     return resample_wavelength(curve, step=step, along=True)

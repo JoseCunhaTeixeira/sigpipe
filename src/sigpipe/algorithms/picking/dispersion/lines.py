@@ -1,12 +1,12 @@
 """The modes of a whole line at once. Each window's image becomes its ridges (segments: a column's
-peak followed across frequency, up M0's lobe however steep while the image stays bright, split
-where two ridges meet at a knee), then every segment of every window is labelled M0, M1, M2 or
-none together, by dynamic programming along the line, as a geophysicist reads the modes from the
-neighbouring images: M0 is the slowest ridge, a higher mode needs a slower one under it (here or,
-where M0 has no energy, at the neighbours, whose same ridge is that mode) and starts above the
-mode below it, the faster wherever two ridges overlap, one ridge keeps its mode from window to
-window, and a mode's pieces join across a gap only where the continuation meets them. Nothing is
-drawn where the image holds no ridge: a mode's curve keeps its gaps.
+peak followed across frequency, up mode 0's lobe however steep while the image stays bright, split
+where two ridges meet at a knee), then every segment of every window is labelled mode 0, mode 1,
+mode 2 or none together, by dynamic programming along the line, as a geophysicist reads the modes
+from the neighbouring images: mode 0 is the slowest ridge, a higher mode needs a slower one under it
+(here or, where mode 0 has no energy, at the neighbours, whose same ridge is that mode) and starts
+above the mode below it, the faster wherever two ridges overlap, one ridge keeps its mode from
+window to window, and a mode's pieces join across a gap only where the continuation meets them.
+Nothing is drawn where the image holds no ridge: a mode's curve keeps its gaps.
 
 Curves a person picked are anchors: their labels never change, and the automatic segment on
 their ridge is left to them. The labelling is exact over the labellings kept per window, the
@@ -86,7 +86,7 @@ class LineRules(Model):
     constant_rise: float = Field(
         default=0.8, gt=0, description="A segment rising this steeply with f (log-log): artefact."
     )
-    modes: int = Field(default=3, ge=1, description="Modes labelled: M0 up to M<modes-1>.")
+    modes: int = Field(default=3, ge=1, description="Modes labelled: mode 0 up to mode <modes-1>.")
     most_segments: int = Field(default=8, ge=1, description="Strongest segments labelled a window.")
     states: int = Field(default=64, ge=1, description="Labellings kept a window.")
     label_cost: float = Field(default=1.0, ge=0, description="Each segment given a mode.")
@@ -102,7 +102,7 @@ class LineRules(Model):
         default=1.0,
         ge=0,
         description="Each point of a higher mode under the lowest frequency of the mode below it, "
-        "or without it: a mode starts above the one below, M0 from the lowest frequencies.",
+        "or without it: a mode starts above the one below, mode 0 from the lowest frequencies.",
     )
     lateral: float = Field(
         default=1.0, ge=0, description="Each shared point of one ridge labelled differently."
@@ -231,7 +231,7 @@ def _linked(
 ) -> list[Segment]:
     """The peaks linked column by column, from the lowest frequency: each to the open ridge whose
     last point it continues best (within `link`, or `link_slope` in log-log; from the column
-    before, slower, however steep, when the image stays bright between them: M0's lobe rising at
+    before, slower, however steep, when the image stays bright between them: mode 0's lobe rising at
     the lowest frequencies), the strongest first; a ridge left more than `max_gap_hz` without a
     point ends."""
     open_: list[list[tuple[int, float, float]]] = []  # each: (row, velocity, height) points
@@ -639,7 +639,7 @@ def _joins(low: Segment, high: Segment, rules: LineRules) -> bool:
 def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
     """A labelling's own cost: each segment given a mode, the height left unlabelled, and each
     point of a higher mode with no slower mode under it (labelled or by hand): little where one
-    faded, much under the lowest frequency of the mode below it. M0 is the slowest ridge, the
+    faded, much under the lowest frequency of the mode below it. Mode 0 is the slowest ridge, the
     modes are numbered from it, none skipped, each starting above the one below (a higher
     cutoff)."""
     cost = 0.0

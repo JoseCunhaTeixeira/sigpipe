@@ -3,12 +3,13 @@ from scipy.fft import fft, fftfreq, ifft
 from scipy.signal import hilbert
 
 from sigpipe.base.stream import Stream
-from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage, WaveType
 
 
 def dispersion_ftan(
     stream: Stream,
     *,
+    wave_type: WaveType,
     fmin: float,
     fmax: float,
     vmin: float,
@@ -18,12 +19,8 @@ def dispersion_ftan(
     alpha: float = 10.0,
     normalize: bool = False,
 ) -> list[DispersionImage]:
-    """Frequency-Time Analysis (FTAN) for dispersion imaging.
-
-    Computes group velocity versus frequency energy map from a single trace using
-    narrow-band Gaussian filtering and envelope detection according to Dziewonski et al. (1969),
-    Levshin et al. (1972), and Bensen et al. (2007).
-    """
+    """Frequency-Time Analysis (FTAN) for dispersion imaging: a group velocity image of the
+    `wave_type` waves `stream`'s records hold, a trace each (ftan)."""
     if stream.acquisition.is_unknown:
         raise ValueError("dispersion has unknown acquisition")
     dispersion_images = []
@@ -46,6 +43,7 @@ def dispersion_ftan(
                 energies=fv_map,
                 frequencies=f0s,
                 velocities=vs,
+                wave_type=wave_type,
                 velocity_type="group",
                 acquisition=stream.acquisition,
             )

@@ -1,6 +1,6 @@
-"""A window's dispersion image, from its preprocessed records, as its preset makes it: one
-composite per mode, written to `output_folder` with its figures (None: in memory, the image its
-result)."""
+"""A window's dispersion image of the waves its records hold, from its preprocessed records, as
+its preset makes it: one composite per mode, written to `output_folder` with its figures (None:
+in memory, the image its result)."""
 
 from abc import abstractmethod
 from collections.abc import Mapping
@@ -17,7 +17,7 @@ from sigpipe.base.profile import ProcessingMode
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Pipeline, Transformer
 from sigpipe.base.window import MASWWindow
-from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.dispersion import DispersionImage, WaveType
 from sigpipe.transformers.apodization import Apodize
 from sigpipe.transformers.composites.active_shot_correlation import ActiveShotCorrelation
 from sigpipe.transformers.composites.preprocessing import load_preprocessed
@@ -33,13 +33,21 @@ from sigpipe.transformers.whitening import Whiten
 
 
 class WindowImaging(Transformer[object, DispersionImage]):
-    """A window's image from the preprocessed records in `records_folder`, as `preset` makes it
-    (each mode's composite, below)."""
+    """A window's image of the `wave_type` waves its records hold, from the preprocessed records
+    in `records_folder`, as `preset` makes it (each mode's composite, below)."""
 
     preset: PresetBase
     window: MASWWindow
     records_folder: Path
+    wave_type: WaveType
     output_folder: Path | None = None
+
+    def dispersion(self) -> Dispersion:
+        """Its records' image, by phase velocity, of its wave."""
+        return Dispersion(
+            method="phase",
+            **transformer_kwargs(self.preset, "dispersion", wave_type=self.wave_type),
+        )
 
     @abstractmethod
     def pipeline(self) -> Pipeline:
@@ -59,7 +67,7 @@ class ActiveImaging(WindowImaging):
     def pipeline(self) -> Pipeline:
         image = (
             load_preprocessed(self.window, self.records_folder)
-            >> Dispersion(method="phase", **transformer_kwargs(self.preset, "dispersion"))
+            >> self.dispersion()
             >> Stack(**transformer_kwargs(self.preset, "image_stacking"))
         )
         if self.output_folder is None:
@@ -96,7 +104,7 @@ class PassiveImaging(WindowImaging):
             >> Correlate(method="cross", params={"virtual_source_index": 0, "part": "causal"})
             >> Stack(**transformer_kwargs(preset, "stacking"))
         )
-        return _imaged(stacked, preset, folder)
+        return _imaged(stacked, self.dispersion(), folder)
 
 
 class PassiveActiveImaging(WindowImaging):
@@ -114,15 +122,12 @@ class PassiveActiveImaging(WindowImaging):
             >> ActiveShotCorrelation(method="cross")
             >> Stack(**transformer_kwargs(self.preset, "stacking"))
         )
-        return _imaged(stacked, self.preset, self.output_folder)
+        return _imaged(stacked, self.dispersion(), self.output_folder)
 
 
-def _imaged(
-    stacked: Pipeline, preset: PassivePreset | PassiveActivePreset, folder: Path | None
-) -> Pipeline:
-    """`stacked`, a window's stacked correlations, then their dispersion image; with a folder,
+def _imaged(stacked: Pipeline, dispersion: Dispersion, folder: Path | None) -> Pipeline:
+    """`stacked`, a window's stacked correlations, then their `dispersion` image; with a folder,
     the correlations saved, with their figure and spectra, and the image with its figure."""
-    dispersion = Dispersion(method="phase", **transformer_kwargs(preset, "dispersion"))
     if folder is None:
         return stacked >> dispersion
     return (
@@ -149,19 +154,30 @@ def window_imaging(
     window: MASWWindow,
     records_folder: Path,
     output_folder: Path | None = None,
+    *,
+    wave_type: WaveType,
 ) -> WindowImaging:
     """The imaging of `window` as `preset` says, from the preprocessed records in
-    `records_folder`."""
+    `records_folder`, of the `wave_type` waves they hold."""
     return IMAGINGS[preset.mode](
-        preset=preset, window=window, records_folder=records_folder, output_folder=output_folder
+        preset=preset,
+        window=window,
+        records_folder=records_folder,
+        wave_type=wave_type,
+        output_folder=output_folder,
     )
 
 
 def image_of(
-    preset: ActivePreset | PassivePreset, window: MASWWindow, records_folder: Path
+    preset: ActivePreset | PassivePreset,
+    window: MASWWindow,
+    records_folder: Path,
+    *,
+    wave_type: WaveType,
 ) -> DispersionImage:
-    """The window's dispersion image as its imaging makes it, in memory: no file written."""
-    (image,) = window_imaging(preset, window, records_folder).transform()
+    """The window's dispersion image of `wave_type` waves as its imaging makes it, in memory: no
+    file written."""
+    (image,) = window_imaging(preset, window, records_folder, wave_type=wave_type).transform()
     return image
 
 

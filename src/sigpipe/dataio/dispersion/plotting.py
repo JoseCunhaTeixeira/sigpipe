@@ -14,7 +14,7 @@ from sigpipe.dataio.plot_config import (
     SINGLE_COLUMN_CM,
     VELOCITY_LABELS,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage, mode_name
 
 
 class FrequencyUnity(StrEnum):
@@ -142,7 +142,7 @@ def draw_dispersion_image(
             linewidth=0.5,
             elinewidth=0.5,
             capsize=0,
-            label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
+            label=f"{mode_name(picked_curve.wave_type, picked_curve.mode)} picked",
             zorder=2,
         )
     for modeled_curve in modeled_curves:
@@ -159,7 +159,7 @@ def draw_dispersion_image(
             ms=0.5,
             linewidth=1.0,
             elinewidth=0.5,
-            label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
+            label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modelled",
             zorder=3,
         )
 
@@ -223,7 +223,7 @@ def plot_dispersion_curves(
             linewidth=0.5,
             elinewidth=0.5,
             capsize=0,
-            label=f"{picked_curve.mode.wave}{picked_curve.mode.number}",
+            label=f"{mode_name(picked_curve.wave_type, picked_curve.mode)} picked",
             zorder=2,
         )
     for modeled_curve in modeled:
@@ -237,7 +237,7 @@ def plot_dispersion_curves(
             modeled_curve.velocities,
             color="red",
             linewidth=0.5,
-            label=f"{modeled_curve.mode.wave}{modeled_curve.mode.number}",
+            label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modelled",
             zorder=3,
         )
     ax.set_xlabel(xlabel)

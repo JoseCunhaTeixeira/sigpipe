@@ -6,7 +6,12 @@ from scipy.interpolate import interp1d, make_smoothing_spline
 from scipy.ndimage import median_filter
 
 from sigpipe.objects.acquisition import Acquisition
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage, Mode
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    mode_name,
+)
 
 
 def lorentzian_uncertainty(
@@ -45,17 +50,18 @@ def lorentzian_uncertainty(
 
 
 def curve_from_picks(
-    image: DispersionImage, frequencies: np.ndarray, velocities: np.ndarray, mode: Mode
+    image: DispersionImage, frequencies: np.ndarray, velocities: np.ndarray, mode: int
 ) -> DispersionCurve:
-    """`mode`'s picks on `image` as a curve of the image's velocity type, under its
-    acquisition: phase velocities with their Lorentzian uncertainties (lorentzian_uncertainty),
-    group velocities with none, no spread being known for them yet."""
+    """Mode `mode`'s picks on `image` as a curve of the image's wave and velocity type, under
+    its acquisition: phase velocities with their Lorentzian uncertainties
+    (lorentzian_uncertainty), group velocities with none, no spread being known for them yet."""
     return DispersionCurve(
         frequencies=frequencies,
         velocities=velocities,
         velocity_stds=lorentzian_uncertainty(frequencies, velocities, image.acquisition)
         if image.velocity_type == "phase"
         else None,
+        wave_type=image.wave_type,
         velocity_type=image.velocity_type,
         mode=mode,
         acquisition=image.acquisition,
@@ -271,6 +277,8 @@ def resample_runs(
 
 def pick_curves(
     dispersion_image: DispersionImage,
+    *,
+    modes: list[int],
     fmins: list[float | None] | None = None,
     fmaxs: list[float | None] | None = None,
     vmins: list[float | None] | None = None,
@@ -279,15 +287,13 @@ def pick_curves(
     lbdmaxs: list[float | None] | None = None,
     modeled_curves: list[DispersionCurve | None] | None = None,
     modeled_dvs: list[float | None] | None = None,
-    labels: list[str] | None = None,
-    modes: list[int] | None = None,
     resample_over_wavelength: bool = False,
 ) -> DispersionCurves | None:
-    """The curves picked on `dispersion_image`, one per label, each the per-frequency maximum of
-    its energies within whatever bounds that label is given: the brightest peak of each column
-    within them (brightest_peaks), so that a column whose ridge a bound cuts gives no pick.
+    """The curves of `modes` picked on `dispersion_image`, each the per-frequency maximum of its
+    energies within whatever bounds that mode is given: the brightest peak of each column within
+    them (brightest_peaks), so that a column whose ridge a bound cuts gives no pick.
 
-    `modeled_curves`/`modeled_dvs` restrict a label's search to a band
+    `modeled_curves`/`modeled_dvs` restrict a mode's search to a band
     around a known reference curve -- at each frequency, only velocities
     within `+/- modeled_dv` of the modeled curve's own velocity there are
     eligible. Use it when the global maximum lands on the wrong mode (or on
@@ -295,29 +301,25 @@ def pick_curves(
     modeled curve's own frequency range there is no band to search, so
     nothing is picked there.
 
-    None when no label is given.
+    None when no mode is given.
     """
 
-    if labels is None:
-        labels = [""]
     if fmins is None:
-        fmins = [None for _ in labels]
+        fmins = [None for _ in modes]
     if fmaxs is None:
-        fmaxs = [None for _ in labels]
+        fmaxs = [None for _ in modes]
     if vmins is None:
-        vmins = [None for _ in labels]
+        vmins = [None for _ in modes]
     if vmaxs is None:
-        vmaxs = [None for _ in labels]
+        vmaxs = [None for _ in modes]
     if lbdmins is None:
-        lbdmins = [None for _ in labels]
+        lbdmins = [None for _ in modes]
     if lbdmaxs is None:
-        lbdmaxs = [None for _ in labels]
+        lbdmaxs = [None for _ in modes]
     if modeled_curves is None:
-        modeled_curves = [None for _ in labels]
+        modeled_curves = [None for _ in modes]
     if modeled_dvs is None:
-        modeled_dvs = [None for _ in labels]
-    if modes is None:
-        modes = list(range(len(labels)))
+        modeled_dvs = [None for _ in modes]
 
     picked_curves: list[DispersionCurve] = []
 
@@ -330,16 +332,15 @@ def pick_curves(
         len(lbdmaxs),
         len(modeled_curves),
         len(modeled_dvs),
-        len(labels),
         len(modes),
     }
     if len(lengths) > 1:
         raise ValueError(
             "requires same length for fmins, fmaxs, vmins, vmaxs, lbdmins, lbdmaxs, "
-            "modeled_curves, modeled_dvs, labels, modes"
+            "modeled_curves, modeled_dvs, modes"
         )
 
-    for fmin, fmax, vmin, vmax, lbdmin, lbdmax, modeled_curve, modeled_dv, label, mode in zip(
+    for fmin, fmax, vmin, vmax, lbdmin, lbdmax, modeled_curve, modeled_dv, mode in zip(
         fmins,
         fmaxs,
         vmins,
@@ -348,18 +349,18 @@ def pick_curves(
         lbdmaxs,
         modeled_curves,
         modeled_dvs,
-        labels,
         modes,
         strict=False,
     ):
+        named = mode_name(dispersion_image.wave_type, mode)
         if (modeled_curve is None) != (modeled_dv is None):
             raise ValueError(
-                f"modeled_curves and modeled_dvs must both be set or both be None per label, "
+                f"modeled_curves and modeled_dvs must both be set or both be None per mode, "
                 f"got modeled_curve={modeled_curve!r}, modeled_dv={modeled_dv!r} "
-                f"for label '{label}'"
+                f"for {named}"
             )
         if modeled_dv is not None and modeled_dv <= 0:
-            raise ValueError(f"modeled_dvs must be > 0, got {modeled_dv} for label '{label}'")
+            raise ValueError(f"modeled_dvs must be > 0, got {modeled_dv} for {named}")
         fs = dispersion_image.frequencies
         vs = dispersion_image.velocities
 
@@ -397,14 +398,14 @@ def pick_curves(
         n_rows = int(np.count_nonzero(within.any(axis=1)))
         if n_rows < 2:
             raise ValueError(
-                f"label '{label}': bounds leave {n_rows} frequencies with any energy, "
+                f"{named}: bounds leave {n_rows} frequencies with any energy, "
                 "too few to pick a curve -- widen fmin/fmax, vmin/vmax, lbdmin/lbdmax, "
                 "or modeled_dv"
             )
         rows, peaks = brightest_peaks(dispersion_image.energies, vs, within)
         if rows.size < 2:
             raise ValueError(
-                f"label '{label}': the image peaks within the bounds at {rows.size} "
+                f"{named}: the image peaks within the bounds at {rows.size} "
                 "frequencies, too few to pick a curve (where a bound cuts a ridge, its "
                 "column has no peak within them) -- widen fmin/fmax, vmin/vmax, "
                 "lbdmin/lbdmax, or modeled_dv"
@@ -412,12 +413,7 @@ def pick_curves(
         picked_fs = fs[rows]
         picked_vs = clean_picks(picked_fs, peaks)
 
-        picked_curve = curve_from_picks(
-            dispersion_image,
-            picked_fs,
-            picked_vs,
-            Mode(wave=label if label else "M", number=mode),
-        )
+        picked_curve = curve_from_picks(dispersion_image, picked_fs, picked_vs, mode)
 
         if resample_over_wavelength:
             picked_curve = resample_runs(picked_curve, rows)

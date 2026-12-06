@@ -1,10 +1,9 @@
-"""The line's petrophysical views, from its windows' petrophysical inversions: the soils and
-their coordination numbers, the rock physics with depth (shear modulus and shear velocity), and the picked
+"""The line's petrophysical views, from its windows' petrophysical inversions: the soils and their
+coordination numbers, the rock physics with depth (shear modulus and shear velocity), and the picked
 curves against those the models give back. Builders take a run folder and window folders of it
-(`units`); each needs two inverted windows, the least a section has, and returns None with
-fewer. What the line shows of them, the run's products: its sections (PetroSections) and the
-Silex model's coverage of its curves with their comparison (PetroComparison), each figure drawn
-from them."""
+(`units`); each needs two inverted windows, the least a section has, and returns None with fewer.
+What the line shows of them, the run's products: its sections (PetroSections) and the Silex model's
+coverage of its curves with their comparison (PetroComparison), each figure drawn from them."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -48,7 +47,7 @@ from sigpipe.dataio.run.finding import window_folders, window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
-from sigpipe.objects.dispersion import DispersionCurve, DispersionSection
+from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, mode_name
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 
@@ -57,7 +56,7 @@ from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, Soi
 # "_wavelength".
 SECTION_FIGURE = "PetroInversion_Section_0000.png"
 ROCK_PHYSICS_FIGURE = "PetroInversion_RockPhysicsSection_0000.png"
-COMPARISON_STEM = "PetroInversion_PseudoSectionComparison_0000_M0"
+COMPARISON_STEM = f"PetroInversion_PseudoSectionComparison_0000_{mode_name('rayleigh', 0)}"
 # The grid the rock physics' sections share (m): each window's profile, sampled at its Silex
 # model's step, interpolated onto it.
 PROFILE_DEPTH_STEP = 0.01
@@ -304,9 +303,9 @@ def rock_physics_figure(grids: Mapping[Quantity, RockPhysicsGrid]) -> Figure:
 
 
 class PetroSections(LineProduct):
-    """The line's soils and coordination numbers (petro_grid) and each rock-physics quantity two windows hold
-    (rock_physics_grid), as the windows' columns and smoothed along the line over a share of a
-    window's length; none with fewer than two soil columns."""
+    """The line's soils and coordination numbers (petro_grid) and each rock-physics quantity two
+    windows hold (rock_physics_grid), as the windows' columns and smoothed along the line over a
+    share of a window's length; none with fewer than two soil columns."""
 
     FILE: ClassVar[str] = "PetroInversion_Sections_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"

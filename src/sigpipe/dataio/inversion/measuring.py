@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 def save_model_report(folder: Path, output_folder: Path | None = None) -> None:
     """The inversion saved in window folder `folder` (or in `output_folder`, a staging folder,
     beside the curves `folder` keeps) measured as it ran, at sigpipe's limits: its report beside
-    its samples. One that cannot be measured (no M0 picked to measure it against, a file
+    its samples. One that cannot be measured (no mode 0 picked to measure it against, a file
     missing) has none, logged."""
     out = output_folder or folder
     limits = ModelLimits()
@@ -89,7 +89,7 @@ def measure_inversion(
     useful depth where the kept models' relative uncertainty of Vs, U(z) = (P90 - P10) / (2 P50),
     gets above `max_uncertainty` (useful_depth), where they put interfaces, and the monitored
     model's Vs at `depths`."""
-    picked = _picked_m0(folder)
+    picked = _picked_mode_0(folder)
     out = output_folder or folder
     fits = tuple(fit_by_band(model, picked, _forward(out, model), n_bands) for model in MODELS)
     ran_file = out / PARAMETERS_FILE
@@ -164,19 +164,19 @@ def _percentiles(values: np.ndarray) -> tuple[float, float, float]:
     return low, median, high
 
 
-def _picked_m0(folder: Path) -> DispersionCurve:
+def _picked_mode_0(folder: Path) -> DispersionCurve:
     """The fundamental mode among window folder `folder`'s picked curves; ValueError when none
     is."""
-    found = next((curve for curve in _picked(folder) if curve.mode.number == 0), None)
+    found = next((curve for curve in _picked(folder) if curve.mode == 0), None)
     if found is None:
-        raise ValueError(f"No M0 picked in {folder.name}")
+        raise ValueError(f"No curve of mode 0 picked in {folder.name}")
     return found
 
 
 def watched_series(folder: Path, bottom: float) -> tuple[str, ...]:
     """The series of Vs at depths the chains' agreement is judged on ("vs@2.5m", ...): at
-    convergence_depths of window folder `folder`'s picked M0, over models `bottom` m deep."""
-    return tuple(f"vs@{depth:g}m" for depth in convergence_depths(_picked_m0(folder), bottom))
+    convergence_depths of window folder `folder`'s picked mode 0, over models `bottom` m deep."""
+    return tuple(f"vs@{depth:g}m" for depth in convergence_depths(_picked_mode_0(folder), bottom))
 
 
 def depth_of(name: str) -> float:
@@ -186,7 +186,7 @@ def depth_of(name: str) -> float:
 
 def _picked(folder: Path) -> tuple[DispersionCurve, ...]:
     """Every curve picked in window folder `folder`, by mode number."""
-    return tuple(sorted(load_curves(folder), key=lambda one: one.mode.number))
+    return tuple(sorted(load_curves(folder), key=lambda one: one.mode))
 
 
 def _forward(folder: Path, model: str) -> DispersionCurve | None:

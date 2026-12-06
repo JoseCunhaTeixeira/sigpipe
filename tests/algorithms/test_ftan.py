@@ -25,7 +25,7 @@ def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
     )
 
     images = DISPERSION_METHODS["group"](
-        stream, fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nf=12, nv=20
+        stream, wave_type="rayleigh", fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nf=12, nv=20
     )
 
     assert isinstance(images, list) and len(images) == 3

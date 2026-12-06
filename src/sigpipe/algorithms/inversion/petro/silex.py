@@ -49,13 +49,11 @@ import keras
 import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
 
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, mode_name
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, SoilType
 
 from .silex_catalog import SilexCard, bundled_silex_model_dir, load_silex_card, resampled_velocities
-
-_FUNDAMENTAL_RAYLEIGH = Mode(wave="R", number=0)
 
 DEFAULT_MODEL_DIR = bundled_silex_model_dir("grand_est_15-50hz_193-415mps")
 """The Silex checkpoint used by `inversion_silex` when `model_dir` isn't given,
@@ -182,15 +180,22 @@ def inversion_silex(
     position: Coordinate,
     model_dir: Path | None = None,
 ) -> PetroModel:
-    """Predict a PetroModel from the fundamental-mode Rayleigh curve in
+    """Predict a PetroModel from the fundamental mode of Rayleigh waves (rayleigh_0) in
     `dispersion_curves`, using the Silex model artifact at `model_dir`
     (loaded once and cached -- see `_load_silex_model`). Defaults to the
-    checkpoint bundled with sigpipe (`DEFAULT_MODEL_DIR`) when not given. Phase velocities only,
-    those its models were trained on: ValueError for a curve of group velocities."""
-    curve = next((dc for dc in dispersion_curves.curves if dc.mode == _FUNDAMENTAL_RAYLEIGH), None)
+    checkpoint bundled with sigpipe (`DEFAULT_MODEL_DIR`) when not given. Rayleigh waves' phase
+    velocities only, those its models were trained on: ValueError for a curve of Love waves or of
+    group velocities."""
+    curve = next((dc for dc in dispersion_curves.curves if dc.mode == 0), None)
     if curve is None:
         raise ValueError(
-            "Silex requires a fundamental-mode Rayleigh dispersion curve (Mode('R', 0))"
+            "Silex inverts the fundamental mode of Rayleigh waves: no curve of "
+            f"{mode_name('rayleigh', 0)} given"
+        )
+    if curve.wave_type != "rayleigh":
+        raise ValueError(
+            "Silex inverts Rayleigh waves, those its models were trained on: a curve of "
+            f"{curve.wave_type} waves is not inverted"
         )
     if curve.velocity_type != "phase":
         raise ValueError(

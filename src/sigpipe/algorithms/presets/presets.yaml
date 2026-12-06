@@ -125,6 +125,7 @@ stages:
     default: phase
     none: false
     selectable: false
+    fixed: [wave_type]
     parameters:
       phase:
         fmin: {unit: Hz, default: 0.0, ge: 0}

@@ -1,14 +1,15 @@
 """A window's picked curves, in a run's layout: DispersionCurves_0000.json beside the window's
 dispersion image, whose figure is redrawn with them. Whoever picks (by hand, a lasso or a box,
 or an automatic picker), a curve replaces the window's curve of the same mode and keeps the
-others. Along the line, each mode's pseudo-section (PseudoSections), a product of the run."""
+others; every curve of the image's wave and velocity type. Along the line, each mode's
+pseudo-section (PseudoSections), a product of the run."""
 
 from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar
 
 import matplotlib.pyplot as plt
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
@@ -29,28 +30,36 @@ from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionCurves,
     DispersionImage,
-    Mode,
     PseudoSection,
+    mode_name,
+    of_one_kind,
     pseudo_section,
+    under_mode_names,
 )
 
 CURVES_FILE = "DispersionCurves_0000.json"
 FIGURE_FILE = "DispersionImage_0000.png"
 # The figures of the picked curves' pseudo-sections a run saves at its root, a mode's by
-# frequency (<stem>_<label>.png) and by wavelength (<stem>_<label>_wavelength.png), as
+# frequency (<stem>_rayleigh_0.png) and by wavelength (<stem>_rayleigh_0_wavelength.png), as
 # Visualization's dispersion tab draws them.
 PICKS_FIGURE_STEM = "DispersionPicking_PseudoSection_0000"
 
 
 class PseudoSections(LineProduct):
-    """Each mode's picked curves along the line (pseudo_section, over every window), by label:
-    the modes picked in two windows or more."""
+    """Each mode's picked curves along the line (pseudo_section, over every window), under its
+    name (mode_name), all of one wave: the modes picked in two windows or more."""
 
     FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.hdf5"
     STAGE: ClassVar[Stage] = "picking"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking",)
 
     sections: dict[str, PseudoSection] = Field(default_factory=dict)
+
+    @field_validator("sections")
+    @classmethod
+    def _of_one_wave(cls, sections: dict[str, PseudoSection]) -> dict[str, PseudoSection]:
+        under_mode_names("A line's pseudo-sections", sections)
+        return sections
 
 
 def load_curves(folder: Path) -> tuple[DispersionCurve, ...]:
@@ -64,7 +73,9 @@ def load_curves(folder: Path) -> tuple[DispersionCurve, ...]:
 def save_curves(folder: Path, image: DispersionImage, curves: Sequence[DispersionCurve]) -> None:
     """`curves`, a curve a mode, saved as the picks of window folder `folder` (none: the file
     removed), their report beside them (save_curve_report), and the window's figure of `image`
-    redrawn with them."""
+    redrawn with them. ValueError, nothing written, for a curve of another wave or velocity type
+    than the image's."""
+    of_one_kind("A window's image and its curves", (image, *curves))
     path = folder / CURVES_FILE
     if curves:
         DispersionCurves(curves=tuple(curves)).save(path)
@@ -88,15 +99,17 @@ def save_curves(folder: Path, image: DispersionImage, curves: Sequence[Dispersio
 def save_curve_report(
     folder: Path, image: DispersionImage, curves: Sequence[DispersionCurve]
 ) -> None:
-    """The M0 of `curves`, window folder `folder`'s picks, measured on its image `image`, its
+    """The mode 0 of `curves`, window folder `folder`'s picks, measured on its image `image`, its
     longest wavelengths against its window's near field: its report beside them; none without
-    an M0."""
+    a mode 0."""
     path = folder / CURVES_FILE
-    m0 = next((curve for curve in curves if curve.mode.number == 0), None)
-    if m0 is None:
+    mode_0 = next((curve for curve in curves if curve.mode == 0), None)
+    if mode_0 is None:
         report_path(path).unlink(missing_ok=True)
         return
-    save_report(path, measure_curve(image, pick_of(m0, image), CurveLimits(), near_field(folder)))
+    save_report(
+        path, measure_curve(image, pick_of(mode_0, image), CurveLimits(), near_field(folder))
+    )
 
 
 def near_field(folder: Path) -> float | None:
@@ -123,13 +136,13 @@ def save_pick(folder: Path, image: DispersionImage, curve: DispersionCurve) -> b
     return len(others) < len(saved)
 
 
-def remove_pick(folder: Path, image: DispersionImage, mode: Mode) -> tuple[DispersionCurve, ...]:
-    """The curve of `mode` removed from the picks of window folder `folder`, and the figure
+def remove_pick(folder: Path, image: DispersionImage, mode: int) -> tuple[DispersionCurve, ...]:
+    """The curve of mode `mode` removed from the picks of window folder `folder`, and the figure
     redrawn. Returns the curves left; raises ValueError when the window has no such curve."""
     saved = load_curves(folder)
     left = tuple(one for one in saved if one.mode != mode)
     if len(left) == len(saved):
-        raise ValueError(f"No curve labelled '{mode.label}' in {folder.name}")
+        raise ValueError(f"No curve of {mode_name(image.wave_type, mode)} in {folder.name}")
     save_curves(folder, image, left)
     return left
 
@@ -140,15 +153,12 @@ def pseudo_sections(run_folder: Path) -> PseudoSections:
     units = window_folders(run_folder)
     positions = [xmid_of(unit) for unit in units]
     picked = [load_curves(run_folder / unit) for unit in units]
-    found = sorted(
-        {curve.mode for curves in picked for curve in curves},  # pyright: ignore[reportUnhashable]
-        key=lambda one: one.number,
-    )
     sections: dict[str, PseudoSection] = {}
-    for mode in found:
+    for mode in sorted({curve.mode for curves in picked for curve in curves}):
         curves = [next((one for one in curves if one.mode == mode), None) for curves in picked]
         if sum(curve is not None for curve in curves) >= 2:
-            sections[mode.label] = pseudo_section(positions, curves)
+            section = pseudo_section(positions, curves)
+            sections[mode_name(section.wave_type, section.mode)] = section
     return PseudoSections(sections=sections, made_of=made_of)
 
 
@@ -159,7 +169,7 @@ def save_picks_figures(run_folder: Path, product: PseudoSections) -> tuple[Path,
     for path in run_folder.glob(f"{PICKS_FIGURE_STEM}_*.png"):
         path.unlink(missing_ok=True)
     saved: list[Path] = []
-    for label, section in product.sections.items():
+    for name, section in product.sections.items():
         views = (
             (
                 "",
@@ -185,7 +195,7 @@ def save_picks_figures(run_folder: Path, product: PseudoSections) -> tuple[Path,
                 cmap="cividis",
             )
             figure = plot_sections([panel], axis, downward)
-            path = run_folder / f"{PICKS_FIGURE_STEM}_{label}{suffix}.png"
+            path = run_folder / f"{PICKS_FIGURE_STEM}_{name}{suffix}.png"
             save_figure(figure, path)
             plt.close(figure)
             saved.append(path)

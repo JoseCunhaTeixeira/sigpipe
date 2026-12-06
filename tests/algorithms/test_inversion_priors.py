@@ -12,7 +12,7 @@ from sigpipe.algorithms.inversion.seismic.priors import (
     derive_inversion,
 )
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
-from sigpipe.objects.dispersion import DispersionCurve, Mode
+from sigpipe.objects.dispersion import DispersionCurve
 
 # The layers given (the fixed layering): the rules' checks layer by layer.
 RULES = PriorRules(layering="fixed")
@@ -22,7 +22,9 @@ VELOCITIES = np.array([150.0, 180.0, 220.0, 260.0, 300.0])
 CURVE = DispersionCurve(
     frequencies=VELOCITIES / WAVELENGTHS,
     velocities=VELOCITIES,
-    mode=Mode(wave="M", number=0),
+    wave_type="rayleigh",
+    velocity_type="phase",
+    mode=0,
     acquisition=UNKNOWN_ACQUISITION,
 )
 
@@ -189,7 +191,9 @@ def _two_points(longest: float, shortest: float = 5.0) -> DispersionCurve:
     return DispersionCurve(
         frequencies=velocities / np.array([longest, shortest]),
         velocities=velocities,
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -224,7 +228,9 @@ def test_the_default_count_is_fitted_to_the_curve_without_a_note() -> None:
     short = DispersionCurve(
         frequencies=np.array([200.0, 250.0]) / np.array([10.0, 5.0]),
         velocities=np.array([200.0, 250.0]),
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -247,7 +253,9 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     curve = DispersionCurve(
         frequencies=velocities / np.array([30.0, 10.0, 3.0]),
         velocities=velocities,
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -260,7 +268,9 @@ def test_the_ranges_widen_where_the_curve_needs_it() -> None:
     fast = DispersionCurve(
         frequencies=np.array([1_200.0, 950.0]) / np.array([30.0, 3.0]),
         velocities=np.array([1_200.0, 950.0]),
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=UNKNOWN_ACQUISITION,
     )
     assert derive_inversion(fast, RULES).parameters.vs_layers[0].vs_max == 1_425.0

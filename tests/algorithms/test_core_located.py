@@ -4,7 +4,7 @@ cannot vouch for them. Below the half-space's Vs it is the count's (mode_curves)
 as the samplers propose them, Vp following Vs by the inversion's own ratio and the Vs drops the
 inversion allows, and on the fixture's grounds where modes crowd; the inversion's forward model
 is the one these models are drawn in. Where a mode's branch folds back, which took a high Vp/Vs
-and a deep Vs drop together, it can skip the pair, M0 too, which is why the synthetic truth and
+and a deep Vs drop together, it can skip the pair, mode 0 too, which is why the synthetic truth and
 the forward models keep the count."""
 
 import json
@@ -58,7 +58,7 @@ def _draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
 def _assert_counts_below_the_half_space(
     periods: np.ndarray, model: Model, highest: int, what: str
 ) -> None:
-    """`rayleigh_phase`'s M0 to `highest` are `mode_curves`' to 4 tolerances, 0 alike, wherever
+    """`rayleigh_phase`'s mode 0 to `highest` are `mode_curves`' to 4 tolerances, 0 alike, wherever
     both lie below 0.9999 of the half-space's Vs. At or above a slower half-space's Vs (a layer
     faster than it), each search scans at its step from where it starts (the count from the
     floor, the shortcut above the roots it located), and either can miss a pair of roots there."""
@@ -83,7 +83,7 @@ def _assert_counts_below_the_half_space(
 
 def test_the_samplers_curves_are_the_counts_where_vp_follows_vs() -> None:
     # Seed 2's stack 337 holds three roots within 0.06 m/s at its slower half-space's Vs at
-    # 46.4 Hz, which the count finds and the shortcut leaves out but M0.
+    # 46.4 Hz, which the count finds and the shortcut leaves out but mode 0.
     rng = np.random.default_rng(2)
     for stack in range(STACKS):
         model = _following(*_draw(rng))
@@ -133,9 +133,9 @@ def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> Non
 def test_the_samplers_shortcut_can_skip_a_folded_pair_where_vp_vs_is_high() -> None:
     # 5.6, 0.9 and 7.3 m of Vs 755, 394 and 113 m/s (Vp 1345, 1253 and 385) over 1058 m/s (Vp
     # 2337): Vs drops of 0.52 and 0.29, Vp/Vs to 3.4. At 5.4 Hz the period equation changes sign
-    # at 328.7, 490.6, 702.0 and 955.9 m/s, M0's branch folding back past the first. The modes
+    # at 328.7, 490.6, 702.0 and 955.9 m/s, mode 0's branch folding back past the first. The modes
     # below a velocity are 0 again between the second and third roots: asked alone, as a curve
-    # starts, the shortcut takes a root above for M0. With Vp following the same Vs by the
+    # starts, the shortcut takes a root above for mode 0. With Vp following the same Vs by the
     # inversion's ratio, nothing folds there and the two agree.
     thickness = np.array([5.6, 0.9, 7.3, 1_000.0])
     vs = np.array([755.0, 394.0, 113.0, 1_058.0])

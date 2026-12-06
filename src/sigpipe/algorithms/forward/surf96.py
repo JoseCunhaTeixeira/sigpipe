@@ -1,10 +1,10 @@
 """Rayleigh-wave dispersion curves of layered Vs models, Vp and density following Vs (or a
 VelocityModel's own): the curves sigpipe draws for the inverted models, computed by sigpipe-core's
-root count (surf96's period equation), or on request by its thin-layer method: an independent method (the
-eigenvalues of a banded matrix, no root search) at its default accuracy (1e-4), which holds no
-mode at or above 0.995 times the half-space's Vs, where the count continues its equation past
-the half-space, and may leave out the pair of roots the count gives where a mode's branch folds
-back (a root of negative group velocity), its M0 then the root above them."""
+root count (surf96's period equation), or on request by its thin-layer method: an independent method
+(the eigenvalues of a banded matrix, no root search) at its default accuracy (1e-4), which holds no
+mode at or above 0.995 times the half-space's Vs, where the count continues its equation past the
+half-space, and may leave out the pair of roots the count gives where a mode's branch folds back (a
+root of negative group velocity), its mode 0 then the root above them."""
 
 from collections.abc import Mapping
 from typing import Literal
@@ -14,7 +14,7 @@ import sigpipe_core
 from sigpipe_core import DispersionError
 
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.velocity_model import VelocityModel
 
 # The forward methods: the root count (the default) and the thin-layer method.
@@ -132,7 +132,9 @@ def _phase(layers: Layers, mode: int, fs: np.ndarray, method: Method) -> Dispers
     return DispersionCurve(
         frequencies=fs,
         velocities=vr,
-        mode=Mode(wave="R", number=mode),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=mode,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -208,7 +210,9 @@ def fwd_seismic_all_modes(
             DispersionCurve(
                 frequencies=1 / found[::-1],
                 velocities=velocity[::-1] * 1_000,
-                mode=Mode(wave="R", number=mode),
+                wave_type="rayleigh",
+                velocity_type="phase",
+                mode=mode,
                 acquisition=UNKNOWN_ACQUISITION,
             )
         )
@@ -238,7 +242,9 @@ def _all_thin_layers(periods: np.ndarray, layers: Layers) -> DispersionCurves | 
             DispersionCurve(
                 frequencies=1 / periods[found][::-1],
                 velocities=row[found][::-1] * 1_000,
-                mode=Mode(wave="R", number=mode),
+                wave_type="rayleigh",
+                velocity_type="phase",
+                mode=mode,
                 acquisition=UNKNOWN_ACQUISITION,
             )
         )

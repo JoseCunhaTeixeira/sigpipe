@@ -36,9 +36,9 @@ from sigpipe.algorithms.inversion.seismic.transdimensional import (
 )
 from sigpipe.base.inversion import InversionResult
 from sigpipe.objects.acquisition import LinearAcquisition
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 
-# A soft layer over a stiffer one, and its M0 from 10 to 40 Hz with 2 % noise.
+# A soft layer over a stiffer one, and its mode 0 from 10 to 40 Hz with 2 % noise.
 TRUTH_THICKNESS, TRUTH_VS = 4.0, (200.0, 450.0)
 FS = np.geomspace(10.0, 40.0, 16)
 
@@ -54,7 +54,9 @@ def _picked(acquisition: LinearAcquisition, n: int = FS.size) -> DispersionCurve
     return DispersionCurve(
         frequencies=fs,
         velocities=noisy,
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=acquisition,
         velocity_stds=0.25 * noisy,  # as wide as an array's resolving power makes them
     )
@@ -279,14 +281,17 @@ def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcq
     assert np.allclose(whole.observed[whole.order], picked.velocities)
 
 
-def test_the_inversion_inverts_phase_velocities_only(
+def test_the_inversion_inverts_rayleigh_waves_phase_velocities_only(
     linear_acquisition: LinearAcquisition,
 ) -> None:
-    # Its forward model gives phase velocities: a group curve would be fit to them.
-    picked = _picked(linear_acquisition, n=20).replace(velocity_type="group", velocity_stds=None)
+    # Its forward model gives Rayleigh waves' phase velocities: a group curve, or a Love one,
+    # would be fit to them.
+    picked = _picked(linear_acquisition, n=20)
 
-    with pytest.raises(ValueError, match="phase velocities"):
-        curves_of([picked])
+    with pytest.raises(ValueError, match="rayleigh waves' group velocities is not inverted"):
+        curves_of([picked.replace(velocity_type="group", velocity_stds=None)])
+    with pytest.raises(ValueError, match="love waves' phase velocities is not inverted"):
+        curves_of([picked.replace(wave_type="love")])
 
 
 def test_a_stiff_layer_over_a_soft_one_is_refused_beyond_the_drop_allowed() -> None:

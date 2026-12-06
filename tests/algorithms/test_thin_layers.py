@@ -126,10 +126,10 @@ def test_a_half_space_gives_its_rayleigh_velocity() -> None:
     assert np.isnan(curves[1]).all(), curves[1]
 
 
-def test_m0_tends_to_the_top_layers_rayleigh_velocity() -> None:
-    m0 = sigpipe_core.thin_layer_curves(1 / SOFT_TOP_HZ, *SOFT_TOP, 0)[0]
+def test_mode_0_tends_to_the_top_layers_rayleigh_velocity() -> None:
+    mode_0 = sigpipe_core.thin_layer_curves(1 / SOFT_TOP_HZ, *SOFT_TOP, 0)[0]
 
-    np.testing.assert_allclose(m0, _rayleigh_velocity(0.15, 0.3), rtol=1e-4, atol=0)
+    np.testing.assert_allclose(mode_0, _rayleigh_velocity(0.15, 0.3), rtol=1e-4, atol=0)
 
 
 @pytest.mark.parametrize("entry", REFERENCE["models"], ids=lambda entry: entry["name"])

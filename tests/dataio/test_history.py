@@ -4,6 +4,9 @@ folder, and the other windows' and stages' history kept."""
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from sigpipe.dataio.run.history import (
     ATTEMPTS_FOLDER,
     CHANGES_FILE,
@@ -138,7 +141,7 @@ def test_each_windows_changes_are_its_own_record(tmp_path: Path) -> None:
         at=datetime(2026, 10, 24, 12, 4, tzinfo=UTC),
         stage="picking",
         how="lasso",
-        mode="M0",
+        mode=0,
         inputs={"polygon": [[5.0, 300.0], [30.0, 300.0], [30.0, 200.0]]},
         result={"n_points": 12, "band_hz": [5.0, 30.0]},
         aside="replaced/x_picking",
@@ -155,6 +158,14 @@ def test_each_windows_changes_are_its_own_record(tmp_path: Path) -> None:
     assert read_changes(window) == (lasso, inverted)
     assert read_changes(run / "xmid_6.50") == ()
     assert read_changes(window)[0].actor == "user"
+
+
+def test_a_changes_mode_is_a_number() -> None:
+    at = datetime(2026, 10, 24, 12, 4, tzinfo=UTC)
+    assert Change(at=at, stage="picking", how="lasso", mode=1).mode == 1
+    for refused in ("M0", -1):
+        with pytest.raises(ValidationError):
+            Change(at=at, stage="picking", how="lasso", mode=refused)  # pyright: ignore[reportArgumentType]
 
 
 def test_new_results_can_set_aside_the_old_ones(tmp_path: Path) -> None:

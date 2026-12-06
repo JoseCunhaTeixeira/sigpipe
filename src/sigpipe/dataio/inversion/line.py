@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors
 from matplotlib.figure import Figure
-from pydantic import Field
+from pydantic import Field, field_validator
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
 from sigpipe.algorithms.inversion.measuring import (
@@ -35,14 +35,20 @@ from sigpipe.dataio.inversion.files import (
 )
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
-from sigpipe.dataio.inversion.window import M0
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import window_folders, window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionSection, Mode
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionSection,
+    WaveType,
+    mode_name,
+    under_mode_names,
+)
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.velocity_model import VelocityGrid, VelocityModel, VelocitySection
 
@@ -655,24 +661,27 @@ def section_figure(section: LineSection) -> Figure:
     return plot_sections(panels)
 
 
-def picked_curve(folder: Path, mode: Mode = M0) -> DispersionCurve | None:
-    """The curve of `mode` picked in window folder `folder`; None when it has none."""
+def picked_curve(folder: Path, mode: int) -> DispersionCurve | None:
+    """The curve of mode `mode` picked in window folder `folder`; None when it has none."""
     return next((curve for curve in load_curves(folder) if curve.mode == mode), None)
 
 
 def predicted_curve(
     folder: Path, observed: DispersionCurve, model: ModelName = DEFAULT_MODEL
 ) -> DispersionCurve | None:
-    """The curve `model` predicts for `observed`'s mode, as the inversion saved it in window
-    folder `folder`, at `observed`'s position (the forward model knows none); None when the
-    inversion left that mode out. Modes match by number: the forward model labels its curves
-    R, the pickers M."""
+    """The curve `model` predicts for `observed` (its wave's mode, its velocity type), as the
+    inversion saved it in window folder `folder`, at `observed`'s position (the forward model
+    knows none); None when the inversion left that curve out."""
     path = predicted_path(folder, model)
     if not path.exists():
         return None
-    number = observed.mode.number
+    kind = (observed.wave_type, observed.velocity_type, observed.mode)
     predicted = next(
-        (curve for curve in DispersionCurves.load(path).curves if curve.mode.number == number),
+        (
+            curve
+            for curve in DispersionCurves.load(path).curves
+            if (curve.wave_type, curve.velocity_type, curve.mode) == kind
+        ),
         None,
     )
     if predicted is None:
@@ -683,10 +692,10 @@ def predicted_curve(
 def comparison_sections(
     run_folder: Path,
     units: Sequence[str],
-    mode: Mode = M0,
+    mode: int,
     model: ModelName = DEFAULT_MODEL,
 ) -> tuple[DispersionSection, DispersionSection] | None:
-    """The picked curves of `mode` along the line, and the curves `model` predicts for them,
+    """The picked curves of mode `mode` along the line, and the curves `model` predicts for them,
     over the window folders of `units` holding both; None with fewer than two."""
     observed: list[DispersionCurve] = []
     predicted: list[DispersionCurve] = []
@@ -770,10 +779,12 @@ def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
 
 
 class ComparisonGrids(Model):
-    """The pseudo-section comparison on grids: picked, predicted and their residual (%, of the
-    predicted), by position and frequency, and by position and wavelength (as a
-    pseudo-section's)."""
+    """The pseudo-section comparison of mode `mode` of `wave_type` waves on grids: picked,
+    predicted and their residual (%, of the predicted), by position and frequency, and by
+    position and wavelength (as a pseudo-section's)."""
 
+    wave_type: WaveType
+    mode: int = Field(ge=0)
     positions: Array
     frequencies: Array
     wavelengths: Array
@@ -786,7 +797,8 @@ class ComparisonGrids(Model):
 
 
 def grids_of(observed: DispersionSection, predicted: DispersionSection) -> ComparisonGrids:
-    """`observed` against `predicted` on both grids."""
+    """`observed` against `predicted` on both grids; ValueError for sections of two kinds
+    (pseudo_section_comparison_grids)."""
     positions, frequencies, by_f_observed, by_f_predicted, by_f_residual = (
         pseudo_section_comparison_grids(observed, predicted)
     )
@@ -794,6 +806,8 @@ def grids_of(observed: DispersionSection, predicted: DispersionSection) -> Compa
         observed, predicted, along="wavelength"
     )
     return ComparisonGrids(
+        wave_type=observed.wave_type,
+        mode=observed.mode,
         positions=positions,
         frequencies=frequencies,
         wavelengths=wavelengths,
@@ -809,11 +823,11 @@ def grids_of(observed: DispersionSection, predicted: DispersionSection) -> Compa
 def comparison_grids(
     run_folder: Path,
     units: Sequence[str],
-    mode: Mode = M0,
+    mode: int,
     model: ModelName = DEFAULT_MODEL,
 ) -> ComparisonGrids | None:
-    """The picked curves of `mode` against those `model` gives back, on grids; None with fewer
-    than two windows holding both."""
+    """The picked curves of mode `mode` against those `model` gives back, on grids; None with
+    fewer than two windows holding both."""
     sections = comparison_sections(run_folder, units, mode, model)
     if sections is None:
         return None
@@ -821,8 +835,9 @@ def comparison_grids(
 
 
 class InversionComparisons(LineProduct):
-    """Each mode's picked curves against those DEFAULT_MODEL gives back (comparison_grids), by
-    label: the modes picked and modelled in two windows or more."""
+    """Each mode's picked curves against those DEFAULT_MODEL gives back (comparison_grids),
+    under its name (mode_name), all of one wave: the modes picked and modelled in two windows or
+    more."""
 
     FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
@@ -830,21 +845,23 @@ class InversionComparisons(LineProduct):
 
     comparisons: dict[str, ComparisonGrids] = Field(default_factory=dict)
 
+    @field_validator("comparisons")
+    @classmethod
+    def _of_one_wave(cls, comparisons: dict[str, ComparisonGrids]) -> dict[str, ComparisonGrids]:
+        under_mode_names("A line's comparisons", comparisons)
+        return comparisons
+
 
 def inversion_comparisons(run_folder: Path) -> InversionComparisons:
     """Run `run_folder`'s comparisons, of the curves and inversions its windows hold now."""
     made_of = product_inputs(run_folder, InversionComparisons)
     units = window_folders(run_folder)
-    picked = {
-        curve.mode  # pyright: ignore[reportUnhashable]
-        for unit in units
-        for curve in load_curves(run_folder / unit)
-    }
+    picked = {curve.mode for unit in units for curve in load_curves(run_folder / unit)}
     comparisons: dict[str, ComparisonGrids] = {}
-    for mode in sorted(picked, key=lambda one: one.number):
+    for mode in sorted(picked):
         grids = comparison_grids(run_folder, units, mode)
         if grids is not None:
-            comparisons[mode.label] = grids
+            comparisons[mode_name(grids.wave_type, grids.mode)] = grids
     return InversionComparisons(comparisons=comparisons, made_of=made_of)
 
 

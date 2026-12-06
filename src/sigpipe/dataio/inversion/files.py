@@ -15,7 +15,7 @@ from sigpipe.algorithms.inversion.seismic.parameters import (
     SavedInversionParameters,
 )
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.objects.dispersion import DispersionCurves
+from sigpipe.objects.dispersion import DispersionCurves, VelocityType, WaveType
 from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
@@ -23,7 +23,7 @@ DEPTH_STEP = 0.01  # m
 # The samplers' forward model (sigpipe_core.rayleigh_phase) locates its roots from the period
 # before: the count's below the half-space's Vs at this ratio (no skip seen whatever the Vs
 # drop). A high Vp/Vs, as in saturated layers, with a deep Vs drop (max_vs_drop) folds mode
-# branches back, a pair of roots it can skip, M0 too, which the forward models' count
+# branches back, a pair of roots it can skip, mode 0 too, which the forward models' count
 # (mode_curves, phase_dispersion) finds: test_core_located.py checks this model.
 VP_VS_RATIO = 1.77
 SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"
@@ -32,8 +32,9 @@ LOG_FILE = "SeismicInversion_Log_0000.log"
 # Each model variant the inversion saves (MODEL_NAMES), its own file: model_path.
 MODEL_STEM = "SeismicInversion_Model_0000"
 # The kept models' curves at the picked frequencies, as the density figure's band: their 10th,
-# 50th and 90th percentiles.
+# 50th and 90th percentiles, a row per curve (its wave, velocity type and mode) and frequency.
 DISPERSION_SPREAD_FILE = "SeismicInversion_DispersionSpread_0000.csv"
+DISPERSION_SPREAD_HEADER = "wave_type,velocity_type,mode,frequency_Hz,p10_m/s,p50_m/s,p90_m/s"
 # The kept models' shear velocities at each depth, as the same percentiles: the profile's band,
 # the section's uncertainty and the depth informed read from it (measuring.useful_depth).
 SHEAR_VELOCITY_SPREAD_FILE = "SeismicInversion_VsSpread_0000.csv"
@@ -127,8 +128,12 @@ def load_samples(path: Path) -> tuple[dict[str, np.ndarray], int]:
 
 
 class DispersionSpread(Model):
-    """The kept models' curves at one mode's picked frequencies: their SPREAD_PERCENTILES."""
+    """The kept models' curves at one picked curve's frequencies (mode `mode` of `wave_type`
+    waves, its `velocity_type` velocities): their SPREAD_PERCENTILES."""
 
+    wave_type: WaveType
+    velocity_type: VelocityType
+    mode: int = Field(ge=0)
     frequencies: Array  # Hz, in the picked order
     low_velocities: Array  # m/s, the 10th percentile
     median_velocities: Array  # the 50th
@@ -137,41 +142,54 @@ class DispersionSpread(Model):
 
 def save_dispersion_spread(result: InversionResult, curves: DispersionCurves, path: Path) -> None:
     """The kept models' curves at each mode's picked frequencies, as their SPREAD_PERCENTILES (the
-    band the density figure draws): a row per mode and frequency. A model with no such mode at a
-    frequency counts for none there."""
-    lines = ["mode,frequency_Hz,p10_m/s,p50_m/s,p90_m/s"]
+    band the density figure draws): a row per curve (its wave, velocity type and mode) and
+    frequency. A model with no such mode at a frequency counts for none there."""
+    lines = [DISPERSION_SPREAD_HEADER]
     for curve in curves.curves:
-        predicted = result.dpred.get(curve.mode.number)
+        predicted = result.dpred.get(curve.mode)
         if predicted is None or not np.isfinite(predicted).any():
             continue
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
             low, median, high = np.nanpercentile(predicted, SPREAD_PERCENTILES, axis=0)
+        kind = [curve.wave_type, curve.velocity_type, str(curve.mode)]
         for row in zip(curve.frequencies, low, median, high, strict=True):
-            lines.append(",".join([curve.mode.label, *(f"{value:.6g}" for value in row)]))
+            lines.append(",".join([*kind, *(f"{value:.6g}" for value in row)]))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def load_dispersion_spread(folder: Path) -> dict[str, DispersionSpread]:
-    """Per mode label, the spread `save_dispersion_spread` wrote in window folder `folder`; empty
-    without its file (inversions saved by older versions)."""
+def load_dispersion_spread(
+    folder: Path,
+) -> dict[tuple[WaveType, VelocityType, int], DispersionSpread]:
+    """Per curve (its wave, velocity type and mode), the spread `save_dispersion_spread` wrote in
+    window folder `folder`; empty without its file (inversions saved by older versions), or with
+    one from before the curves' kinds (read as none until its run is converted)."""
     path = folder / DISPERSION_SPREAD_FILE
     if not path.exists():
         return {}
-    rows: dict[str, list[tuple[float, float, float, float]]] = {}
-    for line in path.read_text(encoding="utf-8").splitlines()[1:]:
-        label, *values = line.split(",")
+    header, *lines = path.read_text(encoding="utf-8").splitlines()
+    if header != DISPERSION_SPREAD_HEADER:
+        return {}
+    rows: dict[tuple[str, str, str], list[tuple[float, float, float, float]]] = {}
+    for line in lines:
+        wave_type, velocity_type, mode, *values = line.split(",")
         frequency, low, median, high = (float(value) for value in values)
-        rows.setdefault(label, []).append((frequency, low, median, high))
-    spreads: dict[str, DispersionSpread] = {}
-    for label, values in rows.items():
+        rows.setdefault((wave_type, velocity_type, mode), []).append((frequency, low, median, high))
+    spreads: dict[tuple[WaveType, VelocityType, int], DispersionSpread] = {}
+    for (wave_type, velocity_type, mode), values in rows.items():
         frequencies, low, median, high = (np.array(column) for column in zip(*values, strict=True))
-        spreads[label] = DispersionSpread(
-            frequencies=frequencies,
-            low_velocities=low,
-            median_velocities=median,
-            high_velocities=high,
+        spread = DispersionSpread.model_validate(
+            {
+                "wave_type": wave_type,
+                "velocity_type": velocity_type,
+                "mode": mode,
+                "frequencies": frequencies,
+                "low_velocities": low,
+                "median_velocities": median,
+                "high_velocities": high,
+            }
         )
+        spreads[spread.wave_type, spread.velocity_type, spread.mode] = spread
     return spreads
 
 

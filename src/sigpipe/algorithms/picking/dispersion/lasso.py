@@ -12,11 +12,11 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     curve_from_picks,
     resample_runs,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
 
 
 def pick_lasso(
-    image: DispersionImage, polygon: Sequence[tuple[float, float]], mode: Mode
+    image: DispersionImage, polygon: Sequence[tuple[float, float]], mode: int
 ) -> DispersionCurve:
     """The curve of `mode` picked on `image` inside `polygon`, its (frequency, velocity)
     vertices, closed as drawn: at each frequency, the velocity of the brightest peak of the
@@ -72,7 +72,7 @@ def lasso_curve(
     rows: np.ndarray,
     velocities: np.ndarray,
     polygon: Sequence[tuple[float, float]],
-    mode: Mode,
+    mode: int,
     step: float = 1.0,
 ) -> DispersionCurve | None:
     """The picks at `rows` as `mode`'s curve (curve_from_picks), resampled over

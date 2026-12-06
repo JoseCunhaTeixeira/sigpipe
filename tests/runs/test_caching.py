@@ -29,12 +29,12 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
 
     with using(cache):
-        first = run_processing("shots", "active", WINDOWS, workspace)
-        again = run_processing("shots", "active", WINDOWS, workspace)
+        first = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
+        again = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     other = {"masw": WINDOWS["masw"], "dispersion": {"fmax": 40.0}}
     with using(cache):
-        changed = run_processing("shots", "active", other, workspace)
-    outside = run_processing("shots", "active", WINDOWS, workspace)
+        changed = run_processing("shots", "active", other, workspace, wave_type="rayleigh")
+    outside = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
 
     assert not any(window.cached for window in first.windows)
     assert all(window.cached for window in again.windows) and again.windows
@@ -47,18 +47,20 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
 
 
 def test_the_key_holds_the_records_content(workspace: Folders) -> None:
-    manifest = run_processing("shots", "active", WINDOWS, workspace)
+    manifest = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
     window = MASWWindow.model_validate_json(
         (run_folder / manifest.windows[0].folder / "window.json").read_text(encoding="utf-8")
     )
     records = run_folder / RECORDS_FOLDER
-    key = image_key(manifest.preset, window, records, {})
+    key = image_key(manifest.preset, window, records, {}, wave_type="rayleigh")
     stream = records / window.selected_files[0].stem / "Stream_0000.hdf5"
 
-    assert image_key(manifest.preset, window, records, {}) == key
+    assert image_key(manifest.preset, window, records, {}, wave_type="rayleigh") == key
+    # The records' Love waves image to another image.
+    assert image_key(manifest.preset, window, records, {}, wave_type="love") != key
     stream.write_bytes(stream.read_bytes() + b"\0")
-    assert image_key(manifest.preset, window, records, {}) != key
+    assert image_key(manifest.preset, window, records, {}, wave_type="rayleigh") != key
 
 
 def test_the_cache_keeps_to_its_size_the_oldest_used_going_first(tmp_path: Path) -> None:

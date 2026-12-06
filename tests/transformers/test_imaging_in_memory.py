@@ -25,13 +25,13 @@ def _files(folder: Path) -> set[Path]:
 def test_an_image_made_in_memory_is_the_one_the_run_saved(
     workspace: Folders, profile: str, mode: str
 ) -> None:
-    manifest = run_processing(profile, mode, WINDOWS, workspace, packages=())
+    manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
     folder = find_run(manifest.run_id, workspace)
     window_folder = folder / manifest.windows[1].folder
     window = MASWWindow.model_validate_json((window_folder / "window.json").read_text())
     before = _files(folder)
 
-    image = image_of(manifest.preset, window, folder / RECORDS_FOLDER)
+    image = image_of(manifest.preset, window, folder / RECORDS_FOLDER, wave_type="rayleigh")
 
     assert _files(folder) == before
     saved = load_image(window_folder)

@@ -6,14 +6,15 @@ from sigpipe.dataio.dispersion.section import (
     plot_dispersion_curves_section,
     pseudo_section_comparison_grids,
 )
+from sigpipe.dataio.inversion.line import grids_of
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, WaveType
 
 FS = np.array([10.0, 20.0, 30.0])
 
 
-def _section(velocity: float) -> DispersionSection:
+def _section(velocity: float, wave_type: WaveType = "rayleigh", mode: int = 0) -> DispersionSection:
     """Two windows, each a curve of one velocity at every frequency."""
     curves = []
     for start in (0.0, 5.0):
@@ -25,7 +26,9 @@ def _section(velocity: float) -> DispersionSection:
             DispersionCurve(
                 frequencies=FS,
                 velocities=np.full(3, velocity),
-                mode=Mode(wave="M", number=0),
+                wave_type=wave_type,
+                velocity_type="phase",
+                mode=mode,
                 acquisition=acquisition,
             )
         )
@@ -56,3 +59,13 @@ def test_a_model_10_percent_faster_shows_the_same_residual_along_either_axis(alo
 
 def test_a_section_is_drawn() -> None:
     assert isinstance(plot_dispersion_curves_section(_section(300.0)), Figure)
+
+
+def test_a_comparison_is_of_one_kind() -> None:
+    grids = grids_of(_section(300.0, "love", 1), _section(330.0, "love", 1))
+
+    assert (grids.wave_type, grids.mode) == ("love", 1)
+    with pytest.raises(ValueError, match=r"rayleigh.*love"):
+        grids_of(_section(300.0), _section(330.0, "love"))
+    with pytest.raises(ValueError, match=r"rayleigh_0.*rayleigh_1"):
+        grids_of(_section(300.0), _section(330.0, mode=1))

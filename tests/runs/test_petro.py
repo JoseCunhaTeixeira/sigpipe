@@ -13,6 +13,7 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
 from sigpipe.algorithms.forward.petro import fwd_petro_resolved
+from sigpipe.algorithms.inversion.petro.silex import inversion_silex
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,
@@ -45,7 +46,12 @@ from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode, VelocityType
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    VelocityType,
+)
 from sigpipe.objects.petro_model import soil_name
 from sigpipe.runs.petro import invert_line_petro
 
@@ -62,7 +68,7 @@ def _window(
     velocity_type: VelocityType = "phase",
 ) -> str:
     """A window centred on `x` whose image, over `fs` and of `velocity_type`, holds one ridge,
-    picked as M0."""
+    picked as mode 0."""
     acquisition = LinearAcquisition(
         source=Coordinate(x=x - 6.0, y=0.0, z=0.0),
         receivers=tuple(Coordinate(x=x - 5.5 + k, y=0.0, z=0.0) for k in range(12)),
@@ -72,13 +78,15 @@ def _window(
         energies=np.exp(-(((VS[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(np.float32),
         frequencies=fs,
         velocities=VS,
+        wave_type="rayleigh",
         velocity_type=velocity_type,
         acquisition=acquisition,
     )
     curve = DispersionCurve(
         frequencies=fs,
         velocities=velocities.astype(np.float32),
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        mode=0,
         acquisition=acquisition,
         velocity_stds=np.full(fs.size, 10.0, dtype=np.float32)
         if velocity_type == "phase"
@@ -103,6 +111,27 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[str]]:
     return run_folder, units
 
 
+def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> None:
+    # Its models were trained on those: any other curve is refused, saying so, before one loads.
+    here = Coordinate(x=0.0, y=0.0, z=0.0)
+    mode_1 = DispersionCurve(
+        frequencies=np.array([20.0, 30.0]),
+        velocities=np.array([300.0, 250.0]),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=1,
+        acquisition=LinearAcquisition(source=here, receivers=(here,)),
+    )
+
+    for curve, said in (
+        (mode_1, "no curve of rayleigh_0 given"),
+        (mode_1.replace(mode=0, wave_type="love"), "love waves is not inverted"),
+        (mode_1.replace(mode=0, velocity_type="group"), "group velocities is not inverted"),
+    ):
+        with pytest.raises(ValueError, match=said):
+            inversion_silex(DispersionCurves(curves=(curve,)), here)
+
+
 def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[str]]) -> None:
     run_folder, units = run
     folder = run_folder / units[0]
@@ -116,7 +145,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     # Each layer the Silex model's non-slipping fraction, over the substratum it was trained on.
     assert model.non_slipping_fractions.tolist() == [0.3] * model.layer_count
     assert model.substratum is not None and model.substratum.thicknesses.tolist() == [5.0, 0.0]
-    assert modeled is not None and modeled.mode == Mode(wave="R", number=0)
+    assert modeled is not None and modeled.mode == 0
     assert np.array_equal(modeled.frequencies, FS)
     assert profile is not None
     assert np.all(np.diff(profile.depths) > 0)  # deepest last

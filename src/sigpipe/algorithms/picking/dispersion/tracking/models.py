@@ -125,7 +125,9 @@ class PickingParameters(Model):
     max_modes: int = Field(
         default=1,
         ge=1,
-        description="1 picks M0 only; above 1, each higher mode is searched above the one below.",
+        description=(
+            "1 picks mode 0 only; above 1, each higher mode is searched above the one below."
+        ),
     )
     min_frequencies: int = Field(default=5, ge=2, description="Fewest kept points a mode needs.")
     wavelength_step: float = Field(
@@ -136,14 +138,14 @@ class PickingParameters(Model):
     )
     guide: tuple[tuple[float, float], ...] | None = Field(
         default=None,
-        description="Points (frequency in Hz, velocity in m/s) the M0 corridor is centred on, "
+        description="Points (frequency in Hz, velocity in m/s) the mode 0 corridor is centred on, "
         "instead of the lowest ridge, within their band: e.g. the neighbouring windows' median "
         "curve.",
     )
     lasso: tuple[tuple[float, float], ...] | None = Field(
         default=None,
         min_length=3,
-        description="Vertices (frequency in Hz, velocity in m/s) of a polygon M0 is picked "
+        description="Vertices (frequency in Hz, velocity in m/s) of a polygon mode 0 is picked "
         "inside, as pick_lasso picks: the brightest peak of each column inside it, none where "
         "its edge cuts a ridge still rising, cleaned; no search. The search's bounds still hold "
         "(the band, the wavelengths). Null: the tracker.",
@@ -180,10 +182,6 @@ class PickedMode(Model):
     # picked elsewhere (a saved one).
     low: Array | None = None
     high: Array | None = None
-
-    @property
-    def label(self) -> str:
-        return f"M{self.number}"
 
     @property
     def lasso(self) -> tuple[tuple[float, float], ...] | None:

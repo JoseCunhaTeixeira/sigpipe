@@ -119,7 +119,7 @@ pipeline = (
             "vmaxs": [2_500],
             "lbdmins": [0.0065],
             "lbdmaxs": [0.1],
-            "labels": ["M0"],
+            "modes": [0],
         },
     )
     >> Plot(folder_path=saving_dir)
@@ -175,7 +175,7 @@ if __name__ == "__main__":  # the run's worker processes need this guard
         image = load_image(run_folder / unit)
         modes = pick_modes(image)  # the automatic picker, with its diagnostics
         if modes and modes[0].curve is not None:
-            save_pick(run_folder / unit, image, modes[0].curve)  # M0, in the run's layout
+            save_pick(run_folder / unit, image, modes[0].curve)  # Mode 0, in the run's layout
             invert_window(run_folder / unit, InversionParameters())  # the form's defaults
 
     save_section(run_folder, units)  # the smooth median's Vs(x, z)
@@ -184,7 +184,7 @@ if __name__ == "__main__":  # the run's worker processes need this guard
 Each part sits in its layer:
 
 - `base`: a profile and its records (`profile`), a window and its parameters (`window`), where profiles are read and runs written (`workspace`).
-- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, an M0 pick, a model and a soil column, each with its limits; `forward`, the forward models (a ground's curves: `surf96` for a seismic ground, `petro` for a soil column, through its `rock_physics`); `inversion`, the inversions (a ground from its curves: `seismic`, its parameters, priors and samplers; `petro`, Silex) and `inversion.measuring`, what a window's models say.
+- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (a ground's curves: `surf96` for a seismic ground, `petro` for a soil column, through its `rock_physics`); `inversion`, the inversions (a ground from its curves: `seismic`, its parameters, priors and samplers; `petro`, Silex) and `inversion.measuring`, what a window's models say.
 - `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
 - `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).
 - `runs`: `run_processing`, the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), a line's petrophysical inversion (`petro`).

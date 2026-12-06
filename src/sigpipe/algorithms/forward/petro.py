@@ -7,7 +7,7 @@ import sigpipe_core
 from sigpipe.algorithms.forward.rock_physics import rock_physics
 from sigpipe.algorithms.forward.surf96 import by_period
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.rock_physics import RockPhysics
 
@@ -71,7 +71,9 @@ def fwd_petro_phase(
     return DispersionCurve(
         frequencies=fs,
         velocities=vr,
-        mode=Mode(wave="R", number=mode),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=mode,
         acquisition=UNKNOWN_ACQUISITION,
     )
 
@@ -128,7 +130,9 @@ def fwd_petro_all_modes(
             DispersionCurve(
                 frequencies=1 / found[::-1],
                 velocities=velocity[::-1] * 1_000,
-                mode=Mode(wave="R", number=mode),
+                wave_type="rayleigh",
+                velocity_type="phase",
+                mode=mode,
                 acquisition=UNKNOWN_ACQUISITION,
             )
         )

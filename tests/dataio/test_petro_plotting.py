@@ -13,7 +13,7 @@ from sigpipe.dataio.petro_model.window_plotting import plot_petro_window
 from sigpipe.dataio.plot_config import SOIL_TYPE_COLORS, soil_colors
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, Mode
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import (
     SOILS,
     PetroModel,
@@ -98,7 +98,9 @@ def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
     curve = DispersionCurve(
         frequencies=fs,
         velocities=300.0 - 2.0 * fs,
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=acquisition,
     )
 

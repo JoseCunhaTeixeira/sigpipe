@@ -1,15 +1,19 @@
 """The phase shift: on a regular grid of offsets, Horner's rule gives the image the sum over the
-traces gives, whatever the grid's gaps and shared offsets."""
+traces gives, whatever the grid's gaps and shared offsets. The image makers say the wave they are
+told the records hold, and their method's velocity type."""
 
 import numpy as np
 import pytest
 from scipy.fft import rfft
 
+from sigpipe.algorithms.dispersion.ftan import dispersion_ftan
 from sigpipe.algorithms.dispersion.phase_shift import (
     compute_frequency_vector,
+    dispersion_phase_shift,
     phase_shift,
     regular_grid,
 )
+from sigpipe.base.stream import Stream
 
 
 def _summed(xt: np.ndarray, sampling_freq: float, offsets: np.ndarray) -> np.ndarray:
@@ -59,3 +63,20 @@ def test_a_grid_holds_every_offset_on_its_steps() -> None:
     assert regular_grid(np.array([1.0, 2.3, 4.1])) is None
     # A grid of many more steps than offsets is no gain: none.
     assert regular_grid(np.array([0.0, 0.01, 50.0])) is None
+
+
+def test_an_image_maker_needs_the_wave_type(stream: Stream) -> None:
+    with pytest.raises(TypeError, match="wave_type"):
+        dispersion_phase_shift(stream, fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0)  # pyright: ignore[reportCallIssue]
+    with pytest.raises(TypeError, match="wave_type"):
+        dispersion_ftan(stream, fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0)  # pyright: ignore[reportCallIssue]
+
+    image = dispersion_phase_shift(
+        stream, wave_type="love", fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nv=20
+    )
+    images = dispersion_ftan(
+        stream, wave_type="love", fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nf=10, nv=20
+    )
+
+    assert (image.wave_type, image.velocity_type) == ("love", "phase")
+    assert {(one.wave_type, one.velocity_type) for one in images} == {("love", "group")}

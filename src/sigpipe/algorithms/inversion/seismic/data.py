@@ -55,14 +55,17 @@ def curves_of(
 ) -> tuple[Curve, ...]:
     """The picked curves as the samplers take them, one per mode, by mode: each on at most
     `max_points` points (None: every pick), in the picked order when it is not resampled.
-    Phase velocities only, the forward model's: ValueError for a curve of group velocities."""
-    if any(curve.velocity_type != "phase" for curve in dispersion_curves):
-        raise ValueError(
-            "The seismic inversion inverts phase velocities, those its forward model gives: "
-            "a curve of group velocities is not inverted"
-        )
+    Rayleigh waves' phase velocities only, the forward model's: ValueError for a curve of Love
+    waves or of group velocities."""
+    for curve in dispersion_curves:
+        if curve.wave_type != "rayleigh" or curve.velocity_type != "phase":
+            raise ValueError(
+                "The seismic inversion inverts Rayleigh waves' phase velocities, those its "
+                f"forward model gives: a curve of {curve.wave_type} waves' {curve.velocity_type} "
+                "velocities is not inverted"
+            )
     curves: list[Curve] = []
-    for curve in sorted(dispersion_curves, key=lambda one: one.mode.number):
+    for curve in sorted(dispersion_curves, key=lambda one: one.mode):
         fs = curve.frequencies
         vs = curve.velocities
         sigma = (
@@ -73,7 +76,7 @@ def curves_of(
         by_period = np.argsort(1 / fs)
         curves.append(
             Curve(
-                mode=curve.mode.number,
+                mode=curve.mode,
                 periods=(1 / fs)[by_period],
                 observed=vs[by_period],
                 sigma=np.maximum(sigma[by_period], 1e-3),

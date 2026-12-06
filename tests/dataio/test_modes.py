@@ -1,5 +1,6 @@
-"""A run's modes picked along its whole line (sigpipe.dataio.dispersion.modes): its windows' images labelled
-together, each window's automatic curves built and saved beside the curves a person picked."""
+"""A run's modes picked along its whole line (sigpipe.dataio.dispersion.modes): its windows' images
+labelled together, each window's automatic curves built and saved beside the curves a person
+picked."""
 
 import math
 from pathlib import Path
@@ -18,28 +19,28 @@ from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run.origin import curve_origin, mark_edited
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
 from sigpipe.transformers import Save
 
-M0, M1 = Mode(wave="M", number=0), Mode(wave="M", number=1)
+MODE_0, MODE_1 = 0, 1
 N = 24
 FS = np.arange(2.0, 60.0, 0.5)
 VS = np.linspace(1.0, 1_000.0, 1_000)
 
 
-def m0(fs: np.ndarray) -> np.ndarray:
+def mode_0(fs: np.ndarray) -> np.ndarray:
     return 150 + 250 * np.exp(-fs / 15)
 
 
-def m1(fs: np.ndarray) -> np.ndarray:
-    return 1.8 * m0(fs)
+def mode_1(fs: np.ndarray) -> np.ndarray:
+    return 1.8 * mode_0(fs)
 
 
-def _image(m0_to: float = 60.0) -> DispersionImage:
+def _image(mode_0_to: float = 60.0) -> DispersionImage:
     floor = 1 / math.sqrt(N)
     values = np.zeros((FS.size, VS.size))
-    held = np.where(m0_to < FS, 0.0, 1.0)  # M0 up to `m0_to`, M1 from 15 Hz
-    for velocity, amplitude in ((m0, held), (m1, np.where(FS < 15, 0.0, 1.0))):
+    held = np.where(mode_0_to < FS, 0.0, 1.0)  # Mode 0 up to `mode_0_to`, mode 1 from 15 Hz
+    for velocity, amplitude in ((mode_0, held), (mode_1, np.where(FS < 15, 0.0, 1.0))):
         v = velocity(FS)[:, None]
         values = np.maximum(
             values, amplitude[:, None] * np.exp(-0.5 * ((VS[None, :] - v) / (0.04 * v)) ** 2)
@@ -49,15 +50,15 @@ def _image(m0_to: float = 60.0) -> DispersionImage:
         receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(N)),
     )
     return DispersionImage(
-        energies=floor + (1 - floor) * values, frequencies=FS, velocities=VS, acquisition=acquisition,
+        energies=floor + (1 - floor) * values, frequencies=FS, velocities=VS, wave_type="rayleigh", velocity_type="phase", acquisition=acquisition,
     )  # fmt: skip
 
 
-def _run(tmp_path: Path, windows: int = 5, m0_to: float = 60.0) -> list[Path]:
+def _run(tmp_path: Path, windows: int = 5, mode_0_to: float = 60.0) -> list[Path]:
     folders = []
     for i in range(windows):
         folder = tmp_path / f"xmid_{10.0 + i:.2f}"
-        Save(folder_path=folder).transform([_image(m0_to)])
+        Save(folder_path=folder).transform([_image(mode_0_to)])
         folders.append(folder)
     return folders
 
@@ -69,28 +70,29 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
     labels = label_run(folders, LineRules())
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
 
-    assert sorted(curve.mode for curve in curves) == [M0, M1]
-    fundamental = next(curve for curve in curves if curve.mode == M0)
-    assert np.allclose(fundamental.velocities, m0(fundamental.frequencies), rtol=0.03)
+    assert sorted(curve.mode for curve in curves) == [MODE_0, MODE_1]
+    fundamental = next(curve for curve in curves if curve.mode == MODE_0)
+    assert np.allclose(fundamental.velocities, mode_0(fundamental.frequencies), rtol=0.03)
     assert fundamental.velocity_stds is not None and np.all(fundamental.velocity_stds > 0)
 
 
 def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> None:
-    # M0 fades at 30 Hz, M1 goes on to 60: past M0, nothing tells its mode; a person's to pick.
-    folders = _run(tmp_path, m0_to=30.0)
+    # Mode 0 fades at 30 Hz, mode 1 goes on to 60: past mode 0, nothing tells its mode; a person's
+    # to pick.
+    folders = _run(tmp_path, mode_0_to=30.0)
     labels = label_run(folders, LineRules())
     curves = {one.mode: one for one in mode_curves(folders[2], labels[folders[2].name], 1.0)}
 
-    assert set(curves) == {M0, M1}  # pyright: ignore[reportUnhashable]
-    assert float(np.max(curves[M1].frequencies)) <= 30.5
-    assert float(np.min(curves[M1].frequencies)) <= 16.0
+    assert set(curves) == {MODE_0, MODE_1}
+    assert float(np.max(curves[MODE_1].frequencies)) <= 30.5
+    assert float(np.min(curves[MODE_1].frequencies)) <= 16.0
 
 
 def test_a_reviews_low_end_cuts_its_mode_below_it(tmp_path: Path) -> None:
     folders = _run(tmp_path)
     labels = label_run(folders, LineRules())
     cut = mode_curves(folders[2], labels[folders[2].name], 1.0, low_ends={0: 20.0})
-    fundamental = next(curve for curve in cut if curve.mode == M0)
+    fundamental = next(curve for curve in cut if curve.mode == MODE_0)
     assert float(np.min(fundamental.frequencies)) >= 20.0
 
 
@@ -99,25 +101,32 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
     image = _image()
     fs = FS[FS >= 20]
     hand = DispersionCurve(
-        frequencies=fs, velocities=m1(fs), mode=M1, acquisition=image.acquisition
+        frequencies=fs,
+        velocities=mode_1(fs),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=MODE_1,
+        acquisition=image.acquisition,
     )
     save_curves(folders[2], image, (hand,))
-    mark_edited(folders[2], M1)
+    mark_edited(folders[2], wave_type="rayleigh", mode=MODE_1)
 
     assert set(hand_curves(folders[2], None)) == {1}
     labels = label_run(folders, LineRules())
-    said = labels_said(labels[folders[2].name])
-    assert said["hand"] == ["M1"] and "M0" in said["modes"]
-    m0_said = said["modes"]["M0"]
-    assert FS[0] <= m0_said["fmin"] < m0_said["fmax"] <= FS[-1] and m0_said["margin"] > 0
+    said = labels_said(labels[folders[2].name], wave_type="rayleigh")
+    assert said["hand"] == ["rayleigh_1"] and "rayleigh_0" in said["modes"]
+    mode_0_said = said["modes"]["rayleigh_0"]
+    assert (
+        FS[0] <= mode_0_said["fmin"] < mode_0_said["fmax"] <= FS[-1] and mode_0_said["margin"] > 0
+    )
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
-    save_modes(folders[2], curves, hand={M1})  # pyright: ignore[reportUnhashable]
+    save_modes(folders[2], curves, hand={MODE_1})
 
     by_mode = {curve.mode: curve for curve in load_curves(folders[2])}
-    assert set(by_mode) == {M0, M1}  # pyright: ignore[reportUnhashable]
-    assert np.allclose(by_mode[M1].frequencies, fs)  # the person's, unchanged
-    assert curve_origin(folders[2], M1, None) == "hand"
-    assert curve_origin(folders[2], M0, None) == "auto"
+    assert set(by_mode) == {MODE_0, MODE_1}
+    assert np.allclose(by_mode[MODE_1].frequencies, fs)  # the person's, unchanged
+    assert curve_origin(folders[2], wave_type="rayleigh", mode=MODE_1, picked_at=None) == "hand"
+    assert curve_origin(folders[2], wave_type="rayleigh", mode=MODE_0, picked_at=None) == "auto"
 
 
 def test_saving_replaces_the_automatic_curves_of_an_earlier_pick(tmp_path: Path) -> None:
@@ -126,12 +135,12 @@ def test_saving_replaces_the_automatic_curves_of_an_earlier_pick(tmp_path: Path)
     save_modes(
         folders[1], mode_curves(folders[1], labels[folders[1].name], wavelength_step=1.0), set()
     )
-    # Picked again within a band: the automatic M1 above it is gone, not kept from before.
+    # Picked again within a band: the automatic mode 1 above it is gone, not kept from before.
     save_modes(
         folders[1],
         mode_curves(folders[1], labels[folders[1].name], wavelength_step=1.0, band=(2.0, 14.0)),
         set(),
     )
     saved = load_curves(folders[1])
-    assert [curve.mode for curve in saved] == [M0]
+    assert [curve.mode for curve in saved] == [MODE_0]
     assert float(np.max(saved[0].frequencies)) <= 14.0

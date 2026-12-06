@@ -1,4 +1,4 @@
-"""The line's products on the synthetic shots' line: its three windows' M0 picked, the first two
+"""The line's products on the synthetic shots' line: its three windows' mode 0 picked, the first two
 inverted, and with sigpipe's silex extra, their soil columns too. Each product holds what its
 builder makes of the windows' files, saved and read back the same, and its figures are drawn from
 it."""
@@ -85,7 +85,7 @@ from sigpipe.dataio.run import find_run, load_image, window_folders, window_leng
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
-from sigpipe.objects.dispersion import Mode, pseudo_section
+from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.model import Model
 from sigpipe.runs import line as runs_line
 from sigpipe.runs import run_processing
@@ -102,8 +102,8 @@ PARAMETERS = InversionParameters.model_validate(
         "n_chains": 2,
     }
 )
-M0 = Mode(wave="M", number=0)
-M1 = Mode(wave="M", number=1)
+MODE_0 = 0
+MODE_1 = 1
 GRAND_EST = "grand_est_15-50hz_193-415mps"
 # Found, not imported: keras needs the backend silex.py sets before its import.
 SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
@@ -111,21 +111,21 @@ SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
 
 @pytest.fixture(scope="module")
 def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The shots' line: M0 picked in its three windows, the first two inverted."""
+    """The shots' line: mode 0 picked in its three windows, the first two inverted."""
     root = tmp_path_factory.mktemp("line")
     workspace = Folders(input_dir=input_dir, output_dir=root / "output", workers=2)
     with pytest.MonkeyPatch.context() as patch:
         # sigpipe's Pipeline.run writes a logs/ folder in the working directory.
         patch.chdir(root)
-        manifest = run_processing("shots", "active", WINDOWS, workspace)
+        manifest = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
     for window in manifest.windows:
         image = load_image(run_folder / window.folder)
-        (m0,) = pick_modes(image)
-        assert m0.curve is not None
-        save_pick(run_folder / window.folder, image, m0.curve)
+        (mode_0,) = pick_modes(image)
+        assert mode_0.curve is not None
+        save_pick(run_folder / window.folder, image, mode_0.curve)
     for window in manifest.windows[:2]:
-        invert_window(run_folder / window.folder, PARAMETERS, seed=0)
+        invert_window(run_folder / window.folder, PARAMETERS, (0,), seed=0)
     return run_folder
 
 
@@ -155,10 +155,10 @@ def _same(one: Model | None, other: Model | None) -> bool:
     )
 
 
-def _picked_as(folder: Path, mode: Mode) -> None:
-    """Window folder `folder`'s M0 picked as `mode` too."""
-    (m0,) = [curve for curve in load_curves(folder) if curve.mode == M0]
-    save_pick(folder, load_image(folder), m0.replace(mode=mode))
+def _picked_as(folder: Path, mode: int) -> None:
+    """Window folder `folder`'s mode 0 picked as `mode` too."""
+    (mode_0,) = [curve for curve in load_curves(folder) if curve.mode == MODE_0]
+    save_pick(folder, load_image(folder), mode_0.replace(mode=mode))
 
 
 def _set_aside(folder: Path, into: Path, stage: Stage = "inversion") -> None:
@@ -172,14 +172,16 @@ def _set_aside(folder: Path, into: Path, stage: Stage = "inversion") -> None:
 def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_path: Path) -> None:
     run = _copy(line, tmp_path)
     units = window_folders(run)
-    _picked_as(run / units[0], M1)
+    _picked_as(run / units[0], MODE_1)
 
     product = pseudo_sections(run)
 
-    # M1 in one window: none.
-    assert list(product.sections) == ["M0"]
-    m0 = [picked_curve(run / unit) for unit in units]
-    assert _same(product.sections["M0"], pseudo_section([xmid_of(unit) for unit in units], m0))
+    # Mode 1 in one window: none.
+    assert list(product.sections) == ["rayleigh_0"]
+    mode_0 = [picked_curve(run / unit, MODE_0) for unit in units]
+    assert _same(
+        product.sections["rayleigh_0"], pseudo_section([xmid_of(unit) for unit in units], mode_0)
+    )
     save_product(run, product)
     assert _same(load_product(run, PseudoSections), product)
 
@@ -201,12 +203,14 @@ def test_the_comparisons_hold_each_mode_picked_and_modelled_in_two_windows(
     run = _copy(line, tmp_path)
     # Picked in the two windows inverted, but not inverted: nothing modelled to compare it with.
     for unit in window_folders(run)[:2]:
-        _picked_as(run / unit, M1)
+        _picked_as(run / unit, MODE_1)
 
     product = inversion_comparisons(run)
 
-    assert list(product.comparisons) == ["M0"]
-    assert _same(product.comparisons["M0"], comparison_grids(run, window_folders(run), M0))
+    assert list(product.comparisons) == ["rayleigh_0"]
+    assert _same(
+        product.comparisons["rayleigh_0"], comparison_grids(run, window_folders(run), MODE_0)
+    )
 
 
 def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Path) -> None:
@@ -236,14 +240,14 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     loaded = load_product(run, InversionSection)
     assert loaded is not None and loaded.plain is None
     # Its figures from before removed.
-    figures = (SECTION_FIGURE, smoothed_name(SECTION_FIGURE), f"{COMPARISON_STEM}_M0.png")
+    figures = (SECTION_FIGURE, smoothed_name(SECTION_FIGURE), f"{COMPARISON_STEM}_rayleigh_0.png")
     assert not any((run / name).exists() for name in figures)
 
 
 def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Path) -> None:
     run = _copy(line, tmp_path)
     for unit in window_folders(run)[:2]:
-        _picked_as(run / unit, M1)
+        _picked_as(run / unit, MODE_1)
     picks, section, comparisons = (
         pseudo_sections(run),
         inversion_section(run),
@@ -258,15 +262,15 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
 
     assert {path.name for path in drawn} == {
         f"{PICKS_FIGURE_STEM}_{label}{suffix}.png"
-        for label in ("M0", "M1")
+        for label in ("rayleigh_0", "rayleigh_1")
         for suffix in ("", "_wavelength")
     }
     assert {path.name for path in elsewhere.iterdir()} == {
         *(path.name for path in drawn),
         SECTION_FIGURE,
         smoothed_name(SECTION_FIGURE),
-        f"{COMPARISON_STEM}_M0.png",
-        f"{COMPARISON_STEM}_M0_wavelength.png",
+        f"{COMPARISON_STEM}_rayleigh_0.png",
+        f"{COMPARISON_STEM}_rayleigh_0_wavelength.png",
     }
     # Where the windows are, the line at a glance.
     save_section(run, section)
@@ -274,12 +278,12 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     # A mode no longer picked in two windows: its figures removed with the others drawn again.
     (run / window_folders(run)[1] / CURVES_FILE).unlink()
     save_picks_figures(run, picks)
-    assert (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
+    assert (run / f"{PICKS_FIGURE_STEM}_rayleigh_1.png").exists()
     fewer = pseudo_sections(run)
-    assert list(fewer.sections) == ["M0"]
+    assert list(fewer.sections) == ["rayleigh_0"]
     save_picks_figures(run, fewer)
-    assert not (run / f"{PICKS_FIGURE_STEM}_M1.png").exists()
-    assert np.isfinite(fewer.sections["M0"].phase_velocities_by_frequency).any()
+    assert not (run / f"{PICKS_FIGURE_STEM}_rayleigh_1.png").exists()
+    assert np.isfinite(fewer.sections["rayleigh_0"].phase_velocities_by_frequency).any()
 
 
 def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
@@ -326,9 +330,9 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
 ) -> None:
     run = _copy(line, tmp_path)
     units = window_folders(run)
-    # The third window's M0 from 30 Hz: past where the model needs a curve to start.
+    # The third window's mode 0 from 30 Hz: past where the model needs a curve to start.
     folder = run / units[2]
-    (picked,) = [curve for curve in load_curves(folder) if curve.mode == M0]
+    (picked,) = [curve for curve in load_curves(folder) if curve.mode == MODE_0]
     late = picked.frequencies >= 30.0
     save_pick(
         folder,
@@ -395,7 +399,7 @@ def test_a_pick_saves_again_what_is_made_of_the_picks(petro_line: Path, tmp_path
     save_line(run, GRAND_EST)
 
     # Picked again in the window not inverted.
-    _picked_as(run / window_folders(run)[2], M0)
+    _picked_as(run / window_folders(run)[2], MODE_0)
 
     assert unsaved(run) == (PseudoSections, InversionComparisons, PetroComparison)
     assert save_line(run) == (PseudoSections, InversionComparisons, PetroComparison)
@@ -497,8 +501,8 @@ def test_the_figures_of_the_products_saved_are_drawn_one_failing_left_out(
     with caplog.at_level(logging.ERROR):
         save_line_figures(run, saved)
 
-    assert (run / f"{PICKS_FIGURE_STEM}_M0.png").exists()
-    assert (run / f"{COMPARISON_STEM}_M0.png").exists()
+    assert (run / f"{PICKS_FIGURE_STEM}_rayleigh_0.png").exists()
+    assert (run / f"{COMPARISON_STEM}_rayleigh_0.png").exists()
     assert not (run / SECTION_FIGURE).exists() and "no figure" in caplog.text
 
 
@@ -625,8 +629,11 @@ def test_a_product_that_cannot_be_read_is_left_out_of_the_figures(
     with caplog.at_level(logging.WARNING):
         save_line_figures(run, saved)
 
-    assert not (run / f"{PICKS_FIGURE_STEM}_M0.png").exists() and "PseudoSections" in caplog.text
-    assert (run / f"{COMPARISON_STEM}_M0.png").exists()
+    assert (
+        not (run / f"{PICKS_FIGURE_STEM}_rayleigh_0.png").exists()
+        and "PseudoSections" in caplog.text
+    )
+    assert (run / f"{COMPARISON_STEM}_rayleigh_0.png").exists()
 
 
 def test_two_saves_at_once_leave_the_line_made_of_the_last_pick(
@@ -644,12 +651,12 @@ def test_two_saves_at_once_leave_the_line_made_of_the_last_pick(
         return made
 
     monkeypatch.setattr(runs_line, "pseudo_sections", slow)
-    _picked_as(run / window_folders(run)[2], M1)
+    _picked_as(run / window_folders(run)[2], MODE_1)
     first = threading.Thread(target=save_line, args=(run,))
     first.start()
     building.wait(5)
     # Picked again while the first save makes the line of the picks before.
-    _picked_as(run / window_folders(run)[1], M1)
+    _picked_as(run / window_folders(run)[1], MODE_1)
     second = threading.Thread(target=save_line, args=(run,))
     second.start()
     second.join(timeout=0.5)  # one that does not wait for the first is done by now
@@ -679,7 +686,7 @@ def test_two_drawings_at_once_leave_the_figures_of_the_last_save(
     first = threading.Thread(target=save_line_figures, args=(run, [PseudoSections]))
     first.start()
     drawing.wait(5)
-    _picked_as(run / window_folders(run)[2], M1)
+    _picked_as(run / window_folders(run)[2], MODE_1)
     second = threading.Thread(target=save_line_figures, args=(run, save_line(run)))
     second.start()
     second.join(timeout=0.5)  # one that does not wait for the first is done by now

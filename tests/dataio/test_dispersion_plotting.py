@@ -22,6 +22,8 @@ def test_an_image_drawn_on_given_axes_as_on_its_own_figure() -> None:
         energies=fv_map.astype(np.float32),
         frequencies=FS,
         velocities=VS,
+        wave_type="rayleigh",
+        velocity_type="phase",
         acquisition=LinearAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
             receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),

@@ -16,7 +16,6 @@ from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionImage,
     DispersionSection,
-    Mode,
 )
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
@@ -37,7 +36,9 @@ def _curve(xmid: float = 10.0) -> DispersionCurve:
         frequencies=np.array([10.0, 20.0, 30.3], dtype=SINGLE),
         velocities=np.array([300.1, 250.2, 200.3], dtype=SINGLE),
         velocity_stds=np.array([5.5, 4.4, 3.3], dtype=SINGLE),
-        mode=Mode(wave="M", number=0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
         acquisition=_acquisition(xmid),
     )
 
@@ -47,6 +48,8 @@ def _image() -> DispersionImage:
         energies=np.ones((3, 4)),
         frequencies=np.array([10.0, 20.0, 30.3], dtype=SINGLE),
         velocities=np.array([100.1, 200.2, 300.3, 400.4], dtype=SINGLE),
+        wave_type="rayleigh",
+        velocity_type="phase",
         acquisition=_acquisition(),
     )
 

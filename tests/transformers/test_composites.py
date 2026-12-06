@@ -24,7 +24,7 @@ WINDOWS = {"masw": {"length": 6, "step": 3}}
 def test_a_run_s_composites_written_as_a_config_and_read_back_are_the_same(
     workspace: Folders, tmp_path: Path, profile: str, mode: str
 ) -> None:
-    manifest = run_processing(profile, mode, WINDOWS, workspace, packages=())
+    manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
     folder = find_run(manifest.run_id, workspace)
     window_folder = folder / manifest.windows[1].folder
     window = MASWWindow.model_validate_json((window_folder / "window.json").read_text())
@@ -37,7 +37,13 @@ def test_a_run_s_composites_written_as_a_config_and_read_back_are_the_same(
                 profile=line,
                 output_folder=tmp_path / "record",
             ),
-            window_imaging(manifest.preset, window, folder / RECORDS_FOLDER, tmp_path / "image"),
+            window_imaging(
+                manifest.preset,
+                window,
+                folder / RECORDS_FOLDER,
+                tmp_path / "image",
+                wave_type="rayleigh",
+            ),
         ]
     )
     path = tmp_path / "run.yaml"

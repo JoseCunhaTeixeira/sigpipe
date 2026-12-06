@@ -77,7 +77,7 @@ pipeline = (
             "vmaxs": [2_500],
             "lbdmins": [0.0065],
             "lbdmaxs": [0.1],
-            "labels": ["M0"],
+            "modes": [0],
         },
     )
     >> Plot(folder_path=saving_dir)

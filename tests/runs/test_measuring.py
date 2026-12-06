@@ -174,7 +174,7 @@ def test_the_lines_reach_is_where_its_traces_snr_falls_under_its_limit() -> None
 
 
 def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
-    manifest = run_processing("shots", "active", WINDOWS, workspace)
+    manifest = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
     records = record_reports(run_folder, manifest.records)
 
@@ -192,7 +192,7 @@ def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
 
 
 def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Folders) -> None:
-    manifest = run_processing("noise", "passive", WINDOWS, workspace)
+    manifest = run_processing("noise", "passive", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
     dispersion = stage_kwargs(manifest.preset, "dispersion")
 
@@ -234,14 +234,14 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)  # sigpipe's Pipeline.run writes logs/ where it runs
-    manifest = run_processing("shots", "active", WINDOWS, workspace)
+    manifest = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
     folder = run_folder / manifest.windows[0].folder
     image = load_image(folder)
-    (m0,) = pick_modes(image)
-    assert m0.curve is not None
-    save_pick(folder, image, m0.curve)
-    invert_window(folder, PARAMETERS)
+    (mode_0,) = pick_modes(image)
+    assert mode_0.curve is not None
+    save_pick(folder, image, mode_0.curve)
+    invert_window(folder, PARAMETERS, (0,))
     made = _reports(run_folder)
     assert {path.name for path in made} == {
         "Stream_Report_0000.json",
@@ -257,7 +257,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     measure_run(run_folder, workspace)
 
     assert _reports(run_folder) == made and unmeasured(run_folder) == ()
-    # A window whose M0 is gone keeps its inversion, without a report: nothing to measure it
+    # A window whose mode 0 is gone keeps its inversion, without a report: nothing to measure it
     # against.
     save_curves(folder, image, ())
     save_model_report(folder)
@@ -270,7 +270,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
 def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
     workspace: Folders,
 ) -> None:
-    manifest = run_processing("noise", "passive", WINDOWS, workspace)
+    manifest = run_processing("noise", "passive", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
     made = _reports(run_folder)
     assert {path.name for path in made} == {

@@ -1,5 +1,5 @@
 """Layered grounds of seven families (data/drawn_grounds.json: each family's draws 0 and 1, and
-draws where M0's branch folds), drawn once and kept as numbers, and the frequency grid the root
+draws where mode 0's branch folds), drawn once and kept as numbers, and the frequency grid the root
 search is checked on."""
 
 import json

@@ -14,7 +14,7 @@ from sigpipe.algorithms.stacking.stream.phase_weighted import (
 from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionImage, VelocityType
+from sigpipe.objects.dispersion import DispersionImage, VelocityType, WaveType
 
 
 def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
@@ -37,11 +37,14 @@ def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
     np.testing.assert_array_equal(given.xt, made.xt)
 
 
-def _image(velocity_type: VelocityType, seed: int) -> DispersionImage:
+def _image(
+    velocity_type: VelocityType, seed: int, wave_type: WaveType = "rayleigh"
+) -> DispersionImage:
     return DispersionImage(
         energies=np.random.default_rng(seed).random((4, 6)),
         frequencies=np.linspace(5.0, 50.0, 4),
         velocities=np.linspace(100.0, 600.0, 6),
+        wave_type=wave_type,
         velocity_type=velocity_type,
         acquisition=LinearAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -51,12 +54,12 @@ def _image(velocity_type: VelocityType, seed: int) -> DispersionImage:
 
 
 @pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
-def test_a_stack_of_group_velocity_images_is_of_group_velocities(method: str) -> None:
+def test_a_stack_is_of_its_images_wave_and_velocity_type(method: str) -> None:
     stack = DISPERSION_IMAGE_STACKING_METHODS[method]
 
-    stacked = stack([_image("group", seed) for seed in range(3)])
+    stacked = stack([_image("group", seed, "love") for seed in range(3)])
 
-    assert stacked.velocity_type == "group"
+    assert (stacked.wave_type, stacked.velocity_type) == ("love", "group")
 
 
 @pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
@@ -65,3 +68,11 @@ def test_images_of_phase_and_group_velocities_do_not_stack(method: str) -> None:
 
     with pytest.raises(ValueError, match="velocity type"):
         stack([_image("phase", 0), _image("group", 1)])
+
+
+@pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
+def test_images_of_two_waves_are_not_stacked(method: str) -> None:
+    stack = DISPERSION_IMAGE_STACKING_METHODS[method]
+
+    with pytest.raises(ValueError, match="rayleigh and love"):
+        stack([_image("phase", 0), _image("phase", 1, "love")])

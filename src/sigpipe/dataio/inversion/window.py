@@ -67,7 +67,7 @@ from sigpipe.dataio.inversion.plotting import (
 from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, Mode
+from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.model import Model, write_atomic
 from sigpipe.objects.velocity_model import VelocityModel
 
@@ -82,7 +82,6 @@ CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
 CHAINS_FILE = "SeismicInversion_Chains_0000.json"
 TRACE_POINTS = 400  # the most samples of a chain its trace keeps
 BINS = 40  # a marginal's bins between its prior's bounds
-M0 = Mode(wave="M", number=0)  # the fundamental mode, as the pickers label it
 
 
 class WindowSampling(Model):
@@ -99,13 +98,13 @@ class WindowSampling(Model):
 def invert_window(
     folder: Path,
     parameters: InversionParameters,
-    modes: Collection[Mode] = (M0,),
+    modes: Collection[int],
     chain_jobs: int = 1,
     output_folder: Path | None = None,
     seed: int | None = None,
 ) -> InversionResult:
-    """Invert the curves of `modes` saved in window folder `folder` (M0 by default), the chains
-    in `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other models), and
+    """Invert the curves of `modes` saved in window folder `folder`, the chains in
+    `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other models), and
     write its files next to them, or in `output_folder` (a staging folder: see
     sigpipe.runs.stopping)."""
     window = window_sampling(folder, parameters, modes, seed)
@@ -115,7 +114,7 @@ def invert_window(
 def window_sampling(
     folder: Path,
     parameters: InversionParameters,
-    modes: Collection[Mode] = (M0,),
+    modes: Collection[int],
     seed: int | None = None,
 ) -> WindowSampling:
     """invert_window's inversion before its chains run, for a caller that runs its parts where
@@ -205,13 +204,10 @@ def _drawn_curves(
     folder: Path, out: Path
 ) -> tuple[tuple[DispersionCurve, ...], tuple[DispersionCurve, ...]]:
     """The picked curves the inversion inverted, and the median of the ensemble's at their
-    frequencies (none without them): the modes it modelled, by number (the picks label M0 what
-    the forward model labels R0), M0 when it modelled none."""
+    frequencies (none without them): the modes it modelled, mode 0 when it modelled none."""
     path = predicted_path(out, "ensemble")
     modelled = DispersionCurves.load(path).curves if path.exists() else ()
-    numbers = {curve.mode.number for curve in modelled} if modelled else {0}
-    modes = tuple(curve.mode for curve in load_curves(folder) if curve.mode.number in numbers)
-    return _curves(folder, modes or (M0,)).curves, modelled
+    return _curves(folder, {curve.mode for curve in modelled} or {0}).curves, modelled
 
 
 def _image_figure(folder: Path, out: Path) -> Figure:
@@ -243,12 +239,9 @@ def _window_figure(folder: Path, out: Path) -> Figure:
         spread = shear_velocity_spread(profiles, ran.bottom)
     saved = load_dispersion_spread(out)
     curve_spreads = {
-        curve.mode.number: (
-            saved[curve.mode.label].low_velocities,
-            saved[curve.mode.label].high_velocities,
-        )
+        curve.mode: (band.low_velocities, band.high_velocities)
         for curve in curves
-        if curve.mode.label in saved
+        if (band := saved.get((curve.wave_type, curve.velocity_type, curve.mode))) is not None
     }
     return plot_inversion_window(
         curves,
@@ -417,7 +410,7 @@ def window_chains(folder: Path, output_folder: Path | None = None) -> Chains:
     staging folder, beside the curves `folder` keeps) as its chains figure draws them
     (chain_series, Vs at the depths watched included): each chain's trace of each series, every
     step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of each series whose
-    prior spans. ValueError without an M0 picked to watch Vs at its depths."""
+    prior spans. ValueError without a mode 0 picked to watch Vs at its depths."""
     out = output_folder or folder
     ran = load_parameters(out / PARAMETERS_FILE).parameters
     samples, _ = load_samples(out / SAMPLES_FILE)
@@ -447,7 +440,7 @@ def window_chains(folder: Path, output_folder: Path | None = None) -> Chains:
 
 def save_chains(folder: Path, output_folder: Path | None = None) -> None:
     """The chains of the inversion saved in window folder `folder` (or in `output_folder`) saved
-    beside its samples (window_chains), whole or not at all; ones that cannot be made (no M0
+    beside its samples (window_chains), whole or not at all; ones that cannot be made (no mode 0
     picked, a file missing) not, logged, as its report (save_model_report)."""
     out = output_folder or folder
     try:
@@ -475,9 +468,11 @@ def load_chains(folder: Path) -> Chains | None:
         return None
 
 
-def _curves(folder: Path, modes: Collection[Mode]) -> DispersionCurves:
+def _curves(folder: Path, modes: Collection[int]) -> DispersionCurves:
     chosen = tuple(curve for curve in load_curves(folder) if curve.mode in modes)
     if not chosen:
-        labels = " or ".join(sorted(mode.label for mode in modes))
-        raise ValueError(f"No {labels} curve in {folder.name}: pick it, or pick it again by hand.")
+        names = " or ".join(f"mode {mode}" for mode in sorted(modes))
+        raise ValueError(
+            f"No curve of {names} in {folder.name}: pick it, or pick it again by hand."
+        )
     return DispersionCurves(curves=chosen)

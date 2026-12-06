@@ -5,7 +5,7 @@ made by hand), above soft layers at high frequencies, a few mm/s above a very so
 either side of the half-space's Vs where it is a cusp, behind stiff layers, where two waveguides
 are coupled through a layer, and beside an overshoot of the equation: as the count's own fine
 scan counts them, and as a plain scan of the period equation, written here on its own, finds
-them, M0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
+them, mode 0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
 the count ending on any ground and any step, where two roots lie closer than its tolerance too,
 and refusing a step that is not positive and finite; a mode's velocity the same on any frequency
 axis and whatever the highest mode asked with it; and phase_dispersion reading the count, the
@@ -417,8 +417,8 @@ def test_the_resonances_of_two_coupled_waveguides_are_counted(
 
 
 def test_two_rayleigh_roots_closer_than_the_tolerance_are_both_counted() -> None:
-    # Near 47.6907 Hz the resonances of the second buried ground's two waveguides cross, M3 and
-    # M4 closer than the tolerance: a plain scan every 1e-9 km/s shows the two sign changes, and
+    # Near 47.6907 Hz the resonances of the second buried ground's two waveguides cross, mode 3 and
+    # mode 4 closer than the tolerance: a plain scan every 1e-9 km/s shows the two sign changes, and
     # the count has a root for each.
     thickness, vs = BURIED[1]
     model = _of_vs([*thickness, 1_000.0], vs)
@@ -468,7 +468,9 @@ def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
     rungs = cs[1:][below[1:] != below[:-1]]
 
     above = counted[counted > vs]
-    assert above.size == (5 if wave == "rayleigh" else 6)  # Rayleigh M0 lies below the layer's Vs
+    assert above.size == (
+        5 if wave == "rayleigh" else 6
+    )  # Rayleigh mode 0 lies below the layer's Vs
     assert rungs.size >= above.size
     np.testing.assert_allclose(
         above, rungs[: above.size], rtol=4 * sigpipe_core.TOLERANCE, atol=LADDER_DC
@@ -477,7 +479,7 @@ def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
 
 @pytest.mark.parametrize("dc", [0.005, sigpipe_core.FINE_DC])
 @pytest.mark.parametrize("frequency", [35.5, 36.0])
-def test_m0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
+def test_mode_0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
     frequency: float, dc: float
 ) -> None:
     thickness, vs = TRIPLET
@@ -517,19 +519,19 @@ def test_a_mode_is_the_same_whatever_the_highest_mode_asked(model: Model, wave: 
 
 
 def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> None:
-    # From 107.963 to 107.9638 Hz the Love modes of x62's two soft layers cross, M0 and M1 closer
-    # than the tolerance: the count, run apart, ends there, with M0 alone asked too.
+    # From 107.963 to 107.9638 Hz the Love modes of x62's two soft layers cross, mode 0 and mode 1
+    # closer than the tolerance: the count, run apart, ends there, with mode 0 alone asked too.
     model = _model(next(ground for ground in GROUNDS if ground["name"] == "line121_x62"))
     periods = 1.0 / np.array([107.963, 107.9632, 107.9634, 107.9636, 107.9638])
 
-    curves, m0 = _counted_apart(
+    curves, mode_0 = _counted_apart(
         model,
         periods,
         "(sigpipe_core.mode_curves(periods, *model, n, wave='love') for n in (2, 0))",
     )
 
     assert not _misses(model, periods, curves, "love")
-    np.testing.assert_allclose(m0[0], curves[0], rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
+    np.testing.assert_allclose(mode_0[0], curves[0], rtol=2 * sigpipe_core.TOLERANCE, atol=0.0)
 
 
 def test_the_count_ends_on_any_ground() -> None:
@@ -618,12 +620,12 @@ def test_the_core_refuses_a_step_that_is_not_positive_and_finite(dc: float) -> N
 
 @pytest.mark.parametrize("wave", WAVES)
 @pytest.mark.parametrize("ground", LINE_GROUNDS, ids=lambda ground: ground["name"])
-def test_m0_has_no_isolated_spike_along_grid(ground: Ground, wave: Wave) -> None:
-    m0 = sigpipe_core.mode_curves(PERIODS, *_model(ground), 0, wave=wave)[0]  # by GRID's order
+def test_mode_0_has_no_isolated_spike_along_grid(ground: Ground, wave: Wave) -> None:
+    mode_0 = sigpipe_core.mode_curves(PERIODS, *_model(ground), 0, wave=wave)[0]  # by GRID's order
 
-    spikes = _spikes(m0)
+    spikes = _spikes(mode_0)
 
-    assert not spikes, [(float(GRID[i]), float(m0[i])) for i in spikes]
+    assert not spikes, [(float(GRID[i]), float(mode_0[i])) for i in spikes]
 
 
 @pytest.mark.parametrize(
@@ -665,10 +667,10 @@ def _drawn(family: str, seed: int) -> Model:
     return thickness, vp, vs, rho
 
 
-def test_m0_is_the_slowest_root_where_its_own_branch_folds() -> None:
+def test_mode_0_is_the_slowest_root_where_its_own_branch_folds() -> None:
     # 5.6, 0.9 and 7.3 m of Vs 755, 394 and 113 m/s over 1058 m/s: at 5.4 Hz the period equation
-    # changes sign at 328.7, 490.6, 702.0 and 955.9 m/s, M0's branch folding back past the first.
-    # Asked alone, by increasing period (from 8 Hz) and by decreasing period (from 4 Hz).
+    # changes sign at 328.7, 490.6, 702.0 and 955.9 m/s, mode 0's branch folding back past the
+    # first. Asked alone, by increasing period (from 8 Hz) and by decreasing period (from 4 Hz).
     model = (
         np.array([5.6, 0.9, 7.3, 1_000.0]) / 1_000.0,
         np.array([1.345, 1.253, 0.385, 2.337]),
