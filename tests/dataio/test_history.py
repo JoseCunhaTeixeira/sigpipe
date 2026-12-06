@@ -28,7 +28,7 @@ def _run(tmp_path: Path) -> Path:
         (window / "DispersionCurves_0000.csv").write_text("picks", encoding="utf-8")
         (window / "DispersionCurves_Report_0000.json").write_text("{}", encoding="utf-8")
         (window / "SeismicInversion_Samples_0000.npz").write_text("models", encoding="utf-8")
-        (window / "SeismicInversion_Model_0000_best.csv").write_text("best", encoding="utf-8")
+        (window / "SeismicInversion_Model_0000_best.json").write_text("best", encoding="utf-8")
     window = run / "xmid_5.00"
     (window / "PetroInversion_Model_0000.csv").write_text("soil", encoding="utf-8")
     archive = window / ATTEMPTS_FOLDER / "1_inversion"
@@ -81,7 +81,7 @@ def test_picks_changed_by_hand_erase_what_was_made_of_the_old_ones(tmp_path: Pat
         ATTEMPTS_FOLDER,
         "DispersionCurves_Report_0000.json",
         "SeismicInversion_Samples_0000.npz",
-        "SeismicInversion_Model_0000_best.csv",
+        "SeismicInversion_Model_0000_best.json",
         "PetroInversion_Model_0000.csv",
     }
     # The line's files left to whoever saves the line again (sigpipe.runs.line: its products
@@ -103,7 +103,7 @@ def test_new_results_replace_every_old_file_of_their_kind(tmp_path: Path) -> Non
     assert (window / "SeismicInversion_Samples_0000.npz").read_text(
         encoding="utf-8"
     ) == "new models"
-    assert not (window / "SeismicInversion_Model_0000_best.csv").exists()
+    assert not (window / "SeismicInversion_Model_0000_best.json").exists()
     assert (window / "DispersionCurves_0000.csv").exists()
 
 
@@ -123,7 +123,7 @@ def test_a_change_sets_aside_what_it_replaces(tmp_path: Path) -> None:
     assert models is not None and models.endswith("_inversion")
     assert {path.name for path in (window / models).iterdir()} == {
         "SeismicInversion_Samples_0000.npz",
-        "SeismicInversion_Model_0000_best.csv",
+        "SeismicInversion_Model_0000_best.json",
     }
     assert not any(window.glob("SeismicInversion_*"))
     assert (window / ATTEMPTS_FOLDER / "1_inversion").is_dir()
@@ -168,12 +168,12 @@ def test_new_results_can_set_aside_the_old_ones(tmp_path: Path) -> None:
     assert (window / "SeismicInversion_Samples_0000.npz").read_text(
         encoding="utf-8"
     ) == "new models"
-    assert not (window / "SeismicInversion_Model_0000_best.csv").exists()
+    assert not (window / "SeismicInversion_Model_0000_best.json").exists()
     # The old models, kept where the history says.
     assert kept is not None and kept.endswith("_inversion")
     assert (window / kept / "SeismicInversion_Samples_0000.npz").read_text(
         encoding="utf-8"
     ) == "models"
-    assert (window / kept / "SeismicInversion_Model_0000_best.csv").exists()
+    assert (window / kept / "SeismicInversion_Model_0000_best.json").exists()
     # Nothing to commit: nothing set aside.
     assert commit(window, aside="inversion") is None

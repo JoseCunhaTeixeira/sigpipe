@@ -7,7 +7,7 @@ from sigpipe.algorithms.inversion.registry import FORWARD_METHODS
 from sigpipe.base.dispersion_curve import DispersionCurve
 from sigpipe.base.petro_model import PetroModel
 from sigpipe.base.transformer import Transformer
-from sigpipe.base.velocity_model import VelocityModel
+from sigpipe.objects.velocity_model import VelocityModel
 
 
 class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):

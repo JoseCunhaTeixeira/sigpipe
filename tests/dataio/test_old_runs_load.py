@@ -1,5 +1,6 @@
 """The classes of a line on Model: the files older runs wrote still load, the presets and profiles
-refuse keys they don't know."""
+refuse keys they don't know; a run's files from before its objects saved their own read as
+absent."""
 
 import json
 from datetime import UTC, datetime
@@ -10,6 +11,8 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
 from sigpipe.base.profile import ProfileKind, ProfileSummary, Record
+from sigpipe.dataio.inversion.forward import MODEL_NAMES
+from sigpipe.dataio.inversion.line import is_inverted, window_model
 from sigpipe.dataio.run import RunManifest
 from sigpipe.objects.model import Model
 
@@ -62,3 +65,11 @@ def test_profiles_refuse_unknown_keys() -> None:
             source=None,
             unknown=1,  # pyright: ignore[reportCallIssue]
         )
+
+
+def test_a_window_of_a_run_from_before_reads_as_not_inverted(tmp_path: Path) -> None:
+    # Its models as the CSVs sigpipe wrote before its objects saved their own files.
+    for name in MODEL_NAMES:
+        (tmp_path / f"SeismicInversion_Model_0000_{name}.csv").write_text("position: [0, 0, 0]\n")
+    assert not is_inverted(tmp_path)
+    assert window_model(tmp_path) is None

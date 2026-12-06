@@ -499,8 +499,8 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     )
     for unit in units:
         result = invert_window(folder / unit, parameters)
-        assert 100 <= result.median.vs_s[0] <= 400
-        assert (folder / unit / "SeismicInversion_Model_0000_smooth_median.csv").exists()
+        assert 100 <= result.median.vs[0] <= 400
+        assert (folder / unit / "SeismicInversion_Model_0000_smooth_median.json").exists()
         # What the chains ran with, next to the models: each chain's acceptance, each value's
         # typical move.
         ran = load_parameters(folder / unit / PARAMETERS_FILE)

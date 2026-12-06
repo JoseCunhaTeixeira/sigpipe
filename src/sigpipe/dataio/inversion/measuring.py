@@ -40,9 +40,10 @@ from sigpipe.dataio.inversion.files import (
     load_parameters,
     load_profiles,
     load_samples,
+    model_path,
 )
 from sigpipe.dataio.run.reports import report_path, save_report
-from sigpipe.dataio.velocity_model.loading import load_velocity_models
+from sigpipe.objects.velocity_model import VelocityModel
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +110,8 @@ def measure_inversion(
         name: profiles.per_chain(np.asarray(values, dtype=float)) for name, values in series.items()
     }
     per_chain = profiles.vs.shape[0] // n_chains
-    monitored = load_velocity_models([out / f"SeismicInversion_Model_0000_{MODELS[0]}.csv"])[0][0]
-    median = load_velocity_models([out / "SeismicInversion_Model_0000_median.csv"])[0][0]
+    monitored = VelocityModel.load(model_path(out, MODELS[0]))
+    median = VelocityModel.load(model_path(out, "median"))
     acceptance = (
         window.acceptance
         if window is not None and window.acceptance
@@ -139,14 +140,16 @@ def measure_inversion(
         vs_at_depths=tuple(
             (float(depth), value)
             for depth, value in zip(
-                depths, vs_at(monitored.thicknesses, monitored.vs_s, depths), strict=True
+                depths,
+                vs_at(monitored.thickness.tolist(), monitored.vs.tolist(), depths),
+                strict=True,
             )
         ),
-        vs_layers=tuple(round(float(value), 1) for value in median.vs_s),
-        interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thicknesses[:-1])),
+        vs_layers=tuple(round(float(value), 1) for value in median.vs),
+        interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thickness[:-1])),
         interfaces=interface_shares(profiles, ran.bottom),
         modes=mode_checks(
-            list(median.thicknesses), list(median.vs_s), _picked(folder), VP_VS_RATIO
+            median.thickness.tolist(), median.vs.tolist(), _picked(folder), VP_VS_RATIO
         ),
     )
 

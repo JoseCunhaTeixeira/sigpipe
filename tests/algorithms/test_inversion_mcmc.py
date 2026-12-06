@@ -159,7 +159,7 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     wavelengths = _picked(linear_acquisition).vs / FS
     assert free["depth_max"] == round(float(wavelengths.max()) / 2, 2)
     assert 0 < free["vs_min"] < free["vs_max"]
-    assert result.n_layers == len(result.median.vs_s)
+    assert result.n_layers == len(result.median.vs)
     assert len(result.acceptance) == 2
     # How the chains moved: each move's step after the burn-in and its acceptance, and the
     # exchanges between tempered copies (the chains' medians).

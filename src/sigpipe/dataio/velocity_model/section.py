@@ -1,12 +1,10 @@
-from pathlib import Path
 from typing import Literal
 
-import h5py
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 
-from sigpipe.base.velocity_model import VelocityModelsSection
 from sigpipe.dataio.plot_config import CM, DISP_DPI, HEIGHT_CM, SINGLE_COLUMN_CM
+from sigpipe.objects.velocity_model import VelocitySection
 
 _QUANTITY_LABELS = {
     "vs": "Shear wave velocity $v_{S}$ [m/s]",
@@ -16,33 +14,8 @@ _QUANTITY_LABELS = {
 }
 
 
-def save_velocity_models_sections(
-    sections: dict[str, VelocityModelsSection],
-    path: Path,
-    dz: float | None = None,
-    dx: float | None = None,
-) -> None:
-    """Save Vs(x, z) section grids for several model variants (e.g. best,
-    median, ensemble, ...) into one HDF5 file, one group per variant.
-
-    Each group holds that variant's own x positions, z elevations, and Vs(x, z)
-    grid (NaN where a position's model doesn't reach that elevation) --
-    variants are not forced onto a shared grid, since their depth extents can
-    legitimately differ (e.g. a blocky "best" model vs. a finely-resampled
-    "ensemble" model).
-    """
-    path = path.with_suffix(".hdf5")
-    with h5py.File(path, "w") as file:
-        for name, section in sections.items():
-            grid = section.to_grid(dz=dz, dx=dx)
-            group = file.create_group(name)
-            group.create_dataset("x", data=grid.positions)
-            group.create_dataset("z", data=grid.elevations)
-            group.create_dataset("vs", data=grid.vs)
-
-
 def plot_velocity_models_section(
-    velocity_section: VelocityModelsSection,
+    velocity_section: VelocitySection,
     *,
     quantity: Literal["vs", "vp", "rho", "vs_std"] = "vs",
     dz: float = 0.01,

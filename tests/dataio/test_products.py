@@ -16,7 +16,7 @@ from sigpipe.dataio.run.products import LineProduct, load_product, product_input
 from sigpipe.objects.model import Array
 
 PICK = "DispersionCurves_0000.csv"
-MODEL = "SeismicInversion_Model_0000_ensemble.csv"
+MODEL = "SeismicInversion_Model_0000_ensemble.json"
 
 
 class Toy(LineProduct):

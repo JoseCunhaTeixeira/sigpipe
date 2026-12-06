@@ -15,7 +15,7 @@ from sigpipe_core import DispersionError
 
 from sigpipe.base.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, Mode, VelocityType
-from sigpipe.base.velocity_model import VelocityModel
+from sigpipe.objects.velocity_model import VelocityModel
 
 # The forward methods: the root count (the default) and the thin-layer method.
 type Method = Literal["count", "thin_layers"]
@@ -111,7 +111,7 @@ def _own_layers(model: VelocityModel) -> Layers:
     """`model`'s own layers as sigpipe_core takes them: km, km/s and g/cm^3, in float64."""
     thickness, vp, vs, rho = (
         np.array(column, dtype=np.float64) / 1_000.0
-        for column in (model.thicknesses, model.vs_p, model.vs_s, model.rhos)
+        for column in (model.thickness, model.vp, model.vs, model.rho)
     )
     return thickness, vp, vs, rho
 
@@ -146,7 +146,7 @@ def model_modes(
     curves = 1_000.0 * sigpipe_core.mode_curves(
         1.0 / frequencies, *_own_layers(model), modes - 1, threads=threads
     )
-    curves[curves >= model.vs_s[-1]] = np.nan  # a NaN compares False: a missing mode stays so
+    curves[curves >= model.vs[-1]] = np.nan  # a NaN compares False: a missing mode stays so
     return curves
 
 

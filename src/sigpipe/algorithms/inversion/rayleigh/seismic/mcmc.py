@@ -26,9 +26,9 @@ from pydantic import Field
 
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurves, DispersionCurvesImage
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.base.velocity_model import VelocityModel
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Array, Model
+from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
@@ -356,11 +356,11 @@ def _result(
     spread = np.std(rasters, axis=0)
     median_vp, median_rho = vp_rho_from_vs(median_vs, vp_vs)
     ensemble = VelocityModel(
-        vs_s=tuple(median_vs.tolist()),
-        vs_p=tuple(median_vp.tolist()),
-        rhos=tuple(median_rho.tolist()),
-        vs_s_std=tuple(spread.tolist()),
-        thicknesses=tuple([dz] * rows),
+        thickness=np.full(rows, dz),
+        vs=median_vs,
+        vp=median_vp,
+        rho=median_rho,
+        vs_std=spread,
         position=position,
     )
     coarse = np.log(rasters[:, ::_EVERY])
@@ -412,24 +412,19 @@ def _layered(
     """A layered model, each layer's spread the ensemble's mean spread over its depths; the
     half-space drawn half way down to `bottom`, as the smoothing extends it."""
     tops = np.concatenate(([0.0], depths))
-    thickness = np.diff(np.append(tops, bottom)).tolist()
+    thickness = np.diff(np.append(tops, bottom))
     thickness[-1] = max((bottom - float(tops[-1])) / 2, float(grid[1] - grid[0]))
     below = np.append(tops[1:], math.inf)
-    std = [
-        float(np.mean(spread[(grid >= top) & (grid < base)]))
-        if np.any((grid >= top) & (grid < base))
-        else 0.0
-        for top, base in zip(tops, below, strict=True)
-    ]
-    vp, rho = vp_rho_from_vs(np.asarray(vs, dtype=float), vp_vs)
-    return VelocityModel(
-        vs_s=tuple(float(v) for v in vs),
-        vs_p=tuple(vp.tolist()),
-        rhos=tuple(rho.tolist()),
-        vs_s_std=tuple(std),
-        thicknesses=tuple(thickness),
-        position=position,
+    std = np.array(
+        [
+            float(np.mean(spread[(grid >= top) & (grid < base)]))
+            if np.any((grid >= top) & (grid < base))
+            else 0.0
+            for top, base in zip(tops, below, strict=True)
+        ]
     )
+    vp, rho = vp_rho_from_vs(np.asarray(vs, dtype=float), vp_vs)
+    return VelocityModel(thickness=thickness, vs=vs, vp=vp, rho=rho, vs_std=std, position=position)
 
 
 def _predicted(

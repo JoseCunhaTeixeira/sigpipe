@@ -13,8 +13,8 @@ from sigpipe_core import DispersionError
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import fwd_seismic_phase
 from sigpipe.base.dispersion_curve import DispersionCurves
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.base.velocity_model import VelocityModel
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
+from sigpipe.objects.velocity_model import VelocityModel
 
 _MODEL_STYLE: dict[str, tuple[str, str]] = {
     "best": ("tab:green", "Best layered model"),
@@ -146,7 +146,7 @@ def plot_density_curves(
     profile, plus the 5 named models, plus the smooth median's std band.
     """
     models = {name: getattr(result, name) for name in _MODEL_STYLE}
-    depth_max = max(float(np.sum(model.thicknesses)) for model in models.values())
+    depth_max = max(float(np.sum(model.thickness)) for model in models.values())
 
     fig, (ax_fit, ax_vs) = plt.subplots(
         1, 2, figsize=(DOUBLE_COLUMN_CM * CM, 12 * CM), dpi=DISP_DPI
@@ -196,8 +196,8 @@ def plot_density_curves(
             model = models[name]
             try:
                 modeled = fwd_seismic_phase(
-                    list(model.thicknesses),
-                    list(model.vs_s),
+                    model.thickness.tolist(),
+                    model.vs.tolist(),
                     mode_number,
                     observed_curve.fs,
                     Vp_Vs_ratio,
@@ -236,11 +236,12 @@ def plot_density_curves(
 
     for name, (color, label) in _MODEL_STYLE.items():
         model = models[name]
-        depths = np.insert(np.asarray(model.depths, dtype=np.float64), 0, 0.0)
-        vs_step = np.append(model.vs_s, model.vs_s[-1])
+        depths = np.insert(model.depths, 0, 0.0)
+        vs_step = np.append(model.vs, model.vs[-1])
         ax_vs.step(vs_step, depths, where="pre", color=color, label=label, linewidth=1)
-        if name == "ensemble":  # the kept models' own spread at each depth
-            std_step = np.append(model.vs_s_std, model.vs_s_std[-1])
+        # The kept models' own spread at each depth, the ensemble's.
+        if name == "ensemble" and model.vs_std is not None:
+            std_step = np.append(model.vs_std, model.vs_std[-1])
             ax_vs.step(
                 vs_step - std_step,
                 depths,
@@ -405,9 +406,9 @@ def plot_inversion_window(
         ax_vs.plot([], [], color=_EXPLORED, linewidth=0.8, label="each kept model")
         span = float(np.nanmax(high) - np.nanmin(low)) or 1.0
         ax_vs.set_xlim(float(np.nanmin(low)) - 0.25 * span, float(np.nanmax(high)) + 0.25 * span)
-    tops = np.concatenate(([0.0], np.cumsum(ensemble.thicknesses)[:-1]))
+    tops = np.concatenate(([0.0], np.cumsum(ensemble.thickness)[:-1]))
     ax_vs.step(
-        np.asarray(ensemble.vs_s),
+        ensemble.vs,
         tops,
         where="post",
         color=_VS,

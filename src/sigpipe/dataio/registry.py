@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from matplotlib.figure import Figure
 
@@ -11,7 +12,6 @@ from sigpipe.base.dispersion_image import DispersionImage
 from sigpipe.base.inversion import InversionResult
 from sigpipe.base.petro_model import PetroModel, PetroModels, PetroModelsSection
 from sigpipe.base.stream import Stream
-from sigpipe.base.velocity_model import VelocityModel, VelocityModels, VelocityModelsSection
 from sigpipe.dataio.beam.loading import load_beams
 from sigpipe.dataio.beam.plotting import plot_beamforming
 from sigpipe.dataio.beam.saving import save_beam
@@ -36,10 +36,10 @@ from sigpipe.dataio.stream.loading import (
 )
 from sigpipe.dataio.stream.plotting import plot_stream
 from sigpipe.dataio.stream.saving import save_stream
-from sigpipe.dataio.velocity_model.loading import load_velocity_models
 from sigpipe.dataio.velocity_model.plotting import plot_velocity_models
-from sigpipe.dataio.velocity_model.saving import save_velocity_model, save_velocity_models
 from sigpipe.dataio.velocity_model.section import plot_velocity_models_section
+from sigpipe.objects.model import Model
+from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
 
 
 def resolve_handler[R](
@@ -57,12 +57,23 @@ def resolve_handler[R](
     return None
 
 
+def save_object(item: Model, path: Path) -> None:
+    """`item` as its own file at `path` (a name without its suffix), with its kind's suffix:
+    .hdf5 for an object of large arrays, .json for any other."""
+    item.save(path.with_name(f"{path.name}{'.hdf5' if item.HDF5 else '.json'}"))
+
+
+def load_velocity_models(file_paths: Sequence[Path]) -> list[VelocityModel]:
+    """The VelocityModel each of `file_paths` holds."""
+    return [VelocityModel.load(path) for path in file_paths]
+
+
 SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     Stream: save_stream,
     DispersionImage: save_dispersion_image,
     DispersionCurves: save_dispersion_curves,
-    VelocityModel: save_velocity_model,
-    VelocityModels: save_velocity_models,
+    VelocityModel: save_object,
+    VelocitySection: save_object,
     InversionResult: save_inversion_result,
     Beam: save_beam,
     PetroModel: save_petro_model,
@@ -74,7 +85,7 @@ LOAD_HANDLERS: dict[
     Callable[..., list[Stream]]
     | Callable[..., list[DispersionImage]]
     | Callable[..., list[DispersionCurves]]
-    | Callable[..., list[VelocityModels]]
+    | Callable[..., list[VelocityModel]]
     | Callable[..., list[Beam]]
     | Callable[..., list[PetroModels]],
 ] = {
@@ -101,7 +112,7 @@ PLOT_HANDLERS: dict[type, Callable[..., Figure]] = {
 
 
 SECTION_HANDLERS: dict[type, Callable[..., Figure]] = {
-    VelocityModelsSection: plot_velocity_models_section,
+    VelocitySection: plot_velocity_models_section,
     DispersionCurvesSection: plot_dispersion_curves_section,
     PetroModelsSection: plot_petro_models_section,
 }

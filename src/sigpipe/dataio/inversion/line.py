@@ -21,11 +21,10 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 from sigpipe.algorithms.inversion.measuring import INTERFACE_DZ, VsSpread, informed_depth
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport
 from sigpipe.base.dispersion_curve import DispersionCurve, DispersionCurvesSection, Mode
-from sigpipe.base.velocity_model import VelocityGrid, VelocityModel, VelocityModelsSection
 from sigpipe.dataio.dispersion.loading import load_dispersion_curves
 from sigpipe.dataio.dispersion.picks import CURVES_FILE
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
-from sigpipe.dataio.inversion.files import DZ, SAMPLES_FILE, load_vs_spread
+from sigpipe.dataio.inversion.files import DZ, SAMPLES_FILE, load_vs_spread, model_path
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.inversion.window import M0
@@ -35,9 +34,8 @@ from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
-from sigpipe.dataio.velocity_model.loading import load_velocity_models
-from sigpipe.dataio.velocity_model.section import save_velocity_models_sections
 from sigpipe.objects.model import Array, Model
+from sigpipe.objects.velocity_model import VelocityGrid, VelocityModel, VelocitySection
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +49,6 @@ DEFAULT_MODEL: ModelName = "ensemble"
 # laterally and by frequency; smoothed, "_lateralsmooth" before ".png" (smoothed_name), by
 # wavelength "_wavelength"; a mode's comparison <stem>_<label>.png.
 SECTION_FIGURE = "SeismicInversion_VelocitySection_0000.png"
-SECTION_FILE = "SeismicInversion_VelocitySection_0000.hdf5"
 COMPARISON_STEM = "SeismicInversion_PseudoSectionComparison_0000"
 SMOOTHED_SUFFIX = "_lateralsmooth"
 WAVELENGTH_SUFFIX = "_wavelength"
@@ -67,43 +64,25 @@ STEPS_PER_WINDOW = 8
 SMOOTHED_SHARE = 1 / 3
 
 
-def model_path(folder: Path, model: ModelName) -> Path:
-    """Where window folder `folder` keeps its model `model`."""
-    return folder / f"SeismicInversion_Model_0000_{model}.csv"
-
-
 def predicted_path(folder: Path, model: ModelName) -> Path:
     """Where window folder `folder` keeps the curves its model `model` predicts."""
     return folder / f"SeismicInversion_DispersionCurves_0000_{model}.csv"
 
 
 def is_inverted(folder: Path) -> bool:
-    """Whether window folder `folder` holds every model variant of an inversion."""
+    """Whether window folder `folder` holds every model variant of an inversion (a run's files
+    from before sigpipe's objects saved their own, CSVs, are none)."""
     return all(model_path(folder, model).exists() for model in MODEL_NAMES)
 
 
 def window_model(folder: Path, model: ModelName = DEFAULT_MODEL) -> VelocityModel | None:
     """The model `model` of window folder `folder`; None when it has none."""
     path = model_path(folder, model)
-    return load_velocity_models([path])[0][0] if path.exists() else None
-
-
-def models_section(
-    run_folder: Path, units: Sequence[str], model: ModelName = DEFAULT_MODEL
-) -> VelocityModelsSection | None:
-    """The model `model` of each window folder of `units` that holds one, sorted by position;
-    None with fewer than two, the least a section needs."""
-    models = [
-        found for unit in units if (found := window_model(run_folder / unit, model)) is not None
-    ]
-    if len(models) < 2:
-        return None
-    ordered = tuple(sorted(models, key=lambda one: one.position.x))
-    return VelocityModelsSection(velocity_models=ordered)
+    return VelocityModel.load(path) if path.exists() else None
 
 
 def velocity_grid(
-    section: VelocityModelsSection,
+    section: VelocitySection,
     lateral_smoothing: bool = False,
     nz: int = VIEW_NZ,
     window_m: float | None = None,
@@ -119,9 +98,9 @@ def velocity_grid(
     (by default STEPS_PER_WINDOW of the windows' median step), the depths the models reach too;
     the ground straight from a window's middle to the next.
     """
-    models = section.velocity_models
+    models = section.models
     tops = np.array([model.position.z for model in models], dtype=float)
-    reach = [sum(model.thicknesses) for model in models] if depths is None else depths
+    reach = [sum(model.thickness.tolist()) for model in models] if depths is None else depths
     bottoms = tops - np.asarray(reach, dtype=float)
     n = int(np.floor((tops.max() - bottoms.min()) / DZ)) + 1
     elevations = (tops.max() - np.arange(n, dtype=np.float32) * DZ)[:: max(n // nz, 1)]
@@ -441,7 +420,7 @@ class SectionWindow(Model):
     spread: VsSpread | None = None
 
 
-class VelocitySection(Model):
+class LineSection(Model):
     grid: VelocityGrid
     windows: list[SectionWindow]  # by position
     # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
@@ -463,7 +442,7 @@ def section_window(folder: Path, model: VelocityModel) -> SectionWindow:
     # How deep its models were built (a layered model's own file ends half way into the
     # half-space); the model's own depth without measures.
     depth = round(
-        measures.depth_max_m if measures is not None else float(np.sum(model.thicknesses)), 2
+        measures.depth_max_m if measures is not None else float(np.sum(model.thickness)), 2
     )
     informed = None
     if measures is not None and (known := informed_depth(measures)) is not None:
@@ -485,7 +464,7 @@ def line_section(
     model: ModelName = DEFAULT_MODEL,
     lateral_smoothing: bool = False,
     window_m: float | None = None,
-) -> VelocitySection | None:
+) -> LineSection | None:
     """The section of the model `model` of the window folders of `units` on a grid, and each
     window's column (section_window), each read once; None with fewer than two windows holding
     the model. Smoothed along the line (`lateral_smoothing`) over a share of a window's length
@@ -497,7 +476,7 @@ def line_section(
     if len(found) < 2:
         return None
     ordered = sorted(found.items(), key=lambda item: item[1].position.x)
-    section = VelocityModelsSection(velocity_models=tuple(one for _, one in ordered))
+    section = VelocitySection(models=tuple(one for _, one in ordered))
     windows = [section_window(run_folder / unit, one) for unit, one in ordered]
     grid = velocity_grid(
         section, lateral_smoothing, window_m=window_m, depths=[one.depth for one in windows]
@@ -508,7 +487,7 @@ def line_section(
     ]
     spreads = [(one.x, one.top, one.spread) for one in windows]
     shares = [(one.x, one.top, one.interfaces) for one in windows]
-    return VelocitySection(
+    return LineSection(
         grid=grid,
         windows=windows,
         levels=informed_levels(grid, informed, lateral_smoothing, window_m),
@@ -526,8 +505,8 @@ class InversionSection(LineProduct):
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("inversion",)
 
-    plain: VelocitySection | None = None
-    smoothed: VelocitySection | None = None
+    plain: LineSection | None = None
+    smoothed: LineSection | None = None
 
 
 def inversion_section(run_folder: Path) -> InversionSection:
@@ -546,25 +525,21 @@ def inversion_section(run_folder: Path) -> InversionSection:
 def save_section(run_folder: Path, product: InversionSection) -> None:
     """The figures of `product` as Visualization shows them (section_figure), at run folder
     `run_folder`'s root: as the windows' columns (SECTION_FIGURE) and smoothed along the line
-    (smoothed_name); with them, every model variant's section in one file when it holds one
-    (save_sections_file: the variants come from the same windows) and the line at a glance at
-    sigpipe's limits (save_line_summary). Those from before removed."""
+    (smoothed_name); with them, the line at a glance at sigpipe's limits (save_line_summary).
+    Those from before removed."""
     figures = {SECTION_FIGURE: product.plain, smoothed_name(SECTION_FIGURE): product.smoothed}
-    for name in (*figures, SECTION_FILE, LINE_SUMMARY_FIGURE):
+    for name in (*figures, LINE_SUMMARY_FIGURE):
         (run_folder / name).unlink(missing_ok=True)
     for name, section in figures.items():
         if section is not None:
             figure = section_figure(section)
             save_figure(figure, run_folder / name)
             plt.close(figure)
-    units = window_folders(run_folder)
-    if product.plain is not None:
-        save_sections_file(run_folder, units)
     limits = ModelLimits()
-    save_line_summary(run_folder, units, limits.max_misfit, limits.max_rhat)
+    save_line_summary(run_folder, window_folders(run_folder), limits.max_misfit, limits.max_rhat)
 
 
-def section_figure(section: VelocitySection) -> Figure:
+def section_figure(section: LineSection) -> Figure:
     """`section`'s Vs, its uncertainty U and its interfaces stacked, as Visualization's section
     card draws them (terrain, afmhot_r from 0, Purples on a square-root scale from 0), each
     veiled below the depth the data inform; U or the interfaces left out when none is known."""
@@ -609,25 +584,6 @@ def section_figure(section: VelocitySection) -> Figure:
             )
         )
     return plot_sections(panels)
-
-
-def save_sections_file(run_folder: Path, units: Sequence[str]) -> Path | None:
-    """Every model variant's section in one HDF5 file in `run_folder`, a variant with fewer
-    than two windows left out; None when none has two."""
-    sections: dict[str, VelocityModelsSection] = {}
-    for model in MODEL_NAMES:
-        section = models_section(run_folder, units, model)
-        if section is None:
-            logger.warning(
-                "No '%s' section in %s: fewer than two windows hold it", model, run_folder
-            )
-            continue
-        sections[model] = section
-    if not sections:
-        return None
-    path = run_folder / SECTION_FILE
-    save_velocity_models_sections(sections, path, dz=DZ)
-    return path
 
 
 def picked_curve(folder: Path, mode: Mode = M0) -> DispersionCurve | None:

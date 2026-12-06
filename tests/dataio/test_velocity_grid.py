@@ -4,7 +4,6 @@ smoothed along the line over a share of a window's length or not."""
 import numpy as np
 
 from sigpipe.algorithms.inversion.measuring import VsSpread
-from sigpipe.base.velocity_model import VelocityModel, VelocityModelsSection
 from sigpipe.dataio.inversion.line import (
     informed_levels,
     interface_grid,
@@ -12,6 +11,7 @@ from sigpipe.dataio.inversion.line import (
     velocity_grid,
 )
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
 
 XS = np.arange(6) * 1.5  # the windows' middles
 
@@ -25,17 +25,17 @@ def _model(x: float, vs: float | None = None, ground: float | None = None) -> Ve
     """Two layers, 5 m then 15 m thick, under the ground at `x`."""
     top = 200.0 + 10.0 * x if vs is None else vs
     return VelocityModel(
-        vs_s=(top, 2 * top),
-        vs_p=(1.8 * top, 3.6 * top),
-        rhos=(1_800.0, 1_900.0),
-        vs_s_std=(10.0, 20.0),
-        thicknesses=(5.0, 15.0),
+        thickness=[5.0, 15.0],
+        vs=[top, 2 * top],
+        vp=[1.8 * top, 3.6 * top],
+        rho=[1_800.0, 1_900.0],
+        vs_std=[10.0, 20.0],
         position=Coordinate(x=float(x), y=0.0, z=_ground(x) if ground is None else ground),
     )
 
 
 def test_each_column_runs_from_its_ground_to_its_models_depth_smoothed_or_not() -> None:
-    section = VelocityModelsSection(velocity_models=tuple(_model(x) for x in XS))
+    section = VelocitySection(models=tuple(_model(x) for x in XS))
     grounds = [_ground(float(x)) for x in XS]
     # The models built to 12 to 22 m: each column ends there, the half-space carried no deeper
     # (smoothed, where the depths smoothed as the Vs put it).
@@ -60,12 +60,10 @@ def test_each_column_runs_from_its_ground_to_its_models_depth_smoothed_or_not() 
         assert not np.isnan(grid.vs[:, -1]).all(), smoothing
 
 
-def _line(tops: np.ndarray) -> VelocityModelsSection:
+def _line(tops: np.ndarray) -> VelocitySection:
     """Windows 1.5 m apart on flat ground, their top layer's Vs `tops`."""
     xs = np.arange(tops.size) * 1.5
-    return VelocityModelsSection(
-        velocity_models=tuple(_model(x, vs, 0.0) for x, vs in zip(xs, tops, strict=True))
-    )
+    return VelocitySection(models=tuple(_model(x, vs, 0.0) for x, vs in zip(xs, tops, strict=True)))
 
 
 def test_an_alternation_from_window_to_window_evens_out() -> None:
@@ -90,7 +88,7 @@ def test_one_odd_model_does_not_spread() -> None:
 
 
 def test_the_depth_informed_is_smoothed_as_the_section() -> None:
-    section = VelocityModelsSection(velocity_models=tuple(_model(x) for x in XS))
+    section = VelocitySection(models=tuple(_model(x) for x in XS))
     # Informed 5 m deep, but 12 m at the third window; the fifth's depth not known.
     depths = (5.0, 5.0, 12.0, 5.0, None, 5.0)
     windows = [(float(x), _ground(x), depth) for x, depth in zip(XS, depths, strict=True)]
@@ -110,7 +108,7 @@ def test_the_depth_informed_is_smoothed_as_the_section() -> None:
 
 
 def test_the_interfaces_are_drawn_from_each_ground() -> None:
-    section = VelocityModelsSection(velocity_models=tuple(_model(x) for x in XS))
+    section = VelocitySection(models=tuple(_model(x) for x in XS))
     # Every model an interface 2 to 2.5 m deep; the fifth window's shares not known.
     shares = tuple(1.0 if i == 4 else 0.0 for i in range(40))
     windows = [(float(x), _ground(x), () if i == 4 else shares) for i, x in enumerate(XS)]
@@ -146,7 +144,7 @@ def _spread(narrow_to: float, bottom: float = 20.0) -> VsSpread:
 
 
 def test_the_uncertainty_is_drawn_from_each_ground_and_smoothed_as_vs() -> None:
-    section = VelocityModelsSection(velocity_models=tuple(_model(x) for x in XS))
+    section = VelocitySection(models=tuple(_model(x) for x in XS))
     grounds = [_ground(float(x)) for x in XS]
     spreads = [_spread(4.0 + i) for i in range(len(XS))]
     windows: list[tuple[float, float, VsSpread | None]] = [

@@ -42,7 +42,6 @@ from sigpipe.dataio.inversion.line import (
     COMPARISON_STEM,
     DEFAULT_MODEL,
     SECTION_FIGURE,
-    SECTION_FILE,
     InversionComparisons,
     InversionSection,
     comparison_grids,
@@ -217,7 +216,7 @@ def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Pat
 
 
 def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
-    line: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    line: Path, tmp_path: Path
 ) -> None:
     run = _copy(line, tmp_path)
     save_section(run, inversion_section(run))
@@ -226,8 +225,7 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     _set_aside(run / window_folders(run)[1], tmp_path / "aside")
 
     section, comparisons = inversion_section(run), inversion_comparisons(run)
-    with caplog.at_level(logging.WARNING):
-        save_section(run, section)
+    save_section(run, section)
     save_comparisons(run, comparisons)
 
     assert section.plain is None and section.smoothed is None and comparisons.comparisons == {}
@@ -237,9 +235,7 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     assert loaded is not None and loaded.plain is None
     # Its figures from before removed.
     figures = (SECTION_FIGURE, smoothed_name(SECTION_FIGURE), f"{COMPARISON_STEM}_M0.png")
-    assert not any((run / name).exists() for name in (*figures, SECTION_FILE))
-    # No section of any model to export: none sought.
-    assert "fewer than two windows" not in caplog.text
+    assert not any((run / name).exists() for name in figures)
 
 
 def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Path) -> None:
@@ -270,9 +266,9 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
         f"{COMPARISON_STEM}_M0.png",
         f"{COMPARISON_STEM}_M0_wavelength.png",
     }
-    # Where the windows are, the section's file of every model variant and the line at a glance.
+    # Where the windows are, the line at a glance.
     save_section(run, section)
-    assert (run / SECTION_FILE).exists() and (run / LINE_SUMMARY_FIGURE).exists()
+    assert (run / LINE_SUMMARY_FIGURE).exists()
     # A mode no longer picked in two windows: its figures removed with the others drawn again.
     (run / window_folders(run)[1] / "DispersionCurves_0000.csv").unlink()
     save_picks_figures(run, picks)

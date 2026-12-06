@@ -41,6 +41,7 @@ from sigpipe.dataio.dispersion.saving import save_dispersion_curves
 from sigpipe.dataio.inversion.files import (
     DZ,
     LOG_FILE,
+    MODEL_STEM,
     PARAMETERS_FILE,
     SAMPLES_FILE,
     SPREAD_FILE,
@@ -52,6 +53,7 @@ from sigpipe.dataio.inversion.files import (
     load_samples,
     load_spread,
     load_vs_spread,
+    model_path,
     save_parameters,
     save_samples,
     save_spread,
@@ -67,8 +69,8 @@ from sigpipe.dataio.inversion.plotting import (
 from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
-from sigpipe.dataio.velocity_model.loading import load_velocity_models
 from sigpipe.objects.model import Model, write_atomic
+from sigpipe.objects.velocity_model import VelocityModel
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +146,7 @@ def finish_window(
     out = output_folder or folder
     result = inversion_result(window.sampling, ran)
     out.mkdir(parents=True, exist_ok=True)
-    save_inversion_result(result, out / "SeismicInversion_Model_0000")
+    save_inversion_result(result, out / MODEL_STEM)
 
     (out / LOG_FILE).write_text(result.log, encoding="utf-8")
     save_parameters(window.parameters, result, out / PARAMETERS_FILE)
@@ -249,7 +251,7 @@ def _window_figure(folder: Path, out: Path) -> Figure:
         curves,
         modelled,
         curve_spreads,
-        load_velocity_models([out / "SeismicInversion_Model_0000_ensemble.csv"])[0][0],
+        VelocityModel.load(model_path(out, "ensemble")),
         (spread.depths, spread.low, spread.high, spread.uncertainty()),
         useful_depth(spread, profiles, 0.25),
         interface_shares(profiles, ran.bottom),

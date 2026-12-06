@@ -29,6 +29,8 @@ VP_VS_RATIO = 1.77
 SAMPLES_FILE = "SeismicInversion_Samples_0000.npz"
 PARAMETERS_FILE = "SeismicInversion_Parameters_0000.json"
 LOG_FILE = "SeismicInversion_Log_0000.log"
+# Each model variant the inversion saves (MODEL_NAMES), its own file: model_path.
+MODEL_STEM = "SeismicInversion_Model_0000"
 # The kept models' curves at the picked frequencies, as the density figure's band: their 10th,
 # 50th and 90th percentiles.
 SPREAD_FILE = "SeismicInversion_DispersionSpread_0000.csv"
@@ -40,6 +42,11 @@ _SPREAD_HEADER = "depth_m,p10_m/s,p50_m/s,p90_m/s"
 _DEPTHS = "profile_depths"
 _VS = "profile_vs"
 _NOT_NAMED = ("n_chains", "misfits", _DEPTHS, _VS)
+
+
+def model_path(folder: Path, model: str) -> Path:
+    """Where window folder `folder` keeps its model variant `model` (MODEL_NAMES')."""
+    return folder / f"{MODEL_STEM}_{model}.json"
 
 
 class WindowParameters(Model):

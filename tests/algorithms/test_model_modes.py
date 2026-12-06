@@ -5,22 +5,14 @@ import numpy as np
 import sigpipe_core
 
 from sigpipe.algorithms.inversion.rayleigh.seismic.forward import group_velocities, model_modes
-from sigpipe.base.velocity_model import VelocityModel
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.transformers.forward import Forward
 
 FS = np.arange(5.0, 60.0, 5.0)
 
 
 def _model(vs: tuple[float, ...], vp: tuple[float, ...], rho: tuple[float, ...]) -> VelocityModel:
-    return VelocityModel(
-        vs_s=vs,
-        vs_p=vp,
-        rhos=rho,
-        vs_s_std=(0.0,) * len(vs),
-        thicknesses=(3.0, 5.0, 1_000.0),
-        position=Coordinate(x=0.0, y=0.0, z=0.0),
-    )
+    return VelocityModel(thickness=[3.0, 5.0, 1_000.0], vs=vs, vp=vp, rho=rho)
 
 
 # Vp and density that follow no ratio of Vs.
@@ -30,14 +22,14 @@ MODEL = _model((200.0, 350.0, 600.0), (520.0, 900.0, 1_400.0), (1_700.0, 1_900.0
 def _core(model: VelocityModel, modes: int) -> np.ndarray:
     thickness, vp, vs, rho = (
         np.array(column, dtype=np.float64) / 1_000.0
-        for column in (model.thicknesses, model.vs_p, model.vs_s, model.rhos)
+        for column in (model.thickness, model.vp, model.vs, model.rho)
     )
     return 1_000.0 * sigpipe_core.mode_curves(1.0 / FS, thickness, vp, vs, rho, modes - 1)
 
 
 def test_a_models_own_modes_are_the_cores_count() -> None:
     expected = _core(MODEL, 3)
-    expected[expected >= MODEL.vs_s[-1]] = np.nan
+    expected[expected >= MODEL.vs[-1]] = np.nan
 
     found = model_modes(MODEL, FS, 3)
 

@@ -10,13 +10,13 @@ from sigpipe.base.methods import refused_parameters
 from sigpipe.base.petro_model import PetroModels
 from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
-from sigpipe.base.velocity_model import VelocityModels
 from sigpipe.dataio.registry import LOAD_HANDLERS
+from sigpipe.objects.velocity_model import VelocityModel
 
 
 class Load(
     Transformer[
-        object, Stream | DispersionImage | DispersionCurves | VelocityModels | Beam | PetroModels
+        object, Stream | DispersionImage | DispersionCurves | VelocityModel | Beam | PetroModels
     ]
 ):
     """Files read as data of a kind (`data_type`: stream, dispersion_image, dispersion_curves,
@@ -51,7 +51,7 @@ class Load(
         list[Stream]
         | list[DispersionImage]
         | list[DispersionCurves]
-        | list[VelocityModels]
+        | list[VelocityModel]
         | list[Beam]
         | list[PetroModels]
     ):

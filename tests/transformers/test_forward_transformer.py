@@ -1,20 +1,20 @@
 """The Forward transformer (sigpipe.transformers.forward): a velocity model's curve, by the forward
-method asked."""
+method asked; a model saved and loaded by the pipeline's Save and Load."""
+
+from pathlib import Path
 
 import numpy as np
 
-from sigpipe.base.velocity_model import VelocityModel
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.transformers import Load, Save
 from sigpipe.transformers.forward import Forward
 
 FS = np.linspace(5.0, 60.0, 56)
 MODEL = VelocityModel(
-    vs_s=(150.0, 250.0, 600.0),
-    vs_p=(265.5, 442.5, 1_062.0),
-    rhos=(1_700.0, 1_800.0, 2_000.0),
-    vs_s_std=(0.0, 0.0, 0.0),
-    thicknesses=(2.0, 4.0, 1_000.0),
-    position=Coordinate(x=0.0, y=0.0, z=0.0),
+    thickness=[2.0, 4.0, 1_000.0],
+    vs=[150.0, 250.0, 600.0],
+    vp=[265.5, 442.5, 1_062.0],
+    rho=[1_700.0, 1_800.0, 2_000.0],
 )
 
 
@@ -23,3 +23,14 @@ def test_the_forward_transformer_takes_the_method() -> None:
     thin = Forward(params={"mode": 0, "fs": FS, "method": "thin_layers"}).transform([MODEL])[0]
     np.testing.assert_allclose(thin.vs, count.vs, rtol=1e-3)
     assert not np.array_equal(thin.vs, count.vs)  # another method, not the count again
+
+
+def test_a_model_saved_by_the_pipeline_loads_back_as_it_was(tmp_path: Path) -> None:
+    Save(folder_path=tmp_path).transform([MODEL, MODEL.replace(vs_std=[1.0, 2.0, 3.0])])
+    paths = sorted(tmp_path.iterdir())
+    assert [path.name for path in paths] == ["VelocityModel_0000.json", "VelocityModel_0001.json"]
+    loaded = Load(file_paths=paths, data_type="velocity_models").transform()
+    assert [model.model_dump_json() for model in loaded] == [
+        MODEL.model_dump_json(),
+        MODEL.replace(vs_std=[1.0, 2.0, 3.0]).model_dump_json(),
+    ]
