@@ -6,9 +6,14 @@ from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
 
 
 def _column(x: float, depth: float) -> PetroModel:
-    return PetroModel(thickness=[2.0, depth - 2.0], soil=(SoilType.SAND, SoilType.CLAY), n=[9, 6],
-                      frac=[0.3, 0.3], water_table=1.5,
-                      position=Coordinate(x=x, y=0.0, z=0.0))  # fmt: skip
+    return PetroModel(
+        thicknesses=[2.0, depth - 2.0],
+        soils=(SoilType.SAND, SoilType.CLAY),
+        coordination_numbers=[9, 6],
+        non_slipping_fractions=[0.3, 0.3],
+        water_table_depth=1.5,
+        position=Coordinate(x=x, y=0.0, z=0.0),
+    )
 
 
 def test_columns_of_unequal_depths_give_both_grids() -> None:
@@ -19,6 +24,7 @@ def test_columns_of_unequal_depths_give_both_grids() -> None:
     plain = petro_grid(section)
     smooth = petro_grid(section, lateral_smoothing=True, window_m=12.0)
 
-    assert "" in plain.soil[0].tolist() and "" not in plain.soil[1].tolist()
-    assert set(smooth.soil.ravel().tolist()) <= {"", "sand", "clay"}
-    assert smooth.positions.size > 3 and smooth.n.shape == smooth.soil.shape
+    assert "" in plain.soil_names[0].tolist() and "" not in plain.soil_names[1].tolist()
+    assert set(smooth.soil_names.ravel().tolist()) <= {"", "sand", "clay"}
+    assert smooth.positions.size > 3
+    assert smooth.coordination_numbers.shape == smooth.soil_names.shape

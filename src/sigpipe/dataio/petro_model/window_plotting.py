@@ -57,35 +57,40 @@ def plot_petro_window(
         loc="upper center", bbox_to_anchor=(0.5, -0.16), fontsize=_SMALL - 1, frameon=False, ncol=2
     )
 
-    thicknesses = model.thickness
-    tops = np.concatenate(([0.0], np.cumsum(thicknesses)[:-1]))
+    thicknesses = model.thicknesses
+    top_depths = np.concatenate(([0.0], np.cumsum(thicknesses)[:-1]))
     total = float(thicknesses.sum())
-    names = [soil_name(soil) for soil in model.soil]
+    names = [soil_name(soil) for soil in model.soils]
     colours = soil_colors(names)
-    for top, thickness, soil, name, n in zip(
-        tops, thicknesses, model.soil, names, model.n, strict=True
+    for top_depth, thickness, soil, name, coordination_number in zip(
+        top_depths, thicknesses, model.soils, names, model.coordination_numbers, strict=True
     ):
         ax_column.add_patch(
             Rectangle(
-                (0.0, top), 1.0, thickness, facecolor=colours[name], edgecolor="white", linewidth=1
+                (0.0, top_depth),
+                1.0,
+                thickness,
+                facecolor=colours[name],
+                edgecolor="white",
+                linewidth=1,
             )
         )
         if thickness >= 0.035 * total:
             ax_column.text(
                 0.5,
-                top + thickness / 2,
+                top_depth + thickness / 2,
                 # A soil of its own properties named briefly: its name does not fit.
-                f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · N {n:g}",
+                f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · N {coordination_number:g}",
                 ha="center",
                 va="center",
                 fontsize=_SMALL - 1,
                 color="#1a1a1a",
             )
-    ax_column.axhline(model.water_table, color=_WATER, linestyle=(0, (4, 3)), linewidth=1.0)
+    ax_column.axhline(model.water_table_depth, color=_WATER, linestyle=(0, (4, 3)), linewidth=1.0)
     ax_column.text(
         0.98,
-        model.water_table,
-        f"water table {model.water_table:.1f} m",
+        model.water_table_depth,
+        f"water table {model.water_table_depth:.1f} m",
         ha="right",
         va="bottom",
         fontsize=_SMALL - 1,

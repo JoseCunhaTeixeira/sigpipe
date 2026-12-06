@@ -56,18 +56,18 @@ def measure_petro(
     fit = fit_by_band("petro", fundamental_curve(folder), load_modeled_curve(out), n_bands)
     vs_at_depths: tuple[tuple[float, float], ...] = ()
     if (profile := load_rock_physics(out)) is not None:
-        found = profile.depth  # increasing
+        found = profile.depths  # increasing
         vs_at_depths = tuple(
-            (float(depth), round(float(np.interp(depth, found, profile.vs)), 1))
+            (float(depth), round(float(np.interp(depth, found, profile.shear_velocities)), 1))
             for depth in depths
             if found[0] <= depth <= found[-1]
         )
     return PetroMeasures(
         silex_model=silex_model,
         fit=fit,
-        soils=tuple(soil_name(soil) for soil in model.soil),
-        thicknesses_m=tuple(model.thickness.tolist()),
-        ns=tuple(model.n.tolist()),
-        water_table_m=model.water_table,
+        soils=tuple(soil_name(soil) for soil in model.soils),
+        thicknesses_m=tuple(model.thicknesses.tolist()),
+        ns=tuple(model.coordination_numbers.tolist()),
+        water_table_m=model.water_table_depth,
         vs_at_depths=vs_at_depths,
     )

@@ -19,7 +19,7 @@ ROCK_PHYSICS_FILE = "PetroInversion_RockPhysics_0000.hdf5"
 # whatever its letter (the pickers label it M0).
 FUNDAMENTAL = Mode(wave="R", number=0)
 
-type Quantity = Literal["shear_modulus", "vs"]
+type Quantity = Literal["shear_modulus", "shear_velocity"]
 
 
 class RockPhysicsQuantity(Model):
@@ -33,12 +33,14 @@ class RockPhysicsQuantity(Model):
 
 QUANTITIES: dict[Quantity, RockPhysicsQuantity] = {
     "shear_modulus": RockPhysicsQuantity(
-        field="frame_shear_modulus",
+        field="frame_shear_moduli",
         scale=1e-9,  # Pa to GPa
         label="Shear modulus [GPa]",
         cmap="viridis",
     ),
-    "vs": RockPhysicsQuantity(field="vs", scale=1.0, label="Vs [m/s]", cmap="terrain"),
+    "shear_velocity": RockPhysicsQuantity(
+        field="shear_velocities", scale=1.0, label="Vs [m/s]", cmap="terrain"
+    ),
 }
 
 

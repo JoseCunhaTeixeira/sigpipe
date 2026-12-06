@@ -112,18 +112,18 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     profile = load_rock_physics(folder)
 
     assert model is not None and model.position.x == pytest.approx(6.0)
-    assert {str(soil) for soil in model.soil} <= {"clay", "loam", "silt", "sand"}
-    # Each layer the Silex model's frac, over the elastic column it was trained on.
-    assert model.frac.tolist() == [0.3] * model.n_layers
-    assert model.under is not None and model.under.thicknesses.tolist() == [5.0, 0.0]
+    assert {str(soil) for soil in model.soils} <= {"clay", "loam", "silt", "sand"}
+    # Each layer the Silex model's non-slipping fraction, over the substratum it was trained on.
+    assert model.non_slipping_fractions.tolist() == [0.3] * model.layer_count
+    assert model.substratum is not None and model.substratum.thicknesses.tolist() == [5.0, 0.0]
     assert modeled is not None and modeled.mode == Mode(wave="R", number=0)
     assert np.array_equal(modeled.frequencies, FS)
     assert profile is not None
-    assert np.all(np.diff(profile.depth) > 0)  # deepest last
-    assert np.all(profile.vs > 0) and np.all(profile.frame_shear_modulus > 0)
+    assert np.all(np.diff(profile.depths) > 0)  # deepest last
+    assert np.all(profile.shear_velocities > 0) and np.all(profile.frame_shear_moduli > 0)
     # Both as the Silex model's training computed its curves: its constants, at its depth step.
     card = load_silex_card(bundled_silex_model_dir(GRAND_EST))
-    assert np.allclose(np.diff(profile.depth), card.dz)
+    assert np.allclose(np.diff(profile.depths), card.dz)
     expected = fwd_petro_resolved(
         model, FS, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
     )
@@ -139,17 +139,18 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
     assert section is not None
     grid = petro_grid(section)
     assert grid.positions.tolist() == [6.0, 8.0, 10.0]
-    assert grid.n.shape == (3, grid.elevations.size) and grid.elevations.size <= 200
+    assert grid.coordination_numbers.shape == (3, grid.elevations.size)
+    assert grid.elevations.size <= 200
     # Smoothed along the line: more columns, from the first window's middle to the last's.
     smooth = petro_grid(section, lateral_smoothing=True, window_m=12.0)
     assert smooth.positions[0] == 6.0 and smooth.positions[-1] == 10.0
-    assert len(smooth.soil) == smooth.positions.size > 3
-    assert set(smooth.soil.ravel().tolist()) <= {"", *grid.soil.ravel().tolist()}
-    assert smooth.n.shape == (smooth.positions.size, smooth.elevations.size)
+    assert len(smooth.soil_names) == smooth.positions.size > 3
+    assert set(smooth.soil_names.ravel().tolist()) <= {"", *grid.soil_names.ravel().tolist()}
+    assert smooth.coordination_numbers.shape == (smooth.positions.size, smooth.elevations.size)
     # Refocused on the depths with data: its bottom smoothed shallower than the deepest window's.
     assert smooth.elevations.size <= grid.elevations.size
-    assert np.isfinite(smooth.n[:, -1]).any()
-    assert smooth.water_table.shape == smooth.positions.shape
+    assert np.isfinite(smooth.coordination_numbers[:, -1]).any()
+    assert smooth.water_table_elevations.shape == smooth.positions.shape
 
     for quantity in QUANTITIES:
         rock = rock_physics_grid(run_folder, units, quantity)
@@ -200,11 +201,11 @@ def test_a_soil_of_its_own_properties_is_measured_by_its_name(
     column = load_petro_model(folder)
     assert column is not None
     own = column.properties[0].replace(porosity=0.45)
-    column.replace(soil=(own, *column.soil[1:])).save(folder / MODEL_FILE)
+    column.replace(soils=(own, *column.soils[1:])).save(folder / MODEL_FILE)
 
     measures = measure_petro(folder, GRAND_EST, ())
 
-    assert measures.soils[0] == soil_name(own) == soil_name(load_petro_model(folder).soil[0])
+    assert measures.soils[0] == soil_name(own) == soil_name(load_petro_model(folder).soils[0])
 
 
 def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> None:
@@ -228,7 +229,7 @@ def test_one_window_makes_no_section(run: tuple[Path, list[str]]) -> None:
     run_folder, units = run
 
     assert petro_models(run_folder, units[:1]) is None
-    assert rock_physics_grid(run_folder, units[:1], "vs") is None
+    assert rock_physics_grid(run_folder, units[:1], "shear_velocity") is None
     assert comparison_grids(run_folder, units[:1]) is None
 
 

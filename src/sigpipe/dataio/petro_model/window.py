@@ -63,7 +63,9 @@ def invert_window_petro(
     )
     DispersionCurves(curves=(modeled,)).save(out / MODELED_CURVE_FILE)
     # Computed once: the sections read it back.
-    rock_physics(result, dz=card.dz, constants=card.rock_physics).save(out / ROCK_PHYSICS_FILE)
+    rock_physics(result, depth_step=card.dz, constants=card.rock_physics).save(
+        out / ROCK_PHYSICS_FILE
+    )
     save_soil_report(folder, model_name, output_folder)
     draw_petro_figure(folder, output_folder)
     return result

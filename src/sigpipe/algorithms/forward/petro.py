@@ -1,5 +1,5 @@
 """A soil column's dispersion curves: its rock physics' profile (forward.rock_physics) over the
-elastic column under it (its `under`), forward-modelled by sigpipe-core."""
+elastic column under it (its `substratum`), forward-modelled by sigpipe-core."""
 
 import numpy as np
 import sigpipe_core
@@ -16,31 +16,34 @@ def _layer_arrays(
     model: PetroModel, dz: float, constants: RockPhysics
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Flat thickness/Vp/Vs/rho arrays for sigpipe_core.phase_dispersion, in (km, km/s, km/s,
-    g/cm3): `model`'s rock physics sampled every `dz`, over its `under` column.
+    g/cm3): `model`'s rock physics sampled every `dz`, over its substratum.
 
     The samples' spacings (`np.diff` of their depths) are one fewer than the samples, so they
     are paired with the first ones' velocities and densities, the very last one dropped, before
-    `under`'s layers (shallowest first, its half-space last).
+    the substratum's layers (shallowest first, its half-space last).
 
-    Without `under`, the deepest layer is just the last rock-physics sample -- i.e. whatever
+    Without a substratum, the deepest layer is just the last rock-physics sample -- i.e. whatever
     soil happens to be at the bottom of the modeled column acts as the half-space the forward
     model extends to infinity. That's rarely physically intended (real soil columns sit on a
     stiffer substrate), so a column compared against a model that assumes a specific substrate
     -- e.g. Silex, trained with a fixed bedrock under every synthetic sample -- must hold the
-    same `under` or the low-frequency end of the curve won't correspond.
+    same substratum or the low-frequency end of the curve won't correspond.
     """
-    profile = rock_physics(model, dz=dz, constants=constants)
-    thickness = np.diff(profile.depth)
-    nl = thickness.size
-    under = model.under
-    if under is None:
-        layers = (thickness, profile.vp[:nl], profile.vs[:nl], profile.bulk_density[:nl])
+    profile = rock_physics(model, depth_step=dz, constants=constants)
+    spacings = np.diff(profile.depths)
+    layer_count = spacings.size
+    compressional_velocities = profile.compressional_velocities[:layer_count]
+    shear_velocities = profile.shear_velocities[:layer_count]
+    densities = profile.bulk_densities[:layer_count]
+    substratum = model.substratum
+    if substratum is None:
+        layers = (spacings, compressional_velocities, shear_velocities, densities)
     else:
         layers = (
-            np.concatenate((thickness, under.thicknesses)),
-            np.concatenate((profile.vp[:nl], under.compressional_velocities)),
-            np.concatenate((profile.vs[:nl], under.shear_velocities)),
-            np.concatenate((profile.bulk_density[:nl], under.densities)),
+            np.concatenate((spacings, substratum.thicknesses)),
+            np.concatenate((compressional_velocities, substratum.compressional_velocities)),
+            np.concatenate((shear_velocities, substratum.shear_velocities)),
+            np.concatenate((densities, substratum.densities)),
         )
 
     def per_thousand(values: np.ndarray) -> np.ndarray:
@@ -104,7 +107,7 @@ def fwd_petro_all_modes(
     """Forward-model every Rayleigh mode (0, 1, 2, ...) the model supports, across
     the full given frequency axis, stopping at the first mode the forward model can't resolve.
 
-    Petro-model counterpart of `seismic.forward.fwd_seismic_all_modes`, using
+    Petro-model counterpart of `forward.surf96.fwd_seismic_all_modes`, using
     the rock physics (`rock_physics`) in place of
     a fixed Vp/Vs ratio to get Vp and density. Returns None if not even the
     fundamental mode can be resolved.

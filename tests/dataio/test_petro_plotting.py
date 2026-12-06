@@ -25,9 +25,14 @@ from sigpipe.objects.petro_model import (
 
 
 def _model(x: float, soils: tuple[SoilType | SoilProperties, ...]) -> PetroModel:
-    return PetroModel(thickness=[2.0] * len(soils), soil=soils, n=[9] * len(soils),
-                      frac=[0.3] * len(soils), water_table=1.5,
-                      position=Coordinate(x=x, y=0.0, z=0.0))  # fmt: skip
+    return PetroModel(
+        thicknesses=[2.0] * len(soils),
+        soils=soils,
+        coordination_numbers=[9] * len(soils),
+        non_slipping_fractions=[0.3] * len(soils),
+        water_table_depth=1.5,
+        position=Coordinate(x=x, y=0.0, z=0.0),
+    )
 
 
 SECTION = PetroSection(
@@ -75,8 +80,8 @@ def test_a_windows_columns_name_the_soils_they_hold() -> None:
 
 
 def test_the_lines_section_names_the_soils_it_holds() -> None:
-    assert _ticks(plot_petro_models_section(SECTION, dz=0.1)) == HELD
-    assert _ticks(plot_petro_models_section(MIXED, dz=0.1)) == HELD_MIXED
+    assert _ticks(plot_petro_models_section(SECTION, depth_step=0.1)) == HELD
+    assert _ticks(plot_petro_models_section(MIXED, depth_step=0.1)) == HELD_MIXED
 
 
 def test_the_cards_section_names_the_soils_it_holds() -> None:

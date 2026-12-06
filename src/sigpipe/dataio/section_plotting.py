@@ -27,7 +27,7 @@ class SectionPanel(Model):
     or a pseudo-section's frequencies or wavelengths), coloured by `cmap` over `norm`; with, per
     position, the elevation down to which the data inform it (`informed_elevations`, NaN: not
     known) above the lowest one drawn (`floor_elevations`), and the water table's elevation
-    (`water_table`)."""
+    (`water_table_elevations`)."""
 
     positions: Array
     ys: Array
@@ -39,7 +39,7 @@ class SectionPanel(Model):
     ticks: dict[float, str] | None = None
     informed_elevations: Array | None = None
     floor_elevations: Array | None = None
-    water_table: Array | None = None
+    water_table_elevations: Array | None = None
 
 
 def plot_sections(
@@ -105,10 +105,10 @@ def plot_sections(
             )
             legend["depth informed"] = Line2D([], [], color=_INFORMED, linestyle=(0, (5, 4)))
             legend["not informed by the data"] = Patch(facecolor="#d9d9d9", edgecolor="none")
-        if panel.water_table is not None:
+        if panel.water_table_elevations is not None:
             ax.step(
                 panel.positions,
-                panel.water_table,
+                panel.water_table_elevations,
                 where="mid",
                 color=_WATER,
                 linewidth=1.0,

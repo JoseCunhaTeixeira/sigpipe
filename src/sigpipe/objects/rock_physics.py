@@ -35,46 +35,46 @@ class RockPhysics(Model):
 
 # A profile's values by the sample, and by the layer.
 SAMPLED = (
-    "depth",
-    "pressure_head",
-    "saturation",
-    "effective_saturation",
-    "fluid_bulk_modulus",
-    "fluid_density",
-    "bulk_density",
-    "frame_bulk_modulus",
-    "frame_shear_modulus",
-    "vp",
-    "vs",
+    "depths",
+    "pressure_heads",
+    "saturations",
+    "effective_saturations",
+    "fluid_bulk_moduli",
+    "fluid_densities",
+    "bulk_densities",
+    "frame_bulk_moduli",
+    "frame_shear_moduli",
+    "compressional_velocities",
+    "shear_velocities",
 )
-LAYERED = ("grain_shear_modulus", "grain_bulk_modulus", "grain_density", "grain_poisson_ratio")
+LAYERED = ("grain_shear_moduli", "grain_bulk_moduli", "grain_densities", "grain_poisson_ratios")
 
 
 class RockPhysicsProfile(Model):
-    """A soil column's rock physics, sampled from its first sample's depth down (`depth`, m
+    """A soil column's rock physics, sampled from its first sample's depth down (`depths`, m
     under its ground, every sample as deep again): each sample's pressure head (m, its height
     over the water table, 0 or less under it), saturation and effective saturation, its pore
     fluid's bulk modulus (Pa) and density (kg/m³), its bulk density, its frame's bulk and shear
-    moduli (Pa) and its P and S velocities (m/s); each layer's grains' shear and bulk moduli
-    (Pa), density and Poisson's ratio."""
+    moduli (Pa) and its compressional and shear velocities (m/s); each layer's grains' shear and
+    bulk moduli (Pa), density and Poisson's ratio."""
 
     HDF5: ClassVar[bool] = True
 
-    depth: Float64Array
-    pressure_head: Float64Array
-    saturation: Float64Array
-    effective_saturation: Float64Array
-    fluid_bulk_modulus: Float64Array
-    fluid_density: Float64Array
-    bulk_density: Float64Array
-    frame_bulk_modulus: Float64Array
-    frame_shear_modulus: Float64Array
-    vp: Float64Array
-    vs: Float64Array
-    grain_shear_modulus: Float64Array
-    grain_bulk_modulus: Float64Array
-    grain_density: Float64Array
-    grain_poisson_ratio: Float64Array
+    depths: Float64Array
+    pressure_heads: Float64Array
+    saturations: Float64Array
+    effective_saturations: Float64Array
+    fluid_bulk_moduli: Float64Array
+    fluid_densities: Float64Array
+    bulk_densities: Float64Array
+    frame_bulk_moduli: Float64Array
+    frame_shear_moduli: Float64Array
+    compressional_velocities: Float64Array
+    shear_velocities: Float64Array
+    grain_shear_moduli: Float64Array
+    grain_bulk_moduli: Float64Array
+    grain_densities: Float64Array
+    grain_poisson_ratios: Float64Array
 
     @model_validator(mode="after")
     def _sizes(self) -> Self:

@@ -1,5 +1,5 @@
 """The curve a soil column gives back (forward.petro): its rock physics' samples over the elastic
-column under it (`under`, the Silex model's substratum), or with its last sample as the half-space
+column under it (its substratum, the Silex model's), or with its last sample as the half-space
 when it holds none; P2's numbers, pinned before the column held what is under it."""
 
 from collections.abc import Callable
@@ -14,25 +14,25 @@ from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilType
 from sigpipe.objects.rock_physics import RockPhysics
 
-UNDER = "5 2000 1000 2000\n0 4000 2000 2500\n"  # the bundled Silex model's substratum
+SUBSTRATUM = "5 2000 1000 2000\n0 4000 2000 2500\n"  # the bundled Silex model's
 FS = np.array([10.0, 20.0, 40.0])
 
 
-def test_a_soil_columns_curve_is_p2s_with_and_without_its_under_column() -> None:
+def test_a_soil_columns_curve_is_p2s_with_and_without_its_substratum() -> None:
     column = PetroModel(
-        thickness=[2.0, 3.0],
-        soil=(SoilType.CLAY, SoilType.SAND),
-        n=[7, 9],
-        frac=[0.3, 0.3],
-        water_table=1.5,
+        thicknesses=[2.0, 3.0],
+        soils=(SoilType.CLAY, SoilType.SAND),
+        coordination_numbers=[7, 9],
+        non_slipping_fractions=[0.3, 0.3],
+        water_table_depth=1.5,
     )
 
-    under = fwd_petro_phase(column.replace(under=text_column(UNDER)), 0, FS)
+    over_substratum = fwd_petro_phase(column.replace(substratum=text_column(SUBSTRATUM)), 0, FS)
     alone = fwd_petro_phase(column, 0, FS)
 
     # Within the forward's root search: a last-bit change of a column's layers moves its curve
     # by up to 1e-6 at a frequency.
-    np.testing.assert_allclose(under.velocities, [1_757.0849609375, 701.6251220703125, 268.8564147949219],
+    np.testing.assert_allclose(over_substratum.velocities, [1_757.0849609375, 701.6251220703125, 268.8564147949219],
                                rtol=1e-5)  # fmt: skip
     np.testing.assert_allclose(alone.velocities, [338.1169128417969, 321.8334045410156, 259.53564453125],
                                rtol=1e-5)  # fmt: skip
@@ -44,8 +44,14 @@ def test_a_curve_not_resolved_at_its_step_is_computed_at_a_tenth_of_it(
     # As Silex's training computes its curves: a tenth of the step while a frequency is not
     # resolved, down to min_dz, the finest step's curve kept (NaN where it fails too). No column
     # of the training's fails at its step (4_000 tried): the forward is made to, above a step.
-    column = PetroModel(thickness=[2.0, 3.0], soil=(SoilType.CLAY, SoilType.SAND), n=[7, 9],
-                        frac=[0.3, 0.3], water_table=1.5, under=text_column(UNDER))  # fmt: skip
+    column = PetroModel(
+        thicknesses=[2.0, 3.0],
+        soils=(SoilType.CLAY, SoilType.SAND),
+        coordination_numbers=[7, 9],
+        non_slipping_fractions=[0.3, 0.3],
+        water_table_depth=1.5,
+        substratum=text_column(SUBSTRATUM),
+    )
     asked: list[float] = []
 
     def failing_above(step: float) -> Callable[..., DispersionCurve]:

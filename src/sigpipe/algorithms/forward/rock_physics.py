@@ -21,158 +21,202 @@ CONSTANT_PRESSURE_PA = 101_325.0
 
 
 def van_genuchten(
-    heads: np.ndarray, alpha: np.ndarray, n: np.ndarray, residual_saturation: np.ndarray
+    pressure_heads: np.ndarray,
+    alphas: np.ndarray,
+    ns: np.ndarray,
+    residual_saturations: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The effective saturation and the saturation of soil at pressure heads `heads` (m, its
-    height over the water table; 0 or less, saturated), by van Genuchten's (1980) retention of
-    its `alpha` (1/m) and `n`, `residual_saturation` its residual water over its porosity."""
-    over = alpha * np.maximum(heads, 0.0)
-    effective = np.where(heads <= 0, 1.0, (1 + over**n) ** -(1 - 1 / n))
-    return effective, effective * (1 - residual_saturation) + residual_saturation
+    """The effective saturations and the saturations of soil at `pressure_heads` (m, its height
+    over the water table; 0 or less, saturated), by van Genuchten's (1980) retention of its
+    `alphas` (1/m) and `ns`, `residual_saturations` its residual water content over its
+    porosity."""
+    over = alphas * np.maximum(pressure_heads, 0.0)
+    effective_saturations = np.where(pressure_heads <= 0, 1.0, (1 + over**ns) ** -(1 - 1 / ns))
+    saturations = effective_saturations * (1 - residual_saturations) + residual_saturations
+    return effective_saturations, saturations
 
 
 def hill_average(
     soils: Sequence[SoilProperties], constants: RockPhysics
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Each soil's grains' shear and bulk moduli (Pa), density (kg/m³) and Poisson's ratio: of
-    their clay, silt and sand by their shares, Hill's average of the Voigt and Reuss bounds for
-    the moduli."""
-    clay, silt, sand = (np.array([getattr(soil, share) for soil in soils])
-                        for share in ("clay", "silt", "sand"))  # fmt: skip
+    their clay, silt and sand by their fractions, Hill's average of the Voigt and Reuss bounds
+    for the moduli."""
+    clay_fractions, silt_fractions, sand_fractions = (
+        np.array([getattr(soil, fraction) for soil in soils])
+        for fraction in ("clay_fraction", "silt_fraction", "sand_fraction")
+    )
 
     def hill(of_clay: float, of_silt: float, of_sand: float) -> np.ndarray:
-        reuss = 1 / (clay / of_clay + silt / of_silt + sand / of_sand)
-        voigt = clay * of_clay + silt * of_silt + sand * of_sand
+        reuss = 1 / (clay_fractions / of_clay + silt_fractions / of_silt + sand_fractions / of_sand)
+        voigt = clay_fractions * of_clay + silt_fractions * of_silt + sand_fractions * of_sand
         return 0.5 * (reuss + voigt)
 
     c = constants
-    shear = hill(c.clay_shear_modulus, c.silt_shear_modulus, c.sand_shear_modulus)
-    bulk = hill(c.clay_bulk_modulus, c.silt_bulk_modulus, c.sand_bulk_modulus)
-    density = clay * c.clay_density + silt * c.silt_density + sand * c.sand_density
-    return shear, bulk, density, (3 * bulk - 2 * shear) / (2 * (3 * bulk + shear))
+    shear_moduli = hill(c.clay_shear_modulus, c.silt_shear_modulus, c.sand_shear_modulus)
+    bulk_moduli = hill(c.clay_bulk_modulus, c.silt_bulk_modulus, c.sand_bulk_modulus)
+    densities = (
+        clay_fractions * c.clay_density
+        + silt_fractions * c.silt_density
+        + sand_fractions * c.sand_density
+    )
+    poisson_ratios = (3 * bulk_moduli - 2 * shear_moduli) / (2 * (3 * bulk_moduli + shear_moduli))
+    return shear_moduli, bulk_moduli, densities, poisson_ratios
 
 
 def effective_fluid(
-    saturation: np.ndarray, porosity: np.ndarray, grain_density: np.ndarray, constants: RockPhysics
+    saturations: np.ndarray,
+    porosities: np.ndarray,
+    grain_densities: np.ndarray,
+    constants: RockPhysics,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The pore fluid's bulk modulus (Pa, Wood's: its water's and air's by their volumes) and
-    density (kg/m³) at `saturation`, and the bulk density of a soil of `porosity` between grains
-    of `grain_density`."""
+    """The pore fluid's bulk moduli (Pa, Wood's: its water's and air's by their volumes) and
+    densities (kg/m³) at `saturations`, and the bulk densities of a soil of `porosities` between
+    grains of `grain_densities`."""
     c = constants
-    bulk = 1.0 / (saturation / c.water_bulk_modulus + (1.0 - saturation) / c.air_bulk_modulus)
-    density = saturation * c.water_density + (1.0 - saturation) * c.air_density
-    return bulk, density, (1.0 - porosity) * grain_density + porosity * density
+    bulk_moduli = 1.0 / (
+        saturations / c.water_bulk_modulus + (1.0 - saturations) / c.air_bulk_modulus
+    )
+    densities = saturations * c.water_density + (1.0 - saturations) * c.air_density
+    return bulk_moduli, densities, (1.0 - porosities) * grain_densities + porosities * densities
 
 
 def hertz_mindlin(
     depths: np.ndarray,
-    heads: np.ndarray,
-    effective_saturation: np.ndarray,
-    bulk_density: np.ndarray,
-    porosity: np.ndarray,
-    grain_shear: np.ndarray,
-    grain_poisson: np.ndarray,
-    contacts: np.ndarray,
-    frac: np.ndarray,
+    pressure_heads: np.ndarray,
+    effective_saturations: np.ndarray,
+    bulk_densities: np.ndarray,
+    porosities: np.ndarray,
+    grain_shear_moduli: np.ndarray,
+    grain_poisson_ratios: np.ndarray,
+    coordination_numbers: np.ndarray,
+    non_slipping_fractions: np.ndarray,
     *,
-    dz: float,
+    depth_step: float,
     constants: RockPhysics,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The frame's bulk and shear moduli (Pa) at `depths` (m, sampled every `dz` from `dz`
-    down), Hertz and Mindlin's: grains of `grain_shear` (Pa) and `grain_poisson`, `contacts` a
-    grain, a share `frac` of them not slipping, under the constants' effective pressure:
+    """The frame's bulk and shear moduli (Pa) at `depths` (m, sampled every `depth_step` from
+    `depth_step` down), Hertz and Mindlin's: grains of `grain_shear_moduli` (Pa) and
+    `grain_poisson_ratios`, `coordination_numbers` contacts a grain, a share
+    `non_slipping_fractions` of them not slipping, under the constants' effective pressure:
     constant (CONSTANT_PRESSURE_PA); the weight of the column over them less the air's pressure
-    (overburden); or that with the suction above the water table too (suction: `heads` over it,
-    `effective_saturation`)."""
+    (overburden); or that with the suction above the water table too (suction: `pressure_heads`
+    over it, `effective_saturations`)."""
     g = constants.gravity
     if constants.effective_pressure == "constant":
-        pressure = np.full(depths.shape, CONSTANT_PRESSURE_PA)
+        pressures = np.full(depths.shape, CONSTANT_PRESSURE_PA)
     else:
-        pressure = np.cumsum(bulk_density * g * dz) - constants.air_density * g * depths
+        pressures = np.cumsum(bulk_densities * g * depth_step) - constants.air_density * g * depths
         if constants.effective_pressure == "suction":
-            suction = np.where(
-                heads <= 0, 0.0, effective_saturation * constants.water_density * g * heads
+            suctions = np.where(
+                pressure_heads <= 0,
+                0.0,
+                effective_saturations * constants.water_density * g * pressure_heads,
             )
-            pressure = pressure + suction
-    stress = (contacts**2 * (1 - porosity) ** 2 * grain_shear**2 * pressure
-              / (np.pi**2 * (1 - grain_poisson) ** 2))  # fmt: skip
-    slipping = (2 + 3 * frac - (1 + 3 * frac) * grain_poisson) / (5 * (2 - grain_poisson))
-    return (stress / 18) ** (1 / 3), slipping * (3 * stress / 2) ** (1 / 3)
+            pressures = pressures + suctions
+    stresses = (
+        coordination_numbers**2
+        * (1 - porosities) ** 2
+        * grain_shear_moduli**2
+        * pressures
+        / (np.pi**2 * (1 - grain_poisson_ratios) ** 2)
+    )
+    slip_factors = (
+        2 + 3 * non_slipping_fractions - (1 + 3 * non_slipping_fractions) * grain_poisson_ratios
+    ) / (5 * (2 - grain_poisson_ratios))
+    return (stresses / 18) ** (1 / 3), slip_factors * (3 * stresses / 2) ** (1 / 3)
 
 
 def biot_gassmann(
-    frame_bulk: np.ndarray,
-    frame_shear: np.ndarray,
-    grain_bulk: np.ndarray,
-    fluid_bulk: np.ndarray,
-    porosity: np.ndarray,
-    bulk_density: np.ndarray,
+    frame_bulk_moduli: np.ndarray,
+    frame_shear_moduli: np.ndarray,
+    grain_bulk_moduli: np.ndarray,
+    fluid_bulk_moduli: np.ndarray,
+    porosities: np.ndarray,
+    bulk_densities: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The P and S velocities (m/s) of a frame of `frame_bulk` and `frame_shear` (Pa), its
-    `porosity` holding a fluid of `fluid_bulk` between grains of `grain_bulk`, its bulk density
-    `bulk_density`: Biot and Gassmann's."""
-    biot = 1 - frame_bulk / grain_bulk
-    bulk = frame_bulk + biot**2 / (
-        porosity / fluid_bulk + (1 - porosity) / grain_bulk - frame_bulk / grain_bulk**2
+    """The compressional and shear velocities (m/s) of a frame of `frame_bulk_moduli` and
+    `frame_shear_moduli` (Pa), its `porosities` holding a fluid of `fluid_bulk_moduli` between
+    grains of `grain_bulk_moduli`, its bulk densities `bulk_densities`: Biot and Gassmann's."""
+    biot_coefficients = 1 - frame_bulk_moduli / grain_bulk_moduli
+    bulk_moduli = frame_bulk_moduli + biot_coefficients**2 / (
+        porosities / fluid_bulk_moduli
+        + (1 - porosities) / grain_bulk_moduli
+        - frame_bulk_moduli / grain_bulk_moduli**2
     )
-    return np.sqrt((bulk + 4 / 3 * frame_shear) / bulk_density), np.sqrt(frame_shear / bulk_density)
+    return (
+        np.sqrt((bulk_moduli + 4 / 3 * frame_shear_moduli) / bulk_densities),
+        np.sqrt(frame_shear_moduli / bulk_densities),
+    )
 
 
 def rock_physics(
-    model: PetroModel, *, dz: float = 0.01, constants: RockPhysics = RockPhysics()
+    model: PetroModel, *, depth_step: float = 0.01, constants: RockPhysics = RockPhysics()
 ) -> RockPhysicsProfile:
     """The rock physics of soil column `model`, each layer its soil's properties (its type's or
-    its own), its n and its frac, under its water table's head: sampled every `dz` from `dz` to
-    its bottom, a layer holding a sample for each `dz` of its thickness (rounded), the deepest
-    any left; under `constants`."""
+    its own), its coordination number and its non-slipping fraction, under its water table's
+    head: sampled every `depth_step` from `depth_step` to its bottom, a layer holding a sample
+    for each `depth_step` of its thickness (rounded), the deepest any left; under `constants`."""
     soils = model.properties
-    zs = -np.arange(dz, float(np.sum(model.thickness)) + dz, dz)
-    depths = np.abs(zs)
-    counts = np.floor(model.thickness / dz + 0.5)
-    layer = np.searchsorted(np.cumsum(counts), np.arange(zs.size), side="right")
-    layer = np.minimum(layer, len(soils) - 1)
+    bottom = float(np.sum(model.thicknesses))
+    elevations = -np.arange(depth_step, bottom + depth_step, depth_step)
+    depths = np.abs(elevations)
+    counts = np.floor(model.thicknesses / depth_step + 0.5)
+    layers = np.searchsorted(np.cumsum(counts), np.arange(elevations.size), side="right")
+    layers = np.minimum(layers, len(soils) - 1)
 
     def by_sample(values: Sequence[float] | np.ndarray) -> np.ndarray:
-        return np.asarray(values, dtype=float)[layer]
+        return np.asarray(values, dtype=float)[layers]
 
-    porosity = by_sample([soil.porosity for soil in soils])
-    heads = zs + model.water_table
-    effective, saturation = van_genuchten(
-        heads,
-        by_sample([soil.vg_alpha for soil in soils]),
-        by_sample([soil.vg_n for soil in soils]),
-        by_sample([soil.residual_water / soil.porosity for soil in soils]),
+    porosities = by_sample([soil.porosity for soil in soils])
+    pressure_heads = elevations + model.water_table_depth
+    effective_saturations, saturations = van_genuchten(
+        pressure_heads,
+        by_sample([soil.van_genuchten_alpha for soil in soils]),
+        by_sample([soil.van_genuchten_n for soil in soils]),
+        by_sample([soil.residual_water_content / soil.porosity for soil in soils]),
     )
-    mus, ks, rhos, nus = hill_average(soils, constants)
-    kfs, rhofs, rhobs = effective_fluid(saturation, porosity, rhos[layer], constants)
-    frame_bulk, frame_shear = hertz_mindlin(
+    grain_shear_moduli, grain_bulk_moduli, grain_densities, grain_poisson_ratios = hill_average(
+        soils, constants
+    )
+    fluid_bulk_moduli, fluid_densities, bulk_densities = effective_fluid(
+        saturations, porosities, grain_densities[layers], constants
+    )
+    frame_bulk_moduli, frame_shear_moduli = hertz_mindlin(
         depths,
-        heads,
-        effective,
-        rhobs,
-        porosity,
-        mus[layer],
-        nus[layer],
-        by_sample(model.n),
-        by_sample(model.frac),
-        dz=dz,
+        pressure_heads,
+        effective_saturations,
+        bulk_densities,
+        porosities,
+        grain_shear_moduli[layers],
+        grain_poisson_ratios[layers],
+        by_sample(model.coordination_numbers),
+        by_sample(model.non_slipping_fractions),
+        depth_step=depth_step,
         constants=constants,
     )
-    vps, vss = biot_gassmann(frame_bulk, frame_shear, ks[layer], kfs, porosity, rhobs)
+    compressional_velocities, shear_velocities = biot_gassmann(
+        frame_bulk_moduli,
+        frame_shear_moduli,
+        grain_bulk_moduli[layers],
+        fluid_bulk_moduli,
+        porosities,
+        bulk_densities,
+    )
     return RockPhysicsProfile(
-        depth=depths,
-        pressure_head=heads,
-        saturation=saturation,
-        effective_saturation=effective,
-        fluid_bulk_modulus=kfs,
-        fluid_density=rhofs,
-        bulk_density=rhobs,
-        frame_bulk_modulus=frame_bulk,
-        frame_shear_modulus=frame_shear,
-        vp=vps,
-        vs=vss,
-        grain_shear_modulus=mus,
-        grain_bulk_modulus=ks,
-        grain_density=rhos,
-        grain_poisson_ratio=nus,
+        depths=depths,
+        pressure_heads=pressure_heads,
+        saturations=saturations,
+        effective_saturations=effective_saturations,
+        fluid_bulk_moduli=fluid_bulk_moduli,
+        fluid_densities=fluid_densities,
+        bulk_densities=bulk_densities,
+        frame_bulk_moduli=frame_bulk_moduli,
+        frame_shear_moduli=frame_shear_moduli,
+        compressional_velocities=compressional_velocities,
+        shear_velocities=shear_velocities,
+        grain_shear_moduli=grain_shear_moduli,
+        grain_bulk_moduli=grain_bulk_moduli,
+        grain_densities=grain_densities,
+        grain_poisson_ratios=grain_poisson_ratios,
     )

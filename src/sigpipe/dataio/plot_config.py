@@ -68,13 +68,13 @@ def soil_colors(names: Iterable[str]) -> dict[str, str]:
 NO_DATA_COLOR = "#FFFFFF"
 
 
-def n_value_colors(values: Iterable[int]) -> dict[int, str]:
-    """Categorical colors for a set of SPT N-values (blow counts), sorted
+def coordination_number_colors(values: Iterable[int]) -> dict[int, str]:
+    """Categorical colors for a set of coordination numbers (N, a grain's contacts), sorted
     ascending so the same set of values always maps to the same colors.
 
-    Unlike SOIL_TYPE_COLORS, N isn't a fixed enum -- it's an open-ended
-    integer -- so this has to build the mapping from whatever distinct
-    values are actually present, per call, rather than being a constant.
+    Unlike SOIL_TYPE_COLORS, N isn't a fixed enum -- it's an open-ended integer -- so this has
+    to build the mapping from whatever distinct values are actually present, per call, rather
+    than being a constant.
     """
     sorted_values = sorted({int(v) for v in values})
     cmap = plt.get_cmap("tab10" if len(sorted_values) <= 10 else "tab20")

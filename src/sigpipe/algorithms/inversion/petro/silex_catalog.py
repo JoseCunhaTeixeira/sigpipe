@@ -46,13 +46,13 @@ class SilexCard(Model):
     output_seq_length: int
     # The elastic column every training sample sat on, its half-space not drawn: a curve
     # forward-modelled from a prediction needs it under the soil column.
-    under: VelocityModel
+    substratum: VelocityModel
     frac: float  # the share of the grains' contacts that do not slip, in every layer
     soils: tuple[str, ...]  # the soil types it predicts
     max_layers: int
     max_depth: float  # m, the deepest its soil columns reach
     water_table: tuple[float, float]  # m, the depths it was trained on
-    # How its training curves were computed (petro.forward's fwd_petro_resolved): the rock
+    # How its training curves were computed (forward.petro's fwd_petro_resolved): the rock
     # physics' constants, sampled every `dz` (m), or a tenth of it while a curve was not
     # resolved, down to `min_dz`.
     rock_physics: RockPhysics
@@ -147,7 +147,7 @@ def load_silex_card(model_dir: Path) -> SilexCard:
         min_vel=float(params["min_vel"]),
         max_vel=float(params["max_vel"]),
         output_seq_length=int(params["output_seq_length"]),
-        under=text_column(str(generation["under_layers"])),
+        substratum=text_column(str(generation["under_layers"])),
         frac=float(generation["frac"]),
         soils=tuple(str(soil) for soil in generation["soils"]),
         max_layers=int(generation["max_n_layers"]),
