@@ -68,7 +68,7 @@ def test_the_cache_keeps_to_its_size_the_oldest_used_going_first(tmp_path: Path)
     cache = Cache(folder=tmp_path / "cache", max_bytes=250)
     for key in ("aa1", "bb2", "cc3"):
         cache.keep(key, source, [IMAGE])
-    entries = {key: cache.folder / key[:2] / key for key in ("aa1", "bb2", "cc3")}
+    entries = {key: cache.folder / key for key in ("aa1", "bb2", "cc3")}
     for age, key in enumerate(("bb2", "aa1", "cc3")):
         os.utime(entries[key], (1_000 + age, 1_000 + age))
 
@@ -83,6 +83,24 @@ def test_the_cache_keeps_to_its_size_the_oldest_used_going_first(tmp_path: Path)
     assert [path.name for path in into.iterdir()] == [IMAGE]
 
 
+def test_a_trim_leaves_no_empty_folder(tmp_path: Path) -> None:
+    # Each entry a folder of the cache's own, nothing between: an entry trimmed leaves no
+    # folder behind it.
+    source = tmp_path / "made"
+    source.mkdir()
+    (source / IMAGE).write_bytes(b"x" * 100)
+    cache = Cache(folder=tmp_path / "cache", max_bytes=100)
+    for key in ("aa1", "aa2", "bb3"):
+        cache.keep(key, source, [IMAGE])
+    for age, key in enumerate(("aa1", "bb3", "aa2")):
+        os.utime(cache.folder / key, (1_000 + age, 1_000 + age))
+
+    cache.trim()
+
+    # aa1 and bb3 go (the oldest used), aa2 stays.
+    assert [path.name for path in cache.folder.iterdir()] == ["aa2"]
+
+
 def test_a_trim_skips_what_another_process_removes_meanwhile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,7 +112,7 @@ def test_a_trim_skips_what_another_process_removes_meanwhile(
     cache = Cache(folder=tmp_path / "cache", max_bytes=0)
     for key in ("aa1", "bb2"):
         cache.keep(key, source, [IMAGE])
-    gone = cache.folder / "aa" / "aa1" / IMAGE
+    gone = cache.folder / "aa1" / IMAGE
     stat = Path.stat
 
     def removed(path: Path, **kwargs: Any) -> os.stat_result:  # noqa: ANN401
@@ -106,7 +124,7 @@ def test_a_trim_skips_what_another_process_removes_meanwhile(
     cache.trim()
     monkeypatch.undo()
 
-    assert not (cache.folder / "bb" / "bb2").exists()
+    assert not (cache.folder / "bb2").exists()
 
 
 def test_a_kept_entry_keeps_its_files_times(tmp_path: Path) -> None:

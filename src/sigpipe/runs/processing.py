@@ -388,8 +388,9 @@ def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | No
 
 def start_worker(run_folder: Path) -> None:
     """Set up a worker process of a run: in the run folder, with no GUI backend."""
-    # sigpipe's Pipeline.run creates a logs/ folder in the working directory and resets a global
-    # logger: in a worker whose working directory is the run folder, both stay inside the run.
+    # sigpipe's Pipeline.run resets a global logger and, saving its log, writes it in logs/ of the
+    # working directory: in a worker whose working directory is the run folder, both stay inside
+    # the run.
     os.chdir(run_folder)
     # Figures are only written to files: never start a GUI backend in a worker.
     matplotlib.use("Agg")

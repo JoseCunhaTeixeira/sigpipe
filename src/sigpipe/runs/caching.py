@@ -42,7 +42,7 @@ class Cache(Model):
     def take(self, key: str, into: Path) -> bool:
         """The files kept under `key` copied into folder `into`, with their times (a report
         stays as new as its unit); False, nothing copied, when none are kept."""
-        entry = self._entry(key)
+        entry = self.folder / key
         copied: list[Path] = []
         try:
             for path in entry.iterdir():
@@ -58,10 +58,10 @@ class Cache(Model):
     def keep(self, key: str, folder: Path, names: Iterable[str]) -> None:
         """Files `names` of `folder` kept under `key`, with their times; kept already (by
         another process), left as they are."""
-        entry = self._entry(key)
+        entry = self.folder / key
         if entry.exists():
             return
-        partial = entry.parent / f".{key}.{secrets.token_hex(4)}"
+        partial = self.folder / f".{key}.{secrets.token_hex(4)}"
         partial.mkdir(parents=True)
         for name in names:
             shutil.copy2(folder / name, partial / name)
@@ -78,7 +78,7 @@ class Cache(Model):
         another process removes meanwhile (a backend tidying after its conversation) left
         uncounted."""
         entries: list[tuple[float, int, Path]] = []
-        for entry in self.folder.glob("*/*"):
+        for entry in self.folder.glob("*"):
             if not entry.is_dir() or entry.name.startswith("."):
                 continue
             try:
@@ -91,9 +91,6 @@ class Cache(Model):
                 break
             shutil.rmtree(entry, ignore_errors=True)
             total -= size
-
-    def _entry(self, key: str) -> Path:
-        return self.folder / key[:2] / key
 
 
 CACHE: ContextVar[Cache | None] = ContextVar("CACHE", default=None)
