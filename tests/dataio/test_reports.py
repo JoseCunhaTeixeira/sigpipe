@@ -17,7 +17,7 @@ UNITS = (
     ("phase_shift", "DispersionImage_0000.hdf5", "DispersionImage_Report_0000.json"),
     ("picking", "DispersionCurves_0000.csv", "DispersionCurves_Report_0000.json"),
     ("inversion", "SeismicInversion_Samples_0000.npz", "SeismicInversion_Report_0000.json"),
-    ("petro_inversion", "PetroInversion_Model_0000.csv", "PetroInversion_Report_0000.json"),
+    ("petro_inversion", "PetroInversion_Model_0000.json", "PetroInversion_Report_0000.json"),
 )
 
 

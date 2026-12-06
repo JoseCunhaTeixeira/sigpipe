@@ -30,7 +30,7 @@ def _run(tmp_path: Path) -> Path:
         (window / "SeismicInversion_Samples_0000.npz").write_text("models", encoding="utf-8")
         (window / "SeismicInversion_Model_0000_best.json").write_text("best", encoding="utf-8")
     window = run / "xmid_5.00"
-    (window / "PetroInversion_Model_0000.csv").write_text("soil", encoding="utf-8")
+    (window / "PetroInversion_Model_0000.json").write_text("soil", encoding="utf-8")
     archive = window / ATTEMPTS_FOLDER / "1_inversion"
     archive.mkdir(parents=True)
     (archive / "SeismicInversion_Samples_0000.npz").write_text("first models", encoding="utf-8")
@@ -54,7 +54,7 @@ def test_an_inversion_done_again_forgets_the_windows_earlier_ones(tmp_path: Path
 
     # Its archived attempt forgotten; its picks, soil column and its neighbour's untouched.
     assert not (window / ATTEMPTS_FOLDER).exists()
-    assert (window / "PetroInversion_Model_0000.csv").exists()
+    assert (window / "PetroInversion_Model_0000.json").exists()
     assert (window / "SeismicInversion_Samples_0000.npz").exists()
     assert (run / "SeismicInversion_VelocitySection_0000.png").exists()
     # Kept all the same: the archive set aside.
@@ -82,7 +82,7 @@ def test_picks_changed_by_hand_erase_what_was_made_of_the_old_ones(tmp_path: Pat
         "DispersionCurves_Report_0000.json",
         "SeismicInversion_Samples_0000.npz",
         "SeismicInversion_Model_0000_best.json",
-        "PetroInversion_Model_0000.csv",
+        "PetroInversion_Model_0000.json",
     }
     # The line's files left to whoever saves the line again (sigpipe.runs.line: its products
     # record what they were made of); the run's configuration kept.
