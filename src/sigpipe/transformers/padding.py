@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.padding.registry import PADDING_METHODS
+from sigpipe.algorithms.registries import PADDING_METHODS
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.stream import Stream
 

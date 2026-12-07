@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.selection.stream.fk import fk_ratio, fk_ratios, selection_fk
+from sigpipe.algorithms.processing.selection import fk_ratio, fk_ratios, selection_fk
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.stream import Stream
@@ -23,7 +23,7 @@ def test_the_fk_band_takes_each_velocity_given() -> None:
 
     # No bound: all of its energy, one-sided, kept; above 500 m/s only, none of it.
     assert selection_fk(stream, threshold=0.5) is stream
-    assert selection_fk(stream, threshold=0.5, vmin=500.0) is None
+    assert selection_fk(stream, threshold=0.5, min_velocity=500.0) is None
 
 
 def test_the_ratios_of_several_bands_are_each_one_s() -> None:
@@ -65,7 +65,7 @@ def test_the_fk_ratio_is_the_same_whatever_the_records_unit(unit: float) -> None
                 sampling_frequency=sampling,
                 acquisition=acquisition,
             ),
-            vmin=100.0,
+            min_velocity=100.0,
         )
         for amplitudes in (xt, xt * np.float32(unit))
     ]
@@ -86,4 +86,4 @@ def test_a_band_holding_none_of_the_spectrum_has_a_ratio_of_0() -> None:
         acquisition=LinearAcquisition(source=Coordinate(x=-1.0, y=0.0, z=0.0), receivers=receivers),
     )
 
-    assert fk_ratio(stream, vmin=1e9) == 0.0
+    assert fk_ratio(stream, min_velocity=1e9) == 0.0

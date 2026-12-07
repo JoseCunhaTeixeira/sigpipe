@@ -7,15 +7,21 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from sigpipe.algorithms import (
+from sigpipe.algorithms.presets import (
+    Preset,
+    PresetError,
+    generation,
+    make_preset,
+    override_schema,
+)
+from sigpipe.algorithms.presets.generation import stage_type
+from sigpipe.algorithms.presets.stages import ALL_STAGES, REGISTRIES, Parameter, Stage
+from sigpipe.algorithms.registries import (
     DISPERSION_METHODS,
     FILTERING_METHODS,
     STREAM_SELECTION_METHODS,
     WHITENING_METHODS,
 )
-from sigpipe.algorithms.presets import PresetError, generation, make_preset, override_schema
-from sigpipe.algorithms.presets.generation import stage_type
-from sigpipe.algorithms.presets.stages import ALL_STAGES, REGISTRIES, Parameter, Stage
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +41,12 @@ def _fake(stream: object, *, alpha: float, beta: int = 3, **params: object) -> N
 
 
 def _fake_band(
-    stream: object, *, fmin: float, fmax: float, taper: float = 1_000.0, flip: bool = False
+    stream: object,
+    *,
+    min_frequency: float,
+    max_frequency: float,
+    taper: float = 1_000.0,
+    flip: bool = False,
 ) -> None:
     """A method with a frequency band, like sigpipe's filters and whitenings."""
 
@@ -52,8 +63,8 @@ def _band() -> Stage:
         methods=("band",),
         parameters={
             "band": {
-                "fmin": Parameter(unit="Hz", default=0.0, ge=0),
-                "fmax": Parameter(unit="Hz", derived=True, gt=0),
+                "min_frequency": Parameter(unit="Hz", default=0.0, ge=0),
+                "max_frequency": Parameter(unit="Hz", derived=True, gt=0),
                 "taper": Parameter(unit="Hz", default=5.0, gt=0, le=50),
             }
         },
@@ -87,7 +98,12 @@ def test_stage_definitions_complete_the_signature() -> None:
     properties = type(band).model_json_schema()["properties"]
 
     # Stage defaults replace the function's, a derived value starts at None, a fixed one is hidden.
-    assert band.model_dump() == {"method": "band", "fmin": 0.0, "fmax": None, "taper": 5.0}
+    assert band.model_dump() == {
+        "method": "band",
+        "min_frequency": 0.0,
+        "max_frequency": None,
+        "taper": 5.0,
+    }
     assert "flip" not in properties
     expected = {"description": "Hz", "exclusiveMinimum": 0, "maximum": 50}
     assert properties["taper"].items() >= expected.items()
@@ -97,8 +113,11 @@ def test_stage_definitions_complete_the_signature() -> None:
     ("values", "message"),
     [
         ({"taper": 60}, r"taper\n  Input should be less than or equal to 50"),
-        ({"fmin": -1}, r"fmin\n  Input should be greater than or equal to 0"),
-        ({"fmin": 10, "fmax": 5}, r"fmax \(5\) must be greater than fmin \(10\)"),
+        ({"min_frequency": -1}, r"min_frequency\n  Input should be greater than or equal to 0"),
+        (
+            {"min_frequency": 10, "max_frequency": 5},
+            r"max_frequency \(5\) must be greater than min_frequency \(10\)",
+        ),
     ],
 )
 def test_bounds_and_min_max_order_are_checked(values: dict[str, Any], message: str) -> None:
@@ -109,10 +128,10 @@ def test_bounds_and_min_max_order_are_checked(values: dict[str, Any], message: s
 
 
 def test_min_max_order_waits_for_derived_values() -> None:
-    # fmax is still None: resolve_preset derives it later, and checks it then.
-    band = _validator("band", _band()).validate_python({"method": "band", "fmin": 10})
+    # max_frequency is still None: resolve_preset derives it later, and checks it then.
+    band = _validator("band", _band()).validate_python({"method": "band", "min_frequency": 10})
 
-    assert band.model_dump()["fmax"] is None
+    assert band.model_dump()["max_frequency"] is None
 
 
 def test_a_stage_with_a_choice_of_methods_is_a_union_starting_at_none() -> None:
@@ -122,8 +141,10 @@ def test_a_stage_with_a_choice_of_methods_is_a_union_starting_at_none() -> None:
     assert default.model_dump() == {"method": "none"}
     with pytest.raises(ValidationError, match="expected tags: 'none', 'band'"):
         band.validate_python({"method": "bnad"})
-    with pytest.raises(ValidationError, match=r"none\.fmin\n  Extra inputs are not permitted"):
-        band.validate_python({"method": "none", "fmin": 5})
+    with pytest.raises(
+        ValidationError, match=r"none\.min_frequency\n  Extra inputs are not permitted"
+    ):
+        band.validate_python({"method": "none", "min_frequency": 5})
 
 
 def test_a_stage_with_a_fixed_method_has_no_method_field() -> None:
@@ -159,6 +180,16 @@ def test_a_parameter_sigpipe_renamed_fails_generation() -> None:
     ):
         # Its own name: the real whitening models are already registered.
         stage_type("drifted_whitening", renamed)
+
+
+def test_a_preset_named_as_before_is_refused_by_name() -> None:
+    # A run's preset from before plan 3, its filter's band under its old names: refused, the
+    # message naming the key, never read with a default (the script for people converts it).
+    with pytest.raises(PresetError, match="fmin"):
+        make_preset("active", {"filtering": {"method": "iir", "fmin": 1.0}})
+    old = {"mode": "active", "filtering": {"method": "iir", "fmin": 1.0}}
+    with pytest.raises(ValidationError, match="fmin"):
+        TypeAdapter(Preset).validate_python(old)
 
 
 def test_a_method_sigpipe_dropped_fails_generation() -> None:
@@ -218,11 +249,13 @@ def test_pacs_defaults_replace_sigpipes_where_they_differ() -> None:
     ).model_dump()
 
     # sigpipe's taper comes from its ultrasonic use; the preset uses 5 Hz.
-    assert sigpipe_default(WHITENING_METHODS["onebit_apod"], "taper_width_Hz") == 1_000
-    assert passive["whitening"]["taper_width_Hz"] == 5.0
+    assert sigpipe_default(WHITENING_METHODS["onebit_apod"], "taper_bandwidth") == 1_000
+    assert passive["whitening"]["taper_bandwidth"] == 5.0
     # Where the stage gives no value, sigpipe's own default stays.
     assert passive["filtering"]["order"] == sigpipe_default(FILTERING_METHODS["iir"], "order")
-    assert passive["dispersion"]["nv"] == sigpipe_default(DISPERSION_METHODS["phase"], "nv")
+    assert passive["dispersion"]["velocity_count"] == sigpipe_default(
+        DISPERSION_METHODS["phase"], "velocity_count"
+    )
 
 
 def test_parameters_the_pipeline_sets_are_hidden() -> None:
@@ -231,9 +264,9 @@ def test_parameters_the_pipeline_sets_are_hidden() -> None:
 
     assert "flip_negatives" in inspect.signature(fk).parameters
     assert "flip_negatives" not in selection
+    unknown = r"selection\.flip_negatives: unknown parameter\. "
     with pytest.raises(
-        PresetError,
-        match=r"selection\.flip_negatives: unknown parameter\. Allowed: threshold, vmin, vmax\.",
+        PresetError, match=unknown + r"Allowed: threshold, min_velocity, max_velocity\."
     ):
         make_preset("passive", {"selection": {"method": "fk", "flip_negatives": False}})
 

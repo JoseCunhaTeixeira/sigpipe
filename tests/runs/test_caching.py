@@ -32,7 +32,7 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     with using(cache):
         first = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
         again = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
-    other = {"windowing": WINDOWS["windowing"], "dispersion": {"fmax": 40.0}}
+    other = {"windowing": WINDOWS["windowing"], "dispersion": {"max_frequency": 40.0}}
     with using(cache):
         changed = run_processing("shots", "active", other, workspace, wave_type="rayleigh")
     outside = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")

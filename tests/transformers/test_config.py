@@ -12,7 +12,7 @@ from sigpipe.transformers.config import ConfigError, read_config, write_config
 
 PIPELINE = (
     Detrend(method="linear")
-    >> Filter(method="iir", params={"fmin": 5.0, "fmax": 50.0})
+    >> Filter(method="iir", params={"min_frequency": 5.0, "max_frequency": 50.0})
     >> Stack(method="linear")
     >> Plot(folder_path=Path("figures"), params={"normalize": True})
     >> GetArrivals()
@@ -43,7 +43,7 @@ def test_a_config_s_mistakes_are_said_one_per_line(tmp_path: Path) -> None:
     path = tmp_path / "pipeline.yaml"
     path.write_text(
         "- Filtr: {method: iir}\n"
-        "- Filter: {method: iir, params: {fmin: low, fmax: 50.0}}\n"
+        "- Filter: {method: iir, params: {min_frequency: low, max_frequency: 50.0}}\n"
         "- Plot: {folder: figures}\n"
         "- Stack: {method: lin}\n",
         encoding="utf-8",
@@ -52,7 +52,7 @@ def test_a_config_s_mistakes_are_said_one_per_line(tmp_path: Path) -> None:
         read_config(path)
     assert str(error.value).splitlines()[1:] == [
         "- steps[0]: unknown transformer 'Filtr'. Did you mean Filter?",
-        "- steps[1].Filter.params: fmin: must be a number (got 'low').",
+        "- steps[1].Filter.params: min_frequency: must be a number (got 'low').",
         "- steps[2].Plot.folder_path: required.",
         "- steps[2].Plot.folder: unknown parameter. Allowed: folder_path, file_name, params. "
         "Did you mean folder_path?",

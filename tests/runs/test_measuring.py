@@ -45,7 +45,7 @@ from sigpipe.runs.processing import preprocess_records
 from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
 
 WINDOWS = {"windowing": {"length": 6, "step": 3}}
-MUTED = {"muting": {"method": "mute", "vmin": 150.0, "vmax": 1_500.0}}
+MUTED = {"muting": {"method": "mute", "min_velocity": 150.0, "max_velocity": 1_500.0}}
 LIMITS = SignalLimits()
 # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
 PRIOR = FixedLayers(
@@ -75,7 +75,7 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
         (N_RECEIVERS - 1) * SPACING,
     )
     dispersion = stage_kwargs(preset, "dispersion")
-    fmin, fmax = dispersion["fmin"], dispersion["fmax"]
+    band = dispersion["min_frequency"], dispersion["max_frequency"]
     for record in records:
         path = run_folder / record.folder / PREPROCESSED
         stream = Stream.load(path)
@@ -89,7 +89,7 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
             source="shot",
             reach_m=reach,
             spectra=True,
-            image_band=(fmin, fmax),
+            image_band=band,
             shot_s=0.0,
         )
         assert report.model_dump_json(include={"measures", "band"}) == expected.model_dump_json(
@@ -213,7 +213,7 @@ def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Fo
             LIMITS,
             source="virtual",
             spectra=True,
-            image_band=(dispersion["fmin"], dispersion["fmax"]),
+            image_band=(dispersion["min_frequency"], dispersion["max_frequency"]),
             shot_s=0.0,
         )
         selection = load_selection(folder)

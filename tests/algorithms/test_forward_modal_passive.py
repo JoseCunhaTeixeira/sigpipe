@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 from grounds import layered, layers_of, varying
 
-from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.algorithms.forward.dispersion import vertical_force_excitations
 from sigpipe.algorithms.forward.waveform.modal import passive
 from sigpipe.algorithms.forward.waveform.modal.modes import (
@@ -30,6 +29,7 @@ from sigpipe.algorithms.forward.waveform.modal.paths import (
     path_slowness,
     phase_velocities,
 )
+from sigpipe.algorithms.imaging.phase_shift import phase_shift
 from sigpipe.objects.ground import LateralChange, LineGround
 from sigpipe.objects.modeling import PassiveField
 from sigpipe.objects.velocity_model import VelocityModel
@@ -106,8 +106,8 @@ def ridge(
     """The frequencies (Hz) and velocities (m/s) of the phase-shift image's maximum of
     `correlation`."""
     frequencies, velocities, image = phase_shift(
-        correlation, SAMPLING_FREQUENCY, RECEIVERS - RECEIVERS[0], fmin=min_frequency,
-        fmax=max_frequency, vmin=50.0, vmax=1_000.0, nv=1_901,
+        correlation, SAMPLING_FREQUENCY, RECEIVERS - RECEIVERS[0], min_frequency=min_frequency,
+        max_frequency=max_frequency, min_velocity=50.0, max_velocity=1_000.0, velocity_count=1_901,
     )  # fmt: skip
     return frequencies, velocities[image.argmax(axis=1)]
 

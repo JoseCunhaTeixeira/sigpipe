@@ -4,7 +4,7 @@ the records' unit leaves its beam as it is."""
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.beamforming.cross import beamform_cross
+from sigpipe.algorithms.imaging.beamforming import beamform_cross
 from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.stream import Stream
@@ -28,11 +28,13 @@ def _beam(amplitudes: np.ndarray) -> np.ndarray:
     return beamform_cross(
         stream,
         medium_velocity=300.0,
-        xgrid_lims=(0.0, 20.0),
-        ygrid_lims=(0.0, 10.0),
-        grid_spacing=2.0,
-        fmin=5.0,
-        fmax=40.0,
+        min_x=0.0,
+        max_x=20.0,
+        min_y=0.0,
+        max_y=10.0,
+        grid_step=2.0,
+        min_frequency=5.0,
+        max_frequency=40.0,
     ).powers
 
 

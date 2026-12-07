@@ -153,4 +153,4 @@ markers = ["slow: runs SPECFEM2D itself (minutes each); left out unless --slow"]
 
 [tool.coverage.run]
 source = ["src/sigpipe"]
-omit = ["*/algorithms/inversion/*", "*/algorithms/beamforming/*"]
+omit = ["*/algorithms/inversion/*", "*/algorithms/imaging/beamforming.py"]

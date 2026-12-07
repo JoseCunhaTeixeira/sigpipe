@@ -34,7 +34,7 @@ def test_detrend_rejects_empty_sequence() -> None:
 
 
 def test_pad_extends_every_stream_in_sequence(stream: Stream) -> None:
-    out = Pad(params={"n": 5}).transform([stream, stream])
+    out = Pad(params={"sample_count": 5}).transform([stream, stream])
     assert len(out) == 2
     assert all(s.sample_count == stream.sample_count + 5 for s in out)
 
@@ -60,12 +60,14 @@ def test_apodize_hanning_tapers_edges(linear_acquisition: LinearAcquisition) -> 
     ts = np.arange(nt, dtype=np.float32)
     s = Stream(amplitudes=xt, times=ts, sampling_frequency=1.0, acquisition=linear_acquisition)
 
-    out = Apodize(method="hanning", params={"frac": 0.1}).transform([s])
+    out = Apodize(method="hanning", params={"taper_fraction": 0.1}).transform([s])
     assert out[0].amplitudes[0, 0] == 0.0
 
 
 def test_pipeline_chains_stream_transformers(stream: Stream) -> None:
-    pipeline = Detrend(method="constant") >> Normalize(method="onebit") >> Pad(params={"n": 10})
+    pipeline = (
+        Detrend(method="constant") >> Normalize(method="onebit") >> Pad(params={"sample_count": 10})
+    )
     result = pipeline.run([stream], show_log=False)
     assert len(result) == 1
     assert result[0].sample_count == stream.sample_count + 10

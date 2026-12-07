@@ -12,13 +12,13 @@ from typing import Any, Self
 import yaml
 from pydantic import Field, model_validator
 
-from sigpipe import algorithms
+from sigpipe.algorithms import registries
 from sigpipe.objects.model import Model
 from sigpipe.objects.profile import ProcessingMode
 
 # The registries a stage takes its methods from, by name.
 REGISTRIES: dict[str, Mapping[str, Callable[..., Any]]] = {
-    name: getattr(algorithms, name) for name in algorithms.__all__ if name.endswith("_METHODS")
+    name: value for name, value in vars(registries).items() if name.endswith("_METHODS")
 }
 
 
@@ -39,7 +39,7 @@ class Parameter(Model):
 class Stage(Model):
     """One tunable stage of a preset, run by one transformer on methods of one registry."""
 
-    registry: str  # its name in sigpipe.algorithms
+    registry: str  # its name in sigpipe.algorithms.registries
     methods: tuple[str, ...]  # those offered
     parameters: dict[str, dict[str, Parameter]] = Field(default_factory=dict)  # per method
     default: str = "none"  # the method presets start with

@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.residual_phase.registry import RESIDUAL_PHASE_METHODS
+from sigpipe.algorithms.registries import RESIDUAL_PHASE_METHODS
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.stream import Stream
 

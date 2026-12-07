@@ -1,21 +1,14 @@
 """What a run records on disk: its manifest, run.json."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict
 
 from sigpipe.algorithms.presets import Preset
 from sigpipe.objects.model import Model
 from sigpipe.objects.profile import Profile
 from sigpipe.objects.window import Exclusions
-
-# Stages an older run.json may record and sigpipe does not have: dropped when it is read, so
-# that the run still loads (its file keeps them). correlation_window: passive-active's own
-# surface-wave mute before correlating (the muting's velocities cut the same). A passive line's
-# muting and trigger (no shot for a velocity to count from).
-REMOVED_STAGES = frozenset({"correlation_window"})
-REMOVED_PASSIVE_STAGES = frozenset({"muting", "trigger"})
 
 
 class RunError(ValueError):
@@ -84,17 +77,3 @@ class RunManifest(Model):
     exclusions: Exclusions = Exclusions()
     # Stopped on request: its windows are those that had finished.
     stopped: bool = False
-
-    @model_validator(mode="before")
-    @classmethod
-    def _without_removed_stages(cls, data: Any) -> Any:  # noqa: ANN401
-        preset = data.get("preset") if isinstance(data, dict) else None
-        if not isinstance(preset, dict):
-            return data
-        removed = REMOVED_STAGES | (
-            REMOVED_PASSIVE_STAGES if preset.get("mode") == "passive" else frozenset()
-        )
-        if removed & preset.keys():
-            kept = {name: value for name, value in preset.items() if name not in removed}
-            return {**data, "preset": kept}
-        return data

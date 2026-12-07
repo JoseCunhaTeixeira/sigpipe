@@ -19,7 +19,7 @@ from sigpipe.objects.window import Window
 from sigpipe.transformers.detrending import Detrend
 from sigpipe.transformers.filtering import Filter
 from sigpipe.transformers.loading import Load
-from sigpipe.transformers.mutting import Mute
+from sigpipe.transformers.muting import Mute
 from sigpipe.transformers.plotting import Plot
 from sigpipe.transformers.saving import Save
 from sigpipe.transformers.shifting import Shift
@@ -49,13 +49,14 @@ class RecordPreprocessing(Transformer[object, Stream]):
         load = load_record(self.record, self.profile, self.input_dir)
         # The presets with a trigger stage: active and passive-active.
         head = (
-            load >> Shift(params={"t0": trigger_shift_s(preset, self.record)})
+            load >> Shift(params={"trigger_time": trigger_shift_s(preset, self.record)})
             if "trigger" in type(preset).model_fields and muted
             else Pipeline(steps=[load])
         )
         # A muting of the trigger alone (no bound): the shift, and nothing muted.
         muting = _muting(preset)
-        bounded = any(muting.get(bound) is not None for bound in ("tmin", "tmax", "vmin", "vmax"))
+        bounds = ("min_time", "max_time", "min_velocity", "max_velocity")
+        bounded = any(muting.get(bound) is not None for bound in bounds)
         chain = (
             head
             >> Detrend(method="constant")
@@ -90,12 +91,12 @@ def muting_on(preset: ActivePreset | PassivePreset) -> bool:
 
 def trigger_shift_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
     """The shift `preset`'s preprocessing gives `record`'s time origin, s: with its muting on,
-    the trigger's t0 or, left to None, the record's own trigger from its file; off, none, the
+    the trigger's time or, left to None, the record's own trigger from its file; off, none, the
     record left as recorded (a passive line has no trigger)."""
     if not muting_on(preset):
         return 0.0
-    t0 = stage_kwargs(preset, "trigger")["t0"]
-    return float(t0 if t0 is not None else record.trigger_time or 0.0)
+    given = stage_kwargs(preset, "trigger")["trigger_time"]
+    return float(given if given is not None else record.trigger_time or 0.0)
 
 
 def shot_time_s(preset: ActivePreset | PassivePreset, record: Record) -> float:

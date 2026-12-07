@@ -4,8 +4,8 @@ from typing import Any
 
 from pydantic import PrivateAttr
 
-from sigpipe.algorithms.selection.registry import STREAM_SELECTION_METHODS
-from sigpipe.algorithms.selection.stream.fk import fk_ratio, select_by_ratio
+from sigpipe.algorithms.processing.selection import fk_ratio, select_by_ratio
+from sigpipe.algorithms.registries import STREAM_SELECTION_METHODS
 from sigpipe.base.transformer import MethodTransformer, Transformer
 from sigpipe.dataio.selection_plotting import save_selection
 from sigpipe.objects.stream import Stream
@@ -48,7 +48,7 @@ class Selection(MethodTransformer[Stream, Stream]):
     def _select(self, stream: Stream) -> Stream | None:
         """The fk method on `stream`, its score kept."""
         params: dict[str, Any] = dict(self.params)
-        ratio = fk_ratio(stream, params.get("vmin"), params.get("vmax"))
+        ratio = fk_ratio(stream, params.get("min_velocity"), params.get("max_velocity"))
         kept = select_by_ratio(
             stream, ratio, float(params["threshold"]), bool(params.get("flip_negatives", False))
         )

@@ -7,29 +7,41 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms import FlipAxis
+from sigpipe.algorithms.processing.flipping import FlipAxis
 from sigpipe.transformers import Filter, Flip, Load, Plot, Stack
 
 
 def test_a_method_and_its_parameters_are_checked_when_built() -> None:
-    built = Filter(method="iir", params={"fmin": 5.0, "fmax": 50.0})
-    assert built.params == {"fmin": 5.0, "fmax": 50.0}
+    built = Filter(method="iir", params={"min_frequency": 5.0, "max_frequency": 50.0})
+    assert built.params == {"min_frequency": 5.0, "max_frequency": 50.0}
     # Each problem said as its writer reads it (base/explaining.py), under `params`.
-    with pytest.raises(ValidationError, match=r"params\n.*fmin: must be a number \(got 'low'\)"):
-        Filter(method="iir", params={"fmin": "low", "fmax": 50.0})
-    with pytest.raises(ValidationError, match=r"fmin: required\. fmax: required\."):
+    with pytest.raises(
+        ValidationError, match=r"params\n.*min_frequency: must be a number \(got 'low'\)"
+    ):
+        Filter(method="iir", params={"min_frequency": "low", "max_frequency": 50.0})
+    with pytest.raises(
+        ValidationError, match=r"min_frequency: required\. max_frequency: required\."
+    ):
         Filter(method="iir")
     with pytest.raises(
-        ValidationError, match=r"nope: unknown parameter\. Allowed: fmin, fmax, order"
+        ValidationError,
+        match=r"nope: unknown parameter\. Allowed: min_frequency, max_frequency, order",
     ):
-        Filter(method="iir", params={"fmin": 5.0, "fmax": 50.0, "nope": 1})
+        Filter(method="iir", params={"min_frequency": 5.0, "max_frequency": 50.0, "nope": 1})
     with pytest.raises(ValidationError, match=r"unknown method 'fir' \(methods: none, iir\)"):
         Filter(method="fir")
 
 
 def test_the_parameters_reach_the_method_as_given() -> None:
     # Checked, not converted: an int stays an int, or a file's numbers could change.
-    assert type(Filter(method="iir", params={"fmin": 5, "fmax": 50}).params["fmin"]) is int
+    assert (
+        type(
+            Filter(method="iir", params={"min_frequency": 5, "max_frequency": 50}).params[
+                "min_frequency"
+            ]
+        )
+        is int
+    )
 
 
 def test_none_passes_the_data_on() -> None:
@@ -37,10 +49,14 @@ def test_none_passes_the_data_on() -> None:
 
 
 def test_a_transformer_on_two_kinds_of_data_takes_the_method_of_either() -> None:
-    assert Stack(method="phase_weighted", params={"nu": 2.0}).method == "phase_weighted"  # streams
-    assert Stack(method="entropy", params={"alpha": 0.5}).method == "entropy"  # images only
-    with pytest.raises(ValidationError, match="nu: unknown parameter"):
-        Stack(method="root", params={"nu": 2.0})
+    assert (
+        Stack(method="phase_weighted", params={"coherence_power": 2.0}).method == "phase_weighted"
+    )  # streams
+    assert (
+        Stack(method="entropy", params={"weight_sharpness": 0.5}).method == "entropy"
+    )  # images only
+    with pytest.raises(ValidationError, match="coherence_power: unknown parameter"):
+        Stack(method="root", params={"coherence_power": 2.0})
 
 
 def test_a_transformer_is_a_model_copied_and_pickled() -> None:

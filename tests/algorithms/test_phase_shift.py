@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from scipy.fft import rfft
 
-from sigpipe.algorithms.dispersion.ftan import dispersion_ftan
-from sigpipe.algorithms.dispersion.phase_shift import (
-    compute_frequency_vector,
+from sigpipe.algorithms.imaging.ftan import dispersion_ftan
+from sigpipe.algorithms.imaging.phase_shift import (
     dispersion_phase_shift,
+    fft_frequencies,
     phase_shift,
     regular_grid,
 )
@@ -20,7 +20,7 @@ def _summed(xt: np.ndarray, sampling_frequency: float, offsets: np.ndarray) -> n
     """The image as the sum over the traces makes it, velocity after velocity."""
     xt = xt * np.sqrt(offsets[:, None])
     xf = np.array(rfft(xt, axis=1), dtype=np.complex64)
-    fs = compute_frequency_vector(nt=xt.shape[1], sampling_frequency=sampling_frequency)
+    fs = fft_frequencies(sample_count=xt.shape[1], sampling_frequency=sampling_frequency)
     mask = (fs >= 0.0) & (fs <= 100.0)
     fs, xf = fs[mask], xf[:, mask]
     magnitudes = np.abs(xf)
@@ -48,7 +48,14 @@ def test_the_image_is_the_sum_over_the_traces(offsets: np.ndarray) -> None:
     xt = rng.standard_normal((offsets.size, 400)).astype(np.float32)
 
     _, _, image = phase_shift(
-        xt, 500.0, offsets, fmin=0.0, fmax=100.0, vmin=50.0, vmax=1_000.0, nv=200
+        xt,
+        500.0,
+        offsets,
+        min_frequency=0.0,
+        max_frequency=100.0,
+        min_velocity=50.0,
+        max_velocity=1_000.0,
+        velocity_count=200,
     )
 
     np.testing.assert_allclose(image, _summed(xt, 500.0, offsets), rtol=1e-5, atol=1e-6)
@@ -68,15 +75,32 @@ def test_a_grid_holds_every_offset_on_its_steps() -> None:
 
 def test_an_image_maker_needs_the_wave_type(stream: Stream) -> None:
     with pytest.raises(TypeError, match="wave_type"):
-        dispersion_phase_shift(stream, fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0)  # pyright: ignore[reportCallIssue]
+        dispersion_phase_shift(
+            stream, min_frequency=5.0, max_frequency=40.0, min_velocity=100.0, max_velocity=600.0
+        )  # pyright: ignore[reportCallIssue]
     with pytest.raises(TypeError, match="wave_type"):
-        dispersion_ftan(stream, fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0)  # pyright: ignore[reportCallIssue]
+        dispersion_ftan(
+            stream, min_frequency=5.0, max_frequency=40.0, min_velocity=100.0, max_velocity=600.0
+        )  # pyright: ignore[reportCallIssue]
 
     image = dispersion_phase_shift(
-        stream, wave_type="love", fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nv=20
+        stream,
+        wave_type="love",
+        min_frequency=5.0,
+        max_frequency=40.0,
+        min_velocity=100.0,
+        max_velocity=600.0,
+        velocity_count=20,
     )
     images = dispersion_ftan(
-        stream, wave_type="love", fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nf=10, nv=20
+        stream,
+        wave_type="love",
+        min_frequency=5.0,
+        max_frequency=40.0,
+        min_velocity=100.0,
+        max_velocity=600.0,
+        frequency_count=10,
+        velocity_count=20,
     )
 
     assert (image.wave_type, image.velocity_type) == ("love", "phase")
@@ -94,11 +118,11 @@ def test_the_image_is_the_same_whatever_the_records_unit(unit: float) -> None:
             amplitudes=amplitudes,
             sampling_frequency=500.0,
             offsets=4.5 + 1.5 * np.arange(12),
-            fmin=5.0,
-            fmax=100.0,
-            vmin=50.0,
-            vmax=1_000.0,
-            nv=200,
+            min_frequency=5.0,
+            max_frequency=100.0,
+            min_velocity=50.0,
+            max_velocity=1_000.0,
+            velocity_count=200,
         )[2]
         for amplitudes in (xt, xt * unit)
     ]

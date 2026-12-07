@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy.signal import correlate
 
-from sigpipe.algorithms.correlation.cross import correlate_cross
+from sigpipe.algorithms.processing.correlation import correlate_cross
 from sigpipe.objects.stream import Stream
 
 

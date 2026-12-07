@@ -60,7 +60,8 @@ class Transformer[InputT, OutputT](Model, ABC):
 
 class MethodTransformer[InputT, OutputT](Transformer[InputT, OutputT]):
     """A transformer that runs one method of a registry with its parameters, e.g.
-    `Filter(method="iir", params={"fmin": 5.0, "fmax": 50.0})`. Both are checked when it is
+    `Filter(method="iir", params={"min_frequency": 5.0, "max_frequency": 50.0})`. Both are
+    checked when it is
     built, the parameters against the method's signature (a transformer taking several kinds of
     data has a registry for each: they fit the method of either), and reach the method as given.
     "none" passes the data on."""

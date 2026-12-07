@@ -3,9 +3,9 @@
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms import FILTERING_METHODS
 from sigpipe.algorithms.presets import STAGES
 from sigpipe.algorithms.presets.stages import Stage
+from sigpipe.algorithms.registries import FILTERING_METHODS
 from sigpipe.objects.profile import ProcessingMode
 
 

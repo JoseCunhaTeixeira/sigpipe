@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.apodization.registry import APODIZATION_METHODS
+from sigpipe.algorithms.registries import APODIZATION_METHODS
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.stream import Stream
 

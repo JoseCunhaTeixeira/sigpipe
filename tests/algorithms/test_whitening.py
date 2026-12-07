@@ -4,12 +4,12 @@ a fraction of the trace's largest, so the records' unit leaves them as they are.
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.whitening.registry import WHITENING_METHODS
+from sigpipe.algorithms.registries import WHITENING_METHODS
 from sigpipe.objects.stream import Stream
 
 SETTINGS: dict[str, dict[str, float]] = {
     "savgol": {},
-    "stft_savgol": {"sfft_window_duration_sec": 0.2},
+    "stft_savgol": {"frame_duration": 0.2},
 }
 
 

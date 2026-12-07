@@ -46,3 +46,17 @@ def test_the_forward_models_are_no_inversion() -> None:
 def test_the_inversions_are_named_by_their_ground(module: str) -> None:
     assert importlib.util.find_spec("sigpipe.algorithms.inversion.rayleigh") is None
     importlib.import_module(module)
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        *("apodization", "beamforming", "correlation", "detrending", "dispersion", "filtering"),
+        *("flipping", "mutting", "normalization", "padding", "residual_phase", "segmentation"),
+        *("selection", "shifting", "stacking", "whitening"),
+    ],
+)
+def test_the_old_folders_are_gone(folder: str) -> None:
+    # Processing and imaging laid out by what they compute (plan 3): no folder of a family left
+    # beside them.
+    assert importlib.util.find_spec(f"sigpipe.algorithms.{folder}") is None

@@ -34,31 +34,31 @@ stages:
     selectable: false
     parameters:
       shift:
-        t0: {unit: s, null_means: "each record's own, from its file", ge: 0}
+        trigger_time: {unit: s, null_means: "each record's own, from its file", ge: 0}
 
   muting:
-    registry: MUTTING_METHODS
+    registry: MUTING_METHODS
     methods: [mute]
     parameters:
       mute:
         # Each bound may be left out: no stand-in values. The lower bounds are those older runs'
         # manifests hold (0 m/s stood for none); an upper one at 0 would keep nothing.
-        tmin: {unit: s, null_means: none, ge: 0}
-        tmax: {unit: s, null_means: none, gt: 0}
-        vmin: {unit: m/s, null_means: none, ge: 0}
-        vmax: {unit: m/s, null_means: none, gt: 0}
+        min_time: {unit: s, null_means: none, ge: 0}
+        max_time: {unit: s, null_means: none, gt: 0}
+        min_velocity: {unit: m/s, null_means: none, ge: 0}
+        max_velocity: {unit: m/s, null_means: none, gt: 0}
         # Kept after the slowest arrival: at the source, the shot's pulse. One sample at least,
         # and by default: the window never empty at the shot.
-        width: {unit: s, derived: true, ge: 0}
-        taper: {unit: samples, ge: 0}
+        pulse_duration: {unit: s, derived: true, ge: 0}
+        taper_sample_count: {unit: samples, ge: 0}
 
   filtering:
     registry: FILTERING_METHODS
     methods: [iir]
     parameters:
       iir:
-        fmin: {unit: Hz, default: 0.0, ge: 0}
-        fmax: {unit: Hz, derived: true, gt: 0}
+        min_frequency: {unit: Hz, default: 0.0, ge: 0}
+        max_frequency: {unit: Hz, derived: true, gt: 0}
         order: {unit: "", gt: 0}
 
   # 1 s segments end to end, whitened and normalized one-bit: a segment's length sets its
@@ -85,8 +85,8 @@ stages:
     parameters:
       fk:
         threshold: {unit: "", default: 0.2, ge: 0, le: 1}
-        vmin: {unit: m/s, null_means: none, ge: 0}
-        vmax: {unit: m/s, null_means: none, gt: 0}
+        min_velocity: {unit: m/s, null_means: none, ge: 0}
+        max_velocity: {unit: m/s, null_means: none, gt: 0}
 
   whitening:
     registry: WHITENING_METHODS
@@ -94,10 +94,10 @@ stages:
     default: onebit  # see slicing
     parameters:
       onebit_apod:
-        fmin: {unit: Hz, default: 0.0, ge: 0}
-        fmax: {unit: Hz, derived: true, gt: 0}
+        min_frequency: {unit: Hz, default: 0.0, ge: 0}
+        max_frequency: {unit: Hz, derived: true, gt: 0}
         # sigpipe's default, 1000 Hz, comes from its ultrasonic use.
-        taper_width_Hz: {unit: Hz, default: 5.0, gt: 0}
+        taper_bandwidth: {unit: Hz, default: 5.0, gt: 0}
 
   normalization:
     registry: NORMALIZATION_METHODS
@@ -112,12 +112,12 @@ stages:
     methods: [linear, phase_weighted, root]
     default: phase_weighted
     none: false
-    # sigpipe: nu >= 0, n >= 1.
+    # sigpipe: coherence_power >= 0, root_order >= 1.
     parameters:
       phase_weighted:
-        nu: {unit: "", ge: 0}
+        coherence_power: {unit: "", ge: 0}
       root:
-        n: {unit: "", ge: 1}
+        root_order: {unit: "", ge: 1}
 
   dispersion:
     registry: DISPERSION_METHODS
@@ -128,21 +128,21 @@ stages:
     fixed: [wave_type]
     parameters:
       phase:
-        fmin: {unit: Hz, default: 0.0, ge: 0}
-        fmax: {unit: Hz, default: 100.0, gt: 0}
-        vmin: {unit: m/s, default: 1.0, gt: 0}
-        vmax: {unit: m/s, default: 1_000.0, gt: 0}
-        nv: {unit: "", gt: 0}
+        min_frequency: {unit: Hz, default: 0.0, ge: 0}
+        max_frequency: {unit: Hz, default: 100.0, gt: 0}
+        min_velocity: {unit: m/s, default: 1.0, gt: 0}
+        max_velocity: {unit: m/s, default: 1_000.0, gt: 0}
+        velocity_count: {unit: "", gt: 0}
 
   # The active mode's shot images of a window, stacked: linearly by default (on p2's 7-receiver
-  # windows, 89 of 90 give a clean pick against 79 with the nth root). The nth root keeps what
+  # windows, 89 of 90 give a clean pick against 79 with the root stack). The root stack keeps what
   # every shot sees and damps what only a few do.
   image_stacking:
     registry: DISPERSION_IMAGE_STACKING_METHODS
     methods: [linear, root]
     default: linear
     none: false
-    # As sigpipe checks it: n of at least 1.
+    # As sigpipe checks it: root_order of at least 1.
     parameters:
       root:
-        n: {unit: "", ge: 1}
+        root_order: {unit: "", ge: 1}

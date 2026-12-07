@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import cast
 
-from sigpipe.algorithms.stacking.registry import (
+from sigpipe.algorithms.registries import (
     DISPERSION_IMAGE_STACKING_METHODS,
     STREAM_STACKING_METHODS,
 )

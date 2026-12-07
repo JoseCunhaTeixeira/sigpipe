@@ -9,9 +9,9 @@ from sigpipe.algorithms.presets.models import ActivePreset, PassivePreset, Prese
 from sigpipe.algorithms.presets.stages import STAGES
 from sigpipe.objects.profile import MODES, ProcessingMode, Profile
 
-# A switched-on IIR filter without fmax stops just below the Nyquist frequency: sigpipe's filter
-# requires fmax < Nyquist.
-IIR_FMAX_NYQUIST_FRACTION = 0.95
+# A switched-on IIR filter without max_frequency stops just below the Nyquist frequency: sigpipe's
+# filter requires max_frequency < Nyquist.
+IIR_MAX_FREQUENCY_NYQUIST_FRACTION = 0.95
 
 
 def resolve_preset[P: ActivePreset | PassivePreset](preset: P, profile: Profile) -> P:
@@ -70,17 +70,25 @@ def _derive_values(values: dict[str, Any], profile: Profile) -> list[str]:
     problems: list[str] = []
 
     muting = values.get("muting")  # the modes of shots
-    if muting is not None and muting["method"] == "mute" and muting["width"] is None:
-        muting["width"] = 1 / profile.sampling_frequency  # one sample
+    if muting is not None and muting["method"] == "mute" and muting["pulse_duration"] is None:
+        muting["pulse_duration"] = 1 / profile.sampling_frequency  # one sample
 
     filtering = values["filtering"]
-    if filtering["method"] == "iir" and filtering["fmax"] is None:
-        fmax = IIR_FMAX_NYQUIST_FRACTION * nyquist
-        problems += _derive(values, "filtering", "fmin", "fmax", fmax, "Hz", profile)
+    if filtering["method"] == "iir" and filtering["max_frequency"] is None:
+        highest = IIR_MAX_FREQUENCY_NYQUIST_FRACTION * nyquist
+        problems += _derive(
+            values, "filtering", "min_frequency", "max_frequency", highest, "Hz", profile
+        )
 
     whitening = values.get("whitening")  # passive only
-    if whitening is not None and whitening["method"] == "onebit_apod" and whitening["fmax"] is None:
-        problems += _derive(values, "whitening", "fmin", "fmax", nyquist, "Hz", profile)
+    if (
+        whitening is not None
+        and whitening["method"] == "onebit_apod"
+        and whitening["max_frequency"] is None
+    ):
+        problems += _derive(
+            values, "whitening", "min_frequency", "max_frequency", nyquist, "Hz", profile
+        )
 
     return problems
 
@@ -95,12 +103,12 @@ def _derive(
     profile: Profile,
 ) -> list[str]:
     """Set `stage.upper` to its derived `value`, which must stay above `stage.lower`."""
-    params = values[stage]
-    params[upper] = value
-    # sigpipe lets some lower bounds be None, meaning no bound (e.g. muting.tmin).
-    if params[lower] is not None and params[lower] >= value:
+    parameters = values[stage]
+    parameters[upper] = value
+    # sigpipe lets some lower bounds be None, meaning no bound (e.g. muting.min_time).
+    if parameters[lower] is not None and parameters[lower] >= value:
         return [
-            f"{stage}.{lower} ({params[lower]:g} {unit}) must be below {stage}.{upper}, which "
+            f"{stage}.{lower} ({parameters[lower]:g} {unit}) must be below {stage}.{upper}, which "
             f"defaults to {value:g} {unit} for profile '{profile.name}'. "
             f"Lower {stage}.{lower} or set {stage}.{upper}."
         ]
@@ -111,9 +119,10 @@ def _sigpipe_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     """The rules a run must meet, in pipeline order: those sigpipe checks in every window and
     that depend on the profile, and those without which a stage would leave nothing (a window
     past the records' data, an image outside the band kept). A form may say the same before a
-    run is asked for. Each <x>max above its <x>min is the models' own check (generation.py).
+    run is asked for. Each max_<x> above its min_<x> is the models' own check (generation.py).
 
-    A dispersion fmax above Nyquist is not one: sigpipe lowers it to Nyquist, with a warning.
+    A dispersion max_frequency above Nyquist is not one: sigpipe lowers it to Nyquist, with a
+    warning.
     """
     name, nyquist = profile.name, profile.nyquist_frequency
     problems: list[str] = _windowing_rules(values["windowing"], profile) + _muting_rules(
@@ -129,32 +138,36 @@ def _sigpipe_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     filtering = values["filtering"]
     kept: tuple[float, float] = (0.0, nyquist)  # the band the filter and the whitening keep
     if filtering["method"] == "iir":
-        if filtering["fmax"] >= nyquist:
+        if filtering["max_frequency"] >= nyquist:
             problems.append(
-                f"filtering.fmax ({filtering['fmax']:g} Hz) must be below the Nyquist frequency "
-                f"of profile '{name}' ({nyquist:g} Hz)."
+                f"filtering.max_frequency ({filtering['max_frequency']:g} Hz) must be below the "
+                f"Nyquist frequency of profile '{name}' ({nyquist:g} Hz)."
             )
-        kept = (filtering["fmin"], filtering["fmax"])
+        kept = (filtering["min_frequency"], filtering["max_frequency"])
 
     if (slicing := values.get("slicing")) is not None:  # passive only
         problems += _slicing_rules(slicing, profile)
         whitening = values["whitening"]
         if whitening["method"] == "onebit_apod":
             problems += _whitening_rules(whitening, slicing, profile)
-            kept = (max(kept[0], whitening["fmin"]), min(kept[1], whitening["fmax"]))
+            kept = (
+                max(kept[0], whitening["min_frequency"]),
+                min(kept[1], whitening["max_frequency"]),
+            )
 
     dispersion = values["dispersion"]
-    if dispersion["fmin"] >= nyquist:
+    if dispersion["min_frequency"] >= nyquist:
         problems.append(
-            f"dispersion.fmin ({dispersion['fmin']:g} Hz) must be below the Nyquist "
-            f"frequency of profile '{name}' ({nyquist:g} Hz)."
+            f"dispersion.min_frequency ({dispersion['min_frequency']:g} Hz) must be below the "
+            f"Nyquist frequency of profile '{name}' ({nyquist:g} Hz)."
         )
     # The image within the band the filter and the whitening keep: outside, noise alone.
     elif kept != (0.0, nyquist) and not (
-        dispersion["fmin"] < kept[1] and dispersion["fmax"] > kept[0]
+        dispersion["min_frequency"] < kept[1] and dispersion["max_frequency"] > kept[0]
     ):
         problems.append(
-            f"dispersion's band ({dispersion['fmin']:g}-{dispersion['fmax']:g} Hz) is outside the "
+            f"dispersion's band ({dispersion['min_frequency']:g}-"
+            f"{dispersion['max_frequency']:g} Hz) is outside the "
             f"{kept[0]:g}-{kept[1]:g} Hz the filtering and the whitening keep: the image would "
             "hold noise alone."
         )
@@ -176,45 +189,44 @@ def _windowing_rules(windowing: dict[str, Any], profile: Profile) -> list[str]:
 def _muting_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     """A muting that cuts something: a bound, or the trigger it applies (a shot's time origin,
     given or from each record's file); what each record keeps once moved by its trigger, the
-    signal width at the shot at least and a window that starts within it."""
+    pulse at the shot at least and a window that starts within it."""
     muting = values.get("muting")  # the modes of shots
     if muting is None or muting["method"] != "mute":
         return []
     problems: list[str] = []
     trigger = values.get("trigger")
-    t0 = trigger["t0"] if trigger is not None else None
-    # Each record's shift: the t0 given, else its file's trigger (0 when it says none).
+    given = trigger["trigger_time"] if trigger is not None else None
+    # Each record's shift: the trigger time given, else its file's trigger (0 when it says none).
     shifts = {
-        record.name: t0 if t0 is not None else record.trigger_time or 0.0
+        record.name: given if given is not None else record.trigger_time or 0.0
         for record in profile.records
     }
-    if all(muting[bound] is None for bound in ("tmin", "tmax", "vmin", "vmax")) and not any(
-        shifts.values()
-    ):
+    bounds = ("min_time", "max_time", "min_velocity", "max_velocity")
+    if all(muting[bound] is None for bound in bounds) and not any(shifts.values()):
         problems.append(
             "muting is on but keeps everything: give it a time or a velocity, or switch it off."
         )
     # At least one sample kept after the slowest arrival: the trace at the shot never emptied.
     sample = 1 / profile.sampling_frequency
-    width = muting["width"]
-    if width is not None and width < sample * (1 - 1e-9):
+    pulse = muting["pulse_duration"]
+    if pulse is not None and pulse < sample * (1 - 1e-9):
         problems.append(
-            f"muting.width ({width:g} s) must be at least one sample of profile "
+            f"muting.pulse_duration ({pulse:g} s) must be at least one sample of profile "
             f"'{profile.name}' ({sample:g} s): the trace at the shot would keep nothing."
         )
     # The record whose data, once moved by its trigger, ends first: every record keeps its part.
     record = min(profile.records, key=lambda one: one.duration - shifts[one.name])
     shift = shifts[record.name]
     end = record.duration - shift
-    if width is not None and width > end * (1 + 1e-9):
+    if pulse is not None and pulse > end * (1 + 1e-9):
         problems.append(
-            f"The trigger ({shift:g} s) and muting.width ({width:g} s) exceed record "
+            f"The trigger ({shift:g} s) and muting.pulse_duration ({pulse:g} s) exceed record "
             f"{record.name} ({record.duration:.2f} s): the pulse at the shot would not fit. "
-            "Lower the trigger or the width."
+            "Lower the trigger or the pulse."
         )
-    if muting["tmin"] is not None and muting["tmin"] >= end:
+    if muting["min_time"] is not None and muting["min_time"] >= end:
         problems.append(
-            f"muting.tmin ({muting['tmin']:g} s) is past the end of record {record.name}'s "
+            f"muting.min_time ({muting['min_time']:g} s) is past the end of record {record.name}'s "
             f"data once moved by its trigger ({end:.2f} s): nothing would be kept."
         )
     return problems
@@ -240,25 +252,28 @@ def _slicing_rules(slicing: dict[str, Any], profile: Profile) -> list[str]:
 def _whitening_rules(
     whitening: dict[str, Any], slicing: dict[str, Any], profile: Profile
 ) -> list[str]:
-    if whitening["method"] != "onebit_apod" or whitening["fmin"] >= whitening["fmax"]:
+    if (
+        whitening["method"] != "onebit_apod"
+        or whitening["min_frequency"] >= whitening["max_frequency"]
+    ):
         return []
 
-    band = whitening["fmax"] - whitening["fmin"]
-    taper = whitening["taper_width_Hz"]
+    band = whitening["max_frequency"] - whitening["min_frequency"]
+    taper = whitening["taper_bandwidth"]
     # Whitening runs on each segment. sigpipe's frequency step there: sampling rate / samples,
-    # with round(duration / dt) + 1 samples in a segment.
+    # with round(duration * sampling rate) + 1 samples in a segment.
     duration = slicing["segment_duration"]
-    df = profile.sampling_frequency / (round(duration * profile.sampling_frequency) + 1)
+    step = profile.sampling_frequency / (round(duration * profile.sampling_frequency) + 1)
     problems: list[str] = []
     if band <= taper:
         problems.append(
-            f"whitening.taper_width_Hz ({taper:g} Hz) must be smaller than the band "
-            f"fmax - fmin ({band:g} Hz)."
+            f"whitening.taper_bandwidth ({taper:g} Hz) must be smaller than the band "
+            f"max_frequency - min_frequency ({band:g} Hz)."
         )
-    if int(band / df) < 2:
+    if int(band / step) < 2:
         problems.append(
-            f"whitening: the band fmax - fmin ({band:g} Hz) must span at least 2 frequency steps "
-            f"of the {duration:g} s segments ({2 * df:.3g} Hz). Widen the band or lengthen "
-            "slicing.segment_duration."
+            f"whitening: the band max_frequency - min_frequency ({band:g} Hz) must span at least "
+            f"2 frequency steps of the {duration:g} s segments ({2 * step:.3g} Hz). Widen the "
+            "band or lengthen slicing.segment_duration."
         )
     return problems

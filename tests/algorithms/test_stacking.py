@@ -5,12 +5,12 @@ stacked by none."""
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.stacking.registry import DISPERSION_IMAGE_STACKING_METHODS
-from sigpipe.algorithms.stacking.stream.phase_weighted import (
+from sigpipe.algorithms.processing.stacking.phase_weighted import (
     instantaneous_phase,
     stack_phase_weighted,
     stack_phase_weighted_given,
 )
+from sigpipe.algorithms.registries import DISPERSION_IMAGE_STACKING_METHODS
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage, VelocityType, WaveType
@@ -29,9 +29,9 @@ def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
         for _ in range(7)
     ]
 
-    made = stack_phase_weighted(streams, nu=3)
+    made = stack_phase_weighted(streams, coherence_power=3)
     given = stack_phase_weighted_given(
-        streams, [instantaneous_phase(one.amplitudes) for one in streams], nu=3
+        streams, [instantaneous_phase(one.amplitudes) for one in streams], coherence_power=3
     )
 
     np.testing.assert_array_equal(given.amplitudes, made.amplitudes)

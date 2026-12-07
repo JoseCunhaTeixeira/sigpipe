@@ -85,9 +85,13 @@ def _field(annotation: Any, sigpipe_default: Any, parameter: Parameter | None) -
 
 
 def _order_checks(names: Iterable[str]) -> dict[str, Any]:
-    """A check that each <x>max is above its <x>min, for the pairs a method has."""
+    """A check that each max_<x> is above its min_<x>, for the pairs a method has."""
     present = set(names)
-    pairs = [(f"{x}min", f"{x}max") for x in "tfv" if {f"{x}min", f"{x}max"} <= present]
+    pairs = [
+        (name, f"max_{name.removeprefix('min_')}")
+        for name in sorted(present)
+        if name.startswith("min_") and f"max_{name.removeprefix('min_')}" in present
+    ]
     if not pairs:
         return {}
 

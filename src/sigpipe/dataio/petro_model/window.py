@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 
 from sigpipe.algorithms.forward.rock_physics import rock_physics, soil_dispersion
 from sigpipe.algorithms.inversion.petro.silex_catalog import CARD_FILE, bundled_silex_model_dir
-from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
+from sigpipe.algorithms.registries import DISPERSION_CURVE_INVERSION_METHODS
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
     MODELED_CURVE_FILE,

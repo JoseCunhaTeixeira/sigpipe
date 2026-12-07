@@ -12,7 +12,7 @@ from .forward import Forward
 from .getting import GetArrivals
 from .invert import Invert
 from .loading import Load
-from .mutting import Mute
+from .muting import Mute
 from .normalization import Normalize
 from .padding import Pad
 from .picking import Pick

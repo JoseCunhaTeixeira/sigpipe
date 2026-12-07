@@ -13,7 +13,6 @@ import sigpipe_core
 from grounds import layered, varying
 from scipy.special import hankel2
 
-from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.algorithms.forward.dispersion import vertical_force_excitations
 from sigpipe.algorithms.forward.waveform.modal import modes, paths, shots
 from sigpipe.algorithms.forward.waveform.modal.modes import (
@@ -22,6 +21,7 @@ from sigpipe.algorithms.forward.waveform.modal.modes import (
 )
 from sigpipe.algorithms.forward.waveform.modal.paths import GRID, phase_velocities
 from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
+from sigpipe.algorithms.imaging.phase_shift import phase_shift
 from sigpipe.objects.ground import Ground, LateralChange, LineGround
 from sigpipe.objects.modeling import ModeExcitation, ShotContent, ShotTruth
 from sigpipe.objects.velocity_model import VelocityModel
@@ -138,11 +138,11 @@ def ridge(quality_factor: float) -> tuple[np.ndarray, np.ndarray]:
         traces,
         SAMPLING_FREQUENCY,
         offsets(),
-        fmin=10.0,
-        fmax=60.0,
-        vmin=50.0,
-        vmax=1_000.0,
-        nv=1_901,
+        min_frequency=10.0,
+        max_frequency=60.0,
+        min_velocity=50.0,
+        max_velocity=1_000.0,
+        velocity_count=1_901,
     )
     return frequencies, velocities[image.argmax(axis=1)]
 
@@ -186,11 +186,11 @@ def test_a_window_beyond_a_fault_images_its_truth_from_a_shot_on_either_side() -
             traces[window],
             SAMPLING_FREQUENCY,
             np.abs(RECEIVERS[window] - source_position),
-            fmin=25.0,
-            fmax=60.0,
-            vmin=150.0,
-            vmax=1_000.0,
-            nv=8_501,
+            min_frequency=25.0,
+            max_frequency=60.0,
+            min_velocity=150.0,
+            max_velocity=1_000.0,
+            velocity_count=8_501,
         )
         shifted = modes.shifted_frequencies(image_frequencies, 30.0)
         true = attenuated_velocities(

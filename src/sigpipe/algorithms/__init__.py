@@ -1,62 +1,15 @@
-from .apodization.registry import APODIZATION_METHODS
-from .beamforming.registry import BEAMFORMING_METHODS
-from .correlation.registry import CORRELATION_METHODS
-from .detrending.registry import DETRENDING_METHODS
-from .dispersion.registry import DISPERSION_METHODS
-from .filtering.registry import FILTERING_METHODS
-from .flipping.flipping import FlipAxis
-from .flipping.registry import FLIPPING_METHODS
-from .inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
-from .mutting.registry import MUTTING_METHODS
-from .normalization.registry import NORMALIZATION_METHODS
-from .padding.registry import PADDING_METHODS
-from .picking.dispersion.curve import (
-    clean_picks,
-    longest_reached_wavelength,
-    lorentzian_uncertainty,
-    max_resolvable_wavelength,
-    min_resolvable_wavelength,
-    receiver_spacings,
-    shortest_picked_wavelength,
-)
-from .picking.registry import DISPERSION_PICKING_METHODS, STREAM_PICKING_METHODS
-from .residual_phase.registry import RESIDUAL_PHASE_METHODS
-from .segmentation.registry import SEGMENTATION_METHODS
-from .selection.registry import STREAM_SELECTION_METHODS
-from .shifting.registry import SHIFTING_METHODS
-from .stacking.registry import (
-    DISPERSION_IMAGE_STACKING_METHODS,
-    STREAM_STACKING_METHODS,
-)
-from .whitening.registry import WHITENING_METHODS
+"""sigpipe's algorithms, by what they compute, then by method: a family of one method is a file,
+one of several a folder of a file each. Each function is imported from its file.
 
-__all__ = [
-    "APODIZATION_METHODS",
-    "BEAMFORMING_METHODS",
-    "CORRELATION_METHODS",
-    "DETRENDING_METHODS",
-    "DISPERSION_CURVE_INVERSION_METHODS",
-    "DISPERSION_IMAGE_STACKING_METHODS",
-    "DISPERSION_METHODS",
-    "DISPERSION_PICKING_METHODS",
-    "FILTERING_METHODS",
-    "FLIPPING_METHODS",
-    "MUTTING_METHODS",
-    "NORMALIZATION_METHODS",
-    "PADDING_METHODS",
-    "RESIDUAL_PHASE_METHODS",
-    "SEGMENTATION_METHODS",
-    "SHIFTING_METHODS",
-    "STREAM_PICKING_METHODS",
-    "STREAM_SELECTION_METHODS",
-    "STREAM_STACKING_METHODS",
-    "WHITENING_METHODS",
-    "FlipAxis",
-    "clean_picks",
-    "longest_reached_wavelength",
-    "lorentzian_uncertainty",
-    "max_resolvable_wavelength",
-    "min_resolvable_wavelength",
-    "receiver_spacings",
-    "shortest_picked_wavelength",
-]
+- forward/: what a ground gives: its surface waves and its records, by method.
+- imaging/: a line's records as images: dispersion images by phase shift or FTAN, a beam, and
+  the images' stacks.
+- inversion/: grounds from curves: the seismic inversions (shear velocities) and the petro ones
+  (soils).
+- picking/: what is picked on images and records: curves and arrivals.
+- presets/: the processing presets: their stages, made by name and fitted to a profile.
+- processing/: what is done to a line's records, before imaging them.
+- quality/: the measures of a line's products at each stage, each with its limits.
+- registries.py: the methods of each kind of computation, by the name a stage gives them.
+- windowing/: a line's windows: sliding sub-arrays of receivers and the records that illuminate
+  each."""

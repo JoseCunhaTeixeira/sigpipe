@@ -1,6 +1,6 @@
 import numpy as np
 
-from sigpipe.algorithms.flipping.flipping import FlipAxis, flip
+from sigpipe.algorithms.processing.flipping import FlipAxis, flip
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.stream import Arrival, Stream
 

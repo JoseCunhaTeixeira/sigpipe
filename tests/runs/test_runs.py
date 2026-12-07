@@ -62,7 +62,7 @@ def test_a_preset_is_fitted_to_its_profile(workspace: Folders) -> None:
         make_preset(
             "passive-active",
             {
-                "muting": {"method": "mute", "vmin": 80.0, "vmax": 1_500.0},
+                "muting": {"method": "mute", "min_velocity": 80.0, "max_velocity": 1_500.0},
                 "filtering": {"method": "iir"},
             },
         ),
@@ -70,17 +70,19 @@ def test_a_preset_is_fitted_to_its_profile(workspace: Folders) -> None:
     )
 
     values = preset.model_dump()
-    # A bound left out is none: no stand-in value in its place. The width, one sample.
-    assert values["muting"]["tmin"] is None and values["muting"]["tmax"] is None
-    assert values["muting"]["width"] == pytest.approx(1 / SAMPLING)
-    assert values["filtering"]["fmax"] == pytest.approx(0.95 * SAMPLING / 2)
+    # A bound left out is none: no stand-in value in its place. The pulse kept, one sample:
+    # derived under its name in full, as the filter's highest frequency.
+    assert values["muting"]["min_time"] is None and values["muting"]["max_time"] is None
+    assert values["muting"]["pulse_duration"] == pytest.approx(1 / SAMPLING)
+    assert values["filtering"]["max_frequency"] == pytest.approx(0.95 * SAMPLING / 2)
     assert "correlation_window" not in values  # no such stage: the muting's velocities cut the same
     # On, with no bound and no trigger (the synthetic files have none), it would cut nothing.
     with pytest.raises(PresetError, match="keeps everything"):
         resolve_preset(make_preset("passive-active", {"muting": {"method": "mute"}}), shots)
-    # A width under one sample would empty the trace at the shot.
-    narrow = {"muting": {"method": "mute", "vmax": 1_500.0, "width": 0.0}}
-    with pytest.raises(PresetError, match=r"muting\.width \(0 s\) must be at least one sample"):
+    # A pulse under one sample would empty the trace at the shot.
+    narrow = {"muting": {"method": "mute", "max_velocity": 1_500.0, "pulse_duration": 0.0}}
+    under = r"muting\.pulse_duration \(0 s\) must be at least one sample"
+    with pytest.raises(PresetError, match=under):
         resolve_preset(make_preset("passive-active", narrow), shots)
     with pytest.raises(PresetError, match="does not fit passive profile"):
         resolve_preset(make_preset("active"), load_profile("noise", workspace))
@@ -92,43 +94,46 @@ REFUSED = [
     pytest.param(
         "shots",
         "active",
-        {"trigger": {"t0": -0.01}},
-        r"trigger\.t0: must be >= 0",
+        {"trigger": {"trigger_time": -0.01}},
+        r"trigger\.trigger_time: must be >= 0",
         id="a trigger before the record",
     ),
     pytest.param(
         "shots",
         "active",
-        {"muting": {"method": "mute", "vmax": 0.0}},
-        r"muting\.vmax: must be > 0",
+        {"muting": {"method": "mute", "max_velocity": 0.0}},
+        r"muting\.max_velocity: must be > 0",
         id="a fastest velocity of 0",
     ),
     pytest.param(
         "shots",
         "active",
-        {"muting": {"method": "mute", "tmin": 0.5, "tmax": 0.2}},
-        r"muting: tmax \(0\.2\) must be greater than tmin \(0\.5\)",
+        {"muting": {"method": "mute", "min_time": 0.5, "max_time": 0.2}},
+        r"muting: max_time \(0\.2\) must be greater than min_time \(0\.5\)",
         id="a time window upside down",
     ),
     pytest.param(
         "shots",
         "active",
-        {"muting": {"method": "mute", "vmin": 300.0, "vmax": 200.0}},
-        r"muting: vmax \(200\) must be greater than vmin \(300\)",
+        {"muting": {"method": "mute", "min_velocity": 300.0, "max_velocity": 200.0}},
+        r"muting: max_velocity \(200\) must be greater than min_velocity \(300\)",
         id="velocities upside down",
     ),
     pytest.param(
         "shots",
         "active",
-        {"muting": {"method": "mute", "vmax": 1_500.0, "width": 0.6}, "trigger": {"t0": 0.5}},
-        r"The trigger \(0\.5 s\) and muting\.width \(0\.6 s\) exceed record 1\.mseed",
-        id="the trigger and the width past the record",
+        {
+            "muting": {"method": "mute", "max_velocity": 1_500.0, "pulse_duration": 0.6},
+            "trigger": {"trigger_time": 0.5},
+        },
+        r"The trigger \(0\.5 s\) and muting\.pulse_duration \(0\.6 s\) exceed record 1\.mseed",
+        id="the trigger and the pulse past the record",
     ),
     pytest.param(
         "shots",
         "passive-active",
-        {"muting": {"method": "mute", "tmin": 0.9}, "trigger": {"t0": 0.2}},
-        r"muting\.tmin \(0\.9 s\) is past the end of record 1\.mseed's data once moved by its "
+        {"muting": {"method": "mute", "min_time": 0.9}, "trigger": {"trigger_time": 0.2}},
+        r"muting\.min_time \(0\.9 s\) is past the end of record 1\.mseed's data once moved by its "
         r"trigger \(0\.80 s\)",
         id="a window starting after the data",
     ),
@@ -149,14 +154,17 @@ REFUSED = [
     pytest.param(
         "shots",
         "active",
-        {"dispersion": {"fmin": 60.0, "fmax": 30.0}},
-        r"dispersion: fmax \(30\) must be greater than fmin \(60\)",
+        {"dispersion": {"min_frequency": 60.0, "max_frequency": 30.0}},
+        r"dispersion: max_frequency \(30\) must be greater than min_frequency \(60\)",
         id="an image's band upside down",
     ),
     pytest.param(
         "shots",
         "active",
-        {"filtering": {"method": "iir", "fmin": 5.0, "fmax": 20.0}, "dispersion": {"fmin": 30.0}},
+        {
+            "filtering": {"method": "iir", "min_frequency": 5.0, "max_frequency": 20.0},
+            "dispersion": {"min_frequency": 30.0},
+        },
         r"dispersion's band \(30-100 Hz\) is outside the 5-20 Hz the filtering and the whitening "
         r"keep",
         id="an image outside the filter's band",
@@ -164,22 +172,22 @@ REFUSED = [
     pytest.param(
         "noise",
         "passive",
-        {"muting": {"method": "mute", "tmin": 1.0}},
+        {"muting": {"method": "mute", "min_time": 1.0}},
         r"muting: not a stage of preset 'passive'",
         id="a passive line muted",
     ),
     pytest.param(
         "noise",
         "passive",
-        {"selection": {"method": "fk", "vmin": 500.0, "vmax": 100.0}},
-        r"selection: vmax \(100\) must be greater than vmin \(500\)",
+        {"selection": {"method": "fk", "min_velocity": 500.0, "max_velocity": 100.0}},
+        r"selection: max_velocity \(100\) must be greater than min_velocity \(500\)",
         id="a selection's velocities upside down",
     ),
     pytest.param(
         "noise",
         "passive",
-        {"whitening": {"method": "onebit_apod", "fmin": 50.0, "fmax": 20.0}},
-        r"whitening: fmax \(20\) must be greater than fmin \(50\)",
+        {"whitening": {"method": "onebit_apod", "min_frequency": 50.0, "max_frequency": 20.0}},
+        r"whitening: max_frequency \(20\) must be greater than min_frequency \(50\)",
         id="a whitening's band upside down",
     ),
 ]
@@ -253,7 +261,7 @@ def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
     for window in manifest.windows:
         scores = load_selection(folder / window.folder)
         assert scores is not None and scores.threshold == 0.0
-        assert scores.segments == len(scores.ratios) == len(scores.kept) > 0
+        assert scores.segment_count == len(scores.ratios) == len(scores.kept) > 0
         assert scores.kept_count == sum(scores.kept) and 0 < scores.kept_share <= 1
         assert scores.flipped_count == sum(
             1 for ratio, kept in zip(scores.ratios, scores.kept, strict=True) if kept and ratio > 0
@@ -296,23 +304,23 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
             output_folder=tmp_path,
         ).pipeline()
         (step,) = [step for step in built.steps if isinstance(step, Shift)]
-        return float(step.params["t0"])  # pyright: ignore[reportArgumentType]
+        return float(step.params["trigger_time"])  # pyright: ignore[reportArgumentType]
 
-    # Off: the record as recorded; on, by its own trigger; a t0 given wins.
+    # Off: the record as recorded; on, by its own trigger; a trigger time given wins.
     assert shift({}) == 0.0
-    assert shift({"muting": {"method": "mute", "vmax": 1_500.0}}) == pytest.approx(0.02)
-    mute = {"method": "mute", "vmax": 1_500.0}
-    assert shift({"muting": mute, "trigger": {"t0": 0.005}}) == pytest.approx(0.005)
+    assert shift({"muting": {"method": "mute", "max_velocity": 1_500.0}}) == pytest.approx(0.02)
+    mute = {"method": "mute", "max_velocity": 1_500.0}
+    assert shift({"muting": mute, "trigger": {"trigger_time": 0.005}}) == pytest.approx(0.005)
     # A bound left out reaches sigpipe as none; a value the profile derives never does.
     preset = resolve_preset(make_preset("active", windows | {"muting": mute}), profile)
-    assert stage_kwargs(preset, "muting")["tmin"] is None
+    assert stage_kwargs(preset, "muting")["min_time"] is None
 
 
 def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> None:
     profile = load_profile("shots", workspace)
     record = profile.records[0].replace(trigger_time=0.02)  # as its file said
     windows = {"windowing": {"length": 6, "step": 3}}
-    mute = {"method": "mute", "vmin": 200.0, "vmax": 1_500.0}
+    mute = {"method": "mute", "min_velocity": 200.0, "max_velocity": 1_500.0}
 
     def preset(overrides: dict[str, object]) -> ActivePreset:
         return resolve_preset(make_preset("active", windows | overrides), profile)
@@ -332,13 +340,13 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
     )
     # Its shot where the muting's shift puts the time origin; off, where its file says.
     assert shot_time_s(muted, record) == pytest.approx(0.02)
-    corrected = preset({"muting": mute, "trigger": {"t0": 0.005}})
+    corrected = preset({"muting": mute, "trigger": {"trigger_time": 0.005}})
     assert shot_time_s(corrected, record) == pytest.approx(0.005)
     assert shot_time_s(preset({}), record) == pytest.approx(0.02)
 
 
 @pytest.mark.parametrize(
-    ("profile", "mode", "removed"),
+    ("profile", "mode", "dropped"),
     [
         # As an earlier sigpipe wrote a passive-active run: its surface-wave mute before
         # correlating.
@@ -355,17 +363,19 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
         ),
     ],
 )
-def test_a_run_made_with_a_removed_stage_still_loads(
-    workspace: Folders, profile: str, mode: str, removed: dict[str, object]
+def test_a_run_holding_a_stage_sigpipe_dropped_is_refused_by_name(
+    workspace: Folders, profile: str, mode: str, dropped: dict[str, object]
 ) -> None:
+    # Such a run is converted by the script for people (upgrade-runs), which drops the stage:
+    # sigpipe reads no older form of a run.
     manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
     path = find_run(manifest.run_id, workspace) / "run.json"
     older = json.loads(path.read_text(encoding="utf-8"))
-    older["preset"] |= removed
-    del older["inputs"]  # written before the inputs were recorded
+    older["preset"] |= dropped
     path.write_text(json.dumps(older), encoding="utf-8")
 
-    assert load_manifest(manifest.run_id, workspace) == manifest.model_copy(update={"inputs": ()})
+    with pytest.raises(ValueError, match=next(iter(dropped))):
+        load_manifest(manifest.run_id, workspace)
 
 
 def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(

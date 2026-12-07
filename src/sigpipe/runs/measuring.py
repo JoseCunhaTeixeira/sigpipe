@@ -280,12 +280,13 @@ def shot_context(preset: Preset, record: Record) -> tuple[float, float | None]:
 
 
 def image_band(preset: Preset) -> tuple[float, float] | None:
-    """The band `preset`'s dispersion images use (its dispersion's fmin and fmax), what a
+    """The band `preset`'s dispersion images use (its dispersion's min_frequency and
+    max_frequency), what a
     signal's SNR and coherence are measured in; None when either is not set."""
     dispersion = stage_kwargs(preset, "dispersion")
-    fmin, fmax = dispersion.get("fmin"), dispersion.get("fmax")
-    if isinstance(fmin, int | float) and isinstance(fmax, int | float):
-        return float(fmin), float(fmax)
+    low, high = dispersion.get("min_frequency"), dispersion.get("max_frequency")
+    if isinstance(low, int | float) and isinstance(high, int | float):
+        return float(low), float(high)
     return None
 
 

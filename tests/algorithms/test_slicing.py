@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from sigpipe.algorithms.segmentation.slice import slice_segments
+from sigpipe.algorithms.processing.segmentation import slice_segments
 from sigpipe.objects.stream import Stream
 
 

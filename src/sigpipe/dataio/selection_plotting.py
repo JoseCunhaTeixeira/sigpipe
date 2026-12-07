@@ -8,8 +8,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.algorithms.selection.scores import SelectionScores, selection_scores
+from sigpipe.algorithms.processing.selection import selection_scores
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
+from sigpipe.objects.selection import Selection
 
 # The colours: a segment kept (flipped when its ratio is positive), one left out.
 _KEPT = "#2a78d6"
@@ -22,32 +23,26 @@ SELECTION_STEM = "Selection"
 def save_selection(
     scores: Sequence[tuple[float, bool]],
     threshold: float,
-    flip: bool,
+    flip_negatives: bool,
     folder: Path,
     stem: str = SELECTION_STEM,
 ) -> Path:
     """The selection in `folder`: its figure (`Selection_0000.png`, plot_selection) and its data
-    (`Selection_0000.json`, SelectionScores), for Visualization to show it without measuring it
+    (`Selection_0000.json`, Selection), for Visualization to show it without measuring it
     again. Returns the figure's path."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{stem}_0000"
-    path.with_suffix(".json").write_text(
-        selection_scores(scores, threshold, flip).model_dump_json(), encoding="utf-8"
-    )
+    selection_scores(scores, threshold, flip_negatives).save(path.with_suffix(".json"))
     figure = plot_selection(scores, threshold)
     save_figure(figure, path.with_suffix(".png"))
     plt.close(figure)
     return path.with_suffix(".png")
 
 
-def load_selection(folder: Path, stem: str = SELECTION_STEM) -> SelectionScores | None:
+def load_selection(folder: Path, stem: str = SELECTION_STEM) -> Selection | None:
     """The selection save_selection saved in `folder`; None when it saved none."""
     path = folder / f"{stem}_0000.json"
-    return (
-        SelectionScores.model_validate_json(path.read_text(encoding="utf-8"))
-        if path.exists()
-        else None
-    )
+    return Selection.load(path) if path.exists() else None
 
 
 def plot_selection(scores: Sequence[tuple[float, bool]], threshold: float) -> Figure:

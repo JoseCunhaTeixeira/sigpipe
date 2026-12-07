@@ -1,0 +1,116 @@
+"""A record's segments selected by their f-k energy: those whose waves run along the line mostly
+one way are kept (selection_fk), and the selection is kept as it was made (selection_scores).
+
+Under numpy's sign convention a wave running toward larger offsets has its energy at negative
+wavenumbers: an fk_ratio above 0 says the segment's waves run mostly toward smaller offsets."""
+
+from collections.abc import Sequence
+
+import numpy as np
+from numpy.fft import fft, fftfreq
+from scipy.fft import rfft, rfftfreq
+from scipy.fftpack import next_fast_len
+
+from sigpipe.algorithms.processing.flipping import FlipAxis, flip
+from sigpipe.objects.selection import Selection
+from sigpipe.objects.stream import Stream
+
+
+def fk_ratio(
+    stream: Stream, min_velocity: float | None = None, max_velocity: float | None = None
+) -> float:
+    """How lopsided `stream`'s f-k energy is between positive and negative wavenumbers, in the
+    velocity band between `min_velocity` and `max_velocity` (each when given): from -1 (all
+    negative) to 1 (all positive), 0 when balanced. What `selection_fk` keeps a segment by."""
+    return fk_ratios(stream, [(min_velocity, max_velocity)])[0]
+
+
+def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]) -> list[float]:
+    """fk_ratio in each of `bands` (min_velocity, max_velocity), from one f-k spectrum."""
+    if stream.trace_count < 2:
+        raise ValueError(
+            f"At least 2 receivers are required to define a wavenumber axis, got {stream.trace_count}"
+        )
+
+    # Time FFT (real signal -> non-negative frequencies only)
+    time_length = next_fast_len(stream.sample_count)
+    frequencies = rfftfreq(time_length, d=1.0 / stream.sampling_frequency)
+    spectra = np.asarray(rfft(stream.amplitudes, n=time_length, axis=1), dtype=np.complex64)
+
+    # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies)
+    spacings = np.diff(stream.acquisition.offsets)
+    if not np.allclose(spacings, spacings[0]):
+        raise ValueError("Non-uniform receiver spacing")
+    space_length = next_fast_len(stream.trace_count)
+    wavenumbers = fftfreq(space_length, d=spacings[0])
+    magnitudes = np.abs(fft(spectra, n=space_length, axis=0)).astype(np.float32)
+
+    # Keep, per wavenumber row, only frequencies inside the velocity band, each bound when given:
+    #   min_velocity * |k| <= f <= max_velocity * |k|
+    # inside has shape (wavenumbers, frequencies); True = inside the band (kept).
+    wavenumber_column = np.abs(wavenumbers)[:, None]
+    frequency_row = frequencies[None, :]
+    ratios: list[float] = []
+    for min_velocity, max_velocity in bands:
+        inside = np.ones((wavenumber_column.shape[0], frequency_row.shape[1]), dtype=bool)
+        if min_velocity is not None:
+            inside &= frequency_row >= min_velocity * wavenumber_column
+        if max_velocity is not None:
+            inside &= frequency_row <= max_velocity * wavenumber_column
+        in_band = magnitudes * inside  # zeros everything out of band
+
+        positive = in_band[wavenumbers > 0].sum()
+        negative = in_band[wavenumbers < 0].sum()
+        total = positive + negative
+        ratios.append(float((positive - negative) / total) if total > 0 else 0.0)
+    return ratios
+
+
+def selection_fk(
+    stream: Stream,
+    threshold: float,
+    min_velocity: float | None = None,
+    max_velocity: float | None = None,
+    flip_negatives: bool = False,
+) -> Stream | None:
+    """Keep `stream` only if its in-band f-k energy is asymmetric enough between positive and
+    negative wavenumbers (|fk_ratio| > threshold). The band is between `min_velocity` and
+    `max_velocity`, each when given. With `flip_negatives`, a stream whose waves run mostly the
+    negative way, toward smaller offsets (fk_ratio > 0), is space-flipped: every stream kept then
+    runs toward larger offsets."""
+    ratio = fk_ratio(stream, min_velocity, max_velocity)
+    return select_by_ratio(stream, ratio, threshold, flip_negatives)
+
+
+def select_by_ratio(
+    stream: Stream, ratio: float, threshold: float, flip_negatives: bool = False
+) -> Stream | None:
+    """`selection_fk`'s decision on `stream`, its fk_ratio `ratio` measured: kept when
+    |ratio| > `threshold`, space-flipped when `flip_negatives` and `ratio` > 0."""
+    if not 0 <= threshold <= 1:
+        raise ValueError(f"requires 0 <= threshold <= 1, got {threshold}")
+
+    if np.abs(ratio) <= threshold:
+        return None
+
+    if flip_negatives and ratio > 0:
+        return flip(stream=stream, axis=FlipAxis.SPACE, flip_acquisition=False)
+
+    return stream
+
+
+def selection_scores(
+    scores: Sequence[tuple[float, bool]], threshold: float, flip_negatives: bool
+) -> Selection:
+    """The selection's `scores` (each segment's ratio and whether it was kept) as kept."""
+    kept_count = sum(1 for _, kept in scores if kept)
+    return Selection(
+        threshold=threshold,
+        flip_negatives=flip_negatives,
+        ratios=tuple(round(float(ratio), 4) for ratio, _ in scores),
+        kept=tuple(bool(kept) for _, kept in scores),
+        segment_count=len(scores),
+        kept_count=kept_count,
+        flipped_count=sum(1 for ratio, kept in scores if kept and flip_negatives and ratio > 0),
+        kept_share=kept_count / len(scores) if scores else 0.0,
+    )

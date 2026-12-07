@@ -1,6 +1,6 @@
 import numpy as np
 
-from sigpipe.algorithms.normalization.onebit import normalize_onebit
+from sigpipe.algorithms.processing.normalization import normalize_onebit
 from sigpipe.objects.stream import Stream
 
 

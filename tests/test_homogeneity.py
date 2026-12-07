@@ -39,7 +39,23 @@ def _other_kinds(path: Path) -> list[str]:
 
 # The folders laid out a file per method, each listing its files in its docstring (the user's
 # survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms.
-LAID_OUT = ("algorithms/forward", "algorithms/processing")
+LAID_OUT = ("algorithms/forward", "algorithms/processing", "algorithms/imaging")
+# The folders and files named in full (the spec's Names), plan 3 naming each as it lays it out:
+# no parameter of a public function nor field of a class there is a name of the table's old
+# column, says its unit by an abbreviation or counts by an n_.
+NAMED_IN_FULL = ("algorithms/processing", "algorithms/imaging", "objects/selection.py")
+SHORT = frozenset(
+    {
+        *("f", "fs", "freqs", "f0", "f0s", "fmin", "fmax", "fmins", "fmaxs", "nf", "n_freqs"),
+        *("vs", "vp", "rho", "vs_err", "vs_std", "vp_vs", "vmin", "vmax", "vmins", "vmaxs", "nv"),
+        *("xt", "ts", "t", "t0", "dt", "nt", "tmin", "tmax", "tmins", "tmaxs", "sampling_freq"),
+        *("fv_map", "xy_map", "nx", "nz", "xs", "ys", "zs", "dz", "dx", "vs_min", "depth_max"),
+        *("distance_min", "lambdas", "lam", "wl", "k", "omega", "n", "nu", "frac", "alpha"),
+        *("dc", "disp", "img", "obs", "pred", "corr", "seg", "src", "rec", "dist", "amp", "pos"),
+        *("idx", "params", "cfg", "arr", "val", "tmp", "res", "info", "fig", "ax"),
+    }
+)
+ABBREVIATED = re.compile(r"(_hz|_Hz|_m|_s|_sec|_pts)$|^n_")
 
 
 def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
@@ -56,6 +72,53 @@ def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
                 r"^- (\S+): ", ast.get_docstring(ast.parse(init.read_text())) or "", re.M
             )
             assert sorted(listed) == sorted(files), folder.relative_to(SOURCE)
+
+
+def test_the_algorithms_folder_lists_its_contents() -> None:
+    folder = SOURCE / "algorithms"
+    contents = {
+        path.name + ("/" if path.is_dir() else "")
+        for path in folder.iterdir()
+        if path.name != "__init__.py" and (path.suffix == ".py" or (path / "__init__.py").is_file())
+    }
+    init = ast.parse((folder / "__init__.py").read_text())
+    listed = re.findall(r"^- (\S+): ", ast.get_docstring(init) or "", re.M)
+    assert sorted(listed) == sorted(contents)
+    assert all(isinstance(node, ast.Expr) for node in init.body)  # no exports: one import path
+
+
+def _names(path: Path) -> list[tuple[int, str]]:
+    """The parameters of `path`'s public functions and methods, and the fields of its classes."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+            arguments = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+            found += [(node.lineno, one.arg) for one in arguments]
+        elif isinstance(node, ast.ClassDef):
+            found += [
+                (one.lineno, one.target.id)
+                for one in node.body
+                if isinstance(one, ast.AnnAssign) and isinstance(one.target, ast.Name)
+            ]
+    return found
+
+
+def test_names_are_in_full() -> None:
+    missing = [name for name in NAMED_IN_FULL if not (SOURCE / name).exists()]
+    assert missing == []
+    places = [SOURCE / name for name in NAMED_IN_FULL]
+    paths = [
+        path
+        for place in places
+        for path in (sorted(place.rglob("*.py")) if place.is_dir() else [place])
+    ]
+    found = [
+        f"{path.relative_to(SOURCE)}:{line} {name}"
+        for path in paths
+        for line, name in _names(path)
+        if name in SHORT or ABBREVIATED.search(name)
+    ]
+    assert found == []
 
 
 def test_one_kind_of_data_class() -> None:

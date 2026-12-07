@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
+from sigpipe.algorithms.registries import DISPERSION_CURVE_INVERSION_METHODS
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.inversion import InversionResult

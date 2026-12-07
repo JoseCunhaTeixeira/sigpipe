@@ -31,8 +31,8 @@ from sigpipe.algorithms.quality.signal import (
     trigger_shift,
     usable_band,
 )
-from sigpipe.algorithms.selection.scores import SelectionScores
 from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
+from sigpipe.objects.selection import Selection
 from sigpipe.objects.stream import Stream
 
 # What a signal is measured from: a shot at a known time (a record), a virtual shot (stacked
@@ -524,14 +524,14 @@ def line_reach(
     return snr_reach(snrs, limits.reach_snr_db, span_m / 15) if span_m > 0 else None
 
 
-def selection_measures(selection: SelectionScores, limits: SignalLimits) -> tuple[Measure, ...]:
+def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Measure, ...]:
     """A passive window's fk segment selection (as its job saved it), measured: the segments it
     judged, the share it kept (at least min_fk_kept_share), those it flipped."""
-    over = f"the window's {selection.segments} segments, |f-k ratio| > {selection.threshold:g}"
+    over = f"the window's {selection.segment_count} segments, |f-k ratio| > {selection.threshold:g}"
     return (
         Measure(
             name="fk_segments",
-            value=selection.segments,
+            value=selection.segment_count,
             passed=True,
             unit="",
             of="selection",

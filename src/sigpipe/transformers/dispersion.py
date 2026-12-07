@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.dispersion.registry import DISPERSION_METHODS
+from sigpipe.algorithms.registries import DISPERSION_METHODS
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.dispersion import DispersionImage
 from sigpipe.objects.stream import Stream

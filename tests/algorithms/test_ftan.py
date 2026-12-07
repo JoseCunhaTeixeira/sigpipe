@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.dispersion.ftan import dispersion_ftan
-from sigpipe.algorithms.dispersion.registry import DISPERSION_METHODS
+from sigpipe.algorithms.imaging.ftan import dispersion_ftan
+from sigpipe.algorithms.registries import DISPERSION_METHODS
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage
@@ -27,7 +27,14 @@ def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
     )
 
     images = DISPERSION_METHODS["group"](
-        stream, wave_type="rayleigh", fmin=5.0, fmax=40.0, vmin=100.0, vmax=600.0, nf=12, nv=20
+        stream,
+        wave_type="rayleigh",
+        min_frequency=5.0,
+        max_frequency=40.0,
+        min_velocity=100.0,
+        max_velocity=600.0,
+        frequency_count=12,
+        velocity_count=20,
     )
 
     assert isinstance(images, list) and len(images) == 3
@@ -61,12 +68,12 @@ def test_ftan_s_image_is_the_same_whatever_the_records_unit(unit: float) -> None
                     acquisition=acquisition,
                 ),
                 wave_type="rayleigh",
-                fmin=5.0,
-                fmax=40.0,
-                vmin=100.0,
-                vmax=600.0,
-                nf=12,
-                nv=20,
+                min_frequency=5.0,
+                max_frequency=40.0,
+                min_velocity=100.0,
+                max_velocity=600.0,
+                frequency_count=12,
+                velocity_count=20,
                 normalize=True,
             )
         ]

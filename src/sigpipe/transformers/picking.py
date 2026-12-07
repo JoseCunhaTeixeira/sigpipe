@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.picking.registry import (
+from sigpipe.algorithms.registries import (
     DISPERSION_PICKING_METHODS,
     STREAM_PICKING_METHODS,
 )

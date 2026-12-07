@@ -17,10 +17,10 @@ import pytest
 from grounds import layered
 from scipy.signal import butter, hilbert, sosfiltfilt
 
-from sigpipe.algorithms.dispersion.phase_shift import phase_shift
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs, shots
 from sigpipe.algorithms.forward.waveform.modal.modes import attenuated_phase_velocities
 from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
+from sigpipe.algorithms.imaging.phase_shift import phase_shift
 from sigpipe.objects.modeling import ShotContent, Specfem2D
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.objects.wavelet import BandWavelet, Ricker, Wavelet
@@ -239,11 +239,11 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(
         full,
         SAMPLING_FREQUENCY,
         r,
-        fmin=WAVELET.min_frequency,
-        fmax=WAVELET.max_frequency,
-        vmin=80.0,
-        vmax=700.0,
-        nv=400,
+        min_frequency=WAVELET.min_frequency,
+        max_frequency=WAVELET.max_frequency,
+        min_velocity=80.0,
+        max_velocity=700.0,
+        velocity_count=400,
     )
     true_velocities = attenuated_phase_velocities(LAYER.column(0.0), 0, frequencies, QUALITY_FACTOR)
     fit = true_velocities / frequencies <= 47.0 / 3  # three wavelengths in the spread: from 14 Hz

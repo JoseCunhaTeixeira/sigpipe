@@ -1,8 +1,8 @@
 import numpy as np
 
-from sigpipe.algorithms.detrending.constant import detrend_constant
-from sigpipe.algorithms.detrending.linear import detrend_linear
-from sigpipe.algorithms.detrending.registry import DETRENDING_METHODS
+from sigpipe.algorithms.processing.detrending.constant import detrend_constant
+from sigpipe.algorithms.processing.detrending.linear import detrend_linear
+from sigpipe.algorithms.registries import DETRENDING_METHODS
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.stream import Stream
 

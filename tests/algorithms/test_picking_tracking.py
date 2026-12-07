@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.dispersion.phase_shift import phase_shift
+from sigpipe.algorithms.imaging.phase_shift import phase_shift
 from sigpipe.algorithms.picking.dispersion.tracking import PickingParameters, pick_modes
 from sigpipe.algorithms.picking.dispersion.tracking.ridges import (
     corridor,
@@ -56,7 +56,13 @@ def _shot(
         )
     traces = np.fft.irfft(spectra, n=N_SAMPLES, axis=1)
     fs, vs, fv_map = phase_shift(
-        traces, SAMPLING_FREQ, offsets, fmin=0.0, fmax=100.0, vmin=1.0, vmax=1_000.0
+        traces,
+        SAMPLING_FREQ,
+        offsets,
+        min_frequency=0.0,
+        max_frequency=100.0,
+        min_velocity=1.0,
+        max_velocity=1_000.0,
     )
     return DispersionImage(
         energies=fv_map,
@@ -548,7 +554,14 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     )
     traces = np.fft.irfft(spectra, n=n_samples, axis=1)
     fs, vs, fv_map = phase_shift(
-        traces, sampling_frequency, offsets, fmin=0.0, fmax=30.0, vmin=30.0, vmax=400.0, nv=371
+        traces,
+        sampling_frequency,
+        offsets,
+        min_frequency=0.0,
+        max_frequency=30.0,
+        min_velocity=30.0,
+        max_velocity=400.0,
+        velocity_count=371,
     )
     image = DispersionImage(
         energies=fv_map,

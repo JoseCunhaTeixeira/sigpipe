@@ -100,7 +100,7 @@ class PassiveImaging(WindowImaging):
             chosen
             >> Whiten(**transformer_kwargs(preset, "whitening"))
             >> Normalize(**transformer_kwargs(preset, "normalization"))
-            >> Apodize(method="hanning", params={"frac": 0.1})
+            >> Apodize(method="hanning", params={"taper_fraction": 0.1})
             >> Correlate(method="cross", params={"virtual_source_index": 0, "part": "causal"})
             >> Stack(**transformer_kwargs(preset, "stacking"))
         )
@@ -118,7 +118,7 @@ class PassiveActiveImaging(WindowImaging):
     def pipeline(self) -> Pipeline:
         stacked = (
             load_preprocessed(self.window, self.records_folder)
-            >> Apodize(method="hanning", params={"frac": 0.1})
+            >> Apodize(method="hanning", params={"taper_fraction": 0.1})
             >> ActiveShotCorrelation(method="cross")
             >> Stack(**transformer_kwargs(self.preset, "stacking"))
         )
@@ -210,7 +210,7 @@ def window_correlations(
     """The window's stacked correlations made from `streams` as its pipeline makes them from
     the saved records: what a muted line's correlations are measured on, its records before their
     muting (a muting zeroes their noise, and the correlations' after the slowest arrival)."""
-    records = Apodize(method="hanning", params={"frac": 0.1}).transform(
+    records = Apodize(method="hanning", params={"taper_fraction": 0.1}).transform(
         window_records(window, streams)
     )
     correlated = ActiveShotCorrelation(method="cross").transform(records)

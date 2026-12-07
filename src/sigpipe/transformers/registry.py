@@ -22,7 +22,7 @@ from sigpipe.transformers.forward import Forward
 from sigpipe.transformers.getting import GetArrivals
 from sigpipe.transformers.invert import Invert
 from sigpipe.transformers.loading import Load
-from sigpipe.transformers.mutting import Mute
+from sigpipe.transformers.muting import Mute
 from sigpipe.transformers.normalization import Normalize
 from sigpipe.transformers.padding import Pad
 from sigpipe.transformers.picking import Pick

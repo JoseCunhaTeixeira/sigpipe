@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sigpipe.algorithms.normalization.registry import NORMALIZATION_METHODS
+from sigpipe.algorithms.registries import NORMALIZATION_METHODS
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.stream import Stream
 
