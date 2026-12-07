@@ -48,9 +48,8 @@ def fake_docker(
     """A docker in `folder` holding `images` (their labels; their IDs image_id's), saying
     `refusal` to any inspect if given (a daemon that does not answer), and logging what it is
     asked; an image inspected as Docker says it (an array of one, its Id, its Config.Labels); a
-    container it runs
-    (`docker run … --volume F:/run … IMAGE PROGRAM`) runs the program of that name in `runs`, in
-    F, on a PATH of its own (the system's)."""
+    container it runs (`docker run … --volume F:/run … IMAGE PROGRAM`) runs the program of that
+    name in `runs`, in F, on a PATH of its own (the system's)."""
     inspected = {
         image: json.dumps([{"Id": f"sha256:{image_id(image)}", "Config": {"Labels": labels}}])
         for image, labels in images.items()

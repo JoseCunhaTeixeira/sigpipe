@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -144,6 +145,19 @@ def test_docker_not_answering_is_an_error_naming_it(
 
     with pytest.raises(RuntimeError, match=r"Docker does not answer \(Cannot connect"):
         find_programs()
+
+
+def test_docker_hanging_is_an_error_naming_it_never_a_wait(
+    nowhere: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable(nowhere / "docker" / "docker", "exec /bin/sleep 5")  # a daemon that never answers
+    monkeypatch.setenv("PATH", str(nowhere / "docker"))
+    monkeypatch.setattr(programs, "_DOCKER_TIMEOUT", 0.2)
+    started = time.monotonic()
+
+    with pytest.raises(RuntimeError, match=r"Docker does not answer within 0\.2 s"):
+        find_programs()
+    assert time.monotonic() - started < 3.0
 
 
 def test_an_image_runs_each_program_in_a_container_on_the_run_folder() -> None:
