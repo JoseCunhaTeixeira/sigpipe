@@ -1,4 +1,5 @@
-"""Reading a profile folder from disk into a validated Profile."""
+"""Reading a profile folder from disk into a validated Profile, its records named by their
+files: no path in it."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -6,10 +7,10 @@ from typing import Any
 
 import yaml
 
-from sigpipe.base.profile import Profile, ProfileKind, Record
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.stream.loading import read_seismic_header
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.profile import Profile, ProfileKind, Record
 from sigpipe.text import read_hand_written
 
 RECEIVER_POSITIONS_FILE = "receiver_positions.yaml"
@@ -63,17 +64,16 @@ def load_profile(name: str, workspace: Workspace) -> Profile:
         for path in record_paths
     )
 
-    sampling_rates = sorted({record.sampling_rate_hz for record in records})
-    if len(sampling_rates) > 1:
+    sampling_frequencies = sorted({record.sampling_frequency for record in records})
+    if len(sampling_frequencies) > 1:
         raise ProfileError(
-            f"Profile '{name}': all records must share one sampling rate, "
-            f"found {', '.join(f'{rate:g} Hz' for rate in sampling_rates)}."
+            f"Profile '{name}': all records must share one sampling frequency, "
+            f"found {', '.join(f'{frequency:g} Hz' for frequency in sampling_frequencies)}."
         )
 
     return Profile(
         name=name,
         kind=ProfileKind.PASSIVE if sources is None else ProfileKind.ACTIVE,
-        folder=folder,
         records=records,
         receivers=receivers,
     )
@@ -101,12 +101,12 @@ def _read_record(
         )
 
     return Record(
-        path=path,
-        n_traces=header.trace_count,
-        sampling_rate_hz=header.sampling_frequency,
-        duration_s=(header.sample_count - 1) / header.sampling_frequency,
+        name=path.name,
+        trace_count=header.trace_count,
+        sampling_frequency=header.sampling_frequency,
+        duration=(header.sample_count - 1) / header.sampling_frequency,
         source=source,
-        trigger_s=header.trigger_time,
+        trigger_time=header.trigger_time,
     )
 
 

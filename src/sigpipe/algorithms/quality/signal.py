@@ -19,8 +19,8 @@ from sigpipe.objects.stream import Stream
 class Windows(Model):
     """The samples of each trace in the surface-wave window and in the noise window."""
 
-    signal: Array  # bool, (n_traces, n_samples)
-    noise: Array  # bool, (n_traces, n_samples)
+    signal: Array  # bool, by trace and sample
+    noise: Array  # bool, by trace and sample
     where: str  # which noise window was used
 
 
@@ -325,24 +325,24 @@ def spectral_deviations(
     where it falls more than `drop_db` below theirs (a dead band). With `shape`, each spectrum's
     own level taken out first: a shot's traces, louder the nearer, compared by their shapes.
     NaN for a trace not `usable`, with no usable neighbour, or no frequency in `band`."""
-    n_traces = xt.shape[0]
-    usable = np.ones(n_traces, dtype=bool) if usable is None else usable
+    trace_count = xt.shape[0]
+    usable = np.ones(trace_count, dtype=bool) if usable is None else usable
     nperseg = min(xt.shape[1], max(8, round(sampling_frequency)))
     fs, power = welch(xt, fs=sampling_frequency, nperseg=nperseg, axis=1)
     inside = (fs >= band[0]) & (fs <= band[1])
-    deviation = np.full(n_traces, np.nan)
-    dropped = np.full(n_traces, np.nan)
+    deviation = np.full(trace_count, np.nan)
+    dropped = np.full(trace_count, np.nan)
     if not inside.any():
         return deviation, dropped
     level = 10 * np.log10(np.maximum(power[:, inside], 1e-30))
     if shape:
         level -= np.median(level, axis=1, keepdims=True)
-    for i in range(n_traces):
+    for i in range(trace_count):
         if not usable[i]:
             continue
         around = [
             j
-            for j in range(max(0, i - neighbours), min(n_traces, i + neighbours + 1))
+            for j in range(max(0, i - neighbours), min(trace_count, i + neighbours + 1))
             if j != i and usable[j]
         ]
         if not around:

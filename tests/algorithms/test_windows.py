@@ -1,11 +1,9 @@
-from pathlib import Path
-
 import pytest
 
 from sigpipe.algorithms.windowing import apply_exclusions, build_windows
-from sigpipe.base.profile import Profile, ProfileKind, Record
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.profile import Profile, ProfileKind, Record
 from sigpipe.objects.window import Exclusions, Window, Windowing
 
 RECEIVERS = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(10))
@@ -15,18 +13,17 @@ def _profile(sources: list[float | None]) -> Profile:
     """A line of 10 receivers 1 m apart, a record per source (None: passive)."""
     records = tuple(
         Record(
-            path=Path(f"{i}.dat"),
-            n_traces=len(RECEIVERS),
-            sampling_rate_hz=1_000.0,
-            duration_s=1.0,
+            name=f"{i}.dat",
+            trace_count=len(RECEIVERS),
+            sampling_frequency=1_000.0,
+            duration=1.0,
             source=None if x is None else Coordinate(x=x, y=0.0, z=0.0),
+            trigger_time=None,
         )
         for i, x in enumerate(sources)
     )
     kind = ProfileKind.PASSIVE if sources == [None] * len(sources) else ProfileKind.ACTIVE
-    return Profile(
-        name="line", kind=kind, folder=Path("line"), records=records, receivers=RECEIVERS
-    )
+    return Profile(name="line", kind=kind, records=records, receivers=RECEIVERS)
 
 
 def test_windows_slide_along_the_line_with_the_shots_outside_them() -> None:

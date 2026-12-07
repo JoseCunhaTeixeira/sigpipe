@@ -11,8 +11,8 @@ from pydantic import Field, create_model
 
 from sigpipe.algorithms.presets.generation import stage_type
 from sigpipe.algorithms.presets.stages import ALL_STAGES, STAGES, Stage
-from sigpipe.base.profile import ProcessingMode
 from sigpipe.objects.model import Model
+from sigpipe.objects.profile import ProcessingMode
 from sigpipe.objects.window import Windowing
 
 

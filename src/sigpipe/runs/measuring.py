@@ -22,7 +22,6 @@ from sigpipe.algorithms.quality.measures import (
     selection_measures,
 )
 from sigpipe.algorithms.quality.signal import trace_snrs
-from sigpipe.base.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
 from sigpipe.dataio.inversion.files import SAMPLES_FILE
@@ -30,13 +29,13 @@ from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.inversion.window import load_chains, save_chains
 from sigpipe.dataio.petro_model.files import MODEL_FILE
 from sigpipe.dataio.petro_model.measuring import save_soil_report
-from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import load_image, window_folders
 from sigpipe.dataio.run.finding import IMAGE_FILE, RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import RecordOutcome, RunManifest
 from sigpipe.dataio.run.reports import load_report, reported, save_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
+from sigpipe.objects.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.runs.line import save_line, save_line_figures
@@ -54,16 +53,21 @@ logger = logging.getLogger(__name__)
 
 
 def measure_records(
-    run_folder: Path, preset: Preset, profile: Profile, records: Sequence[RecordOutcome]
+    run_folder: Path,
+    preset: Preset,
+    profile: Profile,
+    input_dir: Path,
+    records: Sequence[RecordOutcome],
 ) -> None:
     """Each of `records` that run `run_folder` preprocessed with `preset`, measured beside it:
     its report and its spectra; one `profile` no longer holds, not (its shot is the profile's to
-    say). A muted record's noise is measured before its muting. On an active line, each trace's
+    say). A muted record's noise is measured before its muting, from its file in the profile's
+    folder under `input_dir`, when at hand. On an active line, each trace's
     SNR first, and the line's reach from them (line_reach), each record then measured within
     it."""
     limits = SignalLimits()
     active = profile.kind == ProfileKind.ACTIVE
-    by_name = {record.path.name: record for record in profile.records}
+    by_name = {record.name: record for record in profile.records}
     done = [
         (by_name[outcome.name], path)
         for outcome in records
@@ -72,19 +76,19 @@ def measure_records(
         and (path := run_folder / outcome.folder / PREPROCESSED).exists()
     ]
     unmuted = {
-        record.path.name: found
+        record.name: found
         for record, _ in done
-        if (found := before_muting(preset, record, profile)) is not None
+        if (found := before_muting(preset, record, profile, input_dir)) is not None
     }
     snrs: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for record, path in done if active else ():
-        stream, shot_s = unmuted.get(record.path.name) or (
+        stream, shot_s = unmuted.get(record.name) or (
             Stream.load(path),
             shot_context(preset, record)[0],
         )
         found = trace_snrs(stream, limits.vg_min, limits.vg_max, limits.pad_s, shot_s)
         if found is not None:
-            snrs[record.path.name] = found
+            snrs[record.name] = found
     reach_m = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
     band = image_band(preset)
     for record, path in done:
@@ -97,11 +101,11 @@ def measure_records(
             shot_s=shot_s,
             applied_s=applied_s,
             reach_m=reach_m,
-            before_muting=unmuted.get(record.path.name),
+            before_muting=unmuted.get(record.name),
             spectra=True,
             image_band=band,
         )
-        save_report(path, report.model_copy(update={"snrs": snrs.get(record.path.name)}))
+        save_report(path, report.model_copy(update={"snrs": snrs.get(record.name)}))
         try:
             save_spectra(stream, path.parent, report.band)
         except Exception:  # a figure must not lose the report
@@ -109,22 +113,21 @@ def measure_records(
 
 
 def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None = None) -> None:
-    """Every unit of run `run_folder` (its profile read from `workspace`) measured again from
-    its files, each one's report saved beside it as its writer saves it (a run from before its
+    """Every unit of run `run_folder` (its profile as the run read it, its records' files in
+    the profile's folder under `workspace`'s input folder) measured again from its files, each one's report saved beside it as its writer saves it (a run from before its
     reports): its records, its windows' images and correlations, their picks, their inversions
     (and their chains) and, with `silex_model`, their soil columns of that Silex model; then the
     line's products not saved since, saved with their figures (save_line)."""
     manifest = RunManifest.model_validate_json(
         (run_folder / "run.json").read_text(encoding="utf-8")
     )
-    preset = manifest.preset
-    profile = load_profile(manifest.profile.name, workspace)
-    measure_records(run_folder, preset, profile, manifest.records)
+    preset, profile, input_dir = manifest.preset, manifest.profile, workspace.input_dir
+    measure_records(run_folder, preset, profile, input_dir, manifest.records)
     for unit in window_folders(run_folder):
         folder = run_folder / unit
         if (folder / IMAGE_FILE).exists():
             window = Window.load(folder / WINDOW_FILE)
-            measure_window(preset, profile, window, run_folder / RECORDS_FOLDER, folder)
+            measure_window(preset, profile, input_dir, window, run_folder / RECORDS_FOLDER, folder)
             save_curve_report(folder, load_image(folder), load_curves(folder))
         if (folder / SAMPLES_FILE).exists():
             save_model_report(folder)
@@ -178,13 +181,19 @@ def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[s
 
 
 def measure_window(
-    preset: Preset, profile: Profile, window: Window, records_folder: Path, folder: Path
+    preset: Preset,
+    profile: Profile,
+    input_dir: Path,
+    window: Window,
+    records_folder: Path,
+    folder: Path,
 ) -> None:
     """Window `window`, imaged into `folder` from the records of `records_folder`, measured
     beside its units: its image, with the band every record of it keeps usable (records_band);
     a passive or passive-active window's stacked correlations from their virtual source, its fk
     selection's measures with them, a muted line's noise on its correlations made again from
-    its records before their muting (not measured without them)."""
+    its records before their muting, their files in the profile's folder under `input_dir`
+    (not measured without them)."""
     save_report(
         folder / IMAGE_FILE,
         measure_image(load_image(folder), ImageLimits(), records_band(window, records_folder)),
@@ -193,7 +202,7 @@ def measure_window(
     if preset.mode == ProcessingMode.ACTIVE or not stacked.exists():
         return
     limits = SignalLimits()
-    before = _correlations_before_muting(preset, profile, window)
+    before = _correlations_before_muting(preset, profile, input_dir, window)
     report = measure_signal(
         Stream.load(stacked),
         limits,
@@ -225,15 +234,19 @@ def records_band(window: Window, records_folder: Path) -> tuple[float, float] | 
     return (low, high) if low < high else None
 
 
-def _correlations_before_muting(preset: Preset, profile: Profile, window: Window) -> Stream | None:
+def _correlations_before_muting(
+    preset: Preset, profile: Profile, input_dir: Path, window: Window
+) -> Stream | None:
     """A muted passive-active window's stacked correlations made again from its records before
     their muting, as its pipeline made them; None on another line, or without them all."""
     if preset.mode != ProcessingMode.PASSIVE_ACTIVE or not muting_on(preset):
         return None
-    by_name = {record.path.name: record for record in profile.records}
+    by_name = {record.name: record for record in profile.records}
     streams: dict[str, Stream] = {}
     for name in window.records:
-        found = before_muting(preset, by_name[name], profile) if name in by_name else None
+        found = (
+            before_muting(preset, by_name[name], profile, input_dir) if name in by_name else None
+        )
         if found is None:
             return None
         streams[name] = found[0]
@@ -245,14 +258,16 @@ def _correlations_before_muting(preset: Preset, profile: Profile, window: Window
         return None
 
 
-def before_muting(preset: Preset, record: Record, profile: Profile) -> tuple[Stream, float] | None:
+def before_muting(
+    preset: Preset, record: Record, profile: Profile, input_dir: Path
+) -> tuple[Stream, float] | None:
     """`record` before its muting, and where its shot is on it (s): what its noise is measured
     on, a muting zeroing the noise window after the slowest arrival and a trigger's shift the
     one before the trigger (unmuted_record). None when it is not muted (its preprocessed record
-    is the same), or its input is not at hand."""
-    if not muting_on(preset) or not record.path.exists():
+    is the same), or its file is not at hand in the profile's folder under `input_dir`."""
+    if not muting_on(preset) or not (input_dir / profile.name / record.name).exists():
         return None
-    stream = unmuted_record(preset, record, profile)
+    stream = unmuted_record(preset, record, profile, input_dir)
     return stream, shot_time_s(preset, record)
 
 

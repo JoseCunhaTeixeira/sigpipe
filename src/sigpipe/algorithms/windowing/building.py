@@ -3,9 +3,9 @@
 import logging
 from typing import Literal
 
-from sigpipe.base.profile import Profile
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.profile import Profile
 from sigpipe.objects.window import Exclusions, Window, Windowing
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ def window_shots(
             if max_distance is not None and distance >= max_distance:
                 continue
 
-        records.append(record.path.name)
+        records.append(record.name)
         acquisitions.append(LinearAcquisition(source=source, receivers=receivers))
     return records, acquisitions
 

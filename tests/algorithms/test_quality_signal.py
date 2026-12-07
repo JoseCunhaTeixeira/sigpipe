@@ -34,12 +34,12 @@ FREQUENCY = 20.0  # Hz, the wavelet's centre
 VMIN, VMAX, PAD = 80.0, 1_500.0, 0.05
 
 
-def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: int = 0) -> Stream:
+def _shot(noise: float = 0.02, t0: float = 0.0, duration: float = 2.0, seed: int = 0) -> Stream:
     """A causal wavelet (Berlage: a damped, delayed cosine, starting at the arrival) moving out
     at VELOCITY from a source 2 m before the first receiver, decaying with offset, over white
     noise of RMS `noise`; it peaks at 1 on the nearest trace."""
     rng = np.random.default_rng(seed)
-    ts = np.arange(int(duration_s * SAMPLING)) / SAMPLING
+    ts = np.arange(int(duration * SAMPLING)) / SAMPLING
     receivers = tuple(Coordinate(x=2.0 + i * DX, y=0.0, z=0.0) for i in range(N_TRACES))
     acquisition = LinearAcquisition(source=Coordinate(x=0.0, y=0.0, z=0.0), receivers=receivers)
     xt = rng.standard_normal((N_TRACES, ts.size)) * noise
@@ -304,7 +304,7 @@ def test_a_band_of_a_frequency_or_two_is_no_band() -> None:
 def test_a_record_is_long_enough_when_it_leaves_its_reach_room_for_noise() -> None:
     # 0.5 s: the slowest wave reaches the farthest trace (25 m) at 0.36 s, too late to leave a
     # noise window after it; within 10 m of the shot, at 0.18 s: room.
-    short = _shot(duration_s=0.5)
+    short = _shot(duration=0.5)
 
     assert measure_signal(short, SignalLimits(), source="shot", shot_s=0.0).noise_where is None
     assert (

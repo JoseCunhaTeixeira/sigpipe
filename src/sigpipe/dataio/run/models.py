@@ -6,8 +6,8 @@ from typing import Any, Literal
 from pydantic import ConfigDict, model_validator
 
 from sigpipe.algorithms.presets import Preset
-from sigpipe.base.profile import ProfileSummary
 from sigpipe.objects.model import Model
+from sigpipe.objects.profile import Profile
 from sigpipe.objects.window import Exclusions
 
 # Stages an older run.json may record and sigpipe does not have: dropped when it is read, so
@@ -68,7 +68,7 @@ class RunManifest(Model):
     model_config = ConfigDict(extra="ignore")
 
     run_id: str
-    profile: ProfileSummary
+    profile: Profile  # as the run read it: its records named, no folder
     preset: Preset  # resolved: every value the pipelines received
     versions: dict[str, str]
     # The records and position files read, as they were when the run started; empty for a

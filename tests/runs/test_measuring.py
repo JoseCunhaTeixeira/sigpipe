@@ -65,7 +65,7 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     preset = resolve_preset(make_preset("active", WINDOWS), profile)
     run_folder = tmp_path / "run"
 
-    records = preprocess_records(preset, profile, run_folder, 2)
+    records = preprocess_records(preset, profile, workspace.input_dir, run_folder, 2)
     reports = record_reports(run_folder, records)
 
     assert set(reports) == {"1.mseed", "2.mseed"}
@@ -117,15 +117,17 @@ def test_a_record_gone_from_its_profile_is_left_without_a_report(
     profile = load_profile("shots", workspace)
     preset = resolve_preset(make_preset("active", WINDOWS), profile)
     run_folder = tmp_path / "run"
-    records = preprocess_records(preset, profile, run_folder, 2)
+    records = preprocess_records(preset, profile, workspace.input_dir, run_folder, 2)
     for record in records:
         report_path(run_folder / record.folder / PREPROCESSED).unlink()
     gone, *kept = profile.records
 
-    measure_records(run_folder, preset, profile.replace(records=tuple(kept)), records)
+    measure_records(
+        run_folder, preset, profile.replace(records=tuple(kept)), workspace.input_dir, records
+    )
 
-    assert set(record_reports(run_folder, records)) == {record.path.name for record in kept}
-    assert gone.path.name not in record_reports(run_folder, records)
+    assert set(record_reports(run_folder, records)) == {record.name for record in kept}
+    assert gone.name not in record_reports(run_folder, records)
 
 
 def test_a_muted_records_noise_is_measured_before_its_muting(
@@ -135,18 +137,18 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     preset = resolve_preset(make_preset("active", WINDOWS | MUTED), profile)
     run_folder = tmp_path / "run"
 
-    records = preprocess_records(preset, profile, run_folder, 2)
+    records = preprocess_records(preset, profile, workspace.input_dir, run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
 
     snr = next(one for one in report.measures if one.name == "snr_db")
     assert snr.over.endswith("before the muting")
     # The record before its muting, for a muted preset only; its shot at 0, no trigger in its file.
-    found = before_muting(preset, profile.records[0], profile)
+    found = before_muting(preset, profile.records[0], profile, workspace.input_dir)
     assert found is not None and found[1] == 0.0 and found[0].amplitudes.dtype == np.float32
     unmuted_preset = resolve_preset(make_preset("active", WINDOWS), profile)
-    assert before_muting(unmuted_preset, profile.records[0], profile) is None
+    assert before_muting(unmuted_preset, profile.records[0], profile, workspace.input_dir) is None
     # Its traces' SNRs on the record before its muting: the muted one has no noise left.
-    unmuted = unmuted_record(preset, profile.records[0], profile)
+    unmuted = unmuted_record(preset, profile.records[0], profile, workspace.input_dir)
     found = trace_snrs(unmuted, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s, shot_s=0.0)
     assert found is not None and report.snrs is not None
     assert np.allclose(report.snrs[1], found[1], atol=1e-3)
@@ -159,7 +161,7 @@ def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
     preset = resolve_preset(make_preset("passive", WINDOWS), profile)
     run_folder = tmp_path / "run"
 
-    records = preprocess_records(preset, profile, run_folder, 2)
+    records = preprocess_records(preset, profile, workspace.input_dir, run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
 
     assert report.reach_m is None and report.snrs is None

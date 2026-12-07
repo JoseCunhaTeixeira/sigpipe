@@ -11,9 +11,9 @@ from sigpipe.algorithms.presets import (
     stage_kwargs,
     transformer_kwargs,
 )
-from sigpipe.base.profile import Profile, Record
 from sigpipe.base.transformer import Pipeline, Transformer
 from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.objects.profile import Profile, Record
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.transformers.detrending import Detrend
@@ -29,7 +29,8 @@ PREPROCESSED = "Stream_0000.hdf5"
 
 
 class RecordPreprocessing(Transformer[object, Stream]):
-    """One record preprocessed as `preset` says, written to `output_folder` (None: in memory):
+    """One record of `profile`, its file in the profile's folder under `input_dir`, preprocessed
+    as `preset` says, written to `output_folder` (None: in memory):
     the same for every window that uses the record, since each step works trace by trace. In the
     modes that process shots, the shot's time origin is corrected first (trigger_shift_s): the
     trigger is part of the muting. Not `muted`, the record before its muting: neither its trigger
@@ -38,13 +39,14 @@ class RecordPreprocessing(Transformer[object, Stream]):
     preset: Preset
     record: Record
     profile: Profile
+    input_dir: Path
     output_folder: Path | None = None
     muted: bool = True
 
     def pipeline(self) -> Pipeline:
         """Its steps."""
         preset, muted = self.preset, self.muted
-        load = load_record(self.record, self.profile)
+        load = load_record(self.record, self.profile, self.input_dir)
         # The presets with a trigger stage: active and passive-active.
         head = (
             load >> Shift(params={"t0": trigger_shift_s(preset, self.record)})
@@ -93,7 +95,7 @@ def trigger_shift_s(preset: ActivePreset | PassivePreset, record: Record) -> flo
     if not muting_on(preset):
         return 0.0
     t0 = stage_kwargs(preset, "trigger")["t0"]
-    return float(t0 if t0 is not None else record.trigger_s or 0.0)
+    return float(t0 if t0 is not None else record.trigger_time or 0.0)
 
 
 def shot_time_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
@@ -101,18 +103,19 @@ def shot_time_s(preset: ActivePreset | PassivePreset, record: Record) -> float:
     origin (trigger_shift_s), else its file's trigger, else 0."""
     if muting_on(preset):
         return trigger_shift_s(preset, record)
-    return float(record.trigger_s or 0.0)
+    return float(record.trigger_time or 0.0)
 
 
 def unmuted_record(
-    preset: ActivePreset | PassivePreset, record: Record, profile: Profile
+    preset: ActivePreset | PassivePreset, record: Record, profile: Profile, input_dir: Path
 ) -> Stream:
-    """`record` preprocessed as `preset` has it but before its muting, in memory: neither its
-    trigger shifted (part of the muting) nor muted, its times the file's, its shot at
-    shot_time_s. What its signal checks measure: a muting zeroes their noise window after the
-    slowest arrival, a trigger's shift drops the one before the trigger."""
+    """`record` (its file in `profile`'s folder under `input_dir`) preprocessed as `preset` has
+    it but before its muting, in memory: neither its trigger shifted (part of the muting) nor
+    muted, its times the file's, its shot at shot_time_s. What its signal checks measure: a
+    muting zeroes their noise window after the slowest arrival, a trigger's shift drops the one
+    before the trigger."""
     return RecordPreprocessing(
-        preset=preset, record=record, profile=profile, muted=False
+        preset=preset, record=record, profile=profile, input_dir=input_dir, muted=False
     ).transform()[0]
 
 
@@ -122,13 +125,16 @@ def record_folder(records_folder: Path, name: str) -> Path:
     return records_folder / Path(name).stem
 
 
-def load_record(record: Record, profile: Profile) -> Load:
-    """Load a whole record: every receiver of the profile."""
+def load_record(record: Record, profile: Profile, input_dir: Path) -> Load:
+    """Load a whole record, its file in `profile`'s folder under `input_dir`: every receiver of
+    the profile."""
     # A passive record has no source: the first receiver stands in, as in build_windows.
     source = record.source if record.source is not None else profile.receivers[0]
     acquisition = LinearAcquisition(source=source, receivers=profile.receivers)
     return Load(
-        file_paths=[record.path], data_type="seismic", params={"acquisitions": [acquisition]}
+        file_paths=[input_dir / profile.name / record.name],
+        data_type="seismic",
+        params={"acquisitions": [acquisition]},
     )
 
 

@@ -13,9 +13,9 @@ from sigpipe.algorithms.presets import (
     PresetBase,
     transformer_kwargs,
 )
-from sigpipe.base.profile import ProcessingMode
 from sigpipe.base.transformer import Pipeline, Transformer
 from sigpipe.objects.dispersion import DispersionImage, WaveType
+from sigpipe.objects.profile import ProcessingMode
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.transformers.apodization import Apodize

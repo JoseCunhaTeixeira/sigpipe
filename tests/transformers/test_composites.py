@@ -35,6 +35,7 @@ def test_a_run_s_composites_written_as_a_config_and_read_back_are_the_same(
                 preset=manifest.preset,
                 record=line.records[0],
                 profile=line,
+                input_dir=workspace.input_dir,
                 output_folder=tmp_path / "record",
             ),
             window_imaging(

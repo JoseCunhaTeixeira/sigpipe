@@ -247,13 +247,13 @@ def measure_signal(
     muted before they were correlated, its SNR and band not measured without the correlations
     of the records before their muting (`before_muting`)."""
     xt = stream.amplitudes
-    n_traces = xt.shape[0]
-    left_out = _left_out(n_traces, excluded)
+    trace_count = xt.shape[0]
+    left_out = _left_out(trace_count, excluded)
     dead, clipped, nan = (
         mask & ~left_out for mask in dead_clipped_nan(xt, limits.dead_ratio, limits.clip_share)
     )
     bad = dead | clipped | nan | left_out
-    considered = f"{_traces(int((~left_out).sum()), n_traces)}" + (
+    considered = f"{_traces(int((~left_out).sum()), trace_count)}" + (
         f" ({int(left_out.sum())} left out)" if left_out.any() else ""
     )
     measures = [
@@ -284,7 +284,7 @@ def measure_signal(
                 passed=True,
                 unit="",
                 of="spectrum",
-                over=f"{_traces(int(judged.sum()), n_traces)}, "
+                over=f"{_traces(int(judged.sum()), trace_count)}, "
                 f"{figure(band_hz[0])}-{figure(band_hz[1])} Hz"
                 + (", their shapes" if source != "none" else ""),
             )
@@ -306,7 +306,7 @@ def measure_signal(
     # sums overflow a record's single precision.
     scale = _lags_scaled if source == "virtual" else _as_is
     finite = scale(np.nan_to_num(np.asarray(xt, dtype=float)))
-    outliers = np.zeros(n_traces, dtype=bool)
+    outliers = np.zeros(trace_count, dtype=bool)
     if source == "shot":
         # Reported, not left out: a trace off the decay in this record alone (the one nearest
         # the shot, where the fitted decay overshoots; a burst of noise) is no bad geophone.
@@ -323,7 +323,7 @@ def measure_signal(
                 passed=True,
                 unit="",
                 of="signal",
-                over=f"{_traces(int(fitted.sum()), n_traces)} alive" + _reach(reach_m, within),
+                over=f"{_traces(int(fitted.sum()), trace_count)} alive" + _reach(reach_m, within),
             )
         )
     usable = ~(bad | outliers)
@@ -333,7 +333,7 @@ def measure_signal(
     # A virtual shot of muted records without their correlations before the muting: its noise
     # window zeroed, its SNR hundreds of dB whatever the data.
     zeroed = source == "virtual" and records_muted and not unmuted.muted
-    over = f"{_traces(int(measured.sum()), n_traces)}" + _reach(reach_m, within)
+    over = f"{_traces(int(measured.sum()), trace_count)}" + _reach(reach_m, within)
     if source == "virtual":
         over += ", the virtual source's own aside, each lag scaled for the samples it sums"
     noise_where = noise.where + (", before the muting" if unmuted.muted else "")
@@ -435,7 +435,7 @@ def measure_signal(
     breaks = (
         first_breaks(unmuted.amplitudes, unmuted.times, noise, limits.first_break_ratio)
         if arrivals
-        else np.full(n_traces, np.nan)
+        else np.full(trace_count, np.nan)
     )
     # Only the traces whose own SNR passes: a noisy trace's envelope crosses the threshold on
     # noise, early or late.
@@ -730,9 +730,9 @@ def _within(offsets: np.ndarray, reach_m: float | None) -> np.ndarray:
     return np.ones(offsets.size, dtype=bool)
 
 
-def _left_out(n_traces: int, excluded: Collection[int]) -> np.ndarray:
-    left_out = np.zeros(n_traces, dtype=bool)
-    left_out[[index for index in excluded if 0 <= index < n_traces]] = True
+def _left_out(trace_count: int, excluded: Collection[int]) -> np.ndarray:
+    left_out = np.zeros(trace_count, dtype=bool)
+    left_out[[index for index in excluded if 0 <= index < trace_count]] = True
     return left_out
 
 

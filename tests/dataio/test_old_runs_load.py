@@ -10,27 +10,32 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
-from sigpipe.base.profile import ProcessingMode, ProfileKind, ProfileSummary, Record
 from sigpipe.dataio.inversion.forward import MODEL_NAMES
 from sigpipe.dataio.inversion.line import is_inverted, window_model
 from sigpipe.dataio.petro_model.files import load_petro_model, load_rock_physics
 from sigpipe.dataio.run import RunManifest
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Model
+from sigpipe.objects.profile import Profile, ProfileKind, Record
+
+
+def _record(name: str, source: float) -> Record:
+    return Record(
+        name=name,
+        trace_count=10,
+        sampling_frequency=1_000.0,
+        duration=1.0,
+        source=Coordinate(x=source, y=0.0, z=0.0),
+        trigger_time=0.02,
+    )
 
 
 def _manifest() -> RunManifest:
-    profile = ProfileSummary(
+    profile = Profile(
         name="line",
         kind=ProfileKind.ACTIVE,
-        n_records=1,
-        n_receivers=10,
-        receiver_x_range_m=(0.0, 9.0),
-        receiver_spacing_m=1.0,
-        sampling_rate_hz=1_000.0,
-        nyquist_hz=500.0,
-        record_duration_range_s=(1.0, 1.0),
-        source_x_range_m=(-1.0, -1.0),
-        modes=(ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE),
+        records=(_record("1.dat", -1.0), _record("2.dat", 10.0)),
+        receivers=tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(10)),
     )
     moment = datetime(2026, 12, 4, tzinfo=UTC)
     return RunManifest(
@@ -43,6 +48,13 @@ def _manifest() -> RunManifest:
         n_positions=0,
         windows=(),
     )
+
+
+def test_a_runs_manifest_holds_its_profile() -> None:
+    manifest = _manifest()
+    read = RunManifest.model_validate_json(manifest.model_dump_json(indent=2))
+    assert read == manifest
+    assert [record.name for record in read.profile.records] == ["1.dat", "2.dat"]
 
 
 def test_old_run_files_with_unknown_keys_load() -> None:
@@ -60,11 +72,12 @@ def test_presets_derive_from_model_and_refuse_unknown_keys() -> None:
 def test_profiles_refuse_unknown_keys() -> None:
     with pytest.raises(ValidationError):
         Record(
-            path=Path("0.dat"),
-            n_traces=10,
-            sampling_rate_hz=1_000.0,
-            duration_s=1.0,
+            name="0.dat",
+            trace_count=10,
+            sampling_frequency=1_000.0,
+            duration=1.0,
             source=None,
+            trigger_time=None,
             unknown=1,  # pyright: ignore[reportCallIssue]
         )
 

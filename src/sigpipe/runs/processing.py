@@ -19,14 +19,14 @@ import matplotlib
 
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset, make_preset, resolve_preset
 from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
-from sigpipe.base.profile import Profile, Record
 from sigpipe.base.workspace import Workspace
-from sigpipe.dataio.profile import load_profile, summarize
+from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
 from sigpipe.dataio.run.finding import RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
 from sigpipe.objects.dispersion import WaveType
 from sigpipe.objects.model import write_atomic
+from sigpipe.objects.profile import Profile, Record
 from sigpipe.objects.window import Exclusions, Window, Windowing
 from sigpipe.runs.caching import CACHE, image_key
 from sigpipe.runs.measuring import measure_records, measure_window
@@ -85,7 +85,9 @@ def run_processing(
     run_id, run_folder = new_run_folder(workspace.output_dir / profile)
     started_at = datetime.now(UTC)
     try:
-        records = preprocess_records(resolved, loaded, run_folder, workspace.workers, stop=stop)
+        records = preprocess_records(
+            resolved, loaded, workspace.input_dir, run_folder, workspace.workers, stop=stop
+        )
     except Stopped:
         shutil.rmtree(run_folder, ignore_errors=True)  # no window yet: nothing to keep
         raise Stopped() from None
@@ -93,6 +95,7 @@ def run_processing(
         outcomes = process_windows(
             resolved,
             loaded,
+            workspace.input_dir,
             windows,
             records,
             run_folder,
@@ -110,6 +113,7 @@ def run_processing(
             run_id,
             run_folder,
             loaded,
+            workspace.input_dir,
             resolved,
             started_at,
             records,
@@ -122,6 +126,7 @@ def run_processing(
         run_id,
         run_folder,
         loaded,
+        workspace.input_dir,
         resolved,
         started_at,
         records,
@@ -139,6 +144,7 @@ def write_manifest(
     run_id: str,
     run_folder: Path,
     profile: Profile,
+    input_dir: Path,
     preset: ActivePreset | PassivePreset,
     started_at: datetime,
     records: tuple[RecordOutcome, ...],
@@ -146,18 +152,17 @@ def write_manifest(
     exclusions: Exclusions | None = None,
     packages: Sequence[str] = (),
     stopped: bool = False,
-    inputs: Sequence[InputFile] = (),
 ) -> RunManifest:
-    """The run's manifest, run.json: what was processed, with what, and how it went, with the
-    versions of sigpipe and of `packages` (the application's) and the profile's files it read
-    (`inputs`, as the run recorded them first; none, read now); `stopped`: on request, with the
-    windows that had finished."""
+    """The run's manifest, run.json: what was processed (`profile`, as the run read it), with
+    what, and how it went, with the versions of sigpipe and of `packages` (the application's)
+    and the profile's files it read, in its folder under `input_dir` (input_files); `stopped`:
+    on request, with the windows that had finished."""
     manifest = RunManifest(
         run_id=run_id,
-        profile=summarize(profile),
+        profile=profile,
         preset=preset,
         versions=package_versions(packages),
-        inputs=tuple(inputs) or input_files(profile),
+        inputs=input_files(profile, input_dir),
         started_at=started_at,
         finished_at=datetime.now(UTC),
         n_positions=count_positions(profile, preset.windowing),
@@ -170,11 +175,11 @@ def write_manifest(
     return manifest
 
 
-def input_files(profile: Profile) -> tuple[InputFile, ...]:
-    """The files of `profile` a run reads, with their size and SHA-256: its records, then its
-    position files."""
-    folder = profile.folder
-    paths = [record.path for record in profile.records] + [
+def input_files(profile: Profile, input_dir: Path) -> tuple[InputFile, ...]:
+    """The files of `profile` a run reads, in its folder under `input_dir`, with their size and
+    SHA-256: its records, then its position files."""
+    folder = input_dir / profile.name
+    paths = [folder / record.name for record in profile.records] + [
         folder / name
         for name in (RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE)
         if (folder / name).exists()
@@ -211,12 +216,14 @@ def window_folder(xmid: float) -> str:
 def preprocess_records(
     preset: ActivePreset | PassivePreset,
     profile: Profile,
+    input_dir: Path,
     run_folder: Path,
     workers: int,
     stop: threading.Event | None = None,
 ) -> tuple[RecordOutcome, ...]:
-    """Every record of `profile` preprocessed once, into <run_folder>/records/<record>/, and
-    measured there (measure_records: its report and its spectra).
+    """Every record of `profile` (its files in its folder under `input_dir`) preprocessed once,
+    into <run_folder>/records/<record>/, and measured there (measure_records: its report and its
+    spectra).
 
     `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
     those that finished."""
@@ -227,10 +234,12 @@ def preprocess_records(
     ) as executor:
         futures: dict[Future[float], tuple[int, Record, Path, bool]] = {}
         for index, record in enumerate(profile.records):
-            folder = record_folder(run_folder / RECORDS_FOLDER, record.path.name)
+            folder = record_folder(run_folder / RECORDS_FOLDER, record.name)
             created = not folder.exists()
             folder.mkdir(parents=True)
-            future = executor.submit(_preprocess_record, preset, record, profile, staging(folder))
+            future = executor.submit(
+                _preprocess_record, preset, record, profile, input_dir, staging(folder)
+            )
             futures[future] = (index, record, folder, created)
 
         try:
@@ -239,7 +248,7 @@ def preprocess_records(
                 commit(folder)
                 duration_s, error = _finish(future, folder)
                 outcomes[index] = RecordOutcome(
-                    name=record.path.name,
+                    name=record.name,
                     folder=f"{RECORDS_FOLDER}/{folder.name}",
                     status="succeeded" if error is None else "failed",
                     duration_s=duration_s,
@@ -250,13 +259,14 @@ def preprocess_records(
                 undo(folder, created)
             raise Stopped(tuple(outcomes[index] for index in sorted(outcomes))) from None
     done = tuple(outcomes[index] for index in sorted(outcomes))
-    measure_records(run_folder, preset, profile, done)
+    measure_records(run_folder, preset, profile, input_dir, done)
     return done
 
 
 def process_windows(
     preset: ActivePreset | PassivePreset,
     profile: Profile,
+    input_dir: Path,
     windows: list[Window],
     records: tuple[RecordOutcome, ...],
     run_folder: Path,
@@ -268,8 +278,8 @@ def process_windows(
     exclusions: Exclusions | None = None,
     stop: threading.Event | None = None,
 ) -> tuple[WindowOutcome, ...]:
-    """One image pipeline per window of `profile`, its image of the `wave_type` waves the
-    records hold, into `run_folder`, on the preprocessed records of `records_folder` (those of
+    """One image pipeline per window of `profile` (its records' files in its folder under
+    `input_dir`), its image of the `wave_type` waves the records hold, into `run_folder`, on the preprocessed records of `records_folder` (those of
     `run_folder` by default: trial windows read a run's records), without the records and traces
     of `exclusions`; each window measured as it is imaged (measure_window: its reports beside its
     units).
@@ -345,7 +355,14 @@ def process_windows(
                 )
                 continue
             future = executor.submit(
-                _process_window, preset, profile, window, records_folder, staging(folder), wave_type
+                _process_window,
+                preset,
+                profile,
+                input_dir,
+                window,
+                records_folder,
+                staging(folder),
+                wave_type,
             )
             futures[future] = (window.xmid, folder, created, key)
 
@@ -409,12 +426,16 @@ def start_worker(run_folder: Path) -> None:
 
 
 def _preprocess_record(
-    preset: ActivePreset | PassivePreset, record: Record, profile: Profile, folder: Path
+    preset: ActivePreset | PassivePreset,
+    record: Record,
+    profile: Profile,
+    input_dir: Path,
+    folder: Path,
 ) -> float:
     """Runs in a worker: the record's preprocessing, returning its duration in seconds."""
     start = time.perf_counter()
     RecordPreprocessing(
-        preset=preset, record=record, profile=profile, output_folder=folder
+        preset=preset, record=record, profile=profile, input_dir=input_dir, output_folder=folder
     ).transform()
     return time.perf_counter() - start
 
@@ -422,6 +443,7 @@ def _preprocess_record(
 def _process_window(
     preset: ActivePreset | PassivePreset,
     profile: Profile,
+    input_dir: Path,
     window: Window,
     records_folder: Path,
     folder: Path,
@@ -431,7 +453,7 @@ def _process_window(
     duration in seconds."""
     start = time.perf_counter()
     window_imaging(preset, window, records_folder, folder, wave_type=wave_type).transform()
-    measure_window(preset, profile, window, records_folder, folder)
+    measure_window(preset, profile, input_dir, window, records_folder, folder)
     return time.perf_counter() - start
 
 

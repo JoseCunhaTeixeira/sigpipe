@@ -7,7 +7,7 @@ from typing import Any
 from sigpipe.algorithms.presets.making import make_preset
 from sigpipe.algorithms.presets.models import ActivePreset, PassivePreset, PresetError
 from sigpipe.algorithms.presets.stages import STAGES
-from sigpipe.base.profile import MODES, ProcessingMode, Profile
+from sigpipe.objects.profile import MODES, ProcessingMode, Profile
 
 # A switched-on IIR filter without fmax stops just below the Nyquist frequency: sigpipe's filter
 # requires fmax < Nyquist.
@@ -66,12 +66,12 @@ def method_defaults(mode: str, profile: Profile) -> dict[str, dict[str, dict[str
 
 def _derive_values(values: dict[str, Any], profile: Profile) -> list[str]:
     """Fill the values left to None; report those that clash with an override."""
-    nyquist = profile.nyquist_hz
+    nyquist = profile.nyquist_frequency
     problems: list[str] = []
 
     muting = values.get("muting")  # the modes of shots
     if muting is not None and muting["method"] == "mute" and muting["width"] is None:
-        muting["width"] = 1 / profile.sampling_rate_hz  # one sample
+        muting["width"] = 1 / profile.sampling_frequency  # one sample
 
     filtering = values["filtering"]
     if filtering["method"] == "iir" and filtering["fmax"] is None:
@@ -115,7 +115,7 @@ def _sigpipe_rules(values: dict[str, Any], profile: Profile) -> list[str]:
 
     A dispersion fmax above Nyquist is not one: sigpipe lowers it to Nyquist, with a warning.
     """
-    name, nyquist = profile.name, profile.nyquist_hz
+    name, nyquist = profile.name, profile.nyquist_frequency
     problems: list[str] = _windowing_rules(values["windowing"], profile) + _muting_rules(
         values, profile
     )
@@ -185,7 +185,7 @@ def _muting_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     t0 = trigger["t0"] if trigger is not None else None
     # Each record's shift: the t0 given, else its file's trigger (0 when it says none).
     shifts = {
-        record.path.name: t0 if t0 is not None else record.trigger_s or 0.0
+        record.name: t0 if t0 is not None else record.trigger_time or 0.0
         for record in profile.records
     }
     if all(muting[bound] is None for bound in ("tmin", "tmax", "vmin", "vmax")) and not any(
@@ -195,7 +195,7 @@ def _muting_rules(values: dict[str, Any], profile: Profile) -> list[str]:
             "muting is on but keeps everything: give it a time or a velocity, or switch it off."
         )
     # At least one sample kept after the slowest arrival: the trace at the shot never emptied.
-    sample = 1 / profile.sampling_rate_hz
+    sample = 1 / profile.sampling_frequency
     width = muting["width"]
     if width is not None and width < sample * (1 - 1e-9):
         problems.append(
@@ -203,18 +203,18 @@ def _muting_rules(values: dict[str, Any], profile: Profile) -> list[str]:
             f"'{profile.name}' ({sample:g} s): the trace at the shot would keep nothing."
         )
     # The record whose data, once moved by its trigger, ends first: every record keeps its part.
-    record = min(profile.records, key=lambda one: one.duration_s - shifts[one.path.name])
-    shift = shifts[record.path.name]
-    end = record.duration_s - shift
+    record = min(profile.records, key=lambda one: one.duration - shifts[one.name])
+    shift = shifts[record.name]
+    end = record.duration - shift
     if width is not None and width > end * (1 + 1e-9):
         problems.append(
             f"The trigger ({shift:g} s) and muting.width ({width:g} s) exceed record "
-            f"{record.path.name} ({record.duration_s:.2f} s): the pulse at the shot would not fit. "
+            f"{record.name} ({record.duration:.2f} s): the pulse at the shot would not fit. "
             "Lower the trigger or the width."
         )
     if muting["tmin"] is not None and muting["tmin"] >= end:
         problems.append(
-            f"muting.tmin ({muting['tmin']:g} s) is past the end of record {record.path.name}'s "
+            f"muting.tmin ({muting['tmin']:g} s) is past the end of record {record.name}'s "
             f"data once moved by its trigger ({end:.2f} s): nothing would be kept."
         )
     return problems
@@ -222,7 +222,7 @@ def _muting_rules(values: dict[str, Any], profile: Profile) -> list[str]:
 
 def _slicing_rules(slicing: dict[str, Any], profile: Profile) -> list[str]:
     duration, step = slicing["segment_duration"], slicing["segment_step"]
-    shortest = min(record.duration_s for record in profile.records)
+    shortest = min(record.duration for record in profile.records)
     problems: list[str] = []
     if step > duration:
         problems.append(
@@ -248,7 +248,7 @@ def _whitening_rules(
     # Whitening runs on each segment. sigpipe's frequency step there: sampling rate / samples,
     # with round(duration / dt) + 1 samples in a segment.
     duration = slicing["segment_duration"]
-    df = profile.sampling_rate_hz / (round(duration * profile.sampling_rate_hz) + 1)
+    df = profile.sampling_frequency / (round(duration * profile.sampling_frequency) + 1)
     problems: list[str] = []
     if band <= taper:
         problems.append(

@@ -72,7 +72,7 @@ def window_length(run_folder: Path) -> float | None:
     if not path.exists():
         return None
     manifest = RunManifest.model_validate_json(path.read_text(encoding="utf-8"))
-    return (manifest.preset.windowing.length - 1) * manifest.profile.receiver_spacing_m
+    return (manifest.preset.windowing.length - 1) * manifest.profile.receiver_spacing
 
 
 def load_image(folder: Path) -> DispersionImage:

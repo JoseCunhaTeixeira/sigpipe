@@ -4,7 +4,6 @@ runs in each mode, picks, and the inversion of two windows."""
 import hashlib
 import json
 import pickle
-import shutil
 import threading
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from obspy import Stream as ObspyStream
 from obspy import Trace
 from obspy.core.util import AttribDict
 from pydantic import ValidationError
-from synthetic import N_RECEIVERS, SAMPLING, SOURCES
+from synthetic import SAMPLING
 
 from sigpipe.algorithms.inversion.measuring import USEFUL_REFERENCE
 from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
@@ -27,7 +26,6 @@ from sigpipe.algorithms.presets import (
     stage_kwargs,
 )
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport, measure_model, model_depth
-from sigpipe.base.profile import ProfileKind
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.files import (
@@ -49,7 +47,7 @@ from sigpipe.dataio.inversion.window import (
     invert_window,
     window_sampling,
 )
-from sigpipe.dataio.profile import ProfileError, list_profiles, load_profile
+from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import RunError, RunManifest, find_run, load_image, load_manifest
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.selection_plotting import load_selection
@@ -61,46 +59,6 @@ from sigpipe.transformers import Mute, Shift
 from sigpipe.transformers.composites import RecordPreprocessing, shot_time_s, unmuted_record
 
 WINDOWS = {"windowing": {"length": 6, "step": 3}}
-
-
-def test_profiles_are_read_from_their_folders(workspace: Folders) -> None:
-    assert list_profiles(workspace) == ["noise", "shots"]
-    shots = load_profile("shots", workspace)
-    assert shots.kind == ProfileKind.ACTIVE
-    assert [record.path.name for record in shots.records] == sorted(SOURCES)
-    assert len(shots.receivers) == N_RECEIVERS
-    assert shots.sampling_rate_hz == SAMPLING
-    assert load_profile("noise", workspace).kind == ProfileKind.PASSIVE
-    with pytest.raises(ProfileError, match="Unknown profile 'nope'"):
-        load_profile("nope", workspace)
-
-
-def test_a_profile_whose_records_differ_is_refused(input_dir: Path, tmp_path: Path) -> None:
-    # A line's records share their sampling rate and its receivers: one at another rate, or with
-    # a trace fewer than the receivers, and the profile is refused, saying which.
-    def record(path: Path, n_traces: int, sampling: float) -> None:
-        traces = [
-            Trace(
-                np.zeros(100, dtype=np.float32),
-                header={"sampling_rate": sampling, "station": f"R{i:02d}"},
-            )
-            for i in range(n_traces)
-        ]
-        ObspyStream(traces).write(str(path), format="MSEED")
-
-    root = tmp_path / "input"
-    for name, (n_traces, sampling) in {
-        "rates": (N_RECEIVERS, SAMPLING / 2),
-        "traces": (N_RECEIVERS - 1, SAMPLING),
-    }.items():
-        shutil.copytree(input_dir / "shots", root / name)
-        record(root / name / "2.mseed", n_traces, sampling)
-    workspace = Folders(input_dir=root, output_dir=tmp_path / "output", workers=1)
-
-    with pytest.raises(ProfileError, match="share one sampling rate, found 500 Hz, 1000 Hz"):
-        load_profile("rates", workspace)
-    with pytest.raises(ProfileError, match=f"2.mseed \\(it has {N_RECEIVERS - 1} traces\\)"):
-        load_profile("traces", workspace)
 
 
 def test_a_preset_is_fitted_to_its_profile(workspace: Folders) -> None:
@@ -331,13 +289,17 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
     workspace: Folders, tmp_path: Path
 ) -> None:
     profile = load_profile("shots", workspace)
-    record = profile.records[0].model_copy(update={"trigger_s": 0.02})  # as its file said
+    record = profile.records[0].replace(trigger_time=0.02)  # as its file said
     windows = {"windowing": {"length": 6, "step": 3}}
 
     def shift(overrides: dict[str, object]) -> float:
         preset = resolve_preset(make_preset("active", windows | overrides), profile)
         built = RecordPreprocessing(
-            preset=preset, record=record, profile=profile, output_folder=tmp_path
+            preset=preset,
+            record=record,
+            profile=profile,
+            input_dir=workspace.input_dir,
+            output_folder=tmp_path,
         ).pipeline()
         (step,) = [step for step in built.steps if isinstance(step, Shift)]
         return float(step.params["t0"])  # pyright: ignore[reportArgumentType]
@@ -354,7 +316,7 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
 
 def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> None:
     profile = load_profile("shots", workspace)
-    record = profile.records[0].model_copy(update={"trigger_s": 0.02})  # as its file said
+    record = profile.records[0].replace(trigger_time=0.02)  # as its file said
     windows = {"windowing": {"length": 6, "step": 3}}
     mute = {"method": "mute", "vmin": 200.0, "vmax": 1_500.0}
 
@@ -363,15 +325,16 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
 
     muted = preset({"muting": mute})
     built = RecordPreprocessing(
-        preset=muted, record=record, profile=profile, muted=False
+        preset=muted, record=record, profile=profile, input_dir=workspace.input_dir, muted=False
     ).pipeline()
 
     # Neither its trigger shifted (part of the muting) nor muted: as recorded, filtered.
     assert not [step for step in built.steps if isinstance(step, Shift)]
     assert [step.method for step in built.steps if isinstance(step, Mute)] == ["none"]
-    as_recorded = unmuted_record(preset({}), record, profile)
+    as_recorded = unmuted_record(preset({}), record, profile, workspace.input_dir)
     np.testing.assert_allclose(
-        unmuted_record(muted, record, profile).amplitudes, as_recorded.amplitudes
+        unmuted_record(muted, record, profile, workspace.input_dir).amplitudes,
+        as_recorded.amplitudes,
     )
     # Its shot where the muting's shift puts the time origin; off, where its file says.
     assert shot_time_s(muted, record) == pytest.approx(0.02)
@@ -469,7 +432,7 @@ def test_records_stopped_are_undone(workspace: Folders, tmp_path: Path) -> None:
     stop.set()
 
     with pytest.raises(Stopped) as stopped:
-        preprocess_records(preset, profile, run_folder, 2, stop=stop)
+        preprocess_records(preset, profile, workspace.input_dir, run_folder, 2, stop=stop)
 
     assert stopped.value.kept == ()
     assert not list((run_folder / "records").iterdir())

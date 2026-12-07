@@ -16,7 +16,6 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     min_resolvable_wavelength,
 )
 from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
-from sigpipe.base.profile import ProfileKind
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import WINDOW_FILE, window_folders, xmid_of
@@ -35,6 +34,7 @@ from sigpipe.objects.dispersion import (
     pseudo_section,
     under_mode_names,
 )
+from sigpipe.objects.profile import ProfileKind
 from sigpipe.objects.window import Window
 
 CURVES_FILE = "DispersionCurves_0000.json"
