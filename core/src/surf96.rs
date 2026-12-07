@@ -96,6 +96,13 @@ pub enum Wave {
     Love,
 }
 
+/// What a curve's velocities are: its phase velocities, or its group velocities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VelocityType {
+    Phase,
+    Group,
+}
+
 /// A layered model in km, km/s and g/cm3, top down, the last layer a half-space; `llw` is 0
 /// when the top layer is water (no S wave), -1 otherwise.
 pub(crate) struct Model<'a> {
@@ -2010,6 +2017,20 @@ pub fn group_velocities(t: &[f64], phase: impl Fn(&[f64]) -> Vec<Vec<f64>>) -> V
                 .collect()
         })
         .collect()
+}
+
+/// The velocities of `velocity_type` at the periods `t` (s): `phase`'s (km/s, a row a mode, 0
+/// where a mode does not exist, at any periods asked), or the group velocities computed from them
+/// (`group_velocities`).
+pub fn velocities_of(
+    velocity_type: VelocityType,
+    t: &[f64],
+    phase: impl Fn(&[f64]) -> Vec<Vec<f64>>,
+) -> Vec<Vec<f64>> {
+    match velocity_type {
+        VelocityType::Phase => phase(t),
+        VelocityType::Group => group_velocities(t, phase),
+    }
 }
 
 /// `wave`'s period equation at phase velocity `c` (km/s) and period `t` (s): a check of the

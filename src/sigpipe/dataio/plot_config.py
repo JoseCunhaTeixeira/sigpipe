@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
-from sigpipe.objects.dispersion import VelocityType
+from sigpipe.objects.dispersion import VelocityType, WaveType
 from sigpipe.objects.petro_model import SoilType
 
 CM = 0.3937008  # cm to inch
@@ -26,6 +26,13 @@ VELOCITY_LABELS: dict[VelocityType, str] = {
     "phase": "Phase velocity [m/s]",
     "group": "Group velocity [m/s]",
 }
+
+
+def kind_title(wave_type: WaveType, velocity_type: VelocityType) -> str:
+    """A panel's title for the curves of `wave_type` waves' `velocity_type` velocities: Rayleigh
+    waves, phase velocities."""
+    return f"{wave_type.capitalize()} waves, {velocity_type} velocities"
+
 
 # Fixed order/colors shared by every soil-type plot (single-profile columns and
 # sections alike) so the same soil always reads as the same color everywhere.

@@ -1,5 +1,6 @@
-"""The seismic inversion: layered Vs models sampled against picked phase-velocity curves, the
-layers chosen by the data (transdimensional.py) or given (dream.py), and the models it keeps.
+"""The seismic inversion: layered Vs models sampled against picked dispersion curves, one of each
+wave (Rayleigh or Love), velocity type (phase or group) and mode, each predicted as its own kind,
+the layers chosen by the data (transdimensional.py) or given (dream.py), and the models it keeps.
 
 Both samplers keep models as layers (sigpipe.base.inversion.LayeredSamples). From them:
 - the ensemble model, each depth's median and spread of the kept models' Vs;
@@ -23,17 +24,18 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 
 import numpy as np
+import sigpipe_core
 from pydantic import Field
 
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
-from .data import HALF_SPACE_M, Curve, curves_of, phase_velocities
+from .data import HALF_SPACE_M, CoreCurve, Curve, core_curves, curves_of
 from .parameters import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     SAVE_EVERY,
@@ -41,8 +43,8 @@ from .parameters import (
 )
 
 # The free layering's tempered copies of each chain, and the hottest one's temperature.
-TEMPERATURES = 5
-HOTTEST = 100.0
+TEMPERATURE_COUNT = 5
+MAX_TEMPERATURE = 100.0
 # The medians' distance is measured every so many rows of the depth grid.
 _EVERY = 10
 
@@ -75,7 +77,7 @@ class Sampling(Model):
     settings: InversionParameters  # the free layering's bounds found from the curves
     picked: tuple[DispersionCurve, ...]
     position: Coordinate
-    dz: float
+    depth_step: float
     parts: tuple[Callable[[], Ran], ...]
     # A part's expected time, relative to other inversions' parts: the forward models it
     # computes, its curves' points at each iteration of each of its chains or tempered copies.
@@ -83,33 +85,37 @@ class Sampling(Model):
 
 
 def inversion_mcmc(
-    dispersion_curves: DispersionCurves,
+    dispersion_curves: Sequence[DispersionCurve],
     position: Coordinate,
     *,
-    dz: float = 0.01,
+    depth_step: float = 0.01,
     chain_jobs: int = 1,
     seed: int | None = None,
     **parameters: object,
 ) -> InversionResult:
-    """The layered Vs models that fit `dispersion_curves`, sampled by Markov chains.
+    """The layered Vs models that fit `dispersion_curves`, sampled by Markov chains: one curve of
+    each wave, velocity type and mode (ValueError for a kind given twice), each predicted as its
+    own kind.
 
     `parameters` are InversionParameters' fields, which validate them: the layering (the data
     choosing the layers within bounds, or the layers given), the Vs drop allowed, the Vp/Vs ratio
     Vp and density follow Vs by (`compressional_to_shear_ratio`, 1.77 unless given) and the
     chains' effort. The free layering's chains run in `chain_jobs` processes (1: one after the
     other, in this process, as when a caller already runs windows in parallel); the fixed
-    layering's run together in this one. The smooth and ensemble models are sampled every `dz`
-    metres. `seed` makes a run repeatable.
+    layering's run together in this one. The smooth and ensemble models are sampled every
+    `depth_step` metres. `seed` makes a run repeatable.
     """
-    sampling = inversion_sampling(dispersion_curves, position, dz=dz, seed=seed, **parameters)
+    sampling = inversion_sampling(
+        dispersion_curves, position, depth_step=depth_step, seed=seed, **parameters
+    )
     return inversion_result(sampling, run_parts(sampling.parts, chain_jobs))
 
 
 def inversion_sampling(
-    dispersion_curves: DispersionCurves,
+    dispersion_curves: Sequence[DispersionCurve],
     position: Coordinate,
     *,
-    dz: float = 0.01,
+    depth_step: float = 0.01,
     seed: int | None = None,
     **parameters: object,
 ) -> Sampling:
@@ -125,16 +131,12 @@ def inversion_sampling(
             UserWarning,
             stacklevel=2,
         )
-    picked = dispersion_curves.curves
-    modes = [curve.mode for curve in picked]
-    if len(set(modes)) != len(modes):
-        raise ValueError("All dispersion curves must have a different mode.")
-
+    picked = tuple(dispersion_curves)
+    curves = curves_of(picked)
     settings = settings.resolved(
         np.concatenate([curve.frequencies for curve in picked]),
         np.concatenate([curve.velocities for curve in picked]),
     )
-    curves = curves_of(picked)
     seeds = np.random.SeedSequence(seed).generate_state(settings.n_chains + 1).tolist()
     parts: tuple[Callable[[], Ran], ...]
     if settings.layering == "fixed":
@@ -148,13 +150,13 @@ def inversion_sampling(
             partial(transdimensional.run_chain, space, chain_settings, chain_seed)
             for chain_seed in seeds[1:]
         )
-        copies = TEMPERATURES
-    points = sum(curve.observed.size for curve in curves)
+        copies = TEMPERATURE_COUNT
+    points = sum(curve.velocities.size for curve in curves)
     return Sampling(
         settings=settings,
         picked=picked,
         position=position,
-        dz=dz,
+        depth_step=depth_step,
         parts=parts,
         cost=float(settings.n_iterations * copies * points),
     )
@@ -190,7 +192,7 @@ def inversion_result(sampling: Sampling, ran: Sequence[Ran]) -> InversionResult:
         if len(chains) != len(ran):
             raise TypeError("The free layering's parts are its chains, one each")
         run = _free(settings, chains)
-    return _result(settings, run, sampling.picked, sampling.dz, sampling.position)
+    return _result(settings, run, sampling.picked, sampling.depth_step, sampling.position)
 
 
 def _problem(settings: InversionParameters, curves: tuple[Curve, ...]) -> dream.Problem:
@@ -206,21 +208,21 @@ def _problem(settings: InversionParameters, curves: tuple[Curve, ...]) -> dream.
     return dream.Problem(
         curves=curves,
         names=tuple(bounds),
-        low=np.array([low for low, _ in bounds.values()]),
-        high=np.array([high for _, high in bounds.values()]),
+        min_values=np.array([min_value for min_value, _ in bounds.values()]),
+        max_values=np.array([max_value for _, max_value in bounds.values()]),
         fixed=fixed,
-        n_layers=settings.n_layers,
+        layer_count=settings.n_layers,
         compressional_to_shear_ratio=settings.compressional_to_shear_ratio,
-        least_ratio=settings.least_ratio,
+        min_shear_velocity_ratio=settings.least_ratio,
     )
 
 
 def _dream_settings(settings: InversionParameters) -> dream.Settings:
     return dream.Settings(
-        n_iterations=settings.n_iterations,
-        n_burnin=settings.n_burnin_iterations,
+        iteration_count=settings.n_iterations,
+        burn_in_count=settings.n_burnin_iterations,
         save_every=SAVE_EVERY,
-        n_chains=settings.n_chains,
+        chain_count=settings.n_chains,
     )
 
 
@@ -228,12 +230,12 @@ def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream
     """The layers given, sampled together by DREAM(ZS): what its chains kept."""
     values = np.concatenate([chain.values for chain in sampled.chains])
     layered = [problem.layers(row) for row in values]
-    thickness = np.array([t for t, _ in layered])
-    vs = np.array([v for _, v in layered])
-    samples = {f"vs{i + 1}": vs[:, i] for i in range(settings.n_layers)}
-    samples |= {f"thick{i + 1}": thickness[:, i] for i in range(settings.n_layers - 1)}
-    samples["noise"] = np.concatenate([chain.noise for chain in sampled.chains])
-    best_thickness, best_vs = problem.layers(sampled.best_values)
+    thicknesses = np.array([model_thicknesses for model_thicknesses, _ in layered])
+    shear_velocities = np.array([model_velocities for _, model_velocities in layered])
+    samples = {f"vs{i + 1}": shear_velocities[:, i] for i in range(settings.n_layers)}
+    samples |= {f"thick{i + 1}": thicknesses[:, i] for i in range(settings.n_layers - 1)}
+    samples["noise"] = np.concatenate([chain.noise_factors for chain in sampled.chains])
+    best_thicknesses, best_shear_velocities = problem.layers(sampled.best_values)
     acceptance = tuple(
         round(100 * chain.accepted / max(chain.proposed, 1), 2) for chain in sampled.chains
     )
@@ -242,18 +244,20 @@ def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream
         f"DREAM(ZS), {settings.n_chains} chains of {_grouped(settings.n_iterations)} iterations "
         f"({_grouped(settings.n_burnin_iterations)} burn-in), {settings.n_layers} layers given; "
         f"acceptance {', '.join(f'{rate:g} %' for rate in acceptance)}; crossover "
-        f"probabilities {', '.join(f'{p:.2f}' for p in sampled.crossover)}; noise factor, "
+        f"probabilities "
+        f"{', '.join(f'{probability:.2f}' for probability in sampled.crossover_probabilities)}; "
+        "noise factor, "
         f"median {float(np.median(samples['noise'])):.3g}.\n"
     )
     return _Run(
         profiles=LayeredSamples(
-            depths=np.cumsum(thickness[:, :-1], axis=1),
-            vs=vs,
+            depths=np.cumsum(thicknesses[:, :-1], axis=1),
+            vs=shear_velocities,
             n_chains=settings.n_chains,
         ),
         samples=samples,
         rms=np.concatenate([chain.rms for chain in sampled.chains]),
-        best=(np.cumsum(best_thickness[:-1]), best_vs),
+        best=(np.cumsum(best_thicknesses[:-1]), best_shear_velocities),
         acceptance=acceptance,
         steps={
             name: round(float(step), 4) for name, step in zip(problem.names, steps, strict=True)
@@ -269,21 +273,23 @@ def _space(settings: InversionParameters, curves: tuple[Curve, ...]) -> transdim
     assert free.depth_min is not None and free.depth_max is not None
     return transdimensional.Space(
         curves=curves,
-        vs_bounds=(free.vs_min, free.vs_max),
-        depth_bounds=(free.depth_min, free.depth_max),
-        max_layers=free.max_layers,
-        least_ratio=settings.least_ratio,
+        min_shear_velocity=free.vs_min,
+        max_shear_velocity=free.vs_max,
+        min_depth=free.depth_min,
+        max_depth=free.depth_max,
+        max_layer_count=free.max_layers,
+        min_shear_velocity_ratio=settings.least_ratio,
         compressional_to_shear_ratio=settings.compressional_to_shear_ratio,
     )
 
 
 def _chain_settings(settings: InversionParameters) -> transdimensional.Settings:
     return transdimensional.Settings(
-        n_iterations=settings.n_iterations,
-        n_burnin=settings.n_burnin_iterations,
+        iteration_count=settings.n_iterations,
+        burn_in_count=settings.n_burnin_iterations,
         save_every=SAVE_EVERY,
-        temperatures=TEMPERATURES,
-        hottest=HOTTEST,
+        temperature_count=TEMPERATURE_COUNT,
+        max_temperature=MAX_TEMPERATURE,
     )
 
 
@@ -292,36 +298,40 @@ def _free(settings: InversionParameters, chains: Sequence[transdimensional.Chain
     tempered copies) kept."""
     free = settings.free
     best = min(chains, key=lambda chain: chain.best_misfit)
-    layers = np.concatenate([chain.layers for chain in chains])
-    noise = np.concatenate([chain.noise for chain in chains])
+    layer_counts = np.concatenate([chain.layer_counts for chain in chains])
+    noise_factors = np.concatenate([chain.noise_factors for chain in chains])
     lines = [
         f"Transdimensional, {settings.n_chains} chains of {_grouped(settings.n_iterations)} "
         f"iterations ({_grouped(settings.n_burnin_iterations)} burn-in), each with "
-        f"{TEMPERATURES - 1} hotter "
-        f"copies up to {HOTTEST:g}; Vs {free.vs_min:g}-{free.vs_max:g} m/s, interfaces "
+        f"{TEMPERATURE_COUNT - 1} hotter "
+        f"copies up to {MAX_TEMPERATURE:g}; Vs {free.vs_min:g}-{free.vs_max:g} m/s, interfaces "
         f"{free.depth_min:g}-{free.depth_max:g} m, at most {free.max_layers} layers."
     ]
     lines += [
         f"Chain {i + 1}: acceptance {chain.accepted:g} % "
         f"({', '.join(f'{move} {rate:g} %' for move, rate in chain.acceptance.items())}), "
-        f"exchanges {chain.swaps:g} %."
+        f"exchanges {chain.exchanges:g} %."
         for i, chain in enumerate(chains)
     ]
-    counts = np.bincount(layers, minlength=free.max_layers + 1)[1:]
+    counts = np.bincount(layer_counts, minlength=free.max_layers + 1)[1:]
     lines.append(
         "Layers kept: "
-        + ", ".join(f"{k} in {100 * n / layers.size:.0f} %" for k, n in enumerate(counts, 1) if n)
-        + f"; noise factor, median {float(np.median(noise)):.3g}."
+        + ", ".join(
+            f"{layer_count} in {100 * count / layer_counts.size:.0f} %"
+            for layer_count, count in enumerate(counts, 1)
+            if count
+        )
+        + f"; noise factor, median {float(np.median(noise_factors)):.3g}."
     )
     return _Run(
         profiles=LayeredSamples(
             depths=np.concatenate([chain.depths for chain in chains]),
-            vs=np.concatenate([chain.vs for chain in chains]),
+            vs=np.concatenate([chain.shear_velocities for chain in chains]),
             n_chains=settings.n_chains,
         ),
-        samples={"layers": layers.astype(float), "noise": noise},
+        samples={"layers": layer_counts.astype(float), "noise": noise_factors},
         rms=np.concatenate([chain.rms for chain in chains]),
-        best=(best.best_depths, best.best_vs),
+        best=(best.best_depths, best.best_shear_velocities),
         acceptance=tuple(chain.accepted for chain in chains),
         # Each move's step as it ran after the burn-in (in the logarithm of the values moved).
         steps={
@@ -333,7 +343,7 @@ def _free(settings: InversionParameters, chains: Sequence[transdimensional.Chain
             move: round(float(np.median([chain.acceptance[move] for chain in chains])), 1)
             for move in chains[0].acceptance
         },
-        exchanges=round(float(np.median([chain.swaps for chain in chains])), 1),
+        exchanges=round(float(np.median([chain.exchanges for chain in chains])), 1),
     )
 
 
@@ -341,19 +351,19 @@ def _result(
     settings: InversionParameters,
     run: _Run,
     picked: Sequence[DispersionCurve],
-    dz: float,
+    depth_step: float,
     position: Coordinate,
 ) -> InversionResult:
     """The models the kept ones make, and each one's curves at the picked frequencies."""
     compressional_to_shear_ratio = settings.compressional_to_shear_ratio
     bottom = settings.bottom
-    rows = int(np.ceil(bottom / dz))
-    grid = (np.arange(rows) + 0.5) * dz
+    rows = int(np.ceil(bottom / depth_step))
+    grid = (np.arange(rows) + 0.5) * depth_step
     rasters = run.profiles.at(grid)  # models x depths
     median_shear_velocities = np.median(rasters, axis=0)
     spread = np.std(rasters, axis=0)
     ensemble = VelocityModel.from_shear_velocities(
-        np.full(rows, dz),
+        np.full(rows, depth_step),
         median_shear_velocities,
         compressional_to_shear_ratio,
         shear_velocity_stds=spread,
@@ -369,30 +379,33 @@ def _result(
     best = _layered(*run.best, spread, grid, bottom, compressional_to_shear_ratio, position)
 
     full = curves_of(picked, max_points=None)
-    dpred: dict[int, np.ndarray] = {}
+    core = core_curves(full)
     predictions = [
-        _predicted(full, run.profiles, i, compressional_to_shear_ratio, position)
-        for i in range(len(run.rms))
+        _predicted(core, run.profiles, index, compressional_to_shear_ratio)
+        for index in range(len(run.rms))
     ]
-    for c, curve in enumerate(full):
-        rows_predicted = [
-            prediction[c][curve.order]
-            if prediction is not None
-            else np.full(curve.order.size, np.nan)
-            for prediction in predictions
-        ]
-        dpred[curve.mode] = np.array(rows_predicted)
+    predicted_velocities = tuple(
+        np.array(
+            [
+                prediction[curve_index][curve.order]
+                if prediction is not None
+                else np.full(curve.order.size, np.nan)
+                for prediction in predictions
+            ]
+        )
+        for curve_index, curve in enumerate(full)
+    )
 
     return InversionResult(
         best=best,
-        smooth_best=best.smoothed(dz, bottom),
+        smooth_best=best.smoothed(depth_step, bottom),
         median=median,
-        smooth_median=median.smoothed(dz, bottom),
+        smooth_median=median.smoothed(depth_step, bottom),
         ensemble=ensemble,
         n_layers=median.layer_count,
         samples=run.samples,
         misfits=run.rms,
-        dpred=dpred,
+        predicted_velocities=predicted_velocities,
         log=run.log,
         profiles=run.profiles,
         steps=run.steps,
@@ -436,20 +449,19 @@ def _layered(
 
 
 def _predicted(
-    curves: Sequence[Curve],
+    curves: list[CoreCurve],
     profiles: LayeredSamples,
     index: int,
     compressional_to_shear_ratio: float,
-    position: Coordinate,
 ) -> list[np.ndarray] | None:
-    """Each curve's phase velocities for kept model `index`, its half-space drawn HALF_SPACE_M
-    deep."""
-    depths, vs = profiles.model(index)
+    """Each curve's velocities (by increasing period) for kept model `index`, its half-space
+    drawn HALF_SPACE_M deep, by the samplers' forward model; None where a curve's mode or mode 0
+    does not exist over its periods."""
+    depths, shear_velocities = profiles.model(index)
     thicknesses = np.append(np.diff(np.concatenate(([0.0], depths))), HALF_SPACE_M)
-    model = VelocityModel.from_shear_velocities(
-        thicknesses, vs, compressional_to_shear_ratio, position=position
+    return sigpipe_core.predicted_velocities(
+        curves, thicknesses, shear_velocities, compressional_to_shear_ratio
     )
-    return phase_velocities(curves, model)
 
 
 def _grouped(value: int) -> str:

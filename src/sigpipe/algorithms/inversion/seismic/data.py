@@ -1,7 +1,7 @@
-"""What both samplers of the Rayleigh-wave inversion share: the picked curves, the forward model
-(surf96's root search on a layered model, in sigpipe-core) and the likelihood's noise factor. The
-samplers, in sigpipe-core, compute the forward model and the likelihood; these functions give the
-kept models' curves.
+"""What both samplers of the seismic inversion share: the picked curves, one of each wave,
+velocity type and mode, each predicted as its own kind by the forward model (surf96's root search
+on a layered model, in sigpipe-core: its predicted_velocities), and the likelihood's noise factor.
+The samplers, in sigpipe-core, compute the forward model and the likelihood.
 
 The picks' uncertainties are scaled by a noise factor sampled with the model (hierarchical
 Bayes, Bodin et al. 2012). An array's resolving power, which sets them, is the width of the
@@ -16,11 +16,9 @@ to about 13 % of the uncertainties, still inside them.
 from collections.abc import Sequence
 
 import numpy as np
-import sigpipe_core
 
-from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.velocity_model import VelocityModel
 
 NOISE_BOUNDS = (1 / 3, 1.0)
 # A curve is inverted on at most this many points, evenly spaced in the logarithm of wavelength.
@@ -37,86 +35,96 @@ HALF_SPACE_M = 1_000.0
 
 
 class Curve(Model):
-    """A picked curve, by increasing period as the forward model takes it; `order` puts its values
-    back in the picked curve's order."""
+    """A picked curve, by increasing period as the forward model takes it: mode `mode` of
+    `wave_type` waves, its `velocity_type` velocities; `order` puts its values back in the picked
+    curve's order."""
 
+    wave_type: WaveType
+    velocity_type: VelocityType
     mode: int
     periods: Array  # s, increasing
-    observed: Array  # m/s, along `periods`
-    sigma: Array  # m/s, the picks' uncertainties, before the noise factor
+    velocities: Array  # m/s, along `periods`
+    velocity_stds: Array  # m/s, the picks' uncertainties, before the noise factor
     order: Array  # the picked curve's order, from `periods`'
+
+
+# A curve as sigpipe-core takes it: its wave and velocity type, its mode, its periods, velocities
+# and their uncertainties.
+type CoreCurve = tuple[WaveType, VelocityType, int, np.ndarray, np.ndarray, np.ndarray]
 
 
 def curves_of(
     dispersion_curves: Sequence[DispersionCurve], max_points: int | None = MAX_POINTS
 ) -> tuple[Curve, ...]:
-    """The picked curves as the samplers take them, one per mode, by mode: each on at most
-    `max_points` points (None: every pick), in the picked order when it is not resampled.
-    Rayleigh waves' phase velocities only, the forward model's: ValueError for a curve of Love
-    waves or of group velocities."""
-    for curve in dispersion_curves:
-        if curve.wave_type != "rayleigh" or curve.velocity_type != "phase":
-            raise ValueError(
-                "The seismic inversion inverts Rayleigh waves' phase velocities, those its "
-                f"forward model gives: a curve of {curve.wave_type} waves' {curve.velocity_type} "
-                "velocities is not inverted"
-            )
-    curves: list[Curve] = []
-    for curve in sorted(dispersion_curves, key=lambda one: one.mode):
-        fs = curve.frequencies
-        vs = curve.velocities
-        sigma = (
-            curve.velocity_stds if curve.velocity_stds is not None else FALLBACK_UNCERTAINTY * vs
+    """The picked curves as the samplers take them, in their order: each on at most `max_points`
+    points (None: every pick), in the picked order when it is not resampled. One curve of each
+    wave, velocity type and mode: ValueError naming the kinds given twice."""
+    kinds: list[tuple[WaveType, VelocityType, int]] = [
+        (curve.wave_type, curve.velocity_type, curve.mode) for curve in dispersion_curves
+    ]
+    if twice := [kind for index, kind in enumerate(kinds) if kind in kinds[:index]]:
+        given = ", ".join(
+            f"{mode_name(wave_type, mode)} {velocity_type}"
+            for wave_type, velocity_type, mode in dict.fromkeys(twice)
         )
-        if max_points is not None and fs.size > max_points:
-            fs, vs, sigma = _by_wavelength(fs, vs, sigma, max_points)
-        by_period = np.argsort(1 / fs)
+        raise ValueError(
+            "An inversion takes one curve of each wave, velocity type and mode; given twice: "
+            f"{given} velocities"
+        )
+    curves: list[Curve] = []
+    for curve in dispersion_curves:
+        frequencies = curve.frequencies
+        velocities = curve.velocities
+        velocity_stds = (
+            curve.velocity_stds
+            if curve.velocity_stds is not None
+            else FALLBACK_UNCERTAINTY * velocities
+        )
+        if max_points is not None and frequencies.size > max_points:
+            frequencies, velocities, velocity_stds = _by_wavelength(
+                frequencies, velocities, velocity_stds, max_points
+            )
+        by_period = np.argsort(1 / frequencies)
         curves.append(
             Curve(
+                wave_type=curve.wave_type,
+                velocity_type=curve.velocity_type,
                 mode=curve.mode,
-                periods=(1 / fs)[by_period],
-                observed=vs[by_period],
-                sigma=np.maximum(sigma[by_period], 1e-3),
+                periods=(1 / frequencies)[by_period],
+                velocities=velocities[by_period],
+                velocity_stds=np.maximum(velocity_stds[by_period], 1e-3),
                 order=np.argsort(by_period),
             )
         )
     return tuple(curves)
 
 
+def core_curves(curves: Sequence[Curve]) -> list[CoreCurve]:
+    """`curves` as sigpipe-core takes them."""
+    return [
+        (
+            curve.wave_type,
+            curve.velocity_type,
+            curve.mode,
+            np.ascontiguousarray(curve.periods, dtype=np.float64),
+            np.ascontiguousarray(curve.velocities, dtype=np.float64),
+            np.ascontiguousarray(curve.velocity_stds, dtype=np.float64),
+        )
+        for curve in curves
+    ]
+
+
 def _by_wavelength(
-    fs: np.ndarray, vs: np.ndarray, sigma: np.ndarray, count: int
+    frequencies: np.ndarray, velocities: np.ndarray, velocity_stds: np.ndarray, count: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The picks averaged in `count` bands evenly spaced in the logarithm of wavelength (the
     empty bands left out): each band's mean frequency, velocity and uncertainty."""
-    wavelength = np.log(vs / fs)
-    edges = np.linspace(wavelength.min(), wavelength.max(), count + 1)
-    band = np.clip(np.searchsorted(edges, wavelength, side="right") - 1, 0, count - 1)
-    used = np.unique(band)
+    log_wavelengths = np.log(velocities / frequencies)
+    edges = np.linspace(log_wavelengths.min(), log_wavelengths.max(), count + 1)
+    bands = np.clip(np.searchsorted(edges, log_wavelengths, side="right") - 1, 0, count - 1)
+    used = np.unique(bands)
 
     def mean(values: np.ndarray) -> np.ndarray:
-        return np.array([values[band == b].mean() for b in used])
+        return np.array([values[bands == band].mean() for band in used])
 
-    return mean(fs), mean(vs), mean(sigma)
-
-
-def phase_velocities(curves: Sequence[Curve], model: VelocityModel) -> list[np.ndarray] | None:
-    """Each curve's phase velocities (m/s, by increasing period) for `model`, or None where the
-    fundamental mode or a curve's own does not exist over its periods: the samplers' roots
-    (sigpipe_core's located_curves), located from the period before, the count's below the
-    half-space's Vs at a low Vp/Vs such as the inversion's 1.77; a high one with a deep Vs drop
-    folds branches back, a pair they can skip."""
-    layers = (
-        model.thicknesses,
-        model.compressional_velocities,
-        model.shear_velocities,
-        model.densities,
-    )
-    predicted: list[np.ndarray] = []
-    for curve in curves:
-        located = sigpipe_core.located_curves(
-            curve.periods, *layers, curve.mode, wave_type="rayleigh", velocity_type="phase"
-        )
-        if np.isnan(located[[0, curve.mode]]).any():
-            return None
-        predicted.append(located[curve.mode])
-    return predicted
+    return mean(frequencies), mean(velocities), mean(velocity_stds)

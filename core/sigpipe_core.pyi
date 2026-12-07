@@ -1,8 +1,9 @@
 """sigpipe's compiled core (Rust): Rayleigh- and Love-wave dispersion curves of layered models,
 their phase and group velocities and each mode's eigenfunctions, the seismic inversion's
-samplers, and the phase-shift transform's sum. Its dispersion takes and gives m, m/s and kg/m³,
-periods in s, and any float array. sigpipe's modules call it (data.py, forward.py,
-transdimensional.py, dream.py, phase_shift.py), which say what each computes."""
+samplers and their forward model, and the phase-shift transform's sum. Its dispersion takes and
+gives m, m/s and kg/m³, periods in s, and any float array. sigpipe's modules call it
+(dispersion.py, mcmc.py, transdimensional.py, dream.py, phase_shift.py), which say what
+each computes."""
 
 from typing import Literal, TypedDict
 
@@ -12,9 +13,9 @@ from numpy.typing import ArrayLike, NDArray
 type Floats = NDArray[np.float64]
 type WaveType = Literal["rayleigh", "love"]
 type VelocityType = Literal["phase", "group"]
-# A curve: its mode (0: the fundamental), its periods (s, increasing), picked velocities and
-# their uncertainties (m/s).
-type Curve = tuple[int, Floats, Floats, Floats]
+# A curve: its wave and velocity type, its mode (0: the fundamental), its periods (s, positive and
+# finite, increasing), picked velocities and their uncertainties (m/s).
+type Curve = tuple[WaveType, VelocityType, int, Floats, Floats, Floats]
 # A mode's phase velocity (m/s) and its rows at each layer's top, layers x (displacements (m),
 # then stresses (Pa)).
 type Eigenfunctions = tuple[float, Floats]
@@ -29,32 +30,32 @@ GROUP_PERIOD_STEP: float
 THIN_LAYER_SHEAR_VELOCITY_FRACTION: float
 
 class TransdimensionalChain(TypedDict):
-    layers: NDArray[np.int64]
-    depths: Floats  # kept x (max_layers - 1), NaN beyond each model's interfaces
-    vs: Floats  # kept x max_layers
-    noise: Floats
-    predicted: list[Floats]  # per curve: kept x points, by increasing period
+    layer_counts: NDArray[np.int64]
+    depths: Floats  # kept x (max_layer_count - 1), NaN beyond each model's interfaces
+    shear_velocities: Floats  # kept x max_layer_count
+    noise_factors: Floats
+    predicted_velocities: list[Floats]  # per curve: kept x points, by increasing period
     rms: Floats
-    proposed: dict[str, int]  # each move's, of the first copy
+    proposed: dict[str, int]  # each move's (by its label), of the first copy
     accepted: dict[str, int]
-    swaps: tuple[int, int]  # the exchanges accepted, and tried
-    steps: dict[str, float]
+    exchanges: tuple[int, int]  # the exchanges accepted, and tried
+    steps: dict[str, float]  # each adapted move's, by its label
     best_depths: Floats
-    best_vs: Floats
+    best_shear_velocities: Floats
     best_misfit: float
 
 class DreamChain(TypedDict):
-    units: Floats  # kept x (parameters + 1), on the unit cube, the noise factor last
-    predicted: list[Floats]  # per curve: kept x points, by increasing period
+    unit_values: Floats  # kept x (parameters + 1), on the unit cube, the noise factor last
+    predicted_velocities: list[Floats]  # per curve: kept x points, by increasing period
     rms: Floats
     accepted: int
     squared_moves: Floats
 
 class DreamChains(TypedDict):
     chains: list[DreamChain]
-    best_unit: Floats
-    best_predicted: list[Floats]
-    crossover: list[float]
+    best_unit_values: Floats
+    best_predicted_velocities: list[Floats]
+    crossover_probabilities: list[float]
 
 def mode_curves(
     periods: ArrayLike,
@@ -104,40 +105,51 @@ def thin_layer_curves(
     velocity_type: VelocityType,
     accuracy: float = 1e-4,
 ) -> Floats: ...  # (max_mode + 1) x periods, m/s, NaN where the method does not resolve a mode
+def predicted_velocities(
+    curves: list[Curve],
+    thicknesses: ArrayLike,
+    shear_velocities: ArrayLike,
+    compressional_to_shear_ratio: float,
+) -> list[Floats] | None: ...  # by increasing period, None where a curve's mode or mode 0 lacks
 def transdimensional_chain(
     curves: list[Curve],
-    vs_bounds: tuple[float, float],
-    depth_bounds: tuple[float, float],
-    max_layers: int,
-    least_ratio: float,
-    vp_vs: float,
-    noise_bounds: tuple[float, float],
-    thinnest: float,
-    n_iterations: int,
-    n_burnin: int,
+    *,
+    min_shear_velocity: float,
+    max_shear_velocity: float,
+    min_depth: float,
+    max_depth: float,
+    max_layer_count: int,
+    min_shear_velocity_ratio: float,
+    compressional_to_shear_ratio: float,
+    min_noise_factor: float,
+    max_noise_factor: float,
+    min_thickness_ratio: float,
+    iteration_count: int,
+    burn_in_count: int,
     save_every: int,
-    temperatures: int,
-    hottest: float,
+    temperature_count: int,
+    max_temperature: float,
     seed: int,
 ) -> TransdimensionalChain: ...
 def dream_chains(
     curves: list[Curve],
-    low: list[float],
-    high: list[float],
-    vs_template: list[float],
-    thickness_template: list[float],
-    vs_from: list[int],
-    vs_to: list[int],
-    thickness_from: list[int],
-    thickness_to: list[int],
-    vs_index: list[int],
-    least_ratio: float,
-    vp_vs: float,
-    noise_bounds: tuple[float, float],
-    n_iterations: int,
-    n_burnin: int,
+    *,
+    min_values: list[float],
+    max_values: list[float],
+    shear_velocities: list[float],
+    thicknesses: list[float],
+    shear_velocity_indices: list[int],
+    shear_velocity_layers: list[int],
+    thickness_indices: list[int],
+    thickness_layers: list[int],
+    min_shear_velocity_ratio: float,
+    compressional_to_shear_ratio: float,
+    min_noise_factor: float,
+    max_noise_factor: float,
+    iteration_count: int,
+    burn_in_count: int,
     save_every: int,
-    n_chains: int,
+    chain_count: int,
     seed: int,
 ) -> DreamChains: ...
 def eigenfunctions(

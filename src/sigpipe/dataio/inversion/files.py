@@ -3,6 +3,7 @@ back with, its files' names, and what writes and reads each (the parameters it r
 kept models, their curves' and their shear velocities' spreads)."""
 
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from sigpipe.algorithms.inversion.seismic.parameters import (
     SavedInversionParameters,
 )
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.objects.dispersion import DispersionCurves, VelocityType, WaveType
+from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
 from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
@@ -134,14 +135,16 @@ class DispersionSpread(Model):
     high_velocities: Array  # the 90th
 
 
-def save_dispersion_spread(result: InversionResult, curves: DispersionCurves, path: Path) -> None:
-    """The kept models' curves at each mode's picked frequencies, as their SPREAD_PERCENTILES (the
-    band the density figure draws): a row per curve (its wave, velocity type and mode) and
-    frequency. A model with no such mode at a frequency counts for none there."""
+def save_dispersion_spread(
+    result: InversionResult, curves: Sequence[DispersionCurve], path: Path
+) -> None:
+    """The kept models' curves at each inverted curve's picked frequencies (`curves`, those
+    `result` inverted, in their order), as their SPREAD_PERCENTILES (the band the density figure
+    draws): a row per curve (its wave, velocity type and mode) and frequency. A model with no such
+    mode at a frequency counts for none there."""
     lines = [DISPERSION_SPREAD_HEADER]
-    for curve in curves.curves:
-        predicted = result.dpred.get(curve.mode)
-        if predicted is None or not np.isfinite(predicted).any():
+    for curve, predicted in zip(curves, result.predicted_velocities, strict=True):
+        if not np.isfinite(predicted).any():
             continue
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches

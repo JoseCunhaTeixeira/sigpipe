@@ -456,30 +456,29 @@ def mode_checks(
     frequencies at least, and the one it fits best."""
     checks: list[ModeCheck] = []
     for curve in curves:
-        fs = curve.frequencies
-        picked = curve.velocities
-        errors = curve.velocity_stds if curve.velocity_stds is not None else 0.1 * picked
+        velocities = curve.velocities
+        velocity_stds = curve.velocity_stds if curve.velocity_stds is not None else 0.1 * velocities
         misfits: dict[int, float | None] = {}
         modes = mode_velocities(
             model,
-            fs,
+            curve.frequencies,
             wave_type=curve.wave_type,
             velocity_type=curve.velocity_type,
             mode_count=max(mode_count, curve.mode + 2),
         )
-        for number, predicted in enumerate(modes):
-            known = np.isfinite(predicted) & _weighable(errors)
-            misfits[number] = (
-                _rms(picked[known], predicted[known], errors[known])
-                if known.sum() * 2 >= fs.size and known.any()
+        for mode, predicted in enumerate(modes):
+            known = np.isfinite(predicted) & _weighable(velocity_stds)
+            misfits[mode] = (
+                _rms(velocities[known], predicted[known], velocity_stds[known])
+                if known.sum() * 2 >= curve.frequencies.size and known.any()
                 else None
             )
-        found = {number: value for number, value in misfits.items() if value is not None}
+        found = {mode: value for mode, value in misfits.items() if value is not None}
         checks.append(
             ModeCheck(
                 mode=curve.mode,
                 misfits=misfits,
-                best=min(found, key=lambda number: found[number]) if found else None,
+                best=min(found, key=lambda mode: found[mode]) if found else None,
             )
         )
     return tuple(checks)

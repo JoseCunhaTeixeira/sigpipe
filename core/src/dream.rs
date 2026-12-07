@@ -1,7 +1,7 @@
 //! Layered Vs models with the layers given: the chains run together by DREAM(ZS). sigpipe's
 //! dream.py documents the method (ter Braak and Vrugt 2008, Vrugt 2016).
 
-use crate::data::{Curve, allowed, log_likelihood, misfit, n_points, phase_velocities, rms};
+use crate::data::{Curve, allowed, log_likelihood, misfit, point_count, predicted_velocities, rms};
 use crate::rng::Random;
 
 /// DREAM(ZS)'s settings (Vrugt 2016): pairs of past states summed in a proposal, the jump
@@ -18,85 +18,100 @@ const JITTER: f64 = 1e-6; // added to each move, on the unit cube
 /// The curves, the parameters sampled and their priors, and where each value goes.
 pub struct Problem {
     pub curves: Vec<Curve>,
-    pub low: Vec<f64>, // each sampled parameter's prior bounds
-    pub high: Vec<f64>,
-    pub vs_template: Vec<f64>, // the layers' Vs, the fixed ones in place
-    pub thickness_template: Vec<f64>,
-    pub vs_from: Vec<usize>, // the sampled values' places in them
-    pub vs_to: Vec<usize>,
-    pub thickness_from: Vec<usize>,
-    pub thickness_to: Vec<usize>,
-    pub vs_index: Vec<usize>, // the sampled parameters that are a Vs
-    pub vp_vs: f64,
-    pub least_ratio: f64,
-    pub noise_bounds: (f64, f64), // the noise factor's prior (data.py's NOISE_BOUNDS)
+    pub min_values: Vec<f64>, // each sampled parameter's prior bounds
+    pub max_values: Vec<f64>,
+    pub shear_velocities: Vec<f64>, // the layers' Vs, the fixed ones in place (NaN where sampled)
+    pub thicknesses: Vec<f64>,      // the layers' thicknesses, the same way
+    pub shear_velocity_indices: Vec<usize>, // the sampled Vs' places in the values, top down
+    pub shear_velocity_layers: Vec<usize>, // and their layers
+    pub thickness_indices: Vec<usize>,
+    pub thickness_layers: Vec<usize>,
+    pub min_shear_velocity_ratio: f64,
+    pub compressional_to_shear_ratio: f64,
+    pub min_noise_factor: f64, // the noise factor's prior (data.py's NOISE_BOUNDS)
+    pub max_noise_factor: f64,
 }
 
 impl Problem {
     fn layers(&self, values: &[f64]) -> (Vec<f64>, Vec<f64>) {
-        let mut vs = self.vs_template.clone();
-        for (&from, &to) in self.vs_from.iter().zip(&self.vs_to) {
-            vs[to] = values[from];
+        let mut shear_velocities = self.shear_velocities.clone();
+        for (&index, &layer) in self
+            .shear_velocity_indices
+            .iter()
+            .zip(&self.shear_velocity_layers)
+        {
+            shear_velocities[layer] = values[index];
         }
-        let mut thickness = self.thickness_template.clone();
-        for (&from, &to) in self.thickness_from.iter().zip(&self.thickness_to) {
-            thickness[to] = values[from];
+        let mut thicknesses = self.thicknesses.clone();
+        for (&index, &layer) in self.thickness_indices.iter().zip(&self.thickness_layers) {
+            thicknesses[layer] = values[index];
         }
-        (thickness, vs)
+        (thicknesses, shear_velocities)
     }
 
     fn predict(&self, values: &[f64]) -> Option<Vec<Vec<f64>>> {
-        let (thickness, vs) = self.layers(values);
-        if !allowed(&vs, self.least_ratio) {
+        let (thicknesses, shear_velocities) = self.layers(values);
+        if !allowed(&shear_velocities, self.min_shear_velocity_ratio) {
             return None;
         }
-        phase_velocities(&self.curves, &thickness, &vs, self.vp_vs)
+        predicted_velocities(
+            &self.curves,
+            &thicknesses,
+            &shear_velocities,
+            self.compressional_to_shear_ratio,
+        )
     }
 }
 
 pub struct Settings {
-    pub n_iterations: usize,
-    pub n_burnin: usize,
+    pub iteration_count: usize,
+    pub burn_in_count: usize,
     pub save_every: usize,
-    pub n_chains: usize,
+    pub chain_count: usize,
 }
 
 /// One chain's kept states (on the unit cube, the noise factor last), their curves and fit, and
 /// how it moved.
 pub struct ChainOut {
-    pub units: Vec<f64>,          // kept x dims
-    pub predicted: Vec<Vec<f64>>, // per curve: kept x points, by increasing period
+    pub unit_values: Vec<f64>,               // kept x dimensions
+    pub predicted_velocities: Vec<Vec<f64>>, // per curve: kept x points, by increasing period
     pub rms: Vec<f64>,
     pub accepted: usize,
-    pub squared_moves: Vec<f64>, // dims
+    pub squared_moves: Vec<f64>, // dimensions
 }
 
 pub struct Sampled {
     pub chains: Vec<ChainOut>,
-    pub best_unit: Vec<f64>,
-    pub best_predicted: Vec<Vec<f64>>,
-    pub crossover: [f64; CROSSOVERS], // each crossover value's final probability
+    pub best_unit_values: Vec<f64>,
+    pub best_predicted_velocities: Vec<Vec<f64>>,
+    pub crossover_probabilities: [f64; CROSSOVERS], // each crossover value's, final
 }
 
 /// A model of the priors on the unit cube, its Vs increasing where their bounds allow.
 fn prior_draw(problem: &Problem, rng: &mut Random) -> Vec<f64> {
     let mut values: Vec<f64> = problem
-        .low
+        .min_values
         .iter()
-        .zip(&problem.high)
-        .map(|(&low, &high)| rng.uniform(low, high))
+        .zip(&problem.max_values)
+        .map(|(&min_value, &max_value)| rng.uniform(min_value, max_value))
         .collect();
-    if problem.least_ratio > 0.0 && !problem.vs_index.is_empty() {
-        let mut sorted: Vec<f64> = problem.vs_index.iter().map(|&i| values[i]).collect();
+    if problem.min_shear_velocity_ratio > 0.0 && !problem.shear_velocity_indices.is_empty() {
+        let mut sorted: Vec<f64> = problem
+            .shear_velocity_indices
+            .iter()
+            .map(|&i| values[i])
+            .collect();
         sorted.sort_by(f64::total_cmp);
-        for (&i, value) in problem.vs_index.iter().zip(sorted) {
-            values[i] = value.clamp(problem.low[i], problem.high[i]);
+        for (&i, value) in problem.shear_velocity_indices.iter().zip(sorted) {
+            values[i] = value.clamp(problem.min_values[i], problem.max_values[i]);
         }
     }
     values
         .iter()
-        .zip(problem.low.iter().zip(&problem.high))
-        .map(|(value, (low, high))| (value / low).ln() / (high / low).ln())
+        .zip(problem.min_values.iter().zip(&problem.max_values))
+        .map(|(value, (min_value, max_value))| {
+            (value / min_value).ln() / (max_value / min_value).ln()
+        })
         .collect()
 }
 
@@ -104,14 +119,16 @@ fn prior_draw(problem: &Problem, rng: &mut Random) -> Vec<f64> {
 /// predicted curves.
 fn start(problem: &Problem, rng: &mut Random) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
     for _ in 0..10_000 {
-        let u = prior_draw(problem, rng);
-        let values: Vec<f64> = u
+        let unit_values = prior_draw(problem, rng);
+        let values: Vec<f64> = unit_values
             .iter()
-            .zip(problem.low.iter().zip(&problem.high))
-            .map(|(u, (low, high))| low * (high / low).powf(*u))
+            .zip(problem.min_values.iter().zip(&problem.max_values))
+            .map(|(unit_value, (min_value, max_value))| {
+                min_value * (max_value / min_value).powf(*unit_value)
+            })
             .collect();
         if let Some(predicted) = problem.predict(&values) {
-            return Ok((u, predicted));
+            return Ok((unit_values, predicted));
         }
     }
     Err(
@@ -121,49 +138,65 @@ fn start(problem: &Problem, rng: &mut Random) -> Result<(Vec<f64>, Vec<Vec<f64>>
     )
 }
 
-/// A move along the line through `x` and an archived state, by the projected difference of two
-/// others, and its log acceptance factor (ter Braak and Vrugt 2008); -inf where none is made.
-fn snooker(x: &[f64], archive: &[f64], dims: usize, rng: &mut Random) -> (Vec<f64>, f64) {
-    let picks = rng.distinct(archive.len() / dims, 3);
-    let row = |i: usize| &archive[picks[i] * dims..(picks[i] + 1) * dims];
-    let (z, z1, z2) = (row(0), row(1), row(2));
-    let direction: Vec<f64> = x.iter().zip(z).map(|(a, b)| a - b).collect();
-    let norm = direction.iter().map(|v| v * v).sum::<f64>().sqrt();
-    if norm < 1e-12 {
-        return (x.to_vec(), f64::NEG_INFINITY);
-    }
-    let unit: Vec<f64> = direction.iter().map(|v| v / norm).collect();
-    let gamma = rng.uniform(1.2, 2.2);
-    let projection: f64 = z1
+/// A move along the line through `state` and an archived state, by the projected difference of
+/// two others, and its log acceptance factor (ter Braak and Vrugt 2008); -inf where none is made.
+fn snooker(
+    state: &[f64],
+    archive: &[f64],
+    dimension_count: usize,
+    rng: &mut Random,
+) -> (Vec<f64>, f64) {
+    let picks = rng.distinct(archive.len() / dimension_count, 3);
+    let row = |i: usize| &archive[picks[i] * dimension_count..(picks[i] + 1) * dimension_count];
+    let (anchor, first, second) = (row(0), row(1), row(2));
+    let direction: Vec<f64> = state
         .iter()
-        .zip(z2)
-        .zip(&unit)
-        .map(|((a, b), u)| (a - b) * u)
-        .sum();
-    let candidate: Vec<f64> = x
-        .iter()
-        .zip(&unit)
-        .map(|(v, u)| v + gamma * projection * u)
+        .zip(anchor)
+        .map(|(value, anchored)| value - anchored)
         .collect();
-    if candidate.iter().any(|&v| !(0.0..=1.0).contains(&v)) {
-        // Outside the priors: no reflection, which would bend the line.
-        return (x.to_vec(), f64::NEG_INFINITY);
-    }
-    let after = candidate
+    let distance = direction
         .iter()
-        .zip(z)
-        .map(|(a, b)| (a - b) * (a - b))
+        .map(|value| value * value)
         .sum::<f64>()
         .sqrt();
-    if after < 1e-12 {
-        return (x.to_vec(), f64::NEG_INFINITY);
+    if distance < 1e-12 {
+        return (state.to_vec(), f64::NEG_INFINITY);
     }
-    (candidate, (dims as f64 - 1.0) * (after / norm).ln())
+    let along: Vec<f64> = direction.iter().map(|value| value / distance).collect();
+    let jump_rate = rng.uniform(1.2, 2.2);
+    let projection: f64 = first
+        .iter()
+        .zip(second)
+        .zip(&along)
+        .map(|((one, other), unit)| (one - other) * unit)
+        .sum();
+    let candidate: Vec<f64> = state
+        .iter()
+        .zip(&along)
+        .map(|(value, unit)| value + jump_rate * projection * unit)
+        .collect();
+    if candidate.iter().any(|&value| !(0.0..=1.0).contains(&value)) {
+        // Outside the priors: no reflection, which would bend the line.
+        return (state.to_vec(), f64::NEG_INFINITY);
+    }
+    let distance_after = candidate
+        .iter()
+        .zip(anchor)
+        .map(|(value, anchored)| (value - anchored) * (value - anchored))
+        .sum::<f64>()
+        .sqrt();
+    if distance_after < 1e-12 {
+        return (state.to_vec(), f64::NEG_INFINITY);
+    }
+    (
+        candidate,
+        (dimension_count as f64 - 1.0) * (distance_after / distance).ln(),
+    )
 }
 
-/// `u` folded back into the unit cube, as by mirrors at its faces.
-fn reflect(u: &mut [f64]) {
-    for value in u.iter_mut() {
+/// `unit_values` folded back into the unit cube, as by mirrors at its faces.
+fn reflect(unit_values: &mut [f64]) {
+    for value in unit_values.iter_mut() {
         let folded = value.rem_euclid(2.0);
         *value = if folded > 1.0 { 2.0 - folded } else { folded };
     }
@@ -172,150 +205,170 @@ fn reflect(u: &mut [f64]) {
 /// The chains together, from models of the priors (DREAM(ZS)).
 pub fn sample(problem: &Problem, settings: &Settings, seed: u64) -> Result<Sampled, String> {
     let mut rng = Random::new(seed);
-    let names = problem.low.len();
-    let dims = names + 1; // the noise factor last, as its logarithm
-    let mut low: Vec<f64> = problem.low.iter().map(|v| v.ln()).collect();
-    low.push(problem.noise_bounds.0.ln());
-    let mut high: Vec<f64> = problem.high.iter().map(|v| v.ln()).collect();
-    high.push(problem.noise_bounds.1.ln());
-    let span: Vec<f64> = high.iter().zip(&low).map(|(h, l)| h - l).collect();
-    let n_points = n_points(&problem.curves);
-    let n_chains = settings.n_chains;
+    let parameter_count = problem.min_values.len();
+    let dimension_count = parameter_count + 1; // the noise factor last, as its logarithm
+    let mut min_logs: Vec<f64> = problem.min_values.iter().map(|value| value.ln()).collect();
+    min_logs.push(problem.min_noise_factor.ln());
+    let mut max_logs: Vec<f64> = problem.max_values.iter().map(|value| value.ln()).collect();
+    max_logs.push(problem.max_noise_factor.ln());
+    let spans: Vec<f64> = max_logs
+        .iter()
+        .zip(&min_logs)
+        .map(|(max_log, min_log)| max_log - min_log)
+        .collect();
+    let point_count = point_count(&problem.curves);
+    let chain_count = settings.chain_count;
 
-    // The values on the unit cube's state, the noise factor's logarithm last.
-    let from_unit = |u: &[f64]| -> Vec<f64> {
-        (0..dims)
+    // The values of a state on the unit cube, the noise factor's logarithm last.
+    let from_unit = |unit_values: &[f64]| -> Vec<f64> {
+        (0..dimension_count)
             .map(|i| {
-                let x = low[i] + u[i] * span[i];
-                if i < names { x.exp() } else { x }
+                let log_value = min_logs[i] + unit_values[i] * spans[i];
+                if i < parameter_count {
+                    log_value.exp()
+                } else {
+                    log_value
+                }
             })
             .collect()
     };
     // The likelihood's logarithm and the priors', uniform in the values (their logarithms'
     // Jacobian) and in the noise factor's logarithm.
-    let log_posterior = |misfit_value: f64, u: &[f64]| -> f64 {
-        let jacobian: f64 = (0..names).map(|i| low[i] + u[i] * span[i]).sum();
-        let log_noise = low[names] + u[names] * span[names];
-        log_likelihood(misfit_value, log_noise, n_points) + jacobian
+    let log_posterior = |misfit_value: f64, unit_values: &[f64]| -> f64 {
+        let jacobian: f64 = (0..parameter_count)
+            .map(|i| min_logs[i] + unit_values[i] * spans[i])
+            .sum();
+        let log_noise_factor =
+            min_logs[parameter_count] + unit_values[parameter_count] * spans[parameter_count];
+        log_likelihood(misfit_value, log_noise_factor, point_count) + jacobian
     };
 
     // The archive: draws of the priors to begin with, then the chains' states.
-    let mut size = (10 * dims).max(100);
-    let mut archive: Vec<f64> =
-        Vec::with_capacity((size + n_chains * (settings.n_iterations / ARCHIVE_EVERY + 1)) * dims);
-    for _ in 0..size {
+    let mut archived_count = (10 * dimension_count).max(100);
+    let mut archive: Vec<f64> = Vec::with_capacity(
+        (archived_count + chain_count * (settings.iteration_count / ARCHIVE_EVERY + 1))
+            * dimension_count,
+    );
+    for _ in 0..archived_count {
         archive.extend(prior_draw(problem, &mut rng));
         archive.push(rng.random());
     }
 
-    let mut units: Vec<Vec<f64>> = Vec::with_capacity(n_chains);
-    let mut misfits: Vec<f64> = Vec::with_capacity(n_chains);
-    let mut predictions: Vec<Vec<Vec<f64>>> = Vec::with_capacity(n_chains);
-    let mut lls: Vec<f64> = Vec::with_capacity(n_chains);
-    for _ in 0..n_chains {
-        let (mut u, predicted) = start(problem, &mut rng)?;
-        u.push(1.0); // the noise factor starts at the picks' own
+    let mut states: Vec<Vec<f64>> = Vec::with_capacity(chain_count);
+    let mut misfits: Vec<f64> = Vec::with_capacity(chain_count);
+    let mut predictions: Vec<Vec<Vec<f64>>> = Vec::with_capacity(chain_count);
+    let mut log_posteriors: Vec<f64> = Vec::with_capacity(chain_count);
+    for _ in 0..chain_count {
+        let (mut state, predicted) = start(problem, &mut rng)?;
+        state.push(1.0); // the noise factor starts at the picks' own
         let value = misfit(&problem.curves, &predicted);
-        lls.push(log_posterior(value, &u));
-        units.push(u);
+        log_posteriors.push(log_posterior(value, &state));
+        states.push(state);
         misfits.push(value);
         predictions.push(predicted);
     }
 
     let mut best = 0;
-    for (c, value) in misfits.iter().enumerate() {
+    for (chain, value) in misfits.iter().enumerate() {
         if *value < misfits[best] {
-            best = c;
+            best = chain;
         }
     }
     let mut best_misfit = misfits[best];
-    let mut best_unit = units[best].clone();
+    let mut best_state = states[best].clone();
     let mut best_predicted = predictions[best].clone();
-    let mut accepted = vec![0_usize; n_chains];
-    let mut squared_moves = vec![vec![0.0; dims]; n_chains];
-    let mut kept_units: Vec<Vec<f64>> = vec![Vec::new(); n_chains];
+    let mut accepted = vec![0_usize; chain_count];
+    let mut squared_moves = vec![vec![0.0; dimension_count]; chain_count];
+    let mut kept_states: Vec<Vec<f64>> = vec![Vec::new(); chain_count];
     let mut kept_predicted: Vec<Vec<Vec<f64>>> =
-        vec![vec![Vec::new(); problem.curves.len()]; n_chains];
-    let mut kept_rms: Vec<Vec<f64>> = vec![Vec::new(); n_chains];
+        vec![vec![Vec::new(); problem.curves.len()]; chain_count];
+    let mut kept_rms: Vec<Vec<f64>> = vec![Vec::new(); chain_count];
     // The crossover values, their probabilities, and each one's squared jumps and uses, which
     // adapt the probabilities during the burn-in.
-    let crossover: [f64; CROSSOVERS] = std::array::from_fn(|i| (i + 1) as f64 / CROSSOVERS as f64);
-    let mut p_crossover = [1.0 / CROSSOVERS as f64; CROSSOVERS];
+    let crossovers: [f64; CROSSOVERS] = std::array::from_fn(|i| (i + 1) as f64 / CROSSOVERS as f64);
+    let mut crossover_probabilities = [1.0 / CROSSOVERS as f64; CROSSOVERS];
     let mut jumped = [0.0; CROSSOVERS];
     let mut used = [0.0; CROSSOVERS];
 
     let mut first = 0; // the archive's first state proposals draw from
     let mut middle: Option<usize> = None;
-    for iteration in 1..=settings.n_iterations {
-        let burning = iteration <= settings.n_burnin;
-        if iteration == settings.n_burnin / 2 + 1 {
-            middle = Some(size);
+    for iteration in 1..=settings.iteration_count {
+        let burning = iteration <= settings.burn_in_count;
+        if iteration == settings.burn_in_count / 2 + 1 {
+            middle = Some(archived_count);
         }
-        if iteration == settings.n_burnin + 1
+        if iteration == settings.burn_in_count + 1
             && let Some(middle) = middle
-            && size - middle > 4 * PAIRS
+            && archived_count - middle > 4 * PAIRS
         {
             first = middle;
         }
         // The chains' spread, per parameter.
-        let spread: Vec<f64> = (0..dims)
+        let spread: Vec<f64> = (0..dimension_count)
             .map(|i| {
-                let mean = units.iter().map(|u| u[i]).sum::<f64>() / n_chains as f64;
-                let variance = units
+                let mean = states.iter().map(|state| state[i]).sum::<f64>() / chain_count as f64;
+                let variance = states
                     .iter()
-                    .map(|u| (u[i] - mean) * (u[i] - mean))
+                    .map(|state| (state[i] - mean) * (state[i] - mean))
                     .sum::<f64>()
-                    / n_chains as f64;
+                    / chain_count as f64;
                 variance.sqrt() + 1e-12
             })
             .collect();
-        for c in 0..n_chains {
+        for chain in 0..chain_count {
             let mut crossing: Option<usize> = None;
             let (candidate, factor) = if rng.random() < SNOOKER {
                 snooker(
-                    &units[c],
-                    &archive[first * dims..size * dims],
-                    dims,
+                    &states[chain],
+                    &archive[first * dimension_count..archived_count * dimension_count],
+                    dimension_count,
                     &mut rng,
                 )
             } else {
-                let m = rng.weighted(&p_crossover);
-                crossing = Some(m);
-                let mut mask: Vec<bool> = (0..dims).map(|_| rng.random() < crossover[m]).collect();
-                if !mask.iter().any(|&moving| moving) {
-                    let i = rng.integer(dims);
-                    mask[i] = true;
+                let crossover = rng.weighted(&crossover_probabilities);
+                crossing = Some(crossover);
+                let mut moving: Vec<bool> = (0..dimension_count)
+                    .map(|_| rng.random() < crossovers[crossover])
+                    .collect();
+                if !moving.iter().any(|&moves| moves) {
+                    let i = rng.integer(dimension_count);
+                    moving[i] = true;
                 }
-                let moved = mask.iter().filter(|&&moving| moving).count();
+                let moved = moving.iter().filter(|&&moves| moves).count();
                 let pairs = 1 + rng.integer(PAIRS);
                 let jump = iteration % JUMP_EVERY == 0;
-                let gamma = if jump {
+                let jump_rate = if jump {
                     1.0
                 } else {
                     2.38 / ((2 * pairs * moved) as f64).sqrt()
                 };
                 let picks: Vec<usize> = rng
-                    .distinct(size - first, 2 * pairs)
+                    .distinct(archived_count - first, 2 * pairs)
                     .into_iter()
-                    .map(|p| first + p)
+                    .map(|pick| first + pick)
                     .collect();
-                let difference: Vec<f64> = (0..dims)
+                let difference: Vec<f64> = (0..dimension_count)
                     .map(|i| {
-                        let plus: f64 = picks[..pairs].iter().map(|&p| archive[p * dims + i]).sum();
-                        let minus: f64 =
-                            picks[pairs..].iter().map(|&p| archive[p * dims + i]).sum();
+                        let plus: f64 = picks[..pairs]
+                            .iter()
+                            .map(|&pick| archive[pick * dimension_count + i])
+                            .sum();
+                        let minus: f64 = picks[pairs..]
+                            .iter()
+                            .map(|&pick| archive[pick * dimension_count + i])
+                            .sum();
                         plus - minus
                     })
                     .collect();
-                let scale: Vec<f64> = (0..moved)
+                let scales: Vec<f64> = (0..moved)
                     .map(|_| 1.0 + rng.uniform(-SPREAD, SPREAD))
                     .collect();
                 let noise: Vec<f64> = (0..moved).map(|_| rng.normal()).collect();
-                let mut candidate = units[c].clone();
+                let mut candidate = states[chain].clone();
                 let mut j = 0;
-                for i in 0..dims {
-                    if mask[i] {
-                        candidate[i] += gamma * scale[j] * difference[i] + JITTER * noise[j];
+                for i in 0..dimension_count {
+                    if moving[i] {
+                        candidate[i] += jump_rate * scales[j] * difference[i] + JITTER * noise[j];
                         j += 1;
                     }
                 }
@@ -327,48 +380,54 @@ pub fn sample(problem: &Problem, settings: &Settings, seed: u64) -> Result<Sampl
             let mut accept = false;
             let mut moved_to: Option<(Vec<Vec<f64>>, f64, f64)> = None;
             if factor > f64::NEG_INFINITY {
-                let z = from_unit(&candidate);
-                if let Some(predicted) = problem.predict(&z[..names]) {
+                let values = from_unit(&candidate);
+                if let Some(predicted) = problem.predict(&values[..parameter_count]) {
                     let value = misfit(&problem.curves, &predicted);
-                    let ll = log_posterior(value, &candidate);
-                    accept = (rng.random() + 1e-300).ln() < ll - lls[c] + factor;
-                    moved_to = Some((predicted, value, ll));
+                    let posterior = log_posterior(value, &candidate);
+                    accept =
+                        (rng.random() + 1e-300).ln() < posterior - log_posteriors[chain] + factor;
+                    moved_to = Some((predicted, value, posterior));
                 }
             }
-            if let Some(m) = crossing
+            if let Some(crossover) = crossing
                 && burning
             {
-                used[m] += 1.0;
+                used[crossover] += 1.0;
                 if accept {
-                    jumped[m] += candidate
+                    jumped[crossover] += candidate
                         .iter()
-                        .zip(&units[c])
+                        .zip(&states[chain])
                         .zip(&spread)
-                        .map(|((a, b), s)| ((a - b) / s) * ((a - b) / s))
+                        .map(|((new, old), scale)| ((new - old) / scale) * ((new - old) / scale))
                         .sum::<f64>();
                 }
             }
-            if accept && let Some((predicted, value, ll)) = moved_to {
-                for ((total, a), b) in squared_moves[c].iter_mut().zip(&candidate).zip(&units[c]) {
-                    *total += (a - b) * (a - b);
+            if accept && let Some((predicted, value, posterior)) = moved_to {
+                for ((total, new), old) in squared_moves[chain]
+                    .iter_mut()
+                    .zip(&candidate)
+                    .zip(&states[chain])
+                {
+                    *total += (new - old) * (new - old);
                 }
-                accepted[c] += 1;
+                accepted[chain] += 1;
                 if value < best_misfit {
                     best_misfit = value;
-                    best_unit = candidate.clone();
+                    best_state = candidate.clone();
                     best_predicted = predicted.clone();
                 }
-                units[c] = candidate;
-                misfits[c] = value;
-                predictions[c] = predicted;
-                lls[c] = ll;
+                states[chain] = candidate;
+                misfits[chain] = value;
+                predictions[chain] = predicted;
+                log_posteriors[chain] = posterior;
             }
-            if !burning && (iteration - settings.n_burnin) % settings.save_every == 0 {
-                kept_units[c].extend_from_slice(&units[c]);
-                for (curve, values) in kept_predicted[c].iter_mut().zip(&predictions[c]) {
-                    curve.extend_from_slice(values);
+            if !burning && (iteration - settings.burn_in_count) % settings.save_every == 0 {
+                kept_states[chain].extend_from_slice(&states[chain]);
+                for (curve, velocities) in kept_predicted[chain].iter_mut().zip(&predictions[chain])
+                {
+                    curve.extend_from_slice(velocities);
                 }
-                kept_rms[c].push(rms(&problem.curves, &predictions[c]));
+                kept_rms[chain].push(rms(&problem.curves, &predictions[chain]));
             }
         }
         if burning && iteration % 10 == 0 && used.iter().all(|&count| count > 0.0) {
@@ -376,36 +435,36 @@ pub fn sample(problem: &Problem, settings: &Settings, seed: u64) -> Result<Sampl
             let rates: [f64; CROSSOVERS] = std::array::from_fn(|i| jumped[i] / used[i]);
             let total: f64 = rates.iter().sum();
             if total > 0.0 {
-                for (p, rate) in p_crossover.iter_mut().zip(rates) {
-                    *p = (rate / total).max(0.05);
+                for (probability, rate) in crossover_probabilities.iter_mut().zip(rates) {
+                    *probability = (rate / total).max(0.05);
                 }
-                let sum: f64 = p_crossover.iter().sum();
-                for p in &mut p_crossover {
-                    *p /= sum;
+                let sum: f64 = crossover_probabilities.iter().sum();
+                for probability in &mut crossover_probabilities {
+                    *probability /= sum;
                 }
             }
         }
         if iteration % ARCHIVE_EVERY == 0 {
-            for u in &units {
-                archive.extend_from_slice(u);
-                size += 1;
+            for state in &states {
+                archive.extend_from_slice(state);
+                archived_count += 1;
             }
         }
     }
 
-    let chains = (0..n_chains)
-        .map(|c| ChainOut {
-            units: std::mem::take(&mut kept_units[c]),
-            predicted: std::mem::take(&mut kept_predicted[c]),
-            rms: std::mem::take(&mut kept_rms[c]),
-            accepted: accepted[c],
-            squared_moves: squared_moves[c].clone(),
+    let chains = (0..chain_count)
+        .map(|chain| ChainOut {
+            unit_values: std::mem::take(&mut kept_states[chain]),
+            predicted_velocities: std::mem::take(&mut kept_predicted[chain]),
+            rms: std::mem::take(&mut kept_rms[chain]),
+            accepted: accepted[chain],
+            squared_moves: squared_moves[chain].clone(),
         })
         .collect();
     Ok(Sampled {
         chains,
-        best_unit,
-        best_predicted,
-        crossover: p_crossover,
+        best_unit_values: best_state,
+        best_predicted_velocities: best_predicted,
+        crossover_probabilities,
     })
 }

@@ -1,9 +1,11 @@
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors
+from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -13,8 +15,14 @@ from scipy.stats import gaussian_kde
 from sigpipe.algorithms.forward.dispersion import mode_curve
 from sigpipe.algorithms.inversion.measuring import ShearVelocitySpread
 from sigpipe.base.inversion import InversionResult, LayeredSamples
-from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
+from sigpipe.dataio.plot_config import (
+    CM,
+    DISP_DPI,
+    DOUBLE_COLUMN_CM,
+    VELOCITY_LABELS,
+    kind_title,
+)
+from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.velocity_model import VelocityModel
 
 _MODEL_STYLE: dict[str, tuple[str, str]] = {
@@ -132,36 +140,58 @@ def plot_posterior_marginals(
     return fig
 
 
-def plot_density_curves(result: InversionResult, observed_curves: DispersionCurves) -> Figure:
+def plot_density_curves(
+    result: InversionResult, observed_curves: Sequence[DispersionCurve]
+) -> Figure:
     """
-    Dispersion fit (left) and sampled-models cloud (right) for one inversion run.
+    Dispersion fit (a panel per wave and velocity type the curves hold, in their order, titled by
+    it) and sampled-models cloud (right) for one inversion run.
 
-    Left: observed data, the posterior-predicted-data percentile band, and all
-    5 named models (best, smooth_best, median, smooth_median, ensemble), each
-    forward-modeled on its own columns at the observed frequencies.
+    Fit: each observed curve (`observed_curves`, those `result` inverted, in their order), named
+    by its mode, the kept models' percentile band of its curve, and all 5 named models (best,
+    smooth_best, median, smooth_median, ensemble), each forward-modeled on its own columns at the
+    observed frequencies.
     Right: every sampled model as a misfit-colored (greyscale) shear velocity step
     profile, plus the 5 named models, plus the smooth median's std band.
     """
     models = {name: getattr(result, name) for name in _MODEL_STYLE}
     max_depth = max(float(np.sum(model.thicknesses)) for model in models.values())
-
-    fig, (ax_fit, ax_profiles) = plt.subplots(
-        1, 2, figsize=(DOUBLE_COLUMN_CM * CM, 12 * CM), dpi=DISP_DPI
+    kinds: list[tuple[WaveType, VelocityType]] = list(
+        dict.fromkeys((curve.wave_type, curve.velocity_type) for curve in observed_curves)
     )
 
-    labeled: set[str] = set()
-    for i, observed_curve in enumerate(observed_curves.curves):
-        mode_number = observed_curve.mode
-        d_pred = result.dpred.get(mode_number)
-        if d_pred is not None:
-            p10, p50, p90 = np.nanpercentile(d_pred, (10, 50, 90), axis=0)
+    fig, axes = plt.subplots(
+        1,
+        len(kinds) + 1,
+        figsize=(DOUBLE_COLUMN_CM * CM * (len(kinds) + 1) / 2, 12 * CM),
+        dpi=DISP_DPI,
+        squeeze=False,
+    )
+    *fit_axes, ax_profiles = axes[0]
+    panels = dict(zip(kinds, fit_axes, strict=True))
+
+    labeled: set[tuple[Axes, str]] = set()
+
+    def once(ax: Axes, text: str) -> str:
+        """`text` the first time panel `ax` draws it, then no legend entry."""
+        if (ax, text) in labeled:
+            return "_nolegend_"
+        labeled.add((ax, text))
+        return text
+
+    for observed_curve, predicted in zip(observed_curves, result.predicted_velocities, strict=True):
+        ax_fit = panels[observed_curve.wave_type, observed_curve.velocity_type]
+        if np.isfinite(predicted).any():
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
+                p10, p50, p90 = np.nanpercentile(predicted, (10, 50, 90), axis=0)
             ax_fit.fill_between(
                 observed_curve.frequencies,
                 p10,
                 p90,
                 color="k",
                 alpha=0.2,
-                label="10th-90th percentiles" if i == 0 else "_nolegend_",
+                label=once(ax_fit, "10th-90th percentiles"),
                 zorder=1,
             )
             ax_fit.plot(
@@ -170,7 +200,7 @@ def plot_density_curves(result: InversionResult, observed_curves: DispersionCurv
                 color="k",
                 linewidth=0.2,
                 linestyle="--",
-                label="50th percentile" if i == 0 else "_nolegend_",
+                label=once(ax_fit, "50th percentile"),
                 zorder=2,
             )
 
@@ -185,17 +215,17 @@ def plot_density_curves(result: InversionResult, observed_curves: DispersionCurv
             markersize=1.5,
             capsize=0,
             elinewidth=0.3,
-            label="Observed Data" if i == 0 else "_nolegend_",
+            label=f"{mode_name(observed_curve.wave_type, observed_curve.mode)} picked",
             zorder=2,
         )
 
-        for name, (color, label) in _MODEL_STYLE.items():
+        for name, (color, model_label) in _MODEL_STYLE.items():
             modeled = mode_curve(
                 models[name],
                 observed_curve.frequencies,
                 wave_type=observed_curve.wave_type,
                 velocity_type=observed_curve.velocity_type,
-                mode=mode_number,
+                mode=observed_curve.mode,
             )
             if modeled is None:
                 continue
@@ -205,14 +235,15 @@ def plot_density_curves(result: InversionResult, observed_curves: DispersionCurv
                 "o",
                 color=color,
                 markersize=1.5,
-                label=label if name not in labeled else "_nolegend_",
+                label=once(ax_fit, model_label),
                 zorder=3,
             )
-            labeled.add(name)
 
-    ax_fit.set_xlabel("Frequency [Hz]")
-    ax_fit.set_ylabel("Phase velocity $v_{R}$ [m/s]")
-    ax_fit.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
+    for (wave_type, velocity_type), ax_fit in panels.items():
+        ax_fit.set_title(kind_title(wave_type, velocity_type))
+        ax_fit.set_xlabel("Frequency [Hz]")
+        ax_fit.set_ylabel(VELOCITY_LABELS[velocity_type])
+        ax_fit.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
 
     cmap = plt.get_cmap("Greys_r")
     norm = colors.LogNorm(
@@ -372,7 +403,8 @@ def plot_inversion_window(
             zorder=3,
         )
     ax_fit.set_xlabel("Frequency [Hz]", fontsize=small)
-    ax_fit.set_ylabel("Phase velocity [m/s]", fontsize=small)
+    velocity_type = observed_curves[0].velocity_type if observed_curves else "phase"
+    ax_fit.set_ylabel(VELOCITY_LABELS[velocity_type], fontsize=small)  # a window's, of one kind
     ax_fit.set_title("Picked and modelled curve", fontsize=small + 1, loc="left")
 
     # The profile: the band, the median of the ensemble, what the data inform.

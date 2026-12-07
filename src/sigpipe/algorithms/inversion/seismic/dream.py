@@ -38,6 +38,7 @@ References:
 
 import math
 from collections.abc import Mapping
+from typing import TypedDict
 
 import numpy as np
 import sigpipe_core
@@ -45,7 +46,20 @@ from pydantic import PrivateAttr
 
 from sigpipe.objects.model import Array, Model
 
-from .data import HALF_SPACE_M, NOISE_BOUNDS, Curve
+from .data import HALF_SPACE_M, NOISE_BOUNDS, Curve, core_curves
+
+
+class Placement(TypedDict):
+    """Where each value goes, as sigpipe-core takes it: the layers' Vs and thicknesses with the
+    fixed ones in place (NaN where sampled), then the sampled Vs' places in the values and in the
+    layers, and the sampled thicknesses'."""
+
+    shear_velocities: list[float]
+    thicknesses: list[float]
+    shear_velocity_indices: list[int]
+    shear_velocity_layers: list[int]
+    thickness_indices: list[int]
+    thickness_layers: list[int]
 
 
 class Problem(Model):
@@ -53,80 +67,77 @@ class Problem(Model):
 
     curves: tuple[Curve, ...]
     names: tuple[str, ...]  # the parameters sampled: vs1, ..., thick1, ...
-    low: Array  # each one's prior bounds
-    high: Array
+    min_values: Array  # each one's prior bounds
+    max_values: Array
     fixed: Mapping[str, float]  # the values not sampled, by name
-    n_layers: int  # the half-space included
+    layer_count: int  # the half-space included
     compressional_to_shear_ratio: float
-    least_ratio: float = 0.0  # a layer's Vs over the one above it, at least (0: any)
+    min_shear_velocity_ratio: float = 0.0  # a layer's Vs over the one above it, at least (0: any)
     # Where each value goes: the layers' Vs and thicknesses with the fixed ones in place, and
-    # the sampled ones' places in them.
-    _vs: np.ndarray = PrivateAttr()
-    _thickness: np.ndarray = PrivateAttr()
-    _vs_from: np.ndarray = PrivateAttr()
-    _vs_to: np.ndarray = PrivateAttr()
-    _thickness_from: np.ndarray = PrivateAttr()
-    _thickness_to: np.ndarray = PrivateAttr()
+    # the sampled ones' places in the values and in the layers.
+    _shear_velocities: np.ndarray = PrivateAttr()
+    _thicknesses: np.ndarray = PrivateAttr()
+    _shear_velocity_indices: np.ndarray = PrivateAttr()
+    _shear_velocity_layers: np.ndarray = PrivateAttr()
+    _thickness_indices: np.ndarray = PrivateAttr()
+    _thickness_layers: np.ndarray = PrivateAttr()
 
     def model_post_init(self, _context: object, /) -> None:
-        vs = np.array([self.fixed.get(f"vs{i + 1}", np.nan) for i in range(self.n_layers)])
-        thickness = np.array(
-            [self.fixed.get(f"thick{i + 1}", np.nan) for i in range(self.n_layers - 1)]
+        self._shear_velocities = np.array(
+            [self.fixed.get(f"vs{layer + 1}", np.nan) for layer in range(self.layer_count)]
+        )
+        self._thicknesses = np.array(
+            [self.fixed.get(f"thick{layer + 1}", np.nan) for layer in range(self.layer_count - 1)]
             + [HALF_SPACE_M]
         )
-        places = {name: i for i, name in enumerate(self.names)}
-        vs_pairs = [
-            (places[f"vs{i + 1}"], i) for i in range(self.n_layers) if f"vs{i + 1}" in places
+        indices = {name: index for index, name in enumerate(self.names)}
+        shear_velocity_layers = [
+            layer for layer in range(self.layer_count) if f"vs{layer + 1}" in indices
         ]
-        thick_pairs = [
-            (places[f"thick{i + 1}"], i)
-            for i in range(self.n_layers - 1)
-            if f"thick{i + 1}" in places
+        thickness_layers = [
+            layer for layer in range(self.layer_count - 1) if f"thick{layer + 1}" in indices
         ]
-        self._vs = vs
-        self._thickness = thickness
-        self._vs_from = np.array([a for a, _ in vs_pairs], dtype=int)
-        self._vs_to = np.array([b for _, b in vs_pairs], dtype=int)
-        self._thickness_from = np.array([a for a, _ in thick_pairs], dtype=int)
-        self._thickness_to = np.array([b for _, b in thick_pairs], dtype=int)
+        self._shear_velocity_indices = np.array(
+            [indices[f"vs{layer + 1}"] for layer in shear_velocity_layers], dtype=int
+        )
+        self._shear_velocity_layers = np.array(shear_velocity_layers, dtype=int)
+        self._thickness_indices = np.array(
+            [indices[f"thick{layer + 1}"] for layer in thickness_layers], dtype=int
+        )
+        self._thickness_layers = np.array(thickness_layers, dtype=int)
 
     def layers(self, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Each layer's thickness and Vs (m, m/s), top down, from the values sampled."""
-        vs = self._vs.copy()
-        vs[self._vs_to] = values[self._vs_from]
-        thickness = self._thickness.copy()
-        thickness[self._thickness_to] = values[self._thickness_from]
-        return thickness, vs
+        shear_velocities = self._shear_velocities.copy()
+        shear_velocities[self._shear_velocity_layers] = values[self._shear_velocity_indices]
+        thicknesses = self._thicknesses.copy()
+        thicknesses[self._thickness_layers] = values[self._thickness_indices]
+        return thicknesses, shear_velocities
 
-    def placement(
-        self,
-    ) -> tuple[list[float], list[float], list[int], list[int], list[int], list[int]]:
-        """Where each value goes, as sigpipe-core takes it: the layers' Vs and thicknesses with
-        the fixed ones in place (NaN where sampled), then the sampled Vs' places in the values
-        and in the layers, and the sampled thicknesses'."""
-        return (
-            self._vs.tolist(),
-            self._thickness.tolist(),
-            self._vs_from.tolist(),
-            self._vs_to.tolist(),
-            self._thickness_from.tolist(),
-            self._thickness_to.tolist(),
+    def placement(self) -> Placement:
+        return Placement(
+            shear_velocities=self._shear_velocities.tolist(),
+            thicknesses=self._thicknesses.tolist(),
+            shear_velocity_indices=self._shear_velocity_indices.tolist(),
+            shear_velocity_layers=self._shear_velocity_layers.tolist(),
+            thickness_indices=self._thickness_indices.tolist(),
+            thickness_layers=self._thickness_layers.tolist(),
         )
 
 
 class Settings(Model):
-    n_iterations: int  # each chain's
-    n_burnin: int
+    iteration_count: int  # each chain's
+    burn_in_count: int
     save_every: int
-    n_chains: int
+    chain_count: int
 
 
 class ChainResult(Model):
-    """One chain's kept models, their noise factor and predicted curves, and how it ran."""
+    """One chain's kept models, their noise factors and predicted curves, and how it ran."""
 
     values: Array  # (kept, parameters)
-    noise: Array  # (kept,)
-    predicted: tuple[Array, ...]  # per curve: (kept, points), by increasing period
+    noise_factors: Array  # (kept,)
+    predicted_velocities: tuple[Array, ...]  # per curve: (kept, points), by increasing period
     rms: Array  # (kept,) m/s
     accepted: int  # moves accepted, the burn-in included
     proposed: int
@@ -138,78 +149,66 @@ class Sampled(Model):
 
     chains: tuple[ChainResult, ...]
     best_values: Array
-    best_predicted: tuple[Array, ...]
-    crossover: tuple[float, ...]  # each crossover value's final probability
+    best_predicted_velocities: tuple[Array, ...]
+    crossover_probabilities: tuple[float, ...]  # each crossover value's, final
 
 
 def sample(problem: Problem, settings: Settings, seed: int) -> Sampled:
     """The chains together, from models of the priors (DREAM(ZS))."""
-    names_count = len(problem.names)
-    low = np.append(np.log(problem.low), math.log(NOISE_BOUNDS[0]))
-    high = np.append(np.log(problem.high), math.log(NOISE_BOUNDS[1]))
-    span = high - low
-    vs_template, thickness_template, vs_from, vs_to, thickness_from, thickness_to = (
-        problem.placement()
-    )
+    parameter_count = len(problem.names)
+    min_logs = np.append(np.log(problem.min_values), math.log(NOISE_BOUNDS[0]))
+    max_logs = np.append(np.log(problem.max_values), math.log(NOISE_BOUNDS[1]))
+    spans = max_logs - min_logs
     ran = sigpipe_core.dream_chains(
-        [
-            (
-                curve.mode,
-                np.ascontiguousarray(curve.periods, dtype=np.float64),
-                np.ascontiguousarray(curve.observed, dtype=np.float64),
-                np.ascontiguousarray(curve.sigma, dtype=np.float64),
-            )
-            for curve in problem.curves
-        ],
-        problem.low.tolist(),
-        problem.high.tolist(),
-        vs_template,
-        thickness_template,
-        vs_from,
-        vs_to,
-        thickness_from,
-        thickness_to,
-        [i for i, name in enumerate(problem.names) if name.startswith("vs")],
-        problem.least_ratio,
-        problem.compressional_to_shear_ratio,
-        NOISE_BOUNDS,
-        settings.n_iterations,
-        settings.n_burnin,
-        settings.save_every,
-        settings.n_chains,
-        seed,
+        core_curves(problem.curves),
+        min_values=problem.min_values.tolist(),
+        max_values=problem.max_values.tolist(),
+        **problem.placement(),
+        min_shear_velocity_ratio=problem.min_shear_velocity_ratio,
+        compressional_to_shear_ratio=problem.compressional_to_shear_ratio,
+        min_noise_factor=NOISE_BOUNDS[0],
+        max_noise_factor=NOISE_BOUNDS[1],
+        iteration_count=settings.iteration_count,
+        burn_in_count=settings.burn_in_count,
+        save_every=settings.save_every,
+        chain_count=settings.chain_count,
+        seed=seed,
     )
 
-    def from_unit(u: np.ndarray) -> np.ndarray:
+    def from_unit(unit_values: np.ndarray) -> np.ndarray:
         """The values, then the noise factor's logarithm (rows of states on the unit cube)."""
-        x = low + u * span
-        return np.concatenate((np.exp(x[..., :names_count]), x[..., -1:]), axis=-1)
+        log_values = min_logs + unit_values * spans
+        return np.concatenate(
+            (np.exp(log_values[..., :parameter_count]), log_values[..., -1:]), axis=-1
+        )
 
     chains: list[ChainResult] = []
     for chain in ran["chains"]:
-        values = from_unit(chain["units"])
+        values = from_unit(chain["unit_values"])
         # A typical accepted move, relative (on the logarithms), in each value's own unit.
         relative = (
-            np.sqrt(chain["squared_moves"] / max(chain["accepted"], 1))[:names_count]
-            * span[:names_count]
+            np.sqrt(chain["squared_moves"] / max(chain["accepted"], 1))[:parameter_count]
+            * spans[:parameter_count]
         )
         typical = (
-            np.median(values[:, :names_count], axis=0) if len(values) else np.exp(low[:names_count])
+            np.median(values[:, :parameter_count], axis=0)
+            if len(values)
+            else np.exp(min_logs[:parameter_count])
         )
         chains.append(
             ChainResult(
-                values=values[:, :names_count],
-                noise=np.exp(values[:, -1]),
-                predicted=tuple(chain["predicted"]),
+                values=values[:, :parameter_count],
+                noise_factors=np.exp(values[:, -1]),
+                predicted_velocities=tuple(chain["predicted_velocities"]),
                 rms=chain["rms"],
                 accepted=chain["accepted"],
-                proposed=settings.n_iterations,
+                proposed=settings.iteration_count,
                 steps=relative * typical,
             )
         )
     return Sampled(
         chains=tuple(chains),
-        best_values=from_unit(ran["best_unit"])[:names_count],
-        best_predicted=tuple(ran["best_predicted"]),
-        crossover=tuple(ran["crossover"]),
+        best_values=from_unit(ran["best_unit_values"])[:parameter_count],
+        best_predicted_velocities=tuple(ran["best_predicted_velocities"]),
+        crossover_probabilities=tuple(ran["crossover_probabilities"]),
     )

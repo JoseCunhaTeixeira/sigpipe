@@ -1,9 +1,10 @@
 //! sigpipe-core: sigpipe's compiled core. Rayleigh- and Love-wave dispersion curves of layered
 //! models, their phase and group velocities and each mode's eigenfunctions, the seismic
-//! inversion's two samplers, and the phase-shift transform's sum, for sigpipe's Python modules
-//! (data.py, forward.py, transdimensional.py, dream.py, phase_shift.py). The dispersion functions
-//! take and give SI units (m, m/s and kg/m³, periods in s), converted here to CPS's km, km/s and
-//! g/cm³, in which the computations run. Every function releases the GIL while it computes.
+//! inversion's two samplers and their forward model, and the phase-shift transform's sum, for
+//! sigpipe's Python modules (dispersion.py, mcmc.py, transdimensional.py, dream.py,
+//! phase_shift.py). The dispersion functions take and give SI units (m, m/s and kg/m³, periods in
+//! s), converted here to CPS's km, km/s and g/cm³, in which the computations run. Every function
+//! releases the GIL while it computes.
 
 mod data;
 mod dream;
@@ -22,6 +23,7 @@ use numpy::{
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
+use surf96::{VelocityType, velocities_of};
 
 /// A float array as the dispersion functions take it: any array numpy makes float64 values of
 /// (a list, a float32 array, a strided view).
@@ -40,13 +42,6 @@ fn wave_of(wave_type: &str) -> PyResult<surf96::Wave> {
     }
 }
 
-/// What a curve's velocities are.
-#[derive(Clone, Copy)]
-enum VelocityType {
-    Phase,
-    Group,
-}
-
 fn velocity_type_of(velocity_type: &str) -> PyResult<VelocityType> {
     match velocity_type {
         "phase" => Ok(VelocityType::Phase),
@@ -54,20 +49,6 @@ fn velocity_type_of(velocity_type: &str) -> PyResult<VelocityType> {
         _ => Err(PyValueError::new_err(format!(
             "velocity_type must be 'phase' or 'group', not {velocity_type:?}"
         ))),
-    }
-}
-
-/// The velocities of `velocity_type` at the periods `t`: `phase`'s (km/s, a row a mode, 0 where a
-/// mode does not exist, at any periods asked), or the group velocities computed from them
-/// (`surf96::group_velocities`).
-fn velocities_of(
-    velocity_type: VelocityType,
-    t: &[f64],
-    phase: impl Fn(&[f64]) -> Vec<Vec<f64>>,
-) -> Vec<Vec<f64>> {
-    match velocity_type {
-        VelocityType::Phase => phase(t),
-        VelocityType::Group => surf96::group_velocities(t, phase),
     }
 }
 
@@ -99,9 +80,12 @@ fn periods_of(periods: &Floats, increasing: bool) -> PyResult<Vec<f64>> {
     Ok(t)
 }
 
-/// A curve as the Python side sends it: its mode (0: the fundamental), then its periods (s,
-/// increasing), picked velocities and their uncertainties (m/s).
+/// A curve as the Python side sends it: its wave and velocity type, its mode (0: the
+/// fundamental), then its periods (s, positive and finite, increasing), picked velocities and their
+/// uncertainties (m/s).
 type CurveArgs<'py> = (
+    String,
+    String,
     usize,
     PyReadonlyArray1<'py, f64>,
     PyReadonlyArray1<'py, f64>,
@@ -111,23 +95,38 @@ type CurveArgs<'py> = (
 fn curves_from(curves: &[CurveArgs]) -> PyResult<Vec<data::Curve>> {
     curves
         .iter()
-        .map(|(mode, periods, observed, sigma)| {
-            let curve = data::Curve {
-                mode: *mode,
-                periods: periods.as_slice()?.to_vec(),
-                observed: observed.as_slice()?.to_vec(),
-                sigma: sigma.as_slice()?.to_vec(),
-            };
-            if curve.periods.is_empty()
-                || curve.periods.len() != curve.observed.len()
-                || curve.sigma.len() != curve.observed.len()
-            {
-                return Err(PyValueError::new_err(
-                    "a curve's periods, velocities and uncertainties must be as many, at least one",
-                ));
-            }
-            Ok(curve)
-        })
+        .map(
+            |(wave_type, velocity_type, mode, periods, velocities, velocity_stds)| {
+                let curve = data::Curve {
+                    wave_type: wave_of(wave_type)?,
+                    velocity_type: velocity_type_of(velocity_type)?,
+                    mode: *mode,
+                    periods: periods.as_slice()?.to_vec(),
+                    velocities: velocities.as_slice()?.to_vec(),
+                    velocity_stds: velocity_stds.as_slice()?.to_vec(),
+                };
+                if curve.periods.is_empty()
+                    || curve.periods.len() != curve.velocities.len()
+                    || curve.velocity_stds.len() != curve.velocities.len()
+                {
+                    return Err(PyValueError::new_err(
+                        "a curve's periods, velocities and uncertainties must be as many, at least \
+                         one",
+                    ));
+                }
+                if !curve
+                    .periods
+                    .iter()
+                    .all(|&period| period > 0.0 && period.is_finite())
+                    || curve.periods.windows(2).any(|pair| pair[1] < pair[0])
+                {
+                    return Err(PyValueError::new_err(
+                        "a curve's periods must be positive and finite, increasing",
+                    ));
+                }
+                Ok(curve)
+            },
+        )
         .collect()
 }
 
@@ -404,69 +403,126 @@ fn thin_layer_curves<'py>(
     curves_out(py, curves, t.len())
 }
 
+/// Each curve's velocities (m/s, by increasing period) for a layered model as the samplers draw
+/// it, `thicknesses` (m, the last layer a half-space) and `shear_velocities` (m/s) top down, Vp
+/// and density following Vs by `compressional_to_shear_ratio` and Gardner's relation: the
+/// samplers' forward model (data.rs's `predicted_velocities`), each curve its wave's mode, its
+/// phase or group velocities; None where a curve's mode or mode 0 does not exist over its periods.
+#[pyfunction]
+fn predicted_velocities<'py>(
+    py: Python<'py>,
+    curves: Vec<CurveArgs<'py>>,
+    thicknesses: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    compressional_to_shear_ratio: f64,
+) -> PyResult<Option<Bound<'py, PyList>>> {
+    let curves = curves_from(&curves)?;
+    let thicknesses = thicknesses.as_array().to_vec();
+    let shear_velocities = shear_velocities.as_array().to_vec();
+    if shear_velocities.is_empty() || thicknesses.len() != shear_velocities.len() {
+        return Err(PyValueError::new_err(
+            "the layers' thicknesses and shear velocities must be as many, at least one",
+        ));
+    }
+    let predicted = py.detach(|| {
+        data::predicted_velocities(
+            &curves,
+            &thicknesses,
+            &shear_velocities,
+            compressional_to_shear_ratio,
+        )
+    });
+    predicted
+        .map(|rows| {
+            let list = PyList::empty(py);
+            for row in rows {
+                list.append(row.into_pyarray(py))?;
+            }
+            Ok(list)
+        })
+        .transpose()
+}
+
 /// One reversible-jump chain and its hotter copies (transdimensional.py's run_chain), from the
 /// curves, the priors and the settings: its kept models, counts and steps, in a dict.
 #[pyfunction]
 #[pyo3(signature = (
-    curves, vs_bounds, depth_bounds, max_layers, least_ratio, vp_vs, noise_bounds, thinnest,
-    n_iterations, n_burnin, save_every, temperatures, hottest, seed,
+    curves, *, min_shear_velocity, max_shear_velocity, min_depth, max_depth, max_layer_count,
+    min_shear_velocity_ratio, compressional_to_shear_ratio, min_noise_factor, max_noise_factor, min_thickness_ratio,
+    iteration_count, burn_in_count, save_every, temperature_count, max_temperature, seed,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn transdimensional_chain<'py>(
     py: Python<'py>,
     curves: Vec<CurveArgs<'py>>,
-    vs_bounds: (f64, f64),
-    depth_bounds: (f64, f64),
-    max_layers: usize,
-    least_ratio: f64,
-    vp_vs: f64,
-    noise_bounds: (f64, f64),
-    thinnest: f64,
-    n_iterations: usize,
-    n_burnin: usize,
+    min_shear_velocity: f64,
+    max_shear_velocity: f64,
+    min_depth: f64,
+    max_depth: f64,
+    max_layer_count: usize,
+    min_shear_velocity_ratio: f64,
+    compressional_to_shear_ratio: f64,
+    min_noise_factor: f64,
+    max_noise_factor: f64,
+    min_thickness_ratio: f64,
+    iteration_count: usize,
+    burn_in_count: usize,
     save_every: usize,
-    temperatures: usize,
-    hottest: f64,
+    temperature_count: usize,
+    max_temperature: f64,
     seed: u64,
 ) -> PyResult<Bound<'py, PyDict>> {
-    if max_layers < 1 || save_every < 1 {
+    if max_layer_count < 1 || save_every < 1 {
         return Err(PyValueError::new_err(
-            "max_layers and save_every must be at least 1",
+            "max_layer_count and save_every must be at least 1",
         ));
     }
     let space = transdimensional::Space {
         curves: curves_from(&curves)?,
-        vs_bounds,
-        depth_bounds,
-        max_layers,
-        least_ratio,
-        vp_vs,
-        noise_bounds,
-        thinnest,
+        min_shear_velocity,
+        max_shear_velocity,
+        min_depth,
+        max_depth,
+        max_layer_count,
+        min_shear_velocity_ratio,
+        compressional_to_shear_ratio,
+        min_noise_factor,
+        max_noise_factor,
+        min_thickness_ratio,
     };
     let settings = transdimensional::Settings {
-        n_iterations,
-        n_burnin,
+        iteration_count,
+        burn_in_count,
         save_every,
-        temperatures,
-        hottest,
+        temperature_count,
+        max_temperature,
     };
     let chain = py
         .detach(|| transdimensional::run_chain(&space, &settings, seed))
         .map_err(PyValueError::new_err)?;
 
-    let count = chain.layers.len();
+    let kept_count = chain.layer_counts.len();
     let out = PyDict::new(py);
-    let layers: Vec<i64> = chain.layers.iter().map(|&k| k as i64).collect();
-    out.set_item("layers", layers.into_pyarray(py))?;
-    out.set_item("depths", matrix(py, count, max_layers - 1, chain.depths)?)?;
-    out.set_item("vs", matrix(py, count, max_layers, chain.vs)?)?;
-    out.set_item("noise", chain.noise.into_pyarray(py))?;
+    let layer_counts: Vec<i64> = chain
+        .layer_counts
+        .iter()
+        .map(|&count| count as i64)
+        .collect();
+    out.set_item("layer_counts", layer_counts.into_pyarray(py))?;
+    out.set_item(
+        "depths",
+        matrix(py, kept_count, max_layer_count - 1, chain.depths)?,
+    )?;
+    out.set_item(
+        "shear_velocities",
+        matrix(py, kept_count, max_layer_count, chain.shear_velocities)?,
+    )?;
+    out.set_item("noise_factors", chain.noise_factors.into_pyarray(py))?;
     let predicted = PyList::empty(py);
-    for (curve, values) in space.curves.iter().zip(chain.predicted) {
-        predicted.append(matrix(py, count, curve.periods.len(), values)?)?;
+    for (curve, values) in space.curves.iter().zip(chain.predicted_velocities) {
+        predicted.append(matrix(py, kept_count, curve.periods.len(), values)?)?;
     }
-    out.set_item("predicted", predicted)?;
+    out.set_item("predicted_velocities", predicted)?;
     out.set_item("rms", chain.rms.into_pyarray(py))?;
     let (proposed, accepted) = (PyDict::new(py), PyDict::new(py));
     for (i, name) in transdimensional::MOVE_NAMES.iter().enumerate() {
@@ -475,16 +531,20 @@ fn transdimensional_chain<'py>(
     }
     out.set_item("proposed", proposed)?;
     out.set_item("accepted", accepted)?;
-    out.set_item("swaps", chain.swaps)?;
+    out.set_item("exchanges", chain.exchanges)?;
+    // Each step by its move's label (MOVE_NAMES').
     let steps = PyDict::new(py);
     steps.set_item("interface", chain.steps.interface)?;
-    steps.set_item("vs", chain.steps.vs)?;
+    steps.set_item("vs", chain.steps.shear_velocity)?;
     steps.set_item("noise", chain.steps.noise)?;
     steps.set_item("shift", chain.steps.shift)?;
     steps.set_item("stretch", chain.steps.stretch)?;
     out.set_item("steps", steps)?;
     out.set_item("best_depths", chain.best_depths.into_pyarray(py))?;
-    out.set_item("best_vs", chain.best_vs.into_pyarray(py))?;
+    out.set_item(
+        "best_shear_velocities",
+        chain.best_shear_velocities.into_pyarray(py),
+    )?;
     out.set_item("best_misfit", chain.best_misfit)?;
     Ok(out)
 }
@@ -494,44 +554,46 @@ fn transdimensional_chain<'py>(
 /// chain's kept states (unit cube, the noise factor last), curves, fit and moves, in a dict.
 #[pyfunction]
 #[pyo3(signature = (
-    curves, low, high, vs_template, thickness_template, vs_from, vs_to, thickness_from,
-    thickness_to, vs_index, least_ratio, vp_vs, noise_bounds, n_iterations, n_burnin, save_every,
-    n_chains, seed,
+    curves, *, min_values, max_values, shear_velocities, thicknesses, shear_velocity_indices,
+    shear_velocity_layers, thickness_indices, thickness_layers, min_shear_velocity_ratio,
+    compressional_to_shear_ratio, min_noise_factor, max_noise_factor, iteration_count, burn_in_count,
+    save_every, chain_count, seed,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn dream_chains<'py>(
     py: Python<'py>,
     curves: Vec<CurveArgs<'py>>,
-    low: Vec<f64>,
-    high: Vec<f64>,
-    vs_template: Vec<f64>,
-    thickness_template: Vec<f64>,
-    vs_from: Vec<usize>,
-    vs_to: Vec<usize>,
-    thickness_from: Vec<usize>,
-    thickness_to: Vec<usize>,
-    vs_index: Vec<usize>,
-    least_ratio: f64,
-    vp_vs: f64,
-    noise_bounds: (f64, f64),
-    n_iterations: usize,
-    n_burnin: usize,
+    min_values: Vec<f64>,
+    max_values: Vec<f64>,
+    shear_velocities: Vec<f64>,
+    thicknesses: Vec<f64>,
+    shear_velocity_indices: Vec<usize>,
+    shear_velocity_layers: Vec<usize>,
+    thickness_indices: Vec<usize>,
+    thickness_layers: Vec<usize>,
+    min_shear_velocity_ratio: f64,
+    compressional_to_shear_ratio: f64,
+    min_noise_factor: f64,
+    max_noise_factor: f64,
+    iteration_count: usize,
+    burn_in_count: usize,
     save_every: usize,
-    n_chains: usize,
+    chain_count: usize,
     seed: u64,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let names = low.len();
-    let layers = vs_template.len();
-    let places_fit = |from: &[usize], to: &[usize]| {
-        from.len() == to.len() && from.iter().all(|&i| i < names) && to.iter().all(|&i| i < layers)
+    let parameter_count = min_values.len();
+    let layer_count = shear_velocities.len();
+    let places_fit = |indices: &[usize], layers: &[usize]| {
+        indices.len() == layers.len()
+            && indices.iter().all(|&i| i < parameter_count)
+            && layers.iter().all(|&i| i < layer_count)
     };
-    if names == 0
-        || high.len() != names
-        || thickness_template.len() != layers
-        || !places_fit(&vs_from, &vs_to)
-        || !places_fit(&thickness_from, &thickness_to)
-        || vs_index.iter().any(|&i| i >= names)
-        || n_chains < 1
+    if parameter_count == 0
+        || max_values.len() != parameter_count
+        || thicknesses.len() != layer_count
+        || !places_fit(&shear_velocity_indices, &shear_velocity_layers)
+        || !places_fit(&thickness_indices, &thickness_layers)
+        || chain_count < 1
         || save_every < 1
     {
         return Err(PyValueError::new_err(
@@ -540,54 +602,63 @@ fn dream_chains<'py>(
     }
     let problem = dream::Problem {
         curves: curves_from(&curves)?,
-        low,
-        high,
-        vs_template,
-        thickness_template,
-        vs_from,
-        vs_to,
-        thickness_from,
-        thickness_to,
-        vs_index,
-        vp_vs,
-        least_ratio,
-        noise_bounds,
+        min_values,
+        max_values,
+        shear_velocities,
+        thicknesses,
+        shear_velocity_indices,
+        shear_velocity_layers,
+        thickness_indices,
+        thickness_layers,
+        min_shear_velocity_ratio,
+        compressional_to_shear_ratio,
+        min_noise_factor,
+        max_noise_factor,
     };
     let settings = dream::Settings {
-        n_iterations,
-        n_burnin,
+        iteration_count,
+        burn_in_count,
         save_every,
-        n_chains,
+        chain_count,
     };
     let sampled = py
         .detach(|| dream::sample(&problem, &settings, seed))
         .map_err(PyValueError::new_err)?;
 
-    let dims = names + 1;
+    let dimension_count = parameter_count + 1;
     let out = PyDict::new(py);
     let chains = PyList::empty(py);
     for chain in sampled.chains {
-        let count = chain.rms.len();
+        let kept_count = chain.rms.len();
         let one = PyDict::new(py);
-        one.set_item("units", matrix(py, count, dims, chain.units)?)?;
+        one.set_item(
+            "unit_values",
+            matrix(py, kept_count, dimension_count, chain.unit_values)?,
+        )?;
         let predicted = PyList::empty(py);
-        for (curve, values) in problem.curves.iter().zip(chain.predicted) {
-            predicted.append(matrix(py, count, curve.periods.len(), values)?)?;
+        for (curve, values) in problem.curves.iter().zip(chain.predicted_velocities) {
+            predicted.append(matrix(py, kept_count, curve.periods.len(), values)?)?;
         }
-        one.set_item("predicted", predicted)?;
+        one.set_item("predicted_velocities", predicted)?;
         one.set_item("rms", chain.rms.into_pyarray(py))?;
         one.set_item("accepted", chain.accepted)?;
         one.set_item("squared_moves", chain.squared_moves.into_pyarray(py))?;
         chains.append(one)?;
     }
     out.set_item("chains", chains)?;
-    out.set_item("best_unit", sampled.best_unit.into_pyarray(py))?;
+    out.set_item(
+        "best_unit_values",
+        sampled.best_unit_values.into_pyarray(py),
+    )?;
     let best = PyList::empty(py);
-    for values in sampled.best_predicted {
+    for values in sampled.best_predicted_velocities {
         best.append(values.into_pyarray(py))?;
     }
-    out.set_item("best_predicted", best)?;
-    out.set_item("crossover", sampled.crossover.to_vec())?;
+    out.set_item("best_predicted_velocities", best)?;
+    out.set_item(
+        "crossover_probabilities",
+        sampled.crossover_probabilities.to_vec(),
+    )?;
     Ok(out)
 }
 
@@ -722,6 +793,7 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
     m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;
     m.add_function(wrap_pyfunction!(eigenfunctions, m)?)?;
+    m.add_function(wrap_pyfunction!(predicted_velocities, m)?)?;
     m.add_function(wrap_pyfunction!(transdimensional_chain, m)?)?;
     m.add_function(wrap_pyfunction!(dream_chains, m)?)?;
     m.add_function(wrap_pyfunction!(phase_shift_on_grid, m)?)?;

@@ -122,9 +122,9 @@ def window_sampling(
     folder `folder`, with `parameters`, seeded with `seed` (None: unseeded)."""
     curves = _curves(folder, modes)
     sampling = inversion_sampling(
-        curves,
+        curves.curves,
         curves.curves[0].acquisition.mid_position,
-        dz=DEPTH_STEP,
+        depth_step=DEPTH_STEP,
         seed=seed,
         **dict(parameters),
     )
@@ -147,7 +147,7 @@ def finish_window(
     (out / LOG_FILE).write_text(result.log, encoding="utf-8")
     save_parameters(window.parameters, result, out / PARAMETERS_FILE)
     save_samples(result, out / SAMPLES_FILE)
-    save_dispersion_spread(result, curves, out / DISPERSION_SPREAD_FILE)
+    save_dispersion_spread(result, curves.curves, out / DISPERSION_SPREAD_FILE)
     profiles = result.profiles
     assert profiles is not None  # the MCMC keeps its models as layers
     bottom = load_parameters(out / PARAMETERS_FILE).parameters.bottom

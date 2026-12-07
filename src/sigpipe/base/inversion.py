@@ -58,8 +58,10 @@ class InversionResult(Model):
     ("noise")."""
     misfits: Array
     """Per-sample RMS misfit (m/s), same ordering/length as the arrays in `samples`."""
-    dpred: dict[int, Array]
-    """Per-mode posterior-predicted-data samples (mode number -> (n_samples, n_freq_obs)), for diagnostics such as the dispersion-fit percentile band."""
+    predicted_velocities: tuple[Array, ...]
+    """Each inverted curve's velocities (m/s) as the kept models predict them, in the curves'
+    order: a row per kept model (NaN where its mode does not exist), a column per frequency of
+    the curve, in its order; for diagnostics such as the fit's percentile band."""
     log: str
     """How the chains ran, in words."""
     profiles: LayeredSamples | None = None
@@ -82,12 +84,13 @@ class InversionResult(Model):
 
     def __repr__(self) -> str:
         samples_repr = ", ".join(f"{k!r}: {array_repr(v)}" for k, v in self.samples.items())
-        dpred_repr = ", ".join(f"{k!r}: {array_repr(v)}" for k, v in self.dpred.items())
+        predicted_repr = ", ".join(array_repr(values) for values in self.predicted_velocities)
         return (
             f"InversionResult(best={self.best!r}, smooth_best={self.smooth_best!r}, "
             f"median={self.median!r}, smooth_median={self.smooth_median!r}, "
             f"ensemble={self.ensemble!r}, n_layers={self.n_layers!r}, samples={{{samples_repr}}}, "
-            f"misfits={array_repr(self.misfits)}, dpred={{{dpred_repr}}}, log={self.log!r}, "
+            f"misfits={array_repr(self.misfits)}, predicted_velocities=({predicted_repr}), "
+            f"log={self.log!r}, "
             f"steps={self.steps!r}, tuning={self.tuning!r}, "
             f"acceptance={self.acceptance!r})"
         )

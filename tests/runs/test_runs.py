@@ -512,7 +512,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         # The kept models' curves at the picked frequencies, as the density figure's band: their
         # 10th, 50th and 90th percentiles, for PAC's plot.
         (spread,) = load_dispersion_spread(folder / unit).values()
-        predicted = result.dpred[0]
+        (predicted,) = result.predicted_velocities
         assert spread.frequencies.size == predicted.shape[1]
         assert spread.median_velocities == pytest.approx(
             np.nanpercentile(predicted, 50, axis=0), rel=1e-5

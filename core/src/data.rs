@@ -1,7 +1,7 @@
 //! What both samplers share (sigpipe's data.py): the picked curves, the forward model on a
 //! layered model in m and m/s, and the likelihood with its noise factor.
 
-use crate::surf96::{Wave, located_curves};
+use crate::surf96::{VelocityType, Wave, located_curves, velocities_of};
 
 /// The phase-velocity increment of the roots' bracketing, km/s, as in sigpipe's other forward
 /// models.
@@ -10,67 +10,99 @@ pub const DC_KM_S: f64 = 0.005;
 /// half-space whatever its thickness (data.py's HALF_SPACE_M).
 pub const HALF_SPACE_M: f64 = 1_000.0;
 
-/// A picked curve by increasing period, as the samplers take it.
+/// A picked curve by increasing period, as the samplers take it: mode `mode` (0: the
+/// fundamental) of its wave, its phase or group velocities.
 pub struct Curve {
+    pub wave_type: Wave,
+    pub velocity_type: VelocityType,
     pub mode: usize,
-    pub periods: Vec<f64>,  // s, increasing
-    pub observed: Vec<f64>, // m/s
-    pub sigma: Vec<f64>,    // m/s, before the noise factor
+    pub periods: Vec<f64>,       // s, increasing
+    pub velocities: Vec<f64>,    // m/s
+    pub velocity_stds: Vec<f64>, // m/s, before the noise factor
 }
 
-pub fn n_points(curves: &[Curve]) -> usize {
-    curves.iter().map(|curve| curve.observed.len()).sum()
+pub fn point_count(curves: &[Curve]) -> usize {
+    curves.iter().map(|curve| curve.velocities.len()).sum()
 }
 
-/// Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s, top
-/// down; the last layer a half-space), or None where a mode does not exist over its curve's
-/// periods, or mode 0 over them. Vp and density follow Vs by `vp_vs` and Gardner's relation; the
-/// Rayleigh roots are `located_curves`', located from the period before: the count's below the
-/// half-space's Vs at a low `vp_vs` such as the inversion's 1.77 (a high one with a deep Vs drop
-/// folds branches back, a pair they can skip).
-pub fn phase_velocities(
+/// Each curve's velocities (m/s, by increasing period) for the layered model (`thicknesses` in
+/// m, the last layer a half-space; `shear_velocities` in m/s; top down): its wave's mode, its phase
+/// velocities or its group velocities from the phase velocities at two periods about each
+/// (`group_velocities`); None where its mode or mode 0 does not exist over its periods (over the
+/// two about each, for group velocities). Vp and density follow Vs by
+/// `compressional_to_shear_ratio` and Gardner's relation; the roots are `located_curves`', located
+/// from the period before: the count's below the half-space's Vs at a low ratio such as the
+/// inversion's 1.77 (a high one with a deep Vs drop folds Rayleigh branches back, a pair they can
+/// skip).
+pub fn predicted_velocities(
     curves: &[Curve],
-    thickness: &[f64],
-    vs: &[f64],
-    vp_vs: f64,
+    thicknesses: &[f64],
+    shear_velocities: &[f64],
+    compressional_to_shear_ratio: f64,
 ) -> Option<Vec<Vec<f64>>> {
-    let layers = vs.len();
-    let (mut d, mut a, mut b, mut r) = (
-        Vec::with_capacity(layers),
-        Vec::with_capacity(layers),
-        Vec::with_capacity(layers),
-        Vec::with_capacity(layers),
-    );
-    for (&thick, &s) in thickness.iter().zip(vs) {
-        let vp = s * vp_vs;
-        let rho = 0.32 * vp + 770.0; // kg/m3
-        d.push(thick / 1_000.0);
-        a.push(vp / 1_000.0);
-        b.push(s / 1_000.0);
-        r.push(rho / 1_000.0);
-    }
-    let mut predicted = Vec::with_capacity(curves.len());
-    for curve in curves {
-        let (t, mode) = (&curve.periods, curve.mode);
-        let located = located_curves(t, &d, &a, &b, &r, mode, Wave::Rayleigh, DC_KM_S);
-        if !located[0]
+    let compressional_velocities: Vec<f64> = shear_velocities
+        .iter()
+        .map(|velocity| velocity * compressional_to_shear_ratio)
+        .collect();
+    let densities: Vec<f64> = compressional_velocities
+        .iter()
+        .map(|velocity| 0.32 * velocity + 770.0) // kg/m3
+        .collect();
+    // The layers in CPS's units (km, km/s, g/cm3), as the period equation takes them.
+    let [
+        thicknesses,
+        compressional_velocities,
+        shear_velocities,
+        densities,
+    ] = [
+        thicknesses,
+        &compressional_velocities,
+        shear_velocities,
+        &densities,
+    ]
+    .map(|values| {
+        values
             .iter()
-            .chain(&located[mode])
-            .all(|&value| value > 0.0)
-        {
-            return None;
-        }
-        predicted.push(located[mode].iter().map(|value| value * 1_000.0).collect());
-    }
-    Some(predicted)
+            .map(|value| value / 1_000.0)
+            .collect::<Vec<f64>>()
+    });
+    curves
+        .iter()
+        .map(|curve| {
+            let rows = velocities_of(curve.velocity_type, &curve.periods, |periods| {
+                located_curves(
+                    periods,
+                    &thicknesses,
+                    &compressional_velocities,
+                    &shear_velocities,
+                    &densities,
+                    curve.mode,
+                    curve.wave_type,
+                    DC_KM_S,
+                )
+            });
+            let exists = |row: &[f64]| row.iter().all(|&value| value > 0.0);
+            (exists(&rows[0]) && exists(&rows[curve.mode])).then(|| {
+                rows[curve.mode]
+                    .iter()
+                    .map(|value| value * 1_000.0)
+                    .collect()
+            })
+        })
+        .collect()
 }
 
 /// The sum of the squared residuals, each in its pick's uncertainty.
 pub fn misfit(curves: &[Curve], predicted: &[Vec<f64>]) -> f64 {
     let mut total = 0.0;
-    for (curve, c) in curves.iter().zip(predicted) {
-        for ((observed, sigma), value) in curve.observed.iter().zip(&curve.sigma).zip(c) {
-            let residual = (observed - value) / sigma;
+    for (curve, velocities) in curves.iter().zip(predicted) {
+        for ((picked, velocity_std), velocity) in curve
+            .velocities
+            .iter()
+            .zip(&curve.velocity_stds)
+            .zip(velocities)
+        {
+            let residual = (picked - velocity) / velocity_std;
             total += residual * residual;
         }
     }
@@ -80,26 +112,30 @@ pub fn misfit(curves: &[Curve], predicted: &[Vec<f64>]) -> f64 {
 /// The residuals' root mean square, m/s.
 pub fn rms(curves: &[Curve], predicted: &[Vec<f64>]) -> f64 {
     let mut squares = 0.0;
-    for (curve, c) in curves.iter().zip(predicted) {
-        for (observed, value) in curve.observed.iter().zip(c) {
-            squares += (observed - value) * (observed - value);
+    for (curve, velocities) in curves.iter().zip(predicted) {
+        for (picked, velocity) in curve.velocities.iter().zip(velocities) {
+            squares += (picked - velocity) * (picked - velocity);
         }
     }
-    (squares / n_points(curves) as f64).sqrt()
+    (squares / point_count(curves) as f64).sqrt()
 }
 
-/// The likelihood's logarithm with the picks' uncertainties scaled by exp(`log_noise`) (its
+/// The likelihood's logarithm with the picks' uncertainties scaled by exp(`log_noise_factor`) (its
 /// constant left out).
-pub fn log_likelihood(misfit_value: f64, log_noise: f64, n_points: usize) -> f64 {
-    -(n_points as f64) * log_noise - misfit_value / (2.0 * (2.0 * log_noise).exp())
+pub fn log_likelihood(misfit_value: f64, log_noise_factor: f64, point_count: usize) -> f64 {
+    -(point_count as f64) * log_noise_factor - misfit_value / (2.0 * (2.0 * log_noise_factor).exp())
 }
 
-/// Whether no layer's Vs falls below `least_ratio` of the one above it (0: any). Under a layer
-/// much stiffer than the one below, the lowest root of the dispersion equation, which the
-/// forward model takes for the fundamental mode, is a wave trapped in the soft layer: it matches
-/// slow picks while the surface records the stiff layer's, and such models draw the chains away.
-pub fn allowed(vs: &[f64], least_ratio: f64) -> bool {
-    least_ratio <= 0.0 || vs.windows(2).all(|pair| pair[1] >= least_ratio * pair[0])
+/// Whether no layer's Vs falls below `min_shear_velocity_ratio` of the one above it (0: any).
+/// Under a layer much stiffer than the one below, the lowest root of the dispersion equation,
+/// which the forward model takes for the fundamental mode, is a wave trapped in the soft layer: it
+/// matches slow picks while the surface records the stiff layer's, and such models draw the chains
+/// away.
+pub fn allowed(shear_velocities: &[f64], min_shear_velocity_ratio: f64) -> bool {
+    min_shear_velocity_ratio <= 0.0
+        || shear_velocities
+            .windows(2)
+            .all(|pair| pair[1] >= min_shear_velocity_ratio * pair[0])
 }
 
 #[cfg(test)]

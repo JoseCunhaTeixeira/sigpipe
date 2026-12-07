@@ -8,7 +8,7 @@ from sigpipe.objects.petro_model import PetroModel
 
 
 class Invert(MethodTransformer[DispersionCurves, DispersionCurves | InversionResult | PetroModel]):
-    """Each window's curves inverted, at the middle of their acquisition."""
+    """Each window's curves inverted together, at the middle of their acquisition."""
 
     METHODS = (DISPERSION_CURVE_INVERSION_METHODS,)
     GIVEN = frozenset({"position"})
@@ -22,7 +22,7 @@ class Invert(MethodTransformer[DispersionCurves, DispersionCurves | InversionRes
         algorithm = self.function()
         return [
             algorithm(
-                dispersion_curves=curves,
+                dispersion_curves=curves.curves,
                 position=curves.curves[0].acquisition.mid_position,
                 **self.params,
             )

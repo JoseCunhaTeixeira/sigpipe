@@ -50,7 +50,7 @@ def invert_window_petro(
     model_dir = bundled_silex_model_dir(model_name)
     # The registry's silex, which imports its optional libraries when it runs, gives a PetroModel.
     result: PetroModel = DISPERSION_CURVE_INVERSION_METHODS["silex"](  # pyright: ignore[reportAssignmentType]
-        dispersion_curves=DispersionCurves(curves=(observed,)),
+        dispersion_curves=(observed,),
         position=observed.acquisition.mid_position,
         model_dir=model_dir,
     )

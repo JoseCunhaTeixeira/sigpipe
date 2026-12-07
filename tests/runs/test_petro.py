@@ -46,12 +46,7 @@ from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import (
-    DispersionCurve,
-    DispersionCurves,
-    DispersionImage,
-    VelocityType,
-)
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, VelocityType
 from sigpipe.objects.petro_model import soil_name
 from sigpipe.runs.petro import invert_line_petro
 
@@ -112,7 +107,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[str]]:
 
 
 def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> None:
-    # Its models were trained on those: any other curve is refused, saying so, before one loads.
+    # Its models were trained on those: without them, refused, saying so, before one loads.
     here = Coordinate(x=0.0, y=0.0, z=0.0)
     mode_1 = DispersionCurve(
         frequencies=np.array([20.0, 30.0]),
@@ -123,13 +118,13 @@ def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> N
         acquisition=LinearAcquisition(source=here, receivers=(here,)),
     )
 
-    for curve, said in (
-        (mode_1, "no curve of rayleigh_0 given"),
-        (mode_1.replace(mode=0, wave_type="love"), "love waves is not inverted"),
-        (mode_1.replace(mode=0, velocity_type="group"), "group velocities is not inverted"),
+    for curve in (
+        mode_1,
+        mode_1.replace(mode=0, wave_type="love"),
+        mode_1.replace(mode=0, velocity_type="group"),
     ):
-        with pytest.raises(ValueError, match=said):
-            inversion_silex(DispersionCurves(curves=(curve,)), here)
+        with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
+            inversion_silex([curve], here)
 
 
 def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[str]]) -> None:
@@ -278,7 +273,7 @@ def test_a_curve_of_group_velocities_is_refused(tmp_path: Path) -> None:
     # Silex's models were trained on phase velocities.
     unit = _window(tmp_path, 6.0, 8.0, velocity_type="group")
 
-    with pytest.raises(ValueError, match="group velocities"):
+    with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
         invert_window_petro(tmp_path / unit, GRAND_EST)
     assert load_petro_model(tmp_path / unit) is None
 

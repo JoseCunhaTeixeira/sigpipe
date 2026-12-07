@@ -17,7 +17,6 @@ import pytest
 import sigpipe_core
 from drawn_grounds import GRID
 
-from sigpipe.algorithms.inversion.seismic import data
 from sigpipe.algorithms.inversion.seismic.parameters import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     InversionParameters,
@@ -138,26 +137,20 @@ def test_the_samplers_curves_are_the_counts_where_modes_crowd(
 
 
 def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> None:
-    # data.phase_velocities, the inversion's forward model (as the samplers' data.rs), is
-    # located_curves on Vp following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and Gardner's density, the
-    # model the tests above check the shortcut on: a change of it (Vp/Vs free by layer, say) is to
-    # be checked as they check this one.
+    # predicted_velocities, the samplers' forward model (data.rs), is located_curves on Vp
+    # following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and Gardner's density, the model the tests above
+    # check the shortcut on: a change of it (Vp/Vs free by layer, say) is to be checked as they
+    # check this one.
     rng = np.random.default_rng(0)
     for _ in range(50):
         thickness, vs = _draw(rng)
-        curve = data.Curve(
-            mode=0,
-            periods=PERIODS,
-            observed=np.zeros(PERIODS.size),
-            sigma=np.ones(PERIODS.size),
-            order=np.arange(PERIODS.size),
-        )
+        curve = ("rayleigh", "phase", 0, PERIODS, np.zeros(PERIODS.size), np.ones(PERIODS.size))
         located = sigpipe_core.located_curves(
             PERIODS, *_following(thickness, vs), 0, wave_type="rayleigh", velocity_type="phase"
         )[0]
 
-        predicted = data.phase_velocities(
-            [curve], _model(thickness, vs, COMPRESSIONAL_TO_SHEAR_RATIO)
+        predicted = sigpipe_core.predicted_velocities(
+            [curve], thickness, vs, COMPRESSIONAL_TO_SHEAR_RATIO
         )
 
         assert (predicted is None) == np.isnan(located).any()

@@ -131,11 +131,11 @@ class FreeLayers(Model):
             raise ValueError("depth_max must be greater than depth_min")
         return self
 
-    def resolved(self, fs: np.ndarray, vs: np.ndarray) -> FreeLayers:
-        """Each bound left out, from the picks (frequencies Hz, phase velocities m/s)."""
-        wavelengths = vs / fs
-        vs_min = self.vs_min if self.vs_min is not None else round(0.5 * float(np.min(vs)))
-        vs_max = self.vs_max if self.vs_max is not None else round(3.0 * float(np.max(vs)))
+    def resolved(self, frequencies: np.ndarray, velocities: np.ndarray) -> FreeLayers:
+        """Each bound left out, from the picks of every curve (frequencies Hz, velocities m/s)."""
+        wavelengths = velocities / frequencies
+        vs_min = self.vs_min if self.vs_min is not None else round(0.5 * float(np.min(velocities)))
+        vs_max = self.vs_max if self.vs_max is not None else round(3.0 * float(np.max(velocities)))
         depth_min = (
             self.depth_min
             if self.depth_min is not None
@@ -249,11 +249,11 @@ class InversionParameters(Model):
             )
         return self
 
-    def resolved(self, fs: np.ndarray, vs: np.ndarray) -> InversionParameters:
+    def resolved(self, frequencies: np.ndarray, velocities: np.ndarray) -> InversionParameters:
         """The parameters with the free layering's bounds left out found from the picks."""
         if self.layering != "free":
             return self
-        return self.model_copy(update={"free": self.free.resolved(fs, vs)})
+        return self.model_copy(update={"free": self.free.resolved(frequencies, velocities)})
 
     @property
     def bottom(self) -> float:
