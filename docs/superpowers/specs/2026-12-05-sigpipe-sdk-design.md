@@ -204,19 +204,29 @@ The user, 2026-12-05: "all checks should be saved, Visualisation should do 0 com
 
 ## SPECFEM2D's programs
 
-The user, 2026-12-05: "since we use wheels for our rust code I was thinking having the same kind of stuff for specfem so people using sigpipe do not need to install and compile specfem by themselves".
+The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Docker images: "No wheel (sigpipe-specfem2d), no published Docker images, no AMD/HIP: only NVIDIA CUDA for the GPU that is already supported."
 
-- **The wheel:** `sigpipe-specfem2d` is a package of its own, holding SPECFEM2D's `xmeshfem2D` and `xspecfem2D`. sigpipe's `fullwave` extra pulls it in.
-- **Its license:** GPL-3.0, as SPECFEM2D's, with SPECFEM2D's source in its sdist. sigpipe (MIT) only runs the programs and exchanges files with them, so it stays MIT. sigpipe-core keeps no GPL part.
-- **The build:**
-  - CI builds it with cibuildwheel, as `core-wheels.yml` builds sigpipe-core.
-  - The source is release v8.1.0 (commit dc4b653), serial, gfortran, no MPI: the build synthlines was validated on.
-  - The gfortran runtime goes inside the wheel.
-  - Wheels: Linux x86_64 and aarch64, macOS arm64 and x86_64. Windows has none at first (SPECFEM2D builds on Unix; WSL works).
-  - Its version is SPECFEM2D's (8.1.0.postN).
-- **Finding the programs:** `SIGPIPE_SPECFEM2D` (a folder of one's own build, a GPU one say), else the wheel's, else the PATH. Without them the full-wave model says to install `sigpipe[fullwave]`.
-- **Docker:** only for the GPU builds (CUDA, HIP: each tied to a toolkit and a driver, which wheels carry badly) and for serving synthlines' GUI. CPU runs need neither Docker nor a container per shot.
-- **The check:** records from the wheel's build may differ in the last bits from a local build of another gfortran, so they are compared by value.
+- **One version:** SPECFEM2D's tested release, v8.1.0 (commit dc4b653; serial, gfortran, no MPI: the build synthlines was validated on), written once in sigpipe and built by both ways below, never the latest.
+  - Another version is one's own build, pointed to by `SIGPIPE_SPECFEM2D` and warned as untested.
+  - A newer version comes only when the user asks, after it is validated again.
+- **One command, two ways to install it:** `python -m sigpipe.specfem2d install [--docker] [--cuda]`. Each user takes what suits their OS, and one recipe builds both (the Dockerfile runs the script):
+  - **a local build:** a script compiles SPECFEM2D on one's own system into a fixed folder (`~/.local/share/sigpipe/specfem2d/8.1.0`, my call). It works on Linux, on macOS with Homebrew's gfortran, and on Windows through WSL. It checks the compiler (gfortran; nvcc with `--cuda`) and says how to get one, installing no system package.
+  - **an image built locally** (`--docker`): `sigpipe-specfem2d:8.1.0` from sigpipe's Dockerfile, CPU, or CUDA with `--cuda`. It is never pulled or published.
+  - **GPU:** NVIDIA CUDA alone, as SPECFEM2D supports it. No HIP.
+- **The check:** `python -m sigpipe.specfem2d check` says which SPECFEM2D sigpipe found, where, its version, and whether it runs on CPU or GPU.
+- **Finding it**, in sigpipe alone (PAC, PACo and synthlines never look for it):
+  1. `SIGPIPE_SPECFEM2D`: a folder of one's own build, a CUDA one say;
+  2. else the script's folder;
+  3. else the PATH;
+  4. else the built image: sigpipe runs the mesher and the solver in it, on the run's folder.
+
+  Failing all four, sigpipe errors and says how to install it.
+- **Its license:** GPL-3.0, as SPECFEM2D's. sigpipe (MIT) builds and runs the programs and exchanges files with them. It holds none of SPECFEM2D's source, so it stays MIT. sigpipe-core keeps no GPL part.
+- **Tests:** sigpipe's skip without SPECFEM2D. Records from two builds (another gfortran, the image, a GPU) may differ in the last bits, so they are compared by value.
+- **synthlines:** its docker compose serves its GUI with sigpipe and SPECFEM2D inside, compiled by sigpipe's script (CPU by default, CUDA by an option).
+  - Without its image: install synthlines (sigpipe comes with it), then SPECFEM2D by sigpipe's command. Its README and its page say so.
+  - Modal lines need no SPECFEM2D.
+- **PAC:** nothing about SPECFEM2D, which it does not use.
 
 ## Around sigpipe
 
@@ -256,7 +266,7 @@ The user, 2026-12-05: "since we use wheels for our rust code I was thinking havi
    - 1b+ (after 1b, before 1c): the grounds named in full (their fields, the parameters and variables of the code that holds them; their files converted), and the forward models (`algorithms/forward/`) and the inversions (`algorithms/inversion/`) apart.
 2. The forward models, into `algorithms/forward/`:
    - 2a (after 1b+): dispersion generalist (Rayleigh and Love, phase and group velocities, ellipticity, eigenfunctions, sensitivity kernels) and the rock physics; the MCMC inverting every kind of curve; the images' and curves' wave named in full, a mode a number (`Mode` and its letters gone, PAC's picks by number, the runs' files converted); the floats' rule (The objects); every name of the code it moves in full (the user: "do not forget to rename the variables compression_velocities, shear_velocities etc"), sigpipe-core's API with them, in m, m/s and kg/m3; the inversion's saved settings and results (their files) named with 1d;
-   - 2b (after 1c): the records' forward models, modal and SPECFEM2D moved from synthlines, and the passive records; whether the modal generator takes its modes' amplitudes from the eigenfunctions (every synthetic record and PACo's scores change) is the user's, asked by survey when 2b starts.
+   - 2b (after 1c): the records' forward models, modal and SPECFEM2D moved from synthlines, and the passive records; SPECFEM2D's install command, its check and its finder (SPECFEM2D's programs); whether the modal generator takes its modes' amplitudes from the eigenfunctions (every synthetic record and PACo's scores change) is the user's, asked by survey when 2b starts.
 3. Processing, imaging, picking, the inversions and the measures on the new objects, in their folders (`processing/`, `imaging/`, `picking/`, `inversion/`, `measures/`), named in full.
 4. Pipelines: typed steps, presets as saved pipelines, figures, the line runner.
 5. The repos: PAC; synthlines' GUI; silex; PACo.
