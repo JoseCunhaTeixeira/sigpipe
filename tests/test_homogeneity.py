@@ -39,7 +39,7 @@ def _other_kinds(path: Path) -> list[str]:
 
 # The folders laid out a file per method, each listing its files in its docstring (the user's
 # survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms.
-LAID_OUT = ("algorithms/forward",)
+LAID_OUT = ("algorithms/forward", "algorithms/processing")
 
 
 def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
