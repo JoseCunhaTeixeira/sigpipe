@@ -10,7 +10,6 @@ from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
 from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve, pick_of
-from sigpipe.base.window import MASWWindow
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
     FIGURE_FILE,
@@ -29,6 +28,7 @@ from sigpipe.objects.dispersion import (
     VelocityType,
     WaveType,
 )
+from sigpipe.objects.window import Window
 from sigpipe.transformers import Pick
 
 ACQUISITION = LinearAcquisition(
@@ -170,11 +170,11 @@ def test_a_windows_mode_0_is_measured_as_it_is_saved(
     image: DispersionImage, tmp_path: Path
 ) -> None:
     # A window folder of a run: its window, its nearest shot 2 m from its receivers.
-    window = MASWWindow(
+    window = Window(
         xmid=13.5,
-        selected_files=[Path("1.mseed")],
-        receiver_indices=list(range(24)),
-        acquisitions=[ACQUISITION],
+        records=("1.mseed",),
+        receiver_indices=tuple(range(24)),
+        acquisitions=(ACQUISITION,),
     )
     (tmp_path / "window.json").write_text(window.model_dump_json(), encoding="utf-8")
 

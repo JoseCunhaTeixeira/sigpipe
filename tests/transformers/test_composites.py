@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 
 from sigpipe.base.transformer import Pipeline
-from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run
 from sigpipe.dataio.run.finding import RECORDS_FOLDER
+from sigpipe.objects.window import Window
 from sigpipe.runs.processing import run_processing
 from sigpipe.transformers import read_config, write_config
-from sigpipe.transformers.composites import RecordPreprocessing, window_imaging
+from sigpipe.transformers.composites import RecordPreprocessing, record_folder, window_imaging
 
-WINDOWS = {"masw": {"length": 6, "step": 3}}
+WINDOWS = {"windowing": {"length": 6, "step": 3}}
 
 
 @pytest.mark.parametrize(
@@ -27,7 +27,7 @@ def test_a_run_s_composites_written_as_a_config_and_read_back_are_the_same(
     manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
     folder = find_run(manifest.run_id, workspace)
     window_folder = folder / manifest.windows[1].folder
-    window = MASWWindow.model_validate_json((window_folder / "window.json").read_text())
+    window = Window.load(window_folder / "window.json")
     line = load_profile(profile, workspace)
     pipeline = Pipeline(
         steps=[
@@ -49,3 +49,7 @@ def test_a_run_s_composites_written_as_a_config_and_read_back_are_the_same(
     path = tmp_path / "run.yaml"
     write_config(pipeline, path)
     assert read_config(path) == pipeline
+
+
+def test_a_records_preprocessed_folder_is_its_names_stem() -> None:
+    assert record_folder(Path("records"), "shot.1.sg2") == Path("records/shot.1")

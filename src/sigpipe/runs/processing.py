@@ -20,7 +20,6 @@ import matplotlib
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset, make_preset, resolve_preset
 from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
 from sigpipe.base.profile import Profile, Record
-from sigpipe.base.window import Exclusions, MASWParameters, MASWWindow
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.profile import load_profile, summarize
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
@@ -28,6 +27,7 @@ from sigpipe.dataio.run.finding import RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
 from sigpipe.objects.dispersion import WaveType
 from sigpipe.objects.model import write_atomic
+from sigpipe.objects.window import Exclusions, Window, Windowing
 from sigpipe.runs.caching import CACHE, image_key
 from sigpipe.runs.measuring import measure_records, measure_window
 from sigpipe.runs.stopping import STAGING, Stopped, check, commit, finished, staging, undo
@@ -73,12 +73,12 @@ def run_processing(
     """
     loaded = load_profile(profile, workspace)
     resolved = resolve_preset(make_preset(preset, overrides), loaded)
-    windows = build_windows(loaded, resolved.masw)
-    n_positions = count_positions(loaded, resolved.masw)
+    windows = build_windows(loaded, resolved.windowing)
+    n_positions = count_positions(loaded, resolved.windowing)
     if not windows:
         raise RunError(
             f"No window of profile '{profile}' has a valid shot: all {n_positions} positions "
-            "were skipped. Widen masw.distance_min and masw.distance_max, or change masw.length."
+            "were skipped. Widen windowing.min_distance and windowing.max_distance, or change windowing.length."
         )
 
     check(stop)
@@ -130,9 +130,9 @@ def run_processing(
     )
 
 
-def count_positions(profile: Profile, masw: MASWParameters) -> int:
+def count_positions(profile: Profile, windowing: Windowing) -> int:
     """The window positions along `profile`, before any is skipped for want of a shot."""
-    return len(range(0, len(profile.receivers) - masw.length + 1, masw.step))
+    return len(range(0, len(profile.receivers) - windowing.length + 1, windowing.step))
 
 
 def write_manifest(
@@ -160,7 +160,7 @@ def write_manifest(
         inputs=tuple(inputs) or input_files(profile),
         started_at=started_at,
         finished_at=datetime.now(UTC),
-        n_positions=count_positions(profile, preset.masw),
+        n_positions=count_positions(profile, preset.windowing),
         records=records,
         windows=windows,
         exclusions=exclusions or Exclusions(),
@@ -227,7 +227,7 @@ def preprocess_records(
     ) as executor:
         futures: dict[Future[float], tuple[int, Record, Path, bool]] = {}
         for index, record in enumerate(profile.records):
-            folder = record_folder(run_folder / RECORDS_FOLDER, record)
+            folder = record_folder(run_folder / RECORDS_FOLDER, record.path.name)
             created = not folder.exists()
             folder.mkdir(parents=True)
             future = executor.submit(_preprocess_record, preset, record, profile, staging(folder))
@@ -257,7 +257,7 @@ def preprocess_records(
 def process_windows(
     preset: ActivePreset | PassivePreset,
     profile: Profile,
-    windows: list[MASWWindow],
+    windows: list[Window],
     records: tuple[RecordOutcome, ...],
     run_folder: Path,
     workers: int,
@@ -291,7 +291,7 @@ def process_windows(
     ) as executor:
         futures: dict[Future[float], tuple[float, Path, bool, str | None]] = {}
         # Each window's own shot range, kept in its outcome (run.json).
-        ranges = {w.xmid: (w.distance_min, w.distance_max) for w in windows}
+        ranges = {w.xmid: (w.min_distance, w.max_distance) for w in windows}
         for built in windows:
             folder = run_folder / window_folder(built.xmid)
             created = not folder.exists()
@@ -306,13 +306,13 @@ def process_windows(
                         folder=folder.name,
                         status="failed",
                         error=error,
-                        distance_min=built.distance_min,
-                        distance_max=built.distance_max,
+                        min_distance=built.min_distance,
+                        max_distance=built.max_distance,
                     )
                 )
                 continue
-            write_atomic(folder / WINDOW_FILE, window.model_dump_json(indent=2))
-            if missing := [path.name for path in window.selected_files if path.name in failed]:
+            window.save(folder / WINDOW_FILE)
+            if missing := [name for name in window.records if name in failed]:
                 error = f"record {missing[0]} failed preprocessing: {failed[missing[0]]}"
                 (folder / "error.log").write_text(error + "\n", encoding="utf-8")
                 outcomes.append(
@@ -321,8 +321,8 @@ def process_windows(
                         folder=folder.name,
                         status="failed",
                         error=error,
-                        distance_min=built.distance_min,
-                        distance_max=built.distance_max,
+                        min_distance=built.min_distance,
+                        max_distance=built.max_distance,
                     )
                 )
                 continue
@@ -339,8 +339,8 @@ def process_windows(
                         folder=folder.name,
                         status="succeeded",
                         cached=True,
-                        distance_min=built.distance_min,
-                        distance_max=built.distance_max,
+                        min_distance=built.min_distance,
+                        max_distance=built.max_distance,
                     )
                 )
                 continue
@@ -371,8 +371,8 @@ def process_windows(
                         status="succeeded" if error is None else "failed",
                         duration_s=duration_s,
                         error=error,
-                        distance_min=ranges.get(xmid, (None, None))[0],
-                        distance_max=ranges.get(xmid, (None, None))[1],
+                        min_distance=ranges.get(xmid, (None, None))[0],
+                        max_distance=ranges.get(xmid, (None, None))[1],
                     )
                 )
                 if on_progress is not None:
@@ -422,7 +422,7 @@ def _preprocess_record(
 def _process_window(
     preset: ActivePreset | PassivePreset,
     profile: Profile,
-    window: MASWWindow,
+    window: Window,
     records_folder: Path,
     folder: Path,
     wave_type: WaveType,

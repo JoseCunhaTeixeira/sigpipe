@@ -116,7 +116,9 @@ def _sigpipe_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     A dispersion fmax above Nyquist is not one: sigpipe lowers it to Nyquist, with a warning.
     """
     name, nyquist = profile.name, profile.nyquist_hz
-    problems: list[str] = _masw_rules(values["masw"], profile) + _muting_rules(values, profile)
+    problems: list[str] = _windowing_rules(values["windowing"], profile) + _muting_rules(
+        values, profile
+    )
     mode = ProcessingMode(values["mode"])
     problems += [
         f"{stage_name} cannot be switched off in a {mode.value} run: set its parameters instead."
@@ -160,14 +162,14 @@ def _sigpipe_rules(values: dict[str, Any], profile: Profile) -> list[str]:
     return problems
 
 
-def _masw_rules(masw: dict[str, Any], profile: Profile) -> list[str]:
+def _windowing_rules(windowing: dict[str, Any], profile: Profile) -> list[str]:
     """The windows on the line: none longer than it, nor a step past it."""
     receivers = len(profile.receivers)
     return [
-        f"masw.{key} ({masw[key]} receivers) must not exceed the {receivers} receivers of "
+        f"windowing.{key} ({windowing[key]} receivers) must not exceed the {receivers} receivers of "
         f"profile '{profile.name}'."
         for key in ("length", "step")
-        if masw[key] > receivers
+        if windowing[key] > receivers
     ]
 
 

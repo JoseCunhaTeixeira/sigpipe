@@ -60,7 +60,7 @@ from sigpipe.runs.processing import preprocess_records, window_folder
 from sigpipe.transformers import Mute, Shift
 from sigpipe.transformers.composites import RecordPreprocessing, shot_time_s, unmuted_record
 
-WINDOWS = {"masw": {"length": 6, "step": 3}}
+WINDOWS = {"windowing": {"length": 6, "step": 3}}
 
 
 def test_profiles_are_read_from_their_folders(workspace: Folders) -> None:
@@ -190,8 +190,8 @@ REFUSED = [
     pytest.param(
         "shots",
         "active",
-        {"masw": {"length": 13}},
-        r"masw\.length \(13 receivers\) must not exceed the 12 receivers of profile 'shots'",
+        {"windowing": {"length": 13}},
+        r"windowing\.length \(13 receivers\) must not exceed the 12 receivers of profile 'shots'",
         id="a window longer than the line",
     ),
     pytest.param(
@@ -332,7 +332,7 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
 ) -> None:
     profile = load_profile("shots", workspace)
     record = profile.records[0].model_copy(update={"trigger_s": 0.02})  # as its file said
-    windows = {"masw": {"length": 6, "step": 3}}
+    windows = {"windowing": {"length": 6, "step": 3}}
 
     def shift(overrides: dict[str, object]) -> float:
         preset = resolve_preset(make_preset("active", windows | overrides), profile)
@@ -355,7 +355,7 @@ def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
 def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> None:
     profile = load_profile("shots", workspace)
     record = profile.records[0].model_copy(update={"trigger_s": 0.02})  # as its file said
-    windows = {"masw": {"length": 6, "step": 3}}
+    windows = {"windowing": {"length": 6, "step": 3}}
     mute = {"method": "mute", "vmin": 200.0, "vmax": 1_500.0}
 
     def preset(overrides: dict[str, object]) -> ActivePreset:
@@ -431,7 +431,7 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
         run_processing(
             "shots",
             "active",
-            {"masw": {"length": 6, "step": 1}},
+            {"windowing": {"length": 6, "step": 1}},
             workspace,
             wave_type="rayleigh",
             on_progress=lambda done, _: stop.set() if done >= 1 else None,

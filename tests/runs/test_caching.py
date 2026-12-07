@@ -8,14 +8,15 @@ from typing import Any
 
 import pytest
 
-from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.run import find_run
 from sigpipe.dataio.run.finding import RECORDS_FOLDER
+from sigpipe.objects.window import Window
 from sigpipe.runs import run_processing
 from sigpipe.runs.caching import Cache, image_key, using
+from sigpipe.transformers.composites import record_folder
 
-WINDOWS = {"masw": {"length": 6, "step": 3}}
+WINDOWS = {"windowing": {"length": 6, "step": 3}}
 IMAGE = "DispersionImage_0000.hdf5"
 
 
@@ -31,7 +32,7 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     with using(cache):
         first = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
         again = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
-    other = {"masw": WINDOWS["masw"], "dispersion": {"fmax": 40.0}}
+    other = {"windowing": WINDOWS["windowing"], "dispersion": {"fmax": 40.0}}
     with using(cache):
         changed = run_processing("shots", "active", other, workspace, wave_type="rayleigh")
     outside = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
@@ -49,12 +50,10 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
 def test_the_key_holds_the_records_content(workspace: Folders) -> None:
     manifest = run_processing("shots", "active", WINDOWS, workspace, wave_type="rayleigh")
     run_folder = find_run(manifest.run_id, workspace)
-    window = MASWWindow.model_validate_json(
-        (run_folder / manifest.windows[0].folder / "window.json").read_text(encoding="utf-8")
-    )
+    window = Window.load(run_folder / manifest.windows[0].folder / "window.json")
     records = run_folder / RECORDS_FOLDER
     key = image_key(manifest.preset, window, records, {}, wave_type="rayleigh")
-    stream = records / window.selected_files[0].stem / "Stream_0000.hdf5"
+    stream = record_folder(records, window.records[0]) / "Stream_0000.hdf5"
 
     assert image_key(manifest.preset, window, records, {}, wave_type="rayleigh") == key
     # The records' Love waves image to another image.

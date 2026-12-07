@@ -13,9 +13,9 @@ from sigpipe.algorithms.presets import (
 )
 from sigpipe.base.profile import Profile, Record
 from sigpipe.base.transformer import Pipeline, Transformer
-from sigpipe.base.window import MASWWindow
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.stream import Stream
+from sigpipe.objects.window import Window
 from sigpipe.transformers.detrending import Detrend
 from sigpipe.transformers.filtering import Filter
 from sigpipe.transformers.loading import Load
@@ -116,9 +116,10 @@ def unmuted_record(
     ).transform()[0]
 
 
-def record_folder(records_folder: Path, record: Record) -> Path:
-    """Where a record's preprocessed stream and figure go: <records_folder>/<its file's stem>."""
-    return records_folder / record.path.stem
+def record_folder(records_folder: Path, name: str) -> Path:
+    """Where the record of file name `name` has its preprocessed stream and figure:
+    <records_folder>/<its name's stem>."""
+    return records_folder / Path(name).stem
 
 
 def load_record(record: Record, profile: Profile) -> Load:
@@ -131,16 +132,16 @@ def load_record(record: Record, profile: Profile) -> Load:
     )
 
 
-def load_preprocessed(window: MASWWindow, records_folder: Path) -> Load:
+def load_preprocessed(window: Window, records_folder: Path) -> Load:
     """The window's records, preprocessed, cut to the window's receivers (each record its own,
     when some of its traces are excluded): what Load does on raw records with
     receivers_to_load."""
-    paths = [records_folder / path.stem / PREPROCESSED for path in window.selected_files]
+    paths = [record_folder(records_folder, name) / PREPROCESSED for name in window.records]
     return Load(
         file_paths=paths,
         data_type="stream",
         params={
             "acquisitions": window.acquisitions,
-            "receivers_to_load": window.record_receivers or window.receiver_indices,
+            "receivers_to_load": window.receiver_indices_by_record or window.receiver_indices,
         },
     )

@@ -5,14 +5,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.run import find_run, load_image
 from sigpipe.dataio.run.finding import RECORDS_FOLDER
+from sigpipe.objects.window import Window
 from sigpipe.runs.processing import run_processing
 from sigpipe.transformers.composites import image_of
 
-WINDOWS = {"masw": {"length": 6, "step": 3}}
+WINDOWS = {"windowing": {"length": 6, "step": 3}}
 
 
 def _files(folder: Path) -> set[Path]:
@@ -28,7 +28,7 @@ def test_an_image_made_in_memory_is_the_one_the_run_saved(
     manifest = run_processing(profile, mode, WINDOWS, workspace, wave_type="rayleigh", packages=())
     folder = find_run(manifest.run_id, workspace)
     window_folder = folder / manifest.windows[1].folder
-    window = MASWWindow.model_validate_json((window_folder / "window.json").read_text())
+    window = Window.load(window_folder / "window.json")
     before = _files(folder)
 
     image = image_of(manifest.preset, window, folder / RECORDS_FOLDER, wave_type="rayleigh")

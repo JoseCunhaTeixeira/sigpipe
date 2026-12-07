@@ -12,8 +12,8 @@ from pydantic import Field, create_model
 from sigpipe.algorithms.presets.generation import stage_type
 from sigpipe.algorithms.presets.stages import ALL_STAGES, STAGES, Stage
 from sigpipe.base.profile import ProcessingMode
-from sigpipe.base.window import MASWParameters
 from sigpipe.objects.model import Model
+from sigpipe.objects.window import Windowing
 
 
 class PresetError(ValueError):
@@ -25,7 +25,7 @@ class PresetBase(Model):
     """What code can rely on in any preset. Stages are generated: reach them by name."""
 
     mode: ProcessingMode
-    masw: MASWParameters = MASWParameters()
+    windowing: Windowing = Windowing()
 
 
 # One type per stage, shared by the presets that use it.

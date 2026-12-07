@@ -245,3 +245,10 @@ def test_generated_presets_survive_pickle() -> None:
     )
 
     assert pickle.loads(pickle.dumps(preset)) == preset
+
+
+def test_a_preset_holds_its_windowing() -> None:
+    preset = make_preset("active", {"windowing": {"min_distance": 2.0}})
+    assert preset.windowing.min_distance == 2.0 and preset.windowing.length == 5
+    with pytest.raises(PresetError, match=r"masw: unknown stage\. Allowed: .*windowing"):
+        make_preset("active", {"masw": {"length": 6}})

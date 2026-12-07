@@ -23,7 +23,6 @@ from sigpipe.algorithms.quality.measures import (
 )
 from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.profile import ProcessingMode, Profile, ProfileKind, Record
-from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
 from sigpipe.dataio.inversion.files import SAMPLES_FILE
@@ -39,10 +38,12 @@ from sigpipe.dataio.run.reports import load_report, reported, save_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
 from sigpipe.objects.stream import Stream
+from sigpipe.objects.window import Window
 from sigpipe.runs.line import save_line, save_line_figures
 from sigpipe.transformers.composites import (
     PREPROCESSED,
     muting_on,
+    record_folder,
     shot_time_s,
     trigger_shift_s,
     unmuted_record,
@@ -122,9 +123,7 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
     for unit in window_folders(run_folder):
         folder = run_folder / unit
         if (folder / IMAGE_FILE).exists():
-            window = MASWWindow.model_validate_json(
-                (folder / WINDOW_FILE).read_text(encoding="utf-8")
-            )
+            window = Window.load(folder / WINDOW_FILE)
             measure_window(preset, profile, window, run_folder / RECORDS_FOLDER, folder)
             save_curve_report(folder, load_image(folder), load_curves(folder))
         if (folder / SAMPLES_FILE).exists():
@@ -179,7 +178,7 @@ def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[s
 
 
 def measure_window(
-    preset: Preset, profile: Profile, window: MASWWindow, records_folder: Path, folder: Path
+    preset: Preset, profile: Profile, window: Window, records_folder: Path, folder: Path
 ) -> None:
     """Window `window`, imaged into `folder` from the records of `records_folder`, measured
     beside its units: its image, with the band every record of it keeps usable (records_band);
@@ -210,13 +209,13 @@ def measure_window(
     save_report(stacked, report.model_copy(update={"measures": (*report.measures, *chosen)}))
 
 
-def records_band(window: MASWWindow, records_folder: Path) -> tuple[float, float] | None:
+def records_band(window: Window, records_folder: Path) -> tuple[float, float] | None:
     """The band every record of `window` keeps usable, as their reports say: the highest low
     edge, the lowest high edge; None when none says one, or they keep none in common."""
     bands = [
         band
-        for path in window.selected_files
-        if (report := load_report(records_folder / path.stem / PREPROCESSED, SignalReport))
+        for name in window.records
+        if (report := load_report(record_folder(records_folder, name) / PREPROCESSED, SignalReport))
         is not None
         and (band := report.band) is not None
     ]
@@ -226,20 +225,18 @@ def records_band(window: MASWWindow, records_folder: Path) -> tuple[float, float
     return (low, high) if low < high else None
 
 
-def _correlations_before_muting(
-    preset: Preset, profile: Profile, window: MASWWindow
-) -> Stream | None:
+def _correlations_before_muting(preset: Preset, profile: Profile, window: Window) -> Stream | None:
     """A muted passive-active window's stacked correlations made again from its records before
     their muting, as its pipeline made them; None on another line, or without them all."""
     if preset.mode != ProcessingMode.PASSIVE_ACTIVE or not muting_on(preset):
         return None
     by_name = {record.path.name: record for record in profile.records}
     streams: dict[str, Stream] = {}
-    for path in window.selected_files:
-        found = before_muting(preset, by_name[path.name], profile) if path.name in by_name else None
+    for name in window.records:
+        found = before_muting(preset, by_name[name], profile) if name in by_name else None
         if found is None:
             return None
-        streams[path.name] = found[0]
+        streams[name] = found[0]
     passive_active: PassiveActivePreset = preset
     try:
         return window_correlations(passive_active, window, streams)

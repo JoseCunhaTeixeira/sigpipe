@@ -17,7 +17,6 @@ from sigpipe.algorithms.picking.dispersion.curve import (
 )
 from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
 from sigpipe.base.profile import ProfileKind
-from sigpipe.base.window import MASWWindow, nearest_offset
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import WINDOW_FILE, window_folders, xmid_of
@@ -36,6 +35,7 @@ from sigpipe.objects.dispersion import (
     pseudo_section,
     under_mode_names,
 )
+from sigpipe.objects.window import Window
 
 CURVES_FILE = "DispersionCurves_0000.json"
 FIGURE_FILE = "DispersionImage_0000.png"
@@ -124,7 +124,7 @@ def near_field(folder: Path) -> float | None:
         manifest = RunManifest.model_validate_json(run.read_text(encoding="utf-8"))
         if manifest.profile.kind == ProfileKind.PASSIVE:
             return None
-    return nearest_offset(MASWWindow.model_validate_json(window.read_text(encoding="utf-8")))
+    return Window.load(window).nearest_offset
 
 
 def save_pick(folder: Path, image: DispersionImage, curve: DispersionCurve) -> bool:

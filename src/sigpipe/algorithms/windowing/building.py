@@ -1,53 +1,52 @@
-"""Building the MASW windows of a profile."""
+"""Building the windows of a profile."""
 
 import logging
-from pathlib import Path
 from typing import Literal
 
 from sigpipe.base.profile import Profile
-from sigpipe.base.window import Exclusions, MASWParameters, MASWWindow
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.window import Exclusions, Window, Windowing
 
 logger = logging.getLogger(__name__)
 
 
-def build_windows(profile: Profile, params: MASWParameters) -> list[MASWWindow]:
-    n_receivers = len(profile.receivers)
-    if params.length > n_receivers:
+def build_windows(profile: Profile, windowing: Windowing) -> list[Window]:
+    receiver_count = len(profile.receivers)
+    if windowing.length > receiver_count:
         raise ValueError(
-            f"length ({params.length}) exceeds the {n_receivers} receivers "
+            f"length ({windowing.length}) exceeds the {receiver_count} receivers "
             f"of profile '{profile.name}'."
         )
 
-    windows: list[MASWWindow] = []
+    windows: list[Window] = []
 
-    for start in range(0, n_receivers - params.length + 1, params.step):
-        stop = start + params.length
+    for start in range(0, receiver_count - windowing.length + 1, windowing.step):
+        stop = start + windowing.length
         receivers = profile.receivers[start:stop]
 
         # sigpipe finds the window middle by arc length along (x, z). The source plays no part
         # in it, so the first receiver fills that slot.
         xmid = LinearAcquisition(source=receivers[0], receivers=receivers).xmid
 
-        selected_files, acquisitions = window_shots(
-            profile, receivers, xmid, params.distance_min, params.distance_max
+        records, acquisitions = window_shots(
+            profile, receivers, xmid, windowing.min_distance, windowing.max_distance
         )
 
-        if not selected_files:
+        if not records:
             logger.warning("No valid shots for xmid=%.2f", xmid)
             continue
 
         windows.append(
-            MASWWindow(
+            Window(
                 xmid=xmid,
-                selected_files=selected_files,
-                receiver_indices=list(range(start, stop)),
-                acquisitions=acquisitions,
+                records=tuple(records),
+                receiver_indices=tuple(range(start, stop)),
+                acquisitions=tuple(acquisitions),
             )
         )
 
-    logger.info("Built %d valid MASW windows", len(windows))
+    logger.info("Built %d valid windows", len(windows))
 
     return windows
 
@@ -56,14 +55,14 @@ def window_shots(
     profile: Profile,
     receivers: tuple[Coordinate, ...],
     xmid: float,
-    distance_min: float | None,
-    distance_max: float | None,
-) -> tuple[list[Path], list[LinearAcquisition]]:
-    """The records a window over `receivers` (its middle at `xmid`) stacks, with their
+    min_distance: float | None,
+    max_distance: float | None,
+) -> tuple[list[str], list[LinearAcquisition]]:
+    """The records a window over `receivers` (its middle at `xmid`) stacks, by name, with their
     acquisitions: every record of a passive profile; a shot outside the window whose distance
-    from its middle lies between `distance_min` and `distance_max` (m; each bound None: none)."""
+    from its middle lies between `min_distance` and `max_distance` (m; each bound None: none)."""
     xmin, xmax = receivers[0].x, receivers[-1].x
-    selected_files: list[Path] = []
+    records: list[str] = []
     acquisitions: list[LinearAcquisition] = []
 
     for record in profile.records:
@@ -82,14 +81,14 @@ def window_shots(
 
             # ...and at a usable distance from its middle, each bound when given.
             distance = abs(source.x - xmid)
-            if distance_min is not None and distance <= distance_min:
+            if min_distance is not None and distance <= min_distance:
                 continue
-            if distance_max is not None and distance >= distance_max:
+            if max_distance is not None and distance >= max_distance:
                 continue
 
-        selected_files.append(record.path)
+        records.append(record.path.name)
         acquisitions.append(LinearAcquisition(source=source, receivers=receivers))
-    return selected_files, acquisitions
+    return records, acquisitions
 
 
 # How a window's records share its receivers once a run's exclusions are applied: each its own
@@ -99,8 +98,8 @@ type Geometry = Literal["per_record", "shared", "union"]
 
 
 def apply_exclusions(
-    window: MASWWindow, exclusions: Exclusions, geometry: Geometry = "union"
-) -> MASWWindow | None:
+    window: Window, exclusions: Exclusions, geometry: Geometry = "union"
+) -> Window | None:
     """`window` without the records and traces excluded; None when fewer than 3 receivers or
     no record are left. The xmid stays: an exclusion never moves a window. "per_record" (active
     windows, whose shots are imaged one by one): each record leaves out only its own excluded
@@ -114,21 +113,17 @@ def apply_exclusions(
         return _per_record(window, exclusions)
     if geometry == "shared":
         return _shared(window, exclusions)
-    kept = [
-        index
-        for index, path in enumerate(window.selected_files)
-        if path.name not in exclusions.records
-    ]
-    files = [window.selected_files[index] for index in kept]
-    dropped = {trace for path in files for trace in exclusions.traces.get(path.name, ())}
+    kept = [index for index, name in enumerate(window.records) if name not in exclusions.records]
+    records = [window.records[index] for index in kept]
+    dropped = {trace for name in records for trace in exclusions.traces.get(name, ())}
     positions = [
         position
         for position, receiver in enumerate(window.receiver_indices)
         if receiver not in dropped
     ]
-    if not files or len(positions) < 3:
+    if not records or len(positions) < 3:
         return None
-    acquisitions = [
+    acquisitions = tuple(
         LinearAcquisition(
             source=window.acquisitions[index].source,
             receivers=tuple(
@@ -136,36 +131,36 @@ def apply_exclusions(
             ),
         )
         for index in kept
-    ]
-    return MASWWindow(
+    )
+    return Window(
         xmid=window.xmid,
-        selected_files=files,
-        receiver_indices=[window.receiver_indices[position] for position in positions],
+        records=tuple(records),
+        receiver_indices=tuple(window.receiver_indices[position] for position in positions),
         acquisitions=acquisitions,
-        distance_min=window.distance_min,
-        distance_max=window.distance_max,
+        min_distance=window.min_distance,
+        max_distance=window.max_distance,
     )
 
 
-def _shared(window: MASWWindow, exclusions: Exclusions) -> MASWWindow | None:
+def _shared(window: Window, exclusions: Exclusions) -> Window | None:
     """`window` with one set of receivers for every record it keeps: the receivers at least half
     its records excluded leave, and so does every record that excluded another of its
     receivers."""
     records = [
-        (path, acquisition)
-        for path, acquisition in zip(window.selected_files, window.acquisitions, strict=True)
-        if path.name not in exclusions.records
+        (name, acquisition)
+        for name, acquisition in zip(window.records, window.acquisitions, strict=True)
+        if name not in exclusions.records
     ]
     inside = set(window.receiver_indices)
     counts: dict[int, int] = {}
-    for path, _ in records:
-        for trace in set(exclusions.traces.get(path.name, ())) & inside:
+    for name, _ in records:
+        for trace in set(exclusions.traces.get(name, ())) & inside:
             counts[trace] = counts.get(trace, 0) + 1
     shared = {trace for trace, count in counts.items() if 2 * count >= len(records)}
     kept = [
-        (path, acquisition)
-        for path, acquisition in records
-        if set(exclusions.traces.get(path.name, ())) & inside <= shared
+        (name, acquisition)
+        for name, acquisition in records
+        if set(exclusions.traces.get(name, ())) & inside <= shared
     ]
     positions = [
         position
@@ -174,42 +169,42 @@ def _shared(window: MASWWindow, exclusions: Exclusions) -> MASWWindow | None:
     ]
     if not kept or len(positions) < 3:
         return None
-    return MASWWindow(
+    return Window(
         xmid=window.xmid,
-        selected_files=[path for path, _ in kept],
-        receiver_indices=[window.receiver_indices[position] for position in positions],
-        acquisitions=[
+        records=tuple(name for name, _ in kept),
+        receiver_indices=tuple(window.receiver_indices[position] for position in positions),
+        acquisitions=tuple(
             LinearAcquisition(
                 source=acquisition.source,
                 receivers=tuple(acquisition.receivers[position] for position in positions),
             )
             for _, acquisition in kept
-        ],
-        distance_min=window.distance_min,
-        distance_max=window.distance_max,
+        ),
+        min_distance=window.min_distance,
+        max_distance=window.max_distance,
     )
 
 
-def _per_record(window: MASWWindow, exclusions: Exclusions) -> MASWWindow | None:
+def _per_record(window: Window, exclusions: Exclusions) -> Window | None:
     """`window` with each record giving the receivers it did not exclude, and none giving a
     receiver at least half the window's records excluded: a receiver's defect (a dead geophone,
     bad coupling) shows in most of its shots, while one record's (a clipped trace, a near-field
     amplitude) is its own. With two records this is the union."""
     records = [
-        (path, acquisition)
-        for path, acquisition in zip(window.selected_files, window.acquisitions, strict=True)
-        if path.name not in exclusions.records
+        (name, acquisition)
+        for name, acquisition in zip(window.records, window.acquisitions, strict=True)
+        if name not in exclusions.records
     ]
     counts: dict[int, int] = {}
-    for path, _ in records:
-        for trace in set(exclusions.traces.get(path.name, ())):
+    for name, _ in records:
+        for trace in set(exclusions.traces.get(name, ())):
             counts[trace] = counts.get(trace, 0) + 1
     shared = {trace for trace, count in counts.items() if 2 * count >= len(records)}
-    files: list[Path] = []
+    names: list[str] = []
     acquisitions: list[LinearAcquisition] = []
-    own: list[list[int]] = []
-    for path, acquisition in records:
-        dropped = set(exclusions.traces.get(path.name, ())) | shared
+    own: list[tuple[int, ...]] = []
+    for name, acquisition in records:
+        dropped = set(exclusions.traces.get(name, ())) | shared
         positions = [
             position
             for position, receiver in enumerate(window.receiver_indices)
@@ -217,23 +212,23 @@ def _per_record(window: MASWWindow, exclusions: Exclusions) -> MASWWindow | None
         ]
         if len(positions) < 3:
             continue
-        files.append(path)
-        own.append([window.receiver_indices[position] for position in positions])
+        names.append(name)
+        own.append(tuple(window.receiver_indices[position] for position in positions))
         acquisitions.append(
             LinearAcquisition(
                 source=acquisition.source,
                 receivers=tuple(acquisition.receivers[position] for position in positions),
             )
         )
-    if not files:
+    if not names:
         return None
     untouched = all(len(indices) == len(window.receiver_indices) for indices in own)
-    return MASWWindow(
+    return Window(
         xmid=window.xmid,
-        selected_files=files,
+        records=tuple(names),
         receiver_indices=window.receiver_indices,
-        acquisitions=acquisitions,
-        record_receivers=None if untouched else own,
-        distance_min=window.distance_min,
-        distance_max=window.distance_max,
+        acquisitions=tuple(acquisitions),
+        receiver_indices_by_record=None if untouched else tuple(own),
+        min_distance=window.min_distance,
+        max_distance=window.max_distance,
     )

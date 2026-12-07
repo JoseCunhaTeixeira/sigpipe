@@ -15,9 +15,9 @@ from sigpipe.algorithms.presets import (
 )
 from sigpipe.base.profile import ProcessingMode
 from sigpipe.base.transformer import Pipeline, Transformer
-from sigpipe.base.window import MASWWindow
 from sigpipe.objects.dispersion import DispersionImage, WaveType
 from sigpipe.objects.stream import Stream
+from sigpipe.objects.window import Window
 from sigpipe.transformers.apodization import Apodize
 from sigpipe.transformers.composites.active_shot_correlation import ActiveShotCorrelation
 from sigpipe.transformers.composites.preprocessing import load_preprocessed
@@ -37,7 +37,7 @@ class WindowImaging(Transformer[object, DispersionImage]):
     in `records_folder`, as `preset` makes it (each mode's composite, below)."""
 
     preset: PresetBase
-    window: MASWWindow
+    window: Window
     records_folder: Path
     wave_type: WaveType
     output_folder: Path | None = None
@@ -151,7 +151,7 @@ IMAGINGS: dict[ProcessingMode, type[WindowImaging]] = {
 
 def window_imaging(
     preset: ActivePreset | PassivePreset,
-    window: MASWWindow,
+    window: Window,
     records_folder: Path,
     output_folder: Path | None = None,
     *,
@@ -170,7 +170,7 @@ def window_imaging(
 
 def image_of(
     preset: ActivePreset | PassivePreset,
-    window: MASWWindow,
+    window: Window,
     records_folder: Path,
     *,
     wave_type: WaveType,
@@ -181,14 +181,18 @@ def image_of(
     return image
 
 
-def window_records(window: MASWWindow, streams: Mapping[str, Stream]) -> list[Stream]:
+def window_records(window: Window, streams: Mapping[str, Stream]) -> list[Stream]:
     """The window's records from `streams` (each record's, by its file's name; its records
     before their muting, say), cut to the window's receivers as load_preprocessed cuts the saved
     ones."""
     records: list[Stream] = []
-    for i, path in enumerate(window.selected_files):
-        stream = streams[path.name]
-        indices = window.record_receivers[i] if window.record_receivers else window.receiver_indices
+    for i, name in enumerate(window.records):
+        stream = streams[name]
+        indices = (
+            window.receiver_indices_by_record[i]
+            if window.receiver_indices_by_record
+            else window.receiver_indices
+        )
         records.append(
             Stream(
                 amplitudes=stream.amplitudes[indices, :],
@@ -201,7 +205,7 @@ def window_records(window: MASWWindow, streams: Mapping[str, Stream]) -> list[St
 
 
 def window_correlations(
-    preset: PassiveActivePreset, window: MASWWindow, streams: Mapping[str, Stream]
+    preset: PassiveActivePreset, window: Window, streams: Mapping[str, Stream]
 ) -> Stream:
     """The window's stacked correlations made from `streams` as its pipeline makes them from
     the saved records: what a muted line's correlations are measured on, its records before their

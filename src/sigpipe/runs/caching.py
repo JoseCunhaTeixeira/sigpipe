@@ -25,10 +25,10 @@ from pathlib import Path
 
 import sigpipe
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset
-from sigpipe.base.window import MASWWindow
 from sigpipe.objects.dispersion import WaveType
 from sigpipe.objects.model import Model
-from sigpipe.transformers.composites import PREPROCESSED
+from sigpipe.objects.window import Window
+from sigpipe.transformers.composites import PREPROCESSED, record_folder
 
 # The libraries an image is computed and drawn with, besides sigpipe.
 LIBRARIES = ("numpy", "scipy", "h5py", "matplotlib", "obspy")
@@ -109,7 +109,7 @@ def using(cache: Cache | None) -> Generator[None]:
 
 def image_key(
     preset: ActivePreset | PassivePreset,
-    window: MASWWindow,
+    window: Window,
     records_folder: Path,
     hashes: dict[Path, str],
     *,
@@ -119,11 +119,11 @@ def image_key(
     records of `records_folder`; `hashes`, the records' hashes by path, those hashed already (a
     record read by several windows hashed once), the others added."""
     streams: dict[str, str] = {}
-    for path in window.selected_files:
-        stream = records_folder / path.stem / PREPROCESSED
+    for name in window.records:
+        stream = record_folder(records_folder, name) / PREPROCESSED
         if stream not in hashes:
             hashes[stream] = file_hash(stream)
-        streams[path.stem] = hashes[stream]
+        streams[name] = hashes[stream]
     parts = {
         "version": KEY_VERSION,
         "code": code_version(),

@@ -6,7 +6,6 @@ import json
 import numpy as np
 import pytest
 
-from sigpipe.base.window import MASWWindow
 from sigpipe.objects.acquisition import (
     UNKNOWN_ACQUISITION,
     Acquisition,
@@ -16,6 +15,7 @@ from sigpipe.objects.acquisition import (
 )
 from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
 from sigpipe.objects.model import Model
+from sigpipe.objects.window import Window
 
 
 def test_base_offsets_and_mid_position_not_implemented() -> None:
@@ -183,13 +183,13 @@ def test_a_window_from_before_reads_its_acquisitions_as_linear() -> None:
     text = json.dumps(
         {
             "xmid": 1.5,
-            "selected_files": ["a.segy"],
+            "records": ["a.segy"],
             "receiver_indices": [0, 1],
             "acquisitions": [acquisition],
         }
     )
 
-    window = MASWWindow.model_validate_json(text)
+    window = Window.model_validate_json(text)
 
     assert type(window.acquisitions[0]) is LinearAcquisition
     assert json.loads(window.model_dump_json())["acquisitions"][0]["kind"] == "linear"

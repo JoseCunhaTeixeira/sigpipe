@@ -97,7 +97,7 @@ from sigpipe.runs import run_processing
 from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved
 from sigpipe.runs.measuring import measure_run, unmeasured
 
-WINDOWS = {"masw": {"length": 6, "step": 3}}
+WINDOWS = {"windowing": {"length": 6, "step": 3}}
 PARAMETERS = InversionParameters.model_validate(
     {
         "n_layers": 2,

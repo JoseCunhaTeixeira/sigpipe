@@ -20,7 +20,6 @@ from sigpipe.algorithms.quality.measures import (
     selection_measures,
 )
 from sigpipe.algorithms.quality.signal import trace_snrs
-from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_curves, save_pick
 from sigpipe.dataio.inversion.files import SAMPLES_FILE
@@ -33,6 +32,7 @@ from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.objects.stream import Stream
+from sigpipe.objects.window import Window
 from sigpipe.runs import run_processing
 from sigpipe.runs.measuring import (
     before_muting,
@@ -44,7 +44,7 @@ from sigpipe.runs.measuring import (
 from sigpipe.runs.processing import preprocess_records
 from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
 
-WINDOWS = {"masw": {"length": 6, "step": 3}}
+WINDOWS = {"windowing": {"length": 6, "step": 3}}
 MUTED = {"muting": {"method": "mute", "vmin": 150.0, "vmax": 1_500.0}}
 LIMITS = SignalLimits()
 PARAMETERS = InversionParameters.model_validate(
@@ -187,9 +187,9 @@ def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
     assert manifest.windows
     for outcome in manifest.windows:
         folder = run_folder / outcome.folder
-        window = MASWWindow.model_validate_json((folder / "window.json").read_text("utf-8"))
+        window = Window.load(folder / "window.json")
         # The band every record of the window keeps usable, as their reports say.
-        bands = [records[path.name].band for path in window.selected_files]
+        bands = [records[name].band for name in window.records]
         known = [band for band in bands if band is not None]
         low, high = max(one[0] for one in known), min(one[1] for one in known)
         expected = measure_image(load_image(folder), ImageLimits(), (low, high))
