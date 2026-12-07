@@ -76,3 +76,16 @@ def test_images_of_two_waves_are_not_stacked(method: str) -> None:
 
     with pytest.raises(ValueError, match="rayleigh and love"):
         stack([_image("phase", 0), _image("phase", 1, "love")])
+
+
+@pytest.mark.parametrize("unit", [1e-10, 1e10])
+def test_the_instantaneous_phase_is_the_same_whatever_the_records_unit(
+    stream: Stream, unit: float
+) -> None:
+    # Each row's analytic signal over its magnitude: records in metres per newton (near 1e-10)
+    # weigh a stack as records in any unit; a dead row weighs nothing.
+    amplitudes = stream.amplitudes.copy()
+    amplitudes[2] = 0.0
+    phases = [instantaneous_phase(one) for one in (amplitudes, amplitudes * unit)]
+    assert np.isfinite(phases[1]).all() and not phases[1][2].any()
+    np.testing.assert_allclose(phases[1], phases[0], rtol=1e-5, atol=1e-6)

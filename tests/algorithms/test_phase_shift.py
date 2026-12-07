@@ -23,7 +23,8 @@ def _summed(xt: np.ndarray, sampling_frequency: float, offsets: np.ndarray) -> n
     fs = compute_frequency_vector(nt=xt.shape[1], sampling_frequency=sampling_frequency)
     mask = (fs >= 0.0) & (fs <= 100.0)
     fs, xf = fs[mask], xf[:, mask]
-    xf_norm = xf / (np.abs(xf) + 1e-12)
+    magnitudes = np.abs(xf)
+    xf_norm = np.divide(xf, magnitudes, out=np.zeros_like(xf), where=magnitudes > 0)
     vs = np.linspace(50.0, 1_000.0, 200)
     image = np.zeros((fs.size, vs.size), dtype=np.float32)
     for i, v in enumerate(vs):
@@ -80,3 +81,26 @@ def test_an_image_maker_needs_the_wave_type(stream: Stream) -> None:
 
     assert (image.wave_type, image.velocity_type) == ("love", "phase")
     assert {(one.wave_type, one.velocity_type) for one in images} == {("love", "group")}
+
+
+@pytest.mark.parametrize("unit", [1e-10, 1e10])
+def test_the_image_is_the_same_whatever_the_records_unit(unit: float) -> None:
+    # A shot in metres per newton peaks near 1e-10: each bin is taken to its phase, and a dead
+    # trace adds nothing.
+    xt = np.random.default_rng(5).standard_normal((12, 500))
+    xt[3] = 0.0
+    images = [
+        phase_shift(
+            amplitudes=amplitudes,
+            sampling_frequency=500.0,
+            offsets=4.5 + 1.5 * np.arange(12),
+            fmin=5.0,
+            fmax=100.0,
+            vmin=50.0,
+            vmax=1_000.0,
+            nv=200,
+        )[2]
+        for amplitudes in (xt, xt * unit)
+    ]
+    assert np.isfinite(images[1]).all()
+    np.testing.assert_allclose(images[1], images[0], rtol=1e-5, atol=1e-6 * images[0].max())

@@ -101,6 +101,6 @@ def ftan(
             travel_time = offset / v
             fv_map[i, j] = np.interp(travel_time, ts, envelope, left=0, right=0)
     if normalize:
-        eps = 1e-12
-        fv_map /= np.max(fv_map, axis=1, keepdims=True) + eps
+        peaks = np.max(fv_map, axis=1, keepdims=True)
+        fv_map = np.divide(fv_map, peaks, out=np.zeros_like(fv_map), where=peaks > 0)
     return f0s, vs, fv_map

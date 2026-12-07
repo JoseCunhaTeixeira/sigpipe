@@ -12,7 +12,9 @@ def whiten_savgol(
     savgol_order: int = 1,
     epsilon: float = 1e-10,
 ) -> Stream:
-    """Spectral whitening using Savitzky-Golay smoothing."""
+    """Spectral whitening using Savitzky-Golay smoothing: each trace's spectrum over its smoothed
+    magnitude, `epsilon` of the trace's largest added under it (the records' unit leaves the
+    whitened records as they are; a dead trace stays dead)."""
     if stream.sample_count < 3:
         raise ValueError("Signal length nt too small for FFT processing")
     if savgol_window_size_pts < 3:
@@ -45,7 +47,10 @@ def whiten_savgol(
         ),
         dtype=np.float32,
     )
-    data_fft_whitened = data_fft / (magnitude_smooth + epsilon)
+    floor = epsilon * magnitude_smooth.max(axis=-1, keepdims=True)
+    data_fft_whitened = np.divide(
+        data_fft, magnitude_smooth + floor, out=np.zeros_like(data_fft), where=floor > 0
+    )
     data_whitened = np.array(ifft(data_fft_whitened, axis=-1), dtype=np.complex64).real
     if data_whitened.size == 0:
         raise ValueError("IFFT failed: empty result")

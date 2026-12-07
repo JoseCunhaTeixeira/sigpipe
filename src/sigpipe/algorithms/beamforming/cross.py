@@ -83,7 +83,8 @@ def beamform_cross(
 
     bp = beampowers.reshape(len(xgrid_coords), len(ygrid_coords))
     bp = abs(bp)
-    bp = (bp - bp.min()) / (bp.max() - bp.min() + 1e-12)
+    span = bp.max() - bp.min()
+    bp = (bp - bp.min()) / span if span > 0 else torch.zeros_like(bp)
 
     return Beam(
         powers=bp.cpu().numpy(),

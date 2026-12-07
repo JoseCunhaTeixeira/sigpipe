@@ -51,11 +51,13 @@ def stack_phase_weighted_given(
 
 def instantaneous_phase(xt: np.ndarray) -> np.ndarray:
     """The instantaneous phase of each row of `xt` (a stream's traces, or a trace's streams): its
-    analytic signal over its magnitude, as pws weighs it."""
+    analytic signal over its magnitude (a sample exactly 0 to 0), as pws weighs it, whatever the
+    records' unit."""
     npts = np.shape(xt)[-1]
     nfft = next_fast_len(npts)
     anal_sig = np.array(hilbert(xt, N=nfft, axis=-1), np.complex64)[..., :npts]
-    return anal_sig / (np.abs(anal_sig) + 1e-12)
+    magnitudes = np.abs(anal_sig)
+    return np.divide(anal_sig, magnitudes, out=np.zeros_like(anal_sig), where=magnitudes > 0)
 
 
 def pws(

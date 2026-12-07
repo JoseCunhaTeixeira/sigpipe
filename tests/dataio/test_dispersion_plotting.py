@@ -3,6 +3,7 @@ larger figure."""
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 from matplotlib.collections import QuadMesh
 
 from sigpipe.dataio.dispersion.plotting import draw_dispersion_image, plot_dispersion_image
@@ -46,3 +47,31 @@ def test_an_image_drawn_on_given_axes_as_on_its_own_figure() -> None:
     assert not other.collections
     plt.close(figure)
     plt.close(own)
+
+
+@pytest.mark.parametrize("unit", [1e-10, 1e10])
+def test_an_image_is_drawn_the_same_whatever_its_unit(unit: float) -> None:
+    # Each frequency's row from its least value to its largest: an image of energies in any unit
+    # (FTAN's not normalized, of a shot in metres per newton: near 1e-10) drawn as one; a row
+    # without contrast drawn dark.
+    fv_map = 0.45 + 0.35 * np.exp(-(((VS[None, :] - RIDGE[:, None]) / 60.0) ** 2))
+    fv_map[0] = 0.45
+    drawn = []
+    for scale in (1.0, unit):
+        figure, axes = plt.subplots()
+        image = DispersionImage(
+            energies=(fv_map * scale).astype(np.float32),
+            frequencies=FS,
+            velocities=VS,
+            wave_type="rayleigh",
+            velocity_type="group",
+            acquisition=LinearAcquisition(
+                source=Coordinate(x=0.0, y=0.0, z=0.0),
+                receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),
+            ),
+        )
+        mesh = draw_dispersion_image(axes, image, normalize=True, lbmin=2.0, lbmax=12.0)
+        drawn.append(np.asarray(mesh.get_array(), dtype=float))
+        plt.close(figure)
+    assert np.isfinite(drawn[1]).all()
+    np.testing.assert_allclose(drawn[1], drawn[0], rtol=1e-5, atol=1e-6)

@@ -96,7 +96,12 @@ def phase_shift(
     vs = np.linspace(vmin, vmax, nv)
     if vs.size == 0:
         raise ValueError("velocity range produced an empty array")
-    xf_norm = np.ascontiguousarray(xf / (np.abs(xf) + 1e-12), dtype=np.complex64)
+    # Each bin taken to its phase (a bin exactly 0 to 0): the records' unit changes nothing.
+    magnitudes = np.abs(xf)
+    xf_norm = np.ascontiguousarray(
+        np.divide(xf, magnitudes, out=np.zeros_like(xf), where=magnitudes > 0),
+        dtype=np.complex64,
+    )
     grid = regular_grid(offsets)
     if grid is None:
         energies = sigpipe_core.phase_shift_at_offsets(xf_norm, fs, vs, offsets)

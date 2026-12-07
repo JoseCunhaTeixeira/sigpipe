@@ -31,7 +31,7 @@ def draw_stream(ax: Axes, stream: Stream, normalize: bool = True) -> None:
     its position (a virtual source or a passive record's stand-in, on a receiver, none)."""
     full = stream.amplitudes
     peaks = np.max(np.abs(full), axis=1, keepdims=True) if normalize else np.max(np.abs(full))
-    full = full / (peaks + 1e-12)
+    full = np.divide(full, peaks, out=np.zeros(full.shape), where=peaks > 0)
     stride = max(1, -(-stream.sample_count // GATHER_SAMPLES))
     xt = full[:, ::stride]
     ts = stream.times[::stride]

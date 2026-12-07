@@ -54,8 +54,8 @@ def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]
         energy_pos = kf_band[ks > 0].sum()
         energy_neg = kf_band[ks < 0].sum()
 
-        eps = 1e-12
-        ratios.append(float((energy_pos - energy_neg) / (energy_pos + energy_neg + eps)))
+        total = energy_pos + energy_neg
+        ratios.append(float((energy_pos - energy_neg) / total) if total > 0 else 0.0)
     return ratios
 
 

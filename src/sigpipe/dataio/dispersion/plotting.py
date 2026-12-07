@@ -255,10 +255,10 @@ def plot_dispersion_curves(
 
 
 def _normalize_rows(array: np.ndarray) -> np.ndarray:
-    """Normalize each row independently to [0, 1]."""
+    """Normalize each row independently to [0, 1], a row without contrast to 0."""
     row_min = np.min(array, axis=1, keepdims=True)
-    row_max = np.max(array, axis=1, keepdims=True)
-    return np.asarray((array - row_min) / (row_max - row_min + 1e-12), dtype=array.dtype)
+    span = np.max(array, axis=1, keepdims=True) - row_min
+    return np.divide(array - row_min, span, out=np.zeros_like(array), where=span > 0)
 
 
 def _validate_bounds(
