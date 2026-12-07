@@ -1,8 +1,8 @@
 import numpy as np
 import torch
 
-from sigpipe.base.beamforming import Beam
 from sigpipe.objects.acquisition import PlanarAcquisition
+from sigpipe.objects.beam import Beam
 from sigpipe.objects.coordinate import coordinates_to_tuples
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.stream import Stream
@@ -86,8 +86,8 @@ def beamform_cross(
     bp = (bp - bp.min()) / (bp.max() - bp.min() + 1e-12)
 
     return Beam(
-        xy_map=bp.cpu().numpy(),
-        xs=xgrid_coords.cpu().numpy(),
-        ys=ygrid_coords.cpu().numpy(),
+        powers=bp.cpu().numpy(),
+        x_positions=xgrid_coords.cpu().numpy(),
+        y_positions=ygrid_coords.cpu().numpy(),
         acquisition=stream.acquisition,
     )

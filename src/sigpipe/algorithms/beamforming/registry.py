@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from sigpipe.base.beamforming import Beam
+from sigpipe.objects.beam import Beam
 
 
 def _beamform_cross(*args: object, **kwargs: object) -> Beam:

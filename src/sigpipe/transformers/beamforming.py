@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 from sigpipe.algorithms.beamforming.registry import BEAMFORMING_METHODS
-from sigpipe.base.beamforming import Beam
 from sigpipe.base.transformer import MethodTransformer
+from sigpipe.objects.beam import Beam
 from sigpipe.objects.stream import Stream
 
 

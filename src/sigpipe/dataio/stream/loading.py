@@ -11,6 +11,7 @@ import h5py
 import numpy as np
 from obspy import read as read_obspy
 
+from sigpipe.dataio._h5 import dataset
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION, Acquisition
 from sigpipe.objects.model import Model
 from sigpipe.objects.stream import Stream
@@ -136,14 +137,14 @@ def load_gero_passive(
         if not path.exists():
             raise FileNotFoundError(path)
         with h5py.File(path, "r") as file:
-            amplitudes = np.array(_dataset(file, key)[:], dtype=np.float32)
+            amplitudes = np.array(dataset(file, key)[:], dtype=np.float32)
             if amplitudes.ndim == 3 and amplitudes.shape[0] == 1:
                 amplitudes = np.squeeze(amplitudes, axis=0)
             if amplitudes.ndim != 2:
                 raise ValueError("a passive record must be 2D")
             if receivers_to_load is not None:
                 amplitudes = amplitudes[_indices(receivers_to_load, "receivers_to_load"), :]
-            frequency = _gero_sampling_frequency(_dataset(file, key), sampling_frequency)
+            frequency = _gero_sampling_frequency(dataset(file, key), sampling_frequency)
         stream = _record(amplitudes, frequency, acquisition)
         streams.append(_by_offset(stream) if sort else stream)
     return streams
@@ -186,7 +187,7 @@ def load_gero_active(
         if not path.exists():
             raise FileNotFoundError(path)
         with h5py.File(path, "r") as file:
-            amplitudes = np.array(_dataset(file, key)[:], dtype=np.float32)
+            amplitudes = np.array(dataset(file, key)[:], dtype=np.float32)
             if amplitudes.ndim != 3:
                 raise ValueError("active shots must be 3D")
             if sources_to_load is not None:
@@ -198,7 +199,7 @@ def load_gero_active(
                     "requires one acquisition a shot: "
                     f"{amplitudes.shape[0]} shots, {len(acquisitions)} acquisitions"
                 )
-            frequency = _gero_sampling_frequency(_dataset(file, key), sampling_frequency)
+            frequency = _gero_sampling_frequency(dataset(file, key), sampling_frequency)
         for shot_amplitudes, acquisition in zip(amplitudes, acquisitions, strict=True):
             stream = _record(shot_amplitudes, frequency, acquisition)
             streams.append(_by_offset(stream) if sort else stream)
@@ -253,22 +254,14 @@ def _by_offset(stream: Stream) -> Stream:
     )
 
 
-def _dataset(file: h5py.File, key: str) -> h5py.Dataset:
-    """Gero's dataset `key` in `file`. Raises ValueError where the file holds none."""
-    found = file.get(key)
-    if not isinstance(found, h5py.Dataset):
-        raise ValueError(f"Missing dataset '{key}'. Available objects: {list(file)}")
-    return found
-
-
-def _gero_sampling_frequency(dataset: h5py.Dataset, given: float | None) -> float:
-    """The sampling frequency of gero's `dataset`: its attribute fs, or `given`; equal where both
+def _gero_sampling_frequency(amplitudes: h5py.Dataset, given: float | None) -> float:
+    """The sampling frequency of gero's `amplitudes`: its attribute fs, or `given`; equal where both
     say. Raises ValueError where neither says, or they differ."""
-    said = dataset.attrs.get("fs")
+    said = amplitudes.attrs.get("fs")
     if said is None:
         if given is None:
             raise ValueError(
-                f"Missing 'fs' attribute. Available attributes: {list(dataset.attrs.keys())}. "
+                f"Missing 'fs' attribute. Available attributes: {list(amplitudes.attrs.keys())}. "
                 "One may give sampling_frequency"
             )
         return given

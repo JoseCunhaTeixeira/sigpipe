@@ -1,35 +1,26 @@
-"""An acquisition in the HDF5 files of streams and beams: named by its class
-(`acquisition_kind`), read back of that class (`acquisition_from_kind`)."""
+"""A dataset of an HDF5 file read by hand (gero's records), by its key."""
 
+from pathlib import Path
+
+import h5py
+import numpy as np
 import pytest
 
-from sigpipe.dataio._h5 import acquisition_from_kind, acquisition_kind
-from sigpipe.objects.acquisition import Acquisition, LinearAcquisition, PlanarAcquisition
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.dataio._h5 import dataset
 
 
-@pytest.mark.parametrize(
-    ("cls", "kind"),
-    [
-        (Acquisition, "Acquisition"),
-        (PlanarAcquisition, "PlanarAcquisition"),
-        (LinearAcquisition, "LinearAcquisition"),
-    ],
-)
-def test_acquisition_kind_roundtrip(cls: type[Acquisition], kind: str) -> None:
-    source = Coordinate(x=0.0, y=0.0, z=0.0)
-    receivers = (Coordinate(x=1.0, y=0.0, z=0.0),)
-    acquisition = cls(source=source, receivers=receivers)
-
-    assert acquisition_kind(acquisition) == kind
-
-    rebuilt = acquisition_from_kind(kind, source, receivers)
-    assert type(rebuilt) is cls
-    assert rebuilt == acquisition
+def test_a_dataset_is_read_by_its_key(tmp_path: Path) -> None:
+    with h5py.File(tmp_path / "file.hdf5", "w") as file:
+        file.create_dataset("signal", data=np.zeros(3))
+        assert dataset(file, "signal").shape == (3,)
 
 
-def test_acquisition_from_kind_falls_back_to_base_for_unknown_kind() -> None:
-    source = Coordinate(x=0.0, y=0.0, z=0.0)
-    receivers = (Coordinate(x=1.0, y=0.0, z=0.0),)
-    rebuilt = acquisition_from_kind("SomeFutureKind", source, receivers)
-    assert type(rebuilt) is Acquisition
+@pytest.mark.parametrize("key", ["absent", "shots"])
+def test_a_missing_dataset_is_named_with_what_the_file_holds(tmp_path: Path, key: str) -> None:
+    with h5py.File(tmp_path / "file.hdf5", "w") as file:
+        file.create_dataset("signal", data=np.zeros(3))
+        file.create_group("shots")
+        with pytest.raises(
+            ValueError, match=rf"Missing dataset '{key}'\. Available objects: \['shots', 'signal'\]"
+        ):
+            dataset(file, key)

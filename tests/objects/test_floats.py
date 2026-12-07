@@ -8,8 +8,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from sigpipe.base.beamforming import Beam
 from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
+from sigpipe.objects.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
     DispersionCurve,
@@ -79,15 +79,16 @@ def test_a_record_holds_float32_amplitudes_at_float64_times() -> None:
 
 def test_a_beam_holds_float32_powers_on_float64_axes() -> None:
     beam = Beam(
-        xy_map=np.ones((2, 3)),
-        xs=np.array([0.1, 0.2], dtype=SINGLE),
-        ys=np.array([0.1, 0.2, 0.3], dtype=SINGLE),
+        powers=np.ones((2, 3)),
+        x_positions=np.array([0.1, 0.2], dtype=SINGLE),
+        y_positions=np.array([0.1, 0.2, 0.3], dtype=SINGLE),
         acquisition=PlanarAcquisition(
             source=Coordinate(x=0.0, y=0.0, z=0.0),
             receivers=(Coordinate(x=3.0, y=4.0, z=0.0), Coordinate(x=0.0, y=5.0, z=0.0)),
         ),
     )
-    assert beam.xy_map.dtype == np.float32 and beam.xs.dtype == beam.ys.dtype == np.float64
+    assert beam.powers.dtype == np.float32
+    assert beam.x_positions.dtype == beam.y_positions.dtype == np.float64
 
 
 def test_an_image_saved_with_float32_axes_loads_float64_axes(tmp_path: Path) -> None:

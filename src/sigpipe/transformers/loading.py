@@ -3,10 +3,10 @@ from typing import Any
 
 from pydantic import Field, ValidationInfo, field_validator
 
-from sigpipe.base.beamforming import Beam
 from sigpipe.base.methods import refused_parameters
 from sigpipe.base.transformer import Transformer
 from sigpipe.dataio.registry import LOAD_HANDLERS
+from sigpipe.objects.beam import Beam
 from sigpipe.objects.dispersion import DispersionCurves, DispersionImage
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.stream import Stream
