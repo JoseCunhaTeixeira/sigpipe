@@ -21,12 +21,12 @@
       0.25,
       0.69
     ],
-    "min_thickness": 0.5,
-    "d_thickness": 0.5,
+    "min_thickness": 1.0,
+    "d_thickness": 1.0,
     "max_depth": 20.0,
-    "min_water_table": 1.0,
+    "min_water_table": 0.5,
     "max_water_table": 10.0,
-    "d_water_table": 1.0,
+    "d_water_table": 0.5,
     "n_values": [
       6,
       7,
@@ -63,5 +63,5 @@
       "pressure_model": 3
     }
   },
-  "generation_config_provenance": "backfilled from scripts/1_generate_data.py's current GenerationConfig(n_models=1_500_000), not read from this checkpoint's actual historical training run (predates this field; the legacy pickle recording the true params was unavailable). min_freq/max_freq/d_freq/n_freqs/min_vel/max_vel/output_seq_length above are the real historical values, unchanged, and confirm the training-band frequency filter (15-50 Hz) matches scripts/2_train.py's site='Grand_Est' config; generation_config itself (incl. under_layers) is best-effort, not confirmed history."
+  "generation_config_provenance": "Its band, velocities and vocabulary are the training's own; its generation was backfilled from silex's defaults, the training's settings not kept. The vocabulary gives its soils, layer count, thicknesses (1-20 m by 1 m), water tables (0.5-10 m by 0.5 m) and coordination numbers; its rock physics, non-slipping fraction and depth steps give the slowest velocity (192.854 m/s: clay at N 6, the water table 1 m down), not the fastest (414.835 m/s: sand at N 10 gives 420.312 m/s, the water table 0.5 m down); its substratum, layer weights, sample count and frequencies are unconfirmed."
 }

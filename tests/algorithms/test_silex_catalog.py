@@ -40,7 +40,7 @@ def test_a_model_says_what_it_was_trained_on() -> None:
     assert (card.name, card.min_freq, card.max_freq) == (GRAND_EST, 15.0, 50.0)
     assert card.min_vel == pytest.approx(192.854) and card.max_vel == pytest.approx(414.835)
     assert card.soils == ("clay", "loam", "silt", "sand")
-    assert (card.max_layers, card.max_depth, card.water_table) == (4, 20.0, (1.0, 10.0))
+    assert (card.max_layers, card.max_depth, card.water_table) == (4, 20.0, (0.5, 10.0))
     # The substratum under every soil column it was trained on, its half-space not drawn.
     assert card.substratum.thicknesses.tolist() == [5.0, 0.0]
     assert card.substratum.shear_velocities.tolist() == [1_000, 2_000]
