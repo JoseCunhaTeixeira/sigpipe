@@ -29,6 +29,7 @@ SAID_BY_THE_CALLER = frozenset(
         "t0",
         "compressional_to_shear_ratio",
         "coordination_number",
+        "coordination_numbers",
         "non_slipping_fraction",
         "unit",
     }

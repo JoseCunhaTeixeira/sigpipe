@@ -61,7 +61,12 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
     with pytest.raises(ValueError, match="whole steps"):
         card.replace(frequency_step=1.5)
     with pytest.raises(ValueError, match="one weight a layer count"):
-        Generation(model_count=10, layer_count_weights=(0.5, 0.5))
+        Generation(
+            model_count=10,
+            coordination_numbers=(6,),
+            non_slipping_fraction=0.3,
+            layer_count_weights=(0.5, 0.5),
+        )
     with pytest.raises(ValueError, match="twice"):
         vocabulary.replace(words=(*vocabulary.words[:-1], vocabulary.words[0]))
     with pytest.raises(ValueError, match="no word"):

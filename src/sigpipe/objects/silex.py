@@ -57,8 +57,8 @@ class Generation(Model):
     columns of 1 to `max_layer_count` layers (as many with `layer_count_weights`' odds), each
     layer a soil of `soils` (never the one above it), a thickness of `thicknesses` (m), a
     coordination number of `coordination_numbers` and `non_slipping_fraction` of its grains'
-    contacts not slipping, its soils reaching `max_depth` (m) over `substratum`, its water table
-    one of `water_table_depths` (m) down. A column's curve: its fundamental Rayleigh mode's
+    contacts not slipping (the site's grains, given by whoever draws them), its soils reaching
+    `max_depth` (m) over `substratum`, its water table one of `water_table_depths` (m) down. A column's curve: its fundamental Rayleigh mode's
     phase velocities at `frequencies` (Hz), with `rock_physics`, the column sampled every
     `depth_step` (m), or finer while a frequency is not resolved, down to `min_depth_step`."""
 
@@ -72,8 +72,8 @@ class Generation(Model):
     min_water_table_depth: NonNegativeFloat = 1.0
     max_water_table_depth: NonNegativeFloat = 10.0
     water_table_depth_step: PositiveFloat = 1.0
-    coordination_numbers: tuple[PositiveInt, ...] = (6, 7, 8, 9, 10)
-    non_slipping_fraction: float = Field(default=0.3, ge=0, le=1)
+    coordination_numbers: tuple[PositiveInt, ...]
+    non_slipping_fraction: float = Field(ge=0, le=1)
     depth_step: PositiveFloat = 0.1
     min_depth_step: PositiveFloat = 0.001
     substratum: VelocityModel = SUBSTRATUM
