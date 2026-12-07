@@ -11,11 +11,8 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 from pydantic import Field, field_validator
 
-from sigpipe.algorithms.picking.dispersion.curve import (
-    longest_reached_wavelength,
-    min_resolvable_wavelength,
-)
-from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
+from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve
+from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import WINDOW_FILE, window_folders, xmid_of
@@ -107,9 +104,7 @@ def save_curve_report(
     if mode_0 is None:
         report_path(path).unlink(missing_ok=True)
         return
-    save_report(
-        path, measure_curve(image, pick_of(mode_0, image), CurveLimits(), near_field(folder))
-    )
+    save_report(path, measure_curve(image, mode_0, CurveLimits(), near_field(folder)))
 
 
 def near_field(folder: Path) -> float | None:

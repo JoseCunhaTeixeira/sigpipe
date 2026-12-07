@@ -53,10 +53,33 @@ def test_the_inversions_are_named_by_their_ground(module: str) -> None:
     [
         *("apodization", "beamforming", "correlation", "detrending", "dispersion", "filtering"),
         *("flipping", "mutting", "normalization", "padding", "residual_phase", "segmentation"),
-        *("selection", "shifting", "stacking", "whitening"),
+        *("selection", "shifting", "stacking", "whitening", "picking.dispersion"),
+        "picking.stream",
     ],
 )
 def test_the_old_folders_are_gone(folder: str) -> None:
-    # Processing and imaging laid out by what they compute (plan 3): no folder of a family left
-    # beside them.
+    # Processing, imaging and picking laid out by what they compute (plan 3): no folder of a
+    # family left beside them, a picker a module.
     assert importlib.util.find_spec(f"sigpipe.algorithms.{folder}") is None
+
+
+PICKERS = ("box", "lasso", "tracking")
+
+
+def _sources(place: Path) -> list[Path]:
+    return sorted(place.rglob("*.py")) if place.is_dir() else [place.with_suffix(".py")]
+
+
+def test_each_picker_is_one_module_and_the_measures_read_curves() -> None:
+    # What the pickers share is its own module (peaks), each picker one module, importing it and
+    # never another picker; a measure reads a curve and its image, never the tracker's own.
+    picking = ALGORITHMS / "picking"
+    for picker in PICKERS:
+        imported = set().union(*(_imported(one) for one in _sources(picking / picker)))
+        assert "sigpipe.algorithms.picking.peaks" in imported, picker
+        others = [f"sigpipe.algorithms.picking.{other}" for other in PICKERS if other != picker]
+        crossed = {one for one in imported for other in others if one.startswith(other)}
+        assert not crossed, f"{picker} imports {crossed}"
+    for source in _sources(ALGORITHMS / "quality"):
+        tracker = {one for one in _imported(source) if "picking.tracking" in one}
+        assert not tracker, f"{source.name} imports {tracker}"

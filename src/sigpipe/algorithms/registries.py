@@ -13,10 +13,10 @@ from sigpipe.algorithms.imaging.stacking.entropy import stack_ridge_entropy_imag
 from sigpipe.algorithms.imaging.stacking.linear import stack_linear as stack_images_linear
 from sigpipe.algorithms.imaging.stacking.root import stack_root as stack_images_root
 from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc
-from sigpipe.algorithms.picking.dispersion.curve import pick_curves
-from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
-from sigpipe.algorithms.picking.dispersion.tracking import pick_tracking
-from sigpipe.algorithms.picking.stream.arrival import pick_arrivals
+from sigpipe.algorithms.picking.arrivals import pick_arrivals
+from sigpipe.algorithms.picking.box import pick_box
+from sigpipe.algorithms.picking.lasso import pick_lasso
+from sigpipe.algorithms.picking.tracking.modes import pick_tracking
 from sigpipe.algorithms.processing.apodization import apodize_hanning
 from sigpipe.algorithms.processing.correlation import correlate_cross
 from sigpipe.algorithms.processing.detrending.constant import detrend_constant
@@ -104,7 +104,7 @@ BEAMFORMING_METHODS: dict[str, Callable[..., Beam]] = {"cross": _beamform_cross}
 # Picking: each gives the curves it picks on an image: those of its labels, its lasso's one, its
 # modes.
 DISPERSION_PICKING_METHODS: dict[str, Callable[..., DispersionCurves | DispersionCurve | None]] = {
-    "maximum": pick_curves,  # within bounds: a box
+    "maximum": pick_box,  # within bounds: a box
     "lasso": pick_lasso,  # within a polygon: a lasso
     "tracking": pick_tracking,  # automatic: the ridge tracker
 }

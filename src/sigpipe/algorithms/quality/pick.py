@@ -1,5 +1,5 @@
-"""Measures of a dispersion image's mode 0 pick, each a median
-over the pick's kept points:
+"""Measures of mode 0's curve on its dispersion image, each over the curve sampled as a pick is,
+one point on each of the image's frequencies within its band:
 
 - sharpness: peak width at half its height above the noise floor, over the same width for a
   perfect plane wave at that frequency and velocity, through the window's receivers and on the
@@ -15,12 +15,9 @@ over the pick's kept points:
 
 import numpy as np
 
-from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
-from sigpipe.algorithms.picking.dispersion.tracking.plane_waves import (
-    plane_wave_columns,
-    prominences,
-)
-from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.algorithms.picking.peaks import prominences
+from sigpipe.algorithms.resolution import noise_floor, plane_wave_columns
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, of_one_kind
 from sigpipe.objects.model import Model
 
 # A point is on the data when its velocity is within this fraction of its column's brightest one.
@@ -36,8 +33,8 @@ _PROMINENT_ENOUGH = 4.0
 
 
 class PickMeasures(Model):
-    """The measures of one image's mode 0 pick; with no ridge (no pick, or fewer than 2 kept
-    points), only how many points it kept."""
+    """The measures of mode 0's curve on its image; with no ridge (no curve, or fewer than 2 of
+    the image's frequencies within its band), only how many points it was sampled on."""
 
     n_points: int
     band_hz: tuple[float, float] | None = None
@@ -47,22 +44,34 @@ class PickMeasures(Model):
     constant_wavelength: float | None = None
 
 
-def measure_pick(image: DispersionImage, mode_0: PickedMode | None) -> PickMeasures:
-    """The measures of `image`'s mode 0 pick `mode_0`, on its kept points."""
-    if mode_0 is None:
+def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickMeasures:
+    """The measures of `curve`, mode 0's, on `image`, sampled as a pick is: one point on each of
+    the image's frequencies within its band (frequency 0 left out: it has no wavelength). A
+    curve resampled over wavelength crowds its points into the long wavelengths, where the ridge
+    is broadest: measured on them, it would read less on the data. ValueError for a curve of
+    another wave or velocity type than the image's."""
+    if curve is None:
         return PickMeasures(n_points=0)
-
-    # Frequency 0 has no wavelength: it cannot be measured.
-    kept = mode_0.kept & (mode_0.frequencies > 0)
-    frequencies, velocities = mode_0.frequencies[kept], mode_0.velocities[kept]
+    of_one_kind("A curve and the image it is measured on", (image, curve))
+    order = np.argsort(curve.frequencies)
+    curve_frequencies = curve.frequencies[order]
+    grid = image.frequencies
+    rows = (
+        np.flatnonzero(
+            (grid >= curve_frequencies.min()) & (grid <= curve_frequencies.max()) & (grid > 0)
+        )
+        if curve_frequencies.size
+        else np.empty(0, dtype=int)
+    )
+    frequencies = grid[rows]
     if frequencies.size < 2:
         return PickMeasures(n_points=int(frequencies.size))
+    velocities = np.interp(frequencies, curve_frequencies, curve.velocities[order])
 
     grid_v = image.velocities
-    rows = _nearest_rows(image.frequencies, frequencies)
     peaks = _peak_rows(grid_v, velocities)
-    above = np.clip(image.energies[rows].astype(float) - mode_0.noise_floor, 0, None)
-    perfect = plane_wave_columns(image, frequencies, velocities, mode_0.noise_floor)
+    above = np.clip(image.energies[rows].astype(float) - noise_floor(image), 0, None)
+    perfect = plane_wave_columns(image, frequencies, velocities)
     brightest = grid_v[np.argmax(above, axis=1)]
     return PickMeasures(
         n_points=int(frequencies.size),
@@ -79,14 +88,6 @@ def _peak_rows(grid_v: np.ndarray, velocities: np.ndarray) -> np.ndarray:
     on its top (a column peaking on the grid's edge, a hair above it once rounded), never past
     it."""
     return np.minimum(np.searchsorted(grid_v, velocities), grid_v.size - 1)
-
-
-def _nearest_rows(fs: np.ndarray, frequencies: np.ndarray) -> np.ndarray:
-    """The image's row nearest each frequency: a pick's lie on its rows, a saved curve's,
-    resampled over wavelength, between them."""
-    above = np.clip(np.searchsorted(fs, frequencies), 1, fs.size - 1)
-    below = above - 1
-    return np.where(frequencies - fs[below] < fs[above] - frequencies, below, above)
 
 
 def half_widths(columns: np.ndarray, peaks: np.ndarray, grid_v: np.ndarray) -> np.ndarray:
@@ -113,58 +114,9 @@ def _sharpness(
 def _prominence(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> float:
     """Median prominence (peak height above the floor over its column's median height above
     the floor, counted up to _PROMINENT_ENOUGH), over a perfect plane wave's."""
-    return float(np.median(_point_prominences(above, perfect, peaks)))
-
-
-def _point_prominences(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> np.ndarray:
-    """Each point's prominence, counted up to _PROMINENT_ENOUGH, over a perfect plane wave's."""
     measured = np.minimum(prominences(above, peaks), _PROMINENT_ENOUGH)
     reference = np.minimum(prominences(perfect, peaks), _PROMINENT_ENOUGH)
-    return measured / np.maximum(reference, 1e-3)
-
-
-def strong_band(
-    image: DispersionImage,
-    mode_0: PickedMode,
-    min_prominence: float,
-    min_on_data: float,
-    min_points: int,
-) -> tuple[float, float] | None:
-    """The widest band, in octaves, of `mode_0`'s kept points over which the pick stands out and
-    lies on its data as the checks ask (its median prominence at least `min_prominence`, a share
-    `min_on_data` of its points on their column's brightest value), from and to a point that
-    does both, of `min_points` at least; the lowest of bands as wide. Where to pick when the
-    whole pick fails them: a ridge weakening toward an end, a brighter one competing over part
-    of it. None when no band holds (Hz)."""
-    kept = mode_0.kept & (mode_0.frequencies > 0)
-    frequencies, velocities = mode_0.frequencies[kept], mode_0.velocities[kept]
-    if frequencies.size < max(min_points, 2):
-        return None
-
-    grid_v = image.velocities
-    rows = _nearest_rows(image.frequencies, frequencies)
-    peaks = _peak_rows(grid_v, velocities)
-    above = np.clip(image.energies[rows].astype(float) - mode_0.noise_floor, 0, None)
-    perfect = plane_wave_columns(image, frequencies, velocities, mode_0.noise_floor)
-    brightest = grid_v[np.argmax(above, axis=1)]
-    on = np.abs(brightest - velocities) / velocities < _ON_DATA_TOLERANCE
-    prominent = _point_prominences(above, perfect, peaks)
-    good = on & (prominent >= min_prominence)
-
-    on_before = np.concatenate([[0], np.cumsum(on)])
-    starts, ends = np.triu_indices(frequencies.size, k=max(min_points, 2) - 1)
-    ends_good = good[starts] & good[ends]
-    starts, ends = starts[ends_good], ends[ends_good]
-    widths = np.log(frequencies[ends] / frequencies[starts])
-    # The widest first, the lowest of those as wide.
-    for index in np.lexsort(np.stack((starts.astype(float), -widths))).tolist():
-        first, last = int(starts[index]), int(ends[index])
-        if (on_before[last + 1] - on_before[first]) / (last - first + 1) < min_on_data:
-            continue
-        if float(np.median(prominent[first : last + 1])) < min_prominence:
-            continue
-        return float(frequencies[first]), float(frequencies[last])
-    return None
+    return float(np.median(measured / np.maximum(reference, 1e-3)))
 
 
 def _constant_wavelength(frequencies: np.ndarray, velocities: np.ndarray) -> float:

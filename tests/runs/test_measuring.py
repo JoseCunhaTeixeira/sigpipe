@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from synthetic import N_RECEIVERS, SPACING
 
-from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.presets import make_preset, resolve_preset, stage_kwargs
 from sigpipe.algorithms.quality.image import ImageLimits, ImageReport, measure_image
 from sigpipe.algorithms.quality.measures import (
@@ -31,6 +31,7 @@ from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
+from sigpipe.objects.picking import Picking
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.runs import run_processing
@@ -246,9 +247,10 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     run_folder = find_run(manifest.run_id, workspace)
     folder = run_folder / manifest.windows[0].folder
     image = load_image(folder)
-    (mode_0,) = pick_modes(image)
-    assert mode_0.curve is not None
-    save_pick(folder, image, mode_0.curve)
+    picked = pick_modes(image, Picking())
+    assert picked is not None
+    (mode_0,) = picked.curves
+    save_pick(folder, image, mode_0)
     invert_window(folder, PRIOR, SAMPLING, (0,))
     made = _reports(run_folder)
     assert {path.name for path in made} == {

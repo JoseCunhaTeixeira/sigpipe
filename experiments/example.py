@@ -55,29 +55,39 @@ pipeline = (
     )
     >> Detrend(method="constant")
     >> Detrend(method="linear")
-    >> Filter(method="iir", params={"fmin": 10_000, "fmax": 20_000, "order": 4})
+    >> Filter(method="iir", params={"min_frequency": 10_000, "max_frequency": 20_000, "order": 4})
     >> Slice(params={"segment_duration": 0.002, "segment_step": 0.002})
     >> Whiten(
-        method="onebit_apod", params={"fmin": 10_000, "fmax": 20_000, "taper_width_Hz": 1_000}
+        method="onebit_apod",
+        params={"min_frequency": 10_000, "max_frequency": 20_000, "taper_bandwidth": 1_000},
     )
     >> Normalize(method="onebit")
-    >> Apodize(method="hanning", params={"frac": 0.1})
+    >> Apodize(method="hanning", params={"taper_fraction": 0.1})
     >> Correlate(method="cross", params={"virtual_source_index": 0})
-    >> Stack(method="phase_weighted", params={"nu": 2})
+    >> Stack(method="phase_weighted", params={"coherence_power": 2})
     >> Plot(folder_path=saving_dir, params={"normalize": True})
     >> Save(folder_path=saving_dir)
-    >> Pad(params={"n": 1_000, "taper": 25})
-    >> Dispersion(method="phase", params={"fmin": 0, "fmax": 2_000_000, "vmin": 0, "vmax": 7_000})
+    >> Pad(params={"sample_count": 1_000, "taper_sample_count": 25})
+    >> Dispersion(
+        method="phase",
+        params={
+            "wave_type": "rayleigh",
+            "min_frequency": 0,
+            "max_frequency": 2_000_000,
+            "min_velocity": 0,
+            "max_velocity": 7_000,
+        },
+    )
     >> Pick(
         method="maximum",
         params={
-            "fmins": [20_000],
-            "fmaxs": [200_000],
-            "vmins": [0],
-            "vmaxs": [2_500],
-            "lbdmins": [0.0065],
-            "lbdmaxs": [0.1],
             "modes": [0],
+            "min_frequencies": [20_000],
+            "max_frequencies": [200_000],
+            "min_velocities": [0],
+            "max_velocities": [2_500],
+            "min_wavelengths": [0.0065],
+            "max_wavelengths": [0.1],
         },
     )
     >> Plot(folder_path=saving_dir)

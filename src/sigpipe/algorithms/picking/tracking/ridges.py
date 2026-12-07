@@ -8,7 +8,7 @@
 2. `corridor` fences the ridge in, so the tracking cannot wander onto another branch.
 3. `track` draws the best smooth curve inside the corridor, by dynamic programming.
 
-Images are [n_f, n_v] arrays; velocities and frequencies are regular grids.
+Images are [frequency, velocity] arrays; velocities and frequencies are regular grids.
 """
 
 import math
@@ -33,9 +33,9 @@ def lowest_ridge(
     `start` is taken. Either way the pick will show as pinned. A column with no local maximum
     above the threshold falls back on its brightest value.
     """
-    n_f = image.shape[0]
-    ridge = np.empty(n_f, dtype=int)
-    for i in range(n_f):
+    frequency_count = image.shape[0]
+    ridge = np.empty(frequency_count, dtype=int)
+    for i in range(frequency_count):
         low, top = int(start[i]), int(stop[i])
         column = image[i, low : top + 1]
         brightest = int(np.argmax(column))
@@ -68,7 +68,7 @@ def followed_ridge(
     (the ridge broke, or a brighter one appeared under it): from there on, the lowest ridge.
     """
     lowest = lowest_ridge(image, start, stop, threshold, floor)
-    log_v = np.log(velocities)
+    log_velocities = np.log(velocities)
     reach = math.log1p(jump)
     ridge = lowest.copy()
     for edge, step in ((stretch[1], 1), (stretch[0], -1)):
@@ -76,17 +76,17 @@ def followed_ridge(
         i = edge + step
         while 0 <= i < lowest.size:
             here = int(lowest[i])
-            if log_v[here] - log_v[previous] > reach:
+            if log_velocities[here] - log_velocities[previous] > reach:
                 low = int(start[i])
                 maxima = low + _peaks(image[i, low : int(stop[i]) + 1], floor)
-                distances = np.abs(log_v[maxima] - log_v[previous])
+                distances = np.abs(log_velocities[maxima] - log_velocities[previous])
                 if not (distances <= reach).any():
                     break
                 here = int(maxima[np.argmin(distances)])
-            elif log_v[previous] - log_v[here] > reach:
+            elif log_velocities[previous] - log_velocities[here] > reach:
                 low = int(start[i])
                 maxima = low + _maxima(image[i, low : int(stop[i]) + 1], threshold, floor)
-                distances = np.abs(log_v[maxima] - log_v[previous])
+                distances = np.abs(log_velocities[maxima] - log_velocities[previous])
                 if not (distances <= reach).any():
                     break
                 nearest = int(maxima[np.argmin(distances)])
@@ -150,25 +150,25 @@ def track(
     same at 150 and at 800 m/s, and per Hz, so it does not depend on the frequency step. Exact
     dynamic programming (Viterbi), restricted to the corridor cells.
     """
-    n_f = frequencies.size
-    df = float(frequencies[1] - frequencies[0]) if n_f > 1 else 1.0
-    log_v = np.log(velocities)
+    frequency_count = frequencies.size
+    frequency_step = float(frequencies[1] - frequencies[0]) if frequency_count > 1 else 1.0
+    log_velocities = np.log(velocities)
 
     total = image[0, low[0] : high[0] + 1].astype(float)
     backs: list[np.ndarray] = []
-    for i in range(1, n_f):
-        previous = log_v[low[i - 1] : high[i - 1] + 1]
-        current = log_v[low[i] : high[i] + 1]
-        penalty = smoothness * ((current[:, None] - previous[None, :]) / df) ** 2
+    for i in range(1, frequency_count):
+        previous = log_velocities[low[i - 1] : high[i - 1] + 1]
+        current = log_velocities[low[i] : high[i] + 1]
+        penalty = smoothness * ((current[:, None] - previous[None, :]) / frequency_step) ** 2
         candidates = total[None, :] - penalty
         back = np.argmax(candidates, axis=1)
         total = image[i, low[i] : high[i] + 1] + candidates[np.arange(current.size), back]
         backs.append(back)
 
-    path = np.empty(n_f, dtype=int)
+    path = np.empty(frequency_count, dtype=int)
     cell = int(np.argmax(total))
     path[-1] = low[-1] + cell
-    for i in range(n_f - 1, 0, -1):
+    for i in range(frequency_count - 1, 0, -1):
         cell = int(backs[i - 1][cell])
         path[i - 1] = low[i - 1] + cell
 

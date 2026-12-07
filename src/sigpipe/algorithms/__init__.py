@@ -11,5 +11,7 @@ one of several a folder of a file each. Each function is imported from its file.
 - processing/: what is done to a line's records, before imaging them.
 - quality/: the measures of a line's products at each stage, each with its limits.
 - registries.py: the methods of each kind of computation, by the name a stage gives them.
+- resolution.py: what an acquisition resolves: the wavelengths, its phase-shift images' noise
+  floor, a perfect plane wave's columns.
 - windowing/: a line's windows: sliding sub-arrays of receivers and the records that illuminate
   each."""

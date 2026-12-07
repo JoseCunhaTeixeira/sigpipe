@@ -21,7 +21,7 @@ from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     range_gaps,
 )
-from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import (
@@ -84,6 +84,7 @@ from sigpipe.dataio.run.reports import load_report
 from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.model import Model
+from sigpipe.objects.picking import Picking
 from sigpipe.objects.silex import SilexCard
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.runs import line as runs_line
@@ -119,9 +120,10 @@ def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     run_folder = find_run(manifest.run_id, workspace)
     for window in manifest.windows:
         image = load_image(run_folder / window.folder)
-        (mode_0,) = pick_modes(image)
-        assert mode_0.curve is not None
-        save_pick(run_folder / window.folder, image, mode_0.curve)
+        picked = pick_modes(image, Picking())
+        assert picked is not None
+        (mode_0,) = picked.curves
+        save_pick(run_folder / window.folder, image, mode_0)
     for window in manifest.windows[:2]:
         invert_window(run_folder / window.folder, PRIOR, SAMPLING, (0,), seed=0)
     return run_folder

@@ -1,5 +1,5 @@
 """A run's modes picked along its whole line together:
-its windows' images labelled together (algorithms.picking.dispersion.lines), each window's
+its windows' images labelled together (algorithms.picking.line), each window's
 automatic curves built from its labels and saved beside the curves a person picked, which are
 the labelling's anchors and stay as they are. A mode's points are resampled over wavelength piece
 by piece, nothing drawn across a gap; each point's uncertainty is the Lorentzian of the window
@@ -12,10 +12,8 @@ from typing import Any
 
 import numpy as np
 
-from sigpipe.algorithms.picking.dispersion.curve import curve_from_picks, resample_runs
-from sigpipe.algorithms.picking.dispersion.lines import (
+from sigpipe.algorithms.picking.line import (
     HandCurves,
-    LineRules,
     Verdict,
     WindowLabels,
     WindowSegments,
@@ -23,10 +21,12 @@ from sigpipe.algorithms.picking.dispersion.lines import (
     mode_points,
     segments_of,
 )
+from sigpipe.algorithms.picking.peaks import curve_from_picks, resample_runs
 from sigpipe.dataio.dispersion.picks import load_curves, save_curves
 from sigpipe.dataio.run import load_image, xmid_of
 from sigpipe.dataio.run.origin import curve_origin, mark_auto
 from sigpipe.objects.dispersion import DispersionCurve, WaveType, mode_name
+from sigpipe.objects.picking import LineRules
 
 
 def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:
@@ -79,10 +79,13 @@ def labels_said(labels: WindowLabels, *, wave_type: WaveType) -> dict[str, Any]:
             continue
         said = modes.setdefault(
             mode_name(wave_type, label),
-            {"fmin": float(segment.fs[0]), "fmax": float(segment.fs[-1])},
+            {
+                "min_frequency": float(segment.frequencies[0]),
+                "max_frequency": float(segment.frequencies[-1]),
+            },
         )
-        said["fmin"] = round(min(said["fmin"], float(segment.fs[0])), 3)
-        said["fmax"] = round(max(said["fmax"], float(segment.fs[-1])), 3)
+        said["min_frequency"] = round(min(said["min_frequency"], float(segment.frequencies[0])), 3)
+        said["max_frequency"] = round(max(said["max_frequency"], float(segment.frequencies[-1])), 3)
         if margin is not None:
             said["margin"] = round(min(said.get("margin", margin), margin), 2)
     return {"modes": modes, "hand": [mode_name(wave_type, mode) for mode in sorted(labels.hand)]}

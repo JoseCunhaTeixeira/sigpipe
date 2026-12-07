@@ -44,14 +44,15 @@ src/sigpipe/
 ├── base/          # The other domain types, each on objects' Model: Pipeline, Transformer;
 │                  # the workspace (Folders); a stop requested (stopping), tasks run in
 │                  # threads (threads)
-├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
-│                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
-│                  # flipping, inversion, mutting, normalization, padding, picking,
-│                  # residual_phase, segmentation, selection, shifting, stacking, whitening),
-│                  # the presets (presets.yaml), the windows of a line, the quality measures;
-│                  # forward/, the forward models by kind (dispersion, rock physics, the
-│                  # ground families; waveform/, a ground's records: modal/, fullwave/);
-│                  # processing/, the noises
+├── algorithms/    # Pure algorithm implementations by what they compute, then by method (a
+│                  # family of one method a file, of several a folder of a file each):
+│                  # processing/ (what is done to a line's records, the noises they get),
+│                  # imaging/ (their images), picking/ (curves and arrivals: a box, a lasso,
+│                  # the line's modes, the tracker), inversion/, forward/ (the forward models
+│                  # by kind: dispersion, rock physics, the ground families; waveform/, a
+│                  # ground's records: modal/, fullwave/), the presets (presets.yaml), the
+│                  # windows of a line, the quality measures; resolution.py, what an
+│                  # acquisition resolves; registries.py, each kind's methods by name
 ├── transformers/  # Transformers over the algorithms, used to build pipelines; composites
 │                  # (a window's preprocessing and imaging); the modellers and perturbations
 │                  # of synthetic lines; configs
@@ -123,28 +124,36 @@ pipeline = (
         params={"acquisitions": [acquisition] * len(file_paths), "sort": True},
     )
     >> Detrend(method="linear")
-    >> Filter(method="iir", params={"fmin": 10_000, "fmax": 20_000, "order": 4})
+    >> Filter(method="iir", params={"min_frequency": 10_000, "max_frequency": 20_000, "order": 4})
     >> Slice(params={"segment_duration": 0.002, "segment_step": 0.002})
     >> Whiten(
-        method="onebit_apod", params={"fmin": 10_000, "fmax": 20_000, "taper_width_Hz": 1_000}
+        method="onebit_apod",
+        params={"min_frequency": 10_000, "max_frequency": 20_000, "taper_bandwidth": 1_000},
     )
     >> Normalize(method="onebit")
-    >> Apodize(method="hanning", params={"frac": 0.1})
+    >> Apodize(method="hanning", params={"taper_fraction": 0.1})
     >> Correlate(method="cross", params={"virtual_source_index": 0})
-    >> Stack(method="phase_weighted", params={"nu": 2})
+    >> Stack(method="phase_weighted", params={"coherence_power": 2})
     >> Dispersion(
-        method="phase", params={"fmin": 0, "fmax": 2_000_000, "vmin": 0, "vmax": 7_000}
+        method="phase",
+        params={
+            "wave_type": "rayleigh",
+            "min_frequency": 0,
+            "max_frequency": 2_000_000,
+            "min_velocity": 0,
+            "max_velocity": 7_000,
+        },
     )
     >> Pick(
         method="maximum",
         params={
-            "fmins": [20_000],
-            "fmaxs": [200_000],
-            "vmins": [0],
-            "vmaxs": [2_500],
-            "lbdmins": [0.0065],
-            "lbdmaxs": [0.1],
             "modes": [0],
+            "min_frequencies": [20_000],
+            "max_frequencies": [200_000],
+            "min_velocities": [0],
+            "max_velocities": [2_500],
+            "min_wavelengths": [0.0065],
+            "max_wavelengths": [0.1],
         },
     )
     >> Plot(folder_path=saving_dir)
@@ -160,15 +169,15 @@ See [experiments/example.py](experiments/example.py) for a complete worked examp
 
 Every processing step follows the same pattern, so that a new method is a function and one line:
 
-1. **An algorithm** is a plain function of one data object and keyword parameters, e.g. `mute(stream, *, tmin, tmax, vmin, vmax, taper)`.
-2. **A registry** names the algorithms of a category: `MUTTING_METHODS = {"mute": mute}`.
-3. **A transformer** is a model of a method name and its parameters, both checked when it is built, and runs the method on every element: `Mute(method="mute", params={"vmin": 80, "vmax": 1500, "taper": 50})`. `method="none"` passes the data through.
+1. **An algorithm** is a plain function of one data object and keyword parameters, e.g. `mute(stream, *, min_time, max_time, min_velocity, max_velocity, pulse_duration, taper_sample_count)`.
+2. **A registry** names the algorithms of a category (`sigpipe.algorithms.registries`): `MUTING_METHODS = {"mute": mute}`.
+3. **A transformer** is a model of a method name and its parameters, both checked when it is built, and runs the method on every element: `Mute(method="mute", params={"min_velocity": 80, "max_velocity": 1_500, "taper_sample_count": 50})`. `method="none"` passes the data through.
 4. **Settings schemas** are generated from the algorithms' signatures (`sigpipe.algorithms.presets`, what each preset offers in `presets.yaml`): a form validates the same parameters, with the same names, that the functions take.
-5. **An algorithm with many or nested parameters** takes them as objects: the tracking picker its `PickingParameters`, the MCMC inversion its prior (`FreeLayers`, the layers the data choose, or `FixedLayers`, those given, each a `LayerPrior`, both with the Vs drop allowed and the Vp/Vs ratio) and its chains' effort (`Sampling`), from `sigpipe.objects.inversion`. The call stays a method and its parameters, `Invert(method="mcmc", params={"prior": FreeLayers(max_layer_count=6), "sampling": Sampling(iteration_count=50_000)})`, and a form sends the same fields as JSON.
+5. **An algorithm with many or nested parameters** takes them as objects: the tracking picker its `Picking` (from `sigpipe.objects.picking`), the MCMC inversion its prior (`FreeLayers`, the layers the data choose, or `FixedLayers`, those given, each a `LayerPrior`, both with the Vs drop allowed and the Vp/Vs ratio) and its chains' effort (`Sampling`), from `sigpipe.objects.inversion`. The call stays a method and its parameters, `Invert(method="mcmc", params={"prior": FreeLayers(max_layer_count=6), "sampling": Sampling(iteration_count=50_000)})`, and a form sends the same fields as JSON.
 
 Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.objects.model.Model` (frozen pydantic models).
 
-To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in `algorithms/picking/dispersion/`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
+To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in a module of its own, `algorithms/picking/cnn.py`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
 
 ## MASW on a line
 
@@ -177,13 +186,14 @@ A line's records to its velocity section, the way PAC processes them. A **profil
 ```python
 from pathlib import Path
 
-from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import save_section
 from sigpipe.dataio.inversion.window import invert_window
 from sigpipe.dataio.run import find_run, load_image
 from sigpipe.objects.inversion import FreeLayers, Sampling
+from sigpipe.objects.picking import Picking
 from sigpipe.runs import run_processing
 
 workspace = Folders(input_dir=Path("data/input"), output_dir=Path("data/output"), workers=4)
@@ -198,9 +208,9 @@ if __name__ == "__main__":  # the run's worker processes need this guard
     units = [window.folder for window in manifest.windows if window.status == "succeeded"]
     for unit in units:
         image = load_image(run_folder / unit)
-        modes = pick_modes(image)  # the automatic picker, with its diagnostics
-        if modes and modes[0].curve is not None:
-            save_pick(run_folder / unit, image, modes[0].curve)  # Mode 0, in the run's layout
+        picked = pick_modes(image, Picking())  # the automatic picker: its modes' curves
+        if picked is not None and picked.curves[0].mode == 0:  # from mode 0 up
+            save_pick(run_folder / unit, image, picked.curves[0])  # in the run's layout
             invert_window(run_folder / unit, FreeLayers(), Sampling(), modes=(0,))  # the form's defaults
 
     save_section(run_folder, units)  # the smooth median's Vs(x, z)
@@ -210,7 +220,7 @@ Each part sits in its layer:
 
 - `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder.
 - `base`: where profiles are read and runs written (`workspace`).
-- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`) and `inversion.measuring`, what a window's models say.
+- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `picking`, the pickers (`box`, `lasso`, the line's modes labelled together: `line`, the ridge tracker: `tracking`) and what they share (`peaks`), their settings in `objects.picking`; `resolution`, what an acquisition resolves (its wavelengths, its phase-shift images' noise floor, a perfect plane wave's columns); `quality`, the measures of a record's signal, a dispersion image, a mode 0 curve on its image, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`) and `inversion.measuring`, what a window's models say.
 - `transformers.modeling` and `transformers.perturbing`: a line's acquisitions to its records (`ModalShots`, `FullWaveShots`, `ModalPassiveRecords`) and what a line adds to them (`WhiteNoise`, `Bursts`, `Traffic`, `BadTraces`), each part's draws from a stream of its own (`transformers.seeds`).
 - `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
 - `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_parts`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).

@@ -39,11 +39,19 @@ def _other_kinds(path: Path) -> list[str]:
 
 # The folders laid out a file per method, each listing its files in its docstring (the user's
 # survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms.
-LAID_OUT = ("algorithms/forward", "algorithms/processing", "algorithms/imaging")
+LAID_OUT = (
+    "algorithms/forward",
+    "algorithms/processing",
+    "algorithms/imaging",
+    "algorithms/picking",
+)
 # The folders and files named in full (the spec's Names), plan 3 naming each as it lays it out:
 # no parameter of a public function nor field of a class there is a name of the table's old
 # column, says its unit by an abbreviation or counts by an n_.
-NAMED_IN_FULL = ("algorithms/processing", "algorithms/imaging", "objects/selection.py")
+NAMED_IN_FULL = (
+    *("algorithms/processing", "algorithms/imaging", "algorithms/picking"),
+    *("algorithms/resolution.py", "objects/selection.py", "objects/picking.py"),
+)
 SHORT = frozenset(
     {
         *("f", "fs", "freqs", "f0", "f0s", "fmin", "fmax", "fmins", "fmaxs", "nf", "n_freqs"),

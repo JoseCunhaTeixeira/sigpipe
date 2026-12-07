@@ -8,15 +8,10 @@ import numpy as np
 from pydantic import ConfigDict, Field
 from scipy.stats import rankdata
 
-from sigpipe.algorithms.picking.dispersion.curve import (
-    longest_reached_wavelength,
-    min_resolvable_wavelength,
-)
-from sigpipe.algorithms.picking.dispersion.tracking import PickedMode
-from sigpipe.algorithms.quality.image import noise_floor
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.algorithms.quality.pick import PickMeasures, measure_pick
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, of_one_kind
+from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.model import Array, Model
 
 
@@ -117,43 +112,18 @@ class CurveReport(Report):
     uncertainty: float | None = None  # median over the velocity, over the points with one
 
 
-def pick_of(curve: DispersionCurve, image: DispersionImage) -> PickedMode:
-    """A saved curve as a pick on `image` (a curve saved, picked by hand or automatically: the
-    picker's own is gone): sampled as a pick is, one point on each of the image's frequencies
-    within the curve's band, every point kept. A curve resampled over wavelength crowds its
-    points into the long wavelengths, where the ridge is broadest: measured on them, a pick
-    would read less on the data than the picker's own. ValueError for a curve of another wave
-    or velocity type than the image's."""
-    of_one_kind("A curve and the image it is measured on", (image, curve))
-    order = np.argsort(curve.frequencies)
-    fs = curve.frequencies[order]
-    vs = curve.velocities[order]
-    grid = image.frequencies
-    frequencies = grid[(grid >= fs.min()) & (grid <= fs.max())] if fs.size else grid[:0]
-    velocities = np.interp(frequencies, fs, vs) if fs.size else frequencies
-    return PickedMode(
-        number=curve.mode,
-        frequencies=frequencies,
-        velocities=velocities,
-        coherence=np.zeros(frequencies.size),
-        pinned=np.zeros(frequencies.size, dtype=bool),
-        kept=np.ones(frequencies.size, dtype=bool),
-        noise_floor=noise_floor(image),
-        curve=curve,
-    )
-
-
 def measure_curve(
     image: DispersionImage,
-    mode_0: PickedMode | None,
+    curve: DispersionCurve | None,
     limits: CurveLimits,
     nearest_offset: float | None = None,
 ) -> CurveReport:
-    """`image`'s mode 0 pick `mode_0` measured against `limits`, each measure saying what it covers:
-    the pick on its image (its kept points), then its curve (resampled by wavelength), with the
-    distance from the window's nearest shot to its receivers when known. One definition for
-    whoever reads them."""
-    pick = measure_pick(image, mode_0)
+    """`curve`, mode 0's on `image` (picked by hand or automatically), measured against `limits`,
+    each measure saying what it covers: the curve on its image, sampled as a pick is
+    (measure_pick), then its own points (resampled by wavelength), with the distance from the
+    window's nearest shot to its receivers when known. One definition for whoever reads them.
+    ValueError for a curve of another wave or velocity type than the image's."""
+    pick = measure_pick(image, curve)
     over = (
         f"the pick's {pick.n_points} points, {figure(pick.band_hz[0])}-{figure(pick.band_hz[1])} Hz"
         if pick.band_hz is not None
@@ -213,10 +183,9 @@ def measure_curve(
             over="the pick's points kept on its ridge",
         ),
     ]
-    if mode_0 is None or mode_0.curve is None:
+    if curve is None:
         return CurveReport(measures=tuple(measures), pick=pick)
 
-    curve = mode_0.curve
     fs, vs = curve.frequencies, curve.velocities
     lengths = vs / fs
     order = np.argsort(lengths)

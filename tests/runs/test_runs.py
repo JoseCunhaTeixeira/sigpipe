@@ -15,7 +15,7 @@ from obspy.core.util import AttribDict
 from synthetic import SAMPLING
 
 from sigpipe.algorithms.inversion.measuring import USEFUL_REFERENCE
-from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
+from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.presets import (
     ActivePreset,
     PresetError,
@@ -47,6 +47,7 @@ from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
 from sigpipe.objects.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
+from sigpipe.objects.picking import Picking
 from sigpipe.runs import Stopped, run_processing
 from sigpipe.runs.processing import preprocess_records, window_folder
 from sigpipe.transformers import Mute, Shift
@@ -449,11 +450,12 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     units = [window.folder for window in manifest.windows[:2]]
     for unit in units:
         image = load_image(folder / unit)
-        (mode_0,) = pick_modes(image)
-        assert mode_0.curve is not None
+        picked = pick_modes(image, Picking())
+        assert picked is not None
+        (mode_0,) = picked.curves
         # The wave moves out at 200 m/s at every frequency: the pick finds it.
-        assert np.median(mode_0.curve.velocities) == pytest.approx(200.0, rel=0.1)
-        save_pick(folder / unit, image, mode_0.curve)
+        assert np.median(mode_0.velocities) == pytest.approx(200.0, rel=0.1)
+        save_pick(folder / unit, image, mode_0)
 
     # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
     prior = FixedLayers(

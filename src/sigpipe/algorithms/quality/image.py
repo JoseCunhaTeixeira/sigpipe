@@ -1,27 +1,21 @@
 """Measures of a dispersion image before picking (measure_image): the noise floor, the coherent columns, peaks on the grid's
 edges, competing ridges, and the background off the ridge with its stripes."""
 
-import math
-
 import numpy as np
 from pydantic import ConfigDict, Field
 
-from sigpipe.algorithms.picking.dispersion.curve import (
+from sigpipe.algorithms.quality.measures import Measure, Report, figure
+from sigpipe.algorithms.resolution import (
     max_resolvable_wavelength,
+    noise_floor,
     shortest_picked_wavelength,
 )
-from sigpipe.algorithms.quality.measures import Measure, Report, figure
 from sigpipe.objects.dispersion import DispersionImage
 from sigpipe.objects.model import Array, Model
 
 # How far from a column's peak (relative, in velocity) its background starts: past the ridge's
 # width on any window long enough to pick.
 BACKGROUND_SEPARATION = 0.25
-
-
-def noise_floor(image: DispersionImage) -> float:
-    """Random phases sum to about 1 / sqrt(N) on a phase-shift image (the picker's floor)."""
-    return 1 / math.sqrt(len(image.acquisition.receivers))
 
 
 def coherent_columns(image: DispersionImage, level: float) -> np.ndarray:

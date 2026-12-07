@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 
-from sigpipe.algorithms.picking.dispersion.lines import LineRules
 from sigpipe.dataio.dispersion.modes import (
     hand_curves,
     label_run,
@@ -20,6 +19,7 @@ from sigpipe.dataio.run.origin import curve_origin, mark_edited
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.picking import LineRules
 from sigpipe.transformers import Save
 
 MODE_0, MODE_1 = 0, 1
@@ -117,7 +117,8 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
     assert said["hand"] == ["rayleigh_1"] and "rayleigh_0" in said["modes"]
     mode_0_said = said["modes"]["rayleigh_0"]
     assert (
-        FS[0] <= mode_0_said["fmin"] < mode_0_said["fmax"] <= FS[-1] and mode_0_said["margin"] > 0
+        FS[0] <= mode_0_said["min_frequency"] < mode_0_said["max_frequency"] <= FS[-1]
+        and mode_0_said["margin"] > 0
     )
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
     save_modes(folders[2], curves, hand={MODE_1})

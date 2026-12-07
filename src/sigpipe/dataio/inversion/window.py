@@ -22,10 +22,7 @@ from sigpipe.algorithms.inversion.seismic.mcmc import (
     inversion_result,
     run_parts,
 )
-from sigpipe.algorithms.picking.dispersion.curve import (
-    longest_reached_wavelength,
-    min_resolvable_wavelength,
-)
+from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE

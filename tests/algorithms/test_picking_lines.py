@@ -5,9 +5,10 @@ import math
 from collections.abc import Callable, Sequence
 
 import numpy as np
+import pytest
+from pydantic import ValidationError
 
-from sigpipe.algorithms.picking.dispersion.lines import (
-    LineRules,
+from sigpipe.algorithms.picking.line import (
     Segment,
     Verdict,
     WindowSegments,
@@ -18,6 +19,7 @@ from sigpipe.algorithms.picking.dispersion.lines import (
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.picking import LineRules
 
 SPACING = 1.0  # m
 N = 24  # receivers: the floor 1/sqrt(24)
@@ -72,19 +74,19 @@ def window(xmid: float, ridges: Sequence[Ridge]) -> WindowSegments:
 
 def labels_by_velocity(found: WindowSegments, labels: Sequence[int | None]) -> list[int | None]:
     """A window's labels, its segments from the slowest."""
-    order = np.argsort([float(np.median(one.vs)) for one in found.segments])
+    order = np.argsort([float(np.median(one.velocities)) for one in found.segments])
     return [labels[i] for i in order]
 
 
 def test_segments_follow_each_ridge_over_its_band() -> None:
     found = segments_of(image([(mode_0, everywhere), (mode_1, above(15.0))]), LineRules())
     assert len(found) == 2
-    slow, fast = sorted(found, key=lambda one: float(np.median(one.vs)))
+    slow, fast = sorted(found, key=lambda one: float(np.median(one.velocities)))
     # From the image's lowest frequency up, past the window's reach (3 window lengths, 69 m).
-    assert slow.fs[0] <= FS[0] + 0.5 and slow.fs[-1] >= 59.0
-    assert np.max(slow.vs / slow.fs) > 3 * 23.0
-    assert 14.5 <= fast.fs[0] <= 16.0
-    assert np.allclose(slow.vs, mode_0(slow.fs), rtol=0.02)
+    assert slow.frequencies[0] <= FS[0] + 0.5 and slow.frequencies[-1] >= 59.0
+    assert np.max(slow.velocities / slow.frequencies) > 3 * 23.0
+    assert 14.5 <= fast.frequencies[0] <= 16.0
+    assert np.allclose(slow.velocities, mode_0(slow.frequencies), rtol=0.02)
 
 
 def wide_image(
@@ -129,7 +131,7 @@ def test_mode_0s_lobe_is_followed_up_its_steep_branch() -> None:
     assert fs.max() >= 59.0
     # The slope rule alone stops where the lobe steepens past it.
     alone = segments_of(steep, LineRules(bridge=1.0))
-    assert min(float(one.fs[0]) for one in alone) >= 13.0
+    assert min(float(one.frequencies[0]) for one in alone) >= 13.0
 
 
 def test_a_steep_branch_running_into_mode_0_is_another_mode() -> None:
@@ -205,22 +207,22 @@ def test_a_hand_curve_is_kept_and_the_rest_labelled_around_it() -> None:
     # The hand curve's band of its ridge is left to it; the ridge past it labelled its mode.
     assert sorted(label for label in kept.labels if label is not None) == [0, 1]
     (beside,) = [one for one, label in zip(kept.segments, kept.labels, strict=True) if label == 1]
-    assert float(beside.fs.max()) < 20.0
+    assert float(beside.frequencies.max()) < 20.0
     assert kept.hand == hand
 
 
 def _verdict(segment: Segment, labels: set[int]) -> Verdict:
     return Verdict(
-        fmin=float(segment.fs[0]),
-        fmax=float(segment.fs[-1]),
-        velocity=float(np.median(segment.vs)),
+        min_frequency=float(segment.frequencies[0]),
+        max_frequency=float(segment.frequencies[-1]),
+        velocity=float(np.median(segment.velocities)),
         labels=frozenset(labels),
     )
 
 
 def test_a_reviews_verdict_takes_a_piece_out_of_its_mode() -> None:
     line = [window(x, [(mode_0, everywhere), (mode_1, above(15.0))]) for x in range(3)]
-    fast = max(line[1].segments, key=lambda one: float(np.median(one.vs)))
+    fast = max(line[1].segments, key=lambda one: float(np.median(one.velocities)))
     # Said no mode in the middle window: left out there, its neighbours' mode 1 as they were.
     line[1] = WindowSegments(xmid=1.0, segments=line[1].segments, verdicts=(_verdict(fast, {-1}),))
     labelled = label_line(line, LineRules())
@@ -230,7 +232,7 @@ def test_a_reviews_verdict_takes_a_piece_out_of_its_mode() -> None:
 
 def test_verdicts_no_labelling_can_keep_are_set_aside() -> None:
     line = [window(x, [(mode_0, everywhere), (mode_1, above(15.0))]) for x in range(3)]
-    slow, fast = sorted(line[1].segments, key=lambda one: float(np.median(one.vs)))
+    slow, fast = sorted(line[1].segments, key=lambda one: float(np.median(one.velocities)))
     # Both said mode 0 where they overlap: no labelling keeps both, the window labelled as before.
     both = (_verdict(slow, {0}), _verdict(fast, {0}))
     line[1] = WindowSegments(xmid=1.0, segments=line[1].segments, verdicts=both)
@@ -268,7 +270,9 @@ def test_a_piece_past_a_gap_far_faster_than_mode_0_was_going_is_not_mode_0() -> 
     for found, result in zip(line, label_line(line, LineRules()), strict=True):
         # The pieces by frequency: mode 0 under 20 Hz, the faster one past the gap another mode
         # (its median is the slower: it lies at higher frequencies).
-        by_frequency = [result.labels[i] for i in np.argsort([one.fs[0] for one in found.segments])]
+        by_frequency = [
+            result.labels[i] for i in np.argsort([one.frequencies[0] for one in found.segments])
+        ]
         assert by_frequency[0] == 0
         assert by_frequency[1] != 0
 
@@ -306,14 +310,16 @@ def test_the_slowest_ridge_at_the_lowest_frequencies_stays_mode_0() -> None:
     ridges = [(lower_ridge, between(5.0, 35.0)), (slower_above, between(37.0, 59.0))]
     line = [window(x, ridges) for x in range(3)]
     for found, result in zip(line, label_line(line, LineRules()), strict=True):
-        by_frequency = [result.labels[i] for i in np.argsort([one.fs[0] for one in found.segments])]
+        by_frequency = [
+            result.labels[i] for i in np.argsort([one.frequencies[0] for one in found.segments])
+        ]
         assert by_frequency == [0, None]
 
 
 def test_a_fragment_of_mode_0s_ridge_is_no_higher_mode() -> None:
     def piece(low: float, high: float, scale: Callable[[np.ndarray], np.ndarray]) -> Segment:
         fs = FS[(low <= FS) & (high >= FS)]
-        return Segment(fs=fs, vs=mode_0(fs) * scale(fs), strength=np.ones(fs.size))
+        return Segment(frequencies=fs, velocities=mode_0(fs) * scale(fs), strength=np.ones(fs.size))
 
     def on_mode_0(fs: np.ndarray) -> np.ndarray:
         return np.ones_like(fs)
@@ -386,3 +392,14 @@ def test_mode_points_gather_each_labels_segments_in_frequency_order() -> None:
     fs, vs = points[0]
     assert np.all(np.diff(fs) > 0)
     assert np.allclose(vs, mode_0(fs), rtol=0.02)
+
+
+def test_line_rules_named_as_before_are_refused_by_name() -> None:
+    # Named in full since plan 3: a form saved before is refused, naming what it holds, never
+    # read with defaults (the script for people converts it).
+    old = {"vmin": 30.0, "max_gap_hz": 2.0, "min_points": 5, "most_segments": 8, "unexplained": 1.0}
+
+    with pytest.raises(ValidationError) as caught:
+        LineRules.model_validate(old)
+
+    assert {error["loc"][0] for error in caught.value.errors()} == set(old)

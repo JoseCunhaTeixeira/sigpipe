@@ -6,9 +6,8 @@ import numpy as np
 import pytest
 from scipy.signal import find_peaks
 
-from sigpipe.algorithms.picking.dispersion.curve import shortest_picked_wavelength
-from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
-from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve, pick_of
+from sigpipe.algorithms.picking.tracking.modes import pick_modes
+from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve
 from sigpipe.algorithms.quality.image import (
     ImageLimits,
     background,
@@ -16,12 +15,13 @@ from sigpipe.algorithms.quality.image import (
     competing_ridges,
     edge_peaks,
     measure_image,
-    noise_floor,
 )
-from sigpipe.algorithms.quality.pick import half_widths, measure_pick, strong_band
+from sigpipe.algorithms.quality.pick import half_widths, measure_pick
+from sigpipe.algorithms.resolution import noise_floor, shortest_picked_wavelength
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.picking import Picking
 
 ACQUISITION = LinearAcquisition(
     source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -49,6 +49,14 @@ def _image(fv_map: np.ndarray) -> DispersionImage:
 
 
 MODE_0 = 150 + 250 * np.exp(-FS / 15)
+
+
+def _mode_0(image: DispersionImage) -> DispersionCurve:
+    """Mode 0's curve as the tracker picks it on `image`."""
+    picked = pick_modes(image, Picking())
+    assert picked is not None
+    (mode_0,) = picked.curves
+    return mode_0
 
 
 def test_a_ridge_is_coherent_where_it_rises_above_the_noise_floor() -> None:
@@ -91,18 +99,15 @@ def test_a_ridges_alias_does_not_compete() -> None:
     coherent = coherent_columns(image, level=0.3)
 
     assert not competing_ridges(image, coherent, ratio=0.7, separation=0.15).any()
-    (mode_0,) = pick_modes(image)
-    kept = mode_0.kept
-    assert np.allclose(
-        mode_0.velocities[kept], MODE_0[np.isin(FS, mode_0.frequencies[kept])], rtol=0.02
-    )
+    curve = _mode_0(image)
+    assert np.allclose(curve.velocities, np.interp(curve.frequencies, FS, MODE_0), rtol=0.02)
 
 
 def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
     image = _image(_ridge(MODE_0))
-    (mode_0,) = pick_modes(image)
+    curve = _mode_0(image)
 
-    measures = measure_pick(image, mode_0)
+    measures = measure_pick(image, curve)
 
     assert measures.n_points > 10
     assert measures.band_hz is not None
@@ -112,21 +117,13 @@ def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
     assert measure_pick(image, None).sharpness is None
 
 
-def test_the_band_where_a_pick_stands_out_on_its_data() -> None:
+def test_a_pick_under_a_brighter_ridge_is_off_its_data() -> None:
     # Under 30 Hz a ridge 1.6 times faster than mode 0 and brighter (0.8 against 0.5): mode 0's pick
-    # lies off its columns' brightest value there, 45 % of it. From 30 Hz up it is the brightest:
-    # the band to pick, the bad points under it left out though the share would allow some.
+    # lies off its columns' brightest value there, 45 % of it.
     lower = _ridge(1.6 * MODE_0) * (FS < 30)[:, None]
     image = _image(np.maximum(_ridge(MODE_0, height=0.5), lower))
-    (mode_0,) = pick_modes(image)
-    limits = {"min_prominence": 0.5, "min_on_data": 0.6, "min_points": 5}
 
-    assert (measure_pick(image, mode_0).on_data or 0.0) < 0.6
-    assert strong_band(image, mode_0, **limits) == (30.0, 60.0)  # pyright: ignore[reportArgumentType]
-    # Under a brighter ridge throughout: no band to pick.
-    over = _image(np.maximum(_ridge(MODE_0, height=0.5), _ridge(1.6 * MODE_0)))
-    (under,) = pick_modes(over)
-    assert strong_band(over, under, **limits) is None  # pyright: ignore[reportArgumentType]
+    assert (measure_pick(image, _mode_0(image)).on_data or 0.0) < 0.6
 
 
 def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
@@ -134,16 +131,15 @@ def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
     # column peaking on the grid's edge, as a passive line's low frequencies do): measured on the
     # grid's last row, never past its end (a settings search failed there).
     image = _image(_ridge(MODE_0))
-    (mode_0,) = pick_modes(image)
-    top = mode_0.replace(
-        velocities=np.where(mode_0.frequencies < 15, VS[-1] + 1e-3, mode_0.velocities)
+    curve = _mode_0(image)
+    top = curve.replace(
+        velocities=np.where(curve.frequencies < 15, VS[-1] + 1e-3, curve.velocities)
     )
 
     measures = measure_pick(image, top)
 
     assert measures.sharpness is not None and math.isfinite(measures.sharpness)
     assert measures.prominence is not None and math.isfinite(measures.prominence)
-    strong_band(image, top, min_prominence=0.5, min_on_data=0.6, min_points=5)
 
 
 def test_the_background_off_the_ridge_and_its_stripes() -> None:
@@ -252,31 +248,26 @@ def test_the_usable_band_counts_within_the_images_frequencies() -> None:
     assert only.name == "coherent_columns" and only.value == 0 and not only.passed
 
 
-def test_a_saved_curve_measures_as_the_pickers_own() -> None:
+def test_a_curve_is_measured_on_its_images_rows_within_its_band() -> None:
     image = _image(_ridge(MODE_0))
-    (mode_0,) = pick_modes(image)
-    assert mode_0.curve is not None
+    curve = _mode_0(image)
 
-    own = measure_curve(image, mode_0, CurveLimits(), nearest_offset=40.0)
-    saved = measure_curve(image, pick_of(mode_0.curve, image), CurveLimits(), nearest_offset=40.0)
-    picked = {"sharpness", "prominence", "on_data", "constant_wavelength", "n_points"}
+    report = measure_curve(image, curve, CurveLimits(), nearest_offset=40.0)
 
-    # The curve's measures alike; the pick's, on the image's rows within the curve's band, on
-    # the data as the picker's own.
-    assert [one.name for one in own.measures] == [one.name for one in saved.measures]
-    for one, other in zip(own.measures, saved.measures, strict=True):
-        assert one.of == other.of == "curve" and one.over and other.over
-        if one.name not in picked:
-            assert one == other
-    assert saved.pick.on_data == own.pick.on_data == 1.0
-    assert saved.pick.band_hz is not None and saved.pick.band_hz[1] < 60
+    # One point on each of the image's rows within the curve's band, each on its column's
+    # brightest value: resampled over wavelength, a curve crowds its points into the long
+    # wavelengths, where the ridge is broadest.
+    within = (curve.frequencies.min() <= FS) & (curve.frequencies.max() >= FS)
+    assert report.pick.n_points == np.count_nonzero(within)
+    assert report.pick.on_data == 1.0
+    assert report.pick.band_hz is not None and report.pick.band_hz[1] < 60
+    assert all(one.of == "curve" and one.over for one in report.measures)
 
 
 def test_the_nearest_shot_is_reported() -> None:
     image = _image(_ridge(MODE_0))
-    (mode_0,) = pick_modes(image)
-
-    near = {one.name: one for one in measure_curve(image, mode_0, CurveLimits(), 1.0).measures}
+    report = measure_curve(image, _mode_0(image), CurveLimits(), 1.0)
+    near = {one.name: one for one in report.measures}
 
     # Reported, never judged: no limit, whatever its distance.
     assert (near["near_offset"].value, near["near_offset"].unit) == (1.0, "m")
@@ -305,7 +296,7 @@ def _jump(fs: np.ndarray, vs: np.ndarray) -> float:
         acquisition=ACQUISITION,
     )
     image = _image(_ridge(MODE_0))
-    measures = measure_curve(image, pick_of(curve, image), CurveLimits()).measures
+    measures = measure_curve(image, curve, CurveLimits()).measures
     value = next(one for one in measures if one.name == "max_jump").value
     assert value is not None
     return float(value)
@@ -366,7 +357,7 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
         acquisition=acquisition,
     )
 
-    report = measure_curve(image, pick_of(curve, image), CurveLimits())
+    report = measure_curve(image, curve, CurveLimits())
 
     measures = {one.name: one for one in report.measures}
     for name in ("aliased_points", "beyond_reach_points"):
@@ -387,11 +378,11 @@ def test_a_curve_is_measured_only_on_an_image_of_its_kind() -> None:
         mode=0,
         acquisition=ACQUISITION,
     )
-    assert pick_of(curve, image).curve is not None
+    assert measure_pick(image, curve).n_points == fs.size
 
     for other, named in (
         (curve.replace(wave_type="love"), r"rayleigh.*love"),
         (curve.replace(velocity_type="group"), r"phase.*group"),
     ):
         with pytest.raises(ValueError, match=named):
-            pick_of(other, image)
+            measure_pick(image, other)

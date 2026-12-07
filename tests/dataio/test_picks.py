@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from matplotlib.path import Path as PolygonPath
 
-from sigpipe.algorithms.picking.dispersion.lasso import pick_lasso
-from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve, pick_of
+from sigpipe.algorithms.picking.lasso import pick_lasso
+from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
     FIGURE_FILE,
@@ -152,7 +152,7 @@ def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
     lower = [(float(f), float(v) - 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
 
     cases: list[tuple[Literal["maximum", "lasso", "tracking"], dict[str, object]]] = [
-        ("maximum", {"fmins": [10.0], "fmaxs": [40.0], "modes": [0]}),
+        ("maximum", {"min_frequencies": [10.0], "max_frequencies": [40.0], "modes": [0]}),
         ("lasso", {"polygon": [*lower, *reversed(upper)], "mode": 0}),
         ("tracking", {}),
     ]
@@ -188,7 +188,7 @@ def test_a_windows_mode_0_is_measured_as_it_is_saved(
     # Mode 0 as it was saved, measured on its image against the window's nearest shot.
     mode_0 = next(curve for curve in load_curves(tmp_path) if curve.mode == 0)
     assert mode_0.model_dump_json() == picked.model_dump_json()
-    expected = measure_curve(image, pick_of(mode_0, image), CurveLimits(), 2.0)
+    expected = measure_curve(image, mode_0, CurveLimits(), 2.0)
     report = load_report(tmp_path / CURVES_FILE, CurveReport)
     assert report is not None and report.model_dump_json() == expected.model_dump_json()
     # Mode 0 removed, its report with it.
