@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.stream import Stream
 from sigpipe.transformers import ActiveShotCorrelation, BidirectionalCorrelate
 
 
@@ -13,9 +13,9 @@ def _shot(stream: Stream, source_x: float) -> Stream:
         receivers=stream.acquisition.receivers,
     )
     return Stream(
-        xt=stream.xt,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=stream.amplitudes,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=acquisition,
     )
 
@@ -29,8 +29,8 @@ def test_active_shot_gather_is_seen_from_its_first_receiver(
     assert out.acquisition.receivers == stream.acquisition.receivers
     np.testing.assert_allclose(out.acquisition.offsets, [0.0, 1.0, 2.0, 3.0])
     # The virtual source's own trace, first: its autocorrelation at zero lag.
-    energy = float(np.sum(stream.xt[zero_lag_trace].astype(np.float64) ** 2))
-    np.testing.assert_allclose(out.xt[0, 0], energy, rtol=1e-4)
+    energy = float(np.sum(stream.amplitudes[zero_lag_trace].astype(np.float64) ** 2))
+    np.testing.assert_allclose(out.amplitudes[0, 0], energy, rtol=1e-4)
 
 
 def test_active_shot_inside_the_line_is_skipped(stream: Stream) -> None:
@@ -45,5 +45,5 @@ def test_bidirectional_gathers_are_all_seen_from_the_first_receiver(stream: Stre
         assert out.acquisition.source == stream.acquisition.receivers[0]
         np.testing.assert_allclose(out.acquisition.offsets, [0.0, 1.0, 2.0, 3.0])
     for out, virtual_source in zip(outputs, (0, 0, -1, -1), strict=True):
-        energy = float(np.sum(stream.xt[virtual_source].astype(np.float64) ** 2))
-        np.testing.assert_allclose(out.xt[0, 0], energy, rtol=1e-4)
+        energy = float(np.sum(stream.amplitudes[virtual_source].astype(np.float64) ** 2))
+        np.testing.assert_allclose(out.amplitudes[0, 0], energy, rtol=1e-4)

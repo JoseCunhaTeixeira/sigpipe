@@ -11,19 +11,19 @@ from sigpipe.algorithms.stacking.stream.phase_weighted import (
     stack_phase_weighted,
     stack_phase_weighted_given,
 )
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage, VelocityType, WaveType
+from sigpipe.objects.stream import Stream
 
 
 def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
     rng = np.random.default_rng(3)
     streams = [
         Stream(
-            xt=rng.standard_normal(stream.xt.shape).astype(np.float32),
-            ts=stream.ts,
-            sampling_freq=stream.sampling_freq,
+            amplitudes=rng.standard_normal(stream.amplitudes.shape).astype(np.float32),
+            times=stream.times,
+            sampling_frequency=stream.sampling_frequency,
             acquisition=stream.acquisition,
         )
         for _ in range(7)
@@ -31,10 +31,10 @@ def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
 
     made = stack_phase_weighted(streams, nu=3)
     given = stack_phase_weighted_given(
-        streams, [instantaneous_phase(one.xt) for one in streams], nu=3
+        streams, [instantaneous_phase(one.amplitudes) for one in streams], nu=3
     )
 
-    np.testing.assert_array_equal(given.xt, made.xt)
+    np.testing.assert_array_equal(given.amplitudes, made.amplitudes)
 
 
 def _image(

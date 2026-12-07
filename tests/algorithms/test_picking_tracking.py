@@ -538,8 +538,8 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     def knee(frequencies: np.ndarray) -> np.ndarray:
         return 82 + 143 * np.exp(-(frequencies - 4.7) / 0.85)
 
-    sampling_freq, n_samples = 100.0, 1_000  # 10 s records: 0.1 Hz columns
-    frequencies = np.fft.rfftfreq(n_samples, 1 / sampling_freq)
+    sampling_frequency, n_samples = 100.0, 1_000  # 10 s records: 0.1 Hz columns
+    frequencies = np.fft.rfftfreq(n_samples, 1 / sampling_frequency)
     rng = np.random.default_rng(0)
     shape = (offsets.size, frequencies.size)
     spectra = 0.1 * (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)) / math.sqrt(2)
@@ -548,7 +548,7 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     )
     traces = np.fft.irfft(spectra, n=n_samples, axis=1)
     fs, vs, fv_map = phase_shift(
-        traces, sampling_freq, offsets, fmin=0.0, fmax=30.0, vmin=30.0, vmax=400.0, nv=371
+        traces, sampling_frequency, offsets, fmin=0.0, fmax=30.0, vmin=30.0, vmax=400.0, nv=371
     )
     image = DispersionImage(
         energies=fv_map,

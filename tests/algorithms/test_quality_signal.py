@@ -20,9 +20,9 @@ from sigpipe.algorithms.quality.signal import (
     trigger_shift,
     usable_band,
 )
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.stream import Stream
 from sigpipe.transformers import ActiveShotCorrelation, Apodize, Mute, Stack
 
 SAMPLING = 1_000.0
@@ -50,22 +50,22 @@ def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: i
         )
         xt[i] += pulse / (np.exp(-1) / (2 * FREQUENCY)) / np.sqrt(offset / 2.0)
     return Stream(
-        xt=xt.astype(np.float32),
-        ts=ts.astype(np.float32),
-        sampling_freq=SAMPLING,
+        amplitudes=xt.astype(np.float32),
+        times=ts.astype(np.float32),
+        sampling_frequency=SAMPLING,
         acquisition=acquisition,
     )
 
 
 def _with_trace(stream: Stream, index: int, trace: np.ndarray) -> Stream:
-    xt = stream.xt.copy()
+    xt = stream.amplitudes.copy()
     xt[index] = trace
-    return stream.replace(xt=xt)
+    return stream.replace(amplitudes=xt)
 
 
 def _windows(stream: Stream) -> Windows:
     windows = signal_windows(
-        np.asarray(stream.acquisition.offsets), np.asarray(stream.ts), VMIN, VMAX, PAD
+        np.asarray(stream.acquisition.offsets), np.asarray(stream.times), VMIN, VMAX, PAD
     )
     assert windows is not None
     return windows
@@ -78,7 +78,7 @@ def test_the_windows_follow_the_moveout_and_the_noise_comes_after_the_slowest_ar
     assert windows.where.startswith("after the slowest arrival")
     # The far trace's window ends later than the near one's, and both hold their arrival.
     near, far = windows.signal[0], windows.signal[-1]
-    ts = np.asarray(stream.ts)
+    ts = np.asarray(stream.times)
     assert ts[near][-1] < ts[far][-1]
     for i in (0, -1):
         arrival = stream.acquisition.offsets[i] / VELOCITY
@@ -86,18 +86,18 @@ def test_the_windows_follow_the_moveout_and_the_noise_comes_after_the_slowest_ar
     assert not (windows.signal & windows.noise).any()
     # A record that ends before the slowest arrival has no noise window.
     offsets = np.asarray(stream.acquisition.offsets)
-    assert signal_windows(offsets, np.asarray(stream.ts[:200]), VMIN, VMAX, PAD) is None
+    assert signal_windows(offsets, np.asarray(stream.times[:200]), VMIN, VMAX, PAD) is None
 
 
 def test_dead_clipped_and_nan_traces_are_found() -> None:
     stream = _shot()
-    stream = _with_trace(stream, 3, np.zeros(stream.xt.shape[1], dtype=np.float32))
-    stream = _with_trace(stream, 7, np.clip(stream.xt[7], -0.02, 0.02))
-    nan_trace = stream.xt[11].copy()
+    stream = _with_trace(stream, 3, np.zeros(stream.amplitudes.shape[1], dtype=np.float32))
+    stream = _with_trace(stream, 7, np.clip(stream.amplitudes[7], -0.02, 0.02))
+    nan_trace = stream.amplitudes[11].copy()
     nan_trace[100] = np.nan
     stream = _with_trace(stream, 11, nan_trace)
 
-    dead, clipped, nan = dead_clipped_nan(stream.xt, dead_ratio=0.01, clip_share=0.005)
+    dead, clipped, nan = dead_clipped_nan(stream.amplitudes, dead_ratio=0.01, clip_share=0.005)
 
     assert list(np.flatnonzero(dead)) == [3]
     assert list(np.flatnonzero(clipped)) == [7]
@@ -105,8 +105,8 @@ def test_dead_clipped_and_nan_traces_are_found() -> None:
 
 
 def test_an_amplitude_off_the_decay_is_an_outlier() -> None:
-    stream = _with_trace(_shot(), 10, _shot().xt[10] * 30)
-    rms = np.sqrt(np.mean(stream.xt.astype(float) ** 2, axis=1))
+    stream = _with_trace(_shot(), 10, _shot().amplitudes[10] * 30)
+    rms = np.sqrt(np.mean(stream.amplitudes.astype(float) ** 2, axis=1))
 
     outliers = rms_decay_outliers(
         rms, np.asarray(stream.acquisition.offsets), np.ones(N_TRACES, bool), 3.0
@@ -119,8 +119,8 @@ def test_the_snr_matches_the_noise_planted() -> None:
     quiet, loud = _shot(noise=0.001), _shot(noise=0.05)
     windows = _windows(quiet)
 
-    quiet_snr = np.median(snr_db(quiet.xt.astype(float), windows))
-    loud_snr = np.median(snr_db(loud.xt.astype(float), windows))
+    quiet_snr = np.median(snr_db(quiet.amplitudes.astype(float), windows))
+    loud_snr = np.median(snr_db(loud.amplitudes.astype(float), windows))
 
     # 50 x less noise RMS is 34 dB more, within the window's own share of the wavelet.
     assert 25 < quiet_snr - loud_snr < 40
@@ -129,7 +129,7 @@ def test_the_snr_matches_the_noise_planted() -> None:
 def test_the_usable_band_holds_the_wavelet_and_no_more() -> None:
     stream = _shot(noise=0.05)
 
-    band = usable_band(stream.xt.astype(float), SAMPLING, _windows(stream), band_db=6.0)
+    band = usable_band(stream.amplitudes.astype(float), SAMPLING, _windows(stream), band_db=6.0)
 
     assert band is not None
     fmin, fmax = band
@@ -143,10 +143,12 @@ def test_neighbours_correlate_and_a_reversed_trace_shows_in_the_polarity() -> No
     windows = _windows(stream)
     max_lag_s = DX / VMIN
 
-    coherence, polarity = lateral_coherence(stream.xt.astype(float), windows, SAMPLING, max_lag_s)
-    reversed_stream = _with_trace(stream, 5, -stream.xt[5])
+    coherence, polarity = lateral_coherence(
+        stream.amplitudes.astype(float), windows, SAMPLING, max_lag_s
+    )
+    reversed_stream = _with_trace(stream, 5, -stream.amplitudes[5])
     reversed_coherence, reversed_polarity = lateral_coherence(
-        reversed_stream.xt.astype(float), windows, SAMPLING, max_lag_s
+        reversed_stream.amplitudes.astype(float), windows, SAMPLING, max_lag_s
     )
 
     assert coherence.min() > 0.9
@@ -158,7 +160,7 @@ def test_the_first_breaks_give_the_trigger_and_the_velocity() -> None:
     for t0 in (0.0, 0.05):
         stream = _shot(t0=t0)
         breaks = first_breaks(
-            stream.xt.astype(float), np.asarray(stream.ts), _windows(stream), ratio=5.0
+            stream.amplitudes.astype(float), np.asarray(stream.times), _windows(stream), ratio=5.0
         )
         fit = trigger_shift(breaks, np.asarray(stream.acquisition.offsets))
 
@@ -173,7 +175,7 @@ def test_the_pulse_lasts_from_the_first_break_to_its_energys_fall() -> None:
     # The wavelet's envelope, t exp(-2 f t), peaks at 25 ms and falls to a tenth of its peak at
     # about 120 ms: every trace's pulse, whatever its amplitude. A trace without a break has none.
     stream = _shot()
-    xt, ts = stream.xt.astype(float), np.asarray(stream.ts, dtype=float)
+    xt, ts = stream.amplitudes.astype(float), np.asarray(stream.times, dtype=float)
     breaks = first_breaks(xt, ts, _windows(stream), ratio=5.0)
     breaks[3] = np.nan
 
@@ -200,10 +202,10 @@ def test_each_traces_snr_falls_where_its_wave_ends() -> None:
     # The far two thirds of the line carry only noise.
     shot = _shot()
     rng = np.random.default_rng(1)
-    xt = shot.xt.copy()
+    xt = shot.amplitudes.copy()
     xt[8:] = (rng.standard_normal(xt[8:].shape) * 0.02).astype(np.float32)
 
-    measured = trace_snrs(shot.replace(xt=xt), VMIN, VMAX, PAD, shot_s=0.0)
+    measured = trace_snrs(shot.replace(amplitudes=xt), VMIN, VMAX, PAD, shot_s=0.0)
 
     assert measured is not None
     offsets, snrs = measured
@@ -252,15 +254,15 @@ def test_the_snr_and_the_coherence_are_measured_in_the_usable_band() -> None:
     # whole spectrum its SNR fails; in its band (a filter to it would give the same, and a
     # filter common to the traces changes no image) it passes.
     shot = _shot(noise=0.02)
-    hum = 0.5 * np.sin(2 * np.pi * 150.0 * np.asarray(shot.ts, dtype=float))
-    humming = shot.replace(xt=(shot.xt + hum[None, :]).astype(np.float32))
+    hum = 0.5 * np.sin(2 * np.pi * 150.0 * np.asarray(shot.times, dtype=float))
+    humming = shot.replace(amplitudes=(shot.amplitudes + hum[None, :]).astype(np.float32))
 
     report = measure_signal(humming, SignalLimits(), source="shot", shot_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     snr = measures["snr_db"]
     assert report.band is not None and report.band[1] < 150.0
-    assert np.median(snr_db(humming.xt.astype(float), _windows(humming))) < 6.0
+    assert np.median(snr_db(humming.amplitudes.astype(float), _windows(humming))) < 6.0
     assert snr.passed and snr.value is not None and snr.value > 6.0
     assert "in its usable band" in snr.over
     assert measures["lateral_coherence"].over.endswith(", in its usable band")
@@ -395,7 +397,7 @@ def test_noise_alone_correlated_reads_under_the_limit() -> None:
     # the later its lag); scaled, about 2 dB, under the 6 dB every signal is held to.
     rng = np.random.default_rng(3)
     shots = [
-        one.replace(xt=rng.standard_normal(one.xt.shape).astype(np.float32))
+        one.replace(amplitudes=rng.standard_normal(one.amplitudes.shape).astype(np.float32))
         for one in (_shot(seed=k) for k in range(10))
     ]
     chain = Apodize(method="hanning", params={"frac": 0.1}).transform(shots)

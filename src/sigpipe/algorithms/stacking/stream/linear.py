@@ -1,6 +1,6 @@
 import numpy as np
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def stack_linear(
@@ -10,21 +10,24 @@ def stack_linear(
         raise ValueError("list cannot be empty.")
     reference = streams[0]
 
-    if any(stream.nx != reference.nx or stream.nt != reference.nt for stream in streams):
+    if any(
+        stream.trace_count != reference.trace_count or stream.sample_count != reference.sample_count
+        for stream in streams
+    ):
         raise ValueError("Inconsistent Stream dimensions.")
 
-    if any(stream.sampling_freq != reference.sampling_freq for stream in streams):
+    if any(stream.sampling_frequency != reference.sampling_frequency for stream in streams):
         raise ValueError("Inconsistent sampling frequencies.")
 
-    if any(not np.allclose(stream.ts, reference.ts) for stream in streams):
+    if any(not np.allclose(stream.times, reference.times) for stream in streams):
         raise ValueError("Inconsistent time axes.")
 
-    cube = np.stack([stream.xt for stream in streams], axis=0)
+    cube = np.stack([stream.amplitudes for stream in streams], axis=0)
     xt_stack = np.mean(cube, axis=0)
 
     return Stream(
-        xt=xt_stack,
-        ts=reference.ts,
-        sampling_freq=reference.sampling_freq,
+        amplitudes=xt_stack,
+        times=reference.times,
+        sampling_frequency=reference.sampling_frequency,
         acquisition=reference.acquisition,
     )

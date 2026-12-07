@@ -1,9 +1,9 @@
 import numpy as np
 
 from sigpipe.algorithms.selection.stream.fk import fk_ratio, fk_ratios, selection_fk
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.stream import Stream
 
 
 def test_the_fk_band_takes_each_velocity_given() -> None:
@@ -14,9 +14,9 @@ def test_the_fk_band_takes_each_velocity_given() -> None:
     xt = np.sin(2 * np.pi * 20 * (ts[None, :] - xs[:, None] / 200)).astype(np.float32)
     receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in xs)
     stream = Stream(
-        xt=xt,
-        ts=ts,
-        sampling_freq=sampling,
+        amplitudes=xt,
+        times=ts,
+        sampling_frequency=sampling,
         acquisition=LinearAcquisition(source=Coordinate(x=-1.0, y=0.0, z=0.0), receivers=receivers),
     )
 
@@ -36,9 +36,9 @@ def test_the_ratios_of_several_bands_are_each_one_s() -> None:
     ).astype(np.float32)
     receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in xs)
     stream = Stream(
-        xt=xt,
-        ts=ts,
-        sampling_freq=sampling,
+        amplitudes=xt,
+        times=ts,
+        sampling_frequency=sampling,
         acquisition=LinearAcquisition(source=Coordinate(x=-1.0, y=0.0, z=0.0), receivers=receivers),
     )
     bands = [(None, None), (80.0, 1_500.0), (300.0, None)]

@@ -6,7 +6,7 @@ from scipy.fft import rfft, rfftfreq
 from scipy.fftpack import next_fast_len
 
 from sigpipe.algorithms.flipping.flipping import FlipAxis, flip
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def fk_ratio(stream: Stream, vmin: float | None = None, vmax: float | None = None) -> float:
@@ -18,21 +18,21 @@ def fk_ratio(stream: Stream, vmin: float | None = None, vmax: float | None = Non
 
 def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]) -> list[float]:
     """fk_ratio in each of `bands` (vmin, vmax), from one f-k spectrum."""
-    if stream.nx < 2:
+    if stream.trace_count < 2:
         raise ValueError(
-            f"At least 2 receivers are required to define a wavenumber axis, got {stream.nx}"
+            f"At least 2 receivers are required to define a wavenumber axis, got {stream.trace_count}"
         )
 
     # Time FFT (real signal -> non-negative frequencies only)
-    nf_fft = next_fast_len(stream.nt)
-    fs = rfftfreq(nf_fft, d=1.0 / stream.sampling_freq)
-    xf = np.asarray(rfft(stream.xt, n=nf_fft, axis=1), dtype=np.complex64)
+    nf_fft = next_fast_len(stream.sample_count)
+    fs = rfftfreq(nf_fft, d=1.0 / stream.sampling_frequency)
+    xf = np.asarray(rfft(stream.amplitudes, n=nf_fft, axis=1), dtype=np.complex64)
 
     # Space FFT -> f-k spectrum, shape (nk_fft, n_freq)
     dx = np.diff(stream.acquisition.offsets)
     if not np.allclose(dx, dx[0]):
         raise ValueError("Non-uniform receiver spacing")
-    nk_fft = next_fast_len(stream.nx)
+    nk_fft = next_fast_len(stream.trace_count)
     ks = fftfreq(nk_fft, d=dx[0])
     kf = np.abs(fft(xf, n=nk_fft, axis=0)).astype(np.float32)
 

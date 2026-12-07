@@ -2,10 +2,10 @@ import numpy as np
 import torch
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.coordinate import coordinates_to_tuples
 from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.stream import Stream
 
 
 def beamform_cross(
@@ -35,10 +35,10 @@ def beamform_cross(
         gridpoints[:, None, :] - stations[None, :, :], dim=2
     )
 
-    xt = torch.from_numpy(stream.xt.copy())
+    xt = torch.from_numpy(stream.amplitudes.copy())
     _, nt = xt.shape
 
-    freqs = torch.fft.rfftfreq(nt, d=1 / stream.sampling_freq)
+    freqs = torch.fft.rfftfreq(nt, d=1 / stream.sampling_frequency)
     omegas = 2 * torch.pi * freqs
 
     fmin = max(fmin, min(freqs)) if fmin is not None else min(freqs)

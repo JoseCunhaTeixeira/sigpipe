@@ -5,11 +5,11 @@ from typing import Any
 from matplotlib import pyplot as plt
 from pydantic import Field
 
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.registry import PLOT_HANDLERS, resolve_handler
 from sigpipe.dataio.signal_plotting import save_spectra
+from sigpipe.objects.stream import Stream
 
 
 class Plot[T](Transformer[T, T]):

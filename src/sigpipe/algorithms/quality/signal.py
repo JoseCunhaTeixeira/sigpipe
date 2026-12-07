@@ -12,8 +12,8 @@ from scipy.ndimage import uniform_filter1d
 from scipy.signal import correlate, hilbert, welch
 from scipy.stats import theilslopes
 
-from sigpipe.base.stream import Stream
 from sigpipe.objects.model import Array, Model
+from sigpipe.objects.stream import Stream
 
 
 class Windows(Model):
@@ -104,11 +104,11 @@ def trace_snrs(
     origin was left where its file puts the trigger); None when the record leaves no room for a
     noise window."""
     offsets = stream.acquisition.offsets
-    ts = stream.ts - shot_s
+    ts = stream.times - shot_s
     windows = signal_windows(offsets, ts, vmin, vmax, pad)
     if windows is None:
         return None
-    return offsets, snr_db(np.nan_to_num(stream.xt), windows)
+    return offsets, snr_db(np.nan_to_num(stream.amplitudes), windows)
 
 
 def snr_reach(
@@ -147,7 +147,7 @@ def snr_db(xt: np.ndarray, windows: Windows) -> np.ndarray:
 
 def usable_band(
     xt: np.ndarray,
-    sampling_freq: float,
+    sampling_frequency: float,
     windows: Windows,
     band_db: float,
     peak_db: float = 20.0,
@@ -156,7 +156,7 @@ def usable_band(
     spectrum exceeds the noise windows' by `band_db` and stays within `peak_db` of its peak
     among them (a hum's line, as loud in the noise, sets no peak); None when no frequency
     does."""
-    spectra = window_spectra(xt, windows, sampling_freq)
+    spectra = window_spectra(xt, windows, sampling_frequency)
     if spectra is None:
         return None
     freqs, signal_power, noise_power = spectra
@@ -176,11 +176,11 @@ def usable_band(
 
 
 def lateral_coherence(
-    xt: np.ndarray, windows: Windows, sampling_freq: float, max_lag_s: float
+    xt: np.ndarray, windows: Windows, sampling_frequency: float, max_lag_s: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """For each pair of neighbouring traces, the peak of their normalized cross-correlation in
     the signal window within `max_lag_s`, and its sign: the coherence, and the polarity."""
-    max_lag = max(1, round(max_lag_s * sampling_freq))
+    max_lag = max(1, round(max_lag_s * sampling_frequency))
     peaks = np.zeros(xt.shape[0] - 1)
     for i in range(xt.shape[0] - 1):
         mask = windows.signal[i] | windows.signal[i + 1]
@@ -271,7 +271,7 @@ def energy_per_sample(xt: np.ndarray, mask: np.ndarray) -> np.ndarray:
 
 
 def window_spectra(
-    xt: np.ndarray, windows: Windows, sampling_freq: float
+    xt: np.ndarray, windows: Windows, sampling_frequency: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """The traces' mean power spectra in their surface-wave window and in their noise window,
     per sample, at one resolution: each trace's noise window cut in pieces as long as its
@@ -301,7 +301,7 @@ def window_spectra(
         counted += 1
     if counted == 0:
         return None
-    freqs = np.fft.rfftfreq(n, d=1 / sampling_freq)
+    freqs = np.fft.rfftfreq(n, d=1 / sampling_frequency)
     return freqs, signal_power / counted, noise_power / counted
 
 
@@ -312,7 +312,7 @@ def _tapered_power(samples: np.ndarray, taper: np.ndarray, n: int) -> np.ndarray
 
 def spectral_deviations(
     xt: np.ndarray,
-    sampling_freq: float,
+    sampling_frequency: float,
     band: tuple[float, float],
     neighbours: int,
     drop_db: float,
@@ -327,8 +327,8 @@ def spectral_deviations(
     NaN for a trace not `usable`, with no usable neighbour, or no frequency in `band`."""
     n_traces = xt.shape[0]
     usable = np.ones(n_traces, dtype=bool) if usable is None else usable
-    nperseg = min(xt.shape[1], max(8, round(sampling_freq)))
-    fs, power = welch(xt, fs=sampling_freq, nperseg=nperseg, axis=1)
+    nperseg = min(xt.shape[1], max(8, round(sampling_frequency)))
+    fs, power = welch(xt, fs=sampling_frequency, nperseg=nperseg, axis=1)
     inside = (fs >= band[0]) & (fs <= band[1])
     deviation = np.full(n_traces, np.nan)
     dropped = np.full(n_traces, np.nan)

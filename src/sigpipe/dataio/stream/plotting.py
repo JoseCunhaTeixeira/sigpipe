@@ -4,8 +4,8 @@ from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.figure import Figure
 
-from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
+from sigpipe.objects.stream import Stream
 
 # The samples a trace keeps in a gather's figure: what it shows, far faster.
 GATHER_SAMPLES = 1_200
@@ -29,12 +29,12 @@ def draw_stream(ax: Axes, stream: Stream, normalize: bool = True) -> None:
     each trace scaled to its own largest value (`normalize`; else the gather's), the whole of it,
     at most GATHER_SAMPLES samples a trace; time down. A shot off the receivers is a star above
     its position (a virtual source or a passive record's stand-in, on a receiver, none)."""
-    full = stream.xt
+    full = stream.amplitudes
     peaks = np.max(np.abs(full), axis=1, keepdims=True) if normalize else np.max(np.abs(full))
     full = full / (peaks + 1e-12)
-    stride = max(1, -(-stream.nt // GATHER_SAMPLES))
+    stride = max(1, -(-stream.sample_count // GATHER_SAMPLES))
     xt = full[:, ::stride]
-    ts = stream.ts[::stride]
+    ts = stream.times[::stride]
     receivers = stream.acquisition.receivers
     xs = np.array([receiver.x for receiver in receivers])
     if np.ptp(xs) == 0 and xs.size > 1:

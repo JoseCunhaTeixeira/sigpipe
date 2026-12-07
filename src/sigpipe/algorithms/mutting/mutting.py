@@ -1,6 +1,6 @@
 import numpy as np
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def _cosine_taper(n: int) -> np.ndarray:
@@ -95,8 +95,8 @@ def mute(
     if width < 0:
         raise ValueError(f"Expected width >= 0, got width={width}")
 
-    xt = stream.xt.copy()
-    ts = stream.ts
+    xt = stream.amplitudes.copy()
+    ts = stream.times
 
     if tmin is not None:
         idx = int(np.searchsorted(ts, tmin))
@@ -125,8 +125,8 @@ def mute(
             _apply_lower_mute(xt[i_trace], idx, taper)
 
     return Stream(
-        xt=xt,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=xt,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
     )

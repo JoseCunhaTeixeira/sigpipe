@@ -2,8 +2,8 @@ from collections.abc import Sequence
 from typing import Literal
 
 from sigpipe.algorithms import FlipAxis
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
+from sigpipe.objects.stream import Stream
 from sigpipe.transformers.composites.virtual_source import seen_from_first_receiver
 from sigpipe.transformers.correlation import Correlate
 from sigpipe.transformers.flipping import Flip

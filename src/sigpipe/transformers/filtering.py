@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 from sigpipe.algorithms.filtering.registry import FILTERING_METHODS
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import MethodTransformer
+from sigpipe.objects.stream import Stream
 
 
 class Filter(MethodTransformer[Stream, Stream]):

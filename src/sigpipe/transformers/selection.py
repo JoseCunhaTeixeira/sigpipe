@@ -6,9 +6,9 @@ from pydantic import PrivateAttr
 
 from sigpipe.algorithms.selection.registry import STREAM_SELECTION_METHODS
 from sigpipe.algorithms.selection.stream.fk import fk_ratio, select_by_ratio
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import MethodTransformer, Transformer
 from sigpipe.dataio.selection_plotting import save_selection
+from sigpipe.objects.stream import Stream
 
 
 class Selection(MethodTransformer[Stream, Stream]):

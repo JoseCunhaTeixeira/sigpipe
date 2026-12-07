@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.stream import Stream
 
 
 def test_acquisitions_compare_and_hash_by_their_points() -> None:
@@ -28,13 +28,13 @@ def test_coordinate_takes_numpy_scalars() -> None:
 
 def test_stream_arrays_are_float32_and_read_only(linear_acquisition: LinearAcquisition) -> None:
     stream = Stream(
-        xt=np.zeros((4, 10), dtype=np.int64),
-        ts=np.arange(10, dtype=np.int64),
-        sampling_freq=100.0,
+        amplitudes=np.zeros((4, 10), dtype=np.int64),
+        times=np.arange(10, dtype=np.int64),
+        sampling_frequency=100.0,
         acquisition=linear_acquisition,
     )
-    assert stream.xt.dtype == np.float32 and not stream.xt.flags.writeable
-    assert stream.ts.dtype == np.float64 and not stream.ts.flags.writeable
+    assert stream.amplitudes.dtype == np.float32 and not stream.amplitudes.flags.writeable
+    assert stream.times.dtype == np.float64 and not stream.times.flags.writeable
 
 
 def test_a_bad_acquisition_says_why() -> None:

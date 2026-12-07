@@ -5,9 +5,9 @@ from sigpipe.algorithms.stacking.registry import (
     DISPERSION_IMAGE_STACKING_METHODS,
     STREAM_STACKING_METHODS,
 )
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.stream import Stream
 
 
 class Stack[T: (Stream, DispersionImage)](MethodTransformer[T, T]):

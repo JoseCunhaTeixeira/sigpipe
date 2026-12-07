@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 from synthetic import write_profiles
 
-from sigpipe.base.stream import Stream
 from sigpipe.base.workspace import Folders
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.stream import Stream
 
 
 @pytest.fixture
@@ -20,15 +20,15 @@ def linear_acquisition() -> LinearAcquisition:
 
 @pytest.fixture
 def stream(linear_acquisition: LinearAcquisition) -> Stream:
-    sampling_freq = 100.0
+    sampling_frequency = 100.0
     nt = 50
     rng = np.random.default_rng(0)
     xt = rng.standard_normal((len(linear_acquisition.receivers), nt))
-    ts = np.arange(nt) / sampling_freq
+    ts = np.arange(nt) / sampling_frequency
     return Stream(
-        xt=xt,
-        ts=ts,
-        sampling_freq=sampling_freq,
+        amplitudes=xt,
+        times=ts,
+        sampling_frequency=sampling_frequency,
         acquisition=linear_acquisition,
     )
 

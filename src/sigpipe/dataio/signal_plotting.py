@@ -9,9 +9,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.base.stream import Stream
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
 from sigpipe.objects.model import Array, Float32Array, Model
+from sigpipe.objects.stream import Stream
 
 # The band drawn over the spectra: a pass green.
 _BAND = "#1a9e4b"
@@ -35,7 +35,7 @@ class TraceSpectra(Model):
 
 
 def trace_spectra(
-    xt: np.ndarray, sampling_freq: float, points: int = SPECTRUM_POINTS
+    xt: np.ndarray, sampling_frequency: float, points: int = SPECTRUM_POINTS
 ) -> tuple[np.ndarray, np.ndarray]:
     """Each trace's amplitude spectrum (its mean removed), from 0 to Nyquist, each scaled to its
     own largest (0 to 1), the largest of each group of frequencies kept (`points` at most):
@@ -43,7 +43,7 @@ def trace_spectra(
     data = np.nan_to_num(np.asarray(xt, dtype=float))
     data = data - data.mean(axis=1, keepdims=True)
     amplitude = np.abs(np.fft.rfft(data, axis=1))
-    freqs = np.fft.rfftfreq(data.shape[1], d=1.0 / sampling_freq)
+    freqs = np.fft.rfftfreq(data.shape[1], d=1.0 / sampling_frequency)
     group = max(1, -(-freqs.size // points))
     n = freqs.size // group * group
     kept = np.concatenate((freqs[:n:group], freqs[n:][:1]))
@@ -95,7 +95,7 @@ def stream_spectra(stream: Stream, band: tuple[float, float] | None = None) -> T
     positions = np.array([receiver.x for receiver in stream.acquisition.receivers])
     if np.ptp(positions) == 0 and positions.size > 1:
         positions = stream.acquisition.offsets
-    freqs, amplitude = trace_spectra(stream.xt, stream.sampling_freq)
+    freqs, amplitude = trace_spectra(stream.amplitudes, stream.sampling_frequency)
     return TraceSpectra(positions=positions, freqs=freqs, amplitude=amplitude, band=band)
 
 

@@ -93,20 +93,20 @@ def _read_record(
             f"Profile '{profile}': sigpipe cannot load record {path.name} ({exc}). "
             f"{RECEIVER_POSITIONS_FILE} lists {len(receivers)} receivers."
         ) from exc
-    if header.n_traces != len(receivers):
+    if header.trace_count != len(receivers):
         raise ProfileError(
             f"Profile '{profile}': sigpipe cannot load record {path.name} (it has "
-            f"{header.n_traces} traces). {RECEIVER_POSITIONS_FILE} lists {len(receivers)} "
+            f"{header.trace_count} traces). {RECEIVER_POSITIONS_FILE} lists {len(receivers)} "
             "receivers."
         )
 
     return Record(
         path=path,
-        n_traces=header.n_traces,
-        sampling_rate_hz=header.sampling_freq,
-        duration_s=(header.n_samples - 1) / header.sampling_freq,
+        n_traces=header.trace_count,
+        sampling_rate_hz=header.sampling_frequency,
+        duration_s=(header.sample_count - 1) / header.sampling_frequency,
         source=source,
-        trigger_s=header.trigger_s,
+        trigger_s=header.trigger_time,
     )
 
 

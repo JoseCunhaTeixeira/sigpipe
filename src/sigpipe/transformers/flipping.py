@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 from sigpipe.algorithms.flipping.registry import FLIPPING_METHODS
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import MethodTransformer
+from sigpipe.objects.stream import Stream
 
 
 class Flip(MethodTransformer[Stream, Stream]):

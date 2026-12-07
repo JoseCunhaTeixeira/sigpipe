@@ -1,4 +1,4 @@
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def seen_from_first_receiver(stream: Stream) -> Stream:

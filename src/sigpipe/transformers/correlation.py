@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 from sigpipe.algorithms.correlation.registry import CORRELATION_METHODS
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import MethodTransformer
+from sigpipe.objects.stream import Stream
 
 
 class Correlate(MethodTransformer[Stream, Stream]):

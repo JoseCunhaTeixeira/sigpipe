@@ -4,7 +4,7 @@ import numpy as np
 from scipy.fft import next_fast_len
 from scipy.signal import hilbert
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def stack_phase_weighted(
@@ -26,25 +26,25 @@ def stack_phase_weighted_given(
     its xt), when made before, as for stacks of the same streams kept in several ways; None: each
     measured. Not a stacking method: the stages' parameters are its signature's."""
     ref_shot = streams[0]
-    ref_nx = ref_shot.nx
-    ref_nt = ref_shot.nt
-    if any(s.nx != ref_nx or s.nt != ref_nt for s in streams):
+    ref_nx = ref_shot.trace_count
+    ref_nt = ref_shot.sample_count
+    if any(s.trace_count != ref_nx or s.sample_count != ref_nt for s in streams):
         raise ValueError("Inconsistent Stream dimensions")
     if phases is not None and len(phases) != len(streams):
         raise ValueError(f"requires one phase a stream, got {len(phases)} for {len(streams)}")
-    cube = np.stack([s.xt for s in streams], axis=0)
+    cube = np.stack([s.amplitudes for s in streams], axis=0)
     phase_cube = np.stack(phases, axis=0) if phases is not None else None
-    out_xt = np.zeros((ref_shot.nx, ref_shot.nt))
-    for i_receiver in range(ref_shot.nx):
+    out_xt = np.zeros((ref_shot.trace_count, ref_shot.sample_count))
+    for i_receiver in range(ref_shot.trace_count):
         out_xt[i_receiver, :] = pws(
-            xt=cube[:, i_receiver, :],
+            amplitudes=cube[:, i_receiver, :],
             nu=nu,
             phase=phase_cube[:, i_receiver, :] if phase_cube is not None else None,
         )
     return Stream(
-        xt=out_xt,
-        ts=ref_shot.ts,
-        sampling_freq=ref_shot.sampling_freq,
+        amplitudes=out_xt,
+        times=ref_shot.times,
+        sampling_frequency=ref_shot.sampling_frequency,
         acquisition=ref_shot.acquisition,
     )
 
@@ -59,18 +59,18 @@ def instantaneous_phase(xt: np.ndarray) -> np.ndarray:
 
 
 def pws(
-    xt: np.ndarray,
+    amplitudes: np.ndarray,
     *,
     nu: int = 2,
     phase: np.ndarray | None = None,
 ) -> np.ndarray:
     """Phase-weighted stack according to Schimmel and Paulssen (1997); `phase`: the instantaneous
-    phase of `xt`'s rows, when made before."""
-    if not isinstance(xt, np.ndarray) or xt.ndim != 2:
-        raise TypeError("xt must be a 2D numpy array: [ntraces, nt]")
+    phase of `amplitudes`'s rows, when made before."""
+    if not isinstance(amplitudes, np.ndarray) or amplitudes.ndim != 2:
+        raise TypeError("amplitudes must be a 2D numpy array: [trace, sample]")
     if nu < 0:
         msg = f"nu {nu} must be greater or equal to 0"
         raise ValueError(msg)
-    instant_phase = instantaneous_phase(xt) if phase is None else phase
+    instant_phase = instantaneous_phase(amplitudes) if phase is None else phase
     phase_stack = np.abs(np.mean(instant_phase, axis=0)) ** nu
-    return np.asarray(np.mean(xt, axis=0) * phase_stack, dtype=xt.dtype)
+    return np.asarray(np.mean(amplitudes, axis=0) * phase_stack, dtype=amplitudes.dtype)

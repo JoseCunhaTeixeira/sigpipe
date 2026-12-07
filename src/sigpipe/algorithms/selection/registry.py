@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 from .stream.fk import selection_fk
 

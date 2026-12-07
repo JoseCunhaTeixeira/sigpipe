@@ -32,7 +32,7 @@ from sigpipe.dataio.run.finding import IMAGE_FILE
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
-from sigpipe.dataio.stream.loading import load_stream
+from sigpipe.objects.stream import Stream
 from sigpipe.runs import run_processing
 from sigpipe.runs.measuring import (
     before_muting,
@@ -79,7 +79,7 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     fmin, fmax = dispersion["fmin"], dispersion["fmax"]
     for record in records:
         path = run_folder / record.folder / PREPROCESSED
-        stream = load_stream([path])[0]
+        stream = Stream.load(path)
         report = reports[record.name]
         assert report.reach_m == reach
         # Each record measured as sigpipe measures a shot, within the line's reach, its SNR in
@@ -142,7 +142,7 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     assert snr.over.endswith("before the muting")
     # The record before its muting, for a muted preset only; its shot at 0, no trigger in its file.
     found = before_muting(preset, profile.records[0], profile)
-    assert found is not None and found[1] == 0.0 and found[0].xt.dtype == np.float32
+    assert found is not None and found[1] == 0.0 and found[0].amplitudes.dtype == np.float32
     unmuted_preset = resolve_preset(make_preset("active", WINDOWS), profile)
     assert before_muting(unmuted_preset, profile.records[0], profile) is None
     # Its traces' SNRs on the record before its muting: the muted one has no noise left.
@@ -208,7 +208,7 @@ def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Fo
         # Its stacked correlations measured from their virtual source, its fk selection with them.
         path = folder / PREPROCESSED
         expected = measure_signal(
-            load_stream([path])[0],
+            Stream.load(path),
             LIMITS,
             source="virtual",
             spectra=True,

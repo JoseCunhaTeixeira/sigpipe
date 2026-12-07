@@ -4,9 +4,9 @@ from sigpipe.algorithms.picking.registry import (
     DISPERSION_PICKING_METHODS,
     STREAM_PICKING_METHODS,
 )
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import MethodTransformer
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage
+from sigpipe.objects.stream import Stream
 
 
 class Pick(MethodTransformer[Stream | DispersionImage, Stream | DispersionCurves]):

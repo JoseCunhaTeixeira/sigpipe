@@ -4,8 +4,8 @@ larger figure."""
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection, PolyCollection
 
-from sigpipe.base.stream import Stream
 from sigpipe.dataio.stream.plotting import draw_stream, plot_stream
+from sigpipe.objects.stream import Stream
 
 
 def test_a_gather_drawn_on_given_axes_as_on_its_own_figure(stream: Stream) -> None:

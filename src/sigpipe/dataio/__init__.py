@@ -17,7 +17,6 @@ from .plot_config import (
 )
 from .stream.loading import load_gero_active, load_gero_passive, load_stream
 from .stream.plotting import plot_stream
-from .stream.saving import save_stream
 
 __all__ = [
     "CM",
@@ -38,5 +37,4 @@ __all__ = [
     "plot_posterior_marginals",
     "plot_stream",
     "save_beam",
-    "save_stream",
 ]

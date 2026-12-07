@@ -13,14 +13,14 @@ from sigpipe.algorithms.dispersion.phase_shift import (
     phase_shift,
     regular_grid,
 )
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
-def _summed(xt: np.ndarray, sampling_freq: float, offsets: np.ndarray) -> np.ndarray:
+def _summed(xt: np.ndarray, sampling_frequency: float, offsets: np.ndarray) -> np.ndarray:
     """The image as the sum over the traces makes it, velocity after velocity."""
     xt = xt * np.sqrt(offsets[:, None])
     xf = np.array(rfft(xt, axis=1), dtype=np.complex64)
-    fs = compute_frequency_vector(nt=xt.shape[1], sampling_freq=sampling_freq)
+    fs = compute_frequency_vector(nt=xt.shape[1], sampling_frequency=sampling_frequency)
     mask = (fs >= 0.0) & (fs <= 100.0)
     fs, xf = fs[mask], xf[:, mask]
     xf_norm = xf / (np.abs(xf) + 1e-12)

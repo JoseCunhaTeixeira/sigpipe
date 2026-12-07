@@ -1,6 +1,6 @@
 import numpy as np
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def pad(
@@ -13,7 +13,7 @@ def pad(
     if n < 0:
         raise ValueError(f"n ({n}) must be non-negative")
 
-    xt = stream.xt.copy()
+    xt = stream.amplitudes.copy()
 
     if taper > 0:
         if taper > xt.shape[1]:
@@ -36,15 +36,15 @@ def pad(
             nt,
             dtype=np.float32,
         )
-        / stream.sampling_freq
+        / stream.sampling_frequency
     )
 
-    if stream.ts.size:
-        ts += stream.ts[0]
+    if stream.times.size:
+        ts += stream.times[0]
 
     return Stream(
-        xt=xt,
-        ts=ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=xt,
+        times=ts,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
     )

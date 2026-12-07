@@ -12,10 +12,10 @@ from sigpipe.algorithms.presets import (
     transformer_kwargs,
 )
 from sigpipe.base.profile import Profile, Record
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Pipeline, Transformer
 from sigpipe.base.window import MASWWindow
 from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.objects.stream import Stream
 from sigpipe.transformers.detrending import Detrend
 from sigpipe.transformers.filtering import Filter
 from sigpipe.transformers.loading import Load

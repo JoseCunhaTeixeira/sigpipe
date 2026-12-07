@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.signal import istft, savgol_filter, stft
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def whiten_stft_savgol(
@@ -15,10 +15,10 @@ def whiten_stft_savgol(
     """Short-time Fourier transform-based spectral whitening using Savitzky-Golay smoothing."""
     if sfft_window_duration_sec <= 0:
         raise ValueError("sfft_window_duration_sec must be > 0")
-    fft_size = int(sfft_window_duration_sec * stream.sampling_freq)
+    fft_size = int(sfft_window_duration_sec * stream.sampling_frequency)
     if fft_size < 2:
-        raise ValueError("FFT size too small; increase window duration or sampling_freq")
-    _, _, data_fft = stft(stream.xt, nperseg=fft_size)
+        raise ValueError("FFT size too small; increase window duration or sampling_frequency")
+    _, _, data_fft = stft(stream.amplitudes, nperseg=fft_size)
     _, n_freqs, _ = data_fft.shape
     if savgol_window_size_pts < 3:
         raise ValueError("savgol_window_size_pts must be >= 3")
@@ -47,8 +47,8 @@ def whiten_stft_savgol(
     _, data_whitened = istft(data_fft_whitened, nperseg=fft_size)
     data_whitened = np.array(data_whitened, dtype=np.complex64).real
     return Stream(
-        xt=data_whitened,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=data_whitened,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
     )

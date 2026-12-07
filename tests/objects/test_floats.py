@@ -9,7 +9,6 @@ import h5py
 import numpy as np
 
 from sigpipe.base.beamforming import Beam
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -19,6 +18,7 @@ from sigpipe.objects.dispersion import (
 )
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
+from sigpipe.objects.stream import Stream
 from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
 
 SINGLE = np.float32
@@ -69,12 +69,12 @@ def test_an_image_holds_float32_energies_on_float64_axes() -> None:
 
 def test_a_record_holds_float32_amplitudes_at_float64_times() -> None:
     stream = Stream(
-        xt=np.ones((4, 5)),
-        ts=np.arange(5, dtype=SINGLE) / 3,
-        sampling_freq=3.0,
+        amplitudes=np.ones((4, 5)),
+        times=np.arange(5, dtype=SINGLE) / 3,
+        sampling_frequency=3.0,
         acquisition=_acquisition(),
     )
-    assert stream.xt.dtype == np.float32 and stream.ts.dtype == np.float64
+    assert stream.amplitudes.dtype == np.float32 and stream.times.dtype == np.float64
 
 
 def test_a_beam_holds_float32_powers_on_float64_axes() -> None:

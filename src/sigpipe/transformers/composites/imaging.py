@@ -14,10 +14,10 @@ from sigpipe.algorithms.presets import (
     transformer_kwargs,
 )
 from sigpipe.base.profile import ProcessingMode
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Pipeline, Transformer
 from sigpipe.base.window import MASWWindow
 from sigpipe.objects.dispersion import DispersionImage, WaveType
+from sigpipe.objects.stream import Stream
 from sigpipe.transformers.apodization import Apodize
 from sigpipe.transformers.composites.active_shot_correlation import ActiveShotCorrelation
 from sigpipe.transformers.composites.preprocessing import load_preprocessed
@@ -191,9 +191,9 @@ def window_records(window: MASWWindow, streams: Mapping[str, Stream]) -> list[St
         indices = window.record_receivers[i] if window.record_receivers else window.receiver_indices
         records.append(
             Stream(
-                xt=stream.xt[indices, :],
-                ts=stream.ts,
-                sampling_freq=stream.sampling_freq,
+                amplitudes=stream.amplitudes[indices, :],
+                times=stream.times,
+                sampling_frequency=stream.sampling_frequency,
                 acquisition=window.acquisitions[i],
             )
         )

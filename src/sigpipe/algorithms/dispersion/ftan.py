@@ -2,8 +2,8 @@ import numpy as np
 from scipy.fft import fft, fftfreq, ifft
 from scipy.signal import hilbert
 
-from sigpipe.base.stream import Stream
 from sigpipe.objects.dispersion import DispersionImage, WaveType
+from sigpipe.objects.stream import Stream
 
 
 def dispersion_ftan(
@@ -24,11 +24,11 @@ def dispersion_ftan(
     if stream.acquisition.is_unknown:
         raise ValueError("dispersion has unknown acquisition")
     dispersion_images = []
-    for trace, offset in zip(stream.xt, stream.acquisition.offsets, strict=False):
+    for trace, offset in zip(stream.amplitudes, stream.acquisition.offsets, strict=False):
         f0s, vs, fv_map = ftan(
             trace=trace,
             offset=offset,
-            sampling_freq=stream.sampling_freq,
+            sampling_frequency=stream.sampling_frequency,
             fmin=fmin,
             fmax=fmax,
             vmin=vmin,
@@ -54,7 +54,7 @@ def dispersion_ftan(
 def ftan(
     trace: np.ndarray,
     offset: float,
-    sampling_freq: float,
+    sampling_frequency: float,
     *,
     fmin: float,
     fmax: float,
@@ -73,8 +73,8 @@ def ftan(
     """
     if not isinstance(trace, np.ndarray) or trace.ndim != 1:
         raise TypeError("trace must be a 1D numpy array [nt]")
-    if sampling_freq <= 0:
-        raise ValueError(f"requires sampling_freq > 0 Hz, got {sampling_freq} Hz")
+    if sampling_frequency <= 0:
+        raise ValueError(f"requires sampling_frequency > 0 Hz, got {sampling_frequency} Hz")
     if offset < 0:
         raise ValueError(f"requires offset >= 0 m, got {offset} m")
     if not (0 < fmin < fmax):
@@ -85,7 +85,7 @@ def ftan(
         raise ValueError(f"requires nf > 0 and nv > 0, got {nf} and {nv}")
     if alpha <= 0:
         raise ValueError(f"requires alpha > 0, got {alpha}")
-    dt = 1 / sampling_freq
+    dt = 1 / sampling_frequency
     nt = len(trace)
     ts = np.arange(nt) * dt
     trace_fft = fft(trace)

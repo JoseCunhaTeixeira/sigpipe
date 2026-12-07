@@ -1,7 +1,6 @@
 import numpy as np
 
-from sigpipe.base.arrivals import TraceArrivals
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def arrival_residual_phase(stream: Stream, *, f0: float) -> Stream:
@@ -10,13 +9,14 @@ def arrival_residual_phase(stream: Stream, *, f0: float) -> Stream:
     if stream.arrivals is None:
         raise ValueError("ComputePhase requires arrivals. Run Pick before ComputePhase.")
 
-    trace_arrivals_new = []
-    for itrace, trace_arrivals in enumerate(stream.arrivals):
-        arrivals_new = []
+    phases = stream.instantaneous_phases
+    arrivals = []
+    for trace, trace_arrivals in enumerate(stream.arrivals):
+        measured = []
         for arrival in trace_arrivals:
-            k = np.argmin(np.abs(stream.ts - arrival.time))
-            residual_phase = stream.xt_phase[itrace, k] - 2 * np.pi * float(f0) * arrival.time
-            arrivals_new.append(arrival.replace(residual_phase=float(residual_phase)))
-        trace_arrivals_new.append(TraceArrivals(arrivals=tuple(arrivals_new)))
+            k = np.argmin(np.abs(stream.times - arrival.time))
+            residual_phase = phases[trace, k] - 2 * np.pi * float(f0) * arrival.time
+            measured.append(arrival.replace(residual_phase=float(residual_phase)))
+        arrivals.append(tuple(measured))
 
-    return stream.replace(arrivals=tuple(trace_arrivals_new))
+    return stream.replace(arrivals=tuple(arrivals))

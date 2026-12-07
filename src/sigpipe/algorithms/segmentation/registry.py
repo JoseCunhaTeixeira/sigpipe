@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 from .slice import slice_segments
 

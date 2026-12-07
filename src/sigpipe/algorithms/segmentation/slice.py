@@ -1,4 +1,4 @@
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def slice_segments(
@@ -19,24 +19,24 @@ def slice_segments(
         raise ValueError(
             f"requires segment_step <= segment_duration, got {segment_step} s and {segment_duration} s"
         )
-    record_duration = float(stream.ts[-1])
+    record_duration = float(stream.times[-1])
     if segment_duration > record_duration:
         raise ValueError(
             f"requires segment_duration <= record duration, got {segment_duration} s and {record_duration} s"
         )
-    dt = float(stream.ts[1] - stream.ts[0])
+    dt = float(stream.times[1] - stream.times[0])
     length = round(segment_duration / dt)  # samples after a segment's first
     segments: list[Stream] = []
     t = 0.0
     while t + segment_duration <= record_duration + 1e-12:
         start = round(t / dt)
-        if start + length >= len(stream.ts):
+        if start + length >= len(stream.times):
             break
         segments.append(
             Stream(
-                xt=stream.xt[:, start : start + length + 1].copy(),
-                ts=stream.ts[start : start + length + 1],
-                sampling_freq=stream.sampling_freq,
+                amplitudes=stream.amplitudes[:, start : start + length + 1].copy(),
+                times=stream.times[start : start + length + 1],
+                sampling_frequency=stream.sampling_frequency,
                 acquisition=stream.acquisition,
             )
         )

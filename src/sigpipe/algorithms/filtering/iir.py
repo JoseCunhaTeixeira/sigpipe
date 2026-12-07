@@ -1,6 +1,6 @@
 from scipy.signal import butter, sosfiltfilt
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def filter_iir(
@@ -11,10 +11,10 @@ def filter_iir(
     order: int = 4,
 ) -> Stream:
 
-    nyq = 0.5 * stream.sampling_freq
+    nyq = 0.5 * stream.sampling_frequency
 
     if not (0 <= fmin < fmax < nyq):
-        raise ValueError("Require 0 <= fmin < fmax < sampling_freq/2")
+        raise ValueError("Require 0 <= fmin < fmax < sampling_frequency/2")
 
     if fmin == 0:
         sos = butter(
@@ -31,11 +31,11 @@ def filter_iir(
             output="sos",
         )
 
-    filtered = sosfiltfilt(sos, stream.xt, axis=-1)
+    filtered = sosfiltfilt(sos, stream.amplitudes, axis=-1)
 
     return Stream(
-        xt=filtered,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=filtered,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
     )

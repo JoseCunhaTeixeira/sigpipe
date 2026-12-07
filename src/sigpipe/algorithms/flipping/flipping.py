@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 class FlipAxis(StrEnum):
@@ -15,7 +15,7 @@ def flip(
 ) -> Stream:
     axis = FlipAxis(axis)
 
-    xt = stream.xt.copy()
+    xt = stream.amplitudes.copy()
     acquisition = stream.acquisition
 
     if axis is FlipAxis.SPACE:
@@ -33,9 +33,9 @@ def flip(
         arrivals = tuple(reversed(stream.arrivals))
 
     return Stream(
-        xt=xt,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=xt,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=acquisition,
         arrivals=arrivals,
     )

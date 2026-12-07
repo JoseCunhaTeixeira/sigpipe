@@ -3,7 +3,7 @@
 import numpy as np
 
 from sigpipe.algorithms.segmentation.slice import slice_segments
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def test_segments_stack_when_the_step_is_no_whole_number_of_samples(stream: Stream) -> None:
@@ -12,8 +12,10 @@ def test_segments_stack_when_the_step_is_no_whole_number_of_samples(stream: Stre
     segments = slice_segments(stream, segment_duration=0.2, segment_step=0.105)
 
     assert len(segments) == 3
-    assert {segment.xt.shape for segment in segments} == {(4, 21)}
-    np.stack([segment.xt for segment in segments])
+    assert {segment.amplitudes.shape for segment in segments} == {(4, 21)}
+    np.stack([segment.amplitudes for segment in segments])
     # Each starts at the sample nearest its time: within half a sample of it.
-    starts = [float(segment.ts[0]) for segment in segments]
-    np.testing.assert_allclose(starts, [0.0, 0.105, 0.21], atol=0.5 / stream.sampling_freq + 1e-6)
+    starts = [float(segment.times[0]) for segment in segments]
+    np.testing.assert_allclose(
+        starts, [0.0, 0.105, 0.21], atol=0.5 / stream.sampling_frequency + 1e-6
+    )

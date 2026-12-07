@@ -2,8 +2,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.base.arrivals import Arrival, TraceArrivals
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Arrival, Stream
 
 
 def pick_arrivals(
@@ -15,20 +14,20 @@ def pick_arrivals(
 ) -> Stream:
 
     if traces_to_pick is None:
-        traces_to_pick = range(stream.nx)
+        traces_to_pick = range(stream.trace_count)
 
     n = len(traces_to_pick)
 
     if tmins is None:
-        tmins = [float(stream.ts[0])] * n
+        tmins = [float(stream.times[0])] * n
 
     if tmaxs is None:
-        tmaxs = [float(stream.ts[-1])] * n
+        tmaxs = [float(stream.times[-1])] * n
 
     if not (n == len(tmins) == len(tmaxs)):
         raise ValueError("traces_to_pick, tmins and tmaxs must have the same length")
 
-    arrivals = list(stream.arrivals or (TraceArrivals(),) * stream.nx)
+    arrivals = list(stream.arrivals or ((),) * stream.trace_count)
 
     for trace_idx, tmin, tmax in zip(
         traces_to_pick,
@@ -36,34 +35,30 @@ def pick_arrivals(
         tmaxs,
         strict=True,
     ):
-        i0 = np.searchsorted(stream.ts, tmin, side="left")
-        i1 = np.searchsorted(stream.ts, tmax, side="right")
+        i0 = np.searchsorted(stream.times, tmin, side="left")
+        i1 = np.searchsorted(stream.times, tmax, side="right")
 
         if i0 >= i1:
             raise ValueError(
                 f"Empty picking window for trace {trace_idx}: tmin={tmin}, tmax={tmax}"
             )
 
-        local_peak = np.argmax(stream.xt_envelope[trace_idx, i0:i1])
+        local_peak = np.argmax(stream.envelopes[trace_idx, i0:i1])
         k = i0 + local_peak
 
-        old = arrivals[trace_idx]
-
-        arrivals[trace_idx] = TraceArrivals(
-            arrivals=(
-                *old.arrivals,
-                Arrival(
-                    label=label,
-                    time=float(stream.ts[k]),
-                    amplitude=float(stream.xt_envelope[trace_idx, k]),
-                ),
-            )
+        arrivals[trace_idx] = (
+            *arrivals[trace_idx],
+            Arrival(
+                label=label,
+                time=float(stream.times[k]),
+                amplitude=float(stream.envelopes[trace_idx, k]),
+            ),
         )
 
     return Stream(
-        xt=stream.xt,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=stream.amplitudes,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
         arrivals=tuple(arrivals),
     )

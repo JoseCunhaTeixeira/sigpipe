@@ -23,7 +23,6 @@ from sigpipe.algorithms.quality.measures import (
 )
 from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.profile import ProcessingMode, Profile, ProfileKind, Record
-from sigpipe.base.stream import Stream
 from sigpipe.base.window import MASWWindow
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
@@ -39,7 +38,7 @@ from sigpipe.dataio.run.models import RecordOutcome, RunManifest
 from sigpipe.dataio.run.reports import load_report, reported, save_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
-from sigpipe.dataio.stream.loading import load_stream
+from sigpipe.objects.stream import Stream
 from sigpipe.runs.line import save_line, save_line_figures
 from sigpipe.transformers.composites import (
     PREPROCESSED,
@@ -79,7 +78,7 @@ def measure_records(
     snrs: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for record, path in done if active else ():
         stream, shot_s = unmuted.get(record.path.name) or (
-            load_stream([path])[0],
+            Stream.load(path),
             shot_context(preset, record)[0],
         )
         found = trace_snrs(stream, limits.vg_min, limits.vg_max, limits.pad_s, shot_s)
@@ -88,7 +87,7 @@ def measure_records(
     reach_m = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
     band = image_band(preset)
     for record, path in done:
-        stream = load_stream([path])[0]
+        stream = Stream.load(path)
         shot_s, applied_s = shot_context(preset, record)
         report = measure_signal(
             stream,
@@ -197,7 +196,7 @@ def measure_window(
     limits = SignalLimits()
     before = _correlations_before_muting(preset, profile, window)
     report = measure_signal(
-        load_stream([stacked])[0],
+        Stream.load(stacked),
         limits,
         source="virtual",
         shot_s=0.0,  # the virtual source at the correlations' zero lag

@@ -6,10 +6,10 @@ from pathlib import Path
 import numpy as np
 
 from sigpipe.algorithms.dispersion.registry import DISPERSION_METHODS
-from sigpipe.base.stream import Stream
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.stream import Stream
 
 
 def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
@@ -18,9 +18,9 @@ def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
         receivers=tuple(Coordinate(x=5.0 + 2.0 * i, y=0.0, z=0.0) for i in range(3)),
     )
     stream = Stream(
-        xt=np.random.default_rng(0).standard_normal((3, 400)),
-        ts=np.arange(400) / 200.0,
-        sampling_freq=200.0,
+        amplitudes=np.random.default_rng(0).standard_normal((3, 400)),
+        times=np.arange(400) / 200.0,
+        sampling_frequency=200.0,
         acquisition=acquisition,
     )
 

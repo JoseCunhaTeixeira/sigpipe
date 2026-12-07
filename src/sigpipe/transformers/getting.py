@@ -1,16 +1,15 @@
 from collections.abc import Sequence
 
-from sigpipe.base.arrivals import TraceArrivals
-from sigpipe.base.stream import Stream
 from sigpipe.base.transformer import Transformer
+from sigpipe.objects.stream import Arrival, Stream
 
 
-class GetArrivals(Transformer[Stream, tuple[TraceArrivals, ...]]):
+class GetArrivals(Transformer[Stream, tuple[tuple[Arrival, ...], ...]]):
     """
     Get arrivals from Streams transformer.
     """
 
-    def transform(self, data: Sequence[Stream]) -> list[tuple[TraceArrivals, ...]]:
+    def transform(self, data: Sequence[Stream]) -> list[tuple[tuple[Arrival, ...], ...]]:
 
         self.validate_sequence(data, Stream)
 

@@ -4,8 +4,8 @@ import numpy as np
 import sigpipe_core
 from scipy.fft import rfft, rfftfreq
 
-from sigpipe.base.stream import Stream
 from sigpipe.objects.dispersion import DispersionImage, WaveType
+from sigpipe.objects.stream import Stream
 
 
 def dispersion_phase_shift(
@@ -23,8 +23,8 @@ def dispersion_phase_shift(
     if stream.acquisition.is_unknown:
         raise ValueError("dispersion has unknown acquisition")
     fs, vs, fv_map = phase_shift(
-        xt=stream.xt,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=stream.amplitudes,
+        sampling_frequency=stream.sampling_frequency,
         offsets=stream.acquisition.offsets,
         fmin=fmin,
         fmax=fmax,
@@ -43,8 +43,8 @@ def dispersion_phase_shift(
 
 
 def phase_shift(
-    xt: np.ndarray,
-    sampling_freq: float,
+    amplitudes: np.ndarray,
+    sampling_frequency: float,
     offsets: np.ndarray,
     *,
     fmin: float,
@@ -61,13 +61,13 @@ def phase_shift(
     The delay and sum runs in sigpipe-core (Rust, core/src/phase_shift.rs), the spectra's
     normalization here.
     """
-    if not isinstance(xt, np.ndarray) or xt.ndim != 2:
-        raise TypeError("xt must be a 2D numpy array [nx, nt]")
-    nx, nt = xt.shape
+    if not isinstance(amplitudes, np.ndarray) or amplitudes.ndim != 2:
+        raise TypeError("amplitudes must be a 2D numpy array [trace, sample]")
+    nx, nt = amplitudes.shape
     if not isinstance(offsets, np.ndarray) or offsets.ndim != 1 or offsets.size != nx:
         raise ValueError("offsets must be a 1D array with length nx")
-    if sampling_freq <= 0:
-        raise ValueError(f"requires sampling_freq > 0 Hz, got {sampling_freq} Hz")
+    if sampling_frequency <= 0:
+        raise ValueError(f"requires sampling_frequency > 0 Hz, got {sampling_frequency} Hz")
     if not (0 <= fmin < fmax):
         raise ValueError(f"requires 0 Hz <= fmin < fmax, got {fmin} Hz and {fmax} Hz")
     if not (vmin < vmax):
@@ -75,10 +75,12 @@ def phase_shift(
     if nv <= 0:
         raise ValueError(f"requires nv > 0, got {nv}")
 
-    xt = xt * np.sqrt(offsets[:, None])  # Compensate geometrical attenuation sqrt(r)
+    amplitudes = amplitudes * np.sqrt(
+        offsets[:, None]
+    )  # Compensate geometrical attenuation sqrt(r)
 
-    xf = np.array(rfft(xt, axis=1, n=nt), dtype=np.complex64)
-    fs = compute_frequency_vector(nt=nt, sampling_freq=sampling_freq)
+    xf = np.array(rfft(amplitudes, axis=1, n=nt), dtype=np.complex64)
+    fs = compute_frequency_vector(nt=nt, sampling_frequency=sampling_frequency)
     if fmax > fs[-1]:
         warnings.warn(
             f"fmax ({fmax} Hz) exceeds Nyquist frequency ({fs[-1]} Hz). "
@@ -127,9 +129,9 @@ def regular_grid(
     return steps, x0, dx
 
 
-def compute_frequency_vector(nt: int, sampling_freq: float) -> np.ndarray:
+def compute_frequency_vector(nt: int, sampling_frequency: float) -> np.ndarray:
     if nt <= 0:
         raise ValueError(f"requires nt > 0, got {nt}")
-    if sampling_freq <= 0:
-        raise ValueError(f"requires sampling_freq > 0 Hz, got {sampling_freq} Hz")
-    return np.asarray(rfftfreq(n=nt, d=1 / sampling_freq))
+    if sampling_frequency <= 0:
+        raise ValueError(f"requires sampling_frequency > 0 Hz, got {sampling_frequency} Hz")
+    return np.asarray(rfftfreq(n=nt, d=1 / sampling_frequency))

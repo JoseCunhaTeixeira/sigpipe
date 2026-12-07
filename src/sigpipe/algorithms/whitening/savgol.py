@@ -2,7 +2,7 @@ import numpy as np
 from scipy.fft import fft, ifft
 from scipy.signal import savgol_filter
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def whiten_savgol(
@@ -13,16 +13,16 @@ def whiten_savgol(
     epsilon: float = 1e-10,
 ) -> Stream:
     """Spectral whitening using Savitzky-Golay smoothing."""
-    if stream.nt < 3:
+    if stream.sample_count < 3:
         raise ValueError("Signal length nt too small for FFT processing")
     if savgol_window_size_pts < 3:
         raise ValueError("savgol_window_size_pts must be >= 3")
     if savgol_window_size_pts % 2 == 0:
         raise ValueError("savgol_window_size_pts must be odd")
-    if savgol_window_size_pts > stream.nt:
+    if savgol_window_size_pts > stream.sample_count:
         raise ValueError(
             f"savgol_window_size_pts ({savgol_window_size_pts}) "
-            f"cannot exceed signal length ({stream.nt})"
+            f"cannot exceed signal length ({stream.sample_count})"
         )
     if savgol_order < 0:
         raise ValueError("savgol_order must be >= 0")
@@ -30,7 +30,7 @@ def whiten_savgol(
         raise ValueError("savgol_order must be strictly less than savgol_window_size_pts")
     if epsilon <= 0:
         raise ValueError("epsilon must be > 0")
-    data_fft = np.array(fft(stream.xt, axis=-1), dtype=np.complex64)
+    data_fft = np.array(fft(stream.amplitudes, axis=-1), dtype=np.complex64)
     if data_fft.size == 0:
         raise ValueError("FFT failed: empty result")
     magnitude = np.abs(data_fft)
@@ -50,8 +50,8 @@ def whiten_savgol(
     if data_whitened.size == 0:
         raise ValueError("IFFT failed: empty result")
     return Stream(
-        xt=data_whitened,
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=data_whitened,
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
     )

@@ -1,12 +1,12 @@
 import numpy as np
 
-from sigpipe.base.stream import Stream
+from sigpipe.objects.stream import Stream
 
 
 def normalize_onebit(stream: Stream) -> Stream:
     return Stream(
-        xt=np.sign(stream.xt),
-        ts=stream.ts,
-        sampling_freq=stream.sampling_freq,
+        amplitudes=np.sign(stream.amplitudes),
+        times=stream.times,
+        sampling_frequency=stream.sampling_frequency,
         acquisition=stream.acquisition,
     )

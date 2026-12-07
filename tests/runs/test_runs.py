@@ -318,9 +318,13 @@ def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) 
 
     header = stream_loading.read_seismic_header(Path("1.dat"))
 
-    assert (header.n_traces, header.n_samples, header.trigger_s) == (3, 100, pytest.approx(0.02))
+    assert (header.trace_count, header.sample_count, header.trigger_time) == (
+        3,
+        100,
+        pytest.approx(0.02),
+    )
     traces[1].stats.seg2 = AttribDict({"DELAY": "0.000"})  # traces that disagree: none
-    assert stream_loading.read_seismic_header(Path("1.dat")).trigger_s is None
+    assert stream_loading.read_seismic_header(Path("1.dat")).trigger_time is None
 
 
 def test_the_trigger_moves_a_shots_origin_with_the_muting_only(
@@ -366,7 +370,9 @@ def test_a_records_checks_measure_it_before_its_muting(workspace: Folders) -> No
     assert not [step for step in built.steps if isinstance(step, Shift)]
     assert [step.method for step in built.steps if isinstance(step, Mute)] == ["none"]
     as_recorded = unmuted_record(preset({}), record, profile)
-    np.testing.assert_allclose(unmuted_record(muted, record, profile).xt, as_recorded.xt)
+    np.testing.assert_allclose(
+        unmuted_record(muted, record, profile).amplitudes, as_recorded.amplitudes
+    )
     # Its shot where the muting's shift puts the time origin; off, where its file says.
     assert shot_time_s(muted, record) == pytest.approx(0.02)
     corrected = preset({"muting": mute, "trigger": {"t0": 0.005}})
