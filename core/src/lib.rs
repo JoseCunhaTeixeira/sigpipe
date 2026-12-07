@@ -1,5 +1,5 @@
 //! sigpipe-core: sigpipe's compiled core. Rayleigh- and Love-wave dispersion curves of layered
-//! models, their phase and group velocities and each mode's eigenfunctions, the seismic
+//! models, their phase and group velocities, each mode's eigenfunctions and energy integrals, the seismic
 //! inversion's two samplers and their forward model, and the phase-shift transform's sum, for
 //! sigpipe's Python modules (dispersion.py, mcmc.py, transdimensional.py, dream.py,
 //! phase_shift.py). The dispersion functions take and give SI units (m, m/s and kg/m³, periods in
@@ -725,6 +725,64 @@ fn eigenfunctions<'py>(
     )))
 }
 
+/// `wave_type`'s mode `mode` (0: the fundamental) at `periods` (s, positive, in any order) of the
+/// layered model, as `mode_curves` takes it, every layer solid: its phase velocity (m/s, the
+/// count's at step `velocity_step` refined to the float) and its energy integrals I0 to I3, a row
+/// each (5 x periods), for its eigenfunctions as `eigenfunctions` gives them, per m² of the
+/// surface's displacement: I0 in kg/m², I1 in N/m, I2 in N/m² (0 for Love waves) and I3 in N/m³,
+/// Aki and Richards' I1 to I4 (2002, §7.4), which tie at the mode's root as w² I0 = k² I1 + k I2 +
+/// I3. NaN where the mode does not exist at a period, or not below the half-space's shear
+/// velocity. The periods are dealt to `thread_count` threads in turn (1 or more), the same bits
+/// whatever their number.
+#[pyfunction]
+#[pyo3(signature = (
+    periods, thicknesses, compressional_velocities, shear_velocities, densities, mode, *,
+    wave_type, velocity_step=5.0, thread_count=1,
+))]
+#[allow(clippy::too_many_arguments)]
+fn energy_integrals<'py>(
+    py: Python<'py>,
+    periods: Floats<'py>,
+    thicknesses: Floats<'py>,
+    compressional_velocities: Floats<'py>,
+    shear_velocities: Floats<'py>,
+    densities: Floats<'py>,
+    mode: usize,
+    wave_type: &str,
+    velocity_step: f64,
+    thread_count: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let t = periods_of(&periods, false)?;
+    if thread_count == 0 {
+        return Err(PyValueError::new_err("thread_count must be 1 or more"));
+    }
+    let wave = wave_of(wave_type)?;
+    let dc = step_of(velocity_step)?;
+    let layers = layers_of(
+        &thicknesses,
+        &compressional_velocities,
+        &shear_velocities,
+        &densities,
+    )?;
+    check_solid_layers(&layers, wave)?;
+    let [d, a, b, r] = layers;
+    let found =
+        py.detach(|| eigen::energy_integrals_on(thread_count, &t, &d, &a, &b, &r, mode, wave, dc));
+    // From CPS's units, for a surface displacement of 1 km, to SI for one of 1 m: the phase
+    // velocity's, then I0's (a density times a length), I1's (a modulus times a length), I2's (a
+    // modulus) and I3's (a modulus over a length).
+    let scales = [1, 2, 4, 3, 2].map(|power| SI_PER_CPS.powi(power));
+    let mut values = vec![f64::NAN; scales.len() * t.len()];
+    for (k, integrals) in found.into_iter().enumerate() {
+        if let Some((c, [i0, i1, i2, i3])) = integrals {
+            for (row, value) in [c, i0, i1, i2, i3].into_iter().enumerate() {
+                values[row * t.len() + k] = value * scales[row];
+            }
+        }
+    }
+    matrix(py, scales.len(), t.len(), values)
+}
+
 /// The phase-shift sum on a regular grid of offsets (`first_offset` + s `receiver_spacing`, m),
 /// by Horner's rule: `spectra` is steps x frequencies, each step's normalized spectra summed; the
 /// image's magnitudes at `frequencies` (Hz) and `velocities` (m/s), frequencies x velocities.
@@ -793,6 +851,7 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
     m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;
     m.add_function(wrap_pyfunction!(eigenfunctions, m)?)?;
+    m.add_function(wrap_pyfunction!(energy_integrals, m)?)?;
     m.add_function(wrap_pyfunction!(predicted_velocities, m)?)?;
     m.add_function(wrap_pyfunction!(transdimensional_chain, m)?)?;
     m.add_function(wrap_pyfunction!(dream_chains, m)?)?;

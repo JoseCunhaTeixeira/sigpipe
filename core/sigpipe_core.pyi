@@ -1,5 +1,5 @@
 """sigpipe's compiled core (Rust): Rayleigh- and Love-wave dispersion curves of layered models,
-their phase and group velocities and each mode's eigenfunctions, the seismic inversion's
+their phase and group velocities, each mode's eigenfunctions and energy integrals, the seismic inversion's
 samplers and their forward model, and the phase-shift transform's sum. Its dispersion takes and
 gives m, m/s and kg/m³, periods in s, and any float array. sigpipe's modules call it
 (dispersion.py, mcmc.py, transdimensional.py, dream.py, phase_shift.py), which say what
@@ -163,6 +163,18 @@ def eigenfunctions(
     wave_type: WaveType,
     velocity_step: float = 5.0,
 ) -> Eigenfunctions | None: ...
+def energy_integrals(
+    periods: ArrayLike,
+    thicknesses: ArrayLike,
+    compressional_velocities: ArrayLike,
+    shear_velocities: ArrayLike,
+    densities: ArrayLike,
+    mode: int,
+    *,
+    wave_type: WaveType,
+    velocity_step: float = 5.0,
+    thread_count: int = 1,
+) -> Floats: ...
 def phase_shift_on_grid(
     spectra: NDArray[np.complex128],
     frequencies: ArrayLike,

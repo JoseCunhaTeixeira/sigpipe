@@ -3,8 +3,8 @@ frequency and velocity, phase or group velocity as it says (`DispersionImage`; F
 velocity); a curve of a mode's velocities at its frequencies (a mode a number, named with its wave
 by `mode_name`: rayleigh_0 the fundamental mode of Rayleigh waves), of one wave, phase or group
 velocities as it says (`DispersionCurve`); a window's curves, a mode each (`DispersionCurves`); a
-mode's motion and stress with depth at a frequency (`Eigenfunctions`); a mode's curves along a
-line (`DispersionSection`), and its phase velocities on grids by frequency and by wavelength
+mode's motion and stress with depth at a frequency (`Eigenfunctions`) and its energy integrals
+(`EnergyIntegrals`); a mode's curves along a line (`DispersionSection`), and its phase velocities on grids by frequency and by wavelength
 (`PseudoSection`). No object mixes kinds: waves, velocity types, or a section's modes
 (`of_one`)."""
 
@@ -130,6 +130,59 @@ class Eigenfunctions(Model):
                 f"one value a depth in each column, got {len(self.depths)} depths and {sizes}"
             )
         return self
+
+
+class EnergyIntegrals(Model):
+    """Mode `mode`'s energy integrals of `wave_type` waves at its frequencies (Hz), where it travels
+    at its phase velocities (m/s), for its eigenfunctions as Eigenfunctions holds them, per m² of
+    the surface's displacement: Aki and Richards' (2002, §7.4) I1 to I4, CPS's I0 to I3, which
+    Rayleigh's principle ties at the mode's root, w²·I0 = k²·I1 + k·I2 + I3. For Rayleigh waves,
+    r1 and r2 the horizontal and vertical displacements (Aki and Richards' signs, z down) and r'
+    their derivatives in depth:
+    - `kinetic_energies`, I0 = ½∫rho(r1² + r2²)dz (kg/m²);
+    - `horizontal_strain_energies`, I1 = ½∫[(λ + 2μ)r1² + μr2²]dz (N/m), the strain's part in k²;
+    - `mixed_strain_energies`, I2 = ∫[λr1r2' - μr2r1']dz (N/m²), its part in k;
+    - `vertical_strain_energies`, I3 = ½∫[(λ + 2μ)r2'² + μr1'²]dz (N/m³).
+    For Love waves, l1 the displacement: I0 = ½∫rho·l1²dz, I1 = ½∫μl1²dz, I2 = 0, I3 =
+    ½∫μl1'²dz."""
+
+    frequencies: Float64Array
+    wave_type: WaveType
+    mode: int = Field(ge=0)
+    phase_velocities: Float64Array
+    kinetic_energies: Float64Array
+    horizontal_strain_energies: Float64Array
+    mixed_strain_energies: Float64Array
+    vertical_strain_energies: Float64Array
+
+    @model_validator(mode="after")
+    def _a_value_a_frequency(self) -> Self:
+        n = len(self.frequencies)
+        for name in (
+            "phase_velocities",
+            "kinetic_energies",
+            "horizontal_strain_energies",
+            "mixed_strain_energies",
+            "vertical_strain_energies",
+        ):
+            if len(getattr(self, name)) != n:
+                raise ValueError(
+                    f"{name} has {len(getattr(self, name))} values for {n} frequencies"
+                )
+        return self
+
+    @property
+    def wavenumbers(self) -> np.ndarray:
+        """k = 2πf / c (rad/m), one a frequency."""
+        return 2 * np.pi * self.frequencies / self.phase_velocities
+
+    @property
+    def group_velocities(self) -> np.ndarray:
+        """U = (I1 + I2 / 2k) / (c·I0) (m/s), one a frequency: exact at the mode's root, where a
+        difference of phase velocities is not."""
+        return (
+            self.horizontal_strain_energies + self.mixed_strain_energies / (2 * self.wavenumbers)
+        ) / (self.phase_velocities * self.kinetic_energies)
 
 
 class OfAKind(Protocol):

@@ -1667,19 +1667,38 @@ pub fn mode_curves_on(
     let m = Model::new(d, a, b, rho);
     let bounds = scan_bounds(a, b);
     let want = max_mode + 1;
-    let threads = threads.clamp(1, t.len().max(1));
-    let dealt = |first: usize| -> Vec<(usize, Vec<f64>)> {
-        let mut scan = Scan::default();
-        (first..t.len())
+    let roots = dealt_on(threads, t.len(), |scan: &mut Scan, k| {
+        scan.count(wave, TWO_PI / t[k], &m, bounds, dc, want);
+        scan.roots().take(want).collect::<Vec<f64>>()
+    });
+    let mut curves = vec![vec![0.0; t.len()]; want];
+    for (k, found) in roots.into_iter().enumerate() {
+        for (curve, root) in curves.iter_mut().zip(found) {
+            curve[k] = root;
+        }
+    }
+    curves
+}
+
+/// `work` done for each of `count` items on `threads` threads (1 or more; no more than the items
+/// are used), the items dealt to them in turn, each thread with its own `S` (`work`'s state from
+/// one item to its next): the items' results in their order, the same whatever the threads where
+/// an item's result does not depend on the state's history.
+pub(crate) fn dealt_on<S: Default, T: Send>(
+    threads: usize,
+    count: usize,
+    work: impl Fn(&mut S, usize) -> T + Sync,
+) -> Vec<T> {
+    let threads = threads.clamp(1, count.max(1));
+    let dealt = |first: usize| -> Vec<(usize, T)> {
+        let mut state = S::default();
+        (first..count)
             .step_by(threads)
-            .map(|k| {
-                scan.count(wave, TWO_PI / t[k], &m, bounds, dc, want);
-                (k, scan.roots().take(want).collect())
-            })
+            .map(|k| (k, work(&mut state, k)))
             .collect()
     };
-    let parts: Vec<Vec<(usize, Vec<f64>)>> = if threads == 1 {
-        vec![dealt(0)]
+    let mut parts: Vec<(usize, T)> = if threads == 1 {
+        dealt(0)
     } else {
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..threads)
@@ -1687,17 +1706,12 @@ pub fn mode_curves_on(
                 .collect();
             handles
                 .into_iter()
-                .map(|handle| handle.join().expect("a period's scan panicked"))
+                .flat_map(|handle| handle.join().expect("an item's work panicked"))
                 .collect()
         })
     };
-    let mut curves = vec![vec![0.0; t.len()]; want];
-    for (k, roots) in parts.into_iter().flatten() {
-        for (curve, root) in curves.iter_mut().zip(roots) {
-            curve[k] = root;
-        }
-    }
-    curves
+    parts.sort_unstable_by_key(|(k, _)| *k);
+    parts.into_iter().map(|(_, result)| result).collect()
 }
 
 /// The root of `wave`'s period equation at `omega` that the count's `c` stands for (within

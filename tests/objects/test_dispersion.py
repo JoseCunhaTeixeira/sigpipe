@@ -3,6 +3,7 @@ phase or group velocity, as it says, under its acquisition, saved as HDF5. A dis
 velocities of one mode (a number, named with its wave: rayleigh_0) of one wave at its frequencies,
 phase or group velocities as it says, their spread when known, under its acquisition; a window's
 curves, a mode each, of one wave and one velocity type (DispersionCurves), saved as their JSON; a
+mode's energy integrals at its frequencies (EnergyIntegrals), which give its group velocities; a
 mode's curves along a line (DispersionSection) and its phase velocities on grids (PseudoSection)."""
 
 from pathlib import Path
@@ -20,6 +21,7 @@ from sigpipe.objects.dispersion import (
     DispersionCurves,
     DispersionImage,
     DispersionSection,
+    EnergyIntegrals,
     PseudoSection,
     VelocityType,
     WaveType,
@@ -228,3 +230,35 @@ def test_a_pseudo_section_says_its_wave_and_mode_and_mixes_none() -> None:
         pseudo_section([5.0, 10.0], [_curve(xmid=5.0, wave_type="love"), far])
     with pytest.raises(ValueError, match="phase velocities"):  # wavelengths are c / f
         DispersionSection(curves=(_curve(velocity_type="group"),)).to_grid()
+
+
+def test_a_modes_energy_integrals_are_one_a_frequency_and_give_its_group_velocities() -> None:
+    frequencies = np.array([10.0, 20.0])
+    phase_velocities = np.array([200.0, 190.0])
+    columns = {
+        "kinetic_energies": np.array([2.0, 1.0]),
+        "horizontal_strain_energies": np.array([7.0e4, 3.0e4]),
+        "mixed_strain_energies": np.array([-1.0e4, -2.0e3]),
+        "vertical_strain_energies": np.array([5.0e3, 1.0e4]),
+    }
+    integrals = EnergyIntegrals(
+        frequencies=frequencies,
+        wave_type="rayleigh",
+        mode=0,
+        phase_velocities=phase_velocities,
+        **columns,
+    )
+    wavenumbers = 2 * np.pi * frequencies / phase_velocities
+    np.testing.assert_allclose(integrals.wavenumbers, wavenumbers, rtol=1e-15)
+    np.testing.assert_allclose(
+        integrals.group_velocities,
+        (
+            columns["horizontal_strain_energies"]
+            + columns["mixed_strain_energies"] / (2 * wavenumbers)
+        )
+        / (phase_velocities * columns["kinetic_energies"]),
+        rtol=1e-15,
+    )
+    for name in ("phase_velocities", *columns):
+        with pytest.raises(ValidationError, match=f"{name} has 1 values for 2 frequencies"):
+            EnergyIntegrals.model_validate(integrals.model_dump() | {name: np.array([1.0])})

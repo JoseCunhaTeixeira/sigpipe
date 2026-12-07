@@ -2,8 +2,10 @@
 mode's phase or group velocities of Rayleigh or Love waves, disba's (disba_reference.json), a mode
 left out where it does not exist; Rayleigh waves' ellipticities and each mode's eigenfunctions,
 disba's at its roots refined; each layer's sensitivity kernels, srfker96's there, a Love wave blind
-to compressional velocities; the thin-layer method the count's; and a model from its shear
-velocities alone, its compressional velocities by a ratio, Gardner's densities."""
+to compressional velocities; the thin-layer method the count's; a model from its shear
+velocities alone, its compressional velocities by a ratio, Gardner's densities; and each mode's
+energy integrals, Rayleigh's principle and the group velocity, and the excitation of its Rayleigh
+waves by a vertical force, Lamb's on a half-space."""
 
 import json
 import math
@@ -13,15 +15,18 @@ from typing import Any
 import numpy as np
 import pytest
 import sigpipe_core
+from drawn_grounds import drawn
 
 from sigpipe.algorithms.forward.dispersion import (
     KernelParameter,
     dispersion,
     eigenfunctions,
     ellipticities,
+    energy_integrals,
     mode_curve,
     mode_velocities,
     sensitivity_kernels,
+    vertical_force_excitations,
 )
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import Eigenfunctions, VelocityType, WaveType
@@ -411,3 +416,143 @@ def test_a_love_wave_is_blind_to_compressional_velocities() -> None:
             mode_velocities(model, FS, **love, mode_count=1),
             rtol=rtol,
         )
+
+
+# Three of the drawn families' grounds (drawn_grounds.json): a gradient, a stiff crust over a soft
+# layer, a deep bedrock; and frequencies over the modes' grid.
+ENERGY_GROUNDS = (("gradient", 0), ("stiff_crust", 0), ("deep_bedrock", 1))
+ENERGY_FREQUENCIES = np.array([4.0, 10.0, 25.0, 60.0, 110.0])  # Hz
+
+
+def _drawn(family: str, seed: int) -> VelocityModel:
+    thicknesses, compressional_velocities, shear_velocities, densities = drawn(family, seed)
+    return VelocityModel(
+        thicknesses=np.array(thicknesses),
+        shear_velocities=np.array(shear_velocities),
+        compressional_velocities=np.array(compressional_velocities),
+        densities=np.array(densities),
+        position=ORIGIN,
+    )
+
+
+def _group_velocity(
+    model: VelocityModel, frequency: float, wave_type: WaveType, mode: int
+) -> float:
+    """dw/dk of mode `mode` at `frequency` (Hz), from its phase velocities 2e-5 of it apart (the
+    difference's error 1e-8), at the roots refined to the float (eigenfunctions'): the count's,
+    within TOLERANCE of them, would be up to 5 % off over so short a step."""
+    frequencies = frequency * np.array([1 - 1e-5, 1 + 1e-5])
+    wavenumbers: list[float] = []
+    for each in frequencies.tolist():
+        found = eigenfunctions(model, each, wave_type=wave_type, mode=mode)
+        assert found is not None
+        wavenumbers.append(2 * math.pi * each / found.phase_velocity)
+    return 2 * math.pi * (frequencies[1] - frequencies[0]) / (wavenumbers[1] - wavenumbers[0])
+
+
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
+@pytest.mark.parametrize(("family", "seed"), ENERGY_GROUNDS)
+def test_the_energy_integrals_hold_rayleighs_principle_and_give_the_group_velocity(
+    family: str, seed: int, wave_type: WaveType
+) -> None:
+    # At a mode's root, w²·I0 = k²·I1 + k·I2 + I3 (Aki and Richards, 2002, §7.4), and its group
+    # velocity is (I1 + I2 / 2k) / (c·I0): dw/dk within 1e-6 (the core's group velocities, from
+    # periods 5 % apart, are up to 0.9 % off where a curve bends).
+    model = _drawn(family, seed)
+    checked = 0
+    for mode in range(3):
+        integrals = energy_integrals(model, ENERGY_FREQUENCIES, wave_type=wave_type, mode=mode)
+        curve = mode_curve(
+            model, ENERGY_FREQUENCIES, wave_type=wave_type, velocity_type="phase", mode=mode
+        )
+        # Where the mode is slower than the half-space: where a layer is faster, the count also
+        # finds roots above it, leaking into it, without eigenfunctions.
+        existing = (
+            np.array([])
+            if curve is None
+            else curve.frequencies[curve.velocities < model.shear_velocities[-1]]
+        )
+        np.testing.assert_array_equal(integrals.frequencies, existing)
+        wavenumbers = integrals.wavenumbers
+        strain = (
+            wavenumbers**2 * integrals.horizontal_strain_energies
+            + wavenumbers * integrals.mixed_strain_energies
+            + integrals.vertical_strain_energies
+        )
+        kinetic = (2 * np.pi * integrals.frequencies) ** 2 * integrals.kinetic_energies
+        np.testing.assert_allclose(strain, kinetic, rtol=1e-9)
+        expected = [
+            _group_velocity(model, frequency, wave_type, mode)
+            for frequency in integrals.frequencies.tolist()
+        ]
+        np.testing.assert_allclose(integrals.group_velocities, expected, rtol=1e-6)
+        if wave_type == "love":
+            np.testing.assert_array_equal(integrals.mixed_strain_energies, 0.0)
+        checked += integrals.frequencies.size
+    assert checked >= 9
+
+
+def test_the_energy_integrals_are_the_same_on_a_layer_split_in_two() -> None:
+    # Each layer's integrals are its sub-layers' sum: a layer split in two at any depth is the
+    # same, within the quadrature's 1e-11.
+    split = SOIL.replace(
+        thicknesses=np.array([0.7, 1.3, 4.0, 1_000.0]),
+        shear_velocities=np.array([150.0, 150.0, 250.0, 600.0]),
+        compressional_velocities=SOIL.compressional_velocities[[0, 0, 1, 2]],
+        densities=SOIL.densities[[0, 0, 1, 2]],
+    )
+    frequencies = np.array([8.0, 40.0])
+    whole = energy_integrals(SOIL, frequencies, wave_type="rayleigh", mode=0)
+    parts = energy_integrals(split, frequencies, wave_type="rayleigh", mode=0)
+    for name in (
+        "phase_velocities",
+        "kinetic_energies",
+        "horizontal_strain_energies",
+        "mixed_strain_energies",
+        "vertical_strain_energies",
+    ):
+        np.testing.assert_allclose(getattr(parts, name), getattr(whole, name), rtol=1e-9)
+
+
+def test_a_half_space_excites_its_rayleigh_wave_as_lambs_problem() -> None:
+    # A vertical unit force on a Poisson half-space (lambda = mu): the Rayleigh pole of Lamb's
+    # problem, k_s²·nu_p·k / (2·mu·|F'(k)|) times H0⁽²⁾(kr), F(k) = (2k² - k_s²)² - 4k²·nu_p·nu_s
+    # (nu_p = √(k² - k_p²), nu_s = √(k² - k_s²)) at its root, c_R = √(2 - 2/√3)·Vs.
+    shear_velocity, density = 200.0, 1_800.0
+    half_space = VelocityModel(
+        thicknesses=np.array([1_000.0]),
+        shear_velocities=np.array([shear_velocity]),
+        compressional_velocities=np.array([shear_velocity * math.sqrt(3.0)]),
+        densities=np.array([density]),
+        position=ORIGIN,
+    )
+    frequencies = np.array([5.0, 20.0, 80.0])
+    angular = 2 * np.pi * frequencies
+    shear, compressional = angular / shear_velocity, angular / (shear_velocity * math.sqrt(3.0))
+    wavenumber = angular / (math.sqrt(2.0 - 2.0 / math.sqrt(3.0)) * shear_velocity)
+    nu_p = np.sqrt(wavenumber**2 - compressional**2)
+    nu_s = np.sqrt(wavenumber**2 - shear**2)
+    slope = (
+        8 * wavenumber * (2 * wavenumber**2 - shear**2)
+        - 8 * wavenumber * nu_p * nu_s
+        - 4 * wavenumber**3 * (nu_s / nu_p + nu_p / nu_s)
+    )
+    lamb = shear**2 * nu_p * wavenumber / (2 * density * shear_velocity**2 * np.abs(slope))
+    np.testing.assert_allclose(
+        vertical_force_excitations(half_space, frequencies, mode=0), lamb, rtol=1e-2
+    )
+
+
+def test_a_mode_is_not_excited_where_it_does_not_exist() -> None:
+    # Mode 1 of 4 m of 200 m/s over 450 m/s exists above its cut-off alone: 0 below it, not NaN.
+    model = _named("two layers")
+    frequencies = np.arange(4.0, 80.5, 4.0)
+    exists = np.isfinite(
+        mode_velocities(
+            model, frequencies, wave_type="rayleigh", velocity_type="phase", mode_count=2
+        )[1]
+    )
+    found = vertical_force_excitations(model, frequencies, mode=1)
+    assert exists.any() and not exists.all()
+    assert np.isfinite(found).all()
+    np.testing.assert_array_equal(found > 0, exists)

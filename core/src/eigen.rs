@@ -61,8 +61,42 @@
 //! half-space's vector with no displacement, (0, -mu nu) where its decaying wave is (1, -mu nu),
 //! which leaves the half-space's top without displacement and the rows above it off: here the
 //! wave itself.
+//!
+//! A mode's energy integrals (`energy_integrals`), I0 to I3 (Aki and Richards' I1 to I4, 2002,
+//! §7.4), of its eigenfunctions so scaled: each layer down to the deepest top the motion reaches
+//! (a displacement of NEGLIGIBLE_DISPLACEMENT of the surface's) is split into sub-layers at most
+//! SUBLAYER_SHARE of the mode's shortest wavelength there thick (its own, or its S wave's in depth
+//! where it is faster than the layer's shear velocity), and each sub-layer at its five
+//! Gauss-Legendre points, where the rows are computed as at any layer's top; the quadrature gives
+//! each sub-layer's integrals within 1e-11 of them. The half-space's are in closed form: its motion is its P and S
+//! waves decaying with depth (its S wave alone for Love waves), whose products integrate exactly.
+//! The layers under the deepest top the motion reaches are left out, their share of each integral
+//! under the square of NEGLIGIBLE_DISPLACEMENT.
 
-use crate::surf96::{Model, TWO_PI, Wave, layer_functions, mode_curves, normc, refined};
+use crate::surf96::{Model, TWO_PI, Wave, dealt_on, layer_functions, mode_curves, normc, refined};
+
+/// The sub-layers a mode's energy integrals are taken in are at most this share of its shortest
+/// wavelength there thick (its own, or its S wave's in depth where it is faster than the layer's
+/// shear velocity): five Gauss-Legendre points integrate each within 1e-11.
+pub const SUBLAYER_SHARE: f64 = 0.1;
+/// The displacement, of the surface's, under which a layer's top holds no motion: the layers
+/// under the deepest top where a displacement reaches it are left out of a mode's integrals.
+pub const NEGLIGIBLE_DISPLACEMENT: f64 = 1.0e-6;
+/// Gauss-Legendre's five points on [-1, 1], increasing, and their weights.
+const GAUSS_POINTS: [f64; 5] = [
+    -0.906179845938664,
+    -0.5384693101056831,
+    0.0,
+    0.5384693101056831,
+    0.906179845938664,
+];
+const GAUSS_WEIGHTS: [f64; 5] = [
+    0.23692688505618908,
+    0.47862867049936647,
+    0.5688888888888889,
+    0.47862867049936647,
+    0.23692688505618908,
+];
 
 /// A layer's P or S wave across it (`layer_functions`): its cosine, its sine over its vertical
 /// wavenumber, that wavenumber times its sine, each scaled by e^(-exponent).
@@ -361,9 +395,371 @@ pub fn eigenfunctions(
     Some((c, rows))
 }
 
+/// `wave`'s mode `mode` at period `t` (s) of the layered model, as `eigenfunctions` takes it: its
+/// phase velocity (km/s, the count's at step `dc` refined) and its energy integrals I0 to I3 (the
+/// module's), for its eigenfunctions as `eigenfunctions` gives them, in CPS's units (g/cm³ times
+/// km, km/s and their products), I2 0 for Love waves. Rayleigh waves' I0 = ½∫rho (r1² + r2²) dz,
+/// I1 = ½∫[(lambda + 2 mu) r1² + mu r2²] dz, I2 = ∫(lambda r1 r2' - mu r2 r1') dz and I3 =
+/// ½∫[(lambda + 2 mu) r2'² + mu r1'²] dz, r1 and r2 the horizontal and vertical displacements in
+/// Aki and Richards' signs; Love waves' I0 = ½∫rho l1² dz, I1 = ½∫mu l1² dz and I3 = ½∫mu l1'² dz.
+/// None where the mode does not exist at `t`, or not below the half-space's S wave.
+#[allow(clippy::too_many_arguments)]
+pub fn energy_integrals(
+    t: f64,
+    d: &[f64],
+    a: &[f64],
+    b: &[f64],
+    rho: &[f64],
+    mode: usize,
+    wave: Wave,
+    dc: f64,
+) -> Option<(f64, [f64; 4])> {
+    let counted = mode_curves(&[t], d, a, b, rho, mode, wave, dc)[mode][0];
+    if !(counted > 0.0 && counted < b[b.len() - 1]) {
+        return None;
+    }
+    let omega = TWO_PI / t;
+    let m = Model::new(d, a, b, rho);
+    let c = refined(wave, omega, counted, &m);
+    let wvno = omega / c;
+    let displacements = match wave {
+        Wave::Rayleigh => 2,
+        Wave::Love => 1,
+    };
+    let reached = rows_of(wave, wvno, omega, &m)
+        .iter()
+        .rposition(|row| {
+            row[..displacements]
+                .iter()
+                .any(|value| value.abs() >= NEGLIGIBLE_DISPLACEMENT)
+        })
+        .unwrap_or(0);
+    // The layers split: each into sub-layers, each sub-layer into pieces between its top, its
+    // Gauss points and its bottom, a piece's top a point of the quadrature (its index among the
+    // pieces).
+    let n = d.len();
+    let (mut thicknesses, mut parents, mut points) = (Vec::new(), Vec::new(), Vec::new());
+    for (layer, &thickness) in d.iter().enumerate().take(n - 1) {
+        if layer > reached {
+            thicknesses.push(thickness);
+            parents.push(layer);
+            continue;
+        }
+        // Where the mode is faster than the layer's shear velocity its S wave swings in depth at
+        // k √(c²/β² - 1), up to many times k.
+        let swing = ((c / b[layer]).powi(2) - 1.0).max(1.0).sqrt();
+        let count = (thickness * swing / (SUBLAYER_SHARE * c * t))
+            .ceil()
+            .max(1.0);
+        let h = thickness / count;
+        for _ in 0..count as usize {
+            let mut at = 0.0;
+            for (point, weight) in GAUSS_POINTS.iter().zip(GAUSS_WEIGHTS) {
+                let depth = 0.5 * h * (1.0 + point);
+                thicknesses.push(depth - at);
+                parents.push(layer);
+                points.push((thicknesses.len(), layer, 0.5 * h * weight));
+                at = depth;
+            }
+            thicknesses.push(h - at);
+            parents.push(layer);
+        }
+    }
+    thicknesses.push(d[n - 1]);
+    parents.push(n - 1);
+    let [sa, sb, srho] =
+        [a, b, rho].map(|values| parents.iter().map(|&i| values[i]).collect::<Vec<f64>>());
+    let rows = rows_of(
+        wave,
+        wvno,
+        omega,
+        &Model::new(&thicknesses, &sa, &sb, &srho),
+    );
+    let mut integrals = [0.0; 4];
+    for (piece, layer, weight) in points {
+        let products = products(
+            wave,
+            &rows[piece],
+            &rows[piece],
+            wvno,
+            a[layer],
+            b[layer],
+            rho[layer],
+        );
+        for (integral, product) in integrals.iter_mut().zip(products) {
+            *integral += weight * product;
+        }
+    }
+    if reached == n - 1 {
+        let below = half_space_integrals(wave, &rows[rows.len() - 1], wvno, omega, &m);
+        for (integral, part) in integrals.iter_mut().zip(below) {
+            *integral += part;
+        }
+    }
+    Some((c, integrals))
+}
+
+/// `energy_integrals` at each period of `t` on `threads` threads (1 or more), the periods dealt to
+/// them in turn: the same bits whatever their number.
+#[allow(clippy::too_many_arguments)]
+pub fn energy_integrals_on(
+    threads: usize,
+    t: &[f64],
+    d: &[f64],
+    a: &[f64],
+    b: &[f64],
+    rho: &[f64],
+    mode: usize,
+    wave: Wave,
+    dc: f64,
+) -> Vec<Option<(f64, [f64; 4])>> {
+    dealt_on(threads, t.len(), |_: &mut (), k| {
+        energy_integrals(t[k], d, a, b, rho, mode, wave, dc)
+    })
+}
+
+/// `wave`'s rows at wavenumber `wvno` of the model `m`, at each layer's top.
+fn rows_of(wave: Wave, wvno: f64, omega: f64, m: &Model) -> Vec<Vec<f64>> {
+    match wave {
+        Wave::Rayleigh => rayleigh_rows(wvno, omega, m),
+        Wave::Love => love_rows(wvno, omega, m),
+    }
+}
+
+/// The integrands of I0 to I3 for the states `y` and `z` (rows) of a layer of P and S velocities
+/// `a` and `b` and density `rho` at wavenumber `wvno`, bilinear and symmetric: the integrands
+/// themselves where `y` is `z`. A state's slopes in depth are the equations of motion's: Rayleigh
+/// waves' horizontal displacement's -k uz + tr / mu and vertical one's (k lambda ur + tz) /
+/// (lambda + 2 mu), in the rows' signs (Aki and Richards' r1, -r2, -r4, r3); Love waves' tr / mu.
+fn products(wave: Wave, y: &[f64], z: &[f64], wvno: f64, a: f64, b: f64, rho: f64) -> [f64; 4] {
+    let mu = rho * b * b;
+    match wave {
+        Wave::Love => [
+            0.5 * rho * y[0] * z[0],
+            0.5 * mu * y[0] * z[0],
+            0.0,
+            0.5 * y[1] * z[1] / mu,
+        ],
+        Wave::Rayleigh => {
+            let longitudinal = rho * a * a;
+            let lame = longitudinal - 2.0 * mu;
+            let slopes = |s: &[f64]| {
+                (
+                    -wvno * s[1] + s[3] / mu,
+                    (wvno * lame * s[0] + s[2]) / longitudinal,
+                )
+            };
+            let ((yr, yz), (zr, zz)) = (slopes(y), slopes(z));
+            [
+                0.5 * rho * (y[0] * z[0] + y[1] * z[1]),
+                0.5 * (longitudinal * y[0] * z[0] + mu * y[1] * z[1]),
+                0.5 * (-lame * (y[0] * zz + z[0] * yz) + mu * (y[1] * zr + z[1] * yr)),
+                0.5 * (longitudinal * yz * zz + mu * yr * zr),
+            ]
+        }
+    }
+}
+
+/// I0 to I3 over the half-space of `m` under its top's state `top`: its waves decaying with depth
+/// as e^(-nu z), P's and S's (S's alone for Love waves), whose amplitudes the top's displacements
+/// give and whose products integrate to their values over the sum of their decays.
+fn half_space_integrals(wave: Wave, top: &[f64], wvno: f64, omega: f64, m: &Model) -> [f64; 4] {
+    let n = m.d.len() - 1;
+    let (a, b, rho) = (m.a[n], m.b[n], m.rho[n]);
+    let (mu, lame) = (rho * b * b, rho * a * a - 2.0 * rho * b * b);
+    let decay = |velocity: f64| {
+        let xk = omega / velocity;
+        ((wvno + xk) * (wvno - xk)).sqrt()
+    };
+    let (nu_p, nu_s) = (decay(a), decay(b));
+    // Each wave: its amplitude, its state at the top for an amplitude of 1, its decay.
+    let waves = match wave {
+        Wave::Love => vec![(top[0], vec![1.0, -mu * nu_s], nu_s)],
+        Wave::Rayleigh => {
+            let determinant = nu_p * nu_s - wvno * wvno;
+            vec![
+                (
+                    (-wvno * top[0] - nu_s * top[1]) / determinant,
+                    vec![
+                        wvno,
+                        -nu_p,
+                        (lame + 2.0 * mu) * nu_p * nu_p - lame * wvno * wvno,
+                        -2.0 * mu * wvno * nu_p,
+                    ],
+                    nu_p,
+                ),
+                (
+                    (nu_p * top[0] + wvno * top[1]) / determinant,
+                    vec![
+                        nu_s,
+                        -wvno,
+                        2.0 * mu * wvno * nu_s,
+                        -mu * (nu_s * nu_s + wvno * wvno),
+                    ],
+                    nu_s,
+                ),
+            ]
+        }
+    };
+    let mut integrals = [0.0; 4];
+    for (amplitude, y, decay_y) in &waves {
+        for (other, z, decay_z) in &waves {
+            let products = products(wave, y, z, wvno, a, b, rho);
+            for (integral, product) in integrals.iter_mut().zip(products) {
+                *integral += amplitude * other * product / (decay_y + decay_z);
+            }
+        }
+    }
+    integrals
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Three layers over a half-space (km, km/s, g/cm³): Vp 1.77 Vs, Gardner's densities.
+    fn layered() -> [Vec<f64>; 4] {
+        let d = vec![0.002, 0.004, 0.003, 1.0];
+        let b = vec![0.15, 0.25, 0.2, 0.6];
+        let a: Vec<f64> = b.iter().map(|v| 1.77 * v).collect();
+        let rho = a.iter().map(|v| 0.32 * v + 0.77).collect();
+        [d, a, b, rho]
+    }
+
+    #[test]
+    fn a_modes_energy_integrals_hold_rayleighs_principle() {
+        // At a mode's root, w² I0 = k² I1 + k I2 + I3 (Aki and Richards, 2002, §7.4): each of its
+        // four integrals and the root itself, to the float's rounding.
+        let [d, a, b, rho] = layered();
+        let mut checked = 0;
+        for wave in [Wave::Rayleigh, Wave::Love] {
+            for t in [0.004, 0.01, 0.025, 0.1] {
+                for mode in 0..3 {
+                    let Some((c, [i0, i1, i2, i3])) =
+                        energy_integrals(t, &d, &a, &b, &rho, mode, wave, 0.005)
+                    else {
+                        continue;
+                    };
+                    let (omega, wvno) = (TWO_PI / t, TWO_PI / (t * c));
+                    let strain = wvno * wvno * i1 + wvno * i2 + i3;
+                    let kinetic = omega * omega * i0;
+                    let what = format!("{wave:?} {t} s, mode {mode}");
+                    assert!((strain - kinetic).abs() <= 1e-10 * kinetic, "{what}");
+                    assert!(i0 > 0.0 && i1 > 0.0 && i3 >= 0.0, "{what}");
+                    if wave == Wave::Love {
+                        assert_eq!(i2, 0.0, "{what}");
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 12, "{checked} modes checked");
+    }
+
+    #[test]
+    fn a_modes_energy_integrals_hold_where_it_swings_faster_in_depth_than_along() {
+        // In a slow layer a mode much faster than its shear velocity swings in depth at k·√(c²/β²
+        // - 1), many times its wavenumber: its sub-layers follow that wavelength, not its own.
+        let (d, b) = ([0.03, 1.0], [0.1, 1.0]);
+        let a = b.map(|value| 1.77 * value);
+        let rho = a.map(|value| 0.32 * value + 0.77);
+        let mut fast = 0;
+        for wave in [Wave::Rayleigh, Wave::Love] {
+            for t in [0.1, 0.05, 1.0 / 30.0, 0.02] {
+                for mode in 0.. {
+                    let Some((c, [i0, i1, i2, i3])) =
+                        energy_integrals(t, &d, &a, &b, &rho, mode, wave, 0.005)
+                    else {
+                        break;
+                    };
+                    let (omega, wvno) = (TWO_PI / t, TWO_PI / (t * c));
+                    let strain = wvno * wvno * i1 + wvno * i2 + i3;
+                    let kinetic = omega * omega * i0;
+                    let what = format!("{wave:?} {t} s, mode {mode} at {c} km/s");
+                    assert!((strain - kinetic).abs() <= 1e-10 * kinetic, "{what}");
+                    fast += usize::from(c > 3.0 * b[0]);
+                }
+            }
+        }
+        assert!(
+            fast >= 15,
+            "{fast} modes over 3 times the layer's shear velocity"
+        );
+    }
+
+    #[test]
+    fn a_half_spaces_rayleigh_wave_carries_its_energy_at_its_phase_velocity() {
+        // A half-space's Rayleigh wave does not disperse: its group velocity, (I1 + I2 / 2k) /
+        // (c I0), is its phase velocity, its two waves' integrals in closed form.
+        let (b, rho) = (0.3, 2.0);
+        let a = b * 3f64.sqrt();
+        for t in [0.01, 0.05, 0.2] {
+            let (c, [i0, i1, i2, _]) =
+                energy_integrals(t, &[1.0], &[a], &[b], &[rho], 0, Wave::Rayleigh, 0.005).unwrap();
+            let wvno = TWO_PI / (t * c);
+            let group = (i1 + i2 / (2.0 * wvno)) / (c * i0);
+            assert!((group - c).abs() <= 1e-12 * c, "{t} s: {group} against {c}");
+        }
+    }
+
+    #[test]
+    fn love_energy_integrals_of_a_layer_over_a_half_space_are_their_closed_forms() {
+        // 4 m of Vs 0.2 km/s over a half-space of 0.45: the displacement cos(nu z) in the layer
+        // and cos(nu h) e^(-gamma (z - h)) below it, whose squares and slopes' squares integrate
+        // in closed form.
+        let (d, b) = ([0.004, 1.0], [0.2, 0.45]);
+        let a = b.map(|v| 1.77 * v);
+        let rho = a.map(|v| 0.32 * v + 0.77);
+        let mu = [0, 1].map(|i| rho[i] * b[i] * b[i]);
+        for (t, mode) in [(0.02, 0), (0.05, 0), (0.1, 0), (0.02, 1)] {
+            let (c, found) =
+                energy_integrals(t, &d, &a, &b, &rho, mode, Wave::Love, 0.005).unwrap();
+            let omega = TWO_PI / t;
+            let nu = omega * (1.0 / (b[0] * b[0]) - 1.0 / (c * c)).sqrt();
+            let gamma = omega * (1.0 / (c * c) - 1.0 / (b[1] * b[1])).sqrt();
+            let h = d[0];
+            let (squares, slopes) = (
+                h / 2.0 + (2.0 * nu * h).sin() / (4.0 * nu),
+                nu * nu * (h / 2.0 - (2.0 * nu * h).sin() / (4.0 * nu)),
+            );
+            let below = (nu * h).cos().powi(2) / (2.0 * gamma);
+            let expected = [
+                0.5 * (rho[0] * squares + rho[1] * below),
+                0.5 * (mu[0] * squares + mu[1] * below),
+                0.0,
+                0.5 * (mu[0] * slopes + mu[1] * gamma * gamma * below),
+            ];
+            for (index, (value, closed)) in found.iter().zip(expected).enumerate() {
+                assert!(
+                    (value - closed).abs() <= 1e-10 * closed.abs().max(expected[0]),
+                    "{t} s, mode {mode}, I{index}: {value} against {closed}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_mode_missing_at_a_period_has_no_energy_integrals() {
+        // Mode 1 of 4 m of 0.2 km/s over 0.45 km/s exists above its cut-off alone.
+        let (d, b) = ([0.004, 1.0], [0.2, 0.45]);
+        let a = b.map(|v| 1.77 * v);
+        let rho = a.map(|v| 0.32 * v + 0.77);
+        assert!(energy_integrals(0.2, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005).is_none());
+        assert!(energy_integrals(0.01, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005).is_some());
+    }
+
+    #[test]
+    fn energy_integrals_are_the_same_bits_on_any_threads() {
+        let [d, a, b, rho] = layered();
+        let t: Vec<f64> = (1..40).map(|k| 0.01 * f64::from(k)).collect(); // past mode 1's cut-off
+        let on_one = energy_integrals_on(1, &t, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005);
+        for threads in [2, 5, 64] {
+            let on_more =
+                energy_integrals_on(threads, &t, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005);
+            assert_eq!(on_more, on_one, "{threads} threads");
+        }
+        assert!(on_one.iter().any(Option::is_some) && on_one.iter().any(Option::is_none));
+    }
 
     #[test]
     fn a_poisson_half_space_has_its_known_ellipticity() {

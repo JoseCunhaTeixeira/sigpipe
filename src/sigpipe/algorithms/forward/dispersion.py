@@ -1,7 +1,17 @@
 """The dispersion of a layered ground's surface waves, a VelocityModel's of its own columns, as
 disba computes it, by sigpipe-core: every mode's phase or group velocities of Rayleigh or Love
-waves (`mode_velocities`, `dispersion`), Rayleigh waves' ellipticities, each mode's eigenfunctions
-and its sensitivity kernels.
+waves (`mode_velocities`, `dispersion`), Rayleigh waves' ellipticities, each mode's eigenfunctions,
+its energy integrals and its sensitivity kernels, and how strongly a vertical force excites each
+mode of Rayleigh waves (`vertical_force_excitations`).
+
+A mode's energy integrals are the core's: each layer the motion reaches split into sub-layers at
+most a tenth of the mode's shortest wavelength there thick (its own, or its S wave's in depth
+where it is faster than the layer's shear velocity), each integrated by Gauss-Legendre's five points
+within 1e-11, its eigenfunctions computed at them as at any layer's top, and the half-space's in
+closed form, its P and S waves decaying with depth. They give a mode's group velocity exactly
+(EnergyIntegrals.group_velocities), where `mode_velocities`' group velocities, from periods
+GROUP_PERIOD_STEP apart as disba's, are up to 1 % off where a curve bends, and how strongly a
+vertical force excites each Rayleigh mode (`vertical_force_excitations`).
 
 The velocities are found by the core's root count (surf96's period equation, each root within its
 TOLERANCE), or on request by its thin-layer method: an independent method (the eigenvalues of a
@@ -23,6 +33,7 @@ from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionCurves,
     Eigenfunctions,
+    EnergyIntegrals,
     VelocityType,
     WaveType,
 )
@@ -183,6 +194,70 @@ def eigenfunctions(
         horizontal_displacements=rows[:, 0],
         horizontal_stresses=rows[:, -1],
         **vertical,
+    )
+
+
+def energy_integrals(
+    model: VelocityModel,
+    frequencies: ArrayLike,
+    *,
+    wave_type: WaveType,
+    mode: int,
+    thread_count: int = 1,
+) -> EnergyIntegrals:
+    """Mode `mode`'s energy integrals of `wave_type` waves of `model` at `frequencies` (Hz,
+    positive, in any order) where it exists below the half-space's shear velocity, for its
+    eigenfunctions as `eigenfunctions` gives them (the module says how the core integrates them),
+    the count's periods dealt to `thread_count` threads, the same bits whatever their number."""
+    checked = np.asarray(frequencies, dtype=float)
+    rows = _integral_rows(model, checked, wave_type, mode, thread_count)
+    exists = np.isfinite(rows[0])
+    return EnergyIntegrals(
+        frequencies=checked[exists],
+        wave_type=wave_type,
+        mode=mode,
+        phase_velocities=rows[0, exists],
+        kinetic_energies=rows[1, exists],
+        horizontal_strain_energies=rows[2, exists],
+        mixed_strain_energies=rows[3, exists],
+        vertical_strain_energies=rows[4, exists],
+    )
+
+
+def vertical_force_excitations(
+    model: VelocityModel, frequencies: ArrayLike, *, mode: int, thread_count: int = 1
+) -> np.ndarray:
+    """How strongly a vertical force at the surface excites mode `mode` of `model`'s Rayleigh
+    waves at `frequencies` (Hz, positive, in any order): the vertical displacement at the surface
+    per unit force (m/N), times the mode's H0⁽²⁾(kr) at distance r, r2(0)² / (8·c·U·I0) (Aki and
+    Richards, 2002, §7.4) with r2(0) = 1 and c·U·I0 = I1 + I2 / 2k (`energy_integrals`); on a
+    half-space, the Rayleigh pole of Lamb's problem. 0 where the mode does not exist, or not below
+    the half-space's shear velocity. The count's periods are dealt to `thread_count` threads."""
+    checked = np.asarray(frequencies, dtype=float)
+    rows = _integral_rows(model, checked, "rayleigh", mode, thread_count)
+    wavenumbers = 2 * np.pi * checked / rows[0]
+    flux = rows[2] + rows[3] / (2 * wavenumbers)  # c·U·I0, NaN where the mode is missing
+    excitations = np.zeros(checked.shape)
+    exists = np.isfinite(flux)
+    excitations[exists] = 1 / (8 * flux[exists])
+    return excitations
+
+
+def _integral_rows(
+    model: VelocityModel,
+    frequencies: np.ndarray,
+    wave_type: WaveType,
+    mode: int,
+    thread_count: int,
+) -> np.ndarray:
+    """The core's energy integrals of mode `mode` at `frequencies` (Hz): the phase velocities (m/s)
+    and I0 to I3, a row each, NaN where the mode is missing."""
+    return sigpipe_core.energy_integrals(
+        _periods(frequencies),
+        *_columns(model),
+        mode,
+        wave_type=wave_type,
+        thread_count=thread_count,
     )
 
 
