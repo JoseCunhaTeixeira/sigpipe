@@ -148,12 +148,7 @@ def measure_inversion(
         vs_layers=tuple(round(float(value), 1) for value in median.shear_velocities),
         interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thicknesses[:-1])),
         interfaces=interface_shares(profiles, ran.bottom),
-        mode_checks=mode_checks(
-            median.thicknesses.tolist(),
-            median.shear_velocities.tolist(),
-            _picked(folder),
-            ran.compressional_to_shear_ratio,
-        ),
+        mode_checks=mode_checks(median, _picked(folder)),
     )
 
 

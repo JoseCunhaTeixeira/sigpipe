@@ -37,7 +37,7 @@ References:
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 import numpy as np
 import sigpipe_core
@@ -45,15 +45,7 @@ from pydantic import PrivateAttr
 
 from sigpipe.objects.model import Array, Model
 
-from .data import (
-    HALF_SPACE_M,
-    NOISE_BOUNDS,
-    Curve,
-    allowed,
-    misfit,
-    phase_velocities,
-    rms,
-)
+from .data import HALF_SPACE_M, NOISE_BOUNDS, Curve
 
 
 class Problem(Model):
@@ -98,10 +90,6 @@ class Problem(Model):
         self._thickness_from = np.array([a for a, _ in thick_pairs], dtype=int)
         self._thickness_to = np.array([b for _, b in thick_pairs], dtype=int)
 
-    @property
-    def n_points(self) -> int:
-        return sum(curve.observed.size for curve in self.curves)
-
     def layers(self, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Each layer's thickness and Vs (m, m/s), top down, from the values sampled."""
         vs = self._vs.copy()
@@ -124,20 +112,6 @@ class Problem(Model):
             self._thickness_from.tolist(),
             self._thickness_to.tolist(),
         )
-
-    def predict(self, values: np.ndarray) -> list[np.ndarray] | None:
-        """Each curve's phase velocities (m/s) for the model `values`, or None where the model
-        is outside the prior or a mode does not exist over its curve's periods."""
-        thickness, vs = self.layers(values)
-        if not allowed(vs, self.least_ratio):
-            return None
-        return phase_velocities(self.curves, thickness, vs, self.compressional_to_shear_ratio)
-
-    def misfit(self, predicted: Sequence[np.ndarray]) -> float:
-        return misfit(self.curves, predicted)
-
-    def rms(self, predicted: Sequence[np.ndarray]) -> float:
-        return rms(self.curves, predicted)
 
 
 class Settings(Model):

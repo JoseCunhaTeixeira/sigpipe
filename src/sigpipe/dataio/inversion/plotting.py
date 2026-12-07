@@ -9,9 +9,8 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
-from sigpipe_core import DispersionError
 
-from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.forward.dispersion import mode_curve
 from sigpipe.algorithms.inversion.measuring import ShearVelocitySpread
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM
@@ -133,17 +132,13 @@ def plot_posterior_marginals(
     return fig
 
 
-def plot_density_curves(
-    result: InversionResult,
-    observed_curves: DispersionCurves,
-    compressional_to_shear_ratio: float,
-) -> Figure:
+def plot_density_curves(result: InversionResult, observed_curves: DispersionCurves) -> Figure:
     """
     Dispersion fit (left) and sampled-models cloud (right) for one inversion run.
 
     Left: observed data, the posterior-predicted-data percentile band, and all
     5 named models (best, smooth_best, median, smooth_median, ensemble), each
-    forward-modeled at the observed frequencies.
+    forward-modeled on its own columns at the observed frequencies.
     Right: every sampled model as a misfit-colored (greyscale) shear velocity step
     profile, plus the 5 named models, plus the smooth median's std band.
     """
@@ -195,16 +190,14 @@ def plot_density_curves(
         )
 
         for name, (color, label) in _MODEL_STYLE.items():
-            model = models[name]
-            try:
-                modeled = fwd_seismic_phase(
-                    model.thicknesses.tolist(),
-                    model.shear_velocities.tolist(),
-                    mode_number,
-                    observed_curve.frequencies,
-                    compressional_to_shear_ratio,
-                )
-            except DispersionError:
+            modeled = mode_curve(
+                models[name],
+                observed_curve.frequencies,
+                wave_type=observed_curve.wave_type,
+                velocity_type=observed_curve.velocity_type,
+                mode=mode_number,
+            )
+            if modeled is None:
                 continue
             ax_fit.plot(
                 modeled.frequencies,

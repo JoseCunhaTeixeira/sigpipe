@@ -10,12 +10,11 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.forward.dispersion import mode_velocities
 from sigpipe.algorithms.inversion.seismic.data import (
     MAX_POINTS,
     NOISE_BOUNDS,
     Curve,
-    allowed,
     curves_of,
 )
 from sigpipe.algorithms.inversion.seismic.mcmc import (
@@ -39,6 +38,7 @@ from sigpipe.algorithms.inversion.seismic.transdimensional import (
 from sigpipe.base.inversion import InversionResult
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
+from sigpipe.objects.velocity_model import VelocityModel
 
 # A soft layer over a stiffer one, and its mode 0 from 10 to 40 Hz with 2 % noise.
 TRUTH_THICKNESS, TRUTH_VS = 4.0, (200.0, 450.0)
@@ -51,7 +51,13 @@ def _truth(depths: np.ndarray) -> np.ndarray:
 
 def _picked(acquisition: LinearAcquisition, n: int = FS.size) -> DispersionCurve:
     fs = np.geomspace(10.0, 40.0, n)
-    clean = fwd_seismic_phase([TRUTH_THICKNESS, 1_000.0], list(TRUTH_VS), 0, fs, 1.77).velocities
+    truth = VelocityModel.from_shear_velocities(
+        np.array([TRUTH_THICKNESS, 1_000.0]),
+        np.array(TRUTH_VS),
+        1.77,
+        position=acquisition.mid_position,
+    )
+    (clean,) = mode_velocities(truth, fs, wave_type="rayleigh", velocity_type="phase", mode_count=1)
     noisy = clean * (1 + 0.02 * np.random.default_rng(3).standard_normal(n))
     return DispersionCurve(
         frequencies=fs,
@@ -318,9 +324,3 @@ def test_the_inversion_inverts_rayleigh_waves_phase_velocities_only(
         curves_of([picked.replace(velocity_type="group", velocity_stds=None)])
     with pytest.raises(ValueError, match="love waves' phase velocities is not inverted"):
         curves_of([picked.replace(wave_type="love")])
-
-
-def test_a_stiff_layer_over_a_soft_one_is_refused_beyond_the_drop_allowed() -> None:
-    assert allowed(np.array([300.0, 250.0, 400.0]), 0.8)
-    assert not allowed(np.array([700.0, 200.0, 400.0]), 0.8)
-    assert allowed(np.array([700.0, 200.0]), 0.0)

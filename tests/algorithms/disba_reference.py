@@ -6,10 +6,13 @@ layer's top), and mode 0's sensitivity kernels (both waves, both velocity types,
 four parameters, at those periods). Each layer's compressional velocity is 1.77 its shear
 velocity and its density 0.32 Vp + 770 kg/m³; a half-space drawn 1,000 m deep.
 
-The ellipticities and eigenfunctions are disba's (`svfunc`, CPS's sregn96) at its root bisected
-to the float on its own period equation (`dltar`), as the core computes them: at the root disba
-stops at, within 1e-6, a mode that barely moves the surface (held in a soft layer below a stiff
-one) has its rows, scaled to the surface, off by up to a quarter. disba's Love waves'
+The ellipticities, eigenfunctions and sensitivity kernels are disba's at its roots bisected to
+the float on its own period equation (`dltar`), as sigpipe computes them: the eigenfunctions
+`svfunc`'s (CPS's sregn96), the kernels `srfker96`'s (each parameter divided by 1.025 in turn,
+the velocity's change over the parameter's). At the roots disba stops at, within 1e-6, a mode
+that barely moves the surface (held in a soft layer below a stiff one) has its rows, scaled to
+the surface, off by up to a quarter, and a kernel, the change of a velocity by as little as 2e-5
+of it, is off by up to 3 % of the largest (a group velocity's, 30 %). disba's Love waves'
 eigenfunctions are left out: they start the half-space's vector with no displacement
 (`_swegn96.shup`: (0, -mu nu), where the half-space's decaying wave is (1, -mu nu)), which leaves
 the half-space's top without displacement beside a stress, and the rows above it off. The core's
@@ -31,9 +34,7 @@ from typing import Any
 import numpy as np
 from disba import (  # pyright: ignore[reportMissingImports]  (disba is no dependency)
     GroupDispersion,
-    GroupSensitivity,
     PhaseDispersion,
-    PhaseSensitivity,
 )
 
 # Their calls ignore reportCallIssue: where disba is installed, numba's jit hides their signatures.
@@ -45,11 +46,11 @@ EIGENFUNCTION_PERIODS = (0.02, 0.05, 0.1)  # s
 COMPRESSIONAL_TO_SHEAR_RATIO = 1.77
 WAVE_TYPES = ("rayleigh", "love")
 MODES = (0, 1, 2)
-KERNEL_PARAMETERS = {  # sigpipe's names, disba's
-    "shear_velocities": "velocity_s",
-    "compressional_velocities": "velocity_p",
-    "densities": "density",
-    "thicknesses": "thickness",
+KERNEL_PARAMETERS = {  # a kernel's parameters, each its column among the layers'
+    "shear_velocities": 2,
+    "compressional_velocities": 1,
+    "densities": 3,
+    "thicknesses": 0,
 }
 MODELS = (  # name, thicknesses (m), shear velocities (m/s)
     ("two layers", (4.0, 1_000.0), (200.0, 450.0)),
@@ -60,8 +61,11 @@ MODELS = (  # name, thicknesses (m), shear velocities (m/s)
 )
 PASCALS = 1e6  # in one of disba's stress units
 DIGITS = 12  # significant, each value written with
-RAYLEIGH = 2  # dltar's Rayleigh-wave period equation (Dunkin's matrix)
+# dltar's period equations: Love waves' (Thomson-Haskell), Rayleigh waves' (Dunkin's matrix).
+PERIOD_EQUATIONS = {"love": 1, "rayleigh": 2}
 NO_WATER = -1  # dltar's llw: the top layer solid
+PARAMETER_STEP = 0.025  # srfker96's dp, each parameter divided by 1 + it
+GROUP_PERIOD_STEP = 0.025  # surf96's dt, a group velocity's periods t / (1 ± it)
 DUNKIN = np.empty((5, 5))  # dltar's work matrix
 
 type Layers = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
@@ -71,15 +75,14 @@ def rounded(values: np.ndarray) -> list[float]:
     return [float(f"{value:.{DIGITS}g}") for value in np.asarray(values, dtype=float).ravel()]
 
 
-def rayleigh_mode(period: float, phase_velocity: float, in_km: Layers) -> tuple[float, np.ndarray]:
-    """A Rayleigh mode's phase velocity, disba's root (km/s, within 1e-6 of the true one) bisected
-    on the sign of its period equation until no float lies between its bounds, and its rows
-    there (svfunc's horizontal and vertical displacements, vertical and horizontal stresses, at
-    each layer's top)."""
+def refined(period: float, phase_velocity: float, in_km: Layers, wave_type: str) -> float:
+    """A mode's phase velocity, disba's root (km/s, within 1e-6 of the true one) bisected on the
+    sign of its period equation until no float lies between its bounds."""
     omega = 2 * np.pi / period
+    equation = PERIOD_EQUATIONS[wave_type]
 
     def sign_at(velocity: float) -> float:
-        return np.sign(dltar(omega / velocity, omega, *in_km, RAYLEIGH, NO_WATER, DUNKIN))  # pyright: ignore[reportCallIssue]
+        return np.sign(dltar(omega / velocity, omega, *in_km, equation, NO_WATER, DUNKIN))  # pyright: ignore[reportCallIssue]
 
     low, high = phase_velocity * (1 - 2e-6), phase_velocity * (1 + 2e-6)
     below = sign_at(low)
@@ -89,7 +92,51 @@ def rayleigh_mode(period: float, phase_velocity: float, in_km: Layers) -> tuple[
             low = middle
         else:
             high = middle
-    return middle, np.array(svfunc(omega, omega / middle, *in_km))  # pyright: ignore[reportCallIssue]
+    return middle
+
+
+def rayleigh_mode(period: float, phase_velocity: float, in_km: Layers) -> tuple[float, np.ndarray]:
+    """A Rayleigh mode's phase velocity, disba's root refined (`refined`), and its rows there
+    (svfunc's horizontal and vertical displacements, vertical and horizontal stresses, at each
+    layer's top)."""
+    omega = 2 * np.pi / period
+    velocity = refined(period, phase_velocity, in_km, "rayleigh")
+    return velocity, np.array(svfunc(omega, omega / velocity, *in_km))  # pyright: ignore[reportCallIssue]
+
+
+def fundamental_velocity(period: float, in_km: Layers, wave_type: str, velocity_type: str) -> float:
+    """Mode 0's phase or group velocity (km/s) at `period`, at disba's roots refined: a group
+    velocity surf96's of the phase velocities at the periods period / (1 ± GROUP_PERIOD_STEP)."""
+
+    def phase(at: float) -> float:
+        counted = PhaseDispersion(*in_km)(np.array([at]), mode=0, wave=wave_type).velocity[0]
+        return refined(at, counted, in_km, wave_type)
+
+    if velocity_type == "phase":
+        return phase(period)
+    shorter, longer = period / (1 + GROUP_PERIOD_STEP), period / (1 - GROUP_PERIOD_STEP)
+    return (1 / shorter - 1 / longer) / (1 / shorter / phase(shorter) - 1 / longer / phase(longer))
+
+
+def kernels(
+    period: float, in_km: Layers, wave_type: str, velocity_type: str, parameter: str
+) -> np.ndarray:
+    """srfker96's sensitivity kernel of mode 0's velocity at `period` to each layer's
+    `parameter`, at disba's roots refined: the parameter divided by 1 + PARAMETER_STEP in turn,
+    the velocity's change over the parameter's; 0 for the half-space's thickness, and for every
+    compressional velocity of a Love wave."""
+    column = KERNEL_PARAMETERS[parameter]
+    found = np.zeros(len(in_km[0]))
+    if wave_type == "love" and parameter == "compressional_velocities":
+        return found
+    unchanged = fundamental_velocity(period, in_km, wave_type, velocity_type)
+    for layer in range(len(found) - 1 if parameter == "thicknesses" else len(found)):
+        changed = [values.copy() for values in in_km]
+        changed[column][layer] /= 1 + PARAMETER_STEP
+        layers: Layers = (changed[0], changed[1], changed[2], changed[3])
+        velocity = fundamental_velocity(period, layers, wave_type, velocity_type)
+        found[layer] = (velocity - unchanged) / (changed[column][layer] - in_km[column][layer])
+    return found
 
 
 def model_values(
@@ -155,13 +202,9 @@ def model_values(
             )
     sensitivity_kernels = []
     for wave_type in WAVE_TYPES:
-        for velocity_type, sensitivity in (
-            ("phase", PhaseSensitivity),
-            ("group", GroupSensitivity),
-        ):
+        for velocity_type in ("phase", "group"):
             for period in EIGENFUNCTION_PERIODS:
-                for parameter, disbas in KERNEL_PARAMETERS.items():
-                    kernel = sensitivity(*in_km)(period, mode=0, wave=wave_type, parameter=disbas)
+                for parameter in KERNEL_PARAMETERS:
                     sensitivity_kernels.append(
                         {
                             "wave_type": wave_type,
@@ -169,7 +212,9 @@ def model_values(
                             "mode": 0,
                             "period": period,
                             "parameter": parameter,
-                            "kernels": rounded(kernel.kernel),
+                            "kernels": rounded(
+                                kernels(period, in_km, wave_type, velocity_type, parameter)
+                            ),
                         }
                     )
     return {

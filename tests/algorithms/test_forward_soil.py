@@ -1,0 +1,151 @@
+"""A soil column's dispersion (forward.rock_physics): its elastic column, its rock physics' samples
+as layers over its substratum (the Silex model's), or its last sample the half-space when it holds
+none; its curve that column's, P2's numbers pinned before the column held what is under it; and
+the finer steps a column is resolved at, as Silex's training computes its curves."""
+
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+
+from sigpipe.algorithms.forward import rock_physics
+from sigpipe.algorithms.forward.dispersion import dispersion
+from sigpipe.algorithms.forward.rock_physics import elastic, soil_dispersion
+from sigpipe.algorithms.inversion.petro.silex_catalog import text_column
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.petro_model import PetroModel, SoilType
+from sigpipe.objects.rock_physics import RockPhysics
+from sigpipe.objects.velocity_model import VelocityModel
+
+SUBSTRATUM = text_column("5 2000 1000 2000\n0 4000 2000 2500\n")  # the bundled Silex model's
+COLUMN = PetroModel(
+    thicknesses=np.array([2.0, 3.0]),
+    soils=(SoilType.CLAY, SoilType.SAND),
+    coordination_numbers=np.array([7, 9]),
+    non_slipping_fractions=np.array([0.3, 0.3]),
+    water_table_depth=1.5,
+    position=Coordinate(x=4.0, y=0.0, z=2.0),
+)
+FS = np.array([10.0, 20.0, 40.0])
+# A stiff layer over a softer half-space: no Rayleigh wave's mode 0 at FS.
+NO_MODE_0 = VelocityModel.from_shear_velocities(
+    np.array([5.0, 1_000.0]), np.array([500.0, 200.0]), 1.77, position=COLUMN.position
+)
+
+
+def _same_curve(found: DispersionCurve, expected: DispersionCurve) -> None:
+    np.testing.assert_array_equal(found.frequencies, expected.frequencies)
+    np.testing.assert_array_equal(found.velocities, expected.velocities)
+    assert (found.wave_type, found.velocity_type, found.mode) == (
+        expected.wave_type,
+        expected.velocity_type,
+        expected.mode,
+    )
+
+
+def test_a_soil_columns_elastic_column_is_its_rock_physics_over_its_substratum() -> None:
+    # Each sample's spacing paired with the first samples' velocities and density, the very last
+    # sample dropped, over the substratum's layers; alone, the last spacing the half-space's.
+    constants = RockPhysics()
+    profile = rock_physics.rock_physics(COLUMN, depth_step=0.01, constants=constants)
+    kept = profile.depths.size - 1
+    layers = (
+        np.diff(profile.depths),
+        profile.shear_velocities[:kept],
+        profile.compressional_velocities[:kept],
+        profile.bulk_densities[:kept],
+    )
+    alone = elastic(COLUMN, depth_step=0.01, constants=constants)
+    over = elastic(COLUMN.replace(substratum=SUBSTRATUM), depth_step=0.01, constants=constants)
+    for column, under in ((alone, None), (over, SUBSTRATUM)):
+        assert column.position == COLUMN.position
+        found = (
+            column.thicknesses,
+            column.shear_velocities,
+            column.compressional_velocities,
+            column.densities,
+        )
+        below = (
+            ()
+            if under is None
+            else (
+                under.thicknesses,
+                under.shear_velocities,
+                under.compressional_velocities,
+                under.densities,
+            )
+        )
+        for index, values in enumerate(found):
+            expected = (
+                layers[index] if under is None else np.concatenate((layers[index], below[index]))
+            )
+            np.testing.assert_array_equal(values, expected)
+
+
+def test_a_soil_columns_curve_is_its_elastic_columns() -> None:
+    # Mode 0 of Rayleigh waves' phase velocities at a step that resolves every frequency: its
+    # elastic column's, P2's numbers within the root search's 1e-6 (a last-bit change of a column's
+    # layers moves its curve that much).
+    constants = RockPhysics()
+    for column, pinned in (
+        (COLUMN.replace(substratum=SUBSTRATUM), [1_757.0849609375, 701.6251220703125, 268.8564147949219]),
+        (COLUMN, [338.1169128417969, 321.8334045410156, 259.53564453125]),
+    ):  # fmt: skip
+        found = soil_dispersion(
+            column, FS, depth_step=0.01, min_depth_step=0.001, constants=constants
+        )
+        expected = dispersion(
+            elastic(column, depth_step=0.01, constants=constants),
+            FS,
+            wave_type="rayleigh",
+            velocity_type="phase",
+            mode_count=1,
+        )
+        assert found is not None and expected is not None
+        _same_curve(found, expected.curves[0])
+        np.testing.assert_allclose(found.velocities, pinned, rtol=1e-5)
+
+
+def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A tenth of the step while mode 0 lacks a frequency, down to min_depth_step, the finest
+    # step's curve kept, of the frequencies it holds: None where it holds none. No column of
+    # Silex's training lacks one at its step (4_000 tried): the column is made to above a step,
+    # its elastic column there one without mode 0.
+    real = rock_physics.elastic
+    asked: list[float] = []
+
+    def lacking_above(step: float) -> Callable[..., VelocityModel]:
+        def column(
+            model: PetroModel, *, depth_step: float, constants: RockPhysics
+        ) -> VelocityModel:
+            asked.append(depth_step)
+            if depth_step < step:
+                return real(model, depth_step=depth_step, constants=constants)
+            return NO_MODE_0
+
+        return column
+
+    constants = RockPhysics()
+    monkeypatch.setattr(rock_physics, "elastic", lacking_above(0.05))
+    resolved = soil_dispersion(
+        COLUMN, FS, depth_step=0.1, min_depth_step=0.001, constants=constants
+    )
+    assert asked == pytest.approx([0.1, 0.01])
+    expected = dispersion(
+        real(COLUMN, depth_step=0.01, constants=constants),
+        FS,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode_count=1,
+    )
+    assert resolved is not None and expected is not None
+    _same_curve(resolved, expected.curves[0])
+
+    asked.clear()
+    monkeypatch.setattr(rock_physics, "elastic", lacking_above(0.0))
+    unresolved = soil_dispersion(
+        COLUMN, FS, depth_step=0.1, min_depth_step=0.001, constants=constants
+    )
+    assert asked == pytest.approx([0.1, 0.01, 0.001])
+    assert unresolved is None

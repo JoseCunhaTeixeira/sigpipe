@@ -157,9 +157,7 @@ def finish_window(
 
     # Each model's curves at the picked frequencies, saved beside it; the figures drawn from the
     # files saved.
-    forward_modeled = forward_model_all(
-        result, curves, window.parameters.compressional_to_shear_ratio
-    )
+    forward_modeled = forward_model_all(result, curves)
     for model_name in MODEL_NAMES:
         modeled = forward_modeled[model_name]
         if modeled is None:

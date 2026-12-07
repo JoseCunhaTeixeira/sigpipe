@@ -25,7 +25,6 @@ from functools import partial
 import numpy as np
 from pydantic import Field
 
-from sigpipe.algorithms.forward.surf96 import vp_rho_from_vs
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
@@ -34,7 +33,7 @@ from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
-from .data import Curve, curves_of, phase_velocities
+from .data import HALF_SPACE_M, Curve, curves_of, phase_velocities
 from .parameters import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     SAVE_EVERY,
@@ -353,14 +352,10 @@ def _result(
     rasters = run.profiles.at(grid)  # models x depths
     median_shear_velocities = np.median(rasters, axis=0)
     spread = np.std(rasters, axis=0)
-    compressional_velocities, densities = vp_rho_from_vs(
-        median_shear_velocities, compressional_to_shear_ratio
-    )
-    ensemble = VelocityModel(
-        thicknesses=np.full(rows, dz),
-        shear_velocities=median_shear_velocities,
-        compressional_velocities=compressional_velocities,
-        densities=densities,
+    ensemble = VelocityModel.from_shear_velocities(
+        np.full(rows, dz),
+        median_shear_velocities,
+        compressional_to_shear_ratio,
         shear_velocity_stds=spread,
         position=position,
     )
@@ -376,7 +371,8 @@ def _result(
     full = curves_of(picked, max_points=None)
     dpred: dict[int, np.ndarray] = {}
     predictions = [
-        _predicted(full, run.profiles, i, compressional_to_shear_ratio) for i in range(len(run.rms))
+        _predicted(full, run.profiles, i, compressional_to_shear_ratio, position)
+        for i in range(len(run.rms))
     ]
     for c, curve in enumerate(full):
         rows_predicted = [
@@ -430,14 +426,10 @@ def _layered(
             for top, base in zip(tops, below, strict=True)
         ]
     )
-    compressional_velocities, densities = vp_rho_from_vs(
-        np.asarray(shear_velocities), compressional_to_shear_ratio
-    )
-    return VelocityModel(
-        thicknesses=thicknesses,
-        shear_velocities=shear_velocities,
-        compressional_velocities=compressional_velocities,
-        densities=densities,
+    return VelocityModel.from_shear_velocities(
+        thicknesses,
+        shear_velocities,
+        compressional_to_shear_ratio,
         shear_velocity_stds=shear_velocity_stds,
         position=position,
     )
@@ -448,10 +440,16 @@ def _predicted(
     profiles: LayeredSamples,
     index: int,
     compressional_to_shear_ratio: float,
+    position: Coordinate,
 ) -> list[np.ndarray] | None:
+    """Each curve's phase velocities for kept model `index`, its half-space drawn HALF_SPACE_M
+    deep."""
     depths, vs = profiles.model(index)
-    thickness = np.append(np.diff(np.concatenate(([0.0], depths))), 1_000.0)
-    return phase_velocities(curves, thickness, vs, compressional_to_shear_ratio)
+    thicknesses = np.append(np.diff(np.concatenate(([0.0], depths))), HALF_SPACE_M)
+    model = VelocityModel.from_shear_velocities(
+        thicknesses, vs, compressional_to_shear_ratio, position=position
+    )
+    return phase_velocities(curves, model)
 
 
 def _grouped(value: int) -> str:

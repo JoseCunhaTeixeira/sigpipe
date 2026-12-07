@@ -250,13 +250,18 @@ def test_the_fit_is_judged_by_band_of_wavelength() -> None:
 
 
 def test_points_without_a_mode_are_counted_not_fitted() -> None:
+    # The model's curve holds the frequencies where its mode exists (a missing one NaN in the
+    # curves saved before 2026-12-07): nothing is read off it beyond them.
     fs = np.array([10.0, 20.0, 30.0])
     picked = _curve(np.array([300.0, 260.0, 240.0]), fs, np.full(3, 10.0))
-    predicted = _curve(np.array([300.0, 260.0, np.nan]), fs)
-
-    fit = fit_by_band("median", picked, predicted, 3)
-    assert (fit.n_missing, fit.misfit) == (1, 0.0)
-    assert fit.bands[0].misfit is None  # 240 m/s at 8 m, the shortest wavelength
+    for predicted in (
+        _curve(np.array([300.0, 260.0]), fs[:2]),
+        _curve(np.array([300.0, 260.0, np.nan]), fs),
+    ):
+        fit = fit_by_band("median", picked, predicted, 3)
+        assert (fit.n_missing, fit.misfit) == (1, 0.0)
+        assert fit.bands[0].misfit is None  # 240 m/s at 8 m, the shortest wavelength
+        assert fit.lowest_missing_hz == 30.0
     assert fit_by_band("median", picked, None, 3).misfit is None
 
 
@@ -343,35 +348,39 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
 
 
 def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
-    from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+    from sigpipe.algorithms.forward.dispersion import mode_velocities
     from sigpipe.algorithms.inversion.measuring import mode_checks
     from sigpipe.objects.acquisition import LinearAcquisition
     from sigpipe.objects.coordinate import Coordinate
     from sigpipe.objects.dispersion import DispersionCurve
+    from sigpipe.objects.velocity_model import VelocityModel
 
-    thicknesses, vs = [5.0, 10.0, 0.0], [180.0, 350.0, 600.0]
+    origin = Coordinate(x=0.0, y=0.0, z=0.0)
+    model = VelocityModel.from_shear_velocities(
+        np.array([5.0, 10.0, 0.0]), np.array([180.0, 350.0, 600.0]), 1.77, position=origin
+    )
     fs = np.linspace(15.0, 60.0, 25)
     line = LinearAcquisition(
-        source=Coordinate(x=0.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=float(k), y=0.0, z=0.0) for k in range(24)),
+        source=origin, receivers=tuple(Coordinate(x=float(k), y=0.0, z=0.0) for k in range(24))
     )
-    mode_0 = fwd_seismic_phase(thicknesses, vs, 0, fs, 1.77)
-    mode_1 = fwd_seismic_phase(thicknesses, vs, 1, fs, 1.77)
-    known = np.isfinite(mode_1.velocities)
+    mode_0, mode_1 = mode_velocities(
+        model, fs, wave_type="rayleigh", velocity_type="phase", mode_count=2
+    )
+    known = np.isfinite(mode_1)
     # Mode 1's points labelled mode 0, beside a true mode 0.
     curves = [
-        DispersionCurve(frequencies=fs, velocities=mode_0.velocities, wave_type="rayleigh", velocity_type="phase", mode=0, acquisition=line, velocity_stds=0.03 * mode_0.velocities),
+        DispersionCurve(frequencies=fs, velocities=mode_0, wave_type="rayleigh", velocity_type="phase", mode=0, acquisition=line, velocity_stds=0.03 * mode_0),
         DispersionCurve(
-            frequencies=fs[known], velocities=mode_1.velocities[known], wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line,
-            velocity_stds=0.03 * mode_1.velocities[known],
+            frequencies=fs[known], velocities=mode_1[known], wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line,
+            velocity_stds=0.03 * mode_1[known],
         ),
         DispersionCurve(
-            frequencies=fs[known], velocities=mode_1.velocities[known], wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line,
-            velocity_stds=0.03 * mode_1.velocities[known],
+            frequencies=fs[known], velocities=mode_1[known], wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line,
+            velocity_stds=0.03 * mode_1[known],
         ),
     ]  # fmt: skip
 
-    checks = mode_checks(thicknesses, vs, curves, 1.77)
+    checks = mode_checks(model, curves)
 
     assert [check.mode for check in checks] == [0, 1, 2]
     assert [check.best for check in checks] == [0, 1, 1]

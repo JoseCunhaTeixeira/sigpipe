@@ -9,8 +9,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from sigpipe.algorithms.forward.petro import fwd_petro_resolved
-from sigpipe.algorithms.forward.rock_physics import rock_physics
+from sigpipe.algorithms.forward.rock_physics import rock_physics, soil_dispersion
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
     load_silex_card,
@@ -44,7 +43,8 @@ def invert_window_petro(
     sigpipe.runs.stopping): the model (over the elastic column the Silex model was trained on),
     the curve it gives back and its rock physics (both as the model's training computed its
     curves), and its report (save_soil_report). Raises ValueError when the curve falls outside
-    the range the model was trained on."""
+    the range the model was trained on, or the column it predicts carries no fundamental mode at
+    the picked frequencies."""
     out = output_folder or folder
     observed = fundamental_curve(folder)
     model_dir = bundled_silex_model_dir(model_name)
@@ -58,9 +58,18 @@ def invert_window_petro(
     result.save(out / MODEL_FILE)
     # As the model's training computed its curves: its card's constants and depth step.
     card = load_silex_card(model_dir)
-    modeled = fwd_petro_resolved(
-        result, observed.frequencies, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
+    modeled = soil_dispersion(
+        result,
+        observed.frequencies,
+        depth_step=card.dz,
+        min_depth_step=card.min_dz,
+        constants=card.rock_physics,
     )
+    if modeled is None:
+        raise ValueError(
+            "the soil column the model predicts carries no fundamental mode at the picked "
+            "frequencies"
+        )
     DispersionCurves(curves=(modeled,)).save(out / MODELED_CURVE_FILE)
     # Computed once: the sections read it back.
     rock_physics(result, depth_step=card.dz, constants=card.rock_physics).save(

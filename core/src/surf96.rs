@@ -89,10 +89,6 @@ pub(crate) const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 /// A root is refined until its bracket is this share of it wide.
 pub const TOLERANCE: f64 = 1.0e-6;
 
-/// The fundamental mode was not found over the periods asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NoFundamentalMode;
-
 /// The surface wave whose period equation is solved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wave {
@@ -1622,8 +1618,9 @@ impl Scan {
 }
 
 /// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row
-/// each, at the periods `t` (s, positive, in any order) of the layered model as
-/// `phase_velocities` takes it; 0 where a mode does not exist at a period. Each period is
+/// each, at the periods `t` (s, positive, in any order) of the layers' thicknesses `d` (km, the
+/// last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s) and densities
+/// `rho` (g/cm3), top down; 0 where a mode does not exist at a period. Each period is
 /// searched on its own, so a velocity is the same whichever periods are asked with it: the
 /// period equation's roots counted up from surf96's floor to its top (`scan_bounds`) by steps of
 /// `dc` (km/s, > 0; below TOLERANCE of the top, taken as that), closer where modes crowd, and of
@@ -1696,8 +1693,58 @@ pub fn mode_curves_on(
     curves
 }
 
+/// The root of `wave`'s period equation at `omega` that the count's `c` stands for (within
+/// TOLERANCE of it), bisected on the equation's sign until no float lies between its bounds: at a
+/// root within TOLERANCE, a mode that barely moves the surface (held in a soft layer below a stiff
+/// one) has its eigenfunctions, scaled to the surface, off by up to a quarter, and a velocity's
+/// change for a layer's change of a few percent, a sensitivity kernel, off by as much. `c` where
+/// the equation keeps its sign across c ± 2 TOLERANCE, or that span reaches the half-space's S
+/// wave.
+pub(crate) fn refined(wave: Wave, omega: f64, c: f64, m: &Model) -> f64 {
+    let sign_at = |c: f64| sign(dltar(wave, omega / c, omega, m));
+    let (mut low, mut high) = (c * (1.0 - 2.0 * TOLERANCE), c * (1.0 + 2.0 * TOLERANCE));
+    let below = sign_at(low);
+    if high >= m.b[m.b.len() - 1] || sign_at(high) == below {
+        return c;
+    }
+    loop {
+        let middle = 0.5 * (low + high);
+        if middle <= low || middle >= high {
+            return middle;
+        }
+        if sign_at(middle) == below {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+}
+
+/// `curves` (km/s, `mode_curves`' at the periods `t`, a row a mode) with each root refined
+/// (`refined`) on the layered model as `mode_curves` takes it; 0 where a mode does not exist.
+#[allow(clippy::too_many_arguments)]
+pub fn refined_curves(
+    mut curves: Vec<Vec<f64>>,
+    t: &[f64],
+    d: &[f64],
+    a: &[f64],
+    b: &[f64],
+    rho: &[f64],
+    wave: Wave,
+) -> Vec<Vec<f64>> {
+    let m = Model::new(d, a, b, rho);
+    for curve in &mut curves {
+        for (c, &period) in curve.iter_mut().zip(t) {
+            if *c > 0.0 {
+                *c = refined(wave, TWO_PI / period, *c, &m);
+            }
+        }
+    }
+    curves
+}
+
 /// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode`, a row each, at the periods `t`
-/// (s, increasing) of the layered model as `phase_velocities` takes it, 0 where a mode does not
+/// (s, increasing) of the layered model as `mode_curves` takes it, 0 where a mode does not
 /// exist at a period: the samplers' forward model. Each root located by the modes below a
 /// velocity (`Isolated`), from the roots at the period before; where that count cannot vouch for
 /// every root wanted, the period scanned as `mode_curves` scans it (by steps of `dc`, km/s).
@@ -1933,29 +1980,6 @@ impl Isolated {
     }
 }
 
-/// The phase velocities (km/s) of `wave`'s mode `mode` (0: the fundamental) at periods `t`
-/// (s, increasing), of the layers' thicknesses `d` (km, the last one's ignored: a half-space),
-/// P- and S-wave velocities `a` and `b` (km/s) and densities `rho` (g/cm3), top down; 0 at the
-/// periods where a higher mode does not exist. Err where the fundamental mode is missing at a
-/// period. Row `mode` of `mode_curves`, the roots counted by steps of `dc` (km/s).
-#[allow(clippy::too_many_arguments)]
-pub fn phase_velocities(
-    t: &[f64],
-    d: &[f64],
-    a: &[f64],
-    b: &[f64],
-    rho: &[f64],
-    mode: usize,
-    wave: Wave,
-    dc: f64,
-) -> Result<Vec<f64>, NoFundamentalMode> {
-    let mut curves = mode_curves(t, d, a, b, rho, mode, wave, dc);
-    if curves[0].contains(&0.0) {
-        return Err(NoFundamentalMode);
-    }
-    Ok(curves.swap_remove(mode))
-}
-
 /// How far apart, as a share of a period, the two periods a group velocity is computed from lie
 /// about it: t / (1 + GROUP_PERIOD_STEP) and t / (1 - GROUP_PERIOD_STEP), as surf96 has them.
 pub const GROUP_PERIOD_STEP: f64 = 0.025;
@@ -2037,7 +2061,7 @@ mod tests {
         let periods: Vec<f64> = (0..20).map(|k| 1.0 / (60.0 - 2.0 * k as f64)).collect();
         for wave in [Wave::Rayleigh, Wave::Love] {
             for mode in 0..2 {
-                let c = phase_velocities(&periods, &d, &a, &b, &rho, mode, wave, 0.005).unwrap();
+                let c = mode_curves(&periods, &d, &a, &b, &rho, mode, wave, 0.005).remove(mode);
                 for (&t, &v) in periods.iter().zip(&c) {
                     if v > 0.0 {
                         let below =
@@ -2060,7 +2084,7 @@ mod tests {
         // layer's Vs at short periods and rises toward the half-space's at long ones.
         let (d, a, b, rho) = ([0.005, 1.0], [0.354, 0.885], [0.2, 0.5], [1.88, 2.1]);
         let periods: Vec<f64> = (0..25).map(|k| 1.0 / (60.0 - 2.2 * k as f64)).collect();
-        let c = phase_velocities(&periods, &d, &a, &b, &rho, 0, Wave::Love, 0.005).unwrap();
+        let c = mode_curves(&periods, &d, &a, &b, &rho, 0, Wave::Love, 0.005).remove(0);
         assert!(c.iter().all(|&v| v > 0.2 && v < 0.5), "{c:?}");
         assert!(c.windows(2).all(|pair| pair[1] >= pair[0]), "{c:?}");
     }
@@ -2639,7 +2663,5 @@ mod tests {
         let m1 = &curves[1];
         assert!(m1[0] > 0.0 && m1[periods.len() - 1] == 0.0, "{m1:?}");
         assert!(curves[0].iter().all(|&v| v > 0.0), "{:?}", curves[0]);
-        let read = phase_velocities(&periods, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005);
-        assert_eq!(read, Ok(m1.clone()));
     }
 }

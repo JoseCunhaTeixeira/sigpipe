@@ -14,7 +14,7 @@ import h5py
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.forward.dispersion import mode_curve
 from sigpipe.algorithms.inversion.measuring import mode_checks
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
@@ -185,16 +185,23 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     assert load_parameters(folder / PARAMETERS_FILE).parameters.compressional_to_shear_ratio == 2.0
     # The median's curve saved beside it, and its modes checked against the picks, at 2.0.
     median = VelocityModel.load(model_path(folder, "median"))
-    layers = (median.thicknesses.tolist(), median.shear_velocities.tolist())
+    assert np.allclose(median.compressional_velocities / median.shear_velocities, 2.0)
     (picked,) = load_curves(folder)
     (modelled,) = DispersionCurves.load(predicted_path(folder, "median")).curves
-    assert modelled.velocities == pytest.approx(
-        fwd_seismic_phase(*layers, 0, picked.frequencies, 2.0).velocities
+    expected = mode_curve(
+        median, picked.frequencies, wave_type="rayleigh", velocity_type="phase", mode=0
     )
+    assert expected is not None
+    np.testing.assert_array_equal(modelled.frequencies, expected.frequencies)
+    assert modelled.velocities == pytest.approx(expected.velocities)
     report = load_report(folder / SAMPLES_FILE, ModelReport)
     assert report is not None
-    assert report.inversion.mode_checks == mode_checks(*layers, (picked,), 2.0)
-    assert report.inversion.mode_checks != mode_checks(*layers, (picked,), 1.77)
+    assert report.inversion.mode_checks == mode_checks(median, (picked,))
+    # The model's own Vp at 2.0: at 1.77 its modes fit the picks otherwise.
+    at_default = VelocityModel.from_shear_velocities(
+        median.thicknesses, median.shear_velocities, 1.77, position=median.position
+    )
+    assert report.inversion.mode_checks != mode_checks(at_default, (picked,))
 
 
 def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_path: Path) -> None:

@@ -12,7 +12,7 @@ import pytest
 if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
-from sigpipe.algorithms.forward.petro import fwd_petro_resolved
+from sigpipe.algorithms.forward.rock_physics import soil_dispersion
 from sigpipe.algorithms.inversion.petro.silex import inversion_silex
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
     bundled_silex_model_dir,
@@ -153,9 +153,10 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     # Both as the Silex model's training computed its curves: its constants, at its depth step.
     card = load_silex_card(bundled_silex_model_dir(GRAND_EST))
     assert np.allclose(np.diff(profile.depths), card.dz)
-    expected = fwd_petro_resolved(
-        model, FS, dz=card.dz, min_dz=card.min_dz, constants=card.rock_physics
+    expected = soil_dispersion(
+        model, FS, depth_step=card.dz, min_depth_step=card.min_dz, constants=card.rock_physics
     )
+    assert expected is not None
     np.testing.assert_allclose(modeled.velocities, expected.velocities, rtol=1e-6)
     # Its figure, as PAC's card shows it: the curves and the soil column.
     assert (folder / WINDOW_FIGURE).stat().st_size > 10_000

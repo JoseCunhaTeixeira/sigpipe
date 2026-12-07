@@ -3,9 +3,10 @@ frequency and velocity, phase or group velocity as it says (`DispersionImage`; F
 velocity); a curve of a mode's velocities at its frequencies (a mode a number, named with its wave
 by `mode_name`: rayleigh_0 the fundamental mode of Rayleigh waves), of one wave, phase or group
 velocities as it says (`DispersionCurve`); a window's curves, a mode each (`DispersionCurves`); a
-mode's curves along a line (`DispersionSection`), and its phase velocities on grids by frequency
-and by wavelength (`PseudoSection`). No object mixes kinds: waves, velocity types, or a section's
-modes (`of_one`)."""
+mode's motion and stress with depth at a frequency (`Eigenfunctions`); a mode's curves along a
+line (`DispersionSection`), and its phase velocities on grids by frequency and by wavelength
+(`PseudoSection`). No object mixes kinds: waves, velocity types, or a section's modes
+(`of_one`)."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from typing import ClassVar, Literal, Protocol, Self
@@ -86,6 +87,47 @@ class DispersionCurve(Model):
         if self.velocity_stds is not None and len(self.velocity_stds) != n:
             raise ValueError(
                 f"velocity_stds has {len(self.velocity_stds)} values for {n} frequencies"
+            )
+        return self
+
+
+class Eigenfunctions(Model):
+    """Mode `mode` (0 the fundamental mode) of `wave_type` waves at `frequency` (Hz), where it
+    travels at `phase_velocity` (m/s): its displacements and stresses (Pa) at each layer's top,
+    `depths` (m) under the ground, as CPS normalizes them, the surface's displacement 1 (the
+    vertical one for Rayleigh waves). Rayleigh waves' horizontal and vertical; Love waves'
+    horizontal alone (None the vertical ones)."""
+
+    frequency: float = Field(gt=0, allow_inf_nan=False)
+    wave_type: WaveType
+    mode: int = Field(ge=0)
+    phase_velocity: float = Field(gt=0, allow_inf_nan=False)
+    depths: Float64Array
+    horizontal_displacements: Float64Array
+    horizontal_stresses: Float64Array
+    vertical_displacements: Float64Array | None = None
+    vertical_stresses: Float64Array | None = None
+
+    @model_validator(mode="after")
+    def _columns_of_its_wave(self) -> Self:
+        vertical = (self.vertical_displacements, self.vertical_stresses)
+        held = sum(column is not None for column in vertical)
+        if self.wave_type == "rayleigh" and held < 2:
+            raise ValueError(
+                "Rayleigh waves' eigenfunctions hold vertical displacements and stresses"
+            )
+        if self.wave_type == "love" and held > 0:
+            raise ValueError("Love waves' eigenfunctions hold no vertical displacement nor stress")
+        columns = {
+            "horizontal_displacements": self.horizontal_displacements,
+            "horizontal_stresses": self.horizontal_stresses,
+            "vertical_displacements": self.vertical_displacements,
+            "vertical_stresses": self.vertical_stresses,
+        }
+        sizes = {name: len(values) for name, values in columns.items() if values is not None}
+        if any(size != len(self.depths) for size in sizes.values()):
+            raise ValueError(
+                f"one value a depth in each column, got {len(self.depths)} depths and {sizes}"
             )
         return self
 

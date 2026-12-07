@@ -13,13 +13,13 @@ from typing import Literal
 import numpy as np
 from pydantic import ConfigDict, Field
 from scipy.stats import norm, rankdata
-from sigpipe_core import DispersionError
 
-from sigpipe.algorithms.forward.surf96 import fwd_seismic_phase
+from sigpipe.algorithms.forward.dispersion import mode_velocities
 from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
+from sigpipe.objects.velocity_model import VelocityModel
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
 # the layered median (the kept model nearest it).
@@ -180,14 +180,17 @@ def convergence_depths(
 def fit_by_band(
     model: str, picked: DispersionCurve, modelled: DispersionCurve | None, n_bands: int
 ) -> ModelFit:
-    """`modelled`, the model's mode 0 at the picked frequencies (None: no mode at all), against
-    `picked`, over bands holding equal numbers of points, from the short wavelengths up. A
-    point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
+    """`modelled`, the model's mode 0 at the picked frequencies where it exists (None: nowhere),
+    against `picked`, over bands holding equal numbers of points, from the short wavelengths up.
+    A point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
     fs, vs = picked.frequencies, picked.velocities
     errors = picked.velocity_stds if picked.velocity_stds is not None else vs
-    predicted = np.full_like(vs, np.nan)
-    if modelled is not None:
-        predicted = np.interp(fs, modelled.frequencies, modelled.velocities)
+    found = (
+        dict(zip(modelled.frequencies.tolist(), modelled.velocities.tolist(), strict=True))
+        if modelled is not None
+        else {}
+    )
+    predicted = np.array([found.get(frequency, np.nan) for frequency in fs.tolist()])
     order = np.argsort(vs / fs)
     bands = tuple(
         _band(vs[band], predicted[band], errors[band], (vs / fs)[band])
@@ -446,29 +449,25 @@ def report_depths(longest_wavelengths: Sequence[float], count: int = 5) -> tuple
 
 
 def mode_checks(
-    thicknesses: Sequence[float],
-    vs: Sequence[float],
-    curves: Sequence[DispersionCurve],
-    compressional_to_shear_ratio: float,
-    mode_count: int = 3,
+    model: VelocityModel, curves: Sequence[DispersionCurve], mode_count: int = 3
 ) -> tuple[ModeCheck, ...]:
-    """Each of `curves` against the modes of the layered model (`thicknesses`, the last the
-    half-space's, and `vs`, top down), its first `mode_count` (and the one past its own): its misfit
-    to each and the one it fits best."""
+    """Each of `curves` against `model`'s modes of its wave and velocity type, its first
+    `mode_count` (and the one past its own): its misfit to each, where the mode exists at half its
+    frequencies at least, and the one it fits best."""
     checks: list[ModeCheck] = []
     for curve in curves:
         fs = curve.frequencies
         picked = curve.velocities
         errors = curve.velocity_stds if curve.velocity_stds is not None else 0.1 * picked
         misfits: dict[int, float | None] = {}
-        for number in range(max(mode_count, curve.mode + 2)):
-            try:
-                predicted = fwd_seismic_phase(
-                    list(thicknesses), list(vs), number, fs, compressional_to_shear_ratio
-                ).velocities
-            except DispersionError:
-                misfits[number] = None
-                continue
+        modes = mode_velocities(
+            model,
+            fs,
+            wave_type=curve.wave_type,
+            velocity_type=curve.velocity_type,
+            mode_count=max(mode_count, curve.mode + 2),
+        )
+        for number, predicted in enumerate(modes):
             known = np.isfinite(predicted) & _weighable(errors)
             misfits[number] = (
                 _rms(picked[known], predicted[known], errors[known])

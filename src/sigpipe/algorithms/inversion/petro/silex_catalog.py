@@ -53,7 +53,7 @@ class SilexCard(Model):
     max_layers: int
     max_depth: float  # m, the deepest its soil columns reach
     water_table: tuple[float, float]  # m, the depths it was trained on
-    # How its training curves were computed (forward.petro's fwd_petro_resolved): the rock
+    # How its training curves were computed (forward.rock_physics' soil_dispersion): the rock
     # physics' constants, sampled every `dz` (m), or a tenth of it while a curve was not
     # resolved, down to `min_dz`.
     rock_physics: RockPhysics

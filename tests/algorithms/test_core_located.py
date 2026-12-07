@@ -17,13 +17,14 @@ import pytest
 import sigpipe_core
 from drawn_grounds import GRID
 
-from sigpipe.algorithms.forward.surf96 import vp_rho_from_vs
 from sigpipe.algorithms.inversion.seismic import data
 from sigpipe.algorithms.inversion.seismic.parameters import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     InversionParameters,
 )
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import WaveType
+from sigpipe.objects.velocity_model import VelocityModel
 
 # The inversion's Vp/Vs ratio, unless a person chooses theirs.
 COMPRESSIONAL_TO_SHEAR_RATIO = InversionParameters().compressional_to_shear_ratio
@@ -49,8 +50,19 @@ def _following(
 ) -> Model:
     """Layers of `thicknesses` (m) and `shear_velocities` (m/s), Vp following them by `ratio`
     (the inversion's by default) and Gardner's density (kg/m³)."""
-    compressional_velocities, densities = vp_rho_from_vs(shear_velocities, ratio)
-    return thicknesses, compressional_velocities, shear_velocities, densities
+    model = _model(thicknesses, shear_velocities, ratio)
+    return (
+        model.thicknesses,
+        model.compressional_velocities,
+        model.shear_velocities,
+        model.densities,
+    )
+
+
+def _model(thicknesses: np.ndarray, shear_velocities: np.ndarray, ratio: float) -> VelocityModel:
+    return VelocityModel.from_shear_velocities(
+        thicknesses, shear_velocities, ratio, position=Coordinate(x=0.0, y=0.0, z=0.0)
+    )
 
 
 def _draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -144,7 +156,9 @@ def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> Non
             PERIODS, *_following(thickness, vs), 0, wave_type="rayleigh", velocity_type="phase"
         )[0]
 
-        predicted = data.phase_velocities([curve], thickness, vs, COMPRESSIONAL_TO_SHEAR_RATIO)
+        predicted = data.phase_velocities(
+            [curve], _model(thickness, vs, COMPRESSIONAL_TO_SHEAR_RATIO)
+        )
 
         assert (predicted is None) == np.isnan(located).any()
         if predicted is not None:

@@ -78,6 +78,29 @@ class VelocityModel(Model):
             )
         return self
 
+    @classmethod
+    def from_shear_velocities(
+        cls,
+        thicknesses: np.ndarray,
+        shear_velocities: np.ndarray,
+        compressional_to_shear_ratio: float,
+        *,
+        shear_velocity_stds: np.ndarray | None = None,
+        position: Coordinate,
+    ) -> VelocityModel:
+        """The column of `thicknesses` (m) and `shear_velocities` (m/s) under `position`: each
+        layer's compressional velocity `compressional_to_shear_ratio` times its shear velocity,
+        its density Gardner's, 0.32 Vp + 770 kg/m³ (Vp in m/s)."""
+        compressional_velocities = compressional_to_shear_ratio * np.asarray(shear_velocities)
+        return cls(
+            thicknesses=thicknesses,
+            shear_velocities=shear_velocities,
+            compressional_velocities=compressional_velocities,
+            densities=0.32 * compressional_velocities + 770.0,
+            shear_velocity_stds=shear_velocity_stds,
+            position=position,
+        )
+
     @property
     def layer_count(self) -> int:
         return self.thicknesses.size

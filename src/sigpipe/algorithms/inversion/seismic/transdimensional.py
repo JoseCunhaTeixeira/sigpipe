@@ -61,10 +61,6 @@ class Space(Model):
     least_ratio: float  # a layer's Vs over the one above it, at least (0: any)
     compressional_to_shear_ratio: float
 
-    @property
-    def n_points(self) -> int:
-        return sum(curve.observed.size for curve in self.curves)
-
 
 class Settings(Model):
     n_iterations: int

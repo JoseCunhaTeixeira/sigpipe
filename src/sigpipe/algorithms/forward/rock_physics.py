@@ -2,7 +2,8 @@
 saturation by van Genuchten's retention over the water table, its grains' moduli by Hill's
 average of their clay, silt and sand, its pore fluid by Wood's mix of water and air, its frame by
 Hertz and Mindlin's contacts under the column's weight (and, above the table, its suction), its
-P and S velocities by Biot and Gassmann's equations.
+P and S velocities by Biot and Gassmann's equations. A soil column's elastic column, its samples
+as layers over its substratum, and its dispersion, that column's (forward.dispersion).
 
 Solazzi, S. G., Bodet, L., Holliger, K., & Jougnot, D. (2021). Surface-wave dispersion in
 partially saturated soils: the role of capillary forces. Journal of Geophysical Research: Solid
@@ -12,9 +13,13 @@ Earth, 126, e2021JB022074. https://doi.org/10.1029/2021JB022074
 from collections.abc import Sequence
 
 import numpy as np
+from numpy.typing import ArrayLike
 
+from sigpipe.algorithms.forward.dispersion import mode_curve
+from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilProperties
 from sigpipe.objects.rock_physics import RockPhysics, RockPhysicsProfile
+from sigpipe.objects.velocity_model import VelocityModel
 
 # The effective pressure on the frame when it is held constant (Zyserman et al., 2017), Pa.
 CONSTANT_PRESSURE_PA = 101_325.0
@@ -220,3 +225,69 @@ def rock_physics(
         grain_densities=grain_densities,
         grain_poisson_ratios=grain_poisson_ratios,
     )
+
+
+def elastic(
+    model: PetroModel, *, depth_step: float = 0.01, constants: RockPhysics = RockPhysics()
+) -> VelocityModel:
+    """Soil column `model`'s elastic column under its position: its rock physics sampled every
+    `depth_step` under `constants`, each sample's spacing (one fewer than the samples) a layer of
+    the first samples' velocities and density, the very last sample dropped, over its
+    substratum's layers. Without a substratum the last sample's layer is the half-space: whatever
+    soil is at the column's bottom reaches down for ever, which a ground seldom does, so a column
+    compared with a model that assumes what is under it (Silex's, trained over a fixed bedrock)
+    must hold that substratum, or the curve's low frequencies will not match."""
+    profile = rock_physics(model, depth_step=depth_step, constants=constants)
+    spacings = np.diff(profile.depths)
+    layers = (
+        spacings,
+        profile.shear_velocities[: spacings.size],
+        profile.compressional_velocities[: spacings.size],
+        profile.bulk_densities[: spacings.size],
+    )
+    under = model.substratum
+    if under is not None:
+        below = (
+            under.thicknesses,
+            under.shear_velocities,
+            under.compressional_velocities,
+            under.densities,
+        )
+        layers = tuple(
+            np.concatenate((values, deeper)) for values, deeper in zip(layers, below, strict=True)
+        )
+    thicknesses, shear_velocities, compressional_velocities, densities = layers
+    return VelocityModel(
+        thicknesses=thicknesses,
+        shear_velocities=shear_velocities,
+        compressional_velocities=compressional_velocities,
+        densities=densities,
+        position=model.position,
+    )
+
+
+def soil_dispersion(
+    model: PetroModel,
+    frequencies: ArrayLike,
+    *,
+    depth_step: float,
+    min_depth_step: float,
+    constants: RockPhysics,
+) -> DispersionCurve | None:
+    """Soil column `model`'s fundamental mode of Rayleigh waves, its phase velocities at
+    `frequencies` (Hz), as Silex's training computes its curves: its elastic column's (`elastic`)
+    at `depth_step`, or a tenth of it while the mode lacks a frequency, down to `min_depth_step`;
+    the finest step's curve of the frequencies it holds. None where it holds none."""
+    step = depth_step
+    while True:
+        curve = mode_curve(
+            elastic(model, depth_step=step, constants=constants),
+            frequencies,
+            wave_type="rayleigh",
+            velocity_type="phase",
+            mode=0,
+        )
+        resolved = curve is not None and curve.frequencies.size == np.size(frequencies)
+        if resolved or step / 10 < min_depth_step:
+            return curve
+        step /= 10

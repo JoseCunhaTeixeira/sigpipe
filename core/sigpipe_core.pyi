@@ -28,9 +28,6 @@ GROUP_PERIOD_STEP: float
 # The share of the half-space's shear velocity below which thin_layer_curves resolves the modes.
 THIN_LAYER_SHEAR_VELOCITY_FRACTION: float
 
-class DispersionError(Exception):
-    """The fundamental mode of a layered model was not found over the periods asked."""
-
 class TransdimensionalChain(TypedDict):
     layers: NDArray[np.int64]
     depths: Floats  # kept x (max_layers - 1), NaN beyond each model's interfaces
@@ -71,6 +68,7 @@ def mode_curves(
     velocity_type: VelocityType,
     velocity_step: float = 5.0,
     thread_count: int = 1,
+    refined: bool = False,
 ) -> Floats: ...  # (max_mode + 1) x periods, m/s, NaN where a mode does not exist
 def located_curves(
     periods: ArrayLike,
@@ -84,17 +82,6 @@ def located_curves(
     velocity_type: VelocityType,
     velocity_step: float = 5.0,
 ) -> Floats: ...  # as mode_curves, the periods increasing
-def phase_dispersion(
-    periods: ArrayLike,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
-    mode: int,
-    *,
-    wave_type: WaveType,
-    velocity_step: float = 5.0,
-) -> tuple[Floats, Floats]: ...  # the periods where the mode exists, its phase velocities (m/s)
 def period_equation(
     period: float,
     phase_velocity: float,

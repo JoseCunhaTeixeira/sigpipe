@@ -1,7 +1,7 @@
 """What both samplers of the Rayleigh-wave inversion share: the picked curves, the forward model
-(surf96's root search on a layered model, in sigpipe-core) and the likelihood, with its noise
-factor. The samplers, in sigpipe-core, compute the same forward model and likelihood; these
-functions give the kept models' curves.
+(surf96's root search on a layered model, in sigpipe-core) and the likelihood's noise factor. The
+samplers, in sigpipe-core, compute the forward model and the likelihood; these functions give the
+kept models' curves.
 
 The picks' uncertainties are scaled by a noise factor sampled with the model (hierarchical
 Bayes, Bodin et al. 2012). An array's resolving power, which sets them, is the width of the
@@ -13,7 +13,6 @@ wide as the uncertainties, and the chains crawl on so sharp a posterior. A third
 to about 13 % of the uncertainties, still inside them.
 """
 
-import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -21,6 +20,7 @@ import sigpipe_core
 
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
+from sigpipe.objects.velocity_model import VelocityModel
 
 NOISE_BOUNDS = (1 / 3, 1.0)
 # A curve is inverted on at most this many points, evenly spaced in the logarithm of wavelength.
@@ -99,22 +99,18 @@ def _by_wavelength(
     return mean(fs), mean(vs), mean(sigma)
 
 
-def phase_velocities(
-    curves: Sequence[Curve],
-    thickness: np.ndarray,
-    vs: np.ndarray,
-    compressional_to_shear_ratio: float,
-) -> list[np.ndarray] | None:
-    """Each curve's phase velocities (m/s, by increasing period) for the layered model (m, m/s, top
-    down; the last layer a half-space), or None where the fundamental mode or a curve's own does
-    not exist over its periods: the samplers' roots (sigpipe_core's located_curves), located from
-    the period before, the count's below the half-space's Vs at a low ratio such as the
-    inversion's 1.77 (sigpipe.dataio.inversion.files.COMPRESSIONAL_TO_SHEAR_RATIO); a high one with
-    a deep Vs drop folds branches back, a pair they can skip."""
-    shear_velocities = np.asarray(vs)
-    compressional_velocities = shear_velocities * compressional_to_shear_ratio
-    densities = 0.32 * compressional_velocities + 770.0  # kg/m3, Gardner's as vp_rho_from_vs
-    layers = (thickness, compressional_velocities, shear_velocities, densities)
+def phase_velocities(curves: Sequence[Curve], model: VelocityModel) -> list[np.ndarray] | None:
+    """Each curve's phase velocities (m/s, by increasing period) for `model`, or None where the
+    fundamental mode or a curve's own does not exist over its periods: the samplers' roots
+    (sigpipe_core's located_curves), located from the period before, the count's below the
+    half-space's Vs at a low Vp/Vs such as the inversion's 1.77; a high one with a deep Vs drop
+    folds branches back, a pair they can skip."""
+    layers = (
+        model.thicknesses,
+        model.compressional_velocities,
+        model.shear_velocities,
+        model.densities,
+    )
     predicted: list[np.ndarray] = []
     for curve in curves:
         located = sigpipe_core.located_curves(
@@ -124,35 +120,3 @@ def phase_velocities(
             return None
         predicted.append(located[curve.mode])
     return predicted
-
-
-def misfit(curves: Sequence[Curve], predicted: Sequence[np.ndarray]) -> float:
-    """The sum of the squared residuals, each in its pick's uncertainty."""
-    return float(
-        sum(
-            np.sum(((curve.observed - c) / curve.sigma) ** 2)
-            for curve, c in zip(curves, predicted, strict=True)
-        )
-    )
-
-
-def rms(curves: Sequence[Curve], predicted: Sequence[np.ndarray]) -> float:
-    """The residuals' root mean square, m/s."""
-    squares = sum(
-        float(np.sum((curve.observed - c) ** 2)) for curve, c in zip(curves, predicted, strict=True)
-    )
-    return math.sqrt(squares / sum(curve.observed.size for curve in curves))
-
-
-def log_likelihood(misfit_value: float, log_noise: float, n_points: int) -> float:
-    """The likelihood's logarithm with the picks' uncertainties scaled by exp(`log_noise`)
-    (its constant left out)."""
-    return -n_points * log_noise - misfit_value / (2 * math.exp(2 * log_noise))
-
-
-def allowed(vs: np.ndarray, least_ratio: float) -> bool:
-    """Whether no layer's Vs falls below `least_ratio` of the one above it. Under a layer much
-    stiffer than the one below, the lowest root of the dispersion equation, which the forward
-    model takes for the fundamental mode, is a wave trapped in the soft layer: it matches slow
-    picks while the surface records the stiff layer's, and such models draw the chains away."""
-    return least_ratio <= 0 or bool(np.all(vs[1:] >= least_ratio * vs[:-1]))

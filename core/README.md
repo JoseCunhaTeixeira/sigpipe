@@ -5,7 +5,8 @@ sigpipe's compiled core, in Rust:
 - Rayleigh- and Love-wave dispersion curves of layered models, their phase and group velocities:
   surf96's period equations (Computer Programs in Seismology, R. B. Herrmann), their roots
   counted up from the bottom at each period, root n being mode n, and refined by Illinois'
-  regula falsi (`mode_curves`); the samplers' forward model (`located_curves`) locates each root
+  regula falsi (`mode_curves`), or on request bisected until no float lies between its bounds (a
+  sensitivity kernel's precision); the samplers' forward model (`located_curves`) locates each root
   from those at the period before instead: the same below the half-space's shear velocity but
   where a Rayleigh mode's branch folds back, which took a high Vp/Vs with a deep drop of the
   shear velocity (the seismic inversion's Vp follows Vs by 1.77), and a higher mode may differ at
@@ -23,8 +24,8 @@ sigpipe's compiled core, in Rust:
 The dispersion functions take and give SI units (m, m/s and kg/m³, periods in s) and any float
 array, each kind named (`wave_type="rayleigh"` or `"love"`, `velocity_type="phase"` or
 `"group"`); they compute in CPS's km, km/s and g/cm³. `sigpipe_core.pyi` says what each takes.
-sigpipe's modules call it (`data.py`, `forward.py`, `transdimensional.py`, `dream.py`,
-`phase_shift.py`, and the petrophysical forward model).
+sigpipe's modules call it (`forward/dispersion.py`, a soil column's curves through it too,
+`inversion/seismic/data.py`, `transdimensional.py`, `dream.py`, `phase_shift.py`).
 
 ## Installing
 

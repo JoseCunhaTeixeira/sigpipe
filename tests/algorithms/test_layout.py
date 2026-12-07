@@ -37,8 +37,7 @@ def test_the_forward_models_are_no_inversion() -> None:
 @pytest.mark.parametrize(
     "module",
     [
-        "sigpipe.algorithms.forward.surf96",
-        "sigpipe.algorithms.forward.petro",
+        "sigpipe.algorithms.forward.dispersion",
         "sigpipe.algorithms.forward.rock_physics",
         "sigpipe.algorithms.inversion.seismic.mcmc",
         "sigpipe.algorithms.inversion.seismic.priors",

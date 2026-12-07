@@ -8,8 +8,8 @@ scan counts them, and as a plain scan of the period equation, written here on it
 them, mode 0 without an isolated spike along GRID; two roots closer than the tolerance both counted;
 the count ending on any ground and any step, where two roots lie closer than its tolerance too,
 and refusing a step that is not positive and finite; a mode's velocity the same on any frequency
-axis and whatever the highest mode asked with it; and phase_dispersion reading the count, the
-only search, the old tracked one gone with its switch."""
+axis and whatever the highest mode asked with it; and the count the only search, the old tracked
+one gone with its switch."""
 
 import json
 import os
@@ -642,9 +642,7 @@ def test_the_count_ends_on_any_step() -> None:
         model,
         periods,
         f"(sigpipe_core.mode_curves(periods, *model, 0, {keywords})[0],"
-        f" sigpipe_core.located_curves(periods, *model, 0, {keywords})[0],"
-        " sigpipe_core.phase_dispersion("
-        "periods, *model, 0, wave_type='rayleigh', velocity_step=1e-15)[1])",
+        f" sigpipe_core.located_curves(periods, *model, 0, {keywords})[0])",
     )
     fastest = _counted_apart(
         _of_vs([10.0, 1_000.0], [200.0, 1e10]),
@@ -692,9 +690,6 @@ def test_the_core_refuses_a_step_that_is_not_positive_and_finite(velocity_step: 
             wave_type="rayleigh",
             velocity_type="phase",
             velocity_step=velocity_step,
-        ),
-        lambda: sigpipe_core.phase_dispersion(
-            periods, *model, 0, wave_type="rayleigh", velocity_step=velocity_step
         ),
     ]
 
@@ -790,23 +785,6 @@ def test_a_folded_pair_is_counted_on_any_axis(draw: tuple[str, int, float]) -> N
     np.testing.assert_allclose(alone, down, rtol=1e-5, atol=0.0, equal_nan=True)
 
 
-@pytest.mark.parametrize("ground", GROUNDS, ids=lambda ground: ground["name"])
-def test_phase_dispersion_reads_the_count(ground: Ground) -> None:
-    # The samplers' located_curves locates its roots from the period before (test_core_located).
-    model = _model(ground)
-    periods = np.sort(PERIODS)  # increasing, as phase_dispersion takes them
-    for mode in range(3):
-        row = _count(periods, model, mode, "rayleigh")[mode]
-
-        found, dispersion = sigpipe_core.phase_dispersion(
-            periods, *model, mode, wave_type="rayleigh"
-        )
-
-        exists = np.isfinite(row)
-        np.testing.assert_array_equal(found, periods[exists])
-        np.testing.assert_array_equal(dispersion, row[exists])
-
-
 def test_the_core_has_one_search() -> None:
     """The old tracked search is gone with its switch: SIGPIPE_CORE_SEARCH=tracked changes no
     curve, on the line-121 ground where the old search derailed by more than 20 %."""
@@ -822,15 +800,14 @@ def test_the_core_has_one_search() -> None:
         "import json, numpy as np, sigpipe_core\n"
         f"model = [np.array(column) for column in {json.dumps([c.tolist() for c in model])}]\n"
         f"periods = np.array({json.dumps(periods.tolist())})\n"
-        "found, velocity = sigpipe_core.phase_dispersion(periods, *model, 0,"
-        " wave_type='rayleigh', velocity_step=sigpipe_core.FINE_VELOCITY_STEP)\n"
-        "print(json.dumps([hasattr(sigpipe_core, 'search'), found.tolist(), velocity.tolist()]))\n"
+        "velocity = sigpipe_core.mode_curves(periods, *model, 0, wave_type='rayleigh',"
+        " velocity_type='phase', velocity_step=sigpipe_core.FINE_VELOCITY_STEP)[0]\n"
+        "print(json.dumps([hasattr(sigpipe_core, 'search'), velocity.tolist()]))\n"
     )
 
     done = _run(script, SIGPIPE_CORE_SEARCH="tracked")
 
     assert done.returncode == 0, done.stderr
-    has_search, found, velocity = json.loads(done.stdout)
+    has_search, velocity = json.loads(done.stdout)
     assert not has_search
-    np.testing.assert_array_equal(found, periods)
     np.testing.assert_array_equal(velocity, count)

@@ -3,8 +3,7 @@ and Love waves (disba_reference.json); every Rayleigh velocity counted a root of
 equation (the Love waves' equation, a product of normalized propagators, may also change sign
 across a pole, which the search takes for a root, as surf96 does); the located search's curves and
 the thin layers' group velocities the count's; a mode missing below its cut-off for both velocity
-types; any float array taken; a half-space's Rayleigh wave at its known velocity; and the curves
-sigpipe's forward draws from the core."""
+types; any float array taken; and a half-space's Rayleigh wave at its known velocity."""
 
 import json
 import math
@@ -17,12 +16,6 @@ import pytest
 import sigpipe_core
 from numpy.typing import ArrayLike
 
-from sigpipe.algorithms.forward.surf96 import (
-    by_period,
-    fwd_seismic_all_modes,
-    fwd_seismic_phase,
-    vp_rho_from_vs,
-)
 from sigpipe.objects.dispersion import VelocityType, WaveType
 
 REFERENCE: dict[str, Any] = json.loads(
@@ -164,6 +157,43 @@ def test_located_curves_are_the_counts_for_both_waves(
         )
 
 
+@pytest.mark.parametrize("velocity_type", VELOCITY_TYPES)
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
+def test_refined_curves_are_the_counts_roots_to_the_float(
+    wave_type: WaveType, velocity_type: VelocityType
+) -> None:
+    # Each root bisected on the period equation's sign: the count's within its tolerance, missing
+    # alike, the equation changing sign within 1e-12 of each phase velocity.
+    rtol = TOLERANCE if velocity_type == "phase" else GROUP_TOLERANCE
+    for entry in REFERENCE["models"]:
+        model = _model(entry)
+        counted, refined = (
+            sigpipe_core.mode_curves(
+                PERIODS, *model, 2, wave_type=wave_type, velocity_type=velocity_type, refined=on
+            )
+            for on in (False, True)
+        )
+        np.testing.assert_allclose(
+            refined, counted, rtol=rtol, atol=0.0, equal_nan=True, err_msg=entry["name"]
+        )
+        if velocity_type == "group":
+            continue
+        for row in refined:
+            for period, velocity in zip(
+                PERIODS[np.isfinite(row)], row[np.isfinite(row)], strict=True
+            ):
+                below, above = (
+                    sigpipe_core.period_equation(
+                        float(period),
+                        float(velocity) * (1 + side * 1e-12),
+                        *model,
+                        wave_type=wave_type,
+                    )
+                    for side in (-1, 1)
+                )
+                assert np.sign(below) != np.sign(above), (entry["name"], period, velocity)
+
+
 @pytest.mark.parametrize("wave_type", WAVE_TYPES)
 def test_thin_layer_group_velocities_are_the_counts(wave_type: WaveType) -> None:
     # The thin layers' group velocities, of their own phase velocities by the count's formula, are
@@ -284,118 +314,3 @@ def test_every_rayleigh_velocity_counted_is_a_root_of_its_period_equation(mode: 
                     for side in (-1, 1)
                 )
                 assert np.sign(below) != np.sign(above), (mode, layer_count, period, velocity)
-
-
-def test_the_periods_must_increase_and_the_fundamental_mode_exist() -> None:
-    layered = _layers([4.0, 1_000.0], [200.0, 450.0], 1.77)
-    with pytest.raises(ValueError, match="sorted"):
-        sigpipe_core.phase_dispersion(
-            np.ascontiguousarray(PERIODS[::-1]), *layered, 0, wave_type="rayleigh"
-        )
-    # A Love wave needs a slower layer over a faster one: a half-space carries none.
-    with pytest.raises(sigpipe_core.DispersionError):
-        sigpipe_core.phase_dispersion(
-            PERIODS, *_layers([1_000.0], [300.0], 1.77), 0, wave_type="love"
-        )
-
-
-def test_the_drawn_curve_is_the_reference_curve() -> None:
-    entry = next(entry for entry in REFERENCE["models"] if entry["name"] == "three layers")
-    reference = next(
-        curve
-        for curve in entry["curves"]
-        if (curve["wave_type"], curve["velocity_type"], curve["mode"]) == ("rayleigh", "phase", 0)
-    )
-    fs = 1 / np.array(reference["periods"])[::-1]
-
-    drawn = fwd_seismic_phase(
-        entry["thicknesses"],
-        entry["shear_velocities"],
-        0,
-        fs,
-        REFERENCE["compressional_to_shear_ratio"],
-    )
-
-    expected = np.array(reference["velocities"])[::-1]
-    np.testing.assert_allclose(drawn.velocities, expected, rtol=2 * TOLERANCE, atol=0.0)
-
-
-# The thin-layer method as an option of the forward model (sigpipe-core's thin_layer_curves).
-
-SOIL = (
-    [2.0, 4.0, 1_000.0],
-    [150.0, 250.0, 600.0],
-)  # thickness (m) and Vs (m/s), the half-space's last
-STIFF_OVER_SOFT = ([5.0, 1_000.0], [500.0, 200.0])  # no mode 0 trapped under a stiff top
-FS = np.linspace(5.0, 60.0, 56)
-
-
-def test_the_thin_layer_method_gives_the_counts_modes() -> None:
-    # An independent method (the eigenvalues of a banded matrix, no root search) gives the
-    # count's mode 0 and mode 1 to its accuracy where both hold them.
-    for mode in (0, 1):
-        count = fwd_seismic_phase(*SOIL, mode, FS, 1.77).velocities
-        thin = fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="thin_layers").velocities
-        both = np.isfinite(count) & np.isfinite(thin)
-        assert both.sum() > 20
-        np.testing.assert_allclose(thin[both], count[both], rtol=1e-3)
-
-
-def test_the_count_stays_the_default() -> None:
-    for mode in (0, 1):
-        np.testing.assert_array_equal(
-            fwd_seismic_phase(*SOIL, mode, FS, 1.77).velocities,
-            fwd_seismic_phase(*SOIL, mode, FS, 1.77, method="count").velocities,
-        )
-
-
-def test_the_thin_layer_method_refuses_a_model_without_mode_0() -> None:
-    for method in ("count", "thin_layers"):
-        with pytest.raises(sigpipe_core.DispersionError):
-            fwd_seismic_phase(*STIFF_OVER_SOFT, 0, FS, 1.77, method=method)
-    with pytest.raises(ValueError, match="method"):
-        fwd_seismic_phase(*SOIL, 0, FS, 1.77, method="tracked")  # pyright: ignore[reportArgumentType]
-
-
-def test_every_mode_with_the_thin_layer_method_is_the_counts() -> None:
-    count = fwd_seismic_all_modes(*SOIL, FS, 1.77)
-    thin = fwd_seismic_all_modes(*SOIL, FS, 1.77, method="thin_layers")
-    assert count is not None and thin is not None
-    assert len(thin.curves) == len(count.curves) >= 3
-    for a, b in zip(count.curves, thin.curves, strict=True):
-        # Next to its cut-off a mode lies within 0.5 % of the half-space's Vs, where the thin-layer
-        # method holds none: up to two of its frequencies there.
-        assert a.mode == b.mode
-        common, ia, ib = np.intersect1d(
-            a.frequencies.round(4), b.frequencies.round(4), return_indices=True
-        )
-        assert common.size >= a.frequencies.size - 2 and common.size == b.frequencies.size
-        np.testing.assert_allclose(b.velocities[ib], a.velocities[ia], rtol=1e-3)
-    assert fwd_seismic_all_modes(*STIFF_OVER_SOFT, FS, 1.77, method="thin_layers") is None
-
-
-def test_velocities_found_are_put_at_their_own_periods() -> None:
-    periods = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
-    placed = by_period(periods, np.array([1.0, 2.0, 4.0, 5.0]), np.array([0.1, 0.2, 0.4, 0.5]))
-    np.testing.assert_array_equal(placed, [0.1, 0.2, np.nan, 0.4, 0.5])
-
-
-def test_a_higher_mode_missing_inside_the_band_is_missing_at_its_own_frequencies() -> None:
-    """Over a layer faster than the half-space, mode 1 exists from 60 down to 18.5 Hz and again from
-    5.5 to 1 Hz (surf96's continuation): each velocity stays at its own frequency."""
-    thicknesses, shear_velocities = [3.0, 2.0, 4.0, 1_000.0], [200.0, 470.0, 285.0, 430.0]
-    fs = np.arange(1.0, 60.5, 0.5)
-    got = fwd_seismic_phase(thicknesses, shear_velocities, 1, fs, 1.77).velocities
-    compressional_velocities, densities = vp_rho_from_vs(np.array(shear_velocities), 1.77)
-    expected = sigpipe_core.mode_curves(
-        1 / fs,
-        np.array(thicknesses),
-        compressional_velocities,
-        np.array(shear_velocities),
-        densities,
-        1,
-        wave_type="rayleigh",
-        velocity_type="phase",
-    )[1]
-    assert np.isnan(expected).any() and np.isfinite(expected[fs <= 5.5]).all()  # the hole
-    np.testing.assert_allclose(got, expected, rtol=1e-5)  # NaN alike

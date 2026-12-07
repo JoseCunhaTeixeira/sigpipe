@@ -16,20 +16,12 @@ mod transdimensional;
 
 use numpy::ndarray::Array2;
 use numpy::{
-    AllowTypeChange, Complex32, Complex64, IntoPyArray, PyArray1, PyArray2, PyArrayLike1,
-    PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
+    AllowTypeChange, Complex32, Complex64, IntoPyArray, PyArray2, PyArrayLike1, PyReadonlyArray1,
+    PyReadonlyArray2, PyUntypedArrayMethods,
 };
-use pyo3::create_exception;
-use pyo3::exceptions::{PyException, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-
-create_exception!(
-    sigpipe_core,
-    DispersionError,
-    PyException,
-    "The fundamental mode of a layered model was not found over the periods asked."
-);
 
 /// A float array as the dispersion functions take it: any array numpy makes float64 values of
 /// (a list, a float32 array, a strided view).
@@ -106,9 +98,6 @@ fn periods_of(periods: &Floats, increasing: bool) -> PyResult<Vec<f64>> {
     }
     Ok(t)
 }
-
-/// A dispersion curve as phase_dispersion returns it: the periods (s) and phase velocities (m/s).
-type Dispersion<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 
 /// A curve as the Python side sends it: its mode (0: the fundamental), then its periods (s,
 /// increasing), picked velocities and their uncertainties (m/s).
@@ -208,14 +197,16 @@ fn curves_out(
 /// and finite; a step below TOLERANCE times the fastest shear velocity is taken as that), closer
 /// where modes crowd, and of FINE_VELOCITY_STEP where roots may hide, root n being mode n: a
 /// velocity is the same whichever periods are asked with it, and both roots are counted where a
-/// mode's branch folds back. A group velocity is computed from the phase velocities at two
-/// periods about its own (GROUP_PERIOD_STEP), NaN where either lacks the mode. The periods are
-/// dealt to `thread_count` threads in turn (1 or more), the same bits whatever their number: for
-/// a caller that does not already keep every core busy (the inversions' chains do).
+/// mode's branch folds back, each root found within TOLERANCE of it, or with `refined` bisected
+/// on the period equation's sign until no float lies between its bounds (a sensitivity kernel's
+/// precision). A group velocity is computed from the phase velocities at two periods about its
+/// own (GROUP_PERIOD_STEP), NaN where either lacks the mode. The periods are dealt to
+/// `thread_count` threads in turn (1 or more), the same bits whatever their number: for a caller
+/// that does not already keep every core busy (the inversions' chains do).
 #[pyfunction]
 #[pyo3(signature = (
     periods, thicknesses, compressional_velocities, shear_velocities, densities, max_mode, *,
-    wave_type, velocity_type, velocity_step=5.0, thread_count=1,
+    wave_type, velocity_type, velocity_step=5.0, thread_count=1, refined=false,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn mode_curves<'py>(
@@ -230,6 +221,7 @@ fn mode_curves<'py>(
     velocity_type: &str,
     velocity_step: f64,
     thread_count: usize,
+    refined: bool,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let t = periods_of(&periods, false)?;
     if thread_count == 0 {
@@ -245,7 +237,13 @@ fn mode_curves<'py>(
     )?;
     let curves = py.detach(|| {
         velocities_of(velocity_type, &t, |t| {
-            surf96::mode_curves_on(thread_count, t, &d, &a, &b, &r, max_mode, wave, dc)
+            let counted =
+                surf96::mode_curves_on(thread_count, t, &d, &a, &b, &r, max_mode, wave, dc);
+            if refined {
+                surf96::refined_curves(counted, t, &d, &a, &b, &r, wave)
+            } else {
+                counted
+            }
         })
     });
     curves_out(py, curves, t.len())
@@ -290,48 +288,6 @@ fn located_curves<'py>(
         })
     });
     curves_out(py, curves, t.len())
-}
-
-/// The dispersion curve of `wave_type`'s mode `mode` (0: the fundamental) over `periods` (s,
-/// increasing) of the layered model: the periods where the mode exists and its phase velocities
-/// there (m/s), `mode_curves`' (`velocity_step` its step, m/s). Raises DispersionError where the
-/// fundamental mode is missing at a period.
-#[pyfunction]
-#[pyo3(signature = (
-    periods, thicknesses, compressional_velocities, shear_velocities, densities, mode, *,
-    wave_type, velocity_step=5.0,
-))]
-#[allow(clippy::too_many_arguments)]
-fn phase_dispersion<'py>(
-    py: Python<'py>,
-    periods: Floats<'py>,
-    thicknesses: Floats<'py>,
-    compressional_velocities: Floats<'py>,
-    shear_velocities: Floats<'py>,
-    densities: Floats<'py>,
-    mode: usize,
-    wave_type: &str,
-    velocity_step: f64,
-) -> PyResult<Dispersion<'py>> {
-    let t = periods_of(&periods, true)?;
-    let wave = wave_of(wave_type)?;
-    let dc = step_of(velocity_step)?;
-    let [d, a, b, r] = layers_of(
-        &thicknesses,
-        &compressional_velocities,
-        &shear_velocities,
-        &densities,
-    )?;
-    let c = py
-        .detach(|| surf96::phase_velocities(&t, &d, &a, &b, &r, mode, wave, dc))
-        .map_err(|_| DispersionError::new_err("the fundamental mode was not found"))?;
-    let (found, velocities): (Vec<f64>, Vec<f64>) = t
-        .iter()
-        .zip(&c)
-        .filter(|&(_, &v)| v > 0.0)
-        .map(|(&p, &v)| (p, v * SI_PER_CPS))
-        .unzip();
-    Ok((found.into_pyarray(py), velocities.into_pyarray(py)))
 }
 
 /// `wave_type`'s period equation at `phase_velocity` (m/s) and `period` (s) of the layered model
@@ -761,10 +717,8 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "THIN_LAYER_SHEAR_VELOCITY_FRACTION",
         thin_layers::SHEAR_VELOCITY_FRACTION,
     )?;
-    m.add("DispersionError", m.py().get_type::<DispersionError>())?;
     m.add_function(wrap_pyfunction!(mode_curves, m)?)?;
     m.add_function(wrap_pyfunction!(located_curves, m)?)?;
-    m.add_function(wrap_pyfunction!(phase_dispersion, m)?)?;
     m.add_function(wrap_pyfunction!(period_equation, m)?)?;
     m.add_function(wrap_pyfunction!(thin_layer_curves, m)?)?;
     m.add_function(wrap_pyfunction!(eigenfunctions, m)?)?;

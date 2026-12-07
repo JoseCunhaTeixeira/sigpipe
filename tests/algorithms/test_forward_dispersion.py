@@ -1,0 +1,413 @@
+"""sigpipe's dispersion forward (forward.dispersion), on VelocityModels of their own columns: every
+mode's phase or group velocities of Rayleigh or Love waves, disba's (disba_reference.json), a mode
+left out where it does not exist; Rayleigh waves' ellipticities and each mode's eigenfunctions,
+disba's at its roots refined; each layer's sensitivity kernels, srfker96's there, a Love wave blind
+to compressional velocities; the thin-layer method the count's; and a model from its shear
+velocities alone, its compressional velocities by a ratio, Gardner's densities."""
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import sigpipe_core
+
+from sigpipe.algorithms.forward.dispersion import (
+    KernelParameter,
+    dispersion,
+    eigenfunctions,
+    ellipticities,
+    mode_curve,
+    mode_velocities,
+    sensitivity_kernels,
+)
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import Eigenfunctions, VelocityType, WaveType
+from sigpipe.objects.velocity_model import VelocityModel
+
+REFERENCE: dict[str, Any] = json.loads(
+    Path(__file__).with_name("disba_reference.json").read_text(encoding="utf-8")
+)
+MODELS: list[dict[str, Any]] = REFERENCE["models"]
+PERIODS = np.array(REFERENCE["periods"])  # s, increasing
+KERNEL_PERIODS = np.array(REFERENCE["eigenfunction_periods"])  # s
+TOLERANCE = sigpipe_core.TOLERANCE
+# A group velocity's tolerance (test_core_dispersion's): the errors of its two phase velocities
+# over the periods 5 % apart it is computed from.
+GROUP_TOLERANCE = 1e-4
+ORIGIN = Coordinate(x=0.0, y=0.0, z=0.0)
+WAVE_TYPES: tuple[WaveType, ...] = ("rayleigh", "love")
+VELOCITY_TYPES: tuple[VelocityType, ...] = ("phase", "group")
+PARAMETERS: tuple[KernelParameter, ...] = (
+    "shear_velocities",
+    "compressional_velocities",
+    "densities",
+    "thicknesses",
+)
+SOIL = VelocityModel.from_shear_velocities(
+    np.array([2.0, 4.0, 1_000.0]), np.array([150.0, 250.0, 600.0]), 1.77, position=ORIGIN
+)
+FS = np.linspace(5.0, 60.0, 56)
+
+
+def _model(entry: dict[str, Any]) -> VelocityModel:
+    """A reference model, its compressional velocities and densities from its shear velocities."""
+    return VelocityModel.from_shear_velocities(
+        np.array(entry["thicknesses"]),
+        np.array(entry["shear_velocities"]),
+        REFERENCE["compressional_to_shear_ratio"],
+        position=ORIGIN,
+    )
+
+
+def _named(name: str) -> VelocityModel:
+    return _model(next(entry for entry in MODELS if entry["name"] == name))
+
+
+def test_a_model_from_shear_velocities_holds_gardners_densities() -> None:
+    # Vp the ratio times Vs, the density 0.32 Vp + 770 kg/m³ (Gardner's): the reference's columns,
+    # to the 12 digits they are written with; the spread and the position as given.
+    for entry in MODELS:
+        model = _model(entry)
+        np.testing.assert_allclose(
+            model.compressional_velocities, entry["compressional_velocities"], rtol=1e-11
+        )
+        np.testing.assert_allclose(model.densities, entry["densities"], rtol=1e-11)
+    place = Coordinate(x=5.0, y=0.0, z=12.0)
+    spread = VelocityModel.from_shear_velocities(
+        np.array([3.0, 0.0]),
+        np.array([200.0, 400.0]),
+        2.0,
+        shear_velocity_stds=np.array([10.0, 20.0]),
+        position=place,
+    )
+    np.testing.assert_allclose(spread.compressional_velocities, [400.0, 800.0], rtol=1e-15)
+    np.testing.assert_allclose(spread.densities, [898.0, 1_026.0], rtol=1e-15)
+    assert spread.shear_velocity_stds is not None
+    np.testing.assert_array_equal(spread.shear_velocity_stds, [10.0, 20.0])
+    assert spread.position == place
+
+
+@pytest.mark.parametrize("entry", MODELS, ids=lambda entry: entry["name"])
+def test_dispersion_curves_are_disbas(entry: dict[str, Any]) -> None:
+    # Modes 0 to 2 of both waves, phase and group velocities, where disba finds them: within the
+    # count's tolerance (a group velocity's, of its two phase velocities); each mode's curve the
+    # frequencies where it exists, of the wave and velocity type asked.
+    model = _model(entry)
+    frequencies = 1 / PERIODS
+    for wave_type in WAVE_TYPES:
+        for velocity_type, rtol in zip(
+            VELOCITY_TYPES, (2 * TOLERANCE, GROUP_TOLERANCE), strict=True
+        ):
+            kind: dict[str, Any] = {"wave_type": wave_type, "velocity_type": velocity_type}
+            velocities = mode_velocities(model, frequencies, **kind, mode_count=3)
+            assert velocities.shape == (3, frequencies.size)
+            for reference in entry["curves"]:
+                if (reference["wave_type"], reference["velocity_type"]) == (
+                    wave_type,
+                    velocity_type,
+                ):
+                    theirs = np.isin(PERIODS, reference["periods"])
+                    np.testing.assert_allclose(
+                        velocities[reference["mode"], theirs],
+                        reference["velocities"],
+                        rtol=rtol,
+                        atol=0.0,
+                        err_msg=f"{wave_type} {velocity_type} mode {reference['mode']}",
+                    )
+            curves = dispersion(model, frequencies, **kind, mode_count=3)
+            assert curves is not None
+            by_mode = {curve.mode: curve for curve in curves.curves}
+            for mode, row in enumerate(velocities):
+                found = np.isfinite(row)
+                if not found.any():
+                    assert mode not in by_mode
+                    continue
+                curve = by_mode[mode]
+                assert (curve.wave_type, curve.velocity_type) == (wave_type, velocity_type)
+                np.testing.assert_array_equal(curve.frequencies, frequencies[found])
+                np.testing.assert_array_equal(curve.velocities, row[found])
+
+
+def test_dispersion_leaves_out_where_a_mode_does_not_exist() -> None:
+    # Mode 1 of 4 m of 200 m/s over 450 m/s exists above its cut-off, inside 4 to 80 Hz: its curve
+    # holds those frequencies alone, mode 0's every one. Over a layer faster than the half-space,
+    # mode 1 exists from 60 down to 18.5 Hz and again from 5.5 to 1 Hz (surf96's continuation past
+    # the half-space), each velocity at its own frequency. A Poisson half-space carries Rayleigh
+    # waves' mode 0 alone, and no Love wave: no curve.
+    rayleigh: dict[str, Any] = {"wave_type": "rayleigh", "velocity_type": "phase"}
+    for model, frequencies in (
+        (_named("two layers"), np.arange(4.0, 80.5, 0.5)),
+        (
+            VelocityModel.from_shear_velocities(
+                np.array([3.0, 2.0, 4.0, 1_000.0]),
+                np.array([200.0, 470.0, 285.0, 430.0]),
+                1.77,
+                position=ORIGIN,
+            ),
+            np.arange(1.0, 60.5, 0.5),
+        ),
+    ):
+        velocities = mode_velocities(model, frequencies, **rayleigh, mode_count=2)
+        found = np.isfinite(velocities[1])
+        assert found.any() and not found.all()
+        curves = dispersion(model, frequencies, **rayleigh, mode_count=2)
+        assert curves is not None
+        fundamental, first = curves.curves
+        np.testing.assert_array_equal(fundamental.frequencies, frequencies)
+        np.testing.assert_array_equal(first.frequencies, frequencies[found])
+        np.testing.assert_array_equal(first.velocities, velocities[1, found])
+    half_space = VelocityModel.from_shear_velocities(
+        np.array([1_000.0]), np.array([300.0]), math.sqrt(3), position=ORIGIN
+    )
+    alone = dispersion(half_space, FS, **rayleigh, mode_count=3)
+    assert alone is not None and [curve.mode for curve in alone.curves] == [0]
+    assert dispersion(half_space, FS, wave_type="love", velocity_type="phase", mode_count=1) is None
+
+
+def test_a_modes_curve_is_its_curve_among_the_modes() -> None:
+    # Mode 1 of 4 m of 200 m/s over 450 m/s above its cut-off, by the method asked; a mode found
+    # nowhere has none.
+    model = _named("two layers")
+    frequencies = np.arange(4.0, 80.5, 0.5)
+    for method in ("count", "thin_layers"):
+        for velocity_type in VELOCITY_TYPES:
+            kind: dict[str, Any] = {"wave_type": "rayleigh", "velocity_type": velocity_type}
+            curves = dispersion(model, frequencies, **kind, mode_count=2, method=method)
+            curve = mode_curve(model, frequencies, **kind, mode=1, method=method)
+            assert curves is not None and curve is not None
+            expected = curves.curves[1]
+            assert (curve.wave_type, curve.velocity_type, curve.mode) == (
+                "rayleigh",
+                velocity_type,
+                1,
+            )
+            np.testing.assert_array_equal(curve.frequencies, expected.frequencies)
+            np.testing.assert_array_equal(curve.velocities, expected.velocities)
+    assert (
+        mode_curve(model, np.array([4.0, 5.0]), wave_type="rayleigh", velocity_type="phase", mode=1)
+        is None
+    )
+
+
+def test_a_models_modes_are_the_cores_count_of_its_own_columns() -> None:
+    # Vp and densities following no ratio of Vs: the core's count of the model's own columns, a row
+    # a mode, the frequencies in the order given, the same bits on two threads.
+    model = VelocityModel(
+        thicknesses=np.array([3.0, 5.0, 1_000.0]),
+        shear_velocities=np.array([200.0, 350.0, 600.0]),
+        compressional_velocities=np.array([520.0, 900.0, 1_400.0]),
+        densities=np.array([1_700.0, 1_900.0, 2_150.0]),
+        position=ORIGIN,
+    )
+    columns = (
+        model.thicknesses,
+        model.compressional_velocities,
+        model.shear_velocities,
+        model.densities,
+    )
+    frequencies = np.array([40.0, 5.0, 20.0, 10.0])
+    for wave_type in WAVE_TYPES:
+        for velocity_type in VELOCITY_TYPES:
+            kind: dict[str, Any] = {"wave_type": wave_type, "velocity_type": velocity_type}
+            found = mode_velocities(model, frequencies, **kind, mode_count=3, thread_count=2)
+            expected = sigpipe_core.mode_curves(1 / frequencies, *columns, 2, **kind)
+            np.testing.assert_array_equal(found, expected)
+
+
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
+def test_the_thin_layer_method_gives_the_counts_modes(wave_type: WaveType) -> None:
+    # An independent method (the eigenvalues of a banded matrix, no root search) gives every mode
+    # the count finds, to its accuracy, phase and group velocities alike, at the count's
+    # frequencies but up to three next to a mode's cut-off: it holds none within 0.5 % of the
+    # half-space's shear velocity. The count is the default.
+    half_space = SOIL.shear_velocities[-1]
+    for velocity_type in VELOCITY_TYPES:
+        kind: dict[str, Any] = {"wave_type": wave_type, "velocity_type": velocity_type}
+        count = mode_velocities(SOIL, FS, **kind, mode_count=6)
+        thin = mode_velocities(SOIL, FS, **kind, mode_count=6, method="thin_layers")
+        assert np.isfinite(count).any(axis=1).sum() >= 4
+        assert not (np.isfinite(thin) & np.isnan(count)).any()
+        both = np.isfinite(count) & np.isfinite(thin)
+        np.testing.assert_allclose(thin[both], count[both], rtol=1e-3)
+        lacking = np.isfinite(count) & np.isnan(thin)
+        assert (lacking.sum(axis=1) <= 3).all()
+        if velocity_type == "phase":
+            assert (count[lacking] >= 0.995 * half_space).all()
+        np.testing.assert_array_equal(
+            mode_velocities(SOIL, FS, **kind, mode_count=6, method="count"), count
+        )
+
+
+def test_the_thin_layer_method_finds_no_mode_above_the_half_space() -> None:
+    # Under a stiff top over a softer half-space no Rayleigh wave is trapped: the count's roots
+    # there lie above the half-space's shear velocity (its equation continued past the half-space),
+    # and the thin-layer method finds none.
+    stiff_over_soft = VelocityModel.from_shear_velocities(
+        np.array([5.0, 1_000.0]), np.array([500.0, 200.0]), 1.77, position=ORIGIN
+    )
+    rayleigh: dict[str, Any] = {"wave_type": "rayleigh", "velocity_type": "phase", "mode_count": 1}
+    (count,) = mode_velocities(stiff_over_soft, FS, **rayleigh)
+    found = count[np.isfinite(count)]
+    assert found.size > 0 and (found > stiff_over_soft.shear_velocities[-1]).all()
+    assert np.isnan(mode_velocities(stiff_over_soft, FS, **rayleigh, method="thin_layers")).all()
+    assert dispersion(stiff_over_soft, FS, **rayleigh, method="thin_layers") is None
+
+
+def test_the_method_the_frequencies_and_the_modes_are_checked() -> None:
+    rayleigh: dict[str, Any] = {"wave_type": "rayleigh", "velocity_type": "phase"}
+    with pytest.raises(ValueError, match="method must be one of count, thin_layers"):
+        mode_velocities(SOIL, FS, **rayleigh, mode_count=1, method="tracked")  # pyright: ignore[reportArgumentType]
+    for frequencies in (np.array([5.0, 0.0]), np.array([5.0, np.inf]), np.array([-5.0])):
+        with pytest.raises(ValueError, match="frequencies must be positive and finite"):
+            mode_velocities(SOIL, frequencies, **rayleigh, mode_count=1)
+    with pytest.raises(ValueError, match="mode_count must be 1 or more, got 0"):
+        mode_velocities(SOIL, FS, **rayleigh, mode_count=0)
+
+
+@pytest.mark.parametrize("entry", MODELS, ids=lambda entry: entry["name"])
+def test_ellipticities_are_disbas(entry: dict[str, Any]) -> None:
+    # Rayleigh waves' ur/uz at the surface, modes 0 and 1, at the roots refined: disba's there,
+    # within 1e-8.
+    model = _model(entry)
+    for reference in entry["ellipticities"]:
+        found = ellipticities(model, 1 / PERIODS, mode=reference["mode"])
+        theirs = np.isin(PERIODS, reference["periods"])
+        np.testing.assert_allclose(found[theirs], reference["ellipticities"], rtol=1e-8, atol=0.0)
+
+
+def test_an_ellipticity_is_missing_where_its_mode_is() -> None:
+    # Mode 1 of 4 m of 200 m/s over 450 m/s exists above its cut-off alone.
+    model = _named("two layers")
+    frequencies = np.arange(4.0, 80.5, 4.0)
+    exists = np.isfinite(
+        mode_velocities(
+            model, frequencies, wave_type="rayleigh", velocity_type="phase", mode_count=2
+        )[1]
+    )
+    found = ellipticities(model, frequencies, mode=1)
+    assert exists.any() and not exists.all()
+    np.testing.assert_array_equal(np.isfinite(found), exists)
+
+
+def test_eigenfunctions_hold_their_columns_by_wave() -> None:
+    # The core's rows at each layer's top, the depths those tops': Rayleigh waves' four columns;
+    # Love waves' displacement and stress alone, no vertical one; none where the mode does not
+    # exist.
+    model = _named("three layers")
+    columns = (
+        model.thicknesses,
+        model.compressional_velocities,
+        model.shear_velocities,
+        model.densities,
+    )
+    for wave_type in WAVE_TYPES:
+        found = eigenfunctions(model, 20.0, wave_type=wave_type, mode=0)
+        core = sigpipe_core.eigenfunctions(1 / 20.0, *columns, 0, wave_type=wave_type)
+        assert found is not None and core is not None
+        phase_velocity, rows = core
+        assert (found.frequency, found.wave_type, found.mode) == (20.0, wave_type, 0)
+        assert found.phase_velocity == phase_velocity
+        np.testing.assert_array_equal(found.depths, [0.0, 2.5, 8.5])
+        np.testing.assert_array_equal(found.horizontal_displacements, rows[:, 0])
+        if wave_type == "rayleigh":
+            assert found.vertical_displacements is not None
+            assert found.vertical_stresses is not None
+            np.testing.assert_array_equal(found.vertical_displacements, rows[:, 1])
+            np.testing.assert_array_equal(found.vertical_stresses, rows[:, 2])
+            np.testing.assert_array_equal(found.horizontal_stresses, rows[:, 3])
+        else:
+            np.testing.assert_array_equal(found.horizontal_stresses, rows[:, 1])
+            assert found.vertical_displacements is None and found.vertical_stresses is None
+    assert eigenfunctions(_named("two layers"), 10.0, wave_type="rayleigh", mode=2) is None
+
+
+def test_eigenfunctions_are_of_one_wave() -> None:
+    columns: dict[str, Any] = {
+        "frequency": 20.0,
+        "mode": 0,
+        "phase_velocity": 300.0,
+        "depths": np.array([0.0, 2.0]),
+        "horizontal_displacements": np.array([1.0, 0.5]),
+        "horizontal_stresses": np.array([0.0, 10.0]),
+    }
+    vertical: dict[str, Any] = {
+        "vertical_displacements": np.array([1.0, 0.8]),
+        "vertical_stresses": np.array([0.0, 5.0]),
+    }
+    Eigenfunctions(wave_type="rayleigh", **columns, **vertical)
+    Eigenfunctions(wave_type="love", **columns)
+    with pytest.raises(ValueError, match="Rayleigh waves' eigenfunctions hold vertical"):
+        Eigenfunctions(wave_type="rayleigh", **columns)
+    with pytest.raises(ValueError, match="Love waves' eigenfunctions hold no vertical"):
+        Eigenfunctions(wave_type="love", **columns, **vertical)
+    short: dict[str, Any] = columns | {"horizontal_stresses": np.zeros(3)}
+    with pytest.raises(ValueError, match="one value a depth"):
+        Eigenfunctions(wave_type="love", **short)
+
+
+@pytest.mark.parametrize("entry", MODELS, ids=lambda entry: entry["name"])
+def test_sensitivity_kernels_are_disbas(entry: dict[str, Any]) -> None:
+    # Mode 0's kernels to each parameter, both waves, both velocity types, a row a frequency and a
+    # column a layer: srfker96's at disba's roots refined, within 1e-8 of the largest.
+    model = _model(entry)
+    for wave_type in WAVE_TYPES:
+        for velocity_type in VELOCITY_TYPES:
+            for parameter in PARAMETERS:
+                found = sensitivity_kernels(
+                    model,
+                    1 / KERNEL_PERIODS,
+                    parameter,
+                    wave_type=wave_type,
+                    velocity_type=velocity_type,
+                    mode=0,
+                )
+                assert found.shape == (KERNEL_PERIODS.size, model.layer_count)
+                for row, period in zip(found, KERNEL_PERIODS, strict=True):
+                    expected = np.array(
+                        next(
+                            reference["kernels"]
+                            for reference in entry["sensitivity_kernels"]
+                            if (
+                                reference["wave_type"],
+                                reference["velocity_type"],
+                                reference["period"],
+                                reference["parameter"],
+                            )
+                            == (wave_type, velocity_type, period, parameter)
+                        )
+                    )
+                    np.testing.assert_allclose(
+                        row,
+                        expected,
+                        rtol=0.0,
+                        atol=1e-8 * np.abs(expected).max(),
+                        err_msg=f"{wave_type} {velocity_type} {parameter} at {period} s",
+                    )
+
+
+def test_a_love_wave_is_blind_to_compressional_velocities() -> None:
+    # Its kernels to them 0 wherever the mode exists (mode 1 of 4 m of 200 m/s over 450 m/s, above
+    # its cut-off near 28 Hz), NaN where it does not; its curves those of the same ground with
+    # other compressional velocities, within the count's tolerance.
+    model = _named("two layers")
+    faster = model.replace(compressional_velocities=2 * model.compressional_velocities)
+    for velocity_type, rtol in zip(VELOCITY_TYPES, (2 * TOLERANCE, GROUP_TOLERANCE), strict=True):
+        kernels = sensitivity_kernels(
+            model,
+            np.array([10.0, 40.0]),
+            "compressional_velocities",
+            wave_type="love",
+            velocity_type=velocity_type,
+            mode=1,
+        )
+        assert np.isnan(kernels[0]).all()
+        np.testing.assert_array_equal(kernels[1], 0.0)
+        love: dict[str, Any] = {"wave_type": "love", "velocity_type": velocity_type}
+        np.testing.assert_allclose(
+            mode_velocities(faster, FS, **love, mode_count=1),
+            mode_velocities(model, FS, **love, mode_count=1),
+            rtol=rtol,
+        )

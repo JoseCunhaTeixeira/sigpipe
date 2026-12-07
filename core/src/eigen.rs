@@ -62,9 +62,7 @@
 //! which leaves the half-space's top without displacement and the rows above it off: here the
 //! wave itself.
 
-use crate::surf96::{
-    Model, TOLERANCE, TWO_PI, Wave, dltar, layer_functions, mode_curves, normc, sign,
-};
+use crate::surf96::{Model, TWO_PI, Wave, layer_functions, mode_curves, normc, refined};
 
 /// A layer's P or S wave across it (`layer_functions`): its cosine, its sine over its vertical
 /// wavenumber, that wavenumber times its sine, each scaled by e^(-exponent).
@@ -331,34 +329,9 @@ fn love_rows(wvno: f64, omega: f64, m: &Model) -> Vec<Vec<f64>> {
     rows
 }
 
-/// The root of `wave`'s period equation at `omega` that the count's `c` stands for (within
-/// TOLERANCE of it), bisected on the equation's sign until no float lies between its bounds: at a
-/// root within TOLERANCE, a mode that barely moves the surface (held in a soft layer below a stiff
-/// one) has its rows, scaled to the surface, off by up to a quarter. `c` where the equation keeps
-/// its sign across c ± 2 TOLERANCE, or that span reaches the half-space's S wave.
-fn refined(wave: Wave, omega: f64, c: f64, m: &Model) -> f64 {
-    let sign_at = |c: f64| sign(dltar(wave, omega / c, omega, m));
-    let (mut low, mut high) = (c * (1.0 - 2.0 * TOLERANCE), c * (1.0 + 2.0 * TOLERANCE));
-    let below = sign_at(low);
-    if high >= m.b[m.b.len() - 1] || sign_at(high) == below {
-        return c;
-    }
-    loop {
-        let middle = 0.5 * (low + high);
-        if middle <= low || middle >= high {
-            return middle;
-        }
-        if sign_at(middle) == below {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-}
-
 /// `wave`'s mode `mode` (0: the fundamental) at period `t` (s) of the layered model (km, km/s and
 /// g/cm³, top down, the last layer a half-space, every layer solid): its phase velocity, the
-/// count's at step `dc` refined (`refined`), and its rows at each layer's top, the displacements
+/// count's at step `dc` refined (surf96's `refined`), and its rows at each layer's top, the displacements
 /// then the stresses (Rayleigh waves' horizontal and vertical displacements, vertical and
 /// horizontal stresses; Love waves' displacement and stress), the surface's displacement 1 (the
 /// vertical one for Rayleigh waves). None where the mode does not exist at `t`, or not below the

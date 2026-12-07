@@ -94,7 +94,22 @@ pub fn log_likelihood(misfit_value: f64, log_noise: f64, n_points: usize) -> f64
     -(n_points as f64) * log_noise - misfit_value / (2.0 * (2.0 * log_noise).exp())
 }
 
-/// Whether no layer's Vs falls below `least_ratio` of the one above it.
+/// Whether no layer's Vs falls below `least_ratio` of the one above it (0: any). Under a layer
+/// much stiffer than the one below, the lowest root of the dispersion equation, which the
+/// forward model takes for the fundamental mode, is a wave trapped in the soft layer: it matches
+/// slow picks while the surface records the stiff layer's, and such models draw the chains away.
 pub fn allowed(vs: &[f64], least_ratio: f64) -> bool {
     least_ratio <= 0.0 || vs.windows(2).all(|pair| pair[1] >= least_ratio * pair[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stiff_layer_over_a_soft_one_is_refused_beyond_the_drop_allowed() {
+        assert!(allowed(&[300.0, 250.0, 400.0], 0.8));
+        assert!(!allowed(&[700.0, 200.0, 400.0], 0.8));
+        assert!(allowed(&[700.0, 200.0], 0.0));
+    }
 }
