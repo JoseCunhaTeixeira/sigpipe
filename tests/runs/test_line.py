@@ -17,8 +17,8 @@ import pytest
 from sigpipe.algorithms.forward.dispersion import mode_curve
 from sigpipe.algorithms.inversion.measuring import mode_checks
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
+    CARD_FILE,
     bundled_silex_model_dir,
-    load_silex_card,
     range_gaps,
 )
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
@@ -84,6 +84,7 @@ from sigpipe.dataio.run.reports import load_report
 from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.model import Model
+from sigpipe.objects.silex import SilexCard
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.runs import line as runs_line
 from sigpipe.runs import run_processing
@@ -338,7 +339,7 @@ def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
     petro_line: Path, tmp_path: Path
 ) -> None:
     units = window_folders(petro_line)
-    card = load_silex_card(bundled_silex_model_dir(GRAND_EST))
+    card = SilexCard.load(bundled_silex_model_dir(GRAND_EST) / CARD_FILE)
 
     product = petro_comparison(petro_line, GRAND_EST)
 

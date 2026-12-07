@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.petro.silex_catalog import text_column
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.petro_model import (
     SOILS,
@@ -24,6 +23,7 @@ from sigpipe.objects.petro_model import (
     soil_name,
 )
 from sigpipe.objects.rock_physics import RockPhysics
+from sigpipe.objects.silex import SUBSTRATUM
 
 # A soil of its own properties: a loam more porous than the type's.
 OWN = SOILS[SoilType.LOAM].replace(porosity=0.5)
@@ -57,14 +57,13 @@ def _clay(**columns: object) -> PetroModel:
 
 
 def test_a_soil_column_saved_loads_as_it_was_with_its_substratum(tmp_path: Path) -> None:
-    substratum = text_column("5 2000 1000 2000\n0 4000 2000 2500\n")
     model = PetroModel(
         thicknesses=np.array([2, 3]),
         soils=(SoilType.CLAY, SoilType.SAND),
         coordination_numbers=np.array([9, 7]),
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=4.0,
-        substratum=substratum,
+        substratum=SUBSTRATUM,
         position=Coordinate(x=3, y=0, z=10),
     )
     model.save(tmp_path / "column.json")
@@ -278,7 +277,7 @@ def test_a_soil_column_saves_by_full_names(tmp_path: Path) -> None:
         coordination_numbers=np.array([9.0, 9.0]),
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth=1.5,
-        substratum=text_column("5 2000 1000 2000\n0 4000 2000 2500\n"),
+        substratum=SUBSTRATUM,
         position=Coordinate(x=0.0, y=0.0, z=0.0),
     )
 

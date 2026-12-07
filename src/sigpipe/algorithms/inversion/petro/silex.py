@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
-import json
 import os
 import sys
+import tempfile
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
@@ -53,120 +53,94 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, mode_name
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, SoilType
+from sigpipe.objects.silex import END, PAD, START, SilexCard, Vocabulary
 
-from .silex_catalog import SilexCard, bundled_silex_model_dir, load_silex_card, resampled_velocities
-
-DEFAULT_MODEL_DIR = bundled_silex_model_dir("grand_est_15-50hz_193-415mps")
-"""The Silex checkpoint used by `inversion_silex` when `model_dir` isn't given,
-so sigpipe works out of the box even when installed as a dependency of another
-project. Pass an explicit `model_dir` (e.g. from `bundled_silex_model_dir` for a
-different bundled model, or your own retrained checkpoint) to use something
-else instead."""
+from .silex_catalog import CARD_FILE, NETWORK_FILE, VOCABULARY_FILE, resampled_velocities
 
 
 class SilexModel(Model):
-    """Loaded Silex artifact: an encoder-decoder Keras model plus the
-    vocab/normalization metadata needed to run it on a dispersion curve."""
+    """A Silex model: its encoder-decoder network, which writes a soil column's words for a
+    curve's velocities, what it was trained on (`card`) and the words it writes (`vocabulary`).
+    A model is one site's: trained on soil columns drawn for that site (its soils, thicknesses,
+    water tables and substratum: `card.generation`), it holds there only, and every new site
+    needs its own training and model (silex). Saved and loaded as a folder of its network
+    (NETWORK_FILE), card and vocabulary."""
 
-    keras_model: keras.Model
-    card: SilexCard  # what it was trained on
-    word_to_index: dict[str, int]
-    index_to_word: dict[int, str]
-    forbidden_tokens: tuple[tuple[int, ...], ...]
-    """Per-decode-step id blocklist enforcing the trained output grammar
-    ([WT] <v> ([SOILi] <soil> [THICKNESSi] <v> [Ni] <v>)* [END]), copied
-    verbatim from the export -- see export_legacy_model.py."""
+    network: keras.Model
+    card: SilexCard
+    vocabulary: Vocabulary
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """The Silex model saved in folder `path` (its network, vocabulary and card)."""
-        loaded = keras.saving.load_model(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-            path / "silex.keras"
+        """The Silex model saved in folder `path`."""
+        network = cast(
+            "keras.Model",
+            keras.saving.load_model(path / NETWORK_FILE),  # pyright: ignore[reportUnknownMemberType]
         )
-        keras_model = cast("keras.Model", loaded)
-        vocab = json.loads((path / "vocab.json").read_text(encoding="utf-8"))
-
         return cls(
-            keras_model=keras_model,
-            card=load_silex_card(path),
-            word_to_index=vocab["word_to_index"],
-            index_to_word={int(k): v for k, v in vocab["index_to_word"].items()},
-            forbidden_tokens=tuple(tuple(step) for step in vocab["forbidden_tokens"]),
+            network=network,
+            card=SilexCard.load(path / CARD_FILE),
+            vocabulary=Vocabulary.load(path / VOCABULARY_FILE),
         )
 
-    def _preprocess(self, dispersion_curve: DispersionCurve) -> np.ndarray:
-        """Resample onto the model's fixed frequency axis and min-max normalize,
-        matching the reference implementation's `misc.resamp` + `run_invertion.py` exactly.
+    def save(self, path: Path) -> None:
+        """This model written to folder `path` (made if needed), each file whole or not at all."""
+        path.mkdir(parents=True, exist_ok=True)
+        # keras writes a file named .keras only: written in a folder beside, then renamed.
+        with tempfile.TemporaryDirectory(dir=path) as partial:
+            network = Path(partial) / NETWORK_FILE
+            self.network.save(network)  # pyright: ignore[reportUnknownMemberType]
+            network.replace(path / NETWORK_FILE)
+        self.card.save(path / CARD_FILE)
+        self.vocabulary.save(path / VOCABULARY_FILE)
 
-        Raises ValueError if `dispersion_curve` doesn't cover the model's trained
-        frequency/velocity range (silex_catalog.resampled_velocities): silently
-        extrapolating, or normalizing far outside [0, 1], gives an unreliable
-        prediction instead of a clear failure.
-        """
-        card = self.card
-        vs_norm = (resampled_velocities(card, dispersion_curve) - card.min_vel) / (
-            card.max_vel - card.min_vel
-        )
-        return vs_norm.reshape(1, card.n_freqs, 1).astype(np.float32)
-
-    def _decode(self, x: np.ndarray) -> list[int]:
-        """Greedy, grammar-masked autoregressive decode -- a direct reimplementation
-        of `Transformer.decode_seq_restrictive`/`RestrictiveSampler` without keras-nlp's
-        Sampler machinery. `forbidden_tokens[i]` masks the logits used to fill prompt
-        position `i + 1`, mirroring RestrictiveSampler's `index-1`-vs-`index` bookkeeping."""
-        end_id = self.word_to_index["[END]"]
-        pad_id = self.word_to_index["[PAD]"]
-
-        prompt = np.full((1, self.card.output_seq_length), pad_id, dtype=np.int32)
-        prompt[0, 0] = self.word_to_index["[START]"]
-
+    def decode(self, inputs: np.ndarray) -> tuple[int, ...]:
+        """The indices of the words the network writes for `inputs`, END last: a curve's
+        velocities at its card's frequencies, scaled from its min_velocity to its max_velocity as
+        0 to 1. Each step, the likeliest word its grammar allows there (the vocabulary's
+        forbidden indices masked), as silex's training taught it (keras-nlp's restrictive greedy
+        sampler)."""
+        indices = self.vocabulary.indices
+        steps = self.vocabulary.forbidden_indices
+        prompt = np.full((1, len(steps) + 1), indices[PAD], dtype=np.int32)
+        prompt[0, 0] = indices[START]
+        curve = np.asarray(inputs, dtype=np.float32).reshape(1, -1, 1)
         decoded: list[int] = []
-        for i in range(self.card.output_seq_length - 1):
-            # keras's stubs leave Model.__call__/ops.convert_to_numpy's return types
-            # too loose for pyright to narrow even with an explicit Any annotation;
-            # np.asarray(..., dtype=...) below re-establishes a concrete type for
-            # everything downstream.
-            logits: Any = self.keras_model([x, prompt], training=False)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            raw_step_logits = keras.ops.convert_to_numpy(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportIndexIssue, reportOptionalSubscript]
-                logits[:, i, :]
-            )[0]
+        for step, forbidden in enumerate(steps):
+            # keras's stubs leave a model's call and convert_to_numpy too loose for pyright:
+            # np.asarray gives the logits their type.
+            logits: Any = self.network([curve, prompt], training=False)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
             step_logits = np.asarray(
-                raw_step_logits,  # pyright: ignore[reportUnknownArgumentType]
+                keras.ops.convert_to_numpy(logits[:, step, :])[0],  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportIndexIssue, reportOptionalSubscript]
                 dtype=np.float32,
             )
-            step_logits[list(self.forbidden_tokens[i])] = -np.inf
-            next_id = int(np.argmax(step_logits))
-            decoded.append(next_id)
-            if next_id == end_id:
+            step_logits[list(forbidden)] = -np.inf
+            word = int(np.argmax(step_logits))
+            decoded.append(word)
+            if word == indices[END]:
                 break
-            prompt[0, i + 1] = next_id
-
-        return decoded
+            prompt[0, step + 1] = word
+        return tuple(decoded)
 
     def predict(self, dispersion_curve: DispersionCurve, position: Coordinate) -> PetroModel:
-        """Predict a PetroModel from one Rayleigh fundamental-mode dispersion curve: its soils,
-        their coordination numbers and the water table's depth, each layer the card's
-        non-slipping fraction (its `frac`), over the card's substratum."""
-        x = self._preprocess(dispersion_curve)
-        decoded_ids = self._decode(x)
-        words = [self.index_to_word[i] for i in decoded_ids]
-
-        # Fixed stride-6-per-layer layout after dropping the leading [START]:
-        # words[0:2] = [WT] <value>, then per layer i: [SOILi] <soil>
-        # [THICKNESSi] <thickness> [Ni] <N> -- identical strides to
-        # run_invertion.py's decoded_GM parsing.
-        water_table_depth = float(words[1])
-        soil_words = [word for word in words[3::6] if word not in ("[PAD]", "[END]")]
-        thickness_words = [word for word in words[5::6] if word not in ("[PAD]", "[END]")]
-        coordination_number_words = [word for word in words[7::6] if word not in ("[PAD]", "[END]")]
-
+        """The soil column under `position` the network writes for one curve of Rayleigh waves'
+        fundamental mode's phase velocities: its soils, their thicknesses and coordination
+        numbers and the water table's depth, each layer its card's non-slipping fraction, over
+        its card's substratum. ValueError when the curve falls outside what it was trained on
+        (resampled_velocities)."""
+        card = self.card
+        velocities = resampled_velocities(card, dispersion_curve)
+        scaled = (velocities - card.min_velocity) / (card.max_velocity - card.min_velocity)
+        words = [self.vocabulary.words[index] for index in self.decode(scaled)]
+        # WATER_TABLE <depth>, then each layer's [SOILi] <soil> [THICKNESSi] <m> [Ni] <N>, END.
+        layers = [words[start : start + 6] for start in range(2, len(words) - 1, 6)]
         return PetroModel(
-            thicknesses=np.array([float(word) for word in thickness_words]),
-            soils=tuple(SoilType(word) for word in soil_words),
-            coordination_numbers=np.array([float(word) for word in coordination_number_words]),
-            non_slipping_fractions=np.full(len(soil_words), self.card.frac),
-            water_table_depth=water_table_depth,
-            substratum=self.card.substratum,
+            thicknesses=np.array([float(layer[3]) for layer in layers]),
+            soils=tuple(SoilType(layer[1]) for layer in layers),
+            coordination_numbers=np.array([float(layer[5]) for layer in layers]),
+            non_slipping_fractions=np.full(len(layers), card.generation.non_slipping_fraction),
+            water_table_depth=float(words[1]),
+            substratum=card.generation.substratum,
             position=position,
         )
 
@@ -177,15 +151,13 @@ def _load_silex_model(model_dir: Path) -> SilexModel:
 
 
 def inversion_silex(
-    dispersion_curves: Sequence[DispersionCurve],
-    position: Coordinate,
-    model_dir: Path | None = None,
+    dispersion_curves: Sequence[DispersionCurve], position: Coordinate, model_dir: Path
 ) -> PetroModel:
     """Predict a PetroModel from the phase velocities of Rayleigh waves' fundamental mode
     (rayleigh_0) among `dispersion_curves`, those its models were trained on (the others not
-    used), using the Silex model artifact at `model_dir` (loaded once and cached -- see
-    `_load_silex_model`). Defaults to the checkpoint bundled with sigpipe (`DEFAULT_MODEL_DIR`)
-    when not given. ValueError when no such curve is given."""
+    used), using the Silex model in folder `model_dir` (loaded once and cached): one trained for
+    the curves' site, a model being one site's (SilexModel). ValueError when no such curve is
+    given."""
     curve = next(
         (
             one
@@ -201,5 +173,5 @@ def inversion_silex(
             "given"
         )
 
-    model = _load_silex_model(model_dir if model_dir is not None else DEFAULT_MODEL_DIR)
+    model = _load_silex_model(model_dir)
     return model.predict(curve, position)

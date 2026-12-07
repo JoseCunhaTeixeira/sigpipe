@@ -10,10 +10,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from sigpipe.algorithms.forward.rock_physics import rock_physics, soil_dispersion
-from sigpipe.algorithms.inversion.petro.silex_catalog import (
-    bundled_silex_model_dir,
-    load_silex_card,
-)
+from sigpipe.algorithms.inversion.petro.silex_catalog import CARD_FILE, bundled_silex_model_dir
 from sigpipe.algorithms.inversion.registry import DISPERSION_CURVE_INVERSION_METHODS
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
@@ -28,6 +25,7 @@ from sigpipe.dataio.petro_model.window_plotting import plot_petro_window
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.petro_model import PetroModel
+from sigpipe.objects.silex import SilexCard
 
 logger = logging.getLogger(__name__)
 
@@ -56,14 +54,14 @@ def invert_window_petro(
     )
     out.mkdir(parents=True, exist_ok=True)
     result.save(out / MODEL_FILE)
-    # As the model's training computed its curves: its card's constants and depth step.
-    card = load_silex_card(model_dir)
+    # As the model's training computed its curves: its rock physics and depth steps.
+    generation = SilexCard.load(model_dir / CARD_FILE).generation
     modeled = soil_dispersion(
         result,
         observed.frequencies,
-        depth_step=card.dz,
-        min_depth_step=card.min_dz,
-        constants=card.rock_physics,
+        depth_step=generation.depth_step,
+        min_depth_step=generation.min_depth_step,
+        constants=generation.rock_physics,
     )
     if modeled is None:
         raise ValueError(
@@ -72,7 +70,7 @@ def invert_window_petro(
         )
     DispersionCurves(curves=(modeled,)).save(out / MODELED_CURVE_FILE)
     # Computed once: the sections read it back.
-    rock_physics(result, depth_step=card.dz, constants=card.rock_physics).save(
+    rock_physics(result, depth_step=generation.depth_step, constants=generation.rock_physics).save(
         out / ROCK_PHYSICS_FILE
     )
     save_soil_report(folder, model_name, output_folder)

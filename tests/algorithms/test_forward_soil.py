@@ -11,14 +11,13 @@ import pytest
 from sigpipe.algorithms.forward import rock_physics
 from sigpipe.algorithms.forward.dispersion import dispersion
 from sigpipe.algorithms.forward.rock_physics import elastic, soil_dispersion
-from sigpipe.algorithms.inversion.petro.silex_catalog import text_column
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilType
 from sigpipe.objects.rock_physics import RockPhysics
+from sigpipe.objects.silex import SUBSTRATUM  # the bundled Silex model's
 from sigpipe.objects.velocity_model import VelocityModel
 
-SUBSTRATUM = text_column("5 2000 1000 2000\n0 4000 2000 2500\n")  # the bundled Silex model's
 COLUMN = PetroModel(
     thicknesses=np.array([2.0, 3.0]),
     soils=(SoilType.CLAY, SoilType.SAND),

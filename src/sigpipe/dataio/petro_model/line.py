@@ -15,11 +15,10 @@ from matplotlib.figure import Figure
 from pydantic import Field
 
 from sigpipe.algorithms.inversion.petro.silex_catalog import (
+    CARD_FILE,
     RangeGap,
-    SilexCard,
     bundled_silex_model_dir,
     list_bundled_silex_models,
-    load_silex_card,
     range_gaps,
 )
 from sigpipe.dataio.inversion.line import (
@@ -50,6 +49,7 @@ from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_secti
 from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, mode_name
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
+from sigpipe.objects.silex import SilexCard
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
 # smoothed laterally and by frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength,
@@ -412,7 +412,7 @@ def petro_comparison(run_folder: Path, silex_model: str) -> PetroComparison:
     made_of = product_inputs(run_folder, PetroComparison)
     units = window_folders(run_folder)
     card = (
-        load_silex_card(bundled_silex_model_dir(silex_model))
+        SilexCard.load(bundled_silex_model_dir(silex_model) / CARD_FILE)
         if silex_model in list_bundled_silex_models()
         else None
     )

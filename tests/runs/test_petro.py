@@ -14,10 +14,7 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
 
 from sigpipe.algorithms.forward.rock_physics import soil_dispersion
 from sigpipe.algorithms.inversion.petro.silex import inversion_silex
-from sigpipe.algorithms.inversion.petro.silex_catalog import (
-    bundled_silex_model_dir,
-    load_silex_card,
-)
+from sigpipe.algorithms.inversion.petro.silex_catalog import CARD_FILE, bundled_silex_model_dir
 from sigpipe.algorithms.quality.soil import SoilLimits, SoilReport, measure_soil
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import smoothed_name
@@ -48,6 +45,7 @@ from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, VelocityType
 from sigpipe.objects.petro_model import soil_name
+from sigpipe.objects.silex import SilexCard
 from sigpipe.runs.petro import invert_line_petro
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
@@ -124,7 +122,23 @@ def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> N
         mode_1.replace(mode=0, velocity_type="group"),
     ):
         with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
-            inversion_silex([curve], here)
+            inversion_silex([curve], here, bundled_silex_model_dir(GRAND_EST))
+
+
+def test_no_silex_model_is_assumed() -> None:
+    # A model is one site's: the one that inverts a curve is named, never a default site's.
+    here = Coordinate(x=0.0, y=0.0, z=0.0)
+    curve = DispersionCurve(
+        frequencies=np.linspace(14.0, 48.0, 30),
+        velocities=np.linspace(400.0, 220.0, 30),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=LinearAcquisition(source=here, receivers=(here,)),
+    )
+
+    with pytest.raises(TypeError, match="model_dir"):
+        inversion_silex([curve], here)  # pyright: ignore[reportCallIssue]
 
 
 def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[str]]) -> None:
@@ -146,10 +160,14 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     assert np.all(np.diff(profile.depths) > 0)  # deepest last
     assert np.all(profile.shear_velocities > 0) and np.all(profile.frame_shear_moduli > 0)
     # Both as the Silex model's training computed its curves: its constants, at its depth step.
-    card = load_silex_card(bundled_silex_model_dir(GRAND_EST))
-    assert np.allclose(np.diff(profile.depths), card.dz)
+    generation = SilexCard.load(bundled_silex_model_dir(GRAND_EST) / CARD_FILE).generation
+    assert np.allclose(np.diff(profile.depths), generation.depth_step)
     expected = soil_dispersion(
-        model, FS, depth_step=card.dz, min_depth_step=card.min_dz, constants=card.rock_physics
+        model,
+        FS,
+        depth_step=generation.depth_step,
+        min_depth_step=generation.min_depth_step,
+        constants=generation.rock_physics,
     )
     assert expected is not None
     np.testing.assert_allclose(modeled.velocities, expected.velocities, rtol=1e-6)
