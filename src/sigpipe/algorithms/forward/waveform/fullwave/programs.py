@@ -1,6 +1,7 @@
 """SPECFEM2D's programs, its mesher and its solver (PROGRAMS), which the full-wave runs execute
-(algorithms.forward.waveform.fullwave.runs): the release the runs are written for (SPECFEM2D_VERSION, at
-SPECFEM2D_COMMIT), and where the programs are found (find_programs), in this order:
+(algorithms.forward.waveform.fullwave.runs): the release the runs are written for
+(SPECFEM2D_VERSION, at SPECFEM2D_COMMIT), and where the programs are found (find_programs), in this
+order:
 
 1. the folder SIGPIPE_SPECFEM2D names (a build of one's own: another release is warned as
    untested);

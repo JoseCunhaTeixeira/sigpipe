@@ -4,9 +4,9 @@ velocity); a curve of a mode's velocities at its frequencies (a mode a number, n
 by `mode_name`: rayleigh_0 the fundamental mode of Rayleigh waves), of one wave, phase or group
 velocities as it says (`DispersionCurve`); a window's curves, a mode each (`DispersionCurves`); a
 mode's motion and stress with depth at a frequency (`Eigenfunctions`) and its energy integrals
-(`EnergyIntegrals`); a mode's curves along a line (`DispersionSection`), and its phase velocities on grids by frequency and by wavelength
-(`PseudoSection`). No object mixes kinds: waves, velocity types, or a section's modes
-(`of_one`)."""
+(`EnergyIntegrals`); a mode's curves along a line (`DispersionSection`), and its phase velocities on
+grids by frequency and by wavelength (`PseudoSection`). No object mixes kinds: waves, velocity
+types, or a section's modes (`of_one`)."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from typing import ClassVar, Literal, Protocol, Self

@@ -23,14 +23,13 @@ once. Each shot is made by the modal generator too (modal.shots), for its truth 
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
   before they are turned, differentiated and delayed, whether the record ends after them or not.
   A line's clean twin, its other noise draws and its other quantities read the same runs.
-- The record is the run's vertical displacement at the receivers, or its velocity or
-  acceleration (the record's quantity): the displacement differentiated there once or twice (its
-  spectrum times (i2πf)^n, modal.shots.derivative), as the modal shot is. It is delayed by the shot's
-  time less the wavelet's lead (its spectrum shifted; nothing before the onset, what comes
-  before the record's start dropped), and scaled so that its level
-  (surface_level) is the modal shot's in its quantity: the noise a line adds to it is the modal
-  line's. Its force and its sign are the modal shot's (runs): its surface waves are the modal
-  ones, in phase.
+- The record is the run's vertical displacement at the receivers, or its velocity or acceleration
+  (the record's quantity): the displacement differentiated there once or twice (its spectrum times
+  (i2πf)^n, modal.shots.derivative), as the modal shot is. It is delayed by the shot's time less the
+  wavelet's lead (its spectrum shifted; nothing before the onset, what comes before the record's
+  start dropped), and scaled so that its level (surface_level) is the modal shot's in its quantity:
+  the noise a line adds to it is the modal line's. Its force and its sign are the modal shot's
+  (runs): its surface waves are the modal ones, in phase.
 - Its truth: the modal shot's surface-wave windows, and the arrival times of every body wave
   of the ground under the shot (body_arrivals), whatever the content, since the physics excites
   them all; no air wave. Its surface and body waves cannot be told apart: both are NaN. Of the

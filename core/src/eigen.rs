@@ -63,15 +63,15 @@
 //! wave itself.
 //!
 //! A mode's energy integrals (`energy_integrals`), I0 to I3 (Aki and Richards' I1 to I4, 2002,
-//! §7.4), of its eigenfunctions so scaled: each layer down to the deepest top the motion reaches
-//! (a displacement of NEGLIGIBLE_DISPLACEMENT of the surface's) is split into sub-layers at most
+//! §7.4), of its eigenfunctions so scaled: each layer down to the deepest top the motion reaches (a
+//! displacement of NEGLIGIBLE_DISPLACEMENT of the surface's) is split into sub-layers at most
 //! SUBLAYER_SHARE of the mode's shortest wavelength there thick (its own, or its S wave's in depth
 //! where it is faster than the layer's shear velocity), and each sub-layer at its five
 //! Gauss-Legendre points, where the rows are computed as at any layer's top; the quadrature gives
-//! each sub-layer's integrals within 1e-11 of them. The half-space's are in closed form: its motion is its P and S
-//! waves decaying with depth (its S wave alone for Love waves), whose products integrate exactly.
-//! The layers under the deepest top the motion reaches are left out, their share of each integral
-//! under the square of NEGLIGIBLE_DISPLACEMENT.
+//! each sub-layer's integrals within 1e-11 of them. The half-space's are in closed form: its motion
+//! is its P and S waves decaying with depth (its S wave alone for Love waves), whose products
+//! integrate exactly. The layers under the deepest top the motion reaches are left out, their share
+//! of each integral under the square of NEGLIGIBLE_DISPLACEMENT.
 
 use crate::surf96::{Model, TWO_PI, Wave, dealt_on, layer_functions, mode_curves, normc, refined};
 

@@ -1,8 +1,8 @@
 """The noise and the bad traces of a line's records: white and band-limited noise at a
 signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. Traffic, another
-source moving along or across the line, is not here: its waves travel through the ground, along
-its modes, so it is algorithms.forward.waveform.modal.passive's. The functions work on plain arrays of traces
-(receivers, samples) and know nothing else of the shots. Each returns a new float64 array and
+source moving along or across the line, is not here: its waves travel through the ground, along its
+modes, so it is algorithms.forward.waveform.modal.passive's. The functions work on plain arrays of
+traces (receivers, samples) and know nothing else of the shots. Each returns a new float64 array and
 never changes its input; every random draw comes from the numpy Generator it is given, so a seed
 gives the same array to the last bit.
 

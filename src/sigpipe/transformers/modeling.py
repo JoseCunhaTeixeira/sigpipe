@@ -22,12 +22,12 @@ from sigpipe.transformers.seeds import Draw, generator
 
 
 class ModalShots(Transformer[LinearAcquisition, Stream]):
-    """Each acquisition's shot over `ground` (algorithms.forward.waveform.modal.shots.modal_shot), at its time in
-    its record (`shot_times`, one an acquisition), padded for `reach` (m; the
-    same for a line's shots, so that they share the modes' curves), its paths' columns taken
-    every `path_step` (m), the records the ground's `quantity`. Each stream's arrivals are its
-    shot's arrival times on each trace (those it holds, the wavelet's time zero), each with the
-    record's envelope there."""
+    """Each acquisition's shot over `ground` (algorithms.forward.waveform.modal.shots.modal_shot),
+    at its time in its record (`shot_times`, one an acquisition), padded for `reach` (m; the same
+    for a line's shots, so that they share the modes' curves), its paths' columns taken every
+    `path_step` (m), the records the ground's `quantity`. Each stream's arrivals are its shot's
+    arrival times on each trace (those it holds, the wavelet's time zero), each with the record's
+    envelope there."""
 
     ground: AnyGround
     sampling_frequency: float
@@ -132,9 +132,9 @@ class FullWaveShots(Transformer[LinearAcquisition, Stream]):
 
 class ModalPassiveRecords(Transformer[Acquisition, Stream]):
     """Each acquisition's record (its receivers': a passive record has no source) of the noise
-    `field` around `ground` (algorithms.forward.waveform.modal.passive.passive_record: its waves through mode 0
-    and mode 1 at `quality_factor`, the columns taken every `path_step`, the records the ground's
-    `quantity`), record i drawn from the stream (seed, FIELD, i)."""
+    `field` around `ground` (algorithms.forward.waveform.modal.passive.passive_record: its waves
+    through mode 0 and mode 1 at `quality_factor`, the columns taken every `path_step`, the records
+    the ground's `quantity`), record i drawn from the stream (seed, FIELD, i)."""
 
     ground: AnyGround
     sampling_frequency: float

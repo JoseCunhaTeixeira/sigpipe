@@ -17,7 +17,8 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 - **Dispersion analysis** — phase-shift and FTAN dispersion imaging; curve picking within bounds (`maximum`), inside a hand-drawn polygon (`lasso`) or automatically, mode after mode (`tracking`).
 - **Seismic inversion** — Bayesian inversion (MCMC) of Rayleigh-wave dispersion curves into 1D Vs profiles, each model's curve computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
 - **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)). A Silex model is one site's: every new site needs its own training and model.
-- **Forward modeling** — 1D velocity or soil models to Rayleigh dispersion curves (soil models through their rock physics: van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties), with one `Forward` transformer.
+- **Forward modeling** — a layered ground's surface waves as disba computes them: every mode's phase or group velocities of Rayleigh or Love waves, Rayleigh waves' ellipticities, each mode's eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; soil models through their rock physics (van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties); a model's curve by one `Forward` transformer.
+- **Synthetic records** — a ground's shot gathers and passive records, each with its truth, by two methods: the modal model (fast: the surface waves summed mode by mode, each mode as a vertical force at the surface excites it, under one constant Q, the body waves and the air wave at their arrival times; a noise field's and a passing vehicle's passive records) and the full wave field of SPECFEM2D's spectral elements (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the same force in both, the records downward positive. The ground is one column, a section's or a grid's columns, or a line's two columns and the change between them (`LineGround`), drawn at random by family for synthetic lines; a line adds its noises (white or band-limited noise, bursts, traffic, bad traces). `ModalShots`, `FullWaveShots` and `ModalPassiveRecords` turn a line's acquisitions into its records. SPECFEM2D installs by one command ([Installation](#installation)).
 - **I/O & plotting** — saving/loading and plotting for every data type above, plus section views across multiple acquisitions.
 - **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, the processing settings (presets), each window's preprocessing and imaging as composite transformers, runs over a line into folders, picks, the inversion of each window and the sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
 - **Configs** — a pipeline is a model: written to YAML and read back (`write_config`, `read_config`), each mistake in a file said on a line of its own.
@@ -29,27 +30,36 @@ src/sigpipe/
 ├── objects/       # The objects, each a Model (its file JSON, or HDF5 for large arrays, written
 │                  # whole or not at all): Coordinate; the acquisitions (Acquisition,
 │                  # PlanarAcquisition, LinearAcquisition); the seismic ground (Elastic,
-│                  # VelocityModel, VelocitySection, VelocityGrid); the soil ground (Soil,
-│                  # PetroModel, PetroSection, PetroGrid) and its rock physics (RockPhysics,
-│                  # RockPhysicsProfile); dispersion (DispersionImage, VelocityType,
-│                  # Mode, DispersionCurve, DispersionCurves, DispersionSection, PseudoSection);
-│                  # signals (Stream, Arrival, Beam); a line (Profile, Record); windows
-│                  # (Windowing, Window, Exclusions); the seismic inversion (LayerPrior,
-│                  # FreeLayers, FixedLayers, Sampling, KeptModels, InversionResult); Silex
-│                  # (Generation, SilexCard, Vocabulary)
+│                  # VelocityModel, VelocitySection, VelocityGrid) and a line's (Ground,
+│                  # LineGround, Variation, LateralChange); the soil ground (Soil, PetroModel,
+│                  # PetroSection, PetroGrid) and its rock physics (RockPhysics,
+│                  # RockPhysicsProfile); dispersion (DispersionImage, WaveType, VelocityType,
+│                  # DispersionCurve, DispersionCurves, Eigenfunctions, EnergyIntegrals,
+│                  # DispersionSection, PseudoSection); signals (Stream, Arrival, Beam) and
+│                  # sources (BandWavelet, Ricker, Ormsby, Klauder, SampledWavelet); a line
+│                  # (Profile, Record); windows (Windowing, Window, Exclusions); modeling
+│                  # (ShotContent, ModeExcitation, ShotTruth, PassiveField, Specfem2D); the
+│                  # seismic inversion (LayerPrior, FreeLayers, FixedLayers, Sampling,
+│                  # KeptModels, InversionResult); Silex (Generation, SilexCard, Vocabulary)
 ├── base/          # The other domain types, each on objects' Model: Pipeline, Transformer;
-│                  # the workspace (Folders)
+│                  # the workspace (Folders); a stop requested (stopping), tasks run in
+│                  # threads (threads)
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
 │                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
 │                  # flipping, inversion, mutting, normalization, padding, picking,
 │                  # residual_phase, segmentation, selection, shifting, stacking, whitening),
-│                  # the presets (presets.yaml), the windows of a line, the quality measures
+│                  # the presets (presets.yaml), the windows of a line, the quality measures;
+│                  # forward/, the forward models by kind (dispersion, rock physics, the
+│                  # ground families; waveform/, a ground's records: modal/, fullwave/);
+│                  # processing/, the noises
 ├── transformers/  # Transformers over the algorithms, used to build pipelines; composites
-│                  # (a window's preprocessing and imaging); configs
+│                  # (a window's preprocessing and imaging); the modellers and perturbations
+│                  # of synthetic lines; configs
 ├── dataio/        # Loading, saving and plotting for every data type; a profile's files, a
 │                  # run's folder, a window's picks and inversions, the line's sections
-└── runs/          # Runs over many items into a folder: a line processed, its windows
-                   # inverted, in worker processes, cached, stoppable
+├── runs/          # Runs over many items into a folder: a line processed, its windows
+│                  # inverted, in worker processes, cached, stoppable
+└── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
 
 core/              # sigpipe-core, the compiled core (Rust): the inversion's forward model and
                    # samplers, the phase shift's sum; its own package, prebuilt wheels
@@ -71,6 +81,17 @@ Optional extras, each pulled in only where needed (importing `sigpipe.algorithms
 uv sync --extra silex        # petrophysical inversion (Invert(method="silex", model_dir=…), a site's model)
 uv sync --extra beamforming  # beamforming transformer
 ```
+
+SPECFEM2D, for the full-wave records only (the modal ones need nothing more), is built by sigpipe's command, its tested release v8.1.0 alone:
+
+```bash
+python -m sigpipe.specfem2d install           # built into ~/.local/share/sigpipe/specfem2d/8.1.0
+python -m sigpipe.specfem2d install --docker  # or as an image built here, sigpipe-specfem2d:8.1.0
+python -m sigpipe.specfem2d install --cuda    # for this machine's NVIDIA GPU (with --docker too)
+python -m sigpipe.specfem2d check             # which SPECFEM2D sigpipe finds, where, CPU or GPU
+```
+
+The build needs git, make, gfortran and a C and a C++ compiler (and NVIDIA's CUDA toolkit for `--cuda`); it installs no system package and says how to get what it misses, on Linux, on macOS with Homebrew's gfortran and on Windows in WSL. On a GPU, SPECFEM2D v8.1.0 runs only plane-strain runs with Stacey's boundaries (`Specfem2D(absorbing_boundary="stacey")`); the others, the default C-PML's too, run on the CPU. sigpipe looks for SPECFEM2D in the folder `SIGPIPE_SPECFEM2D` names (a build of one's own, another release warned as untested), then the install command's folder, the PATH and the image. It keeps the runs in `~/.cache/sigpipe/specfem2d` (or `SIGPIPE_SPECFEM2D_CACHE`), each read again rather than run twice; the tests that need SPECFEM2D skip without it.
 
 `sigpipe-core`, sigpipe's compiled core, comes as prebuilt wheels (CPython 3.14 on Linux x86_64 and aarch64, Windows x64, macOS) from its index, which `pyproject.toml` names: no Rust toolchain needed, for sigpipe as for PAC and PACo, which install it through sigpipe. Elsewhere it builds from source with Rust ([rustup.rs](https://rustup.rs)). How it is released: [core/README.md](core/README.md).
 
@@ -189,7 +210,8 @@ Each part sits in its layer:
 
 - `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder.
 - `base`: where profiles are read and runs written (`workspace`).
-- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions and sensitivity kernels; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve); `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`) and `inversion.measuring`, what a window's models say.
+- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`) and `inversion.measuring`, what a window's models say.
+- `transformers.modeling` and `transformers.perturbing`: a line's acquisitions to its records (`ModalShots`, `FullWaveShots`, `ModalPassiveRecords`) and what a line adds to them (`WhiteNoise`, `Bursts`, `Traffic`, `BadTraces`), each part's draws from a stream of its own (`transformers.seeds`).
 - `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
 - `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_parts`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).
 - `runs`: `run_processing`, the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), a line's petrophysical inversion (`petro`).
@@ -225,6 +247,12 @@ Their forward model, the curves of layered models (`core/src/surf96.rs`):
 - Dunkin, J. W. (1965). Computation of modal solutions in layered, elastic media at high frequencies. *Bulletin of the Seismological Society of America*, 55(2), 335–358. https://doi.org/10.1785/BSSA0550020335 (the Rayleigh waves' compound matrices)
 - Dowell, M., & Jarratt, P. (1971). A modified regula falsi method for computing the root of an equation. *BIT Numerical Mathematics*, 11(2), 168–174. https://doi.org/10.1007/BF01934364 (the Illinois method, which refines the roots)
 
+The records' forward models (`sigpipe/algorithms/forward/waveform/`):
+
+- Aki, K., & Richards, P. G. (2002). *Quantitative Seismology* (2nd ed.). University Science Books. (§7.4: the modes' energy integrals, what a point force excites of each mode, the modes' Green's function)
+- Kjartansson, E. (1979). Constant Q-wave propagation and attenuation. *Journal of Geophysical Research*, 84(B9), 4737–4748. https://doi.org/10.1029/JB084iB09p04737 (the modal model's constant Q)
+- Komatitsch, D., & Vilotte, J.-P. (1998). The spectral element method: An efficient tool to simulate the seismic response of 2D and 3D geological structures. *Bulletin of the Seismological Society of America*, 88(2), 368–392. https://doi.org/10.1785/BSSA0880020368 (SPECFEM2D's method; its code: https://github.com/SPECFEM/specfem2d)
+
 ## License
 
-[MIT](LICENSE); in `sigpipe-core`, the surf96 forward model (`core/src/surf96.rs`) is under the [BSD 3-Clause License](core/LICENSE-BSD-3-Clause) of the code it derives from.
+[MIT](LICENSE); in `sigpipe-core`, the surf96 forward model (`core/src/surf96.rs`) is under the [BSD 3-Clause License](core/LICENSE-BSD-3-Clause) of the code it derives from. SPECFEM2D, which sigpipe builds and runs for its full-wave records, is under the GPL-3.0: sigpipe holds none of its source.

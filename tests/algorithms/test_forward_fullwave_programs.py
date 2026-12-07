@@ -1,5 +1,5 @@
-"""SPECFEM2D's programs (algorithms.forward.waveform.fullwave.programs and installing): found in their
-order, their release checked, said by check, installed by the install command, and run in a
+"""SPECFEM2D's programs (algorithms.forward.waveform.fullwave.programs and installing): found in
+their order, their release checked, said by check, installed by the install command, and run in a
 folder or in the image; build.sh saying how to get what it misses. Programs, Docker and bash are
 stand-ins on the PATH: SPECFEM2D itself is not needed."""
 

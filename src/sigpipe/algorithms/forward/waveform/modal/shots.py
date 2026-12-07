@@ -306,8 +306,8 @@ def _mode(
     times the mode's excitations between the shot's column and the receiver's and its Green's
     function at `distances` (m), its wavenumber that of `quality_factor` along its path's slowness
     and group slowness, all at the shifted frequencies (on the lattice of `path_step`), and its
-    fades where it begins and ends. ValueError where mode 0 is missing along a path at a frequency of the
-    record: it is guaranteed on GRID only, and a gap would leave a hole in the record and its
+    fades where it begins and ends. ValueError where mode 0 is missing along a path at a frequency
+    of the record: it is guaranteed on GRID only, and a gap would leave a hole in the record and its
     truth."""
     span = change_span(ground, receiver_positions)
     shifted = shifted_frequencies(frequencies, quality_factor)

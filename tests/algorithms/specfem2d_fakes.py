@@ -1,5 +1,5 @@
-"""Stand-ins for SPECFEM2D's programs and for Docker, shared by the tests of SPECFEM2D's programs and
-runs (sh scripts, so that they run on a PATH holding nothing else)."""
+"""Stand-ins for SPECFEM2D's programs and for Docker, shared by the tests of SPECFEM2D's programs
+and runs (sh scripts, so that they run on a PATH holding nothing else)."""
 
 import hashlib
 import json

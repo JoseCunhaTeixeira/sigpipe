@@ -1,6 +1,6 @@
-"""The grounds' Rayleigh waves as the modal generator reads them (algorithms.forward.waveform.modal.paths): the
-phase and group velocities of a column's modes, kept in a cache, and the slowness along a path of
-a line."""
+"""The grounds' Rayleigh waves as the modal generator reads them
+(algorithms.forward.waveform.modal.paths): the phase and group velocities of a column's modes, kept
+in a cache, and the slowness along a path of a line."""
 
 import json
 from collections.abc import Iterator

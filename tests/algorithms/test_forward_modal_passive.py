@@ -1,7 +1,7 @@
-"""The passive records (algorithms.forward.waveform.modal.passive): distant noise sources, and a passing vehicle,
-whose waves travel through the line's ground along its modes, with the modal shots' constant Q.
-Their records follow the line's true (attenuated) mode 0, the vehicle's with the delay and the
-Doppler of its motion; a seed gives the same records."""
+"""The passive records (algorithms.forward.waveform.modal.passive): distant noise sources, and a
+passing vehicle, whose waves travel through the line's ground along its modes, with the modal shots'
+constant Q. Their records follow the line's true (attenuated) mode 0, the vehicle's with the delay
+and the Doppler of its motion; a seed gives the same records."""
 
 import math
 from typing import Any

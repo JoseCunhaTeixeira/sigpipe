@@ -1,7 +1,7 @@
 //! sigpipe-core: sigpipe's compiled core. Rayleigh- and Love-wave dispersion curves of layered
-//! models, their phase and group velocities, each mode's eigenfunctions and energy integrals, the seismic
-//! inversion's two samplers and their forward model, and the phase-shift transform's sum, for
-//! sigpipe's Python modules (dispersion.py, mcmc.py, transdimensional.py, dream.py,
+//! models, their phase and group velocities, each mode's eigenfunctions and energy integrals, the
+//! seismic inversion's two samplers and their forward model, and the phase-shift transform's sum,
+//! for sigpipe's Python modules (dispersion.py, mcmc.py, transdimensional.py, dream.py,
 //! phase_shift.py). The dispersion functions take and give SI units (m, m/s and kg/m³, periods in
 //! s), converted here to CPS's km, km/s and g/cm³, in which the computations run. Every function
 //! releases the GIL while it computes.
