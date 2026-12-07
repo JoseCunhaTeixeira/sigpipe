@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from synthetic import N_RECEIVERS, SPACING
 
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.presets import make_preset, resolve_preset, stage_kwargs
 from sigpipe.algorithms.quality.image import ImageLimits, ImageReport, measure_image
@@ -31,6 +30,7 @@ from sigpipe.dataio.run.finding import IMAGE_FILE
 from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
+from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.runs import run_processing
@@ -47,15 +47,14 @@ from sigpipe.transformers.composites import PREPROCESSED, unmuted_record
 WINDOWS = {"windowing": {"length": 6, "step": 3}}
 MUTED = {"muting": {"method": "mute", "vmin": 150.0, "vmax": 1_500.0}}
 LIMITS = SignalLimits()
-PARAMETERS = InversionParameters.model_validate(
-    {
-        "n_layers": 2,
-        "vs_layers": [{"vs_min": 100, "vs_max": 400}] * 2,
-        "thickness_layers": [{"thickness_min": 1, "thickness_max": 5}],
-        "n_iterations": 1_000,
-        "n_chains": 2,
-    }
+# A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
+PRIOR = FixedLayers(
+    layers=(
+        LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
+        LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+    )
 )
+SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 
 
 def test_an_active_lines_records_hold_their_reports_as_they_are_made(
@@ -250,7 +249,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     (mode_0,) = pick_modes(image)
     assert mode_0.curve is not None
     save_pick(folder, image, mode_0.curve)
-    invert_window(folder, PARAMETERS, (0,))
+    invert_window(folder, PRIOR, SAMPLING, (0,))
     made = _reports(run_folder)
     assert {path.name for path in made} == {
         "Stream_Report_0000.json",

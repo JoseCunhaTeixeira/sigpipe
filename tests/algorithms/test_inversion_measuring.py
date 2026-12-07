@@ -8,7 +8,6 @@ import pytest
 from sigpipe.algorithms.inversion.measuring import (
     acceptance_rates,
     bound_shares,
-    depth_bottom,
     effective_sample_size,
     fit_by_band,
     interface_shares,
@@ -19,34 +18,27 @@ from sigpipe.algorithms.inversion.measuring import (
     useful_depth,
     vs_at,
 )
-from sigpipe.algorithms.inversion.seismic.parameters import (
-    InversionParameters,
-    ThicknessLayer,
-    VsLayer,
-)
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.inversion import FixedLayers, LayerPrior
 
 RNG = np.random.default_rng(7)
-PARAMETERS = InversionParameters.model_validate(
-    {
-        "vs_layers": [{"vs_min": 100.0, "vs_max": 500.0}] * 2,
-        "thickness_layers": [{"thickness_min": 1.0, "thickness_max": 5.0}],
-    }
+# A layer 1 to 5 m thick over the half-space, each Vs 100 to 500 m/s.
+PRIOR = FixedLayers(
+    layers=(
+        LayerPrior(max_shear_velocity=500.0, max_thickness=5.0),
+        LayerPrior(max_shear_velocity=500.0, min_thickness=None, max_thickness=None),
+    )
 )
 
 
 def _useful(
-    samples: dict[str, np.ndarray],
-    max_uncertainty: float = 0.25,
-    parameters: InversionParameters = PARAMETERS,
+    samples: dict[str, np.ndarray], max_uncertainty: float = 0.25, prior: FixedLayers = PRIOR
 ) -> float | None:
     """The depth informed of two-layer samples, read from their relative uncertainty U(z)."""
     profiles = _profiles(samples)
-    return useful_depth(
-        shear_velocity_spread(profiles, parameters.bottom), profiles, max_uncertainty
-    )
+    return useful_depth(shear_velocity_spread(profiles, prior.bottom), profiles, max_uncertainty)
 
 
 def _profiles(samples: dict[str, np.ndarray]) -> LayeredSamples:
@@ -115,7 +107,7 @@ def test_a_flat_posterior_puts_its_share_at_each_bound() -> None:
         "thick1": RNG.uniform(1.0, 5.0, 20_000),
     }
 
-    shares = bound_shares(samples, PARAMETERS, 0.02)
+    shares = bound_shares(samples, PRIOR, 0.02)
     assert len(shares) == 6
     assert all(share.share == pytest.approx(0.02, abs=0.005) for share in shares)
 
@@ -128,7 +120,7 @@ def test_a_posterior_piled_at_a_bound_is_found_first() -> None:
         "thick1": RNG.normal(3.0, 0.2, 3_000),
     }
 
-    first = bound_shares(samples, PARAMETERS, 0.02)[0]
+    first = bound_shares(samples, PRIOR, 0.02)[0]
     assert (first.parameter, first.bound, first.value) == ("vs2", "min", 100.0)
     assert first.share > 0.5
 
@@ -152,21 +144,14 @@ def test_a_thin_top_layer_the_data_cannot_resolve_does_not_end_the_useful_depth(
         "thick1": RNG.uniform(1.0, 1.05, 3_000),
         "vs2": RNG.normal(250.0, 5.0, 3_000),
     }
-    parameters = PARAMETERS.model_copy(
-        update={
-            "thickness_layers": (
-                PARAMETERS.thickness_layers[0].model_copy(
-                    update={"thickness_min": 1.0, "thickness_max": 1.05}
-                ),
-            )
-        }
-    )
+    layer, half_space = PRIOR.layers
+    prior = PRIOR.replace(layers=(layer.replace(max_thickness=1.05), half_space))
 
     # Informed below the top layer, to the models' bottom.
-    assert _useful(samples, parameters=parameters) is None
+    assert _useful(samples, prior=prior) is None
     # Nothing informed at all: 0.
     samples["vs2"] = RNG.uniform(100.0, 500.0, 3_000)
-    assert _useful(samples, parameters=parameters) == 0.0
+    assert _useful(samples, prior=prior) == 0.0
 
 
 def test_a_model_informed_to_its_bottom_has_no_useful_depth() -> None:
@@ -318,10 +303,11 @@ def test_the_effective_sample_size_counts_independent_samples() -> None:
 
 
 def test_values_fixed_are_left_out_of_the_measures() -> None:
-    parameters = InversionParameters(
-        n_layers=2,
-        vs_layers=(VsLayer(), VsLayer(vs_fixed=400.0)),
-        thickness_layers=(ThicknessLayer(thickness_fixed=3.0),),
+    prior = FixedLayers(
+        layers=(
+            LayerPrior(fixed_thickness=3.0),
+            LayerPrior(fixed_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+        )
     )
     samples = {
         "vs1": np.linspace(150.0, 250.0, 50),
@@ -330,9 +316,9 @@ def test_values_fixed_are_left_out_of_the_measures() -> None:
     }
 
     # Not sampled: no prior to pile against; the models end under the fixed thickness.
-    assert {share.parameter for share in bound_shares(samples, parameters, 0.02)} == {"vs1"}
-    assert depth_bottom(parameters) == 4.0
-    assert parameters.fixed() == {"vs2": 400.0, "thick1": 3.0}
+    assert {share.parameter for share in bound_shares(samples, prior, 0.02)} == {"vs1"}
+    assert prior.bottom == 4.0
+    assert prior.fixed_values() == {"vs2": 400.0, "thick1": 3.0}
 
 
 def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:

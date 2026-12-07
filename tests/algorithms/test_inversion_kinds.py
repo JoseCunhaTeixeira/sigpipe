@@ -16,8 +16,7 @@ import sigpipe_core
 from sigpipe.algorithms.forward.dispersion import mode_velocities
 from sigpipe.algorithms.inversion.measuring import ShearVelocitySpread, mode_checks
 from sigpipe.algorithms.inversion.seismic.data import HALF_SPACE_M
-from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc, inversion_sampling
-from sigpipe.algorithms.inversion.seismic.parameters import ThicknessLayer, VsLayer
+from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc, inversion_parts
 from sigpipe.base.inversion import InversionResult
 from sigpipe.dataio.inversion.files import (
     DISPERSION_SPREAD_FILE,
@@ -27,6 +26,7 @@ from sigpipe.dataio.inversion.files import (
 from sigpipe.dataio.inversion.plotting import plot_density_curves, plot_inversion_window
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
+from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.velocity_model import VelocityModel
 
 # The chains sigpipe-core ran on Rayleigh waves' phase velocities before the curves had kinds
@@ -49,12 +49,10 @@ KINDS: tuple[tuple[WaveType, VelocityType], ...] = (
 # GROUP_PERIOD_STEP.
 PHASE_TOLERANCE = 4 * sigpipe_core.TOLERANCE
 GROUP_TOLERANCE = PHASE_TOLERANCE / sigpipe_core.GROUP_PERIOD_STEP
-# Three layers given, each Vs and thickness within these bounds.
-THREE_LAYERS: dict[str, Any] = {
-    "n_layers": 3,
-    "vs_layers": (VsLayer(vs_min=100.0, vs_max=1_000.0),) * 3,
-    "thickness_layers": (ThicknessLayer(thickness_min=1.0, thickness_max=10.0),) * 2,
-}
+# Three layers given, each Vs 100 to 1,000 m/s, each layer above the half-space 1 to 10 m thick.
+THREE_LAYERS = FixedLayers(
+    layers=(LayerPrior(), LayerPrior(), LayerPrior(min_thickness=None, max_thickness=None))
+)
 
 
 def _ground(acquisition: LinearAcquisition) -> VelocityModel:
@@ -95,11 +93,11 @@ def _picked(
 
 
 def _invert(
-    acquisition: LinearAcquisition,
-    curves: list[DispersionCurve],
-    **parameters: Any,  # noqa: ANN401
+    acquisition: LinearAcquisition, curves: list[DispersionCurve], sampling: Sampling
 ) -> InversionResult:
-    return inversion_mcmc(curves, acquisition.mid_position, seed=1, **(THREE_LAYERS | parameters))
+    return inversion_mcmc(
+        curves, acquisition.mid_position, prior=THREE_LAYERS, sampling=sampling, seed=1
+    )
 
 
 def _kept(result: InversionResult, index: int, acquisition: LinearAcquisition) -> VelocityModel:
@@ -119,7 +117,7 @@ def test_each_curve_is_inverted_as_its_own_wave(linear_acquisition: LinearAcquis
         _picked(linear_acquisition, "rayleigh", "phase"),
         _picked(linear_acquisition, "love", "phase"),
     ]
-    result = _invert(linear_acquisition, curves, n_iterations=3_000, n_chains=2)
+    result = _invert(linear_acquisition, curves, Sampling(iteration_count=3_000, chain_count=2))
 
     assert len(result.predicted_velocities) == 2
     for curve, predicted in zip(curves, result.predicted_velocities, strict=True):
@@ -149,14 +147,16 @@ def test_an_inversion_takes_one_curve_of_each_kind(
         _picked(linear_acquisition, "rayleigh", "group"),
         phase.replace(wave_type="love"),
     ]
-    sampling = inversion_sampling(taken, position, seed=1, n_iterations=3_000, **THREE_LAYERS)
-    assert sampling.picked == tuple(taken)
+    parts = inversion_parts(
+        taken, position, prior=THREE_LAYERS, sampling=Sampling(iteration_count=3_000), seed=1
+    )
+    assert parts.picked == tuple(taken)
     # Two of one kind: refused, naming it.
     with pytest.raises(
         ValueError,
         match="one curve of each wave, velocity type and mode; given twice: rayleigh_0 phase",
     ):
-        inversion_sampling([phase, phase.replace(velocities=1.1 * phase.velocities)], position)
+        inversion_parts([phase, phase.replace(velocities=1.1 * phase.velocities)], position)
 
 
 def test_a_love_and_a_group_curve_recover_their_ground(
@@ -169,7 +169,7 @@ def test_a_love_and_a_group_curve_recover_their_ground(
         _picked(linear_acquisition, "love", "phase"),
         _picked(linear_acquisition, "rayleigh", "group"),
     ]
-    result = _invert(linear_acquisition, curves, n_iterations=6_000, n_chains=3)
+    result = _invert(linear_acquisition, curves, Sampling(iteration_count=6_000, chain_count=3))
 
     assert result.profiles is not None
     depths = np.array([1.0, 5.0, 14.0])
@@ -274,7 +274,7 @@ def test_a_phase_and_a_group_curve_of_one_mode_are_saved_apart(
         _picked(linear_acquisition, "rayleigh", "phase"),
         _picked(linear_acquisition, "rayleigh", "group"),
     ]
-    result = _invert(linear_acquisition, curves, n_iterations=3_000, n_chains=2)
+    result = _invert(linear_acquisition, curves, Sampling(iteration_count=3_000, chain_count=2))
 
     save_dispersion_spread(result, curves, tmp_path / DISPERSION_SPREAD_FILE)
     spreads = load_dispersion_spread(tmp_path)
@@ -302,7 +302,7 @@ def test_the_fit_figure_has_a_panel_per_wave_and_velocity_type(
         _picked(linear_acquisition, "rayleigh", "group"),
         _picked(linear_acquisition, "love", "phase"),
     ]
-    result = _invert(linear_acquisition, curves, n_iterations=1_000, n_chains=2)
+    result = _invert(linear_acquisition, curves, Sampling(iteration_count=1_000, chain_count=2))
 
     figure = plot_density_curves(result, curves)
 

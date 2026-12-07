@@ -141,7 +141,7 @@ Every processing step follows the same pattern, so that a new method is a functi
 2. **A registry** names the algorithms of a category: `MUTTING_METHODS = {"mute": mute}`.
 3. **A transformer** is a model of a method name and its parameters, both checked when it is built, and runs the method on every element: `Mute(method="mute", params={"vmin": 80, "vmax": 1500, "taper": 50})`. `method="none"` passes the data through.
 4. **Settings schemas** are generated from the algorithms' signatures (`sigpipe.algorithms.presets`, what each preset offers in `presets.yaml`): a form validates the same parameters, with the same names, that the functions take.
-5. **An algorithm with many or nested parameters** validates them with a pydantic model defined next to it: the tracking picker with `PickingParameters`, the MCMC inversion with `InversionParameters` (its layering and priors, the Vs drop allowed and the chains' effort). The call stays a method and its parameters, `Invert(method="mcmc", params={"free": {"max_layers": 6}})` or `Invert(method="mcmc", params={"n_layers": 3, "vs_layers": [...], ...})`, and a form sends the same JSON.
+5. **An algorithm with many or nested parameters** takes them as objects: the tracking picker its `PickingParameters`, the MCMC inversion its prior (`FreeLayers`, the layers the data choose, or `FixedLayers`, those given, each a `LayerPrior`, both with the Vs drop allowed and the Vp/Vs ratio) and its chains' effort (`Sampling`), from `sigpipe.objects.inversion`. The call stays a method and its parameters, `Invert(method="mcmc", params={"prior": FreeLayers(max_layer_count=6), "sampling": Sampling(iteration_count=50_000)})`, and a form sends the same fields as JSON.
 
 Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.objects.model.Model` (frozen pydantic models).
 
@@ -154,13 +154,13 @@ A line's records to its velocity section, the way PAC processes them. A **profil
 ```python
 from pathlib import Path
 
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import save_section
 from sigpipe.dataio.inversion.window import invert_window
 from sigpipe.dataio.run import find_run, load_image
+from sigpipe.objects.inversion import FreeLayers, Sampling
 from sigpipe.runs import run_processing
 
 workspace = Folders(input_dir=Path("data/input"), output_dir=Path("data/output"), workers=4)
@@ -178,7 +178,7 @@ if __name__ == "__main__":  # the run's worker processes need this guard
         modes = pick_modes(image)  # the automatic picker, with its diagnostics
         if modes and modes[0].curve is not None:
             save_pick(run_folder / unit, image, modes[0].curve)  # Mode 0, in the run's layout
-            invert_window(run_folder / unit, InversionParameters())  # the form's defaults
+            invert_window(run_folder / unit, FreeLayers(), Sampling(), modes=(0,))  # the form's defaults
 
     save_section(run_folder, units)  # the smooth median's Vs(x, z)
 ```
@@ -187,9 +187,9 @@ Each part sits in its layer:
 
 - `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder.
 - `base`: where profiles are read and runs written (`workspace`).
-- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions and sensitivity kernels; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve); `inversion`, the inversions (a ground from its curves: `seismic`, its parameters, priors and samplers; `petro`, Silex) and `inversion.measuring`, what a window's models say.
+- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions and sensitivity kernels; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve); `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex) and `inversion.measuring`, what a window's models say.
 - `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
-- `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).
+- `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_parts`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).
 - `runs`: `run_processing`, the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), a line's petrophysical inversion (`petro`).
 
 ## Development

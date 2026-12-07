@@ -21,7 +21,6 @@ from sigpipe.algorithms.inversion.petro.silex_catalog import (
     load_silex_card,
     range_gaps,
 )
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.workspace import Folders
@@ -90,6 +89,7 @@ from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forg
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
 from sigpipe.objects.dispersion import DispersionCurves, pseudo_section
+from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.model import Model
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.runs import line as runs_line
@@ -98,15 +98,14 @@ from sigpipe.runs.line import PRODUCTS, save_line, save_line_figures, unsaved
 from sigpipe.runs.measuring import measure_run, unmeasured
 
 WINDOWS = {"windowing": {"length": 6, "step": 3}}
-PARAMETERS = InversionParameters.model_validate(
-    {
-        "n_layers": 2,
-        "vs_layers": [{"vs_min": 100, "vs_max": 400}] * 2,
-        "thickness_layers": [{"thickness_min": 1, "thickness_max": 5}],
-        "n_iterations": 1_000,
-        "n_chains": 2,
-    }
+# A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
+PRIOR = FixedLayers(
+    layers=(
+        LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
+        LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+    )
 )
+SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 MODE_0 = 0
 MODE_1 = 1
 GRAND_EST = "grand_est_15-50hz_193-415mps"
@@ -130,7 +129,7 @@ def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
         assert mode_0.curve is not None
         save_pick(run_folder / window.folder, image, mode_0.curve)
     for window in manifest.windows[:2]:
-        invert_window(run_folder / window.folder, PARAMETERS, (0,), seed=0)
+        invert_window(run_folder / window.folder, PRIOR, SAMPLING, (0,), seed=0)
     return run_folder
 
 
@@ -179,10 +178,9 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
 ) -> None:
     run = _copy(line, tmp_path)
     folder = run / window_folders(run)[2]  # picked, not inverted
-    chosen = PARAMETERS.model_copy(update={"compressional_to_shear_ratio": 2.0})
-    invert_window(folder, chosen, (0,), seed=0)
+    invert_window(folder, PRIOR.replace(compressional_to_shear_ratio=2.0), SAMPLING, (0,), seed=0)
 
-    assert load_parameters(folder / PARAMETERS_FILE).parameters.compressional_to_shear_ratio == 2.0
+    assert load_parameters(folder / PARAMETERS_FILE).prior.compressional_to_shear_ratio == 2.0
     # The median's curve saved beside it, and its modes checked against the picks, at 2.0.
     median = VelocityModel.load(model_path(folder, "median"))
     assert np.allclose(median.compressional_velocities / median.shear_velocities, 2.0)
@@ -544,12 +542,12 @@ def test_the_figures_of_the_products_saved_are_drawn_one_failing_left_out(
 def _chains_as_pac_answered(folder: Path) -> Chains:
     """Window folder `folder`'s chains as PAC's inversion_chains answered them from its files,
     before they were saved (masw.io.quality.inversion's _series, _traces and _marginals)."""
-    parameters = load_parameters(folder / PARAMETERS_FILE).parameters
+    prior = load_parameters(folder / PARAMETERS_FILE).prior
     report = load_report(folder / SAMPLES_FILE, ModelReport)
     samples, n_chains = load_samples(folder / SAMPLES_FILE)
     profiles = load_profiles(folder / SAMPLES_FILE)
     watched = report.inversion.watched if report else ()
-    series = chain_series(samples, profiles, parameters, watched)
+    series = chain_series(samples, profiles, prior, watched)
 
     def chains(values: np.ndarray) -> np.ndarray:
         per_chain = values.size // n_chains
@@ -571,7 +569,7 @@ def _chains_as_pac_answered(folder: Path) -> Chains:
                 for chain in chains(series[name])
             ),
         )
-        for name, (low, high) in series_priors(parameters, series).items()
+        for name, (low, high) in series_priors(prior, series).items()
         if high > low
     ]
     return Chains(
@@ -598,9 +596,9 @@ def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> 
         report = load_report(folder / SAMPLES_FILE, ModelReport)
         assert report is not None
         samples, _ = load_samples(folder / SAMPLES_FILE)
-        parameters = load_parameters(folder / PARAMETERS_FILE).parameters
+        prior = load_parameters(folder / PARAMETERS_FILE).prior
         series = chain_series(
-            samples, load_profiles(folder / SAMPLES_FILE), parameters, report.inversion.watched
+            samples, load_profiles(folder / SAMPLES_FILE), prior, report.inversion.watched
         )
 
         # Each series' 10th, 50th and 90th percentiles over every chain, as PAC's inversion card

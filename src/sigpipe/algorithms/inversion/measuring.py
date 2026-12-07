@@ -15,9 +15,9 @@ from pydantic import ConfigDict, Field
 from scipy.stats import norm, rankdata
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.inversion import FixedLayers, FreeLayers
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityModel, layers_at
 
@@ -278,19 +278,19 @@ def acceptance_rates(log: str) -> tuple[float, ...]:
 
 
 def bound_shares(
-    samples: dict[str, np.ndarray], parameters: InversionParameters, edge: float
+    samples: dict[str, np.ndarray], prior: FixedLayers, edge: float
 ) -> tuple[BoundShare, ...]:
-    """For each parameter and each bound of its prior, the share of the samples within `edge` of
-    the prior's range from that bound; the most piled first."""
-    priors = {
-        f"vs{i + 1}": (layer.vs_min, layer.vs_max) for i, layer in enumerate(parameters.vs_layers)
+    """For each value sampled and each bound of its prior, the share of the samples within
+    `edge` of the prior's range from that bound; the most piled first."""
+    bounds = {
+        f"vs{place}": (layer.min_shear_velocity, layer.max_shear_velocity)
+        for place, layer in enumerate(prior.layers, 1)
     }
-    priors |= {
-        f"thick{i + 1}": (layer.thickness_min, layer.thickness_max)
-        for i, layer in enumerate(parameters.thickness_layers)
+    bounds |= {
+        f"thick{place}": layer.thickness_bounds for place, layer in enumerate(prior.layers[:-1], 1)
     }
-    fixed = parameters.fixed()  # not sampled: no prior to pile against
-    priors = {name: prior for name, prior in priors.items() if name not in fixed}
+    fixed = prior.fixed_values()  # not sampled: no prior to pile against
+    priors = {name: bound for name, bound in bounds.items() if name not in fixed}
     shares: list[BoundShare] = []
     for name, (low, high) in priors.items():
         values = np.asarray(samples[name])
@@ -313,16 +313,15 @@ def bound_shares(
 
 
 def free_bound_shares(
-    profiles: LayeredSamples, parameters: InversionParameters, edge: float
+    profiles: LayeredSamples, prior: FreeLayers, edge: float
 ) -> tuple[BoundShare, ...]:
     """When the data chose the layers: the shares of the models whose top layer's or
     half-space's Vs lies within `edge` of the Vs prior's range (in its logarithm, as it is
     sampled) from a bound, whose deepest interface lies as close to the deepest allowed, and
-    which hold as many layers as allowed; the most piled first."""
-    free = parameters.free
-    assert free.vs_min is not None and free.vs_max is not None and free.depth_max is not None
-    assert free.depth_min is not None
-    low, high = np.log(free.vs_min), np.log(free.vs_max)
+    which hold as many layers as allowed; the most piled first (`prior` resolved)."""
+    assert prior.min_shear_velocity is not None and prior.max_shear_velocity is not None
+    assert prior.min_depth is not None and prior.max_depth is not None
+    low, high = np.log(prior.min_shear_velocity), np.log(prior.max_shear_velocity)
     width = edge * (high - low)
     count = profiles.layers
     top = np.log(profiles.vs[:, 0])
@@ -345,12 +344,12 @@ def free_bound_shares(
     deepest = np.nanmax(
         np.where(np.isnan(profiles.depths), -np.inf, profiles.depths), axis=1, initial=-np.inf
     )
-    reach = np.log(free.depth_max) - edge * np.log(free.depth_max / free.depth_min)
+    reach = np.log(prior.max_depth) - edge * np.log(prior.max_depth / prior.min_depth)
     shares.append(
         BoundShare(
             parameter="deepest_interface",
             bound="max",
-            value=free.depth_max,
+            value=prior.max_depth,
             share=round(float(np.mean(deepest >= np.exp(reach))), 3),
         )
     )
@@ -358,8 +357,8 @@ def free_bound_shares(
         BoundShare(
             parameter="layers",
             bound="max",
-            value=float(free.max_layers),
-            share=round(float(np.mean(count >= free.max_layers)), 3),
+            value=float(prior.max_layer_count),
+            share=round(float(np.mean(count >= prior.max_layer_count)), 3),
         )
     )
     return tuple(sorted(shares, key=lambda share: -share.share))
@@ -403,26 +402,6 @@ def useful_depth(
         if ((vs == ends[:, :1]) | (vs == ends[:, 1:])).mean() < explained:
             return round(top, 2)
     return None
-
-
-def parameter_steps(parameters: InversionParameters) -> dict[str, float]:
-    """Each sampled parameter's step in `parameters`, by name (vs1, ..., thick1, ...): the
-    steps older runs give in their parameters; none when the data chose the layers."""
-    if parameters.layering != "fixed":
-        return {}
-    steps = {f"vs{i + 1}": layer.vs_perturb_std for i, layer in enumerate(parameters.vs_layers)}
-    steps |= {
-        f"thick{i + 1}": layer.thickness_perturb_std
-        for i, layer in enumerate(parameters.thickness_layers)
-    }
-    fixed = parameters.fixed()
-    return {name: step for name, step in steps.items() if name not in fixed}
-
-
-def depth_bottom(parameters: InversionParameters) -> float:
-    """The bottom of the models sigpipe builds (the parameters resolved): InversionParameters'
-    own."""
-    return parameters.bottom
 
 
 def vs_at(

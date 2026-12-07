@@ -1,8 +1,7 @@
-from typing import Any
-
 import numpy as np
 from pydantic import Field
 
+from sigpipe.objects.inversion import AnyPrior, Sampling
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityModel
 
@@ -79,8 +78,9 @@ class InversionResult(Model):
     exchanges: float | None = None
     """When the data chose the layers: the exchanges between tempered copies accepted (%), the
     chains' median."""
-    parameters: dict[str, Any] = Field(default_factory=dict)
-    """The parameters as the chains ran them: the free layering's bounds found from the curves."""
+    prior: AnyPrior
+    """The prior as the chains ran it: the free layering's bounds found from the curves."""
+    sampling: Sampling
 
     def __repr__(self) -> str:
         samples_repr = ", ".join(f"{k!r}: {array_repr(v)}" for k, v in self.samples.items())

@@ -12,11 +12,9 @@ import pytest
 from obspy import Stream as ObspyStream
 from obspy import Trace
 from obspy.core.util import AttribDict
-from pydantic import ValidationError
 from synthetic import SAMPLING
 
 from sigpipe.algorithms.inversion.measuring import USEFUL_REFERENCE
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.picking.dispersion.tracking import pick_modes
 from sigpipe.algorithms.presets import (
     ActivePreset,
@@ -31,7 +29,6 @@ from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.files import (
     PARAMETERS_FILE,
     SAMPLES_FILE,
-    WindowParameters,
     load_dispersion_spread,
     load_parameters,
     load_shear_velocity_spread,
@@ -45,7 +42,7 @@ from sigpipe.dataio.inversion.window import (
     draw_figures,
     finish_window,
     invert_window,
-    window_sampling,
+    window_parts,
 )
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import RunError, RunManifest, find_run, load_image, load_manifest
@@ -53,6 +50,7 @@ from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
+from sigpipe.objects.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
 from sigpipe.runs import Stopped, run_processing
 from sigpipe.runs.processing import preprocess_records, window_folder
 from sigpipe.transformers import Mute, Shift
@@ -374,15 +372,6 @@ def test_a_run_made_with_a_removed_stage_still_loads(
     assert load_manifest(manifest.run_id, workspace) == manifest.model_copy(update={"inputs": ()})
 
 
-def test_one_chain_is_refused_and_a_window_inverted_with_one_still_reads() -> None:
-    # Two chains at least: one chain's halves agree even where two would settle apart.
-    with pytest.raises(ValidationError, match="n_chains"):
-        InversionParameters(n_chains=1)
-    # A window inverted with one chain by an older version: its parameters read as they were.
-    saved = WindowParameters.model_validate({"parameters": {"n_chains": 1}, "acceptance": [30.0]})
-    assert saved.parameters.n_chains == 1
-
-
 def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
     input_dir: Path, tmp_path: Path
 ) -> None:
@@ -460,24 +449,24 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert np.median(mode_0.curve.velocities) == pytest.approx(200.0, rel=0.1)
         save_pick(folder / unit, image, mode_0.curve)
 
-    parameters = InversionParameters.model_validate(
-        {
-            "n_layers": 2,
-            "vs_layers": [{"vs_min": 100, "vs_max": 400}] * 2,
-            "thickness_layers": [{"thickness_min": 1, "thickness_max": 5}],
-            "n_iterations": 1_000,
-            "n_chains": 2,
-        }
+    # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
+    prior = FixedLayers(
+        layers=(
+            LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
+            LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+        )
     )
     for unit in units:
-        result = invert_window(folder / unit, parameters, (0,))
+        result = invert_window(
+            folder / unit, prior, Sampling(iteration_count=1_000, chain_count=2), (0,)
+        )
         assert 100 <= result.median.shear_velocities[0] <= 400
         assert (folder / unit / "SeismicInversion_Model_0000_smooth_median.json").exists()
         # What the chains ran with, next to the models: each chain's acceptance, each value's
         # typical move.
         ran = load_parameters(folder / unit / PARAMETERS_FILE)
         assert ran.steps == pytest.approx(result.steps, rel=0.01)
-        assert (ran.parameters.layering, len(ran.acceptance)) == ("fixed", 2)
+        assert isinstance(ran.prior, FixedLayers) and len(ran.acceptance) == 2
         # The kept models' curves at the picked frequencies, as the density figure's band: their
         # 10th, 50th and 90th percentiles, for PAC's plot.
         (spread,) = load_dispersion_spread(folder / unit).values()
@@ -493,7 +482,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         shear_velocities = load_shear_velocity_spread(folder / unit)
         assert shear_velocities is not None
         assert shear_velocities.depths[0] == pytest.approx(0.025)
-        assert shear_velocities.depths[-1] < ran.parameters.bottom
+        assert shear_velocities.depths[-1] < ran.prior.bottom
         low, median, high = (
             shear_velocities.low_shear_velocities,
             shear_velocities.median_shear_velocities,
@@ -511,11 +500,11 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert {"vs1", "vs2", "thick1", "noise"} <= set(measures.rhat)
 
     # The data choosing the layers: the bounds left out found from the curve, saved as run.
-    free = InversionParameters(n_iterations=1_500, n_chains=2)
-    invert_window(folder / units[0], free, (0,))
+    free, sampling = FreeLayers(), Sampling(iteration_count=1_500, chain_count=2)
+    invert_window(folder / units[0], free, sampling, (0,))
     window = load_parameters(folder / units[0] / PARAMETERS_FILE)
-    ran = window.parameters
-    assert ran.layering == "free" and ran.free.depth_max is not None
+    ran = window.prior
+    assert isinstance(ran, FreeLayers) and ran.max_depth is not None
     # How its chains moved, saved with it: each move's step and acceptance, the exchanges.
     assert {"vs", "noise"} <= set(window.steps) and {"birth", "death"} <= set(window.moves)
     assert window.exchanges is not None
@@ -539,12 +528,16 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     # pickled to the workers, its chains run apart, in any order, then its files made of their
     # outputs. The inversion invert_window makes for the same seed, and the same files.
     one_call, two_steps = tmp_path / "one_call", tmp_path / "two_steps"
-    expected = invert_window(folder / units[0], free, (0,), output_folder=one_call, seed=4)
-    window = pickle.loads(pickle.dumps(window_sampling(folder / units[0], free, (0,), seed=4)))
-    parts = window.sampling.parts
-    ran = {index: parts[index]() for index in reversed(range(len(parts)))}
-    result = finish_window(window, [ran[index] for index in range(len(parts))], two_steps)
-    assert len(parts) == free.n_chains
+    expected = invert_window(
+        folder / units[0], free, sampling, (0,), output_folder=one_call, seed=4
+    )
+    parts = pickle.loads(
+        pickle.dumps(window_parts(folder / units[0], free, sampling, (0,), seed=4))
+    )
+    chains = parts.inversion.parts
+    outputs = {index: chains[index]() for index in reversed(range(len(chains)))}
+    result = finish_window(parts, [outputs[index] for index in range(len(chains))], two_steps)
+    assert len(chains) == sampling.chain_count
     assert np.array_equal(result.misfits, expected.misfits)
     assert sorted(path.name for path in two_steps.iterdir()) == sorted(
         path.name for path in one_call.iterdir()
@@ -566,7 +559,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
 
 def _model_report(folder: Path) -> ModelReport:
     """Window folder `folder`'s inversion measured as it ran, at sigpipe's limits."""
-    ran = load_parameters(folder / PARAMETERS_FILE).parameters
+    ran = load_parameters(folder / PARAMETERS_FILE).prior
     limits = ModelLimits()
     measures = measure_inversion(
         folder,
@@ -575,7 +568,7 @@ def _model_report(folder: Path) -> ModelReport:
         bound_edge=limits.bound_edge,
         max_uncertainty=limits.useful_uncertainty,
     )
-    return measure_model(measures, limits, model_depth(ran), ran.layering == "free")
+    return measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
 
 
 def test_a_windows_folder_is_named_by_its_xmid() -> None:

@@ -10,7 +10,7 @@ Both samplers keep models as layers (sigpipe.base.inversion.LayeredSamples). Fro
 - the best model, the least misfit of every model the chains visited;
 - the smooth best and median, their layers' steps eased (VelocityModel.smoothed).
 
-An inversion runs in parts (inversion_sampling): the free layering's chains each on its own,
+An inversion runs in parts (inversion_parts): the free layering's chains each on its own,
 the fixed layering's chains as one, as DREAM's chains propose from each other's states. A part
 runs in any process; inversion_result makes the models of the parts' outputs. inversion_mcmc
 runs the parts itself; a caller inverting many windows runs all their parts on whichever of its
@@ -30,17 +30,20 @@ from pydantic import Field
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.inversion import (
+    HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
+    SAVE_EVERY,
+    AnyPrior,
+    FixedLayers,
+    FreeLayers,
+    Sampling,
+)
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
 from .data import HALF_SPACE_M, CoreCurve, Curve, core_curves, curves_of
-from .parameters import (
-    HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
-    SAVE_EVERY,
-    InversionParameters,
-)
 
 # The free layering's tempered copies of each chain, and the hottest one's temperature.
 TEMPERATURE_COUNT = 5
@@ -69,12 +72,13 @@ class _Run(Model):
 type Ran = transdimensional.Chain | dream.Sampled
 
 
-class Sampling(Model):
+class InversionParts(Model):
     """An inversion before its chains ran: its `parts`, each run on its own, called without
     arguments, in this process or pickled to another, and what inversion_result needs to make the
     models of their outputs."""
 
-    settings: InversionParameters  # the free layering's bounds found from the curves
+    prior: AnyPrior  # the free layering's bounds found from the curves
+    sampling: Sampling
     picked: tuple[DispersionCurve, ...]
     position: Coordinate
     depth_step: float
@@ -88,77 +92,83 @@ def inversion_mcmc(
     dispersion_curves: Sequence[DispersionCurve],
     position: Coordinate,
     *,
+    prior: AnyPrior = FreeLayers(),
+    sampling: Sampling = Sampling(),
     depth_step: float = 0.01,
     chain_jobs: int = 1,
     seed: int | None = None,
-    **parameters: object,
 ) -> InversionResult:
     """The layered Vs models that fit `dispersion_curves`, sampled by Markov chains: one curve of
     each wave, velocity type and mode (ValueError for a kind given twice), each predicted as its
     own kind.
 
-    `parameters` are InversionParameters' fields, which validate them: the layering (the data
-    choosing the layers within bounds, or the layers given), the Vs drop allowed, the Vp/Vs ratio
-    Vp and density follow Vs by (`compressional_to_shear_ratio`, 1.77 unless given) and the
-    chains' effort. The free layering's chains run in `chain_jobs` processes (1: one after the
-    other, in this process, as when a caller already runs windows in parallel); the fixed
-    layering's run together in this one. The smooth and ensemble models are sampled every
-    `depth_step` metres. `seed` makes a run repeatable.
+    `prior`: the layers the data choose within bounds, or those given, the Vs drop allowed and the
+    Vp/Vs ratio Vp and density follow Vs by; `sampling`: the chains' effort. The free layering's
+    chains run in `chain_jobs` processes (1: one after the other, in this process, as when a
+    caller already runs windows in parallel); the fixed layering's run together in this one. The
+    smooth and ensemble models are sampled every `depth_step` metres. `seed` makes a run
+    repeatable.
     """
-    sampling = inversion_sampling(
-        dispersion_curves, position, depth_step=depth_step, seed=seed, **parameters
+    parts = inversion_parts(
+        dispersion_curves,
+        position,
+        prior=prior,
+        sampling=sampling,
+        depth_step=depth_step,
+        seed=seed,
     )
-    return inversion_result(sampling, run_parts(sampling.parts, chain_jobs))
+    return inversion_result(parts, run_parts(parts.parts, chain_jobs))
 
 
-def inversion_sampling(
+def inversion_parts(
     dispersion_curves: Sequence[DispersionCurve],
     position: Coordinate,
     *,
+    prior: AnyPrior = FreeLayers(),
+    sampling: Sampling = Sampling(),
     depth_step: float = 0.01,
     seed: int | None = None,
-    **parameters: object,
-) -> Sampling:
+) -> InversionParts:
     """inversion_mcmc's inversion before its chains run, for a caller that runs its parts where
-    it chooses, then hands their outputs to inversion_result: the parameters validated and the
-    bounds the free layering leaves out found from the curves, as inversion_mcmc does. The
-    parts of a `seed` run the chains inversion_mcmc runs with it."""
-    settings = InversionParameters.model_validate(parameters)
-    if settings.compressional_to_shear_ratio > HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO:
+    it chooses, then hands their outputs to inversion_result: the bounds the free layering leaves
+    out found from the curves, as inversion_mcmc does. The parts of a `seed` run the chains
+    inversion_mcmc runs with it."""
+    if prior.compressional_to_shear_ratio > HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO:
         warnings.warn(
-            f"Vp/Vs {settings.compressional_to_shear_ratio:g} is above "
+            f"Vp/Vs {prior.compressional_to_shear_ratio:g} is above "
             f"{HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO:g}: modes may be misidentified.",
             UserWarning,
             stacklevel=2,
         )
     picked = tuple(dispersion_curves)
     curves = curves_of(picked)
-    settings = settings.resolved(
-        np.concatenate([curve.frequencies for curve in picked]),
-        np.concatenate([curve.velocities for curve in picked]),
-    )
-    seeds = np.random.SeedSequence(seed).generate_state(settings.n_chains + 1).tolist()
+    seeds = np.random.SeedSequence(seed).generate_state(sampling.chain_count + 1).tolist()
     parts: tuple[Callable[[], Ran], ...]
-    if settings.layering == "fixed":
-        problem = _problem(settings, curves)
-        parts = (partial(dream.sample, problem, _dream_settings(settings), seeds[0]),)
-        copies = settings.n_chains
+    if isinstance(prior, FixedLayers):
+        problem = _problem(prior, curves)
+        parts = (partial(dream.sample, problem, _dream_settings(sampling), seeds[0]),)
+        copies = sampling.chain_count
     else:
-        space = _space(settings, curves)
-        chain_settings = _chain_settings(settings)
+        prior = prior.resolved(
+            np.concatenate([curve.frequencies for curve in picked]),
+            np.concatenate([curve.velocities for curve in picked]),
+        )
+        space = _space(prior, curves)
+        chain_settings = _chain_settings(sampling)
         parts = tuple(
             partial(transdimensional.run_chain, space, chain_settings, chain_seed)
             for chain_seed in seeds[1:]
         )
         copies = TEMPERATURE_COUNT
     points = sum(curve.velocities.size for curve in curves)
-    return Sampling(
-        settings=settings,
+    return InversionParts(
+        prior=prior,
+        sampling=sampling,
         picked=picked,
         position=position,
         depth_step=depth_step,
         parts=parts,
-        cost=float(settings.n_iterations * copies * points),
+        cost=float(sampling.iteration_count * copies * points),
     )
 
 
@@ -176,64 +186,67 @@ def run_parts(parts: Sequence[Callable[[], Ran]], chain_jobs: int = 1) -> list[R
     return [part() for part in parts]
 
 
-def inversion_result(sampling: Sampling, ran: Sequence[Ran]) -> InversionResult:
-    """The models made of the outputs of `sampling`'s parts, in its parts' order."""
-    settings = sampling.settings
-    if len(ran) != len(sampling.parts):
-        raise ValueError(f"One output for each of the {len(sampling.parts)} parts, not {len(ran)}")
-    if settings.layering == "fixed":
+def inversion_result(parts: InversionParts, ran: Sequence[Ran]) -> InversionResult:
+    """The models made of the outputs of `parts`' parts, in their order."""
+    if len(ran) != len(parts.parts):
+        raise ValueError(f"One output for each of the {len(parts.parts)} parts, not {len(ran)}")
+    prior, sampling = parts.prior, parts.sampling
+    if isinstance(prior, FixedLayers):
         (sampled,) = ran
         if not isinstance(sampled, dream.Sampled):
             raise TypeError(f"The fixed layering's chains ran as one, not as {type(sampled)}")
-        problem = _problem(settings, curves_of(sampling.picked))
-        run = _fixed(settings, problem, sampled)
+        problem = _problem(prior, curves_of(parts.picked))
+        run = _fixed(prior, sampling, problem, sampled)
     else:
         chains = [chain for chain in ran if isinstance(chain, transdimensional.Chain)]
         if len(chains) != len(ran):
             raise TypeError("The free layering's parts are its chains, one each")
-        run = _free(settings, chains)
-    return _result(settings, run, sampling.picked, sampling.depth_step, sampling.position)
+        run = _free(prior, sampling, chains)
+    return _result(prior, sampling, run, parts.picked, parts.depth_step, parts.position)
 
 
-def _problem(settings: InversionParameters, curves: tuple[Curve, ...]) -> dream.Problem:
+def _problem(prior: FixedLayers, curves: tuple[Curve, ...]) -> dream.Problem:
     """The layers given: the values sampled, their priors, and the values fixed."""
-    fixed = settings.fixed()
+    fixed = prior.fixed_values()
     bounds = {
-        f"vs{i + 1}": (layer.vs_min, layer.vs_max) for i, layer in enumerate(settings.vs_layers)
+        f"vs{place}": (layer.min_shear_velocity, layer.max_shear_velocity)
+        for place, layer in enumerate(prior.layers, 1)
     } | {
-        f"thick{i + 1}": (layer.thickness_min, layer.thickness_max)
-        for i, layer in enumerate(settings.thickness_layers)
+        f"thick{place}": layer.thickness_bounds for place, layer in enumerate(prior.layers[:-1], 1)
     }
-    bounds = {name: prior for name, prior in bounds.items() if name not in fixed}
+    bounds = {name: bound for name, bound in bounds.items() if name not in fixed}
     return dream.Problem(
         curves=curves,
         names=tuple(bounds),
         min_values=np.array([min_value for min_value, _ in bounds.values()]),
         max_values=np.array([max_value for _, max_value in bounds.values()]),
         fixed=fixed,
-        layer_count=settings.n_layers,
-        compressional_to_shear_ratio=settings.compressional_to_shear_ratio,
-        min_shear_velocity_ratio=settings.least_ratio,
+        layer_count=len(prior.layers),
+        compressional_to_shear_ratio=prior.compressional_to_shear_ratio,
+        min_shear_velocity_ratio=prior.min_shear_velocity_ratio,
     )
 
 
-def _dream_settings(settings: InversionParameters) -> dream.Settings:
+def _dream_settings(sampling: Sampling) -> dream.Settings:
     return dream.Settings(
-        iteration_count=settings.n_iterations,
-        burn_in_count=settings.n_burnin_iterations,
+        iteration_count=sampling.iteration_count,
+        burn_in_count=sampling.burn_in_count,
         save_every=SAVE_EVERY,
-        chain_count=settings.n_chains,
+        chain_count=sampling.chain_count,
     )
 
 
-def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream.Sampled) -> _Run:
+def _fixed(
+    prior: FixedLayers, sampling: Sampling, problem: dream.Problem, sampled: dream.Sampled
+) -> _Run:
     """The layers given, sampled together by DREAM(ZS): what its chains kept."""
+    layer_count = len(prior.layers)
     values = np.concatenate([chain.values for chain in sampled.chains])
     layered = [problem.layers(row) for row in values]
     thicknesses = np.array([model_thicknesses for model_thicknesses, _ in layered])
     shear_velocities = np.array([model_velocities for _, model_velocities in layered])
-    samples = {f"vs{i + 1}": shear_velocities[:, i] for i in range(settings.n_layers)}
-    samples |= {f"thick{i + 1}": thicknesses[:, i] for i in range(settings.n_layers - 1)}
+    samples = {f"vs{i + 1}": shear_velocities[:, i] for i in range(layer_count)}
+    samples |= {f"thick{i + 1}": thicknesses[:, i] for i in range(layer_count - 1)}
     samples["noise"] = np.concatenate([chain.noise_factors for chain in sampled.chains])
     best_thicknesses, best_shear_velocities = problem.layers(sampled.best_values)
     acceptance = tuple(
@@ -241,8 +254,8 @@ def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream
     )
     steps = np.mean([chain.steps for chain in sampled.chains], axis=0)
     log = (
-        f"DREAM(ZS), {settings.n_chains} chains of {_grouped(settings.n_iterations)} iterations "
-        f"({_grouped(settings.n_burnin_iterations)} burn-in), {settings.n_layers} layers given; "
+        f"DREAM(ZS), {sampling.chain_count} chains of {_grouped(sampling.iteration_count)} "
+        f"iterations ({_grouped(sampling.burn_in_count)} burn-in), {layer_count} layers given; "
         f"acceptance {', '.join(f'{rate:g} %' for rate in acceptance)}; crossover "
         f"probabilities "
         f"{', '.join(f'{probability:.2f}' for probability in sampled.crossover_probabilities)}; "
@@ -253,7 +266,7 @@ def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream
         profiles=LayeredSamples(
             depths=np.cumsum(thicknesses[:, :-1], axis=1),
             vs=shear_velocities,
-            n_chains=settings.n_chains,
+            n_chains=sampling.chain_count,
         ),
         samples=samples,
         rms=np.concatenate([chain.rms for chain in sampled.chains]),
@@ -266,46 +279,44 @@ def _fixed(settings: InversionParameters, problem: dream.Problem, sampled: dream
     )
 
 
-def _space(settings: InversionParameters, curves: tuple[Curve, ...]) -> transdimensional.Space:
-    """The layers chosen by the data: the data and the priors."""
-    free = settings.free
-    assert free.vs_min is not None and free.vs_max is not None  # resolved
-    assert free.depth_min is not None and free.depth_max is not None
+def _space(prior: FreeLayers, curves: tuple[Curve, ...]) -> transdimensional.Space:
+    """The layers chosen by the data: the data and the priors (`prior` resolved)."""
+    assert prior.min_shear_velocity is not None and prior.max_shear_velocity is not None
+    assert prior.min_depth is not None and prior.max_depth is not None
     return transdimensional.Space(
         curves=curves,
-        min_shear_velocity=free.vs_min,
-        max_shear_velocity=free.vs_max,
-        min_depth=free.depth_min,
-        max_depth=free.depth_max,
-        max_layer_count=free.max_layers,
-        min_shear_velocity_ratio=settings.least_ratio,
-        compressional_to_shear_ratio=settings.compressional_to_shear_ratio,
+        min_shear_velocity=prior.min_shear_velocity,
+        max_shear_velocity=prior.max_shear_velocity,
+        min_depth=prior.min_depth,
+        max_depth=prior.max_depth,
+        max_layer_count=prior.max_layer_count,
+        min_shear_velocity_ratio=prior.min_shear_velocity_ratio,
+        compressional_to_shear_ratio=prior.compressional_to_shear_ratio,
     )
 
 
-def _chain_settings(settings: InversionParameters) -> transdimensional.Settings:
+def _chain_settings(sampling: Sampling) -> transdimensional.Settings:
     return transdimensional.Settings(
-        iteration_count=settings.n_iterations,
-        burn_in_count=settings.n_burnin_iterations,
+        iteration_count=sampling.iteration_count,
+        burn_in_count=sampling.burn_in_count,
         save_every=SAVE_EVERY,
         temperature_count=TEMPERATURE_COUNT,
         max_temperature=MAX_TEMPERATURE,
     )
 
 
-def _free(settings: InversionParameters, chains: Sequence[transdimensional.Chain]) -> _Run:
+def _free(prior: FreeLayers, sampling: Sampling, chains: Sequence[transdimensional.Chain]) -> _Run:
     """The layers chosen by the data: what its reversible-jump chains (one each, and its
     tempered copies) kept."""
-    free = settings.free
     best = min(chains, key=lambda chain: chain.best_misfit)
     layer_counts = np.concatenate([chain.layer_counts for chain in chains])
     noise_factors = np.concatenate([chain.noise_factors for chain in chains])
     lines = [
-        f"Transdimensional, {settings.n_chains} chains of {_grouped(settings.n_iterations)} "
-        f"iterations ({_grouped(settings.n_burnin_iterations)} burn-in), each with "
-        f"{TEMPERATURE_COUNT - 1} hotter "
-        f"copies up to {MAX_TEMPERATURE:g}; Vs {free.vs_min:g}-{free.vs_max:g} m/s, interfaces "
-        f"{free.depth_min:g}-{free.depth_max:g} m, at most {free.max_layers} layers."
+        f"Transdimensional, {sampling.chain_count} chains of "
+        f"{_grouped(sampling.iteration_count)} iterations ({_grouped(sampling.burn_in_count)} "
+        f"burn-in), each with {TEMPERATURE_COUNT - 1} hotter copies up to {MAX_TEMPERATURE:g}; "
+        f"Vs {prior.min_shear_velocity:g}-{prior.max_shear_velocity:g} m/s, interfaces "
+        f"{prior.min_depth:g}-{prior.max_depth:g} m, at most {prior.max_layer_count} layers."
     ]
     lines += [
         f"Chain {i + 1}: acceptance {chain.accepted:g} % "
@@ -313,7 +324,7 @@ def _free(settings: InversionParameters, chains: Sequence[transdimensional.Chain
         f"exchanges {chain.exchanges:g} %."
         for i, chain in enumerate(chains)
     ]
-    counts = np.bincount(layer_counts, minlength=free.max_layers + 1)[1:]
+    counts = np.bincount(layer_counts, minlength=prior.max_layer_count + 1)[1:]
     lines.append(
         "Layers kept: "
         + ", ".join(
@@ -327,7 +338,7 @@ def _free(settings: InversionParameters, chains: Sequence[transdimensional.Chain
         profiles=LayeredSamples(
             depths=np.concatenate([chain.depths for chain in chains]),
             vs=np.concatenate([chain.shear_velocities for chain in chains]),
-            n_chains=settings.n_chains,
+            n_chains=sampling.chain_count,
         ),
         samples={"layers": layer_counts.astype(float), "noise": noise_factors},
         rms=np.concatenate([chain.rms for chain in chains]),
@@ -348,15 +359,16 @@ def _free(settings: InversionParameters, chains: Sequence[transdimensional.Chain
 
 
 def _result(
-    settings: InversionParameters,
+    prior: AnyPrior,
+    sampling: Sampling,
     run: _Run,
     picked: Sequence[DispersionCurve],
     depth_step: float,
     position: Coordinate,
 ) -> InversionResult:
     """The models the kept ones make, and each one's curves at the picked frequencies."""
-    compressional_to_shear_ratio = settings.compressional_to_shear_ratio
-    bottom = settings.bottom
+    compressional_to_shear_ratio = prior.compressional_to_shear_ratio
+    bottom = prior.bottom
     rows = int(np.ceil(bottom / depth_step))
     grid = (np.arange(rows) + 0.5) * depth_step
     rasters = run.profiles.at(grid)  # models x depths
@@ -412,7 +424,8 @@ def _result(
         acceptance=run.acceptance,
         moves=run.moves,
         exchanges=run.exchanges,
-        parameters=settings.model_dump(mode="json"),
+        prior=prior,
+        sampling=sampling,
     )
 
 

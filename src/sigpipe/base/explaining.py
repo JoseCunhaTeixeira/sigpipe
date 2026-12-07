@@ -43,7 +43,7 @@ def explain_error(details: ErrorDetails, root: type[BaseModel], prefix: str = ""
     relative, parent = locate(root, details["loc"])
     path = ".".join(part for part in (prefix, relative) if part)
     key = relative.rpartition(".")[2]
-    # An item of a list (`vs_layers[0]`) is described by its list's field.
+    # An item of a list (`layers[0]`) is described by its list's field.
     field = parent.model_fields.get(key.partition("[")[0]) if parent is not None else None
     context: dict[str, Any] = details.get("ctx", {})
     kind = details["type"]
@@ -99,7 +99,7 @@ def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type
 
     pydantic's locations include the tag of a field with a choice of kinds (`filtering.iir.fmaxx`,
     the method iir); the writer never wrote that part, so it is left out of the path. An item of
-    a list is written `vs_layers[0]`.
+    a list is written `layers[0]`.
     """
     names: list[str] = []
     owner: type[BaseModel] | None = root

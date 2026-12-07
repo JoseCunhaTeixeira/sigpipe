@@ -13,8 +13,8 @@ from sigpipe.algorithms.inversion.measuring import (
     ModelFit,
     informed_depth,
 )
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.measures import Measure, Report, figure
+from sigpipe.objects.inversion import AnyPrior, FreeLayers
 from sigpipe.objects.model import Model
 
 # The fit's bands of wavelength, by name, as many as n_bands: short to long.
@@ -284,12 +284,12 @@ def measure_model(
     )
 
 
-def model_depth(parameters: InversionParameters) -> float:
-    """The deepest the half-space's top may be: every layer given at its thickest; the deepest
-    interface allowed when the data choose the layers."""
-    if parameters.layering == "free":
-        return round(parameters.free.depth_max or 0.0, 2)
-    return round(sum(layer.thickness_max for layer in parameters.thickness_layers), 2)
+def model_depth(prior: AnyPrior) -> float:
+    """The deepest the half-space's top may be: every layer given at its thickest (a thickness
+    fixed, its own); the deepest interface allowed when the data choose the layers."""
+    if isinstance(prior, FreeLayers):
+        return round(prior.max_depth or 0.0, 2)
+    return round(sum(layer.thickness_bounds[1] for layer in prior.layers[:-1]), 2)
 
 
 def judged_series(measures: InversionMeasures) -> set[str]:

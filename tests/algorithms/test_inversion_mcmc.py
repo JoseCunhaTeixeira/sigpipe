@@ -1,14 +1,12 @@
 """The seismic inversion's samplers on curves with a known answer: the layers given (DREAM) and
 the layers chosen by the data (reversible jump), the prior they sample without data, and the
-parameters they refuse."""
+ratio they warn of."""
 
 import math
 import warnings
-from typing import Any
 
 import numpy as np
 import pytest
-from pydantic import ValidationError
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
 from sigpipe.algorithms.inversion.seismic.data import (
@@ -20,14 +18,8 @@ from sigpipe.algorithms.inversion.seismic.data import (
 from sigpipe.algorithms.inversion.seismic.mcmc import (
     TEMPERATURE_COUNT,
     inversion_mcmc,
+    inversion_parts,
     inversion_result,
-    inversion_sampling,
-)
-from sigpipe.algorithms.inversion.seismic.parameters import (
-    SAVE_EVERY,
-    InversionParameters,
-    ThicknessLayer,
-    VsLayer,
 )
 from sigpipe.algorithms.inversion.seismic.transdimensional import (
     MIN_THICKNESS_RATIO,
@@ -38,6 +30,14 @@ from sigpipe.algorithms.inversion.seismic.transdimensional import (
 from sigpipe.base.inversion import InversionResult
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.inversion import (
+    SAVE_EVERY,
+    AnyPrior,
+    FixedLayers,
+    FreeLayers,
+    LayerPrior,
+    Sampling,
+)
 from sigpipe.objects.velocity_model import VelocityModel
 
 # A soft layer over a stiffer one, and its mode 0 from 10 to 40 Hz with 2 % noise.
@@ -72,51 +72,27 @@ def _picked(acquisition: LinearAcquisition, point_count: int = FREQUENCIES.size)
     )
 
 
-def _invert(acquisition: LinearAcquisition, **parameters: Any) -> InversionResult:  # noqa: ANN401
+def _invert(
+    acquisition: LinearAcquisition,
+    prior: AnyPrior,
+    sampling: Sampling,
+    chain_jobs: int = 1,
+) -> InversionResult:
     return inversion_mcmc(
         [_picked(acquisition)],
         position=acquisition.mid_position,
+        prior=prior,
+        sampling=sampling,
+        chain_jobs=chain_jobs,
         seed=1,
-        **parameters,
     )
 
 
-FIXED = {
-    "n_layers": 2,
-    "vs_layers": (VsLayer(vs_min=100.0, vs_max=1_000.0),) * 2,
-    "thickness_layers": (ThicknessLayer(thickness_min=1.0, thickness_max=10.0),),
-}
+# Two layers given, each Vs 100 to 1,000 m/s, the top one 1 to 10 m thick.
+FIXED = FixedLayers(layers=(LayerPrior(), LayerPrior(min_thickness=None, max_thickness=None)))
 
 
-def test_a_run_that_keeps_no_model_is_refused(linear_acquisition: LinearAcquisition) -> None:
-    with pytest.raises(
-        ValueError,
-        match=r"n_iterations \(2000\) must exceed n_burnin_iterations \(10000\) by at least 150",
-    ):
-        _invert(linear_acquisition, n_iterations=2_000, n_burnin_iterations=10_000)
-    with pytest.raises(ValueError, match="by at least 150"):
-        _invert(
-            linear_acquisition,
-            n_iterations=2 * SAVE_EVERY - 1,
-            n_burnin_iterations=SAVE_EVERY,
-        )
-
-
-def test_the_parameters_are_checked_before_sampling(
-    linear_acquisition: LinearAcquisition,
-) -> None:
-    # Layers given as plain dicts too, as a form or a pipeline's JSON sends them.
-    with pytest.raises(ValueError, match=r"vs_layers must have length n_layers \(3\)"):
-        _invert(linear_acquisition, **(FIXED | {"n_layers": 3}))
-    with pytest.raises(ValueError, match="vs_max must be greater than vs_min"):
-        _invert(
-            linear_acquisition,
-            **(FIXED | {"vs_layers": [{"vs_min": 500.0, "vs_max": 400.0}, {}]}),
-        )
-    with pytest.raises(ValueError, match="Extra inputs are not permitted"):
-        _invert(linear_acquisition, Vs_mins=(100.0, 100.0))
-    with pytest.raises(ValueError, match="depth_max must be greater than depth_min"):
-        _invert(linear_acquisition, free={"depth_min": 5.0, "depth_max": 2.0})
+def test_chain_jobs_are_one_at_least(linear_acquisition: LinearAcquisition) -> None:
     with pytest.raises(ValueError, match="chain_jobs must be at least 1"):
         inversion_mcmc(
             [_picked(linear_acquisition)],
@@ -125,44 +101,31 @@ def test_the_parameters_are_checked_before_sampling(
         )
 
 
-def test_runs_saved_before_read_as_their_fixed_layers() -> None:
-    # Runs saved by older versions: no layering, their steps' trial runs.
-    saved = InversionParameters.model_validate(
-        {"n_layers": 2, "vs_layers": [{}, {}], "thickness_layers": [{}], "tune_steps": True}
-    )
-
-    assert saved.layering == "fixed"
-    assert InversionParameters().layering == "free"
-    # Only the iterations given: a quarter of them burn in.
-    assert InversionParameters(n_iterations=2_000).n_burnin_iterations == 500
-
-
 def test_the_ratio_chosen_is_the_inversions_one_above_the_highest_checked_said_risky(
     linear_acquisition: LinearAcquisition,
 ) -> None:
-    # 1.77 unless chosen, as every run saved before it was a setting ran with; above √2, a
-    # positive Poisson's ratio, as an elastic material's (Elastic).
-    assert InversionParameters().compressional_to_shear_ratio == 1.77
-    with pytest.raises(ValidationError, match=r"greater than 1\.414"):
-        InversionParameters(compressional_to_shear_ratio=1.4)
-    parameters: dict[str, Any] = {"n_iterations": 3_000, "n_chains": 2, **FIXED}
+    sampling = Sampling(iteration_count=3_000, chain_count=2)
     # Up to the highest the samplers' forward model is checked at (test_core_located.py): said
     # nothing of.
     with warnings.catch_warnings(action="error", category=UserWarning):
-        checked = _invert(linear_acquisition, compressional_to_shear_ratio=2.25, **parameters)
+        checked = _invert(
+            linear_acquisition, FIXED.replace(compressional_to_shear_ratio=2.25), sampling
+        )
     # A higher one: the samplers model with it, and so do the models made of their outputs; said
     # to risk modes misidentified where Vs drops with depth.
     with pytest.warns(UserWarning, match=r"Vp/Vs 3 is above 2\.25: modes may be misidentified"):
-        chosen = _invert(linear_acquisition, compressional_to_shear_ratio=3.0, **parameters)
+        chosen = _invert(
+            linear_acquisition, FIXED.replace(compressional_to_shear_ratio=3.0), sampling
+        )
 
     assert not np.array_equal(chosen.misfits, checked.misfits)
     median = chosen.median
     assert np.allclose(median.compressional_velocities / median.shear_velocities, 3.0)
-    assert chosen.parameters["compressional_to_shear_ratio"] == 3.0
+    assert chosen.prior.compressional_to_shear_ratio == 3.0
 
 
 def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> None:
-    result = _invert(linear_acquisition, n_iterations=8_000, n_chains=3, **FIXED)
+    result = _invert(linear_acquisition, FIXED, Sampling(iteration_count=8_000, chain_count=3))
 
     assert result.profiles is not None
     # The truth, at the depths the curve resolves.
@@ -179,11 +142,16 @@ def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> No
     assert result.profiles.vs.shape == (3 * kept, 2)
     (predicted,) = result.predicted_velocities
     assert predicted.shape == (3 * kept, FREQUENCIES.size)
-    assert result.parameters["layering"] == "fixed"
+    assert isinstance(result.prior, FixedLayers)
 
 
 def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> None:
-    result = _invert(linear_acquisition, n_iterations=12_000, n_chains=2, chain_jobs=2)
+    result = _invert(
+        linear_acquisition,
+        FreeLayers(),
+        Sampling(iteration_count=12_000, chain_count=2),
+        chain_jobs=2,
+    )
 
     assert result.profiles is not None
     at = np.array([1.5, 3.0, 6.0])
@@ -192,10 +160,12 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     # A few layers at most: two do.
     assert float(np.median(result.samples["layers"])) <= 4
     # The bounds left out, found from the picks.
-    free = result.parameters["free"]
+    free = result.prior
+    assert isinstance(free, FreeLayers)
     wavelengths = _picked(linear_acquisition).velocities / FREQUENCIES
-    assert free["depth_max"] == round(float(wavelengths.max()) / 2, 2)
-    assert 0 < free["vs_min"] < free["vs_max"]
+    assert free.max_depth == round(float(wavelengths.max()) / 2, 2)
+    assert free.min_shear_velocity is not None and free.max_shear_velocity is not None
+    assert 0 < free.min_shear_velocity < free.max_shear_velocity
     assert result.n_layers == len(result.median.shear_velocities)
     assert len(result.acceptance) == 2
     # How the chains moved: each move's step after the burn-in and its acceptance, and the
@@ -217,20 +187,20 @@ def test_the_parts_run_apart_make_the_same_inversion(
     # The free layering's chains a part each, the fixed layering's chains one (DREAM's propose
     # from each other's states). Run in any order, as a line's workers run them, their outputs
     # handed back in the parts' order: inversion_mcmc's inversion for the same seed.
-    parameters: dict[str, Any] = {"n_iterations": 3_000, "n_chains": 3}
-    if layering == "fixed":
-        parameters |= FIXED
-    expected = _invert(linear_acquisition, **parameters)
-    sampling = inversion_sampling(
+    prior = FIXED if layering == "fixed" else FreeLayers()
+    sampling = Sampling(iteration_count=3_000, chain_count=3)
+    expected = _invert(linear_acquisition, prior, sampling)
+    parts = inversion_parts(
         [_picked(linear_acquisition)],
         position=linear_acquisition.mid_position,
+        prior=prior,
+        sampling=sampling,
         seed=1,
-        **parameters,
     )
-    ran = {index: sampling.parts[index]() for index in reversed(range(len(sampling.parts)))}
-    result = inversion_result(sampling, [ran[index] for index in range(len(ran))])
+    ran = {index: parts.parts[index]() for index in reversed(range(len(parts.parts)))}
+    result = inversion_result(parts, [ran[index] for index in range(len(ran))])
 
-    assert len(sampling.parts) == (3 if layering == "free" else 1)
+    assert len(parts.parts) == (3 if layering == "free" else 1)
     assert result.profiles is not None and expected.profiles is not None
     assert np.array_equal(result.profiles.vs, expected.profiles.vs, equal_nan=True)
     assert np.array_equal(result.misfits, expected.misfits)
@@ -238,32 +208,22 @@ def test_the_parts_run_apart_make_the_same_inversion(
     # A part's cost, the forward models it computes: its curve's points at each iteration of
     # each tempered copy of its chain, or of each chain DREAM runs together.
     copies = TEMPERATURE_COUNT if layering == "free" else 3
-    assert sampling.cost == 3_000 * copies * FREQUENCIES.size
+    assert parts.cost == 3_000 * copies * FREQUENCIES.size
     with pytest.raises(ValueError, match="One output for each of the"):
-        inversion_result(sampling, [ran[0]] * (len(ran) + 1))
+        inversion_result(parts, [ran[0]] * (len(ran) + 1))
 
 
 def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> None:
-    fixed_half_space = (VsLayer(vs_min=100.0, vs_max=1_000.0), VsLayer(vs_fixed=450.0))
+    layer, half_space = FIXED.layers
     result = _invert(
         linear_acquisition,
-        n_iterations=3_000,
-        n_chains=2,
-        **(FIXED | {"vs_layers": fixed_half_space}),
+        FIXED.replace(layers=(layer, half_space.replace(fixed_shear_velocity=450.0))),
+        Sampling(iteration_count=3_000, chain_count=2),
     )
 
     assert np.all(result.samples["vs2"] == 450.0)
     assert np.ptp(result.samples["vs1"]) > 0 and np.ptp(result.samples["thick1"]) > 0
     assert set(result.steps) == {"vs1", "thick1"}
-
-
-def test_a_model_with_every_value_fixed_is_refused(linear_acquisition: LinearAcquisition) -> None:
-    every = {
-        "vs_layers": (VsLayer(vs_fixed=200.0), VsLayer(vs_fixed=400.0)),
-        "thickness_layers": (ThicknessLayer(thickness_fixed=3.0),),
-    }
-    with pytest.raises(ValueError, match="nothing is left to sample"):
-        _invert(linear_acquisition, **(FIXED | every))
 
 
 def test_without_data_the_chains_sample_the_prior() -> None:

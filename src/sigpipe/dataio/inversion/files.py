@@ -11,12 +11,9 @@ import numpy as np
 from pydantic import ConfigDict, Field
 
 from sigpipe.algorithms.inversion.measuring import SPREAD_PERCENTILES, ShearVelocitySpread
-from sigpipe.algorithms.inversion.seismic.parameters import (
-    InversionParameters,
-    SavedInversionParameters,
-)
 from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
+from sigpipe.objects.inversion import AnyPrior, Sampling
 from sigpipe.objects.model import Array, Model
 
 # The inversion's fixed values.
@@ -52,13 +49,14 @@ def predicted_path(folder: Path, model: str) -> Path:
 
 
 class WindowParameters(Model):
-    """What a window's chains ran with: the layering and its priors (the free layering's bounds
-    as found from the curves), the chains' effort, how often each chain accepted a move, and
-    each sampled parameter's typical move (the fixed layering)."""
+    """What a window's chains ran with: its prior (the free layering's bounds as found from the
+    curves) and their effort, how often each chain accepted a move, and each sampled parameter's
+    typical move (the fixed layering)."""
 
     model_config = ConfigDict(extra="ignore")
 
-    parameters: SavedInversionParameters  # as run
+    prior: AnyPrior  # as run
+    sampling: Sampling
     # The trial runs (step factor, acceptance %) of runs saved by older versions.
     tuning: tuple[tuple[float, float], ...] = ()
     acceptance: tuple[float, ...]  # each chain's over the run (%), the burn-in included
@@ -71,13 +69,13 @@ class WindowParameters(Model):
     exchanges: float | None = None
 
 
-def save_parameters(parameters: InversionParameters, result: InversionResult, path: Path) -> None:
-    """The parameters `result`'s chains ran with (the free layering's bounds found from the
-    curves), each chain's acceptance and the sampled parameters' typical moves; when the data
-    chose the layers, each move's step and acceptance, and the exchanges."""
-    ran = InversionParameters.model_validate(result.parameters) if result.parameters else parameters
+def save_parameters(result: InversionResult, path: Path) -> None:
+    """The prior and the sampling `result`'s chains ran with (the free layering's bounds found
+    from the curves), each chain's acceptance and the sampled parameters' typical moves; when the
+    data chose the layers, each move's step and acceptance, and the exchanges."""
     window = WindowParameters(
-        parameters=SavedInversionParameters.model_validate(ran.model_dump()),
+        prior=result.prior,
+        sampling=result.sampling,
         tuning=result.tuning,
         acceptance=result.acceptance,
         steps={name: _significant(step) for name, step in result.steps.items()},

@@ -1,7 +1,7 @@
 """One window's inversion, on a window folder of a run: sigpipe's MCMC on the window's picked
 curves, its files beside them (sigpipe.dataio.inversion.files), its report (measuring's
 save_model_report) and its chains (save_chains). In one call (invert_window), or in two around
-its chains, for a caller that runs them itself (window_sampling, then finish_window)."""
+its chains, for a caller that runs them itself (window_parts, then finish_window)."""
 
 import logging
 from collections.abc import Collection, Iterable, Sequence
@@ -19,14 +19,11 @@ from sigpipe.algorithms.inversion.measuring import (
 )
 from sigpipe.algorithms.inversion.seismic.data import NOISE_BOUNDS
 from sigpipe.algorithms.inversion.seismic.mcmc import (
+    InversionParts,
     Ran,
-    Sampling,
+    inversion_parts,
     inversion_result,
-    inversion_sampling,
     run_parts,
-)
-from sigpipe.algorithms.inversion.seismic.parameters import (
-    InversionParameters,
 )
 from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
@@ -67,6 +64,7 @@ from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
+from sigpipe.objects.inversion import AnyPrior, FixedLayers, FreeLayers, Sampling
 from sigpipe.objects.model import Model, write_atomic
 from sigpipe.objects.velocity_model import VelocityModel
 
@@ -83,56 +81,58 @@ TRACE_POINTS = 400  # the most samples of a chain its trace keeps
 BINS = 40  # a marginal's bins between its prior's bounds
 
 
-class WindowSampling(Model):
+class WindowParts(Model):
     """A window's inversion before its chains ran: the curves of window folder `folder` it
-    inverts with `parameters`, and their sampling (the MCMC's inversion_sampling), whose parts
-    run wherever its caller has them run."""
+    inverts, and its parts (the MCMC's inversion_parts), which run wherever its caller has them
+    run."""
 
     folder: Path
-    parameters: InversionParameters
     curves: DispersionCurves
-    sampling: Sampling
+    inversion: InversionParts
 
 
 def invert_window(
     folder: Path,
-    parameters: InversionParameters,
+    prior: AnyPrior,
+    sampling: Sampling,
     modes: Collection[int],
     chain_jobs: int = 1,
     output_folder: Path | None = None,
     seed: int | None = None,
 ) -> InversionResult:
-    """Invert the curves of `modes` saved in window folder `folder`, the chains in
-    `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other models), and
-    write its files next to them, or in `output_folder` (a staging folder: see
+    """Invert the curves of `modes` saved in window folder `folder` with `prior` and `sampling`,
+    the chains in `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other
+    models), and write its files next to them, or in `output_folder` (a staging folder: see
     sigpipe.runs.stopping)."""
-    window = window_sampling(folder, parameters, modes, seed)
-    return finish_window(window, run_parts(window.sampling.parts, chain_jobs), output_folder)
+    window = window_parts(folder, prior, sampling, modes, seed)
+    return finish_window(window, run_parts(window.inversion.parts, chain_jobs), output_folder)
 
 
-def window_sampling(
+def window_parts(
     folder: Path,
-    parameters: InversionParameters,
+    prior: AnyPrior,
+    sampling: Sampling,
     modes: Collection[int],
     seed: int | None = None,
-) -> WindowSampling:
+) -> WindowParts:
     """invert_window's inversion before its chains run, for a caller that runs its parts where
     it chooses, then hands their outputs to finish_window (a line's windows' parts on whichever
     workers are free: see sigpipe.runs.scheduling): the curves of `modes` saved in window
-    folder `folder`, with `parameters`, seeded with `seed` (None: unseeded)."""
+    folder `folder`, with `prior` and `sampling`, seeded with `seed` (None: unseeded)."""
     curves = _curves(folder, modes)
-    sampling = inversion_sampling(
+    inversion = inversion_parts(
         curves.curves,
         curves.curves[0].acquisition.mid_position,
+        prior=prior,
+        sampling=sampling,
         depth_step=DEPTH_STEP,
         seed=seed,
-        **dict(parameters),
     )
-    return WindowSampling(folder=folder, parameters=parameters, curves=curves, sampling=sampling)
+    return WindowParts(folder=folder, curves=curves, inversion=inversion)
 
 
 def finish_window(
-    window: WindowSampling, ran: Sequence[Ran], output_folder: Path | None = None
+    window: WindowParts, ran: Sequence[Ran], output_folder: Path | None = None
 ) -> InversionResult:
     """The window's inversion made of its parts' outputs (in its parts' order), and its files
     written next to its curves, or in `output_folder` (a staging folder: see
@@ -140,19 +140,18 @@ def finish_window(
     figures with them."""
     folder, curves = window.folder, window.curves
     out = output_folder or folder
-    result = inversion_result(window.sampling, ran)
+    result = inversion_result(window.inversion, ran)
     out.mkdir(parents=True, exist_ok=True)
     save_inversion_result(result, out / MODEL_STEM)
 
     (out / LOG_FILE).write_text(result.log, encoding="utf-8")
-    save_parameters(window.parameters, result, out / PARAMETERS_FILE)
+    save_parameters(result, out / PARAMETERS_FILE)
     save_samples(result, out / SAMPLES_FILE)
     save_dispersion_spread(result, curves.curves, out / DISPERSION_SPREAD_FILE)
     profiles = result.profiles
     assert profiles is not None  # the MCMC keeps its models as layers
-    bottom = load_parameters(out / PARAMETERS_FILE).parameters.bottom
     save_shear_velocity_spread(
-        shear_velocity_spread(profiles, bottom), out / SHEAR_VELOCITY_SPREAD_FILE
+        shear_velocity_spread(profiles, result.prior.bottom), out / SHEAR_VELOCITY_SPREAD_FILE
     )
 
     # Each model's curves at the picked frequencies, saved beside it; the figures drawn from the
@@ -230,7 +229,7 @@ def _window_figure(folder: Path, out: Path) -> Figure:
     10-90 %; the median of the ensemble's shear velocities with the models' band, their uncertainty
     U, the depth informed at the checks' default limit and where the models place interfaces."""
     curves, modelled = _drawn_curves(folder, out)
-    ran = load_parameters(out / PARAMETERS_FILE).parameters
+    ran = load_parameters(out / PARAMETERS_FILE).prior
     profiles = load_profiles(out / SAMPLES_FILE)
     spread = load_shear_velocity_spread(out)
     if spread is None:  # an inversion saved before its band was
@@ -256,7 +255,7 @@ def _window_figure(folder: Path, out: Path) -> Figure:
 def _marginals_figure(out: Path) -> Figure:
     """The kept models' marginals (marginals)."""
     samples, _ = load_samples(out / SAMPLES_FILE)
-    ran = load_parameters(out / PARAMETERS_FILE).parameters
+    ran = load_parameters(out / PARAMETERS_FILE).prior
     return plot_posterior_marginals(marginals(samples, load_profiles(out / SAMPLES_FILE), ran))
 
 
@@ -264,7 +263,7 @@ def _chains_figure(folder: Path, out: Path) -> Figure:
     """Each chain's saved samples of what it sampled (chain_series) along the run, Vs at the
     depths the chains' agreement is measured at included."""
 
-    ran = load_parameters(out / PARAMETERS_FILE).parameters
+    ran = load_parameters(out / PARAMETERS_FILE).prior
     samples, _ = load_samples(out / SAMPLES_FILE)
     profiles = load_profiles(out / SAMPLES_FILE)
     series = chain_series(samples, profiles, ran, watched_series(folder, ran.bottom))
@@ -278,17 +277,17 @@ def _chains_figure(folder: Path, out: Path) -> Figure:
 def chain_series(
     samples: dict[str, np.ndarray],
     profiles: LayeredSamples,
-    parameters: InversionParameters,
+    prior: AnyPrior,
     watched: Sequence[str] = (),
 ) -> dict[str, np.ndarray]:
     """What the chains sampled, one value per kept model (chain after chain), in series_order:
     Vs at the depths watched (`watched`: "vs@2.5m", ...: measuring's), the layers' own values
-    when given (a value fixed left out: `parameters`), the number of layers, the noise factor."""
+    when given (a value fixed left out: `prior`), the number of layers, the noise factor."""
     series: dict[str, np.ndarray] = {}
     if watched:
         at = profiles.at(np.array([depth_of(name) for name in watched]))
         series = {name: at[:, j] for j, name in enumerate(watched)}
-    fixed = parameters.fixed()
+    fixed = prior.fixed_values()
     series |= {name: values for name, values in samples.items() if name not in fixed}
     return dict(sorted(series.items(), key=lambda item: series_order(item[0])))
 
@@ -316,47 +315,46 @@ def series_label(name: str) -> str:
     return {"layers": "Layers", "noise": "Noise factor"}.get(name, name)
 
 
-def series_priors(
-    parameters: InversionParameters, names: Iterable[str]
-) -> dict[str, tuple[float, float]]:
+def series_priors(prior: AnyPrior, names: Iterable[str]) -> dict[str, tuple[float, float]]:
     """Each series' prior bounds, by name: a layer's own; Vs at a depth, the widest any layer
     allows; the number of layers, 1 to the most allowed; the noise factor's. A value fixed has
     none."""
-    if parameters.layering == "free":
-        free = parameters.free
-        vs_range = (free.vs_min or 0.0, free.vs_max or 0.0)
-        layers = (1.0, float(free.max_layers))
-    else:
-        vs_range = (
-            min(layer.vs_min for layer in parameters.vs_layers),
-            max(layer.vs_max for layer in parameters.vs_layers),
+    own: dict[str, tuple[float, float]] = {}
+    if isinstance(prior, FixedLayers):
+        shear_velocity_range = (
+            min(layer.min_shear_velocity for layer in prior.layers),
+            max(layer.max_shear_velocity for layer in prior.layers),
         )
-        layers = (float(parameters.n_layers), float(parameters.n_layers))
-    own = {
-        f"vs{i + 1}": (layer.vs_min, layer.vs_max) for i, layer in enumerate(parameters.vs_layers)
-    } | {
-        f"thick{i + 1}": (layer.thickness_min, layer.thickness_max)
-        for i, layer in enumerate(parameters.thickness_layers)
-    }
-    fixed = parameters.fixed()
+        layers = (float(len(prior.layers)), float(len(prior.layers)))
+        own = {
+            f"vs{place}": (layer.min_shear_velocity, layer.max_shear_velocity)
+            for place, layer in enumerate(prior.layers, 1)
+        } | {
+            f"thick{place}": layer.thickness_bounds
+            for place, layer in enumerate(prior.layers[:-1], 1)
+        }
+    else:
+        shear_velocity_range = (prior.min_shear_velocity or 0.0, prior.max_shear_velocity or 0.0)
+        layers = (1.0, float(prior.max_layer_count))
+    fixed = prior.fixed_values()
     found: dict[str, tuple[float, float]] = {}
     for name in names:
         if name.startswith("vs@"):
-            found[name] = vs_range
+            found[name] = shear_velocity_range
         elif name == "layers":
             found[name] = layers
         elif name == "noise":
             found[name] = NOISE_BOUNDS
-        elif parameters.layering == "fixed" and name in own and name not in fixed:
+        elif name in own and name not in fixed:
             found[name] = own[name]
     return found
 
 
 def marginals(
-    samples: dict[str, np.ndarray], profiles: LayeredSamples, parameters: InversionParameters
+    samples: dict[str, np.ndarray], profiles: LayeredSamples, prior: AnyPrior
 ) -> dict[str, np.ndarray]:
     """What the marginals figure shows, one value per kept model (their named `samples`, their
-    layers `profiles`, run with `parameters`): each sampled value of the fixed layering; the
+    layers `profiles`, run with `prior`): each sampled value of the fixed layering; the
     number of layers and the Vs at three depths, from the shallowest interface allowed to the
     deepest, when the data chose the layers; the noise factor. A value the same in every model
     has no density: left out."""
@@ -366,9 +364,9 @@ def marginals(
             shown[f"Vs{name[2:]} [m/s]"] = values
         elif name.startswith("thick") and name[5:].isdigit():
             shown[f"H{name[5:]} [m]"] = values
-    if "layers" in samples:
+    if "layers" in samples and isinstance(prior, FreeLayers):
         shown["Layers"] = samples["layers"]
-        top, bottom = parameters.free.depth_min, parameters.free.depth_max
+        top, bottom = prior.min_depth, prior.max_depth
         if top and bottom:
             depths = np.round(np.geomspace(top, bottom, 3), 1)
             at = profiles.at(depths)
@@ -410,7 +408,7 @@ def window_chains(folder: Path, output_folder: Path | None = None) -> Chains:
     step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of each series whose
     prior spans. ValueError without a mode 0 picked to watch Vs at its depths."""
     out = output_folder or folder
-    ran = load_parameters(out / PARAMETERS_FILE).parameters
+    ran = load_parameters(out / PARAMETERS_FILE).prior
     samples, _ = load_samples(out / SAMPLES_FILE)
     profiles = load_profiles(out / SAMPLES_FILE)
     series = chain_series(samples, profiles, ran, watched_series(folder, ran.bottom))

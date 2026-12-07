@@ -17,16 +17,13 @@ import pytest
 import sigpipe_core
 from drawn_grounds import GRID
 
-from sigpipe.algorithms.inversion.seismic.parameters import (
-    HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
-    InversionParameters,
-)
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import WaveType
+from sigpipe.objects.inversion import HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO, FreeLayers
 from sigpipe.objects.velocity_model import VelocityModel
 
 # The inversion's Vp/Vs ratio, unless a person chooses theirs.
-COMPRESSIONAL_TO_SHEAR_RATIO = InversionParameters().compressional_to_shear_ratio
+COMPRESSIONAL_TO_SHEAR_RATIO = FreeLayers().compressional_to_shear_ratio
 
 TOLERANCE = sigpipe_core.TOLERANCE
 VELOCITY_STEP = 5.0  # m/s, the samplers' step
@@ -34,7 +31,7 @@ VELOCITY_STEP = 5.0  # m/s, the samplers' step
 PERIODS = np.sort(1.0 / np.geomspace(5.0, 60.0, 30))
 STACKS = 1_000
 # A layer's Vs over the one above it, at least, as the inversion allows by default.
-LEAST_RATIO = InversionParameters().least_ratio
+LEAST_RATIO = FreeLayers().min_shear_velocity_ratio
 CROWDED = json.loads(
     (Path(__file__).parent / "data" / "crowded_grounds.json").read_text(encoding="utf-8")
 )

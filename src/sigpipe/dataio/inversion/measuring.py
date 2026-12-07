@@ -21,13 +21,11 @@ from sigpipe.algorithms.inversion.measuring import (
     interface_shares,
     lag1_autocorrelation,
     mode_checks,
-    parameter_steps,
     shear_velocity_spread,
     split_rhat,
     useful_depth,
     vs_at,
 )
-from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.algorithms.quality.model import ModelLimits, measure_model, model_depth
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.inversion.files import (
@@ -42,6 +40,7 @@ from sigpipe.dataio.inversion.files import (
 )
 from sigpipe.dataio.run.reports import report_path, save_report
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
+from sigpipe.objects.inversion import AnyPrior, FixedLayers, FreeLayers
 from sigpipe.objects.velocity_model import VelocityModel
 
 logger = logging.getLogger(__name__)
@@ -55,7 +54,7 @@ def save_model_report(folder: Path, output_folder: Path | None = None) -> None:
     out = output_folder or folder
     limits = ModelLimits()
     try:
-        ran = load_parameters(out / PARAMETERS_FILE).parameters
+        ran = load_parameters(out / PARAMETERS_FILE).prior
         measures = measure_inversion(
             folder,
             ran,
@@ -68,13 +67,13 @@ def save_model_report(folder: Path, output_folder: Path | None = None) -> None:
         logger.warning("The inversion of %s was not measured", folder.name, exc_info=True)
         report_path(out / SAMPLES_FILE).unlink(missing_ok=True)
         return
-    report = measure_model(measures, limits, model_depth(ran), ran.layering == "free")
+    report = measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
     save_report(out / SAMPLES_FILE, report)
 
 
 def measure_inversion(
     folder: Path,
-    parameters: InversionParameters,
+    prior: AnyPrior,
     depths: Sequence[float] = (),
     n_bands: int = 3,
     bound_edge: float = 0.02,
@@ -83,7 +82,7 @@ def measure_inversion(
 ) -> InversionMeasures:
     """The measures of the inversion saved in window folder `folder` (or in `output_folder`, a
     staging folder, beside the curves `folder` keeps), inverted with
-    `parameters`: the fits over `n_bands` bands of the picked curve's wavelengths, the share of
+    `prior`: the fits over `n_bands` bands of the picked curve's wavelengths, the share of
     each parameter's samples within `bound_edge` of its prior's range from each bound, the
     useful depth where the kept models' relative uncertainty of Vs, U(z) = (P90 - P10) / (2 P50),
     gets above `max_uncertainty` (useful_depth), where they put interfaces, and the monitored
@@ -98,7 +97,13 @@ def measure_inversion(
         picked.frequencies,
         picked.velocities,
     )
-    ran = window.parameters if window is not None else parameters.resolved(fs, vs)
+    ran = (
+        window.prior
+        if window is not None
+        else prior.resolved(fs, vs)
+        if isinstance(prior, FreeLayers)
+        else prior
+    )
     samples, n_chains = load_samples(out / SAMPLES_FILE)
     profiles = load_profiles(out / SAMPLES_FILE)
     spread = shear_velocity_spread(profiles, ran.bottom)
@@ -106,7 +111,7 @@ def measure_inversion(
     at_depths = profiles.at(np.asarray([depth_of(name) for name in watched]))
     series = {name: at_depths[:, j] for j, name in enumerate(watched)}
     # The convergence of what was sampled: a value fixed has none to measure.
-    fixed = ran.fixed()
+    fixed = ran.fixed_values()
     series |= {name: values for name, values in samples.items() if name not in fixed}
     chains = {name: profiles.per_chain(np.asarray(values)) for name, values in series.items()}
     per_chain = profiles.vs.shape[0] // n_chains
@@ -126,11 +131,11 @@ def measure_inversion(
         ess={name: effective_sample_size(values) for name, values in chains.items()},
         autocorrelation={name: lag1_autocorrelation(values) for name, values in chains.items()},
         acceptance=acceptance,
-        steps=dict(window.steps) if window is not None and window.steps else parameter_steps(ran),
+        steps=dict(window.steps) if window is not None else {},
         samples_per_chain=per_chain,
         at_bounds=(
             bound_shares(samples, ran, bound_edge)
-            if ran.layering == "fixed"
+            if isinstance(ran, FixedLayers)
             else free_bound_shares(profiles, ran, bound_edge)
         ),
         useful_depth_m=useful_depth(spread, profiles, max_uncertainty),

@@ -40,7 +40,6 @@ def test_the_forward_models_are_no_inversion() -> None:
         "sigpipe.algorithms.forward.dispersion",
         "sigpipe.algorithms.forward.rock_physics",
         "sigpipe.algorithms.inversion.seismic.mcmc",
-        "sigpipe.algorithms.inversion.seismic.priors",
         "sigpipe.algorithms.inversion.petro.silex_catalog",
     ],
 )

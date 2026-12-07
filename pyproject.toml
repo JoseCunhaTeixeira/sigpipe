@@ -127,7 +127,12 @@ known-first-party = ["sigpipe"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Frozen objects, safe as a function's default.
-extend-immutable-calls = ["sigpipe.objects.rock_physics.RockPhysics"]
+extend-immutable-calls = [
+    "sigpipe.objects.inversion.FixedLayers",
+    "sigpipe.objects.inversion.FreeLayers",
+    "sigpipe.objects.inversion.Sampling",
+    "sigpipe.objects.rock_physics.RockPhysics",
+]
 
 [tool.ruff.format]
 quote-style = "double"
