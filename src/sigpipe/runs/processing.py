@@ -179,20 +179,20 @@ def input_files(profile: Profile, input_dir: Path) -> tuple[InputFile, ...]:
     """The files of `profile` a run reads, in its folder under `input_dir`, with their size and
     SHA-256: its records, then its position files."""
     folder = input_dir / profile.name
-    paths = [folder / record.name for record in profile.records] + [
-        folder / name
+    names = [record.name for record in profile.records] + [
+        name
         for name in (RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE)
         if (folder / name).exists()
     ]
-    return tuple(_input_file(path, folder) for path in paths)
+    return tuple(_input_file(folder, name) for name in names)
 
 
-def _input_file(path: Path, folder: Path) -> InputFile:
+def _input_file(folder: Path, name: str) -> InputFile:
+    path = folder / name
     digest = hashlib.sha256()
     with path.open("rb") as file:
         while chunk := file.read(1 << 20):
             digest.update(chunk)
-    name = path.relative_to(folder).as_posix() if path.is_relative_to(folder) else path.name
     return InputFile(name=name, bytes=path.stat().st_size, sha256=digest.hexdigest())
 
 

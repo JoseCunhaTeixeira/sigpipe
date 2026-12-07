@@ -33,9 +33,10 @@ src/sigpipe/
 │                  # PetroModel, PetroSection, PetroGrid) and its rock physics (RockPhysics,
 │                  # RockPhysicsProfile); dispersion (DispersionImage, VelocityType,
 │                  # Mode, DispersionCurve, DispersionCurves, DispersionSection, PseudoSection);
-│                  # signals (Stream, Arrival, Beam); windows (Windowing, Window, Exclusions)
-├── base/          # The other domain types, each on objects' Model: Profile, Record;
-│                  # Pipeline, Transformer
+│                  # signals (Stream, Arrival, Beam); a line (Profile, Record); windows
+│                  # (Windowing, Window, Exclusions)
+├── base/          # The other domain types, each on objects' Model: the inversion's results
+│                  # (InversionResult); Pipeline, Transformer; the workspace (Folders)
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
 │                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
 │                  # flipping, inversion, mutting, normalization, padding, picking,
@@ -142,7 +143,7 @@ Every processing step follows the same pattern, so that a new method is a functi
 4. **Settings schemas** are generated from the algorithms' signatures (`sigpipe.algorithms.presets`, what each preset offers in `presets.yaml`): a form validates the same parameters, with the same names, that the functions take.
 5. **An algorithm with many or nested parameters** validates them with a pydantic model defined next to it: the tracking picker with `PickingParameters`, the MCMC inversion with `InversionParameters` (its layering and priors, the Vs drop allowed and the chains' effort). The call stays a method and its parameters, `Invert(method="mcmc", params={"free": {"max_layers": 6}})` or `Invert(method="mcmc", params={"n_layers": 3, "vs_layers": [...], ...})`, and a form sends the same JSON.
 
-Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.base.Model` (frozen pydantic models).
+Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.objects.model.Model` (frozen pydantic models).
 
 To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in `algorithms/picking/dispersion/`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
 
@@ -184,7 +185,8 @@ if __name__ == "__main__":  # the run's worker processes need this guard
 
 Each part sits in its layer:
 
-- `base`: a profile and its records (`profile`), where profiles are read and runs written (`workspace`).
+- `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder.
+- `base`: where profiles are read and runs written (`workspace`).
 - `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `quality`, the measures of a record's signal, a dispersion image, a mode 0 pick, a model and a soil column, each with its limits; `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions and sensitivity kernels; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve); `inversion`, the inversions (a ground from its curves: `seismic`, its parameters, priors and samplers; `petro`, Silex) and `inversion.measuring`, what a window's models say.
 - `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
 - `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_sampling`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/silex_catalog.py`) and the rock physics none).
