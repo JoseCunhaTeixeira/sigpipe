@@ -33,15 +33,7 @@ from sigpipe.dataio.dispersion.picks import (
     save_pick,
     save_picks_figures,
 )
-from sigpipe.dataio.inversion.files import (
-    PARAMETERS_FILE,
-    SAMPLES_FILE,
-    load_parameters,
-    load_profiles,
-    load_samples,
-    model_path,
-    predicted_path,
-)
+from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
 from sigpipe.dataio.inversion.line import (
     COMPARISON_STEM,
     DEFAULT_MODEL,
@@ -51,6 +43,7 @@ from sigpipe.dataio.inversion.line import (
     comparison_grids,
     inversion_comparisons,
     inversion_section,
+    inverted_windows,
     line_section,
     picked_curve,
     save_comparisons,
@@ -88,7 +81,7 @@ from sigpipe.dataio.run import find_run, load_image, window_folders, window_leng
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.dataio.run.reports import load_report
-from sigpipe.objects.dispersion import DispersionCurves, pseudo_section
+from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.model import Model
 from sigpipe.objects.velocity_model import VelocityModel
@@ -180,19 +173,20 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     folder = run / window_folders(run)[2]  # picked, not inverted
     invert_window(folder, PRIOR.replace(compressional_to_shear_ratio=2.0), SAMPLING, (0,), seed=0)
 
-    assert load_parameters(folder / PARAMETERS_FILE).prior.compressional_to_shear_ratio == 2.0
-    # The median's curve saved beside it, and its modes checked against the picks, at 2.0.
-    median = VelocityModel.load(model_path(folder, "median"))
+    result = load_result(folder)
+    assert result is not None and result.prior.compressional_to_shear_ratio == 2.0
+    # The median's curve saved with it, and its modes checked against the picks, at 2.0.
+    median = result.median
     assert np.allclose(median.compressional_velocities / median.shear_velocities, 2.0)
     (picked,) = load_curves(folder)
-    (modelled,) = DispersionCurves.load(predicted_path(folder, "median")).curves
+    (modelled,) = result.predicted_curves["median"]
     expected = mode_curve(
         median, picked.frequencies, wave_type="rayleigh", velocity_type="phase", mode=0
     )
     assert expected is not None
     np.testing.assert_array_equal(modelled.frequencies, expected.frequencies)
     assert modelled.velocities == pytest.approx(expected.velocities)
-    report = load_report(folder / SAMPLES_FILE, ModelReport)
+    report = load_report(folder / RESULT_FILE, ModelReport)
     assert report is not None
     assert report.inversion.mode_checks == mode_checks(median, (picked,))
     # The model's own Vp at 2.0: at 1.77 its modes fit the picks otherwise.
@@ -225,8 +219,9 @@ def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line
 
     product = inversion_section(line)
 
-    plain = line_section(line, units, DEFAULT_MODEL, False, window_m)
-    smoothed = line_section(line, units, DEFAULT_MODEL, True, window_m)
+    results = inverted_windows(line, units)
+    plain = line_section(line, results, DEFAULT_MODEL, False, window_m)
+    smoothed = line_section(line, results, DEFAULT_MODEL, True, window_m)
     assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
 
 
@@ -241,9 +236,8 @@ def test_the_comparisons_hold_each_mode_picked_and_modelled_in_two_windows(
     product = inversion_comparisons(run)
 
     assert list(product.comparisons) == ["rayleigh_0"]
-    assert _same(
-        product.comparisons["rayleigh_0"], comparison_grids(run, window_folders(run), MODE_0)
-    )
+    results = inverted_windows(run, window_folders(run))
+    assert _same(product.comparisons["rayleigh_0"], comparison_grids(run, results, MODE_0))
 
 
 def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Path) -> None:
@@ -542,34 +536,34 @@ def test_the_figures_of_the_products_saved_are_drawn_one_failing_left_out(
 def _chains_as_pac_answered(folder: Path) -> Chains:
     """Window folder `folder`'s chains as PAC's inversion_chains answered them from its files,
     before they were saved (masw.io.quality.inversion's _series, _traces and _marginals)."""
-    prior = load_parameters(folder / PARAMETERS_FILE).prior
-    report = load_report(folder / SAMPLES_FILE, ModelReport)
-    samples, n_chains = load_samples(folder / SAMPLES_FILE)
-    profiles = load_profiles(folder / SAMPLES_FILE)
+    result = load_result(folder)
+    assert result is not None
+    report = load_report(folder / RESULT_FILE, ModelReport)
     watched = report.inversion.watched if report else ()
-    series = chain_series(samples, profiles, prior, watched)
+    series = chain_series(result, watched)
+    chain_count = result.kept_models.chain_count
 
     def chains(values: np.ndarray) -> np.ndarray:
-        per_chain = values.size // n_chains
-        return np.asarray(values[: per_chain * n_chains], dtype=float).reshape(n_chains, -1)
+        per_chain = values.size // chain_count
+        return np.asarray(values[: per_chain * chain_count], dtype=float).reshape(chain_count, -1)
 
     traces = []
     for name, values in series.items():
         each = chains(values)
         step = max(1, -(-each.shape[1] // 400))
         kept = tuple(tuple(round(float(v), 3) for v in chain[::step]) for chain in each)
-        traces.append(ChainTraces(parameter=name, step=step, chains=kept))
+        traces.append(ChainTraces(parameter=name, sample_step=step, values=kept))
     marginals = [
         Marginal(
             parameter=name,
-            low=low,
-            high=high,
+            min_value=low,
+            max_value=high,
             counts=tuple(
                 tuple(int(count) for count in np.histogram(chain, bins=40, range=(low, high))[0])
                 for chain in chains(series[name])
             ),
         )
-        for name, (low, high) in series_priors(prior, series).items()
+        for name, (low, high) in series_priors(result.prior, series).items()
         if high > low
     ]
     return Chains(
@@ -587,19 +581,15 @@ def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line
         assert chains is not None and chains == _chains_as_pac_answered(folder)
         # Vs at the depths watched among them, each trace kept short.
         assert any(trace.parameter.startswith("vs@") for trace in chains.traces)
-        assert all(len(one) <= TRACE_POINTS for trace in chains.traces for one in trace.chains)
+        assert all(len(one) <= TRACE_POINTS for trace in chains.traces for one in trace.values)
 
 
 def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> None:
     for unit in window_folders(line)[:2]:
         folder = line / unit
-        report = load_report(folder / SAMPLES_FILE, ModelReport)
-        assert report is not None
-        samples, _ = load_samples(folder / SAMPLES_FILE)
-        prior = load_parameters(folder / PARAMETERS_FILE).prior
-        series = chain_series(
-            samples, load_profiles(folder / SAMPLES_FILE), prior, report.inversion.watched
-        )
+        report, result = load_report(folder / RESULT_FILE, ModelReport), load_result(folder)
+        assert report is not None and result is not None
+        series = chain_series(result, report.inversion.watched)
 
         # Each series' 10th, 50th and 90th percentiles over every chain, as PAC's inversion card
         # read them from the samples (masw.io.quality.inversion's _rows): one per series measured.
@@ -610,14 +600,14 @@ def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> 
         assert report.inversion.percentiles.keys() == report.inversion.rhat.keys()
 
 
-def test_a_windows_chains_are_none_once_its_samples_are_written_again(
+def test_a_windows_chains_are_none_once_its_result_is_written_again(
     line: Path, tmp_path: Path
 ) -> None:
     run = _copy(line, tmp_path)
     folder = run / window_folders(run)[0]
-    samples = folder / SAMPLES_FILE
+    result = folder / RESULT_FILE
 
-    samples.write_bytes(samples.read_bytes())
+    result.write_bytes(result.read_bytes())
 
     assert load_chains(folder) is None
 
@@ -631,7 +621,7 @@ def test_a_windows_chains_saved_in_a_form_this_sigpipe_cannot_read_are_measured_
     _another_form(folder / CHAINS_FILE)
 
     assert load_chains(folder) is None
-    assert unmeasured(run) == (folder / SAMPLES_FILE,)
+    assert unmeasured(run) == (folder / RESULT_FILE,)
 
 
 def test_an_inversion_from_before_its_chains_is_measured_into_them(
@@ -644,7 +634,7 @@ def test_an_inversion_from_before_its_chains_is_measured_into_them(
     for folder in inverted:
         (folder / CHAINS_FILE).unlink()
 
-    assert unmeasured(run) == tuple(folder / SAMPLES_FILE for folder in inverted)
+    assert unmeasured(run) == tuple(folder / RESULT_FILE for folder in inverted)
     measure_run(run, Folders(input_dir=input_dir, output_dir=tmp_path))
 
     assert [load_chains(folder) for folder in inverted] == saved

@@ -1,15 +1,16 @@
 """The line's velocity section and pseudo-section comparison, from its windows' inversions: its
-views and files. Each inverted window folder holds the five model variants sigpipe's inversion
-saves (MODEL_NAMES), and the curves each predicts; the default view is the median of the
-ensemble (DEFAULT_MODEL). Builders take a run folder and window folders of it (`units`, named
-xmid_<x>). What the line shows of them, the run's products: its section (InversionSection) and
-its picked curves against those modelled (InversionComparisons), each figure drawn from them."""
+views and files. Each inverted window folder holds its inversion's result, its five models
+(MODEL_NAMES) and the curves each predicts among them; the default view is the median of the
+ensemble (DEFAULT_MODEL). Builders take a run folder and the inversions of window folders of it
+(inverted_windows: by unit, named xmid_<x>), each read once. What the line shows of them, the
+run's products: its section (InversionSection) and its picked curves against those modelled
+(InversionComparisons), each figure drawn from them."""
 
 import logging
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import ClassVar, Literal, cast
+from typing import ClassVar, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -18,22 +19,11 @@ from matplotlib.figure import Figure
 from pydantic import Field, field_validator
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
-from sigpipe.algorithms.inversion.measuring import (
-    INTERFACE_DEPTH_STEP,
-    ShearVelocitySpread,
-    informed_depth,
-)
+from sigpipe.algorithms.inversion.measuring import INTERFACE_DEPTH_STEP, informed_depth
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
-from sigpipe.dataio.inversion.files import (
-    DEPTH_STEP,
-    SAMPLES_FILE,
-    load_shear_velocity_spread,
-    model_path,
-    predicted_path,
-)
-from sigpipe.dataio.inversion.forward import MODEL_NAMES
+from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE, load_result
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import window_folders, window_length
@@ -43,19 +33,17 @@ from sigpipe.dataio.run.reports import load_report
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import (
     DispersionCurve,
-    DispersionCurves,
     DispersionSection,
     WaveType,
     mode_name,
     under_mode_names,
 )
+from sigpipe.objects.inversion import InversionResult, ModelName, ShearVelocitySpread
 from sigpipe.objects.model import Array, Float32Array, Model
-from sigpipe.objects.velocity_model import VelocityGrid, VelocityModel, VelocitySection
+from sigpipe.objects.velocity_model import VelocityGrid, VelocitySection
 
 logger = logging.getLogger(__name__)
 
-# sigpipe's MODEL_NAMES, spelled out so that an API can validate one.
-type ModelName = Literal["best", "smooth_best", "median", "smooth_median", "ensemble"]
 # The model shown unless another is asked for: at each depth, the kept models' median Vs, with
 # their spread (what the data support; the smooth models' curves are drawn, and fit worse).
 DEFAULT_MODEL: ModelName = "ensemble"
@@ -80,15 +68,14 @@ SMOOTHED_SHARE = 1 / 3
 
 
 def is_inverted(folder: Path) -> bool:
-    """Whether window folder `folder` holds every model variant of an inversion (a run's files
-    from before sigpipe's objects saved their own, CSVs, are none)."""
-    return all(model_path(folder, model).exists() for model in MODEL_NAMES)
+    """Whether window folder `folder` holds an inversion."""
+    return (folder / RESULT_FILE).exists()
 
 
-def window_model(folder: Path, model: ModelName = DEFAULT_MODEL) -> VelocityModel | None:
-    """The model `model` of window folder `folder`; None when it has none."""
-    path = model_path(folder, model)
-    return VelocityModel.load(path) if path.exists() else None
+def inverted_windows(run_folder: Path, units: Sequence[str]) -> dict[str, InversionResult]:
+    """The inversions the window folders of `units` hold, by unit, each read once; a window
+    holding none left out."""
+    return {unit: one for unit in units if (one := load_result(run_folder / unit)) is not None}
 
 
 def velocity_grid(
@@ -497,51 +484,51 @@ class LineSection(Model):
     shear_velocity_uncertainties: Float32Array
 
 
-def section_window(folder: Path, model: VelocityModel) -> SectionWindow:
-    """Window folder `folder`'s column, its model `model`: what its inversion saved, nothing
-    measured (a report older than its kept models, or reading the depth informed by an older
-    rule, not shown)."""
-    report = load_report(folder / SAMPLES_FILE, ModelReport)
+def section_window(
+    folder: Path, result: InversionResult, model: ModelName = DEFAULT_MODEL
+) -> SectionWindow:
+    """Window folder `folder`'s column, of its inversion `result`'s model `model`: what its
+    inversion saved, nothing measured (a report older than its result, or reading the depth
+    informed by an older rule, not shown)."""
+    one = result.model(model)
+    report = load_report(folder / RESULT_FILE, ModelReport)
     measures = report.inversion if report is not None else None
     # How deep its models were built (a layered model's own file ends half way into the
     # half-space); the model's own depth without measures.
     max_depth = round(
-        measures.depth_max_m if measures is not None else float(np.sum(model.thicknesses)), 2
+        measures.depth_max_m if measures is not None else float(np.sum(one.thicknesses)), 2
     )
     informed = None
     if measures is not None and (known := informed_depth(measures)) is not None:
         # All of it: the model's own depth, the bottom the section draws.
         informed = max_depth if measures.useful_depth_m is None else known
     return SectionWindow(
-        position=float(model.position.x),
-        ground_elevation=float(model.position.z),
+        position=float(one.position.x),
+        ground_elevation=float(one.position.z),
         max_depth=max_depth,
         informed_depth=informed,
         interface_shares=measures.interfaces if measures is not None else (),
-        shear_velocity_spread=load_shear_velocity_spread(folder),
+        shear_velocity_spread=result.shear_velocity_spread,
     )
 
 
 def line_section(
     run_folder: Path,
-    units: Sequence[str],
+    results: Mapping[str, InversionResult],
     model: ModelName = DEFAULT_MODEL,
     lateral_smoothing: bool = False,
     window_m: float | None = None,
 ) -> LineSection | None:
-    """The section of the model `model` of the window folders of `units` on a grid, and each
-    window's column (section_window), each read once; None with fewer than two windows holding
-    the model. Smoothed along the line (`lateral_smoothing`) over a share of a window's length
-    `window_m` (what a window's model describes); each column down to its models' depth, no
-    half-space carried further."""
-    found = {
-        unit: one for unit in units if (one := window_model(run_folder / unit, model)) is not None
-    }
-    if len(found) < 2:
+    """The section of the model `model` of `results`, the inversions of window folders of
+    `run_folder` by unit (inverted_windows), on a grid, and each window's column
+    (section_window); None with fewer than two windows. Smoothed along the line
+    (`lateral_smoothing`) over a share of a window's length `window_m` (what a window's model
+    describes); each column down to its models' depth, no half-space carried further."""
+    if len(results) < 2:
         return None
-    ordered = sorted(found.items(), key=lambda item: item[1].position.x)
-    section = VelocitySection(models=tuple(one for _, one in ordered))
-    windows = [section_window(run_folder / unit, one) for unit, one in ordered]
+    ordered = sorted(results.items(), key=lambda item: item[1].model(model).position.x)
+    section = VelocitySection(models=tuple(one.model(model) for _, one in ordered))
+    windows = [section_window(run_folder / unit, one, model) for unit, one in ordered]
     grid = velocity_grid(
         section,
         lateral_smoothing,
@@ -586,11 +573,11 @@ def inversion_section(run_folder: Path) -> InversionSection:
     """Run `run_folder`'s section, of the inversions its windows hold now, smoothed over its
     window length."""
     made_of = product_inputs(run_folder, InversionSection)
-    units = window_folders(run_folder)
+    results = inverted_windows(run_folder, window_folders(run_folder))
     window_m = window_length(run_folder)
     return InversionSection(
-        plain=line_section(run_folder, units, DEFAULT_MODEL, False, window_m),
-        smoothed=line_section(run_folder, units, DEFAULT_MODEL, True, window_m),
+        plain=line_section(run_folder, results, DEFAULT_MODEL, False, window_m),
+        smoothed=line_section(run_folder, results, DEFAULT_MODEL, True, window_m),
         made_of=made_of,
     )
 
@@ -667,19 +654,16 @@ def picked_curve(folder: Path, mode: int) -> DispersionCurve | None:
 
 
 def predicted_curve(
-    folder: Path, observed: DispersionCurve, model: ModelName = DEFAULT_MODEL
+    result: InversionResult, observed: DispersionCurve, model: ModelName = DEFAULT_MODEL
 ) -> DispersionCurve | None:
-    """The curve `model` predicts for `observed` (its wave's mode, its velocity type), as the
-    inversion saved it in window folder `folder`, at `observed`'s position (the forward model
-    knows none); None when the inversion left that curve out."""
-    path = predicted_path(folder, model)
-    if not path.exists():
-        return None
+    """The curve `model` of inversion `result` predicts for `observed` (its wave's mode, its
+    velocity type), at `observed`'s position (the forward model knows none); None when its model
+    holds no such mode, or it did not invert that curve."""
     kind = (observed.wave_type, observed.velocity_type, observed.mode)
     predicted = next(
         (
             curve
-            for curve in DispersionCurves.load(path).curves
+            for curve in result.predicted_curves[model]
             if (curve.wave_type, curve.velocity_type, curve.mode) == kind
         ),
         None,
@@ -691,17 +675,18 @@ def predicted_curve(
 
 def comparison_sections(
     run_folder: Path,
-    units: Sequence[str],
+    results: Mapping[str, InversionResult],
     mode: int,
     model: ModelName = DEFAULT_MODEL,
 ) -> tuple[DispersionSection, DispersionSection] | None:
     """The picked curves of mode `mode` along the line, and the curves `model` predicts for them,
-    over the window folders of `units` holding both; None with fewer than two."""
+    over the window folders of `run_folder` `results` invert (by unit) holding both; None with
+    fewer than two."""
     observed: list[DispersionCurve] = []
     predicted: list[DispersionCurve] = []
-    for unit in units:
+    for unit, result in results.items():
         picked = picked_curve(run_folder / unit, mode)
-        modeled = None if picked is None else predicted_curve(run_folder / unit, picked, model)
+        modeled = None if picked is None else predicted_curve(result, picked, model)
         if picked is None or modeled is None:
             continue
         observed.append(picked)
@@ -822,13 +807,14 @@ def grids_of(observed: DispersionSection, predicted: DispersionSection) -> Compa
 
 def comparison_grids(
     run_folder: Path,
-    units: Sequence[str],
+    results: Mapping[str, InversionResult],
     mode: int,
     model: ModelName = DEFAULT_MODEL,
 ) -> ComparisonGrids | None:
-    """The picked curves of mode `mode` against those `model` gives back, on grids; None with
-    fewer than two windows holding both."""
-    sections = comparison_sections(run_folder, units, mode, model)
+    """The picked curves of mode `mode` against those `model` gives back, over the window folders
+    of `run_folder` `results` invert (by unit), on grids; None with fewer than two windows holding
+    both."""
+    sections = comparison_sections(run_folder, results, mode, model)
     if sections is None:
         return None
     return grids_of(*sections)
@@ -856,10 +842,11 @@ def inversion_comparisons(run_folder: Path) -> InversionComparisons:
     """Run `run_folder`'s comparisons, of the curves and inversions its windows hold now."""
     made_of = product_inputs(run_folder, InversionComparisons)
     units = window_folders(run_folder)
+    results = inverted_windows(run_folder, units)
     picked = {curve.mode for unit in units for curve in load_curves(run_folder / unit)}
     comparisons: dict[str, ComparisonGrids] = {}
     for mode in sorted(picked):
-        grids = comparison_grids(run_folder, units, mode)
+        grids = comparison_grids(run_folder, results, mode)
         if grids is not None:
             comparisons[mode_name(grids.wave_type, grids.mode)] = grids
     return InversionComparisons(comparisons=comparisons, made_of=made_of)

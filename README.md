@@ -34,9 +34,10 @@ src/sigpipe/
 │                  # RockPhysicsProfile); dispersion (DispersionImage, VelocityType,
 │                  # Mode, DispersionCurve, DispersionCurves, DispersionSection, PseudoSection);
 │                  # signals (Stream, Arrival, Beam); a line (Profile, Record); windows
-│                  # (Windowing, Window, Exclusions)
-├── base/          # The other domain types, each on objects' Model: the inversion's results
-│                  # (InversionResult); Pipeline, Transformer; the workspace (Folders)
+│                  # (Windowing, Window, Exclusions); the seismic inversion (LayerPrior,
+│                  # FreeLayers, FixedLayers, Sampling, KeptModels, InversionResult)
+├── base/          # The other domain types, each on objects' Model: Pipeline, Transformer;
+│                  # the workspace (Folders)
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
 │                  # (apodization, beamforming, correlation, detrending, dispersion, filtering,
 │                  # flipping, inversion, mutting, normalization, padding, picking,

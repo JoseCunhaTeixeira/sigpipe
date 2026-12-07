@@ -6,7 +6,7 @@ layer's own values mean nothing when the data choose the layers); how much of th
 on the prior's bounds; down to which depth the data inform the model; where the kept models put
 interfaces; and the monitored model's Vs at given depths. Measurements only."""
 
-import re
+import warnings
 from collections.abc import Sequence
 from typing import Literal
 
@@ -15,19 +15,24 @@ from pydantic import ConfigDict, Field
 from scipy.stats import norm, rankdata
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.dispersion import DispersionCurve
-from sigpipe.objects.inversion import FixedLayers, FreeLayers
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.inversion import (
+    AnyPrior,
+    DispersionSpread,
+    FixedLayers,
+    FreeLayers,
+    KeptModels,
+    ModelName,
+    ShearVelocitySpread,
+)
+from sigpipe.objects.model import Model
 from sigpipe.objects.velocity_model import VelocityModel, layers_at
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
 # the layered median (the kept model nearest it).
-MODELS = ("ensemble", "median")
+MODELS: tuple[ModelName, ...] = ("ensemble", "median")
 # The depth bins the kept models' interfaces are counted in (m).
 INTERFACE_DEPTH_STEP = 0.5
-# The acceptance rates in the log of runs saved by older versions, which their parameters lack.
-_RATE = re.compile(r"ACCEPTANCE RATE: \d+/\d+ \(([\d.]+) %\)")
 # Depths the chains' agreement is measured at, between a third of the shortest and of the longest
 # picked wavelength.
 WATCHED = 5
@@ -148,13 +153,32 @@ def informed_depth(measures: InversionMeasures) -> float | None:
     return measures.depth_max_m if measures.useful_depth_m is None else measures.useful_depth_m
 
 
+def sampled_values(kept_models: KeptModels, prior: AnyPrior) -> dict[str, np.ndarray]:
+    """The kept models' values by the names the chains' series give them (one value per model,
+    chain after chain): each layer's Vs and thickness when the layers are given (vs1, ...,
+    thick1, ..., from the top, a value fixed included), the number of layers when the data chose
+    them (layers); the noise factor (noise)."""
+    values: dict[str, np.ndarray]
+    if isinstance(prior, FixedLayers):
+        layer_count = len(prior.layers)
+        thicknesses = np.diff(kept_models.interface_depths, axis=1, prepend=0.0)
+        values = {
+            f"vs{place}": kept_models.shear_velocities[:, place - 1]
+            for place in range(1, layer_count + 1)
+        }
+        values |= {f"thick{place}": thicknesses[:, place - 1] for place in range(1, layer_count)}
+    else:
+        values = {"layers": kept_models.layer_counts.astype(float)}
+    return values | {"noise": kept_models.noise_factors}
+
+
 def interface_shares(
-    profiles: LayeredSamples, bottom: float, depth_step: float = INTERFACE_DEPTH_STEP
+    kept_models: KeptModels, bottom: float, depth_step: float = INTERFACE_DEPTH_STEP
 ) -> tuple[float, ...]:
     """Per `depth_step` from the surface down to `bottom`: the share of the kept models with an
     interface there (once a model), where the data put the layering."""
     bins = int(np.ceil(bottom / depth_step))
-    depths = profiles.depths
+    depths = kept_models.interface_depths
     rows, columns = np.nonzero(~np.isnan(depths))
     which = np.floor(depths[rows, columns] / depth_step).astype(int)
     inside = (which >= 0) & (which < bins)
@@ -272,11 +296,6 @@ def lag1_autocorrelation(chains: np.ndarray) -> float | None:
     return round(float(np.mean(lagged / variance)), 3)
 
 
-def acceptance_rates(log: str) -> tuple[float, ...]:
-    """Each chain's acceptance rate in %, from the sampler's statistics in the log."""
-    return tuple(float(rate) for rate in _RATE.findall(log))
-
-
 def bound_shares(
     samples: dict[str, np.ndarray], prior: FixedLayers, edge: float
 ) -> tuple[BoundShare, ...]:
@@ -313,7 +332,7 @@ def bound_shares(
 
 
 def free_bound_shares(
-    profiles: LayeredSamples, prior: FreeLayers, edge: float
+    kept_models: KeptModels, prior: FreeLayers, edge: float
 ) -> tuple[BoundShare, ...]:
     """When the data chose the layers: the shares of the models whose top layer's or
     half-space's Vs lies within `edge` of the Vs prior's range (in its logarithm, as it is
@@ -323,9 +342,9 @@ def free_bound_shares(
     assert prior.min_depth is not None and prior.max_depth is not None
     low, high = np.log(prior.min_shear_velocity), np.log(prior.max_shear_velocity)
     width = edge * (high - low)
-    count = profiles.layers
-    top = np.log(profiles.vs[:, 0])
-    half_space = np.log(profiles.vs[np.arange(count.size), count - 1])
+    count = kept_models.layer_counts
+    top = np.log(kept_models.shear_velocities[:, 0])
+    half_space = np.log(kept_models.shear_velocities[np.arange(count.size), count - 1])
     shares = [
         BoundShare(
             parameter=name,
@@ -341,9 +360,8 @@ def free_bound_shares(
         for name, values in (("top_vs", top), ("half_space_vs", half_space))
         for bound, limit in _ends(low, high)
     ]
-    deepest = np.nanmax(
-        np.where(np.isnan(profiles.depths), -np.inf, profiles.depths), axis=1, initial=-np.inf
-    )
+    depths = kept_models.interface_depths
+    deepest = np.nanmax(np.where(np.isnan(depths), -np.inf, depths), axis=1, initial=-np.inf)
     reach = np.log(prior.max_depth) - edge * np.log(prior.max_depth / prior.min_depth)
     shares.append(
         BoundShare(
@@ -371,11 +389,11 @@ def _ends(low: float, high: float) -> tuple[tuple[Literal["min", "max"], float],
 
 def useful_depth(
     spread: ShearVelocitySpread,
-    profiles: LayeredSamples,
+    kept_models: KeptModels,
     max_uncertainty: float,
     explained: float = EXPLAINED_SHARE,
 ) -> float | None:
-    """How deep the kept models (`profiles`, their Vs spread `spread`) inform Vs, from them alone
+    """How deep `kept_models` (their Vs spread `spread`) inform Vs, from them alone
     (no prior, no wavelength): from the surface down, past a top they leave open, to the first
     stretch where their relative uncertainty U(z) = (P90 - P10) / (2 P50) gets above
     `max_uncertainty` that an interface does not explain: it reaches their bottom, or less than
@@ -397,8 +415,8 @@ def useful_depth(
         if end == wide.size:
             return round(top, 2)
         # Every model's Vs in the stretch, against its own just above it and just below it.
-        vs = profiles.at(spread.depths[start:end])
-        ends = profiles.at(spread.depths[[start - 1, end]])
+        vs = kept_models.at(spread.depths[start:end])
+        ends = kept_models.at(spread.depths[[start - 1, end]])
         if ((vs == ends[:, :1]) | (vs == ends[:, 1:])).mean() < explained:
             return round(top, 2)
     return None
@@ -489,35 +507,36 @@ def _rms(picked: np.ndarray, predicted: np.ndarray, errors: np.ndarray) -> float
     return round(float(np.sqrt(np.mean(((picked - predicted) / errors) ** 2))), 3)
 
 
-class ShearVelocitySpread(Model):
-    """The kept models' shear velocities at depths from the surface down: their
-    SPREAD_PERCENTILES."""
-
-    depths: Array  # m, each cell's middle, SHEAR_VELOCITY_SPREAD_DEPTH_STEP apart
-    low_shear_velocities: Array  # m/s, the 10th percentile
-    median_shear_velocities: Array  # the 50th
-    high_shear_velocities: Array  # the 90th
-
-    def uncertainties(self) -> np.ndarray:
-        """U(z), the relative uncertainty of the shear velocity at each depth:
-        (P90 - P10) / (2 P50)."""
-        return (self.high_shear_velocities - self.low_shear_velocities) / (
-            2 * self.median_shear_velocities
-        )
-
-
 def shear_velocity_spread(
-    profiles: LayeredSamples,
+    kept_models: KeptModels,
     bottom: float,
     depth_step: float = SHEAR_VELOCITY_SPREAD_DEPTH_STEP,
 ) -> ShearVelocitySpread:
-    """The kept models' (`profiles`) shear velocities in cells `depth_step` thick down to `bottom`
-    (m), at each cell's middle, as their SPREAD_PERCENTILES."""
+    """`kept_models`' shear velocities in cells `depth_step` thick down to `bottom` (m), at each
+    cell's middle, as their SPREAD_PERCENTILES."""
     depths = (np.arange(max(int(np.ceil(bottom / depth_step)), 1)) + 0.5) * depth_step
-    low, median, high = np.percentile(profiles.at(depths), SPREAD_PERCENTILES, axis=0)
+    low, median, high = np.percentile(kept_models.at(depths), SPREAD_PERCENTILES, axis=0)
     return ShearVelocitySpread(
         depths=depths,
         low_shear_velocities=low,
         median_shear_velocities=median,
         high_shear_velocities=high,
+    )
+
+
+def dispersion_spread(curve: DispersionCurve, velocities: np.ndarray) -> DispersionSpread:
+    """The kept models' `velocities` at `curve`'s frequencies (a row per model, a column per
+    frequency, NaN where a model's mode does not exist) as their SPREAD_PERCENTILES: NaN at a
+    frequency no model reaches."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
+        low, median, high = np.nanpercentile(velocities, SPREAD_PERCENTILES, axis=0)
+    return DispersionSpread(
+        wave_type=curve.wave_type,
+        velocity_type=curve.velocity_type,
+        mode=curve.mode,
+        frequencies=curve.frequencies,
+        low_velocities=low,
+        median_velocities=median,
+        high_velocities=high,
     )

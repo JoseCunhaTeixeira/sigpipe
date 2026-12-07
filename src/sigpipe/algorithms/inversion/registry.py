@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from sigpipe.base.inversion import InversionResult
+from sigpipe.objects.inversion import InversionResult
 from sigpipe.objects.petro_model import PetroModel
 
 from .seismic.mcmc import inversion_mcmc

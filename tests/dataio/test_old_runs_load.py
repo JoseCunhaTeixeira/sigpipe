@@ -10,11 +10,12 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
-from sigpipe.dataio.inversion.forward import MODEL_NAMES
-from sigpipe.dataio.inversion.line import is_inverted, window_model
+from sigpipe.dataio.inversion.files import load_result
+from sigpipe.dataio.inversion.line import is_inverted
 from sigpipe.dataio.petro_model.files import load_petro_model, load_rock_physics
 from sigpipe.dataio.run import RunManifest
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.inversion import MODEL_NAMES
 from sigpipe.objects.model import Model
 from sigpipe.objects.profile import Profile, ProfileKind, Record
 
@@ -83,11 +84,14 @@ def test_profiles_refuse_unknown_keys() -> None:
 
 
 def test_a_window_of_a_run_from_before_reads_as_not_inverted(tmp_path: Path) -> None:
-    # Its models as the CSVs sigpipe wrote before its objects saved their own files.
+    # Its models as the files sigpipe wrote before its inversion was one: their CSVs, then their
+    # JSON beside the kept models' samples.
     for name in MODEL_NAMES:
         (tmp_path / f"SeismicInversion_Model_0000_{name}.csv").write_text("position: [0, 0, 0]\n")
+        (tmp_path / f"SeismicInversion_Model_0000_{name}.json").write_text("{}")
+    (tmp_path / "SeismicInversion_Samples_0000.npz").write_bytes(b"")
     assert not is_inverted(tmp_path)
-    assert window_model(tmp_path) is None
+    assert load_result(tmp_path) is None
 
 
 def test_a_window_of_a_run_from_before_has_no_soil_column(tmp_path: Path) -> None:

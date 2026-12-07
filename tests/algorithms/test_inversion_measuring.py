@@ -1,12 +1,11 @@
 """What G5 measures of an inversion, each measure on inputs with a known answer: chains that agree
 or not, samples piled at a bound, the depth informed read from the kept models' band, fits by
-band, the sampler's log."""
+band."""
 
 import numpy as np
 import pytest
 
 from sigpipe.algorithms.inversion.measuring import (
-    acceptance_rates,
     bound_shares,
     effective_sample_size,
     fit_by_band,
@@ -18,10 +17,9 @@ from sigpipe.algorithms.inversion.measuring import (
     useful_depth,
     vs_at,
 )
-from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.dispersion import DispersionCurve
-from sigpipe.objects.inversion import FixedLayers, LayerPrior
+from sigpipe.objects.inversion import FixedLayers, KeptModels, LayerPrior
 
 RNG = np.random.default_rng(7)
 # A layer 1 to 5 m thick over the half-space, each Vs 100 to 500 m/s.
@@ -41,13 +39,21 @@ def _useful(
     return useful_depth(shear_velocity_spread(profiles, prior.bottom), profiles, max_uncertainty)
 
 
-def _profiles(samples: dict[str, np.ndarray]) -> LayeredSamples:
-    """Two-layer samples, as the samplers keep them."""
-    return LayeredSamples(
-        depths=samples["thick1"][:, None],
-        vs=np.column_stack([samples["vs1"], samples["vs2"]]),
-        n_chains=1,
+def _kept(interface_depths: np.ndarray, shear_velocities: np.ndarray) -> KeptModels:
+    """Models kept by one chain, their noise factors and misfits of no matter here."""
+    count = shear_velocities.shape[0]
+    return KeptModels(
+        interface_depths=interface_depths,
+        shear_velocities=shear_velocities,
+        noise_factors=np.ones(count),
+        misfits=np.ones(count),
+        chain_count=1,
     )
+
+
+def _profiles(samples: dict[str, np.ndarray]) -> KeptModels:
+    """Two-layer samples, as the samplers keep them."""
+    return _kept(samples["thick1"][:, None], np.column_stack([samples["vs1"], samples["vs2"]]))
 
 
 def _curve(vs: np.ndarray, fs: np.ndarray, errors: np.ndarray | None = None) -> DispersionCurve:
@@ -87,17 +93,6 @@ def test_a_chain_drifting_within_itself_is_caught_by_the_split() -> None:
 def test_too_few_samples_or_no_spread_say_what_they_can() -> None:
     assert split_rhat(RNG.normal(size=(5, 3))) is None
     assert split_rhat(np.full((5, 10), 200.0)) == 1.0
-
-
-def test_acceptance_rates_are_read_from_the_samplers_log() -> None:
-    log = (
-        "Chain ID: 0\nTEMPERATURE: 1\nEXPLORED MODELS: 2000\n"
-        "ACCEPTANCE RATE: 257/2000 (12.85 %)\nPARTIAL ACCEPTANCE RATES:\n"
-        "Chain ID: 1\nTEMPERATURE: 1\nEXPLORED MODELS: 2000\n"
-        "ACCEPTANCE RATE: 1400/2000 (70.00 %)\n"
-    )
-
-    assert acceptance_rates(log) == (12.85, 70.0)
 
 
 def test_a_flat_posterior_puts_its_share_at_each_bound() -> None:
@@ -181,12 +176,11 @@ def test_a_layer_the_models_disagree_on_ends_the_depth_informed_though_they_agre
     # layers either side or between them, over a half-space they agree on: its interfaces do not
     # explain the stretch where U is high.
     for middle in (RNG.uniform(100.0, 500.0, 3_000), RNG.uniform(250.0, 800.0, 3_000)):
-        profiles = LayeredSamples(
-            depths=np.column_stack([RNG.normal(3.0, 0.05, 3_000), RNG.normal(6.0, 0.05, 3_000)]),
-            vs=np.column_stack(
+        profiles = _kept(
+            np.column_stack([RNG.normal(3.0, 0.05, 3_000), RNG.normal(6.0, 0.05, 3_000)]),
+            np.column_stack(
                 [RNG.normal(250.0, 5.0, 3_000), middle, RNG.normal(800.0, 20.0, 3_000)]
             ),
-            n_chains=1,
         )
 
         depth = useful_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
@@ -326,7 +320,7 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
     depths = np.array(
         [[3.1, np.nan], [3.2, 8.0], [2.9, np.nan], [6.1, 6.3]],
     )
-    profiles = LayeredSamples(depths=depths, vs=np.full((4, 3), 300.0), n_chains=1)
+    profiles = _kept(depths, np.full((4, 3), 300.0))
 
     shares = interface_shares(profiles, bottom=10.0, depth_step=0.5)
 

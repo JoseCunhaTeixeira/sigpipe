@@ -10,7 +10,7 @@ import numpy as np
 
 from sigpipe.algorithms.inversion.measuring import MODELS, informed_depth
 from sigpipe.algorithms.quality.model import ModelReport
-from sigpipe.dataio.inversion.files import SAMPLES_FILE
+from sigpipe.dataio.inversion.files import RESULT_FILE
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
 from sigpipe.dataio.run.reports import load_report
 
@@ -33,7 +33,7 @@ def save_line_summary(
     red. None with fewer than two windows measured."""
     rows: list[tuple[float, float | None, float, float | None, float | None, int]] = []
     for unit in units:
-        report = load_report(run_folder / unit / SAMPLES_FILE, ModelReport)
+        report = load_report(run_folder / unit / RESULT_FILE, ModelReport)
         if report is None:
             continue
         measures = report.inversion

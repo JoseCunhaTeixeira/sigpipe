@@ -1,7 +1,8 @@
 """One window's inversion, on a window folder of a run: sigpipe's MCMC on the window's picked
-curves, its files beside them (sigpipe.dataio.inversion.files), its report (measuring's
-save_model_report) and its chains (save_chains). In one call (invert_window), or in two around
-its chains, for a caller that runs them itself (window_parts, then finish_window)."""
+curves, its result beside them (sigpipe.dataio.inversion.files), its report (measuring's
+save_model_report), its chains (save_chains) and its figures (draw_figures), each made from the
+result. In one call (invert_window), or in two around its chains, for a caller that runs them
+itself (window_parts, then finish_window)."""
 
 import logging
 from collections.abc import Collection, Iterable, Sequence
@@ -12,11 +13,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.measuring import (
-    interface_shares,
-    shear_velocity_spread,
-    useful_depth,
-)
+from sigpipe.algorithms.inversion.measuring import interface_shares, sampled_values, useful_depth
 from sigpipe.algorithms.inversion.seismic.data import NOISE_BOUNDS
 from sigpipe.algorithms.inversion.seismic.mcmc import (
     InversionParts,
@@ -29,44 +26,26 @@ from sigpipe.algorithms.picking.dispersion.curve import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
-from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
-from sigpipe.dataio.inversion.files import (
-    DEPTH_STEP,
-    DISPERSION_SPREAD_FILE,
-    LOG_FILE,
-    MODEL_STEM,
-    PARAMETERS_FILE,
-    SAMPLES_FILE,
-    SHEAR_VELOCITY_SPREAD_FILE,
-    load_dispersion_spread,
-    load_misfits,
-    load_parameters,
-    load_profiles,
-    load_samples,
-    load_shear_velocity_spread,
-    model_path,
-    predicted_path,
-    save_dispersion_spread,
-    save_parameters,
-    save_samples,
-    save_shear_velocity_spread,
-)
-from sigpipe.dataio.inversion.forward import MODEL_NAMES, forward_model_all
+from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE
 from sigpipe.dataio.inversion.measuring import depth_of, save_model_report, watched_series
 from sigpipe.dataio.inversion.plotting import (
     plot_chains,
     plot_inversion_window,
     plot_posterior_marginals,
 )
-from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
-from sigpipe.objects.inversion import AnyPrior, FixedLayers, FreeLayers, Sampling
+from sigpipe.objects.dispersion import DispersionCurves
+from sigpipe.objects.inversion import (
+    AnyPrior,
+    FixedLayers,
+    FreeLayers,
+    InversionResult,
+    Sampling,
+)
 from sigpipe.objects.model import Model, write_atomic
-from sigpipe.objects.velocity_model import VelocityModel
 
 logger = logging.getLogger(__name__)
 
@@ -134,56 +113,33 @@ def window_parts(
 def finish_window(
     window: WindowParts, ran: Sequence[Ran], output_folder: Path | None = None
 ) -> InversionResult:
-    """The window's inversion made of its parts' outputs (in its parts' order), and its files
-    written next to its curves, or in `output_folder` (a staging folder: see
-    sigpipe.runs.stopping), its report (save_model_report), its chains (save_chains) and its
-    figures with them."""
-    folder, curves = window.folder, window.curves
+    """The window's inversion made of its parts' outputs (in its parts' order), its result saved
+    next to its curves, or in `output_folder` (a staging folder: see sigpipe.runs.stopping), then
+    its report (save_model_report), its chains (save_chains) and its figures (draw_figures) made
+    from it."""
+    folder = window.folder
     out = output_folder or folder
     result = inversion_result(window.inversion, ran)
     out.mkdir(parents=True, exist_ok=True)
-    save_inversion_result(result, out / MODEL_STEM)
-
-    (out / LOG_FILE).write_text(result.log, encoding="utf-8")
-    save_parameters(result, out / PARAMETERS_FILE)
-    save_samples(result, out / SAMPLES_FILE)
-    save_dispersion_spread(result, curves.curves, out / DISPERSION_SPREAD_FILE)
-    profiles = result.profiles
-    assert profiles is not None  # the MCMC keeps its models as layers
-    save_shear_velocity_spread(
-        shear_velocity_spread(profiles, result.prior.bottom), out / SHEAR_VELOCITY_SPREAD_FILE
-    )
-
-    # Each model's curves at the picked frequencies, saved beside it; the figures drawn from the
-    # files saved.
-    forward_modeled = forward_model_all(result, curves)
-    for model_name in MODEL_NAMES:
-        modeled = forward_modeled[model_name]
-        if modeled is None:
-            logger.warning(
-                "Could not forward-model '%s' in %s; skipping its curves", model_name, folder
-            )
-            continue
-        modeled.save(predicted_path(out, model_name))
-    save_model_report(folder, output_folder)
-    save_chains(folder, output_folder)
-    draw_figures(folder, output_folder)
+    result.save(out / RESULT_FILE)
+    save_model_report(folder, result, output_folder)
+    save_chains(folder, result, output_folder)
+    draw_figures(folder, result, output_folder)
     return result
 
 
-def draw_figures(folder: Path, output_folder: Path | None = None) -> None:
-    """Draw the figures of the inversion saved in window folder `folder`, or in `output_folder` (a
-    staging folder, the picks and the image staying in `folder`), from its files alone: the
-    dispersion image with the median of the ensemble's curves (IMAGE_FIGURE), the window
-    (WINDOW_FIGURE), the kept models' marginals (MARGINALS_FIGURE) and the chains as they
-    ran (CHAINS_FIGURE). An inversion saved before them is drawn again the same way. A figure that
-    fails is logged and left out: it must not lose the inversion."""
+def draw_figures(folder: Path, result: InversionResult, output_folder: Path | None = None) -> None:
+    """Draw the figures of `result`, the inversion of window folder `folder`, beside it, or in
+    `output_folder` (a staging folder, the image staying in `folder`): the dispersion image with
+    the median of the ensemble's curves (IMAGE_FIGURE), the window (WINDOW_FIGURE), the kept
+    models' marginals (MARGINALS_FIGURE) and the chains as they ran (CHAINS_FIGURE). A figure
+    that fails is logged and left out: it must not lose the inversion."""
     out = output_folder or folder
     drawers = {
-        IMAGE_FIGURE: lambda: _image_figure(folder, out),
-        WINDOW_FIGURE: lambda: _window_figure(folder, out),
-        MARGINALS_FIGURE: lambda: _marginals_figure(out),
-        CHAINS_FIGURE: lambda: _chains_figure(folder, out),
+        IMAGE_FIGURE: lambda: _image_figure(folder, result),
+        WINDOW_FIGURE: lambda: _window_figure(result),
+        MARGINALS_FIGURE: lambda: plot_posterior_marginals(marginals(result)),
+        CHAINS_FIGURE: lambda: _chains_figure(folder, result),
     }
     for name, draw in drawers.items():
         figure = None
@@ -197,24 +153,13 @@ def draw_figures(folder: Path, output_folder: Path | None = None) -> None:
                 plt.close(figure)
 
 
-def _drawn_curves(
-    folder: Path, out: Path
-) -> tuple[tuple[DispersionCurve, ...], tuple[DispersionCurve, ...]]:
-    """The picked curves the inversion inverted, and the median of the ensemble's at their
-    frequencies (none without them): the modes it modelled, mode 0 when it modelled none."""
-    path = predicted_path(out, "ensemble")
-    modelled = DispersionCurves.load(path).curves if path.exists() else ()
-    return _curves(folder, {curve.mode for curve in modelled} or {0}).curves, modelled
-
-
-def _image_figure(folder: Path, out: Path) -> Figure:
-    """The dispersion image with the picks and the median of the ensemble's curves."""
+def _image_figure(folder: Path, result: InversionResult) -> Figure:
+    """The dispersion image with the curves inverted and the median of the ensemble's."""
     image = load_image(folder)
-    curves, modelled = _drawn_curves(folder, out)
     return plot_dispersion_image(
         image,
-        picked_curves=curves,
-        modeled_curves=modelled,
+        picked_curves=result.observed_curves,
+        modeled_curves=result.predicted_curves["ensemble"],
         # Where the checks' flags start: under lbmin the aliasing zone, over lbmax beyond the
         # window's reach.
         lbmin=min_resolvable_wavelength(image.acquisition),
@@ -224,71 +169,54 @@ def _image_figure(folder: Path, out: Path) -> Figure:
     )
 
 
-def _window_figure(folder: Path, out: Path) -> Figure:
-    """The window: the picks with the median of the ensemble's curves and the kept models'
-    10-90 %; the median of the ensemble's shear velocities with the models' band, their uncertainty
-    U, the depth informed at the checks' default limit and where the models place interfaces."""
-    curves, modelled = _drawn_curves(folder, out)
-    ran = load_parameters(out / PARAMETERS_FILE).prior
-    profiles = load_profiles(out / SAMPLES_FILE)
-    spread = load_shear_velocity_spread(out)
-    if spread is None:  # an inversion saved before its band was
-        spread = shear_velocity_spread(profiles, ran.bottom)
-    saved = load_dispersion_spread(out)
+def _window_figure(result: InversionResult) -> Figure:
+    """The window: the curves inverted with the median of the ensemble's curves and the kept
+    models' 10-90 %; the median of the ensemble's shear velocities with the models' band, their
+    uncertainty U, the depth informed at the checks' default limit and where the models place
+    interfaces."""
+    kept_models, spread = result.kept_models, result.shear_velocity_spread
     curve_spreads = {
-        curve.mode: (band.low_velocities, band.high_velocities)
-        for curve in curves
-        if (band := saved.get((curve.wave_type, curve.velocity_type, curve.mode))) is not None
+        band.mode: (band.low_velocities, band.high_velocities) for band in result.dispersion_spreads
     }
     return plot_inversion_window(
-        curves,
-        modelled,
+        result.observed_curves,
+        result.predicted_curves["ensemble"],
         curve_spreads,
-        VelocityModel.load(model_path(out, "ensemble")),
+        result.ensemble,
         spread,
-        useful_depth(spread, profiles, 0.25),
-        interface_shares(profiles, ran.bottom),
-        explored=(profiles, load_misfits(out / SAMPLES_FILE)),
+        useful_depth(spread, kept_models, 0.25),
+        interface_shares(kept_models, result.prior.bottom),
+        explored=kept_models,
     )
 
 
-def _marginals_figure(out: Path) -> Figure:
-    """The kept models' marginals (marginals)."""
-    samples, _ = load_samples(out / SAMPLES_FILE)
-    ran = load_parameters(out / PARAMETERS_FILE).prior
-    return plot_posterior_marginals(marginals(samples, load_profiles(out / SAMPLES_FILE), ran))
-
-
-def _chains_figure(folder: Path, out: Path) -> Figure:
+def _chains_figure(folder: Path, result: InversionResult) -> Figure:
     """Each chain's saved samples of what it sampled (chain_series) along the run, Vs at the
     depths the chains' agreement is measured at included."""
-
-    ran = load_parameters(out / PARAMETERS_FILE).prior
-    samples, _ = load_samples(out / SAMPLES_FILE)
-    profiles = load_profiles(out / SAMPLES_FILE)
-    series = chain_series(samples, profiles, ran, watched_series(folder, ran.bottom))
-    priors = series_priors(ran, series)
+    series = chain_series(result, watched_series(folder, result.prior.bottom))
+    priors = series_priors(result.prior, series)
+    per_chain = result.kept_models.per_chain
     return plot_chains(
-        {series_label(name): profiles.per_chain(values) for name, values in series.items()},
+        {series_label(name): per_chain(values) for name, values in series.items()},
         {series_label(name): bounds for name, bounds in priors.items()},
     )
 
 
-def chain_series(
-    samples: dict[str, np.ndarray],
-    profiles: LayeredSamples,
-    prior: AnyPrior,
-    watched: Sequence[str] = (),
-) -> dict[str, np.ndarray]:
-    """What the chains sampled, one value per kept model (chain after chain), in series_order:
-    Vs at the depths watched (`watched`: "vs@2.5m", ...: measuring's), the layers' own values
-    when given (a value fixed left out: `prior`), the number of layers, the noise factor."""
+def chain_series(result: InversionResult, watched: Sequence[str] = ()) -> dict[str, np.ndarray]:
+    """What `result`'s chains sampled, one value per kept model (chain after chain), in
+    series_order: Vs at the depths watched (`watched`: "vs@2.5m", ...: measuring's), the layers'
+    own values when given (a value fixed left out), the number of layers, the noise factor."""
+    kept_models, prior = result.kept_models, result.prior
     series: dict[str, np.ndarray] = {}
     if watched:
-        at = profiles.at(np.array([depth_of(name) for name in watched]))
+        at = kept_models.at(np.array([depth_of(name) for name in watched]))
         series = {name: at[:, j] for j, name in enumerate(watched)}
     fixed = prior.fixed_values()
-    series |= {name: values for name, values in samples.items() if name not in fixed}
+    series |= {
+        name: values
+        for name, values in sampled_values(kept_models, prior).items()
+        if name not in fixed
+    }
     return dict(sorted(series.items(), key=lambda item: series_order(item[0])))
 
 
@@ -350,14 +278,13 @@ def series_priors(prior: AnyPrior, names: Iterable[str]) -> dict[str, tuple[floa
     return found
 
 
-def marginals(
-    samples: dict[str, np.ndarray], profiles: LayeredSamples, prior: AnyPrior
-) -> dict[str, np.ndarray]:
-    """What the marginals figure shows, one value per kept model (their named `samples`, their
-    layers `profiles`, run with `prior`): each sampled value of the fixed layering; the
-    number of layers and the Vs at three depths, from the shallowest interface allowed to the
-    deepest, when the data chose the layers; the noise factor. A value the same in every model
-    has no density: left out."""
+def marginals(result: InversionResult) -> dict[str, np.ndarray]:
+    """What the marginals figure shows of `result`, one value per kept model: each sampled value
+    of the fixed layering; the number of layers and the Vs at three depths, from the shallowest
+    interface allowed to the deepest, when the data chose the layers; the noise factor. A value
+    the same in every model has no density: left out."""
+    prior = result.prior
+    samples = sampled_values(result.kept_models, prior)
     shown: dict[str, np.ndarray] = {}
     for name, values in samples.items():
         if name.startswith("vs") and name[2:].isdigit():
@@ -369,7 +296,7 @@ def marginals(
         top, bottom = prior.min_depth, prior.max_depth
         if top and bottom:
             depths = np.round(np.geomspace(top, bottom, 3), 1)
-            at = profiles.at(depths)
+            at = result.kept_models.at(depths)
             shown |= {f"Vs at {depth:g} m [m/s]": at[:, i] for i, depth in enumerate(depths)}
     if "noise" in samples:
         shown["Noise factor"] = samples["noise"]
@@ -377,19 +304,21 @@ def marginals(
 
 
 class ChainTraces(Model):
-    """A series' samples along each chain, every `step`-th kept."""
+    """A series' samples along each chain, every `sample_step`-th kept: a row of `values` a
+    chain."""
 
     parameter: str
-    step: int
-    chains: tuple[tuple[float, ...], ...]
+    sample_step: int
+    values: tuple[tuple[float, ...], ...]
 
 
 class Marginal(Model):
-    """A series' samples per chain in BINS bins between its prior's bounds."""
+    """A series' samples per chain in BINS bins between its prior's bounds (`min_value` and
+    `max_value`): a row of `counts` a chain."""
 
     parameter: str
-    low: float
-    high: float
+    min_value: float
+    max_value: float
     counts: tuple[tuple[int, ...], ...]
 
 
@@ -401,46 +330,42 @@ class Chains(Model):
     marginals: tuple[Marginal, ...]
 
 
-def window_chains(folder: Path, output_folder: Path | None = None) -> Chains:
-    """The chains of the inversion saved in window folder `folder` (or in `output_folder`, a
-    staging folder, beside the curves `folder` keeps) as its chains figure draws them
-    (chain_series, Vs at the depths watched included): each chain's trace of each series, every
-    step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of each series whose
-    prior spans. ValueError without a mode 0 picked to watch Vs at its depths."""
-    out = output_folder or folder
-    ran = load_parameters(out / PARAMETERS_FILE).prior
-    samples, _ = load_samples(out / SAMPLES_FILE)
-    profiles = load_profiles(out / SAMPLES_FILE)
-    series = chain_series(samples, profiles, ran, watched_series(folder, ran.bottom))
-    per_chain = {name: profiles.per_chain(values) for name, values in series.items()}
+def window_chains(folder: Path, result: InversionResult) -> Chains:
+    """The chains of `result`, the inversion of window folder `folder`, as its chains figure
+    draws them (chain_series, Vs at the depths watched included): each chain's trace of each
+    series, every sample_step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of
+    each series whose prior spans. ValueError without a mode 0 picked in `folder` to watch Vs at
+    its depths."""
+    series = chain_series(result, watched_series(folder, result.prior.bottom))
+    per_chain = {name: result.kept_models.per_chain(values) for name, values in series.items()}
     traces: list[ChainTraces] = []
     for name, chains in per_chain.items():
         step = max(1, -(-chains.shape[1] // TRACE_POINTS))
         kept = tuple(tuple(round(float(value), 3) for value in chain[::step]) for chain in chains)
-        traces.append(ChainTraces(parameter=name, step=step, chains=kept))
+        traces.append(ChainTraces(parameter=name, sample_step=step, values=kept))
     marginals = tuple(
         Marginal(
             parameter=name,
-            low=low,
-            high=high,
+            min_value=low,
+            max_value=high,
             counts=tuple(
                 tuple(int(count) for count in np.histogram(chain, bins=BINS, range=(low, high))[0])
                 for chain in per_chain[name]
             ),
         )
-        for name, (low, high) in series_priors(ran, series).items()
+        for name, (low, high) in series_priors(result.prior, series).items()
         if high > low
     )
     return Chains(traces=tuple(traces), marginals=marginals)
 
 
-def save_chains(folder: Path, output_folder: Path | None = None) -> None:
-    """The chains of the inversion saved in window folder `folder` (or in `output_folder`) saved
-    beside its samples (window_chains), whole or not at all; ones that cannot be made (no mode 0
-    picked, a file missing) not, logged, as its report (save_model_report)."""
+def save_chains(folder: Path, result: InversionResult, output_folder: Path | None = None) -> None:
+    """The chains of `result`, the inversion of window folder `folder`, saved beside it (or in
+    `output_folder`) (window_chains), whole or not at all; ones that cannot be made (no mode 0
+    picked) not, logged, as its report (save_model_report)."""
     out = output_folder or folder
     try:
-        chains = window_chains(folder, output_folder)
+        chains = window_chains(folder, result)
     except OSError, ValueError:
         logger.warning("The chains of %s were not saved", folder.name, exc_info=True)
         (out / CHAINS_FILE).unlink(missing_ok=True)
@@ -450,12 +375,12 @@ def save_chains(folder: Path, output_folder: Path | None = None) -> None:
 
 def load_chains(folder: Path) -> Chains | None:
     """The chains saved beside the inversion in window folder `folder`; None without them, when
-    its samples were written again since (as a report: sigpipe.dataio.run.reports), or when saved
+    its result was written again since (as a report: sigpipe.dataio.run.reports), or when saved
     in a form this sigpipe cannot read (logged), as ones not measured."""
-    path, samples = folder / CHAINS_FILE, folder / SAMPLES_FILE
-    if not (path.exists() and samples.exists()):
+    path, result = folder / CHAINS_FILE, folder / RESULT_FILE
+    if not (path.exists() and result.exists()):
         return None
-    if path.stat().st_mtime_ns < samples.stat().st_mtime_ns:
+    if path.stat().st_mtime_ns < result.stat().st_mtime_ns:
         return None
     try:
         return Chains.model_validate_json(path.read_bytes())

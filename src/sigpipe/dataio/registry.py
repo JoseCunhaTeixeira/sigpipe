@@ -3,7 +3,6 @@ from pathlib import Path
 
 from matplotlib.figure import Figure
 
-from sigpipe.base.inversion import InversionResult
 from sigpipe.dataio.beam.plotting import plot_beamforming
 from sigpipe.dataio.dispersion.plotting import (
     plot_dispersion_curves,
@@ -11,7 +10,6 @@ from sigpipe.dataio.dispersion.plotting import (
 )
 from sigpipe.dataio.dispersion.section import plot_dispersion_curves_section
 from sigpipe.dataio.inversion.plotting import plot_density_curves
-from sigpipe.dataio.inversion.saving import save_inversion_result
 from sigpipe.dataio.petro_model.plotting import plot_petro_models
 from sigpipe.dataio.petro_model.section import plot_petro_models_section
 from sigpipe.dataio.stream.loading import (
@@ -29,6 +27,7 @@ from sigpipe.objects.dispersion import (
     DispersionImage,
     DispersionSection,
 )
+from sigpipe.objects.inversion import InversionResult
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, PetroSection
 from sigpipe.objects.stream import Stream
@@ -72,7 +71,7 @@ SAVE_HANDLERS: dict[type, Callable[..., None]] = {
     DispersionCurves: save_object,
     VelocityModel: save_object,
     VelocitySection: save_object,
-    InversionResult: save_inversion_result,
+    InversionResult: save_object,
     Beam: save_object,
     PetroModel: save_object,
     PetroSection: save_object,

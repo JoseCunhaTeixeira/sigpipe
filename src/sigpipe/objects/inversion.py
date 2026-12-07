@@ -1,14 +1,19 @@
 """The seismic inversion's objects: its prior, the layers the data choose (FreeLayers) or those
 given (FixedLayers, of LayerPrior, the half-space last), on what both share (Prior: the Vs drop
-allowed, the Vp/Vs ratio); and its chains' effort (Sampling). The descriptions say what each
-value is, for whoever sets it."""
+allowed, the Vp/Vs ratio); its chains' effort (Sampling); and what it gives (InversionResult): its
+models (MODEL_NAMES) and their curves, the models its chains kept (KeptModels) and the spreads of
+their curves (DispersionSpread) and shear velocities (ShearVelocitySpread). The descriptions say
+what each value is, for whoever sets it."""
 
-from typing import Annotated, Any, Literal, Self, cast
+from collections.abc import Sequence
+from typing import Annotated, Any, ClassVar, Literal, Self, cast, get_args
 
 import numpy as np
 from pydantic import Field, model_validator
 
-from sigpipe.objects.model import Model
+from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
+from sigpipe.objects.model import Float64Array, Model
+from sigpipe.objects.velocity_model import VelocityModel
 
 # Each chain keeps one model every SAVE_EVERY iterations after the burn-in: iteration i when
 # i > the burn-in and (i - the burn-in) is a multiple of SAVE_EVERY.
@@ -301,3 +306,163 @@ class Sampling(Model):
                 f"every {SAVE_EVERY} iterations after the burn-in"
             )
         return self
+
+
+def one_curve_of_each_kind(curves: Sequence[DispersionCurve]) -> None:
+    """Raises ValueError naming the kinds given twice unless `curves` hold one curve of each
+    wave, velocity type and mode, as an inversion takes them."""
+    kinds: list[tuple[WaveType, VelocityType, int]] = [
+        (curve.wave_type, curve.velocity_type, curve.mode) for curve in curves
+    ]
+    if twice := [kind for index, kind in enumerate(kinds) if kind in kinds[:index]]:
+        given = ", ".join(
+            f"{mode_name(wave_type, mode)} {velocity_type}"
+            for wave_type, velocity_type, mode in dict.fromkeys(twice)
+        )
+        raise ValueError(
+            "An inversion takes one curve of each wave, velocity type and mode; given twice: "
+            f"{given} velocities"
+        )
+
+
+# The models an inversion gives, by name: the best (the least misfit the chains visited), the
+# median (the kept model nearest the ensemble), each smoothed, and the ensemble (each depth's
+# median of the kept models).
+type ModelName = Literal["best", "smooth_best", "median", "smooth_median", "ensemble"]
+MODEL_NAMES: tuple[ModelName, ...] = get_args(ModelName.__value__)
+
+
+class KeptModels(Model):
+    """The models the chains kept, chain after chain (as many from each), as layers: a row per
+    model, its interfaces' depths (m) and its layers' shear velocities (m/s) top down, the
+    half-space last, NaN beyond its layers; each one's noise factor (its picks' uncertainties
+    scaled by it) and misfit (the RMS of its curves' residuals, m/s). The one form of both
+    layerings' models."""
+
+    interface_depths: Float64Array  # (models, most layers - 1)
+    shear_velocities: Float64Array  # (models, most layers)
+    noise_factors: Float64Array  # (models,)
+    misfits: Float64Array  # (models,)
+    chain_count: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        model_count, layer_count = self.shear_velocities.shape
+        if self.interface_depths.shape != (model_count, layer_count - 1):
+            raise ValueError(
+                "a kept model holds one interface fewer than its layers: interface_depths "
+                f"{self.interface_depths.shape}, shear_velocities {self.shear_velocities.shape}"
+            )
+        if self.noise_factors.shape != (model_count,) or self.misfits.shape != (model_count,):
+            raise ValueError(
+                f"one value per kept model ({model_count}) in noise_factors and misfits"
+            )
+        return self
+
+    @property
+    def layer_counts(self) -> np.ndarray:
+        """Each model's layers, the half-space included."""
+        return np.sum(~np.isnan(self.shear_velocities), axis=1)
+
+    def model(self, index: int) -> tuple[np.ndarray, np.ndarray]:
+        """Model `index`'s interfaces' depths and layers' shear velocities."""
+        depths, shear_velocities = self.interface_depths[index], self.shear_velocities[index]
+        return depths[~np.isnan(depths)], shear_velocities[~np.isnan(shear_velocities)]
+
+    def at(self, depths: np.ndarray) -> np.ndarray:
+        """Every model's shear velocity at `depths` (models x depths); a depth on an interface
+        belongs to the layer below."""
+        depths = np.asarray(depths)
+        # The interfaces at or above each depth; the padding (NaN) never is.
+        interfaces = np.nan_to_num(self.interface_depths, nan=np.inf)
+        above = np.sum(interfaces[:, None, :] <= depths[None, :, None], axis=2)
+        return np.take_along_axis(self.shear_velocities, above, axis=1)
+
+    def per_chain(self, values: np.ndarray) -> np.ndarray:
+        """`values` (one per model, or models x anything) split by chain: chains x models x
+        ..."""
+        per = values.shape[0] // self.chain_count
+        return values[: per * self.chain_count].reshape(self.chain_count, per, *values.shape[1:])
+
+
+class DispersionSpread(Model):
+    """The kept models' velocities at one observed curve's frequencies (mode `mode` of
+    `wave_type` waves, its `velocity_type` velocities): their 10th, 50th and 90th percentiles,
+    NaN at a frequency no kept model reaches."""
+
+    wave_type: WaveType
+    velocity_type: VelocityType
+    mode: int = Field(ge=0)
+    frequencies: Float64Array  # Hz, in the curve's order
+    low_velocities: Float64Array  # m/s, the 10th percentile
+    median_velocities: Float64Array  # the 50th
+    high_velocities: Float64Array  # the 90th
+
+
+class ShearVelocitySpread(Model):
+    """The kept models' shear velocities at depths from the surface down: their 10th, 50th and
+    90th percentiles."""
+
+    depths: Float64Array  # m, each cell's middle
+    low_shear_velocities: Float64Array  # m/s, the 10th percentile
+    median_shear_velocities: Float64Array  # the 50th
+    high_shear_velocities: Float64Array  # the 90th
+
+    def uncertainties(self) -> np.ndarray:
+        """U(z), the relative uncertainty of the shear velocity at each depth:
+        (P90 - P10) / (2 P50)."""
+        return (self.high_shear_velocities - self.low_shear_velocities) / (
+            2 * self.median_shear_velocities
+        )
+
+
+class InversionResult(Model):
+    """A seismic inversion: the curves it inverted (`observed_curves`, as given, one of each
+    kind), its prior and sampling as its chains ran them (the free layering's bounds found from
+    the curves), the models it gives (MODEL_NAMES) and each one's curves at the observed
+    frequencies (`predicted_curves`, none where none of its modes exists), the models the chains
+    kept and the spreads of their curves (one per observed curve; none in an inversion saved
+    before they were) and of their shear velocities, and how the chains ran: each chain's
+    acceptance over the run (%, the burn-in included), each value's typical move (vs1, ...,
+    thick1, ... when the layers are given) or each move's step after the burn-in (vs, interface,
+    noise, shift, stretch, in the logarithm of the values moved) when the data chose them, with
+    each move's acceptance and the exchanges between tempered copies (%, the chains' medians).
+    Its file is HDF5."""
+
+    HDF5: ClassVar[bool] = True
+
+    observed_curves: tuple[DispersionCurve, ...] = Field(min_length=1)
+    prior: AnyPrior
+    sampling: Sampling
+    best: VelocityModel
+    smooth_best: VelocityModel
+    median: VelocityModel
+    smooth_median: VelocityModel
+    ensemble: VelocityModel
+    predicted_curves: dict[ModelName, tuple[DispersionCurve, ...]]
+    kept_models: KeptModels
+    dispersion_spreads: tuple[DispersionSpread, ...]
+    shear_velocity_spread: ShearVelocitySpread
+    acceptance_rates: tuple[float, ...]
+    move_acceptance_rates: dict[str, float]
+    exchange_rate: float | None
+    steps: dict[str, float]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        one_curve_of_each_kind(self.observed_curves)
+        if missing := [name for name in MODEL_NAMES if name not in self.predicted_curves]:
+            raise ValueError(
+                f"predicted_curves holds each model's curves: {', '.join(missing)} missing"
+            )
+        kinds = [(one.wave_type, one.velocity_type, one.mode) for one in self.observed_curves]
+        spread = [(one.wave_type, one.velocity_type, one.mode) for one in self.dispersion_spreads]
+        if spread and spread != kinds:
+            raise ValueError(
+                "dispersion_spreads holds one spread per observed curve, in their order"
+            )
+        return self
+
+    def model(self, name: ModelName) -> VelocityModel:
+        """The model named `name`."""
+        return cast(VelocityModel, getattr(self, name))

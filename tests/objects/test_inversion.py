@@ -2,20 +2,36 @@
 (FixedLayers, of LayerPrior, the half-space last), read back as their kind; the chains' effort
 (Sampling)."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from sigpipe.dataio.inversion.files import RESULT_FILE
+from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
 from sigpipe.objects.inversion import (
+    MODEL_NAMES,
     SAVE_EVERY,
     AnyPrior,
+    DispersionSpread,
     FixedLayers,
     FreeLayers,
+    InversionResult,
+    KeptModels,
     LayerPrior,
     Sampling,
+    ShearVelocitySpread,
 )
+from sigpipe.objects.velocity_model import VelocityModel
 
 HALF_SPACE = LayerPrior(min_thickness=None, max_thickness=None)
+ACQUISITION = LinearAcquisition(
+    source=Coordinate(x=0.0, y=0.0, z=0.0),
+    receivers=tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(1, 5)),
+)
 
 
 def test_a_fixed_layering_ends_with_its_half_space() -> None:
@@ -88,3 +104,136 @@ def test_the_burn_in_is_a_quarter_unless_given() -> None:
         Sampling(chain_count=1)
     with pytest.raises(ValidationError, match=f"by at least {SAVE_EVERY}"):
         Sampling(iteration_count=1_000, burn_in_count=900)
+
+
+def _kept_models() -> KeptModels:
+    """Four models of two chains, chain after chain: two layers, three, a half-space alone, two
+    (NaN beyond a model's layers)."""
+    return KeptModels(
+        interface_depths=np.array([[2.0, np.nan], [1.5, 4.0], [np.nan, np.nan], [3.0, np.nan]]),
+        shear_velocities=np.array(
+            [
+                [150.0, 300.0, np.nan],
+                [140.0, 220.0, 400.0],
+                [250.0, np.nan, np.nan],
+                [160.0, 320.0, np.nan],
+            ]
+        ),
+        noise_factors=np.array([1.0, 1.2, 0.9, 1.1]),
+        misfits=np.array([0.5, 0.4, 0.9, 0.6]),
+        chain_count=2,
+    )
+
+
+def test_kept_models_by_depth_and_chain() -> None:
+    kept = _kept_models()
+
+    np.testing.assert_array_equal(kept.layer_counts, [2, 3, 1, 2])
+    depths, shear_velocities = kept.model(1)
+    np.testing.assert_array_equal(depths, [1.5, 4.0])
+    np.testing.assert_array_equal(shear_velocities, [140.0, 220.0, 400.0])
+    # A depth on an interface belongs to the layer below; below the deepest, the half-space.
+    np.testing.assert_array_equal(
+        kept.at(np.array([1.0, 2.0, 10.0])),
+        [
+            [150.0, 300.0, 300.0],
+            [140.0, 220.0, 400.0],
+            [250.0, 250.0, 250.0],
+            [160.0, 160.0, 320.0],
+        ],
+    )
+    # As many from each chain, chain after chain.
+    np.testing.assert_array_equal(kept.per_chain(kept.misfits), [[0.5, 0.4], [0.9, 0.6]])
+    with pytest.raises(ValidationError, match="one value per kept model"):
+        kept.replace(misfits=np.array([0.5, 0.4]))
+    with pytest.raises(ValidationError, match="one interface fewer"):
+        kept.replace(interface_depths=np.zeros((4, 3)))
+
+
+def _curve(
+    wave_type: WaveType, velocity_type: VelocityType, mode: int, velocities: list[float]
+) -> DispersionCurve:
+    return DispersionCurve(
+        frequencies=np.array([10.0, 20.0, 40.0]),
+        velocities=np.array(velocities),
+        wave_type=wave_type,
+        velocity_type=velocity_type,
+        mode=mode,
+        acquisition=ACQUISITION,
+        velocity_stds=0.1 * np.array(velocities),
+    )
+
+
+def _spread(curve: DispersionCurve) -> DispersionSpread:
+    return DispersionSpread(
+        wave_type=curve.wave_type,
+        velocity_type=curve.velocity_type,
+        mode=curve.mode,
+        frequencies=curve.frequencies,
+        low_velocities=0.9 * curve.velocities,
+        median_velocities=curve.velocities,
+        # A frequency no kept model reaches.
+        high_velocities=np.append(1.1 * curve.velocities[:-1], np.nan),
+    )
+
+
+def _result() -> InversionResult:
+    """A small result of the fixed layering: two observed curves of two kinds; the best model's
+    curves none, none of their modes existing in it."""
+    observed = (
+        _curve("rayleigh", "phase", 0, [300.0, 250.0, 200.0]),
+        _curve("love", "group", 1, [320.0, 260.0, 210.0]),
+    )
+    model = VelocityModel.from_shear_velocities(
+        np.array([2.0, 5.0]), np.array([150.0, 300.0]), 1.77, position=ACQUISITION.mid_position
+    )
+    predicted = tuple(curve.replace(velocity_stds=None) for curve in observed)
+    return InversionResult(
+        observed_curves=observed,
+        prior=FixedLayers(),
+        sampling=Sampling(iteration_count=2_000, chain_count=2),
+        best=model,
+        smooth_best=model,
+        median=model,
+        smooth_median=model,
+        ensemble=model,
+        predicted_curves={name: () if name == "best" else predicted for name in MODEL_NAMES},
+        kept_models=_kept_models(),
+        dispersion_spreads=tuple(_spread(curve) for curve in observed),
+        shear_velocity_spread=ShearVelocitySpread(
+            depths=np.array([0.025, 0.075]),
+            low_shear_velocities=np.array([140.0, 145.0]),
+            median_shear_velocities=np.array([150.0, 155.0]),
+            high_shear_velocities=np.array([160.0, 165.0]),
+        ),
+        acceptance_rates=(23.5, 25.0),
+        move_acceptance_rates={},
+        exchange_rate=None,
+        steps={"vs1": 12.5, "thick1": 0.4},
+    )
+
+
+def test_a_result_is_read_back_as_saved(tmp_path: Path) -> None:
+    result = _result()
+
+    result.save(tmp_path / RESULT_FILE)
+    loaded = InversionResult.load(tmp_path / RESULT_FILE)
+
+    assert loaded.model_dump_json() == result.model_dump_json()
+    assert isinstance(loaded.prior, FixedLayers)
+    assert loaded.predicted_curves["best"] == ()
+    arrays = (
+        loaded.kept_models.interface_depths,
+        loaded.kept_models.misfits,
+        loaded.dispersion_spreads[1].high_velocities,
+        loaded.shear_velocity_spread.depths,
+        loaded.ensemble.shear_velocities,
+        loaded.observed_curves[1].velocities,
+    )
+    assert all(not array.flags.writeable for array in arrays)
+
+
+def test_a_result_holds_one_curve_of_each_kind_and_mode() -> None:
+    result = _result()
+    with pytest.raises(ValidationError, match="one curve of each"):
+        result.replace(observed_curves=(*result.observed_curves, result.observed_curves[0]))

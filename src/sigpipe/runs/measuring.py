@@ -24,7 +24,7 @@ from sigpipe.algorithms.quality.measures import (
 from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
-from sigpipe.dataio.inversion.files import SAMPLES_FILE
+from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
 from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.inversion.window import load_chains, save_chains
 from sigpipe.dataio.petro_model.files import MODEL_FILE
@@ -129,9 +129,9 @@ def measure_run(run_folder: Path, workspace: Workspace, silex_model: str | None 
             window = Window.load(folder / WINDOW_FILE)
             measure_window(preset, profile, input_dir, window, run_folder / RECORDS_FOLDER, folder)
             save_curve_report(folder, load_image(folder), load_curves(folder))
-        if (folder / SAMPLES_FILE).exists():
-            save_model_report(folder)
-            save_chains(folder)
+        if (result := load_result(folder)) is not None:
+            save_model_report(folder, result)
+            save_chains(folder, result)
         if silex_model is not None and (folder / MODEL_FILE).exists():
             save_soil_report(folder, silex_model)
     save_line_figures(run_folder, save_line(run_folder, silex_model))
@@ -154,7 +154,7 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
     for unit in window_folders(run_folder):
         folder = run_folder / unit
         units += [folder / IMAGE_FILE, folder / PREPROCESSED]
-        picked = [folder / CURVES_FILE, folder / SAMPLES_FILE, folder / MODEL_FILE]
+        picked = [folder / CURVES_FILE, folder / RESULT_FILE, folder / MODEL_FILE]
         if any(path.exists() and not _measured(path) for path in picked) and any(
             curve.mode == 0 for curve in load_curves(folder)
         ):
@@ -165,7 +165,7 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
 def _measured(unit: Path) -> bool:
     """Whether the unit in file `unit` holds what measure_run saves of it: its report, and an
     inversion its chains too."""
-    return reported(unit) and (unit.name != SAMPLES_FILE or load_chains(unit.parent) is not None)
+    return reported(unit) and (unit.name != RESULT_FILE or load_chains(unit.parent) is not None)
 
 
 def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[str, SignalReport]:

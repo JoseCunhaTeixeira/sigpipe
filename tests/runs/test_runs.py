@@ -26,16 +26,12 @@ from sigpipe.algorithms.presets import (
 from sigpipe.algorithms.quality.model import ModelLimits, ModelReport, measure_model, model_depth
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
-from sigpipe.dataio.inversion.files import (
-    PARAMETERS_FILE,
-    SAMPLES_FILE,
-    load_dispersion_spread,
-    load_parameters,
-    load_shear_velocity_spread,
-)
+from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
 from sigpipe.dataio.inversion.measuring import measure_inversion
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.inversion.window import (
+    CHAINS_FIGURE,
+    CHAINS_FILE,
     IMAGE_FIGURE,
     MARGINALS_FIGURE,
     WINDOW_FIGURE,
@@ -46,7 +42,7 @@ from sigpipe.dataio.inversion.window import (
 )
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import RunError, RunManifest, find_run, load_image, load_manifest
-from sigpipe.dataio.run.reports import load_report
+from sigpipe.dataio.run.reports import load_report, report_path
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
@@ -461,37 +457,35 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
             folder / unit, prior, Sampling(iteration_count=1_000, chain_count=2), (0,)
         )
         assert 100 <= result.median.shear_velocities[0] <= 400
-        assert (folder / unit / "SeismicInversion_Model_0000_smooth_median.json").exists()
-        # What the chains ran with, next to the models: each chain's acceptance, each value's
+        # One file the inversion, its report, its chains and its figures beside it: no other.
+        assert _inversion_files(folder / unit) == INVERSION_FILES
+        saved = load_result(folder / unit)
+        assert saved is not None and saved.model_dump_json() == result.model_dump_json()
+        # What the chains ran with, beside the models: each chain's acceptance, each value's
         # typical move.
-        ran = load_parameters(folder / unit / PARAMETERS_FILE)
-        assert ran.steps == pytest.approx(result.steps, rel=0.01)
-        assert isinstance(ran.prior, FixedLayers) and len(ran.acceptance) == 2
+        assert isinstance(saved.prior, FixedLayers) and len(saved.acceptance_rates) == 2
+        assert set(saved.steps) == {"vs1", "vs2", "thick1"}
         # The kept models' curves at the picked frequencies, as the density figure's band: their
         # 10th, 50th and 90th percentiles, for PAC's plot.
-        (spread,) = load_dispersion_spread(folder / unit).values()
-        (predicted,) = result.predicted_velocities
-        assert spread.frequencies.size == predicted.shape[1]
-        assert spread.median_velocities == pytest.approx(
-            np.nanpercentile(predicted, 50, axis=0), rel=1e-5
-        )
+        (observed,) = saved.observed_curves
+        (spread,) = saved.dispersion_spreads
+        np.testing.assert_array_equal(spread.frequencies, observed.frequencies)
         assert (spread.low_velocities <= spread.median_velocities).all()
         assert (spread.median_velocities <= spread.high_velocities).all()
         # The kept models' shear velocities at each depth as the same percentiles, down to the
         # models' bottom, for PAC's profile band and section, and the depth informed read from it.
-        shear_velocities = load_shear_velocity_spread(folder / unit)
-        assert shear_velocities is not None
+        shear_velocities = saved.shear_velocity_spread
         assert shear_velocities.depths[0] == pytest.approx(0.025)
-        assert shear_velocities.depths[-1] < ran.prior.bottom
+        assert shear_velocities.depths[-1] < saved.prior.bottom
         low, median, high = (
             shear_velocities.low_shear_velocities,
             shear_velocities.median_shear_velocities,
             shear_velocities.high_shear_velocities,
         )
         assert (low <= median).all() and (median <= high).all()
-        # Its report beside its samples: the inversion measured as it ran, at sigpipe's limits;
-        # the chains' agreement on Vs at the depths the curve resolves.
-        report = load_report(folder / unit / SAMPLES_FILE, ModelReport)
+        # Its report beside it: the inversion measured as it ran, at sigpipe's limits; the
+        # chains' agreement on Vs at the depths the curve resolves.
+        report = load_report(folder / unit / RESULT_FILE, ModelReport)
         assert report is not None
         assert report.model_dump_json() == _model_report(folder / unit).model_dump_json()
         measures = report.inversion
@@ -502,13 +496,15 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     # The data choosing the layers: the bounds left out found from the curve, saved as run.
     free, sampling = FreeLayers(), Sampling(iteration_count=1_500, chain_count=2)
     invert_window(folder / units[0], free, sampling, (0,))
-    window = load_parameters(folder / units[0] / PARAMETERS_FILE)
-    ran = window.prior
+    saved = load_result(folder / units[0])
+    assert saved is not None
+    ran = saved.prior
     assert isinstance(ran, FreeLayers) and ran.max_depth is not None
     # How its chains moved, saved with it: each move's step and acceptance, the exchanges.
-    assert {"vs", "noise"} <= set(window.steps) and {"birth", "death"} <= set(window.moves)
-    assert window.exchanges is not None
-    report = load_report(folder / units[0] / SAMPLES_FILE, ModelReport)
+    assert {"vs", "noise"} <= set(saved.steps)
+    assert {"birth", "death"} <= set(saved.move_acceptance_rates)
+    assert saved.exchange_rate is not None
+    report = load_report(folder / units[0] / RESULT_FILE, ModelReport)
     assert report is not None
     assert report.model_dump_json() == _model_report(folder / units[0]).model_dump_json()
     measures = report.inversion
@@ -517,16 +513,16 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     }
     assert measures.depth_max_m == ran.bottom
     assert {"layers", "noise"} <= set(measures.rhat)
-    # Its figures, drawn from its files alone: those of an inversion saved before them too.
+    # Its figures, drawn from its result alone, again as they were.
     figures = [folder / units[0] / name for name in (IMAGE_FIGURE, WINDOW_FIGURE, MARGINALS_FIGURE)]
     assert all(figure.exists() for figure in figures)
     for figure in figures:
         figure.unlink()
-    draw_figures(folder / units[0])
+    draw_figures(folder / units[0], saved)
     assert all(figure.exists() and figure.stat().st_size > 10_000 for figure in figures)
-    # In two steps around its chains, as a line's scheduler runs them: the window's sampling
-    # pickled to the workers, its chains run apart, in any order, then its files made of their
-    # outputs. The inversion invert_window makes for the same seed, and the same files.
+    # In two steps around its chains, as a line's scheduler runs them: the window's parts pickled
+    # to the workers, its chains run apart, in any order, then its files made of their outputs.
+    # The inversion invert_window makes for the same seed, and the same files.
     one_call, two_steps = tmp_path / "one_call", tmp_path / "two_steps"
     expected = invert_window(
         folder / units[0], free, sampling, (0,), output_folder=one_call, seed=4
@@ -538,36 +534,52 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     outputs = {index: chains[index]() for index in reversed(range(len(chains)))}
     result = finish_window(parts, [outputs[index] for index in range(len(chains))], two_steps)
     assert len(chains) == sampling.chain_count
-    assert np.array_equal(result.misfits, expected.misfits)
+    assert result.model_dump_json() == expected.model_dump_json()
     assert sorted(path.name for path in two_steps.iterdir()) == sorted(
         path.name for path in one_call.iterdir()
     )
-    log = "SeismicInversion_Log_0000.log"
-    assert (two_steps / log).read_text(encoding="utf-8") == (one_call / log).read_text(
-        encoding="utf-8"
-    )
-    with np.load(two_steps / SAMPLES_FILE) as made, np.load(one_call / SAMPLES_FILE) as run:
-        assert sorted(made.files) == sorted(run.files)
-        assert all(np.array_equal(made[key], run[key], equal_nan=True) for key in run.files)
+    made, run = load_result(two_steps), load_result(one_call)
+    assert made is not None and run is not None
+    assert made.model_dump_json() == run.model_dump_json()
 
     # The line at a glance, from each window's measures (its products: tests/runs/test_line.py).
     assert save_line_summary(folder, units) == folder / LINE_SUMMARY_FIGURE
-    # A window inverted before the spreads were saved has none.
-    assert load_dispersion_spread(tmp_path) == {}
-    assert load_shear_velocity_spread(tmp_path) is None
+    # A folder never inverted holds no result.
+    assert load_result(tmp_path) is None
+
+
+# A window's seismic inversion's files: its result, its report, its chains and its figures.
+INVERSION_FILES = {
+    RESULT_FILE,
+    report_path(Path(RESULT_FILE)).name,
+    CHAINS_FILE,
+    IMAGE_FIGURE,
+    WINDOW_FIGURE,
+    MARGINALS_FIGURE,
+    CHAINS_FIGURE,
+}
+
+
+def _inversion_files(folder: Path) -> set[str]:
+    """The seismic inversion's files in window folder `folder`, every other text, CSV, npz or log
+    file of an inversion refused."""
+    assert not [path for pattern in ("*.csv", "*.npz", "*.log") for path in folder.glob(pattern)]
+    return {path.name for path in folder.glob("SeismicInversion_*")}
 
 
 def _model_report(folder: Path) -> ModelReport:
     """Window folder `folder`'s inversion measured as it ran, at sigpipe's limits."""
-    ran = load_parameters(folder / PARAMETERS_FILE).prior
+    result = load_result(folder)
+    assert result is not None
     limits = ModelLimits()
     measures = measure_inversion(
         folder,
-        ran,
+        result,
         n_bands=limits.n_bands,
         bound_edge=limits.bound_edge,
         max_uncertainty=limits.useful_uncertainty,
     )
+    ran = result.prior
     return measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
 
 

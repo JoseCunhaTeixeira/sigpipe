@@ -17,7 +17,8 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
+from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
+from sigpipe.objects.inversion import one_curve_of_each_kind
 from sigpipe.objects.model import Array, Model
 
 NOISE_BOUNDS = (1 / 3, 1.0)
@@ -59,18 +60,7 @@ def curves_of(
     """The picked curves as the samplers take them, in their order: each on at most `max_points`
     points (None: every pick), in the picked order when it is not resampled. One curve of each
     wave, velocity type and mode: ValueError naming the kinds given twice."""
-    kinds: list[tuple[WaveType, VelocityType, int]] = [
-        (curve.wave_type, curve.velocity_type, curve.mode) for curve in dispersion_curves
-    ]
-    if twice := [kind for index, kind in enumerate(kinds) if kind in kinds[:index]]:
-        given = ", ".join(
-            f"{mode_name(wave_type, mode)} {velocity_type}"
-            for wave_type, velocity_type, mode in dict.fromkeys(twice)
-        )
-        raise ValueError(
-            "An inversion takes one curve of each wave, velocity type and mode; given twice: "
-            f"{given} velocities"
-        )
+    one_curve_of_each_kind(dispersion_curves)
     curves: list[Curve] = []
     for curve in dispersion_curves:
         frequencies = curve.frequencies

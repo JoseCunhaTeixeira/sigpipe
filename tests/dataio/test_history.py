@@ -30,13 +30,13 @@ def _run(tmp_path: Path) -> Path:
         (window / "DispersionImage_0000.hdf5").write_text("image", encoding="utf-8")
         (window / "DispersionCurves_0000.json").write_text("picks", encoding="utf-8")
         (window / "DispersionCurves_Report_0000.json").write_text("{}", encoding="utf-8")
-        (window / "SeismicInversion_Samples_0000.npz").write_text("models", encoding="utf-8")
-        (window / "SeismicInversion_Model_0000_best.json").write_text("best", encoding="utf-8")
+        (window / "SeismicInversion_Result_0000.hdf5").write_text("models", encoding="utf-8")
+        (window / "SeismicInversion_Chains_0000.json").write_text("best", encoding="utf-8")
     window = run / "xmid_5.00"
     (window / "PetroInversion_Model_0000.json").write_text("soil", encoding="utf-8")
     archive = window / ATTEMPTS_FOLDER / "1_inversion"
     archive.mkdir(parents=True)
-    (archive / "SeismicInversion_Samples_0000.npz").write_text("first models", encoding="utf-8")
+    (archive / "SeismicInversion_Result_0000.hdf5").write_text("first models", encoding="utf-8")
     (run / "SeismicInversion_VelocitySection_0000.png").write_text("section", encoding="utf-8")
     (run / "seismic_inversion_config.json").write_text("{}", encoding="utf-8")
     return run
@@ -58,11 +58,11 @@ def test_an_inversion_done_again_forgets_the_windows_earlier_ones(tmp_path: Path
     # Its archived attempt forgotten; its picks, soil column and its neighbour's untouched.
     assert not (window / ATTEMPTS_FOLDER).exists()
     assert (window / "PetroInversion_Model_0000.json").exists()
-    assert (window / "SeismicInversion_Samples_0000.npz").exists()
+    assert (window / "SeismicInversion_Result_0000.hdf5").exists()
     assert (run / "SeismicInversion_VelocitySection_0000.png").exists()
     # Kept all the same: the archive set aside.
     archived = _replaced(window) / ATTEMPTS_FOLDER / "1_inversion"
-    assert (archived / "SeismicInversion_Samples_0000.npz").read_text(
+    assert (archived / "SeismicInversion_Result_0000.hdf5").read_text(
         encoding="utf-8"
     ) == "first models"
 
@@ -83,30 +83,30 @@ def test_picks_changed_by_hand_erase_what_was_made_of_the_old_ones(tmp_path: Pat
     assert {path.name for path in _replaced(window).iterdir()} == {
         ATTEMPTS_FOLDER,
         "DispersionCurves_Report_0000.json",
-        "SeismicInversion_Samples_0000.npz",
-        "SeismicInversion_Model_0000_best.json",
+        "SeismicInversion_Result_0000.hdf5",
+        "SeismicInversion_Chains_0000.json",
         "PetroInversion_Model_0000.json",
     }
     # The line's files left to whoever saves the line again (sigpipe.runs.line: its products
     # record what they were made of); the run's configuration kept.
     assert (run / "SeismicInversion_VelocitySection_0000.png").exists()
     assert (run / "seismic_inversion_config.json").exists()
-    assert (run / "xmid_6.50" / "SeismicInversion_Samples_0000.npz").exists()
+    assert (run / "xmid_6.50" / "SeismicInversion_Result_0000.hdf5").exists()
 
 
 def test_new_results_replace_every_old_file_of_their_kind(tmp_path: Path) -> None:
     run = _run(tmp_path)
     window = run / "xmid_5.00"
     output = staging(window)
-    (output / "SeismicInversion_Samples_0000.npz").write_text("new models", encoding="utf-8")
+    (output / "SeismicInversion_Result_0000.hdf5").write_text("new models", encoding="utf-8")
 
     commit(window, replacing=("SeismicInversion_*",))
 
     # The old best model, which the new run did not write, gone with the rest.
-    assert (window / "SeismicInversion_Samples_0000.npz").read_text(
+    assert (window / "SeismicInversion_Result_0000.hdf5").read_text(
         encoding="utf-8"
     ) == "new models"
-    assert not (window / "SeismicInversion_Model_0000_best.json").exists()
+    assert not (window / "SeismicInversion_Chains_0000.json").exists()
     assert (window / "DispersionCurves_0000.json").exists()
 
 
@@ -125,8 +125,8 @@ def test_a_change_sets_aside_what_it_replaces(tmp_path: Path) -> None:
     models = set_aside(window, "inversion")
     assert models is not None and models.endswith("_inversion")
     assert {path.name for path in (window / models).iterdir()} == {
-        "SeismicInversion_Samples_0000.npz",
-        "SeismicInversion_Model_0000_best.json",
+        "SeismicInversion_Result_0000.hdf5",
+        "SeismicInversion_Chains_0000.json",
     }
     assert not any(window.glob("SeismicInversion_*"))
     assert (window / ATTEMPTS_FOLDER / "1_inversion").is_dir()
@@ -172,19 +172,19 @@ def test_new_results_can_set_aside_the_old_ones(tmp_path: Path) -> None:
     run = _run(tmp_path)
     window = run / "xmid_5.00"
     output = staging(window)
-    (output / "SeismicInversion_Samples_0000.npz").write_text("new models", encoding="utf-8")
+    (output / "SeismicInversion_Result_0000.hdf5").write_text("new models", encoding="utf-8")
 
     kept = commit(window, replacing=("SeismicInversion_*",), aside="inversion")
 
-    assert (window / "SeismicInversion_Samples_0000.npz").read_text(
+    assert (window / "SeismicInversion_Result_0000.hdf5").read_text(
         encoding="utf-8"
     ) == "new models"
-    assert not (window / "SeismicInversion_Model_0000_best.json").exists()
+    assert not (window / "SeismicInversion_Chains_0000.json").exists()
     # The old models, kept where the history says.
     assert kept is not None and kept.endswith("_inversion")
-    assert (window / kept / "SeismicInversion_Samples_0000.npz").read_text(
+    assert (window / kept / "SeismicInversion_Result_0000.hdf5").read_text(
         encoding="utf-8"
     ) == "models"
-    assert (window / kept / "SeismicInversion_Model_0000_best.json").exists()
+    assert (window / kept / "SeismicInversion_Chains_0000.json").exists()
     # Nothing to commit: nothing set aside.
     assert commit(window, aside="inversion") is None

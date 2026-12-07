@@ -1,4 +1,3 @@
-import warnings
 from collections.abc import Sequence
 from typing import Any
 
@@ -12,9 +11,6 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
 
-from sigpipe.algorithms.forward.dispersion import mode_curve
-from sigpipe.algorithms.inversion.measuring import ShearVelocitySpread
-from sigpipe.base.inversion import InversionResult, LayeredSamples
 from sigpipe.dataio.plot_config import (
     CM,
     DISP_DPI,
@@ -23,9 +19,16 @@ from sigpipe.dataio.plot_config import (
     kind_title,
 )
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
+from sigpipe.objects.inversion import (
+    MODEL_NAMES,
+    InversionResult,
+    KeptModels,
+    ModelName,
+    ShearVelocitySpread,
+)
 from sigpipe.objects.velocity_model import VelocityModel
 
-_MODEL_STYLE: dict[str, tuple[str, str]] = {
+_MODEL_STYLE: dict[ModelName, tuple[str, str]] = {
     "best": ("tab:green", "Best layered model"),
     "smooth_best": ("green", "Smooth best layered model"),
     "median": ("orange", "Median layered model"),
@@ -140,21 +143,19 @@ def plot_posterior_marginals(
     return fig
 
 
-def plot_density_curves(
-    result: InversionResult, observed_curves: Sequence[DispersionCurve]
-) -> Figure:
+def plot_density_curves(result: InversionResult) -> Figure:
     """
     Dispersion fit (a panel per wave and velocity type the curves hold, in their order, titled by
     it) and sampled-models cloud (right) for one inversion run.
 
-    Fit: each observed curve (`observed_curves`, those `result` inverted, in their order), named
-    by its mode, the kept models' percentile band of its curve, and all 5 named models (best,
-    smooth_best, median, smooth_median, ensemble), each forward-modeled on its own columns at the
-    observed frequencies.
-    Right: every sampled model as a misfit-colored (greyscale) shear velocity step
-    profile, plus the 5 named models, plus the smooth median's std band.
+    Fit: each curve `result` inverted, named by its mode, the kept models' percentile band of its
+    curve, and the 5 named models' curves (MODEL_NAMES), each of its own columns at the observed
+    frequencies.
+    Right: every kept model as a misfit-colored (greyscale) shear velocity step
+    profile, plus the 5 named models, plus the ensemble's std band.
     """
-    models = {name: getattr(result, name) for name in _MODEL_STYLE}
+    observed_curves = result.observed_curves
+    models = {name: result.model(name) for name in MODEL_NAMES}
     max_depth = max(float(np.sum(model.thicknesses)) for model in models.values())
     kinds: list[tuple[WaveType, VelocityType]] = list(
         dict.fromkeys((curve.wave_type, curve.velocity_type) for curve in observed_curves)
@@ -179,16 +180,15 @@ def plot_density_curves(
         labeled.add((ax, text))
         return text
 
-    for observed_curve, predicted in zip(observed_curves, result.predicted_velocities, strict=True):
+    for index, observed_curve in enumerate(observed_curves):
         ax_fit = panels[observed_curve.wave_type, observed_curve.velocity_type]
-        if np.isfinite(predicted).any():
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
-                p10, p50, p90 = np.nanpercentile(predicted, (10, 50, 90), axis=0)
+        kind = (observed_curve.wave_type, observed_curve.velocity_type, observed_curve.mode)
+        spread = result.dispersion_spreads[index] if result.dispersion_spreads else None
+        if spread is not None and np.isfinite(spread.median_velocities).any():
             ax_fit.fill_between(
                 observed_curve.frequencies,
-                p10,
-                p90,
+                spread.low_velocities,
+                spread.high_velocities,
                 color="k",
                 alpha=0.2,
                 label=once(ax_fit, "10th-90th percentiles"),
@@ -196,7 +196,7 @@ def plot_density_curves(
             )
             ax_fit.plot(
                 observed_curve.frequencies,
-                p50,
+                spread.median_velocities,
                 color="k",
                 linewidth=0.2,
                 linestyle="--",
@@ -220,12 +220,13 @@ def plot_density_curves(
         )
 
         for name, (color, model_label) in _MODEL_STYLE.items():
-            modeled = mode_curve(
-                models[name],
-                observed_curve.frequencies,
-                wave_type=observed_curve.wave_type,
-                velocity_type=observed_curve.velocity_type,
-                mode=observed_curve.mode,
+            modeled = next(
+                (
+                    curve
+                    for curve in result.predicted_curves[name]
+                    if (curve.wave_type, curve.velocity_type, curve.mode) == kind
+                ),
+                None,
             )
             if modeled is None:
                 continue
@@ -246,21 +247,19 @@ def plot_density_curves(
         ax_fit.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
 
     cmap = plt.get_cmap("Greys_r")
-    norm = colors.LogNorm(
-        vmin=max(float(np.min(result.misfits)), 1e-12), vmax=float(np.max(result.misfits))
-    )
-    worst_first = np.argsort(result.misfits)[::-1]  # best (lowest misfit) drawn last, on top
-    for s in worst_first if result.profiles is not None else ():
-        interfaces, shear_velocities = result.profiles.model(int(s))  # pyright: ignore[reportOptionalMemberAccess]
+    kept_models = result.kept_models
+    misfits = kept_models.misfits
+    norm = colors.LogNorm(vmin=max(float(np.min(misfits)), 1e-12), vmax=float(np.max(misfits)))
+    worst_first = np.argsort(misfits)[::-1]  # best (lowest misfit) drawn last, on top
+    for s in worst_first:
+        interfaces, shear_velocities = kept_models.model(int(s))
         bottom = max(max_depth, float(interfaces[-1]) if interfaces.size else 0.0)
         depths = np.concatenate(([0.0], interfaces, [bottom]))
         stepped = np.append(shear_velocities, shear_velocities[-1])
         # where="pre": each layer's own Vs spans its own depth range (depths[i]
         # to depths[i+1]); where="post" would draw the *next* layer's Vs there
         # instead, collapsing the first layer to a zero-length point at depth 0.
-        ax_profiles.step(
-            stepped, depths, where="pre", color=cmap(norm(result.misfits[s])), linewidth=0.5
-        )
+        ax_profiles.step(stepped, depths, where="pre", color=cmap(norm(misfits[s])), linewidth=0.5)
 
     for name, (color, label) in _MODEL_STYLE.items():
         model = models[name]
@@ -334,7 +333,7 @@ def plot_inversion_window(
     informed_depth: float | None,
     interfaces: tuple[float, ...] = (),
     interface_depth_step: float = 0.5,
-    explored: tuple[LayeredSamples, np.ndarray] | None = None,
+    explored: KeptModels | None = None,
 ) -> Figure:
     """One window's inversion, the median of the ensemble alone.
 
@@ -345,8 +344,8 @@ def plot_inversion_window(
     U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models place
     interfaces (`interfaces`: the share of them per `interface_depth_step` m from the surface
     down). Below the depth informed (`informed_depth`, m; None: all of it), veiled.
-    Every kept model (`explored`: the models and their misfits) under the profile, thin, grey,
-    darker the better it fits, the best on top; the Vs axis framed on their 10-90 %.
+    Every kept model (`explored`) under the profile, thin, grey, darker the better it fits, the
+    best on top; the Vs axis framed on their 10-90 %.
     """
     depths, uncertainties = spread.depths, spread.uncertainties()
     low, high = spread.low_shear_velocities, spread.high_shear_velocities
@@ -412,10 +411,10 @@ def plot_inversion_window(
         depths, low, high, color=_PROFILE_SOFT, linewidth=0, label="10-90 % of the models"
     )
     if explored is not None:
-        profiles, misfits = explored
+        misfits = explored.misfits
         lines = []
-        for index in range(profiles.vs.shape[0]):
-            boundaries, shear_velocities = profiles.model(index)
+        for index in range(misfits.size):
+            boundaries, shear_velocities = explored.model(index)
             edges = np.concatenate(([0.0], boundaries, [max(bottom, *boundaries, 0.0)]))
             lines.append(
                 np.column_stack(

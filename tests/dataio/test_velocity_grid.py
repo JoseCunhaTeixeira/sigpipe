@@ -3,7 +3,6 @@ down, smoothed along the line over a share of a window's length or not."""
 
 import numpy as np
 
-from sigpipe.algorithms.inversion.measuring import ShearVelocitySpread
 from sigpipe.dataio.inversion.line import (
     informed_elevations,
     interface_share_grid,
@@ -11,6 +10,7 @@ from sigpipe.dataio.inversion.line import (
     velocity_grid,
 )
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.inversion import ShearVelocitySpread
 from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
 
 WINDOW_POSITIONS = np.arange(6) * 1.5  # the windows' middles

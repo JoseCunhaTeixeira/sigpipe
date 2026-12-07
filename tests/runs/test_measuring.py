@@ -21,7 +21,7 @@ from sigpipe.algorithms.quality.measures import (
 from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_curves, save_pick
-from sigpipe.dataio.inversion.files import SAMPLES_FILE
+from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
 from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.inversion.window import invert_window
 from sigpipe.dataio.profile import load_profile
@@ -268,9 +268,10 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     # A window whose mode 0 is gone keeps its inversion, without a report: nothing to measure it
     # against.
     save_curves(folder, image, ())
-    save_model_report(folder)
-    assert (folder / SAMPLES_FILE).exists()
-    assert not report_path(folder / SAMPLES_FILE).exists()
+    result = load_result(folder)
+    assert result is not None
+    save_model_report(folder, result)
+    assert not report_path(folder / RESULT_FILE).exists()
     assert "not measured" in caplog.text
     assert unmeasured(run_folder) == ()
 

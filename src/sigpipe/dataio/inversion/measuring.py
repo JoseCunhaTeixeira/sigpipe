@@ -1,5 +1,5 @@
-"""A window's inversion measured from its files: what sigpipe.algorithms.inversion.measuring
-measures of the models saved in its folder, and its report beside them (those measures against
+"""A window's inversion measured: what sigpipe.algorithms.inversion.measuring measures of its
+result against the curves picked in its folder, and its report beside it (those measures against
 sigpipe's limits: ModelReport)."""
 
 import logging
@@ -12,7 +12,6 @@ from sigpipe.algorithms.inversion.measuring import (
     MODELS,
     USEFUL_REFERENCE,
     InversionMeasures,
-    acceptance_rates,
     bound_shares,
     convergence_depths,
     effective_sample_size,
@@ -21,124 +20,91 @@ from sigpipe.algorithms.inversion.measuring import (
     interface_shares,
     lag1_autocorrelation,
     mode_checks,
-    shear_velocity_spread,
+    sampled_values,
     split_rhat,
     useful_depth,
     vs_at,
 )
 from sigpipe.algorithms.quality.model import ModelLimits, measure_model, model_depth
 from sigpipe.dataio.dispersion.picks import load_curves
-from sigpipe.dataio.inversion.files import (
-    LOG_FILE,
-    PARAMETERS_FILE,
-    SAMPLES_FILE,
-    load_parameters,
-    load_profiles,
-    load_samples,
-    model_path,
-    predicted_path,
-)
+from sigpipe.dataio.inversion.files import RESULT_FILE
 from sigpipe.dataio.run.reports import report_path, save_report
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
-from sigpipe.objects.inversion import AnyPrior, FixedLayers, FreeLayers
-from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.objects.dispersion import DispersionCurve
+from sigpipe.objects.inversion import FixedLayers, FreeLayers, InversionResult, ModelName
 
 logger = logging.getLogger(__name__)
 
 
-def save_model_report(folder: Path, output_folder: Path | None = None) -> None:
-    """The inversion saved in window folder `folder` (or in `output_folder`, a staging folder,
-    beside the curves `folder` keeps) measured as it ran, at sigpipe's limits: its report beside
-    its samples. One that cannot be measured (no mode 0 picked to measure it against, a file
-    missing) has none, logged."""
+def save_model_report(
+    folder: Path, result: InversionResult, output_folder: Path | None = None
+) -> None:
+    """`result`, the inversion of window folder `folder`, measured as it ran, at sigpipe's limits:
+    its report beside it (or in `output_folder`, a staging folder). One that cannot be measured
+    (no mode 0 picked in `folder` to measure it against) has none, logged."""
     out = output_folder or folder
     limits = ModelLimits()
     try:
-        ran = load_parameters(out / PARAMETERS_FILE).prior
         measures = measure_inversion(
             folder,
-            ran,
+            result,
             n_bands=limits.n_bands,
             bound_edge=limits.bound_edge,
             max_uncertainty=limits.useful_uncertainty,
-            output_folder=output_folder,
         )
     except OSError, ValueError:
         logger.warning("The inversion of %s was not measured", folder.name, exc_info=True)
-        report_path(out / SAMPLES_FILE).unlink(missing_ok=True)
+        report_path(out / RESULT_FILE).unlink(missing_ok=True)
         return
+    ran = result.prior
     report = measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
-    save_report(out / SAMPLES_FILE, report)
+    save_report(out / RESULT_FILE, report)
 
 
 def measure_inversion(
     folder: Path,
-    prior: AnyPrior,
+    result: InversionResult,
     depths: Sequence[float] = (),
     n_bands: int = 3,
     bound_edge: float = 0.02,
     max_uncertainty: float = 0.25,
-    output_folder: Path | None = None,
 ) -> InversionMeasures:
-    """The measures of the inversion saved in window folder `folder` (or in `output_folder`, a
-    staging folder, beside the curves `folder` keeps), inverted with
-    `prior`: the fits over `n_bands` bands of the picked curve's wavelengths, the share of
+    """The measures of `result`, the inversion of window folder `folder`, against the curves
+    picked there: the fits over `n_bands` bands of the picked mode 0's wavelengths, the share of
     each parameter's samples within `bound_edge` of its prior's range from each bound, the
     useful depth where the kept models' relative uncertainty of Vs, U(z) = (P90 - P10) / (2 P50),
     gets above `max_uncertainty` (useful_depth), where they put interfaces, and the monitored
     model's Vs at `depths`."""
     picked = _picked_mode_0(folder)
-    out = output_folder or folder
-    fits = tuple(fit_by_band(model, picked, _forward(out, model), n_bands) for model in MODELS)
-    ran_file = out / PARAMETERS_FILE
-    window = load_parameters(ran_file) if ran_file.exists() else None
-    # As the chains ran: the free layering's bounds as found from the curves.
-    fs, vs = (
-        picked.frequencies,
-        picked.velocities,
+    fits = tuple(
+        fit_by_band(model, picked, _forward(result, model, picked), n_bands) for model in MODELS
     )
-    ran = (
-        window.prior
-        if window is not None
-        else prior.resolved(fs, vs)
-        if isinstance(prior, FreeLayers)
-        else prior
-    )
-    samples, n_chains = load_samples(out / SAMPLES_FILE)
-    profiles = load_profiles(out / SAMPLES_FILE)
-    spread = shear_velocity_spread(profiles, ran.bottom)
+    ran, kept_models = result.prior, result.kept_models
+    spread = result.shear_velocity_spread
     watched = watched_series(folder, ran.bottom)
-    at_depths = profiles.at(np.asarray([depth_of(name) for name in watched]))
+    at_depths = kept_models.at(np.asarray([depth_of(name) for name in watched]))
     series = {name: at_depths[:, j] for j, name in enumerate(watched)}
     # The convergence of what was sampled: a value fixed has none to measure.
     fixed = ran.fixed_values()
+    samples = sampled_values(kept_models, ran)
     series |= {name: values for name, values in samples.items() if name not in fixed}
-    chains = {name: profiles.per_chain(np.asarray(values)) for name, values in series.items()}
-    per_chain = profiles.vs.shape[0] // n_chains
-    monitored = VelocityModel.load(model_path(out, MODELS[0]))
-    median = VelocityModel.load(model_path(out, "median"))
-    acceptance = (
-        window.acceptance
-        if window is not None and window.acceptance
-        else acceptance_rates((out / LOG_FILE).read_text(encoding="utf-8"))
-        if (out / LOG_FILE).exists()
-        else ()
-    )
+    chains = {name: kept_models.per_chain(np.asarray(values)) for name, values in series.items()}
+    per_chain = kept_models.misfits.size // kept_models.chain_count
+    monitored, median = result.model(MODELS[0]), result.median
     return InversionMeasures(
         fits=fits,
         rhat={name: split_rhat(values) for name, values in chains.items()},
         watched=watched,
         ess={name: effective_sample_size(values) for name, values in chains.items()},
         autocorrelation={name: lag1_autocorrelation(values) for name, values in chains.items()},
-        acceptance=acceptance,
-        steps=dict(window.steps) if window is not None else {},
+        acceptance=result.acceptance_rates,
+        steps=dict(result.steps),
         samples_per_chain=per_chain,
         at_bounds=(
             bound_shares(samples, ran, bound_edge)
             if isinstance(ran, FixedLayers)
-            else free_bound_shares(profiles, ran, bound_edge)
+            else free_bound_shares(kept_models, ran, bound_edge)
         ),
-        useful_depth_m=useful_depth(spread, profiles, max_uncertainty),
+        useful_depth_m=useful_depth(spread, kept_models, max_uncertainty),
         useful_reference=USEFUL_REFERENCE,
         percentiles={name: _percentiles(values) for name, values in series.items()},
         depth_max_m=ran.bottom,
@@ -152,7 +118,7 @@ def measure_inversion(
         ),
         vs_layers=tuple(round(float(value), 1) for value in median.shear_velocities),
         interfaces_m=tuple(round(float(depth), 2) for depth in np.cumsum(median.thicknesses[:-1])),
-        interfaces=interface_shares(profiles, ran.bottom),
+        interfaces=interface_shares(kept_models, ran.bottom),
         mode_checks=mode_checks(median, _picked(folder)),
     )
 
@@ -188,8 +154,17 @@ def _picked(folder: Path) -> tuple[DispersionCurve, ...]:
     return tuple(sorted(load_curves(folder), key=lambda one: one.mode))
 
 
-def _forward(folder: Path, model: str) -> DispersionCurve | None:
-    path = predicted_path(folder, model)
-    if not path.exists():  # the forward model found no mode of this model at all
-        return None
-    return DispersionCurves.load(path).curves[0]
+def _forward(
+    result: InversionResult, model: ModelName, picked: DispersionCurve
+) -> DispersionCurve | None:
+    """Model `model`'s curve of `picked`'s kind (its wave, velocity type and mode); None where
+    the model holds none."""
+    kind = (picked.wave_type, picked.velocity_type, picked.mode)
+    return next(
+        (
+            curve
+            for curve in result.predicted_curves[model]
+            if (curve.wave_type, curve.velocity_type, curve.mode) == kind
+        ),
+        None,
+    )
