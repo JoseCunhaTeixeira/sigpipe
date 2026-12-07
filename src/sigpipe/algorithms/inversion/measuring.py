@@ -19,7 +19,7 @@ from sigpipe.algorithms.inversion.seismic.parameters import InversionParameters
 from sigpipe.base.inversion import LayeredSamples
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.objects.velocity_model import VelocityModel, layers_at
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
 # the layered median (the kept model nearest it).
@@ -429,8 +429,7 @@ def vs_at(
     thicknesses: Sequence[float], vs: Sequence[float], depths: Sequence[float]
 ) -> tuple[float, ...]:
     """A layered model's Vs at `depths` (a depth on an interface belongs to the layer below)."""
-    bottoms = np.cumsum(thicknesses)
-    index = np.minimum(np.searchsorted(bottoms, np.asarray(depths), side="right"), len(vs) - 1)
+    index = np.minimum(layers_at(np.cumsum(thicknesses), np.asarray(depths)), len(vs) - 1)
     return tuple(round(float(vs[i]), 1) for i in index)
 
 

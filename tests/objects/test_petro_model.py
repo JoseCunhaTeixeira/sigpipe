@@ -120,6 +120,25 @@ def test_a_soil_column_samples_its_soils_as_text_and_its_coordination_numbers_wi
     assert model.properties == (SOILS[SoilType.CLAY], SOILS[SoilType.SAND])
 
 
+def test_a_soil_sample_on_an_interface_takes_the_layer_below_whatever_the_sums_rounding() -> None:
+    # 0.1 + 0.2 sums to 0.30000000000000004: a sample at 0.3 m is on the second layer's bottom.
+    model = _clay(
+        thicknesses=[0.1, 0.2, 1.0],
+        soils=[SoilType.CLAY, SoilType.SILT, SoilType.SAND],
+        coordination_numbers=[9, 10, 11],
+        non_slipping_fractions=[0.3, 0.3, 0.3],
+    )
+    assert model.sample_soil_names(np.array([-0.1, -0.3])).tolist() == ["silt", "sand"]
+    # On its last soil's bottom too: 0.7 + 0.1 sums to 0.7999999999999999.
+    short = _clay(
+        thicknesses=[0.7, 0.1],
+        soils=[SoilType.CLAY, SoilType.SILT],
+        coordination_numbers=[9, 10],
+        non_slipping_fractions=[0.3, 0.3],
+    )
+    assert short.sample_soil_names(np.array([-0.8])).tolist() == ["silt"]
+
+
 def test_a_soil_is_a_type_or_its_own_properties() -> None:
     own = SOILS[SoilType.LOAM].model_copy(update={"porosity": 0.5})
 

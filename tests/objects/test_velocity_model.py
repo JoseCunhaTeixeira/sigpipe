@@ -112,6 +112,21 @@ def test_a_column_without_a_spread_has_none_to_sample() -> None:
         model.sample_shear_velocity_stds(np.array([-0.5]))
 
 
+def test_a_sample_on_an_interface_takes_the_layer_below_whatever_the_sums_rounding() -> None:
+    # 0.1 + 0.2 sums to 0.30000000000000004: a sample at 0.3 m is on the second layer's bottom.
+    model = VelocityModel(
+        thicknesses=np.array([0.1, 0.2, 1.0]),
+        shear_velocities=np.array([100, 200, 300]),
+        compressional_velocities=np.array([200, 400, 600]),
+        densities=np.array([1_800, 1_900, 2_000]),
+        position=Coordinate(x=0.0, y=0.0, z=0.0),
+    )
+    assert model.sample_shear_velocities(np.array([-0.1, -0.3])).tolist() == [200, 300]
+    # On its ground too: a sample at 0.1 + 0.2 m under a ground at 0.3 m is on it.
+    raised = model.model_copy(update={"position": Coordinate(x=0.0, y=0.0, z=0.3)})
+    assert raised.sample_shear_velocities(np.array([0.1 + 0.2])).tolist() == [100]
+
+
 def test_an_elastic_material_has_a_positive_poisson_ratio() -> None:
     with pytest.raises(ValidationError, match="sqrt"):
         Elastic(shear_velocity=200, compressional_velocity=250, density=1_800)

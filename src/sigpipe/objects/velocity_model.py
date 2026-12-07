@@ -12,6 +12,16 @@ from scipy.interpolate import PchipInterpolator
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
+# A depth this close to a column's boundary (m: its ground, a layer's bottom) is on it: the sums'
+# rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
+BOUNDARY_TOLERANCE_M = 1e-9
+
+
+def layers_at(bottoms: np.ndarray, depths: np.ndarray) -> np.ndarray:
+    """Each of `depths`' layer (m under the ground), by the layers' `bottoms` (m, increasing): a
+    depth on a bottom belongs to the layer below, past the last bottom to the layers' count."""
+    return np.searchsorted(bottoms, np.asarray(depths) + BOUNDARY_TOLERANCE_M, side="right")
+
 
 class Elastic(Model):
     """An elastic material: its shear and compressional velocities (m/s) and density (kg/m³),
@@ -114,9 +124,9 @@ class VelocityModel(Model):
         """`values`, one a layer, at `elevations`: NaN above the ground only, the half-space's
         below every other layer, however deep."""
         depths = self.position.z - np.asarray(elevations)
-        layers = np.minimum(np.searchsorted(self.depths, depths, side="right"), values.size - 1)
+        layers = np.minimum(layers_at(self.depths, depths), values.size - 1)
         sampled = np.full(depths.shape, np.nan)
-        under = depths >= 0
+        under = depths >= -BOUNDARY_TOLERANCE_M
         sampled[under] = values[layers[under]]
         return sampled
 

@@ -22,7 +22,7 @@ from pydantic import (
 
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
-from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.objects.velocity_model import BOUNDARY_TOLERANCE_M, VelocityModel, layers_at
 
 
 class SoilType(StrEnum):
@@ -218,9 +218,9 @@ class PetroModel(Model):
         soil, a column never read past what it describes."""
         depths = self.position.z - np.asarray(elevations)
         bottoms = self.depths
-        index = np.minimum(np.searchsorted(bottoms, depths, side="right"), values.size - 1)
+        index = np.minimum(layers_at(bottoms, depths), values.size - 1)
         sampled = np.full(depths.shape, outside, dtype=values.dtype)
-        inside = (depths >= 0) & (depths <= bottoms[-1])
+        inside = (depths >= -BOUNDARY_TOLERANCE_M) & (depths <= bottoms[-1] + BOUNDARY_TOLERANCE_M)
         sampled[inside] = values[index[inside]]
         return sampled
 
