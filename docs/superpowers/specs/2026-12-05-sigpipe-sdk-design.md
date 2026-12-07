@@ -251,11 +251,11 @@ The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Do
 
 ## Checks
 
-- The P2 baseline made before any change (`~/tmp/p3/before`), made again after each step:
-  - curves, images, models, sections and soil models equal by value;
-  - PAC's old P2 runs converted once and loading.
-- Every repo's suite green, pyright 0 and ruff clean after each plan.
-- Inversions, sections and lines within 5 % of their time today.
+- The P2 baseline was made before any change (`~/tmp/p3/before`). It is made again after each step that changes a computation (the user, 2026-12-07, to go faster: "it is taking to much time"): 3's algorithms, and the SDK's end. 2b's records are checked against synthlines' instead, by value.
+  - Curves, images, models, sections and soil models are equal by value.
+  - PAC's old P2 runs are converted once and load. Until plan 1d they were converted at each plan; since 2026-12-07, once, at the SDK's end.
+- Every repo's suite green, pyright 0 and ruff clean after each task.
+- Inversions, sections and lines within 5 % of their time today, timed on those steps.
 
 ## Order, a plan each, sigpipe first and its users moved in the same plan
 
@@ -270,6 +270,12 @@ The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Do
 3. Processing, imaging, picking, the inversions and the measures on the new objects, in their folders (`processing/`, `imaging/`, `picking/`, `inversion/`, `measures/`), named in full.
 4. Pipelines: typed steps, presets as saved pipelines, figures, the line runner.
 5. The repos: PAC; synthlines' GUI; silex; PACo.
+
+Since 2026-12-07 (the user, to go faster), after plan 1d, four plans are left, in this order:
+1. 2b;
+2. 1e with 3: the measures' objects and files with every algorithm's move and names, one pass over each file;
+3. 4 with 5: the pipelines and the repos on them, ending with the user's runs converted (the script for people's last step);
+4. the installs and CI.
 
 ## Left to the builder
 
