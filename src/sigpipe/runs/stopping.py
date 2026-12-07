@@ -17,30 +17,11 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
 
+from sigpipe.base.stopping import POLL_INTERVAL, Stopped
 from sigpipe.dataio.run.history import Stage, set_aside
 
 # A task's outputs while it runs, inside the folder they go to once it finished.
 STAGING = ".partial"
-# How often a loop waiting on its tasks looks at the stop, in seconds.
-POLL_S = 0.2
-
-
-class Stopped(BaseException):
-    """The work stopped on request. `kept`: what the stopped call kept (a loop's finished
-    outcomes, a run's manifest), or None when it kept nothing.
-
-    A BaseException, as KeyboardInterrupt is: an `except Exception` around a task, which turns a
-    failure into an outcome, must not swallow it."""
-
-    def __init__(self, kept: object = None) -> None:
-        super().__init__("Stopped on request.")
-        self.kept = kept
-
-
-def check(stop: threading.Event | None) -> None:
-    """Raise Stopped when `stop` is set: between steps of work done in this process."""
-    if stop is not None and stop.is_set():
-        raise Stopped()
 
 
 def finished[T](
@@ -68,7 +49,9 @@ def finished[T](
             pending = {future for future in pending if not future.cancelled()}
             continue
         done, pending = wait(
-            pending, timeout=POLL_S if stop is not None else None, return_when=FIRST_COMPLETED
+            pending,
+            timeout=POLL_INTERVAL if stop is not None else None,
+            return_when=FIRST_COMPLETED,
         )
         yield from done
     if stopping:

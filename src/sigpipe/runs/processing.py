@@ -19,6 +19,7 @@ import matplotlib
 
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset, make_preset, resolve_preset
 from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
+from sigpipe.base.stopping import Stopped, check
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
@@ -30,7 +31,7 @@ from sigpipe.objects.profile import Profile, Record
 from sigpipe.objects.window import Exclusions, Window, Windowing
 from sigpipe.runs.caching import CACHE, image_key
 from sigpipe.runs.measuring import measure_records, measure_window
-from sigpipe.runs.stopping import STAGING, Stopped, check, commit, finished, staging, undo
+from sigpipe.runs.stopping import STAGING, commit, finished, staging, undo
 from sigpipe.transformers.composites import RecordPreprocessing, record_folder, window_imaging
 from sigpipe.workers import one_thread_each
 

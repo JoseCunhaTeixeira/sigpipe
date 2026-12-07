@@ -26,6 +26,8 @@ SAID_BY_THE_CALLER = frozenset(
         "source",
         "position",
         "shot_s",
+        "shot_time",
+        "shot_times",
         "t0",
         "compressional_to_shear_ratio",
         "coordination_number",

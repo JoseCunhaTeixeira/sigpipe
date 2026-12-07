@@ -18,8 +18,8 @@ from concurrent.futures import FIRST_COMPLETED, CancelledError, Future, ProcessP
 from types import TracebackType
 from typing import Any, Self
 
+from sigpipe.base.stopping import POLL_INTERVAL, Stopped
 from sigpipe.objects.model import Model
-from sigpipe.runs.stopping import POLL_S, Stopped
 
 
 class Split[T](Model):
@@ -118,7 +118,7 @@ class Scheduler:
                 raise RuntimeError("Futures not submitted to this scheduler")
             ready, _ = wait(
                 self._running,
-                timeout=POLL_S if stop is not None else None,
+                timeout=POLL_INTERVAL if stop is not None else None,
                 return_when=FIRST_COMPLETED,
             )
             for step in ready:

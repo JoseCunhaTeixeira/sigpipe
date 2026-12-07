@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from sigpipe.base.stopping import Stopped
 from sigpipe.runs.scheduling import Scheduler, Split
-from sigpipe.runs.stopping import Stopped
 
 
 def _together(folder: Path, name: str, expected: int) -> str:

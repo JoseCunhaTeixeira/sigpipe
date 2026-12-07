@@ -1,6 +1,7 @@
 """The seismic ground: an elastic material (Elastic), a column of elastic layers under a position
 (VelocityModel), columns along a line (VelocitySection) and a section on a grid (VelocityGrid);
-in m, m/s and kg/m³."""
+in m, m/s and kg/m³. Each of the three is a ground the forward models read (objects.ground's
+Ground): its column under any position along a line."""
 
 import math
 from typing import ClassVar, Literal, Self
@@ -15,6 +16,14 @@ from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 # A depth this close to a column's boundary (m: its ground, a layer's bottom) is on it: the sums'
 # rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
 BOUNDARY_TOLERANCE_M = 1e-9
+# Water's compressional velocity (m/s): below a water table a layer's is at least this, its shear
+# velocity as it is.
+WATER_COMPRESSIONAL_VELOCITY = 1_500.0
+# The thickness (m) a grid's column gives its half-space, which the modes ignore: the 1_000 m of
+# sigpipe's own forward model.
+HALF_SPACE_THICKNESS = 1_000.0
+# A grid's sample this close (m) to a column's ground or floor is on it.
+_CELL_TOLERANCE = 1e-3
 
 
 def layers_at(bottoms: np.ndarray, depths: np.ndarray) -> np.ndarray:
@@ -119,6 +128,60 @@ class VelocityModel(Model):
     def depths(self) -> np.ndarray:
         """Each layer's bottom, its depth (m) under the ground."""
         return np.cumsum(self.thicknesses)
+
+    def column(self, position: float) -> VelocityModel:
+        """As a ground, one column everywhere: this one, under `position` (m along a line), its
+        elevation and spread kept."""
+        return self.replace(position=self.position.replace(x=position))
+
+    @property
+    def span(self) -> None:
+        """As a ground, it changes nowhere."""
+        return None
+
+    @property
+    def slowest_shear_velocity(self) -> float:
+        return float(self.shear_velocities.min())
+
+    def with_water_table(self, water_table_depth: float) -> VelocityModel:
+        """This column with its water table `water_table_depth` (m) under its ground: the layer the
+        table crosses split there, its compressional velocity at least WATER_COMPRESSIONAL_VELOCITY
+        from there down, its shear velocity, density and spread as they are."""
+        if not water_table_depth >= 0:
+            raise ValueError(f"The water table's depth must be >= 0, got {water_table_depth}")
+        spreads = self.shear_velocity_stds
+        rows: list[tuple[float, float, float, float, float]] = []
+        top_depth = 0.0
+        for i in range(self.layer_count):
+            thickness = float(self.thicknesses[i])
+            shear_velocity = float(self.shear_velocities[i])
+            compressional_velocity = float(self.compressional_velocities[i])
+            density = float(self.densities[i])
+            spread = 0.0 if spreads is None else float(spreads[i])
+            is_half_space = i == self.layer_count - 1
+            bottom_depth = math.inf if is_half_space else top_depth + thickness
+            wet = max(compressional_velocity, WATER_COMPRESSIONAL_VELOCITY)
+            if bottom_depth <= water_table_depth + BOUNDARY_TOLERANCE_M:  # above the table
+                rows.append((thickness, shear_velocity, compressional_velocity, density, spread))
+            elif top_depth >= water_table_depth - BOUNDARY_TOLERANCE_M:  # below it
+                rows.append((thickness, shear_velocity, wet, density, spread))
+            else:  # the table crosses it: split there (the half-space's lower part keeps its own)
+                above = water_table_depth - top_depth
+                rows.append((above, shear_velocity, compressional_velocity, density, spread))
+                below = thickness if is_half_space else bottom_depth - water_table_depth
+                rows.append((below, shear_velocity, wet, density, spread))
+            top_depth = bottom_depth
+        thicknesses, shear_velocities, compressional_velocities, densities, stds = map(
+            np.array, zip(*rows, strict=True)
+        )
+        return VelocityModel(
+            thicknesses=thicknesses,
+            shear_velocities=shear_velocities,
+            compressional_velocities=compressional_velocities,
+            densities=densities,
+            shear_velocity_stds=None if spreads is None else stds,
+            position=self.position,
+        )
 
     def _sample(self, elevations: np.ndarray, values: np.ndarray) -> np.ndarray:
         """`values`, one a layer, at `elevations`: NaN above the ground only, the half-space's
@@ -229,9 +292,71 @@ class VelocityGrid(Model):
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""
         elevations = self.elevations[None, :]
-        return (elevations > self.ground_elevations[:, None] + 1e-3) | (
-            elevations < self.floor_elevations[:, None] - 1e-3
+        return (elevations > self.ground_elevations[:, None] + _CELL_TOLERANCE) | (
+            elevations < self.floor_elevations[:, None] - _CELL_TOLERANCE
         )
+
+    def column(self, position: float) -> VelocityModel:
+        """As a ground: under `position` (m along the line), a column standing on the grid's ground
+        there (straight between its columns', its ends' beyond them), the nearest grid column's
+        cells under it down to its floor, each sample the value of the cell below it (as a column
+        is sampled), the first reaching up to the ground, its neighbours of equal values one
+        layer, the last the half-space (HALF_SPACE_THICKNESS thick). ValueError for a grid without
+        compressional velocities and densities (an inverted section's), whose elevations do not
+        fall by one step, or whose nearest column holds no cell."""
+        if self.compressional_velocities is None or self.densities is None:
+            raise ValueError(
+                "A ground's grid needs compressional velocities and densities as well as shear "
+                "velocities"
+            )
+        steps = -np.diff(self.elevations)
+        if self.elevations.size < 2 or not np.allclose(steps, steps[0]) or not steps[0] > 0:
+            raise ValueError("The grid's elevations must fall by one step from its top down")
+        i = int(np.argmin(np.abs(self.positions - position)))  # the nearest, the first of a tie
+        order = np.argsort(self.positions, kind="stable")
+        ground_elevation = float(
+            np.interp(position, self.positions[order], self.ground_elevations[order])
+        )
+        below_ground = self.elevations <= ground_elevation + _CELL_TOLERANCE
+        inside = ~self.outside()[i] & np.isfinite(self.shear_velocities[i]) & below_ground
+        cells = np.stack(
+            (self.shear_velocities[i], self.compressional_velocities[i], self.densities[i])
+        )[:, inside].astype(float)
+        if cells.shape[1] == 0:
+            raise ValueError(f"The grid's column at {float(self.positions[i]):g} m holds no cell")
+        depth_step = float(self.elevations[0] - self.elevations[1])
+        starts = np.flatnonzero(np.r_[True, (np.diff(cells, axis=1) != 0).any(axis=0)])
+        runs = np.diff(np.r_[starts, cells.shape[1]])
+        shear_velocities, compressional_velocities, densities = (
+            cells[k, starts].tolist() for k in range(3)
+        )
+        thicknesses = (runs * depth_step).tolist()
+        if len(shear_velocities) == 1:  # one value all the way down: its top cell a layer over
+            thicknesses = [depth_step, HALF_SPACE_THICKNESS]  # its half-space
+            shear_velocities *= 2
+            compressional_velocities *= 2
+            densities *= 2
+        thicknesses[0] += ground_elevation - float(self.elevations[inside][0])  # up to the ground
+        thicknesses[-1] = HALF_SPACE_THICKNESS
+        return VelocityModel(
+            thicknesses=np.array(thicknesses),
+            shear_velocities=np.array(shear_velocities),
+            compressional_velocities=np.array(compressional_velocities),
+            densities=np.array(densities),
+            shear_velocity_stds=np.zeros(len(thicknesses)),
+            position=Coordinate(x=position, y=0.0, z=ground_elevation),
+        )
+
+    @property
+    def span(self) -> tuple[float, float]:
+        """As a ground, the grid's positions: beyond them, its end columns."""
+        return float(self.positions.min()), float(self.positions.max())
+
+    @property
+    def slowest_shear_velocity(self) -> float:
+        """Its cells' slowest shear velocity, between each column's ground and floor."""
+        inside = ~self.outside() & np.isfinite(self.shear_velocities)
+        return float(self.shear_velocities[inside].min())
 
 
 class VelocitySection(Model):
@@ -257,6 +382,21 @@ class VelocitySection(Model):
     @property
     def ground_elevations(self) -> np.ndarray:
         return np.array([model.position.z for model in self.models])
+
+    def column(self, position: float) -> VelocityModel:
+        """As a ground: under `position` (m along the line), the nearest model's layers (the first
+        of a tie), placed there (its elevation and spread kept)."""
+        nearest = self.models[int(np.argmin(np.abs(self.positions - position)))]
+        return nearest.column(position)
+
+    @property
+    def span(self) -> tuple[float, float]:
+        """As a ground, the models' positions: beyond them, its end models."""
+        return float(self.positions.min()), float(self.positions.max())
+
+    @property
+    def slowest_shear_velocity(self) -> float:
+        return min(model.slowest_shear_velocity for model in self.models)
 
     def to_grid(
         self, depth_step: float | None = None, position_step: float | None = None

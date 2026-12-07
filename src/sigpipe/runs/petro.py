@@ -9,12 +9,13 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 
+from sigpipe.base.stopping import Stopped
 from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run.history import STAGE_FILES
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.runs import start_worker
-from sigpipe.runs.stopping import Stopped, commit, finished, staging, undo
+from sigpipe.runs.stopping import commit, finished, staging, undo
 from sigpipe.workers import one_thread_each
 
 logger = logging.getLogger(__name__)
