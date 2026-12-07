@@ -1,51 +1,38 @@
 """The modellers (transformers.modeling): a line's acquisitions to their records as Streams, the
-modal shots (ModalShots), each stream's arrivals its shot's, made a few at once."""
+modal shots (ModalShots) and the passive records (PassiveRecords), each shot stream's arrivals its
+shot's, the shots made a few at once."""
 
 import numpy as np
 import pytest
-from grounds import layered
+from small_line import (
+    ACQUISITIONS,
+    CONTENT,
+    DURATION,
+    RECEIVERS,
+    SAMPLING_FREQUENCY,
+    SHOTS,
+    SOIL,
+    WAVELET,
+)
 
 from sigpipe.algorithms.forward.modal import modal_shot
-from sigpipe.objects.acquisition import LinearAcquisition
-from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.modeling import ModeExcitation, ShotContent
-from sigpipe.objects.wavelet import BandWavelet
-from sigpipe.transformers.modeling import ModalShots
+from sigpipe.algorithms.forward.passive import passive_record
+from sigpipe.objects.modeling import PassiveField
+from sigpipe.transformers.modeling import PassiveRecords
+from sigpipe.transformers.seeds import Draw, generator
 
-SOIL = layered((2.0, 4.0, 10.0), (150.0, 250.0, 600.0), (400.0, 600.0, 1_400.0), (1_700.0, 1_800.0, 2_000.0))  # fmt: skip
-RECEIVERS = np.arange(12) * 2.0
-SAMPLING_FREQUENCY = 500.0
-DURATION = 0.5
-WAVELET = BandWavelet(min_frequency=4.0, max_frequency=50.0)
-CONTENT = ShotContent(
-    mode_excitations=(
-        ModeExcitation(mode=0, strength=1.0, min_frequency=1.0, max_frequency=120.0),
-    ),
-    direct_p_wave=0.3,
-    head_waves=0.2,
-    reflections=0.1,
-    air_wave=0.2,
+FIELD = PassiveField(
+    source_count=5, min_distance=100.0, max_distance=150.0, min_frequency=5.0, max_frequency=40.0
 )
-SHOTS = ModalShots(
+PASSIVE = PassiveRecords(
     ground=SOIL,
-    sampling_frequency=SAMPLING_FREQUENCY,
-    duration=DURATION,
-    wavelet=WAVELET,
-    content=CONTENT,
-    shot_times=(0.0, 0.004),
+    sampling_frequency=250.0,
+    duration=2.0,
+    field=FIELD,
+    quality_factor=30.0,
+    seed=5,
     quantity="displacement",
-    reach=30.0,
 )
-
-
-def acquisition(source_position: float) -> LinearAcquisition:
-    return LinearAcquisition(
-        source=Coordinate(x=source_position, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=float(position), y=0.0, z=0.0) for position in RECEIVERS),
-    )
-
-
-ACQUISITIONS = [acquisition(-4.0), acquisition(26.0)]
 
 
 def test_modal_shots_are_the_modal_shot_as_streams() -> None:
@@ -97,3 +84,24 @@ def test_modal_shots_made_a_few_at_once_are_those_made_one_by_one_their_progress
     for (stream, _), (alone, _) in zip(together, SHOTS.shots(ACQUISITIONS), strict=True):
         np.testing.assert_array_equal(stream.amplitudes, alone.amplitudes)
     assert told == [(0, 2), (1, 2), (2, 2)]
+
+
+def test_passive_records_are_the_field_as_a_stream() -> None:
+    [stream] = PASSIVE.transform(ACQUISITIONS[:1])
+
+    expected = passive_record(
+        SOIL, RECEIVERS, 250.0, 2.0, FIELD, generator(5, Draw.FIELD, 0), quality_factor=30.0,
+        quantity="displacement",
+    )  # fmt: skip
+    np.testing.assert_array_equal(stream.amplitudes, expected.astype(np.float32))
+    assert stream.acquisition == ACQUISITIONS[0] and stream.arrivals is None
+
+
+def test_passive_records_record_their_quantity() -> None:
+    [stream] = PASSIVE.replace(quantity="velocity").transform(ACQUISITIONS[:1])
+
+    expected = passive_record(
+        SOIL, RECEIVERS, 250.0, 2.0, FIELD, generator(5, Draw.FIELD, 0), quality_factor=30.0,
+        quantity="velocity",
+    )  # fmt: skip
+    np.testing.assert_array_equal(stream.amplitudes, expected.astype(np.float32))

@@ -1,5 +1,6 @@
 """The modellers: a line's acquisitions (LinearAcquisition, its source and receivers along x) to
-its records, Streams (float32, from time 0): the modal shots over a ground."""
+its records, Streams (float32, from time 0): the modal shots over a ground (ModalShots) and the
+passive records of a noise field around it (PassiveRecords)."""
 
 import threading
 from collections.abc import Sequence
@@ -7,13 +8,15 @@ from collections.abc import Sequence
 import numpy as np
 
 from sigpipe.algorithms.forward.modal import modal_shot
+from sigpipe.algorithms.forward.passive import passive_record
 from sigpipe.base.threads import ProgressCallback, threaded
 from sigpipe.base.transformer import Transformer
 from sigpipe.objects.acquisition import Acquisition, LinearAcquisition
 from sigpipe.objects.ground import AnyGround
-from sigpipe.objects.modeling import Quantity, ShotContent, ShotTruth
+from sigpipe.objects.modeling import PassiveField, Quantity, ShotContent, ShotTruth
 from sigpipe.objects.stream import Arrival, Stream
 from sigpipe.objects.wavelet import AnyWavelet
+from sigpipe.transformers.seeds import Draw, generator
 
 
 class ModalShots(Transformer[LinearAcquisition, Stream]):
@@ -68,6 +71,43 @@ class ModalShots(Transformer[LinearAcquisition, Stream]):
         given = list(zip(data, _times(self.shot_times, data), strict=True))
         made = threaded(shot, given, workers, on_progress, stop)
         return _streams(made, self.sampling_frequency, data)
+
+
+class PassiveRecords(Transformer[Acquisition, Stream]):
+    """Each acquisition's record (its receivers': a passive record has no source) of the noise
+    `field` around `ground` (algorithms.forward.passive.passive_record: its waves through mode 0
+    and mode 1 at `quality_factor`, the columns taken every `path_step`, the records the ground's
+    `quantity`), record i drawn from the stream (seed, FIELD, i)."""
+
+    ground: AnyGround
+    sampling_frequency: float
+    duration: float
+    field: PassiveField
+    quality_factor: float
+    seed: int
+    quantity: Quantity
+    path_step: float = 1.0
+
+    def transform(self, data: Sequence[Acquisition]) -> list[Stream]:
+        self.validate_sequence(data, Acquisition)
+        return [
+            record(
+                passive_record(
+                    self.ground,
+                    receiver_positions(acquisition),
+                    self.sampling_frequency,
+                    self.duration,
+                    self.field,
+                    generator(self.seed, Draw.FIELD, index),
+                    quality_factor=self.quality_factor,
+                    quantity=self.quantity,
+                    path_step=self.path_step,
+                ),
+                self.sampling_frequency,
+                acquisition,
+            )
+            for index, acquisition in enumerate(data)
+        ]
 
 
 def receiver_positions(acquisition: Acquisition) -> np.ndarray:

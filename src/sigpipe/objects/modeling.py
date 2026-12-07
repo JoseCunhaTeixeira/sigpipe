@@ -1,9 +1,17 @@
 """What the generators of records are given and give back: what a shot holds (ShotContent, each
-mode's excitation a ModeExcitation), and its truth (ShotTruth); what a record holds (Quantity)."""
+mode's excitation a ModeExcitation), and its truth (ShotTruth); what a record holds (Quantity); the noise field around a line (PassiveField)."""
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import NonNegativeFloat, NonNegativeInt, PositiveFloat, model_validator
+from pydantic import (
+    Field,
+    FiniteFloat,
+    NonNegativeFloat,
+    NonNegativeInt,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
 from sigpipe.objects.model import Array, Model
 
@@ -75,4 +83,39 @@ class ShotTruth(Model):
     def _read_only(self) -> Self:
         for array in (self.surface_window, self.surface, self.body, *self.arrivals.values()):
             array.setflags(write=False)
+        return self
+
+
+class PassiveField(Model):
+    """Distant noise sources around a line: `source_count` of them, each from `min_distance` to
+    `max_distance` (m) from the line's middle, from directions spread over
+    `azimuth_spread_degrees` (360: from every direction; 30: from one side) around
+    `azimuth_degrees` (the main direction, counterclockwise from the line's direction: 0 beyond
+    its end, 180 beyond its start), each emitting noise of its own spectrum from `min_frequency`
+    to `max_frequency` (Hz; within the modes' grid, which the passive records check). A straight
+    line of receivers measures a wave arriving at θ from its axis at c / cos θ, so the
+    correlations show mode 0 itself only where the field covers the axis (a spread of 180° or
+    more, or a main direction within half the spread of 0° or 180°): noise from beside the line
+    shows its apparent velocity."""
+
+    source_count: PositiveInt = 30
+    min_distance: NonNegativeFloat = 80.0
+    max_distance: FiniteFloat = 150.0
+    azimuth_spread_degrees: Annotated[float, Field(ge=0, le=360)] = 360.0
+    azimuth_degrees: FiniteFloat = 0.0
+    min_frequency: PositiveFloat = 5.0
+    max_frequency: PositiveFloat = 50.0
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.min_distance <= self.max_distance:
+            raise ValueError(
+                "A passive field's distances must be min_distance <= max_distance, got "
+                f"{self.min_distance} and {self.max_distance}"
+            )
+        if not self.min_frequency < self.max_frequency:
+            raise ValueError(
+                "A passive field's band must be min_frequency < max_frequency, got "
+                f"{self.min_frequency} and {self.max_frequency}"
+            )
         return self
