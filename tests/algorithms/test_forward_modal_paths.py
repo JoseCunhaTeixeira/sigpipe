@@ -1,4 +1,4 @@
-"""The grounds' Rayleigh waves as the modal generator reads them (algorithms.forward.paths): the
+"""The grounds' Rayleigh waves as the modal generator reads them (algorithms.forward.waveform.modal.paths): the
 phase and group velocities of a column's modes, kept in a cache, and the slowness along a path of
 a line."""
 
@@ -11,9 +11,9 @@ import pytest
 import sigpipe_core
 from grounds import layered, layers_of, varying
 
-from sigpipe.algorithms.forward import paths
 from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.algorithms.forward.paths import (
+from sigpipe.algorithms.forward.waveform.modal import paths
+from sigpipe.algorithms.forward.waveform.modal.paths import (
     GRID,
     change_span,
     group_velocities,

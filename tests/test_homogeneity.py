@@ -37,6 +37,27 @@ def _other_kinds(path: Path) -> list[str]:
     return [f"{path.relative_to(SOURCE)}:{one}" for one in found]
 
 
+# The folders laid out a file per method, each listing its files in its docstring (the user's
+# survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms.
+LAID_OUT = ("algorithms/forward",)
+
+
+def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
+    for top in LAID_OUT:
+        for init in sorted((SOURCE / top).rglob("__init__.py")):
+            folder = init.parent
+            files = {
+                path.name + ("/" if path.is_dir() else "")
+                for path in folder.iterdir()
+                if path.name != "__init__.py"
+                and (path.suffix == ".py" or (path / "__init__.py").is_file())
+            }
+            listed = re.findall(
+                r"^- (\S+): ", ast.get_docstring(ast.parse(init.read_text())) or "", re.M
+            )
+            assert sorted(listed) == sorted(files), folder.relative_to(SOURCE)
+
+
 def test_one_kind_of_data_class() -> None:
     found = [one for path in sorted(SOURCE.rglob("*.py")) for one in _other_kinds(path)]
     assert found == []

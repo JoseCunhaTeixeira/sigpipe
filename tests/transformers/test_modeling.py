@@ -1,6 +1,7 @@
 """The modellers (transformers.modeling): a line's acquisitions to their records as Streams, the
-modal shots (ModalShots) and the passive records (PassiveRecords), each shot stream's arrivals its
-shot's, the shots made a few at once."""
+modal shots (ModalShots), SPECFEM2D's (FullWaveShots, its runs the stub's: conftest's
+specfem_runs) and the passive records (ModalPassiveRecords), each shot stream's arrivals its shot's,
+the shots made a few at once."""
 
 import numpy as np
 import pytest
@@ -15,16 +16,18 @@ from small_line import (
     WAVELET,
 )
 
-from sigpipe.algorithms.forward.modal import modal_shot
-from sigpipe.algorithms.forward.passive import passive_record
-from sigpipe.objects.modeling import PassiveField
-from sigpipe.transformers.modeling import PassiveRecords
+from sigpipe.algorithms.forward.waveform.fullwave.runs import Run
+from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
+from sigpipe.algorithms.forward.waveform.modal.passive import passive_record
+from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
+from sigpipe.objects.modeling import PassiveField, Specfem2D
+from sigpipe.transformers.modeling import FullWaveShots, ModalPassiveRecords
 from sigpipe.transformers.seeds import Draw, generator
 
 FIELD = PassiveField(
     source_count=5, min_distance=100.0, max_distance=150.0, min_frequency=5.0, max_frequency=40.0
 )
-PASSIVE = PassiveRecords(
+PASSIVE = ModalPassiveRecords(
     ground=SOIL,
     sampling_frequency=250.0,
     duration=2.0,
@@ -105,3 +108,48 @@ def test_passive_records_record_their_quantity() -> None:
         quantity="velocity",
     )  # fmt: skip
     np.testing.assert_array_equal(stream.amplitudes, expected.astype(np.float32))
+
+
+FULL_WAVE = FullWaveShots(
+    ground=SOIL,
+    sampling_frequency=SAMPLING_FREQUENCY,
+    duration=DURATION,
+    wavelet=WAVELET,
+    content=CONTENT,
+    settings=Specfem2D(),
+    shot_times=(0.0, 0.004),
+    quantity="displacement",
+    reach=30.0,
+)
+
+
+def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams(specfem_runs: list[Run]) -> None:
+    made = FULL_WAVE.shots(ACQUISITIONS)
+    specfem_runs.clear()
+    expected = synthesize_shots(
+        SOIL, [-4.0, 26.0], RECEIVERS, SAMPLING_FREQUENCY, DURATION, WAVELET, CONTENT, [0.0, 0.004],
+        Specfem2D(), quantity="displacement", reach=30.0,
+    )  # fmt: skip
+
+    for (stream, truth), (traces, said), given in zip(made, expected, ACQUISITIONS, strict=True):
+        np.testing.assert_array_equal(stream.amplitudes, traces.astype(np.float32))
+        np.testing.assert_array_equal(truth.surface_window, said.surface_window)
+        assert stream.acquisition == given and stream.arrivals is not None
+        held = [name for name, onsets in said.arrivals.items() if np.isfinite(onsets[0])]
+        assert [arrival.label for arrival in stream.arrivals[0]] == held
+    elsewhere = ACQUISITIONS[1].replace(receivers=ACQUISITIONS[0].receivers[1:])
+    with pytest.raises(ValueError, match="receivers"):
+        FULL_WAVE.shots([ACQUISITIONS[0], elsewhere])
+
+
+@pytest.mark.usefixtures("specfem_runs")
+def test_specfem2d_shots_record_their_quantity() -> None:
+    made = FULL_WAVE.replace(quantity="acceleration", shot_times=(0.0,)).transform(
+        ACQUISITIONS[:1]
+    )[0]
+
+    ((traces, _),) = synthesize_shots(
+        SOIL, [-4.0], RECEIVERS, SAMPLING_FREQUENCY, DURATION, WAVELET, CONTENT, [0.0], Specfem2D(),
+        quantity="acceleration", reach=30.0,
+    )  # fmt: skip
+    np.testing.assert_array_equal(made.amplitudes, traces.astype(np.float32))

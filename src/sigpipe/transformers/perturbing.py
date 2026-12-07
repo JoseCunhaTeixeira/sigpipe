@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import model_validator
 from scipy.signal.windows import tukey
 
-from sigpipe.algorithms.forward.passive import vehicle_record
+from sigpipe.algorithms.forward.waveform.modal.passive import vehicle_record
 from sigpipe.algorithms.processing.noises import (
     add_bursts,
     add_white_noise,
@@ -159,7 +159,7 @@ class Traffic(Perturbation):
     """A vehicle passing during each of the records `heard_records` (their numbers from 0),
     `strength` levels strong: its speed, heading, closest distance and passing time drawn, its
     waves through `ground`'s mode 0 and mode 1 at `quality_factor`, the columns taken every
-    `path_step`, heard as the records' `quantity` (algorithms.forward.passive.vehicle_record); a
+    `path_step`, heard as the records' `quantity` (algorithms.forward.waveform.modal.passive.vehicle_record); a
     record longer than 20 s has it over a window of 20 s at a place drawn, tapered. A speed the
     ground's waves refuse is halved, up to 8 times."""
 

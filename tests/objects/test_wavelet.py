@@ -1,7 +1,7 @@
 """The sources' wavelets (objects.wavelet): a band's, a Ricker, an Ormsby and a Klauder, each read
 from its time zero (a band's onset, a zero-phase one's peak), nothing before its onset, its peak
 1, its band where its spectrum puts it; each high-passed for the air wave. The modal generator
-takes a band inside its modes' grid (algorithms.forward.modal.check_band)."""
+takes a band inside its modes' grid (algorithms.forward.waveform.modal.shots.check_band)."""
 
 from collections.abc import Callable
 
@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.forward.modal import check_band
-from sigpipe.algorithms.forward.paths import GRID
+from sigpipe.algorithms.forward.waveform.modal.paths import GRID
+from sigpipe.algorithms.forward.waveform.modal.shots import check_band
 from sigpipe.objects.wavelet import (
     BandWavelet,
     Klauder,

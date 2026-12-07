@@ -65,14 +65,18 @@ algorithms/
                 arrivals (a stream's)
   resolution.py what an acquisition resolves: the shortest and longest wavelengths
   windowing/    Profile → its windows
-  forward/      a ground → its curves: surf96 (VelocityModel → DispersionCurve),
-                rock_physics (PetroModel → VelocityModel); a ground → records: modal,
-                specfem2d, passive
+  forward/      a ground → what it gives: dispersion.py (VelocityModel → DispersionCurve, its
+                ellipticity, eigenfunctions and kernels), rock_physics.py (PetroModel →
+                VelocityModel); waveform/ (a ground → records) by method: modal/ (shots.py,
+                passive.py, modes.py, paths.py), fullwave/ (SPECFEM2D today: shots.py, mesh.py,
+                runs.py, programs.py, installing.py; passive.py with its passive records)
   inversion/    curves → a ground: seismic/ (parameters, priors, the samplers), petro/ (Silex)
   sections/     models along a line → a section → its grid
   measures/     an object → its report: signal, image, pick, curve, model, soil
 ```
 
+- A file per method, holding its functions; each folder's `__init__.py` says in its docstring which files it holds and what to call in each. There are no package exports: a function has one import path (the user, 2026-12-07, by survey, on "it is not clear where to find the endpoints"; `sigpipe.algorithms` kept as the second level, not the domains right under `sigpipe`).
+- The records' methods apart, each with its shots and its passive records (the user, 2026-12-07: "isnt the passive also modal ? because late we could do passive specfem records"). The full-wave folder is named for its method, not for its modeler (the user: "maybe do not call the folder specfem2d but fullwave if some day i chose to change to another modeler"); a step names its method (`ModalShots`, `ModalPassiveRecords`, `FullWaveShots`), and what is SPECFEM2D's own keeps its name (its settings `Specfem2D`, its install command, its programs, its saved runs).
 - Today the forward models sit in `inversion/rayleigh/{seismic,petro}/forward.py` and are registered with the inversions; a forward model is not an inversion, and the MCMC and the measures call it as anyone does.
 - Today what the pickers share lives in one picker's module (`picking/dispersion/curve.py`, the box picker), which the other pickers, the measures and the inversion import, and the measures read the tracker's internals; the shared part becomes its own module, each picker one module, a measure reads curves and images.
 - The two places measuring an inversion (`inversion/measuring.py`, `quality/model.py`) become one, `measures/model.py`.
@@ -160,7 +164,7 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
   - `PetroModel` → `VelocityModel`: the rock physics, `elastic`; a soil column's dispersion is that conversion, then the one dispersion function (no forward of its own);
   - elastic ground, acquisition and wavelet → `Stream`: modal summation;
   - the same → `Stream`: SPECFEM2D, an outside program (below), needed only when called;
-  - passive records.
+  - passive records: the modal model's (a noise field, a passing vehicle), SPECFEM2D's later, the field described once (`PassiveField`).
 - **Inversions**:
   - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free, on curves of either wave and either velocity type, each predicted as its own kind (the user, 2026-12-06: "Add also the possibility to invert them all so everything is general"); a picked curve's wave and velocity type its image's. PAC deals with Rayleigh waves only, its users knowing it (the user, 2026-12-06: "pac will only deal with rayleigh, we suppose users know it"): a person picks a mode by its number, and nothing asks for a wave;
   - `DispersionCurve` → `PetroModel`: the Silex network, with the optional `silex` extra.

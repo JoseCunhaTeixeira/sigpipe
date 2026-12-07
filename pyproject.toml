@@ -41,7 +41,13 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sigpipe = ["py.typed", "models/silex/**/*", "algorithms/presets/presets.yaml"]
+sigpipe = [
+  "py.typed",
+  "models/silex/**/*",
+  "algorithms/presets/presets.yaml",
+  "algorithms/forward/waveform/fullwave/build.sh",
+  "algorithms/forward/waveform/fullwave/Dockerfile",
+]
 
 
 # -------------------------
@@ -143,6 +149,7 @@ docstring-code-format = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=sigpipe --cov-report=term-missing"
+markers = ["slow: runs SPECFEM2D itself (minutes each); left out unless --slow"]
 
 [tool.coverage.run]
 source = ["src/sigpipe"]

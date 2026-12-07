@@ -14,7 +14,7 @@ The physics' choices:
   lacks a mode where a point it reads does. A line whose shots and truth take their grounds at a
   step passes it here too: the field, the vehicle, the shots and the truth read one integral of
   the same grounds. A path's group slowness is read so too (paths.group_slowness_along), and both
-  at the frequencies Q shifts them to (modal.wavenumbers). The modes are computed at GRID's
+  at the frequencies Q shifts them to (modes.wavenumbers). The modes are computed at GRID's
   frequencies only, which every record shares (and the modes' cache with them), and are
   interpolated between them, where the truth is computed at the frequencies asked: where two modes
   nearly meet (an osculation, on grounds of strong contrasts), mode 0 changes within GRID's half
@@ -75,13 +75,13 @@ import math
 
 import numpy as np
 
-from sigpipe.algorithms.forward.modal import (
+from sigpipe.algorithms.forward.waveform.modal.modes import (
     green,
     mode_weights,
     shifted_frequencies,
     wavenumbers,
 )
-from sigpipe.algorithms.forward.paths import (
+from sigpipe.algorithms.forward.waveform.modal.paths import (
     GRID,
     SlownessAlong,
     change_span,
@@ -327,7 +327,7 @@ def _shifted_onto_grid(
 ) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray]]:
     """The GRID frequencies (Hz) the modes are computed at for waves of `quality_factor` at
     `frequencies` (Hz, increasing, within GRID's range): those over
-    modal.shifted_frequencies(frequencies, quality_factor), where the waves read their curves; and
+    modes.shifted_frequencies(frequencies, quality_factor), where the waves read their curves; and
     where each shifted frequency lies on them (the index of the one below it, and its share of the
     way to the next: `_between`)."""
     shifted = shifted_frequencies(frequencies, quality_factor)

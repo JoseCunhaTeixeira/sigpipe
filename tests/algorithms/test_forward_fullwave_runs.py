@@ -1,0 +1,650 @@
+"""SPECFEM2D's runs (runs): a run's files from the mesh and the settings, its key, its failures,
+its stop, where it runs (a folder's programs or the image's, a CUDA build's GPU or the CPU) and
+the runs kept, by the release, commit and device that made them; without SPECFEM2D (its
+stand-ins, specfem2d_fakes)."""
+
+import io
+import re
+import threading
+import time
+import warnings
+from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+import pytest
+from grounds import layered
+from pydantic import ValidationError
+from specfem2d_fakes import LABELS, TESTED, executable, fake_docker, fake_programs
+
+from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs
+from sigpipe.algorithms.forward.waveform.fullwave.programs import ProgramsMissing
+from sigpipe.base.stopping import Stopped
+from sigpipe.objects.modeling import Specfem2D
+from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.objects.wavelet import BandWavelet, Ricker, Wavelet, wavelet_at
+
+LAYER = layered(
+    thicknesses=(5.0, 1_000.0),
+    shear_velocities=(150.0, 450.0),
+    compressional_velocities=(300.0, 900.0),
+    densities=(1_800.0, 2_000.0),
+)
+WAVELET = BandWavelet(min_frequency=10.0, max_frequency=40.0)
+STATION_POSITIONS = np.array([1.0, 2.0, 4.0, 6.0])
+SAMPLING_FREQUENCY = 1_000.0
+
+
+# The value of a seismogram's samples whose four bytes are each 0o100 (_solver's).
+FILLED = float(np.frombuffer(bytes([0o100]) * 4, dtype="<f4")[0])
+
+
+@pytest.fixture
+def cache_folder(nowhere: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The runs kept in a folder of their own, SPECFEM2D found nowhere unless a test puts it
+    there (conftest's nowhere)."""
+    monkeypatch.setenv(runs.CACHE_VARIABLE, str(nowhere / "cache"))
+    return nowhere / "cache"
+
+
+def _specfem2d(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, record: Mapping[str, object] = TESTED
+) -> Path:
+    """A build of SPECFEM2D in `folder` (specfem2d_fakes': programs that do nothing, the install
+    command's `record` beside them), named by SIGPIPE_SPECFEM2D; the system's tools on the PATH,
+    for the stand-ins a test writes there."""
+    fake_programs(folder, record)
+    monkeypatch.setenv(programs.VARIABLE, str(folder))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    return folder
+
+
+def _solver(run: runs.Run, log: Path, byte: int = 0) -> str:
+    """A solver standing for SPECFEM2D's: it logs its Par_file's GPU_MODE, then writes `run`'s
+    seismograms, each of their bytes `byte` (zeros by default)."""
+    byte_count = 4 * run.station_count * run.sample_count
+    return (
+        f'grep "^GPU_MODE" DATA/Par_file >> "{log}"\n'
+        f"head -c {byte_count} /dev/zero | tr '\\000' '\\{byte:03o}' "
+        f"> {runs._SEISMOGRAMS_FILE}"  # pyright: ignore[reportPrivateUsage]
+    )
+
+
+def _side(ground: VelocityModel) -> mesh.Mesh:
+    return mesh.side_mesh(
+        ground.column, STATION_POSITIONS, WAVELET.highest_frequency, WAVELET.min_frequency
+    )
+
+
+@cache
+def _mesh() -> mesh.Mesh:
+    return _side(LAYER)
+
+
+@cache
+def _section() -> mesh.Mesh:
+    return mesh.section_mesh(
+        LAYER.column, STATION_POSITIONS, WAVELET.highest_frequency, WAVELET.min_frequency
+    )
+
+
+def _sloping(r: float) -> VelocityModel:
+    """LAYER under a surface sloping up from 1 m below 0 at the shot, a fifth along r."""
+    column = LAYER.column(r)
+    return column.replace(position=column.position.replace(z=0.2 * r - 1.0))
+
+
+def _run(on: mesh.Mesh | None = None, **changed: object) -> runs.Run:
+    given: dict[str, object] = {
+        "station_positions": STATION_POSITIONS,
+        "wavelet": WAVELET,
+        "quality_factor": 30.0,
+        "sampling_frequency": SAMPLING_FREQUENCY,
+        "duration": 0.5,
+        "settings": Specfem2D(geometry="axisymmetric"),  # the side's
+    }
+    given.update(changed)
+    return runs.prepare(on or _mesh(), **given)  # pyright: ignore[reportArgumentType]
+
+
+def _entries(run: runs.Run, name: str = "DATA/Par_file") -> dict[str, str]:
+    """The entries of the run's file `name` (its Par_file, or its SOURCE)."""
+    rows = run.files[name].decode().splitlines()
+    return {row.split("=")[0].strip(): row.split("=", 1)[1].strip() for row in rows if "=" in row}
+
+
+def _par_file_entries(run: runs.Run) -> dict[str, str]:
+    """The run's Par_file entries."""
+    return _entries(run)
+
+
+def _materials(run: runs.Run) -> list[list[str]]:
+    """The run's materials, a row each after nbmodels: number, 1, density, Vp, Vs, 0, 0, Qκ, Qμ,
+    then zeros."""
+    rows = run.files["DATA/Par_file"].decode().splitlines()
+    row_index = next(i for i, row in enumerate(rows) if row.startswith("nbmodels"))
+    return [
+        row.split()
+        for row in rows[row_index + 1 : row_index + 1 + int(rows[row_index].split("=")[1])]
+    ]
+
+
+def _model(run: runs.Run, name: str) -> np.ndarray:
+    """The run's model file of `name` (rho, vp, vs, Qkappa, Qmu): one Fortran unformatted record,
+    its byte count before and after its values, single precision, (elements, GLL_POINT_COUNT,
+    GLL_POINT_COUNT)."""
+    data = run.files[f"DATA/proc000000_{name}.bin"]
+    byte_count = int(np.frombuffer(data[:4], dtype="<i4")[0])
+    assert len(data) == byte_count + 8 and data[-4:] == data[:4]
+    return np.frombuffer(data[4:-4], dtype="<f4").reshape(
+        -1, mesh.GLL_POINT_COUNT, mesh.GLL_POINT_COUNT
+    )
+
+
+def test_a_runs_key_is_every_file_it_reads() -> None:
+    run = _run()
+    assert _run().key == run.key
+    assert {"DATA/Par_file", "DATA/SOURCE", "DATA/STATIONS", "DATA/stf.txt"} <= set(run.files)
+    for name, data in run.files.items():
+        assert run.replace(files={**run.files, name: data + b"\n"}).key != run.key, name
+    others = (
+        _run(quality_factor=20.0),
+        _run(station_positions=STATION_POSITIONS + 0.5),
+        _run(wavelet=BandWavelet(min_frequency=10.0, max_frequency=35.0)),
+        _run(duration=0.6),
+        _run(settings=Specfem2D(max_pml_stretching=4.0)),
+    )
+    assert len({run.key, *(other.key for other in others)}) == 1 + len(others)
+
+
+def test_the_pml_is_damped_for_the_grounds_slowest_s_wave() -> None:
+    # SPECFEM2D damps its C-PML for the ground's fastest P wave (900 m/s here), which grows on a
+    # ground whose S waves are far slower: damped vpmax / vs_min (6) times less, 2 at least.
+    def damping(ground: VelocityModel, settings: Specfem2D | None = None) -> str:
+        side = _side(ground)
+        run = runs.prepare(
+            side, STATION_POSITIONS, WAVELET, 30.0, SAMPLING_FREQUENCY, 0.5, settings or Specfem2D()
+        )
+        return _par_file_entries(run)["damping_change_factor_elastic"]
+
+    assert damping(LAYER) == "6.0d0"
+    even = layered(
+        thicknesses=(10.0, 1_000.0),
+        shear_velocities=(200.0, 200.0),
+        compressional_velocities=(360.0, 360.0),
+        densities=(1_800.0, 1_800.0),
+    )
+    assert damping(even) == "2.0d0"
+    assert damping(LAYER, Specfem2D(pml_damping=3.5)) == "3.5d0"
+    assert runs.pml_damping(_mesh(), Specfem2D()) == 6.0
+
+
+def test_steps_per_sample_hold_the_stable_step() -> None:
+    side = _mesh()
+    steps_in_sample = runs.steps_per_sample(side, SAMPLING_FREQUENCY, Specfem2D())
+    assert (
+        1 / (SAMPLING_FREQUENCY * steps_in_sample)
+        <= side.max_time_step
+        < 1 / (SAMPLING_FREQUENCY * (steps_in_sample - 1))
+    )
+    given_time_step = side.max_time_step / 3
+    steps_in_sample = runs.steps_per_sample(
+        side, SAMPLING_FREQUENCY, Specfem2D(time_step=given_time_step)
+    )
+    assert (
+        1 / (SAMPLING_FREQUENCY * steps_in_sample)
+        <= given_time_step
+        < 1 / (SAMPLING_FREQUENCY * (steps_in_sample - 1))
+    )
+    with pytest.raises(ValueError, match="time_step"):
+        runs.steps_per_sample(side, SAMPLING_FREQUENCY, Specfem2D(time_step=2 * side.max_time_step))
+
+
+def test_a_runs_mesh_files_are_its_meshs() -> None:
+    files = runs.mesh_files(_mesh())
+    run = _run()
+    assert files == {name: run.files[name] for name in files}
+
+
+def test_a_runs_ground_is_its_meshs_values_by_the_point() -> None:
+    # SPECFEM2D's model by the point (MODEL = gll): each GLL point's density, Vp and Vs, its
+    # elements all of one material, elastic, whose own values the model's replace.
+    side = _mesh()
+    run = _run()
+    assert _par_file_entries(run)["MODEL"] == "gll"
+    (material,) = _materials(run)
+    assert material[:2] == ["1", "1"]
+    assert run.files["DATA/materials_file"] == b"1\n" * len(side.element_nodes)
+    for name, values in zip(
+        ("rho", "vp", "vs"),
+        (side.densities, side.compressional_velocities, side.shear_velocities),
+        strict=True,
+    ):
+        np.testing.assert_array_equal(_model(run, name), values.astype(np.float32))
+    # Viscoelastic, its Qκ and Qμ at every point; elastic, none.
+    np.testing.assert_array_equal(_model(run, "Qkappa"), 30.0)
+    np.testing.assert_array_equal(_model(run, "Qmu"), 30.0)
+    elastic = _run(settings=Specfem2D(attenuation=False))
+    assert not {"DATA/proc000000_Qkappa.bin", "DATA/proc000000_Qmu.bin"} & set(elastic.files)
+
+
+def test_the_settings_reach_the_par_file() -> None:
+    passed = (("time_stepping_scheme", 2), ("OUTPUT_ENERGY", True))
+    entries = _par_file_entries(
+        _run(settings=Specfem2D(max_pml_stretching=4.0, par_file_entries=passed))
+    )
+    assert entries["K_MAX_PML"] == "4.0d0"
+    assert entries["time_stepping_scheme"] == "2" and entries["OUTPUT_ENERGY"] == ".true."
+    assert entries["GPU_MODE"] == ".false."  # a CUDA build's GPU written where the run is run
+    assert (
+        entries["AXISYM"] == ".true."
+        and _par_file_entries(_run(on=_section()))["AXISYM"] == ".false."
+    )
+
+
+def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
+    # The same mesh, its PML's elements plain ones under Stacey; its absorbing edges the
+    # section's bottom, right and left (1, 2, 4), not its surface. SPECFEM2D has no Stacey on
+    # the axis (its error: "not implemented for axisymmetric simulations").
+    pml, stacey = (
+        _run(on=_section(), settings=Specfem2D(absorbing_boundary=absorbing_boundary))
+        for absorbing_boundary in ("c-pml", "stacey")
+    )
+    assert _par_file_entries(pml)["PML_BOUNDARY_CONDITIONS"] == ".true."
+    assert _par_file_entries(pml)["STACEY_ABSORBING_CONDITIONS"] == ".false."
+    assert _par_file_entries(stacey)["PML_BOUNDARY_CONDITIONS"] == ".false."
+    assert _par_file_entries(stacey)["STACEY_ABSORBING_CONDITIONS"] == ".true."
+    edge_rows = stacey.files["DATA/absorbing_surface_file"].decode().splitlines()[1:]
+    assert {int(row.split()[-1]) for row in edge_rows} == {1, 2, 4}
+    assert {name: data for name, data in stacey.files.items() if name != "DATA/Par_file"} == {
+        name: data for name, data in pml.files.items() if name != "DATA/Par_file"
+    }
+    with pytest.raises(ValidationError, match="Stacey"):
+        Specfem2D(geometry="axisymmetric", absorbing_boundary="stacey")
+
+
+def test_without_attenuation_a_run_is_elastic() -> None:
+    run = _run(settings=Specfem2D(attenuation=False))
+    assert _par_file_entries(run)["ATTENUATION_VISCOELASTIC"] == ".false."
+    assert {(row[7], row[8]) for row in _materials(run)} == {("9999.0", "9999.0")}
+    assert "DATA/proc000000_Qmu.bin" not in run.files
+    assert _par_file_entries(_run())["ATTENUATION_VISCOELASTIC"] == ".true."
+    with pytest.raises(ValidationError, match="bulk_quality_factor"):
+        Specfem2D(attenuation=False, bulk_quality_factor=50.0)
+
+
+def test_the_bulk_quality_factor_stands_apart_from_the_shear_one_the_lines_quality_factor() -> None:
+    def quality_factors(run: runs.Run) -> tuple[set[float], set[float]]:
+        """The run's Qκ and Qμ at its points."""
+        return tuple(set(_model(run, name).ravel().tolist()) for name in ("Qkappa", "Qmu"))  # pyright: ignore[reportReturnType]  # two names, two sets
+
+    assert quality_factors(_run()) == ({30.0}, {30.0})
+    assert quality_factors(_run(settings=Specfem2D(bulk_quality_factor=60.0))) == ({60.0}, {30.0})
+    # A Q past SPECFEM2D's none (NO_ATTENUATION_QUALITY_FACTOR) is written as none.
+    none = runs.NO_ATTENUATION_QUALITY_FACTOR
+    assert quality_factors(_run(quality_factor=1e6)) == ({none}, {none})
+
+
+def test_the_standard_linear_solids_are_the_settings() -> None:
+    assert _par_file_entries(_run())["N_SLS"] == "3"
+    assert (
+        _par_file_entries(_run(settings=Specfem2D(standard_linear_solid_count=5)))["N_SLS"] == "5"
+    )
+    for wrong in (0, 6):
+        with pytest.raises(ValidationError, match="standard_linear_solid_count"):
+            Specfem2D(standard_linear_solid_count=wrong)
+
+
+def test_the_source_is_a_vertical_force_a_horizontal_one_or_an_explosion() -> None:
+    vertical = _entries(_run(), "DATA/SOURCE")
+    assert vertical["source_type"] == "1" and float(vertical["anglesource"]) == 0
+    explosion = _entries(
+        _run(on=_section(), settings=Specfem2D(source_type="explosion")), "DATA/SOURCE"
+    )
+    assert explosion["source_type"] == "2"
+    assert [float(explosion[name]) for name in ("Mxx", "Mzz", "Mxz")] == [1, 1, 0]
+    across = Specfem2D(geometry="plane_strain", source_type="horizontal")
+    horizontal = _entries(_run(on=_section(), settings=across), "DATA/SOURCE")
+    assert horizontal["source_type"] == "1" and float(horizontal["anglesource"]) == 90
+    with pytest.raises(ValidationError, match="horizontal"):  # not the same all round the axis
+        Specfem2D(geometry="axisymmetric", source_type="horizontal")
+    with pytest.raises(ValidationError, match="explosion"):  # SPECFEM2D's: forces only there
+        Specfem2D(geometry="axisymmetric", source_type="explosion")
+
+
+def test_a_run_runs_the_section_by_default() -> None:
+    assert Specfem2D().geometry == "plane_strain"
+
+
+def test_the_time_step_is_the_meshs_stable_one_or_the_one_given() -> None:
+    stable = _mesh().max_time_step
+    time_step = float(_par_file_entries(_run())["DT"])
+    steps_in_sample = int(_par_file_entries(_run())["NTSTEP_BETWEEN_OUTPUT_SAMPLE"])
+    assert (
+        time_step <= stable
+        and np.isclose(time_step * steps_in_sample, 1 / SAMPLING_FREQUENCY)
+        and time_step > stable / 2
+    )
+    given_entries = _par_file_entries(_run(settings=Specfem2D(time_step=stable / 3)))
+    assert float(given_entries["DT"]) <= stable / 3 and np.isclose(
+        float(given_entries["DT"]) * int(given_entries["NTSTEP_BETWEEN_OUTPUT_SAMPLE"]),
+        1 / SAMPLING_FREQUENCY,
+    )
+    with pytest.raises(ValueError, match="time_step"):
+        _run(settings=Specfem2D(time_step=2 * stable))
+
+
+def test_par_file_entries_never_set_what_the_runs_write() -> None:
+    # Among them those that would change the run silently: the mesh files' 4 nodes an element
+    # (NGNOD), the record's time zero (USER_T0) and its vertical component (anglerec); and the
+    # GPU's, which the programs found decide.
+    runs.check_par_file_entries([("time_stepping_scheme", 2)])  # passed through
+    for entry in (
+        "AXISYM", "NSTEP", "DT", "NSOURCES", "mesh_file", "K_MAX_PML", "seismotype", "NGNOD",
+        "USER_T0", "anglerec", "N_SLS", "ATTENUATION_VISCOELASTIC", "STACEY_ABSORBING_CONDITIONS",
+        "GPU_MODE",
+    ):  # fmt: skip
+        with pytest.raises(ValueError, match=f"par_file_entries: {entry} is written from "):
+            runs.check_par_file_entries([(entry, 1)])
+    for entry, source in (("DT", "the settings' time_step"), ("GPU_MODE", "the programs found")):
+        with pytest.raises(ValueError, match=re.escape(f"{entry} is written from {source}")):
+            runs.check_par_file_entries([(entry, 1)])
+    with pytest.raises(ValueError, match="NOT_AN_ENTRY is not an entry of SPECFEM2D's Par_file"):
+        runs.check_par_file_entries([("NOT_AN_ENTRY", 1)])
+    with pytest.raises(ValueError, match="DT is written from"):  # checked as a run is prepared
+        _run(settings=Specfem2D(geometry="axisymmetric", par_file_entries=(("DT", 1e-4),)))
+
+
+@pytest.mark.parametrize("meshed", ["side", "section"])
+def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> None:
+    side = meshed == "side"
+    station_positions = (
+        STATION_POSITIONS if side else np.concatenate((-STATION_POSITIONS, STATION_POSITIONS))
+    )
+    mesh_of, geometry = (
+        (mesh.side_mesh, "axisymmetric") if side else (mesh.section_mesh, "plane_strain")
+    )
+    hill = mesh_of(_sloping, station_positions, WAVELET.highest_frequency, WAVELET.min_frequency)
+    run = _run(on=hill, station_positions=station_positions, settings=Specfem2D(geometry=geometry))
+    rows = [row.split() for row in run.files["DATA/STATIONS"].decode().splitlines()]
+    r, z = hill.surface_points.T
+    assert [float(row[2]) for row in rows] == station_positions.tolist()
+    np.testing.assert_allclose([float(row[3]) for row in rows], np.interp(station_positions, r, z))
+    source_entries = _entries(run, "DATA/SOURCE")
+    assert float(source_entries["xs"]) == 0.0
+    assert float(source_entries["zs"]) == pytest.approx(float(np.interp(0.0, r, z)))
+    assert float(source_entries["zs"]) == pytest.approx(-1.0)
+    level = _run()  # a level ground: its files as before, z 0
+    assert all(
+        row.split()[3] == "0.0" for row in level.files["DATA/STATIONS"].decode().splitlines()
+    )
+    assert _entries(level, "DATA/SOURCE")["zs"] == "0.0"
+
+
+@pytest.mark.parametrize("wavelet", [WAVELET, Ricker(peak_frequency=20.0)], ids=["band", "ricker"])
+def test_the_time_function_is_the_wavelets_causal_half_integral(wavelet: Wavelet) -> None:
+    run = _run(wavelet=wavelet, duration=1.0)
+    times, source_time_function = np.loadtxt(io.BytesIO(run.files["DATA/stf.txt"])).T
+    time_step = float(times[1] - times[0])
+    assert times[0] == 0.0 and np.allclose(np.diff(times), time_step, rtol=0, atol=1e-12)
+    assert source_time_function[0] == 0.0  # nothing before the wavelet's onset, the run's start
+    # Its spectrum times (i2πf)^½ is the wavelet's, from its onset (lead_time before its time
+    # zero), over the band and its top edge (its tail, cut where the file ends, leaves 5e-5).
+    padded_sample_count = 2 * times.size
+    frequencies = np.fft.rfftfreq(padded_sample_count, time_step)
+    back = np.fft.rfft(source_time_function, padded_sample_count) * np.sqrt(
+        2j * np.pi * frequencies
+    )
+    shape = np.fft.rfft(wavelet_at(wavelet, times - wavelet.lead_time), padded_sample_count)
+    band = (frequencies >= wavelet.min_frequency) & (frequencies <= wavelet.highest_frequency)
+    assert np.abs(back - shape)[band].max() <= 1e-4 * np.abs(shape).max()
+
+
+def test_a_cached_run_is_not_run_again(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _specfem2d(tmp_path / "bin", monkeypatch)
+    calls: list[str] = []
+
+    def execute(
+        folder: Path, run: runs.Run, _found: programs.Programs, _stop: threading.Event | None
+    ) -> np.ndarray:
+        calls.append(run.key)
+        assert (folder / "DATA" / "Par_file").read_bytes() == run.files["DATA/Par_file"]
+        return np.full((run.station_count, run.sample_count), len(calls), dtype=np.float32)
+
+    monkeypatch.setattr(runs, "_execute", execute)
+    run = _run()
+    first = runs.simulate([run, run], workers=2)
+    again = runs.simulate([_run()])
+    assert calls == [run.key]
+    assert first[0].shape == (STATION_POSITIONS.size, 500)
+    assert all(np.array_equal(record, first[0]) for record in (*first, *again))
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_each_run_kept_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _specfem2d(tmp_path / "bin", monkeypatch)
+
+    def execute(
+        _folder: Path, run: runs.Run, _found: programs.Programs, _stop: threading.Event | None
+    ) -> np.ndarray:
+        return np.zeros((run.station_count, run.sample_count), dtype=np.float32)
+
+    monkeypatch.setattr(runs, "_execute", execute)
+    given, seen = [_run(quality_factor=quality_factor) for quality_factor in (20.0, 30.0, 40.0)], []
+    runs.simulate(given, workers=2, on_progress=lambda done, total: seen.append((done, total)))
+    assert seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
+    seen.clear()
+    runs.simulate(given[:2], on_progress=lambda done, total: seen.append((done, total)))
+    assert seen == [(2, 2)]  # read from the cache: done at once
+
+
+def test_a_kept_run_is_read_by_a_build_of_its_release_and_commit_on_its_device(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Rebuilt, a release keeps its runs; another commit, or the GPU, runs them again (the user,
+    # 2026-12-07, by survey): two builds of one release share their runs, and compared, each
+    # takes a cache of its own.
+    log = tmp_path / "ran.log"
+    stacey = _run(_section(), settings=Specfem2D(absorbing_boundary="stacey"))
+    pml = _run(_section(), settings=Specfem2D())  # on a CUDA build's CPU
+    assert (pml.station_count, pml.sample_count) == (stacey.station_count, stacey.sample_count)
+
+    def made(name: str, byte: int, **built: object) -> list[float]:
+        """The runs' first samples, made or read by build `name`, whose solver writes `byte`."""
+        folder = _specfem2d(tmp_path / name / "bin", monkeypatch, {**TESTED, **built})
+        executable(folder / "xspecfem2D", _solver(stacey, log, byte))
+        return [float(seismograms[0, 0]) for seismograms in runs.simulate([stacey, pml])]
+
+    assert made("first", 0) == [0.0, 0.0]
+    assert made("rebuilt", 0o100) == [0.0, 0.0]  # the same release and commit: read
+    assert made("cuda", 0o100, cuda=True) == [FILLED, 0.0]  # its GPU runs one, its CPU reads
+    with pytest.warns(UserWarning, match="untested"):
+        assert made("other_commit", 0o100, commit="0" * 40) == [FILLED, FILLED]
+    assert len(log.read_text().splitlines()) == 5
+    assert {folder.name for folder in (cache_folder / "runs").iterdir()} == {
+        f"{programs.SPECFEM2D_VERSION}-{programs.SPECFEM2D_COMMIT}-cpu",
+        f"{programs.SPECFEM2D_VERSION}-{programs.SPECFEM2D_COMMIT}-gpu",
+        f"{programs.SPECFEM2D_VERSION}-{'0' * 40}-cpu",
+    }
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_without_specfem2d_no_run_is_made_nor_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    executable(
+        _specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D", _solver(run, tmp_path / "ran.log")
+    )
+    runs.simulate([run])  # kept
+    monkeypatch.delenv(programs.VARIABLE)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(ProgramsMissing, match=re.escape(programs.INSTALL_COMMAND)):
+        runs.simulate([run])  # kept by a build of a release: which, the build found says
+    monkeypatch.setenv(programs.VARIABLE, str(tmp_path / "missing"))
+    with pytest.raises(ProgramsMissing, match=programs.VARIABLE):
+        runs.simulate([run])
+
+
+def test_the_runs_are_kept_in_sigpipe_s_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(runs.CACHE_VARIABLE, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert runs.cache_folder() == tmp_path / ".cache" / "sigpipe" / "specfem2d"
+    monkeypatch.setenv(runs.CACHE_VARIABLE, "~/elsewhere")
+    assert runs.cache_folder() == tmp_path / "elsewhere"
+
+
+@pytest.mark.usefixtures("cache_folder")
+@pytest.mark.parametrize(
+    ("cuda", "geometry", "absorbing_boundary", "on_gpu"),
+    [
+        (True, "plane_strain", "stacey", True),
+        (True, "plane_strain", "c-pml", False),
+        (True, "axisymmetric", "c-pml", False),
+        (False, "plane_strain", "stacey", False),
+    ],
+)
+def test_a_cuda_build_runs_only_plane_strain_runs_with_stacey_on_its_gpu(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cuda: bool,
+    geometry: Literal["plane_strain", "axisymmetric"],
+    absorbing_boundary: Literal["c-pml", "stacey"],
+    on_gpu: bool,
+) -> None:
+    settings = Specfem2D(geometry=geometry, absorbing_boundary=absorbing_boundary)
+    run = _run(_mesh() if geometry == "axisymmetric" else _section(), settings=settings)
+    log = tmp_path / "ran.log"
+    folder = _specfem2d(tmp_path / "bin", monkeypatch, {**TESTED, "cuda": cuda})
+    executable(folder / "xspecfem2D", _solver(run, log))
+
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        runs.simulate([run])
+
+    assert log.read_text() == f"GPU_MODE = {'.true.' if on_gpu else '.false.'}\n"
+    assert "GPU_MODE = .false." in run.files["DATA/Par_file"].decode()  # the key's files
+    on_cpu = [str(warning.message) for warning in said if "on the CPU" in str(warning.message)]
+    assert len(on_cpu) == int(cuda and not on_gpu)
+
+
+@pytest.mark.parametrize("cuda", [False, True], ids=["cpu", "cuda"])
+def test_a_run_in_the_image_runs_in_its_container(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cuda: bool
+) -> None:
+    run = _run(_section(), settings=Specfem2D(absorbing_boundary="stacey"))
+    inside = tmp_path / "image"  # the programs the image holds
+    executable(inside / "xmeshfem2D", "exit 0")
+    executable(inside / "xspecfem2D", _solver(run, tmp_path / "ran.log"))
+    image = programs.CUDA_IMAGE if cuda else programs.IMAGE
+    docker = fake_docker(tmp_path / "docker", {image: LABELS}, runs=inside)
+    monkeypatch.setenv("PATH", str(docker))
+
+    (record,) = runs.simulate([run])
+
+    np.testing.assert_array_equal(record, np.zeros((run.station_count, run.sample_count)))
+    asked = [row.split() for row in (docker / "docker.log").read_text().splitlines()]
+    ran = [row for row in asked if row[0] == "run"]
+    assert [row[-2:] for row in ran] == [[image, "xmeshfem2D"], [image, "xspecfem2D"]]
+    for row in ran:
+        volume = row[row.index("--volume") + 1]
+        assert volume.endswith(":/run") and volume.startswith(str(cache_folder / "scratch"))
+        assert ("--gpus" in row) == cuda
+    gpu_mode = ".true." if cuda else ".false."
+    assert (tmp_path / "ran.log").read_text() == f"GPU_MODE = {gpu_mode}\n"
+
+
+def test_a_stopped_run_ends_and_leaves_nothing(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable(_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D", "sleep 30")
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    started = time.perf_counter()
+    with pytest.raises(Stopped):
+        runs.simulate(
+            [_run(quality_factor=quality_factor) for quality_factor in (20.0, 30.0, 40.0)],
+            workers=2,
+            stop=stop,
+        )
+    assert time.perf_counter() - started < 5
+    assert not any((cache_folder / "scratch").iterdir())
+    assert not any((cache_folder / "runs").rglob("*.npy"))
+
+
+def test_a_stopped_program_is_asked_to_end_then_killed(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SIGTERM first: Docker passes it on to its container's program, which a kill would leave
+    # running.
+    ended = tmp_path / "ended"
+    asked = f"trap 'echo asked > {ended}; exit 143' TERM\nwhile :; do sleep 0.05; done"
+    deaf = "trap '' TERM\nwhile :; do sleep 0.05; done"
+    monkeypatch.setattr(runs, "_TERMINATION_TIMEOUT", 0.5)
+    for solver, quality_factor in ((asked, 20.0), (deaf, 21.0)):
+        folder = _specfem2d(tmp_path / f"bin{quality_factor:g}", monkeypatch)
+        executable(folder / "xspecfem2D", solver)
+        stop = threading.Event()
+        threading.Timer(0.3, stop.set).start()
+        started = time.perf_counter()
+        with pytest.raises(Stopped):
+            runs.simulate([_run(quality_factor=quality_factor)], stop=stop)
+        assert time.perf_counter() - started < 3
+    assert ended.read_text() == "asked\n"
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_a_failed_run_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    failing = "echo 'Error: the source lies outside the mesh'\nexit 1"
+    executable(_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D", failing)
+    with pytest.raises(RuntimeError, match="the source lies outside the mesh"):
+        runs.simulate([_run()])
+
+
+# A solver standing for SPECFEM2D's: each station's record decays as exp(-i/50), plus, where
+# GROWS, a tail growing to 1 at its end (a C-PML's instability), and where ECHO, a late echo
+# three quarters of the way and a weaker one in its last tenth, after a quiet one.
+_RECORDS = """#!/usr/bin/env python3
+import array, math, re
+par_file = open("DATA/Par_file").read()
+step_count = int(re.search(r"^NSTEP = (\\d+)", par_file, re.M).group(1))
+steps_in_sample = int(
+    re.search(r"^NTSTEP_BETWEEN_OUTPUT_SAMPLE = (\\d+)", par_file, re.M).group(1))
+station_count, sample_count = len(open("DATA/STATIONS").readlines()), step_count // steps_in_sample
+def echo(i, fraction):
+    return math.exp(-(((i - fraction * sample_count) / 8) ** 2))
+values = [math.exp(-i / 50) + GROWS * math.exp((i - sample_count) / 20)
+          + ECHO * 0.01 * (echo(i, 0.75) + 0.6 * echo(i, 0.96)) for i in range(sample_count)]
+with open("OUTPUT_FILES/Uz_file_single_d.bin", "wb") as out:
+    array.array("f", values * station_count).tofile(out)
+"""
+
+
+def test_a_run_that_grows_at_its_end_is_refused(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for grows, echo, quality_factor in ((0, 0, 30.0), (1, 0, 31.0), (0, 1, 32.0)):
+        folder = _specfem2d(tmp_path / f"bin{grows}{echo}", monkeypatch)
+        solver = _RECORDS.replace("GROWS", str(grows)).replace("ECHO", str(echo))
+        (folder / "xspecfem2D").write_text(solver)
+        run = _run(quality_factor=quality_factor)
+        if grows:
+            with pytest.raises(RuntimeError, match="grows at its end"):
+                runs.simulate([run])
+            assert not any((cache_folder / "runs").rglob(f"{run.key}.npy"))
+        else:  # an echo after a quiet tenth swells, it does not grow
+            (record,) = runs.simulate([run])
+            np.testing.assert_allclose(record[0, :3], np.exp(-np.arange(3) / 50), rtol=1e-6)
+
+
+def test_a_run_records_the_vertical_displacement() -> None:
+    # Its velocity and acceleration are the shots' (shots): its derivatives.
+    assert _par_file_entries(_run())["seismotype"] == "1"

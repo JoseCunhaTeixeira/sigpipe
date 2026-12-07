@@ -159,7 +159,7 @@ def phase_velocities(column: VelocityModel, mode: int, frequencies: np.ndarray) 
     """The phase velocities (m/s) of Rayleigh mode `mode` (0: the fundamental) of `column` at
     `frequencies` (Hz, positive and increasing): NaN where the mode does not exist (a higher mode
     under its cut-off frequency), and where its root lies at or above the half-space's Vs. These
-    are elastic: a record's modes travel at modal.attenuated_phase_velocities."""
+    are elastic: a record's modes travel at modes.attenuated_phase_velocities."""
     checked = _checked(frequencies)
     return _curves.get(column, mode, checked, _digest(checked)).copy()
 
@@ -183,8 +183,8 @@ def group_velocities(column: VelocityModel, mode: int, frequencies: np.ndarray) 
     two): U = c / (1 - (f / c) dc/df) from the phase velocities c, dc/df by central differences
     on `frequencies` (one-sided at its two ends). NaN where c, or a neighbour of it, is. These are
     elastic: a record's modes are damped by them at the frequencies Q shifts them to
-    (modal.wavenumbers), and travel at the group velocities of their attenuated phase velocities
-    (modal.attenuated_phase_velocities)."""
+    (modes.wavenumbers), and travel at the group velocities of their attenuated phase velocities
+    (modes.attenuated_phase_velocities)."""
     return _grid_group_velocities(phase_velocities(column, mode, frequencies), frequencies)
 
 

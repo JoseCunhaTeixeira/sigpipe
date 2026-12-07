@@ -1,0 +1,697 @@
+"""SPECFEM2D's runs, the full-wave shots' (shots): a run's files (prepare) from a mesh and the
+settings (sigpipe.objects.modeling.Specfem2D), and the runs made by SPECFEM2D's programs where
+programs.find_programs finds them (a folder, or the image of `python -m sigpipe.specfem2d install
+--docker`), or read from their cache (simulate).
+
+A run is one side of a shot, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV
+mode, the source on the axis), or the section around it (section_mesh: P-SV in plane strain, the
+source a line across it). Its source is at the shot on the surface, the settings': a vertical force,
+or across a section a horizontal one or an explosion (the moment tensor Mxx = Mzz = 1; on the axis a
+horizontal force is not the same all round, and SPECFEM2D runs forces only); its record the vertical
+displacement at the stations on the surface (seismotype 1; a record's velocity and acceleration are
+its derivatives, shots': SPECFEM2D writes its own a sample every few time steps,
+unfiltered, and the steps' content past the record's Nyquist frequency folds back into it). It is
+viscoelastic (the settings' standard_linear_solid_count standard linear solids; Qμ the run's
+quality factor, Qκ it or the settings' bulk_quality_factor; the velocities those at sigpipe's
+Q_REFERENCE_FREQUENCY, the source's f0, about which the solids' band is centred; a Q of
+NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no attenuation: every Q
+NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point (MODEL = gll): the
+mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the model's files
+(mesh_files, and the Q's); its elements all of one material, elastic, whose own values those
+replace. Its sides and bottom (beside the axis, right and bottom) absorb by C-PML, stretched
+up to the settings' max_pml_stretching, or a section's by Stacey's condition at the mesh's outer
+edges, its PML's elements plain ones (SPECFEM2D has no Stacey on the axis). SPECFEM2D damps its
+C-PML for the ground's fastest P wave, and so it grows without bound on a layered ground whose S
+waves are far slower: it is damped vpmax/vs_min times less (MIN_PML_DAMPING at least) by default,
+as for a ground whose fastest wave were its slowest S wave, and a run that grows at its end anyway
+is refused (_growth). Its time step is the mesh's stable one, or the settings', cut to a whole
+fraction of the record's sample interval, the seismograms written at the record's rate. Its
+Par_file is one template, the run's entries written over it, then the settings' other entries,
+passed through. The source's time function is the wavelet's causal half-integral
+(W·(i2πf)^-1/2) from its onset, where the run starts (a zero-phase wavelet's lead_time before its
+time zero), so that a half-space's surface waves have the modal generator's spectrum: a vertical
+point force's fall as √k·e^(-iπ/4)·e^(-ikr)/√r, the modal generator's as e^(-ikr)/√r. They are its
+waves turned by a quarter period, the point force's own phase, which no causal time function turns
+back (tests/algorithms/test_forward_fullwave_physics.py).
+
+A run's key is the digest of every file it reads and of RUN_VERSION. It is run in a scratch
+folder of its own and kept under the cache (cache_folder), in the folder of the build that ran it
+(Programs.build_name: its release and commit where both are known) and of the device it ran on
+(gpu or cpu), by its key; a run kept is read, not run again, by a build of its release and commit
+on its device. A rebuild of a release keeps its runs; another release, another commit or the GPU
+runs them again; two builds of one release share them, so that comparing two such builds takes a
+cache each (SIGPIPE_SPECFEM2D_CACHE). A kept run is read through a build found, so where none is
+found none is read. A CUDA build runs on its GPU only the plane-strain runs with Stacey's
+condition (Run.gpu_capable; GPU_MODE written in the run's folder, not in its files), the only runs
+SPECFEM2D runs there: the others go on the CPU, warned."""
+
+import hashlib
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import warnings
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import fftconvolve
+
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import Mesh
+from sigpipe.algorithms.forward.waveform.fullwave.programs import (
+    PROGRAMS,
+    SPECFEM2D_VERSION,
+    Programs,
+    find_programs,
+)
+from sigpipe.algorithms.forward.waveform.modal.modes import Q_REFERENCE_FREQUENCY
+from sigpipe.base.stopping import POLL_INTERVAL, Stopped, check
+from sigpipe.base.threads import ProgressCallback, threaded
+from sigpipe.objects.model import Model
+from sigpipe.objects.modeling import ParFileEntry, Specfem2D
+from sigpipe.objects.wavelet import Wavelet, wavelet_at
+
+# The release the files are written for, and their own version: a change to either is a new key.
+RUN_VERSION = f"specfem2d {SPECFEM2D_VERSION}, files 3"
+# The variable naming where the runs are kept (default ~/.cache/sigpipe/specfem2d).
+CACHE_VARIABLE = "SIGPIPE_SPECFEM2D_CACHE"
+# SPECFEM2D's Q of none: a material's Q of NO_ATTENUATION_QUALITY_FACTOR or more does not
+# attenuate.
+NO_ATTENUATION_QUALITY_FACTOR = 9_999.0
+# The C-PML is damped vpmax / vs_min times less than SPECFEM2D damps it (vpmax its ground's fastest
+# P wave, vs_min its slowest S wave), MIN_PML_DAMPING times at least.
+MIN_PML_DAMPING = 2.0
+# A run is refused where the RMS of its last tenth is more than MAX_GROWTH times that of each of
+# the three tenths before and more than MIN_LOUDNESS times its loudest tenth's: SPECFEM2D's C-PML
+# can grow without bound on a layered ground, and a stable record dies away by then, though a late
+# echo or a slow ringing swells again after a quieter tenth.
+MAX_GROWTH = 2.0
+MIN_LOUDNESS = 1e-3
+COMPARED_TENTH_COUNT = 3
+# The lines of a failed program's output its error quotes.
+_LOG_LINE_COUNT = 20
+# How long a stopped run's program is given to end once asked (SIGTERM, which Docker passes on to
+# its container) before it is killed (s).
+_TERMINATION_TIMEOUT = 5.0
+# The seismograms' file: the vertical displacement (seismotype 1).
+_SEISMOGRAMS_FILE = "OUTPUT_FILES/Uz_file_single_d.bin"
+
+_PAR_FILE = """\
+title = sigpipe
+SIMULATION_TYPE = 1
+NOISE_TOMOGRAPHY = 0
+SAVE_FORWARD = .false.
+NPROC = 1
+NSTEP = 1
+DT = 1.0
+time_stepping_scheme = 1
+P_SV = .true.
+AXISYM = .false.
+PARTITIONING_TYPE = 3
+NGNOD = 4
+setup_with_binary_database = 0
+MODEL = gll
+SAVE_MODEL = default
+ATTENUATION_VISCOELASTIC = .true.
+ATTENUATION_VISCOACOUSTIC = .false.
+N_SLS = 3
+ATTENUATION_f0_REFERENCE = 10.0
+READ_VELOCITIES_AT_f0 = .true.
+USE_SOLVOPT = .false.
+ATTENUATION_PORO_FLUID_PART = .false.
+Q0_poroelastic = 1
+freq0_poroelastic = 10
+UNDO_ATTENUATION_AND_OR_PML = .false.
+NT_DUMP_ATTENUATION = 500
+NO_BACKWARD_RECONSTRUCTION = .false.
+NSOURCES = 1
+force_normal_to_surface = .false.
+initialfield = .false.
+add_Bielak_conditions_bottom = .false.
+add_Bielak_conditions_right = .false.
+add_Bielak_conditions_top = .false.
+add_Bielak_conditions_left = .false.
+ACOUSTIC_FORCING = .false.
+noise_source_time_function_type = 4
+write_moving_sources_database = .false.
+seismotype = 1
+NTSTEP_BETWEEN_OUTPUT_SEISMOS = 1
+NTSTEP_BETWEEN_OUTPUT_SAMPLE = 1
+USE_TRICK_FOR_BETTER_PRESSURE = .false.
+USER_T0 = 0.0d0
+save_ASCII_seismograms = .false.
+save_binary_seismograms_single = .true.
+save_binary_seismograms_double = .false.
+SU_FORMAT = .false.
+use_existing_STATIONS = .true.
+nreceiversets = 1
+anglerec = 0.d0
+rec_normal_to_surface = .false.
+nrec = 1
+xdeb = 1.
+zdeb = 0.
+xfin = 1.
+zfin = 0.
+record_at_surface_same_vertical = .false.
+save_ASCII_kernels = .false.
+NTSTEP_BETWEEN_COMPUTE_KERNELS = 1
+APPROXIMATE_HESS_KL = .false.
+PML_BOUNDARY_CONDITIONS = .true.
+NELEM_PML_THICKNESS = 4
+ROTATE_PML_ACTIVATE = .false.
+ROTATE_PML_ANGLE = 30.
+K_MIN_PML = 1.0d0
+K_MAX_PML = 5.0d0
+damping_change_factor_acoustic = 0.5d0
+damping_change_factor_elastic = 1.0d0
+PML_PARAMETER_ADJUSTMENT = .false.
+STACEY_ABSORBING_CONDITIONS = .false.
+ADD_PERIODIC_CONDITIONS = .false.
+PERIODIC_HORIZ_DIST = 4000.d0
+nbmodels = 0
+TOMOGRAPHY_FILE = ./DATA/tomo_file.xyz
+read_external_mesh = .true.
+mesh_file = ./DATA/mesh_file
+nodes_coords_file = ./DATA/nodes_coords_file
+materials_file = ./DATA/materials_file
+free_surface_file = ./DATA/free_surface_file
+axial_elements_file = ./DATA/axial_elements_file
+absorbing_surface_file = ./DATA/absorbing_surface_file
+acoustic_forcing_surface_file = ./DATA/acoustic_forcing_surface_file
+absorbing_cpml_file = ./DATA/absorbing_cpml_file
+tangential_detection_curve_file = ./DATA/courbe_eros_nodes
+NTSTEP_BETWEEN_OUTPUT_INFO = 1
+output_grid_Gnuplot = .false.
+output_grid_ASCII = .false.
+OUTPUT_ENERGY = .false.
+NTSTEP_BETWEEN_OUTPUT_ENERGY = 10
+COMPUTE_INTEGRATED_ENERGY_FIELD = .false.
+NTSTEP_BETWEEN_OUTPUT_IMAGES = 100000000
+cutsnaps = 1.
+output_color_image = .false.
+imagetype_JPEG = 2
+factor_subsample_image = 1.0d0
+USE_CONSTANT_MAX_AMPLITUDE = .false.
+CONSTANT_MAX_AMPLITUDE_TO_USE = 1.17d4
+POWER_DISPLAY_COLOR = 0.30d0
+DRAW_SOURCES_AND_RECEIVERS = .false.
+DRAW_WATER_IN_BLUE = .false.
+USE_SNAPSHOT_NUMBER_IN_FILENAME = .false.
+output_postscript_snapshot = .false.
+imagetype_postscript = 1
+meshvect = .true.
+modelvect = .false.
+boundvect = .true.
+interpol = .true.
+pointsdisp = 6
+subsamp_postscript = 1
+sizemax_arrows = 1.d0
+US_LETTER = .false.
+output_wavefield_dumps = .false.
+imagetype_wavefield_dumps = 1
+use_binary_for_wavefield_dumps = .false.
+NUMBER_OF_SIMULTANEOUS_RUNS = 1
+BROADCAST_SAME_MESH_AND_MODEL = .true.
+GPU_MODE = .false.
+"""
+
+# A vertical force at the shot (x = 0) on the mesh's surface (zs written from it), a point force
+# on the axis or a line force across a section, its time function the file's; the other sources,
+# its entries written over it.
+_SOURCE = f"""\
+source_surf = .false.
+xs = 0.0
+zs = 0.0
+source_type = 1
+time_function_type = 8
+name_of_source_file = ./DATA/stf.txt
+burst_band_width = 0.
+f0 = {Q_REFERENCE_FREQUENCY!r}
+tshift = 0.0
+anglesource = 0.
+Mxx = 1.
+Mzz = 1.
+Mxz = 0.
+factor = 1.0
+vx = 0.0
+vz = 0.0
+"""
+_SOURCE_TYPE_ENTRIES: dict[str, tuple[tuple[str, int | float], ...]] = {
+    "vertical": (),
+    "horizontal": (("anglesource", 90.0),),
+    "explosion": (("source_type", 2),),  # its moment tensor the file's, Mxx = Mzz = 1, Mxz = 0
+}
+
+# The Par_file's entries the runs write themselves, by what they are written from: the settings
+# cannot pass them (Specfem2D.par_file_entries, check_par_file_entries).
+_OWN_ENTRIES = {
+    "the record": (
+        "NSTEP", "NTSTEP_BETWEEN_OUTPUT_SEISMOS", "NTSTEP_BETWEEN_OUTPUT_SAMPLE", "USER_T0",
+        "seismotype",
+    ),
+    "the settings' time_step": ("DT",),
+    "the settings' geometry": ("P_SV", "AXISYM"),
+    (
+        "the ground and its Q (the settings' attenuation, bulk_quality_factor and "
+        "standard_linear_solid_count)"
+    ): (
+        "MODEL", "nbmodels", "ATTENUATION_VISCOELASTIC", "N_SLS", "ATTENUATION_f0_REFERENCE",
+        "READ_VELOCITIES_AT_f0",
+    ),
+    "the shot and its receivers": (
+        "NSOURCES", "initialfield", "use_existing_STATIONS", "nreceiversets",
+    ),
+    (
+        "the settings' absorbing boundary (absorbing_boundary, pml_element_count, "
+        "max_pml_stretching and pml_damping)"
+    ): (
+        "PML_BOUNDARY_CONDITIONS", "STACEY_ABSORBING_CONDITIONS", "NELEM_PML_THICKNESS",
+        "K_MAX_PML", "damping_change_factor_elastic",
+    ),
+    "the mesh": (
+        "NGNOD", "read_external_mesh", "mesh_file", "nodes_coords_file", "materials_file",
+        "free_surface_file", "axial_elements_file", "absorbing_surface_file",
+        "absorbing_cpml_file", "acoustic_forcing_surface_file", "tangential_detection_curve_file",
+    ),
+    "how a run is read back": (
+        "SIMULATION_TYPE", "NOISE_TOMOGRAPHY", "SAVE_FORWARD", "NPROC",
+        "NUMBER_OF_SIMULTANEOUS_RUNS", "save_ASCII_seismograms",
+        "save_binary_seismograms_single", "save_binary_seismograms_double", "SU_FORMAT",
+        "anglerec",
+    ),
+    "the programs found (a CUDA build's GPU, where the run can go there)": ("GPU_MODE",),
+}  # fmt: skip
+# The Par_file's entries: the names before its `=`.
+_PAR_FILE_ENTRIES = frozenset(
+    row.split("=")[0].strip() for row in _PAR_FILE.splitlines() if "=" in row
+)
+
+
+def check_par_file_entries(entries: Sequence[ParFileEntry]) -> None:
+    """Refuse (ValueError) each of `entries` (Specfem2D.par_file_entries) that SPECFEM2D's
+    Par_file has no row for, or that the runs write themselves (the error says from what)."""
+    for name, _ in entries:
+        if name not in _PAR_FILE_ENTRIES:
+            raise ValueError(f"par_file_entries: {name} is not an entry of SPECFEM2D's Par_file")
+        for source, own_entries in _OWN_ENTRIES.items():
+            if name in own_entries:
+                raise ValueError(f"par_file_entries: {name} is written from {source}")
+
+
+class Run(Model):
+    """One SPECFEM2D run: the files it reads (path in its folder: contents), the shape of its
+    seismograms, `station_count` by `sample_count` at the record's rate, and whether a CUDA
+    build runs it on its GPU (`gpu_capable`: plane strain with Stacey's condition, the only runs
+    SPECFEM2D runs there)."""
+
+    files: dict[str, bytes]
+    station_count: int
+    sample_count: int
+    gpu_capable: bool
+
+    @property
+    def key(self) -> str:
+        """The digest of RUN_VERSION and of every file the run reads."""
+        digest = hashlib.sha256(RUN_VERSION.encode())
+        for name in sorted(self.files):
+            data = self.files[name]
+            digest.update(f"\0{name}\0{len(data)}\0".encode())
+            digest.update(data)
+        return digest.hexdigest()
+
+
+def cache_folder() -> Path:
+    """Where the runs are kept and run: SIGPIPE_SPECFEM2D_CACHE, or ~/.cache/sigpipe/specfem2d."""
+    named = os.environ.get(CACHE_VARIABLE)
+    return Path(named).expanduser() if named else Path.home() / ".cache" / "sigpipe" / "specfem2d"
+
+
+def prepare(
+    mesh: Mesh,
+    station_positions: np.ndarray,
+    wavelet: Wavelet,
+    quality_factor: float,
+    sampling_frequency: float,
+    duration: float,
+    settings: Specfem2D,
+) -> Run:
+    """The run of `mesh` (a side of a shot, or its section) recording the vertical displacement
+    at `station_positions` (m from the shot, on the mesh's surface) for `duration` at
+    `sampling_frequency` from the `wavelet`'s onset, its source the wavelet's causal
+    half-integral at the shot on the surface, and its quality factor `quality_factor`, by the
+    `settings` (the module says how). ValueError where the settings' time step is above the
+    mesh's stable one, or where their Par_file entries are refused (check_par_file_entries)."""
+    check_par_file_entries(settings.par_file_entries)
+    station_positions = np.asarray(station_positions)
+    r, z = mesh.surface_points.T
+    heights = np.interp(station_positions, r, z).tolist()
+    source_entries = (
+        ("zs", float(np.interp(0.0, r, z))),
+        *_SOURCE_TYPE_ENTRIES[settings.source_type],
+    )
+    sample_count = round(duration * sampling_frequency)
+    steps_in_sample = steps_per_sample(mesh, sampling_frequency, settings)
+    time_step = 1 / (sampling_frequency * steps_in_sample)
+    step_count = sample_count * steps_in_sample
+    times = np.arange(step_count) * time_step
+    shear_quality_factor, bulk_quality_factor = (
+        (
+            min(quality_factor, NO_ATTENUATION_QUALITY_FACTOR),
+            min(settings.bulk_quality_factor or quality_factor, NO_ATTENUATION_QUALITY_FACTOR),
+        )
+        if settings.attenuation
+        else (NO_ATTENUATION_QUALITY_FACTOR, NO_ATTENUATION_QUALITY_FACTOR)
+    )
+    # One of its points: the model holds each's.
+    density = float(mesh.densities[0, 0, 0])
+    compressional_velocity = float(mesh.compressional_velocities[0, 0, 0])
+    shear_velocity = float(mesh.shear_velocities[0, 0, 0])
+    material = (
+        f"1 1 {density!r} {compressional_velocity!r} {shear_velocity!r} 0 0 {bulk_quality_factor!r}"
+        f" {shear_quality_factor!r} 0 0 0 0 0 0"
+    )
+    entries = (
+        ("NSTEP", step_count),
+        ("DT", time_step),
+        ("AXISYM", mesh.axisymmetric),
+        ("ATTENUATION_VISCOELASTIC", settings.attenuation),
+        ("N_SLS", settings.standard_linear_solid_count),
+        ("ATTENUATION_f0_REFERENCE", Q_REFERENCE_FREQUENCY),
+        ("NTSTEP_BETWEEN_OUTPUT_SEISMOS", step_count),
+        ("NTSTEP_BETWEEN_OUTPUT_SAMPLE", steps_in_sample),
+        ("PML_BOUNDARY_CONDITIONS", settings.absorbing_boundary == "c-pml"),
+        ("NELEM_PML_THICKNESS", settings.pml_element_count),
+        ("K_MAX_PML", f"{float(settings.max_pml_stretching)!r}d0"),
+        ("damping_change_factor_elastic", f"{pml_damping(mesh, settings)!r}d0"),
+        ("STACEY_ABSORBING_CONDITIONS", settings.absorbing_boundary == "stacey"),
+        ("nbmodels", f"1\n{material}"),  # its material's row after it
+        ("NTSTEP_BETWEEN_OUTPUT_INFO", step_count),
+    )
+    texts = {
+        "DATA/Par_file": _written(_written(_PAR_FILE, entries), settings.par_file_entries),
+        "DATA/SOURCE": _written(_SOURCE, source_entries),
+        "DATA/STATIONS": "".join(
+            f"S{i + 1:04d} PA {x!r} {height!r} 0.0 0.0\n"
+            for i, (x, height) in enumerate(zip(station_positions.tolist(), heights, strict=True))
+        ),
+        "DATA/stf.txt": "".join(
+            f"{time!r} {value!r}\n"
+            for time, value in zip(
+                times.tolist(), half_integral(wavelet, time_step, step_count).tolist(), strict=True
+            )
+        ),
+    }
+    files = {name: text.encode() for name, text in texts.items()} | mesh_files(mesh)
+    if settings.attenuation:
+        shape = mesh.densities.shape
+        files |= {f"DATA/proc000000_{name}.bin": _record(np.full(shape, value))
+                  for name, value in (("Qkappa", bulk_quality_factor),
+                                      ("Qmu", shear_quality_factor))}  # fmt: skip
+    return Run(
+        files=files,
+        station_count=station_positions.size,
+        sample_count=sample_count,
+        gpu_capable=settings.geometry == "plane_strain" and settings.absorbing_boundary == "stacey",
+    )
+
+
+def steps_per_sample(mesh: Mesh, sampling_frequency: float, settings: Specfem2D) -> int:
+    """The time steps a run of `mesh` takes in each of the record's samples (at
+    `sampling_frequency`): the fewest that keep its step at or under the mesh's stable one, or
+    the settings'. ValueError where the settings' step is above the mesh's stable one."""
+    time_step = settings.time_step
+    if time_step is not None and time_step > mesh.max_time_step:
+        raise ValueError(
+            f"The settings' time_step ({time_step:g} s) is above the mesh's stable time step "
+            f"({mesh.max_time_step:g} s)"
+        )
+    return math.ceil(
+        1 / (sampling_frequency * (mesh.max_time_step if time_step is None else time_step))
+    )
+
+
+def pml_damping(mesh: Mesh, settings: Specfem2D) -> float:
+    """How many times less than SPECFEM2D damps them a run of `mesh` damps its C-PML: the
+    settings', or vpmax/vs_min of its points, MIN_PML_DAMPING at least."""
+    if settings.pml_damping is not None:
+        return float(settings.pml_damping)
+    return max(
+        MIN_PML_DAMPING, float(mesh.compressional_velocities.max() / mesh.shear_velocities.min())
+    )
+
+
+def _written(file: str, entries: Sequence[tuple[str, str | int | float | bool]]) -> str:
+    """`file` (a Par_file, a SOURCE) with each of `entries` written over its own row: true and
+    false as Fortran's, a float as Python writes it."""
+    rows = file.splitlines()
+    row_indices = {row.split("=")[0].strip(): i for i, row in enumerate(rows) if "=" in row}
+    for entry, value in entries:
+        if isinstance(value, bool):
+            written = ".true." if value else ".false."
+        else:
+            written = repr(value) if isinstance(value, float) else str(value)
+        rows[row_indices[entry]] = f"{entry} = {written}"
+    return "\n".join(rows) + "\n"
+
+
+def half_integral(wavelet: Wavelet, time_step: float, sample_count: int) -> np.ndarray:
+    """The causal half-integral of `wavelet` at the times 0, time_step, ... (sample_count of
+    them) from its onset (lead_time before its time zero): its Riemann-Liouville integral of
+    order 1/2 by the product trapezoidal rule, exact for the wavelet linear between its samples;
+    0 at its onset."""
+    wavelet_samples = wavelet_at(wavelet, np.arange(sample_count) * time_step - wavelet.lead_time)
+    indices = np.arange(1, sample_count, dtype=float)
+    weights = np.ones(sample_count)
+    # (indices+1)^1.5 - 2 indices^1.5 + (indices-1)^1.5, without the cancellation of its terms
+    with np.errstate(divide="ignore"):
+        weights[1:] = indices**1.5 * (
+            np.expm1(1.5 * np.log1p(1 / indices)) + np.expm1(1.5 * np.log1p(-1 / indices))
+        )
+    total = fftconvolve(wavelet_samples, weights)[:sample_count]
+    total[1:] += wavelet_samples[0] * (
+        (indices - 1) ** 1.5 - (indices - 1.5) * indices**0.5 - weights[1:]
+    )  # its first sample's
+    total[0] = 0.0
+    return total * time_step**0.5 / math.gamma(2.5)
+
+
+def simulate(
+    runs: Sequence[Run],
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> list[np.ndarray]:
+    """The seismograms of `runs` (stations, samples; float32): the vertical displacement at their
+    stations, by SPECFEM2D's programs found (find_programs; ProgramsMissing where none are), each
+    read from the cache where they have kept it (the module says when), or run (`workers` at
+    once, a core each) and kept; `on_progress(done, total)` first (the runs read counted done)
+    and as each is kept. A CUDA build runs on its GPU the runs that can go there, the others on
+    the CPU, warned. `stop`, once set, ends the runs going and begins no other (their folders
+    removed): Stopped."""
+    programs = find_programs()
+    unique_runs = {run.key: run for run in runs}
+    kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
+    missing_runs = [run for key, run in unique_runs.items() if not kept_paths[key].exists()]
+    read_count, run_count = len(unique_runs) - len(missing_runs), len(unique_runs)
+
+    def told(done: int, _: int) -> None:  # the runs read counted done
+        if on_progress is not None:
+            on_progress(read_count + done, run_count)
+
+    if missing_runs:
+        on_cpu = [run for run in missing_runs if not run.gpu_capable]
+        if programs.cuda and on_cpu:
+            warnings.warn(
+                f"{len(on_cpu)} of these {len(missing_runs)} runs go on the CPU: SPECFEM2D's CUDA "
+                "build runs only plane-strain runs with Stacey's condition on its GPU "
+                '(absorbing_boundary "stacey"), no axisymmetric run nor C-PML',
+                stacklevel=2,
+            )
+        threaded(
+            lambda run: _keep(run, programs, kept_paths[run.key], stop),
+            missing_runs,
+            workers,
+            told,
+            stop,
+        )
+    else:
+        told(0, 0)  # every run read
+    return [np.load(kept_paths[run.key]) for run in runs]
+
+
+def _on_gpu(run: Run, programs: Programs) -> bool:
+    """Whether `programs` run `run` on a GPU: a CUDA build's, where the run can go there."""
+    return programs.cuda and run.gpu_capable
+
+
+def _kept_path(run: Run, programs: Programs) -> Path:
+    """Where `run`'s seismograms are kept once `programs` have run it: in the cache's folder of
+    their build and of the device they run it on, by its key."""
+    device = "gpu" if _on_gpu(run, programs) else "cpu"
+    return cache_folder() / "runs" / f"{programs.build_name}-{device}" / f"{run.key}.npy"
+
+
+def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event | None) -> None:
+    """Run `run` with `programs` in a scratch folder of its own and keep its seismograms at
+    `kept_path`; a folder SPECFEM2D failed in is left for its logs, one a stop ended it in
+    removed."""
+    scratch_folder = cache_folder() / "scratch"
+    scratch_folder.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=f"{run.key[:16]}.", dir=scratch_folder))
+    for name, data in run.files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    try:
+        record = np.asarray(_execute(folder, run, programs, stop), dtype=np.float32)
+    except Stopped:
+        shutil.rmtree(folder)
+        raise
+    except BaseException:
+        if not any(folder.glob("*.log")):
+            shutil.rmtree(folder)
+        raise
+    kept_path.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = kept_path.with_name(f"{folder.name}.tmp")
+    with partial_path.open("wb") as out:
+        np.save(out, record)
+    partial_path.replace(kept_path)  # whole or not at all
+    shutil.rmtree(folder)
+
+
+def _execute(
+    folder: Path, run: Run, programs: Programs, stop: threading.Event | None
+) -> np.ndarray:
+    """SPECFEM2D's mesher then solver (`programs`, in their folder or their image) in `folder`,
+    which holds `run`'s files, on the GPU where the programs are a CUDA build's and the run can go
+    there (GPU_MODE written in the folder's Par_file): its seismograms. RuntimeError where a
+    program fails (the serial build stops with status 0 on an error, which it writes to
+    OUTPUT_FILES/error_message*.txt), or where its record grows at its end (_growth: unstable);
+    ended once `stop` is set (_ended: Stopped)."""
+    (folder / "OUTPUT_FILES").mkdir(exist_ok=True)
+    if _on_gpu(run, programs):
+        par_file = folder / "DATA" / "Par_file"
+        par_file.write_text(_written(par_file.read_text(), [("GPU_MODE", True)]))
+    environment = {**os.environ, "OMP_NUM_THREADS": "1"}
+    for program in PROGRAMS:
+        log_path = folder / f"{program}.log"
+        check(stop)
+        with log_path.open("wb") as out:
+            process = subprocess.Popen(
+                programs.command(program, folder),
+                cwd=folder,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env=environment,
+            )
+            status = _ended(process, stop)
+        if status != 0 or any((folder / "OUTPUT_FILES").glob("error_message*.txt")):
+            last_lines = log_path.read_text(errors="replace").splitlines()[-_LOG_LINE_COUNT:]
+            raise RuntimeError(
+                f"SPECFEM2D's {program} failed (status {status}) in {folder}:\n"
+                + "\n".join(last_lines)
+            )
+    seismograms_path = folder / _SEISMOGRAMS_FILE
+    record = (
+        np.fromfile(seismograms_path, dtype=np.float32)
+        if seismograms_path.exists()
+        else np.empty(0)
+    )
+    if record.size != run.station_count * run.sample_count:
+        raise RuntimeError(
+            f"SPECFEM2D wrote {record.size} samples in {folder}, not {run.station_count} "
+            f"stations of {run.sample_count}"
+        )
+    record = record.reshape(run.station_count, run.sample_count)
+    growth = _growth(record)
+    if growth > MAX_GROWTH:
+        raise RuntimeError(
+            f"SPECFEM2D's run grows at its end ({growth:.1f} times its RMS the tenths before): "
+            f"unstable, its C-PML on this ground; its files are in {folder}"
+        )
+    return record
+
+
+def _ended(process: subprocess.Popen[bytes], stop: threading.Event | None) -> int:
+    """`process`'s exit status once it ends; once `stop` is set, asked to end (SIGTERM, which
+    Docker passes on to its container's program), killed where it has not within
+    _TERMINATION_TIMEOUT, and Stopped raised."""
+    while True:
+        try:
+            return process.wait(timeout=None if stop is None else POLL_INTERVAL)
+        except subprocess.TimeoutExpired:
+            if stop is not None and stop.is_set():
+                process.terminate()
+                try:
+                    process.wait(timeout=_TERMINATION_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                raise Stopped() from None
+
+
+def _growth(record: np.ndarray) -> float:
+    """How much a record grows at its end: the RMS of its last tenth over the loudest of the
+    COMPARED_TENTH_COUNT tenths before it, 0 where its last tenth is quieter than MIN_LOUDNESS
+    times its loudest."""
+    tenths = np.array_split(np.asarray(record, dtype=float), 10, axis=1)
+    rms_values = np.array(
+        [math.sqrt(float(np.mean(part**2))) if part.size else 0.0 for part in tenths]
+    )
+    if not rms_values[-1] > MIN_LOUDNESS * rms_values.max():
+        return 0.0
+    loudest_before = float(rms_values[-1 - COMPARED_TENTH_COUNT : -1].max())
+    return math.inf if loudest_before == 0 else float(rms_values[-1] / loudest_before)
+
+
+def mesh_files(mesh: Mesh) -> dict[str, bytes]:
+    """`mesh`'s files (path in a run's folder: contents): as xmeshfem2D reads an external mesh
+    (elements and nodes from 1, all of material 1), and its values as SPECFEM2D reads a model by
+    the point (MODEL = gll)."""
+
+    def rows(array: np.ndarray) -> str:
+        return "".join(" ".join(map(str, row)) + "\n" for row in array.tolist())
+
+    twos = np.full((len(mesh.axial_edges), 1), 2)
+    axis_rows = np.hstack((mesh.axial_edges[:, :1] + 1, twos, mesh.axial_edges[:, 1:] + 1))
+    twos = np.full((len(mesh.absorbing_edges), 1), 2)
+    edge_rows = np.hstack(
+        (
+            mesh.absorbing_edges[:, :1] + 1,
+            twos,
+            mesh.absorbing_edges[:, 1:3] + 1,
+            mesh.absorbing_edges[:, 3:],
+        )
+    )
+    pml_rows = np.column_stack((mesh.pml_regions[:, 0] + 1, mesh.pml_regions[:, 1]))
+    node_rows = "".join(f"{r!r} {z!r}\n" for r, z in mesh.node_positions.tolist())
+    texts = {
+        "DATA/mesh_file": f"{len(mesh.element_nodes)}\n{rows(mesh.element_nodes + 1)}",
+        "DATA/nodes_coords_file": f"{len(mesh.node_positions)}\n{node_rows}",
+        "DATA/materials_file": "1\n" * len(mesh.element_nodes),
+        "DATA/free_surface_file": "0\n",
+        "DATA/axial_elements_file": f"{len(axis_rows)}\n{rows(axis_rows)}",
+        "DATA/absorbing_surface_file": f"{len(edge_rows)}\n{rows(edge_rows)}",
+        "DATA/absorbing_cpml_file": f"{len(pml_rows)}\n{rows(pml_rows)}",
+    }
+    model = {
+        f"DATA/proc000000_{name}.bin": _record(values)
+        for name, values in zip(
+            ("rho", "vp", "vs"),
+            (mesh.densities, mesh.compressional_velocities, mesh.shear_velocities),
+            strict=True,
+        )
+    }
+    return {name: text.encode() for name, text in texts.items()} | model
+
+
+def _record(values: np.ndarray) -> bytes:
+    """`values` (elements, GLL_POINT_COUNT, GLL_POINT_COUNT: [eta][xi]) as one record of a
+    Fortran unformatted file, as SPECFEM2D reads a model's: its byte count, the values in single
+    precision (its CUSTOM_REAL), in the order of its (NGLLX, NGLLZ, nspec) array, the count
+    again."""
+    data = np.ascontiguousarray(values, dtype="<f4").tobytes()
+    byte_count = np.array([len(data)], dtype="<i4").tobytes()
+    return byte_count + data + byte_count

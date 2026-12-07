@@ -2,7 +2,7 @@
 
 Two clean shots of each of five short lines, made by PACo's first modal generator (`paco.synthetic`,
 PACo commit 75e641f) before it was rewritten in synthlines and then moved here. The modal shots are held
-to them (`test_forward_modal.py`): the same traces within 1e-6 of their peak, the same surface windows
+to them (`test_forward_modal_shots.py`): the same traces within 1e-6 of their peak, the same surface windows
 and the same arrivals.
 
 - `shots.json`: each line's ground (its drawn `LineGround`, kept as numbers), receiver positions, shots

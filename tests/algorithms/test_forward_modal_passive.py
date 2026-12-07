@@ -1,4 +1,4 @@
-"""The passive records (algorithms.forward.passive): distant noise sources, and a passing vehicle,
+"""The passive records (algorithms.forward.waveform.modal.passive): distant noise sources, and a passing vehicle,
 whose waves travel through the line's ground along its modes, with the modal shots' constant Q.
 Their records follow the line's true (attenuated) mode 0, the vehicle's with the delay and the
 Doppler of its motion; a seed gives the same records."""
@@ -10,8 +10,8 @@ import pytest
 from grounds import layered, layers_of, varying
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
-from sigpipe.algorithms.forward import passive
-from sigpipe.algorithms.forward.modal import (
+from sigpipe.algorithms.forward.waveform.modal import passive
+from sigpipe.algorithms.forward.waveform.modal.modes import (
     attenuated_phase_velocities,
     attenuated_velocities,
     green,
@@ -19,8 +19,8 @@ from sigpipe.algorithms.forward.modal import (
     shifted_frequencies,
     wavenumbers,
 )
-from sigpipe.algorithms.forward.passive import passive_record, vehicle_record
-from sigpipe.algorithms.forward.paths import (
+from sigpipe.algorithms.forward.waveform.modal.passive import passive_record, vehicle_record
+from sigpipe.algorithms.forward.waveform.modal.paths import (
     GRID,
     group_velocities,
     path_slowness,

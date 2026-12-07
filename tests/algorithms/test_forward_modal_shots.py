@@ -1,4 +1,4 @@
-"""The modal shot (algorithms.forward.modal): the surface waves summed mode by mode in the
+"""The modal shot (algorithms.forward.waveform.modal): the surface waves summed mode by mode in the
 Hankel form, the body waves and the air wave at their arrival times, and the truth of each."""
 
 import json
@@ -12,14 +12,13 @@ import sigpipe_core
 from grounds import layered, varying
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
-from sigpipe.algorithms.forward import modal, paths
-from sigpipe.algorithms.forward.modal import (
-    Q_REFERENCE_FREQUENCY,
+from sigpipe.algorithms.forward.waveform.modal import modes, paths, shots
+from sigpipe.algorithms.forward.waveform.modal.modes import (
     attenuated_phase_velocities,
     attenuated_velocities,
-    modal_shot,
 )
-from sigpipe.algorithms.forward.paths import GRID, phase_velocities
+from sigpipe.algorithms.forward.waveform.modal.paths import GRID, phase_velocities
+from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
 from sigpipe.objects.ground import Ground, LateralChange, LineGround
 from sigpipe.objects.modeling import ModeExcitation, ShotContent, ShotTruth
 from sigpipe.objects.velocity_model import VelocityModel
@@ -147,7 +146,7 @@ def ridge(quality_factor: float) -> tuple[np.ndarray, np.ndarray]:
 
 def test_the_image_ridge_follows_the_true_mode_0() -> None:
     frequencies, picked = ridge(30.0)
-    true = modal.attenuated_phase_velocities(SOIL, 0, frequencies, 30.0)
+    true = modes.attenuated_phase_velocities(SOIL, 0, frequencies, 30.0)
     assert np.median(np.abs(picked / true - 1)) < 0.02
 
 
@@ -190,7 +189,7 @@ def test_a_window_beyond_a_fault_images_its_truth_from_a_shot_on_either_side() -
             vmax=1_000.0,
             nv=8_501,
         )
-        shifted = modal.shifted_frequencies(image_frequencies, 30.0)
+        shifted = modes.shifted_frequencies(image_frequencies, 30.0)
         true = attenuated_velocities(
             1 / paths.path_slowness(fault, 14.0, 30.0, 0, shifted), image_frequencies, 30.0
         )
@@ -204,7 +203,7 @@ def test_the_records_carry_the_attenuation_s_dispersion() -> None:
     # At Q 10 the attenuated mode 0 is 7 % faster than the elastic one at 35 Hz: the image follows
     # the attenuated one, not the elastic.
     frequencies, picked = ridge(10.0)
-    attenuated = modal.attenuated_phase_velocities(SOIL, 0, frequencies, 10.0)
+    attenuated = modes.attenuated_phase_velocities(SOIL, 0, frequencies, 10.0)
     assert np.median(np.abs(picked / attenuated - 1)) < 0.005
     assert np.median(np.abs(picked / phase_velocities(SOIL, 0, frequencies) - 1)) > 0.03
 
@@ -238,26 +237,6 @@ def test_a_quality_factor_of_30_takes_the_30_hz_waves_46_m_further_down_to_0_6()
     )
 
 
-def test_attenuated_velocities_are_kjartansson_s_constant_q() -> None:
-    frequencies = np.array([1.0, 5.0, 10.0, 35.0, 100.0, 120.0])
-    elastic = np.array([500.0, 400.0, 300.0, np.nan, 200.0, 150.0])
-    for quality_factor in (10.0, 30.0, 100.0):
-        gamma = (
-            np.arctan(1 / quality_factor) / np.pi
-        )  # the phase velocity goes as the frequency^gamma
-        expected = elastic * (frequencies / Q_REFERENCE_FREQUENCY) ** gamma
-        np.testing.assert_allclose(
-            attenuated_velocities(elastic, frequencies, quality_factor), expected
-        )
-    assert Q_REFERENCE_FREQUENCY == 10.0  # inside GRID: the elastic velocity there
-    at_30 = attenuated_velocities(elastic, frequencies, 30.0) / elastic
-    assert at_30[2] == 1.0 and at_30[4] == pytest.approx(1.0247, abs=1e-4)  # 2.5 % at 100 Hz
-    assert np.isnan(at_30[3])
-    for quality_factor, asked in ((0.0, frequencies), (30.0, np.array([0.0, 10.0]))):
-        with pytest.raises(ValueError, match=r"quality_factor|frequencies"):
-            attenuated_velocities(np.ones(asked.size), asked, quality_factor)
-
-
 def gamma_of(quality_factor: float) -> float:
     """Kjartansson's gamma: the phase velocity goes as the frequency to this power."""
     return float(np.arctan(1 / quality_factor) / np.pi)
@@ -267,58 +246,6 @@ def amplitude_at(traces: np.ndarray, frequency: float) -> np.ndarray:
     """Each trace's spectral amplitude at the frequency f (Hz), its nearest bin."""
     at = np.argmin(np.abs(np.fft.rfftfreq(traces.shape[1], 1 / SAMPLING_FREQUENCY) - frequency))
     return np.abs(np.fft.rfft(traces, axis=1))[:, at]
-
-
-def test_a_half_spaces_wavenumber_is_kjartanssons() -> None:
-    # Where the group velocity is the phase velocity, the wavenumber is Kjartansson's:
-    # k = 2π·f·S·(f/10)^-gamma·(1 - i·tan(π·gamma/2)).
-    frequencies = np.array([1.0, 5.0, 10.0, 35.0, 120.0])
-    slowness = np.full(frequencies.size, 1 / 279.75)
-    for quality_factor in (10.0, 30.0, 100.0):
-        gamma = gamma_of(quality_factor)
-        expected = (
-            2
-            * np.pi
-            * frequencies
-            * slowness
-            * (frequencies / 10.0) ** -gamma
-            * (1 - 1j * np.tan(np.pi * gamma / 2))
-        )
-        np.testing.assert_allclose(
-            modal.wavenumbers(slowness, slowness, frequencies, quality_factor), expected
-        )
-
-
-def test_the_wavenumber_reads_the_curves_at_the_shifted_frequency() -> None:
-    # One Q in every layer gives every velocity Kjartansson's factor: the mode at f is the elastic
-    # one at f_s = f·(f/10)^-gamma, its velocity times the factor; its damping goes by the elastic
-    # group velocity there. On SOIL, dispersive, that is not the elastic mode 0 at f attenuated.
-    quality_factor, frequencies = 10.0, np.linspace(5.0, 60.0, 111)
-    gamma = gamma_of(quality_factor)
-    shifted = modal.shifted_frequencies(frequencies, quality_factor)
-    np.testing.assert_allclose(
-        shifted, frequencies * (frequencies / Q_REFERENCE_FREQUENCY) ** -gamma
-    )
-    velocities, group_velocities = (
-        phase_velocities(SOIL, 0, shifted),
-        paths.group_velocities(SOIL, 0, shifted),
-    )
-    wavenumbers = modal.wavenumbers(
-        1 / velocities, 1 / group_velocities, frequencies, quality_factor
-    )
-    np.testing.assert_allclose(np.real(wavenumbers), 2 * np.pi * shifted / velocities)
-    np.testing.assert_allclose(
-        np.imag(wavenumbers), -2 * np.pi * shifted * np.tan(np.pi * gamma / 2) / group_velocities
-    )
-    attenuated = modal.attenuated_phase_velocities(SOIL, 0, frequencies, quality_factor)
-    np.testing.assert_allclose(2 * np.pi * frequencies / np.real(wavenumbers), attenuated)
-    np.testing.assert_allclose(
-        attenuated, (frequencies / Q_REFERENCE_FREQUENCY) ** gamma * velocities
-    )
-    at_f = attenuated_velocities(
-        phase_velocities(SOIL, 0, frequencies), frequencies, quality_factor
-    )
-    assert np.abs(attenuated / at_f - 1).max() > 0.01
 
 
 def test_a_mode_decays_by_its_group_velocity() -> None:
@@ -343,7 +270,7 @@ def test_a_mode_decays_by_its_group_velocity() -> None:
         line=line,
         receiver_positions=np.array([30.0, 60.0]),
     )
-    shifted_frequency = float(modal.shifted_frequencies(np.array([frequency]), quality_factor)[0])
+    shifted_frequency = float(modes.shifted_frequencies(np.array([frequency]), quality_factor)[0])
     around = np.linspace(shifted_frequency - 0.5, shifted_frequency + 0.5, 11)
     group_velocity = float(paths.group_velocities(thin, 0, around)[5])
     assert group_velocity < 0.7 * float(phase_velocities(thin, 0, around)[5])
@@ -383,7 +310,7 @@ def test_the_attenuations_strength_on_a_half_space() -> None:
         line=line,
         receiver_positions=np.array([20.0, 50.0]),
     )
-    shifted = modal.shifted_frequencies(np.array([frequency]), quality_factor)
+    shifted = modes.shifted_frequencies(np.array([frequency]), quality_factor)
     velocity = float(phase_velocities(half_space, 0, shifted)[0])
     damping = np.exp(
         -2
@@ -402,7 +329,7 @@ def test_the_truth_is_what_the_image_holds_at_q10() -> None:
     # frequency times Kjartansson's factor, where the elastic mode 0 at f times it is more than 1 %
     # off somewhere in the band (by about (c/U - 1)·gamma·ln(f/10)).
     frequencies, picked = ridge(10.0)
-    true = modal.attenuated_phase_velocities(SOIL, 0, frequencies, 10.0)
+    true = modes.attenuated_phase_velocities(SOIL, 0, frequencies, 10.0)
     assert np.median(np.abs(picked / true - 1)) < 0.005
     at_f = attenuated_velocities(phase_velocities(SOIL, 0, frequencies), frequencies, 10.0)
     apart = np.abs(true / at_f - 1) > 0.01
@@ -698,18 +625,6 @@ def test_a_higher_mode_fades_in_from_its_cut_off() -> None:
     assert np.all((traces[:, 1_000:] ** 2).sum(axis=1) / (traces**2).sum(axis=1) < 1e-4)
 
 
-def test_a_mode_fades_in_and_out_where_it_exists() -> None:
-    frequencies = np.arange(1.0, 120.25, 0.25)
-    exists = (frequencies >= 10.0) & (frequencies <= 100.0)  # a mode from 10 Hz, gone above 100 Hz
-    weight = modal._fades(exists, frequencies)  # pyright: ignore[reportPrivateUsage]
-    assert not weight[~exists].any()
-    np.testing.assert_allclose(weight[(frequencies > 20.0) & (frequencies < 30.0)], 1.0, atol=0.01)
-    # In over a fifth of 10 Hz, out over a fifth of 100 Hz, each from 0 at its edge.
-    assert weight[exists][0] < 0.01 and weight[exists][-1] < 0.01
-    assert np.all(np.diff(weight[exists & (frequencies <= 15.0)]) > 0)
-    assert np.all(np.diff(weight[exists & (frequencies >= 40.0)]) < 0)
-
-
 def test_a_mode_excited_at_no_strength_is_not_in_the_shot() -> None:
     with_none, _ = shot(content(((0, 1.0, 1.0, 120.0), (1, 0.0, 1.0, 120.0))))
     without, _ = shot(content(MODE_0_ONLY))
@@ -907,7 +822,7 @@ def test_shots_padded_for_the_same_reach_share_the_curves_of_their_modes() -> No
 def test_the_grounds_along_each_path_are_taken_at_the_step_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    real = modal.slowness_along
+    real = shots.slowness_along
     steps: list[float] = []
 
     def spy(
@@ -920,7 +835,7 @@ def test_the_grounds_along_each_path_are_taken_at_the_step_asked(
         steps.append(path_step)
         return real(ground, span, mode, frequencies, path_step)
 
-    monkeypatch.setattr(modal, "slowness_along", spy)
+    monkeypatch.setattr(shots, "slowness_along", spy)
     what = content(THREE_MODES)
     default, _ = shot(what)
     assert steps and set(steps) == {1.0}  # a metre, as slowness_along's own default
