@@ -1,9 +1,11 @@
 """The Rayleigh waves of a ground's columns along a line, as the modal generator reads them: each
-mode's phase and group velocities at the frequencies asked, and its phase and group slowness
-along a line. The velocities are sigpipe-core's count of the period equation's roots
-(`mode_velocities`), a column's modes 0 to 2 from one call, kept in a cache the threads making a
-line's shots share. A root at or above the half-space's Vs is dropped: there surf96 continues its
-equation past the half-space, and no wave trapped near the surface travels at it.
+mode's phase and group velocities and its excitations at the frequencies asked, and along a line
+its phase and group slowness and its excitations. The velocities are sigpipe-core's count of the
+period equation's roots (`mode_velocities`), a column's modes 0 to 2 from one call, and the
+excitations those a vertical force gives them (`vertical_force_excitations`), a mode's from one
+call, only the modes asked, both kept in caches the threads making a line's shots share. A root
+at or above the half-space's Vs is dropped: there surf96 continues its equation past the
+half-space, and no wave trapped near the surface travels at it.
 
 A path's slowness is its integral of 1/c over its length, divided by that length: 1/c is the
 column's at each point of the line's lattice (the multiples of a step, a metre by default) and
@@ -23,7 +25,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from sigpipe.algorithms.forward.dispersion import mode_velocities
+from sigpipe.algorithms.forward.dispersion import mode_velocities, vertical_force_excitations
 from sigpipe.objects.ground import Ground
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.velocity_model import VelocityModel
@@ -32,13 +34,14 @@ from sigpipe.objects.velocity_model import VelocityModel
 # generator knows the modes: a wavelet's band, and a noise field's, lie within it.
 GRID = np.arange(1.0, 120.5, 0.5)
 GRID.flags.writeable = False  # one array that every module shares
-# The modes one computation gives a column at once: mode 0 to mode 2, those a line's records hold.
+# The modes one count of a column's velocities gives at once: mode 0 to mode 2, those a line's
+# records hold.
 _MODE_COUNT_AT_ONCE = 3
 # The threads the core scans a column's periods on (every core this process may use): the same
 # curves whatever their number. A caller making lines in several processes at once may lower it.
 THREAD_COUNT = os.process_cpu_count() or 1
 # The curves kept (a column's modes at some frequencies), the least recently used dropped first:
-# a long run's memory does not grow.
+# a long run's memory does not grow. The excitations are kept so too.
 _KEPT_CURVES = 2_048
 # A path shorter than this (m) has the slowness where it lies.
 _POINT_LENGTH = 1e-6
@@ -71,16 +74,23 @@ class CacheInfo(Model):
 
 
 class _Curves:
-    """The curves computed, by a column's layers and a digest of their frequencies, which says
-    them exactly: the frequencies themselves are not kept, and are hashed once a call. One
-    computation gives a column's modes 0 to 2 at once, or up to the mode asked above them. The
-    least recently used entry is dropped first past `maxsize`. Threads share it (a line's shots
-    made at once): a column's curves are computed once, those asking for them while they are
-    wait for them."""
+    """A column's modes' values computed by `compute` (their velocities, or their excitations), by
+    the column's layers and a digest of their frequencies, which says them exactly: the
+    frequencies themselves are not kept, and are hashed once a call. A computation gives the
+    modes its count gives, the one asked among them (a mode to its row): a column's velocities
+    its modes 0 to 2 at once, or up to the mode asked above them, its excitations the mode asked.
+    The least recently used column is dropped first past `maxsize`. Threads share it (a line's
+    shots made at once): a column's values are computed once, those asking for them while they
+    are wait for them."""
 
-    def __init__(self, maxsize: int) -> None:
-        self._kept: OrderedDict[tuple[_Layers, bytes], np.ndarray] = OrderedDict()
+    def __init__(
+        self,
+        maxsize: int,
+        compute: Callable[[VelocityModel, np.ndarray, int], dict[int, np.ndarray]],
+    ) -> None:
+        self._kept: OrderedDict[tuple[_Layers, bytes], dict[int, np.ndarray]] = OrderedDict()
         self._maxsize = maxsize
+        self._compute = compute
         self._hits = 0
         self._misses = 0
         self._lock = threading.Lock()  # the entries and the counts
@@ -89,28 +99,29 @@ class _Curves:
     def get(
         self, column: VelocityModel, mode: int, frequencies: np.ndarray, digest: bytes
     ) -> np.ndarray:
-        """Mode `mode`'s curve of `phase_velocities` (read-only) at `frequencies` (checked),
-        whose digest is `digest`."""
+        """Mode `mode`'s values (read-only) at `frequencies` (checked), whose digest is
+        `digest`."""
         key = (_layers(column), digest)
         with self._lock:
             computing = self._computing.setdefault(key, threading.Lock())
-        with computing:  # one computation of a column's curves at once
+        with computing:  # one computation of a column's values at once
             with self._lock:
-                curves = self._kept.get(key)
-                if curves is not None and mode < curves.shape[0]:
+                rows = self._kept.get(key)
+                if rows is not None and mode in rows:
                     self._kept.move_to_end(key)
                     self._hits += 1
-                    return curves[mode]
+                    return rows[mode]
                 self._misses += 1
-            curves = _trapped_modes(column, frequencies, max(mode + 1, _MODE_COUNT_AT_ONCE))
-            curves.setflags(write=False)
+            computed = self._compute(column, frequencies, mode)
+            for row in computed.values():
+                row.setflags(write=False)
             with self._lock:
-                self._kept[key] = curves
+                self._kept.setdefault(key, {}).update(computed)
                 self._kept.move_to_end(key)
                 if len(self._kept) > self._maxsize:
                     dropped, _ = self._kept.popitem(last=False)
                     self._computing.pop(dropped, None)
-            return curves[mode]
+            return computed[mode]
 
     def cache_clear(self) -> None:
         with self._lock:
@@ -124,25 +135,40 @@ class _Curves:
         )
 
 
-_curves = _Curves(_KEPT_CURVES)
-
-
-def _trapped_modes(column: VelocityModel, frequencies: np.ndarray, mode_count: int) -> np.ndarray:
-    """The phase velocities (m/s) of Rayleigh modes 0 to `mode_count` - 1 of `column` at
-    `frequencies` (Hz), a row a mode, from one count on THREAD_COUNT threads: NaN where a mode
-    does not exist, and at or above the half-space's Vs. ValueError for a column that is not
-    elastic (_check_column)."""
+def _trapped_modes(
+    column: VelocityModel, frequencies: np.ndarray, mode: int
+) -> dict[int, np.ndarray]:
+    """The phase velocities (m/s) of Rayleigh modes 0 to 2 of `column` at `frequencies` (Hz), or
+    up to mode `mode` above them, from one count on THREAD_COUNT threads: NaN where a mode does
+    not exist, and at or above the half-space's Vs. ValueError for a column that is not elastic
+    (_check_column)."""
     _check_column(column)
     curves = mode_velocities(
         column,
         frequencies,
         wave_type="rayleigh",
         velocity_type="phase",
-        mode_count=mode_count,
+        mode_count=max(mode + 1, _MODE_COUNT_AT_ONCE),
         thread_count=THREAD_COUNT,
     )
     curves[curves >= column.shear_velocities[-1]] = np.nan  # a missing mode (NaN) stays so
-    return curves
+    return dict(enumerate(curves))
+
+
+def _mode_excitations(
+    column: VelocityModel, frequencies: np.ndarray, mode: int
+) -> dict[int, np.ndarray]:
+    """The excitations (m/N) of Rayleigh mode `mode` of `column` at `frequencies` (Hz), from one
+    count on THREAD_COUNT threads: 0 where the mode does not exist, and at or above the
+    half-space's Vs. ValueError for a column that is not elastic (_check_column)."""
+    _check_column(column)
+    return {
+        mode: vertical_force_excitations(column, frequencies, mode=mode, thread_count=THREAD_COUNT)
+    }
+
+
+_curves = _Curves(_KEPT_CURVES, _trapped_modes)
+_excitations = _Curves(_KEPT_CURVES, _mode_excitations)
 
 
 def cache_info() -> CacheInfo:
@@ -151,8 +177,9 @@ def cache_info() -> CacheInfo:
 
 
 def cache_clear() -> None:
-    """Forget every curve computed."""
+    """Forget every curve and every excitation computed."""
     _curves.cache_clear()
+    _excitations.cache_clear()
 
 
 def phase_velocities(column: VelocityModel, mode: int, frequencies: np.ndarray) -> np.ndarray:
@@ -162,6 +189,16 @@ def phase_velocities(column: VelocityModel, mode: int, frequencies: np.ndarray) 
     are elastic: a record's modes travel at modes.attenuated_phase_velocities."""
     checked = _checked(frequencies)
     return _curves.get(column, mode, checked, _digest(checked)).copy()
+
+
+def excitations(column: VelocityModel, mode: int, frequencies: np.ndarray) -> np.ndarray:
+    """The excitations (m/N) of Rayleigh mode `mode` of `column` at `frequencies` (Hz, positive
+    and increasing): the vertical displacement at its surface per unit vertical force there
+    (dispersion.vertical_force_excitations), kept as its curves are. 0 where the mode does not
+    exist, and where its root lies at or above the half-space's Vs; never NaN. These are elastic:
+    a record's are modes.attenuated_excitations of them at the shifted frequencies."""
+    checked = _checked(frequencies)
+    return _excitations.get(column, mode, checked, _digest(checked)).copy()
 
 
 def _checked(frequencies: np.ndarray) -> np.ndarray:
@@ -265,6 +302,31 @@ class SlownessAlong(Model):
         return integral + slowness * ((steps - inside) * self.step)[:, None], slowness
 
 
+class ExcitationsAlong(Model):
+    """A mode's excitations (m/N) along a line at some frequencies, on the line's lattice: at the
+    points first_position, first_position + step, ... (m), the ground's there (points,
+    frequencies; 0 where the mode is missing), linear between them, and beyond the points held the
+    end point's (the line's ground does not change there: see `slowness_along`)."""
+
+    first_position: float
+    step: float
+    excitations: Array
+
+    def between(self, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
+        """The excitations (m/N; paths, frequencies) of the paths from sources at `starts` to
+        receivers at `ends` (m): the geometric mean of the excitations at the two, the same
+        either way (reciprocal)."""
+        return np.sqrt(self._at(starts) * self._at(ends))
+
+    def _at(self, positions: np.ndarray) -> np.ndarray:
+        """The excitations (positions, frequencies) at `positions` (m)."""
+        last = self.excitations.shape[0] - 1
+        steps = np.clip((np.asarray(positions) - self.first_position) / self.step, 0, last)
+        below = np.clip(np.floor(steps).astype(np.int64), 0, last - 1)
+        here, there = self.excitations[below], self.excitations[below + 1]
+        return here + (there - here) * (steps - below)[:, None]
+
+
 def lattice(span: tuple[float, float], path_step: float) -> np.ndarray:
     """The points (m) `path_step` apart, multiples of it, over `span` (m) and one past it each
     way: the points of a line's lattice a SlownessAlong over that span holds."""
@@ -312,6 +374,31 @@ def group_slowness_along(
     return _along(ground, span, mode, frequencies, path_step, _group_slowness)
 
 
+def excitations_along(
+    ground: Ground,
+    span: tuple[float, float],
+    mode: int,
+    frequencies: np.ndarray,
+    path_step: float = 1.0,
+) -> ExcitationsAlong:
+    """Mode `mode`'s excitations along `ground` at `frequencies` (Hz, positive and increasing), on
+    the lattice of `path_step` (m) over `span` (m) and one point past it each way, as
+    `slowness_along` holds its slowness: the excitations of the column `ground` gives at each
+    point. A source or a receiver beyond the span reads the ends' columns there, which are the
+    ground's only where it does not change beyond the span (a span holding its changes:
+    `change_span`)."""
+    checked = _checked(frequencies)
+    digest = _digest(checked)
+    points, values = _lattice_rows(
+        ground,
+        span,
+        checked.size,
+        path_step,
+        lambda column: _excitations.get(column, mode, checked, digest),
+    )
+    return ExcitationsAlong(first_position=float(points[0]), step=path_step, excitations=values)
+
+
 def _along(
     ground: Ground,
     span: tuple[float, float],
@@ -323,23 +410,14 @@ def _along(
     """The SlownessAlong of `slowness_along`'s lattice whose slowness at each point is `row` of
     the column's phase velocities there and the frequencies (NaN where the mode is missing)."""
     checked = _checked(frequencies)
-    if not (math.isfinite(path_step) and path_step > 0):
-        raise ValueError(f"path_step must be finite and > 0, got {path_step}")
-    low, high = span
-    if not (math.isfinite(low) and math.isfinite(high) and low <= high):
-        raise ValueError(f"The span must be finite, from low to high, got {span}")
     digest = _digest(checked)
-    points = lattice(span, path_step)
-    slowness = np.empty((points.size, checked.size))
-    inverse: dict[_Layers, np.ndarray] = {}  # a line's columns repeat: each read once
-    for i, position in enumerate(points.tolist()):
-        column = ground.column(position)
-        key = _layers(column)
-        values = inverse.get(key)
-        if values is None:
-            velocities = _curves.get(column, mode, checked, digest)
-            values = inverse[key] = row(velocities, checked)
-        slowness[i] = values
+    points, slowness = _lattice_rows(
+        ground,
+        span,
+        checked.size,
+        path_step,
+        lambda column: row(_curves.get(column, mode, checked, digest), checked),
+    )
     missing = np.isnan(slowness)
     slowness[missing] = 0.0
     steps = (slowness[1:] + slowness[:-1]) / 2 * path_step
@@ -353,6 +431,34 @@ def _along(
         integral=integral,
         lacking_counts=lacking_counts,
     )
+
+
+def _lattice_rows(
+    ground: Ground,
+    span: tuple[float, float],
+    frequency_count: int,
+    path_step: float,
+    row: Callable[[VelocityModel], np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    """The points (m) of the lattice of `path_step` over `span` and one past it each way, and at
+    each `row` of the column `ground` gives there (points, `frequency_count`), each column's row
+    computed once (a line's columns repeat)."""
+    if not (math.isfinite(path_step) and path_step > 0):
+        raise ValueError(f"path_step must be finite and > 0, got {path_step}")
+    low, high = span
+    if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+        raise ValueError(f"The span must be finite, from low to high, got {span}")
+    points = lattice(span, path_step)
+    rows = np.empty((points.size, frequency_count))
+    computed: dict[_Layers, np.ndarray] = {}
+    for i, position in enumerate(points.tolist()):
+        column = ground.column(position)
+        key = _layers(column)
+        values = computed.get(key)
+        if values is None:
+            values = computed[key] = row(column)
+        rows[i] = values
+    return points, rows
 
 
 def _check_column(column: VelocityModel) -> None:

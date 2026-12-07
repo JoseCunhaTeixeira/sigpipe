@@ -232,14 +232,16 @@ def vertical_force_excitations(
     per unit force (m/N), times the mode's H0⁽²⁾(kr) at distance r, r2(0)² / (8·c·U·I0) (Aki and
     Richards, 2002, §7.4) with r2(0) = 1 and c·U·I0 = I1 + I2 / 2k (`energy_integrals`); on a
     half-space, the Rayleigh pole of Lamb's problem. 0 where the mode does not exist, or not below
-    the half-space's shear velocity. The count's periods are dealt to `thread_count` threads."""
+    the half-space's shear velocity, and where its integrals do not hold (c·U·I0 not finite and
+    positive, as near a cut-off they may not): never NaN. The count's periods are dealt to
+    `thread_count` threads."""
     checked = np.asarray(frequencies, dtype=float)
     rows = _integral_rows(model, checked, "rayleigh", mode, thread_count)
     wavenumbers = 2 * np.pi * checked / rows[0]
     flux = rows[2] + rows[3] / (2 * wavenumbers)  # c·U·I0, NaN where the mode is missing
     excitations = np.zeros(checked.shape)
-    exists = np.isfinite(flux)
-    excitations[exists] = 1 / (8 * flux[exists])
+    holds = np.isfinite(flux) & (flux > 0)
+    excitations[holds] = 1 / (8 * flux[holds])
     return excitations
 
 

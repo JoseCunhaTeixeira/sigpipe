@@ -3,6 +3,7 @@ whose waves travel through the line's ground along its modes, with the modal sho
 Their records follow the line's true (attenuated) mode 0, the vehicle's with the delay and the
 Doppler of its motion; a seed gives the same records."""
 
+import math
 from typing import Any
 
 import numpy as np
@@ -10,8 +11,10 @@ import pytest
 from grounds import layered, layers_of, varying
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
+from sigpipe.algorithms.forward.dispersion import vertical_force_excitations
 from sigpipe.algorithms.forward.waveform.modal import passive
 from sigpipe.algorithms.forward.waveform.modal.modes import (
+    attenuated_excitations,
     attenuated_phase_velocities,
     attenuated_velocities,
     green,
@@ -22,6 +25,7 @@ from sigpipe.algorithms.forward.waveform.modal.modes import (
 from sigpipe.algorithms.forward.waveform.modal.passive import passive_record, vehicle_record
 from sigpipe.algorithms.forward.waveform.modal.paths import (
     GRID,
+    excitations,
     group_velocities,
     path_slowness,
     phase_velocities,
@@ -266,6 +270,108 @@ def test_each_source_s_spectrum_is_its_own() -> None:
     assert max(ratios) > 2 * min(ratios)
 
 
+# One source 150 m beyond the line's start (at x = -127 m), on SOIL: its record's spectrum at the
+# first receiver and the last (127 and 173 m from it) over the band's bins, its band frequencies,
+# and the waves of a vertical force there, by the definition.
+ONE_SOURCE = EVERY_DIRECTION.replace(
+    source_count=1,
+    min_distance=150.0,
+    max_distance=150.0,
+    azimuth_spread_degrees=0.0,
+    azimuth_degrees=180.0,
+)
+
+
+def _one_source() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    traces = passive_record(
+        uniform(SOIL), RECEIVERS, SAMPLING_FREQUENCY, 10.0, ONE_SOURCE, np.random.default_rng(0),
+        quality_factor=QUALITY_FACTOR, quantity="displacement",
+    )  # fmt: skip
+    frequencies = np.fft.rfftfreq(traces.shape[1], 1 / SAMPLING_FREQUENCY)
+    bins = np.flatnonzero((frequencies >= 5.0) & (frequencies <= 50.0))
+    band = frequencies[bins]
+    return np.fft.rfft(traces[[0, 23]], axis=1)[:, bins], band, _waves(band)
+
+
+def _waves(band: np.ndarray) -> np.ndarray:
+    """Each mode's excitation (its source's and its receiver's columns') times its far-field
+    Green's function, summed over modes 0 and 1, read from GRID at the shifted frequencies, at
+    127 and 173 m (rows) and the frequencies `band` (columns)."""
+    grid, shift = passive._shifted_onto_grid(band, QUALITY_FACTOR)  # pyright: ignore[reportPrivateUsage]
+    distances = np.array([[127.0], [173.0]])
+    waves = np.zeros((2, band.size), dtype=np.complex128)
+    for mode in (0, 1):
+        slowness, group = (
+            passive._between(values, *shift)  # pyright: ignore[reportPrivateUsage]
+            for values in slownesses_at(SOIL, mode, grid)
+        )
+        excited = attenuated_excitations(
+            passive._between(excitations(SOIL, mode, grid), *shift),  # pyright: ignore[reportPrivateUsage]
+            band,
+            QUALITY_FACTOR,
+        )
+        exists = np.isfinite(slowness)
+        wavenumber_values = wavenumbers(
+            slowness[exists], group[exists], band[exists], QUALITY_FACTOR
+        )
+        waves[:, exists] += (
+            mode_weights(slowness, band)[exists]
+            * excited[exists]
+            * green(wavenumber_values, distances, far_field=True)
+        )
+    return waves
+
+
+def test_a_fields_modes_are_mixed_as_a_vertical_force_excites_them() -> None:
+    # A source's waves at two receivers, whatever its noise: their spectra's ratio is that of its
+    # waves there.
+    spectra, _, waves = _one_source()
+    strong = np.abs(spectra[0]) > 0.1 * np.abs(spectra[0]).max()
+    np.testing.assert_allclose(
+        (spectra[1] / spectra[0])[strong], (waves[1] / waves[0])[strong], rtol=1e-9
+    )
+
+
+def test_a_field_sources_force_is_its_noises_half_integral() -> None:
+    # As a shot's force is its wavelet's: the record is the source's noise (its draws replayed:
+    # its azimuth's, its distance's and its tilt's, then its noise's) times (i2πf)^-1/2 times its
+    # waves, to the record's one real scale (its RMS of 1).
+    spectra, band, waves = _one_source()
+    replayed = np.random.default_rng(0)
+    replayed.random(1)  # the azimuth's draw
+    replayed.uniform(150.0, 150.0, 1)  # the distance's
+    (tilt,) = replayed.uniform(-1.0, 1.0, 1)
+    shape = (band / math.sqrt(5.0 * 50.0)) ** tilt
+    noise = (shape / math.sqrt(float(np.mean(shape**2)))) * (
+        replayed.standard_normal(band.size) + 1j * replayed.standard_normal(band.size)
+    )
+    expected = noise * (2j * np.pi * band) ** -0.5 * waves[0]
+    strong = np.abs(expected) > 0.1 * np.abs(expected).max()
+    scales = spectra[0][strong] / expected[strong]
+    assert scales[0].real > 0
+    np.testing.assert_allclose(scales, scales[0].real, rtol=1e-9)
+
+
+def test_a_vehicles_force_is_its_noises_half_integral() -> None:
+    # As a shot's force is its wavelet's: the record is the waves of the vehicle's noise (its draw
+    # replayed) times (i2πf)^-1/2, scaled as the module says.
+    traces = vehicle_record(
+        uniform(SOIL), RECEIVERS, SAMPLING_FREQUENCY, 2.0, 10.0, np.random.default_rng(5),
+        quality_factor=QUALITY_FACTOR, quantity="displacement", pass_time=1.0,
+    )  # fmt: skip
+    track = passive._track(  # pyright: ignore[reportPrivateUsage]
+        uniform(SOIL), RECEIVERS, 2.0, SAMPLING_FREQUENCY, 2.0, 10.0, QUALITY_FACTOR, 0.0, 5.0,
+        1.0, (5.0, 40.0), 1.0,
+    )  # fmt: skip
+    replayed = np.random.default_rng(5)
+    noise = replayed.standard_normal(track.bins.size) + 1j * replayed.standard_normal(
+        track.bins.size
+    )
+    force = noise * (2j * np.pi * track.bin_frequencies) ** -0.5
+    expected = passive._vehicle_waves(track, force, 0) / passive._still_rms(track, force, 0)  # pyright: ignore[reportPrivateUsage]
+    np.testing.assert_allclose(traces, expected, rtol=0, atol=1e-12 * np.abs(expected).max())
+
+
 # Paths from lattice point to lattice point (of a metre and of 0.75 m: beyond the span, across
 # it, a point) and off them.
 PATHS = ((-120.0, 3.0), (46.5, 0.0), (12.0, 33.75), (-0.75, 46.5), (17.25, 17.25), (-3.3, 30.1))
@@ -278,7 +384,7 @@ def test_a_path_s_slowness_is_path_slowness_s_integral_of_1_over_c() -> None:
     frequencies = GRID[(GRID >= 5.0) & (GRID <= 50.0)]
     for line in (fault_at(23.4), varying(DEEP_SOIL, (10.0, 40.0))):
         alongs = passive._alongs(line, RECEIVERS, frequencies, 1.0)  # pyright: ignore[reportPrivateUsage]
-        for mode, (along, _) in enumerate(alongs):
+        for mode, along in enumerate(mode_along.phase for mode_along in alongs):
             for start, end in PATHS:
                 expected = path_slowness(line, start, end, mode, frequencies)
                 got = along.mean(np.array([start]), np.array([end]))[0]
@@ -323,7 +429,7 @@ def test_a_path_s_slowness_is_path_slowness_s_integral_at_the_step_of_the_lattic
     step = 0.75
     for line in (fault_at(23.4), varying(DEEP_SOIL, (10.0, 40.0))):
         alongs = passive._alongs(line, RECEIVERS, frequencies, step)  # pyright: ignore[reportPrivateUsage]
-        for mode, (along, _) in enumerate(alongs):
+        for mode, along in enumerate(mode_along.phase for mode_along in alongs):
             first = along.first_position
             assert first / step == round(first / step) and first < 0.0  # on the lattice
             for start, end in PATHS:
@@ -397,7 +503,8 @@ def test_a_path_through_a_ground_lacking_a_mode_lacks_it() -> None:
     # there.
     fault = fault_at(30.0)
     frequencies = GRID[(GRID >= 10.0) & (GRID <= 20.0)]
-    along, group = passive._alongs(fault, RECEIVERS, frequencies, 1.0)[1]  # pyright: ignore[reportPrivateUsage]
+    mode_1 = passive._alongs(fault, RECEIVERS, frequencies, 1.0)[1]  # pyright: ignore[reportPrivateUsage]
+    along, group = mode_1.phase, mode_1.group
     both = along.mean(np.array([10.0, 10.0]), np.array([25.0, 40.0]))
     np.testing.assert_array_equal(
         np.isnan(both[1]), np.isnan(path_slowness(fault, 10.0, 40.0, 1, frequencies))
@@ -657,9 +764,10 @@ def slownesses_at(
 
 def test_a_vehicle_s_record_is_the_sum_of_its_emissions_through_the_ground() -> None:
     # The definition, summed directly: each sample of the vehicle's noise emitted where the
-    # vehicle then is, through each mode's causal Green's function (the Hankel form; its
-    # amplitude at the distance floored at 1 m, its phase at the true one) along its path, with
-    # Q. The record evaluates that sum slice by slice in frequency.
+    # vehicle then is, a vertical force, through each mode's excitation and causal Green's
+    # function (the Hankel form; its amplitude at the distance floored at 1 m, its phase at the
+    # true one) along its path, with Q. The record evaluates that sum slice by slice in
+    # frequency, its modes read from GRID.
     line, receiver_positions, sampling_frequency, duration = (
         uniform(SOIL),
         np.array([0.0, 18.0, 46.0]),
@@ -688,9 +796,11 @@ def test_a_vehicle_s_record_is_the_sum_of_its_emissions_through_the_ground() -> 
         distances = np.hypot(along - receiver, across)
         floored = np.maximum(distances, 1.0)[:, None]
         received = np.zeros(long_frequencies.size, dtype=np.complex128)
-        for mode, strength in ((0, 1.0), (1, passive.MODE_1_STRENGTH)):
-            slowness, group = slownesses_at(
-                SOIL, mode, shifted_frequencies(frequencies, QUALITY_FACTOR)
+        for mode in (0, 1):
+            shifted = shifted_frequencies(frequencies, QUALITY_FACTOR)
+            slowness, group = slownesses_at(SOIL, mode, shifted)
+            excited = attenuated_excitations(
+                vertical_force_excitations(SOIL, shifted, mode=mode), frequencies, QUALITY_FACTOR
             )
             exists = np.isfinite(slowness)
             wavenumber_values = wavenumbers(
@@ -705,7 +815,7 @@ def test_a_vehicle_s_record_is_the_sum_of_its_emissions_through_the_ground() -> 
             )
             summed = (noise[:, None] * delays * waves).sum(axis=0)
             weights = mode_weights(slowness, frequencies)[exists]
-            received[keep[exists]] += strength * weights * summed
+            received[keep[exists]] += weights * excited[exists] * summed
         exact = np.fft.irfft(received, long_sample_count)[start : start + fast.shape[1]]
         error = np.sqrt(np.mean((fast[receiver_index] - exact) ** 2) / np.mean(exact**2))
         assert error < 0.03, receiver

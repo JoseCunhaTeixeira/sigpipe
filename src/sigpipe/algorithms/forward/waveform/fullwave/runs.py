@@ -3,36 +3,37 @@ settings (sigpipe.objects.modeling.Specfem2D), and the runs made by SPECFEM2D's 
 programs.find_programs finds them (a folder, or the image of `python -m sigpipe.specfem2d install
 --docker`), or read from their cache (simulate).
 
-A run is one side of a shot, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV
-mode, the source on the axis), or the section around it (section_mesh: P-SV in plane strain, the
-source a line across it). Its source is at the shot on the surface, the settings': a vertical force,
-or across a section a horizontal one or an explosion (the moment tensor Mxx = Mzz = 1; on the axis a
-horizontal force is not the same all round, and SPECFEM2D runs forces only); its record the vertical
-displacement at the stations on the surface (seismotype 1; a record's velocity and acceleration are
-its derivatives, shots': SPECFEM2D writes its own a sample every few time steps,
-unfiltered, and the steps' content past the record's Nyquist frequency folds back into it). It is
-viscoelastic (the settings' standard_linear_solid_count standard linear solids; Qμ the run's
-quality factor, Qκ it or the settings' bulk_quality_factor; the velocities those at sigpipe's
-Q_REFERENCE_FREQUENCY, the source's f0, about which the solids' band is centred; a Q of
-NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no attenuation: every Q
-NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point (MODEL = gll): the
-mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the model's files
-(mesh_files, and the Q's); its elements all of one material, elastic, whose own values those
-replace. Its sides and bottom (beside the axis, right and bottom) absorb by C-PML, stretched
+A run is one side of a shot, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV mode, the
+source on the axis), or the section around it (section_mesh: P-SV in plane strain, the source a line
+across it). Its source is at the shot on the surface, the settings': a vertical force, or across a
+section a horizontal one or an explosion (the moment tensor Mxx = Mzz = 1; on the axis a horizontal
+force is not the same all round, and SPECFEM2D runs forces only); its record the vertical
+displacement at the stations on the surface, downward positive (seismotype 1's Uz negated:
+SPECFEM2D's z points up, and its vertical force at anglesource 0 pushes down, -z, since its sign fix
+of May 2018; the displacement along the force, as the modal shots' is, its runs kept as SPECFEM2D
+wrote them). A record's velocity and acceleration are its derivatives, shots': SPECFEM2D writes its
+own a sample every few time steps, unfiltered, and the steps' content past the record's Nyquist
+frequency folds back into it. It is viscoelastic (the settings' standard_linear_solid_count standard
+linear solids; Qμ the run's quality factor, Qκ it or the settings' bulk_quality_factor; the
+velocities those at sigpipe's Q_REFERENCE_FREQUENCY, the source's f0, about which the solids' band
+is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no
+attenuation: every Q NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point
+(MODEL = gll): the mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the
+model's files (mesh_files, and the Q's); its elements all of one material, elastic, whose own values
+those replace. Its sides and bottom (beside the axis, right and bottom) absorb by C-PML, stretched
 up to the settings' max_pml_stretching, or a section's by Stacey's condition at the mesh's outer
 edges, its PML's elements plain ones (SPECFEM2D has no Stacey on the axis). SPECFEM2D damps its
 C-PML for the ground's fastest P wave, and so it grows without bound on a layered ground whose S
-waves are far slower: it is damped vpmax/vs_min times less (MIN_PML_DAMPING at least) by default,
-as for a ground whose fastest wave were its slowest S wave, and a run that grows at its end anyway
-is refused (_growth). Its time step is the mesh's stable one, or the settings', cut to a whole
-fraction of the record's sample interval, the seismograms written at the record's rate. Its
-Par_file is one template, the run's entries written over it, then the settings' other entries,
-passed through. The source's time function is the wavelet's causal half-integral
-(W·(i2πf)^-1/2) from its onset, where the run starts (a zero-phase wavelet's lead_time before its
-time zero), so that a half-space's surface waves have the modal generator's spectrum: a vertical
-point force's fall as √k·e^(-iπ/4)·e^(-ikr)/√r, the modal generator's as e^(-ikr)/√r. They are its
-waves turned by a quarter period, the point force's own phase, which no causal time function turns
-back (tests/algorithms/test_forward_fullwave_physics.py).
+waves are far slower: it is damped vpmax/vs_min times less (MIN_PML_DAMPING at least) by default, as
+for a ground whose fastest wave were its slowest S wave, and a run that grows at its end anyway is
+refused (_growth). Its time step is the mesh's stable one, or the settings', cut to a whole fraction
+of the record's sample interval, the seismograms written at the record's rate. Its Par_file is one
+template, the run's entries written over it, then the settings' other entries, passed through. The
+source's time function is the wavelet's causal half-integral (W·(i2πf)^-1/2) from its onset, where
+the run starts (a zero-phase wavelet's lead_time before its time zero), the modal shot's force
+(modal.modes.half_integral_factors): a half-space's surface waves are the modal generator's, phase
+and all, the wavelet's band turned by a quarter period
+(tests/algorithms/test_forward_fullwave_physics.py).
 
 A run's key is the digest of every file it reads and of RUN_VERSION. It is run in a scratch
 folder of its own and kept under the cache (cache_folder), in the folder of the build that ran it
@@ -484,12 +485,12 @@ def simulate(
     stop: threading.Event | None = None,
 ) -> list[np.ndarray]:
     """The seismograms of `runs` (stations, samples; float32): the vertical displacement at their
-    stations, by SPECFEM2D's programs found (find_programs; ProgramsMissing where none are), each
-    read from the cache where they have kept it (the module says when), or run (`workers` at
-    once, a core each) and kept; `on_progress(done, total)` first (the runs read counted done)
-    and as each is kept. A CUDA build runs on its GPU the runs that can go there, the others on
-    the CPU, warned. `stop`, once set, ends the runs going and begins no other (their folders
-    removed): Stopped."""
+    stations, downward positive (SPECFEM2D's Uz negated: the module says why), by SPECFEM2D's
+    programs found (find_programs; ProgramsMissing where none are), each read from the cache where
+    they have kept it (the module says when), or run (`workers` at once, a core each) and kept;
+    `on_progress(done, total)` first (the runs read counted done) and as each is kept. A CUDA build
+    runs on its GPU the runs that can go there, the others on the CPU, warned. `stop`, once set,
+    ends the runs going and begins no other (their folders removed): Stopped."""
     programs = find_programs()
     unique_runs = {run.key: run for run in runs}
     kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
@@ -518,7 +519,7 @@ def simulate(
         )
     else:
         told(0, 0)  # every run read
-    return [np.load(kept_paths[run.key]) for run in runs]
+    return [-np.load(kept_paths[run.key]) for run in runs]
 
 
 def _on_gpu(run: Run, programs: Programs) -> bool:

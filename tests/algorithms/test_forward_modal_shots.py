@@ -2,6 +2,7 @@
 Hankel form, the body waves and the air wave at their arrival times, and the truth of each."""
 
 import json
+import math
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -10,8 +11,10 @@ import numpy as np
 import pytest
 import sigpipe_core
 from grounds import layered, varying
+from scipy.special import hankel2
 
 from sigpipe.algorithms.dispersion.phase_shift import phase_shift
+from sigpipe.algorithms.forward.dispersion import vertical_force_excitations
 from sigpipe.algorithms.forward.waveform.modal import modes, paths, shots
 from sigpipe.algorithms.forward.waveform.modal.modes import (
     attenuated_phase_velocities,
@@ -22,7 +25,7 @@ from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
 from sigpipe.objects.ground import Ground, LateralChange, LineGround
 from sigpipe.objects.modeling import ModeExcitation, ShotContent, ShotTruth
 from sigpipe.objects.velocity_model import VelocityModel
-from sigpipe.objects.wavelet import BandWavelet, Ricker, Wavelet
+from sigpipe.objects.wavelet import BandWavelet, Ricker, Wavelet, wavelet_at
 
 # Task 1's soil: interfaces at 2 and 6 m over a stiff half-space. Its mode 1 begins near 12.5 Hz and
 # its mode 2 near 21.5 Hz, so both have a cut-off inside the wavelet's band.
@@ -248,12 +251,20 @@ def amplitude_at(traces: np.ndarray, frequency: float) -> np.ndarray:
     return np.abs(np.fft.rfft(traces, axis=1))[:, at]
 
 
+def turned_back(traces: np.ndarray) -> np.ndarray:
+    """`traces` turned back by a quarter period (their spectrum times i): a half-space's surface
+    waves, -i times a causal wave (the force's half-integral takes back the excitation's growth as
+    k), are so causal, and far off the wavelet itself, delayed."""
+    return np.fft.irfft(1j * np.fft.rfft(traces, axis=-1), traces.shape[-1], axis=-1)
+
+
 def test_a_mode_decays_by_its_group_velocity() -> None:
     # Mode 0 at 20 Hz on SOIL's layers thinned to 3/4 (SOIL's 15 Hz there) travels its energy at U,
-    # 0.65 of c: the trace at 60 m holds exp(-2π·f_s·tan(π·gamma/2)·30 / U(f_s)) of the one at
-    # 30 m besides its spreading, about exp(-ω·r/(2Q·U)); damped by c, a quarter more. (SOIL's own
-    # 20 Hz is its Airy phase, U's least, where the far trace holds so little that what the record
-    # leaves before the shot weighs 30 % on it.)
+    # 0.65 of c: at 60 m it holds exp(-2π·f_s·tan(π·gamma/2)·30 / U(f_s)) of what it holds at 30 m
+    # besides its spreading, about exp(-ω·r/(2Q·U)); damped by c, a quarter more. Read from its
+    # spectra before the record is cut at the shot: its excitation rises a thousandfold from 15 to
+    # 25 Hz there, a step that spreads it on both sides of its arrival, and the cut takes 12 % of
+    # the far trace's 20 Hz with what comes before the shot.
     thin = layered(
         tuple(0.75 * thickness for thickness in SOIL.thicknesses),
         SOIL.shear_velocities,
@@ -264,12 +275,11 @@ def test_a_mode_decays_by_its_group_velocity() -> None:
         change=LateralChange.NONE, left=thin, right=thin, change_start=0.0, change_end=0.0
     )
     quality_factor, frequency = 10.0, 20.0
-    traces, _ = shot(
-        content(MODE_0_ONLY, quality_factor=quality_factor),
-        source_position=0.0,
-        line=line,
-        receiver_positions=np.array([30.0, 60.0]),
-    )
+    receivers = np.array([30.0, 60.0])
+    spectra = shots._mode(  # pyright: ignore[reportPrivateUsage]
+        line, 0.0, receivers, receivers, frequency + np.array([-0.5, 0.0, 0.5]), np.arange(3),
+        np.ones(3, dtype=np.complex128), 0, quality_factor, 1.0,
+    )  # fmt: skip
     shifted_frequency = float(modes.shifted_frequencies(np.array([frequency]), quality_factor)[0])
     around = np.linspace(shifted_frequency - 0.5, shifted_frequency + 0.5, 11)
     group_velocity = float(paths.group_velocities(thin, 0, around)[5])
@@ -282,8 +292,8 @@ def test_a_mode_decays_by_its_group_velocity() -> None:
         * 30.0
         / group_velocity
     )
-    near, far = amplitude_at(traces, frequency)
-    assert far / near == pytest.approx(np.sqrt(30.0 / 60.0) * damping, rel=0.03)
+    near, far = np.abs(spectra[:, 1])
+    assert far / near == pytest.approx(np.sqrt(30.0 / 60.0) * damping, rel=0.01)
 
 
 def test_the_attenuations_strength_on_a_half_space() -> None:
@@ -371,13 +381,14 @@ def test_where_the_group_velocity_is_not_defined_the_phase_velocity_damps() -> N
 
 
 def test_surface_waves_carry_nothing_before_their_arrival_but_the_cut_s() -> None:
-    # A half-space's mode 0 on the 49 m trace. Q's dispersion makes it faster than the elastic mode
-    # 0 above Q_REFERENCE_FREQUENCY: it arrives first at the attenuated group velocity of GRID's top.
-    # Before that, the modes hold only what cutting the wavelet at 120 Hz leaves, as with Q off
-    # (2.1e-3 of the energy, 6 % of the peak); a damping without phase put 1.2e-2 and 22 % before
-    # the elastic arrival at Q 30, and 6.4e-2 and 72 % at Q 10. This is where the damping's
-    # causality shows: every frequency arrives at once (on a layered ground, a mode's own fast low
-    # frequencies come before its arrival, damped causally or not).
+    # A half-space's mode 0 on the 49 m trace, turned back by a quarter period. Q's dispersion
+    # makes it faster than the elastic mode 0 above Q_REFERENCE_FREQUENCY: it arrives first at the
+    # attenuated group velocity of GRID's top. Before that, the modes hold only what cutting the
+    # wavelet at 120 Hz leaves, as with Q off (2.1e-3 of the energy, 6 % of the peak); a damping
+    # without phase put 1.2e-2 and 22 % before the elastic arrival at Q 30, and 6.4e-2 and 72 % at
+    # Q 10. This is where the damping's causality shows: every frequency arrives at once (on a
+    # layered ground, a mode's own fast low frequencies come before its arrival, damped causally
+    # or not).
     half_space = layered(
         thicknesses=(10.0, 10.0),
         shear_velocities=(300.0, 300.0),
@@ -395,7 +406,7 @@ def test_surface_waves_carry_nothing_before_their_arrival_but_the_cut_s() -> Non
     def before_its_arrival(quality_factor: float) -> tuple[float, float]:
         """The share of the energy, and of the peak, before the arrival less 2 samples."""
         traces, _ = shot(content(MODE_0_ONLY, quality_factor=quality_factor), line=line)
-        trace, offset = traces[-1], offsets()[-1]
+        trace, offset = turned_back(traces[-1]), offsets()[-1]
         top = np.linspace(119.0, 120.0, 5)
         velocities = attenuated_velocities(np.full(top.size, 0.9325 * 300.0), top, quality_factor)
         group = velocities / (1 - top / velocities * np.gradient(velocities, top))
@@ -415,9 +426,9 @@ def test_a_wavelet_whose_top_edge_ends_inside_grid_starts_the_surface_waves_at_t
 ):
     # The modes are known up to GRID's top: a wavelet reaching past it loses the rest of its top
     # edge in the surface waves, which then start before their arrival (the attenuated group
-    # velocity at GRID's top). On a half-space at Q 30, on the trace 4 m from the shot, 2 ms
-    # before it: a few % of the peak for the library's widest wavelet, whose top edge ends inside
-    # GRID, against a sixth of it for a wavelet flat to 120 Hz.
+    # velocity at GRID's top). On a half-space at Q 30, on the trace 4 m from the shot turned back
+    # by a quarter period, 2 ms before it: a few % of the peak for the library's widest wavelet,
+    # whose top edge ends inside GRID, against a sixth of it for a wavelet flat to 120 Hz.
     half_space = layered(
         thicknesses=(10.0, 10.0),
         shear_velocities=(300.0, 300.0),
@@ -447,8 +458,9 @@ def test_a_wavelet_whose_top_edge_ends_inside_grid_starts_the_surface_waves_at_t
             0.0,
             quantity="displacement",
         )
-        early = traces[0, times(traces.shape[1]) < arrival - 2 / SAMPLING_FREQUENCY]
-        return float(np.abs(early).max() / np.abs(traces[0]).max())
+        trace = turned_back(traces[0])
+        early = trace[times(trace.size) < arrival - 2 / SAMPLING_FREQUENCY]
+        return float(np.abs(early).max() / np.abs(trace).max())
 
     inside = BandWavelet(min_frequency=3.0, max_frequency=66.6)
     assert (
@@ -583,8 +595,9 @@ def test_no_nan_when_a_mode_has_a_cut_off_and_a_receiver_sits_on_the_source() ->
 
 def test_a_mode_arrives_no_sooner_than_its_phase_velocity_allows() -> None:
     # A half-space: mode 0 travels at 0.9325 Vs at every frequency, so its 2-D Green's function
-    # starts at r / c. A wavelet ending well inside GRID loses little to the modes' top, and no
-    # damping smears it: the Hankel function alone (its phase time-reversed) puts 3e-3 before.
+    # starts at r / c, and so do its traces turned back by a quarter period. A wavelet ending well
+    # inside GRID loses little to the modes' top, and no damping smears it: the Hankel function
+    # alone (its phase time-reversed) puts 3e-3 before.
     half_space = layered(
         thicknesses=(10.0, 10.0),
         shear_velocities=(300.0, 300.0),
@@ -614,6 +627,7 @@ def test_a_mode_arrives_no_sooner_than_its_phase_velocity_allows() -> None:
         quantity="displacement",
     )
     onset = (offsets() / (0.9325 * 300.0) - 2 / SAMPLING_FREQUENCY)[:, None]
+    traces = turned_back(traces)
     early = np.where(times(traces.shape[1])[None, :] < onset, traces, 0.0)
     assert np.all((early**2).sum(axis=1) / (traces**2).sum(axis=1) < 1e-3)
 
@@ -623,6 +637,103 @@ def test_a_higher_mode_fades_in_from_its_cut_off() -> None:
     # record (1e-3 of its energy after 1 s, long after it has passed).
     traces, _ = shot(content(((1, 1.0, 1.0, 120.0),)))
     assert np.all((traces[:, 1_000:] ** 2).sum(axis=1) / (traces**2).sum(axis=1) < 1e-4)
+
+
+# A Poisson half-space (its Rayleigh velocity sqrt(2 - 2/sqrt(3)) of its Vs), and the frequencies
+# of the wavelet's band at which the tests below read its shots.
+HALF_SPACE = layered((1_000.0,), (200.0,), (200.0 * math.sqrt(3.0),), (1_800.0,))
+HALF_SPACE_RAYLEIGH_VELOCITY = math.sqrt(2.0 - 2.0 / math.sqrt(3.0)) * 200.0
+BAND_FREQUENCIES = np.arange(8.0, 61.0, 4.0)
+
+
+def _half_space_spectra(receivers: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The displacement spectra at BAND_FREQUENCIES of a shot at 0 into `receivers` on
+    HALF_SPACE at a Q this high (no damping to speak of), and the wavelet's from its time zero."""
+    line = LineGround(
+        change=LateralChange.NONE,
+        left=HALF_SPACE,
+        right=HALF_SPACE,
+        change_start=0.0,
+        change_end=0.0,
+    )
+    traces, _ = modal_shot(
+        line, 0.0, receivers, SAMPLING_FREQUENCY, 4.0, WAVELET,
+        content(MODE_0_ONLY, quality_factor=1e6), 0.0, quantity="displacement",
+    )  # fmt: skip
+    sample_times = times(traces.shape[1])
+    turns = np.exp(-2j * np.pi * np.outer(BAND_FREQUENCIES, sample_times)) / SAMPLING_FREQUENCY
+    return traces @ turns.T, turns @ wavelet_at(WAVELET, sample_times)
+
+
+def test_a_half_space_shot_is_lambs_rayleigh_wave_of_the_force() -> None:
+    # A vertical force whose time function is the wavelet's causal half-integral (N), as
+    # SPECFEM2D's: the record at r is the Rayleigh pole of Lamb's problem, the force's spectrum
+    # (the wavelet's times (i2πf)^-1/2) times the excitation (m/N, Lamb's) and -i·H0⁽²⁾(kr).
+    receivers = 10.0 + np.arange(24) * 2.0
+    spectra, wavelet_spectrum = _half_space_spectra(receivers)
+    expected = (
+        wavelet_spectrum
+        * (2j * np.pi * BAND_FREQUENCIES) ** -0.5
+        * vertical_force_excitations(HALF_SPACE, BAND_FREQUENCIES, mode=0)
+        * -1j
+        * hankel2(
+            0, np.outer(receivers, 2 * np.pi * BAND_FREQUENCIES / HALF_SPACE_RAYLEIGH_VELOCITY)
+        )
+    )
+    np.testing.assert_allclose(spectra, expected, rtol=1e-2)
+
+
+def test_a_half_space_shot_far_off_is_the_wavelet_turned_by_a_quarter_period() -> None:
+    # A half-space's excitation grows as k, its far field as sqrt(k)·e^(-iπ/4) / sqrt(r), which
+    # the force's half-integral takes back: far from the shot (kr over 27 here) its Rayleigh wave
+    # is the wavelet's band, -i times it (its Hilbert transform), delayed by r / c_R and falling
+    # as 1 / sqrt(r).
+    receivers = np.array([100.0, 150.0, 200.0])
+    spectra, wavelet_spectrum = _half_space_spectra(receivers)
+    delays = np.exp(
+        -2j * np.pi * np.outer(receivers / HALF_SPACE_RAYLEIGH_VELOCITY, BAND_FREQUENCIES)
+    )
+    ratios = spectra * np.sqrt(receivers)[:, None] / (wavelet_spectrum * delays)
+    np.testing.assert_allclose(ratios / np.abs(ratios).mean(), -1j, rtol=0, atol=1e-2)
+
+
+def test_the_lines_factor_scales_its_mode() -> None:
+    # A mode excited at strength 1 is the physics alone (as a vertical force excites it); the
+    # line's factor scales it over its band.
+    alone = shot(content(((1, 1.0, 1.0, 120.0),)))[1].surface
+    scaled = shot(content(((1, 2.5, 1.0, 120.0),)))[1].surface
+    np.testing.assert_allclose(scaled, 2.5 * alone, rtol=0, atol=1e-12 * np.abs(alone).max())
+
+
+def test_a_denser_ground_makes_a_weaker_shot() -> None:
+    # A mode's excitation is its displacement per unit force: a ground of the same velocities
+    # twice as dense moves half as much, its body waves (relative to mode 0's peak) with it. Its
+    # modes travel at the same velocities to the root count's tolerance (mode 1's within 1e-7 of
+    # each other), so the halves agree to 1e-8 of the peak, not to the last digit.
+    denser = SOIL.replace(densities=2 * SOIL.densities)
+    line = LineGround(
+        change=LateralChange.NONE, left=denser, right=denser, change_start=0.0, change_end=0.0
+    )
+    what = content(THREE_MODES, direct_p_wave=0.3)
+    traces, _ = shot(what)
+    denser_traces, _ = shot(what, line=line)
+    np.testing.assert_allclose(denser_traces, traces / 2, rtol=0, atol=1e-8 * np.abs(traces).max())
+
+
+def test_a_shot_is_reciprocal_on_a_varying_ground() -> None:
+    # A vertical force and a vertical receiver swapped give the same trace: a path's slowness is
+    # its integral of 1/c either way, its excitation the geometric mean of its two ends' columns'.
+    line = varying(SOIL, (0.0, 46.0))
+
+    def trace(source: int, receiver: int) -> np.ndarray:
+        _, truth = modal_shot(
+            line, float(RECEIVERS[source]), RECEIVERS, SAMPLING_FREQUENCY, DURATION, WAVELET,
+            content(THREE_MODES), 0.0, quantity="displacement", reach=50.0,
+        )  # fmt: skip
+        return truth.surface[receiver]
+
+    there = trace(3, 17)
+    np.testing.assert_allclose(trace(17, 3), there, rtol=0, atol=1e-12 * np.abs(there).max())
 
 
 def test_a_mode_excited_at_no_strength_is_not_in_the_shot() -> None:
@@ -1001,8 +1112,9 @@ REFERENCES = Path(__file__).parent / "data" / "references"
 
 @pytest.mark.parametrize("name", ["varying", "fault", "channel", "unchanged", "clean"])
 def test_the_references_clean_shots_are_made_again(name: str) -> None:
-    # The old generator's shots (data/references): over its ground, each shot where and when it
-    # was, padded for the line's farthest shot as a line pads them.
+    # The references' shots (data/references: the first generator's lines, made by this one): over
+    # each line's ground, each shot where and when it was, padded for the line's farthest shot as a
+    # line pads them.
     entry = json.loads((REFERENCES / "shots.json").read_text(encoding="utf-8"))[name]
     ground = LineGround.model_validate(entry["ground"])
     receiver_positions = np.array(entry["receiver_positions"])
@@ -1081,7 +1193,8 @@ def test_velocity_and_acceleration_are_the_displacement_s_derivatives() -> None:
 
 def test_a_zero_phase_wavelet_s_surface_waves_peak_on_their_arrival() -> None:
     # On a half-space without damping mode 0 travels at one velocity, and its far field is the
-    # wavelet delayed by r/c: a Ricker's surface waves peak there, their time zero their arrival.
+    # wavelet turned by a quarter period and delayed by r/c: turned back, a Ricker's surface waves
+    # peak there, their time zero their arrival.
     half_space = layered((10.0, 1_000.0), (200.0, 200.0), (400.0, 400.0), (1_800.0, 1_800.0))
     ground = LineGround(
         change=LateralChange.NONE,
@@ -1103,5 +1216,5 @@ def test_a_zero_phase_wavelet_s_surface_waves_peak_on_their_arrival() -> None:
         quantity="displacement",
     )
     velocity = float(attenuated_phase_velocities(half_space, 0, np.array([20.0]), 1e6)[0])
-    peaks = np.argmax(np.abs(truth.surface), axis=1) / 1_000.0
+    peaks = np.argmax(np.abs(turned_back(truth.surface)), axis=1) / 1_000.0
     np.testing.assert_allclose(peaks, receivers / velocity, rtol=0, atol=0.002)

@@ -133,8 +133,14 @@ def test_a_full_wave_record_is_scaled_to_the_modal_shots_level_and_delayed_by_it
     )
     at_zero, _ = _shot(_flat(), -2.0, 0.0)
     assert not later[:, :12].any()  # nothing before the shot
+    # The same run, delayed, at one scale from it: each is at its own modal shot's level, within
+    # its own surface windows. Mode 0's excitation steps up 70 times between 11.5 and 13.7 Hz on
+    # this ground (its swing from the half-space's velocity to the layer's), which rings for
+    # seconds: a record's end cuts its own share of that, and its windows move with it.
     peak = float(np.abs(at_zero).max())
-    np.testing.assert_allclose(later[:, 12:], at_zero[:, :-12], rtol=0, atol=1e-9 * peak)
+    scale = float(np.sum(later[:, 12:] * at_zero[:, :-12]) / np.sum(at_zero[:, :-12] ** 2))
+    np.testing.assert_allclose(later[:, 12:], scale * at_zero[:, :-12], rtol=0, atol=1e-9 * peak)
+    assert scale == pytest.approx(1, abs=1e-2)
     between, _ = _shot(_flat(), -2.0, 0.0123)  # a delay between samples: its phase
     frequencies = np.fft.rfftfreq(2_048, 1 / SAMPLING_FREQUENCY)
     cross_spectrum = (np.fft.rfft(between, 2_048) * np.conj(np.fft.rfft(at_zero, 2_048))).sum(

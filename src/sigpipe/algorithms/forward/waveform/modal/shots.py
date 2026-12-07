@@ -4,9 +4,19 @@ wave are the wavelet placed at their arrival times, from the layers under the sh
 waves come from modes, which the passive records sum too.
 
 The physics' choices:
+- A shot is a vertical force at the surface pushing down, its time function (N) the wavelet's
+  causal half-integral, as SPECFEM2D's: each mode is excited as the force excites it (modes: its
+  excitation between the shot's column and each receiver's, m/N, and its Green's function), times
+  its strength over its band in the content (ModeExcitation, the line's factor: 1 is the physics
+  alone). On a uniform half-space its waves far off are so the wavelet's band turned by a
+  quarter period; a layered ground's excitations tilt it. A record is the ground's motion,
+  downward positive, in metres (or m/s, m/s²).
 - Each arrival lies at the wavelet's time zero (objects.wavelet): a band's onset, nothing of a
   body wave or of the air wave coming before it; a zero-phase wavelet's peak, what leads it
-  before.
+  before. The surface waves' is their wave's turned back by a quarter period (their spectrum
+  times i; on a uniform half-space, the wavelet itself, delayed): the record's, its Hilbert
+  transform, spreads on both sides of it (on the half-space below, 13 to 26 % of its peak and 1
+  to 2 % of its energy before it), and a zero-phase wavelet's turned-back wave peaks on it.
 - The modes are computed at the record's frequencies from where the wavelet's bottom edge has
   faded to GRID's top (paths.GRID, within which the wavelet's band must lie), and mode 0 must
   exist at each of them along every path: it is drawn to exist on GRID, and a shot whose paths
@@ -27,24 +37,27 @@ The physics' choices:
   every point (a varying one), it takes each mode's curve of the ground at each lattice point
   there, wherever the shot stands, and the shots of a line share them.
 - A band wavelet's sharp onset needs frequencies past GRID's top, which the modes lack: the
-  surface waves start a little before their arrival (the attenuated group velocity at GRID's
-  top). On a half-space at Q 30, 1 to 2 ms before it: 3.3 % of the peak on a trace 4 m from the
-  shot (3e-4 of the energy) and 0.5 % at 50 m for a wavelet whose top edge ends inside GRID (its
-  highest frequency; a max frequency up to 66.6 Hz); 4.8 % and 0.8 % for 80 Hz;
-  16 % and 5 % (1.5e-2 of the energy at 4 m) for 120 Hz. On a layered ground the modes'
-  dispersion spreads their start too: a band's low frequencies, fast but long, reach a trace
-  before the time its fastest group velocity gives (on a soil 6 m thick over bedrock, from 3 to
-  49 m: 7 to 14 % of the peak and 0.2 to 1.1 % of the energy with Q off, 8 to 30 % and 0.4 to
-  2.3 % at Q 30, as the damping by the group velocity lowers the peak more than them). What falls
-  before the shot is cut, as a record starting at the shot cuts it, so a late shot is the same
-  record, later.
+  surface waves turned back start a little before their arrival (the attenuated group velocity
+  at GRID's top). On a half-space at Q 30, 1 to 2 ms before it: 3.2 % of the peak on a trace 4 m
+  from the shot (6e-4 of the energy) and 1.1 % at 50 m for a wavelet whose top edge ends inside
+  GRID (its highest frequency; a max frequency up to 66.6 Hz); 4.7 % and 1.5 % for 80 Hz; 16 %
+  and 3.7 % (1.5e-2 of the energy at 4 m) for 120 Hz. On a layered ground the modes' dispersion
+  spreads their start too: a band's low frequencies, fast but long and weakly excited, reach a
+  trace before the time its fastest group velocity gives (on a soil 6 m thick over bedrock, from
+  3 to 49 m: 1.3 to 4.3 % of the peak and 1e-4 to 6e-4 of the energy with Q off, 2.1 to 4.9 % and
+  4e-4 to 1.2e-3 at Q 30). Where a mode's excitation changes fast with frequency, as where its
+  curve swings by a strong contrast (mode 0's grows 70 times from 11.5 to 13.7 Hz on 5 m of Vs
+  150 over Vs 450), the mode spreads on both sides of its arrival, the longer the sharper the
+  step (modes: an excitation is a zero-phase filter). What falls before the shot is cut, as a
+  record starting at the shot cuts it, so a late shot is the same record, later: on a soil whose
+  mode 0 steps a thousandfold from 15 to 25 Hz, 12 % of the 20 Hz on a trace 60 m off at Q 10.
 - A body wave or the air wave at a receiver is the wavelet times its strength, times the mode 0
   part's peak over the gather (over all of it, however long the record), times r_near / r (r
   floored at half a spacing, r_near the nearest receiver's): its strength is its amplitude on the
   nearest trace relative to mode 0's peak, on any geometry, falling as 1/r beyond. Head waves
   fall so too where they exist, rather than as r^-1/2·L^-3/2 (L past the critical point), which
   is singular at the critical distance. A shot exciting no mode 0 takes the mode 0 that the
-  wavelet alone would give (excited at 1 at every frequency).
+  wavelet alone would give (at strength 1 at every frequency: the physics alone).
 - The body waves' times are kinematic, from the ground under the shot (the true offsets, not
   floored): the direct P, each interface's P and S head waves on their intercept-time lines
   beyond their critical distances, each interface's P reflection on the hyperbola of the layers
@@ -59,7 +72,9 @@ import math
 import numpy as np
 
 from sigpipe.algorithms.forward.waveform.modal.modes import (
+    attenuated_excitations,
     green,
+    half_integral_factors,
     mode_weights,
     shifted_frequencies,
     wavenumbers,
@@ -67,6 +82,7 @@ from sigpipe.algorithms.forward.waveform.modal.modes import (
 from sigpipe.algorithms.forward.waveform.modal.paths import (
     GRID,
     change_span,
+    excitations_along,
     group_slowness_along,
     slowness_along,
 )
@@ -140,10 +156,14 @@ def modal_shot(
     times = np.arange(padded_sample_count) / sampling_frequency
     padded_end = padded_sample_count / sampling_frequency
     times[times >= padded_end - wavelet.lead_time] -= padded_end
-    spectrum = np.fft.rfft(wavelet_at(wavelet, times))[computed]
-    spectrum = spectrum * np.exp(-2j * np.pi * computed_frequencies * shot_time)
+    # The force: the wavelet's causal half-integral from its time zero, at the shot's time.
+    force = (
+        np.fft.rfft(wavelet_at(wavelet, times))[computed]
+        * half_integral_factors(computed_frequencies)
+        * np.exp(-2j * np.pi * computed_frequencies * shot_time)
+    )
 
-    def mode_part(mode: int, excitation: np.ndarray) -> np.ndarray:
+    def mode_part(mode: int, strengths: np.ndarray) -> np.ndarray:
         return _mode(
             ground,
             source_position,
@@ -151,7 +171,7 @@ def modal_shot(
             distances,
             computed_frequencies,
             computed,
-            spectrum * excitation,
+            force * strengths,
             mode,
             content.quality_factor,
             path_step,
@@ -160,7 +180,7 @@ def modal_shot(
     surface = np.zeros((receiver_positions.size, padded_sample_count))
     mode_0_peak = 0.0
     for mode in sorted({excited.mode for excited in content.mode_excitations}):
-        excitation = sum(
+        strengths = sum(
             (
                 excited.strength
                 * gaussian_band(computed_frequencies, excited.min_frequency, excited.max_frequency)
@@ -169,9 +189,9 @@ def modal_shot(
             ),
             start=np.zeros(computed_frequencies.size),
         )
-        if not excitation.any():
+        if not strengths.any():
             continue
-        part = np.fft.irfft(mode_part(mode, excitation), padded_sample_count, axis=1)
+        part = np.fft.irfft(mode_part(mode, strengths), padded_sample_count, axis=1)
         surface += part
         if mode == 0:
             mode_0_peak = float(np.abs(part).max())  # over all of it, however long the record
@@ -282,12 +302,13 @@ def _mode(
     path_step: float,
 ) -> np.ndarray:
     """The spectra of one mode at the record's frequencies (receivers, frequencies; 0 where not
-    `computed`): at each receiver, `spectrum` (at `frequencies`, the `computed` ones) times the
-    mode's causal 2-D Green's function at `distances` (m), its wavenumber that of `quality_factor`
-    along its path's slowness and group slowness at the shifted frequencies (on the lattice of
-    `path_step`), and its fades where it begins and ends. ValueError where mode 0 is missing along
-    a path at a frequency of the record: it is guaranteed on GRID only, and a gap would leave a
-    hole in the record and its truth."""
+    `computed`): at each receiver, the force's `spectrum` (at `frequencies`, the `computed` ones)
+    times the mode's excitations between the shot's column and the receiver's and its Green's
+    function at `distances` (m), its wavenumber that of `quality_factor` along its path's slowness
+    and group slowness, all at the shifted frequencies (on the lattice of `path_step`), and its
+    fades where it begins and ends. ValueError where mode 0 is missing along a path at a frequency of the
+    record: it is guaranteed on GRID only, and a gap would leave a hole in the record and its
+    truth."""
     span = change_span(ground, receiver_positions)
     shifted = shifted_frequencies(frequencies, quality_factor)
     sources = np.full(receiver_positions.size, source_position)
@@ -305,6 +326,13 @@ def _mode(
     group = group_slowness_along(ground, span, mode, shifted, path_step).mean(
         sources, receiver_positions
     )
+    excited = attenuated_excitations(
+        excitations_along(ground, span, mode, shifted, path_step).between(
+            sources, receiver_positions
+        ),
+        frequencies,
+        quality_factor,
+    )
     rows, columns = np.nonzero(exists)
     wave = green(
         wavenumbers(slowness[exists], group[exists], frequencies[columns], quality_factor),
@@ -312,7 +340,7 @@ def _mode(
     )
     full = np.zeros((receiver_positions.size, int(computed[-1]) + 1), dtype=np.complex128)
     weights = mode_weights(slowness, frequencies)[exists]
-    full[rows, computed[columns]] = spectrum[columns] * weights * wave
+    full[rows, computed[columns]] = spectrum[columns] * weights * excited[exists] * wave
     return full
 
 

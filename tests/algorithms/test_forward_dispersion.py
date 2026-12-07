@@ -543,6 +543,25 @@ def test_a_half_space_excites_its_rayleigh_wave_as_lambs_problem() -> None:
     )
 
 
+def test_a_mode_is_not_excited_where_its_integrals_do_not_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Near a cut-off the integrals may not converge: c·U·I0 NaN, infinite, 0 or below. The mode
+    # is not excited there (0), and a record never holds NaN.
+    fluxes = np.array([5.0, np.nan, np.inf, 0.0, -5.0])
+    rows = np.stack(
+        [np.full(5, 200.0), np.ones(5), fluxes, np.zeros(5), np.ones(5)]
+    )  # c, I0, I1, I2, I3
+
+    def integrals(*_: object, **__: object) -> np.ndarray:
+        return rows
+
+    monkeypatch.setattr(sigpipe_core, "energy_integrals", integrals)
+    found = vertical_force_excitations(SOIL, np.full(5, 10.0), mode=0)
+    assert np.isfinite(found).all()
+    assert found[0] == pytest.approx(1 / 40) and not found[1:].any()
+
+
 def test_a_mode_is_not_excited_where_it_does_not_exist() -> None:
     # Mode 1 of 4 m of 200 m/s over 450 m/s exists above its cut-off alone: 0 below it, not NaN.
     model = _named("two layers")

@@ -11,11 +11,13 @@ import pytest
 import sigpipe_core
 from grounds import layered, layers_of, varying
 
-from sigpipe.algorithms.forward.dispersion import mode_velocities
+from sigpipe.algorithms.forward.dispersion import mode_velocities, vertical_force_excitations
 from sigpipe.algorithms.forward.waveform.modal import paths
 from sigpipe.algorithms.forward.waveform.modal.paths import (
     GRID,
     change_span,
+    excitations,
+    excitations_along,
     group_velocities,
     lattice,
     path_slowness,
@@ -594,3 +596,51 @@ def test_the_modes_of_a_column_that_is_not_elastic_are_refused(
     ):
         with pytest.raises(ValueError, match=r"shear_velocities \* sqrt\(2\)"):
             modes_of()
+
+
+def test_a_columns_excitations_are_computed_mode_by_mode_and_kept_as_its_curves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each mode's, 0 where it is missing (mode 1 under its cut-off) and never NaN; one count a
+    # mode, only the modes asked (a content may excite modes 0 and 2 alone), kept as its curves
+    # are, by its layers, not its position.
+    expected = {
+        mode: vertical_force_excitations(SOIL, FREQUENCIES, mode=mode) for mode in (0, 1, 2)
+    }
+    paths.cache_clear()
+    calls: list[object] = []
+    real = sigpipe_core.energy_integrals
+
+    def counting(*args: object, **kwargs: object) -> np.ndarray:
+        calls.append(args[-1])  # the mode
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(sigpipe_core, "energy_integrals", counting)
+    for mode in (2, 0, 1):
+        found = excitations(SOIL, mode, FREQUENCIES)
+        np.testing.assert_array_equal(found, expected[mode])
+        assert np.isfinite(found).all()
+        np.testing.assert_array_equal(
+            found > 0, np.isfinite(phase_velocities(SOIL, mode, FREQUENCIES))
+        )
+    assert calls == [2, 0, 1]
+    found = excitations(layered(*layers_of(SOIL), position=25.0), 1, FREQUENCIES)
+    found[:] = 0.0  # what a caller does to them stays with it
+    assert calls == [2, 0, 1] and (excitations(SOIL, 1, FREQUENCIES) > 0).any()
+
+
+def test_the_excitations_between_two_places_are_the_geometric_mean_of_theirs() -> None:
+    # Reciprocal, the same either way: on the lattice's points the columns' own, linear between
+    # them, and beyond the lattice its ends' (the ground does not change beyond its span).
+    line = varying(SOIL, (0.0, 20.0))
+    along = excitations_along(line, (0.0, 20.0), 0, FREQUENCIES, 1.0)
+
+    def at(position: float) -> np.ndarray:
+        return excitations(line.column(position), 0, FREQUENCIES)
+
+    found = along.between(np.array([3.0, 12.0, -40.0, 3.5]), np.array([12.0, 3.0, 60.0, 3.5]))
+    np.testing.assert_allclose(found[0], np.sqrt(at(3.0) * at(12.0)), rtol=1e-14)
+    np.testing.assert_array_equal(found[0], found[1])
+    np.testing.assert_allclose(found[2], np.sqrt(at(-1.0) * at(21.0)), rtol=1e-14)
+    np.testing.assert_allclose(found[3], (at(3.0) + at(4.0)) / 2, rtol=1e-14)
+    assert not np.allclose(at(3.0), at(12.0), rtol=0.1, atol=0)  # the line does vary

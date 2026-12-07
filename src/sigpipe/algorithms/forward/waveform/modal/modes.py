@@ -1,14 +1,24 @@
 """The modes' waves, which the modal shots (shots) and the passive records (passive) sum: a
 mode's wavenumbers under one constant Q (wavenumbers, at the shifted frequencies:
-shifted_frequencies), its causal 2-D Green's function (green) and its fades where it appears
-and goes (mode_weights); the velocities it travels at (attenuated_velocities, and
-attenuated_phase_velocities, the truth of a record's mode).
+shifted_frequencies) and its excitations under it (attenuated_excitations), a vertical point
+force's Green's function (green), its force from its wavelet (half_integral_factors) and a mode's
+fades where it appears and goes (mode_weights); the velocities it travels at
+(attenuated_velocities, and attenuated_phase_velocities, the truth of a record's mode).
 
 The physics' choices:
-- A mode at distance r is its 2-D Green's function, -i·H0⁽²⁾(kr), times √(iπk/2), the causal
-  half-derivative that makes its far field e^(-ikr)/√r: the wavelet times the mode's excitation,
-  spread as 1/√r and damped. The Hankel function alone, or a real √k, would put a time-reversed
-  tail before each arrival.
+- A source is a vertical force at the surface, pushing down, its time function (N) the
+  wavelet's causal half-integral (half_integral_factors), as SPECFEM2D's (fullwave.runs); a
+  record is the vertical displacement there, downward positive (m), or its velocity or
+  acceleration. A mode at distance r is the force's spectrum times its excitation and its Green's
+  function -i·H0⁽²⁾(kr) (Aki and Richards, 2002, §7.4). The excitation is the vertical
+  displacement per unit force (m/N: dispersion.vertical_force_excitations), the geometric mean of
+  the source's column's and the receiver's where the ground changes along the line (reciprocal: a
+  source and a receiver swapped give the same trace). The Hankel function is the cylindrical
+  spreading, causal, its far field √(2/(πkr))·e^(-i(kr + π/4)). A uniform half-space's
+  excitation grows as k, which the half-integral takes back: far from the source, its waves are
+  the wavelet's band turned by a quarter period (-i, its Hilbert transform), falling as 1/√r. An
+  excitation is real, a zero-phase filter: where it changes fast with frequency, a mode starts
+  before its arrival (the pole's lead; Lamb's whole solution holds nothing before its P wave).
 - A mode's wavenumber is that of one constant Q in every layer, which gives every velocity of the
   ground Kjartansson's factor (f / Q_REFERENCE_FREQUENCY)^gamma, gamma = arctan(1/Q) / π: the
   mode at f is the elastic one at the shifted frequency f_s = f·(f / Q_REFERENCE_FREQUENCY)^-gamma
@@ -21,7 +31,9 @@ The physics' choices:
   its elastic phase velocity at Q_REFERENCE_FREQUENCY, faster above it and slower below, by about
   gamma·(c/U)·ln(f / Q_REFERENCE_FREQUENCY) (2.5 % faster at 100 Hz for Q 30 on a half-space, c/U
   times that where the mode is dispersive), so the truth of its velocity is
-  attenuated_phase_velocities.
+  attenuated_phase_velocities. Its excitation at f is so the elastic one at f_s, over the square
+  of that factor: the moduli are its square times the elastic ones at the same wavenumber
+  (attenuated_excitations).
 - A mode fades in from the frequency below which it is missing, and out to the one above which
   it is, as the wavelet's edges fade (over a fifth of that frequency): a higher mode leaks into
   the half-space at its cut-off, and one stopping short would ring through the record."""
@@ -75,6 +87,18 @@ def attenuated_phase_velocities(
     return attenuated_velocities(elastic, frequencies, quality_factor)
 
 
+def attenuated_excitations(
+    elastic: np.ndarray, frequencies: np.ndarray, quality_factor: float
+) -> np.ndarray:
+    """A mode's excitations (m/N) in a record of `quality_factor` at `frequencies` (Hz, positive),
+    from its elastic ones `elastic` at the shifted frequencies (shifted_frequencies): elastic over
+    the square of Kjartansson's factor (f / Q_REFERENCE_FREQUENCY)^gamma. One Q gives every
+    velocity that factor, so every modulus its square at the same wavenumber, and the energy flux
+    a mode's excitation divides by with them."""
+    checked = _positive(frequencies, quality_factor)
+    return np.asarray(elastic) * (checked / Q_REFERENCE_FREQUENCY) ** (-2 * _gamma(quality_factor))
+
+
 def wavenumbers(
     slowness: np.ndarray,
     group_slowness: np.ndarray,
@@ -97,17 +121,22 @@ def wavenumbers(
 def green(
     wavenumbers: np.ndarray, distances: np.ndarray | float, *, far_field: bool = False
 ) -> np.ndarray:
-    """A mode's causal 2-D Green's function at `distances` (m, > 0) for its `wavenumbers` (rad/m,
-    complex: `wavenumbers`), broadcast together: -i·H0⁽²⁾(kr) times √(iπk/2), the causal
-    half-derivative that makes its far field exp(-ikr)/√r (spread as 1/√r, damped, nothing before
-    its time). With `far_field`, that far field, which it tends to a wavelength or more away."""
+    """A mode's Green's function at `distances` (m, > 0) for its `wavenumbers` (rad/m, complex:
+    `wavenumbers`), broadcast together: -i·H0⁽²⁾(kr), the vertical displacement at the surface
+    that a vertical point force there gives a mode of excitation 1 (causal, cylindrical, damped).
+    With `far_field`, its far field √(2/(πkr))·e^(-i(kr + π/4)), which it tends to a wavelength or
+    more away."""
     if far_field:
-        return np.exp(-1j * wavenumbers * distances) / np.sqrt(distances)
-    return (
-        np.exp(-0.25j * np.pi)
-        * np.sqrt(np.pi * wavenumbers / 2)
-        * hankel2(0, wavenumbers * distances)
-    )
+        return np.sqrt(2 / (np.pi * wavenumbers * distances)) * np.exp(
+            -1j * (wavenumbers * distances + np.pi / 4)
+        )
+    return -1j * hankel2(0, wavenumbers * distances)
+
+
+def half_integral_factors(frequencies: np.ndarray) -> np.ndarray:
+    """The causal half-integral's factors at `frequencies` (Hz, above 0), (i2πf)^-1/2: a source's
+    force spectrum is its wavelet's (or its noise's) times them."""
+    return (2j * np.pi * np.asarray(frequencies, dtype=float)) ** -0.5
 
 
 def mode_weights(slowness: np.ndarray, frequencies: np.ndarray) -> np.ndarray:

@@ -1,11 +1,13 @@
-"""The modes' waves (algorithms.forward.waveform.modal.modes): one constant Q's velocities and
-wavenumbers, the curves read at the shifted frequencies, and a mode's fades where it appears and
-goes."""
+"""The modes' waves (algorithms.forward.waveform.modal.modes): one constant Q's velocities,
+wavenumbers and excitations, the curves read at the shifted frequencies, a vertical point force's
+Green's function, and a mode's fades where it appears and goes."""
 
 import numpy as np
 import pytest
 from grounds import layered
+from scipy.special import hankel2
 
+from sigpipe.algorithms.forward.dispersion import vertical_force_excitations
 from sigpipe.algorithms.forward.waveform.modal import modes, paths
 from sigpipe.algorithms.forward.waveform.modal.modes import (
     Q_REFERENCE_FREQUENCY,
@@ -110,3 +112,43 @@ def test_a_mode_fades_in_and_out_where_it_exists() -> None:
     assert weight[exists][0] < 0.01 and weight[exists][-1] < 0.01
     assert np.all(np.diff(weight[exists & (frequencies <= 15.0)]) > 0)
     assert np.all(np.diff(weight[exists & (frequencies >= 40.0)]) < 0)
+
+
+def test_a_modes_green_function_is_a_vertical_point_forces() -> None:
+    # A mode's wave on the surface at r per unit excitation, a vertical point force's (Aki and
+    # Richards, 2002, §7.4): -i·H0⁽²⁾(kr), causal and cylindrical; its far field
+    # √(2/(πkr))·e^(-i(kr + π/4)), the force's half-integral spread as 1/√r.
+    frequencies = np.array([5.0, 20.0, 40.0])
+    slowness = np.full(frequencies.size, 1 / 200.0)
+    wavenumbers = modes.wavenumbers(slowness, slowness, frequencies, 30.0)
+    for distance in (0.5, 20.0, 400.0):
+        np.testing.assert_allclose(
+            modes.green(wavenumbers, distance), -1j * hankel2(0, wavenumbers * distance)
+        )
+        np.testing.assert_allclose(
+            modes.green(wavenumbers, distance, far_field=True),
+            np.sqrt(2 / (np.pi * wavenumbers * distance))
+            * np.exp(-1j * (wavenumbers * distance + np.pi / 4)),
+        )
+
+
+def test_q_scales_a_modes_excitation_as_its_moduli() -> None:
+    # One Q gives every velocity at f the factor s = (f / 10)^gamma: the ground at f is the
+    # elastic one s times as fast, whose modes at f are the elastic ground's at the shifted
+    # frequency f / s, its moduli s² times: its excitation is the elastic one there over s².
+    quality_factor = 10.0
+    frequencies = np.array([4.0, 12.0, 30.0, 60.0])
+    shifted = modes.shifted_frequencies(frequencies, quality_factor)
+    attenuated = modes.attenuated_excitations(
+        vertical_force_excitations(SOIL, shifted, mode=0), frequencies, quality_factor
+    )
+    for frequency, excitation in zip(frequencies.tolist(), attenuated.tolist(), strict=True):
+        factor = (frequency / Q_REFERENCE_FREQUENCY) ** gamma_of(quality_factor)
+        faster = SOIL.replace(
+            shear_velocities=SOIL.shear_velocities * factor,
+            compressional_velocities=SOIL.compressional_velocities * factor,
+        )
+        expected = vertical_force_excitations(faster, [frequency], mode=0)[0]
+        assert excitation == pytest.approx(expected, rel=1e-8)
+    with pytest.raises(ValueError, match="quality_factor"):
+        modes.attenuated_excitations(attenuated, frequencies, 0.0)

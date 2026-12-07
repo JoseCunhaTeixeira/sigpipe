@@ -425,6 +425,21 @@ def test_a_cached_run_is_not_run_again(
     assert not any((cache_folder / "scratch").iterdir())
 
 
+def test_a_record_is_the_ground_moving_down_its_run_kept_as_specfem2d_wrote_it(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SPECFEM2D's z points up and its vertical force at anglesource 0 pushes down (-z, since its
+    # sign fix of May 2018): a record is its Uz negated, the displacement along the force,
+    # downward positive, as the modal shot's. A run is kept as SPECFEM2D wrote it.
+    run = _run()
+    folder = _specfem2d(tmp_path / "bin", monkeypatch)
+    executable(folder / "xspecfem2D", _solver(run, tmp_path / "ran.log", 0o100))
+    (record,) = runs.simulate([run])
+    np.testing.assert_array_equal(record, -FILLED)
+    (kept,) = (cache_folder / "runs").rglob(f"{run.key}.npy")
+    np.testing.assert_array_equal(np.load(kept), FILLED)
+
+
 @pytest.mark.usefixtures("cache_folder")
 def test_each_run_kept_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _specfem2d(tmp_path / "bin", monkeypatch)
@@ -462,9 +477,9 @@ def test_a_kept_run_is_read_by_a_build_of_its_release_and_commit_on_its_device(
 
     assert made("first", 0) == [0.0, 0.0]
     assert made("rebuilt", 0o100) == [0.0, 0.0]  # the same release and commit: read
-    assert made("cuda", 0o100, cuda=True) == [FILLED, 0.0]  # its GPU runs one, its CPU reads
+    assert made("cuda", 0o100, cuda=True) == [-FILLED, 0.0]  # its GPU runs one, its CPU reads
     with pytest.warns(UserWarning, match="untested"):
-        assert made("other_commit", 0o100, commit="0" * 40) == [FILLED, FILLED]
+        assert made("other_commit", 0o100, commit="0" * 40) == [-FILLED, -FILLED]
     assert len(log.read_text().splitlines()) == 5
     assert {folder.name for folder in (cache_folder / "runs").iterdir()} == {
         f"{programs.SPECFEM2D_VERSION}-{programs.SPECFEM2D_COMMIT}-cpu",
@@ -642,7 +657,8 @@ def test_a_run_that_grows_at_its_end_is_refused(
             assert not any((cache_folder / "runs").rglob(f"{run.key}.npy"))
         else:  # an echo after a quiet tenth swells, it does not grow
             (record,) = runs.simulate([run])
-            np.testing.assert_allclose(record[0, :3], np.exp(-np.arange(3) / 50), rtol=1e-6)
+            # downward positive: its Uz negated
+            np.testing.assert_allclose(record[0, :3], -np.exp(-np.arange(3) / 50), rtol=1e-6)
 
 
 def test_a_run_records_the_vertical_displacement() -> None:

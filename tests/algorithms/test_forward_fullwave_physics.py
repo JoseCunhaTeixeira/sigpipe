@@ -1,9 +1,10 @@
 """The full-wave shots' physics (shots), run by SPECFEM2D (slow; skipped without it), in both
 geometries, plane strain under C-PML and under Stacey's condition. A half-space's surface waves
-are the modal generator's turned by a quarter period, the point force's own phase, near field and
-damping included; a layer over a half-space images its true mode 0 wherever three of its wavelengths
-fit the spread, its waves the modal mode 0's there, and its run neither grows nor changes with a
-finer, deeper mesh, nor grows under a gentle hill. A plane-strain record, its line source turned
+are the modal generator's, phase, near field and damping included: both are the same vertical
+point force (its time function the wavelet's causal half-integral), read downward positive; a
+layer over a half-space images its true mode 0 wherever three of its wavelengths fit the spread,
+its waves the modal mode 0's there, and its run neither grows nor changes with a finer, deeper
+mesh, nor grows under a gentle hill. A plane-strain record, its line source turned
 into a point source's, is held to the same bars from a wavelength of mode 0 out (the correction's
 far field), but where the section shows, and under Stacey's condition where its edges' reflections
 show (_bar)."""
@@ -183,12 +184,12 @@ def _ridge_error(
         pytest.param(AXISYMMETRIC, WAVELET, 0.06, id="axisymmetric"),
         pytest.param(PLANE, WAVELET, 0.06, id="plane_strain"),
         pytest.param(STACEY, WAVELET, 0.15, id="stacey"),
-        # Its run from its onset. Its waves, at 10 to 33 Hz, decay 7.5 % off the modal ones by
-        # 120 m, as a band's there do (7.6 %; 4.2 % at 5 to 50 Hz, weighted to 5 to 15 Hz).
+        # Its run from its onset. Its waves, at 10 to 33 Hz, decay 7.2 % off the modal ones by
+        # 120 m, as a band's there do (7.1 %; 2.9 % at 5 to 50 Hz, weighted to 5 to 15 Hz).
         pytest.param(PLANE, RICKER, 0.08, id="plane_strain-ricker"),
     ],
 )
-def test_a_half_space_gives_the_modal_surface_waves_a_quarter_period_on(
+def test_a_half_space_gives_the_modal_surface_waves(
     settings: Specfem2D, wavelet: Wavelet, decay_bar: float
 ) -> None:
     x = np.arange(1.0, 121.0)
@@ -198,10 +199,7 @@ def test_a_half_space_gives_the_modal_surface_waves_a_quarter_period_on(
     correlations, phases = _blind(full, modal)
     assert correlations[x >= max(20, min_distance)].min() >= _bar(settings, 0.98, 0.98, 0.96)
     assert correlations[x >= max(40, min_distance)].min() >= _bar(settings, 0.99, 0.99, 0.96)
-    assert (
-        np.abs(phases[x >= max(30, min_distance)] - 90).max() <= 5
-    )  # the point force's e^(-iπ/4), and
-    # the time function's
+    assert np.abs(phases[x >= max(30, min_distance)]).max() <= 5  # the same force's
     # Its decay and its damping: the RMS against the 30 m trace's (or the first held), the modal
     # one's; the body waves' near field adds to it before (2.4 times at 1 m), the solids' fit of
     # Q a little after.
@@ -256,9 +254,9 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(
         np.where(fit, true_velocities, np.nan),
     )
     assert error <= 0.05
-    # There, band by band, its waves are the modal mode 0's a quarter period on: with its higher
-    # modes and body waves, which the modal shot here lacks, and mode 0 excited as a point force
-    # excites it, its balance across the band its own (below, the body waves' near field leads).
+    # There, band by band, its waves are the modal mode 0's, in phase: with its higher modes and
+    # body waves, which the modal shot here lacks, and mode 0 excited as the same force excites
+    # it (below, the body waves' near field leads).
     # In plane strain mode 1, stronger than a point source's, lowers it where it lives.
     for band, bar in (
         ((12.0, 25.0), 0.9),
@@ -270,7 +268,7 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(
             _windowed(sosfiltfilt(sos, modal, axis=1), window),
         )
         held = r >= _min_distance(settings, LAYER, band[0])
-        assert correlations[held].min() >= bar and np.abs(np.median(phases[held]) - 90) <= 10
+        assert correlations[held].min() >= bar and np.abs(np.median(phases[held])) <= 10
     # A finer mesh (8 points a wavelength) twice as deep changes it little.
     monkeypatch.setattr(mesh, "DEPTH_WAVELENGTHS", 2.0)
     finer, _, _ = _both(LAYER, x, -5.0, 1.5, settings.replace(points_per_wavelength=8.0))

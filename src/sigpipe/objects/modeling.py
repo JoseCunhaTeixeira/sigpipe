@@ -23,8 +23,10 @@ ORDER: dict[Quantity, int] = {"displacement": 0, "velocity": 1, "acceleration": 
 
 
 class ModeExcitation(Model):
-    """One mode excited over a band: `strength` between `min_frequency` and `max_frequency` (Hz),
-    the wavelet's Gaussian edges outside them; a mode's excitations add up."""
+    """One mode excited over a band: `strength` times what a vertical force at the surface excites
+    of it (1: the physics alone; algorithms.forward.waveform.modal.modes) between `min_frequency`
+    and `max_frequency` (Hz), the wavelet's Gaussian edges outside them; a mode's excitations add
+    up."""
 
     mode: NonNegativeInt
     strength: NonNegativeFloat
@@ -44,8 +46,9 @@ class ModeExcitation(Model):
 class ShotContent(Model):
     """What a shot holds.
 
-    - mode_excitations: the modes excited (ModeExcitation). The wavelet's band shapes them all, so
-      a mode excited over every frequency is the wavelet's own band.
+    - mode_excitations: the modes excited (ModeExcitation), each its strength times what the
+      shot's force excites of it. The wavelet's band shapes them all, so a mode excited over every
+      frequency spans the wavelet's own band, tilted by what the ground excites.
     - direct_p_wave, head_waves, reflections, air_wave: the strength of each such arrival,
       relative to the peak of the mode 0 part over the gather (0: none).
     - quality_factor: the waves' quality factor, the same at every frequency (Kjartansson's model:
