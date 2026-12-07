@@ -58,9 +58,10 @@ class Generation(Model):
     layer a soil of `soils` (never the one above it), a thickness of `thicknesses` (m), a
     coordination number of `coordination_numbers` and `non_slipping_fraction` of its grains'
     contacts not slipping (the site's grains, given by whoever draws them), its soils reaching
-    `max_depth` (m) over `substratum`, its water table one of `water_table_depths` (m) down. A column's curve: its fundamental Rayleigh mode's
-    phase velocities at `frequencies` (Hz), with `rock_physics`, the column sampled every
-    `depth_step` (m), or finer while a frequency is not resolved, down to `min_depth_step`."""
+    `max_depth` (m) over `substratum`, its water table one of `water_table_depths` (m) down. A
+    column's curve: its fundamental Rayleigh mode's phase velocities at `frequencies` (Hz), with
+    `rock_physics`, the column sampled every `depth_step` (m), or finer while a frequency is not
+    resolved, down to `min_depth_step`."""
 
     model_count: PositiveInt
     soils: tuple[SoilType, ...] = (SoilType.CLAY, SoilType.LOAM, SoilType.SILT, SoilType.SAND)

@@ -35,7 +35,8 @@ src/sigpipe/
 │                  # Mode, DispersionCurve, DispersionCurves, DispersionSection, PseudoSection);
 │                  # signals (Stream, Arrival, Beam); a line (Profile, Record); windows
 │                  # (Windowing, Window, Exclusions); the seismic inversion (LayerPrior,
-│                  # FreeLayers, FixedLayers, Sampling, KeptModels, InversionResult)
+│                  # FreeLayers, FixedLayers, Sampling, KeptModels, InversionResult); Silex
+│                  # (Generation, SilexCard, Vocabulary)
 ├── base/          # The other domain types, each on objects' Model: Pipeline, Transformer;
 │                  # the workspace (Folders)
 ├── algorithms/    # Pure algorithm implementations, grouped by category, each with a registry
