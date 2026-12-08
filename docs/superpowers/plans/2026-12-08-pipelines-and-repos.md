@@ -579,13 +579,13 @@ The user, 2026-12-08: "every processing I do in a repo I need to be able to do i
 **Files:**
 - Move into sigpipe's core (a 2D section's, not a line's):
   - synthlines' `app/shapes.py`: the drawn section (`Shapes`, its regions and curves) → `objects/grounds/drawing.py`; its painting onto a grid (`painted`, `cells_grid`, `shapes_grid`, `from_layers`, `blank` and their helpers) → `algorithms/grounds/drawing.py`, beside the ground families (Task 5b's `algorithms/grounds/families.py`);
-  - synthlines' `app/meshes.py`'s checks (`Check`, `grid_check`, `mesh_checks`, `shot_meshes`) → `algorithms/forward/records/fullwave/checks.py`.
+  - synthlines' `app/meshes.py`'s checks (`Check`, `grid_check`, `mesh_checks`, `shot_meshes`) → `algorithms/forward/waveform/fullwave/checks.py`.
 - Their tests (`tests/app/test_shapes.py`, `test_meshes.py`) move with them, assertions kept.
 - synthlines: its server shows what sigpipe paints and checks; `app/shapes.py` and `app/meshes.py` keep nothing that computes; its sources import neither numpy nor scipy (`test_synthlines_computes_nothing`).
 
 **Interfaces:**
 - Consumes: Task 5c's description.
-- Produces: `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.records.fullwave.checks`.
+- Produces: `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.waveform.fullwave.checks`.
 
 - [ ] **Step 1: Write the failing test** `test_synthlines_computes_nothing` (synthlines: no module of `src/synthlines` imports numpy, scipy or obspy), and move the tests.
 - [ ] **Step 2: Run them.** Expected: FAIL.

@@ -9,7 +9,7 @@
 - "stacking for dispersion images is next to beamforming that does not even work with dispersion images"
 - "sigpipe is the core repo and must stay the core and sdk"
 - "redo a better architecture that classifies stuff, and optimizes and is industrial"
-- "Also inversion and forward should be symmetrical of what we are inverting from and what we are modeling"
+- "Also inversion and forward should be symmetrical of what we are inverting from and what we are modeling"; "records i would neme it waveform for the forward"
 
 My stopped move (5b, uncommitted) gave the line objects and algorithms of its own. That put picking in two places. This design undoes it.
 
@@ -40,11 +40,11 @@ My stopped move (5b, uncommitted) gave the line objects and algorithms of its ow
    - beams are formed in `beams/`.
 
    Forward and inversion mirror each other:
-   - first by what is modelled or inverted: dispersion, records;
+   - first by what is modelled or inverted: dispersion, waveforms;
    - then by the ground modelled from or inverted into: seismic (an elastic column) or petro (a soil column);
-   - or, for records, by method: modal, full-wave.
+   - or, for waveforms, by method: modal, full-wave.
 
-   So `forward/dispersion/seismic.py` faces `inversion/dispersion/seismic/`, and `forward/dispersion/petro.py` faces `inversion/dispersion/petro/`. `inversion/records/` comes when records are inverted.
+   So `forward/dispersion/seismic.py` faces `inversion/dispersion/seismic/`, and `forward/dispersion/petro.py` faces `inversion/dispersion/petro/`. `inversion/waveform/` comes when waveforms are inverted.
 3. **Imports go one way, and a test checks them:**
    - Objects import objects only.
    - `running` imports only the objects' base (`objects/model.py`).
@@ -68,7 +68,7 @@ They are listed in import order:
 | `dispersion` | dispersion images and curves | `DispersionImage`, `DispersionCurve(s)`, `Eigenfunctions`, pseudo-sections, `Picking`, `LineRules` | imaging (phase shift, FTAN), images stacked, curves picked (on one image, along a whole line), resolution, pseudo-sections |
 | `beams` | beams | `Beam` | beamforming |
 | `grounds` | elastic and soil columns, grounds along a line, their sections | `VelocityModel`, `PetroModel`, `RockPhysics`, `Ground`, the sections' grids | rock physics (soil → elastic), grounds drawn at random, sections along a line |
-| `forward` | grounds → data | what the generators are given and give back, wavelets | dispersion (a seismic column's curves, eigenfunctions, kernels; a petro column's through its seismic one), records (modal, full-wave, their noises) |
+| `forward` | grounds → data | what the generators are given and give back, wavelets | dispersion (a seismic column's curves, eigenfunctions, kernels; a petro column's through its seismic one), waveforms (modal, full-wave, their noises) |
 | `inversion` | data → grounds, forward's mirror | priors, sampling, results, chains, Silex's card | dispersion into a seismic column (the MCMC, its posterior summaries), into a petro column (Silex) |
 | `measures` | any unit → its report | reports, limits | each unit's measures |
 
@@ -126,7 +126,7 @@ sigpipe/
       forward/       by what is modelled, then from which ground or by which method
                      dispersion/ seismic.py (curves, eigenfunctions, kernels)  ← algorithms/forward/dispersion.py
                                  petro.py (a soil column's, through its elastic one)  ← soil_dispersion from rock_physics.py
-                     records/    modal/, fullwave/                          ← algorithms/forward/waveform/
+                     waveform/   modal/, fullwave/
                                  noises.py                                  ← algorithms/processing/noises.py
       inversion/     by what is inverted, then into which ground: forward's mirror
                      dispersion/ seismic/ (mcmc, dream, transdimensional, curves, chains,
