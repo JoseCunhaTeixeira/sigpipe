@@ -6,17 +6,23 @@ first, then its files as soon as its chains are in.
 The thread that submitted the work drives the pool (Scheduler.finished): it hands the pool no
 more steps than it has workers, so that a work's last step starts as soon as its parts are in,
 ahead of the parts still waiting, and a stop finds nothing queued in the pool. A stop kills the
-workers at once, as stopping.finished does."""
+workers at once, as stopping.finished does.
+
+The workers of a run's pools start in the run's folder, with no GUI backend (start_worker)."""
 
 from __future__ import annotations
 
 import heapq
 import itertools
+import os
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import FIRST_COMPLETED, CancelledError, Future, ProcessPoolExecutor, wait
+from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
+
+import matplotlib
 
 from sigpipe.algorithms.tasks import POLL_INTERVAL, Stopped
 from sigpipe.objects.model import Model
@@ -172,3 +178,11 @@ class Scheduler:
         self._running.clear()
         for work in works:
             work.future.cancel()
+
+
+def start_worker(run_folder: Path) -> None:
+    """Set up a worker process of a run: in the run folder (what a library writes to its
+    working directory stays inside the run), with no GUI backend."""
+    os.chdir(run_folder)
+    # Figures are only written to files: never start a GUI backend in a worker.
+    matplotlib.use("Agg")

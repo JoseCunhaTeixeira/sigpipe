@@ -8,8 +8,8 @@ above the mode below it, the faster wherever two ridges overlap, one ridge keeps
 window to window, and a mode's pieces join across a gap only where the continuation meets them.
 Nothing is drawn where the image holds no ridge: a mode's curve keeps its gaps.
 
-Curves a person picked are anchors: their labels never change, and the automatic segment on
-their ridge is left to them. The labelling is exact over the labellings kept per window, the
+Anchors, curves the labelling is given, keep their labels, and the automatic segment on their
+ridge is left to them. The labelling is exact over the labellings kept per window, the
 same input giving the same labels; each segment's margin says how much worse the best labelling
 giving it another label is: a small margin, a label the images leave open."""
 
@@ -26,8 +26,9 @@ from sigpipe.objects.dispersion import DispersionImage
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.picking import LineRules
 
-# A curve picked by hand: its frequencies (Hz) and velocities (m/s), by mode number.
-type HandCurves = Mapping[int, tuple[np.ndarray, np.ndarray]]
+# Curves the labelling is given, its anchors: each one's frequencies (Hz) and velocities (m/s),
+# by mode number.
+type AnchorCurves = Mapping[int, tuple[np.ndarray, np.ndarray]]
 
 
 class Segment(Model):
@@ -35,11 +36,11 @@ class Segment(Model):
 
     frequencies: Array  # Hz, increasing
     velocities: Array  # m/s
-    strength: Array  # from the floor (0) to a plane wave's (1)
+    strengths: Array  # each point's, from the floor (0) to a plane wave's (1)
 
     @property
     def energy(self) -> float:
-        return float(self.strength.sum())
+        return float(self.strengths.sum())
 
     @property
     def velocity(self) -> float:
@@ -47,12 +48,12 @@ class Segment(Model):
 
 
 class WindowSegments(Model):
-    """A window's segments, along the line at `xmid`, its curves picked by hand, and the
-    verdicts a review gave on its pieces."""
+    """A window's segments, along the line at `xmid`, its anchors, and the verdicts a review
+    gave on its pieces."""
 
     xmid: float
     segments: tuple[Segment, ...]
-    hand: HandCurves = Field(default_factory=dict)
+    anchors: AnchorCurves = Field(default_factory=dict)
     verdicts: tuple[Verdict, ...] = ()
 
 
@@ -68,13 +69,13 @@ class Verdict(Model):
 
 class WindowLabels(Model):
     """A window's labels: each automatic segment's mode number or None, and its margin (None:
-    no labelling kept gives it another label); the segments on its hand curves' ridges left out."""
+    no labelling kept gives it another label); the segments on its anchors' ridges left out."""
 
     xmid: float
     segments: tuple[Segment, ...]
     labels: tuple[int | None, ...]
     margins: tuple[float | None, ...]
-    hand: HandCurves = Field(default_factory=dict)
+    anchors: AnchorCurves = Field(default_factory=dict)
 
 
 def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
@@ -197,7 +198,7 @@ def _linked(
         whole = Segment(
             frequencies=frequencies[rows],
             velocities=np.array([point[1] for point in ridge]),
-            strength=np.array([point[2] for point in ridge]),
+            strengths=np.array([point[2] for point in ridge]),
         )
         segments += [one for one in _split(whole, rules) if _rise(one) < rules.constant_rise]
     return segments
@@ -233,7 +234,7 @@ def _split(segment: Segment, rules: LineRules) -> list[Segment]:
             Segment(
                 frequencies=segment.frequencies[part],
                 velocities=segment.velocities[part],
-                strength=segment.strength[part],
+                strengths=segment.strengths[part],
             ),
             rules,
         )
@@ -304,7 +305,7 @@ def label_line(windows: Sequence[WindowSegments], rules: LineRules) -> list[Wind
                 segments=one.automatic,
                 labels=tuple(int(label) if label >= 0 else None for label in chosen),
                 margins=tuple(margins),
-                hand=one.hand,
+                anchors=one.anchors,
             )
         )
     return found
@@ -322,8 +323,8 @@ def mode_points(labelled: WindowLabels) -> dict[int, tuple[np.ndarray, np.ndarra
         ]
         frequencies = np.concatenate([segment.frequencies for segment in chosen])
         velocities = np.concatenate([segment.velocities for segment in chosen])
-        strength = np.concatenate([segment.strength for segment in chosen])
-        order = np.lexsort((-strength, frequencies))
+        strengths = np.concatenate([segment.strengths for segment in chosen])
+        order = np.lexsort((-strengths, frequencies))
         frequencies, velocities = frequencies[order], velocities[order]
         first = np.concatenate(([True], np.diff(frequencies) > 0))
         found[label] = (frequencies[first], velocities[first])
@@ -332,13 +333,13 @@ def mode_points(labelled: WindowLabels) -> dict[int, tuple[np.ndarray, np.ndarra
 
 class _Prepared(Model):
     """A window as the labelling sees it: its automatic segments (the strongest labelled, the
-    others left), and its hand curves as segments of fixed labels."""
+    others left), and its anchors as segments of fixed labels."""
 
     xmid: float
     automatic: tuple[Segment, ...]
     labelled: tuple[int, ...]  # the automatic segments the labelling labels, by index
     fixed: tuple[tuple[Segment, int], ...]
-    hand: HandCurves
+    anchors: AnchorCurves
     allowed: tuple[frozenset[int] | None, ...] = ()  # by automatic segment: a review's labels
 
 
@@ -348,11 +349,11 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
             Segment(
                 frequencies=np.asarray(frequencies, float),
                 velocities=np.asarray(velocities, float),
-                strength=np.ones(len(frequencies)),
+                strengths=np.ones(len(frequencies)),
             ),
             mode,
         )
-        for mode, (frequencies, velocities) in sorted(window.hand.items())
+        for mode, (frequencies, velocities) in sorted(window.anchors.items())
     )
     automatic = tuple(
         piece for segment in window.segments for piece in _around(segment, fixed, rules)
@@ -365,7 +366,7 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
         automatic=automatic,
         labelled=labelled,
         fixed=fixed,
-        hand=window.hand,
+        anchors=window.anchors,
         allowed=allowed,
     )
 
@@ -391,13 +392,13 @@ def _allowed(
 def _around(
     segment: Segment, fixed: Sequence[tuple[Segment, int]], rules: LineRules
 ) -> list[Segment]:
-    """`segment` without its points on a hand curve's ridge, within that curve's band (the
-    person's), each piece left of at least `min_point_count`."""
+    """`segment` without its points on an anchor's ridge, within that anchor's band, each piece
+    left of at least `min_point_count`."""
     keep = np.ones(segment.frequencies.size, dtype=bool)
-    for hand, _ in fixed:
-        if _compared(segment, hand, rules)[1]:
-            keep &= (segment.frequencies < hand.frequencies[0]) | (
-                segment.frequencies > hand.frequencies[-1]
+    for anchor, _ in fixed:
+        if _compared(segment, anchor, rules)[1]:
+            keep &= (segment.frequencies < anchor.frequencies[0]) | (
+                segment.frequencies > anchor.frequencies[-1]
             )
     if keep.all():
         return [segment]
@@ -410,7 +411,7 @@ def _around(
                 Segment(
                     frequencies=segment.frequencies[part],
                     velocities=segment.velocities[part],
-                    strength=segment.strength[part],
+                    strengths=segment.strengths[part],
                 )
             )
     return pieces
@@ -436,7 +437,7 @@ def _states(window: _Prepared, rules: LineRules) -> list[tuple[tuple[int, ...], 
     """The window's `state_count` best labellings of its automatic segments (-1: none) and their
     own cost, by cost then labels: every labelling that orders the modes by velocity where segments
     overlap, gives overlapping segments different modes, and joins a mode's pieces only where
-    the continuation meets them; the fixed labels of its hand curves held, and a review's labels
+    the continuation meets them; the fixed labels of its anchors held, and a review's labels
     while some labelling keeps them all (else they are set aside)."""
     segments = window.automatic
     chosen = window.labelled
@@ -476,8 +477,8 @@ def _fits(
     labels: Sequence[int],
     rules: LineRules,
 ) -> bool:
-    """Whether `segment` can take `label` beside the segments labelled before it and the hand
-    curves: modes ordered by velocity wherever two ridges overlap, a mode's pieces apart and
+    """Whether `segment` can take `label` beside the segments labelled before it and the
+    anchors: modes ordered by velocity wherever two ridges overlap, a mode's pieces apart and
     joined."""
     others = [(window.automatic[i], one) for i, one in zip(before, labels, strict=True) if one >= 0]
     pieces: list[Segment] = []
@@ -604,7 +605,7 @@ def _joins(low: Segment, high: Segment, rules: LineRules) -> bool:
 
 def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
     """A labelling's own cost: each segment given a mode, the height left unlabelled, and each
-    point of a higher mode with no slower mode under it (labelled or by hand): little where one
+    point of a higher mode with no slower mode under it (labelled or an anchor): little where one
     faded, much under the lowest frequency of the mode below it. Mode 0 is the slowest ridge, the
     modes are numbered from it, none skipped, each starting above the one below (a higher
     cutoff)."""

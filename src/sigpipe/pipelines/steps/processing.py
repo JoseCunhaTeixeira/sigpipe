@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, override
 
+import matplotlib.pyplot as plt
 from pydantic import Field
 
 from sigpipe.algorithms.processing.apodization import apodize_hanning
@@ -19,7 +20,12 @@ from sigpipe.algorithms.processing.normalization import normalize_onebit
 from sigpipe.algorithms.processing.padding import pad
 from sigpipe.algorithms.processing.residual_phase import arrival_residual_phase
 from sigpipe.algorithms.processing.segmentation import slice_segments
-from sigpipe.algorithms.processing.selection import fk_ratio, select_by_ratio, selection_fk
+from sigpipe.algorithms.processing.selection import (
+    fk_ratio,
+    select_by_ratio,
+    selection_fk,
+    selection_scores,
+)
 from sigpipe.algorithms.processing.shifting import shift
 from sigpipe.algorithms.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.processing.stacking.phase_weighted import stack_phase_weighted
@@ -29,13 +35,17 @@ from sigpipe.algorithms.processing.whitening.onebit_apodized import whiten_onebi
 from sigpipe.algorithms.processing.whitening.savgol import whiten_savgol
 from sigpipe.algorithms.processing.whitening.stft_onebit import whiten_stft_onebit
 from sigpipe.algorithms.processing.whitening.stft_savgol import whiten_stft_savgol
-from sigpipe.dataio.selection_plotting import save_selection
 from sigpipe.objects.stream import Stream
+from sigpipe.pipelines.figures.selection import plot_selection
+from sigpipe.pipelines.figures.style import save_figure
 from sigpipe.pipelines.step import EachStep, Step
 
 # A filter left without its top stops just below the Nyquist frequency: filter_iir requires
 # max_frequency below it.
 IIR_MAX_FREQUENCY_NYQUIST_FRACTION = 0.95
+
+# The files SelectionFK writes in a folder: Selection_0000.json and Selection_0000.png.
+SELECTION_STEM = "Selection"
 
 
 class ApodizeHanning(EachStep[Stream, Stream]):
@@ -219,6 +229,25 @@ class SliceSegments(Step):
         return [segment for item in items for segment in self(item)]
 
 
+def _save_selection(
+    scores: Sequence[tuple[float, bool]],
+    threshold: float,
+    flip_negatives: bool,
+    folder: Path,
+) -> Path:
+    """The selection in `folder`: its figure (`Selection_0000.png`, plot_selection) and its data
+    (`Selection_0000.json`, Selection), for whoever shows it, without measuring it again.
+    Returns the figure's path."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{SELECTION_STEM}_0000"
+    selection = selection_scores(scores, threshold, flip_negatives)
+    selection.save(path.with_suffix(".json"))
+    figure = plot_selection(selection)
+    save_figure(figure, path.with_suffix(".png"))
+    plt.close(figure)
+    return path.with_suffix(".png")
+
+
 class SelectionFK(Step):
     """The streams whose f-k energy runs one way enough (selection_fk). In a pipeline, ValueError
     when it keeps none; in a folder, its selection is written there, each stream's ratio and
@@ -256,7 +285,7 @@ class SelectionFK(Step):
                 f"{self.threshold}): lower its threshold"
             )
         if folder is not None:
-            save_selection(scores, self.threshold, self.flip_negatives, folder)
+            _save_selection(scores, self.threshold, self.flip_negatives, folder)
         return kept
 
 

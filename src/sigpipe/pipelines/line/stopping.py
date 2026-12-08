@@ -6,8 +6,8 @@ finished, undo the others and raise Stopped.
 Nothing half-written is ever left: a task writes into a staging folder inside the folder its
 outputs go to, and its outputs are moved into place only once it finished. Undoing a task removes
 its staging folder, and its folder too when the task's call created it; outputs a task replaces
-stay as they were until its own are complete, and can then be set aside rather than deleted
-(the run history's replaced/ folder)."""
+stay as they were until its own are complete, and a commit then sets them aside in the folder's
+replaced/ folder rather than deleting them (set_aside): nothing is lost."""
 
 from __future__ import annotations
 
@@ -15,14 +15,17 @@ import shutil
 import threading
 from collections.abc import Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sigpipe.algorithms.tasks import POLL_INTERVAL, Stopped
-from sigpipe.dataio.run.history import set_aside
 from sigpipe.objects.products import Stage
+from sigpipe.pipelines.line.folder import STAGE_FILES
 
 # A task's outputs while it runs, inside the folder they go to once it finished.
 STAGING = ".partial"
+# Where a commit sets aside what the outputs replace, in the folder they go to (replaced_folder).
+REPLACED_FOLDER = "replaced"
 
 
 def finished[T](
@@ -74,8 +77,8 @@ def commit(folder: Path, replacing: Iterable[str] = (), aside: Stage | None = No
     those of the same names, and first every file of `folder` matching `replacing` (glob
     patterns: the task's kind of outputs, so that none an older task wrote and this one did
     not is left beside its own): deleted, or, with `aside` (the task's stage), its results set
-    aside in the folder's replaced/<time>_<stage>/ (the run history's `set_aside`). Where they
-    were set aside, in `folder`; None when nothing was."""
+    aside in the folder's replaced/<time>_<stage>/ (set_aside). Where they were set aside, in
+    `folder`; None when nothing was."""
     path = folder / STAGING
     if not path.exists():
         return None
@@ -93,6 +96,34 @@ def commit(folder: Path, replacing: Iterable[str] = (), aside: Stage | None = No
         entry.replace(target)
     path.rmdir()
     return kept
+
+
+def set_aside(folder: Path, stage: Stage, *, copy: bool = False) -> str | None:
+    """The results of `stage` at the top of the unit's `folder` set aside in its
+    replaced/<time>_<stage>/, before new results replace them: moved, or copied (`copy`: a curves
+    file holds every mode, and one changes). That folder's path in `folder`; None when it holds
+    none."""
+    files = [
+        path
+        for pattern in STAGE_FILES[stage]
+        for path in sorted(folder.glob(pattern))
+        if path.is_file()
+    ]
+    if not files:
+        return None
+    aside = replaced_folder(folder, stage)
+    aside.mkdir(parents=True)
+    for path in files:
+        if copy:
+            shutil.copy2(path, aside / path.name)
+        else:
+            shutil.move(path, aside / path.name)
+    return aside.relative_to(folder).as_posix()
+
+
+def replaced_folder(folder: Path, stage: Stage) -> Path:
+    """Where results of `stage` replaced now are set aside in `folder`: replaced/<time>_<stage>/."""
+    return folder / REPLACED_FOLDER / f"{datetime.now(UTC):%Y%m%d-%H%M%S-%f}_{stage}"
 
 
 def undo(folder: Path, created: bool) -> None:

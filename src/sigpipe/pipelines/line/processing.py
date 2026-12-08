@@ -1,6 +1,5 @@
 """A line's processing: its mode, its windows, each record's steps and each window's, written as
-YAML (a preset, `preset(mode)`, the one sigpipe starts a mode from); the rules it must meet on a
-profile (`check_line`), and what a record's own steps are."""
+YAML; the rules it must meet on a profile (`check_line`), and what a record's own steps are."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -24,8 +23,6 @@ from sigpipe.pipelines.steps.processing import (
     WhitenOnebitApodized,
 )
 
-# sigpipe's presets, a file a mode: <mode>.yaml.
-PRESETS_FOLDER = Path(__file__).parent.parent / "presets"
 # The steps that image a window's records.
 DISPERSIONS = (DispersionPhaseShift, DispersionFTAN)
 
@@ -56,12 +53,6 @@ class LineProcessing(Model):
         """The line's processing written in `path` (load_yaml: a misspelled step's or setting's
         likely name among its problems)."""
         return load_yaml(path, cls, "line's processing")
-
-
-def preset(mode: ProcessingMode) -> LineProcessing:
-    """The processing sigpipe starts a line in `mode` from: its preset, <mode>.yaml in
-    PRESETS_FOLDER."""
-    return LineProcessing.load(PRESETS_FOLDER / f"{mode.value}.yaml")
 
 
 def check_line(processing: LineProcessing, profile: Profile) -> None:

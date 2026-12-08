@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from sigpipe.dataio.run.locking import lock_file, unlock_file
+from sigpipe.locking import lock_file, unlock_file
 
 
 def test_an_exclusive_lock_refuses_any_other(tmp_path: Path) -> None:
-    path = tmp_path / ".run.lock"
+    path = tmp_path / "file.lock"
     with path.open("a+", encoding="utf-8") as held, path.open("a+", encoding="utf-8") as other:
         lock_file(held)
 
@@ -26,7 +26,7 @@ def test_an_exclusive_lock_refuses_any_other(tmp_path: Path) -> None:
 
 
 def test_shared_locks_share_and_refuse_an_exclusive_one(tmp_path: Path) -> None:
-    path = tmp_path / ".run.lock"
+    path = tmp_path / "file.lock"
     with (
         path.open("a+", encoding="utf-8") as first,
         path.open("a+", encoding="utf-8") as second,

@@ -1,4 +1,6 @@
-"""Building the windows of a profile."""
+"""MASW windows built along a line: sliding sub-arrays of receivers, each with the records that
+illuminate it, and the records and traces a run leaves out (their objects:
+sigpipe.objects.window)."""
 
 import logging
 from typing import Literal
@@ -61,7 +63,7 @@ def window_shots(
     """The records a window over `receivers` (its middle at `xmid`) stacks, by name, with their
     acquisitions: every record of a passive profile; a shot outside the window whose distance
     from its middle lies between `min_distance` and `max_distance` (m; each bound None: none)."""
-    xmin, xmax = receivers[0].x, receivers[-1].x
+    min_x, max_x = receivers[0].x, receivers[-1].x
     records: list[str] = []
     acquisitions: list[LinearAcquisition] = []
 
@@ -76,7 +78,7 @@ def window_shots(
             source = record.source
 
             # The source must be outside the window...
-            if xmin < source.x < xmax:
+            if min_x < source.x < max_x:
                 continue
 
             # ...and at a usable distance from its middle, each bound when given.

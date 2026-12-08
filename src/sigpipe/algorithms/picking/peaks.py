@@ -82,7 +82,7 @@ def resample_wavelength(
     by frequency. Where the curve's wavelength turns back (its velocity rising
     faster than its frequency, a stretch of inverse dispersion), the curve meets
     a wavelength more than once: `along`, each meeting is kept, along the curve
-    (_crossings: a hand pick's), where interpolating over the wavelengths sorted
+    (_crossings: a box's or a lasso's pick), where interpolating over the wavelengths sorted
     mixes points of both stretches (the tracker's).
     """
     frequencies = curve.frequencies
@@ -192,8 +192,8 @@ def _crossings(
     )
 
 
-# The most columns between two picks that a hand pick's resampling bridges: farther apart, the
-# image has no peak between them where the pick was drawn, and nothing is made up there.
+# The most columns between two picks that a box's or a lasso's pick bridges when resampled:
+# farther apart, the image has no peak between them within its bounds, and nothing is made up there.
 BRIDGED_COLUMNS = 2
 
 

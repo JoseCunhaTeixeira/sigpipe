@@ -7,7 +7,6 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from sigpipe.algorithms.sections.petro import petro_grid
-from sigpipe.dataio.petro_model.line import petro_figure
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
@@ -25,6 +24,7 @@ from sigpipe.pipelines.figures.petro import (
     plot_petro_window,
 )
 from sigpipe.pipelines.figures.style import SOIL_TYPE_COLORS, soil_colors
+from sigpipe.pipelines.line.petro_products import petro_figure
 
 
 def _model(x: float, soils: tuple[SoilType | SoilProperties, ...]) -> PetroModel:

@@ -22,17 +22,8 @@ from sigpipe.algorithms.inversion.petro.catalog import (
 from sigpipe.algorithms.sections.comparison import grids_of
 from sigpipe.algorithms.sections.petro import petro_grid, rock_physics_grid
 from sigpipe.algorithms.sections.smoothing import smoothed_name
-from sigpipe.dataio.dispersion.picks import load_mode_0
-from sigpipe.dataio.inversion.line import WAVELENGTH_SUFFIX, save_comparison_figures
-from sigpipe.dataio.petro_model.files import (
-    QUANTITIES,
-    load_modeled_curve,
-    load_petro_model,
-    load_rock_physics,
-)
-from sigpipe.dataio.run.finding import window_length
-from sigpipe.dataio.run.products import product_inputs
 from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, mode_name
+from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection
 from sigpipe.objects.products import (
     ComparisonGrids,
@@ -45,14 +36,40 @@ from sigpipe.objects.rock_physics import RockPhysicsProfile
 from sigpipe.objects.silex import RangeGap, SilexCard
 from sigpipe.pipelines.figures.sections import SectionPanel, categories, plot_sections
 from sigpipe.pipelines.figures.style import coordination_number_colors, save_figure, soil_colors
-from sigpipe.pipelines.line.folder import window_folders
+from sigpipe.pipelines.line.folder import product_inputs, window_folders
+from sigpipe.pipelines.line.inversion_products import WAVELENGTH_SUFFIX, save_comparison_figures
+from sigpipe.pipelines.line.manifest import window_length
+from sigpipe.pipelines.line.petro import load_modeled_curve, load_petro_model, load_rock_physics
+from sigpipe.pipelines.line.picking import load_mode_0
 
-# The figures of the line a petrophysical run saves, as Visualization shows them: the views not
-# smoothed laterally and by frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength,
-# "_wavelength".
+# The figures of the line a petrophysical run saves: the views not smoothed laterally and by
+# frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength, "_wavelength".
 SECTION_FIGURE = "PetroInversion_Section_0000.png"
 ROCK_PHYSICS_FIGURE = "PetroInversion_RockPhysicsSection_0000.png"
 COMPARISON_STEM = f"PetroInversion_PseudoSectionComparison_0000_{mode_name('rayleigh', 0)}"
+
+
+class SectionQuantity(Model):
+    """A rock-physics quantity as the line's section shows it: the profile's field it is read
+    from, its scale to the section's units, its colour bar's label and its colour map."""
+
+    field: str  # the RockPhysicsProfile's, in SI units
+    scale: float  # from SI units to the section's
+    label: str  # the section's colour bar
+    colormap: str
+
+
+QUANTITIES: dict[RockPhysicsQuantity, SectionQuantity] = {
+    "shear_modulus": SectionQuantity(
+        field="frame_shear_moduli",
+        scale=1e-9,  # Pa to GPa
+        label="Shear modulus [GPa]",
+        colormap="viridis",
+    ),
+    "shear_velocity": SectionQuantity(
+        field="shear_velocities", scale=1.0, label="Vs [m/s]", colormap="terrain"
+    ),
+}
 
 
 def petro_models(run_folder: Path, units: Sequence[str]) -> PetroSection | None:
@@ -65,8 +82,8 @@ def petro_models(run_folder: Path, units: Sequence[str]) -> PetroSection | None:
 
 
 def petro_figure(grid: PetroGrid) -> Figure:
-    """The soils over the coordination numbers, as Visualization's petrophysical card draws them
-    (the soils' own colours, N's categorical ones), the water table on both."""
+    """The soils over the coordination numbers (the soils' own colours, N's categorical ones),
+    the water table on both."""
     soil_colours = soil_colors(grid.soil_names.ravel().tolist())
     kinds = list(soil_colours)
     soils = np.array(
@@ -142,7 +159,7 @@ def rock_physics_grids(
 
 
 def rock_physics_figure(grids: Mapping[RockPhysicsQuantity, RockPhysicsGrid]) -> Figure:
-    """`grids` stacked, as Visualization's card draws them: each quantity's label and colours."""
+    """`grids` stacked, each quantity with its label and colours."""
     return plot_sections(
         [
             SectionPanel(
@@ -174,7 +191,7 @@ def petro_sections(run_folder: Path) -> PetroSections:
 
 
 def save_petro_figures(run_folder: Path, product: PetroSections) -> None:
-    """The figures of `product` as Visualization shows them, at run folder `run_folder`'s root:
+    """The figures of `product`, at run folder `run_folder`'s root:
     the soils and coordination numbers with the water table (petro_figure, SECTION_FIGURE) and
     the rock physics stacked (rock_physics_figure, ROCK_PHYSICS_FIGURE), as the windows' columns
     and smoothed along the line (smoothed_name). Those from before removed."""
@@ -247,9 +264,9 @@ def petro_comparison(run_folder: Path, silex_model: str) -> PetroComparison:
 
 
 def save_petro_comparison(run_folder: Path, product: PetroComparison) -> None:
-    """The figures of `product`'s comparison, as Visualization shows them (the seismic
-    comparison's save_comparison_figures), by frequency and by wavelength, at run folder
-    `run_folder`'s root (COMPARISON_STEM); those from before removed."""
+    """The figures of `product`'s comparison, drawn as the seismic one's
+    (save_comparison_figures), by frequency and by wavelength, at run folder `run_folder`'s root
+    (COMPARISON_STEM); those from before removed."""
     for suffix in ("", WAVELENGTH_SUFFIX):
         (run_folder / f"{COMPARISON_STEM}{suffix}.png").unlink(missing_ok=True)
     if product.comparison is not None:

@@ -11,11 +11,10 @@ from obspy import Stream as ObspyStream
 from obspy import Trace, UTCDateTime
 
 from sigpipe.algorithms.tasks import ProgressCallback
-from sigpipe.objects.profile import ProcessingMode
 from sigpipe.objects.profile_folder import read_profile
 from sigpipe.objects.window import Windowing
 from sigpipe.pipelines.line.manifest import RunManifest
-from sigpipe.pipelines.line.processing import LineProcessing, preset
+from sigpipe.pipelines.line.processing import LineProcessing
 from sigpipe.pipelines.line.runner import run_line
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.step import Step
@@ -78,11 +77,13 @@ def write_profiles(root: Path) -> None:
 
 # The tests' windows: 6 receivers every 3, three windows on the 12 receivers.
 WINDOWING = Windowing(length=6, step=3)
+# The tests' line processings, a YAML file a mode: <mode>.yaml.
+PROCESSINGS = Path(__file__).parent / "processings"
 
 
 def line_processing(mode: str) -> LineProcessing:
-    """sigpipe's preset of `mode`, in the tests' windows."""
-    return preset(ProcessingMode(mode)).replace(windowing=WINDOWING)
+    """The tests' processing of `mode`, in the tests' windows."""
+    return LineProcessing.load(PROCESSINGS / f"{mode}.yaml").replace(windowing=WINDOWING)
 
 
 def with_records(processing: LineProcessing, *steps: Step) -> LineProcessing:

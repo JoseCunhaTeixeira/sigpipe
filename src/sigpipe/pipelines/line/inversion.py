@@ -1,11 +1,23 @@
-"""One window's inversion, on a window folder of a run: sigpipe's MCMC on the window's picked
-curves, its result beside them (sigpipe.dataio.inversion.files), its report (measuring's
-save_model_report), its chains (save_chains) and its figures (draw_figures), each made from the
-result. In one call (invert_window), or in two around its chains, for a caller that runs them
-itself (window_parts, then finish_window)."""
+"""The seismic inversion of a window, then of a line.
+
+A window's: sigpipe's MCMC on the window's picked curves, its result beside them (RESULT_FILE), its
+report (save_model_report: the measures of sigpipe.algorithms.measures.model of its result against
+the curves picked there, against sigpipe's limits, a ModelReport), its chains (save_chains) and its
+figures (draw_figures), each made from the result. In one call (invert_window), or in two around its
+chains, for a caller that runs them itself (window_parts, then finish_window).
+
+A line's: every window's chains share the workers, each on whichever is free, the costliest first
+(scheduling.py), then the window's files and report in a worker too, into a staging folder whose
+files replace the window's only once they are all written; a window that fails kept to itself (the
+line's products: products.py). Stoppable: see stopping.py."""
 
 import logging
-from collections.abc import Collection, Sequence
+import threading
+import time
+import traceback
+from collections.abc import Callable, Collection, Sequence
+from concurrent.futures import Future
+from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -27,18 +39,20 @@ from sigpipe.algorithms.inversion.seismic.mcmc import (
 )
 from sigpipe.algorithms.measures.model import (
     interface_shares,
+    measure_inversion,
+    measure_model,
+    model_depth,
     useful_depth,
     watched_series,
 )
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
-from sigpipe.dataio.dispersion.picks import load_curves, load_mode_0
-from sigpipe.dataio.inversion.files import RESULT_FILE
-from sigpipe.dataio.inversion.measuring import save_model_report
-from sigpipe.dataio.run import load_image
+from sigpipe.algorithms.tasks import Stopped
 from sigpipe.objects.chains import Chains
 from sigpipe.objects.dispersion import DispersionCurves
-from sigpipe.objects.inversion import AnyPrior, InversionResult, Sampling
+from sigpipe.objects.inversion import AnyPrior, FreeLayers, InversionResult, Sampling
+from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.model import Model
+from sigpipe.objects.report import InversionMeasures, ModelReport, report_path, reported
 from sigpipe.pipelines.figures.dispersion import plot_dispersion_image
 from sigpipe.pipelines.figures.inversion import (
     plot_chains,
@@ -47,9 +61,16 @@ from sigpipe.pipelines.figures.inversion import (
     series_label,
 )
 from sigpipe.pipelines.figures.style import save_figure
+from sigpipe.pipelines.line.folder import STAGE_FILES, load_image
+from sigpipe.pipelines.line.manifest import InversionOutcome
+from sigpipe.pipelines.line.picking import load_curves, load_mode_0
+from sigpipe.pipelines.line.scheduling import Scheduler, Split, start_worker
+from sigpipe.pipelines.line.stopping import commit, staging, undo
+from sigpipe.workers import one_thread_each
 
 logger = logging.getLogger(__name__)
 
+RESULT_FILE = "SeismicInversion_Result_0000.hdf5"
 # The figures saved beside an inversion (draw_figures).
 IMAGE_FIGURE = "SeismicInversion_DispersionImage_0000.png"
 WINDOW_FIGURE = "SeismicInversion_DensityCurves_0000.png"
@@ -57,6 +78,22 @@ MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
 CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
 # Its chains, saved beside it for whoever shows them (save_chains).
 CHAINS_FILE = "SeismicInversion_Chains_0000.json"
+
+
+def load_result(folder: Path) -> InversionResult | None:
+    """The inversion saved in window folder `folder`; None when it holds none. Raises OSError when
+    its file cannot be read and ValueError when it holds no inversion (InversionResult.load)."""
+    path = folder / RESULT_FILE
+    if not path.exists():
+        return None
+    return InversionResult.load(path)
+
+
+def load_inversion_measures(folder: Path) -> InversionMeasures | None:
+    """What the report saved with the inversion in window folder `folder` says of its models;
+    None when it holds none, or its result was written again since (reported)."""
+    path = folder / RESULT_FILE
+    return ModelReport.load(report_path(path)).inversion if reported(path) else None
 
 
 class WindowParts(Model):
@@ -112,9 +149,9 @@ def finish_window(
     window: WindowParts, ran: Sequence[Ran], output_folder: Path | None = None
 ) -> InversionResult:
     """The window's inversion made of its parts' outputs (in its parts' order), its result saved
-    next to its curves, or in `output_folder` (a staging folder: see sigpipe.pipelines.line.stopping), then
-    its report (save_model_report), its chains (save_chains) and its figures (draw_figures) made
-    from it."""
+    next to its curves, or in `output_folder` (a staging folder: see
+    sigpipe.pipelines.line.stopping), then its report (save_model_report), its chains
+    (save_chains) and its figures (draw_figures) made from it."""
     folder = window.folder
     out = output_folder or folder
     result = inversion_result(window.inversion, ran)
@@ -124,6 +161,25 @@ def finish_window(
     save_chains(folder, result, output_folder)
     draw_figures(folder, result, output_folder)
     return result
+
+
+def save_model_report(
+    folder: Path, result: InversionResult, output_folder: Path | None = None
+) -> None:
+    """`result`, the inversion of window folder `folder`, measured as it ran, at sigpipe's limits:
+    its report beside it (or in `output_folder`, a staging folder). One that cannot be measured
+    (no mode 0 picked in `folder` to measure it against) has none, logged."""
+    out = output_folder or folder
+    limits = ModelLimits()
+    try:
+        measures = measure_inversion(result, load_curves(folder), limits)
+    except OSError, ValueError:
+        logger.warning("The inversion of %s was not measured", folder.name, exc_info=True)
+        report_path(out / RESULT_FILE).unlink(missing_ok=True)
+        return
+    ran = result.prior
+    report = measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
+    report.save(report_path(out / RESULT_FILE))
 
 
 def draw_figures(folder: Path, result: InversionResult, output_folder: Path | None = None) -> None:
@@ -237,7 +293,104 @@ def _curves(folder: Path, modes: Collection[int]) -> DispersionCurves:
     chosen = tuple(curve for curve in load_curves(folder) if curve.mode in modes)
     if not chosen:
         names = " or ".join(f"mode {mode}" for mode in sorted(modes))
-        raise ValueError(
-            f"No curve of {names} in {folder.name}: pick it, or pick it again by hand."
-        )
+        raise ValueError(f"No curve of {names} in {folder.name}.")
     return DispersionCurves(curves=chosen)
+
+
+# Called with (windows done, windows to invert, the outcome of the one just done).
+type OnWindow = Callable[[int, int, InversionOutcome], None]
+
+
+def invert_line(
+    run_folder: Path,
+    units: Sequence[str],
+    prior: AnyPrior,
+    sampling: Sampling,
+    modes: Collection[int],
+    workers: int,
+    on_window: OnWindow | None = None,
+    stop: threading.Event | None = None,
+) -> tuple[InversionOutcome, ...]:
+    """Each window folder of `units` inverted, its curves of `modes` with `prior` and `sampling`,
+    in up to `workers` processes; the outcomes in the order given. A window refused before its
+    chains run (no curve of `modes`) fails alone, at once; a window's files are replaced only
+    once its inversion succeeded, those it replaces set aside: one that fails keeps those it had.
+
+    `stop`, once set, stops them at once: the windows not finished keep what they had, and
+    Stopped is raised with the outcomes of those that finished."""
+    outcomes: dict[str, InversionOutcome] = {}
+
+    def ended(outcome: InversionOutcome) -> None:
+        outcomes[outcome.unit] = outcome
+        if on_window is not None:
+            on_window(len(outcomes), len(units), outcome)
+
+    # Each window's curves read and its chains set up here, before any worker starts.
+    windows: dict[str, WindowParts] = {}
+    for unit in units:
+        try:
+            windows[unit] = window_parts(run_folder / unit, prior, sampling, modes)
+        except Exception as error:
+            ended(_failed(unit, error))
+    part_count = sum(len(window.inversion.parts) for window in windows.values())
+    one_thread_each()  # the workers are the cores the line takes
+    with Scheduler(
+        max(1, min(workers, part_count)), initializer=start_worker, initargs=(run_folder,)
+    ) as scheduler:
+        futures: dict[Future[float], str] = {
+            scheduler.submit(
+                Split(
+                    parts=[partial(_timed, part) for part in window.inversion.parts],
+                    finish=partial(_finish_timed, window, staging(run_folder / unit)),
+                    cost=window.inversion.cost,
+                )
+            ): unit
+            for unit, window in windows.items()
+        }
+        try:
+            for future in scheduler.finished(futures, stop):
+                unit = futures.pop(future)
+                try:
+                    duration = future.result()
+                    aside = commit(
+                        run_folder / unit, replacing=STAGE_FILES["inversion"], aside="inversion"
+                    )
+                    outcome = InversionOutcome(unit=unit, duration=duration, aside=aside)
+                except Exception as error:
+                    undo(run_folder / unit, created=False)
+                    outcome = _failed(unit, error)
+                ended(outcome)
+        except Stopped:
+            for unit in futures.values():
+                undo(run_folder / unit, created=False)
+            raise Stopped(tuple(outcomes[unit] for unit in units if unit in outcomes)) from None
+    return tuple(outcomes[unit] for unit in units)
+
+
+def _failed(unit: str, error: Exception) -> InversionOutcome:
+    """Window `unit`'s inversion failed with `error`, said so."""
+    return InversionOutcome(
+        unit=unit,
+        error_type=type(error).__name__,
+        message=str(error),
+        traceback="".join(traceback.format_exception(error)),
+    )
+
+
+def _timed(part: Callable[[], Ran]) -> tuple[Ran, float]:
+    """Runs in a worker: a part of a window's inversion (one of its chains, or a fixed layering's
+    chains together), and its duration in seconds."""
+    start = time.perf_counter()
+    ran = part()
+    return ran, time.perf_counter() - start
+
+
+def _finish_timed(
+    window: WindowParts, output_folder: Path, ran: Sequence[tuple[Ran, float]]
+) -> float:
+    """Runs in a worker: the window's inversion made of its chains' outputs, its files and report
+    in `output_folder` (its staging folder). The time the window took in the workers, its
+    chains' and this, in seconds."""
+    start = time.perf_counter()
+    finish_window(window, [chain for chain, _ in ran], output_folder)
+    return sum(seconds for _, seconds in ran) + time.perf_counter() - start

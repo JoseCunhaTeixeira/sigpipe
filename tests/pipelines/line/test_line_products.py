@@ -32,42 +32,6 @@ from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.sections.petro import petro_grid, rock_physics_grid
 from sigpipe.algorithms.sections.smoothing import smoothed_name
 from sigpipe.algorithms.sections.velocity import DEFAULT_MODEL, line_section
-from sigpipe.dataio.dispersion.picks import (
-    CURVES_FILE,
-    PICKS_FIGURE_STEM,
-    load_curves,
-    load_mode_0,
-    pseudo_sections,
-    save_pick,
-    save_picks_figures,
-)
-from sigpipe.dataio.inversion.files import RESULT_FILE, load_inversion_measures, load_result
-from sigpipe.dataio.inversion.line import (
-    COMPARISON_STEM,
-    SECTION_FIGURE,
-    comparison_grids,
-    inversion_comparisons,
-    inversion_section,
-    inverted_windows,
-    picked_curve,
-    save_comparisons,
-    save_section,
-)
-from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE
-from sigpipe.dataio.inversion.window import CHAINS_FILE, invert_window, load_chains
-from sigpipe.dataio.petro_model import line as petro
-from sigpipe.dataio.petro_model.files import MODEL_FILE, QUANTITIES, ROCK_PHYSICS_FILE
-from sigpipe.dataio.petro_model.line import (
-    petro_comparison,
-    petro_models,
-    petro_sections,
-    save_petro_comparison,
-    save_petro_figures,
-)
-from sigpipe.dataio.petro_model.window import invert_window_petro
-from sigpipe.dataio.run import find_run, load_image, window_length
-from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, forget
-from sigpipe.dataio.run.products import load_product, save_product
 from sigpipe.objects.chains import Chains, ChainTraces, Marginal
 from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
@@ -86,10 +50,60 @@ from sigpipe.objects.report import ModelReport, report_path, reported
 from sigpipe.objects.rock_physics import RockPhysicsProfile
 from sigpipe.objects.silex import SilexCard
 from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.pipelines.line import petro_products as petro
 from sigpipe.pipelines.line import products as line_products
-from sigpipe.pipelines.line.folder import window_folders, xmid_of
+from sigpipe.pipelines.line.folder import STAGE_FILES, find_run, load_image, window_folders, xmid_of
+from sigpipe.pipelines.line.inversion import (
+    CHAINS_FILE,
+    RESULT_FILE,
+    invert_window,
+    load_chains,
+    load_inversion_measures,
+    load_result,
+)
+from sigpipe.pipelines.line.inversion_products import (
+    COMPARISON_STEM,
+    LINE_SUMMARY_FIGURE,
+    SECTION_FIGURE,
+    comparison_grids,
+    inversion_comparisons,
+    inversion_section,
+    inverted_windows,
+    picked_curve,
+    save_comparisons,
+    save_section,
+)
+from sigpipe.pipelines.line.manifest import window_length
 from sigpipe.pipelines.line.measuring import measure_run, unmeasured
-from sigpipe.pipelines.line.products import PRODUCTS, save_line, save_line_figures, unsaved
+from sigpipe.pipelines.line.petro import MODEL_FILE, ROCK_PHYSICS_FILE, invert_window_petro
+from sigpipe.pipelines.line.petro_products import (
+    QUANTITIES,
+    petro_comparison,
+    petro_models,
+    petro_sections,
+    save_petro_comparison,
+    save_petro_figures,
+)
+from sigpipe.pipelines.line.picking import (
+    CURVES_FILE,
+    load_curves,
+    load_mode_0,
+    save_pick,
+)
+from sigpipe.pipelines.line.picking_products import (
+    PICKS_FIGURE_STEM,
+    pseudo_sections,
+    save_picks_figures,
+)
+from sigpipe.pipelines.line.products import (
+    PRODUCTS,
+    load_product,
+    save_line,
+    save_line_figures,
+    save_product,
+    unsaved,
+)
+from sigpipe.pipelines.line.stopping import REPLACED_FOLDER, set_aside
 
 # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
 PRIOR = FixedLayers(
@@ -445,7 +459,7 @@ def test_a_soil_column_set_aside_then_put_back_is_saved_again_each_time(
     save_line(run, GRAND_EST)
     unit = window_folders(run)[0]
 
-    forget(run, unit, "petro_inversion", later=False)
+    set_aside(run / unit, "petro_inversion")
 
     assert unsaved(run) == (PetroSections, PetroComparison)
     assert save_line(run) == (PetroSections, PetroComparison)

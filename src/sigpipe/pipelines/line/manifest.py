@@ -1,18 +1,17 @@
-"""What a run records: its manifest (run.json), each record's and each window's outcome; and what
-a window's petrophysical inversion gave."""
+"""What a run records: its manifest (run.json), each record's and each window's outcome; what a
+window's seismic and petrophysical inversions gave; and the manifest read, by the run's ID or from
+its folder."""
 
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.profile import Profile
 from sigpipe.objects.window import Exclusions
+from sigpipe.pipelines.line.folder import MANIFEST_FILE, find_run
 from sigpipe.pipelines.line.processing import LineProcessing
-
-
-class RunError(ValueError):
-    """A run cannot start, or is unknown. Messages say what to fix, for whoever asked."""
 
 
 class RecordOutcome(Model):
@@ -73,6 +72,20 @@ class RunManifest(Model):
     stopped: bool = False
 
 
+class InversionOutcome(Model):
+    """What the seismic inversion of one window folder gave: done in `duration` (its chains',
+    files' and report's time in the workers), or failed (`error_type`, `message` and
+    `traceback` say why)."""
+
+    unit: str
+    duration: float | None = None  # s; None when it failed
+    error_type: str | None = None
+    message: str | None = None
+    traceback: str | None = None
+    # Where the results it replaced were set aside, in the window's folder; None: it had none.
+    aside: str | None = None
+
+
 class PetroOutcome(Model):
     """What the petrophysical inversion of one window folder gave."""
 
@@ -84,3 +97,18 @@ class PetroOutcome(Model):
     traceback: str | None = None
     # Where the soil column it replaced was set aside, in the window's folder; None: it had none.
     aside: str | None = None
+
+
+def load_manifest(run_id: str, output_folder: Path) -> RunManifest:
+    """The manifest of run `run_id`, in `output_folder`."""
+    return RunManifest.load(find_run(run_id, output_folder) / MANIFEST_FILE)
+
+
+def window_length(run_folder: Path) -> float | None:
+    """A window's length along the line (m), from its first receiver to its last, as run folder
+    `run_folder`'s manifest (run.json) says; None without one."""
+    path = run_folder / MANIFEST_FILE
+    if not path.exists():
+        return None
+    manifest = RunManifest.load(path)
+    return (manifest.processing.windowing.length - 1) * manifest.profile.receiver_spacing

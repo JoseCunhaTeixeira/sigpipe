@@ -1,15 +1,17 @@
 """Model, the one base of sigpipe's data classes: frozen, unknown fields refused, numpy arrays
-allowed; replace, a validated copy; a check's error pydantic's ValidationError."""
+allowed; replace, a validated copy; a check's error pydantic's ValidationError; a file written
+whole or not at all (write_atomic)."""
 
 import pickle
 from functools import cached_property
+from pathlib import Path
 from typing import Self
 
 import numpy as np
 import pytest
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
-from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, write_atomic
 
 
 class Sample(Model):
@@ -139,3 +141,31 @@ def test_a_model_of_arrays_has_a_json_schema() -> None:
         "amplitudes": "array",
         "axis": "array",
     }
+
+
+def test_a_file_is_replaced_whole_or_not_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "run.json"
+    write_atomic(path, "old")
+    write_atomic(path, "new")
+    assert path.read_text(encoding="utf-8") == "new"
+
+    def full_disk(*_: object) -> Path:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "replace", full_disk)
+    with pytest.raises(OSError, match="No space left"):
+        write_atomic(path, "newer")
+    # The old file whole, nothing half-written beside it.
+    assert path.read_text(encoding="utf-8") == "new" and sorted(tmp_path.iterdir()) == [path]
+
+
+def test_a_file_is_written_in_utf8_whatever_the_systems_code_page(tmp_path: Path) -> None:
+    # Characters a Windows code page lacks (cp1252 has no λ, no ≈).
+    path = tmp_path / "transcript.json"
+    text = '{"answer": "λ = 12 m at 25 °C · Vs ≈ 180 m/s"}'
+
+    write_atomic(path, text)
+
+    assert path.read_bytes() == text.encode("utf-8")

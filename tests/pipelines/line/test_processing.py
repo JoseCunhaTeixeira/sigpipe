@@ -1,5 +1,5 @@
-"""A synthetic line from its records to its velocity section: the presets, a line's processing
-checked against its profile, runs in each mode, picks, and the inversion of two windows."""
+"""A synthetic line from its records to its velocity section: a line's processing checked
+against its profile, runs in each mode, picks, and the inversion of two windows."""
 
 import hashlib
 import json
@@ -22,26 +22,9 @@ from synthetic import (
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.tasks import Stopped
-from sigpipe.dataio.dispersion.picks import load_curves, save_pick
-from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
-from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
-from sigpipe.dataio.inversion.window import (
-    CHAINS_FIGURE,
-    CHAINS_FILE,
-    IMAGE_FIGURE,
-    MARGINALS_FIGURE,
-    WINDOW_FIGURE,
-    draw_figures,
-    finish_window,
-    invert_window,
-    window_parts,
-)
-from sigpipe.dataio.run import find_run, load_image, load_manifest
-from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.objects.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
 from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.picking import Picking
-from sigpipe.objects.profile import ProcessingMode
 from sigpipe.objects.profile_folder import read_profile
 from sigpipe.objects.report import ModelReport, report_path, reported
 from sigpipe.objects.seismic_files import read_streams
@@ -54,16 +37,34 @@ from sigpipe.pipelines.line.folder import (
     SPECTRA_FILE,
     STREAM_FILE,
     WINDOW_FILE,
+    RunError,
+    find_run,
+    load_image,
+    load_selection,
     record_folder,
     window_folder,
 )
-from sigpipe.pipelines.line.manifest import RunError, RunManifest
+from sigpipe.pipelines.line.inversion import (
+    CHAINS_FIGURE,
+    CHAINS_FILE,
+    IMAGE_FIGURE,
+    MARGINALS_FIGURE,
+    RESULT_FILE,
+    WINDOW_FIGURE,
+    draw_figures,
+    finish_window,
+    invert_window,
+    load_result,
+    window_parts,
+)
+from sigpipe.pipelines.line.inversion_products import LINE_SUMMARY_FIGURE, save_line_summary
+from sigpipe.pipelines.line.manifest import RunManifest, load_manifest
 from sigpipe.pipelines.line.measuring import record_before_muting
+from sigpipe.pipelines.line.picking import load_curves, save_pick
 from sigpipe.pipelines.line.processing import (
     LineError,
     LineProcessing,
     check_line,
-    preset,
     record_acquisition,
     record_pipeline,
     shot_time,
@@ -82,17 +83,6 @@ from sigpipe.pipelines.steps.processing import (
     WhitenOnebit,
     WhitenOnebitApodized,
 )
-
-
-@pytest.mark.parametrize("mode", list(ProcessingMode))
-def test_each_preset_reads_as_its_mode(mode: ProcessingMode) -> None:
-    processing = preset(mode)
-
-    assert processing.mode == mode and processing.windows.steps
-    # Each record as recorded, detrended, saved for its windows and drawn: neither muted nor
-    # filtered until a line asks.
-    steps = [step.step for step in processing.records.steps]
-    assert steps == ["DetrendConstant", "DetrendLinear", "Save", "Plot"]
 
 
 def test_a_line_processing_is_read_as_it_was_written(tmp_path: Path) -> None:
@@ -123,7 +113,7 @@ def test_a_misspelled_step_or_setting_is_refused_by_its_name(tmp_path: Path) -> 
 
 
 def _whitened(whitening: WhitenOnebitApodized) -> LineProcessing:
-    """The passive preset whitened by `whitening` in place of WhitenOnebit."""
+    """The tests' passive processing whitened by `whitening` in place of WhitenOnebit."""
     processing = line_processing("passive")
     steps = tuple(
         whitening if isinstance(step, WhitenOnebit) else step for step in processing.windows.steps

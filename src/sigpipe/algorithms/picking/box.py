@@ -1,4 +1,4 @@
-"""Picking curves by hand within a box: each mode's brightest peak of every column within the
+"""Picking curves within a box: each mode's brightest peak of every column within the
 bounds it is given (frequency, velocity, wavelength, or a band around a modeled curve), as a box
 tool picks them."""
 

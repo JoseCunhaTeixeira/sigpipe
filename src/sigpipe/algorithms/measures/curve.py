@@ -21,7 +21,7 @@ def measure_curve(
     limits: CurveLimits,
     nearest_offset: float | None = None,
 ) -> CurveReport:
-    """`curve`, mode 0's on `image` (picked by hand or automatically), measured against `limits`,
+    """`curve`, mode 0's on `image` (however picked), measured against `limits`,
     each measure saying what it covers: the curve on its image, sampled as a pick is
     (measure_pick), then its own points (resampled by wavelength), with the distance from the
     window's nearest shot to its receivers when known. One definition for whoever reads them.

@@ -1,6 +1,5 @@
 """sigpipe's wheel holds every file it reads: pyproject's package-data names each of its package's
-files that is not Python (SPECFEM2D's build script and Dockerfile, the presets, the bundled Silex
-model); what needs no extra imports without it."""
+files that is not Python (SPECFEM2D's build script and Dockerfile, the bundled Silex model); what needs no extra imports without it."""
 
 import subprocess
 import sys

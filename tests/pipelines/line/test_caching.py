@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 from synthetic import line_processing, run_synthetic_line, with_step
 
-from sigpipe.dataio.run import find_run
 from sigpipe.objects.window import Window
 from sigpipe.pipelines.line.caching import Cache, using, window_key
 from sigpipe.pipelines.line.folder import (
@@ -17,6 +16,7 @@ from sigpipe.pipelines.line.folder import (
     RECORDS_FOLDER,
     STREAM_FILE,
     WINDOW_FILE,
+    find_run,
     record_folder,
 )
 from sigpipe.pipelines.steps.imaging import DispersionPhaseShift

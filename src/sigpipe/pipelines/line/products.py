@@ -1,26 +1,15 @@
-"""The line's products (sigpipe.objects.products) saved again by whoever changes what they are
-made of, and their figures drawn from them; those of a run from before them, by measure_run. What a
-run's windows changed since its products were saved, unsaved says."""
+"""The line's products (sigpipe.objects.products) in a run's folder: each made of its windows'
+files (product_inputs: the files and their times), saved at the run's root by whoever changes what
+it is made of (save_product, save_line), and read while its windows hold those files
+(load_product; saved_product reads it whatever they hold); their figures drawn from them; those of
+a run from before them, by measure_run. What a run's windows changed since its products were
+saved, unsaved says."""
 
 import logging
 import threading
 from collections.abc import Iterable
 from pathlib import Path
 
-from sigpipe.dataio.dispersion.picks import pseudo_sections, save_picks_figures
-from sigpipe.dataio.inversion.line import (
-    inversion_comparisons,
-    inversion_section,
-    save_comparisons,
-    save_section,
-)
-from sigpipe.dataio.petro_model.line import (
-    petro_comparison,
-    petro_sections,
-    save_petro_comparison,
-    save_petro_figures,
-)
-from sigpipe.dataio.run.products import load_product, save_product, saved_product
 from sigpipe.objects.products import (
     InversionComparisons,
     InversionSection,
@@ -29,6 +18,20 @@ from sigpipe.objects.products import (
     PetroSections,
     PseudoSections,
 )
+from sigpipe.pipelines.line.folder import STAGE_FILES, product_inputs, window_files
+from sigpipe.pipelines.line.inversion_products import (
+    inversion_comparisons,
+    inversion_section,
+    save_comparisons,
+    save_section,
+)
+from sigpipe.pipelines.line.petro_products import (
+    petro_comparison,
+    petro_sections,
+    save_petro_comparison,
+    save_petro_figures,
+)
+from sigpipe.pipelines.line.picking_products import pseudo_sections, save_picks_figures
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,38 @@ PRODUCTS: tuple[type[LineProduct], ...] = (
     PetroSections,
     PetroComparison,
 )
+
+
+def save_product(run_folder: Path, product: LineProduct) -> Path:
+    """`product` saved at run `run_folder`'s root, whole or not at all."""
+    path = run_folder / type(product).FILE
+    product.save(path)
+    return path
+
+
+def load_product[P: LineProduct](run_folder: Path, kind: type[P]) -> P | None:
+    """Run `run_folder`'s `kind` as saved, while its windows hold the files it was made of;
+    `kind()` when none is saved and no window holds a file of its STAGE (nothing to show); None
+    otherwise: not saved since its windows changed, or not read (saved_product)."""
+    if not (run_folder / kind.FILE).exists():
+        return None if window_files(run_folder, STAGE_FILES[kind.STAGE]) else kind()
+    product = saved_product(run_folder, kind)
+    if product is None or product.made_of != product_inputs(run_folder, kind):
+        return None
+    return product
+
+
+def saved_product[P: LineProduct](run_folder: Path, kind: type[P]) -> P | None:
+    """Run `run_folder`'s `kind` as saved, its windows changed since or not; None when none is
+    saved, or when saved in a form this sigpipe cannot read (logged), as one not saved."""
+    path = run_folder / kind.FILE
+    if not path.exists():
+        return None
+    try:
+        return kind.load(path)
+    except (OSError, ValueError) as error:
+        logger.warning("%s cannot be read, read as not saved: %s", path, error)
+        return None
 
 
 def save_line(run_folder: Path, silex_model: str | None = None) -> tuple[type[LineProduct], ...]:

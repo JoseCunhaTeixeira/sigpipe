@@ -44,7 +44,6 @@ where = ["src"]
 sigpipe = [
   "py.typed",
   "models/silex/**/*",
-  "pipelines/presets/*.yaml",
   "algorithms/forward/waveform/fullwave/build.sh",
   "algorithms/forward/waveform/fullwave/Dockerfile",
 ]

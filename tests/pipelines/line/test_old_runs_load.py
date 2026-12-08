@@ -8,15 +8,16 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from synthetic import line_processing
 
-from sigpipe.dataio.inversion.files import load_result
-from sigpipe.dataio.inversion.line import is_inverted
-from sigpipe.dataio.petro_model.files import load_petro_model, load_rock_physics
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.inversion import MODEL_NAMES
-from sigpipe.objects.profile import ProcessingMode, Profile, ProfileKind, Record
+from sigpipe.objects.profile import Profile, ProfileKind, Record
+from sigpipe.pipelines.line.inversion import load_result
+from sigpipe.pipelines.line.inversion_products import is_inverted
 from sigpipe.pipelines.line.manifest import RunManifest
-from sigpipe.pipelines.line.processing import LineProcessing, preset
+from sigpipe.pipelines.line.petro import load_petro_model, load_rock_physics
+from sigpipe.pipelines.line.processing import LineProcessing
 
 
 def _record(name: str, source: float) -> Record:
@@ -41,7 +42,7 @@ def _manifest() -> RunManifest:
     return RunManifest(
         run_id="run",
         profile=profile,
-        processing=preset(ProcessingMode.ACTIVE),
+        processing=line_processing("active"),
         versions={"sigpipe": "0"},
         started_at=moment,
         finished_at=moment,
@@ -65,7 +66,7 @@ def test_a_manifest_refuses_keys_it_does_not_know() -> None:
 
 
 def test_a_line_processing_refuses_keys_it_does_not_know() -> None:
-    values = preset(ProcessingMode.ACTIVE).model_dump() | {"filtering": {"method": "iir"}}
+    values = line_processing("active").model_dump() | {"filtering": {"method": "iir"}}
     with pytest.raises(ValidationError, match="filtering"):
         LineProcessing.model_validate(values)
 

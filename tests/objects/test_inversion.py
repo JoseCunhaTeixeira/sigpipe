@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from sigpipe.dataio.inversion.files import RESULT_FILE
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
@@ -26,6 +25,7 @@ from sigpipe.objects.inversion import (
     ShearVelocitySpread,
 )
 from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.pipelines.line.inversion import RESULT_FILE
 
 HALF_SPACE = LayerPrior(min_thickness=None, max_thickness=None)
 ACQUISITION = LinearAcquisition(

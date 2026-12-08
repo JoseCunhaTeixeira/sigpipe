@@ -1,5 +1,5 @@
 """A line product at a run's root, read only while the run's windows hold the files it was made of
-(sigpipe.dataio.run.products)."""
+(sigpipe.pipelines.line.products)."""
 
 import json
 import logging
@@ -12,12 +12,6 @@ import h5py
 import numpy as np
 import pytest
 
-from sigpipe.dataio.run.products import (
-    load_product,
-    product_inputs,
-    save_product,
-    saved_product,
-)
 from sigpipe.objects.dispersion import PseudoSection, WaveType
 from sigpipe.objects.model import Array
 from sigpipe.objects.products import (
@@ -29,7 +23,8 @@ from sigpipe.objects.products import (
     Stage,
 )
 from sigpipe.objects.velocity_model import VelocityGrid
-from sigpipe.pipelines.line.products import unsaved
+from sigpipe.pipelines.line.folder import product_inputs
+from sigpipe.pipelines.line.products import load_product, save_product, saved_product, unsaved
 
 PICK = "DispersionCurves_0000.json"
 MODEL = "SeismicInversion_Model_0000_ensemble.json"

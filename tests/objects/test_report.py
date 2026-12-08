@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.dataio.run.history import STAGE_FILES
 from sigpipe.objects.model import Model
 from sigpipe.objects.report import (
     BandFit,
@@ -22,6 +21,7 @@ from sigpipe.objects.report import (
     report_path,
     reported,
 )
+from sigpipe.pipelines.line.folder import STAGE_FILES
 
 # Each kind of unit, the stage that writes it, and its report's name.
 UNITS = (

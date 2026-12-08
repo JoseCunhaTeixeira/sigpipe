@@ -15,5 +15,5 @@ one of several a folder of a file each. Each function is imported from its file.
 - sections/: a line's models as a section and its grid, smoothed along the line or not.
 - tasks.py: how an algorithm runs its tasks: a stop requested between them (Stopped, check),
   a few at once in threads (threaded).
-- windowing/: a line's windows: sliding sub-arrays of receivers and the records that illuminate
+- windowing.py: a line's windows: sliding sub-arrays of receivers and the records that illuminate
   each."""

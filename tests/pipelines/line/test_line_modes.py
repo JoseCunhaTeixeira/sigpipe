@@ -1,25 +1,25 @@
-"""A run's modes picked along its whole line (sigpipe.dataio.dispersion.modes): its windows' images
-labelled together, each window's automatic curves built and saved beside the curves a person
-picked."""
+"""A run's modes picked along its whole line (sigpipe.pipelines.line.picking): its windows' images
+labelled together, each window's automatic curves built and saved beside the curves it keeps, its
+anchors."""
 
 import math
 from pathlib import Path
 
 import numpy as np
 
-from sigpipe.dataio.dispersion.modes import (
-    hand_curves,
-    label_run,
-    labels_said,
-    mode_curves,
-    save_modes,
-)
-from sigpipe.dataio.dispersion.picks import load_curves, save_curves
-from sigpipe.dataio.run.origin import curve_origin, mark_edited
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.picking import LineRules
+from sigpipe.pipelines.line.picking import (
+    anchor_curves,
+    label_run,
+    labels_said,
+    load_curves,
+    mode_curves,
+    save_curves,
+    save_modes,
+)
 from sigpipe.pipelines.steps.files import Save
 
 MODE_0, MODE_1 = 0, 1
@@ -77,8 +77,8 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
 
 
 def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> None:
-    # Mode 0 fades at 30 Hz, mode 1 goes on to 60: past mode 0, nothing tells its mode; a person's
-    # to pick.
+    # Mode 0 fades at 30 Hz, mode 1 goes on to 60: past mode 0, nothing tells its mode, and
+    # nothing is saved there.
     folders = _run(tmp_path, mode_0_to=30.0)
     labels = label_run(folders, LineRules())
     curves = {one.mode: one for one in mode_curves(folders[2], labels[folders[2].name], 1.0)}
@@ -96,11 +96,11 @@ def test_a_reviews_low_end_cuts_its_mode_below_it(tmp_path: Path) -> None:
     assert float(np.min(fundamental.frequencies)) >= 20.0
 
 
-def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) -> None:
+def test_a_curve_given_as_an_anchor_stays_as_it_is(tmp_path: Path) -> None:
     folders = _run(tmp_path)
     image = _image()
     fs = FS[FS >= 20]
-    hand = DispersionCurve(
+    anchor = DispersionCurve(
         frequencies=fs,
         velocities=mode_1(fs),
         wave_type="rayleigh",
@@ -108,26 +108,24 @@ def test_a_curve_picked_by_hand_is_an_anchor_and_stays_as_it_is(tmp_path: Path) 
         mode=MODE_1,
         acquisition=image.acquisition,
     )
-    save_curves(folders[2], image, (hand,))
-    mark_edited(folders[2], wave_type="rayleigh", mode=MODE_1)
+    save_curves(folders[2], image, (anchor,))
 
-    assert set(hand_curves(folders[2], None)) == {1}
-    labels = label_run(folders, LineRules())
+    anchors = {folders[2].name: anchor_curves(folders[2], {MODE_1})}
+    assert set(anchors[folders[2].name]) == {1}
+    labels = label_run(folders, LineRules(), anchors)
     said = labels_said(labels[folders[2].name], wave_type="rayleigh")
-    assert said["hand"] == ["rayleigh_1"] and "rayleigh_0" in said["modes"]
+    assert said["anchors"] == ["rayleigh_1"] and "rayleigh_0" in said["modes"]
     mode_0_said = said["modes"]["rayleigh_0"]
     assert (
         FS[0] <= mode_0_said["min_frequency"] < mode_0_said["max_frequency"] <= FS[-1]
         and mode_0_said["margin"] > 0
     )
     curves = mode_curves(folders[2], labels[folders[2].name], wavelength_step=1.0)
-    save_modes(folders[2], curves, hand={MODE_1})
+    save_modes(folders[2], curves, kept_modes={MODE_1})
 
     by_mode = {curve.mode: curve for curve in load_curves(folders[2])}
     assert set(by_mode) == {MODE_0, MODE_1}
-    assert np.allclose(by_mode[MODE_1].frequencies, fs)  # the person's, unchanged
-    assert curve_origin(folders[2], wave_type="rayleigh", mode=MODE_1, picked_at=None) == "hand"
-    assert curve_origin(folders[2], wave_type="rayleigh", mode=MODE_0, picked_at=None) == "auto"
+    assert np.allclose(by_mode[MODE_1].frequencies, fs)  # the anchor's, unchanged
 
 
 def test_saving_replaces_the_automatic_curves_of_an_earlier_pick(tmp_path: Path) -> None:

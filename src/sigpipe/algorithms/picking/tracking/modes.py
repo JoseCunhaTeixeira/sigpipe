@@ -684,9 +684,9 @@ def _curve(
     number: int,
     step: float,
 ) -> DispersionCurve | None:
-    """The kept points as a sigpipe curve, like hand picks (curve_from_picks): labelled mode <n>,
-    resampled over wavelength every `step` metres, along the curve where its wavelength turns
-    back."""
+    """The kept points as a sigpipe curve, like a box's or a lasso's picks (curve_from_picks):
+    labelled mode <n>, resampled over wavelength every `step` metres, along the curve where its
+    wavelength turns back."""
     if frequencies.size < 2:
         return None
     curve = curve_from_picks(image, frequencies, velocities, number)

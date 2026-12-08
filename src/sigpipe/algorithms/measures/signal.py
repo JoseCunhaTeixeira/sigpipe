@@ -542,7 +542,7 @@ def _band_passed(
     amplitudes: np.ndarray, sampling_frequency: float, band: tuple[float, float] | None
 ) -> np.ndarray:
     """`amplitudes` filtered to `band` as the preprocessing's IIR filter does (a 4th-order
-    Butterworth, run both ways), its top kept under Nyquist as a preset's (0.95 of it); left
+    Butterworth, run both ways), its top kept under Nyquist as FilterIIR keeps it (0.95 of it); left
     whole without a band, or with a band over the whole spectrum."""
     if band is None:
         return amplitudes

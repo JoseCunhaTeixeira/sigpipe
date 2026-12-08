@@ -1,5 +1,5 @@
-"""Picking a curve by hand: at each frequency, the energy maximum inside a lasso drawn on the
-dispersion image (a lasso tool). The tracker's lasso (Picking.lasso_vertices) picks as it does,
+"""Picking a curve inside a lasso: at each frequency, the energy maximum inside a lasso drawn on
+the dispersion image (a lasso tool). The tracker's lasso (Picking.lasso_vertices) picks as it does,
 from the cells and picks they share (peaks)."""
 
 from collections.abc import Sequence

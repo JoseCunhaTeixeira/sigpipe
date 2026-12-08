@@ -10,9 +10,8 @@ import sigpipe
 
 SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "objects" / "model.py"
-# sigpipe's layers, lowest first: the packages of one layer may import each other (dataio and
-# pipelines, until dataio dissolves into the others).
-LAYERS = (("objects",), ("algorithms",), ("dataio", "pipelines"))
+# sigpipe's layers, lowest first: the packages of one layer may import each other.
+LAYERS = (("objects",), ("algorithms",), ("pipelines",))
 RANKS = {package: rank for rank, layer in enumerate(LAYERS) for package in layer}
 # What sigpipe dissolved into its layers.
 DISSOLVED = (
@@ -22,6 +21,7 @@ DISSOLVED = (
     "algorithms/presets",
     "algorithms/registries.py",
     "base",
+    "dataio",
 )
 # The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
 # gates (G1, G2, ...), the applications themselves.
@@ -86,7 +86,7 @@ def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
     for top in LAID_OUT:
         for init in sorted((SOURCE / top).rglob("__init__.py")):
             folder = init.parent
-            # Its modules, its packages and its folders of data (pipelines' presets).
+            # Its modules, its packages and its folders of data (the bundled Silex models).
             files = {
                 path.name + ("/" if path.is_dir() else "")
                 for path in folder.iterdir()

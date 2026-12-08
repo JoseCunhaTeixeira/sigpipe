@@ -1,9 +1,19 @@
 """A run's folder, as the line's runner writes it: its manifest (run.json), each record's folder
-under records/, each window's xmid_<x>, and the files of their units, named as Save names them."""
+under records/, each window's xmid_<x>, and the files of their units, named as Save names them; a
+run found by its ID, and the files its windows hold, by the stage that wrote them."""
 
+import os
+import re
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
+
+from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.products import LineProduct, Stage
+from sigpipe.objects.selection import Selection
+from sigpipe.pipelines.steps.processing import SELECTION_STEM
 
 MANIFEST_FILE = "run.json"
 RECORDS_FOLDER = "records"  # inside the run folder: one folder per processed record
@@ -14,6 +24,25 @@ IMAGE_FILE = "DispersionImage_0000.hdf5"  # a window's image
 # A stream's spectra beside it (a record's, a window's stacked correlations'), and their figure.
 SPECTRA_FILE = "TraceSpectra_0000.hdf5"
 SPECTRA_FIGURE = "TraceSpectra_0000.png"
+
+# What each stage writes in a window's folder, each unit's report among them; the picking
+# redraws the image's figure.
+STAGE_FILES: dict[Stage, tuple[str, ...]] = {
+    "preprocessing": (),  # per record, in records/<record>/: nothing in a window's folder
+    "phase_shift": ("DispersionImage_*", "Stream_*", "TraceSpectra_*", "Selection_*", "error.log"),
+    "picking": ("DispersionCurves_*",),
+    "inversion": ("SeismicInversion_*", "inversion_error.log"),
+    "petro_inversion": ("PetroInversion_*",),
+}
+
+# Only names shaped like run IDs are looked up, so an ID can never reach outside the output
+# folder (e.g. "../x").
+_RUN_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
+_LISTED_RUNS = 5
+
+
+class RunError(ValueError):
+    """A run cannot start, or is unknown. Messages say what to fix, for whoever asked."""
 
 
 def record_folder(records_folder: Path, name: str) -> Path:
@@ -54,3 +83,61 @@ def new_run_folder(runs_folder: Path) -> tuple[str, Path]:
         except FileExistsError:
             continue  # same second and same suffix: draw again
         return run_id, folder
+
+
+def find_run(run_id: str, output_folder: Path) -> Path:
+    """The folder of run `run_id`, in `<output_folder>/<profile>/<run_id>/`."""
+    matches = (
+        sorted(output_folder.glob(f"*/{run_id}/{MANIFEST_FILE}"))
+        if _RUN_ID.fullmatch(run_id)
+        else []
+    )
+    if not matches:
+        latest = sorted(
+            output_folder.glob(f"*/*/{MANIFEST_FILE}"), key=lambda path: path.parent.name
+        )
+        listed = ", ".join(
+            f"{path.parent.name} ({path.parent.parent.name})"
+            for path in reversed(latest[-_LISTED_RUNS:])
+        )
+        raise RunError(f"Unknown run '{run_id}'. Latest runs: {listed or 'none'}.")
+    return matches[0].parent
+
+
+def list_runs(output_folder: Path) -> list[str]:
+    """Every run of the output folder, as <profile>/<run_id>, the newest first."""
+    manifests = output_folder.glob(f"*/*/{MANIFEST_FILE}")
+    runs = [path.parent for path in manifests if _RUN_ID.fullmatch(path.parent.name)]
+    runs.sort(key=lambda run: run.name, reverse=True)
+    return [f"{run.parent.name}/{run.name}" for run in runs]
+
+
+def load_image(folder: Path) -> DispersionImage:
+    """The dispersion image a window's pipeline saved in `folder`."""
+    return DispersionImage.load(folder / IMAGE_FILE)
+
+
+def load_selection(folder: Path) -> Selection | None:
+    """The selection the SelectionFK step saved in `folder`; None when it saved none."""
+    path = folder / f"{SELECTION_STEM}_0000.json"
+    return Selection.load(path) if path.exists() else None
+
+
+def product_inputs(run_folder: Path, kind: type[LineProduct]) -> dict[str, int]:
+    """The files of run `run_folder`'s windows a `kind` is made of (those its INPUTS write,
+    STAGE_FILES), each with its time."""
+    return window_files(
+        run_folder, [pattern for stage in kind.INPUTS for pattern in STAGE_FILES[stage]]
+    )
+
+
+def window_files(run_folder: Path, patterns: Sequence[str]) -> dict[str, int]:
+    """The files of run `run_folder`'s windows whose names match one of `patterns`, by
+    "<unit>/<name>", with their times; each window listed once."""
+    found: dict[str, int] = {}
+    for unit in window_folders(run_folder):
+        with os.scandir(run_folder / unit) as entries:
+            for entry in entries:
+                if entry.is_file() and any(fnmatchcase(entry.name, one) for one in patterns):
+                    found[f"{unit}/{entry.name}"] = entry.stat().st_mtime_ns
+    return found

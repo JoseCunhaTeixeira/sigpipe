@@ -2,7 +2,7 @@
 public functions, methods and objects' fields that name the data's kind, place, time or unit, a
 soil's grains, the ground's Vp/Vs ratio or the modes worked on take them from whoever calls or
 makes them. A default only tunes a computation, is a universal constant, or is None for "not
-known"; a one-valued Literal is its class's tag (a preset's processing mode, a soil's kind). The
+known"; a one-valued Literal is its class's tag (a line processing's mode, a soil's kind). The
 one default the user chose: the inversion's Vp/Vs ratio, a setting, 1.77 unless chosen."""
 
 import dataclasses

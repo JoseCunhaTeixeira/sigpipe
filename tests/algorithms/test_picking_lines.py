@@ -189,26 +189,26 @@ def test_a_window_without_mode_0_reads_its_ridge_as_mode_1_from_its_neighbours()
         assert labels_by_velocity(line[i], labelled[i].labels) == [0, 1]
 
 
-def test_a_hand_curve_is_kept_and_the_rest_labelled_around_it() -> None:
-    hand_fs = FS[FS >= 20.0]
-    hand = {1: (hand_fs, mode_1(hand_fs))}  # Mode 1, picked by hand
+def test_an_anchor_is_kept_and_the_rest_labelled_around_it() -> None:
+    anchor_frequencies = FS[FS >= 20.0]
+    anchors = {1: (anchor_frequencies, mode_1(anchor_frequencies))}  # Mode 1, given
     line = [
         WindowSegments(
             xmid=float(x),
             segments=tuple(
                 segments_of(image([(mode_0, everywhere), (mode_1, above(15.0))]), LineRules())
             ),
-            hand=hand if x == 2 else {},
+            anchors=anchors if x == 2 else {},
         )
         for x in range(5)
     ]
     labelled = label_line(line, LineRules())
     kept = labelled[2]
-    # The hand curve's band of its ridge is left to it; the ridge past it labelled its mode.
+    # The anchor's band of its ridge is left to it; the ridge past it labelled its mode.
     assert sorted(label for label in kept.labels if label is not None) == [0, 1]
     (beside,) = [one for one, label in zip(kept.segments, kept.labels, strict=True) if label == 1]
     assert float(beside.frequencies.max()) < 20.0
-    assert kept.hand == hand
+    assert kept.anchors == anchors
 
 
 def _verdict(segment: Segment, labels: set[int]) -> Verdict:
@@ -319,7 +319,9 @@ def test_the_slowest_ridge_at_the_lowest_frequencies_stays_mode_0() -> None:
 def test_a_fragment_of_mode_0s_ridge_is_no_higher_mode() -> None:
     def piece(low: float, high: float, scale: Callable[[np.ndarray], np.ndarray]) -> Segment:
         fs = FS[(low <= FS) & (high >= FS)]
-        return Segment(frequencies=fs, velocities=mode_0(fs) * scale(fs), strength=np.ones(fs.size))
+        return Segment(
+            frequencies=fs, velocities=mode_0(fs) * scale(fs), strengths=np.ones(fs.size)
+        )
 
     def on_mode_0(fs: np.ndarray) -> np.ndarray:
         return np.ones_like(fs)

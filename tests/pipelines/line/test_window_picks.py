@@ -1,5 +1,5 @@
-"""A window's picked curves in PAC's layout, whichever picker made them, of its image's wave and
-velocity type; and PAC's lasso."""
+"""A window's picked curves in a run's layout, whichever picker made them, of its image's wave
+and velocity type; and the lasso."""
 
 from pathlib import Path
 
@@ -9,14 +9,6 @@ from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.picking.lasso import pick_lasso
-from sigpipe.dataio.dispersion.picks import (
-    CURVES_FILE,
-    FIGURE_FILE,
-    load_curves,
-    remove_pick,
-    save_curves,
-    save_pick,
-)
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -29,6 +21,14 @@ from sigpipe.objects.dispersion import (
 from sigpipe.objects.limits import CurveLimits
 from sigpipe.objects.report import CurveReport, report_path, reported
 from sigpipe.objects.window import Window
+from sigpipe.pipelines.line.picking import (
+    CURVES_FILE,
+    FIGURE_FILE,
+    load_curves,
+    remove_pick,
+    save_curves,
+    save_pick,
+)
 from sigpipe.pipelines.steps.picking import PickBox, PickLasso, PickModes
 
 ACQUISITION = LinearAcquisition(

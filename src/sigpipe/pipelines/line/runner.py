@@ -4,7 +4,6 @@ as it is made, the windows' units cached."""
 
 import hashlib
 import json
-import os
 import shutil
 import threading
 import time
@@ -14,8 +13,6 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from datetime import UTC, datetime
 from importlib.metadata import distribution, version
 from pathlib import Path
-
-import matplotlib
 
 from sigpipe.algorithms.tasks import ProgressCallback, Stopped, check
 from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
@@ -45,6 +42,7 @@ from sigpipe.pipelines.line.processing import (
     record_pipeline,
     window_records,
 )
+from sigpipe.pipelines.line.scheduling import start_worker
 from sigpipe.pipelines.line.stopping import STAGING, commit, finished, staging, undo
 from sigpipe.workers import one_thread_each
 
@@ -383,14 +381,6 @@ def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | No
             "".join(traceback.format_exception(exc)), encoding="utf-8"
         )
         return None, f"{type(exc).__name__}: {exc}"
-
-
-def start_worker(run_folder: Path) -> None:
-    """Set up a worker process of a run: in the run folder (what a library writes to its
-    working directory stays inside the run), with no GUI backend."""
-    os.chdir(run_folder)
-    # Figures are only written to files: never start a GUI backend in a worker.
-    matplotlib.use("Agg")
 
 
 def _process_record(

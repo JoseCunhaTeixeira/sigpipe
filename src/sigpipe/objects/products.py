@@ -1,5 +1,5 @@
 """The line's products: what a run's whole line is made into, each saved at the run's root, as its
-HDF5, by the function that changes what it is made of (sigpipe.dataio.run.products) and read by
+HDF5, by the function that changes what it is made of (sigpipe.pipelines.line.products) and read by
 whoever shows it. A product records the window files it was made of and their times (`made_of`):
 one made of other files than the run's windows hold now is no product, as a report older than its
 unit is no report. The picked curves' pseudo-sections (PseudoSections), the inversions' section
@@ -18,7 +18,8 @@ from sigpipe.objects.petro_model import PetroGrid
 from sigpipe.objects.silex import RangeGap, SilexCard
 from sigpipe.objects.velocity_model import VelocityGrid
 
-# What a window's folder holds is the work of a stage (the files of each: dataio.run.history).
+# What a window's folder holds is the work of a stage (the files of each:
+# sigpipe.pipelines.line.folder.STAGE_FILES).
 type Stage = Literal["preprocessing", "phase_shift", "picking", "inversion", "petro_inversion"]
 
 # A rock-physics quantity of a soil section.
@@ -132,8 +133,8 @@ class ComparisonGrids(Model):
 
 class InversionComparisons(LineProduct):
     """Each mode's picked curves against those the default model gives back (`comparison_grids`
-    of sigpipe.dataio.inversion.line), under its name (mode_name), all of one wave: the modes
-    picked and modelled in two windows or more."""
+    of sigpipe.pipelines.line.inversion_products), under its name (mode_name), all of one wave:
+    the modes picked and modelled in two windows or more."""
 
     FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
@@ -178,7 +179,7 @@ class PetroComparison(LineProduct):
     (`card`; None when sigpipe bundles it no longer), how each window's picked fundamental mode
     falls outside its range (`range_gaps` of sigpipe.algorithms.inversion.petro.catalog, by
     window; none when it covers it), and those modes against the curves the soil columns give
-    back (`comparison_grids` of sigpipe.dataio.petro_model.line; None with fewer than two)."""
+    back (`comparison_grids` of sigpipe.pipelines.line.petro_products; None with fewer than two)."""
 
     FILE: ClassVar[str] = "PetroInversion_Comparison_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"

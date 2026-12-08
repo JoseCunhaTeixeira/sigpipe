@@ -4,8 +4,8 @@ file holds its own, so that another, in this process or another, waits for it or
 
 Windows bars the bytes a lock covers to every other handle, where flock binds only those that
 lock: there the lock covers one byte far past any content, so that the file stays readable and
-writable by all (a run's lock file names its holder to the writers it refuses), the lock binding
-only those that take it."""
+writable by all (a lock file may name its holder to those it refuses), the lock binding only
+those that take it."""
 
 import sys
 from typing import IO, Any
