@@ -238,7 +238,7 @@ def test_a_run_at_a_constant_wavelength_is_no_modes() -> None:
 def test_a_faster_run_with_no_slower_ridge_under_it_stays_mode_0s() -> None:
     # From 13 to 16 Hz a run dipping from 209 to 153 m/s, then from 33 to 48 Hz a ridge at
     # 222 m/s spanning more octaves, 45 % faster, nothing under it: not a higher mode over mode 0,
-    # but mode 0 itself, the pick (as on active_test_profile's 24-receiver window at 53.25 m).
+    # but mode 0 itself, the pick (as on test_active_profile's 24-receiver window at 53.25 m).
     dip, flat = (FS_FINE >= 13) & (FS_FINE <= 16), (FS_FINE >= 33) & (FS_FINE <= 48)
     falling = 209 - (FS_FINE[dip] - 13) * 56 / 3
     (curve,) = _curves(_ridges((dip, falling), (flat, np.full(flat.sum(), 222.0))))
