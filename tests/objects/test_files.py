@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from pydantic import Field
 
+from sigpipe.io.seismic_files import dataset
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
-from sigpipe.objects.seismic_files import dataset
 
 
 class Point(Model):

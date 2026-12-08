@@ -15,10 +15,10 @@ one point on each of the image's frequencies within its band:
 
 import numpy as np
 
-from sigpipe.algorithms.picking.peaks import prominences
-from sigpipe.algorithms.resolution import noise_floor, plane_wave_columns
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, of_one_kind
-from sigpipe.objects.report import PickMeasures
+from sigpipe.algorithms.dispersion.picking.peaks import prominences
+from sigpipe.algorithms.dispersion.resolution import noise_floor, plane_wave_columns
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, of_one_kind
+from sigpipe.objects.measures.report import PickMeasures
 
 # A point is on the data when its velocity is within this fraction of its column's brightest one.
 _ON_DATA_TOLERANCE = 0.1

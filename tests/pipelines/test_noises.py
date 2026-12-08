@@ -1,4 +1,4 @@
-"""The noises (pipelines.steps.noises): what a line adds to its records, each record drawn
+"""The noises (pipelines.steps.forward): what a line adds to its records, each record drawn
 from its own stream, the bad traces the same in every record, and traffic heard in the records'
 quantity."""
 
@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from small_line import ACQUISITIONS, SAMPLING_FREQUENCY, SHOTS, SOIL
 
-from sigpipe.algorithms.processing.noises import add_white_noise
-from sigpipe.pipelines.steps.noises import BadTraces, Bursts, Traffic, WhiteNoise
-from sigpipe.pipelines.steps.seeds import Draw, generator
+from sigpipe.algorithms.forward.waveform.noises import add_white_noise
+from sigpipe.pipelines.seeds import Draw, generator
+from sigpipe.pipelines.steps.forward import BadTraces, Bursts, Traffic, WhiteNoise
 
 TRAFFIC = Traffic(
     ground=SOIL,

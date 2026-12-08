@@ -1,0 +1,88 @@
+"""Dispersion along a line: the curves of one mode picked along it (DispersionSection),
+their pseudo-section on grids (PseudoSection), and the picked curves against those a
+model gives back (ComparisonGrids)."""
+
+import numpy as np
+from pydantic import Field, field_validator
+
+from sigpipe.objects.dispersion.dispersion import (
+    DispersionCurve,
+    VelocityType,
+    WaveType,
+    mode_name,
+    of_one,
+    of_one_kind,
+)
+from sigpipe.objects.model import Array, Float32Array, Model
+
+
+class ComparisonGrids(Model):
+    """The pseudo-section comparison of mode `mode` of `wave_type` waves on grids: picked,
+    predicted and their residual (%, of the predicted), by position and frequency, and by
+    position and wavelength (as a pseudo-section's)."""
+
+    wave_type: WaveType
+    mode: int = Field(ge=0)
+    positions: Array
+    frequencies: Array
+    wavelengths: Array
+    observed_phase_velocities_by_frequency: Float32Array
+    predicted_phase_velocities_by_frequency: Float32Array
+    phase_velocity_residuals_by_frequency: Float32Array
+    observed_phase_velocities_by_wavelength: Float32Array
+    predicted_phase_velocities_by_wavelength: Float32Array
+    phase_velocity_residuals_by_wavelength: Float32Array
+
+
+class DispersionSection(Model):
+    """A mode's curves along a line, of one wave and one velocity type, one a position (its
+    acquisition's middle), in the positions' order."""
+
+    curves: tuple[DispersionCurve, ...] = Field(min_length=1)
+
+    @field_validator("curves")
+    @classmethod
+    def _a_curve_a_position(
+        cls, curves: tuple[DispersionCurve, ...]
+    ) -> tuple[DispersionCurve, ...]:
+        of_one_kind("A section's curves", curves)
+        of_one(
+            "A section's curves",
+            "mode",
+            (mode_name(curve.wave_type, curve.mode) for curve in curves),
+        )
+        positions = [curve.acquisition.xmid for curve in curves]
+        if len(positions) != len(set(positions)):
+            raise ValueError("A section holds one curve a position")
+        return tuple(sorted(curves, key=lambda curve: curve.acquisition.xmid))
+
+    @property
+    def wave_type(self) -> WaveType:
+        return self.curves[0].wave_type
+
+    @property
+    def velocity_type(self) -> VelocityType:
+        return self.curves[0].velocity_type
+
+    @property
+    def mode(self) -> int:
+        return self.curves[0].mode
+
+    @property
+    def positions(self) -> np.ndarray:
+        """Its curves' positions (m), in order."""
+        return np.array([curve.acquisition.xmid for curve in self.curves])
+
+
+class PseudoSection(Model):
+    """Mode `mode`'s phase velocities of `wave_type` waves along the line, on common grids: by
+    position and frequency, and by position and wavelength (NaN where a window's curve does not
+    reach)."""
+
+    wave_type: WaveType
+    mode: int = Field(ge=0)
+    positions: Array
+    frequencies: Array
+    phase_velocities_by_frequency: Float32Array
+    wavelengths: Array
+    phase_velocities_by_wavelength: Float32Array

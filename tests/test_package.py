@@ -42,7 +42,7 @@ class Blocked:
 sys.meta_path.insert(0, Blocked())
 import sigpipe.pipelines.pipeline
 import sigpipe.algorithms.measures.soil
-import sigpipe.objects.report
+import sigpipe.objects.measures.report
 """
 
 
@@ -75,8 +75,8 @@ import {module}
 @pytest.mark.parametrize(
     ("module", "package", "extra"),
     [
-        ("sigpipe.algorithms.inversion.petro.silex", "keras", "silex"),
-        ("sigpipe.algorithms.imaging.beamforming", "torch", "beamforming"),
+        ("sigpipe.algorithms.inversion.dispersion.petro.silex", "keras", "silex"),
+        ("sigpipe.algorithms.beams.beamforming", "torch", "beamforming"),
     ],
 )
 def test_a_method_without_its_extra_says_how_to_install_it(

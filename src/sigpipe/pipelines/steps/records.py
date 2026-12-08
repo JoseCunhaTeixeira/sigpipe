@@ -1,0 +1,457 @@
+"""The steps of sigpipe.algorithms.records.processing: a record's streams processed. Each step is its
+function's settings, named as its function in CamelCase; one over every stream at once (a
+stack, the f-k selection) gives what its function gives of them all."""
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Literal, override
+
+import matplotlib.pyplot as plt
+from pydantic import Field
+
+from sigpipe.algorithms.records.arrivals import pick_arrivals
+from sigpipe.algorithms.records.processing.apodization import apodize_hanning
+from sigpipe.algorithms.records.processing.correlation import correlate_active_shot, correlate_cross
+from sigpipe.algorithms.records.processing.detrending.constant import detrend_constant
+from sigpipe.algorithms.records.processing.detrending.linear import detrend_linear
+from sigpipe.algorithms.records.processing.filtering import filter_iir
+from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
+from sigpipe.algorithms.records.processing.muting import mute
+from sigpipe.algorithms.records.processing.normalization import normalize_onebit
+from sigpipe.algorithms.records.processing.padding import pad
+from sigpipe.algorithms.records.processing.residual_phase import arrival_residual_phase
+from sigpipe.algorithms.records.processing.segmentation import slice_segments
+from sigpipe.algorithms.records.processing.selection import (
+    fk_ratio,
+    select_by_ratio,
+    selection_fk,
+    selection_scores,
+)
+from sigpipe.algorithms.records.processing.shifting import shift
+from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
+from sigpipe.algorithms.records.processing.stacking.phase_weighted import stack_phase_weighted
+from sigpipe.algorithms.records.processing.stacking.root import stack_root
+from sigpipe.algorithms.records.processing.whitening.onebit import whiten_onebit
+from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whiten_onebit_apodized
+from sigpipe.algorithms.records.processing.whitening.savgol import whiten_savgol
+from sigpipe.algorithms.records.processing.whitening.stft_onebit import whiten_stft_onebit
+from sigpipe.algorithms.records.processing.whitening.stft_savgol import whiten_stft_savgol
+from sigpipe.figures.records import plot_selection
+from sigpipe.figures.style import save_figure
+from sigpipe.objects.records.stream import Stream
+from sigpipe.pipelines.step import EachStep, Step
+
+
+class PickArrivals(EachStep[Stream, Stream]):
+    """Each stream with one more arrival on each trace picked: its envelope's maximum between
+    its bounds (pick_arrivals)."""
+
+    step: Literal["PickArrivals"] = "PickArrivals"
+    label: str = ""
+    traces_to_pick: list[int] | None = Field(default=None, description="None: every trace")
+    min_times: list[float] | None = Field(default=None, description="s, a trace each")
+    max_times: list[float] | None = Field(default=None, description="s, a trace each")
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return pick_arrivals(
+            item,
+            label=self.label,
+            traces_to_pick=self.traces_to_pick,
+            min_times=self.min_times,
+            max_times=self.max_times,
+        )
+
+
+# A filter left without its top stops just below the Nyquist frequency: filter_iir requires
+# max_frequency below it.
+IIR_MAX_FREQUENCY_NYQUIST_FRACTION = 0.95
+
+# The files SelectionFK writes in a folder: Selection_0000.json and Selection_0000.png.
+SELECTION_STEM = "Selection"
+
+
+class ApodizeHanning(EachStep[Stream, Stream]):
+    """Each trace tapered by a Hanning window at its ends (apodize_hanning)."""
+
+    step: Literal["ApodizeHanning"] = "ApodizeHanning"
+    taper_fraction: float = Field(
+        default=0.1, ge=0, le=0.5, description="of each trace, at each end"
+    )
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return apodize_hanning(item, taper_fraction=self.taper_fraction)
+
+
+class CorrelateCross(Step):
+    """Each stream cross-correlated on its virtual source's trace (correlate_cross): its causal
+    lags, its acausal ones, or both, a stream each."""
+
+    step: Literal["CorrelateCross"] = "CorrelateCross"
+    virtual_source_index: int
+    part: Literal["causal", "acausal", "both"] = "both"
+
+    def __call__(self, item: Stream) -> tuple[Stream] | tuple[Stream, Stream]:
+        return correlate_cross(item, virtual_source_index=self.virtual_source_index, part=self.part)
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [correlated for item in items for correlated in self(item)]
+
+
+class CorrelateActiveShot(Step):
+    """Each shot's gather correlated on its receiver nearest the shot, seen from its first
+    receiver (correlate_active_shot); a shot inside the line gives none."""
+
+    step: Literal["CorrelateActiveShot"] = "CorrelateActiveShot"
+
+    def __call__(self, item: Stream) -> Stream | None:
+        return correlate_active_shot(item)
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [correlated for item in items if (correlated := self(item)) is not None]
+
+
+class DetrendConstant(EachStep[Stream, Stream]):
+    """Each trace's mean removed (detrend_constant)."""
+
+    step: Literal["DetrendConstant"] = "DetrendConstant"
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return detrend_constant(item)
+
+
+class DetrendLinear(EachStep[Stream, Stream]):
+    """Each trace's linear trend removed (detrend_linear)."""
+
+    step: Literal["DetrendLinear"] = "DetrendLinear"
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return detrend_linear(item)
+
+
+class FilterIIR(EachStep[Stream, Stream]):
+    """A Butterworth band-pass filter (filter_iir). `max_frequency` left to None: 0.95 of the
+    stream's Nyquist frequency."""
+
+    step: Literal["FilterIIR"] = "FilterIIR"
+    min_frequency: float = Field(default=0.0, ge=0, description="Hz; 0: a low-pass")
+    max_frequency: float | None = Field(
+        default=None, gt=0, description="Hz; None: 0.95 of the stream's Nyquist frequency"
+    )
+    order: int = Field(default=4, gt=0)
+
+    def max_frequency_at(self, sampling_frequency: float) -> float:
+        """Its top on a stream sampled at `sampling_frequency`."""
+        if self.max_frequency is not None:
+            return self.max_frequency
+        return IIR_MAX_FREQUENCY_NYQUIST_FRACTION * sampling_frequency / 2
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return filter_iir(
+            item,
+            min_frequency=self.min_frequency,
+            max_frequency=self.max_frequency_at(item.sampling_frequency),
+            order=self.order,
+        )
+
+
+class Flip(EachStep[Stream, Stream]):
+    """Each stream flipped in space or in time (flip)."""
+
+    step: Literal["Flip"] = "Flip"
+    axis: FlipAxis = FlipAxis.SPACE
+    flip_acquisition: bool = False
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return flip(item, axis=self.axis, flip_acquisition=self.flip_acquisition)
+
+
+class Mute(EachStep[Stream, Stream]):
+    """Each trace muted outside the times and velocities given (mute). `pulse_duration` left to
+    None: one sample, the window never empty at the shot."""
+
+    step: Literal["Mute"] = "Mute"
+    min_time: float | None = Field(default=None, ge=0, description="s; None: none")
+    max_time: float | None = Field(default=None, gt=0, description="s; None: none")
+    min_velocity: float | None = Field(default=None, ge=0, description="m/s; None: none")
+    max_velocity: float | None = Field(default=None, gt=0, description="m/s; None: none")
+    pulse_duration: float | None = Field(default=None, ge=0, description="s; None: one sample")
+    taper_sample_count: int = Field(default=0, ge=0, description="samples")
+
+    def pulse_duration_at(self, sampling_frequency: float) -> float:
+        """What it keeps after the slowest arrival on a stream sampled at `sampling_frequency`."""
+        return self.pulse_duration if self.pulse_duration is not None else 1 / sampling_frequency
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return mute(
+            item,
+            min_time=self.min_time,
+            max_time=self.max_time,
+            min_velocity=self.min_velocity,
+            max_velocity=self.max_velocity,
+            pulse_duration=self.pulse_duration_at(item.sampling_frequency),
+            taper_sample_count=self.taper_sample_count,
+        )
+
+
+class NormalizeOnebit(EachStep[Stream, Stream]):
+    """Each sample replaced by its sign (normalize_onebit)."""
+
+    step: Literal["NormalizeOnebit"] = "NormalizeOnebit"
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return normalize_onebit(item)
+
+
+class Pad(EachStep[Stream, Stream]):
+    """Each trace padded with zeros (pad)."""
+
+    step: Literal["Pad"] = "Pad"
+    sample_count: int = Field(ge=0, description="samples")
+    taper_sample_count: int = Field(default=0, ge=0, description="samples")
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return pad(item, sample_count=self.sample_count, taper_sample_count=self.taper_sample_count)
+
+
+class ArrivalResidualPhase(EachStep[Stream, Stream]):
+    """Each trace's residual phase at its arrival (arrival_residual_phase)."""
+
+    step: Literal["ArrivalResidualPhase"] = "ArrivalResidualPhase"
+    frequency: float = Field(gt=0, description="Hz")
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return arrival_residual_phase(item, frequency=self.frequency)
+
+
+class SliceSegments(Step):
+    """Each stream cut into segments (slice_segments), every segment of every stream given on."""
+
+    step: Literal["SliceSegments"] = "SliceSegments"
+    segment_duration: float = Field(gt=0, description="s")
+    segment_step: float = Field(gt=0, description="s")
+
+    def __call__(self, item: Stream) -> list[Stream]:
+        return slice_segments(
+            item, segment_duration=self.segment_duration, segment_step=self.segment_step
+        )
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [segment for item in items for segment in self(item)]
+
+
+def _save_selection(
+    scores: Sequence[tuple[float, bool]],
+    threshold: float,
+    flip_negatives: bool,
+    folder: Path,
+) -> Path:
+    """The selection in `folder`: its figure (`Selection_0000.png`, plot_selection) and its data
+    (`Selection_0000.json`, Selection), for whoever shows it, without measuring it again.
+    Returns the figure's path."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{SELECTION_STEM}_0000"
+    selection = selection_scores(scores, threshold, flip_negatives)
+    selection.save(path.with_suffix(".json"))
+    figure = plot_selection(selection)
+    save_figure(figure, path.with_suffix(".png"))
+    plt.close(figure)
+    return path.with_suffix(".png")
+
+
+class SelectionFK(Step):
+    """The streams whose f-k energy runs one way enough (selection_fk). In a pipeline, ValueError
+    when it keeps none; in a folder, its selection is written there, each stream's ratio and
+    whether it was kept, with its figure."""
+
+    step: Literal["SelectionFK"] = "SelectionFK"
+    threshold: float = Field(ge=0, le=1)
+    min_velocity: float | None = Field(default=None, ge=0, description="m/s; None: none")
+    max_velocity: float | None = Field(default=None, gt=0, description="m/s; None: none")
+    flip_negatives: bool = False
+
+    def __call__(self, item: Stream) -> Stream | None:
+        return selection_fk(
+            item,
+            threshold=self.threshold,
+            min_velocity=self.min_velocity,
+            max_velocity=self.max_velocity,
+            flip_negatives=self.flip_negatives,
+        )
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        scores: list[tuple[float, bool]] = []
+        kept: list[Stream] = []
+        for item in items:
+            ratio = fk_ratio(item, self.min_velocity, self.max_velocity)
+            chosen = select_by_ratio(item, ratio, self.threshold, self.flip_negatives)
+            scores.append((ratio, chosen is not None))
+            if chosen is not None:
+                kept.append(chosen)
+        if not kept:
+            # Said here: the steps after it would only find nothing to work on.
+            raise ValueError(
+                f"The f-k selection kept none of the {len(items)} segments (|f-k ratio| > "
+                f"{self.threshold}): lower its threshold"
+            )
+        if folder is not None:
+            _save_selection(scores, self.threshold, self.flip_negatives, folder)
+        return kept
+
+
+class Shift(EachStep[Stream, Stream]):
+    """Each stream's time origin moved to its trigger (shift). `trigger_time` left to None: each
+    record's own, from its file, which a line's runner gives each record's pipeline."""
+
+    step: Literal["Shift"] = "Shift"
+    trigger_time: float | None = Field(
+        default=None, ge=0, description="s; None: each record's own, from its file"
+    )
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        if self.trigger_time is None:
+            raise ValueError(
+                "Shift's trigger_time left to None is each record's own trigger, which a line's "
+                "runner gives: give a trigger_time to shift a stream alone"
+            )
+        return shift(item, trigger_time=self.trigger_time)
+
+
+class StackLinear(Step):
+    """The streams stacked into one, linearly (stack_linear)."""
+
+    step: Literal["StackLinear"] = "StackLinear"
+
+    def __call__(self, items: Sequence[Stream]) -> Stream:
+        return stack_linear(list(items))
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [self(items)]
+
+
+class StackRoot(Step):
+    """The streams stacked into one by their nth root (stack_root)."""
+
+    step: Literal["StackRoot"] = "StackRoot"
+    root_order: int = Field(default=2, ge=1)
+
+    def __call__(self, items: Sequence[Stream]) -> Stream:
+        return stack_root(list(items), root_order=self.root_order)
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [self(items)]
+
+
+class StackPhaseWeighted(Step):
+    """The streams stacked into one, each sample weighted by how well its phase agrees across
+    them (stack_phase_weighted)."""
+
+    step: Literal["StackPhaseWeighted"] = "StackPhaseWeighted"
+    coherence_power: int = Field(default=2, ge=0)
+
+    def __call__(self, items: Sequence[Stream]) -> Stream:
+        return stack_phase_weighted(list(items), coherence_power=self.coherence_power)
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [self(items)]
+
+
+class WhitenOnebit(EachStep[Stream, Stream]):
+    """Each trace's spectrum flattened to one (whiten_onebit)."""
+
+    step: Literal["WhitenOnebit"] = "WhitenOnebit"
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return whiten_onebit(item)
+
+
+class WhitenOnebitApodized(EachStep[Stream, Stream]):
+    """Each trace's spectrum flattened in a band, tapered at its edges (whiten_onebit_apodized).
+    `max_frequency` left to None: the stream's Nyquist frequency."""
+
+    step: Literal["WhitenOnebitApodized"] = "WhitenOnebitApodized"
+    min_frequency: float = Field(default=0.0, ge=0, description="Hz")
+    max_frequency: float | None = Field(
+        default=None, gt=0, description="Hz; None: the stream's Nyquist frequency"
+    )
+    taper_bandwidth: float = Field(default=5.0, gt=0, description="Hz")
+
+    def max_frequency_at(self, sampling_frequency: float) -> float:
+        """Its band's top on a stream sampled at `sampling_frequency`."""
+        return self.max_frequency if self.max_frequency is not None else sampling_frequency / 2
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return whiten_onebit_apodized(
+            item,
+            min_frequency=self.min_frequency,
+            max_frequency=self.max_frequency_at(item.sampling_frequency),
+            taper_bandwidth=self.taper_bandwidth,
+        )
+
+
+class WhitenSavgol(EachStep[Stream, Stream]):
+    """Each trace's spectrum divided by its smoothed self (whiten_savgol)."""
+
+    step: Literal["WhitenSavgol"] = "WhitenSavgol"
+    smoothing_bin_count: int = Field(default=11, ge=3, description="frequency bins, odd")
+    smoothing_order: int = Field(default=1, ge=0)
+    water_level: float = Field(default=1e-10, gt=0)
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return whiten_savgol(
+            item,
+            smoothing_bin_count=self.smoothing_bin_count,
+            smoothing_order=self.smoothing_order,
+            water_level=self.water_level,
+        )
+
+
+class WhitenSTFTOnebit(EachStep[Stream, Stream]):
+    """Each trace whitened to one, frame by frame (whiten_stft_onebit)."""
+
+    step: Literal["WhitenSTFTOnebit"] = "WhitenSTFTOnebit"
+    frame_duration: float = Field(gt=0, description="s")
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return whiten_stft_onebit(item, frame_duration=self.frame_duration)
+
+
+class WhitenSTFTSavgol(EachStep[Stream, Stream]):
+    """Each trace whitened by its smoothed spectrum, frame by frame (whiten_stft_savgol)."""
+
+    step: Literal["WhitenSTFTSavgol"] = "WhitenSTFTSavgol"
+    frame_duration: float = Field(gt=0, description="s")
+    smoothing_bin_count: int = Field(default=11, ge=3, description="frequency bins, odd")
+    smoothing_order: int = Field(default=1, ge=0)
+    water_level: float = Field(default=1e-10, gt=0)
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return whiten_stft_savgol(
+            item,
+            frame_duration=self.frame_duration,
+            smoothing_bin_count=self.smoothing_bin_count,
+            smoothing_order=self.smoothing_order,
+            water_level=self.water_level,
+        )

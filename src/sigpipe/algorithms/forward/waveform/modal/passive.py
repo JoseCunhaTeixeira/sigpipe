@@ -97,10 +97,10 @@ from sigpipe.algorithms.forward.waveform.modal.paths import (
     phase_velocities,
     slowness_along,
 )
-from sigpipe.objects.ground import Ground
+from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, PassiveField
+from sigpipe.objects.grounds.ground import Ground
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.modeling import ORDER, MotionQuantity, PassiveField
-from sigpipe.objects.velocity_model import VelocityModel
 
 # The modes the passive records hold.
 _MODES = (0, 1)

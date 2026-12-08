@@ -1,4 +1,4 @@
-"""The modelling steps (pipelines.steps.modeling): a line's acquisitions to their records as Streams, the
+"""The modelling steps (pipelines.steps.forward): a line's acquisitions to their records as Streams, the
 modal shots (ModalShots), SPECFEM2D's (FullWaveShots, its runs the stub's: conftest's
 specfem_runs) and the passive records (ModalPassiveRecords), each shot stream's arrivals its shot's,
 the shots made a few at once."""
@@ -20,9 +20,9 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import Run
 from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
 from sigpipe.algorithms.forward.waveform.modal.passive import passive_record
 from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
-from sigpipe.objects.modeling import PassiveField, Specfem2D
-from sigpipe.pipelines.steps.modeling import FullWaveShots, ModalPassiveRecords
-from sigpipe.pipelines.steps.seeds import Draw, generator
+from sigpipe.objects.forward.modeling import PassiveField, Specfem2D
+from sigpipe.pipelines.seeds import Draw, generator
+from sigpipe.pipelines.steps.forward import FullWaveShots, ModalPassiveRecords
 
 FIELD = PassiveField(
     source_count=5, min_distance=100.0, max_distance=150.0, min_frequency=5.0, max_frequency=40.0

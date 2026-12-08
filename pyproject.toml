@@ -43,7 +43,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 sigpipe = [
   "py.typed",
-  "models/silex/**/*",
+  "algorithms/inversion/dispersion/petro/bundled/**/*",
   "algorithms/forward/waveform/fullwave/build.sh",
   "algorithms/forward/waveform/fullwave/Dockerfile",
 ]
@@ -129,11 +129,11 @@ known-first-party = ["sigpipe"]
 [tool.ruff.lint.flake8-bugbear]
 # Frozen objects, safe as a function's default.
 extend-immutable-calls = [
-    "sigpipe.objects.inversion.FixedLayers",
-    "sigpipe.objects.inversion.FreeLayers",
-    "sigpipe.objects.inversion.Sampling",
-    "sigpipe.objects.picking.Picking",
-    "sigpipe.objects.rock_physics.RockPhysics",
+    "sigpipe.objects.inversion.inversion.FixedLayers",
+    "sigpipe.objects.inversion.inversion.FreeLayers",
+    "sigpipe.objects.inversion.inversion.Sampling",
+    "sigpipe.objects.dispersion.picking.Picking",
+    "sigpipe.objects.grounds.rock_physics.RockPhysics",
 ]
 
 [tool.ruff.format]
@@ -153,4 +153,4 @@ markers = ["slow: runs SPECFEM2D itself (minutes each); left out unless --slow"]
 
 [tool.coverage.run]
 source = ["src/sigpipe"]
-omit = ["*/algorithms/inversion/*", "*/algorithms/imaging/beamforming.py"]
+omit = ["*/algorithms/inversion/*", "*/algorithms/beams/beamforming.py"]

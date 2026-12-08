@@ -4,14 +4,13 @@ function takes them, the pipeline written as YAML beside what it made."""
 
 from pathlib import Path
 
-from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.io.seismic_files import read_streams
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.seismic_files import read_streams
 from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift, PickBox
 from sigpipe.pipelines.steps.files import Plot, Save
-from sigpipe.pipelines.steps.imaging import DispersionPhaseShift
-from sigpipe.pipelines.steps.picking import PickBox
-from sigpipe.pipelines.steps.processing import (
+from sigpipe.pipelines.steps.records import (
     ApodizeHanning,
     CorrelateCross,
     DetrendConstant,

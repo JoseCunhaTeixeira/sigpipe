@@ -3,14 +3,14 @@ edges, competing ridges, and the background off the ridge with its stripes."""
 
 import numpy as np
 
-from sigpipe.algorithms.resolution import (
+from sigpipe.algorithms.dispersion.resolution import (
     max_resolvable_wavelength,
     noise_floor,
     shortest_picked_wavelength,
 )
-from sigpipe.objects.dispersion import DispersionImage
-from sigpipe.objects.limits import ImageLimits
-from sigpipe.objects.report import ImageReport, Measure, figure
+from sigpipe.objects.dispersion.dispersion import DispersionImage
+from sigpipe.objects.measures.limits import ImageLimits
+from sigpipe.objects.measures.report import ImageReport, Measure, figure
 
 # How far from a column's peak (relative, in velocity) its background starts: past the ridge's
 # width on any window long enough to pick.

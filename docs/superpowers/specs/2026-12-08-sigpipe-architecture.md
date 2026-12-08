@@ -121,9 +121,10 @@ sigpipe/
                      sections.py (pseudo-sections, picked against modelled) ← algorithms/sections/comparison.py, pseudo_section() from objects/dispersion.py
       beams/         beamforming.py                                         ← algorithms/imaging/beamforming.py
       grounds/       rock_physics.py                                        ← algorithms/forward/rock_physics.py
-                     families.py                                            ← algorithms/forward/families.py
                      sections/ (velocity.py, petro.py, smoothing.py)        ← algorithms/sections/
       forward/       by what is modelled, then from which ground or by which method
+                     families.py (grounds drawn at random, each with its mode 0 on the modal grid: they
+                                 import the dispersion forward, so they sit beside it)
                      dispersion/ seismic.py (curves, eigenfunctions, kernels)  ← algorithms/forward/dispersion.py
                                  petro.py (a soil column's, through its elastic one)  ← soil_dispersion from rock_physics.py
                      waveform/   modal/, fullwave/
@@ -149,7 +150,10 @@ sigpipe/
         beams.py                 ← BeamformCross
         grounds.py               ← ElasticColumn
         forward.py               ← ModeCurve, steps/modeling.py, steps/noises.py
-        inversion.py, files.py (Save, Plot)
+        inversion.py
+        files.py                 Save, Plot and `figure`, which draws any object by its kind (the
+                                 figures' dispatcher: it imports every domain's figures, so it sits
+                                 beside the step that calls it)  ← figures/__init__.py's `figure`
     applications/
       line/                      a line processed or modelled by code: no computing, no drawing
         processing.py            LineProcessing, check_line                 ← pipelines/line/processing.py

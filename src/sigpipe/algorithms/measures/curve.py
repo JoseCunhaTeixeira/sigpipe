@@ -7,12 +7,15 @@ says what it describes (`of`: the curve) and what it covers."""
 import numpy as np
 from scipy.stats import rankdata
 
+from sigpipe.algorithms.dispersion.resolution import (
+    longest_reached_wavelength,
+    min_resolvable_wavelength,
+)
 from sigpipe.algorithms.measures.pick import measure_pick
-from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
-from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
-from sigpipe.objects.limits import CurveLimits
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.measures.limits import CurveLimits
+from sigpipe.objects.measures.report import CurveReport, Measure, figure
 from sigpipe.objects.model import Model
-from sigpipe.objects.report import CurveReport, Measure, figure
 
 
 def measure_curve(

@@ -608,6 +608,7 @@ git commit -m "A drawn section painted onto its grid and a shot's meshes checked
   - a curve's wavelengths become `DispersionCurve.wavelengths`;
   - a column's top depths become `VelocityModel.top_depths`;
   - a profile thinned for display becomes `figures/grounds.thinned_profile`.
+- The soil sections' shear moduli in SI: `RockPhysicsGrid` holds Pa (`rock_physics_grid` by its quantity, no scale); the figures and PAC's petro panel show GPa (before Task 8, so the runs are converted once).
 - Request models refuse unknown fields (`extra="forbid"`, the plan-3 deferral).
 - `_labels` reads `min_frequency` from what was said, never a default of 0.
 - The front end: its types are sigpipe's objects' fields. The short locals (`nf`, `nv`, `t0`, `t1`) are named in full.

@@ -1,0 +1,236 @@
+"""Dispersion: the energies of one wave (Rayleigh or Love) recorded under an acquisition, by
+frequency and velocity, phase or group velocity as it says (`DispersionImage`; FTAN's by group
+velocity); a curve of a mode's velocities at its frequencies (a mode a number, named with its wave
+by `mode_name`: rayleigh_0 the fundamental mode of Rayleigh waves), of one wave, phase or group
+velocities as it says (`DispersionCurve`); a window's curves, a mode each (`DispersionCurves`); a
+mode's motion and stress with depth at a frequency (`Eigenfunctions`) and its energy integrals
+(`EnergyIntegrals`). No object mixes kinds: waves, velocity types, or a curve's modes
+(`of_one`)."""
+
+from collections.abc import Iterable, Mapping
+from typing import ClassVar, Literal, Protocol, Self
+
+import numpy as np
+from pydantic import Field, field_validator, model_validator
+
+from sigpipe.objects.acquisition.acquisition import AnyAcquisition
+from sigpipe.objects.model import Float32Array, Float64Array, Model
+
+# Which wave a curve or an image is of: Rayleigh waves, or Love waves.
+type WaveType = Literal["rayleigh", "love"]
+# Which velocities a curve or an image holds: the waves' phase velocities, or their group
+# velocities (FTAN's).
+type VelocityType = Literal["phase", "group"]
+
+
+def mode_name(wave_type: WaveType, mode: int) -> str:
+    """A mode's name, of its wave and its number: rayleigh_0 the fundamental mode of Rayleigh
+    waves, love_1 the first higher mode of Love waves."""
+    return f"{wave_type}_{mode}"
+
+
+def of_one(subject: str, kind: str, values: Iterable[str]) -> None:
+    """Raises ValueError naming `values` unless they are all one: "`subject` are of one `kind`:
+    rayleigh and love given"."""
+    given = list(dict.fromkeys(values))
+    if len(given) > 1:
+        raise ValueError(f"{subject} are of one {kind}: {' and '.join(given)} given")
+
+
+class DispersionImage(Model):
+    """The energies (normalized, no unit) of `wave_type` waves recorded under `acquisition`, by
+    frequency (Hz) and velocity (m/s), phase velocity or group velocity as `velocity_type` says
+    (FTAN's by group velocity, a trace each): `energies[i, j]` at `frequencies[i]` and
+    `velocities[j]`. Its file is HDF5."""
+
+    HDF5: ClassVar[bool] = True
+
+    energies: Float32Array
+    frequencies: Float64Array
+    velocities: Float64Array
+    wave_type: WaveType
+    velocity_type: VelocityType
+    acquisition: AnyAcquisition
+
+    @model_validator(mode="after")
+    def _a_row_a_frequency(self) -> Self:
+        shape = (len(self.frequencies), len(self.velocities))
+        if self.energies.shape != shape:
+            raise ValueError(
+                f"energies of shape {self.energies.shape} for {shape[0]} frequencies and "
+                f"{shape[1]} velocities: a row a frequency, a column a velocity"
+            )
+        return self
+
+
+class DispersionCurve(Model):
+    """The velocities (m/s) of mode `mode` (0 the fundamental mode) of `wave_type` waves at its
+    frequencies (Hz), phase velocities or group velocities as `velocity_type` says, and their
+    spread when known (m/s, one a frequency), under `acquisition`."""
+
+    frequencies: Float64Array
+    velocities: Float64Array
+    velocity_stds: Float64Array | None = None
+    wave_type: WaveType
+    velocity_type: VelocityType
+    mode: int = Field(ge=0)
+    acquisition: AnyAcquisition
+
+    @model_validator(mode="after")
+    def _a_value_a_frequency(self) -> Self:
+        n = len(self.frequencies)
+        if len(self.velocities) != n:
+            raise ValueError(f"velocities has {len(self.velocities)} values for {n} frequencies")
+        if self.velocity_stds is not None and len(self.velocity_stds) != n:
+            raise ValueError(
+                f"velocity_stds has {len(self.velocity_stds)} values for {n} frequencies"
+            )
+        return self
+
+
+class Eigenfunctions(Model):
+    """Mode `mode` (0 the fundamental mode) of `wave_type` waves at `frequency` (Hz), where it
+    travels at `phase_velocity` (m/s): its displacements and stresses (Pa) at each layer's top,
+    `depths` (m) under the ground, as CPS normalizes them, the surface's displacement 1 (the
+    vertical one for Rayleigh waves). Rayleigh waves' horizontal and vertical; Love waves'
+    horizontal alone (None the vertical ones)."""
+
+    frequency: float = Field(gt=0, allow_inf_nan=False)
+    wave_type: WaveType
+    mode: int = Field(ge=0)
+    phase_velocity: float = Field(gt=0, allow_inf_nan=False)
+    depths: Float64Array
+    horizontal_displacements: Float64Array
+    horizontal_stresses: Float64Array
+    vertical_displacements: Float64Array | None = None
+    vertical_stresses: Float64Array | None = None
+
+    @model_validator(mode="after")
+    def _columns_of_its_wave(self) -> Self:
+        vertical = (self.vertical_displacements, self.vertical_stresses)
+        held = sum(column is not None for column in vertical)
+        if self.wave_type == "rayleigh" and held < 2:
+            raise ValueError(
+                "Rayleigh waves' eigenfunctions hold vertical displacements and stresses"
+            )
+        if self.wave_type == "love" and held > 0:
+            raise ValueError("Love waves' eigenfunctions hold no vertical displacement nor stress")
+        columns = {
+            "horizontal_displacements": self.horizontal_displacements,
+            "horizontal_stresses": self.horizontal_stresses,
+            "vertical_displacements": self.vertical_displacements,
+            "vertical_stresses": self.vertical_stresses,
+        }
+        sizes = {name: len(values) for name, values in columns.items() if values is not None}
+        if any(size != len(self.depths) for size in sizes.values()):
+            raise ValueError(
+                f"one value a depth in each column, got {len(self.depths)} depths and {sizes}"
+            )
+        return self
+
+
+class EnergyIntegrals(Model):
+    """Mode `mode`'s energy integrals of `wave_type` waves at its frequencies (Hz), where it travels
+    at its phase velocities (m/s), for its eigenfunctions as Eigenfunctions holds them, per m² of
+    the surface's displacement: Aki and Richards' (2002, §7.4) I1 to I4, CPS's I0 to I3, which
+    Rayleigh's principle ties at the mode's root, w²·I0 = k²·I1 + k·I2 + I3. For Rayleigh waves,
+    r1 and r2 the horizontal and vertical displacements (Aki and Richards' signs, z down) and r'
+    their derivatives in depth:
+    - `kinetic_energies`, I0 = ½∫rho(r1² + r2²)dz (kg/m²);
+    - `horizontal_strain_energies`, I1 = ½∫[(λ + 2μ)r1² + μr2²]dz (N/m), the strain's part in k²;
+    - `mixed_strain_energies`, I2 = ∫[λr1r2' - μr2r1']dz (N/m²), its part in k;
+    - `vertical_strain_energies`, I3 = ½∫[(λ + 2μ)r2'² + μr1'²]dz (N/m³).
+    For Love waves, l1 the displacement: I0 = ½∫rho·l1²dz, I1 = ½∫μl1²dz, I2 = 0, I3 =
+    ½∫μl1'²dz."""
+
+    frequencies: Float64Array
+    wave_type: WaveType
+    mode: int = Field(ge=0)
+    phase_velocities: Float64Array
+    kinetic_energies: Float64Array
+    horizontal_strain_energies: Float64Array
+    mixed_strain_energies: Float64Array
+    vertical_strain_energies: Float64Array
+
+    @model_validator(mode="after")
+    def _a_value_a_frequency(self) -> Self:
+        n = len(self.frequencies)
+        for name in (
+            "phase_velocities",
+            "kinetic_energies",
+            "horizontal_strain_energies",
+            "mixed_strain_energies",
+            "vertical_strain_energies",
+        ):
+            if len(getattr(self, name)) != n:
+                raise ValueError(
+                    f"{name} has {len(getattr(self, name))} values for {n} frequencies"
+                )
+        return self
+
+    @property
+    def wavenumbers(self) -> np.ndarray:
+        """k = 2πf / c (rad/m), one a frequency."""
+        return 2 * np.pi * self.frequencies / self.phase_velocities
+
+    @property
+    def group_velocities(self) -> np.ndarray:
+        """U = (I1 + I2 / 2k) / (c·I0) (m/s), one a frequency: exact at the mode's root, where a
+        difference of phase velocities is not."""
+        return (
+            self.horizontal_strain_energies + self.mixed_strain_energies / (2 * self.wavenumbers)
+        ) / (self.phase_velocities * self.kinetic_energies)
+
+
+class OfAKind(Protocol):
+    """A dispersion object of one wave and one velocity type (an image, a curve, a section)."""
+
+    @property
+    def wave_type(self) -> WaveType: ...
+
+    @property
+    def velocity_type(self) -> VelocityType: ...
+
+
+def of_one_kind(subject: str, objects: Iterable[OfAKind]) -> None:
+    """Raises ValueError unless `objects` (images, curves, sections) are of one wave and one
+    velocity type (of_one)."""
+    given = list(objects)
+    of_one(subject, "wave", (one.wave_type for one in given))
+    of_one(subject, "velocity type", (one.velocity_type for one in given))
+
+
+class DispersionCurves(Model):
+    """A window's curves, of one wave and one velocity type, one a mode, in the modes' order."""
+
+    curves: tuple[DispersionCurve, ...] = Field(min_length=1)
+
+    @field_validator("curves")
+    @classmethod
+    def _a_curve_a_mode(cls, curves: tuple[DispersionCurve, ...]) -> tuple[DispersionCurve, ...]:
+        of_one_kind("A window's curves", curves)
+        modes = [curve.mode for curve in curves]
+        if twice := sorted({mode for mode in modes if modes.count(mode) > 1}):
+            given = ", ".join(mode_name(curves[0].wave_type, mode) for mode in twice)
+            raise ValueError(f"A window holds one curve a mode; given twice: {given}")
+        return tuple(sorted(curves, key=lambda curve: curve.mode))
+
+
+class OfAMode(Protocol):
+    """A product of one wave's mode along a line (a pseudo-section, a comparison's grids)."""
+
+    @property
+    def wave_type(self) -> WaveType: ...
+
+    @property
+    def mode(self) -> int: ...
+
+
+def under_mode_names(subject: str, products: Mapping[str, OfAMode]) -> None:
+    """Raises ValueError unless each of `products` is under its mode's name (mode_name) and all
+    are of one wave."""
+    for name, product in products.items():
+        named = mode_name(product.wave_type, product.mode)
+        if name != named:
+            raise ValueError(f"{subject}: the one under {name} is of {named}")
+    of_one(subject, "wave", (product.wave_type for product in products.values()))

@@ -3,16 +3,48 @@
 (`DispersionImage_0000.hdf5`, `DispersionImage_0000.png`). Each passes the objects on."""
 
 from collections.abc import Sequence
+from functools import singledispatch
 from pathlib import Path
-from typing import Literal, override
+from typing import Any, Literal, override
 
 from matplotlib import pyplot as plt
+from matplotlib.figure import Figure
 from pydantic import Field
 
+from sigpipe.figures.beams import plot_beamforming
+from sigpipe.figures.dispersion import plot_dispersion_curves, plot_dispersion_image
+from sigpipe.figures.grounds import plot_petro_models, plot_velocity_models
+from sigpipe.figures.inversion import plot_density_curves
+from sigpipe.figures.records import plot_selection, plot_stream, plot_trace_spectra
+from sigpipe.figures.style import save_figure
+from sigpipe.objects.beams.beam import Beam
+from sigpipe.objects.dispersion.dispersion import DispersionCurves, DispersionImage
+from sigpipe.objects.grounds.petro_model import PetroModel
+from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.inversion.inversion import InversionResult
 from sigpipe.objects.model import Model
-from sigpipe.pipelines.figures import figure
-from sigpipe.pipelines.figures.style import save_figure
+from sigpipe.objects.records.selection import Selection
+from sigpipe.objects.records.spectra import TraceSpectra
+from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.step import Step
+
+
+@singledispatch
+def figure(item: object, **options: Any) -> Figure:  # noqa: ANN401, ARG001
+    """`item`'s figure, by its kind (what Plot draws); `options`, that kind's own (a gather's
+    `normalize`...)."""
+    raise TypeError(f"No figure draws a {type(item).__name__}")
+
+
+figure.register(Stream, plot_stream)
+figure.register(TraceSpectra, plot_trace_spectra)
+figure.register(Selection, plot_selection)
+figure.register(Beam, plot_beamforming)
+figure.register(DispersionImage, plot_dispersion_image)
+figure.register(DispersionCurves, plot_dispersion_curves)
+figure.register(VelocityModel, plot_velocity_models)
+figure.register(PetroModel, plot_petro_models)
+figure.register(InversionResult, plot_density_curves)
 
 
 def _folder(folder: Path | None, step: str) -> Path:

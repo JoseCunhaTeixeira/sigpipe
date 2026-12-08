@@ -8,11 +8,11 @@ from collections.abc import Sequence
 import numpy as np
 
 from sigpipe.algorithms.measures.model import BAND_NAMES, fit_by_band
-from sigpipe.objects.dispersion import DispersionCurve
-from sigpipe.objects.limits import SoilLimits
-from sigpipe.objects.petro_model import PetroModel
-from sigpipe.objects.report import Measure, PetroMeasures, SoilReport, figure
-from sigpipe.objects.rock_physics import RockPhysicsProfile
+from sigpipe.objects.dispersion.dispersion import DispersionCurve
+from sigpipe.objects.grounds.petro_model import PetroModel
+from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
+from sigpipe.objects.measures.limits import SoilLimits
+from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport, figure
 
 
 def measure_petro(

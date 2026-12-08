@@ -16,18 +16,19 @@ covers."""
 
 import itertools
 import statistics
-import warnings
 from collections.abc import Sequence
 from typing import Literal
 
 import numpy as np
 from scipy.stats import norm, rankdata
 
-from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.objects.dispersion import DispersionCurve
-from sigpipe.objects.inversion import (
+from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
+from sigpipe.algorithms.inversion.dispersion.seismic.posterior import sampled_values
+from sigpipe.objects.dispersion.dispersion import DispersionCurve
+from sigpipe.objects.grounds.velocity_model import VelocityModel, layers_at
+from sigpipe.objects.inversion.chains import depth_of
+from sigpipe.objects.inversion.inversion import (
     AnyPrior,
-    DispersionSpread,
     FixedLayers,
     FreeLayers,
     InversionResult,
@@ -35,8 +36,9 @@ from sigpipe.objects.inversion import (
     ModelName,
     ShearVelocitySpread,
 )
-from sigpipe.objects.limits import ModelLimits
-from sigpipe.objects.report import (
+from sigpipe.objects.measures.limits import ModelLimits
+from sigpipe.objects.measures.report import (
+    INTERFACE_DEPTH_STEP,
     BandFit,
     BoundShare,
     InversionMeasures,
@@ -46,13 +48,10 @@ from sigpipe.objects.report import (
     ModelReport,
     figure,
 )
-from sigpipe.objects.velocity_model import VelocityModel, layers_at
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
 # the layered median (the kept model nearest it).
 MODELS: tuple[ModelName, ...] = ("ensemble", "median")
-# The depth bins the kept models' interfaces are counted in (m).
-INTERFACE_DEPTH_STEP = 0.5
 # Depths the chains' agreement is measured at, between a third of the shortest and of the longest
 # picked wavelength.
 WATCHED = 5
@@ -61,10 +60,6 @@ WATCHED = 5
 # it or just below it: about all of them then, a fifth to a third when a layer lies in it whose Vs
 # they leave open.
 EXPLAINED_SHARE = 0.8
-# The kept models' spread, at each depth (ShearVelocitySpread) and along the picked curves: their
-# 10th, 50th and 90th percentiles.
-SPREAD_PERCENTILES = (10.0, 50.0, 90.0)
-SHEAR_VELOCITY_SPREAD_DEPTH_STEP = 0.05  # m between the depths of a ShearVelocitySpread
 # The fit's bands of wavelength, by name, as many as `band_count`: short to long.
 BAND_NAMES = {3: ("short", "middle", "long")}
 
@@ -72,25 +67,6 @@ BAND_NAMES = {3: ("short", "middle", "long")}
 def informed_depth(measures: InversionMeasures) -> float:
     """How deep the data inform the model (m), its bottom when all of it."""
     return measures.max_depth if measures.useful_depth is None else measures.useful_depth
-
-
-def sampled_values(kept_models: KeptModels, prior: AnyPrior) -> dict[str, np.ndarray]:
-    """The kept models' values by the names the chains' series give them (one value per model,
-    chain after chain): each layer's Vs and thickness when the layers are given (vs1, ...,
-    thick1, ..., from the top, a value fixed included), the number of layers when the data chose
-    them (layers); the noise factor (noise)."""
-    values: dict[str, np.ndarray]
-    if isinstance(prior, FixedLayers):
-        layer_count = len(prior.layers)
-        thicknesses = np.diff(kept_models.interface_depths, axis=1, prepend=0.0)
-        values = {
-            f"vs{place}": kept_models.shear_velocities[:, place - 1]
-            for place in range(1, layer_count + 1)
-        }
-        values |= {f"thick{place}": thicknesses[:, place - 1] for place in range(1, layer_count)}
-    else:
-        values = {"layers": kept_models.layer_counts.astype(float)}
-    return values | {"noise": kept_models.noise_factors}
 
 
 def interface_shares(
@@ -445,41 +421,6 @@ def _rms(picked: np.ndarray, predicted: np.ndarray, errors: np.ndarray) -> float
     return round(float(np.sqrt(np.mean(((picked - predicted) / errors) ** 2))), 3)
 
 
-def shear_velocity_spread(
-    kept_models: KeptModels,
-    bottom: float,
-    depth_step: float = SHEAR_VELOCITY_SPREAD_DEPTH_STEP,
-) -> ShearVelocitySpread:
-    """`kept_models`' shear velocities in cells `depth_step` thick down to `bottom` (m), at each
-    cell's middle, as their SPREAD_PERCENTILES."""
-    depths = (np.arange(max(int(np.ceil(bottom / depth_step)), 1)) + 0.5) * depth_step
-    low, median, high = np.percentile(kept_models.at(depths), SPREAD_PERCENTILES, axis=0)
-    return ShearVelocitySpread(
-        depths=depths,
-        low_shear_velocities=low,
-        median_shear_velocities=median,
-        high_shear_velocities=high,
-    )
-
-
-def dispersion_spread(curve: DispersionCurve, velocities: np.ndarray) -> DispersionSpread:
-    """The kept models' `velocities` at `curve`'s frequencies (a row per model, a column per
-    frequency, NaN where a model's mode does not exist) as their SPREAD_PERCENTILES: NaN at a
-    frequency no model reaches."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
-        low, median, high = np.nanpercentile(velocities, SPREAD_PERCENTILES, axis=0)
-    return DispersionSpread(
-        wave_type=curve.wave_type,
-        velocity_type=curve.velocity_type,
-        mode=curve.mode,
-        frequencies=curve.frequencies,
-        low_velocities=low,
-        median_velocities=median,
-        high_velocities=high,
-    )
-
-
 def measure_model(
     measures: InversionMeasures, limits: ModelLimits, depth: float, free: bool
 ) -> ModelReport:
@@ -817,11 +758,6 @@ def watched_series(mode_0: DispersionCurve, bottom: float) -> tuple[str, ...]:
     """The series of Vs at depths the chains' agreement is judged on ("vs@2.5m", ...): at
     convergence_depths of the picked mode 0 `mode_0`, over models `bottom` m deep."""
     return tuple(f"vs@{depth:g}m" for depth in convergence_depths(mode_0, bottom))
-
-
-def depth_of(name: str) -> float:
-    """The depth of a series of Vs at a depth (watched_series'): "vs@2.5m" is 2.5."""
-    return float(name.removeprefix("vs@").removesuffix("m"))
 
 
 def _percentiles(values: np.ndarray) -> tuple[float, float, float]:

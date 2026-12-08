@@ -7,16 +7,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.algorithms.forward.rock_physics import elastic_column
+from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
+from sigpipe.algorithms.grounds.rock_physics import elastic_column
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import VelocityType, WaveType
-from sigpipe.objects.petro_model import PetroModel, SoilType
-from sigpipe.objects.rock_physics import RockPhysics
-from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
+from sigpipe.objects.grounds.petro_model import PetroModel, SoilType
+from sigpipe.objects.grounds.rock_physics import RockPhysics
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Save
-from sigpipe.pipelines.steps.forward import ElasticColumn, ModeCurve
+from sigpipe.pipelines.steps.forward import ModeCurve
+from sigpipe.pipelines.steps.grounds import ElasticColumn
 
 FS = np.linspace(5.0, 60.0, 56)
 ORIGIN = Coordinate(x=0.0, y=0.0, z=0.0)

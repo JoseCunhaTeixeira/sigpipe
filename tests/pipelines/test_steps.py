@@ -13,17 +13,17 @@ import pytest
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from sigpipe.algorithms.processing.filtering import filter_iir
-from sigpipe.algorithms.processing.muting import mute
-from sigpipe.algorithms.processing.whitening.onebit_apodized import whiten_onebit_apodized
-from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.algorithms.records.processing.filtering import filter_iir
+from sigpipe.algorithms.records.processing.muting import mute
+from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whiten_onebit_apodized
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.selection import Selection
-from sigpipe.objects.stream import Stream
+from sigpipe.objects.records.selection import Selection
+from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.pipeline import AnyStep
 from sigpipe.pipelines.step import Step
-from sigpipe.pipelines.steps.imaging import DispersionPhaseShift
-from sigpipe.pipelines.steps.processing import (
+from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
+from sigpipe.pipelines.steps.records import (
     CorrelateActiveShot,
     FilterIIR,
     Mute,
@@ -60,8 +60,8 @@ NOT_A_FUNCTION = {
 }
 # The functions a step imports as it runs, from an optional dependency's module.
 DEFERRED = {
-    "BeamformCross": ("sigpipe.algorithms.imaging.beamforming", "beamform_cross"),
-    "InversionSilex": ("sigpipe.algorithms.inversion.petro.silex", "inversion_silex"),
+    "BeamformCross": ("sigpipe.algorithms.beams.beamforming", "beamform_cross"),
+    "InversionSilex": ("sigpipe.algorithms.inversion.dispersion.petro.silex", "inversion_silex"),
 }
 
 

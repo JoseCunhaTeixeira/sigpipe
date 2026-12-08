@@ -1,0 +1,328 @@
+"""The petrophysical inversion of a line's windows and its sections, on three windows whose
+picked fundamental mode lies in the bundled Silex model's range. Needs the silex extra."""
+
+import importlib.util
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+# Found, not imported: keras needs the backend silex.py sets before its import.
+if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
+    pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
+
+from sigpipe.algorithms.forward.dispersion.petro import soil_dispersion
+from sigpipe.algorithms.grounds.sections.petro import petro_grid
+from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import CARD_FILE, bundled_silex_model_dir
+from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
+from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
+from sigpipe.applications.line.petro import (
+    MODEL_FILE,
+    WINDOW_FIGURE,
+    invert_line_petro,
+    invert_window_petro,
+    load_modeled_curve,
+    load_petro_model,
+    load_rock_physics,
+    save_soil_report,
+)
+from sigpipe.applications.line.petro_products import (
+    COMPARISON_STEM,
+    ROCK_PHYSICS_FIGURE,
+    SECTION_FIGURE,
+    comparison_grids,
+    petro_comparison,
+    petro_models,
+    petro_sections,
+    rock_physics_grids,
+    save_petro_comparison,
+    save_petro_figures,
+)
+from sigpipe.applications.line.picking import load_mode_0, save_pick
+from sigpipe.figures.grounds import ROCK_PHYSICS_QUANTITIES
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, VelocityType
+from sigpipe.objects.inversion.silex import SilexCard
+from sigpipe.objects.measures.limits import SoilLimits
+from sigpipe.objects.measures.report import PetroMeasures, SoilReport, report_path, reported
+
+GRAND_EST = "grand_est_15-50hz_193-415mps"
+FS = np.arange(10.0, 52.0, 1.0, dtype=np.float32)
+VS = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
+
+
+def _window(
+    run: Path,
+    x: float,
+    slowness: float,
+    fs: np.ndarray = FS,
+    velocity_type: VelocityType = "phase",
+) -> str:
+    """A window centred on `x` whose image, over `fs` and of `velocity_type`, holds one ridge,
+    picked as mode 0."""
+    acquisition = LinearAcquisition(
+        source=Coordinate(x=x - 6.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=x - 5.5 + k, y=0.0, z=0.0) for k in range(12)),
+    )
+    velocities = 210.0 + 190.0 * np.exp(-(fs - 10.0) / slowness)
+    image = DispersionImage(
+        energies=np.exp(-(((VS[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(np.float32),
+        frequencies=fs,
+        velocities=VS,
+        wave_type="rayleigh",
+        velocity_type=velocity_type,
+        acquisition=acquisition,
+    )
+    curve = DispersionCurve(
+        frequencies=fs,
+        velocities=velocities.astype(np.float32),
+        wave_type="rayleigh",
+        mode=0,
+        acquisition=acquisition,
+        velocity_stds=np.full(fs.size, 10.0, dtype=np.float32)
+        if velocity_type == "phase"
+        else None,
+        velocity_type=velocity_type,
+    )
+    folder = run / f"xmid_{x:.2f}"
+    folder.mkdir(parents=True)
+    save_pick(folder, image, curve)
+    return folder.name
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[str]]:
+    """Three windows, each inverted."""
+    run_folder = tmp_path_factory.mktemp("run")
+    units = [
+        _window(run_folder, x, slowness) for x, slowness in ((6.0, 8.0), (8.0, 10.0), (10.0, 12.0))
+    ]
+    for unit in units:
+        invert_window_petro(run_folder / unit, GRAND_EST)
+    return run_folder, units
+
+
+def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> None:
+    # Its models were trained on those: without them, refused, saying so, before one loads.
+    here = Coordinate(x=0.0, y=0.0, z=0.0)
+    mode_1 = DispersionCurve(
+        frequencies=np.array([20.0, 30.0]),
+        velocities=np.array([300.0, 250.0]),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=1,
+        acquisition=LinearAcquisition(source=here, receivers=(here,)),
+    )
+
+    for curve in (
+        mode_1,
+        mode_1.replace(mode=0, wave_type="love"),
+        mode_1.replace(mode=0, velocity_type="group"),
+    ):
+        with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
+            inversion_silex([curve], here, bundled_silex_model_dir(GRAND_EST))
+
+
+def test_no_silex_model_is_assumed() -> None:
+    # A model is one site's: the one that inverts a curve is named, never a default site's.
+    here = Coordinate(x=0.0, y=0.0, z=0.0)
+    curve = DispersionCurve(
+        frequencies=np.linspace(14.0, 48.0, 30),
+        velocities=np.linspace(400.0, 220.0, 30),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=LinearAcquisition(source=here, receivers=(here,)),
+    )
+
+    with pytest.raises(TypeError, match="model_dir"):
+        inversion_silex([curve], here)  # pyright: ignore[reportCallIssue]
+
+
+def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[str]]) -> None:
+    run_folder, units = run
+    folder = run_folder / units[0]
+
+    model = load_petro_model(folder)
+    modeled = load_modeled_curve(folder)
+    profile = load_rock_physics(folder)
+
+    assert model is not None and model.position.x == pytest.approx(6.0)
+    assert {str(soil) for soil in model.soils} <= {"clay", "loam", "silt", "sand"}
+    # Each layer the Silex model's non-slipping fraction, over the substratum it was trained on.
+    assert model.non_slipping_fractions.tolist() == [0.3] * model.layer_count
+    assert model.substratum is not None and model.substratum.thicknesses.tolist() == [5.0, 0.0]
+    assert modeled is not None and modeled.mode == 0
+    assert np.array_equal(modeled.frequencies, FS)
+    assert profile is not None
+    assert np.all(np.diff(profile.depths) > 0)  # deepest last
+    assert np.all(profile.shear_velocities > 0) and np.all(profile.frame_shear_moduli > 0)
+    # Both as the Silex model's training computed its curves: its constants, at its depth step.
+    generation = SilexCard.load(bundled_silex_model_dir(GRAND_EST) / CARD_FILE).generation
+    assert np.allclose(np.diff(profile.depths), generation.depth_step)
+    expected = soil_dispersion(
+        model,
+        FS,
+        depth_step=generation.depth_step,
+        min_depth_step=generation.min_depth_step,
+        constants=generation.rock_physics,
+    )
+    assert expected is not None
+    np.testing.assert_allclose(modeled.velocities, expected.velocities, rtol=1e-6)
+    # Its figure, as PAC's card shows it: the curves and the soil column.
+    assert (folder / WINDOW_FIGURE).stat().st_size > 10_000
+
+
+def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
+    run_folder, units = run
+
+    section = petro_models(run_folder, units)
+    assert section is not None
+    grid = petro_grid(section)
+    assert grid.positions.tolist() == [6.0, 8.0, 10.0]
+    assert grid.coordination_numbers.shape == (3, grid.elevations.size)
+    assert grid.elevations.size <= 200
+    # Smoothed along the line: more columns, from the first window's middle to the last's.
+    smooth = petro_grid(section, lateral_smoothing=True, window_length=12.0)
+    assert smooth.positions[0] == 6.0 and smooth.positions[-1] == 10.0
+    assert len(smooth.soil_names) == smooth.positions.size > 3
+    assert set(smooth.soil_names.ravel().tolist()) <= {"", *grid.soil_names.ravel().tolist()}
+    assert smooth.coordination_numbers.shape == (smooth.positions.size, smooth.elevations.size)
+    # Refocused on the depths with data: its bottom smoothed shallower than the deepest window's.
+    assert smooth.elevations.size <= grid.elevations.size
+    assert np.isfinite(smooth.coordination_numbers[:, -1]).any()
+    assert smooth.water_table_elevations.shape == smooth.positions.shape
+
+    rock_physics = rock_physics_grids(run_folder, units)
+    smooth_rock_physics = rock_physics_grids(run_folder, units, True, window_length=12.0)
+    assert set(rock_physics) == set(smooth_rock_physics) == set(ROCK_PHYSICS_QUANTITIES)
+    for quantity in ROCK_PHYSICS_QUANTITIES:
+        rock = rock_physics[quantity]
+        assert rock.values.shape == (3, rock.elevations.size)
+        smooth_rock = smooth_rock_physics[quantity]
+        assert smooth_rock.positions.size > 3
+        assert smooth_rock.values.shape == (
+            smooth_rock.positions.size,
+            smooth_rock.elevations.size,
+        )
+        assert np.isfinite(smooth_rock.values[:, -1]).any()
+    # The line's figures, from its sections: smoothed along the line too, as Visualization's
+    # switch shows them; every quantity in one figure.
+    save_petro_figures(run_folder, petro_sections(run_folder))
+    assert all(
+        (run_folder / name).exists()
+        for name in (
+            SECTION_FIGURE,
+            smoothed_name(SECTION_FIGURE),
+            ROCK_PHYSICS_FIGURE,
+            smoothed_name(ROCK_PHYSICS_FIGURE),
+        )
+    )
+
+    comparison = comparison_grids(run_folder, units)
+    assert comparison is not None and comparison.positions.tolist() == [6.0, 8.0, 10.0]
+
+
+def test_a_windows_inversion_is_measured(run: tuple[Path, list[str]]) -> None:
+    run_folder, units = run
+
+    measures = _measured(run_folder / units[0], (0.5, 1.0, 2.0, 100.0))
+
+    assert measures.silex_model == GRAND_EST
+    assert measures.fit.misfit is not None and len(measures.fit.bands) == 3
+    assert measures.water_table_depth > 0
+    # 100 m is below the soil column: left out.
+    assert list(measures.depths) == [0.5, 1.0, 2.0]
+    assert all(shear_velocity > 0 for shear_velocity in measures.shear_velocities)
+    assert len(measures.shear_velocities) == len(measures.depths)
+
+
+def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> None:
+    run_folder, units = run
+    folder = run_folder / units[0]
+    limits = SoilLimits()
+    expected = measure_soil(_measured(folder), limits)
+
+    assert reported(folder / MODEL_FILE)
+    report = SoilReport.load(report_path(folder / MODEL_FILE))
+
+    # Measured as it was saved: its fit, at sigpipe's limits, and the column.
+    assert report.model_dump_json() == expected.model_dump_json()
+    # Measured again from its files, as a run from before is: the same report.
+    report_path(folder / MODEL_FILE).unlink()
+    save_soil_report(folder, GRAND_EST)
+    assert reported(folder / MODEL_FILE)
+    again = SoilReport.load(report_path(folder / MODEL_FILE))
+    assert again.model_dump_json() == report.model_dump_json()
+
+
+def test_one_window_makes_no_section(run: tuple[Path, list[str]]) -> None:
+    run_folder, units = run
+
+    assert petro_models(run_folder, units[:1]) is None
+    assert rock_physics_grids(run_folder, units[:1]) == {}
+    assert comparison_grids(run_folder, units[:1]) is None
+
+
+def test_a_curve_outside_the_models_range_is_refused(tmp_path: Path) -> None:
+    # 10 to 35 Hz: the model needs the curve to reach 43 Hz.
+    unit = _window(tmp_path, 6.0, 8.0, fs=np.arange(10.0, 36.0, 1.0, dtype=np.float32))
+
+    with pytest.raises(ValueError, match="does not cover Silex model grand_est"):
+        invert_window_petro(tmp_path / unit, GRAND_EST)
+    assert load_petro_model(tmp_path / unit) is None
+
+
+def test_a_curve_of_group_velocities_is_refused(tmp_path: Path) -> None:
+    # Silex's models were trained on phase velocities.
+    unit = _window(tmp_path, 6.0, 8.0, velocity_type="group")
+
+    with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
+        invert_window_petro(tmp_path / unit, GRAND_EST)
+    assert load_petro_model(tmp_path / unit) is None
+
+
+def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
+    units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
+    # Its curve ends at 35 Hz, short of the model's range: this window fails alone.
+    units.append(_window(tmp_path, 10.0, 10.0, fs=np.arange(10.0, 36.0, 1.0, dtype=np.float32)))
+    progress: list[tuple[int, int]] = []
+
+    outcomes = invert_line_petro(
+        tmp_path,
+        units,
+        GRAND_EST,
+        workers=2,
+        on_window=lambda done, total, _: progress.append((done, total)),
+    )
+
+    assert [outcome.unit for outcome in outcomes] == units
+    assert [outcome.model is not None for outcome in outcomes] == [True, True, False]
+    failed = outcomes[2]
+    assert failed.error_type == "ValueError" and "does not cover" in (failed.message or "")
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+    # The line's sections and comparison of the two windows inverted; the window that failed
+    # said outside the model's range with the others' coverage.
+    comparison = petro_comparison(tmp_path, GRAND_EST)
+    save_petro_figures(tmp_path, petro_sections(tmp_path))
+    save_petro_comparison(tmp_path, comparison)
+    assert {
+        SECTION_FIGURE,
+        ROCK_PHYSICS_FIGURE,
+        f"{COMPARISON_STEM}.png",
+        f"{COMPARISON_STEM}_wavelength.png",
+    } <= {path.name for path in tmp_path.iterdir()}
+    assert comparison.coverage == {units[0]: (), units[1]: (), units[2]: ("ends_early",)}
+
+
+def _measured(folder: Path, depths: Sequence[float] = ()) -> PetroMeasures:
+    """Window folder `folder`'s soil column measured from its files, as save_soil_report measures
+    it, the Vs of its rock physics at `depths`."""
+    column = load_petro_model(folder)
+    assert column is not None
+    modelled, rock_physics = load_modeled_curve(folder), load_rock_physics(folder)
+    picked = load_mode_0(folder)
+    return measure_petro(column, picked, modelled, rock_physics, GRAND_EST, SoilLimits(), depths)

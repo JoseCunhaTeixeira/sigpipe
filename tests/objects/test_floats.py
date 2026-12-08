@@ -8,18 +8,15 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
-from sigpipe.objects.beam import Beam
+from sigpipe.algorithms.dispersion.sections import pseudo_section
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
+from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import (
-    DispersionCurve,
-    DispersionImage,
-    DispersionSection,
-)
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.grounds.petro_model import PetroModel, PetroSection, SoilType
+from sigpipe.objects.grounds.velocity_model import VelocityModel, VelocitySection
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
-from sigpipe.objects.stream import Stream
-from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
+from sigpipe.objects.records.stream import Stream
 
 SINGLE = np.float32
 
@@ -133,7 +130,7 @@ def test_grids_hold_float32_values_on_float64_axes() -> None:
             for x in (0.0, 4.4)
         )
     ).to_grid(depth_step=0.3, position_step=1.1)
-    pseudo = DispersionSection(curves=(_curve(10.0), _curve(14.4))).to_grid()
+    pseudo = pseudo_section([10.0, 14.4], [_curve(10.0), _curve(14.4)])
     values = [
         velocity_grid.shear_velocities,
         velocity_grid.shear_velocity_stds,

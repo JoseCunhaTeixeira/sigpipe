@@ -16,21 +16,31 @@ from pydantic import Field
 
 from sigpipe.objects.model import Model, load_yaml, save_yaml
 from sigpipe.pipelines.step import Step
-from sigpipe.pipelines.steps.files import Plot, Save
-from sigpipe.pipelines.steps.forward import ElasticColumn, ModeCurve
-from sigpipe.pipelines.steps.imaging import (
-    BeamformCross,
+from sigpipe.pipelines.steps.beams import BeamformCross
+from sigpipe.pipelines.steps.dispersion import (
     DispersionFTAN,
     DispersionPhaseShift,
+    PickBox,
+    PickLasso,
+    PickModes,
     StackImagesLinear,
     StackImagesRidgeEntropy,
     StackImagesRoot,
 )
+from sigpipe.pipelines.steps.files import Plot, Save
+from sigpipe.pipelines.steps.forward import (
+    BadTraces,
+    Bursts,
+    FullWaveShots,
+    ModalPassiveRecords,
+    ModalShots,
+    ModeCurve,
+    Traffic,
+    WhiteNoise,
+)
+from sigpipe.pipelines.steps.grounds import ElasticColumn
 from sigpipe.pipelines.steps.inversion import InversionMCMC, InversionSilex
-from sigpipe.pipelines.steps.modeling import FullWaveShots, ModalPassiveRecords, ModalShots
-from sigpipe.pipelines.steps.noises import BadTraces, Bursts, Traffic, WhiteNoise
-from sigpipe.pipelines.steps.picking import PickArrivals, PickBox, PickLasso, PickModes
-from sigpipe.pipelines.steps.processing import (
+from sigpipe.pipelines.steps.records import (
     ApodizeHanning,
     ArrivalResidualPhase,
     CorrelateActiveShot,
@@ -42,6 +52,7 @@ from sigpipe.pipelines.steps.processing import (
     Mute,
     NormalizeOnebit,
     Pad,
+    PickArrivals,
     SelectionFK,
     Shift,
     SliceSegments,

@@ -1,27 +1,46 @@
 """sigpipe is homogeneous: one kind of data class (no dataclass, no NamedTuple, no pydantic base
-but Model), its layers, each importing only itself and those below, and no word of a workflow
-built on it."""
+but Model), every layer sorted by the same domains and its imports going one way (the
+architecture, docs/superpowers/specs/2026-12-08-sigpipe-architecture.md), and no word of a
+workflow built on it."""
 
 import ast
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import sigpipe
 
 SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "objects" / "model.py"
-# sigpipe's layers, lowest first: the packages of one layer may import each other.
-LAYERS = (("objects",), ("algorithms",), ("pipelines",))
-RANKS = {package: rank for rank, layer in enumerate(LAYERS) for package in layer}
-# What sigpipe dissolved into its layers.
-DISSOLVED = (
-    "masw",
-    "transformers",
-    "runs",
-    "algorithms/presets",
-    "algorithms/registries.py",
-    "base",
-    "dataio",
+# sigpipe's top: the core's layers, its applications and the SPECFEM2D command.
+TOP = {
+    *("objects/", "io/", "algorithms/", "figures/", "pipelines/", "running/", "applications/"),
+    "specfem2d.py",
+}
+# The domains, in import order: an algorithm imports those of its own domain or above it.
+DOMAINS = (
+    *("acquisition", "records", "dispersion", "beams"),
+    *("grounds", "forward", "inversion", "measures"),
+)
+# The layers sorted by domain (a folder a domain, or a module a domain), and what their domains
+# share beside them.
+BY_FOLDER = {"objects": {"model.py", "explaining.py", "coordinate.py"}, "algorithms": set()}
+BY_MODULE = {"figures": {"style.py", "sections.py"}, "pipelines/steps": {"files.py"}}
+# The layers each layer imports, beside itself: running the objects' base alone.
+IMPORTED = {
+    "objects": set(),
+    "running": {"objects.model"},
+    "io": {"objects"},
+    "algorithms": {"objects", "running"},
+    "figures": {"objects"},
+    "pipelines": {"objects", "running", "algorithms", "figures"},
+}
+CORE = (*IMPORTED, "specfem2d")
+# The modules that import torch or keras: the beamforming and silex extras.
+EXTRAS = (
+    "sigpipe.algorithms.beams.beamforming",
+    "sigpipe.algorithms.inversion.dispersion.petro.silex",
 )
 # The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
 # gates (G1, G2, ...), the applications themselves.
@@ -48,26 +67,8 @@ def _other_kinds(path: Path) -> list[str]:
     return [f"{path.relative_to(SOURCE)}:{one}" for one in found]
 
 
-# The folders laid out a file per method, each listing its files in its docstring (the user's
-# survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms, plan 4 pipelines.
-LAID_OUT = (
-    "algorithms/forward",
-    "algorithms/processing",
-    "algorithms/imaging",
-    "algorithms/picking",
-    "algorithms/measures",
-    "algorithms/inversion",
-    "algorithms/sections",
-    "pipelines",
-)
-# The folders and files named in full (the spec's Names): every folder plan 3 lays out and all of
-# objects/. No parameter of a public function nor field of a class there is a name of the
-# table's old column, says its unit by an abbreviation or counts by an n_.
-NAMED_IN_FULL = (
-    *("algorithms/processing", "algorithms/imaging", "algorithms/picking"),
-    *("algorithms/measures", "algorithms/inversion", "algorithms/resolution.py", "objects"),
-    *("algorithms/sections", "pipelines"),
-)
+# No parameter of a public function nor field of a class is a name of the table's old column,
+# says its unit by an abbreviation or counts by an n_.
 SHORT = frozenset(
     {
         *("f", "fs", "freqs", "f0", "f0s", "fmin", "fmax", "fmins", "fmaxs", "nf", "n_freqs"),
@@ -82,34 +83,34 @@ SHORT = frozenset(
 ABBREVIATED = re.compile(r"(_hz|_Hz|_m|_s|_sec|_pts)$|^n_")
 
 
-def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
-    for top in LAID_OUT:
-        for init in sorted((SOURCE / top).rglob("__init__.py")):
-            folder = init.parent
-            # Its modules, its packages and its folders of data (the bundled Silex models).
-            files = {
-                path.name + ("/" if path.is_dir() else "")
-                for path in folder.iterdir()
-                if path.name not in ("__init__.py", "__pycache__")
-                and (path.suffix == ".py" or path.is_dir())
-            }
-            listed = re.findall(
-                r"^- (\S+): ", ast.get_docstring(ast.parse(init.read_text())) or "", re.M
-            )
-            assert sorted(listed) == sorted(files), folder.relative_to(SOURCE)
-
-
-def test_the_algorithms_folder_lists_its_contents() -> None:
-    folder = SOURCE / "algorithms"
-    contents = {
+def _contents(folder: Path) -> set[str]:
+    """A folder's modules, packages and folders of data (the bundled Silex models)."""
+    return {
         path.name + ("/" if path.is_dir() else "")
         for path in folder.iterdir()
-        if path.name != "__init__.py" and (path.suffix == ".py" or (path / "__init__.py").is_file())
+        if path.name not in ("__init__.py", "__pycache__")
+        and (path.suffix == ".py" or path.is_dir())
     }
-    init = ast.parse((folder / "__init__.py").read_text())
-    listed = re.findall(r"^- (\S+): ", ast.get_docstring(init) or "", re.M)
-    assert sorted(listed) == sorted(contents)
-    assert all(isinstance(node, ast.Expr) for node in init.body)  # no exports: one import path
+
+
+def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
+    for init in sorted(SOURCE.rglob("__init__.py")):
+        tree = ast.parse(init.read_text(encoding="utf-8"))
+        listed = re.findall(r"^- (\S+): ", ast.get_docstring(tree) or "", re.M)
+        assert sorted(listed) == sorted(_contents(init.parent)), init.parent.relative_to(SOURCE)
+        assert all(isinstance(node, ast.Expr) for node in tree.body)  # no exports: one import path
+
+
+def test_every_layer_is_sorted_by_domain() -> None:
+    assert _contents(SOURCE) == TOP
+    found = [
+        f"{layer}/{name}"
+        for layers, kind in ((BY_FOLDER, "/"), (BY_MODULE, ".py"))
+        for layer, shared in layers.items()
+        for name in sorted(_contents(SOURCE / layer) - shared)
+        if name not in {domain + kind for domain in DOMAINS}
+    ]
+    assert found == []
 
 
 def _names(path: Path) -> list[tuple[int, str]]:
@@ -129,17 +130,9 @@ def _names(path: Path) -> list[tuple[int, str]]:
 
 
 def test_names_are_in_full() -> None:
-    missing = [name for name in NAMED_IN_FULL if not (SOURCE / name).exists()]
-    assert missing == []
-    places = [SOURCE / name for name in NAMED_IN_FULL]
-    paths = [
-        path
-        for place in places
-        for path in (sorted(place.rglob("*.py")) if place.is_dir() else [place])
-    ]
     found = [
         f"{path.relative_to(SOURCE)}:{line} {name}"
-        for path in paths
+        for path in sorted(SOURCE.rglob("*.py"))
         for line, name in _names(path)
         if name in SHORT or ABBREVIATED.search(name)
     ]
@@ -151,39 +144,125 @@ def test_one_kind_of_data_class() -> None:
     assert found == []
 
 
-def _imported(path: Path) -> list[tuple[int, str]]:
-    """The packages of sigpipe a module imports (`sigpipe.<package>`), with their lines."""
-    found: list[tuple[int, str]] = []
+def _module(path: Path) -> tuple[str, ...]:
+    """The dotted parts of `path`'s module, without "sigpipe"."""
+    parts = path.relative_to(SOURCE).with_suffix("").parts
+    return parts[:-1] if parts[-1] == "__init__" else parts
+
+
+def _imported(path: Path) -> list[tuple[int, tuple[str, ...]]]:
+    """The modules of sigpipe `path` imports (a name imported from a module counted as its
+    module), with their lines, lazy imports included."""
+    found: list[tuple[int, tuple[str, ...]]] = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom) and node.module == "sigpipe":
-            found += [(node.lineno, one.name) for one in node.names]
+            found += [(node.lineno, (one.name,)) for one in node.names]
         elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sigpipe."):
-            found.append((node.lineno, (node.module or "").split(".")[1]))
+            found.append((node.lineno, tuple((node.module or "").split(".")[1:])))
         elif isinstance(node, ast.Import):
             found += [
-                (node.lineno, one.name.split(".")[1])
+                (node.lineno, tuple(one.name.split(".")[1:]))
                 for one in node.names
                 if one.name.startswith("sigpipe.")
             ]
     return found
 
 
-def test_a_layer_imports_none_above_it() -> None:
-    found: list[str] = []
-    for path in sorted(SOURCE.rglob("*.py")):
-        layer = path.relative_to(SOURCE).parts[0]
-        if layer not in RANKS:
-            continue
-        found += [
-            f"{path.relative_to(SOURCE)}:{line} imports sigpipe.{package}"
-            for line, package in _imported(path)
-            if package in RANKS and RANKS[package] > RANKS[layer]
-        ]
+def _layer(module: tuple[str, ...]) -> str:
+    return "pipelines" if module[0] == "pipelines" else module[0].removesuffix(".py")
+
+
+def _domain(module: tuple[str, ...]) -> str | None:
+    """The domain of `module` in a layer sorted by domain, None for what its domains share."""
+    place = module[2:] if module[:2] == ("pipelines", "steps") else module[1:]
+    return place[0] if place and place[0] in DOMAINS else None
+
+
+def _breaks(module: tuple[str, ...], imported: tuple[str, ...]) -> bool:
+    """Whether `module` importing `imported` breaks the one way of the imports."""
+    layer, other = _layer(module), _layer(imported)
+    if layer == "applications":
+        return other == "applications" and imported[1] != module[1]
+    if other == "applications" or layer not in IMPORTED:
+        return other == "applications"
+    if other != layer:
+        return not any(
+            ".".join(imported) == one or ".".join(imported).startswith(one + ".")
+            for one in IMPORTED[layer]
+        )
+    domain, imported_domain = _domain(module), _domain(imported)
+    return (
+        layer == "algorithms"
+        and domain is not None
+        and imported_domain is not None
+        and DOMAINS.index(imported_domain) > DOMAINS.index(domain)
+    )
+
+
+def test_imports_go_one_way() -> None:
+    found = [
+        f"{path.relative_to(SOURCE)}:{line} imports sigpipe.{'.'.join(imported)}"
+        for path in sorted(SOURCE.rglob("*.py"))
+        if len(_module(path)) > 0
+        for line, imported in _imported(path)
+        if _layer(_module(path)) != "applications" or imported[0] == "applications"
+        if _breaks(_module(path), imported)
+    ]
     assert found == []
 
 
-def test_what_was_dissolved_into_the_layers_is_gone() -> None:
-    assert [name for name in DISSOLVED if (SOURCE / name).exists()] == []
+# The pickers: each imports what they share (peaks) and never another picker; a measure reads a
+# curve and its image, never the tracker's own.
+PICKING = ("algorithms", "dispersion", "picking")
+PICKERS = ("box", "lasso", "tracking")
+
+
+def test_a_picker_imports_what_the_pickers_share_never_another() -> None:
+    for picker in PICKERS:
+        place = SOURCE.joinpath(*PICKING, picker)
+        sources = sorted(place.rglob("*.py")) if place.is_dir() else [place.with_suffix(".py")]
+        imported = {module for source in sources for _, module in _imported(source)}
+        assert (*PICKING, "peaks") in imported, picker
+        others = {(*PICKING, other) for other in PICKERS if other != picker}
+        crossed = {module for module in imported if module[:4] in others}
+        assert not crossed, f"{picker} imports {crossed}"
+    for source in sorted(SOURCE.joinpath("algorithms", "measures").rglob("*.py")):
+        tracker = {
+            module for _, module in _imported(source) if module[:4] == (*PICKING, "tracking")
+        }
+        assert not tracker, f"{source.name} imports {tracker}"
+
+
+def test_the_core_never_imports_an_application() -> None:
+    found = [
+        f"{path.relative_to(SOURCE)}:{line} imports sigpipe.{'.'.join(imported)}"
+        for path in sorted(SOURCE.rglob("*.py"))
+        if _module(path)[:1] != ("applications",)
+        for line, imported in _imported(path)
+        if imported[0] == "applications"
+    ]
+    assert found == []
+
+
+def test_sigpipe_imports_without_its_extras() -> None:
+    # Every module imported where torch and keras cannot be, but those of the extras: a run that
+    # uses neither beamforming nor Silex starts its workers without them.
+    script = f"""
+import importlib, pkgutil, sys
+
+class Blocked:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ("torch", "keras", "keras_nlp"):
+            raise ModuleNotFoundError(name + " blocked", name=name)
+
+sys.meta_path.insert(0, Blocked())
+import sigpipe
+for module in pkgutil.walk_packages(sigpipe.__path__, "sigpipe."):
+    if module.name not in {EXTRAS!r}:
+        importlib.import_module(module.name)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2_000:]
 
 
 def test_no_word_of_a_workflow() -> None:

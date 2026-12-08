@@ -1,0 +1,145 @@
+"""A line's seismic inversion: every window's chains sharing the workers, each window's files
+replacing its older ones only once its inversion succeeded."""
+
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from sigpipe.applications.line.folder import REPLACED_FOLDER
+from sigpipe.applications.line.inversion import RESULT_FILE, invert_line, load_result
+from sigpipe.applications.line.manifest import InversionOutcome
+from sigpipe.applications.line.picking import save_pick
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
+from sigpipe.running.stopping import STAGING
+from sigpipe.running.tasks import Stopped
+
+# A layer 1 to 5 m thick over the half-space, each Vs up to 400 m/s; two short chains.
+PRIOR = FixedLayers(
+    layers=(
+        LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
+        LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+    )
+)
+SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
+FREQUENCIES = np.arange(10.0, 52.0, 2.0, dtype=np.float32)
+VELOCITIES = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
+OLDER = "an older inversion's models"
+
+
+def _window(run_folder: Path, x: float, mode: int = 0) -> str:
+    """A window centred on `x` whose image holds one ridge, picked as mode `mode`, an older
+    inversion's result beside it."""
+    acquisition = LinearAcquisition(
+        source=Coordinate(x=x - 6.0, y=0.0, z=0.0),
+        receivers=tuple(Coordinate(x=x - 5.5 + k, y=0.0, z=0.0) for k in range(12)),
+    )
+    velocities = 210.0 + 190.0 * np.exp(-(FREQUENCIES - 10.0) / 10.0)
+    image = DispersionImage(
+        energies=np.exp(-(((VELOCITIES[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(
+            np.float32
+        ),
+        frequencies=FREQUENCIES,
+        velocities=VELOCITIES,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        acquisition=acquisition,
+    )
+    curve = DispersionCurve(
+        frequencies=FREQUENCIES,
+        velocities=velocities.astype(np.float32),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=mode,
+        acquisition=acquisition,
+        velocity_stds=np.full(FREQUENCIES.size, 10.0, dtype=np.float32),
+    )
+    folder = run_folder / f"xmid_{x:.2f}"
+    folder.mkdir(parents=True)
+    save_pick(folder, image, curve)
+    (folder / RESULT_FILE).write_text(OLDER, encoding="utf-8")
+    return folder.name
+
+
+def _as_it_was(folder: Path) -> bool:
+    """Whether window folder `folder` holds its older inversion alone, nothing staged left."""
+    return (folder / RESULT_FILE).read_text(encoding="utf-8") == OLDER and not (
+        folder / STAGING
+    ).exists()
+
+
+def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
+    tmp_path: Path,
+) -> None:
+    # The second window holds no curve of mode 0, the mode inverted; the last cannot set aside
+    # what its new files replace (its replaced/ folder a file).
+    units = [_window(tmp_path, x, mode) for x, mode in ((6.0, 0), (8.0, 1), (10.0, 0), (12.0, 0))]
+    (tmp_path / units[3] / REPLACED_FOLDER).write_text("not a folder", encoding="utf-8")
+    progress: list[tuple[int, int, InversionOutcome]] = []
+
+    outcomes = invert_line(
+        tmp_path,
+        units,
+        PRIOR,
+        SAMPLING,
+        (0,),
+        workers=2,
+        on_window=lambda done, total, outcome: progress.append((done, total, outcome)),
+    )
+
+    assert [outcome.unit for outcome in outcomes] == units
+    assert [outcome.error_type for outcome in outcomes] == [
+        None,
+        "ValueError",
+        None,
+        "NotADirectoryError",
+    ]
+    # Each window inverted: its result in place of the older one, which is set aside.
+    for outcome in (outcomes[0], outcomes[2]):
+        folder = tmp_path / outcome.unit
+        assert outcome.duration is not None and outcome.duration > 0
+        result = load_result(folder)
+        assert result is not None and [curve.mode for curve in result.observed_curves] == [0]
+        assert outcome.aside is not None
+        assert (folder / outcome.aside / RESULT_FILE).read_text(encoding="utf-8") == OLDER
+        assert not (folder / STAGING).exists()
+    # The windows that failed: said so, their files as they were.
+    refused, unplaced = outcomes[1], outcomes[3]
+    assert "No curve of mode 0" in (refused.message or "")
+    for failed in (refused, unplaced):
+        assert failed.traceback and failed.duration is None and failed.aside is None
+        assert _as_it_was(tmp_path / failed.unit)
+    # Each window said as it ended, the refused one first.
+    assert [(done, total) for done, total, _ in progress] == [(1, 4), (2, 4), (3, 4), (4, 4)]
+    assert progress[0][2] == refused
+    assert {outcome.unit for *_, outcome in progress} == set(units)
+
+
+def test_invert_line_stopped_keeps_the_windows_done(tmp_path: Path) -> None:
+    units = [_window(tmp_path, x) for x in (6.0, 8.0, 10.0)]
+    stop = threading.Event()
+
+    # Stopped as the first window ends: with one worker, the next is killed or never starts.
+    with pytest.raises(Stopped) as stopped:
+        invert_line(
+            tmp_path,
+            units,
+            PRIOR,
+            SAMPLING,
+            (0,),
+            workers=1,
+            on_window=lambda *_: stop.set(),  # pyright: ignore[reportUnknownLambdaType]
+            stop=stop,
+        )
+
+    (done,) = stopped.value.kept  # pyright: ignore[reportGeneralTypeIssues]
+    assert isinstance(done, InversionOutcome) and done.error_type is None
+    assert done.aside is not None
+    result = load_result(tmp_path / done.unit)
+    assert result is not None and not (tmp_path / done.unit / STAGING).exists()
+    # The others not finished: as they were.
+    assert all(_as_it_was(tmp_path / unit) for unit in units if unit != done.unit)

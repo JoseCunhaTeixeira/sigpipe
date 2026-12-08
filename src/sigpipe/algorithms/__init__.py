@@ -1,19 +1,15 @@
-"""sigpipe's algorithms, by what they compute, then by method: a family of one method is a file,
-one of several a folder of a file each. Each function is imported from its file.
+"""sigpipe's algorithms: an object made of others, by domain (in import order: an algorithm
+imports those of its own domain or above it), then by what is computed, a file per method (a
+folder for a method of several files). Each function is imported from its file.
 
-- forward/: what a ground gives: its surface waves and its records, by method.
-- imaging/: a line's records as images: dispersion images by phase shift or FTAN, a beam, and
-  the images' stacks.
-- inversion/: grounds from curves: the seismic inversions (shear velocities) and the petro ones
-  (soils).
-- measures/: the measures of a line's products at each stage, each judged against its limits
-  (sigpipe.objects.limits) and gathered in the unit's report (sigpipe.objects.report).
-- picking/: what is picked on images and records: curves and arrivals.
-- processing/: what is done to a line's records, before imaging them.
-- resolution.py: what an acquisition resolves: the wavelengths, its phase-shift images' noise
-  floor, a perfect plane wave's columns.
-- sections/: a line's models as a section and its grid, smoothed along the line or not.
-- tasks.py: how an algorithm runs its tasks: a stop requested between them (Stopped, check),
-  a few at once in threads (threaded).
-- windowing.py: a line's windows: sliding sub-arrays of receivers and the records that illuminate
-  each."""
+- acquisition/: a line's windows, built along it.
+- records/: what is done to records (processing), their spectra and arrivals.
+- dispersion/: records imaged, images stacked, curves picked, what an acquisition resolves, the
+  curves along a line.
+- beams/: records beamformed.
+- grounds/: a soil column's rock physics, a line's models as sections.
+- forward/: grounds drawn at random, and what a ground gives: its dispersion and its records.
+- inversion/: grounds from data, forward's mirror.
+- measures/: each unit's measures, judged against its limits (sigpipe.objects.measures.limits)
+  and gathered in its report (sigpipe.objects.measures.report).
+"""

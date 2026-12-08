@@ -12,9 +12,9 @@ from scipy.ndimage import uniform_filter1d
 from scipy.signal import correlate, hilbert, welch
 from scipy.stats import theilslopes
 
+from sigpipe.objects.measures.report import DirectWave
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.report import DirectWave
-from sigpipe.objects.stream import Stream
+from sigpipe.objects.records.stream import Stream
 
 
 class Windows(Model):

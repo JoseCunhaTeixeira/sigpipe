@@ -7,10 +7,10 @@ import pytest
 from synthetic import write_profiles
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs, runs, shots
-from sigpipe.algorithms.tasks import ProgressCallback, threaded
-from sigpipe.objects.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.stream import Stream
+from sigpipe.objects.records.stream import Stream
+from sigpipe.running.tasks import ProgressCallback, threaded
 
 
 @pytest.fixture

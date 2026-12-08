@@ -1,5 +1,5 @@
 """SPECFEM2D's runs, the full-wave shots' (shots): a run's files (prepare) from a mesh and the
-settings (sigpipe.objects.modeling.Specfem2D), and the runs made by SPECFEM2D's programs where
+settings (sigpipe.objects.forward.modeling.Specfem2D), and the runs made by SPECFEM2D's programs where
 programs.find_programs finds them (a folder, or the image of `python -m sigpipe.specfem2d install
 --docker`), or read from their cache (simulate).
 
@@ -68,10 +68,10 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     find_programs,
 )
 from sigpipe.algorithms.forward.waveform.modal.modes import Q_REFERENCE_FREQUENCY
-from sigpipe.algorithms.tasks import POLL_INTERVAL, ProgressCallback, Stopped, check, threaded
+from sigpipe.objects.forward.modeling import ParFileEntry, Specfem2D
+from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
 from sigpipe.objects.model import Model
-from sigpipe.objects.modeling import ParFileEntry, Specfem2D
-from sigpipe.objects.wavelet import Wavelet, wavelet_at
+from sigpipe.running.tasks import POLL_INTERVAL, ProgressCallback, Stopped, check, threaded
 
 # The release the files are written for, and their own version: a change to either is a new key.
 RUN_VERSION = f"specfem2d {SPECFEM2D_VERSION}, files 3"

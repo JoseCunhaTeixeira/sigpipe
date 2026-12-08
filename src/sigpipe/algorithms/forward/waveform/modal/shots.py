@@ -11,7 +11,7 @@ The physics' choices:
   alone). On a uniform half-space its waves far off are so the wavelet's band turned by a
   quarter period; a layered ground's excitations tilt it. A record is the ground's motion,
   downward positive, in metres (or m/s, m/s²).
-- Each arrival lies at the wavelet's time zero (objects.wavelet): a band's onset, nothing of a
+- Each arrival lies at the wavelet's time zero (objects.forward.wavelet): a band's onset, nothing of a
   body wave or of the air wave coming before it; a zero-phase wavelet's peak, what leads it
   before. The surface waves' is their wave's turned back by a quarter period (their spectrum
   times i; on a uniform half-space, the wavelet itself, delayed): the record's, its Hilbert
@@ -86,10 +86,10 @@ from sigpipe.algorithms.forward.waveform.modal.paths import (
     group_slowness_along,
     slowness_along,
 )
-from sigpipe.objects.ground import Ground
-from sigpipe.objects.modeling import ORDER, MotionQuantity, ShotContent, ShotTruth
-from sigpipe.objects.velocity_model import VelocityModel
-from sigpipe.objects.wavelet import Wavelet, gaussian_band, wavelet_at
+from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, ShotContent, ShotTruth
+from sigpipe.objects.forward.wavelet import Wavelet, gaussian_band, wavelet_at
+from sigpipe.objects.grounds.ground import Ground
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 # The air wave's velocity (m/s), and the frequency (Hz) it is high-passed above.
 AIR_VELOCITY = 343.0

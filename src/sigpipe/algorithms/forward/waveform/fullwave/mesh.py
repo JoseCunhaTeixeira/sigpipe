@@ -59,9 +59,9 @@ from typing import Literal
 import numpy as np
 from scipy.special import roots_jacobi
 
+from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
-from sigpipe.objects.velocity_model import VelocityModel
 
 # GLL points a direction, and the largest element over an S wavelength at the top frequency
 # (POINTS_PER_WAVELENGTH, the settings' default, the points it holds).

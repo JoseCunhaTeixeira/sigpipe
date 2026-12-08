@@ -30,11 +30,11 @@ from sigpipe.algorithms.measures.traces import (
     trigger_shift,
     usable_band,
 )
-from sigpipe.objects.limits import SignalLimits
+from sigpipe.objects.measures.limits import SignalLimits
+from sigpipe.objects.measures.report import Measure, SignalReport, figure
 from sigpipe.objects.model import Float32Array, Float64Array, Model
-from sigpipe.objects.report import Measure, SignalReport, figure
-from sigpipe.objects.selection import Selection
-from sigpipe.objects.stream import Stream
+from sigpipe.objects.records.selection import Selection
+from sigpipe.objects.records.stream import Stream
 
 # What a signal is measured from: a shot at a known time (a record), a virtual shot (stacked
 # correlations: their source a receiver, its own trace aside), or none (a noise record).

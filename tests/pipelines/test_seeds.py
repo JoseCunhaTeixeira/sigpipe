@@ -1,10 +1,10 @@
-"""A line's random parts (pipelines.steps.seeds): each draws from a stream of its own, the stream of
+"""A line's random parts (pipelines.seeds): each draws from a stream of its own, the stream of
 the line's seed keyed by the part (Draw) and its place, so that one part's options never move
 another's draws."""
 
 import numpy as np
 
-from sigpipe.pipelines.steps.seeds import Draw, generator
+from sigpipe.pipelines.seeds import Draw, generator
 
 
 def test_a_seed_and_a_key_give_the_same_draws_each_time() -> None:

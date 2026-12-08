@@ -12,8 +12,15 @@ import numpy as np
 
 from sigpipe.algorithms.forward.waveform.modal.paths import GRID, phase_velocities
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.ground import Curve, LateralChange, LineGround, Term, Variation, deeper_layers
-from sigpipe.objects.velocity_model import HALF_SPACE_THICKNESS, VelocityModel
+from sigpipe.objects.grounds.ground import (
+    Curve,
+    LateralChange,
+    LineGround,
+    Term,
+    Variation,
+    deeper_layers,
+)
+from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS, VelocityModel
 
 # A line shorter (m) has no room for a change inside it.
 MIN_LINE_LENGTH = 10.0

@@ -44,8 +44,8 @@ import numpy as np
 from scipy.special import hankel2
 
 from sigpipe.algorithms.forward.waveform.modal.paths import phase_velocities
-from sigpipe.objects.velocity_model import VelocityModel
-from sigpipe.objects.wavelet import EDGE_WIDTH
+from sigpipe.objects.forward.wavelet import EDGE_WIDTH
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 # The frequency (Hz) at which a mode travels at its elastic phase velocity under constant Q:
 # faster above it, slower below (see attenuated_phase_velocities).

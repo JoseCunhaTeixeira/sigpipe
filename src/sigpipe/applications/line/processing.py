@@ -1,0 +1,346 @@
+"""A line's processing: its mode, its windows, each record's steps and each window's, written as
+YAML; the rules it must meet on a profile (`check_line`), and what a record's own steps are."""
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Self, override
+
+from sigpipe.algorithms.acquisition.windowing import build_windows
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.profile import MODES, ProcessingMode, Profile, Record
+from sigpipe.objects.acquisition.window import Window, Windowing
+from sigpipe.objects.model import Model, load_yaml, save_yaml
+from sigpipe.objects.records.stream import Stream
+from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.steps.dispersion import DispersionFTAN, DispersionPhaseShift
+from sigpipe.pipelines.steps.files import Save
+from sigpipe.pipelines.steps.records import (
+    IIR_MAX_FREQUENCY_NYQUIST_FRACTION,
+    FilterIIR,
+    Mute,
+    Shift,
+    SliceSegments,
+    WhitenOnebitApodized,
+)
+
+# The steps that image a window's records.
+DISPERSIONS = (DispersionPhaseShift, DispersionFTAN)
+
+
+class LineError(ValueError):
+    """A line's processing that does not fit its profile: a line a problem, each saying what to
+    change."""
+
+
+class LineProcessing(Model):
+    """A line's processing: in `mode`, its windows along the line (`windowing`), each record's
+    steps (`records`, run once on the whole record, the run's folder its own) and each window's
+    (`windows`, on its records cut to its receivers). Written and read as YAML."""
+
+    mode: ProcessingMode
+    windowing: Windowing = Windowing()
+    records: Pipeline
+    windows: Pipeline
+
+    @override
+    def save(self, path: Path) -> None:
+        """This line's processing written to `path` as YAML."""
+        save_yaml(self, path)
+
+    @override
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """The line's processing written in `path` (load_yaml: a misspelled step's or setting's
+        likely name among its problems)."""
+        return load_yaml(path, cls, "line's processing")
+
+
+def check_line(processing: LineProcessing, profile: Profile) -> None:
+    """`processing` checked against `profile` before any work: LineError with every problem
+    found, a line each. The rules its steps check in every window that depend on the profile,
+    and those without which a step would leave nothing (a window past the records' data, an
+    image outside the band kept). Each max_<x> above its min_<x> is the steps' own check."""
+    if processing.mode not in MODES[profile.kind]:
+        modes = " or ".join(f"'{mode}'" for mode in MODES[profile.kind])
+        raise LineError(
+            f"The '{processing.mode}' processing does not fit {profile.kind} profile "
+            f"'{profile.name}': use {modes}."
+        )
+    problems = [
+        *_windowing_rules(processing, profile),
+        *_file_rules(processing),
+        *_muting_rules(processing, profile),
+        *_band_rules(processing, profile),
+        *_slicing_rules(processing, profile),
+    ]
+    if problems:
+        raise LineError(
+            f"The '{processing.mode}' processing does not fit profile '{profile.name}':\n"
+            + "\n".join(f"- {problem}" for problem in problems)
+        )
+
+
+def count_positions(profile: Profile, windowing: Windowing) -> int:
+    """The window positions along `profile`, before any is skipped for want of a shot."""
+    return len(range(0, len(profile.receivers) - windowing.length + 1, windowing.step))
+
+
+def record_pipeline(processing: LineProcessing, record: Record) -> Pipeline:
+    """`record`'s own steps: the records', a Shift whose trigger_time is left to None given the
+    record's own trigger, from its file (0 when it says none)."""
+    own = record.trigger_time or 0.0
+    steps = processing.records.steps
+    return processing.records.replace(
+        steps=tuple(
+            step.replace(trigger_time=own)
+            if isinstance(step, Shift) and step.trigger_time is None
+            else step
+            for step in steps
+        )
+    )
+
+
+def muted(processing: LineProcessing) -> bool:
+    """Whether `processing` mutes its records: a Shift or a Mute among their steps (a passive
+    line has neither)."""
+    return any(isinstance(step, Shift | Mute) for step in processing.records.steps)
+
+
+def trigger_shift(processing: LineProcessing, record: Record) -> float:
+    """The shift `processing` gives `record`'s time origin, s: its Shift's trigger_time or, left
+    to None, the record's own trigger from its file (0 when it says none); 0 without a Shift, the
+    record left as recorded."""
+    shift = processing.records.first(Shift)
+    if shift is None:
+        return 0.0
+    given = shift.trigger_time
+    return float(given if given is not None else record.trigger_time or 0.0)
+
+
+def shot_time(processing: LineProcessing, record: Record) -> float:
+    """Where `record`'s shot is on it as recorded, s: where its Shift puts the time origin
+    (trigger_shift), else its file's trigger, else 0."""
+    if processing.records.first(Shift) is not None:
+        return trigger_shift(processing, record)
+    return float(record.trigger_time or 0.0)
+
+
+def record_acquisition(record: Record, profile: Profile) -> LinearAcquisition:
+    """`record`'s acquisition: every receiver of `profile`, its shot the source (a passive
+    record has none: the first receiver stands in, as in build_windows)."""
+    source = record.source if record.source is not None else profile.receivers[0]
+    return LinearAcquisition(source=source, receivers=profile.receivers)
+
+
+def window_records(window: Window, streams: Mapping[str, Stream]) -> list[Stream]:
+    """The window's records from `streams` (each record's, by its file's name), cut to the
+    window's receivers (each record its own, when some of its traces are excluded), on the
+    window's acquisitions."""
+    records: list[Stream] = []
+    for index, name in enumerate(window.records):
+        stream = streams[name]
+        indices: Sequence[int] = (
+            window.receiver_indices_by_record[index]
+            if window.receiver_indices_by_record
+            else window.receiver_indices
+        )
+        arrivals = None if stream.arrivals is None else tuple(stream.arrivals[i] for i in indices)
+        records.append(
+            stream.replace(
+                amplitudes=stream.amplitudes[list(indices), :],
+                acquisition=window.acquisitions[index],
+                arrivals=arrivals,
+            )
+        )
+    return records
+
+
+def _windowing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """The windows on the line: none longer than it, nor a step past it, and one at least with
+    a shot in its range."""
+    windowing, receivers = processing.windowing, len(profile.receivers)
+    problems = [
+        f"windowing.{key} ({getattr(windowing, key)} receivers) must not exceed the {receivers} "
+        f"receivers of profile '{profile.name}'."
+        for key in ("length", "step")
+        if getattr(windowing, key) > receivers
+    ]
+    if not problems and not build_windows(profile, windowing):
+        problems.append(
+            f"No window of profile '{profile.name}' has a valid shot: all "
+            f"{count_positions(profile, windowing)} positions were skipped. Widen "
+            "windowing.min_distance and windowing.max_distance, or change windowing.length."
+        )
+    return problems
+
+
+def _file_rules(processing: LineProcessing) -> list[str]:
+    """What the runner reads of a run's units: each record's saved stream, each window's saved
+    image."""
+    problems: list[str] = []
+    if processing.records.first(Save) is None:
+        problems.append("records: no Save: each window reads its records' saved streams.")
+    steps = processing.windows.steps
+    imaged = [index for index, step in enumerate(steps) if isinstance(step, DISPERSIONS)]
+    if not imaged or not any(isinstance(step, Save) for step in steps[imaged[-1] :]):
+        problems.append(
+            "windows: no Save after a DispersionPhaseShift or a DispersionFTAN: each window's "
+            "image is read from its file."
+        )
+    return problems
+
+
+def _muting_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """A muting that cuts something: a bound, or the trigger it applies (a shot's time origin,
+    given or from each record's file); what each record keeps once moved by its trigger, the
+    pulse at the shot at least and a window that starts within it. A passive line has no shot to
+    mute from."""
+    shift, mute = processing.records.first(Shift), processing.records.first(Mute)
+    if shift is None and mute is None:
+        return []
+    if processing.mode == ProcessingMode.PASSIVE:
+        return ["Shift and Mute count from a shot: a passive line has none. Remove them."]
+    shifts = {record.name: trigger_shift(processing, record) for record in profile.records}
+    bounds = ("min_time", "max_time", "min_velocity", "max_velocity")
+    if (mute is None or all(getattr(mute, bound) is None for bound in bounds)) and not any(
+        shifts.values()
+    ):
+        return ["Shift and Mute keep everything: give Mute a time or a velocity, or remove them."]
+    problems: list[str] = []
+    # At least one sample kept after the slowest arrival: the trace at the shot never emptied.
+    sample = 1 / profile.sampling_frequency
+    pulse = None if mute is None else mute.pulse_duration_at(profile.sampling_frequency)
+    if pulse is not None and pulse < sample * (1 - 1e-9):
+        problems.append(
+            f"Mute.pulse_duration ({pulse:g} s) must be at least one sample of profile "
+            f"'{profile.name}' ({sample:g} s): the trace at the shot would keep nothing."
+        )
+    # The record whose data, once moved by its trigger, ends first: every record keeps its part.
+    record = min(profile.records, key=lambda one: one.duration - shifts[one.name])
+    shift_time = shifts[record.name]
+    end = record.duration - shift_time
+    if pulse is not None and pulse > end * (1 + 1e-9):
+        problems.append(
+            f"The trigger ({shift_time:g} s) and Mute.pulse_duration ({pulse:g} s) exceed record "
+            f"{record.name} ({record.duration:.2f} s): the pulse at the shot would not fit. "
+            "Lower the trigger or the pulse."
+        )
+    elif pulse is None and end <= 0:
+        problems.append(
+            f"The trigger ({shift_time:g} s) is past the end of record {record.name} "
+            f"({record.duration:.2f} s): nothing would be kept. Lower the trigger."
+        )
+    if mute is not None and mute.min_time is not None and mute.min_time >= end:
+        problems.append(
+            f"Mute.min_time ({mute.min_time:g} s) is past the end of record {record.name}'s data "
+            f"once moved by its trigger ({end:.2f} s): nothing would be kept."
+        )
+    return problems
+
+
+def _band_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """Each band within the profile's: the filter's and the whitening's below the Nyquist
+    frequency, their derived tops above their bottoms; the images' within what they keep."""
+    name, nyquist = profile.name, profile.nyquist_frequency
+    problems: list[str] = []
+    kept = (0.0, nyquist)  # the band the filter and the whitening keep
+    if (filtering := processing.records.first(FilterIIR)) is not None:
+        if filtering.max_frequency is None:
+            top = IIR_MAX_FREQUENCY_NYQUIST_FRACTION * nyquist
+            problems += _below_derived("FilterIIR", filtering.min_frequency, top, profile)
+        elif filtering.max_frequency >= nyquist:
+            top = filtering.max_frequency
+            problems.append(
+                f"FilterIIR.max_frequency ({top:g} Hz) must be below the Nyquist frequency of "
+                f"profile '{name}' ({nyquist:g} Hz)."
+            )
+        else:
+            top = filtering.max_frequency
+        kept = (filtering.min_frequency, top)
+    if (whitening := processing.windows.first(WhitenOnebitApodized)) is not None:
+        top = whitening.max_frequency if whitening.max_frequency is not None else nyquist
+        if whitening.max_frequency is None:
+            problems += _below_derived(
+                "WhitenOnebitApodized", whitening.min_frequency, top, profile
+            )
+        problems += _whitening_rules(whitening.min_frequency, top, whitening, processing, profile)
+        kept = (max(kept[0], whitening.min_frequency), min(kept[1], top))
+    if (dispersion := processing.windows.first(DispersionPhaseShift)) is not None:
+        low, high = dispersion.min_frequency, dispersion.max_frequency
+        if low >= nyquist:
+            problems.append(
+                f"DispersionPhaseShift.min_frequency ({low:g} Hz) must be below the Nyquist "
+                f"frequency of profile '{name}' ({nyquist:g} Hz)."
+            )
+        # The image within the band the filter and the whitening keep: outside, noise alone.
+        elif kept != (0.0, nyquist) and not (low < kept[1] and high > kept[0]):
+            problems.append(
+                f"DispersionPhaseShift's band ({low:g}-{high:g} Hz) is outside the "
+                f"{kept[0]:g}-{kept[1]:g} Hz the filtering and the whitening keep: the image "
+                "would hold noise alone."
+            )
+    return problems
+
+
+def _below_derived(step: str, low: float, top: float, profile: Profile) -> list[str]:
+    """A step's min_frequency below the max_frequency it takes left to None, `top`."""
+    if low < top:
+        return []
+    return [
+        f"{step}.min_frequency ({low:g} Hz) must be below {step}.max_frequency, which defaults "
+        f"to {top:g} Hz for profile '{profile.name}'. Lower {step}.min_frequency or set "
+        f"{step}.max_frequency."
+    ]
+
+
+def _whitening_rules(
+    low: float,
+    high: float,
+    whitening: WhitenOnebitApodized,
+    processing: LineProcessing,
+    profile: Profile,
+) -> list[str]:
+    """An apodized whitening's band, from `low` to `high`, wider than its tapers and two of the
+    segments' frequency steps at least (each segment is whitened on its own)."""
+    slicing = processing.windows.first(SliceSegments)
+    if slicing is None or low >= high:
+        return []
+    band, taper = high - low, whitening.taper_bandwidth
+    # sigpipe's frequency step on a segment: sampling rate / samples, with
+    # round(duration * sampling rate) + 1 samples in a segment.
+    duration = slicing.segment_duration
+    step = profile.sampling_frequency / (round(duration * profile.sampling_frequency) + 1)
+    problems: list[str] = []
+    if band <= taper:
+        problems.append(
+            f"WhitenOnebitApodized.taper_bandwidth ({taper:g} Hz) must be smaller than the band "
+            f"max_frequency - min_frequency ({band:g} Hz)."
+        )
+    if int(band / step) < 2:
+        problems.append(
+            f"WhitenOnebitApodized: the band max_frequency - min_frequency ({band:g} Hz) must "
+            f"span at least 2 frequency steps of the {duration:g} s segments ({2 * step:.3g} Hz). "
+            "Widen the band or lengthen SliceSegments.segment_duration."
+        )
+    return problems
+
+
+def _slicing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """Segments that fit in every record, and that start no further apart than they last."""
+    slicing = processing.windows.first(SliceSegments)
+    if slicing is None:
+        return []
+    duration, step = slicing.segment_duration, slicing.segment_step
+    shortest = min(record.duration for record in profile.records)
+    problems: list[str] = []
+    if step > duration:
+        problems.append(
+            f"SliceSegments.segment_step ({step:g} s) must not exceed "
+            f"SliceSegments.segment_duration ({duration:g} s)."
+        )
+    if duration > shortest:
+        problems.append(
+            f"SliceSegments.segment_duration ({duration:g} s) must not exceed the shortest "
+            f"record of profile '{profile.name}' ({shortest:g} s)."
+        )
+    return problems

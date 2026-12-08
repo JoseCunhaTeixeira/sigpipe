@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.stream import Stream
+from sigpipe.objects.records.stream import Stream
 
 
 def test_acquisitions_compare_and_hash_by_their_points() -> None:

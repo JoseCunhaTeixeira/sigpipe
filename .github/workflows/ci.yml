@@ -67,10 +67,11 @@ jobs:
         run: uv pip install ./core
 
       - name: Import the line runner
-        run: uv run --no-sync python -c "import sigpipe.pipelines.line.runner, sigpipe.dataio.run"
+        run: uv run --no-sync python -c "import sigpipe.applications.line.runner"
 
-      - name: Run the locks' tests, and the core's
+      - name: Run the locks' and the staged writes' tests, and the core's
         run: >-
-          uv run --no-sync pytest tests/dataio/test_locking.py tests/dataio/test_writing.py
-          tests/dataio/test_history.py tests/algorithms/test_inversion_surf96.py
-          tests/algorithms/test_phase_shift.py tests/algorithms/test_inversion_mcmc.py
+          uv run --no-sync pytest tests/running/test_locking.py tests/running/test_stopping.py
+          tests/objects/test_model.py
+          tests/core tests/algorithms/dispersion/imaging/test_phase_shift.py
+          tests/algorithms/inversion/dispersion/seismic/test_inversion_mcmc.py

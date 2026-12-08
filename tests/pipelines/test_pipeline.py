@@ -5,12 +5,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.processing.detrending.linear import detrend_linear
-from sigpipe.algorithms.processing.filtering import filter_iir
-from sigpipe.objects.stream import Stream
+from sigpipe.algorithms.records.processing.detrending.linear import detrend_linear
+from sigpipe.algorithms.records.processing.filtering import filter_iir
+from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Plot, Save
-from sigpipe.pipelines.steps.processing import DetrendLinear, FilterIIR, StackLinear
+from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, StackLinear
 
 
 def test_a_pipeline_runs_its_steps_in_order(stream: Stream) -> None:

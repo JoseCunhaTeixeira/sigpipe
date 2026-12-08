@@ -10,16 +10,16 @@ import yaml
 from obspy import Stream as ObspyStream
 from obspy import Trace, UTCDateTime
 
-from sigpipe.algorithms.tasks import ProgressCallback
-from sigpipe.objects.profile_folder import read_profile
-from sigpipe.objects.window import Windowing
-from sigpipe.pipelines.line.manifest import RunManifest
-from sigpipe.pipelines.line.processing import LineProcessing
-from sigpipe.pipelines.line.runner import run_line
+from sigpipe.applications.line.manifest import RunManifest
+from sigpipe.applications.line.processing import LineProcessing
+from sigpipe.applications.line.runner import run_line
+from sigpipe.io.profile_folder import read_profile
+from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.step import Step
 from sigpipe.pipelines.steps.files import Save
-from sigpipe.pipelines.steps.processing import Shift
+from sigpipe.pipelines.steps.records import Shift
+from sigpipe.running.tasks import ProgressCallback
 
 SAMPLING = 1_000.0  # Hz
 N_RECEIVERS = 12

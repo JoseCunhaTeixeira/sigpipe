@@ -1,0 +1,62 @@
+"""A line's ground as a section: the windows' columns (SectionWindow) smoothed along it
+(AlongLine), its shear velocities on a grid with what the data inform (LineSection),
+and a rock-physics quantity on a grid (RockPhysicsGrid)."""
+
+from typing import Literal
+
+from sigpipe.objects.grounds.velocity_model import VelocityGrid
+from sigpipe.objects.inversion.inversion import ShearVelocitySpread
+from sigpipe.objects.model import Array, Float32Array, Model
+
+# A rock-physics quantity of a soil section.
+type RockPhysicsQuantity = Literal["shear_modulus", "shear_velocity"]
+
+
+class AlongLine(Model):
+    """A section's columns smoothed along the line (sigpipe.algorithms.grounds.sections.velocity's
+    `along_line`): their positions, ground and floor elevations, the cells outside them, and the
+    smoothing's window length."""
+
+    positions: Array
+    ground_elevations: Array
+    floor_elevations: Array
+    empty: Array  # (positions, elevations)
+    window_length: float
+
+
+class SectionWindow(Model):
+    """A window's column in the sections: its middle, its ground's elevation, how deep its model
+    reaches and how deep its data inform it (m; None when its measures do not say)."""
+
+    position: float
+    ground_elevation: float
+    max_depth: float
+    informed_depth: float | None
+    # Per INTERFACE_DEPTH_STEP from its ground, the share of its kept models with an interface
+    # there (none when its measures do not say).
+    interface_shares: tuple[float, ...] = ()
+    # Its kept models' shear velocities at each depth, as their 10th, 50th and 90th percentiles
+    # (None: none).
+    shear_velocity_spread: ShearVelocitySpread | None = None
+
+
+class LineSection(Model):
+    grid: VelocityGrid
+    windows: list[SectionWindow]  # by position
+    # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
+    # smoothed across positions as the grid is.
+    informed_elevations: Array
+    # On the grid, the share of the kept models with an interface (NaN: not known).
+    interface_shares: Float32Array
+    # On the grid, the kept models' relative uncertainty of their shear velocities,
+    # U(z) = (P90 - P10) / (2 P50) (NaN: not known): what the depth informed is read from.
+    shear_velocity_uncertainties: Float32Array
+
+
+class RockPhysicsGrid(Model):
+    """A rock-physics quantity along the line, in the section's units: one column per inverted
+    window, at most VIEW_ELEVATION_COUNT elevations."""
+
+    positions: Array
+    elevations: Array
+    values: Float32Array

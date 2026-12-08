@@ -6,10 +6,10 @@ from typing import Literal, override
 
 from pydantic import Field
 
-from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc
-from sigpipe.objects.dispersion import DispersionCurves
-from sigpipe.objects.inversion import AnyPrior, FreeLayers, InversionResult, Sampling
-from sigpipe.objects.petro_model import PetroModel
+from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import inversion_mcmc
+from sigpipe.objects.dispersion.dispersion import DispersionCurves
+from sigpipe.objects.grounds.petro_model import PetroModel
+from sigpipe.objects.inversion.inversion import AnyPrior, FreeLayers, InversionResult, Sampling
 from sigpipe.pipelines.step import EachStep
 
 
@@ -46,7 +46,7 @@ class InversionSilex(EachStep[DispersionCurves, PetroModel]):
 
     @override
     def __call__(self, item: DispersionCurves) -> PetroModel:
-        from sigpipe.algorithms.inversion.petro.silex import inversion_silex
+        from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 
         return inversion_silex(
             item.curves, item.curves[0].acquisition.mid_position, model_dir=self.model_dir

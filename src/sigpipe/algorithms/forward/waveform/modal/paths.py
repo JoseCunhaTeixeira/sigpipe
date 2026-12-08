@@ -25,10 +25,13 @@ from collections.abc import Callable
 
 import numpy as np
 
-from sigpipe.algorithms.forward.dispersion import mode_velocities, vertical_force_excitations
-from sigpipe.objects.ground import Ground
+from sigpipe.algorithms.forward.dispersion.seismic import (
+    mode_velocities,
+    vertical_force_excitations,
+)
+from sigpipe.objects.grounds.ground import Ground
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.velocity_model import VelocityModel
 
 # The frequencies (Hz) at which a drawn ground's fundamental mode must exist, where the modal
 # generator knows the modes: a wavelet's band, and a noise field's, lie within it.

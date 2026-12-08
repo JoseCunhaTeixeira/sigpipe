@@ -56,10 +56,7 @@ from sigpipe.algorithms.forward.waveform.modal.shots import (
     modal_shot,
     surface_level,
 )
-from sigpipe.algorithms.tasks import ProgressCallback
-from sigpipe.objects.ground import AnyGround
-from sigpipe.objects.model import Array, Model
-from sigpipe.objects.modeling import (
+from sigpipe.objects.forward.modeling import (
     ORDER,
     ModeExcitation,
     MotionQuantity,
@@ -67,8 +64,11 @@ from sigpipe.objects.modeling import (
     ShotTruth,
     Specfem2D,
 )
-from sigpipe.objects.velocity_model import VelocityModel
-from sigpipe.objects.wavelet import Wavelet
+from sigpipe.objects.forward.wavelet import Wavelet
+from sigpipe.objects.grounds.ground import AnyGround
+from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.model import Array, Model
+from sigpipe.running.tasks import ProgressCallback
 
 # A run lasts RUN_END_FACTOR times the latest end of its surface-wave windows, then tapers out over
 # TAPER_FRACTION of that, MIN_TAPER_SAMPLE_COUNT of the record's samples at least.
