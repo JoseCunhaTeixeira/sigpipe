@@ -89,6 +89,29 @@ def test_arrays_are_written_as_lists() -> None:
     assert Sample(x=1.0, a=np.array([1.0, 2.0])).model_dump_json() == '{"x":1.0,"a":[1.0,2.0]}'
 
 
+class Holder(Model):
+    samples: tuple[Sample, ...]
+    arrays: dict[str, Array]
+
+
+def test_models_are_equal_by_value_their_arrays_too() -> None:
+    assert Sample(x=1.0, a=np.array([1.0, np.nan])) == Sample(x=1.0, a=np.array([1.0, np.nan]))
+    assert Sample(x=float("nan")) == Sample(x=float("nan"))
+    assert Sample(x=1.0, a=np.array([1.0, 2.0])) != Sample(x=1.0, a=np.array([1.0, 3.0]))
+    assert Sample(x=1.0, a=np.array([1.0, 2.0])) != Sample(x=1.0, a=np.array([1.0, 2.0, 3.0]))
+    held = Holder(samples=(Sample(x=1.0),), arrays={"one": np.ones(2)})
+    assert held == Holder(samples=(Sample(x=1.0),), arrays={"one": np.ones(2)})
+    assert held != Holder(samples=(Sample(x=1.0),), arrays={"one": np.zeros(2)})
+    assert held != Holder(samples=(Sample(x=2.0),), arrays={"one": np.ones(2)})
+
+
+def test_models_of_another_kind_are_not_equal() -> None:
+    class Twin(Sample):
+        pass
+
+    assert Twin(x=1.0) != Sample(x=1.0)
+
+
 def test_models_without_arrays_hash_by_value() -> None:
     class Key(Model):
         wave: str

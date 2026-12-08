@@ -62,7 +62,7 @@ from sigpipe.objects.model import Array, Model
 from sigpipe.objects.modeling import (
     ORDER,
     ModeExcitation,
-    Quantity,
+    MotionQuantity,
     ShotContent,
     ShotTruth,
     Specfem2D,
@@ -104,7 +104,7 @@ def synthesize_shots(
     shot_times: Sequence[float],
     settings: Specfem2D,
     *,
-    quantity: Quantity,
+    quantity: MotionQuantity,
     reach: float | None = None,
     path_step: float = 1.0,
     workers: int = 1,
@@ -118,7 +118,7 @@ def synthesize_shots(
     receiver_positions = np.asarray(receiver_positions)
 
     def modal(
-        position: float, time: float, shot_content: ShotContent, shot_quantity: Quantity
+        position: float, time: float, shot_content: ShotContent, shot_quantity: MotionQuantity
     ) -> ShotTruth:
         return modal_shot(
             ground, position, receiver_positions, sampling_frequency, duration, wavelet,

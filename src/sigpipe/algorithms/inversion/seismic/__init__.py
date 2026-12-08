@@ -4,5 +4,7 @@
 - transdimensional.py: the layers chosen by the data, reversible-jump chains with parallel
   tempering (run_chain).
 - dream.py: the layers given, the chains run together, DREAM(ZS) (sample).
+- chains.py: what the chains sampled, as the chains and marginals figures draw it
+  (inversion_chains, marginals).
 - curves.py: what both samplers share: the picked curves as they are predicted, and the
   likelihood's noise factor."""

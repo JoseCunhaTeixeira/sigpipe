@@ -54,6 +54,8 @@ from .curves import HALF_SPACE_M, CoreCurve, Curve, core_curves, curves_of
 # The free layering's tempered copies of each chain, and the hottest one's temperature.
 TEMPERATURE_COUNT = 5
 MAX_TEMPERATURE = 100.0
+# The depths a run's smooth and ensemble models are sampled at, so many metres apart.
+MODEL_DEPTH_STEP = 0.01
 # The medians' distance is measured every so many rows of the depth grid.
 _EVERY = 10
 
@@ -97,7 +99,7 @@ def inversion_mcmc(
     *,
     prior: AnyPrior = FreeLayers(),
     sampling: Sampling = Sampling(),
-    depth_step: float = 0.01,
+    depth_step: float = MODEL_DEPTH_STEP,
     chain_jobs: int = 1,
     seed: int | None = None,
 ) -> InversionResult:
@@ -129,7 +131,7 @@ def inversion_parts(
     *,
     prior: AnyPrior = FreeLayers(),
     sampling: Sampling = Sampling(),
-    depth_step: float = 0.01,
+    depth_step: float = MODEL_DEPTH_STEP,
     seed: int | None = None,
 ) -> InversionParts:
     """inversion_mcmc's inversion before its chains run, for a caller that runs its parts where

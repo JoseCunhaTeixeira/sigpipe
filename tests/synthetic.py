@@ -11,9 +11,8 @@ from obspy import Stream as ObspyStream
 from obspy import Trace, UTCDateTime
 
 from sigpipe.algorithms.tasks import ProgressCallback
-from sigpipe.base.workspace import Folders
-from sigpipe.dataio.profile import load_profile
 from sigpipe.objects.profile import ProcessingMode
+from sigpipe.objects.profile_folder import read_profile
 from sigpipe.objects.window import Windowing
 from sigpipe.pipelines.line.manifest import RunManifest
 from sigpipe.pipelines.line.processing import LineProcessing, preset
@@ -114,21 +113,23 @@ def with_step(processing: LineProcessing, kind: type[Step], **changes: object) -
 
 
 def run_synthetic_line(
-    workspace: Folders,
+    input_folder: Path,
+    output_folder: Path,
     name: str,
     processing: LineProcessing,
     *,
+    workers: int = 2,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
 ) -> RunManifest:
-    """`processing` run on profile `name` of the workspace's input into its output, as PAC runs a
-    line."""
+    """`processing` run on profile `name` of `input_folder` into `output_folder`, on `workers`
+    processes, as PAC runs a line."""
     return run_line(
         processing,
-        load_profile(name, workspace),
-        workspace.input_dir / name,
-        workspace.output_dir / name,
-        workers=workspace.workers,
+        read_profile(input_folder / name),
+        input_folder / name,
+        output_folder / name,
+        workers=workers,
         on_progress=on_progress,
         stop=stop,
     )

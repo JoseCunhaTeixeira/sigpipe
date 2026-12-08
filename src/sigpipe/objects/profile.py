@@ -49,7 +49,7 @@ class Record(Model):
 
 class Profile(Model):
     """Everything processing needs to know about a profile: its records, which share their
-    sampling frequency (load_profile refuses others), and its receivers."""
+    sampling frequency (read_profile refuses others), and its receivers."""
 
     name: str
     kind: ProfileKind

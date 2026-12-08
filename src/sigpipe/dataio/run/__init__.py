@@ -1,4 +1,4 @@
-"""A run's folder in an output folder, <output_dir>/<profile>/<run_id>/ (its files as the line's
+"""A run's folder in an output folder, <output_folder>/<profile>/<run_id>/ (its files as the line's
 runner names them: sigpipe.pipelines.line.folder): finding a run, what each window holds; each
 window's history, the curves' origin, locks and atomic writes."""
 

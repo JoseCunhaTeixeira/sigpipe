@@ -17,7 +17,6 @@ from sigpipe.dataio.dispersion.picks import (
     save_curves,
     save_pick,
 )
-from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -28,7 +27,7 @@ from sigpipe.objects.dispersion import (
     WaveType,
 )
 from sigpipe.objects.limits import CurveLimits
-from sigpipe.objects.report import CurveReport
+from sigpipe.objects.report import CurveReport, report_path, reported
 from sigpipe.objects.window import Window
 from sigpipe.pipelines.steps.picking import PickBox, PickLasso, PickModes
 

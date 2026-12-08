@@ -35,18 +35,19 @@ src/sigpipe/
 │                  # PetroSection, PetroGrid) and its rock physics (RockPhysics,
 │                  # RockPhysicsProfile); dispersion (DispersionImage, WaveType, VelocityType,
 │                  # DispersionCurve, DispersionCurves, Eigenfunctions, EnergyIntegrals,
-│                  # DispersionSection, PseudoSection); signals (Stream, Arrival, Beam) and
-│                  # sources (BandWavelet, Ricker, Ormsby, Klauder, SampledWavelet); a line
-│                  # (Profile, Record); windows (Windowing, Window, Exclusions); modeling
-│                  # (ShotContent, ModeExcitation, ShotTruth, PassiveField, Specfem2D); the
-│                  # seismic inversion (LayerPrior, FreeLayers, FixedLayers, Sampling,
-│                  # KeptModels, InversionResult); Silex (Generation, SilexCard, Vocabulary);
-│                  # the pickers' settings (Picking, LineRules); a unit's report (Measure,
-│                  # SignalReport, ImageReport, CurveReport, ModelReport, SoilReport) and
-│                  # the limits its measures are judged against (SignalLimits, ImageLimits,
-│                  # PickLimits, CurveLimits, ModelLimits, SoilLimits); validation errors
-│                  # explained to whoever wrote the values (explaining)
-├── base/          # The workspace (Folders)
+│                  # DispersionSection, PseudoSection); signals (Stream, Arrival, Beam) and sources
+│                  # (BandWavelet, Ricker, Ormsby, Klauder, SampledWavelet); a line (Profile,
+│                  # Record) and the folder of its files (read_profile); the raw seismic files read
+│                  # into streams (read_streams); windows (Windowing, Window, Exclusions); modeling
+│                  # (ShotContent, ModeExcitation, ShotTruth, PassiveField, Specfem2D); the seismic
+│                  # inversion (LayerPrior, FreeLayers, FixedLayers, Sampling, KeptModels,
+│                  # InversionResult, Chains); Silex (Generation, SilexCard, Vocabulary); a run's
+│                  # line products (LineProduct, InversionSection...); the pickers' settings
+│                  # (Picking, LineRules); a unit's report (Measure, SignalReport, ImageReport,
+│                  # CurveReport, ModelReport, SoilReport, saved beside its unit: report_path,
+│                  # reported) and the limits its measures are judged against (SignalLimits,
+│                  # ImageLimits, PickLimits, CurveLimits, ModelLimits, SoilLimits); validation
+│                  # errors explained to whoever wrote the values (explaining)
 ├── algorithms/    # Pure algorithm implementations by what they compute, then by method (a
 │                  # family of one method a file, of several a folder of a file each):
 │                  # processing/ (what is done to a line's records, the noises they get),
@@ -56,8 +57,10 @@ src/sigpipe/
 │                  # measured: signal, traces, image, pick, curve, model, soil), forward/
 │                  # (the forward models by kind: dispersion, rock physics, the ground
 │                  # families; waveform/, a ground's records: modal/, fullwave/), the
-│                  # windows of a line; resolution.py, what an acquisition resolves;
-│                  # tasks.py, a stop requested and tasks run in threads
+│                  # windows of a line; sections/ (a line's models as a section and its
+│                  # grid, smoothed along the line or not); resolution.py, what an
+│                  # acquisition resolves; tasks.py, a stop requested and tasks run in
+│                  # threads
 ├── pipelines/     # A step per algorithm (steps/: its function's settings, named as it in
 │                  # CamelCase; the modelling steps and noises of synthetic lines; Save, Plot),
 │                  # chained in a Pipeline written and read as YAML; presets/, a line's
@@ -65,8 +68,8 @@ src/sigpipe/
 │                  # checked, its records and windows in worker processes, cached, stoppable,
 │                  # measured; its windows inverted, its products; figures/, every figure of
 │                  # sigpipe, a module a kind of object, `figure` drawing any by its kind
-├── dataio/        # Loading and saving for every data type; a profile's files, a run's
-│                  # folder, a window's picks and inversions, the line's sections
+├── dataio/        # What reads and writes a run's folder: a run found by its ID, a window's
+│                  # picks and inversions, the line's sections
 └── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
 
 core/              # sigpipe-core, the compiled core (Rust): the inversion's forward model and
@@ -110,7 +113,7 @@ A pipeline is a list of steps, each one function's settings, named as it in Came
 ```python
 from pathlib import Path
 
-from sigpipe.dataio.stream.loading import load_seismic
+from sigpipe.objects.seismic_files import read_streams
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.imaging import DispersionPhaseShift
@@ -149,7 +152,7 @@ pipeline = Pipeline(
     )
 )
 
-streams = load_seismic(file_paths, [acquisition] * len(file_paths), sort=True)
+streams = read_streams(file_paths, [acquisition] * len(file_paths), by_offset=True)
 pipeline.run(streams, saving_dir)  # Plot and Save write into saving_dir
 pipeline.save(saving_dir / "pipeline.yaml")  # read back by Pipeline.load
 ```
@@ -177,29 +180,28 @@ A line's records to its velocity section, the way PAC processes them. A **profil
 from pathlib import Path
 
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
-from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import save_section
 from sigpipe.dataio.inversion.window import invert_window
-from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run, load_image
 from sigpipe.objects.inversion import FreeLayers, Sampling
 from sigpipe.objects.picking import Picking
 from sigpipe.objects.profile import ProcessingMode
+from sigpipe.objects.profile_folder import read_profile
 from sigpipe.objects.window import Windowing
 from sigpipe.pipelines.line.processing import preset
 from sigpipe.pipelines.line.runner import run_line
 
-workspace = Folders(input_dir=Path("data/input"), output_dir=Path("data/output"), workers=4)
+input_folder, output_folder = Path("data/input"), Path("data/output")
 
 if __name__ == "__main__":  # the run's worker processes need this guard
     # Process a profile in one of its modes, from its preset, in windows of its own.
     processing = preset(ProcessingMode.ACTIVE).replace(windowing=Windowing(length=24, step=12))
-    profile = load_profile("active_p1", workspace)
-    folder = workspace.input_dir / profile.name
-    runs = workspace.output_dir / profile.name
-    manifest = run_line(processing, profile, folder, runs, workers=workspace.workers)
-    run_folder = find_run(manifest.run_id, workspace)
+    folder = input_folder / "active_p1"
+    profile = read_profile(folder)  # named by its folder
+    runs = output_folder / profile.name
+    manifest = run_line(processing, profile, folder, runs, workers=4)
+    run_folder = find_run(manifest.run_id, output_folder)
 
     units = [window.folder for window in manifest.windows if window.status == "succeeded"]
     for unit in units:
@@ -214,11 +216,10 @@ if __name__ == "__main__":  # the run's worker processes need this guard
 
 Each part sits in its layer:
 
-- `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder.
-- `base`: where profiles are read and runs written (`workspace`).
-- `algorithms`: `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `picking`, the pickers (`box`, `lasso`, the line's modes labelled together: `line`, the ridge tracker: `tracking`) and what they share (`peaks`), their settings in `objects.picking`; `resolution`, what an acquisition resolves (its wavelengths, its phase-shift images' noise floor, a perfect plane wave's columns); `measures`, a file by what is measured (a record's signal and its traces, a dispersion image, mode 0's curve on its image, a picked curve, an inverted model, a soil column), each measure judged against its limit (`objects.limits`) and gathered in the unit's report (`objects.report`); `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`); what a window's models say is measured with the rest, in `measures.model`.
+- `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder, which `read_profile` reads (`profile_folder`: `profile_names` lists an input folder's); the raw seismic files read into streams (`seismic_files`: `read_streams`, `read_seismic_header`, gero's `read_gero_passive` and `read_gero_active`); a unit's report beside it (`report`: `report_path`, `reported`); a window's chains (`chains`); the line's products, each saved at the run's root (`products`: `LineProduct`, the sections and comparisons).
+- `algorithms`: `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `picking`, the pickers (`box`, `lasso`, the line's modes labelled together: `line`, the ridge tracker: `tracking`) and what they share (`peaks`), their settings in `objects.picking`; `resolution`, what an acquisition resolves (its wavelengths, its phase-shift images' noise floor, a perfect plane wave's columns); `sections`, a line's models as a section on a grid, smoothed along the line or not (`smoothing`, `velocity`, `petro`, and `comparison`, the picked curves against a model's); `measures`, a file by what is measured (a record's signal and its traces, a dispersion image, mode 0's curve on its image, a picked curve, an inverted model, a soil column), each measure judged against its limit (`objects.limits`) and gathered in the unit's report (`objects.report`); `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`, and what its chains sampled, `chains`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`); what a window's models say is measured with the rest, in `measures.model`.
 - `pipelines`: a step per algorithm, its function's settings and named as it in CamelCase (`pipelines.steps`: `processing`, `imaging`, `picking`, `forward`, `inversion`; `modeling`, a line's acquisitions to its records, `ModalShots`, `FullWaveShots`, `ModalPassiveRecords`; `noises`, what a line adds to them, `WhiteNoise`, `Bursts`, `Traffic`, `BadTraces`, each part drawing from a stream of its own, `seeds`; `files`, `Save` and `Plot`), chained in a `Pipeline` written and read as YAML (`pipelines.pipeline`); `presets`, sigpipe's line processings, a YAML file a mode (`preset`); `line`, a line's work: its processing (`processing`: `LineProcessing`, its mode, its windows, each record's steps and each window's; `check_line`, the rules it must meet on a profile, every problem said), the line run into a run folder (`runner`: `run_line`, each record's steps then each window's in worker processes, a failing record or window kept with its error, stoppable), the run's manifest (`manifest`: `RunManifest`) and folder (`folder`), each unit measured as it is made (`measuring`), the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), the line's products (`products`) and its petrophysical inversion (`petro`); `figures`, every figure of sigpipe, a module a kind of object (`stream`, `spectra`, `selection`, `beam`, `dispersion`, `velocity`, `petro`, `inversion`, `sections`, and `style`, what they share), `figure` drawing any object by its kind (what `Plot` calls).
-- `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_parts`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/catalog.py`) and the rock physics none).
+- `dataio`: what reads and writes a run's folder, until it moves into `pipelines/line`: a run's folder (`run`: `find_run(run_id, output_folder)`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_parts`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections, read from the windows' files and drawn (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/catalog.py`) and the rock physics none).
 
 ## Development
 

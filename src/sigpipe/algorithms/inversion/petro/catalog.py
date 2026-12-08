@@ -3,13 +3,12 @@ silex extra): a model can be chosen, and a curve checked against it, before one 
 
 import importlib.resources
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 from scipy.interpolate import interp1d
 
 from sigpipe.objects.dispersion import DispersionCurve
-from sigpipe.objects.silex import RANGE_MARGIN_FRACTION, SilexCard
+from sigpipe.objects.silex import RANGE_MARGIN_FRACTION, RangeGap, SilexCard
 
 BUNDLED_MODELS_ROOT = Path(str(importlib.resources.files("sigpipe") / "models" / "silex"))
 # A Silex model's folder: its network, its card (SilexCard) and its vocabulary (Vocabulary).
@@ -17,9 +16,6 @@ NETWORK_FILE = "network.keras"
 CARD_FILE = "card.json"
 VOCABULARY_FILE = "vocabulary.json"
 MODEL_FILES = (NETWORK_FILE, CARD_FILE, VOCABULARY_FILE)
-
-# How a curve falls outside a model's trained range.
-type RangeGap = Literal["starts_late", "ends_early", "too_slow", "too_fast"]
 
 
 def list_bundled_silex_models() -> list[str]:

@@ -16,8 +16,9 @@ from sigpipe.algorithms.forward.rock_physics import soil_dispersion
 from sigpipe.algorithms.inversion.petro.catalog import CARD_FILE, bundled_silex_model_dir
 from sigpipe.algorithms.inversion.petro.silex import inversion_silex
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
+from sigpipe.algorithms.sections.petro import petro_grid
+from sigpipe.algorithms.sections.smoothing import smoothed_name
 from sigpipe.dataio.dispersion.picks import load_mode_0, save_pick
-from sigpipe.dataio.inversion.line import smoothed_name
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
     QUANTITIES,
@@ -31,21 +32,19 @@ from sigpipe.dataio.petro_model.line import (
     SECTION_FIGURE,
     comparison_grids,
     petro_comparison,
-    petro_grid,
     petro_models,
     petro_sections,
-    rock_physics_grid,
+    rock_physics_grids,
     save_petro_comparison,
     save_petro_figures,
 )
 from sigpipe.dataio.petro_model.measuring import save_soil_report
 from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
-from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, VelocityType
 from sigpipe.objects.limits import SoilLimits
-from sigpipe.objects.report import PetroMeasures, SoilReport
+from sigpipe.objects.report import PetroMeasures, SoilReport, report_path, reported
 from sigpipe.objects.silex import SilexCard
 from sigpipe.pipelines.line.petro import invert_line_petro
 
@@ -186,7 +185,7 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
     assert grid.coordination_numbers.shape == (3, grid.elevations.size)
     assert grid.elevations.size <= 200
     # Smoothed along the line: more columns, from the first window's middle to the last's.
-    smooth = petro_grid(section, lateral_smoothing=True, window_m=12.0)
+    smooth = petro_grid(section, lateral_smoothing=True, window_length=12.0)
     assert smooth.positions[0] == 6.0 and smooth.positions[-1] == 10.0
     assert len(smooth.soil_names) == smooth.positions.size > 3
     assert set(smooth.soil_names.ravel().tolist()) <= {"", *grid.soil_names.ravel().tolist()}
@@ -196,11 +195,14 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
     assert np.isfinite(smooth.coordination_numbers[:, -1]).any()
     assert smooth.water_table_elevations.shape == smooth.positions.shape
 
+    rock_physics = rock_physics_grids(run_folder, units)
+    smooth_rock_physics = rock_physics_grids(run_folder, units, True, window_length=12.0)
+    assert set(rock_physics) == set(smooth_rock_physics) == set(QUANTITIES)
     for quantity in QUANTITIES:
-        rock = rock_physics_grid(run_folder, units, quantity)
-        assert rock is not None and rock.values.shape == (3, rock.elevations.size)
-        smooth_rock = rock_physics_grid(run_folder, units, quantity, True, window_m=12.0)
-        assert smooth_rock is not None and smooth_rock.positions.size > 3
+        rock = rock_physics[quantity]
+        assert rock.values.shape == (3, rock.elevations.size)
+        smooth_rock = smooth_rock_physics[quantity]
+        assert smooth_rock.positions.size > 3
         assert smooth_rock.values.shape == (
             smooth_rock.positions.size,
             smooth_rock.elevations.size,
@@ -260,7 +262,7 @@ def test_one_window_makes_no_section(run: tuple[Path, list[str]]) -> None:
     run_folder, units = run
 
     assert petro_models(run_folder, units[:1]) is None
-    assert rock_physics_grid(run_folder, units[:1], "shear_velocity") is None
+    assert rock_physics_grids(run_folder, units[:1]) == {}
     assert comparison_grids(run_folder, units[:1]) is None
 
 

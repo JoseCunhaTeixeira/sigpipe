@@ -21,72 +21,69 @@ from sigpipe.algorithms.inversion.petro.catalog import (
     bundled_silex_model_dir,
     range_gaps,
 )
+from sigpipe.algorithms.inversion.seismic.chains import (
+    MAX_TRACE_SAMPLE_COUNT,
+    chain_series,
+    series_order,
+    series_priors,
+)
 from sigpipe.algorithms.measures.model import mode_checks
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
-from sigpipe.base.workspace import Folders
+from sigpipe.algorithms.sections.petro import petro_grid, rock_physics_grid
+from sigpipe.algorithms.sections.smoothing import smoothed_name
+from sigpipe.algorithms.sections.velocity import DEFAULT_MODEL, line_section
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
     PICKS_FIGURE_STEM,
-    PseudoSections,
     load_curves,
     load_mode_0,
     pseudo_sections,
     save_pick,
     save_picks_figures,
 )
-from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
+from sigpipe.dataio.inversion.files import RESULT_FILE, load_inversion_measures, load_result
 from sigpipe.dataio.inversion.line import (
     COMPARISON_STEM,
-    DEFAULT_MODEL,
     SECTION_FIGURE,
-    InversionComparisons,
-    InversionSection,
     comparison_grids,
     inversion_comparisons,
     inversion_section,
     inverted_windows,
-    line_section,
     picked_curve,
     save_comparisons,
     save_section,
-    smoothed_name,
 )
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE
-from sigpipe.dataio.inversion.window import (
-    CHAINS_FILE,
-    TRACE_POINTS,
-    Chains,
-    ChainTraces,
-    Marginal,
-    chain_series,
-    invert_window,
-    load_chains,
-    series_order,
-    series_priors,
-)
+from sigpipe.dataio.inversion.window import CHAINS_FILE, invert_window, load_chains
 from sigpipe.dataio.petro_model import line as petro
-from sigpipe.dataio.petro_model.files import QUANTITIES
+from sigpipe.dataio.petro_model.files import MODEL_FILE, QUANTITIES, ROCK_PHYSICS_FILE
 from sigpipe.dataio.petro_model.line import (
-    PetroComparison,
-    PetroSections,
     petro_comparison,
-    petro_grid,
     petro_models,
     petro_sections,
-    rock_physics_grid,
     save_petro_comparison,
     save_petro_figures,
 )
 from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run import find_run, load_image, window_length
-from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
+from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, forget
 from sigpipe.dataio.run.products import load_product, save_product
-from sigpipe.dataio.run.reports import report_path, reported
+from sigpipe.objects.chains import Chains, ChainTraces, Marginal
 from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.model import Model
+from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.picking import Picking
-from sigpipe.objects.report import ModelReport
+from sigpipe.objects.products import (
+    InversionComparisons,
+    InversionSection,
+    PetroComparison,
+    PetroSections,
+    PseudoSections,
+    Stage,
+)
+from sigpipe.objects.report import ModelReport, report_path, reported
+from sigpipe.objects.rock_physics import RockPhysicsProfile
 from sigpipe.objects.silex import SilexCard
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.pipelines.line import products as line_products
@@ -112,10 +109,9 @@ SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
 @pytest.fixture(scope="module")
 def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The shots' line: mode 0 picked in its three windows, the first two inverted."""
-    root = tmp_path_factory.mktemp("line")
-    workspace = Folders(input_dir=input_dir, output_dir=root / "output", workers=2)
-    manifest = run_synthetic_line(workspace, "shots", line_processing("active"))
-    run_folder = find_run(manifest.run_id, workspace)
+    output_folder = tmp_path_factory.mktemp("line") / "output"
+    manifest = run_synthetic_line(input_dir, output_folder, "shots", line_processing("active"))
+    run_folder = find_run(manifest.run_id, output_folder)
     for window in manifest.windows:
         image = load_image(run_folder / window.folder)
         picked = pick_modes(image, Picking())
@@ -216,13 +212,15 @@ def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_
 
 def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line: Path) -> None:
     units = window_folders(line)
-    window_m = window_length(line)
+    length = window_length(line)
 
     product = inversion_section(line)
 
     results = inverted_windows(line, units)
-    plain = line_section(line, results, DEFAULT_MODEL, False, window_m)
-    smoothed = line_section(line, results, DEFAULT_MODEL, True, window_m)
+    inversions = list(results.values())
+    measures = [load_inversion_measures(line / unit) for unit in results]
+    plain = line_section(inversions, measures, DEFAULT_MODEL, False, length)
+    smoothed = line_section(inversions, measures, DEFAULT_MODEL, True, length)
     assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
 
 
@@ -316,18 +314,22 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
 
 def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
     units = window_folders(petro_line)
-    window_m = window_length(petro_line)
+    length = window_length(petro_line)
     section = petro_models(petro_line, units)
     assert section is not None
+    inverted = [petro_line / unit for unit in units[:2]]  # the windows holding a soil column
+    models = [PetroModel.load(folder / MODEL_FILE) for folder in inverted]
+    profiles = [RockPhysicsProfile.load(folder / ROCK_PHYSICS_FILE) for folder in inverted]
 
     product = petro_sections(petro_line)
 
-    assert _same(product.soils, petro_grid(section, False, window_m))
-    assert _same(product.soils_smoothed, petro_grid(section, True, window_m))
+    assert _same(product.soils, petro_grid(section, False, length))
+    assert _same(product.soils_smoothed, petro_grid(section, True, length))
     assert set(product.rock_physics) == set(product.rock_physics_smoothed) == set(QUANTITIES)
-    for quantity in QUANTITIES:
-        plain = rock_physics_grid(petro_line, units, quantity, False, window_m)
-        smoothed = rock_physics_grid(petro_line, units, quantity, True, window_m)
+    for quantity, found in QUANTITIES.items():
+        args = (models, profiles, found.field, found.scale)
+        plain = rock_physics_grid(*args, False, length)
+        smoothed = rock_physics_grid(*args, True, length)
         assert _same(product.rock_physics[quantity], plain)
         assert _same(product.rock_physics_smoothed[quantity], smoothed)
     run = _copy(petro_line, tmp_path)
@@ -582,7 +584,9 @@ def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line
         assert chains is not None and chains == _chains_as_pac_answered(folder)
         # Vs at the depths watched among them, each trace kept short.
         assert any(trace.parameter.startswith("vs@") for trace in chains.traces)
-        assert all(len(one) <= TRACE_POINTS for trace in chains.traces for one in trace.values)
+        assert all(
+            len(one) <= MAX_TRACE_SAMPLE_COUNT for trace in chains.traces for one in trace.values
+        )
 
 
 def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> None:

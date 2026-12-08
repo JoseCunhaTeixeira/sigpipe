@@ -16,7 +16,7 @@ from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
 from sigpipe.algorithms.tasks import ProgressCallback, threaded
 from sigpipe.objects.acquisition import Acquisition, LinearAcquisition
 from sigpipe.objects.ground import AnyGround
-from sigpipe.objects.modeling import PassiveField, Quantity, ShotContent, ShotTruth, Specfem2D
+from sigpipe.objects.modeling import MotionQuantity, PassiveField, ShotContent, ShotTruth, Specfem2D
 from sigpipe.objects.stream import Arrival, Stream
 from sigpipe.objects.wavelet import AnyWavelet
 from sigpipe.pipelines.step import Step
@@ -38,7 +38,7 @@ class ModalShots(Step):
     wavelet: AnyWavelet
     content: ShotContent
     shot_times: tuple[float, ...]
-    quantity: Quantity
+    quantity: MotionQuantity
     reach: float | None = None
     path_step: float = 1.0
 
@@ -91,7 +91,7 @@ class FullWaveShots(Step):
     content: ShotContent
     settings: Specfem2D
     shot_times: tuple[float, ...]
-    quantity: Quantity
+    quantity: MotionQuantity
     reach: float | None = None
     path_step: float = 1.0
 
@@ -147,7 +147,7 @@ class ModalPassiveRecords(Step):
     field: PassiveField
     quality_factor: float
     seed: int
-    quantity: Quantity
+    quantity: MotionQuantity
     path_step: float = 1.0
 
     @override

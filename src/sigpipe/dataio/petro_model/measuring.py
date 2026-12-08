@@ -13,9 +13,8 @@ from sigpipe.dataio.petro_model.files import (
     load_petro_model,
     load_rock_physics,
 )
-from sigpipe.dataio.run.reports import report_path
 from sigpipe.objects.limits import SoilLimits
-from sigpipe.objects.report import PetroMeasures
+from sigpipe.objects.report import PetroMeasures, report_path
 
 logger = logging.getLogger(__name__)
 

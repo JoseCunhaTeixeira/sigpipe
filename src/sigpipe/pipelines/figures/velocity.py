@@ -9,11 +9,11 @@ from matplotlib.figure import Figure
 from sigpipe.objects.velocity_model import VelocityModel, VelocitySection
 from sigpipe.pipelines.figures.style import CM, DISP_DPI, HEIGHT_CM, SINGLE_COLUMN_CM
 
-type Quantity = Literal[
+type VelocityModelField = Literal[
     "shear_velocities", "compressional_velocities", "densities", "shear_velocity_stds"
 ]
 
-_QUANTITY_LABELS: dict[Quantity, str] = {
+_QUANTITY_LABELS: dict[VelocityModelField, str] = {
     "shear_velocities": "Shear wave velocity $v_{S}$ [m/s]",
     "compressional_velocities": "Compression wave velocity $v_{P}$ [m/s]",
     "densities": "Density [kg/m$^3$]",
@@ -83,7 +83,7 @@ def plot_velocity_models(
 def plot_velocity_models_section(
     velocity_section: VelocitySection,
     *,
-    quantity: Quantity = "shear_velocities",
+    quantity: VelocityModelField = "shear_velocities",
     depth_step: float = 0.01,
     position_step: float | None = None,
 ) -> Figure:

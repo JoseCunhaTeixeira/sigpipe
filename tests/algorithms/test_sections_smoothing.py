@@ -4,7 +4,8 @@ velocities before its Gaussian, the largest winning."""
 
 import numpy as np
 
-from sigpipe.dataio.inversion.line import along_line, smoothed_categories, smoothed_positions
+from sigpipe.algorithms.sections.smoothing import smoothed_categories, smoothed_positions
+from sigpipe.algorithms.sections.velocity import along_line
 
 WINDOW_POSITIONS = np.arange(6) * 1.5  # the windows' middles
 DEPTH_STEP = 0.1

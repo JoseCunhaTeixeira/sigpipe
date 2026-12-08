@@ -19,7 +19,13 @@ from sigpipe.algorithms.forward.waveform.modal.shots import (
     surface_level,
 )
 from sigpipe.objects.ground import AnyGround, LateralChange, LineGround, to_grid
-from sigpipe.objects.modeling import ModeExcitation, Quantity, ShotContent, ShotTruth, Specfem2D
+from sigpipe.objects.modeling import (
+    ModeExcitation,
+    MotionQuantity,
+    ShotContent,
+    ShotTruth,
+    Specfem2D,
+)
 from sigpipe.objects.velocity_model import VelocityGrid
 from sigpipe.objects.wavelet import BandWavelet, Ricker, Wavelet
 
@@ -388,7 +394,7 @@ def test_a_records_velocity_is_its_displacements_derivative_to_its_end(
     # (to its level, the modal shot's in velocity: within 0.1 % of its peak), but in its first
     # samples, where a plane-strain record's correction (point_source: mode 0's slowness held past
     # the band) has a precursor of 0.2 % that wraps round its run's padded record.
-    def shot(duration: float, quantity: Quantity) -> np.ndarray:
+    def shot(duration: float, quantity: MotionQuantity) -> np.ndarray:
         ((record, _),) = shots.synthesize_shots(
             _flat(), [-2.0], RECEIVER_POSITIONS, SAMPLING_FREQUENCY, duration, WAVELET, CONTENT,
             [0.0], settings, quantity=quantity,

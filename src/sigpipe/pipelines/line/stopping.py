@@ -18,7 +18,8 @@ from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wai
 from pathlib import Path
 
 from sigpipe.algorithms.tasks import POLL_INTERVAL, Stopped
-from sigpipe.dataio.run.history import Stage, set_aside
+from sigpipe.dataio.run.history import set_aside
+from sigpipe.objects.products import Stage
 
 # A task's outputs while it runs, inside the folder they go to once it finished.
 STAGING = ".partial"

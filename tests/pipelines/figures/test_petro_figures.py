@@ -6,7 +6,8 @@ card (petro_figure)."""
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.dataio.petro_model.line import petro_figure, petro_grid
+from sigpipe.algorithms.sections.petro import petro_grid
+from sigpipe.dataio.petro_model.line import petro_figure
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
@@ -89,7 +90,7 @@ def test_the_lines_section_names_the_soils_it_holds() -> None:
 def test_the_cards_section_names_the_soils_it_holds() -> None:
     assert _ticks(petro_figure(petro_grid(SECTION))) == HELD
     assert _ticks(petro_figure(petro_grid(MIXED))) == HELD_MIXED
-    smoothed = petro_grid(MIXED, lateral_smoothing=True, window_m=4.0)
+    smoothed = petro_grid(MIXED, lateral_smoothing=True, window_length=4.0)
     assert set(_ticks(petro_figure(smoothed))) <= set(HELD_MIXED)
 
 

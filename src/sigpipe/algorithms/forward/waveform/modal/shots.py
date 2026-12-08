@@ -87,7 +87,7 @@ from sigpipe.algorithms.forward.waveform.modal.paths import (
     slowness_along,
 )
 from sigpipe.objects.ground import Ground
-from sigpipe.objects.modeling import ORDER, Quantity, ShotContent, ShotTruth
+from sigpipe.objects.modeling import ORDER, MotionQuantity, ShotContent, ShotTruth
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.objects.wavelet import Wavelet, gaussian_band, wavelet_at
 
@@ -111,7 +111,7 @@ def modal_shot(
     content: ShotContent,
     shot_time: float,
     *,
-    quantity: Quantity,
+    quantity: MotionQuantity,
     reach: float | None = None,
     path_step: float = 1.0,
 ) -> tuple[np.ndarray, ShotTruth]:

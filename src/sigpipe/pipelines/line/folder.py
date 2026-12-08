@@ -11,6 +11,9 @@ WINDOW_FILE = "window.json"  # the window a window folder's units were made of (
 # A record's processed stream, and a window's stacked correlations.
 STREAM_FILE = "Stream_0000.hdf5"
 IMAGE_FILE = "DispersionImage_0000.hdf5"  # a window's image
+# A stream's spectra beside it (a record's, a window's stacked correlations'), and their figure.
+SPECTRA_FILE = "TraceSpectra_0000.hdf5"
+SPECTRA_FIGURE = "TraceSpectra_0000.png"
 
 
 def record_folder(records_folder: Path, name: str) -> Path:

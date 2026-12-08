@@ -11,19 +11,8 @@ from typing import ClassVar
 import h5py
 import numpy as np
 import pytest
-from pydantic import ValidationError
 
-from sigpipe.dataio.dispersion.picks import PseudoSections
-from sigpipe.dataio.inversion.line import (
-    ComparisonGrids,
-    InversionComparisons,
-    InversionSection,
-    LineSection,
-    SectionWindow,
-)
-from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import (
-    LineProduct,
     load_product,
     product_inputs,
     save_product,
@@ -31,6 +20,14 @@ from sigpipe.dataio.run.products import (
 )
 from sigpipe.objects.dispersion import PseudoSection, WaveType
 from sigpipe.objects.model import Array
+from sigpipe.objects.products import (
+    InversionSection,
+    LineProduct,
+    LineSection,
+    PseudoSections,
+    SectionWindow,
+    Stage,
+)
 from sigpipe.objects.velocity_model import VelocityGrid
 from sigpipe.pipelines.line.products import unsaved
 
@@ -166,41 +163,6 @@ def _pseudo(mode: int, wave_type: WaveType = "rayleigh") -> PseudoSection:
         wavelengths=np.array([10.0, 60.0]),
         phase_velocities_by_wavelength=np.array([[np.nan, 300.0], [200.0, 310.0]]),
     )
-
-
-def _comparison(mode: int, wave_type: WaveType = "rayleigh") -> ComparisonGrids:
-    velocities = np.array([[300.0, 250.0], [310.0, 260.0]])
-    return ComparisonGrids(
-        wave_type=wave_type,
-        mode=mode,
-        positions=np.array([1.0, 2.0]),
-        frequencies=np.array([5.0, 10.0]),
-        wavelengths=np.array([10.0, 60.0]),
-        observed_phase_velocities_by_frequency=velocities,
-        predicted_phase_velocities_by_frequency=velocities,
-        phase_velocity_residuals_by_frequency=np.zeros((2, 2)),
-        observed_phase_velocities_by_wavelength=velocities,
-        predicted_phase_velocities_by_wavelength=velocities,
-        phase_velocity_residuals_by_wavelength=np.zeros((2, 2)),
-    )
-
-
-def test_a_lines_products_hold_one_wave_each_section_under_its_modes_name() -> None:
-    PseudoSections(sections={"rayleigh_0": _pseudo(0), "rayleigh_2": _pseudo(2)})
-    InversionComparisons(comparisons={"rayleigh_0": _comparison(0), "rayleigh_2": _comparison(2)})
-
-    # Under another mode's name, or a name from before (M0): refused.
-    for name in ("rayleigh_1", "love_0", "M0"):
-        with pytest.raises(ValidationError, match=name):
-            PseudoSections(sections={name: _pseudo(0)})
-        with pytest.raises(ValidationError, match=name):
-            InversionComparisons(comparisons={name: _comparison(0)})
-    with pytest.raises(ValidationError, match="rayleigh and love"):
-        PseudoSections(sections={"rayleigh_0": _pseudo(0), "love_1": _pseudo(1, "love")})
-    with pytest.raises(ValidationError, match="rayleigh and love"):
-        InversionComparisons(
-            comparisons={"rayleigh_0": _comparison(0), "love_1": _comparison(1, "love")}
-        )
 
 
 def test_a_product_is_saved_as_its_hdf5(tmp_path: Path) -> None:

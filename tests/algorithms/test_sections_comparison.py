@@ -1,8 +1,9 @@
+"""A line's picked curves against a model's, on grids by frequency or by wavelength."""
+
 import numpy as np
 import pytest
 
-from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
-from sigpipe.dataio.inversion.line import grids_of
+from sigpipe.algorithms.sections.comparison import grids_of, pseudo_section_comparison_grids
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, WaveType

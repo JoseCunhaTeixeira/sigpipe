@@ -11,9 +11,9 @@ import pytest
 from matplotlib.figure import Figure
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
+from sigpipe.algorithms.imaging.spectra import stream_spectra
 from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc
 from sigpipe.algorithms.processing.selection import selection_scores
-from sigpipe.dataio.signal_plotting import stream_spectra
 from sigpipe.objects.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.beam import Beam
 from sigpipe.objects.coordinate import Coordinate

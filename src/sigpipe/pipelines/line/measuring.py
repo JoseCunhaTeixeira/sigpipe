@@ -11,8 +11,10 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 
+from sigpipe.algorithms.imaging.spectra import stream_spectra
 from sigpipe.algorithms.measures.image import measure_image
 from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
 from sigpipe.algorithms.measures.traces import trace_snrs
@@ -23,19 +25,21 @@ from sigpipe.dataio.inversion.window import load_chains, save_chains
 from sigpipe.dataio.petro_model.files import MODEL_FILE
 from sigpipe.dataio.petro_model.measuring import save_soil_report
 from sigpipe.dataio.run import load_image
-from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.selection_plotting import load_selection
-from sigpipe.dataio.signal_plotting import save_spectra
-from sigpipe.dataio.stream.loading import load_seismic
 from sigpipe.objects.limits import ImageLimits, SignalLimits
 from sigpipe.objects.profile import ProcessingMode, Profile, ProfileKind, Record
-from sigpipe.objects.report import SignalReport
+from sigpipe.objects.report import SignalReport, report_path, reported
+from sigpipe.objects.seismic_files import read_streams
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
+from sigpipe.pipelines.figures.spectra import plot_trace_spectra
+from sigpipe.pipelines.figures.style import save_figure
 from sigpipe.pipelines.line.folder import (
     IMAGE_FILE,
     MANIFEST_FILE,
     RECORDS_FOLDER,
+    SPECTRA_FIGURE,
+    SPECTRA_FILE,
     STREAM_FILE,
     WINDOW_FILE,
     record_folder,
@@ -122,7 +126,7 @@ def measure_records(
             report_path(path)
         )
         try:
-            save_spectra(stream, path.parent, report.usable_band)
+            _save_spectra(stream, path.parent, report.usable_band)
         except Exception:  # a figure must not lose the report
             logger.exception("Could not draw the spectra of %s", path.parent)
 
@@ -233,7 +237,7 @@ def measure_window(
     chosen = selection_measures(selection, limits) if selection is not None else ()
     report.model_copy(update={"measures": (*report.measures, *chosen)}).save(report_path(stacked))
     try:
-        save_spectra(correlations, folder, None)
+        _save_spectra(correlations, folder, None)
     except Exception:  # a figure must not lose the report
         logger.exception("Could not draw the spectra of %s", folder)
 
@@ -283,7 +287,7 @@ def record_before_muting(
     path = profile_folder / record.name
     if not muted(processing) or not path.exists():
         return None
-    (raw,) = load_seismic([path], [record_acquisition(record, profile)])
+    (raw,) = read_streams([path], [record_acquisition(record, profile)])
     (stream,) = _in_memory(processing.records.without(Shift, Mute)).run([raw])
     return stream, shot_time(processing, record)
 
@@ -327,3 +331,14 @@ def _in_memory(steps: Pipeline) -> Pipeline:
 def _span(profile: Profile) -> float:
     positions = [receiver.x for receiver in profile.receivers]
     return max(positions) - min(positions) if positions else 0.0
+
+
+def _save_spectra(stream: Stream, folder: Path, band: tuple[float, float] | None) -> None:
+    """`stream`'s spectra in `folder` (SPECTRA_FILE), `band` drawn over them, and their figure
+    (SPECTRA_FIGURE), for a view to show them without computing them."""
+    low, high = band if band is not None else (None, None)
+    spectra = stream_spectra(stream, min_frequency=low, max_frequency=high)
+    spectra.save(folder / SPECTRA_FILE)
+    figure = plot_trace_spectra(spectra)
+    save_figure(figure, folder / SPECTRA_FIGURE)
+    plt.close(figure)

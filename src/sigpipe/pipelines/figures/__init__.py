@@ -21,12 +21,12 @@ from typing import Any
 
 from matplotlib.figure import Figure
 
-from sigpipe.dataio.signal_plotting import TraceSpectra
 from sigpipe.objects.beam import Beam
 from sigpipe.objects.dispersion import DispersionCurves, DispersionImage
 from sigpipe.objects.inversion import InversionResult
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.selection import Selection
+from sigpipe.objects.spectra import TraceSpectra
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.pipelines.figures.beam import plot_beamforming

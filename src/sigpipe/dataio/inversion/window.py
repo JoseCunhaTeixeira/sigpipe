@@ -5,15 +5,19 @@ result. In one call (invert_window), or in two around its chains, for a caller t
 itself (window_parts, then finish_window)."""
 
 import logging
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
 from matplotlib.figure import Figure
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.seismic.curves import NOISE_BOUNDS
+from sigpipe.algorithms.inversion.seismic.chains import (
+    chain_series,
+    inversion_chains,
+    marginals,
+    series_priors,
+)
 from sigpipe.algorithms.inversion.seismic.mcmc import (
     InversionParts,
     Ran,
@@ -22,31 +26,25 @@ from sigpipe.algorithms.inversion.seismic.mcmc import (
     run_parts,
 )
 from sigpipe.algorithms.measures.model import (
-    depth_of,
     interface_shares,
-    sampled_values,
     useful_depth,
     watched_series,
 )
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
 from sigpipe.dataio.dispersion.picks import load_curves, load_mode_0
-from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE
+from sigpipe.dataio.inversion.files import RESULT_FILE
 from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.run import load_image
+from sigpipe.objects.chains import Chains
 from sigpipe.objects.dispersion import DispersionCurves
-from sigpipe.objects.inversion import (
-    AnyPrior,
-    FixedLayers,
-    FreeLayers,
-    InversionResult,
-    Sampling,
-)
-from sigpipe.objects.model import Model, write_atomic
+from sigpipe.objects.inversion import AnyPrior, InversionResult, Sampling
+from sigpipe.objects.model import Model
 from sigpipe.pipelines.figures.dispersion import plot_dispersion_image
 from sigpipe.pipelines.figures.inversion import (
     plot_chains,
     plot_inversion_window,
     plot_posterior_marginals,
+    series_label,
 )
 from sigpipe.pipelines.figures.style import save_figure
 
@@ -59,8 +57,6 @@ MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
 CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
 # Its chains, saved beside it for whoever shows them (save_chains).
 CHAINS_FILE = "SeismicInversion_Chains_0000.json"
-TRACE_POINTS = 400  # the most samples of a chain its trace keeps
-BINS = 40  # a marginal's bins between its prior's bounds
 
 
 class WindowParts(Model):
@@ -107,7 +103,6 @@ def window_parts(
         curves.curves[0].acquisition.mid_position,
         prior=prior,
         sampling=sampling,
-        depth_step=DEPTH_STEP,
         seed=seed,
     )
     return WindowParts(folder=folder, curves=curves, inversion=inversion)
@@ -141,7 +136,9 @@ def draw_figures(folder: Path, result: InversionResult, output_folder: Path | No
     drawers = {
         IMAGE_FIGURE: lambda: _image_figure(folder, result),
         WINDOW_FIGURE: lambda: _window_figure(result),
-        MARGINALS_FIGURE: lambda: plot_posterior_marginals(marginals(result)),
+        MARGINALS_FIGURE: lambda: plot_posterior_marginals(
+            {series_label(name): values for name, values in marginals(result).items()}
+        ),
         CHAINS_FIGURE: lambda: _chains_figure(folder, result),
     }
     for name, draw in drawers.items():
@@ -205,188 +202,32 @@ def _chains_figure(folder: Path, result: InversionResult) -> Figure:
     )
 
 
-def chain_series(result: InversionResult, watched: Sequence[str] = ()) -> dict[str, np.ndarray]:
-    """What `result`'s chains sampled, one value per kept model (chain after chain), in
-    series_order: Vs at the depths watched (`watched`: "vs@2.5m", ...: measuring's), the layers'
-    own values when given (a value fixed left out), the number of layers, the noise factor."""
-    kept_models, prior = result.kept_models, result.prior
-    series: dict[str, np.ndarray] = {}
-    if watched:
-        at = kept_models.at(np.array([depth_of(name) for name in watched]))
-        series = {name: at[:, j] for j, name in enumerate(watched)}
-    fixed = prior.fixed_values()
-    series |= {
-        name: values
-        for name, values in sampled_values(kept_models, prior).items()
-        if name not in fixed
-    }
-    return dict(sorted(series.items(), key=lambda item: series_order(item[0])))
-
-
-def series_order(name: str) -> tuple[int, float]:
-    """Vs at depths from the top, the layers' Vs then thicknesses from the top, the number of
-    layers, the noise factor."""
-    if name.startswith("vs@"):
-        return 0, depth_of(name)
-    if name.startswith("vs"):
-        return 1, float(name.removeprefix("vs") or 0)
-    if name.startswith("thick"):
-        return 2, float(name.removeprefix("thick") or 0)
-    return (3, 0.0) if name == "layers" else (4, 0.0)
-
-
-def series_label(name: str) -> str:
-    """A series's label: Vs at 2.5 m [m/s], Vs1 [m/s], H1 [m], Layers, Noise factor."""
-    if name.startswith("vs@"):
-        return f"Vs at {depth_of(name):g} m [m/s]"
-    if name.startswith("vs"):
-        return f"Vs{name.removeprefix('vs')} [m/s]"
-    if name.startswith("thick"):
-        return f"H{name.removeprefix('thick')} [m]"
-    return {"layers": "Layers", "noise": "Noise factor"}.get(name, name)
-
-
-def series_priors(prior: AnyPrior, names: Iterable[str]) -> dict[str, tuple[float, float]]:
-    """Each series' prior bounds, by name: a layer's own; Vs at a depth, the widest any layer
-    allows; the number of layers, 1 to the most allowed; the noise factor's. A value fixed has
-    none."""
-    own: dict[str, tuple[float, float]] = {}
-    if isinstance(prior, FixedLayers):
-        shear_velocity_range = (
-            min(layer.min_shear_velocity for layer in prior.layers),
-            max(layer.max_shear_velocity for layer in prior.layers),
-        )
-        layers = (float(len(prior.layers)), float(len(prior.layers)))
-        own = {
-            f"vs{place}": (layer.min_shear_velocity, layer.max_shear_velocity)
-            for place, layer in enumerate(prior.layers, 1)
-        } | {
-            f"thick{place}": layer.thickness_bounds
-            for place, layer in enumerate(prior.layers[:-1], 1)
-        }
-    else:
-        shear_velocity_range = (prior.min_shear_velocity or 0.0, prior.max_shear_velocity or 0.0)
-        layers = (1.0, float(prior.max_layer_count))
-    fixed = prior.fixed_values()
-    found: dict[str, tuple[float, float]] = {}
-    for name in names:
-        if name.startswith("vs@"):
-            found[name] = shear_velocity_range
-        elif name == "layers":
-            found[name] = layers
-        elif name == "noise":
-            found[name] = NOISE_BOUNDS
-        elif name in own and name not in fixed:
-            found[name] = own[name]
-    return found
-
-
-def marginals(result: InversionResult) -> dict[str, np.ndarray]:
-    """What the marginals figure shows of `result`, one value per kept model: each sampled value
-    of the fixed layering; the number of layers and the Vs at three depths, from the shallowest
-    interface allowed to the deepest, when the data chose the layers; the noise factor. A value
-    the same in every model has no density: left out."""
-    prior = result.prior
-    samples = sampled_values(result.kept_models, prior)
-    shown: dict[str, np.ndarray] = {}
-    for name, values in samples.items():
-        if name.startswith("vs") and name[2:].isdigit():
-            shown[f"Vs{name[2:]} [m/s]"] = values
-        elif name.startswith("thick") and name[5:].isdigit():
-            shown[f"H{name[5:]} [m]"] = values
-    if "layers" in samples and isinstance(prior, FreeLayers):
-        shown["Layers"] = samples["layers"]
-        top, bottom = prior.min_depth, prior.max_depth
-        if top and bottom:
-            depths = np.round(np.geomspace(top, bottom, 3), 1)
-            at = result.kept_models.at(depths)
-            shown |= {f"Vs at {depth:g} m [m/s]": at[:, i] for i, depth in enumerate(depths)}
-    if "noise" in samples:
-        shown["Noise factor"] = samples["noise"]
-    return {name: values for name, values in shown.items() if np.ptp(values) > 0}
-
-
-class ChainTraces(Model):
-    """A series' samples along each chain, every `sample_step`-th kept: a row of `values` a
-    chain."""
-
-    parameter: str
-    sample_step: int
-    values: tuple[tuple[float, ...], ...]
-
-
-class Marginal(Model):
-    """A series' samples per chain in BINS bins between its prior's bounds (`min_value` and
-    `max_value`): a row of `counts` a chain."""
-
-    parameter: str
-    min_value: float
-    max_value: float
-    counts: tuple[tuple[int, ...], ...]
-
-
-class Chains(Model):
-    """A window's chains as its chains figure draws them: each series' trace and marginal per
-    chain, in series_order."""
-
-    traces: tuple[ChainTraces, ...]
-    marginals: tuple[Marginal, ...]
-
-
-def window_chains(folder: Path, result: InversionResult) -> Chains:
-    """The chains of `result`, the inversion of window folder `folder`, as its chains figure
-    draws them (chain_series, Vs at the depths watched included): each chain's trace of each
-    series, every sample_step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of
-    each series whose prior spans. ValueError without a mode 0 picked in `folder` to watch Vs at
-    its depths."""
-    series = chain_series(result, watched_series(load_mode_0(folder), result.prior.bottom))
-    per_chain = {name: result.kept_models.per_chain(values) for name, values in series.items()}
-    traces: list[ChainTraces] = []
-    for name, chains in per_chain.items():
-        step = max(1, -(-chains.shape[1] // TRACE_POINTS))
-        kept = tuple(tuple(round(float(value), 3) for value in chain[::step]) for chain in chains)
-        traces.append(ChainTraces(parameter=name, sample_step=step, values=kept))
-    marginals = tuple(
-        Marginal(
-            parameter=name,
-            min_value=low,
-            max_value=high,
-            counts=tuple(
-                tuple(int(count) for count in np.histogram(chain, bins=BINS, range=(low, high))[0])
-                for chain in per_chain[name]
-            ),
-        )
-        for name, (low, high) in series_priors(result.prior, series).items()
-        if high > low
-    )
-    return Chains(traces=tuple(traces), marginals=marginals)
-
-
 def save_chains(folder: Path, result: InversionResult, output_folder: Path | None = None) -> None:
     """The chains of `result`, the inversion of window folder `folder`, saved beside it (or in
-    `output_folder`) (window_chains), whole or not at all; ones that cannot be made (no mode 0
-    picked) not, logged, as its report (save_model_report)."""
+    `output_folder`) (inversion_chains, Vs watched at the depths of the mode 0 picked in
+    `folder`), whole or not at all; ones that cannot be made (no mode 0 picked) not, logged, as
+    its report (save_model_report)."""
     out = output_folder or folder
     try:
-        chains = window_chains(folder, result)
+        chains = inversion_chains(result, watched_series(load_mode_0(folder), result.prior.bottom))
     except OSError, ValueError:
         logger.warning("The chains of %s were not saved", folder.name, exc_info=True)
         (out / CHAINS_FILE).unlink(missing_ok=True)
         return
-    write_atomic(out / CHAINS_FILE, chains.model_dump_json())
+    chains.save(out / CHAINS_FILE)
 
 
 def load_chains(folder: Path) -> Chains | None:
     """The chains saved beside the inversion in window folder `folder`; None without them, when
-    its result was written again since (as a report: sigpipe.dataio.run.reports), or when saved
-    in a form this sigpipe cannot read (logged), as ones not measured."""
+    its result was written again since (as a report: sigpipe.objects.report), or when saved in a
+    form this sigpipe cannot read (logged), as ones not measured."""
     path, result = folder / CHAINS_FILE, folder / RESULT_FILE
     if not (path.exists() and result.exists()):
         return None
     if path.stat().st_mtime_ns < result.stat().st_mtime_ns:
         return None
     try:
-        return Chains.model_validate_json(path.read_bytes())
+        return Chains.load(path)
     except ValidationError as error:
         logger.warning("%s cannot be read, read as not measured: %s", path, error)
         return None

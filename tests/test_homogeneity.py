@@ -12,7 +12,7 @@ SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "objects" / "model.py"
 # sigpipe's layers, lowest first: the packages of one layer may import each other (dataio and
 # pipelines, until dataio dissolves into the others).
-LAYERS = (("objects",), ("base",), ("algorithms",), ("dataio", "pipelines"))
+LAYERS = (("objects",), ("algorithms",), ("dataio", "pipelines"))
 RANKS = {package: rank for rank, layer in enumerate(LAYERS) for package in layer}
 # What sigpipe dissolved into its layers.
 DISSOLVED = (
@@ -21,8 +21,7 @@ DISSOLVED = (
     "runs",
     "algorithms/presets",
     "algorithms/registries.py",
-    "base/transformer.py",
-    "base/methods.py",
+    "base",
 )
 # The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
 # gates (G1, G2, ...), the applications themselves.
@@ -58,6 +57,7 @@ LAID_OUT = (
     "algorithms/picking",
     "algorithms/measures",
     "algorithms/inversion",
+    "algorithms/sections",
     "pipelines",
 )
 # The folders and files named in full (the spec's Names): every folder plan 3 lays out and all of
@@ -66,7 +66,7 @@ LAID_OUT = (
 NAMED_IN_FULL = (
     *("algorithms/processing", "algorithms/imaging", "algorithms/picking"),
     *("algorithms/measures", "algorithms/inversion", "algorithms/resolution.py", "objects"),
-    "pipelines",
+    *("algorithms/sections", "pipelines"),
 )
 SHORT = frozenset(
     {

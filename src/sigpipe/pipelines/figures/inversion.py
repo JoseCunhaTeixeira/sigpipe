@@ -14,6 +14,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
 
+from sigpipe.algorithms.measures.model import depth_of
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.inversion import (
     MODEL_NAMES,
@@ -582,6 +583,17 @@ def plot_inversion_window(
         handlelength=1.6,
     )
     return figure
+
+
+def series_label(name: str) -> str:
+    """A series's label: Vs at 2.5 m [m/s], Vs1 [m/s], H1 [m], Layers, Noise factor."""
+    if name.startswith("vs@"):
+        return f"Vs at {depth_of(name):g} m [m/s]"
+    if name.startswith("vs"):
+        return f"Vs{name.removeprefix('vs')} [m/s]"
+    if name.startswith("thick"):
+        return f"H{name.removeprefix('thick')} [m]"
+    return {"layers": "Layers", "noise": "Noise factor"}.get(name, name)
 
 
 def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, float]]) -> Figure:

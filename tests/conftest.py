@@ -8,7 +8,6 @@ from synthetic import write_profiles
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs, runs, shots
 from sigpipe.algorithms.tasks import ProgressCallback, threaded
-from sigpipe.base.workspace import Folders
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.stream import Stream
@@ -37,7 +36,7 @@ def stream(linear_acquisition: LinearAcquisition) -> Stream:
     )
 
 
-# A workspace whose input folder holds the synthetic profiles (synthetic.py), written once.
+# An input folder holding the synthetic profiles (synthetic.py), written once.
 @pytest.fixture(scope="session")
 def input_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("input")
@@ -45,9 +44,10 @@ def input_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
+# The output folder of a test's runs: one folder a profile, each holding its runs.
 @pytest.fixture
-def workspace(input_dir: Path, tmp_path: Path) -> Folders:
-    return Folders(input_dir=input_dir, output_dir=tmp_path / "output", workers=2)
+def output_dir(tmp_path: Path) -> Path:
+    return tmp_path / "output"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

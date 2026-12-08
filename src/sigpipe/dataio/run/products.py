@@ -1,37 +1,21 @@
-"""A product of a run's whole line (its pseudo-sections, its sections, its comparisons), saved at
-the run's root by the function that changes what it is made of, read by whoever shows it. It
-records the window files it was made of and their times (`made_of`): one made of other files than
-the run's windows hold now is no product, as a report older than its unit is no report."""
+"""A product of a run's whole line (sigpipe.objects.products: its pseudo-sections, its sections,
+its comparisons) on the run's folder: the window files it is made of and their times
+(`product_inputs`), saved at the run's root by the function that changes what it is made of
+(`save_product`) and read by whoever shows it (`load_product`) while the run's windows hold the
+files it was made of, as a report older than its unit is no report (`saved_product`, whatever its
+windows hold)."""
 
 import logging
 import os
 from collections.abc import Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import ClassVar
 
-from pydantic import Field
-
-from sigpipe.dataio.run.history import STAGE_FILES, Stage
-from sigpipe.objects.model import Model
+from sigpipe.dataio.run.history import STAGE_FILES
+from sigpipe.objects.products import LineProduct
 from sigpipe.pipelines.line.folder import window_folders
 
 logger = logging.getLogger(__name__)
-
-
-class LineProduct(Model):
-    """A product of the line, and the window files it was made of ("<unit>/<file name>") with
-    their times (st_mtime_ns). Each kind names its file at the run's root (FILE), the stage whose
-    window files give it something to hold (STAGE) and the stages whose window files it is made
-    of (INPUTS); each of its fields has a default, `Kind()` holding nothing. Its file is its
-    HDF5 (`Model.save`), as an object of large arrays is."""
-
-    HDF5: ClassVar[bool] = True
-    FILE: ClassVar[str]
-    STAGE: ClassVar[Stage]
-    INPUTS: ClassVar[tuple[Stage, ...]]
-
-    made_of: dict[str, int] = Field(default_factory=dict)
 
 
 def product_inputs(run_folder: Path, kind: type[LineProduct]) -> dict[str, int]:

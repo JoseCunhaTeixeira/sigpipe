@@ -19,10 +19,10 @@ import matplotlib
 
 from sigpipe.algorithms.tasks import ProgressCallback, Stopped, check
 from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
-from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
-from sigpipe.dataio.stream.loading import load_seismic
 from sigpipe.objects.model import write_atomic
 from sigpipe.objects.profile import Profile, Record
+from sigpipe.objects.profile_folder import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
+from sigpipe.objects.seismic_files import read_streams
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Exclusions, Window
 from sigpipe.pipelines.line.caching import CACHE, window_key
@@ -403,7 +403,7 @@ def _process_record(
     """Runs in a worker: the record read from its file and run through its own steps into
     `folder`, returning their duration in seconds."""
     start = time.perf_counter()
-    (raw,) = load_seismic([profile_folder / record.name], [record_acquisition(record, profile)])
+    (raw,) = read_streams([profile_folder / record.name], [record_acquisition(record, profile)])
     record_pipeline(processing, record).run([raw], folder)
     return time.perf_counter() - start
 

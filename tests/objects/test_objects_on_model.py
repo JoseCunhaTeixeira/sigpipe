@@ -1,4 +1,4 @@
-"""sigpipe's base objects on Model: built by keyword, acquisitions compared across their kinds, numbers and arrays converted as before, and a check's
+"""sigpipe's first objects (acquisitions, coordinates, streams) on Model: built by keyword, acquisitions compared across their kinds, numbers and arrays converted as before, and a check's
 error saying why."""
 
 import re

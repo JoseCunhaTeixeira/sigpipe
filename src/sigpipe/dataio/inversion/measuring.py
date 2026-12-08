@@ -8,9 +8,9 @@ from pathlib import Path
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.inversion.files import RESULT_FILE
-from sigpipe.dataio.run.reports import report_path
 from sigpipe.objects.inversion import FreeLayers, InversionResult
 from sigpipe.objects.limits import ModelLimits
+from sigpipe.objects.report import report_path
 
 logger = logging.getLogger(__name__)
 

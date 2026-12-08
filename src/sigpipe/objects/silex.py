@@ -2,7 +2,7 @@
 how its training columns were drawn and their curves computed (Generation), what it was trained
 on (SilexCard) and the words it writes (Vocabulary)."""
 
-from typing import Self
+from typing import Literal, Self
 
 import numpy as np
 from pydantic import Field, NonNegativeFloat, PositiveFloat, PositiveInt, model_validator
@@ -18,6 +18,9 @@ from sigpipe.objects.velocity_model import VelocityModel
 # early as 43 Hz. Within it, the model extrapolates a little; past it, its prediction is
 # unreliable, and refused.
 RANGE_MARGIN_FRACTION = 0.20
+
+# How a curve falls outside a model's trained range.
+type RangeGap = Literal["starts_late", "ends_early", "too_slow", "too_fast"]
 
 # The words of every Silex vocabulary besides its soils, its numbers and its layers' keywords
 # ([SOIL1], [THICKNESS1], [N1]...): the padding, a soil column's first and last words, and the

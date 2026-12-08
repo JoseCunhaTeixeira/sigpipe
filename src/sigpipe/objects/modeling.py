@@ -1,7 +1,7 @@
 """What the generators of records are given and give back: what a shot holds (ShotContent, each
-mode's excitation a ModeExcitation), and its truth (ShotTruth); what a record holds (Quantity);
-the noise field around a line (PassiveField); SPECFEM2D's settings for the full-wave shots
-(Specfem2D)."""
+mode's excitation a ModeExcitation), and its truth (ShotTruth); the ground's motion a record holds
+(MotionQuantity); the noise field around a line (PassiveField); SPECFEM2D's settings for the
+full-wave shots (Specfem2D)."""
 
 from typing import Annotated, Literal, Self
 
@@ -18,8 +18,8 @@ from pydantic import (
 from sigpipe.objects.model import Array, Model
 
 # What a record holds: the ground's displacement, or its first or second derivative in time.
-type Quantity = Literal["displacement", "velocity", "acceleration"]
-ORDER: dict[Quantity, int] = {"displacement": 0, "velocity": 1, "acceleration": 2}
+type MotionQuantity = Literal["displacement", "velocity", "acceleration"]
+ORDER: dict[MotionQuantity, int] = {"displacement": 0, "velocity": 1, "acceleration": 2}
 
 
 class ModeExcitation(Model):

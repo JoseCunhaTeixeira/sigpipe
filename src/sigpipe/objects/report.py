@@ -1,17 +1,35 @@
-"""A unit's report, saved beside it in a run's folder (sigpipe.dataio.run.reports' report_path):
-its measures, each judged against its limit as it was then (sigpipe.objects.limits), and the
-numbers they were made of, never a copy of the unit itself. A record's and a window's stacked
+"""A unit's report, saved beside it in a run's folder, `<Kind>_Report_<index>.json` (`report_path`
+says where, `reported` whether it is there and as new as the unit): its measures, each judged
+against its limit as it was then (sigpipe.objects.limits), and the numbers they were made of,
+never a copy of the unit itself. The function that writes a unit saves its report
+(`report.save(report_path(unit))`); whoever needs its checks reads it
+(`SignalReport.load(report_path(unit))`, once `reported(unit)`). A record's and a window's stacked
 correlations' (SignalReport), an image's (ImageReport), a picked curve's (CurveReport, the pick on
 its image: PickMeasures), an inverted model's (ModelReport, what the inversion says of its
 models: InversionMeasures) and a soil column's (SoilReport, PetroMeasures); the measures are made
 by sigpipe.algorithms.measures."""
 
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
 from pydantic import Field
 
 from sigpipe.objects.model import Array, Model
+
+
+def report_path(unit: Path) -> Path:
+    """Where the report of the unit in file `unit` is: beside it, named by the unit's kind and
+    index, its name's first and last parts (Stream_0000.hdf5: Stream_Report_0000.json)."""
+    parts = unit.stem.split("_")
+    return unit.with_name(f"{parts[0]}_Report_{parts[-1]}.json")
+
+
+def reported(unit: Path) -> bool:
+    """Whether the unit in file `unit` holds its report: both saved, the report as new as the
+    unit (not written again since)."""
+    path = report_path(unit)
+    return unit.exists() and path.exists() and path.stat().st_mtime_ns >= unit.stat().st_mtime_ns
 
 
 def figure(value: float) -> str:
@@ -37,7 +55,7 @@ class Measure(Model):
 
 class Report(Model):
     """A unit's measures, each with its verdict at the limits it was judged at, and the numbers
-    they were made of: what a unit's report holds, saved beside it (sigpipe.dataio.run.reports)."""
+    they were made of: what a unit's report holds, saved beside it (report_path)."""
 
     measures: tuple[Measure, ...]
 

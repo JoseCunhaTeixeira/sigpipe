@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from sigpipe.dataio.petro_model.line import petro_grid
+from sigpipe.algorithms.sections.petro import petro_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.petro_model import PetroModel, PetroSection, SoilType
 
@@ -24,7 +24,7 @@ def test_columns_of_unequal_depths_give_both_grids() -> None:
     section = PetroSection(models=(_column(0.0, 4.0), _column(12.0, 8.0), _column(24.0, 4.0)))
 
     plain = petro_grid(section)
-    smooth = petro_grid(section, lateral_smoothing=True, window_m=12.0)
+    smooth = petro_grid(section, lateral_smoothing=True, window_length=12.0)
 
     assert "" in plain.soil_names[0].tolist() and "" not in plain.soil_names[1].tolist()
     assert set(smooth.soil_names.ravel().tolist()) <= {"", "sand", "clay"}

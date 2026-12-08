@@ -4,9 +4,8 @@ its one file, the result (an InversionResult, HDF5), its report and chains besid
 from pathlib import Path
 
 from sigpipe.objects.inversion import InversionResult
+from sigpipe.objects.report import InversionMeasures, ModelReport, report_path, reported
 
-# The inversion's fixed values.
-DEPTH_STEP = 0.01  # m
 RESULT_FILE = "SeismicInversion_Result_0000.hdf5"
 
 
@@ -17,3 +16,10 @@ def load_result(folder: Path) -> InversionResult | None:
     if not path.exists():
         return None
     return InversionResult.load(path)
+
+
+def load_inversion_measures(folder: Path) -> InversionMeasures | None:
+    """What the report saved with the inversion in window folder `folder` says of its models;
+    None when it holds none, or its result was written again since (reported)."""
+    path = folder / RESULT_FILE
+    return ModelReport.load(report_path(path)).inversion if reported(path) else None

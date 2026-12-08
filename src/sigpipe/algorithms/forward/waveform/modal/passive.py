@@ -99,7 +99,7 @@ from sigpipe.algorithms.forward.waveform.modal.paths import (
 )
 from sigpipe.objects.ground import Ground
 from sigpipe.objects.model import Array, Model
-from sigpipe.objects.modeling import ORDER, PassiveField, Quantity
+from sigpipe.objects.modeling import ORDER, MotionQuantity, PassiveField
 from sigpipe.objects.velocity_model import VelocityModel
 
 # The modes the passive records hold.
@@ -132,7 +132,7 @@ def passive_record(
     rng: np.random.Generator,
     *,
     quality_factor: float,
-    quantity: Quantity,
+    quantity: MotionQuantity,
     path_step: float = 1.0,
 ) -> np.ndarray:
     """The traces (receivers, samples; float64) of the noise field `field` around `ground` at the
@@ -221,7 +221,7 @@ def vehicle_record(
     rng: np.random.Generator,
     *,
     quality_factor: float,
-    quantity: Quantity,
+    quantity: MotionQuantity,
     heading_degrees: float = 0.0,
     offset: float = 5.0,
     pass_time: float | None = None,

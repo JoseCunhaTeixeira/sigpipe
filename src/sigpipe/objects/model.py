@@ -10,6 +10,7 @@ file holds (Float64Array, or Array, whose floats are float64)."""
 
 import functools
 import json
+import math
 import os
 import threading
 from collections.abc import Generator
@@ -127,6 +128,16 @@ class Model(BaseModel):
         values = {name: getattr(self, name) for name in fields}
         return self.model_validate(values | changes, by_name=True)
 
+    def __eq__(self, other: object) -> bool:
+        """By value: an object of the same kind whose every field holds the same values, an
+        array's included (NaN where the other has NaN), in the objects, sequences and dicts it
+        holds too."""
+        if type(other) is not type(self):
+            return NotImplemented
+        return all(
+            _equal(getattr(self, name), getattr(other, name)) for name in type(self).model_fields
+        )
+
     def save(self, path: Path) -> None:
         """This object written to `path`, whole or not at all: its JSON, or its HDF5."""
         if not self.HDF5:
@@ -181,6 +192,29 @@ def load_yaml[M: Model](path: Path, kind: type[M], what: str) -> M:
     except ValidationError as error:
         problems = "\n".join(f"- {line}" for line in explain_errors(error, kind))
         raise ValueError(f"Invalid {what} {path}:\n{problems}") from None
+
+
+def _equal(one: object, other: object) -> bool:
+    """Whether `one` and `other` hold the same values: arrays by their values (NaN where the
+    other has NaN), sequences and dicts item by item, NaN equal to NaN, anything else by its own
+    `==` (an object by its fields)."""
+    if isinstance(one, np.ndarray) or isinstance(other, np.ndarray):
+        if not (isinstance(one, np.ndarray) and isinstance(other, np.ndarray)):
+            return False
+        numbers = one.dtype.kind in "fc" and other.dtype.kind in "fc"
+        return bool(np.array_equal(one, other, equal_nan=numbers))
+    if isinstance(one, (tuple, list)) and isinstance(other, (tuple, list)):
+        return len(one) == len(other) and all(map(_equal, one, other, strict=True))
+    if isinstance(one, dict) and isinstance(other, dict):
+        return one.keys() == other.keys() and all(_equal(one[key], other[key]) for key in one)
+    if (
+        isinstance(one, float)
+        and isinstance(other, float)
+        and math.isnan(one)
+        and math.isnan(other)
+    ):
+        return True
+    return bool(one == other)
 
 
 def _split(value: object, path: str, arrays: dict[str, np.ndarray]) -> object:

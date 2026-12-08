@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.dataio._h5 import dataset
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -28,6 +27,7 @@ from sigpipe.objects.dispersion import (
     mode_name,
     pseudo_section,
 )
+from sigpipe.objects.seismic_files import dataset
 
 
 def _acquisition(xmid: float) -> LinearAcquisition:

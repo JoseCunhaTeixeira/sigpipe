@@ -9,9 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from sigpipe.algorithms.measures.model import MODELS, informed_depth
-from sigpipe.dataio.inversion.files import RESULT_FILE
-from sigpipe.dataio.run.reports import report_path, reported
-from sigpipe.objects.report import ModelReport
+from sigpipe.dataio.inversion.files import load_inversion_measures
 from sigpipe.pipelines.figures.inversion import line_summary_figure
 from sigpipe.pipelines.figures.style import save_figure
 
@@ -29,10 +27,9 @@ def save_line_summary(
     red. None with fewer than two windows measured."""
     rows: list[tuple[float, float | None, float, float | None, float | None, int]] = []
     for unit in units:
-        path = run_folder / unit / RESULT_FILE
-        if not reported(path):
+        measures = load_inversion_measures(run_folder / unit)
+        if measures is None:
             continue
-        measures = ModelReport.load(report_path(path)).inversion
         fit = next((one for one in measures.fits if one.model == MODELS[0]), None)
         agreement = [
             value

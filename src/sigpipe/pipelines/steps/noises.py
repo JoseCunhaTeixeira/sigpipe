@@ -25,7 +25,7 @@ from sigpipe.algorithms.processing.noises import (
 )
 from sigpipe.objects.ground import AnyGround
 from sigpipe.objects.model import Model
-from sigpipe.objects.modeling import Quantity
+from sigpipe.objects.modeling import MotionQuantity
 from sigpipe.objects.stream import Stream
 from sigpipe.pipelines.step import Step
 from sigpipe.pipelines.steps.modeling import receiver_positions
@@ -171,7 +171,7 @@ class Traffic(Perturbation):
     strength: float
     heard_records: tuple[int, ...]
     quality_factor: float
-    quantity: Quantity
+    quantity: MotionQuantity
     path_step: float = 1.0
     key: tuple[int, ...] = (Draw.TRAFFIC,)
 

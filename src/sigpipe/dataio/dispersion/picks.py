@@ -2,20 +2,16 @@
 dispersion image, whose figure is redrawn with them. Whoever picks (by hand, a lasso or a box,
 or an automatic picker), a curve replaces the window's curve of the same mode and keeps the
 others; every curve of the image's wave and velocity type. Along the line, each mode's
-pseudo-section (PseudoSections), a product of the run."""
+pseudo-section (PseudoSections, sigpipe.objects.products), a product of the run."""
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import ClassVar
 
 import matplotlib.pyplot as plt
-from pydantic import Field, field_validator
 
 from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
-from sigpipe.dataio.run.history import Stage
-from sigpipe.dataio.run.products import LineProduct, product_inputs
-from sigpipe.dataio.run.reports import report_path
+from sigpipe.dataio.run.products import product_inputs
 from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionCurves,
@@ -24,10 +20,11 @@ from sigpipe.objects.dispersion import (
     mode_name,
     of_one_kind,
     pseudo_section,
-    under_mode_names,
 )
 from sigpipe.objects.limits import CurveLimits
+from sigpipe.objects.products import PseudoSections
 from sigpipe.objects.profile import ProfileKind
+from sigpipe.objects.report import report_path
 from sigpipe.objects.window import Window
 from sigpipe.pipelines.figures.dispersion import plot_dispersion_image
 from sigpipe.pipelines.figures.sections import SectionPanel, plot_sections
@@ -41,23 +38,6 @@ FIGURE_FILE = "DispersionImage_0000.png"
 # frequency (<stem>_rayleigh_0.png) and by wavelength (<stem>_rayleigh_0_wavelength.png), as
 # Visualization's dispersion tab draws them.
 PICKS_FIGURE_STEM = "DispersionPicking_PseudoSection_0000"
-
-
-class PseudoSections(LineProduct):
-    """Each mode's picked curves along the line (pseudo_section, over every window), under its
-    name (mode_name), all of one wave: the modes picked in two windows or more."""
-
-    FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.hdf5"
-    STAGE: ClassVar[Stage] = "picking"
-    INPUTS: ClassVar[tuple[Stage, ...]] = ("picking",)
-
-    sections: dict[str, PseudoSection] = Field(default_factory=dict)
-
-    @field_validator("sections")
-    @classmethod
-    def _of_one_wave(cls, sections: dict[str, PseudoSection]) -> dict[str, PseudoSection]:
-        under_mode_names("A line's pseudo-sections", sections)
-        return sections
 
 
 def load_curves(folder: Path) -> tuple[DispersionCurve, ...]:

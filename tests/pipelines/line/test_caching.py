@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 from synthetic import line_processing, run_synthetic_line, with_step
 
-from sigpipe.base.workspace import Folders
 from sigpipe.dataio.run import find_run
 from sigpipe.objects.window import Window
 from sigpipe.pipelines.line.caching import Cache, using, window_key
@@ -30,31 +29,33 @@ def _images(run_folder: Path) -> dict[str, bytes]:
 
 
 def test_a_run_made_again_takes_its_images_from_the_cache(
-    workspace: Folders, tmp_path: Path
+    input_dir: Path, output_dir: Path, tmp_path: Path
 ) -> None:
     cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
 
     with using(cache):
-        first = run_synthetic_line(workspace, "shots", ACTIVE)
-        again = run_synthetic_line(workspace, "shots", ACTIVE)
+        first = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
+        again = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
     other = with_step(ACTIVE, DispersionPhaseShift, max_frequency=40.0)
     with using(cache):
-        changed = run_synthetic_line(workspace, "shots", other)
-    outside = run_synthetic_line(workspace, "shots", ACTIVE)
+        changed = run_synthetic_line(input_dir, output_dir, "shots", other)
+    outside = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
 
     assert not any(window.cached for window in first.windows)
     assert all(window.cached for window in again.windows) and again.windows
-    made = _images(find_run(first.run_id, workspace))
-    assert _images(find_run(again.run_id, workspace)) == made
+    made = _images(find_run(first.run_id, output_dir))
+    assert _images(find_run(again.run_id, output_dir)) == made
     # Other settings, other images; without a cache, none taken.
     assert not any(window.cached for window in changed.windows)
     assert not any(window.cached for window in outside.windows)
-    assert _images(find_run(outside.run_id, workspace)) == made
+    assert _images(find_run(outside.run_id, output_dir)) == made
 
 
-def test_the_key_holds_the_windows_steps_and_its_records_content(workspace: Folders) -> None:
-    manifest = run_synthetic_line(workspace, "shots", ACTIVE)
-    run_folder = find_run(manifest.run_id, workspace)
+def test_the_key_holds_the_windows_steps_and_its_records_content(
+    input_dir: Path, output_dir: Path
+) -> None:
+    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
+    run_folder = find_run(manifest.run_id, output_dir)
     window = Window.load(run_folder / manifest.windows[0].folder / WINDOW_FILE)
     records = run_folder / RECORDS_FOLDER
     steps = manifest.processing.windows

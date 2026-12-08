@@ -12,23 +12,21 @@ from sigpipe.algorithms.measures.image import measure_image
 from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
 from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
-from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_curves, save_pick
 from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
 from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.inversion.window import invert_window
-from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run, load_image
-from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.selection_plotting import load_selection
-from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.limits import ImageLimits, SignalLimits
 from sigpipe.objects.picking import Picking
-from sigpipe.objects.report import ImageReport, SignalReport
+from sigpipe.objects.profile_folder import read_profile
+from sigpipe.objects.report import ImageReport, SignalReport, report_path, reported
+from sigpipe.objects.spectra import TraceSpectra
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
-from sigpipe.pipelines.line.folder import IMAGE_FILE, STREAM_FILE, WINDOW_FILE
+from sigpipe.pipelines.line.folder import IMAGE_FILE, SPECTRA_FILE, STREAM_FILE, WINDOW_FILE
 from sigpipe.pipelines.line.measuring import (
     measure_records,
     measure_run,
@@ -54,12 +52,12 @@ SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 
 
 def test_an_active_lines_records_hold_their_reports_as_they_are_made(
-    workspace: Folders, tmp_path: Path
+    input_dir: Path, tmp_path: Path
 ) -> None:
-    profile = load_profile("shots", workspace)
+    profile = read_profile(input_dir / "shots")
     run_folder = tmp_path / "run"
 
-    records = preprocess_records(ACTIVE, profile, workspace.input_dir / "shots", run_folder, 2)
+    records = preprocess_records(ACTIVE, profile, input_dir / "shots", run_folder, 2)
     reports = record_reports(run_folder, records)
 
     assert set(reports) == {"1.mseed", "2.mseed"}
@@ -107,8 +105,9 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
         assert np.array_equal(report.trace_distances, found[0])
         assert np.allclose(report.trace_snrs_db, found[1])
         # Its spectra beside it, its usable band drawn.
-        spectra = load_spectra(path.parent)
-        assert spectra is not None and spectra.band == report.usable_band
+        spectra = TraceSpectra.load(path.parent / SPECTRA_FILE)
+        drawn = report.usable_band or (None, None)
+        assert (spectra.min_frequency, spectra.max_frequency) == drawn
 
     # A failed record has none.
     failed = (records[0].replace(status="failed"), *records[1:])
@@ -116,13 +115,13 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
 
 
 def test_a_record_gone_from_its_profile_is_left_without_a_report(
-    workspace: Folders, tmp_path: Path
+    input_dir: Path, tmp_path: Path
 ) -> None:
     # A run measured again once its profile lost one of its records: the others measured, that
     # one left without a report (its shot is the profile's to say).
-    profile = load_profile("shots", workspace)
+    profile = read_profile(input_dir / "shots")
     run_folder = tmp_path / "run"
-    folder = workspace.input_dir / "shots"
+    folder = input_dir / "shots"
     records = preprocess_records(ACTIVE, profile, folder, run_folder, 2)
     for record in records:
         report_path(run_folder / record.folder / STREAM_FILE).unlink()
@@ -135,11 +134,11 @@ def test_a_record_gone_from_its_profile_is_left_without_a_report(
 
 
 def test_a_muted_records_noise_is_measured_before_its_muting(
-    workspace: Folders, tmp_path: Path
+    input_dir: Path, tmp_path: Path
 ) -> None:
-    profile = load_profile("shots", workspace)
+    profile = read_profile(input_dir / "shots")
     run_folder = tmp_path / "run"
-    folder = workspace.input_dir / "shots"
+    folder = input_dir / "shots"
 
     records = preprocess_records(MUTED, profile, folder, run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
@@ -164,13 +163,13 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
 
 
 def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
-    workspace: Folders, tmp_path: Path
+    input_dir: Path, tmp_path: Path
 ) -> None:
-    profile = load_profile("noise", workspace)
+    profile = read_profile(input_dir / "noise")
     run_folder = tmp_path / "run"
     passive = line_processing("passive")
 
-    records = preprocess_records(passive, profile, workspace.input_dir / "noise", run_folder, 2)
+    records = preprocess_records(passive, profile, input_dir / "noise", run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
 
     assert report.reach is None
@@ -191,9 +190,9 @@ def test_the_lines_reach_is_where_its_traces_snr_falls_under_its_limit() -> None
     assert line_reach([near], LIMITS, 0.0) is None  # a line of one receiver
 
 
-def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
-    manifest = run_synthetic_line(workspace, "shots", ACTIVE)
-    run_folder = find_run(manifest.run_id, workspace)
+def test_a_lines_windows_hold_their_images_reports(input_dir: Path, output_dir: Path) -> None:
+    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
+    run_folder = find_run(manifest.run_id, output_dir)
     records = record_reports(run_folder, manifest.records)
 
     assert manifest.windows
@@ -210,9 +209,11 @@ def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
         assert report.model_dump_json() == expected.model_dump_json()
 
 
-def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Folders) -> None:
-    manifest = run_synthetic_line(workspace, "noise", line_processing("passive"))
-    run_folder = find_run(manifest.run_id, workspace)
+def test_a_passive_windows_correlations_report_holds_its_selection(
+    input_dir: Path, output_dir: Path
+) -> None:
+    manifest = run_synthetic_line(input_dir, output_dir, "noise", line_processing("passive"))
+    run_folder = find_run(manifest.run_id, output_dir)
     dispersion = manifest.processing.windows.first(DispersionPhaseShift)
     assert dispersion is not None
 
@@ -249,10 +250,10 @@ def _reports(run_folder: Path) -> dict[Path, str]:
 
 
 def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
-    workspace: Folders, caplog: pytest.LogCaptureFixture
+    input_dir: Path, output_dir: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    manifest = run_synthetic_line(workspace, "shots", ACTIVE)
-    run_folder = find_run(manifest.run_id, workspace)
+    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
+    run_folder = find_run(manifest.run_id, output_dir)
     folder = run_folder / manifest.windows[0].folder
     image = load_image(folder)
     picked = pick_modes(image, Picking())
@@ -272,7 +273,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     # Each unit without its report, as measure_run measures them.
     assert {report_path(unit) for unit in unmeasured(run_folder)} == set(made)
 
-    measure_run(run_folder, workspace.input_dir / "shots")
+    measure_run(run_folder, input_dir / "shots")
 
     assert _reports(run_folder) == made and unmeasured(run_folder) == ()
     # A window whose mode 0 is gone keeps its inversion, without a report: nothing to measure it
@@ -287,10 +288,10 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
 
 
 def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
-    workspace: Folders,
+    input_dir: Path, output_dir: Path
 ) -> None:
-    manifest = run_synthetic_line(workspace, "noise", line_processing("passive"))
-    run_folder = find_run(manifest.run_id, workspace)
+    manifest = run_synthetic_line(input_dir, output_dir, "noise", line_processing("passive"))
+    run_folder = find_run(manifest.run_id, output_dir)
     made = _reports(run_folder)
     assert {path.name for path in made} == {
         "Stream_Report_0000.json",
@@ -300,7 +301,7 @@ def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
         path.unlink()
     assert {report_path(unit) for unit in unmeasured(run_folder)} == set(made)
 
-    measure_run(run_folder, workspace.input_dir / "noise")
+    measure_run(run_folder, input_dir / "noise")
 
     assert _reports(run_folder) == made and unmeasured(run_folder) == ()
     # A unit written again since its report: its report stands for it no more.

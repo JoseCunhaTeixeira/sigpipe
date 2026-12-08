@@ -3,7 +3,7 @@ down, smoothed along the line over a share of a window's length or not."""
 
 import numpy as np
 
-from sigpipe.dataio.inversion.line import (
+from sigpipe.algorithms.sections.velocity import (
     informed_elevations,
     interface_share_grid,
     shear_velocity_uncertainty_grid,
@@ -46,7 +46,7 @@ def test_each_column_runs_from_its_ground_to_its_models_depth_smoothed_or_not() 
     # (smoothed, where the depths smoothed as the shear velocities put it).
     max_depths = [12.0, 22.0, 15.0, 20.0, 12.0, 18.0]
     for smoothing in (False, True):
-        grid = velocity_grid(section, smoothing, window_m=3.0, max_depths=max_depths)
+        grid = velocity_grid(section, smoothing, window_length=3.0, max_depths=max_depths)
         assert grid.shear_velocity_stds is not None
         for position, shear_velocities, stds, floor_elevation in zip(
             grid.positions,
@@ -95,7 +95,7 @@ def test_an_alternation_from_window_to_window_evens_out() -> None:
     section = _line(np.where(np.arange(40) % 2, 400.0, 200.0))
 
     plain = velocity_grid(section)
-    grid = velocity_grid(section, lateral_smoothing=True, window_m=12.0)
+    grid = velocity_grid(section, lateral_smoothing=True, window_length=12.0)
 
     assert np.ptp(plain.shear_velocities[:, 0]) == 200.0
     # Smoothed over a third of 12 m windows: their mean (away from the line's ends).
@@ -106,7 +106,7 @@ def test_an_alternation_from_window_to_window_evens_out() -> None:
 def test_one_odd_model_does_not_spread() -> None:
     section = _line(np.where(np.arange(40) == 20, 2_000.0, 300.0))
 
-    grid = velocity_grid(section, lateral_smoothing=True, window_m=12.0)
+    grid = velocity_grid(section, lateral_smoothing=True, window_length=12.0)
 
     np.testing.assert_allclose(grid.shear_velocities[:, 0], 300.0)
 
@@ -121,8 +121,8 @@ def test_the_depth_informed_is_smoothed_as_the_section() -> None:
     ]
 
     plain = informed_elevations(velocity_grid(section), windows)
-    grid = velocity_grid(section, lateral_smoothing=True, window_m=3.0)
-    smoothed = informed_elevations(grid, windows, lateral_smoothing=True, window_m=3.0)
+    grid = velocity_grid(section, lateral_smoothing=True, window_length=3.0)
+    smoothed = informed_elevations(grid, windows, lateral_smoothing=True, window_length=3.0)
 
     np.testing.assert_allclose(plain, [5.0, 5.0, -6.0, 1.0, np.nan, 1.0])
     nearest = np.abs(grid.positions[:, None] - WINDOW_POSITIONS[None, :]).argmin(axis=1)
@@ -148,8 +148,8 @@ def test_the_interfaces_are_drawn_from_each_ground() -> None:
 
     plain_grid = velocity_grid(section)
     plain = interface_share_grid(plain_grid, windows)
-    grid = velocity_grid(section, lateral_smoothing=True, window_m=3.0)
-    smoothed = interface_share_grid(grid, windows, lateral_smoothing=True, window_m=3.0)
+    grid = velocity_grid(section, lateral_smoothing=True, window_length=3.0)
+    smoothed = interface_share_grid(grid, windows, lateral_smoothing=True, window_length=3.0)
 
     for column, x in zip(plain, WINDOW_POSITIONS, strict=True):
         depth = _ground_elevation(float(x)) - plain_grid.elevations
@@ -209,8 +209,8 @@ def test_the_uncertainty_is_drawn_from_each_ground_and_smoothed_as_the_shear_vel
         np.testing.assert_allclose(column[inside & (depth > 4.1 + i)], 0.75)
         assert np.isnan(column[depth < 0]).all()
 
-    smooth_grid = velocity_grid(section, True, window_m=3.0, max_depths=max_depths)
-    smooth = shear_velocity_uncertainty_grid(smooth_grid, windows, True, window_m=3.0)
+    smooth_grid = velocity_grid(section, True, window_length=3.0, max_depths=max_depths)
+    smooth = shear_velocity_uncertainty_grid(smooth_grid, windows, True, window_length=3.0)
     assert np.isnan(smooth[smooth_grid.outside()]).all()
     held = smooth[~smooth_grid.outside()]
     assert np.nanmin(held) >= 0.1 - 1e-6 and np.nanmax(held) <= 0.75 + 1e-6

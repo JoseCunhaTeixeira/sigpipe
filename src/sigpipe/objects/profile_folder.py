@@ -1,5 +1,9 @@
-"""Reading a profile folder from disk into a validated Profile, its records named by their
-files: no path in it."""
+"""A profile read from its folder: a folder of the input folder holding seismic records, a
+receiver_positions.yaml and, for active profiles only, a source_positions.yaml. Every file that is
+not .yaml or .json is a record, read by sigpipe's readers (sigpipe.objects.seismic_files), so any
+format obspy can read is accepted; positions become Coordinates. The profile is named by its
+folder and its records by their files: no path in it. A profile's folder is found by its name in
+the input folder (profile_folder), which refuses any other name."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -7,10 +11,9 @@ from typing import Any
 
 import yaml
 
-from sigpipe.base.workspace import Workspace
-from sigpipe.dataio.stream.loading import read_seismic_header
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.profile import Profile, ProfileKind, Record
+from sigpipe.objects.seismic_files import read_seismic_header
 from sigpipe.text import read_hand_written
 
 RECEIVER_POSITIONS_FILE = "receiver_positions.yaml"
@@ -26,23 +29,31 @@ class ProfileError(ValueError):
     """A profile is unknown or malformed. Messages say what to fix, for whoever asked."""
 
 
-def list_profiles(workspace: Workspace) -> list[str]:
-    """Names of the profile folders in the input directory, sorted."""
+def profile_names(input_folder: Path) -> list[str]:
+    """Names of the profile folders in `input_folder`, sorted."""
     return sorted(
         path.name
-        for path in workspace.input_dir.iterdir()
+        for path in input_folder.iterdir()
         if path.is_dir() and not path.name.startswith(".")
     )
 
 
-def load_profile(name: str, workspace: Workspace) -> Profile:
-    available = list_profiles(workspace)
-    # Also rejects names such as "../x": only direct sub-folders of input_dir are profiles.
-    if name not in available:
-        raise ProfileError(
-            f"Unknown profile '{name}'. Available profiles: {', '.join(available) or 'none'}."
-        )
-    folder = workspace.input_dir / name
+def profile_folder(input_folder: Path, name: str) -> Path:
+    """The folder of profile `name` in `input_folder`. Raises ProfileError for a name no profile
+    there has (one reaching out of it, as "../x", included: only its own folders are
+    profiles)."""
+    if not input_folder.is_dir() or name not in profile_names(input_folder):
+        raise _unknown(name, input_folder)
+    return input_folder / name
+
+
+def read_profile(folder: Path) -> Profile:
+    """The profile in `folder`, a folder of the input folder: named by it, each record by its
+    file. Raises ProfileError where the folder does not exist, or its files do not make a
+    profile."""
+    name = folder.name
+    if not folder.is_dir():
+        raise _unknown(name, folder.parent)
 
     record_paths = sorted(
         path
@@ -79,23 +90,30 @@ def load_profile(name: str, workspace: Workspace) -> Profile:
     )
 
 
+def _unknown(name: str, input_folder: Path) -> ProfileError:
+    available = profile_names(input_folder) if input_folder.is_dir() else []
+    return ProfileError(
+        f"Unknown profile '{name}'. Available profiles: {', '.join(available) or 'none'}."
+    )
+
+
 def _read_record(
     path: Path,
     source: Coordinate | None,
     receivers: tuple[Coordinate, ...],
-    profile: str,
+    profile_name: str,
 ) -> Record:
-    # Its header, as sigpipe's loader reads the record (one read of the file), with its trigger.
+    # Its header, as sigpipe's reader reads the record (one read of the file), with its trigger.
     try:
         header = read_seismic_header(path)
-    except Exception as exc:
+    except Exception as error:
         raise ProfileError(
-            f"Profile '{profile}': sigpipe cannot load record {path.name} ({exc}). "
+            f"Profile '{profile_name}': sigpipe cannot load record {path.name} ({error}). "
             f"{RECEIVER_POSITIONS_FILE} lists {len(receivers)} receivers."
-        ) from exc
+        ) from error
     if header.trace_count != len(receivers):
         raise ProfileError(
-            f"Profile '{profile}': sigpipe cannot load record {path.name} (it has "
+            f"Profile '{profile_name}': sigpipe cannot load record {path.name} (it has "
             f"{header.trace_count} traces). {RECEIVER_POSITIONS_FILE} lists {len(receivers)} "
             "receivers."
         )
@@ -110,42 +128,45 @@ def _read_record(
     )
 
 
-def _read_receivers(path: Path, profile: str) -> tuple[Coordinate, ...]:
+def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
     if not path.exists():
-        raise ProfileError(f"Profile '{profile}' has no {RECEIVER_POSITIONS_FILE}.")
+        raise ProfileError(f"Profile '{profile_name}' has no {RECEIVER_POSITIONS_FILE}.")
 
-    raw = _load_yaml(path, profile)
+    raw = _load_yaml(path, profile_name)
     if not isinstance(raw, list):
         raise ProfileError(
-            f"Profile '{profile}': {RECEIVER_POSITIONS_FILE} must be a list of {{x, z}} entries."
+            f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} must be a list of {{x, z}} "
+            "entries."
         )
 
-    receivers = tuple(_parse_coordinate(entry, RECEIVER_POSITIONS_FILE, profile) for entry in raw)
+    receivers = tuple(
+        _parse_coordinate(entry, RECEIVER_POSITIONS_FILE, profile_name) for entry in raw
+    )
 
     if len(receivers) < 2:
         raise ProfileError(
-            f"Profile '{profile}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers, "
+            f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers, "
             f"found {len(receivers)}."
         )
-    xs = [receiver.x for receiver in receivers]
-    if xs != sorted(xs):
+    positions = [receiver.x for receiver in receivers]
+    if positions != sorted(positions):
         raise ProfileError(
-            f"Profile '{profile}': receivers in {RECEIVER_POSITIONS_FILE} must be sorted by x."
+            f"Profile '{profile_name}': receivers in {RECEIVER_POSITIONS_FILE} must be sorted by x."
         )
     return receivers
 
 
 def _read_sources(
-    path: Path, record_paths: Sequence[Path], profile: str
+    path: Path, record_paths: Sequence[Path], profile_name: str
 ) -> dict[str, Coordinate] | None:
     # No source file means a passive profile.
     if not path.exists():
         return None
 
-    raw = _load_yaml(path, profile)
+    raw = _load_yaml(path, profile_name)
     if not isinstance(raw, dict):
         raise ProfileError(
-            f"Profile '{profile}': {SOURCE_POSITIONS_FILE} must map each record file name "
+            f"Profile '{profile_name}': {SOURCE_POSITIONS_FILE} must map each record file name "
             "to its {x, z} source position."
         )
 
@@ -158,31 +179,33 @@ def _read_sources(
         if unknown := sorted(listed_names - record_names):
             problems.append(f"positions for unknown records {_short_list(unknown)}")
         raise ProfileError(
-            f"Profile '{profile}': {SOURCE_POSITIONS_FILE} does not match the record files: "
+            f"Profile '{profile_name}': {SOURCE_POSITIONS_FILE} does not match the record files: "
             f"{'; '.join(problems)}."
         )
 
     return {
-        str(key): _parse_coordinate(value, f"{SOURCE_POSITIONS_FILE} entry '{key}'", profile)
+        str(key): _parse_coordinate(value, f"{SOURCE_POSITIONS_FILE} entry '{key}'", profile_name)
         for key, value in raw.items()
     }
 
 
-def _load_yaml(path: Path, profile: str) -> Any:  # noqa: ANN401
+def _load_yaml(path: Path, profile_name: str) -> Any:  # noqa: ANN401
     try:
         return yaml.safe_load(read_hand_written(path))
-    except yaml.YAMLError as exc:
-        raise ProfileError(f"Profile '{profile}': {path.name} is not valid YAML ({exc}).") from exc
+    except yaml.YAMLError as error:
+        raise ProfileError(
+            f"Profile '{profile_name}': {path.name} is not valid YAML ({error})."
+        ) from error
 
 
-def _parse_coordinate(entry: object, where: str, profile: str) -> Coordinate:
+def _parse_coordinate(entry: object, where: str, profile_name: str) -> Coordinate:
     # Profiles are 2D lines in (x, z): y is ignored and set to 0.
     try:
         return Coordinate(x=float(entry["x"]), y=0.0, z=float(entry["z"]))  # type: ignore[index]
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError) as error:
         raise ProfileError(
-            f"Profile '{profile}': {where} needs numeric 'x' and 'z', got {entry!r}."
-        ) from exc
+            f"Profile '{profile_name}': {where} needs numeric 'x' and 'z', got {entry!r}."
+        ) from error
 
 
 def _short_list(names: Sequence[str]) -> str:

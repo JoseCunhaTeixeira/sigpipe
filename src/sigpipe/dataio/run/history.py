@@ -8,14 +8,14 @@ import shutil
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import ConfigDict, Field, ValidationError
 
 from sigpipe.dataio.run.locking import lock_file, unlock_file
 from sigpipe.objects.model import Model
+from sigpipe.objects.products import Stage
 
-type Stage = Literal["preprocessing", "phase_shift", "picking", "inversion", "petro_inversion"]
 STAGES: tuple[Stage, ...] = (
     "preprocessing",
     "phase_shift",
@@ -34,7 +34,7 @@ CHANGES_FILE = "history.jsonl"
 # redraws the image's figure.
 STAGE_FILES: dict[Stage, tuple[str, ...]] = {
     "preprocessing": (),  # per record, in records/<record>/: nothing in a window's folder
-    "phase_shift": ("DispersionImage_*", "Stream_*", "Spectrum_*", "Selection_*", "error.log"),
+    "phase_shift": ("DispersionImage_*", "Stream_*", "TraceSpectra_*", "Selection_*", "error.log"),
     "picking": ("DispersionCurves_*",),
     "inversion": ("SeismicInversion_*", "inversion_error.log"),
     "petro_inversion": ("PetroInversion_*",),

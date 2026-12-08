@@ -1,6 +1,7 @@
-"""The readers of records into streams: a seismic file's (SEG-2, SEG-Y, MiniSEED…, by obspy),
-gero's HDF5 files (a passive record; an active file's shots) and the streams `Stream.save`
-wrote, each cut to the receivers asked and, asked, ordered by offset."""
+"""Raw seismic files read into streams: a record's file (SEG-2, SEG-Y, MiniSEED…, by obspy:
+`read_streams`, its header `read_seismic_header`) and gero's HDF5 files (`read_gero_passive`, a
+passive record; `read_gero_active`, an active file's shots), each on the acquisitions given and,
+asked, ordered by offset. `dataset` reads a dataset of an HDF5 file by hand."""
 
 import warnings
 from collections.abc import Sequence
@@ -11,42 +12,17 @@ import h5py
 import numpy as np
 from obspy import read as read_obspy
 
-from sigpipe.dataio._h5 import dataset
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION, Acquisition
 from sigpipe.objects.model import Model
 from sigpipe.objects.stream import Stream
 
 
-def load_stream(
-    file_paths: Sequence[Path],
-    sort: bool = False,
-    acquisitions: Sequence[Acquisition] | None = None,  # one per file, for the loaded receivers
-    receivers_to_load: Sequence[int] | Sequence[Sequence[int]] | None = None,
-) -> list[Stream]:
-    """The streams `Stream.save` wrote at `file_paths`. `receivers_to_load` keeps the same
-    receivers of every file, or each file its own (one sequence per file); the saved
-    acquisition, cut to those receivers, stands unless `acquisitions` is given."""
-    if acquisitions is not None and len(acquisitions) != len(file_paths):
-        raise ValueError(
-            "requires one acquisition per file, got "
-            f"{len(acquisitions)} for {len(file_paths)} files"
-        )
-    receivers_per_file = _receivers_per_file(receivers_to_load, len(file_paths))
-    streams: list[Stream] = []
-    for index, path in enumerate(file_paths):
-        stream = Stream.load(path)
-        if (receivers := receivers_per_file[index]) is not None:
-            acquisition = stream.acquisition
-            stream = _traces(
-                stream,
-                receivers,
-                acquisition.replace(receivers=tuple(acquisition.receivers[i] for i in receivers)),
-            )
-        if acquisitions is not None:
-            _one_receiver_a_trace(stream.trace_count, acquisitions[index])
-            stream = stream.replace(acquisition=acquisitions[index])
-        streams.append(_by_offset(stream) if sort else stream)
-    return streams
+def dataset(group: h5py.Group, key: str) -> h5py.Dataset:
+    """The dataset `key` of `group`. Raises ValueError where it holds none."""
+    found = group.get(key)
+    if not isinstance(found, h5py.Dataset):
+        raise ValueError(f"Missing dataset '{key}'. Available objects: {list(group)}")
+    return found
 
 
 class SeismicHeader(Model):
@@ -62,7 +38,7 @@ class SeismicHeader(Model):
 
 
 def read_seismic_header(path: Path) -> SeismicHeader:
-    """The header of the record at `path`, as load_seismic reads it (obspy); the samples are
+    """The header of the record at `path`, as read_streams reads it (obspy); the samples are
     left unread where the format allows (SEG-2 reads them anyway)."""
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", module=r"obspy\.io\.seg2\.seg2")
@@ -82,15 +58,13 @@ def read_seismic_header(path: Path) -> SeismicHeader:
     )
 
 
-def load_seismic(
+def read_streams(
     file_paths: Sequence[Path],
     acquisitions: Sequence[Acquisition],  # one acquisition per file
-    sort: bool = False,
-    receivers_to_load: Sequence[int] | Sequence[Sequence[int]] | None = None,
+    by_offset: bool = False,
 ) -> list[Stream]:
-    """The records at `file_paths` (obspy's formats), each on its acquisition (its loaded
-    receivers'), cut to `receivers_to_load` (the same for every file, or one sequence a file)
-    and, if `sort`, ordered by offset."""
+    """The records at `file_paths` (obspy's formats), each on its acquisition and, if `by_offset`,
+    ordered by offset."""
     if not isinstance(acquisitions, Sequence) or isinstance(acquisitions, (str, bytes)):
         raise TypeError(f"Expected Sequence for acquisitions, got {type(acquisitions).__name__}")
     if len(file_paths) != len(acquisitions):
@@ -101,37 +75,32 @@ def load_seismic(
     if not all(isinstance(acquisition, Acquisition) for acquisition in acquisitions):
         raise TypeError("All elements in acquisitions must be Acquisition")
 
-    receivers_per_file = _receivers_per_file(receivers_to_load, len(file_paths))
     streams: list[Stream] = []
-    for path, acquisition, receivers in zip(
-        file_paths, acquisitions, receivers_per_file, strict=True
-    ):
+    for path, acquisition in zip(file_paths, acquisitions, strict=True):
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", module=r"obspy\.io\.seg2\.seg2")
             traces = read_obspy(path)
         amplitudes = np.zeros((len(traces), traces[0].stats.npts), dtype=np.float32)
         for index, trace in enumerate(traces):
             amplitudes[index, :] = trace.data
-        if receivers is not None:
-            amplitudes = amplitudes[receivers, :]
         stream = _record(amplitudes, float(traces[0].stats.sampling_rate), acquisition)
-        streams.append(_by_offset(stream) if sort else stream)
+        streams.append(_by_offset(stream) if by_offset else stream)
     return streams
 
 
-def load_gero_passive(
+def read_gero_passive(
     file_paths: Sequence[Path],
     *,
     key: str = "signal",
     sampling_frequency: float | None = None,
     acquisition: Acquisition = UNKNOWN_ACQUISITION,  # one unique acquisition for all files
-    sort: bool = False,
+    by_offset: bool = False,
     receivers_to_load: Sequence[int] | None = None,
 ) -> list[Stream]:
     """Passive records in gero's HDF5 files: each file's dataset `key` (by receiver and sample,
     or 1 by receiver by sample) at its sampling frequency (its attribute fs, or
     `sampling_frequency`: equal where both say), on `acquisition`, cut to `receivers_to_load`
-    and, if `sort`, ordered by offset."""
+    and, if `by_offset`, ordered by offset."""
     streams: list[Stream] = []
     for path in file_paths:
         if not path.exists():
@@ -146,23 +115,23 @@ def load_gero_passive(
                 amplitudes = amplitudes[_indices(receivers_to_load, "receivers_to_load"), :]
             frequency = _gero_sampling_frequency(dataset(file, key), sampling_frequency)
         stream = _record(amplitudes, frequency, acquisition)
-        streams.append(_by_offset(stream) if sort else stream)
+        streams.append(_by_offset(stream) if by_offset else stream)
     return streams
 
 
-def load_gero_active(
+def read_gero_active(
     file_paths: Sequence[Path],
     *,
     key: str = "signal",
     sampling_frequency: float | None = None,
     acquisitions_per_file: Sequence[Sequence[Acquisition]],  # one acquisition per shot per file
-    sort: bool = False,
+    by_offset: bool = False,
     sources_to_load: Sequence[int] | None = None,
     receivers_to_load: Sequence[int] | None = None,
 ) -> list[Stream]:
     """Active shots in gero's HDF5 files: each file's dataset `key` (by shot, receiver and sample)
-    at its sampling frequency (as `load_gero_passive`'s), each shot on its acquisition, cut to
-    `sources_to_load` and `receivers_to_load` and, if `sort`, ordered by offset."""
+    at its sampling frequency (as `read_gero_passive`'s), each shot on its acquisition, cut to
+    `sources_to_load` and `receivers_to_load` and, if `by_offset`, ordered by offset."""
     if not isinstance(acquisitions_per_file, Sequence) or isinstance(
         acquisitions_per_file, (str, bytes)
     ):
@@ -202,11 +171,11 @@ def load_gero_active(
             frequency = _gero_sampling_frequency(dataset(file, key), sampling_frequency)
         for shot_amplitudes, acquisition in zip(amplitudes, acquisitions, strict=True):
             stream = _record(shot_amplitudes, frequency, acquisition)
-            streams.append(_by_offset(stream) if sort else stream)
+            streams.append(_by_offset(stream) if by_offset else stream)
     return streams
 
 
-def sample_times(sample_count: int, sampling_frequency: float) -> np.ndarray:
+def _sample_times(sample_count: int, sampling_frequency: float) -> np.ndarray:
     """The times in s of `sample_count` samples at `sampling_frequency` (Hz), the first at 0."""
     if sample_count <= 0:
         raise ValueError(f"sample_count ({sample_count}) must be greater than 0")
@@ -220,7 +189,7 @@ def _record(amplitudes: np.ndarray, sampling_frequency: float, acquisition: Acqu
     _one_receiver_a_trace(amplitudes.shape[0], acquisition)
     return Stream(
         amplitudes=amplitudes,
-        times=sample_times(amplitudes.shape[1], sampling_frequency),
+        times=_sample_times(amplitudes.shape[1], sampling_frequency),
         sampling_frequency=sampling_frequency,
         acquisition=acquisition,
     )
@@ -274,7 +243,7 @@ def _is_indices(values: object) -> TypeGuard[Sequence[int]]:
     return (
         isinstance(values, Sequence)
         and not isinstance(values, (str, bytes))
-        and all(isinstance(x, int) for x in values)
+        and all(isinstance(index, int) for index in values)
     )
 
 
@@ -282,30 +251,3 @@ def _indices(values: object, name: str) -> list[int]:
     if not _is_indices(values):
         raise TypeError(f"Expected Sequence[int] for {name}, got {type(values).__name__}")
     return list(values)
-
-
-def _receivers_per_file(
-    receivers_to_load: Sequence[int] | Sequence[Sequence[int]] | None,
-    file_count: int,
-) -> list[list[int] | None]:
-    """receivers_to_load for each file: the same sequence for every file, or
-    one sequence per file."""
-    if receivers_to_load is None:
-        return [None] * file_count
-    if _is_indices(receivers_to_load):
-        return [_indices(receivers_to_load, "receivers_to_load")] * file_count
-    if (
-        isinstance(receivers_to_load, Sequence)
-        and not isinstance(receivers_to_load, (str, bytes))
-        and all(_is_indices(own) for own in receivers_to_load)
-    ):
-        if len(receivers_to_load) != file_count:
-            raise ValueError(
-                "requires one receivers_to_load per file, got "
-                f"{len(receivers_to_load)} for {file_count} files"
-            )
-        return [_indices(own, "receivers_to_load") for own in receivers_to_load]
-    raise TypeError(
-        "Expected Sequence[int], or one Sequence[int] per file, for receivers_to_load, "
-        f"got {type(receivers_to_load).__name__}"
-    )

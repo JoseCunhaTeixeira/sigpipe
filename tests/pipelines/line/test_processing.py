@@ -10,9 +10,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from obspy import Stream as ObspyStream
-from obspy import Trace
-from obspy.core.util import AttribDict
 from pydantic import ValidationError
 from synthetic import (
     WINDOWING,
@@ -25,7 +22,6 @@ from synthetic import (
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.tasks import Stopped
-from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import load_curves, save_pick
 from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
@@ -40,22 +36,22 @@ from sigpipe.dataio.inversion.window import (
     invert_window,
     window_parts,
 )
-from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run, load_image, load_manifest
-from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.selection_plotting import load_selection
-from sigpipe.dataio.signal_plotting import load_spectra
-from sigpipe.dataio.stream import loading as stream_loading
 from sigpipe.objects.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
 from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.picking import Picking
 from sigpipe.objects.profile import ProcessingMode
-from sigpipe.objects.report import ModelReport
+from sigpipe.objects.profile_folder import read_profile
+from sigpipe.objects.report import ModelReport, report_path, reported
+from sigpipe.objects.seismic_files import read_streams
+from sigpipe.objects.spectra import TraceSpectra
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.pipelines.line.folder import (
     MANIFEST_FILE,
     RECORDS_FOLDER,
+    SPECTRA_FILE,
     STREAM_FILE,
     WINDOW_FILE,
     record_folder,
@@ -293,18 +289,18 @@ REFUSED = [
 
 @pytest.mark.parametrize(("profile", "processing", "said"), REFUSED)
 def test_a_processing_that_would_leave_nothing_is_refused(
-    workspace: Folders, profile: str, processing: LineProcessing, said: str
+    input_dir: Path, profile: str, processing: LineProcessing, said: str
 ) -> None:
     with pytest.raises(LineError, match=said):
-        check_line(processing, load_profile(profile, workspace))
+        check_line(processing, read_profile(input_dir / profile))
 
 
-def test_every_problem_is_said_a_line_each(workspace: Folders) -> None:
+def test_every_problem_is_said_a_line_each(input_dir: Path) -> None:
     longer = ACTIVE.replace(windowing=WINDOWING.replace(length=13))
 
     with pytest.raises(LineError) as refused:
         check_line(
-            with_records(longer, FilterIIR(max_frequency=600.0)), load_profile("shots", workspace)
+            with_records(longer, FilterIIR(max_frequency=600.0)), read_profile(input_dir / "shots")
         )
 
     lines = str(refused.value).splitlines()
@@ -314,20 +310,22 @@ def test_every_problem_is_said_a_line_each(workspace: Folders) -> None:
     assert len(lines) == 3
 
 
-def test_a_processing_refused_writes_nothing(workspace: Folders) -> None:
+def test_a_processing_refused_writes_nothing(input_dir: Path, output_dir: Path) -> None:
     with pytest.raises(LineError):
-        run_synthetic_line(workspace, "noise", ACTIVE)
+        run_synthetic_line(input_dir, output_dir, "noise", ACTIVE)
 
-    assert not workspace.output_dir.exists()
+    assert not output_dir.exists()
 
 
 @pytest.mark.parametrize(
     ("profile", "mode"), [("shots", "active"), ("shots", "passive-active"), ("noise", "passive")]
 )
-def test_every_mode_runs_into_pacs_layout(workspace: Folders, profile: str, mode: str) -> None:
+def test_every_mode_runs_into_pacs_layout(
+    input_dir: Path, output_dir: Path, profile: str, mode: str
+) -> None:
     processing = line_processing(mode)
 
-    manifest = run_synthetic_line(workspace, profile, processing)
+    manifest = run_synthetic_line(input_dir, output_dir, profile, processing)
 
     assert manifest.processing == processing
     assert set(manifest.versions) == {"sigpipe"}
@@ -338,15 +336,15 @@ def test_every_mode_runs_into_pacs_layout(workspace: Folders, profile: str, mode
         "receiver_positions.yaml",
         "source_positions.yaml",
     }
-    first = workspace.input_dir / profile / manifest.inputs[0].name
+    first = input_dir / profile / manifest.inputs[0].name
     assert manifest.inputs[0].sha256 == hashlib.sha256(first.read_bytes()).hexdigest()
     assert manifest.inputs[0].bytes == first.stat().st_size
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
     assert [window.xmid for window in manifest.windows] == [2.5, 5.5, 8.5]
     assert manifest.position_count == 3
-    folder = find_run(manifest.run_id, workspace)
-    assert folder == workspace.output_dir / profile / manifest.run_id
-    assert load_manifest(manifest.run_id, workspace) == manifest
+    folder = find_run(manifest.run_id, output_dir)
+    assert folder == output_dir / profile / manifest.run_id
+    assert load_manifest(manifest.run_id, output_dir) == manifest
     for window in manifest.windows:
         assert (folder / window.folder / "DispersionImage_0000.hdf5").exists()
         # Each final step's figure: the image, and the stacked correlations it is made of with
@@ -354,12 +352,12 @@ def test_every_mode_runs_into_pacs_layout(workspace: Folders, profile: str, mode
         figures = {path.name for path in (folder / window.folder).glob("*.png")}
         assert "DispersionImage_0000.png" in figures
         assert ("Stream_0000.png" in figures) == (mode != "active")
-        assert ("Spectrum_0000.png" in figures) == (mode != "active")
-        spectra = load_spectra(folder / window.folder)
-        assert (spectra is not None) == (mode != "active")
-        if spectra is not None:
-            assert spectra.amplitude.shape == (spectra.positions.size, spectra.freqs.size)
-            assert spectra.amplitude.max() == 1.0 and spectra.band is None
+        assert ("TraceSpectra_0000.png" in figures) == (mode != "active")
+        spectra_path = folder / window.folder / SPECTRA_FILE
+        assert spectra_path.exists() == (mode != "active")
+        if spectra_path.exists():
+            spectra = TraceSpectra.load(spectra_path)
+            assert spectra.amplitudes.max() == 1.0 and spectra.min_frequency is None
         assert ("Selection_0000.png" in figures) == (mode == "passive")
     assert not list(folder.rglob(".partial"))  # every task's outputs moved into place
     for record in manifest.records:
@@ -368,13 +366,13 @@ def test_every_mode_runs_into_pacs_layout(workspace: Folders, profile: str, mode
 
 
 def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
-    workspace: Folders,
+    input_dir: Path, output_dir: Path
 ) -> None:
     selecting = with_step(line_processing("passive"), SelectionFK, threshold=0.0)
 
-    manifest = run_synthetic_line(workspace, "noise", selecting)
+    manifest = run_synthetic_line(input_dir, output_dir, "noise", selecting)
 
-    folder = find_run(manifest.run_id, workspace)
+    folder = find_run(manifest.run_id, output_dir)
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
     assert all((folder / one.folder / "Selection_0000.png").exists() for one in manifest.windows)
     # And its data, for Visualization: each segment's ratio and whether it was kept, counted.
@@ -388,26 +386,27 @@ def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
         )
 
 
-def test_a_window_that_fails_says_why_and_the_run_goes_on(workspace: Folders) -> None:
+def test_a_window_that_fails_says_why_and_the_run_goes_on(
+    input_dir: Path, output_dir: Path
+) -> None:
     keeping_none = with_step(line_processing("passive"), SelectionFK, threshold=1.0)
 
-    manifest = run_synthetic_line(workspace, "noise", keeping_none)
+    manifest = run_synthetic_line(input_dir, output_dir, "noise", keeping_none)
 
-    folder = find_run(manifest.run_id, workspace)
+    folder = find_run(manifest.run_id, output_dir)
     assert [window.status for window in manifest.windows] == ["failed"] * 3
     for window in manifest.windows:
         assert window.error is not None and "lower its threshold" in window.error
         assert "lower its threshold" in (folder / window.folder / "error.log").read_text()
     assert [record.status for record in manifest.records] == ["succeeded"]
-    assert load_manifest(manifest.run_id, workspace) == manifest
+    assert load_manifest(manifest.run_id, output_dir) == manifest
 
 
 def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
     input_dir: Path, tmp_path: Path
 ) -> None:
     shutil.copytree(input_dir / "shots", tmp_path / "shots")
-    workspace = Folders(input_dir=tmp_path, output_dir=tmp_path / "output", workers=2)
-    profile = load_profile("shots", workspace)
+    profile = read_profile(tmp_path / "shots")
     (tmp_path / "shots" / "2.mseed").write_bytes(b"no longer a record")  # since it was read
 
     manifest = run_line(
@@ -417,7 +416,7 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
     statuses = {record.name: record.status for record in manifest.records}
     assert statuses == {"1.mseed": "succeeded", "2.mseed": "failed"}
     (failed,) = [record for record in manifest.records if record.status == "failed"]
-    folder = find_run(manifest.run_id, workspace)
+    folder = find_run(manifest.run_id, tmp_path / "output")
     assert failed.error is not None and (folder / failed.folder / "error.log").exists()
     # Every window shot from both ends: each fails with its record, saying which.
     assert [window.status for window in manifest.windows] == ["failed"] * 3
@@ -426,27 +425,8 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
         assert window.error.startswith("record 2.mseed failed preprocessing: ")
 
 
-def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A Geometrics SEG-2 file: its first sample 20 ms before the shot, on every trace.
-    traces = [Trace(np.zeros(100, dtype=np.float32)) for _ in range(3)]
-    for trace in traces:
-        trace.stats.sampling_rate = 1_000.0
-        trace.stats.seg2 = AttribDict({"DELAY": "-0.020"})
-    monkeypatch.setattr(stream_loading, "read_obspy", lambda *_, **__: ObspyStream(traces))  # pyright: ignore[reportUnknownLambdaType]
-
-    header = stream_loading.read_seismic_header(Path("1.dat"))
-
-    assert (header.trace_count, header.sample_count, header.trigger_time) == (
-        3,
-        100,
-        pytest.approx(0.02),
-    )
-    traces[1].stats.seg2 = AttribDict({"DELAY": "0.000"})  # traces that disagree: none
-    assert stream_loading.read_seismic_header(Path("1.dat")).trigger_time is None
-
-
-def test_a_shift_left_to_none_takes_each_records_own_trigger(workspace: Folders) -> None:
-    record = load_profile("shots", workspace).records[0].replace(trigger_time=0.02)  # its file's
+def test_a_shift_left_to_none_takes_each_records_own_trigger(input_dir: Path) -> None:
+    record = read_profile(input_dir / "shots").records[0].replace(trigger_time=0.02)  # its file's
     muting = with_records(ACTIVE, Shift(), Mute(max_velocity=1_500.0))
 
     assert record_pipeline(muting, record).steps[0] == Shift(trigger_time=0.02)
@@ -459,10 +439,10 @@ def test_a_shift_left_to_none_takes_each_records_own_trigger(workspace: Folders)
     assert trigger_shift(ACTIVE, record) == 0.0
 
 
-def test_a_muted_record_is_measured_as_it_was_before_its_muting(workspace: Folders) -> None:
-    profile = load_profile("shots", workspace)
+def test_a_muted_record_is_measured_as_it_was_before_its_muting(input_dir: Path) -> None:
+    profile = read_profile(input_dir / "shots")
     record = profile.records[0].replace(trigger_time=0.02)  # as its file said
-    folder = workspace.input_dir / "shots"
+    folder = input_dir / "shots"
     muting = with_records(ACTIVE, Shift(), Mute(min_velocity=200.0, max_velocity=1_500.0))
 
     found = record_before_muting(muting, record, profile, folder)
@@ -470,9 +450,7 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(workspace: Folde
     # Neither its trigger shifted (part of the muting) nor muted: as recorded, detrended.
     assert found is not None
     stream, shot = found
-    (raw,) = stream_loading.load_seismic(
-        [folder / record.name], [record_acquisition(record, profile)]
-    )
+    (raw,) = read_streams([folder / record.name], [record_acquisition(record, profile)])
     (as_recorded,) = ACTIVE.records.without(Save, Plot).run([raw])
     np.testing.assert_allclose(stream.amplitudes, as_recorded.amplitudes)
     # Its shot where the muting's shift puts the time origin; given a trigger, there; not
@@ -484,12 +462,12 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(workspace: Folde
 
 
 def test_a_run_from_before_its_line_processing_is_refused_by_its_preset(
-    workspace: Folders,
+    input_dir: Path, output_dir: Path
 ) -> None:
     # Such a run is converted by the script for people (upgrade-runs): sigpipe reads no older
     # form of a run.
-    manifest = run_synthetic_line(workspace, "shots", ACTIVE)
-    path = find_run(manifest.run_id, workspace) / MANIFEST_FILE
+    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
+    path = find_run(manifest.run_id, output_dir) / MANIFEST_FILE
     older = json.loads(path.read_text(encoding="utf-8"))
     windowing = older.pop("processing")["windowing"]
     older["preset"] = {"mode": "active", "windowing": windowing, "dispersion": {"method": "phase"}}
@@ -498,13 +476,15 @@ def test_a_run_from_before_its_line_processing_is_refused_by_its_preset(
     with pytest.raises(ValidationError, match="preset"):
         RunManifest.model_validate_json(path.read_bytes())
     with pytest.raises(ValueError, match="preset"):
-        load_manifest(manifest.run_id, workspace)
+        load_manifest(manifest.run_id, output_dir)
 
 
-def test_a_windows_steps_in_memory_make_the_image_the_run_saved(workspace: Folders) -> None:
+def test_a_windows_steps_in_memory_make_the_image_the_run_saved(
+    input_dir: Path, output_dir: Path
+) -> None:
     processing = line_processing("passive-active")
-    manifest = run_synthetic_line(workspace, "shots", processing)
-    run = find_run(manifest.run_id, workspace)
+    manifest = run_synthetic_line(input_dir, output_dir, "shots", processing)
+    run = find_run(manifest.run_id, output_dir)
     folder = run / manifest.windows[0].folder
     window = Window.load(folder / WINDOW_FILE)
     streams = {
@@ -523,23 +503,25 @@ def test_a_windows_steps_in_memory_make_the_image_the_run_saved(workspace: Folde
 def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
     input_dir: Path, tmp_path: Path
 ) -> None:
-    workspace = Folders(input_dir=input_dir, output_dir=tmp_path / "output", workers=1)
+    output_folder = tmp_path / "output"
     stop = threading.Event()
 
     # Stopped as the first window finishes: with one worker, the next is killed or never starts.
     with pytest.raises(Stopped) as stopped:
         run_synthetic_line(
-            workspace,
+            input_dir,
+            output_folder,
             "shots",
             ACTIVE.replace(windowing=WINDOWING.replace(step=1)),
+            workers=1,
             on_progress=lambda done, _: stop.set() if done >= 1 else None,
             stop=stop,
         )
 
     manifest = stopped.value.kept
     assert isinstance(manifest, RunManifest) and manifest.stopped
-    assert load_manifest(manifest.run_id, workspace) == manifest
-    folder = find_run(manifest.run_id, workspace)
+    assert load_manifest(manifest.run_id, output_folder) == manifest
+    folder = find_run(manifest.run_id, output_folder)
     kept = {window.folder for window in manifest.windows}
     assert 1 <= len(kept) < manifest.position_count
     assert {path.name for path in folder.glob("xmid_*")} == kept  # the others undone
@@ -547,55 +529,62 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
     assert all((folder / name / "DispersionImage_0000.hdf5").exists() for name in kept)
 
 
-def test_a_run_stopped_before_any_window_leaves_nothing(workspace: Folders) -> None:
+def test_a_run_stopped_before_any_window_leaves_nothing(input_dir: Path, output_dir: Path) -> None:
     stop = threading.Event()
     stop.set()
 
     with pytest.raises(Stopped) as stopped:
-        run_synthetic_line(workspace, "shots", ACTIVE, stop=stop)
+        run_synthetic_line(input_dir, output_dir, "shots", ACTIVE, stop=stop)
 
     assert stopped.value.kept is None
-    assert not list(workspace.output_dir.glob("shots/*"))
+    assert not list(output_dir.glob("shots/*"))
 
 
-def test_a_run_stopped_before_a_window_finished_leaves_nothing(workspace: Folders) -> None:
+def test_a_run_stopped_before_a_window_finished_leaves_nothing(
+    input_dir: Path, output_dir: Path
+) -> None:
     stop = threading.Event()
 
     # Stopped as its windows start: none finished, nothing to keep.
     with pytest.raises(Stopped) as stopped:
         run_synthetic_line(
-            workspace, "shots", ACTIVE, on_progress=lambda _, __: stop.set(), stop=stop
+            input_dir,
+            output_dir,
+            "shots",
+            ACTIVE,
+            on_progress=lambda _, __: stop.set(),
+            stop=stop,
         )
 
     assert stopped.value.kept is None
-    assert not list(workspace.output_dir.glob("shots/*"))
+    assert not list(output_dir.glob("shots/*"))
 
 
-def test_records_stopped_are_undone(workspace: Folders, tmp_path: Path) -> None:
-    profile = load_profile("shots", workspace)
+def test_records_stopped_are_undone(input_dir: Path, tmp_path: Path) -> None:
+    profile = read_profile(input_dir / "shots")
     run_folder = tmp_path / "run"
     run_folder.mkdir()
     stop = threading.Event()
     stop.set()
 
     with pytest.raises(Stopped) as stopped:
-        preprocess_records(ACTIVE, profile, workspace.input_dir / "shots", run_folder, 2, stop=stop)
+        preprocess_records(ACTIVE, profile, input_dir / "shots", run_folder, 2, stop=stop)
 
     assert stopped.value.kept == ()
     assert not list((run_folder / RECORDS_FOLDER).iterdir())
 
 
-def test_unknown_runs_are_refused(workspace: Folders) -> None:
+def test_unknown_runs_are_refused(output_dir: Path) -> None:
     for run_id in ("20260923-000000-0000", "../shots", "*"):
         with pytest.raises(RunError, match="Unknown run"):
-            find_run(run_id, workspace)
+            find_run(run_id, output_dir)
 
 
 def test_the_shots_wave_is_picked_and_inverted_into_a_section(
-    workspace: Folders, tmp_path: Path
+    input_dir: Path, output_dir: Path, tmp_path: Path
 ) -> None:
-    manifest = run_synthetic_line(workspace, "shots", ACTIVE)
-    folder = find_run(manifest.run_id, workspace)
+    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
+    folder = find_run(manifest.run_id, output_dir)
     units = [window.folder for window in manifest.windows[:2]]
     for unit in units:
         image = load_image(folder / unit)
@@ -702,7 +691,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     assert made is not None and run is not None
     assert made.model_dump_json() == run.model_dump_json()
 
-    # The line at a glance, from each window's measures (its products: test_products.py).
+    # The line at a glance, from each window's measures (its products: test_line_products.py).
     assert save_line_summary(folder, units) == folder / LINE_SUMMARY_FIGURE
     # A folder never inverted holds no result.
     assert load_result(tmp_path) is None

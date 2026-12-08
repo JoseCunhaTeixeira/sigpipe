@@ -1,4 +1,4 @@
-"""The line's products (sigpipe.dataio.run.products) saved again by whoever changes what they are
+"""The line's products (sigpipe.objects.products) saved again by whoever changes what they are
 made of, and their figures drawn from them; those of a run from before them, by measure_run. What a
 run's windows changed since its products were saved, unsaved says."""
 
@@ -7,24 +7,28 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
-from sigpipe.dataio.dispersion.picks import PseudoSections, pseudo_sections, save_picks_figures
+from sigpipe.dataio.dispersion.picks import pseudo_sections, save_picks_figures
 from sigpipe.dataio.inversion.line import (
-    InversionComparisons,
-    InversionSection,
     inversion_comparisons,
     inversion_section,
     save_comparisons,
     save_section,
 )
 from sigpipe.dataio.petro_model.line import (
-    PetroComparison,
-    PetroSections,
     petro_comparison,
     petro_sections,
     save_petro_comparison,
     save_petro_figures,
 )
-from sigpipe.dataio.run.products import LineProduct, load_product, save_product, saved_product
+from sigpipe.dataio.run.products import load_product, save_product, saved_product
+from sigpipe.objects.products import (
+    InversionComparisons,
+    InversionSection,
+    LineProduct,
+    PetroComparison,
+    PetroSections,
+    PseudoSections,
+)
 
 logger = logging.getLogger(__name__)
 

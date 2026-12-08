@@ -4,9 +4,9 @@ function takes them, the pipeline written as YAML beside what it made."""
 
 from pathlib import Path
 
-from sigpipe.dataio.stream.loading import load_seismic
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.seismic_files import read_streams
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.imaging import DispersionPhaseShift
@@ -68,6 +68,6 @@ pipeline = Pipeline(
 
 
 def run() -> None:
-    streams = load_seismic(file_paths, [acquisition] * len(file_paths), sort=True)
+    streams = read_streams(file_paths, [acquisition] * len(file_paths), by_offset=True)
     pipeline.run(streams, saving_dir)
     pipeline.save(saving_dir / "pipeline.yaml")  # read back by Pipeline.load
