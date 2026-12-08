@@ -14,12 +14,7 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.velocity_model import (
-    WATER_COMPRESSIONAL_VELOCITY_M_PER_S,
-    Elastic,
-    VelocityModel,
-    VelocitySection,
-)
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel, VelocitySection
 
 LAYERS = (
     "thicknesses_m",
@@ -133,14 +128,12 @@ def test_a_column_without_a_spread_has_none_to_sample() -> None:
 
 
 def test_a_column_whose_densities_are_not_known_holds_none(tmp_path: Path) -> None:
-    # Not known is empty, never made up: its water table and its file keep it so, a sample of it
-    # refused.
+    # Not known is empty, never made up: its file keeps it so, a sample of it refused.
     unknown = SOIL.replace(densities_kg_per_m3=None)
 
     unknown.save(tmp_path / "model.json")
 
     assert unknown.densities_kg_per_m3 is None
-    assert unknown.with_water_table(3.0).densities_kg_per_m3 is None
     assert VelocityModel.load(tmp_path / "model.json").densities_kg_per_m3 is None
     with pytest.raises(ValueError, match="no densities"):
         unknown.sample_densities(np.array([-0.5]))
@@ -283,70 +276,3 @@ def test_a_column_refuses_what_is_not_a_layered_ground(
 ) -> None:
     with pytest.raises(ValidationError, match=said):
         SOIL.replace(**changes)
-
-
-def test_a_water_table_raises_the_compressional_velocities_under_it_only() -> None:
-    wet = SOIL.with_water_table(2.0)  # on the first interface
-
-    assert wet.compressional_velocities_m_per_s.tolist() == [400.0, 1_500.0, 1_500.0]
-    assert WATER_COMPRESSIONAL_VELOCITY_M_PER_S == 1_500.0
-    for name in ("thicknesses_m", "shear_velocities_m_per_s", "densities_kg_per_m3"):
-        assert getattr(wet, name).tolist() == getattr(SOIL, name).tolist()
-
-
-def test_a_water_table_splits_the_layer_it_crosses() -> None:
-    wet = SOIL.with_water_table(3.0)  # in the layer from 2 to 6 m
-
-    assert wet.thicknesses_m.tolist() == [2.0, 1.0, 3.0, 10.0]
-    assert wet.shear_velocities_m_per_s.tolist() == [150.0, 250.0, 250.0, 600.0]
-    assert wet.densities_kg_per_m3 is not None
-    assert wet.densities_kg_per_m3.tolist() == [1_700.0, 1_800.0, 1_800.0, 2_000.0]
-    assert wet.compressional_velocities_m_per_s.tolist() == [400.0, 600.0, 1_500.0, 1_500.0]
-
-
-def test_a_water_table_splits_the_half_space_too() -> None:
-    wet = SOIL.with_water_table(9.0)  # 3 m into the half-space
-
-    assert wet.thicknesses_m.tolist() == [2.0, 4.0, 3.0, 10.0]
-    assert wet.shear_velocities_m_per_s.tolist() == [150.0, 250.0, 600.0, 600.0]
-    assert wet.compressional_velocities_m_per_s.tolist() == [400.0, 600.0, 1_400.0, 1_500.0]
-
-
-def test_a_water_table_on_an_interface_splits_nothing_and_never_lowers_a_velocity() -> None:
-    at_interface = SOIL.with_water_table(6.0)
-    assert at_interface.thicknesses_m.tolist() == SOIL.thicknesses_m.tolist()
-    assert at_interface.compressional_velocities_m_per_s.tolist() == [400.0, 600.0, 1_500.0]
-
-    stiff = SOIL.replace(compressional_velocities_m_per_s=np.array([400.0, 600.0, 1_800.0]))
-    at_surface = stiff.with_water_table(0.0)
-    assert at_surface.thicknesses_m.tolist() == stiff.thicknesses_m.tolist()
-    assert at_surface.compressional_velocities_m_per_s.tolist() == [1_500.0, 1_500.0, 1_800.0]
-
-
-def test_a_water_table_below_every_layer_leaves_the_column_dry() -> None:
-    assert SOIL.with_water_table(math.inf).model_dump_json() == SOIL.model_dump_json()
-
-
-def test_a_water_table_keeps_the_columns_position_and_its_spread_or_its_lack_of_one() -> None:
-    placed = SOIL.replace(
-        shear_velocity_stds_m_per_s=np.array([10.0, 20.0, 30.0]),
-        position=Coordinate(x_m=4.0, y_m=1.0, z_m=-2.0),
-    )
-
-    wet = placed.with_water_table(3.0)
-
-    assert wet.position == placed.position
-    assert wet.shear_velocity_stds_m_per_s is not None
-    assert wet.shear_velocity_stds_m_per_s.tolist() == [10.0, 20.0, 20.0, 30.0]
-    assert (
-        placed.replace(shear_velocity_stds_m_per_s=None)
-        .with_water_table(3.0)
-        .shear_velocity_stds_m_per_s
-        is None
-    )
-
-
-@pytest.mark.parametrize("depth_m", [-1.0, math.nan])
-def test_a_water_table_above_the_ground_is_refused(depth_m: float) -> None:
-    with pytest.raises(ValueError, match="depth must be >= 0"):
-        SOIL.with_water_table(depth_m)

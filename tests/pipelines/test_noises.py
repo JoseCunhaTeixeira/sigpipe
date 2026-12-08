@@ -1,24 +1,16 @@
-"""The noises (pipelines.steps.forward): what a line adds to its records, each record drawn
-from its own stream, the bad traces the same in every record, and traffic heard in the records'
-quantity."""
+"""The noises (pipelines.steps.forward): what a line adds to its records, each record drawn from
+its own stream, the bad traces the same in every record; the records SPECFEM2D's shots (the stub's:
+conftest's specfem_runs) over a small line."""
 
 import numpy as np
 import pytest
-from small_line import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS, SOIL
+from small_line import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS
 
 from sigpipe.algorithms.forward.waveform.noises import add_white_noise
 from sigpipe.pipelines.seeds import Draw, generator
-from sigpipe.pipelines.steps.forward import BadTraces, Bursts, Traffic, WhiteNoise
+from sigpipe.pipelines.steps.forward import BadTraces, Bursts, WhiteNoise
 
-TRAFFIC = Traffic(
-    ground=SOIL,
-    strength=1.0,
-    levels=(1.0, 1.0),
-    heard_records=(1,),
-    quality_factor=30.0,
-    quantity="displacement",
-    seed=9,
-)
+pytestmark = pytest.mark.usefixtures("specfem_runs")
 
 
 def test_a_perturbation_draws_each_record_from_its_own_stream() -> None:
@@ -74,36 +66,3 @@ def test_two_perturbations_draw_independently() -> None:
     bursts = Bursts(burst_count=2, levels=(1.0,), seed=7).run(records)[0].amplitudes
     spikes = Bursts(burst_count=2, levels=(1.0,), seed=7, key=(Draw.SPIKES,))
     assert not np.array_equal(bursts, spikes.run(records)[0].amplitudes)
-
-
-def test_traffic_passes_in_the_records_heard_only() -> None:
-    records = SHOTS.run(ACQUISITIONS)
-
-    quiet, heard = TRAFFIC.run(records)
-
-    np.testing.assert_array_equal(quiet.amplitudes, records[0].amplitudes)
-    assert not np.array_equal(heard.amplitudes, records[1].amplitudes)
-    np.testing.assert_array_equal(TRAFFIC.run(records)[1].amplitudes, heard.amplitudes)
-
-
-def test_traffic_is_heard_in_the_records_quantity() -> None:
-    # The vehicle's waves in velocity: the shape of the displacement's derivative (fourth-order
-    # differences), within 5 % of its RMS.
-    records = SHOTS.run(ACQUISITIONS)
-    added = [
-        heard.amplitudes[:, 2:-2].astype(np.float64) - records[1].amplitudes[:, 2:-2]
-        for heard in (
-            TRAFFIC.run(records)[1],
-            TRAFFIC.replace(quantity="velocity").run(records)[1],
-        )
-    ]
-    displacement = TRAFFIC.run(records)[1].amplitudes.astype(np.float64) - records[1].amplitudes
-    derived = 8 * (displacement[:, 3:-1] - displacement[:, 1:-3]) - (
-        displacement[:, 4:] - displacement[:, :-4]
-    )
-
-    def shape(traces: np.ndarray) -> np.ndarray:
-        return traces / np.sqrt(np.mean(traces**2))
-
-    assert np.sqrt(np.mean((shape(added[1]) - shape(derived)) ** 2)) <= 0.05
-    assert np.sqrt(np.mean((shape(added[1]) - shape(added[0])) ** 2)) > 0.3

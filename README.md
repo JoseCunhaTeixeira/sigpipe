@@ -18,7 +18,7 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 - **Seismic inversion** — Bayesian inversion (MCMC) of Rayleigh-wave dispersion curves into 1D Vs profiles, each model's curve computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
 - **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)). A Silex model is one site's: every new site needs its own training and model.
 - **Forward modeling** — a layered ground's surface waves as disba computes them: every mode's phase or group velocities of Rayleigh or Love waves, Rayleigh waves' ellipticities, each mode's eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; soil models through their rock physics (van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties); a column's curve by the `ModeCurve` step, a soil column's through `ElasticColumn`.
-- **Synthetic records** — a ground's shot gathers and passive records, each with its truth, by two methods: the modal model (fast: the surface waves summed mode by mode, each mode as a vertical force at the surface excites it, under one constant Q, the body waves and the air wave at their arrival times; a noise field's and a passing vehicle's passive records) and the full wave field of SPECFEM2D's spectral elements (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the same force in both, the records downward positive. The ground is one column, a section's or a grid's columns, or a line's two columns and the change between them (`LineGround`), drawn at random by family for synthetic lines; a line adds its noises (white or band-limited noise, bursts, traffic, bad traces). `ModalShots`, `FullWaveShots` and `ModalPassiveRecords` turn a line's acquisitions into its records. SPECFEM2D installs by one command ([Installation](#installation)).
+- **Synthetic records** — a ground's active shot gathers by the full wave field of SPECFEM2D's spectral elements, sigpipe's one waveform forward model, active shots only (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the force the wavelet's causal half-integral, the records downward positive. The ground is one column, a section's or a grid's columns, or a line's two columns and the change between them (`LineGround`), drawn at random by family for synthetic lines; a line adds its noises (white or band-limited noise, bursts, bad traces). `FullWaveShots` turns a line's acquisitions into its records. SPECFEM2D installs by one command ([Installation](#installation)).
 - **I/O & figures** — saving/loading for every data type above; their figures, `sigpipe.figures`, a module per domain (the `Plot` step draws any object by its kind), plus section views across multiple acquisitions.
 - **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, a line's processing (each record's steps and each window's, saved as YAML), runs over a line into folders (`run_line`), picks, the inversion of each window and the sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
 - **Configs** — a pipeline is a model: written to YAML and read back (`Pipeline.save`, `Pipeline.load`), each mistake in a file said on a line of its own.
@@ -62,7 +62,7 @@ uv sync --extra silex        # petrophysical inversion (InversionSilex(model_dir
 uv sync --extra beamforming  # beamforming (BeamformCross)
 ```
 
-SPECFEM2D, for the full-wave records only (the modal ones need nothing more), is built by sigpipe's command, its tested release v8.1.0 alone:
+SPECFEM2D, sigpipe's one waveform forward model, is built by sigpipe's command, its tested release v8.1.0 alone:
 
 ```bash
 python -m sigpipe.specfem2d install           # built into ~/.local/share/sigpipe/specfem2d/8.1.0
@@ -230,10 +230,9 @@ Their forward model, the curves of layered models (`core/src/surf96.rs`):
 - Dunkin, J. W. (1965). Computation of modal solutions in layered, elastic media at high frequencies. *Bulletin of the Seismological Society of America*, 55(2), 335–358. https://doi.org/10.1785/BSSA0550020335 (the Rayleigh waves' compound matrices)
 - Dowell, M., & Jarratt, P. (1971). A modified regula falsi method for computing the root of an equation. *BIT Numerical Mathematics*, 11(2), 168–174. https://doi.org/10.1007/BF01934364 (the Illinois method, which refines the roots)
 
-The records' forward models (`sigpipe/algorithms/forward/waveform/`):
+The forward models (`sigpipe/algorithms/forward/`):
 
-- Aki, K., & Richards, P. G. (2002). *Quantitative Seismology* (2nd ed.). University Science Books. (§7.4: the modes' energy integrals, what a point force excites of each mode, the modes' Green's function)
-- Kjartansson, E. (1979). Constant Q-wave propagation and attenuation. *Journal of Geophysical Research*, 84(B9), 4737–4748. https://doi.org/10.1029/JB084iB09p04737 (the modal model's constant Q)
+- Aki, K., & Richards, P. G. (2002). *Quantitative Seismology* (2nd ed.). University Science Books. (§7.4: the modes' energy integrals, what a point force excites of each mode)
 - Komatitsch, D., & Vilotte, J.-P. (1998). The spectral element method: An efficient tool to simulate the seismic response of 2D and 3D geological structures. *Bulletin of the Seismological Society of America*, 88(2), 368–392. https://doi.org/10.1785/BSSA0880020368 (SPECFEM2D's method; its code: https://github.com/SPECFEM/specfem2d)
 
 ## License

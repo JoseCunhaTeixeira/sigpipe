@@ -13,9 +13,8 @@ The mesh, quads of 4 nodes, conforming:
   many; else, where every column has as many boundaries, each column's that is a jump in all of
   them (a fault between layers alike but for a contrast); else the depths at which every column
   has one (a lens; a grid or a section layered otherwise elsewhere). A layer it follows is, at
-  each r, the column's layers between them: the others (a water table, across which only Vp
-  changes; a graded column's steps; a jump not everywhere one) lie inside its elements, held by
-  their points' values.
+  each r, the column's layers between them: the others (a jump of Vp alone; a graded column's
+  steps; a jump not everywhere one) lie inside its elements, held by their points' values.
 - Bands of elements down from the surface, each inside one layer it follows: a band's lines lie
   at fixed fractions of the layer's thickness at each r, so the boundaries it follows are lines
   of the mesh, and a band is thinner where its layer is. A step in the boundaries (a fault) is a

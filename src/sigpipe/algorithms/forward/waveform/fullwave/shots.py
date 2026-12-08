@@ -1,44 +1,32 @@
-"""The full-wave shots: SPECFEM2D's (runs) for a line's shots, made together, their runs at
-once. Each shot is made by the modal generator too (modal.shots), for its truth and its level.
+"""The full-wave shots: SPECFEM2D's (runs) for a line's shots, made together, their runs at once, the
+records alone. SPECFEM2D is sigpipe's one waveform forward model, active shots only.
 
-- A receiver reads the station at its offset from the shot, floored at half a spacing as the
-  modal generator floors it (a receiver at the shot: half a spacing on its right).
-- Axisymmetric (the settings' geometry), a side of a shot is its receivers on one side of it: those
-  at it and past it run on the ground at source_x + r, those before it on the ground at
-  source_x - r, each side on its own mesh (mesh.side_mesh).
-- In plane strain, a shot is one run over the section around it (mesh.section_mesh),
-  and its record, a line source's, is turned into a point source's (point_source): each trace's
-  spectrum times √(iω·p/(2π·r)) at its distance r, p the slowness of mode 0 along its path at each
-  frequency (the modal generator's, at the grid's frequencies over the wavelet's band, held beyond
-  them). That is the far-field ratio of a point source's surface waves to a line source's:
-  within 1 % of a point source's past a wavelength of mode 0 at the band's low edge, 3.5 % at a
-  quarter of one (a half-space); the other modes and the body waves are turned as mode 0 is.
+- A receiver reads the station at its offset from the shot, floored at half a spacing (a receiver
+  at the shot: half a spacing on its right).
+- Axisymmetric (the settings' geometry), a shot is a point source on the axis of one mesh
+  (mesh.side_mesh), its ground spun round it: the line's, which must be the same all along
+  (`unchanged`). A ground that changes along the line is refused before any run: it is run in
+  plane strain.
+- In plane strain, a shot is one run over the section around it (mesh.section_mesh), its source a
+  force per metre across the section: its record is a line source's, and its waves spread less
+  than a point source's (body waves as 1/√r, not 1/r; surface waves not at all, not as 1/√r: they
+  fall by attenuation alone).
 - A ground that is one column all along the line is run once: one run holds every distance the
   line's shots need.
-- A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and lasts
-  until the surface waves have passed: RUN_END_FACTOR times the latest end of the surface-wave
-  windows of the modal shot at time 0 in displacement whose modes are the content's and mode 0
-  over the wavelet's band (the slowest waves, whatever the content excites), or the record's
-  length if that is less, from the time zero, then TAPER_FRACTION of that more
+- A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
+  lasts the record's length from the time zero. Then TAPER_FRACTION of that more
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
-  before they are turned, differentiated and delayed, whether the record ends after them or not.
-  A line's clean twin, its other noise draws and its other quantities read the same runs.
+  before they are differentiated and delayed, whether the record ends after them or not. A line's
+  clean twin, its other noise draws and its other quantities read the same runs.
 - The record is the run's vertical displacement at the receivers, or its velocity or acceleration
-  (the record's quantity): the displacement differentiated there once or twice (its spectrum times
-  (i2πf)^n, modal.shots.derivative), as the modal shot is. It is delayed by the shot's time less the
-  wavelet's lead (its spectrum shifted; nothing before the onset, what comes before the record's
-  start dropped), and scaled so that its level (surface_level) is the modal shot's in its quantity:
-  the noise a line adds to it is the modal line's. Its force and its sign are the modal shot's
-  (runs): its surface waves are the modal ones, in phase.
-- Its truth: the modal shot's surface-wave windows, and the arrival times of every body wave
-  of the ground under the shot (body_arrivals), whatever the content, since the physics excites
-  them all; no air wave. Its surface and body waves cannot be told apart: both are NaN. Of the
-  content only quality_factor applies; the modes and arrivals are the physics' own."""
+  (the record's quantity): the displacement differentiated there once or twice (`derivative`). It
+  is delayed by the shot's time less the wavelet's lead (its spectrum shifted; nothing before the
+  onset, what comes before the record's start dropped). Its amplitude is SPECFEM2D's own for a
+  vertical force of 1 N (runs.AXISYMMETRIC_FORCE_FACTOR)."""
 
 import math
 import threading
 from collections.abc import Callable, Sequence
-from typing import Literal
 
 import numpy as np
 
@@ -49,48 +37,26 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     side_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, prepare, simulate
-from sigpipe.algorithms.forward.waveform.modal.paths import GRID_FREQUENCIES_HZ, slowness_along
-from sigpipe.algorithms.forward.waveform.modal.shots import (
-    body_arrivals,
-    derivative,
-    modal_shot,
-    surface_level,
-)
-from sigpipe.objects.forward.modeling import (
-    ORDER,
-    ModeExcitation,
-    MotionQuantity,
-    ShotContent,
-    ShotTruth,
-    Specfem2D,
-)
+from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.ground import AnyGround
+from sigpipe.objects.grounds.ground import AnyGround, Ground
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.model import Array, Model
 from sigpipe.running.tasks import ProgressCallback
 
-# A run lasts RUN_END_FACTOR times the latest end of its surface-wave windows, then tapers out over
-# TAPER_FRACTION of that, MIN_TAPER_SAMPLE_COUNT of the record's samples at least.
-RUN_END_FACTOR = 1.5
+# A run is tapered out over TAPER_FRACTION of the record's length after it, MIN_TAPER_SAMPLE_COUNT
+# of the record's samples at least.
 TAPER_FRACTION = 0.1
 MIN_TAPER_SAMPLE_COUNT = 64
 # Distances are rounded to this many decimals (m) to be read as one station.
 _DISTANCE_DECIMAL_COUNT = 9
 
 type ColumnAt = Callable[[float], VelocityModel]
-
-
-class Part(Model):
-    """A part of a shot's runs: the shot (its number among the line's, from 0), the
-    `receiver_indices` it records (their numbers), their `station_positions_m` (m from the shot
-    along its mesh: distances on a side, signed across a section) and its `side`: 1 the shot's
-    right, -1 its left (a side, axisymmetric), 0 the section around it."""
-
-    shot_index: int
-    receiver_indices: Array
-    station_positions_m: Array
-    side: Literal[-1, 0, 1]
+# A column's layers, what its waves depend on (not its position nor its spread): their thicknesses,
+# shear and compressional velocities and densities (None: not known), a value that tells columns
+# apart.
+type _Layers = tuple[
+    tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...] | None
+]
 
 
 def synthesize_shots(
@@ -100,208 +66,108 @@ def synthesize_shots(
     sampling_frequency_hz: float,
     duration_s: float,
     wavelet: Wavelet,
-    content: ShotContent,
+    quality_factor: float,
     shot_times_s: Sequence[float],
     settings: Specfem2D,
     *,
     quantity: MotionQuantity,
-    reach_m: float | None = None,
-    path_step_m: float = 1.0,
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
-) -> list[tuple[np.ndarray, ShotTruth]]:
-    """The traces (receivers, samples; float64) and truth of the shots at `source_positions_m` (m
-    along `ground`) at their `shot_times_s` (s), as modal.shots.modal_shot makes each from the same
-    arguments, their waves SPECFEM2D's by the `settings` (the module says how), their runs made
-    `workers` at once, their progress told and a stop heard (runs.simulate)."""
+) -> list[np.ndarray]:
+    """The records (receivers, samples; float64) of the shots at `source_positions_m` (m along
+    `ground`) at their `shot_times_s` (s), each `duration_s` (s) long at `sampling_frequency_hz`,
+    their waves SPECFEM2D's by the `settings` (the module says how) and damped by `quality_factor`
+    (runs.prepare), their runs made `workers` at once, their progress told and a stop heard
+    (runs.simulate). ValueError before any run for an axisymmetric geometry on a ground that
+    changes along the line."""
     receiver_positions_m = np.asarray(receiver_positions_m)
-
-    def modal(
-        position_m: float, time_s: float, shot_content: ShotContent, shot_quantity: MotionQuantity
-    ) -> ShotTruth:
-        return modal_shot(
-            ground, position_m, receiver_positions_m, sampling_frequency_hz, duration_s, wavelet,
-            shot_content, time_s, reach_m=reach_m, path_step_m=path_step_m, quantity=shot_quantity,
-        )[1]  # fmt: skip
-
-    truths = [
-        modal(float(x), float(shot_time_s), content, quantity)
-        for x, shot_time_s in zip(source_positions_m, shot_times_s, strict=True)
-    ]
-    mode_0_band = ModeExcitation(
-        mode=0,
-        strength=1.0,
-        min_frequency_hz=wavelet.min_frequency_hz,
-        max_frequency_hz=wavelet.max_frequency_hz,
-    )
-    slowest_content = content.replace(
-        mode_excitations=(mode_0_band, *content.mode_excitations),
-        direct_p_wave=0.0,
-        head_waves=0.0,
-        reflections=0.0,
-        air_wave=0.0,
-    )
-    window_ends = [
-        modal(float(x), 0.0, slowest_content, "displacement").surface_window_s[:, 1]
-        for x in source_positions_m
-    ]
-    needed_durations_s = [
-        min(duration_s, RUN_END_FACTOR * float(np.nanmax(window_end))) for window_end in window_ends
-    ]
-    receiver_spacing_m = float(np.median(np.diff(np.sort(receiver_positions_m))))
-    axisymmetric = settings.geometry == "axisymmetric"
-    parts = shot_parts(source_positions_m, receiver_positions_m, axisymmetric)
-
-    def run(column_at: ColumnAt, station_positions_m: np.ndarray, needed_duration_s: float) -> Run:
-        mesh = part_mesh(column_at, station_positions_m, wavelet, settings)
-        run_duration_s = (
-            wavelet.lead_time_s
-            + needed_duration_s
-            + _taper_duration(needed_duration_s, sampling_frequency_hz)
+    same_all_along = unchanged(ground)
+    if settings.geometry == "axisymmetric" and not same_all_along:
+        raise ValueError(
+            "An axisymmetric run spins the ground round the shot, so the ground must be the same "
+            "all along the line: a ground that changes is run in plane strain (the settings' "
+            "geometry)"
         )
+    taper_duration_s = _taper_duration(duration_s, sampling_frequency_hz)
+    stations_m = [station_positions(float(x), receiver_positions_m) for x in source_positions_m]
+
+    def run(column_at: ColumnAt, run_stations_m: np.ndarray) -> Run:
         return prepare(
-            mesh,
-            station_positions_m,
+            run_mesh(column_at, run_stations_m, wavelet, settings),
+            run_stations_m,
             wavelet,
-            content.quality_factor,
+            quality_factor,
             sampling_frequency_hz,
-            run_duration_s,
+            wavelet.lead_time_s + duration_s + taper_duration_s,
             settings,
         )
 
-    if _unchanged(ground):  # one ground: one run, its stations every distance needed
+    if same_all_along:  # one ground: one run, its stations every distance needed
         column = ground.column(0.0)
-        station_positions_m = np.unique(
-            np.concatenate([np.abs(part.station_positions_m) for part in parts])
-        )
-        runs = [run(lambda _: column, station_positions_m, max(needed_durations_s))]
+        run_stations_m = np.unique(np.abs(np.concatenate(stations_m)))
+        runs = [run(lambda _: column, run_stations_m)]
         run_rows = [
-            (0, np.searchsorted(station_positions_m, np.abs(part.station_positions_m)))
-            for part in parts
+            (0, np.searchsorted(run_stations_m, np.abs(shot_stations_m)))
+            for shot_stations_m in stations_m
         ]
-    else:
+    else:  # plane strain: one run over the section around each shot
         runs = [
-            run(along(ground, float(source_positions_m[part.shot_index]), part.side),
-                np.unique(part.station_positions_m), needed_durations_s[part.shot_index])
-            for part in parts
-        ]  # fmt: skip
+            run(along(ground, float(x)), np.unique(shot_stations_m))
+            for x, shot_stations_m in zip(source_positions_m, stations_m, strict=True)
+        ]
         run_rows = [
-            (
-                run_index,
-                np.searchsorted(np.unique(part.station_positions_m), part.station_positions_m),
-            )
-            for run_index, part in enumerate(parts)
+            (run_index, np.searchsorted(np.unique(shot_stations_m), shot_stations_m))
+            for run_index, shot_stations_m in enumerate(stations_m)
         ]
     seismograms = simulate(runs, workers, on_progress, stop)
 
     sample_count = round(duration_s * sampling_frequency_hz)
-    shots: list[tuple[np.ndarray, ShotTruth]] = []
-    for i, (x, shot_time_s, truth) in enumerate(
-        zip(source_positions_m, shot_times_s, truths, strict=True)
-    ):
-        own_traces = [
-            (part.receiver_indices, seismograms[run_index][rows])
-            for part, (run_index, rows) in zip(parts, run_rows, strict=True)
-            if part.shot_index == i
-        ]
-        run_sample_count = max(traces.shape[1] for _, traces in own_traces)
-        raw_traces = np.zeros((receiver_positions_m.size, run_sample_count))
-        for receiver_indices, traces in own_traces:
-            raw_traces[receiver_indices, : traces.shape[1]] = traces
-        if not axisymmetric:
-            distances_m = np.maximum(np.abs(receiver_positions_m - x), receiver_spacing_m / 2)
-            frequencies_hz, slownesses_s_per_m = _mode_0_slownesses(
-                ground, float(x), receiver_positions_m, wavelet, path_step_m
-            )
-            raw_traces = point_source(
-                raw_traces, distances_m, sampling_frequency_hz, frequencies_hz, slownesses_s_per_m
-            )
-        kept_sample_count = (wavelet.lead_time_s + needed_durations_s[i]) * sampling_frequency_hz
-        raw_traces *= _taper(
-            run_sample_count,
-            kept_sample_count,
-            _taper_duration(needed_durations_s[i], sampling_frequency_hz) * sampling_frequency_hz,
+    records: list[np.ndarray] = []
+    for shot_time_s, (run_index, rows) in zip(shot_times_s, run_rows, strict=True):
+        traces = seismograms[run_index][rows].astype(np.float64)
+        traces *= _taper(
+            traces.shape[1],
+            (wavelet.lead_time_s + duration_s) * sampling_frequency_hz,
+            taper_duration_s * sampling_frequency_hz,
         )
-        raw_traces = derivative(raw_traces, ORDER[quantity], sampling_frequency_hz)
-        record = _delayed(
-            raw_traces,
-            float(shot_time_s) - wavelet.lead_time_s,
-            sample_count,
-            sampling_frequency_hz,
-        )
-        surface_window_s = truth.surface_window_s
-        record_level = surface_level(record, surface_window_s, sampling_frequency_hz)
-        if not record_level > 0:
-            raise ValueError(
-                "A full-wave shot's record holds nothing within its surface waves' windows"
-            )
-        record *= (
-            surface_level(truth.surface, surface_window_s, sampling_frequency_hz) / record_level
-        )
-        offsets_m = np.abs(receiver_positions_m - x)
-        arrival_times_s = {
-            name: float(shot_time_s) + onset
-            for name, onset in body_arrivals(ground.column(float(x)), offsets_m).items()
-            if name != "air"
-        }
-        unsplit = np.broadcast_to(np.nan, record.shape)
-        shots.append(
-            (
-                record,
-                ShotTruth(
-                    surface_window_s=surface_window_s,
-                    arrival_times_s=arrival_times_s,
-                    surface=unsplit,
-                    body=unsplit,
-                ),
+        traces = derivative(traces, ORDER[quantity], sampling_frequency_hz)
+        records.append(
+            _delayed(
+                traces,
+                float(shot_time_s) - wavelet.lead_time_s,
+                sample_count,
+                sampling_frequency_hz,
             )
         )
-    return shots
+    return records
 
 
-def shot_parts(
-    source_positions_m: Sequence[float], receiver_positions_m: np.ndarray, axisymmetric: bool
-) -> list[Part]:
-    """The parts of the runs of the shots at `source_positions_m` (m along the line) recorded at
-    `receiver_positions_m` (m), shot by shot: axisymmetric, a shot's sides holding a receiver, its
-    right first; else the section around it. A receiver reads the station at its offset from the
-    shot, floored at half a spacing (at the shot: half a spacing on its right)."""
+def station_positions(source_position_m: float, receiver_positions_m: np.ndarray) -> np.ndarray:
+    """The station each receiver at `receiver_positions_m` (m along the line) reads for the shot at
+    `source_position_m` (m): its offset from the shot (m, signed: across a section, distances
+    on a side), floored at half a receiver spacing (a receiver at the shot: half a spacing on its
+    right) and rounded to be read as one station."""
     receiver_positions_m = np.asarray(receiver_positions_m)
     receiver_spacing_m = float(np.median(np.diff(np.sort(receiver_positions_m))))
-    parts: list[Part] = []
-    for i, x_m in enumerate(source_positions_m):
-        offsets_m = receiver_positions_m - x_m
-        station_positions_m = np.round(
-            np.where(offsets_m >= 0, 1, -1) * np.maximum(np.abs(offsets_m), receiver_spacing_m / 2),
-            _DISTANCE_DECIMAL_COUNT)  # fmt: skip
-        if not axisymmetric:
-            parts.append(Part(shot_index=i, receiver_indices=np.arange(receiver_positions_m.size),
-                              station_positions_m=station_positions_m, side=0))  # fmt: skip
-            continue
-        for side in (1, -1):
-            receiver_indices = np.flatnonzero(offsets_m >= 0 if side > 0 else offsets_m < 0)
-            if receiver_indices.size:
-                parts.append(Part(shot_index=i, receiver_indices=receiver_indices,
-                                  station_positions_m=np.abs(station_positions_m[receiver_indices]),
-                                  side=side))  # fmt: skip
-    return parts
+    offsets_m = receiver_positions_m - source_position_m
+    return np.round(
+        np.where(offsets_m >= 0, 1, -1) * np.maximum(np.abs(offsets_m), receiver_spacing_m / 2),
+        _DISTANCE_DECIMAL_COUNT,
+    )
 
 
-def along(ground: AnyGround, x_m: float, side: int) -> ColumnAt:
-    """The column at r (m) from `x_m` along `ground`: to its right (`side` 1), its left (-1), or
-    either way by r's sign across a section (0)."""
-    if side >= 0:
-        return lambda r: ground.column(x_m + r)
-    return lambda r: ground.column(x_m - r)
+def along(ground: AnyGround, x_m: float) -> ColumnAt:
+    """The column at r (m, signed) from `x_m` along `ground`."""
+    return lambda r: ground.column(x_m + r)
 
 
-def part_mesh(
+def run_mesh(
     column_at: ColumnAt, station_positions_m: np.ndarray, wavelet: Wavelet, settings: Specfem2D
 ) -> Mesh:
     """The mesh of a run whose ground at r (m from the shot along it) is `column_at(r)`, recording
-    at `station_positions_m` (m), for the `wavelet`'s band: a side's (mesh.side_mesh) in the
-    settings' axisymmetric geometry, else a section's (section_mesh)."""
+    at `station_positions_m` (m), for the `wavelet`'s band: the shot's ground spun round it
+    (mesh.side_mesh) in the settings' axisymmetric geometry, else its section (section_mesh)."""
     mesh_of = side_mesh if settings.geometry == "axisymmetric" else section_mesh
     return mesh_of(
         column_at, station_positions_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
@@ -310,84 +176,44 @@ def part_mesh(
     )  # fmt: skip
 
 
-def point_source(
-    traces: np.ndarray,
-    distances_m: np.ndarray,
-    sampling_frequency_hz: float,
-    frequencies_hz: np.ndarray,
-    slownesses_s_per_m: np.ndarray,
-) -> np.ndarray:
-    """`traces` (receivers, samples from the shot) of a line source turned into a point
-    source's: each trace's spectrum times √(iω·p/(2π·r)), r its distance (m) and p (s/m) its
-    path's slowness at each frequency, `slownesses_s_per_m` (receivers, frequencies) given at
-    `frequencies_hz` (Hz, increasing) and held beyond them: the far-field ratio of a point source's
-    surface waves to a line source's (numpy's e^(iωt): the point source's lead by π/4)."""
-    sample_count = traces.shape[1]
-    padded_sample_count = 2 * sample_count  # the turned waves' tails, which would wrap round
-    spectrum_frequencies_hz = np.fft.rfftfreq(padded_sample_count, 1 / sampling_frequency_hz)
-    spectrum_slownesses_s_per_m = np.array(
-        [
-            np.interp(spectrum_frequencies_hz, frequencies_hz, row)
-            for row in np.asarray(slownesses_s_per_m)
-        ]
-    )
-    factor = np.sqrt(
-        1j
-        * spectrum_frequencies_hz
-        * spectrum_slownesses_s_per_m
-        / np.asarray(distances_m)[:, None]
-    )
-    return np.fft.irfft(
-        np.fft.rfft(traces, padded_sample_count, axis=1) * factor, padded_sample_count, axis=1
-    )[:, :sample_count]
-
-
-def _mode_0_slownesses(
-    ground: AnyGround,
-    x: float,
-    receiver_positions_m: np.ndarray,
-    wavelet: Wavelet,
-    path_step_m: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    """The grid's frequencies (Hz) over the wavelet's band, and mode 0's slowness there (s/m;
-    receivers, frequencies) along the paths from a shot at `x` (m) to the receivers at
-    `receiver_positions_m`."""
-    frequencies_hz = GRID_FREQUENCIES_HZ[
-        (wavelet.min_frequency_hz <= GRID_FREQUENCIES_HZ)
-        & (wavelet.highest_frequency_hz >= GRID_FREQUENCIES_HZ)
-    ]
-    span_m = (min(x, float(receiver_positions_m.min())), max(x, float(receiver_positions_m.max())))
-    path_slownesses_s_per_m = slowness_along(ground, span_m, 0, frequencies_hz, path_step_m)
-    return frequencies_hz, path_slownesses_s_per_m.mean(
-        np.full(receiver_positions_m.size, x), receiver_positions_m
-    )
-
-
-def _unchanged(ground: AnyGround) -> bool:
+def unchanged(ground: Ground) -> bool:
     """Whether `ground` is one column all along the line, its layers and its surface's elevation:
-    everywhere, or at every PROBE_STEP_M (the step the mesh probes a ground at) over the span it
-    changes within and a step past its ends."""
+    everywhere (no span), or at every PROBE_STEP_M (m, as the mesh probes a ground) over the span
+    it changes within and a step past its ends."""
     span_m = ground.span_m
     if span_m is None:
         return True
     start_m, end_m = span_m
     positions_m = np.arange(start_m - PROBE_STEP_M, end_m + 2 * PROBE_STEP_M, PROBE_STEP_M)
 
-    def column_layers(position_m: float) -> tuple[tuple[tuple[float, ...] | None, ...], float]:
+    def column_key(position_m: float) -> tuple[_Layers, float]:
         column = ground.column(position_m)
-        layers = (
-            column.thicknesses_m,
-            column.shear_velocities_m_per_s,
-            column.compressional_velocities_m_per_s,
-            column.densities_kg_per_m3,
-        )
-        return (
-            tuple(None if values is None else tuple(values.tolist()) for values in layers),
-            column.position.z_m,
-        )
+        return _layers(column), column.position.z_m
 
-    first = column_layers(float(positions_m[0]))
-    return all(column_layers(float(position)) == first for position in positions_m[1:])
+    first = column_key(float(positions_m[0]))
+    return all(column_key(float(position_m)) == first for position_m in positions_m[1:])
+
+
+def _layers(column: VelocityModel) -> _Layers:
+    """`column`'s layers, as a value to compare."""
+    return (
+        tuple(column.thicknesses_m.tolist()),
+        tuple(column.shear_velocities_m_per_s.tolist()),
+        tuple(column.compressional_velocities_m_per_s.tolist()),
+        None if column.densities_kg_per_m3 is None else tuple(column.densities_kg_per_m3.tolist()),
+    )
+
+
+def derivative(traces: np.ndarray, order: int, sampling_frequency_hz: float) -> np.ndarray:
+    """`traces` (receivers, samples at `sampling_frequency_hz`) differentiated `order` times in
+    time, as a periodic record: their spectrum times (i2πf)^order; the traces themselves where order
+    is 0."""
+    if order == 0:
+        return traces
+    sample_count = traces.shape[1]
+    frequencies_hz = np.fft.rfftfreq(sample_count, 1 / sampling_frequency_hz)
+    spectrum = np.fft.rfft(traces, axis=1) * (2j * np.pi * frequencies_hz) ** order
+    return np.fft.irfft(spectrum, sample_count, axis=1)
 
 
 def _taper_duration(kept_duration_s: float, sampling_frequency_hz: float) -> float:

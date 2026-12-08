@@ -15,9 +15,6 @@ from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 # A depth this close to a column's boundary (m: its ground, a layer's bottom) is on it: the sums'
 # rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
 BOUNDARY_TOLERANCE_M = 1e-9
-# Water's compressional velocity (m/s): below a water table a layer's is at least this, its shear
-# velocity as it is.
-WATER_COMPRESSIONAL_VELOCITY_M_PER_S = 1_500.0
 # The thickness (m) a grid's column gives its half-space, which the modes ignore: the 1_000 m of
 # sigpipe's own forward model.
 HALF_SPACE_THICKNESS_M = 1_000.0
@@ -130,70 +127,6 @@ class VelocityModel(Model):
     @property
     def slowest_shear_velocity_m_per_s(self) -> float:
         return float(self.shear_velocities_m_per_s.min())
-
-    def with_water_table(self, water_table_depth_m: float) -> VelocityModel:
-        """This column with its water table `water_table_depth_m` (m) under its ground: the layer
-        the table crosses split there, its compressional velocity at least
-        WATER_COMPRESSIONAL_VELOCITY_M_PER_S from there down, its shear velocity, density and spread
-        as they are (or not known)."""
-        if not water_table_depth_m >= 0:
-            raise ValueError(f"The water table's depth must be >= 0, got {water_table_depth_m}")
-        spreads = self.shear_velocity_stds_m_per_s
-        densities_kg_per_m3 = self.densities_kg_per_m3
-        rows: list[tuple[float, float, float, float, float]] = []
-        top_depth_m = 0.0
-        for i in range(self.layer_count):
-            thickness_m = float(self.thicknesses_m[i])
-            shear_velocity_m_per_s = float(self.shear_velocities_m_per_s[i])
-            compressional_velocity_m_per_s = float(self.compressional_velocities_m_per_s[i])
-            density_kg_per_m3 = (
-                math.nan if densities_kg_per_m3 is None else float(densities_kg_per_m3[i])
-            )
-            spread = 0.0 if spreads is None else float(spreads[i])
-            is_half_space = i == self.layer_count - 1
-            bottom_depth_m = math.inf if is_half_space else top_depth_m + thickness_m
-            wet = max(compressional_velocity_m_per_s, WATER_COMPRESSIONAL_VELOCITY_M_PER_S)
-            if bottom_depth_m <= water_table_depth_m + BOUNDARY_TOLERANCE_M:  # above the table
-                rows.append(
-                    (
-                        thickness_m,
-                        shear_velocity_m_per_s,
-                        compressional_velocity_m_per_s,
-                        density_kg_per_m3,
-                        spread,
-                    )
-                )
-            elif top_depth_m >= water_table_depth_m - BOUNDARY_TOLERANCE_M:  # below it
-                rows.append((thickness_m, shear_velocity_m_per_s, wet, density_kg_per_m3, spread))
-            else:  # the table crosses it: split there (the half-space's lower part keeps its own)
-                above = water_table_depth_m - top_depth_m
-                rows.append(
-                    (
-                        above,
-                        shear_velocity_m_per_s,
-                        compressional_velocity_m_per_s,
-                        density_kg_per_m3,
-                        spread,
-                    )
-                )
-                below = thickness_m if is_half_space else bottom_depth_m - water_table_depth_m
-                rows.append((below, shear_velocity_m_per_s, wet, density_kg_per_m3, spread))
-            top_depth_m = bottom_depth_m
-        (
-            thicknesses_m,
-            shear_velocities_m_per_s,
-            compressional_velocities_m_per_s,
-            wet_densities_kg_per_m3,
-            stds,
-        ) = map(np.array, zip(*rows, strict=True))
-        return VelocityModel(
-            thicknesses_m=thicknesses_m,
-            shear_velocities_m_per_s=shear_velocities_m_per_s,
-            compressional_velocities_m_per_s=compressional_velocities_m_per_s,
-            densities_kg_per_m3=None if densities_kg_per_m3 is None else wet_densities_kg_per_m3,
-            shear_velocity_stds_m_per_s=None if spreads is None else stds,
-            position=self.position,
-        )
 
     def _sample(self, elevations_m: np.ndarray, values: np.ndarray) -> np.ndarray:
         """`values`, one a layer, at `elevations_m`: NaN above the ground only, the half-space's

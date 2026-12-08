@@ -1,6 +1,6 @@
 """How an algorithm runs its tasks: a stop requested between them (a Stop button, or a caller's
-own), and tasks run a few at once in threads (the modal shots, which share their caches;
-SPECFEM2D's runs, each its own process), their progress told.
+own), and tasks run a few at once in threads (SPECFEM2D's runs, each its own process), their
+progress told.
 
 The caller holds a threading.Event and sets it; the work checks it between its steps and raises
 Stopped. How a line's run undoes what it had begun is the line runner's."""

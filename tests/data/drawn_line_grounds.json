@@ -97,7 +97,6 @@
   },
   "change_start_m": 0.0,
   "change_end_m": 45.0,
-  "water_table_depth_m": null,
   "variation": {
    "span_m": [
     0.0,
@@ -584,7 +583,6 @@
   },
   "change_start_m": 24.147830176730672,
   "change_end_m": 24.147830176730672,
-  "water_table_depth_m": null,
   "variation": {
    "span_m": [
     0.0,
@@ -981,7 +979,6 @@
   },
   "change_start_m": 17.868323181372666,
   "change_end_m": 24.47891499640108,
-  "water_table_depth_m": null,
   "variation": {
    "span_m": [
     0.0,
@@ -1288,7 +1285,6 @@
   },
   "change_start_m": 27.143861704821703,
   "change_end_m": 27.143861704821703,
-  "water_table_depth_m": null,
   "variation": {
    "span_m": [
     0.0,
@@ -1925,7 +1921,6 @@
   },
   "change_start_m": 0.0,
   "change_end_m": 45.0,
-  "water_table_depth_m": null,
   "variation": {
    "span_m": [
     0.0,

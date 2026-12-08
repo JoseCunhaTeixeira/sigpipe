@@ -1,15 +1,14 @@
 """A seismic ground along a line, as the forward models read it (Ground): its column under any
 position. One column everywhere (VelocityModel), a section's nearest column (VelocitySection), a
 grid's (VelocityGrid), or a line's two columns and the change between them (LineGround: varying
-along the line or not, under a water table or dry). Beyond the span a ground changes within, its
-column is its end's."""
+along the line or not). Beyond the span a ground changes within, its column is its end's."""
 
 import math
 from enum import StrEnum
 from typing import Protocol, Self
 
 import numpy as np
-from pydantic import NonNegativeFloat, model_validator
+from pydantic import model_validator
 
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocityModel, VelocitySection
@@ -111,18 +110,16 @@ class Variation(Model):
 
 class LineGround(Model):
     """The ground along a line: `left` at its start and `right` where it has changed, the `change`
-    at `change_start_m` or between `change_start_m` and `change_end_m` (m along the line), its
-    smooth `variation` (None: none) over all of it, and its water table `water_table_depth_m` (m
-    down; None: dry) under all of it. `left` and `right` are the dry grounds the change is between,
-    and the variation's layers are theirs: the column under a position is the variation's there,
-    then the table's (VelocityModel.with_water_table)."""
+    at `change_start_m` or between `change_start_m` and `change_end_m` (m along the line), and its
+    smooth `variation` (None: none) over all of it. The variation's layers are those of `left` and
+    `right`, the grounds the change is between: the column under a position is the variation's
+    there."""
 
     change: LateralChange
     left: VelocityModel
     right: VelocityModel
     change_start_m: float
     change_end_m: float
-    water_table_depth_m: NonNegativeFloat | None = None
     variation: Variation | None = None
 
     @model_validator(mode="after")
@@ -144,15 +141,8 @@ class LineGround(Model):
     def column(self, position_m: float) -> VelocityModel:
         """The column under `position_m` (m along the line): `left` before the change and `right`
         after it, a channel's `right` over its span only; varied there (Variation), each layer's
-        density its own (no relation ties it to the velocities); then the water table, in whatever
-        ground that is (a lens's included). It stands at (position, 0, 0), with no spread."""
-        dry = self._dry(position_m)
-        if self.water_table_depth_m is None:
-            return dry
-        return dry.with_water_table(self.water_table_depth_m)
-
-    def _dry(self, position_m: float) -> VelocityModel:
-        """The column under `position_m` before the water table."""
+        density its own (no relation ties it to the velocities). It stands at (position, 0, 0),
+        with no spread."""
         base = self.base(position_m)
         thicknesses_m = base.thicknesses_m
         shear_velocities_m_per_s = base.shear_velocities_m_per_s
@@ -173,8 +163,8 @@ class LineGround(Model):
         )
 
     def base(self, position_m: float) -> VelocityModel:
-        """The ground the change puts under `position_m`, before the variation and the water
-        table: `left`, `right` past a fault or inside a channel."""
+        """The ground the change puts under `position_m`, before the variation: `left`, `right`
+        past a fault or inside a channel."""
         if self.change is LateralChange.FAULT:
             return self.left if position_m < self.change_start_m else self.right
         if self.change is LateralChange.CHANNEL:
@@ -195,9 +185,8 @@ class LineGround(Model):
 
     @property
     def slowest_shear_velocity_m_per_s(self) -> float:
-        """Its two grounds' slowest shear velocity, before the variation: the water table leaves
-        shear velocities as they are, and the variation slows a layer 1.6 times at most, well
-        within the tenth a record is made for."""
+        """Its two grounds' slowest shear velocity, before the variation, which slows a layer 1.6
+        times at most, well within the tenth a record is made for."""
         return float(
             min(self.left.shear_velocities_m_per_s.min(), self.right.shear_velocities_m_per_s.min())
         )

@@ -66,6 +66,14 @@ BLUNT = layered(
     compressional_velocities_m_per_s=(300.0, 320.0, 900.0),
     densities_kg_per_m3=(1_800.0, 1_800.0, 2_000.0),
 )
+# LAYER's top layer split at 3 m into two alike but for their Vp: no jump of Vs or of density,
+# so no line of the mesh.
+VP_JUMP = layered(
+    thicknesses_m=(3.0, 2.0, 1_000.0),
+    shear_velocities_m_per_s=(150.0, 150.0, 450.0),
+    compressional_velocities_m_per_s=(300.0, 1_500.0, 1_500.0),
+    densities_kg_per_m3=(1_800.0, 1_800.0, 2_000.0),
+)
 STATION_POSITIONS_M = np.arange(1.0, 41.0)
 SECTION_STATION_POSITIONS_M = np.array([-14.0, -9.0, -3.0, -1.0, 1.0, 2.0, 5.0, 17.0, 30.0])
 FAULT_POSITION_M = 12.3
@@ -96,21 +104,15 @@ class Surface(Model):
         return column.replace(position=column.position.replace(z_m=z))
 
 
-def _none(ground: VelocityModel, water_table_depth_m: float | None = None) -> Side:
+def _none(ground: VelocityModel) -> Side:
     column = ground.column(0.0)
     return Side(ground=LineGround(change=LateralChange.NONE, left=column, right=column,
-                                  change_start_m=0.0, change_end_m=0.0,
-                                  water_table_depth_m=water_table_depth_m))  # fmt: skip
+                                  change_start_m=0.0, change_end_m=0.0))  # fmt: skip
 
 
-def _fault(
-    water_table_depth_m: float | None = None,
-    left: VelocityModel = THIN,
-    right: VelocityModel = THICKER,
-) -> Side:
+def _fault(left: VelocityModel = THIN, right: VelocityModel = THICKER) -> Side:
     line = LineGround(change=LateralChange.FAULT, left=left.column(0.0), right=right.column(0.0),
-                      change_start_m=FAULT_POSITION_M, change_end_m=FAULT_POSITION_M,
-                      water_table_depth_m=water_table_depth_m)  # fmt: skip
+                      change_start_m=FAULT_POSITION_M, change_end_m=FAULT_POSITION_M)  # fmt: skip
     return Side(ground=line)
 
 
@@ -167,25 +169,24 @@ DRAWN = {
 # Grounds whose columns' jumps differ in number, not their boundaries: those that are jumps in
 # every column followed.
 CONTRASTS = ["contrast", "deep_fault"]
-# Each column's jumps followed (a water table, a change of Vp alone, inside the elements).
+# Each column's jumps followed (a change of Vp alone, inside the elements).
 NAMES = [
     "layer",
     "inversion",
     "fault",
-    "wet",
+    "vp_jump",
     "graded",
     *(name for name in DRAWN if name not in CONTRASTS),
 ]
-# Grounds whose columns' layers change in number along the side: a water table crossing a
-# boundary, a lens.
-SHARED = ["crossing", "lens"]
+# Grounds whose columns' layers change in number along the side: a lens.
+SHARED = ["lens"]
 SECTIONS = ["section", "section_fault"]  # plane strain, around a shot at x = 0
 
 
 @cache
 def meshes() -> dict[str, tuple[Mesh, Side]]:
     sides = {"layer": _none(LAYER), "inversion": _none(INVERSION), "fault": _fault(),
-             "wet": _none(LAYER, 3.0), "graded": _graded(), "crossing": _fault(3.0),
+             "vp_jump": _none(VP_JUMP), "graded": _graded(),
              "contrast": _fault(left=SHARP, right=BLUNT), "lens": _lens()}  # fmt: skip
     for name, drawn in DRAWN.items():
         sides[name] = Side(ground=drawn, shot_position_m=SHOT_POSITION_M)
@@ -238,12 +239,6 @@ def _edges(mesh: Mesh) -> Counter[tuple[int, int]]:
         -1, 2
     )
     return Counter((int(min(a, b)), int(max(a, b))) for a, b in pairs)
-
-
-def _layer_at(side: Side, r: float, depth_m: float) -> set[int]:
-    """The layers (0 the top, the half-space last) holding `depth_m` (m) at `r`: two on a
-    boundary."""
-    return _holding(side.at(r), depth_m)
 
 
 def _holding(column: VelocityModel, depth_m: float, followed: np.ndarray | None = None) -> set[int]:
@@ -389,7 +384,7 @@ def test_each_point_holds_its_columns_values(name: str) -> None:
 
 @pytest.mark.parametrize("name", NAMES + SECTIONS)
 def test_every_element_lies_between_two_of_its_columns_jumps(name: str) -> None:
-    # The others inside it (a water table, a graded column's steps).
+    # The others inside it (a jump of Vp alone, a graded column's steps).
     mesh, side = meshes()[name]
     for quad in _corners(mesh)[_away(name)]:
         columns = [side.at(float(r)) for r, _ in quad]
@@ -596,25 +591,6 @@ def test_the_pml_is_as_many_coarsest_elements_thick_as_asked() -> None:
     assert np.allclose(np.array(six) / np.array(four), 1.5)
 
 
-def test_a_water_table_crossing_a_boundary_keeps_the_dry_boundaries_as_mesh_lines() -> None:
-    # The table, 3 m down, lies under the fault's boundary on its left (2 m) and over it on its
-    # right (5 m): the mesh follows the boundaries without it, and below it every element's Vp
-    # is the water's.
-    mesh, side = meshes()["crossing"]
-    dry = _fault()
-    ramp = _ramp(dry)
-    assert ramp is not None
-    corners = _corners(mesh)
-    away = np.abs(corners[:, :, 0] - ramp[0]).min(axis=1) > ramp[1] + 3.0
-    _in_its_column(mesh, side, away)
-    for element in np.flatnonzero(away).tolist():
-        r, z = corners[element].mean(axis=0)
-        (layer,) = _layer_at(dry, float(r), float(-z))
-        assert all(layer in _layer_at(dry, float(x), float(-y)) for x, y in corners[element])
-    under = gll_points(mesh)[..., 1] < -3.0 - 1e-6
-    assert (mesh.compressional_velocities_m_per_s[away[:, None, None] & under] >= 1_500.0).all()
-
-
 def test_a_lens_is_meshed_its_points_the_grounds() -> None:
     mesh, side = meshes()["lens"]
     _in_its_column(mesh, side)
@@ -650,10 +626,9 @@ def test_the_time_step_keeps_every_element_stable() -> None:
 
 # The meshes of the grounds above, each level at z = 0 (their node_positions_m, element_nodes,
 # axial_edges, pml_regions and absorbing_edges), as they were before the surface and before their
-# values went by the point; since then a water table lies inside the elements (wet), and a jump on
-# one side of a fault only (deep_fault).
-FLAT = {"channel": "0c6bbd291cdc4ed5", "crossing": "bf128f15f531b7e1",
-        "deep_varying": "daf00dec00398797",
+# values went by the point; since then a jump of Vp alone lies inside the elements (vp_jump), and a
+# jump on one side of a fault only (deep_fault).
+FLAT = {"channel": "0c6bbd291cdc4ed5", "deep_varying": "daf00dec00398797",
         "fault": "bf128f15f531b7e1", "inversion": "ccb4c9ac22f1a4ad", "layer": "e1ab37416874f1c9",
         "lens": "3e034847ca922f61", "section": "0a22fec5bb5edecd",
         "section_fault": "2cc73e9d9687d171", "steps_fault": "9a5f1fc7cb49cd80",
@@ -762,12 +737,12 @@ def test_a_graded_ground_is_meshed_by_its_jumps_its_steps_inside_the_elements() 
     assert len(np.unique(np.round(depths_m[above], 6))) <= 8 + 1  # its lines down to 8 m
 
 
-def test_a_water_table_lies_inside_the_elements_each_point_wet_under_it() -> None:
-    mesh, _ = meshes()["wet"]
+def test_a_jump_of_vp_alone_lies_inside_the_elements_each_point_its_columns() -> None:
+    mesh, _ = meshes()["vp_jump"]
     depths_m = -gll_points(mesh)[..., 1]
     across = (depths_m.min(axis=(1, 2)) < 3.0 - 1e-6) & (depths_m.max(axis=(1, 2)) > 3.0 + 1e-6)
     across &= depths_m.max(axis=(1, 2)) < 5.0  # in LAYER's top layer
-    assert across.any()  # the table, a change of Vp alone, is no line of the mesh
+    assert across.any()  # a change of Vp alone is no line of the mesh
     compressional_velocities_m_per_s = mesh.compressional_velocities_m_per_s[across]
     np.testing.assert_array_equal(
         compressional_velocities_m_per_s[depths_m[across] > 3.0 + 1e-6], 1_500.0

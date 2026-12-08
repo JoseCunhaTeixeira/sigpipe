@@ -1,7 +1,6 @@
 """The sources' wavelets (objects.forward.wavelet): a band's, a Ricker, an Ormsby and a Klauder, each read
 from its time zero (a band's onset, a zero-phase one's peak), nothing before its onset, its peak
-1, its band where its spectrum puts it; each high-passed for the air wave. The modal generator
-takes a band inside its modes' grid (algorithms.forward.waveform.modal.shots.check_band)."""
+1, its band where its spectrum puts it; each high-passed for the air wave."""
 
 from collections.abc import Callable
 
@@ -9,8 +8,6 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.forward.waveform.modal.paths import GRID_FREQUENCIES_HZ
-from sigpipe.algorithms.forward.waveform.modal.shots import check_band
 from sigpipe.objects.forward.wavelet import (
     BandWavelet,
     Klauder,
@@ -40,13 +37,10 @@ def _times(wavelet: Wavelet) -> np.ndarray:
     return np.arange(-wavelet.lead_time_s, wavelet.duration_s - wavelet.lead_time_s, 1 / RATE)
 
 
-def _spectrum(
-    wavelet: Wavelet, high_pass_frequency_hz: float = 0.0
-) -> tuple[np.ndarray, np.ndarray]:
+def _spectrum(wavelet: Wavelet) -> tuple[np.ndarray, np.ndarray]:
     """Its amplitude spectrum, its peak 1, and its frequencies (Hz), 0.04 Hz apart: read from 3 s
-    before its time zero to 12 s after, past the longest of them (a band's tail, a high-passed
-    one's)."""
-    samples = wavelet_at(wavelet, np.arange(-3.0, 12.0, 1 / RATE), high_pass_frequency_hz)
+    before its time zero to 12 s after, past the longest of them (a band's tail)."""
+    samples = wavelet_at(wavelet, np.arange(-3.0, 12.0, 1 / RATE))
     n = 2**19
     a = np.abs(np.fft.rfft(samples, n))
     return np.fft.rfftfreq(n, 1 / RATE), a / a.max()
@@ -149,27 +143,6 @@ def test_a_zero_phase_wavelet_has_no_net_area(name: str) -> None:
     assert abs(samples.sum()) <= 1e-3 * np.abs(samples).sum()
 
 
-@pytest.mark.parametrize("name", KINDS)
-def test_the_air_wave_s_wavelet_is_the_wavelet_above_30_hz(name: str) -> None:
-    wavelet = KINDS[name]
-    f, a = _spectrum(wavelet)
-    f_air, air = _spectrum(wavelet, high_pass_frequency_hz=30.0)
-    assert np.array_equal(f, f_air)
-    assert air[f <= 15.0].max() <= 0.05
-    above = (f >= 36.0) & (f <= 0.9 * wavelet.max_frequency_hz)
-    ratio = air[above] / a[above]
-    assert ratio.max() / ratio.min() <= 1.1
-
-
-def test_a_band_wavelet_s_air_wave_is_its_band_from_30_hz() -> None:
-    wavelet = BandWavelet(min_frequency_hz=4.0, max_frequency_hz=80.0)
-    t = np.arange(0.0, 0.5, 1 / RATE)
-    assert np.array_equal(
-        wavelet_at(wavelet, t, high_pass_frequency_hz=30.0),
-        wavelet_at(BandWavelet(min_frequency_hz=30.0, max_frequency_hz=80.0), t),
-    )
-
-
 @pytest.mark.parametrize(
     ("make", "match"),
     [
@@ -226,42 +199,3 @@ def test_a_band_wavelet_s_air_wave_is_its_band_from_30_hz() -> None:
 def test_a_wavelet_refuses_what_has_no_meaning(make: Callable[[], object], match: str) -> None:
     with pytest.raises(ValidationError, match=match):
         make()
-
-
-def test_a_wavelet_s_band_lies_inside_the_modes_grid() -> None:
-    for wavelet in KINDS.values():
-        assert (
-            float(GRID_FREQUENCIES_HZ[0])
-            <= wavelet.min_frequency_hz
-            < wavelet.max_frequency_hz
-            <= float(GRID_FREQUENCIES_HZ[-1])
-        )
-        check_band(wavelet)
-
-
-@pytest.mark.parametrize(
-    "wavelet",
-    [
-        pytest.param(
-            BandWavelet(min_frequency_hz=0.5, max_frequency_hz=80.0), id="band below the grid"
-        ),
-        pytest.param(
-            BandWavelet(min_frequency_hz=3.0, max_frequency_hz=150.0), id="band above the grid"
-        ),
-        pytest.param(Ricker(peak_frequency_hz=1.0), id="ricker below the grid"),
-        pytest.param(Ricker(peak_frequency_hz=80.0), id="ricker above the grid"),
-        pytest.param(
-            Ormsby(
-                rise_start_frequency_hz=4.0,
-                rise_end_frequency_hz=8.0,
-                fall_start_frequency_hz=150.0,
-                fall_end_frequency_hz=200.0,
-            ),
-            id="ormsby high",
-        ),
-        pytest.param(Klauder(start_frequency_hz=10.0, end_frequency_hz=200.0), id="klauder high"),
-    ],
-)
-def test_the_modal_generator_refuses_a_band_outside_its_grid(wavelet: Wavelet) -> None:
-    with pytest.raises(ValueError, match="must lie within the modes' grid"):
-        check_band(wavelet)

@@ -1,6 +1,5 @@
 """A source's wavelet: a band's (a sharp blow through a geophone), a Ricker, an Ormsby and a Klauder
-(a vibroseis sweep's correlation), each read from its time zero, where a record's truth puts its
-arrivals.
+(a vibroseis sweep's correlation), each read from its time zero, where its arrivals lie.
 
 - A band's wavelet is causal, its time zero its onset (see BandWavelet): nothing of an arrival
   comes before its time.
@@ -13,9 +12,7 @@ arrivals.
   zero by its lead time from its onset. A SPECFEM2D run starts at its onset.
 - Its band (min_frequency_hz, max_frequency_hz) is where it is strong: a band's own edges, a
   zero-phase one's spectrum's half-amplitude points; it holds nothing below its lowest frequency and
-  above its highest (a band's Gaussian edges' e^-8 points, a zero-phase one's spectrum's).
-- An air wave's is the wavelet high-passed (`sampled`'s high_pass_frequency_hz): a band's band from
-  there, a zero-phase one through a band's bottom edge there at zero phase."""
+  above its highest (a band's Gaussian edges' e^-8 points, a zero-phase one's spectrum's)."""
 
 import math
 from functools import lru_cache
@@ -39,12 +36,10 @@ TAIL_LEVEL = 1e-5
 _TABLE_SAMPLES_PER_PERIOD = 128.0
 _TABLE_DURATION_S = 8.0
 _TABLE_PERIOD_COUNT = 40.0
-# A zero-phase wavelet's table's sampling frequency (Hz), its spectrum's resolution (Hz) when its
-# edges are read off it, and the room (s) on either side of its pulse that its air wave's
-# high-pass rings into.
+# A zero-phase wavelet's table's sampling frequency (Hz), and its spectrum's resolution (Hz) when
+# its edges are read off it.
 _ZERO_PHASE_SAMPLING_FREQUENCY_HZ = 20_000.0
 _FREQUENCY_RESOLUTION_HZ = 0.04
-_HIGH_PASS_ROOM_S = 1.0
 
 
 class SampledWavelet(Model):
@@ -73,8 +68,7 @@ class SampledWavelet(Model):
 class Wavelet(Protocol):
     """A source's wavelet, read from its time zero: its band (Hz), where it is strong, and its
     lowest and highest frequencies, past which it holds nothing; how long it leads its time zero
-    from its onset, and lasts; its samples, high-passed above `high_pass_frequency_hz` (Hz; 0: as it
-    is) for its air wave."""
+    from its onset, and lasts; and its samples."""
 
     @property
     def min_frequency_hz(self) -> float: ...
@@ -94,7 +88,7 @@ class Wavelet(Protocol):
     @property
     def duration_s(self) -> float: ...
 
-    def sampled(self, high_pass_frequency_hz: float) -> SampledWavelet: ...
+    def sampled(self) -> SampledWavelet: ...
 
 
 class BandWavelet(Model):
@@ -140,17 +134,15 @@ class BandWavelet(Model):
 
     @property
     def duration_s(self) -> float:
-        return _sampled(self, 0.0).duration_s  # pyright: ignore[reportArgumentType]  # frozen: hashable
+        return _sampled(self).duration_s  # pyright: ignore[reportArgumentType]  # frozen: hashable
 
-    def sampled(self, high_pass_frequency_hz: float) -> SampledWavelet:
-        """Its samples, its bottom edge from `high_pass_frequency_hz` where that is higher than its
-        min frequency."""
-        min_frequency_hz = max(self.min_frequency_hz, high_pass_frequency_hz)
+    def sampled(self) -> SampledWavelet:
+        """Its samples."""
         sampling_frequency_hz = _TABLE_SAMPLES_PER_PERIOD * self.max_frequency_hz
         sample_count = 2 ** math.ceil(
             math.log2(
                 sampling_frequency_hz
-                * max(_TABLE_DURATION_S, _TABLE_PERIOD_COUNT / min_frequency_hz)
+                * max(_TABLE_DURATION_S, _TABLE_PERIOD_COUNT / self.min_frequency_hz)
             )
         )
         frequencies_hz = np.fft.rfftfreq(sample_count, 1 / sampling_frequency_hz)
@@ -161,7 +153,7 @@ class BandWavelet(Model):
         pulse = np.fft.irfft(top * np.exp(-2j * np.pi * frequencies_hz * zero), sample_count)
         pulse[sample_count // 2 :] = 0.0  # cut: what came before 0 is wrapped to the end
         # The bottom edge as a minimum-phase high-pass, from its folded cepstrum.
-        cepstrum = np.fft.irfft(np.log(_rise(frequencies_hz, min_frequency_hz)), sample_count)
+        cepstrum = np.fft.irfft(np.log(_rise(frequencies_hz, self.min_frequency_hz)), sample_count)
         cepstrum[1 : sample_count // 2] *= 2.0
         cepstrum[sample_count // 2 + 1 :] = 0.0
         amplitudes = np.fft.irfft(np.fft.rfft(pulse) * np.exp(np.fft.rfft(cepstrum)), sample_count)[
@@ -204,19 +196,16 @@ class _ZeroPhase(Model):
 
     @property
     def lead_time_s(self) -> float:
-        return _sampled(self, 0.0).lead_time_s  # pyright: ignore[reportArgumentType]  # frozen: hashable
+        return _sampled(self).lead_time_s  # pyright: ignore[reportArgumentType]  # frozen: hashable
 
     @property
     def duration_s(self) -> float:
-        return _sampled(self, 0.0).duration_s  # pyright: ignore[reportArgumentType]  # frozen: hashable
+        return _sampled(self).duration_s  # pyright: ignore[reportArgumentType]  # frozen: hashable
 
-    def sampled(self, high_pass_frequency_hz: float) -> SampledWavelet:
-        """Its samples, high-passed above `high_pass_frequency_hz` by a band's bottom edge there, at
-        zero phase."""
+    def sampled(self) -> SampledWavelet:
+        """Its samples."""
         sampling_frequency_hz = _ZERO_PHASE_SAMPLING_FREQUENCY_HZ
         pulse = self.pulse(sampling_frequency_hz)
-        if high_pass_frequency_hz > 0:
-            pulse = _high_passed(pulse, high_pass_frequency_hz, sampling_frequency_hz)
         pulse = pulse / np.abs(pulse).max()
         held = np.flatnonzero(np.abs(pulse) >= TAIL_LEVEL)
         first, last = int(held[0]), int(held[-1])
@@ -349,12 +338,10 @@ class Klauder(_ZeroPhase):
 type AnyWavelet = Annotated[BandWavelet | Ricker | Ormsby | Klauder, Field(discriminator="kind")]
 
 
-def wavelet_at(
-    wavelet: Wavelet, times_s: np.ndarray, high_pass_frequency_hz: float = 0.0
-) -> np.ndarray:
-    """`wavelet` at `times_s` (s, any shape) from its time zero, high-passed above
-    `high_pass_frequency_hz` (Hz; 0: as it is): 0 before its onset and after its end."""
-    return _sampled(wavelet, high_pass_frequency_hz).at(np.asarray(times_s))
+def wavelet_at(wavelet: Wavelet, times_s: np.ndarray) -> np.ndarray:
+    """`wavelet` at `times_s` (s, any shape) from its time zero: 0 before its onset and after its
+    end."""
+    return _sampled(wavelet).at(np.asarray(times_s))
 
 
 def gaussian_band(
@@ -366,9 +353,9 @@ def gaussian_band(
 
 
 @lru_cache(maxsize=32)
-def _sampled(wavelet: Wavelet, high_pass_frequency_hz: float) -> SampledWavelet:
-    """`wavelet.sampled(high_pass_frequency_hz)`, made once."""
-    return wavelet.sampled(high_pass_frequency_hz)
+def _sampled(wavelet: Wavelet) -> SampledWavelet:
+    """`wavelet.sampled()`, made once."""
+    return wavelet.sampled()
 
 
 @lru_cache(maxsize=32)
@@ -376,7 +363,7 @@ def _edges(wavelet: Wavelet) -> tuple[float, float, float, float]:
     """`wavelet`'s min, max, lowest and highest frequencies: where its spectrum's amplitude first
     rises to half its peak and last falls under it, and the same at e^-8 of it, read
     _FREQUENCY_RESOLUTION_HZ apart."""
-    sampled = _sampled(wavelet, 0.0)
+    sampled = _sampled(wavelet)
     sample_count = 2 ** math.ceil(
         math.log2(sampled.sampling_frequency_hz / _FREQUENCY_RESOLUTION_HZ)
     )
@@ -419,20 +406,6 @@ def _windowed(pulse: np.ndarray) -> np.ndarray:
     hann = np.cos(0.5 * np.pi * np.linspace(-1.0, 1.0, pulse.size)) ** 2
     windowed = pulse * hann
     return windowed - windowed.sum() / hann.sum() * hann
-
-
-def _high_passed(
-    pulse: np.ndarray, high_pass_frequency_hz: float, sampling_frequency_hz: float
-) -> np.ndarray:
-    """`pulse` (its time zero in the middle) through a band's bottom edge at
-    `high_pass_frequency_hz` (Hz), at zero phase: padded by _HIGH_PASS_ROOM_S on either side, where
-    the filter rings."""
-    padded = np.pad(pulse, round(_HIGH_PASS_ROOM_S * sampling_frequency_hz))
-    sample_count = padded.size
-    frequencies_hz = np.fft.rfftfreq(sample_count, 1 / sampling_frequency_hz)
-    at_zero = np.fft.ifftshift(padded)  # its time zero at sample 0
-    spectrum = np.fft.rfft(at_zero) * _rise(frequencies_hz, high_pass_frequency_hz)
-    return np.fft.fftshift(np.fft.irfft(spectrum, sample_count))
 
 
 def _rise(frequencies_hz: np.ndarray, min_frequency_hz: float) -> np.ndarray:

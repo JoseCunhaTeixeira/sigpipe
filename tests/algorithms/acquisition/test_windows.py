@@ -70,7 +70,7 @@ def test_the_distance_from_the_shot_bounds_the_windows_it_serves() -> None:
     assert every[0].xmid_m == 1.0 and len(every) == len(farthest) + 1
 
 
-def test_passive_records_serve_every_window_from_its_first_receiver() -> None:
+def test_a_passive_profile_s_records_serve_every_window_from_its_first_receiver() -> None:
     windows = build_windows(_profile([None, None]), Windowing(receiver_count=4, receiver_step=3))
 
     assert [window.xmid_m for window in windows] == [1.5, 4.5, 7.5]

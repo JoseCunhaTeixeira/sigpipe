@@ -1,6 +1,5 @@
 """Grounds drawn at random (sigpipe.algorithms.forward.families): layered grounds drawn from
-their families, and a line's ground along its length, unchanged or varying, under a water table
-or dry."""
+their families, and a line's ground along its length, unchanged or varying."""
 
 import json
 import math
@@ -13,18 +12,17 @@ from data_folder import DATA
 from layered_grounds import layered, layers_of
 
 from sigpipe.algorithms.forward import families
+from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.families import (
+    GRID_FREQUENCIES_HZ,
     Family,
     draw_ground,
     draw_line_ground,
     draw_variation,
 )
-from sigpipe.algorithms.forward.waveform.modal.paths import GRID_FREQUENCIES_HZ, phase_velocities
+from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
 from sigpipe.objects.grounds.ground import LateralChange, LineGround, Variation
-from sigpipe.objects.grounds.velocity_model import (
-    WATER_COMPRESSIONAL_VELOCITY_M_PER_S,
-    VelocityModel,
-)
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 # Interfaces at 2 and 6 m; the half-space's thickness (the last) is ignored.
 SOIL = layered(
@@ -412,14 +410,21 @@ def test_beyond_the_line_the_ground_is_its_ends(change: LateralChange) -> None:
     assert layers_of(line.column(57.0)) == layers_of(line.column(50.0))
 
 
+def has_mode_0(ground: VelocityModel) -> bool:
+    """Whether the ground's fundamental mode exists at every frequency of GRID_FREQUENCIES_HZ,
+    below the half-space's Vs (dispersion forward's phase velocities)."""
+    velocities_m_per_s = mode_velocities(
+        ground, GRID_FREQUENCIES_HZ, wave_type="rayleigh", velocity_type="phase", mode_count=1
+    )[0]
+    return bool((velocities_m_per_s < ground.shear_velocities_m_per_s[-1]).all())
+
+
 def test_mode_0_exists_at_every_lattice_point_of_a_varying_line() -> None:
     rng = np.random.default_rng(27)
     for family in Family:
         line = draw_line_ground(family, LateralChange.VARYING, 40.0, rng)
         for x in range(41):
-            assert np.isfinite(
-                phase_velocities(line.column(float(x)), 0, GRID_FREQUENCIES_HZ)
-            ).all(), (family, x)
+            assert has_mode_0(line.column(float(x))), (family, x)
 
 
 def test_a_variation_draw_is_hashable_and_its_own() -> None:
@@ -486,149 +491,6 @@ def test_line_grounds_are_deterministic(change: LateralChange) -> None:
     assert a.model_dump_json() == b.model_dump_json()
 
 
-def below_the_table(ground: VelocityModel, depth_m: float) -> list[int]:
-    """The layers of `ground` that lie wholly under a water table `depth_m` down."""
-    tops_m = np.concatenate(([0.0], np.cumsum(ground.thicknesses_m[:-1])))
-    return [i for i, top in enumerate(tops_m.tolist()) if top >= depth_m - 1e-9]
-
-
-def vs_by_depth(ground: VelocityModel, depths_m: Sequence[float]) -> list[float]:
-    """The Vs of `ground` at each of `depths_m` (m)."""
-    tops = np.cumsum([0.0, *ground.thicknesses_m[:-1]])
-    return [
-        ground.shear_velocities_m_per_s[int(np.searchsorted(tops, z, side="right")) - 1]
-        for z in depths_m
-    ]
-
-
-@pytest.mark.parametrize("change", list(LateralChange))
-def test_a_water_table_applies_to_every_ground_a_line_gives(change: LateralChange) -> None:
-    line = draw_line_ground(
-        Family.GRADIENT, change, 60.0, np.random.default_rng(6), water_table_depth_m=3.0
-    )
-    dry = line.replace(water_table_depth_m=None)
-    # Past both ends, a change's two sides, a lens's middle and the varied grounds between.
-    for x_m in (
-        -5.0,
-        0.0,
-        1.0,
-        line.change_start_m,
-        (line.change_start_m + line.change_end_m) / 2,
-        line.change_end_m,
-        30.0,
-        59.0,
-        60.0,
-        75.0,
-    ):
-        ground = line.column(x_m)
-        assert ground.model_dump_json() == dry.column(x_m).with_water_table(3.0).model_dump_json()
-        depths_m = (0.0, 1.0, 2.9, 3.1, 8.0, 20.0, 60.0)
-        assert vs_by_depth(ground, depths_m) == vs_by_depth(
-            dry.column(x_m), depths_m
-        )  # the table moves no Vs
-        assert all(
-            ground.compressional_velocities_m_per_s[i] >= WATER_COMPRESSIONAL_VELOCITY_M_PER_S
-            for i in below_the_table(ground, 3.0)
-        )
-
-
-def test_a_channel_s_lens_is_saturated_after_it_is_cut_not_before() -> None:
-    # The lens has 0.5 to 0.85 of the ground's Vp: the water under the table lifts it back to at
-    # least WATER_COMPRESSIONAL_VELOCITY_M_PER_S, which a saturated ground cut into would not give
-    # it.
-    rng = np.random.default_rng(8)
-    for _ in range(10):
-        line = draw_line_ground(
-            Family.GRADIENT, LateralChange.CHANNEL, 100.0, rng, water_table_depth_m=2.0
-        )
-        lens = line.column((line.change_start_m + line.change_end_m) / 2)
-        assert (
-            lens.shear_velocities_m_per_s[:-1].tolist()
-            != line.column(0.0).shear_velocities_m_per_s[:-1].tolist()
-        )  # the lens is there
-        assert all(
-            lens.compressional_velocities_m_per_s[i] >= WATER_COMPRESSIONAL_VELOCITY_M_PER_S
-            for i in below_the_table(lens, 2.0)
-        )
-
-
-def test_a_varying_line_is_saturated_point_by_point() -> None:
-    line = draw_line_ground(
-        Family.STEPS, LateralChange.VARYING, 80.0, np.random.default_rng(3), water_table_depth_m=2.5
-    )
-    for x_m in np.linspace(line.change_start_m, line.change_end_m, 11).tolist():
-        ground = line.column(x_m)
-        assert all(
-            ground.compressional_velocities_m_per_s[i] >= WATER_COMPRESSIONAL_VELOCITY_M_PER_S
-            for i in below_the_table(ground, 2.5)
-        )
-        assert (
-            sum(ground.thicknesses_m[:-1]) >= 2.5 or ground.thicknesses_m[-1] > 0
-        )  # a valid ground
-
-
-@pytest.mark.parametrize("change", list(LateralChange))
-def test_the_fundamental_mode_is_checked_on_the_saturated_grounds(
-    change: LateralChange, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    checked: list[VelocityModel] = []
-    real = families._has_mode_0  # pyright: ignore[reportPrivateUsage]
-
-    def spy(ground: VelocityModel) -> bool:
-        checked.append(ground)
-        return real(ground)
-
-    monkeypatch.setattr(families, "_has_mode_0", spy)
-    length = 40.0
-    draw_line_ground(
-        Family.GRADIENT, change, length, np.random.default_rng(2), water_table_depth_m=1.0
-    )
-    metres = int(length) + 1  # the last check of the line kept: every metre, and its end
-    assert len(checked) >= metres
-    assert all(
-        ground.compressional_velocities_m_per_s[i] >= WATER_COMPRESSIONAL_VELOCITY_M_PER_S
-        for ground in checked[-metres:]
-        for i in below_the_table(ground, 1.0)
-    )
-
-
-def test_a_dry_line_is_what_a_line_without_a_table_always_was() -> None:
-    dry = draw_line_ground(Family.INVERSION, LateralChange.FAULT, 60.0, np.random.default_rng(4))
-    assert dry.water_table_depth_m is None and layers_of(unvaried(dry).column(0.0)) == layers_of(
-        dry.left
-    )
-    wet = dry.replace(water_table_depth_m=2.0)
-    assert wet.model_dump_json() != dry.model_dump_json()
-    assert (
-        wet.column(0.0).model_dump_json() == dry.column(0.0).with_water_table(2.0).model_dump_json()
-    )
-    assert wet.replace().model_dump_json() == wet.model_dump_json()
-
-
-def flat_line(water_table_depth_m: float) -> LineGround:
-    """A line of SOIL alone, a water table `water_table_depth_m` down."""
-    return LineGround(
-        change=LateralChange.NONE,
-        left=SOIL,
-        right=SOIL,
-        change_start_m=0.0,
-        change_end_m=0.0,
-        water_table_depth_m=water_table_depth_m,
-    )
-
-
-def test_a_water_table_above_the_surface_is_refused_for_a_line() -> None:
-    with pytest.raises(ValueError, match="depth"):
-        flat_line(water_table_depth_m=-1.0)
-    with pytest.raises(ValueError, match="depth"):
-        flat_line(water_table_depth_m=math.nan)
-    rng = np.random.default_rng(0)
-    state = rng.bit_generator.state
-    with pytest.raises(ValueError, match="depth"):
-        draw_line_ground(Family.STEPS, LateralChange.NONE, 30.0, rng, water_table_depth_m=-0.5)
-    assert rng.bit_generator.state == state  # refused before any draw
-
-
 def lattice(length_m: float, path_step_m: float) -> list[float]:
     """The positions `path_step_m` apart from the start of a line `length_m` long, its end too."""
     return [*np.arange(0.0, length_m, path_step_m).tolist(), length_m]
@@ -672,7 +534,7 @@ def test_a_ground_lacking_mode_0_only_between_metres_is_found_on_a_finer_lattice
 
 @pytest.mark.parametrize("path_step_m", [0.5, 0.75, 1.0])
 @pytest.mark.parametrize("change", list(LateralChange))
-def test_every_point_of_the_lattice_has_mode_0_on_grid_with_the_water_table_in_it(
+def test_every_point_of_the_lattice_has_mode_0_on_grid(
     change: LateralChange, path_step_m: float
 ) -> None:
     length_m = (
@@ -682,14 +544,9 @@ def test_every_point_of_the_lattice_has_mode_0_on_grid_with_the_water_table_in_i
     assert points == [*(k * path_step_m for k in range(47)), length_m]
     rng = np.random.default_rng(14)
     for family in (Family.GRADIENT, Family.THIN_LAYERS, Family.STIFF_CRUST):
-        line = draw_line_ground(
-            family, change, length_m, rng, water_table_depth_m=1.5, path_step_m=path_step_m
-        )
+        line = draw_line_ground(family, change, length_m, rng, path_step_m=path_step_m)
         for x in points:
-            assert np.isfinite(phase_velocities(line.column(x), 0, GRID_FREQUENCIES_HZ)).all(), (
-                family,
-                x,
-            )
+            assert has_mode_0(line.column(x)), (family, x)
 
 
 @pytest.mark.parametrize("path_step_m", [0.0, -0.5, math.nan, math.inf])
@@ -706,8 +563,11 @@ def positions_a_metre_apart(length_m: float) -> list[float]:
     return [*np.arange(0.0, length_m, 1.0).tolist(), length_m]
 
 
-def has_mode_0(ground: VelocityModel) -> bool:
-    return bool(np.isfinite(phase_velocities(ground, 0, GRID_FREQUENCIES_HZ)).all())
+def test_the_grid_is_1_to_120_hz_by_half_a_hertz() -> None:
+    assert GRID_FREQUENCIES_HZ[0] == 1.0 and GRID_FREQUENCIES_HZ[-1] == 120.0
+    assert GRID_FREQUENCIES_HZ.size == 239
+    np.testing.assert_allclose(np.diff(GRID_FREQUENCIES_HZ), 0.5)
+    assert not GRID_FREQUENCIES_HZ.flags.writeable  # one array every module shares
 
 
 def test_every_draw_has_mode_0_on_the_whole_grid() -> None:
@@ -734,18 +594,26 @@ def missing_mode_0_where(
     monkeypatch: pytest.MonkeyPatch, missing: Callable[[VelocityModel], bool]
 ) -> None:
     """Have the grounds module find no fundamental mode in the grounds that are `missing` it."""
-    real = families.phase_velocities
+    real = families.mode_velocities
 
-    def phase_velocities_without(
-        ground: VelocityModel, mode: int, frequencies_hz: np.ndarray
+    def mode_velocities_without(
+        ground: VelocityModel,
+        frequencies_hz: np.ndarray,
+        *,
+        wave_type: WaveType,
+        velocity_type: VelocityType,
+        mode_count: int,
     ) -> np.ndarray:
-        return (
-            np.full(frequencies_hz.shape, np.nan)
-            if missing(ground)
-            else real(ground, mode, frequencies_hz)
+        velocities_m_per_s = real(
+            ground,
+            frequencies_hz,
+            wave_type=wave_type,
+            velocity_type=velocity_type,
+            mode_count=mode_count,
         )
+        return np.full(velocities_m_per_s.shape, np.nan) if missing(ground) else velocities_m_per_s
 
-    monkeypatch.setattr(families, "phase_velocities", phase_velocities_without)
+    monkeypatch.setattr(families, "mode_velocities", mode_velocities_without)
 
 
 def top_3_to_4_m_thick(ground: VelocityModel) -> bool:
@@ -810,9 +678,10 @@ REFERENCES = DATA / "references" / "specs.json"
 
 
 def test_the_references_grounds_are_drawn_again() -> None:
-    # The old generator's lines (data/references): each receiver's column drawn again from
-    # the line's seed, to the rounding of a product; a varying line's densities its layers' own
-    # as drawn (the old generator scaled them with the velocities).
+    # Five lines of the old generator (data/references), each named by its family, change and
+    # seed: each receiver's column, dry, drawn again from the line's seed, to the rounding of a
+    # product; a varying line's densities its layers' own as drawn (the old generator scaled them
+    # with the velocities).
     for name, entry in json.loads(REFERENCES.read_text()).items():
         spec, receivers_x = entry["spec"], entry["receivers_x"]
         line = draw_line_ground(
@@ -820,7 +689,6 @@ def test_the_references_grounds_are_drawn_again() -> None:
             LateralChange(spec["lateral"]),
             receivers_x[-1],
             np.random.default_rng(spec["seed"]),
-            water_table_depth_m=spec["water_table_m"],
             path_step_m=entry["step_m"],
         )
         for position, expected in zip(receivers_x, entry["columns"], strict=True):

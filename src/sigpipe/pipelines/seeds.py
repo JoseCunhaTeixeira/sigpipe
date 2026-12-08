@@ -12,8 +12,6 @@ class Draw(IntEnum):
 
     SHOTS = 1  # the end shots' places
     BAD_TRACES = 2  # the bad traces' parameters
-    TRAFFIC = 3  # the records a vehicle passes during, and each vehicle
-    FIELD = 4  # each passive record's noise field
     NOISE = 5  # each record's white noise
     BURSTS = 6  # each record's bursts
     SPIKES = 7  # each record's spikes

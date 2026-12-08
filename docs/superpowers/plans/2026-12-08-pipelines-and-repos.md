@@ -668,109 +668,91 @@ The user, 2026-12-08, by survey: sreg_active_p1's last box (channels 73 to 96) w
 git commit -m "A profile's traces in any order of its receivers: receiver_positions.yaml lists each trace's receiver in the records' order; the profile's receivers sorted by x, each one's trace kept (Profile.trace_indices), each record's traces put in that order as it is read (read_stream), by the line's runs and PAC's gather"
 ```
 
-### Task 5b5: Only the physics the user chose: elastic grounds dry, the modal generator on grounds the same all along or varying smoothly, SPECFEM2D's runs exact
+### Task 5b5: Only the physics the user chose: elastic grounds dry; SPECFEM2D's active shots sigpipe's one forward model
 
-The user, 2026-12-08: "You either model elastic models dry, or you model soil models with water table that are converted to elastic models through santiludo code thats all. Do not add any kind of physics that was not in the previous code before asking me explicitly"; "we only keep things physically validated not approximations (unless we explicitly want them like the vp over vs ratio for the dispersion curve inversion)". By survey, of the forward modelling's approximations they keep:
-- the modal shots' body waves and air wave, the modes' strengths and their fades at the cut-offs;
-- one Q in every layer, to first order in 1/Q;
-- the vehicles' Doppler by stationary phase;
-- the drawing's water table sloping at most 1 in 4, and its soil columns' shortcuts.
+The user, 2026-12-08: "You either model elastic models dry, or you model soil models with water table that are converted to elastic models through santiludo code thats all. Do not add any kind of physics that was not in the previous code before asking me explicitly"; "we only keep things physically validated not approximations (unless we explicitly want them like the vp over vs ratio for the dispersion curve inversion)". That evening: "only keep the active modeling in both modal and specfem", then "And actually keep only specfem active / No modal", then "And the passive active gens also go away". This replaces the task's first version, which kept the modal generator on smooth grounds.
 
-The modal generator takes 1D grounds and smooth changes only. SPECFEM2D's runs are exact, with a new mesher (Task 5e). My call, stated to the user: the passive noise in the full Hankel form, as the shots'.
+The approximations kept, each named in its module's docs as the user's choice: one Q in every layer (SPECFEM2D's standard linear solids, their velocities at 10 Hz); the drawing's water table sloping at most 1 in 4, and its soil columns' shortcuts.
 
 **Files:**
 - sigpipe:
-  - `objects/grounds/velocity_model.py`, `ground.py`, `algorithms/forward/families.py`: the elastic water table goes (`VelocityModel.with_water_table`, `WATER_COMPRESSIONAL_VELOCITY_M_PER_S`, `LineGround.water_table_depth_m`, `draw_line_ground`'s). A soil model's water table (a PetroModel's, through the rock physics) stays.
-  - `algorithms/forward/waveform/modal/`:
-    - one check, before anything is computed, refusing a ground neither the same all along nor a `LineGround` varying smoothly (`LateralChange.VARYING`). That covers a fault, a channel, a grid or section whose columns differ, and an uneven surface: SPECFEM2D models those.
-    - the passive field's sources reach the receivers in the full Hankel form (`far_field` goes).
-  - `algorithms/forward/waveform/fullwave/shots.py`:
-    - a plane-strain record stays a line source's (`point_source` goes);
-    - an axisymmetric run is refused on a ground that changes along the line;
-    - records keep SPECFEM2D's own amplitude (the scaling to the modal shot's level goes);
-    - a shot's truth is the modal shot's where the modal generator takes the ground, else empty (None).
-  - Each kept approximation is named in its module's docs as the user's choice.
-  - `tests/data/references`: the `varying` and `clean` shots made again, dry; `fault` and `channel` go.
+  - `algorithms/forward/waveform/modal/` goes, with its tests and references: the modal shots, the passive records, the vehicles, the modes' excitations, a shot's truth (`ShotTruth`), `Draw.TRAFFIC` and `Draw.FIELD`.
+  - `objects/grounds/velocity_model.py`, `ground.py`, `algorithms/forward/families.py`: the elastic water table goes. A soil model's water table (a PetroModel's, through the rock physics) stays.
+  - `algorithms/forward/families.py`: the mode-0 check on sigpipe's dispersion forward (`mode_velocities`), on `GRID_FREQUENCIES_HZ` (1 to 120 Hz by 0.5 Hz); the five reference draws unchanged.
+  - `algorithms/forward/waveform/fullwave/`:
+    - a plane-strain record a line source's (`point_source` goes);
+    - an axisymmetric run refused on a ground that changes along the line; its source the factor 1/(2π) for a force of 1 N (`AXISYMMETRIC_FORCE_FACTOR`, measured);
+    - records at SPECFEM2D's own amplitude;
+    - `FullWaveShots.quality_factor` required (`ShotContent` goes); `NO_ATTENUATION_QUALITY_FACTOR` for an elastic run;
+    - a shot's parts (`Part`, `shot_parts`, `part_mesh`) go.
+  - `objects/forward/wavelet.py`: the air wave's high-pass goes (`sampled()` and `wavelet_at` take none).
 
 **Interfaces:**
 - Consumes: Task 5b3's names.
-- Produces, for Task 5c (synthlines' and PACo's lines):
-  - line grounds without `water_table_depth_m`;
-  - the modal generator's refusal: a ValueError naming SPECFEM2D;
-  - a full-wave shot's truth that may be None.
+- Produces, for Task 5c:
+  - `FullWaveShots(quality_factor=...)`; `synthesize_shots(..., quality_factor, ...) -> list[np.ndarray]`;
+  - `fullwave.runs.{Q_REFERENCE_FREQUENCY_HZ, NO_ATTENUATION_QUALITY_FACTOR, AXISYMMETRIC_FORCE_FACTOR}`;
+  - `along(ground, x_m)`, `station_positions`, `run_mesh`, `fullwave.shots.{unchanged, derivative}`;
+  - line grounds without `water_table_depth_m`; `Wavelet.sampled()`.
 
-- [ ] **Step 1: Write the failing tests:**
-  - `test_the_modal_generator_refuses_a_ground_that_changes_abruptly`: a fault, a channel, a varying grid and an uneven surface each raise ValueError naming SPECFEM2D, before any mode is computed;
-  - `test_an_axisymmetric_run_refuses_a_ground_that_changes`: a varying line ground in the axisymmetric geometry raises ValueError before any run;
-  - `test_a_line_ground_has_no_water_table`: `LineGround(..., water_table_depth_m=5.0)` raises ValidationError;
-  - `test_the_passive_field_is_the_full_green_s_function`: a source a quarter of a wavelength from a receiver; its wave there is the full Hankel form's, not the far field's.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: The code** (a helper; my review). The tests that hold what goes go too, each named in the ledger. The references are re-pinned, each with its largest change.
-- [ ] **Step 4: Run sigpipe's suite.** Expected:
+- [x] **Step 1: Write the failing tests:** `test_an_axisymmetric_run_is_refused_on_a_ground_that_changes_before_any_run`, `test_a_plane_strain_record_is_a_line_sources_with_the_runs_own_amplitude`, `test_a_force_of_1_n_is_an_axisymmetric_runs_factor_one_over_2_pi_and_a_sections_1`, `test_specfem2d_shots_damp_their_waves_by_the_quality_factor`, `test_the_grid_is_1_to_120_hz_by_half_a_hertz`, and `unchanged`'s and `derivative`'s where they now live.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: The code** (a helper; my review). The tests of what went go too, named in the ledger.
+- [x] **Step 4: Run sigpipe's, PAC's and silex's suites.** Expected:
   - PASS, pyright 0, ruff clean;
-  - `grep -rn "with_water_table\|WATER_COMPRESSIONAL\|point_source\|far_field" src tests` finds nothing.
-- [ ] **Step 5: Commit** (sigpipe)
+  - `grep -rn "waveform.modal\|ShotContent\|PassiveField\|ShotTruth\|point_source\|with_water_table\|WATER_COMPRESSIONAL\|high_pass" src tests` finds nothing.
+- [x] **Step 5: Commit** (sigpipe)
 
 ```bash
-git commit -m "Only the physics the user chose: elastic grounds dry (a water table a soil model's, through the rock physics); the modal generator on grounds the same all along or varying smoothly (faults, channels, grids that differ along x and uneven surfaces SPECFEM2D's); SPECFEM2D's records a line source's at its own amplitude, axisymmetric only on a ground the same all along; the passive field in the full Hankel form; each kept approximation named as the user's choice"
+git commit -m "Only the physics the user chose: SPECFEM2D's active shots sigpipe's one forward model (the modal generator, the passive records, the vehicles and a shot's truth gone); elastic grounds dry (a water table a soil model's, through the rock physics); a plane-strain record a line source's, an axisymmetric run only on a ground the same all along and its force 1/(2π), records at SPECFEM2D's own amplitude, the quality factor required; the families' mode-0 check on the dispersion forward; the wavelet without the air wave's high-pass"
 ```
 
 ### Task 5c: A line modelled by sigpipe (`model_line`); synthlines computing nothing; synthlines and PACo on it
 
-The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, using the same scheduling and stopping", writing "a profile folder that read_profile and run_line read directly"; "the recipes (default grounds and settings) stay each repo's own"; "every processing I do in a repo I need to be able to do it by code in sigpipe". (The first version's Tasks 5c and 5d, done as one.)
+The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, using the same scheduling and stopping", writing "a profile folder that read_profile and run_line read directly"; "the recipes (default grounds and settings) stay each repo's own"; "every processing I do in a repo I need to be able to do it by code in sigpipe". Since then: SPECFEM2D's active lines only (Task 5b5); the drawing in sigpipe and PACo's tests on "Stored SPECFEM2D lines" (both by survey); the ground families PACo's (the review page); a line's truth "Curves only but trigger and mute should be tuned in synthetic data", "With Q's effect" (by survey), and "All this true curve computing should be in paco also since it will only be used to tweak it". (The first version's Tasks 5c and 5d, done as one.)
 
 **Files:**
 - Create in sigpipe:
   - `applications/line/modelling.py`:
-    - a synthetic line's description (synthlines' `config.LineFile`: its sections, its checks, its YAML read with each error said where it is), without the defaults that say what the data are: the ground, receivers, shots, record and generator are required; tuning defaults are kept;
-    - a modelled line's truth (`LineTruth`, `RunTruth`, `ShotFacts`);
-    - `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine`: synthlines' `lines.make_line`, its shots on `running/scheduling.py`, stopped by `sigpipe.running.tasks.Stopped`;
-    - `write_line(line, folder) -> None`: the profile folder `read_profile` reads, its truth in `truth/`;
-    - `load_truth(folder) -> LineTruth`.
-  - What computes, by its data:
-    - the shots' positions and times and the records heard → `algorithms/acquisition/`;
-    - the modal paths' lattice → beside `algorithms/forward/waveform/modal/paths.py`.
-  - synthlines' `app/shapes.py`:
-    - the drawn section (`Shapes`, its regions and curves) → `objects/grounds/drawing.py`;
-    - its painting onto a grid → `algorithms/grounds/drawing.py`;
-    - its water table is the soils' only: an elastic region is dry, and a water table with no soil region is refused.
+    - a synthetic line's description (synthlines' `config.LineFile`, an active SPECFEM2D line: no mode, field, traffic, generator or drawn family; its YAML read with each error said where it is): the ground, receivers, shots, record and SPECFEM2D's settings required, tuning defaults kept;
+    - what the line drew and applied (each shot's position, time and trigger error, the bad traces), stated and never computed;
+    - `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine`: its shots on `running/scheduling.py`, stopped by `sigpipe.running.tasks.Stopped`;
+    - `write_line(line, folder) -> None`: the profile folder `read_profile` reads, its description and what it drew beside it, and one function reading those back.
+  - What computes, by its data: the shots' positions and times and the trigger errors → `algorithms/acquisition/`.
+  - synthlines' `app/shapes.py`: the drawn section (`Shapes`, its regions and curves) → `objects/grounds/drawing.py`; its painting onto a grid → `algorithms/grounds/drawing.py`; its water table the soils' only (an elastic region dry, a water table with no soil region refused).
   - synthlines' `app/meshes.py`'s checks (`Check`, `shot_meshes`, `grid_check`, `mesh_checks`) → `algorithms/forward/waveform/fullwave/checks.py`.
   - What synthlines' server computes for its pages (the drawn grid's picture, the wavelet's plot, the gather shown) → `figures/` by domain. The gather shown is one function for every program; PAC's gather route takes it at Task 6.
-- Move synthlines' tests:
-  - `test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/applications/line/test_modelling*.py`;
-  - `tests/app/test_shapes.py` and `test_meshes.py` → beside the modules they test;
-  - their assertions kept.
-- synthlines:
-  - `config.py` becomes its recipes;
-  - its server and CLI call `model_line`, `write_line` and sigpipe's figures;
-  - `lines.py`, `dataio/` and what computes in `app/shapes.py` and `app/meshes.py` go;
-  - its sources import neither numpy, scipy, obspy nor PIL;
-  - its web app takes the API's names.
+- Delete in sigpipe: `algorithms/forward/families.py` and its test (PACo's).
+- sigpipe's slow physics test runs SPECFEM2D elastic and compares the image's ridge with the elastic dispersion forward, its bar from what it measures.
+- Move synthlines' tests, their assertions kept: `test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/applications/line/test_modelling*.py`; `tests/app/test_shapes.py` and `test_meshes.py` → beside the modules they test. A test of what went (modal, passive or passive-active lines, vehicles, surface windows, the paths' lattice, the truth) goes, named.
+- synthlines: `config.py` becomes its recipes; its server and CLI call `model_line`, `write_line` and sigpipe's figures; `lines.py`, `dataio/` and what computes in `app/` go; its sources import neither numpy, scipy, obspy nor PIL; its web app loses the generator, the mode, the passive field, the traffic, the drawn family and the water table's Vp, and takes the API's names.
 - PACo:
-  - `synthetic/` and its tests and scripts make their lines with `model_line` and read `load_truth`;
-  - its modal library draws only grounds the modal generator takes (no faults or channels);
+  - `synthetic/families.py` and its test, from Task 5b5's commit as they are;
+  - `synthetic/truth.py`: a line's truth from its description: the ground's column under each receiver and halfway between, each mode's curve there by sigpipe's dispersion forward, with Q's effect to first order in 1/Q (the modal generator's formula, as it was) at `Q_REFERENCE_FREQUENCY_HZ`; written beside the line, read back by its `load_truth`;
+  - its library draws active SPECFEM2D descriptions, elastic and dry, and its scores take the truth's curves;
+  - its tests read a few small stored lines (`tests/lines/active/`, made once by `scripts/test_lines.py`) and model none; the passive and passive-active test lines go;
   - PACo imports synthlines nowhere, and its `pyproject.toml` drops it.
 
 **Interfaces:**
-- Consumes: Task 5b's `sigpipe.applications.line` and `sigpipe.running`; Task 5b5's forward modelling.
+- Consumes: Task 5b's `sigpipe.applications.line` and `sigpipe.running`; Task 5b5's SPECFEM2D shots.
 - Produces:
-  - `sigpipe.applications.line.modelling.{LineDescription, LineTruth, model_line, write_line, load_truth}` (names settled from synthlines' own, a ruling each);
-  - `sigpipe.objects.grounds.drawing.Shapes`;
-  - `sigpipe.algorithms.grounds.drawing`;
-  - `sigpipe.algorithms.forward.waveform.fullwave.checks`.
+  - `sigpipe.applications.line.modelling.{LineDescription, model_line, write_line}`, what the line drew and its reader (names settled from synthlines' own, a ruling each);
+  - `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.waveform.fullwave.checks`;
+  - `paco.synthetic.truth` (its `load_truth`) and `paco.synthetic.families`.
 
 - [ ] **Step 1: Move the tests first** (onto sigpipe's imports), and add:
-  - `test_a_modelled_line_is_a_profile_run_line_processes`: a two-shot modal line written by `write_line`, read by `read_profile` and run by `run_line` in active mode; one window imaged;
+  - `test_a_modelled_line_is_a_profile_run_line_processes`: a two-shot line on SPECFEM2D's fake programs, written by `write_line`, read by `read_profile` and run by `run_line` in active mode; one window imaged;
+  - a slow one on SPECFEM2D itself: a small elastic line's mode-0 ridge at one midpoint against the column's curve;
   - `test_synthlines_computes_nothing`: no module of `src/synthlines` imports numpy, scipy, obspy or PIL.
 - [ ] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`; synthlines importing numpy).
 - [ ] **Step 3: Move the code; synthlines and PACo onto it** (helpers; my review).
 - [ ] **Step 4: Run sigpipe's, synthlines' and PACo's suites, and synthlines' web build, lint and vitest.** Expected:
-  - PASS, with as many moved tests as before;
+  - PASS, with as many moved tests as before, less those named;
   - `grep -rn "synthlines" PACo/src PACo/tests PACo/scripts PACo/pyproject.toml` finds nothing.
 - [ ] **Step 5: Commit** (sigpipe, synthlines, PACo)
 
 ```bash
-git commit -m "A line modelled by sigpipe (model_line, write_line, load_truth): its description and truth sigpipe's objects, its shots on the line runner's scheduling and stopping, its folder a profile run_line reads; a drawn section painted, a shot's meshes checked and the pages' figures made by sigpipe; synthlines keeps its GUI and recipes, computing nothing; PACo models its lines with sigpipe"
+git commit -m "A line modelled by sigpipe (model_line, write_line): its description and what it drew sigpipe's objects, its SPECFEM2D shots on the line runner's scheduling and stopping, its folder a profile run_line reads; a drawn section painted, a shot's meshes checked and the pages' figures made by sigpipe; synthlines keeps its GUI and recipes, computing nothing; PACo models its lines with sigpipe and computes their truth"
 ```
 
 ### Task 5e: SPECFEM2D's mesh following every boundary (Gmsh)

@@ -47,17 +47,7 @@ FROM_THE_DATA = {
 
 # The steps that are no one function's settings: the files', and a synthetic line's records and
 # noises (each drawn from its own models).
-NOT_A_FUNCTION = {
-    "Save",
-    "Plot",
-    "ModalShots",
-    "FullWaveShots",
-    "ModalPassiveRecords",
-    "WhiteNoise",
-    "Bursts",
-    "Traffic",
-    "BadTraces",
-}
+NOT_A_FUNCTION = {"Save", "Plot", "FullWaveShots", "WhiteNoise", "Bursts", "BadTraces"}
 # The functions a step imports as it runs, from an optional dependency's module.
 DEFERRED = {
     "BeamformCross": ("sigpipe.algorithms.beams.beamforming", "beamform_cross"),

@@ -1,7 +1,7 @@
 """Grounds drawn at random for synthetic lines: layered grounds drawn from their families, and a
 line's ground along its length (unchanged, or varying smoothly, with a fault or a channel in it or
-not), under a water table or dry. Every draw comes from the numpy Generator it is given, in the
-order the old generator drew them: a seed gives the same grounds."""
+not). Every draw comes from the numpy Generator it is given, in the order the old generator drew
+them: a seed gives the same grounds."""
 
 import math
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ from itertools import pairwise
 
 import numpy as np
 
-from sigpipe.algorithms.forward.waveform.modal.paths import GRID_FREQUENCIES_HZ, phase_velocities
+from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.ground import (
     Curve,
@@ -22,6 +22,9 @@ from sigpipe.objects.grounds.ground import (
 )
 from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M, VelocityModel
 
+# The frequencies (Hz) at which a drawn ground's fundamental mode must exist.
+GRID_FREQUENCIES_HZ = np.arange(1.0, 120.5, 0.5)
+GRID_FREQUENCIES_HZ.flags.writeable = False  # one array that every module shares
 # A line shorter (m) has no room for a change inside it.
 MIN_LINE_LENGTH_M = 10.0
 # What the families share: a layer's Vp/Vs ratio and density (kg/m³), its thickness (m) where the
@@ -110,8 +113,16 @@ def draw_ground(
 
 def _has_mode_0(ground: VelocityModel) -> bool:
     """Whether the fundamental mode of `ground` exists at every frequency of GRID_FREQUENCIES_HZ
-    (the root search can miss it)."""
-    return bool(np.isfinite(phase_velocities(ground, 0, GRID_FREQUENCIES_HZ)).all())
+    (the root search can miss it), below the half-space's Vs: a root at or above it is no wave
+    trapped near the surface."""
+    velocities_m_per_s = mode_velocities(
+        ground,
+        GRID_FREQUENCIES_HZ,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode_count=1,
+    )[0]
+    return bool((velocities_m_per_s < ground.shear_velocities_m_per_s[-1]).all())
 
 
 def _draw(family: Family, rng: np.random.Generator, upper_layer_count: int) -> VelocityModel:
@@ -300,18 +311,16 @@ def draw_line_ground(
     length_m: float,
     rng: np.random.Generator,
     *,
-    water_table_depth_m: float | None = None,
     path_step_m: float = 1.0,
 ) -> LineGround:
     """The ground along a line `length_m` (m) long (at least MIN_LINE_LENGTH_M): a `family` ground
-    at its start, changing as `change` says, with a water table `water_table_depth_m` (m) down under
-    all of it (None: dry). The whole is drawn again until, in the ground at every point of the
-    line's lattice (the positions `path_step_m` apart from its start, its end too; whole metres by
-    default), the neighbouring layers' shear velocities keep the order of the ground varied
-    there, the half-space's lies in its family's range, and the fundamental mode exists at every
-    frequency of GRID_FREQUENCIES_HZ, the water table in it. A line whose paths are taken at a step
-    is drawn with that step: mode 0 is guaranteed on GRID_FREQUENCIES_HZ at the lattice's points,
-    not between them.
+    at its start, changing as `change` says. The whole is drawn again until, in the ground at every
+    point of the line's lattice (the positions `path_step_m` apart from its start, its end too;
+    whole metres by default), the neighbouring layers' shear velocities keep the order of the
+    ground varied there, the half-space's lies in its family's range, and the fundamental mode
+    exists at every frequency of GRID_FREQUENCIES_HZ. A line whose paths are taken at a step is
+    drawn with that step: mode 0 is guaranteed on GRID_FREQUENCIES_HZ at the lattice's points, not
+    between them.
 
     - NONE: it does not (`right` is `left`, change_start_m = change_end_m = 0, no variation).
     - VARYING: a ground varying along the whole line (change_start_m = 0, change_end_m = its
@@ -328,25 +337,23 @@ def draw_line_ground(
     no wider than the family's range leaves room for."""
     if not length_m >= MIN_LINE_LENGTH_M:
         raise ValueError(f"A line must be at least {MIN_LINE_LENGTH_M:g} m long, got {length_m}")
-    if water_table_depth_m is not None and not water_table_depth_m >= 0:
-        raise ValueError(f"The water table's depth must be >= 0, got {water_table_depth_m}")
     if not (math.isfinite(path_step_m) and path_step_m > 0):
         raise ValueError(f"path_step_m must be finite and > 0, got {path_step_m}")
     positions_m = [*np.arange(0.0, length_m, path_step_m).tolist(), length_m]
     while True:
-        dry = _draw_line(family, change, length_m, rng)
-        if all(_keeps_its_family(dry, family, position) for position in positions_m):
-            line = dry.replace(water_table_depth_m=water_table_depth_m)
-            if all(_has_mode_0(line.column(position)) for position in positions_m):
-                return line
+        line = _draw_line(family, change, length_m, rng)
+        if all(_keeps_its_family(line, family, position) for position in positions_m) and all(
+            _has_mode_0(line.column(position)) for position in positions_m
+        ):
+            return line
 
 
-def _keeps_its_family(dry: LineGround, family: Family, position_m: float) -> bool:
-    """Whether the ground under `position_m` of the line `dry` (no water table) keeps what makes it
-    its family's: the neighbouring layers' shear velocities in the order of the ground the change
-    puts there, and the half-space's in its family's range."""
-    base_shear_velocities_m_per_s = dry.base(position_m).shear_velocities_m_per_s
-    shear_velocities_m_per_s = dry.column(position_m).shear_velocities_m_per_s
+def _keeps_its_family(line: LineGround, family: Family, position_m: float) -> bool:
+    """Whether the ground under `position_m` of `line` keeps what makes it its family's: the
+    neighbouring layers' shear velocities in the order of the ground the change puts there, and the
+    half-space's in its family's range."""
+    base_shear_velocities_m_per_s = line.base(position_m).shear_velocities_m_per_s
+    shear_velocities_m_per_s = line.column(position_m).shear_velocities_m_per_s
     order = all(
         (b < c) == (v < w) and (b > c) == (v > w)
         for (b, c), (v, w) in zip(
@@ -360,8 +367,8 @@ def _keeps_its_family(dry: LineGround, family: Family, position_m: float) -> boo
 def _draw_line(
     family: Family, change: LateralChange, length_m: float, rng: np.random.Generator
 ) -> LineGround:
-    """The dry ground along a line `length_m` (m) long, as `draw_line_ground` draws it before it
-    checks it."""
+    """The ground along a line `length_m` (m) long, as `draw_line_ground` draws it before it checks
+    it."""
     left = draw_ground(family, rng)
     if change is LateralChange.NONE:
         return LineGround(

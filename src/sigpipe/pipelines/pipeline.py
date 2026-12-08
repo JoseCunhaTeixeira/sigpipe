@@ -35,10 +35,7 @@ from sigpipe.pipelines.steps.forward import (
     BadTraces,
     Bursts,
     FullWaveShots,
-    ModalPassiveRecords,
-    ModalShots,
     ModeCurve,
-    Traffic,
     WhiteNoise,
 )
 from sigpipe.pipelines.steps.grounds import ElasticColumn
@@ -107,12 +104,9 @@ SigpipeStep = (
     | ModeCurve
     | InversionMCMC
     | InversionSilex
-    | ModalShots
     | FullWaveShots
-    | ModalPassiveRecords
     | WhiteNoise
     | Bursts
-    | Traffic
     | BadTraces
     | Save
     | Plot

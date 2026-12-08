@@ -1,23 +1,25 @@
 """SPECFEM2D's runs, the full-wave shots' (shots): a run's files (prepare) from a mesh and the
 settings (sigpipe.objects.forward.modeling.Specfem2D), and the runs made by SPECFEM2D's programs where
 programs.find_programs finds them (a folder, or the image of `python -m sigpipe.specfem2d install
---docker`), or read from their cache (simulate).
+--docker`), or read from their cache (simulate). SPECFEM2D is sigpipe's one waveform forward model,
+active shots only.
 
-A run is one side of a shot, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV mode, the
-source on the axis), or the section around it (section_mesh: P-SV in plane strain, the source a line
-across it). Its source is at the shot on the surface, the settings': a vertical force, or across a
-section a horizontal one or an explosion (the moment tensor Mxx = Mzz = 1; on the axis a horizontal
-force is not the same all round, and SPECFEM2D runs forces only); its record the vertical
-displacement at the stations on the surface, downward positive (seismotype 1's Uz negated:
-SPECFEM2D's z points up, and its vertical force at anglesource 0 pushes down, -z, since its sign fix
-of May 2018; the displacement along the force, as the modal shots' is, its runs kept as SPECFEM2D
-wrote them). A record's velocity and acceleration are its derivatives, shots': SPECFEM2D writes its
-own a sample every few time steps, unfiltered, and the steps' content past the record's Nyquist
-frequency folds back into it. It is viscoelastic (the settings' standard_linear_solid_count standard
-linear solids; Qμ the run's quality factor, Qκ it or the settings' bulk_quality_factor; the
-velocities those at sigpipe's Q_REFERENCE_FREQUENCY_HZ, the source's f0, about which the solids'
-band is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no
-attenuation: every Q NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point
+A run is a shot's ground spun round it, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV
+mode, the source on the axis), or the section around it (section_mesh: P-SV in plane strain, the
+source a line across it). Its source is at the shot on the surface, the settings': a vertical force
+(on the axis 1 N, AXISYMMETRIC_FORCE_FACTOR; across a section 1 N a metre, so that its record is a
+line source's), or across a section a horizontal one or an explosion (the moment tensor Mxx = Mzz =
+1; on the axis a horizontal force is not the same all round, and SPECFEM2D runs forces only); its
+record the vertical displacement at the stations on the surface, downward positive (seismotype 1's
+Uz negated: SPECFEM2D's z points up, and its vertical force at anglesource 0 pushes down, -z, since
+its sign fix of May 2018; the displacement along the force, its runs kept as SPECFEM2D wrote them).
+A record's velocity and acceleration are its derivatives, shots': SPECFEM2D writes its own a sample
+every few time steps, unfiltered, and the steps' content past the record's Nyquist frequency folds
+back into it. It is viscoelastic (the settings' standard_linear_solid_count standard linear solids;
+Qμ the run's quality factor, Qκ it or the settings' bulk_quality_factor; the velocities those at
+Q_REFERENCE_FREQUENCY_HZ, the source's f0, about which the solids' band is centred; a Q of
+NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no attenuation: every Q
+NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point
 (MODEL = gll): the mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the
 model's files (mesh_files, and the Q's); its elements all of one material, elastic, whose own values
 those replace. Its sides and bottom (beside the axis, right and bottom) absorb by C-PML, stretched
@@ -30,10 +32,8 @@ refused (_growth). Its time step is the mesh's stable one, or the settings', cut
 of the record's sample interval, the seismograms written at the record's rate. Its Par_file is one
 template, the run's entries written over it, then the settings' other entries, passed through. The
 source's time function is the wavelet's causal half-integral (W·(i2πf)^-1/2) from its onset, where
-the run starts (a zero-phase wavelet's lead_time_s before its time zero), the modal shot's force
-(modal.modes.half_integral_factors): a half-space's surface waves are the modal generator's, phase
-and all, the wavelet's band turned by a quarter period
-(tests/algorithms/test_forward_fullwave_physics.py).
+the run starts (a zero-phase wavelet's lead_time_s before its time zero): a half-space's surface
+waves then keep the wavelet's band, turned by a quarter period.
 
 A run's key is the digest of every file it reads and of RUN_VERSION. It is run in a scratch
 folder of its own and kept under the cache (cache_folder), in the folder of the build that ran it
@@ -67,7 +67,6 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     Programs,
     find_programs,
 )
-from sigpipe.algorithms.forward.waveform.modal.modes import Q_REFERENCE_FREQUENCY_HZ
 from sigpipe.objects.forward.modeling import ParFileEntry, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
 from sigpipe.objects.model import Model
@@ -77,6 +76,18 @@ from sigpipe.running.tasks import POLL_INTERVAL_S, ProgressCallback, Stopped, ch
 RUN_VERSION = f"specfem2d {SPECFEM2D_VERSION}, files 3"
 # The variable naming where the runs are kept (default ~/.cache/sigpipe/specfem2d).
 CACHE_VARIABLE = "SIGPIPE_SPECFEM2D_CACHE"
+# The frequency (Hz) a viscoelastic run's velocities are those at, the source's f0: the standard
+# linear solids' band is centred about it.
+Q_REFERENCE_FREQUENCY_HZ = 10.0
+# SPECFEM2D's axisymmetric equations are the 3D ones divided by 2π (per radian), so its source takes
+# the factor 1/(2π) for a force of 1 N (a section's, 1: a force of 1 N a metre across it). Measured
+# on 2026-12-08, against the surface waves of a vertical point force (mode 0 in the Hankel form,
+# Q 30: sigpipe's modal generator, removed that day), inside their windows and 20 m or more from
+# the shot: without the factor an axisymmetric record was 2π times it; with it, on a half-space
+# (Vs 200 m/s, 5 to 50 Hz) 0.98 times (0.96 to 0.99 in RMS), -1.7° in phase (3.3° at most) and
+# 0.989 at least in the correlation of the analytic signals; on a layer (Vs 150 m/s, 5 m) over a
+# half-space (450 m/s), at 12 to 25 Hz, 1.01 times (1.00 to 1.01), -1.5° (2.6° at most), 0.995.
+AXISYMMETRIC_FORCE_FACTOR = 1 / (2 * math.pi)
 # SPECFEM2D's Q of none: a material's Q of NO_ATTENUATION_QUALITY_FACTOR or more does not
 # attenuate.
 NO_ATTENUATION_QUALITY_FACTOR = 9_999.0
@@ -350,6 +361,7 @@ def prepare(
     source_entries = (
         ("zs", float(np.interp(0.0, r, z))),
         *_SOURCE_TYPE_ENTRIES[settings.source_type],
+        ("factor", AXISYMMETRIC_FORCE_FACTOR if mesh.axisymmetric else 1.0),
     )
     sample_count = round(duration_s * sampling_frequency_hz)
     steps_in_sample = steps_per_sample(mesh, sampling_frequency_hz, settings)

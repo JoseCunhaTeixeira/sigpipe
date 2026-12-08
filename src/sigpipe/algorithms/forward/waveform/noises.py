@@ -1,15 +1,14 @@
 """The noise and the bad traces of a line's records: white and band-limited noise at a
-signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. Traffic, another
-source moving along or across the line, is not here: its waves travel through the ground, along its
-modes, so it is algorithms.forward.waveform.modal.passive's. The functions work on plain arrays of
-traces (receivers, samples) and know nothing else of the shots. Each returns a new float64 array and
-never changes its input; every random draw comes from the numpy Generator it is given, so a seed
-gives the same array to the last bit.
+signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. The functions work
+on plain arrays of traces (receivers, samples) and know nothing else of the records' generator:
+they damage any generator's records (SPECFEM2D's, sigpipe's one waveform forward model, active
+shots only). Each returns a new float64 array and never changes its input; every random draw comes
+from the numpy Generator it is given, so a seed gives the same array to the last bit.
 
 The level: the noise and the bursts are relative to the signal's level, an RMS amplitude. By
 default it is the median trace's RMS over the whole trace, which a few dead or hot traces do not
-move; a caller that knows where its signal lies (the surface waves, within their window) passes
-its own as `level`. A record without signal has no level, and needs one.
+move; a caller that knows where its signal lies passes its own as `level`. A record without signal
+has no level, and needs one.
 
 The choices:
 - White noise is N(0, 1) per sample, independent between traces. In a band, each trace keeps the

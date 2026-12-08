@@ -129,13 +129,6 @@ def test_beyond_its_span_a_variation_is_its_ends() -> None:
     assert layers_of(line.column(40.0)) == layers_of(line.column(30.0))
 
 
-def test_the_water_table_comes_after_the_variation() -> None:
-    dry = _line(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
-    wet = dry.replace(water_table_depth_m=3.0)
-
-    assert wet.column(7.0).model_dump_json() == dry.column(7.0).with_water_table(3.0).model_dump_json()  # fmt: skip
-
-
 def test_a_variation_needs_the_grounds_layers_and_a_change_its_order() -> None:
     with pytest.raises(ValueError, match="layers"):
         _line(LateralChange.FAULT, SOFT, FOUR, 10.0, 10.0, VARIATION)

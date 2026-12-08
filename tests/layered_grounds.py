@@ -3,13 +3,19 @@
 densities are not known, as the inversion's (ratio_column), a column's layers back as tuples
 (layers_of), a line whose ground varies over a
 span (varying), and two columns of three layers, a soft and a stiff one, as given and as a grid's
-columns give them back (SOFT, STIFF; SOFT_ON_GRID, STIFF_ON_GRID)."""
+columns give them back (SOFT, STIFF; SOFT_ON_GRID, STIFF_ON_GRID), and the grounds that change
+abruptly along a line (ABRUPT_GROUNDS)."""
 
 import numpy as np
 
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.ground import LateralChange, LineGround, Variation
-from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M, VelocityModel
+from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround, Variation
+from sigpipe.objects.grounds.velocity_model import (
+    HALF_SPACE_THICKNESS_M,
+    VelocityModel,
+    VelocitySection,
+)
 
 # A column's thicknesses, shear and compressional velocities and densities.
 type Layers = tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...]]
@@ -90,3 +96,26 @@ STIFF = layered((3.0, 5.0, 10.0), (300.0, 450.0, 900.0), (700.0, 1_000.0, 1_900.
 # thick.
 SOFT_ON_GRID = SOFT.replace(thicknesses_m=np.array([2.0, 4.0, HALF_SPACE_THICKNESS_M]))
 STIFF_ON_GRID = STIFF.replace(thicknesses_m=np.array([3.0, 5.0, HALF_SPACE_THICKNESS_M]))
+
+# Grounds that change abruptly along a line, by what they are: a fault, a channel, a grid whose
+# columns differ and a section whose surface is not level (its two columns alike, one a metre
+# lower).
+ABRUPT_GROUNDS: dict[str, AnyGround] = {
+    "a fault": LineGround(
+        change=LateralChange.FAULT, left=SOFT, right=STIFF, change_start_m=10.0, change_end_m=10.0
+    ),
+    "a channel": LineGround(
+        change=LateralChange.CHANNEL, left=SOFT, right=STIFF, change_start_m=10.0, change_end_m=20.0
+    ),
+    "a grid of columns that differ": ground_grid(
+        VelocitySection(
+            models=(SOFT, STIFF.replace(position=Coordinate(x_m=10.0, y_m=0.0, z_m=0.0)))
+        ),
+        np.arange(11.0),
+        0.5,
+        10.0,
+    ),
+    "a surface that is not level": VelocitySection(
+        models=(SOFT, SOFT.replace(position=Coordinate(x_m=10.0, y_m=0.0, z_m=-1.0)))
+    ),
+}

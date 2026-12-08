@@ -4,6 +4,7 @@ the runs kept, by the release, commit and device that made them; without SPECFEM
 stand-ins, specfem2d_fakes)."""
 
 import io
+import math
 import re
 import threading
 import time
@@ -326,6 +327,17 @@ def test_the_source_is_a_vertical_force_a_horizontal_one_or_an_explosion() -> No
         Specfem2D(geometry="axisymmetric", source_type="explosion")
 
 
+def test_a_force_of_1_n_is_an_axisymmetric_runs_factor_one_over_2_pi_and_a_sections_1() -> None:
+    # SPECFEM2D's axisymmetric equations are per radian: a force of 1 N takes 1/(2π). A section's
+    # force is 1 N a metre across it.
+    axisymmetric = _entries(_run(), "DATA/SOURCE")
+    section = _entries(
+        _run(on=_section(), settings=Specfem2D(geometry="plane_strain")), "DATA/SOURCE"
+    )
+    assert float(axisymmetric["factor"]) == pytest.approx(1 / (2 * math.pi), rel=1e-14)
+    assert float(section["factor"]) == 1.0
+
+
 def test_a_run_runs_the_section_by_default() -> None:
     assert Specfem2D().geometry == "plane_strain"
 
@@ -452,7 +464,7 @@ def test_a_record_is_the_ground_moving_down_its_run_kept_as_specfem2d_wrote_it(
 ) -> None:
     # SPECFEM2D's z points up and its vertical force at anglesource 0 pushes down (-z, since its
     # sign fix of May 2018): a record is its Uz negated, the displacement along the force,
-    # downward positive, as the modal shot's. A run is kept as SPECFEM2D wrote it.
+    # downward positive. A run is kept as SPECFEM2D wrote it.
     run = _run()
     folder = _specfem2d(tmp_path / "bin", monkeypatch)
     executable(folder / "xspecfem2D", _solver(run, tmp_path / "ran.log", 0o100))
