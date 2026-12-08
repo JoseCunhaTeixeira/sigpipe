@@ -13,9 +13,13 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
 from sigpipe.algorithms.forward.dispersion.petro import soil_dispersion
-from sigpipe.algorithms.grounds.sections.petro import petro_grid
+from sigpipe.algorithms.grounds.sections.petro import ROCK_PHYSICS_FIELDS, petro_grid
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
-from sigpipe.algorithms.inversion.dispersion.petro.catalog import CARD_FILE, bundled_silex_model_dir
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
+    NETWORK_FILE,
+    bundled_silex_model_dir,
+    check_silex_model,
+)
 from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
 from sigpipe.applications.line.petro import (
@@ -39,15 +43,14 @@ from sigpipe.applications.line.petro import (
     save_soil_report,
 )
 from sigpipe.applications.line.picking import load_mode_0, save_pick
-from sigpipe.figures.grounds import ROCK_PHYSICS_QUANTITIES
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, VelocityType
-from sigpipe.objects.inversion.silex import SilexCard
 from sigpipe.objects.measures.limits import SoilLimits
 from sigpipe.objects.measures.report import PetroMeasures, SoilReport, report_path, reported
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
+MODEL_DIR = bundled_silex_model_dir(GRAND_EST)
 FREQUENCIES_HZ = np.arange(10.0, 52.0, 1.0, dtype=np.float32)
 VELOCITIES_M_PER_S = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
 
@@ -102,7 +105,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[str]]:
         for x, slowness_s_per_m in ((6.0, 8.0), (8.0, 10.0), (10.0, 12.0))
     ]
     for unit in units:
-        invert_window_petro(run_folder / unit, GRAND_EST)
+        invert_window_petro(run_folder / unit, MODEL_DIR)
     return run_folder, units
 
 
@@ -124,7 +127,7 @@ def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> N
         mode_1.replace(mode=0, velocity_type="group"),
     ):
         with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
-            inversion_silex([curve], here, bundled_silex_model_dir(GRAND_EST))
+            inversion_silex([curve], here, MODEL_DIR)
 
 
 def test_no_silex_model_is_assumed() -> None:
@@ -164,7 +167,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
         profile.frame_shear_moduli_pa > 0
     )
     # Both as the Silex model's training computed its curves: its constants, at its depth step.
-    generation = SilexCard.load(bundled_silex_model_dir(GRAND_EST) / CARD_FILE).generation
+    generation = check_silex_model(MODEL_DIR).generation
     assert np.allclose(np.diff(profile.depths_m), generation.depth_step_m)
     expected = soil_dispersion(
         model,
@@ -201,8 +204,8 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
 
     rock_physics = rock_physics_grids(run_folder, units)
     smooth_rock_physics = rock_physics_grids(run_folder, units, True, window_length_m=12.0)
-    assert set(rock_physics) == set(smooth_rock_physics) == set(ROCK_PHYSICS_QUANTITIES)
-    for quantity in ROCK_PHYSICS_QUANTITIES:
+    assert set(rock_physics) == set(smooth_rock_physics) == set(ROCK_PHYSICS_FIELDS)
+    for quantity in ROCK_PHYSICS_FIELDS:
         rock = rock_physics[quantity]
         assert rock.values.shape == (3, rock.elevations_m.size)
         smooth_rock = smooth_rock_physics[quantity]
@@ -277,7 +280,7 @@ def test_a_curve_outside_the_models_range_is_refused(tmp_path: Path) -> None:
     unit = _window(tmp_path, 6.0, 8.0, frequencies_hz=np.arange(10.0, 36.0, 1.0, dtype=np.float32))
 
     with pytest.raises(ValueError, match="does not cover Silex model grand_est"):
-        invert_window_petro(tmp_path / unit, GRAND_EST)
+        invert_window_petro(tmp_path / unit, MODEL_DIR)
     assert load_petro_model(tmp_path / unit) is None
 
 
@@ -286,8 +289,39 @@ def test_a_curve_of_group_velocities_is_refused(tmp_path: Path) -> None:
     unit = _window(tmp_path, 6.0, 8.0, velocity_type="group")
 
     with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
-        invert_window_petro(tmp_path / unit, GRAND_EST)
+        invert_window_petro(tmp_path / unit, MODEL_DIR)
     assert load_petro_model(tmp_path / unit) is None
+
+
+def test_a_sites_own_model_inverts_from_its_folder(
+    run: tuple[Path, list[str]], site_model: Path, tmp_path: Path
+) -> None:
+    run_folder, units = run
+    unit = _window(
+        tmp_path, 6.0, 8.0
+    )  # the first window of the run, inverted with the bundled model
+
+    column = invert_window_petro(tmp_path / unit, site_model)
+
+    # The bundled model's files under a name of its own: the same soil column, its report naming
+    # the model it was made by.
+    first = load_petro_model(run_folder / units[0])
+    assert first is not None and column.model_dump_json() == first.model_dump_json()
+    report = SoilReport.load(report_path(tmp_path / unit / MODEL_FILE))
+    assert report.petro.silex_model == site_model.name == "own_model"
+
+
+def test_a_model_that_is_refused_inverts_nothing(site_model: Path, tmp_path: Path) -> None:
+    units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
+    (site_model / NETWORK_FILE).unlink()
+
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        invert_window_petro(tmp_path / units[0], site_model)
+    # A line is refused whole, before a window works: not each window the same way.
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        invert_line_petro(tmp_path, units, site_model, workers=2)
+
+    assert all(load_petro_model(tmp_path / unit) is None for unit in units)
 
 
 def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
@@ -301,7 +335,7 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     outcomes = invert_line_petro(
         tmp_path,
         units,
-        GRAND_EST,
+        MODEL_DIR,
         workers=2,
         on_window=lambda done, total, _: progress.append((done, total)),
     )
@@ -313,7 +347,7 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     assert progress == [(1, 3), (2, 3), (3, 3)]
     # The line's sections and comparison of the two windows inverted; the window that failed
     # said outside the model's range with the others' coverage.
-    comparison = petro_comparison(tmp_path, GRAND_EST)
+    comparison = petro_comparison(tmp_path, check_silex_model(MODEL_DIR))
     save_petro_figures(tmp_path, petro_sections(tmp_path))
     save_petro_comparison(tmp_path, comparison)
     assert {

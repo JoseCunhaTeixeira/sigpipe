@@ -5,7 +5,7 @@ The model: k layers (1 to `max_layer_count`, the half-space included), their int
 and each layer's Vs, and the noise factor of the picks' uncertainties (data.py). The priors:
 
 - k uniform, the models breaking a constraint below then left out: the constraints remove a
-  growing share of the models as layers are added, a parsimony on top of the data's own (made
+  growing fraction of the models as layers are added, a parsimony on top of the data's own (made
   uniform over the models allowed instead, the prior on the count favours as many layers as
   allowed: each constraint's toll outweighs the Occam factor of a new layer);
 - the interfaces uniform in the logarithm of depth, between `min_depth_m` and `max_depth_m`: a
@@ -46,7 +46,7 @@ from sigpipe.objects.model import Array, Model
 
 from .curves import NOISE_BOUNDS, Curve, core_curves
 
-# A layer is at least this share of its top's depth thick (a gap in the logarithm of depth).
+# A layer is at least this fraction of its top's depth thick (a gap in the logarithm of depth).
 MIN_THICKNESS_RATIO = 0.15
 
 
@@ -82,9 +82,9 @@ class Chain(Model):
         Array, ...
     ]  # per curve: (kept, points), in the picked order
     rms_m_per_s: Array  # (kept,)
-    move_acceptance_fractions: dict[str, float]  # the share each move is accepted, first copy
-    accepted_fraction: float  # the share of every move accepted, of the first copy
-    exchange_fraction: float  # the share of the exchanges accepted
+    move_acceptance_fractions: dict[str, float]  # the fraction each move is accepted, first copy
+    accepted_fraction: float  # the fraction of every move accepted, of the first copy
+    exchange_fraction: float  # the fraction of the exchanges accepted
     steps: dict[str, float]  # each move's step after the burn-in, of the first copy (log units)
     best_depths_m: Array  # the best model visited (least misfit), at any temperature
     best_shear_velocities_m_per_s: Array

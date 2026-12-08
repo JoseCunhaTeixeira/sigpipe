@@ -69,7 +69,7 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | | `LinearAcquisition`, `PlanarAcquisition` | a source and the receivers, along a line or over a plane | |
 | signals | `Stream` | traces (receiver × time), time, sampling rate, acquisition, each trace's arrivals | `xt`, `ts`, `sampling_freq`, `TraceArrivals` |
 | | `Arrival` | label, time, amplitude, residual phase | |
-| | `Record`, `Profile` | a line's records (name, source, trigger, duration, rate) and receivers | `ProfileSummary` (its numbers become the profile's properties) |
+| | `Record`, `Profile` | a line's records (name, source, trigger, duration, rate) and receivers, sorted by x, each with its trace | `ProfileSummary` (its numbers become the profile's properties) |
 | | `Beam` | a beamforming map | |
 | | `Wavelet` (`Ricker`, `Ormsby`, `Klauder`, band, sinusoid, a file's) | a source's time function | synthlines' wavelets |
 | windows | `Windowing` | length, step, offset range | `MASWParameters` |
@@ -83,7 +83,7 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | seismic ground | `Elastic` | shear_velocity, compressional_velocity, density | synthlines' `Elastic` |
 | | `VelocityModel` | thicknesses, shear_velocities, compressional_velocities, densities (and shear_velocity_stds when inverted), a layer each, the top layer first, the last the half-space; position | `vs_s`, `vs_p`, `rhos`, `thicknesses`; `UnderLayer`; GPDC text; synthlines' `Layers` and columns |
 | | `VelocitySection`, `VelocityGrid` | models along a line; on a grid (also a drawn or gridded ground for modeling) | `VelocityModels(Section)` |
-| petro ground | `SoilType`, `SoilProperties`, `Soil` | a soil type or its own properties, its N, its share of contacts that do not slip | synthlines' `Soil` |
+| petro ground | `SoilType`, `SoilProperties`, `Soil` | a soil type or its own properties, its N, its fraction of contacts that do not slip | synthlines' `Soil` |
 | | `PetroModel` | thicknesses, soils, coordination_numbers, non_slipping_fractions, a layer each, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
 | | `PetroSection`, `PetroGrid` | models along a line; on a grid | `PetroModels(Section)` |
 | | `RockPhysics`, `RockPhysicsProfile` | the constants; the profile with depth, fields named for what they hold | `GrainProperties`, `FluidProperties`, `RockPhysicsResult`'s abbreviations; silex's `RockPhysicsConstants` |
@@ -172,6 +172,7 @@ The user, 2026-12-05, asked whether the transformers make sigpipe easier or more
   - Settings and small objects are written as their JSON; a pipeline as YAML, since people write it.
   - Objects of large arrays (`Stream`, `DispersionImage`, grids, `InversionResult`) are written as HDF5: the arrays as datasets, the rest as the object's JSON.
 - Raw seismic files (SEG-2, SEG-Y, MiniSEED…) are read into `Stream`s.
+- A profile folder's `receiver_positions.yaml` lists each trace's receiver in the records' trace order, in any order of x (the user, 2026-12-08: sreg_active_p1's last box was wired backwards). `read_profile` sorts the receivers by x, ties in the file's order, and keeps each one's trace (`Profile.trace_indices`: `receivers[i]` is trace `trace_indices[i]` of every record); `read_stream` puts a record's traces in that order as it reads it (the line's `read_record` on the acquisition it gives a record). A profile's receivers stay sorted by x, which its windows, offsets and sections count on, and nothing after the reading knows the file's order.
 - No CSV, GPDC or other text form of an object.
 
 ## Saved, never computed on view

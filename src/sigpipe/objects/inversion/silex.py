@@ -5,13 +5,12 @@ on (SilexCard) and the words it writes (Vocabulary)."""
 from typing import Literal, Self
 
 import numpy as np
-from pydantic import Field, NonNegativeFloat, PositiveFloat, PositiveInt, model_validator
+from pydantic import Field, PositiveInt, model_validator
 
-from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.petro_model import SoilType
 from sigpipe.objects.grounds.rock_physics import RockPhysics
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.model import Model
+from sigpipe.objects.model import Model, NonNegative, Positive
 
 # How far a curve's band or velocities may fall short of (or overshoot) a model's trained ones, as
 # a fraction of their range: a 15-50 Hz model takes a curve starting as late as 22 Hz or ending as
@@ -29,16 +28,6 @@ PAD = "[PAD]"
 START = "[START]"
 END = "[END]"
 WATER_TABLE = "[WT]"
-
-# silex's substratum: 5 m at a Vs of 1_000 m/s over a half-space at 2_000 m/s (not drawn). Under
-# every soil column, it stands nowhere: at the origin, the column it lies under placing it.
-SUBSTRATUM = VelocityModel(
-    thicknesses_m=np.array([5.0, 0.0]),
-    shear_velocities_m_per_s=np.array([1_000.0, 2_000.0]),
-    compressional_velocities_m_per_s=np.array([2_000.0, 4_000.0]),
-    densities_kg_per_m3=np.array([2_000.0, 2_500.0]),
-    position=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
-)
 
 
 def _steps(start: float, stop: float, step: float) -> np.ndarray:
@@ -60,30 +49,33 @@ class Generation(Model):
     columns of 1 to `max_layer_count` layers (as many with `layer_count_weights`' odds), each
     layer a soil of `soils` (never the one above it), a thickness of `thicknesses_m` (m), a
     coordination number of `coordination_numbers` and `non_slipping_fraction` of its grains'
-    contacts not slipping (the site's grains, given by whoever draws them), its soils reaching
-    `max_depth_m` (m) over `substratum`, its water table one of `water_table_depths_m` (m) down. A
-    column's curve: its fundamental Rayleigh mode's phase velocities at `frequencies_hz` (Hz), with
-    `rock_physics`, the column sampled every `depth_step_m` (m), or finer while a frequency is not
-    resolved, down to `min_depth_step_m`."""
+    contacts not slipping, its soils reaching `max_depth_m` (m) over `substratum`, its water table
+    one of `water_table_depths_m` (m) down. A column's curve: its fundamental Rayleigh mode's
+    phase velocities at `frequencies_hz` (Hz), with `rock_physics`, the column sampled every
+    `depth_step_m` (m), or finer while a frequency is not resolved, down to `min_depth_step_m`.
+
+    The columns are the site's ground: a site gives every one of its fields, none has a default
+    (a ground nobody gave is not the site's). What only tunes the training has one: the depth
+    steps, the curves' frequencies and the rock physics' constants."""
 
     model_count: PositiveInt
-    soils: tuple[SoilType, ...] = (SoilType.CLAY, SoilType.LOAM, SoilType.SILT, SoilType.SAND)
-    max_layer_count: PositiveInt = 4
-    layer_count_weights: tuple[NonNegativeFloat, ...] = (0.01, 0.05, 0.25, 0.69)
-    min_thickness_m: PositiveFloat = 0.5
-    thickness_step_m: PositiveFloat = 0.5
-    max_depth_m: PositiveFloat = 20.0
-    min_water_table_depth_m: NonNegativeFloat = 1.0
-    max_water_table_depth_m: NonNegativeFloat = 10.0
-    water_table_depth_step_m: PositiveFloat = 1.0
+    soils: tuple[SoilType, ...]
+    max_layer_count: PositiveInt
+    layer_count_weights: tuple[NonNegative, ...]
+    min_thickness_m: Positive
+    thickness_step_m: Positive
+    max_depth_m: Positive
+    min_water_table_depth_m: NonNegative
+    max_water_table_depth_m: NonNegative
+    water_table_depth_step_m: Positive
     coordination_numbers: tuple[PositiveInt, ...]
-    non_slipping_fraction: float = Field(ge=0, le=1)
-    depth_step_m: PositiveFloat = 0.1
-    min_depth_step_m: PositiveFloat = 0.001
-    substratum: VelocityModel = SUBSTRATUM
-    min_frequency_hz: PositiveFloat = 5.0
-    max_frequency_hz: PositiveFloat = 100.0
-    frequency_step_hz: PositiveFloat = 1.0
+    non_slipping_fraction: NonNegative = Field(le=1)
+    substratum: VelocityModel
+    depth_step_m: Positive = 0.1
+    min_depth_step_m: Positive = 0.001
+    min_frequency_hz: Positive = 5.0
+    max_frequency_hz: Positive = 100.0
+    frequency_step_hz: Positive = 1.0
     rock_physics: RockPhysics = RockPhysics()
 
     @model_validator(mode="after")
@@ -137,11 +129,11 @@ class SilexCard(Model):
     training's own, `generation_note`."""
 
     name: str = Field(min_length=1)
-    min_frequency_hz: PositiveFloat
-    max_frequency_hz: PositiveFloat
-    frequency_step_hz: PositiveFloat
-    min_velocity_m_per_s: PositiveFloat
-    max_velocity_m_per_s: PositiveFloat
+    min_frequency_hz: Positive
+    max_frequency_hz: Positive
+    frequency_step_hz: Positive
+    min_velocity_m_per_s: Positive
+    max_velocity_m_per_s: Positive
     generation: Generation
     generation_note: str | None = None
 
@@ -166,7 +158,7 @@ class SilexCard(Model):
         return self.min_frequency_hz + self.frequency_step_hz * np.arange(count)
 
     @property
-    def band_needed(self) -> tuple[float, float]:
+    def band_needed_hz(self) -> tuple[float, float]:
         """The latest a curve may start and the earliest it may end, Hz."""
         margin_hz = RANGE_MARGIN_FRACTION * (self.max_frequency_hz - self.min_frequency_hz)
         return self.min_frequency_hz + margin_hz, self.max_frequency_hz - margin_hz

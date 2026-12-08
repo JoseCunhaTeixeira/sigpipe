@@ -235,3 +235,19 @@ def test_a_result_holds_one_curve_of_each_kind_and_mode() -> None:
     result = _result()
     with pytest.raises(ValidationError, match="one curve of each"):
         result.replace(observed_curves=(*result.observed_curves, result.observed_curves[0]))
+
+
+def test_a_spread_keeps_the_frequencies_some_kept_model_reaches() -> None:
+    spread = _spread(_curve("rayleigh", "phase", 0, [300.0, 250.0, 200.0]))  # none at 40 Hz
+
+    reached = spread.reached()
+
+    assert (reached.wave_type, reached.velocity_type, reached.mode) == ("rayleigh", "phase", 0)
+    assert reached.frequencies_hz.tolist() == [10.0, 20.0]
+    np.testing.assert_allclose(reached.low_velocities_m_per_s, [270.0, 225.0])
+    np.testing.assert_allclose(reached.median_velocities_m_per_s, [300.0, 250.0])
+    np.testing.assert_allclose(reached.high_velocities_m_per_s, [330.0, 275.0])
+    # Whole where every frequency is reached; empty where none is.
+    assert reached.reached().model_dump_json() == reached.model_dump_json()
+    nowhere = spread.replace(low_velocities_m_per_s=np.full(3, np.nan))
+    assert nowhere.reached().frequencies_hz.size == 0

@@ -8,7 +8,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
-from sigpipe.objects.model import Model
+from sigpipe.objects.model import Model, NonNegative, Positive
 
 
 class Windowing(Model):
@@ -22,8 +22,8 @@ class Windowing(Model):
     receiver_step: int = Field(default=1, gt=0, description="receivers between starts")
     # Each may be left out, none (the nearest from 0, the farthest at any distance): no stand-in
     # value (older runs recorded 0 and 1000 m).
-    min_distance_m: float | None = Field(default=None, ge=0, description="m; null: none")
-    max_distance_m: float | None = Field(default=None, gt=0, description="m; null: none")
+    min_distance_m: NonNegative | None = Field(default=None, description="m; null: none")
+    max_distance_m: Positive | None = Field(default=None, description="m; null: none")
 
     @model_validator(mode="after")
     def _a_range(self) -> Self:

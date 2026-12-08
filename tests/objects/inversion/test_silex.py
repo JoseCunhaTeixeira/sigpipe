@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from layered_grounds import SUBSTRATUM
 
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     CARD_FILE,
@@ -18,6 +19,22 @@ from sigpipe.objects.inversion.silex import END, Generation, SilexCard, Vocabula
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
 FOLDER = bundled_silex_model_dir(GRAND_EST)
+# What a site gives for its training columns: its grains and its whole ground.
+SITE: dict[str, object] = {
+    "model_count": 10,
+    "coordination_numbers": (6,),
+    "non_slipping_fraction": 0.3,
+    "soils": (SoilType.CLAY, SoilType.SAND),
+    "max_layer_count": 2,
+    "layer_count_weights": (0.3, 0.7),
+    "min_thickness_m": 1.0,
+    "thickness_step_m": 1.0,
+    "max_depth_m": 10.0,
+    "min_water_table_depth_m": 1.0,
+    "max_water_table_depth_m": 5.0,
+    "water_table_depth_step_m": 1.0,
+    "substratum": SUBSTRATUM,
+}
 
 
 def test_a_card_is_read_back_as_saved(tmp_path: Path) -> None:
@@ -65,13 +82,26 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
     with pytest.raises(ValueError, match="whole steps"):
         card.replace(frequency_step_hz=1.5)
     with pytest.raises(ValueError, match="one weight a layer count"):
-        Generation(
-            model_count=10,
-            coordination_numbers=(6,),
-            non_slipping_fraction=0.3,
-            layer_count_weights=(0.5, 0.5),
-        )
+        Generation.model_validate({**SITE, "layer_count_weights": (0.5, 0.2, 0.3)})
     with pytest.raises(ValueError, match="twice"):
         vocabulary.replace(words=(*vocabulary.words[:-1], vocabulary.words[0]))
     with pytest.raises(ValueError, match="no word"):
         vocabulary.replace(forbidden_indices=((len(vocabulary.words),),))
+
+
+@pytest.mark.parametrize("missing", [name for name in SITE if name != "model_count"])
+def test_a_generation_without_a_sites_ground_names_the_field_it_lacks(missing: str) -> None:
+    given = {name: value for name, value in SITE.items() if name != missing}
+
+    with pytest.raises(ValueError, match=rf"{missing}\n\s+Field required"):
+        Generation.model_validate(given)
+
+
+def test_a_generation_defaults_what_only_tunes_the_training() -> None:
+    generation = Generation.model_validate(SITE)
+
+    assert (generation.depth_step_m, generation.min_depth_step_m) == (0.1, 0.001)
+    np.testing.assert_array_equal(generation.frequencies_hz, np.arange(5.0, 101.0))
+    assert generation.rock_physics == RockPhysics()
+    np.testing.assert_array_equal(generation.thicknesses_m, np.arange(1.0, 11.0))
+    np.testing.assert_array_equal(generation.water_table_depths_m, np.arange(1.0, 6.0))

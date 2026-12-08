@@ -5,7 +5,7 @@
   comes before its time.
 - A zero-phase wavelet's time zero is its peak, as a modelling code's and an interpreter's are:
   its arrivals lie on their peaks, what leads them before. It is its pulse (an Ormsby's and a
-  Klauder's `pulse_duration_s` long under a Hann window, its share of the pulse's area taken out:
+  Klauder's `pulse_duration_s` long under a Hann window, its fraction of the pulse's area taken out:
   their pulses ring for seconds, an Ormsby's over 1e-5 of its peak 5 s out and a Klauder's over
   its whole sweep, and a force of net area moves the ground for good, SPECFEM2D's half-integral of
   it growing), cut where it falls under TAIL_LEVEL of its peak before and after: it leads its time
@@ -19,9 +19,9 @@ from functools import lru_cache
 from typing import Annotated, Literal, Protocol, Self
 
 import numpy as np
-from pydantic import Field, NonNegativeFloat, PositiveFloat, model_validator
+from pydantic import Field, model_validator
 
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Model, NonNegative, Positive
 
 # A band's Gaussian edges are a fifth of their edge's frequency wide (their sigma), and four of
 # them out (exp(-8)) it holds nothing more.
@@ -121,8 +121,8 @@ class BandWavelet(Model):
     falling towards the max, and its top edge is wider."""
 
     kind: Literal["band"] = "band"
-    min_frequency_hz: PositiveFloat = 4.0
-    max_frequency_hz: PositiveFloat = 80.0
+    min_frequency_hz: Positive = 4.0
+    max_frequency_hz: Positive = 80.0
 
     @model_validator(mode="after")
     def _band(self) -> Self:
@@ -241,7 +241,7 @@ class Ricker(_ZeroPhase):
     and 1.64 f0 (its band) and e^-8 at 0.011 and 3.38 f0; it leads its peak by 1.23 periods."""
 
     kind: Literal["ricker"] = "ricker"
-    peak_frequency_hz: PositiveFloat = 30.0
+    peak_frequency_hz: Positive = 30.0
 
     def pulse(self, sampling_frequency_hz: float) -> np.ndarray:
         half = math.ceil(
@@ -261,11 +261,11 @@ class Ormsby(_ZeroPhase):
     2/pulse_duration_s: half its level at the ramps' middles)."""
 
     kind: Literal["ormsby"] = "ormsby"
-    rise_start_frequency_hz: PositiveFloat = 4.0
-    rise_end_frequency_hz: PositiveFloat = 8.0
-    fall_start_frequency_hz: PositiveFloat = 60.0
-    fall_end_frequency_hz: PositiveFloat = 80.0
-    pulse_duration_s: PositiveFloat = 0.4
+    rise_start_frequency_hz: Positive = 4.0
+    rise_end_frequency_hz: Positive = 8.0
+    fall_start_frequency_hz: Positive = 60.0
+    fall_end_frequency_hz: Positive = 80.0
+    pulse_duration_s: Positive = 0.4
 
     @model_validator(mode="after")
     def _corners(self) -> Self:
@@ -309,11 +309,11 @@ class Klauder(_ZeroPhase):
     window."""
 
     kind: Literal["klauder"] = "klauder"
-    start_frequency_hz: PositiveFloat = 4.0
-    end_frequency_hz: PositiveFloat = 80.0
-    sweep_duration_s: PositiveFloat = 8.0
-    taper_duration_s: NonNegativeFloat = 0.25
-    pulse_duration_s: PositiveFloat = 0.4
+    start_frequency_hz: Positive = 4.0
+    end_frequency_hz: Positive = 80.0
+    sweep_duration_s: Positive = 8.0
+    taper_duration_s: NonNegative = 0.25
+    pulse_duration_s: Positive = 0.4
 
     @model_validator(mode="after")
     def _sweep(self) -> Self:
@@ -420,7 +420,7 @@ def _crossings(
 
 def _windowed(pulse: np.ndarray) -> np.ndarray:
     """`pulse` (its time zero in the middle) under a Hann window over its whole length, the
-    window's share of its area taken out: none left."""
+    window's fraction of its area taken out: none left."""
     hann = np.cos(0.5 * np.pi * np.linspace(-1.0, 1.0, pulse.size)) ** 2
     windowed = pulse * hann
     return windowed - windowed.sum() / hann.sum() * hann

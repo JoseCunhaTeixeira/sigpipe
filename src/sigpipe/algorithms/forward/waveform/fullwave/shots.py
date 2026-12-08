@@ -245,10 +245,10 @@ def _taper_duration(kept_duration_s: float, sampling_frequency_hz: float) -> flo
 def _taper(sample_count: int, kept_sample_count: float, taper_sample_count: float) -> np.ndarray:
     """1 up to sample `kept_sample_count`, a half cosine down to 0 over the `taper_sample_count`
     samples after it, 0 then."""
-    shares = np.clip(
+    fractions = np.clip(
         (np.arange(sample_count) - kept_sample_count) / max(taper_sample_count, 1.0), 0.0, 1.0
     )
-    return 0.5 * (1 + np.cos(np.pi * shares))
+    return 0.5 * (1 + np.cos(np.pi * fractions))
 
 
 def _delayed(

@@ -44,10 +44,7 @@ def pseudo_section(
     phase_velocities_by_frequency_m_per_s = np.full(
         (len(positions_m), points), np.nan, dtype=np.float32
     )
-    curve_wavelengths_m = [
-        None if curve is None else curve.velocities_m_per_s / curve.frequencies_hz
-        for curve in curves
-    ]
+    curve_wavelengths_m = [None if curve is None else curve.wavelengths_m for curve in curves]
     wavelengths_m = np.linspace(
         min(float(one.min()) for one in curve_wavelengths_m if one is not None),
         max(float(one.max()) for one in curve_wavelengths_m if one is not None),
@@ -123,11 +120,7 @@ def pseudo_section_comparison_grids(
 
     def along_axis(curve: DispersionCurve) -> tuple[np.ndarray, np.ndarray]:
         """The curve's abscissae along the axis, increasing, and its velocities with them."""
-        abscissae = (
-            curve.frequencies_hz
-            if along == "frequency"
-            else curve.velocities_m_per_s / curve.frequencies_hz
-        )
+        abscissae = curve.frequencies_hz if along == "frequency" else curve.wavelengths_m
         order = np.argsort(abscissae)
         return abscissae[order], curve.velocities_m_per_s[order]
 

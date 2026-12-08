@@ -3,10 +3,11 @@ types', then those of their own properties): a window's columns (plot_petro_mode
 figure (plot_petro_window) and the line's section (plot_petro_grid)."""
 
 import numpy as np
+import pytest
 from matplotlib.figure import Figure
 
 from sigpipe.algorithms.grounds.sections.petro import petro_grid
-from sigpipe.figures.grounds import plot_petro_grid, plot_petro_models
+from sigpipe.figures.grounds import plot_petro_grid, plot_petro_models, plot_rock_physics_grids
 from sigpipe.figures.inversion import plot_petro_window
 from sigpipe.figures.style import SOIL_TYPE_COLORS, soil_colors
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
@@ -20,6 +21,7 @@ from sigpipe.objects.grounds.petro_model import (
     SoilType,
     soil_name,
 )
+from sigpipe.objects.grounds.sections import RockPhysicsGrid
 
 
 def _model(x: float, soils: tuple[SoilType | SoilProperties, ...]) -> PetroModel:
@@ -103,3 +105,18 @@ def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
 
     texts = [text.get_text() for ax in figure.axes for text in ax.texts]
     assert "sand · N 9" in texts and "own soil · N 9" in texts
+
+
+def test_the_rock_physics_section_draws_the_shear_modulus_in_gpa_from_its_grid_in_pa() -> None:
+    grid = RockPhysicsGrid(
+        positions_m=np.array([0.0, 10.0]),
+        elevations_m=np.array([0.0, -1.0]),
+        values=np.array([[2e9, 4e9], [2e9, 4e9]], dtype=np.float32),
+    )
+
+    figure = plot_rock_physics_grids({"shear_modulus_pa": grid})
+
+    drawn = figure.axes[0].collections[0].get_array()
+    assert drawn is not None and np.ma.getdata(drawn).max() == pytest.approx(4.0)
+    assert any(ax.get_ylabel() == "Shear modulus [GPa]" for ax in figure.axes)
+    assert grid.values.max() == pytest.approx(4e9)

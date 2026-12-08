@@ -66,17 +66,17 @@ def signal_windows(
 
 
 def dead_clipped_nan(
-    amplitudes: np.ndarray, dead_ratio: float, clip_share: float
+    amplitudes: np.ndarray, dead_ratio: float, clip_fraction: float
 ) -> tuple[np.ndarray, ...]:
     """Masks of the dead traces (RMS below `dead_ratio` of the median), the clipped ones (more
-    than `clip_share` of their samples at their extreme) and those holding NaN."""
+    than `clip_fraction` of their samples at their extreme) and those holding NaN."""
     nan = np.asarray(np.isnan(amplitudes).any(axis=1))
     finite = np.nan_to_num(amplitudes)
     rms = np.sqrt(np.mean(finite**2, axis=1))
     dead = rms < dead_ratio * np.median(rms[~nan]) if (~nan).any() else rms == 0
     peak = np.abs(finite).max(axis=1, keepdims=True)
     at_peak = np.abs(finite) >= (1 - 1e-3) * np.where(peak > 0, peak, 1.0)
-    clipped = (at_peak.mean(axis=1) > clip_share) & ~dead
+    clipped = (at_peak.mean(axis=1) > clip_fraction) & ~dead
     return dead, clipped, nan
 
 
@@ -351,7 +351,7 @@ def spectral_deviations(
     """Each trace's power spectrum (Welch's, 1 s pieces) against the median of its
     `neighbour_count` neighbours on each side that are `usable`, over `band_hz` (Hz): how far it
     sits from theirs, the median of |10 log10(its / theirs)| (dB: a gain or a response of its
-    own), and the share of the band where it falls more than `drop_db` below theirs (a dead
+    own), and the fraction of the band where it falls more than `drop_db` below theirs (a dead
     band). With `shape`, each spectrum's own level taken out first: a shot's traces, louder the
     nearer, compared by their shapes. NaN for a trace not `usable`, with no usable neighbour,
     or no frequency in `band_hz`."""

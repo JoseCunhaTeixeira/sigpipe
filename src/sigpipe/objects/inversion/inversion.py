@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.model import Float64Array, Model
+from sigpipe.objects.model import Finite, Float64Array, Model, NonNegative, Positive
 
 # The depths a run's smooth and ensemble models are sampled at, so many metres apart.
 MODEL_DEPTH_STEP_M = 0.01
@@ -36,18 +36,15 @@ class LayerPrior(Model):
     (m), each sampled within it, or its value fixed, not sampled (its range then not read). The
     half-space, the last layer, has no thickness: its range None."""
 
-    min_shear_velocity_m_per_s: float = Field(default=100.0, gt=0, description="m/s")
-    max_shear_velocity_m_per_s: float = Field(default=1_000.0, gt=0, description="m/s")
-    fixed_shear_velocity_m_per_s: float | None = Field(
-        default=None,
-        gt=0,
-        description="m/s: the layer's Vs, fixed, not sampled (its bounds then unused)",
+    min_shear_velocity_m_per_s: Positive = Field(default=100.0, description="m/s")
+    max_shear_velocity_m_per_s: Positive = Field(default=1_000.0, description="m/s")
+    fixed_shear_velocity_m_per_s: Positive | None = Field(
+        default=None, description="m/s: the layer's Vs, fixed, not sampled (its bounds then unused)"
     )
-    min_thickness_m: float | None = Field(default=1.0, gt=0, description="m; the half-space: none")
-    max_thickness_m: float | None = Field(default=10.0, gt=0, description="m; the half-space: none")
-    fixed_thickness_m: float | None = Field(
+    min_thickness_m: Positive | None = Field(default=1.0, description="m; the half-space: none")
+    max_thickness_m: Positive | None = Field(default=10.0, description="m; the half-space: none")
+    fixed_thickness_m: Positive | None = Field(
         default=None,
-        gt=0,
         description="m: the layer's thickness, fixed, not sampled (its bounds then unused)",
     )
 
@@ -95,18 +92,17 @@ class Prior(Model):
     """What both layerings share: how far a layer's Vs may fall below the one above it, and Vp
     over Vs in every layer."""
 
-    max_shear_velocity_drop_fraction: float = Field(
+    max_shear_velocity_drop_fraction: NonNegative = Field(
         default=0.2,
-        ge=0,
         le=1,
-        description="The share by which a layer's Vs may fall below the one above it (0: never, "
+        description="The fraction by which a layer's Vs may fall below the one above it (0: never, "
         "1: any). A layer much stiffer than the one below lets the forward model's fundamental "
         "mode be a wave trapped in the soft layer, which fits slow picks the surface never "
         "recorded.",
     )
     # 1.77 unless chosen (a Poisson's ratio of 0.27), as every run saved before it was a
     # setting ran with; above √2: a positive Poisson's ratio, as an elastic material's (Elastic).
-    compressional_to_shear_ratio: float = Field(
+    compressional_to_shear_ratio: Finite = Field(
         default=1.77,
         gt=2**0.5,
         description="Vp over Vs in every layer. Above "
@@ -124,25 +120,20 @@ class FreeLayers(Prior):
     bounds; each bound left out is found from the curves (resolved)."""
 
     layering: Literal["free"] = "free"
-    min_shear_velocity_m_per_s: float | None = Field(
-        default=None,
-        gt=0,
-        description="m/s, every layer's least Vs. Left out: half the slowest pick.",
+    min_shear_velocity_m_per_s: Positive | None = Field(
+        default=None, description="m/s, every layer's least Vs. Left out: half the slowest pick."
     )
-    max_shear_velocity_m_per_s: float | None = Field(
+    max_shear_velocity_m_per_s: Positive | None = Field(
         default=None,
-        gt=0,
         description="m/s, every layer's greatest Vs. Left out: three times the fastest pick.",
     )
-    min_depth_m: float | None = Field(
+    min_depth_m: Positive | None = Field(
         default=None,
-        gt=0,
         description="m, the shallowest interface. Left out: a third of the shortest picked "
         "wavelength (thinner is not resolved).",
     )
-    max_depth_m: float | None = Field(
+    max_depth_m: Positive | None = Field(
         default=None,
-        gt=0,
         description="m, the deepest interface. Left out: half the longest picked wavelength.",
     )
     max_layer_count: int = Field(
@@ -418,6 +409,17 @@ class DispersionSpread(Model):
     median_velocities_m_per_s: Float64Array  # the 50th
     high_velocities_m_per_s: Float64Array  # the 90th
 
+    def reached(self) -> Self:
+        """This spread at the frequencies some kept model reaches, those where its 10th and 90th
+        percentiles are known (not NaN)."""
+        known = np.isfinite(self.low_velocities_m_per_s) & np.isfinite(self.high_velocities_m_per_s)
+        return self.replace(
+            frequencies_hz=self.frequencies_hz[known],
+            low_velocities_m_per_s=self.low_velocities_m_per_s[known],
+            median_velocities_m_per_s=self.median_velocities_m_per_s[known],
+            high_velocities_m_per_s=self.high_velocities_m_per_s[known],
+        )
+
 
 class ShearVelocitySpread(Model):
     """The kept models' shear velocities at depths from the surface down: their 10th, 50th and
@@ -443,10 +445,11 @@ class InversionResult(Model):
     frequencies (`predicted_curves`, none where none of its modes exists), the models the chains
     kept and the spreads of their curves (one per observed curve; none in an inversion saved
     before they were) and of their shear velocities, and how the chains ran: each chain's
-    acceptance over the run (a share, the burn-in included), each value's typical move (vs1, ...,
+    acceptance over the run (a fraction, the burn-in included), each value's typical move (vs1, ...,
     thick1, ... when the layers are given) or each move's step after the burn-in (vs, interface,
     noise, shift, stretch, in the logarithm of the values moved) when the data chose them, with
-    each move's acceptance and the exchanges between tempered copies (shares, the chains' medians).
+    each move's acceptance and the exchanges between tempered copies (fractions, the chains'
+    medians).
     Its file is HDF5."""
 
     HDF5: ClassVar[bool] = True

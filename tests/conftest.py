@@ -1,3 +1,5 @@
+import json
+import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -7,6 +9,7 @@ import pytest
 from synthetic import write_profiles
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs, runs, shots
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import CARD_FILE, bundled_silex_model_dir
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
@@ -34,6 +37,17 @@ def stream(linear_acquisition: LinearAcquisition) -> Stream:
         sampling_frequency_hz=sampling_frequency_hz,
         acquisition=linear_acquisition,
     )
+
+
+@pytest.fixture
+def site_model(tmp_path: Path) -> Path:
+    """A site's own Silex model, to change: the bundled Grand Est model's folder copied, its card
+    named `own_model` as its folder is."""
+    folder = tmp_path / "own_model"
+    shutil.copytree(bundled_silex_model_dir("grand_est_15-50hz_193-415mps"), folder)
+    card = json.loads((folder / CARD_FILE).read_text())
+    (folder / CARD_FILE).write_text(json.dumps({**card, "name": folder.name}))
+    return folder
 
 
 # An input folder holding the synthetic profiles (synthetic.py), written once.

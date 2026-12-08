@@ -127,5 +127,5 @@ def selection_scores(
         segment_count=len(scores),
         kept_count=kept_count,
         flipped_count=sum(1 for ratio, kept in scores if kept and flip_negatives and ratio > 0),
-        kept_share=kept_count / len(scores) if scores else 0.0,
+        kept_fraction=kept_count / len(scores) if scores else 0.0,
     )

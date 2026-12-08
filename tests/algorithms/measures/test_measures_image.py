@@ -76,7 +76,7 @@ def test_peaks_on_the_grids_top_count_only_where_the_window_resolves_velocity() 
     image = _image(_ridge(np.where(FREQUENCIES_HZ >= 40, 1_010.0, MODE_0)))
     coherent = coherent_columns(image, level=0.3)
 
-    low, high = edge_peaks(image, coherent, edge_share=0.02)
+    low, high = edge_peaks(image, coherent, edge_fraction=0.02)
 
     assert low == 0
     assert high == int(((FREQUENCIES_HZ >= 40) & (FREQUENCIES_HZ * 23 > 1_000)).sum())
@@ -115,7 +115,7 @@ def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
 
     assert measures.point_count > 10
     assert measures.band_hz is not None
-    assert measures.on_data_share is not None and measures.on_data_share > 0.9
+    assert measures.on_data_fraction is not None and measures.on_data_fraction > 0.9
     assert (
         measures.constant_wavelength_fraction is not None
         and measures.constant_wavelength_fraction < 0.2
@@ -130,7 +130,7 @@ def test_a_pick_under_a_brighter_ridge_is_off_its_data() -> None:
     lower = _ridge(1.6 * MODE_0) * (FREQUENCIES_HZ < 30)[:, None]
     image = _image(np.maximum(_ridge(MODE_0, height=0.5), lower))
 
-    assert (measure_pick(image, _mode_0(image)).on_data_share or 0.0) < 0.6
+    assert (measure_pick(image, _mode_0(image)).on_data_fraction or 0.0) < 0.6
 
 
 def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
@@ -254,8 +254,8 @@ def test_an_images_measures_say_what_they_cover() -> None:
     assert report.coherent_band_hz == (5.0, 29.5) and report.usable_band_hz == (10.0, 60.0)
     assert not measures["coherent_columns"].passed
     assert not measures["band_at_fmin"].passed and measures["band_at_fmax"].passed
-    assert measures["band_share_of_usable"].value == 0.49
-    assert not measures["band_share_of_usable"].passed
+    assert measures["band_fraction_of_usable"].value == 0.49
+    assert not measures["band_fraction_of_usable"].passed
     assert all(measure.of == "image" and measure.over for measure in report.measures)
 
 
@@ -263,7 +263,7 @@ def test_the_usable_band_counts_within_the_images_frequencies() -> None:
     # Usable to 120 Hz, the image to 60: a ridge coherent over all of it uses all it can.
     report = measure_image(_image(_ridge(MODE_0)), ImageLimits(), usable_band_hz=(5.0, 120.0))
 
-    assert report.coherent_band_share == 1.0 and report.usable_band_hz == (5.0, 60.0)
+    assert report.coherent_band_fraction == 1.0 and report.usable_band_hz == (5.0, 60.0)
     # Nothing coherent: nothing else to measure.
     (only,) = measure_image(_image(0 * _ridge(MODE_0)), ImageLimits()).measures
     assert only.name == "coherent_columns" and only.value == 0 and not only.passed
@@ -282,7 +282,7 @@ def test_a_curve_is_measured_on_its_images_rows_within_its_band() -> None:
         curve.frequencies_hz.max() >= FREQUENCIES_HZ
     )
     assert report.pick.point_count == np.count_nonzero(within)
-    assert report.pick.on_data_share == 1.0
+    assert report.pick.on_data_fraction == 1.0
     assert report.pick.band_hz is not None and report.pick.band_hz[1] < 60
     assert all(one.of == "curve" and one.over for one in report.measures)
 
@@ -303,10 +303,10 @@ def test_the_nearest_shot_is_reported() -> None:
         "sharpness",
         "prominence",
         "on_data",
-        "constant_wavelength",
-        "n_points",
+        "constant_wavelength_fraction",
+        "point_count",
     ]
-    assert not missing["n_points"].passed
+    assert not missing["point_count"].passed
 
 
 def _jump(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:

@@ -38,6 +38,7 @@ from sigpipe.algorithms.records.processing.whitening.stft_onebit import whiten_s
 from sigpipe.algorithms.records.processing.whitening.stft_savgol import whiten_stft_savgol
 from sigpipe.figures.records import plot_selection
 from sigpipe.figures.style import save_figure
+from sigpipe.objects.model import NonNegative, Positive
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.step import EachStep, Step
 
@@ -75,8 +76,8 @@ class ApodizeHanning(EachStep[Stream, Stream]):
     """Each trace tapered by a Hanning window at its ends (apodize_hanning)."""
 
     step: Literal["ApodizeHanning"] = "ApodizeHanning"
-    taper_fraction: float = Field(
-        default=0.1, ge=0, le=0.5, description="of each trace, at each end"
+    taper_fraction: NonNegative = Field(
+        default=0.1, le=0.5, description="of each trace, at each end"
     )
 
     @override
@@ -139,9 +140,9 @@ class FilterIIR(EachStep[Stream, Stream]):
     stream's Nyquist frequency."""
 
     step: Literal["FilterIIR"] = "FilterIIR"
-    min_frequency_hz: float = Field(default=0.0, ge=0, description="Hz; 0: a low-pass")
-    max_frequency_hz: float | None = Field(
-        default=None, gt=0, description="Hz; None: 0.95 of the stream's Nyquist frequency"
+    min_frequency_hz: NonNegative = Field(default=0.0, description="Hz; 0: a low-pass")
+    max_frequency_hz: Positive | None = Field(
+        default=None, description="Hz; None: 0.95 of the stream's Nyquist frequency"
     )
     order: int = Field(default=4, gt=0)
 
@@ -178,11 +179,11 @@ class Mute(EachStep[Stream, Stream]):
     None: one sample, the window never empty at the shot."""
 
     step: Literal["Mute"] = "Mute"
-    min_time_s: float | None = Field(default=None, ge=0, description="s; None: none")
-    max_time_s: float | None = Field(default=None, gt=0, description="s; None: none")
-    min_velocity_m_per_s: float | None = Field(default=None, ge=0, description="m/s; None: none")
-    max_velocity_m_per_s: float | None = Field(default=None, gt=0, description="m/s; None: none")
-    pulse_duration_s: float | None = Field(default=None, ge=0, description="s; None: one sample")
+    min_time_s: NonNegative | None = Field(default=None, description="s; None: none")
+    max_time_s: Positive | None = Field(default=None, description="s; None: none")
+    min_velocity_m_per_s: NonNegative | None = Field(default=None, description="m/s; None: none")
+    max_velocity_m_per_s: Positive | None = Field(default=None, description="m/s; None: none")
+    pulse_duration_s: NonNegative | None = Field(default=None, description="s; None: one sample")
     taper_sample_count: int = Field(default=0, ge=0, description="samples")
 
     def pulse_duration_at(self, sampling_frequency_hz: float) -> float:
@@ -233,7 +234,7 @@ class ArrivalResidualPhase(EachStep[Stream, Stream]):
     """Each trace's residual phase at its arrival (arrival_residual_phase)."""
 
     step: Literal["ArrivalResidualPhase"] = "ArrivalResidualPhase"
-    frequency_hz: float = Field(gt=0, description="Hz")
+    frequency_hz: Positive = Field(description="Hz")
 
     @override
     def __call__(self, item: Stream) -> Stream:
@@ -244,8 +245,8 @@ class SliceSegments(Step):
     """Each stream cut into segments (slice_segments), every segment of every stream given on."""
 
     step: Literal["SliceSegments"] = "SliceSegments"
-    segment_duration_s: float = Field(gt=0, description="s")
-    segment_step_s: float = Field(gt=0, description="s")
+    segment_duration_s: Positive = Field(description="s")
+    segment_step_s: Positive = Field(description="s")
 
     def __call__(self, item: Stream) -> list[Stream]:
         return slice_segments(
@@ -282,9 +283,9 @@ class SelectionFK(Step):
     whether it was kept, with its figure."""
 
     step: Literal["SelectionFK"] = "SelectionFK"
-    threshold: float = Field(ge=0, le=1)
-    min_velocity_m_per_s: float | None = Field(default=None, ge=0, description="m/s; None: none")
-    max_velocity_m_per_s: float | None = Field(default=None, gt=0, description="m/s; None: none")
+    threshold: NonNegative = Field(le=1)
+    min_velocity_m_per_s: NonNegative | None = Field(default=None, description="m/s; None: none")
+    max_velocity_m_per_s: Positive | None = Field(default=None, description="m/s; None: none")
     flip_negatives: bool = False
 
     def __call__(self, item: Stream) -> Stream | None:
@@ -322,8 +323,8 @@ class Shift(EachStep[Stream, Stream]):
     record's own, from its file, which a line's runner gives each record's pipeline."""
 
     step: Literal["Shift"] = "Shift"
-    trigger_time_s: float | None = Field(
-        default=None, ge=0, description="s; None: each record's own, from its file"
+    trigger_time_s: NonNegative | None = Field(
+        default=None, description="s; None: each record's own, from its file"
     )
 
     @override
@@ -393,11 +394,11 @@ class WhitenOnebitApodized(EachStep[Stream, Stream]):
     `max_frequency_hz` left to None: the stream's Nyquist frequency."""
 
     step: Literal["WhitenOnebitApodized"] = "WhitenOnebitApodized"
-    min_frequency_hz: float = Field(default=0.0, ge=0, description="Hz")
-    max_frequency_hz: float | None = Field(
-        default=None, gt=0, description="Hz; None: the stream's Nyquist frequency"
+    min_frequency_hz: NonNegative = Field(default=0.0, description="Hz")
+    max_frequency_hz: Positive | None = Field(
+        default=None, description="Hz; None: the stream's Nyquist frequency"
     )
-    taper_bandwidth_hz: float = Field(default=5.0, gt=0, description="Hz")
+    taper_bandwidth_hz: Positive = Field(default=5.0, description="Hz")
 
     def max_frequency_at(self, sampling_frequency_hz: float) -> float:
         """Its band's top on a stream sampled at `sampling_frequency_hz`."""
@@ -423,7 +424,7 @@ class WhitenSavgol(EachStep[Stream, Stream]):
     step: Literal["WhitenSavgol"] = "WhitenSavgol"
     smoothing_bin_count: int = Field(default=11, ge=3, description="frequency bins, odd")
     smoothing_order: int = Field(default=1, ge=0)
-    water_level: float = Field(default=1e-10, gt=0)
+    water_level: Positive = 1e-10
 
     @override
     def __call__(self, item: Stream) -> Stream:
@@ -439,7 +440,7 @@ class WhitenSTFTOnebit(EachStep[Stream, Stream]):
     """Each trace whitened to one, frame by frame (whiten_stft_onebit)."""
 
     step: Literal["WhitenSTFTOnebit"] = "WhitenSTFTOnebit"
-    frame_duration_s: float = Field(gt=0, description="s")
+    frame_duration_s: Positive = Field(description="s")
 
     @override
     def __call__(self, item: Stream) -> Stream:
@@ -450,10 +451,10 @@ class WhitenSTFTSavgol(EachStep[Stream, Stream]):
     """Each trace whitened by its smoothed spectrum, frame by frame (whiten_stft_savgol)."""
 
     step: Literal["WhitenSTFTSavgol"] = "WhitenSTFTSavgol"
-    frame_duration_s: float = Field(gt=0, description="s")
+    frame_duration_s: Positive = Field(description="s")
     smoothing_bin_count: int = Field(default=11, ge=3, description="frequency bins, odd")
     smoothing_order: int = Field(default=1, ge=0)
-    water_level: float = Field(default=1e-10, gt=0)
+    water_level: Positive = 1e-10
 
     @override
     def __call__(self, item: Stream) -> Stream:

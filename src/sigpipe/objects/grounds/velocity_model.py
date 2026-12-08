@@ -7,10 +7,10 @@ import math
 from typing import ClassVar, Literal, Self
 
 import numpy as np
-from pydantic import Field, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, Positive
 
 # A depth this close to a column's boundary (m: its ground, a layer's bottom) is on it: the sums'
 # rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
@@ -34,9 +34,9 @@ class Elastic(Model):
     ratio)."""
 
     kind: Literal["elastic"] = "elastic"
-    shear_velocity_m_per_s: float = Field(gt=0, allow_inf_nan=False)
-    compressional_velocity_m_per_s: float = Field(gt=0, allow_inf_nan=False)
-    density_kg_per_m3: float = Field(gt=0, allow_inf_nan=False)
+    shear_velocity_m_per_s: Positive
+    compressional_velocity_m_per_s: Positive
+    density_kg_per_m3: Positive
 
     @model_validator(mode="after")
     def _poisson(self) -> Self:
@@ -113,6 +113,12 @@ class VelocityModel(Model):
     def depths_m(self) -> np.ndarray:
         """Each layer's bottom, its depth (m) under the ground."""
         return np.cumsum(self.thicknesses_m)
+
+    @property
+    def top_depths_m(self) -> np.ndarray:
+        """Each layer's top, its depth (m) under the ground: the first at 0, each other where the
+        layer above ends."""
+        return np.concatenate(([0.0], self.depths_m[:-1]))
 
     def column(self, position_m: float) -> VelocityModel:
         """As a ground, one column everywhere: this one, under `position_m` (m along a line), its

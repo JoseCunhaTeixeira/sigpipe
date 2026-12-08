@@ -59,14 +59,14 @@ def _inversion_measures() -> InversionMeasures:
         percentiles={"vs@1m": (140.0, 150.0, 160.0)},
         step_sizes={"vs1": 5.0},
         chain_sample_count=250,
-        bound_shares=(),
+        bound_fractions=(),
         useful_depth_m=6.0,
         max_depth_m=12.0,
         depths_m=(1.0,),
         shear_velocities_m_per_s=(150.0,),
         layered_shear_velocities_m_per_s=(150.0, 300.0),
         layered_interface_depths_m=(2.0,),
-        interface_shares=(0.0, 0.5),
+        interface_fractions=(0.0, 0.5),
         mode_checks=(),
     )
 

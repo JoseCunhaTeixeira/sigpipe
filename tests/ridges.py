@@ -50,7 +50,7 @@ def ridge_error(
     true_velocities_m_per_s: np.ndarray,
     tolerance: float,
 ) -> float:
-    """The share of the frequencies where `true_velocities_m_per_s` (m/s, NaN elsewhere) hold at
+    """The fraction of the frequencies where `true_velocities_m_per_s` (m/s, NaN elsewhere) hold at
     which the image `energies` (frequencies, `velocities_m_per_s`) of `trace_count` traces misses
     it: its slowest interior peak along velocity above the noise floor 2/√trace_count, a person's
     mode 0 there, more than `tolerance` (a fraction) off the truth or none (the yardstick's ridge

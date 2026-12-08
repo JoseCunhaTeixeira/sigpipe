@@ -113,7 +113,7 @@ def hertz_mindlin(
 ) -> tuple[np.ndarray, np.ndarray]:
     """The frame's bulk and shear moduli (Pa) at `depths_m` (m, sampled every `depth_step_m` from
     `depth_step_m` down), Hertz and Mindlin's: grains of `grain_shear_moduli_pa` (Pa) and
-    `grain_poisson_ratios`, `coordination_numbers` contacts a grain, a share
+    `grain_poisson_ratios`, `coordination_numbers` contacts a grain, a fraction
     `non_slipping_fractions` of them not slipping, under the constants' effective pressure:
     constant (CONSTANT_PRESSURE_PA); the weight of the column over them less the air's pressure
     (overburden); or that with the suction above the water table too (suction: `pressure_heads_m`

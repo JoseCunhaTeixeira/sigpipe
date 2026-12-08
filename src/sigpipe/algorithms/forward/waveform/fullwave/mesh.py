@@ -628,8 +628,8 @@ def _surfaces(columns: _Columns, layout: _Layout) -> np.ndarray:
         start, end = max(centre - half_width_m, float(r_m[0])), centre + half_width_m
         depths_before_m, depths_after_m = at(start), at(end)
         inside = (r_m > start) & (r_m < end)
-        shares = ((r_m[inside] - start) / (end - start))[:, None]
-        interface_depths_m[inside] = (1 - shares) * depths_before_m + shares * depths_after_m
+        fractions = ((r_m[inside] - start) / (end - start))[:, None]
+        interface_depths_m[inside] = (1 - fractions) * depths_before_m + fractions * depths_after_m
     for i in range(interface_depths_m.shape[1]):
         interface_depths_m[:, i] = _gentle(r_m, interface_depths_m[:, i])
     top_depths_m = _gentle(r_m, np.array([columns.top(float(x_m)) for x_m in r_m]))
@@ -693,13 +693,13 @@ def _mesh(columns: _Columns, layout: _Layout) -> tuple[Mesh, set[int]]:
         return line_nodes[key]
 
     def inner_node(
-        x_m: float, top_edge: tuple[int, int], bottom_edge: tuple[int, int], share: float
+        x_m: float, top_edge: tuple[int, int], bottom_edge: tuple[int, int], fraction: float
     ) -> int:
-        """A node at `x_m`, `share` of the way down from the cell's top edge (the straight one
+        """A node at `x_m`, `fraction` of the way down from the cell's top edge (the straight one
         between the nodes `top_edge`) to its bottom edge (between `bottom_edge`): a bent line's
         own depth there could lie below the edge, and fold the cell."""
         upper_z, lower_z = _on_edge(nodes, top_edge, x_m), _on_edge(nodes, bottom_edge, x_m)
-        nodes.append((x_m, upper_z + share * (lower_z - upper_z)))
+        nodes.append((x_m, upper_z + fraction * (lower_z - upper_z)))
         return len(nodes) - 1
 
     elements: list[tuple[int, int, int, int]] = []

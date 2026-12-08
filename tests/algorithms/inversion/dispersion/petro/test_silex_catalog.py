@@ -1,11 +1,19 @@
-"""The bundled Silex models, and the range each takes, read without keras."""
+"""The bundled Silex models, the range each takes, and a site's own model checked (a folder of its
+network, card and vocabulary), read without keras."""
+
+import json
+import re
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     CARD_FILE,
+    NETWORK_FILE,
+    VOCABULARY_FILE,
     bundled_silex_model_dir,
+    check_silex_model,
     list_bundled_silex_models,
     range_gaps,
     resampled_velocities,
@@ -64,8 +72,99 @@ def test_a_curve_is_checked_against_the_trained_range() -> None:
 def test_the_gaps_say_how_a_curve_falls_outside() -> None:
     card = _card()
 
-    assert card.band_needed == (22.0, 43.0)
+    assert card.band_needed_hz == (22.0, 43.0)
     assert range_gaps(card, _curve(14.0, 48.0, 400.0, 220.0)) == ()
     assert range_gaps(card, _curve(25.0, 37.0, 400.0, 220.0)) == ("starts_late", "ends_early")
     assert range_gaps(card, _curve(14.0, 48.0, 300.0, 120.0)) == ("too_slow",)
     assert range_gaps(card, _curve(14.0, 48.0, 700.0, 300.0)) == ("too_fast",)
+
+
+def _rewritten(file: Path, change: dict[str, object]) -> None:
+    file.write_text(json.dumps({**json.loads(file.read_text()), **change}))
+
+
+def test_a_models_folder_is_checked_and_its_card_given() -> None:
+    folder = bundled_silex_model_dir(GRAND_EST)
+
+    assert check_silex_model(folder) == SilexCard.load(folder / CARD_FILE)
+
+
+def test_a_model_without_its_network_is_refused_saying_so(site_model: Path) -> None:
+    (site_model / NETWORK_FILE).unlink()
+
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        check_silex_model(site_model)
+
+
+def test_a_network_that_is_no_keras_archive_is_refused(site_model: Path) -> None:
+    (site_model / NETWORK_FILE).write_bytes(b"not an archive")
+
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is not a Keras archive"):
+        check_silex_model(site_model)
+
+
+def test_a_card_that_does_not_read_is_refused_naming_what_is_wrong(site_model: Path) -> None:
+    card = json.loads((site_model / CARD_FILE).read_text())
+    del card["generation"]["soils"]
+    (site_model / CARD_FILE).write_text(json.dumps(card))
+
+    with pytest.raises(ValueError, match=rf"{CARD_FILE} does not read: .*generation\.soils"):
+        check_silex_model(site_model)
+    (site_model / CARD_FILE).write_text("{not json")
+    with pytest.raises(ValueError, match=rf"{CARD_FILE} does not read"):
+        check_silex_model(site_model)
+
+
+def test_each_thing_wrong_in_a_card_is_a_line_of_its_own(site_model: Path) -> None:
+    card = json.loads((site_model / CARD_FILE).read_text())
+    del card["generation"]["soils"], card["generation"]["substratum"]
+    (site_model / CARD_FILE).write_text(json.dumps(card))
+
+    with pytest.raises(ValueError) as refused:
+        check_silex_model(site_model)
+
+    assert str(refused.value).splitlines() == [
+        f"{CARD_FILE} does not read: generation.soils: required.",
+        f"{CARD_FILE} does not read: generation.substratum: required.",
+    ]
+
+
+def test_a_vocabulary_that_does_not_read_is_refused(site_model: Path) -> None:
+    _rewritten(site_model / VOCABULARY_FILE, {"words": ["[PAD]", "[PAD]"]})
+
+    with pytest.raises(ValueError, match=rf"{VOCABULARY_FILE} does not read: .*written twice"):
+        check_silex_model(site_model)
+
+
+def test_every_problem_of_a_model_is_said_a_sentence_each(site_model: Path) -> None:
+    (site_model / NETWORK_FILE).unlink()
+    (site_model / VOCABULARY_FILE).write_text("[]")
+
+    with pytest.raises(ValueError) as refused:
+        check_silex_model(site_model)
+
+    sentences = str(refused.value).splitlines()
+    assert len(sentences) == 2 and all(one.endswith(".") for one in sentences)
+    assert NETWORK_FILE in sentences[0] and VOCABULARY_FILE in sentences[1]
+
+
+def test_a_card_and_a_vocabulary_of_different_models_are_refused(site_model: Path) -> None:
+    vocabulary = json.loads((site_model / VOCABULARY_FILE).read_text())
+    words = [word for word in vocabulary["words"] if word != "silt"]
+    forbidden = [[i for i in step if i < len(words)] for step in vocabulary["forbidden_indices"]]
+    _rewritten(site_model / VOCABULARY_FILE, {"words": words, "forbidden_indices": forbidden})
+
+    with pytest.raises(ValueError, match="no word for the card's soil silt"):
+        check_silex_model(site_model)
+
+
+def test_a_card_named_as_no_folder_is_refused(site_model: Path) -> None:
+    _rewritten(site_model / CARD_FILE, {"name": "../elsewhere"})
+
+    with pytest.raises(ValueError, match=re.escape("name '../elsewhere' is no folder's name")):
+        check_silex_model(site_model)
+
+
+def test_a_path_that_is_no_folder_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="is not a folder"):
+        check_silex_model(tmp_path / "nowhere")

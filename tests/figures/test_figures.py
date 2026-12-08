@@ -193,6 +193,25 @@ def test_a_dead_trace_stays_flat_in_a_gather_view() -> None:
     assert not view.amplitudes[2].any()
 
 
+def test_a_trace_with_gaps_is_taken_as_without_signal_there_whatever_the_scaling() -> None:
+    stream = _stream()
+    gaps = stream.amplitudes.copy()
+    gaps[2, 10:20] = np.nan
+    zeros = stream.amplitudes.copy()
+    zeros[2, 10:20] = 0.0
+
+    for per_trace in (True, False):
+        view = gather_view(
+            stream.replace(amplitudes=gaps), max_sample_count=800, per_trace=per_trace
+        )
+        as_zeros = gather_view(
+            stream.replace(amplitudes=zeros), max_sample_count=800, per_trace=per_trace
+        )
+        assert np.isfinite(view.amplitudes).all()
+        assert np.abs(view.amplitudes).max() == 1.0  # the gather is not blanked
+        assert np.array_equal(view.amplitudes, as_zeros.amplitudes)
+
+
 def test_a_gather_without_samples_has_an_empty_view() -> None:
     view = gather_view(_stream(0), max_sample_count=800, per_trace=True)
     assert (view.trace_count, view.sample_count) == (5, 0)

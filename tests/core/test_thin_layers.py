@@ -32,7 +32,7 @@ assert set(REVIEWED_HZ) <= set(GRID.tolist())
 CHECKED_HZ = GRID
 # The method's error (relative), as its own tests bound it.
 ERROR = 1e-4
-# The least share of the count's values a ground's check judges by their velocity. It is set from
+# The least fraction of the count's values a ground's check judges by their velocity. It is set from
 # the drawn grounds' (the least 0.9497).
 JUDGED = 0.9
 

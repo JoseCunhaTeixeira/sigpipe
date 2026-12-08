@@ -10,6 +10,7 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import check_silex_model
 from sigpipe.applications.line.folder import STAGE_FILES, LineProduct, product_inputs, window_files
 from sigpipe.applications.line.inversion import (
     InversionComparisons,
@@ -32,6 +33,7 @@ from sigpipe.applications.line.picking import (
     pseudo_sections,
     save_picks_figures,
 )
+from sigpipe.objects.inversion.silex import SilexCard
 
 logger = logging.getLogger(__name__)
 
@@ -81,15 +83,19 @@ def saved_product[P: LineProduct](run_folder: Path, kind: type[P]) -> P | None:
         return None
 
 
-def save_line(run_folder: Path, silex_model: str | None = None) -> tuple[type[LineProduct], ...]:
+def save_line(
+    run_folder: Path, silex_model_dir: Path | None = None
+) -> tuple[type[LineProduct], ...]:
     """Each product of run `run_folder` whose windows changed since it was saved, or never saved,
-    made again and saved; the Silex model's comparison with `silex_model`, else the one it was
-    saved with, made again for another model too, and not saved without one. The kinds saved."""
+    made again and saved; the Silex model's comparison with the model in folder `silex_model_dir`
+    (ValueError, nothing saved, when it is refused: check_silex_model), else the one it was saved
+    with, made again for another model too, and not saved without one. The kinds saved."""
+    card = None if silex_model_dir is None else check_silex_model(silex_model_dir)
     with _SAVING:
-        return _save_line(run_folder, silex_model)
+        return _save_line(run_folder, card)
 
 
-def _save_line(run_folder: Path, silex_model: str | None) -> tuple[type[LineProduct], ...]:
+def _save_line(run_folder: Path, card: SilexCard | None) -> tuple[type[LineProduct], ...]:
     builders = (
         (PseudoSections, pseudo_sections),
         (InversionSection, inversion_section),
@@ -99,12 +105,14 @@ def _save_line(run_folder: Path, silex_model: str | None) -> tuple[type[LineProd
     made: list[LineProduct] = [
         build(run_folder) for kind, build in builders if load_product(run_folder, kind) is None
     ]
-    saved_model = _saved_model(run_folder)
-    model = silex_model or saved_model
-    if model is not None and (
-        model != saved_model or load_product(run_folder, PetroComparison) is None
+    saved = _saved_card(run_folder)
+    card = card or saved
+    if card is not None and (
+        saved is None
+        or card.name != saved.name
+        or load_product(run_folder, PetroComparison) is None
     ):
-        made.append(petro_comparison(run_folder, model))
+        made.append(petro_comparison(run_folder, card))
     for product in made:
         save_product(run_folder, product)
     return tuple(type(product) for product in made)
@@ -145,8 +153,8 @@ def unsaved(run_folder: Path) -> tuple[type[LineProduct], ...]:
     return tuple(kind for kind in PRODUCTS if load_product(run_folder, kind) is None)
 
 
-def _saved_model(run_folder: Path) -> str | None:
-    """The Silex model of run `run_folder`'s comparison as saved, its windows changed since or
-    not; None without one."""
+def _saved_card(run_folder: Path) -> SilexCard | None:
+    """The Silex model's card of run `run_folder`'s comparison as saved, its windows changed since
+    or not; None without one."""
     saved = saved_product(run_folder, PetroComparison)
-    return None if saved is None else saved.silex_model
+    return None if saved is None else saved.card

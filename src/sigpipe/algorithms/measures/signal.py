@@ -74,7 +74,7 @@ def measure_signal(
     left_out = _left_out(trace_count, excluded)
     dead, clipped, nan = (
         mask & ~left_out
-        for mask in dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_share)
+        for mask in dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_fraction)
     )
     bad = dead | clipped | nan | left_out
     considered = f"{_traces(int((~left_out).sum()), trace_count)}" + (
@@ -385,7 +385,7 @@ def line_reach(
 
 def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Measure, ...]:
     """A passive window's fk segment selection (as its job saved it), measured: the segments it
-    judged, the share it kept (at least min_fk_kept_share), those it flipped."""
+    judged, the fraction it kept (at least min_fk_kept_fraction), those it flipped."""
     over = f"the window's {selection.segment_count} segments, |f-k ratio| > {selection.threshold:g}"
     return (
         Measure(
@@ -398,10 +398,10 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
         ),
         Measure(
             name="fk_kept",
-            value=round(selection.kept_share, 4),
-            threshold=limits.min_fk_kept_share,
+            value=round(selection.kept_fraction, 4),
+            threshold=limits.min_fk_kept_fraction,
             bound="min",
-            passed=selection.kept_share >= limits.min_fk_kept_share,
+            passed=selection.kept_fraction >= limits.min_fk_kept_fraction,
             unit="",
             of="selection",
             over=over,
@@ -427,7 +427,7 @@ def decay_outliers(
     judged for it: alive, within `reach_m` of the shot, not `excluded`."""
     amplitudes = stream.amplitudes
     left_out = _left_out(amplitudes.shape[0], excluded)
-    dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_share)
+    dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_fraction)
     offsets_m = stream.acquisition.offsets_m
     rms = np.sqrt(np.mean(np.nan_to_num(amplitudes) ** 2, axis=1))
     return _off_decay(
@@ -447,7 +447,7 @@ def spectral_outliers(
     the `near_trace_count` traces nearest its shot aside (its limits' by default); the traces
     `excluded`, dead, clipped or NaN neither judged nor compared with."""
     amplitudes = stream.amplitudes
-    dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_share)
+    dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_fraction)
     usable = ~(dead | clipped | nan | _left_out(amplitudes.shape[0], excluded))
     if shots:
         offsets_m = stream.acquisition.offsets_m
@@ -468,7 +468,7 @@ def spectral_outliers(
     )
     judged = np.isfinite(deviation)
     off = judged & (
-        (deviation > limits.max_spectral_deviation_db) | (dropped > limits.max_dead_band_share)
+        (deviation > limits.max_spectral_deviation_db) | (dropped > limits.max_dead_band_fraction)
     )
     return off, judged
 
@@ -542,7 +542,7 @@ def _as_is(amplitudes: np.ndarray) -> np.ndarray:
 
 
 def _lags_scaled(amplitudes: np.ndarray) -> np.ndarray:
-    """Stacked causal correlations, each lag scaled by the square root of the share of samples
+    """Stacked causal correlations, each lag scaled by the square root of the fraction of samples
     it sums (n - k of the n correlated, at lag k): noise alone then as strong at every lag, as
     on a record, where unscaled it reads 4 to 5 dB louder early than late."""
     sample_count = amplitudes.shape[1]

@@ -30,12 +30,11 @@ from sigpipe.applications.line.processing import (
     LineProcessing,
     check_line,
     count_positions,
-    record_acquisition,
+    read_record,
     record_pipeline,
     window_records,
 )
 from sigpipe.io.profile_folder import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
-from sigpipe.io.seismic_files import read_streams
 from sigpipe.objects.acquisition.profile import Profile, Record
 from sigpipe.objects.acquisition.window import Exclusions, Window
 from sigpipe.objects.model import write_atomic
@@ -417,7 +416,7 @@ def _process_record(
     """Runs in a worker: the record read from its file and run through its own steps into
     `folder`, returning their duration in seconds."""
     start = time.perf_counter()
-    (raw,) = read_streams([profile_folder / record.name], [record_acquisition(record, profile)])
+    raw = read_record(profile_folder, profile, record)
     record_pipeline(processing, record).run([raw], folder)
     return time.perf_counter() - start
 

@@ -6,57 +6,55 @@ column's (SoilLimits)."""
 
 from pydantic import Field
 
-from sigpipe.objects.model import Model
+from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 
 class SignalLimits(Model):
     """How a signal is measured, and its limits, measured on test lines."""
 
-    min_group_velocity_m_per_s: float = Field(
-        default=80.0, gt=0, description="m/s, the slowest surface wave kept"
+    min_group_velocity_m_per_s: Positive = Field(
+        default=80.0, description="m/s, the slowest surface wave kept"
     )
-    max_group_velocity_m_per_s: float = Field(
-        default=1_500.0, gt=0, description="m/s, the fastest arrival kept"
+    max_group_velocity_m_per_s: Positive = Field(
+        default=1_500.0, description="m/s, the fastest arrival kept"
     )
-    window_padding_s: float = Field(
-        default=0.05, ge=0, description="s, added on both sides of the window"
+    window_padding_s: NonNegative = Field(
+        default=0.05, description="s, added on both sides of the window"
     )
-    pulse_ratio: float = Field(
+    pulse_ratio: Positive = Field(
         default=0.1,
-        gt=0,
         lt=1,
-        description="The shot's pulse ends where its envelope falls back below this share of its "
-        "peak",
+        description="The shot's pulse ends where its envelope falls back below this fraction of "
+        "its peak",
     )
     pulse_trace_count: int = Field(
         default=3, ge=1, description="Traces nearest the shot whose pulses give the record's"
     )
-    max_pulse_duration_s: float = Field(
-        default=0.5, gt=0, description="s, the longest pulse searched: longer, not measured"
+    max_pulse_duration_s: Positive = Field(
+        default=0.5, description="s, the longest pulse searched: longer, not measured"
     )
     # A noise record's traces, and a shot's, against their neighbours' spectra: flagged, never left
     # out. On the demo, a passive trace sits 1 dB from its neighbours (3.4 at the 99th percentile);
     # a shot's, its own level taken out and the five nearest the shot aside, 1.7 (5.6).
-    spectra_min_frequency_hz: float = Field(
-        default=2.0, ge=0, description="Hz, where the traces' spectra are compared from"
+    spectra_min_frequency_hz: NonNegative = Field(
+        default=2.0, description="Hz, where the traces' spectra are compared from"
     )
-    spectra_max_frequency_nyquist_fraction: float = Field(
-        default=0.8, gt=0, le=1, description="Share of Nyquist the spectra are compared up to"
+    spectra_max_frequency_nyquist_fraction: Positive = Field(
+        default=0.8, le=1, description="Fraction of Nyquist the spectra are compared up to"
     )
     spectra_neighbour_count: int = Field(
         default=2, ge=1, description="Traces on each side a trace's spectrum is compared with"
     )
-    max_spectral_deviation_db: float = Field(
+    max_spectral_deviation_db: Positive = Field(
         default=6.0,
-        gt=0,
         description="dB, a trace's spectrum's median distance from its neighbours', at most: "
         "beyond, a gain or a response of its own",
     )
-    dead_band_db: float = Field(
-        default=15.0, gt=0, description="dB under the neighbours' that makes a frequency dead"
+    dead_band_db: Positive = Field(
+        default=15.0, description="dB under the neighbours' that makes a frequency dead"
     )
-    max_dead_band_share: float = Field(
-        default=0.1, gt=0, le=1, description="Share of the band a trace may have dead, at most"
+    max_dead_band_fraction: Positive = Field(
+        default=0.1, le=1, description="Fraction of the band a trace may have dead, at most"
     )
     spectra_near_trace_count: int = Field(
         default=5,
@@ -64,20 +62,16 @@ class SignalLimits(Model):
         description="Traces nearest a shot left out of the comparison: louder and brighter by "
         "their distance alone",
     )
-    dead_ratio: float = Field(
-        default=0.01,
-        gt=0,
-        description="A trace whose RMS is below this share of the median is dead.",
+    dead_ratio: Positive = Field(
+        default=0.01, description="A trace whose RMS is below this fraction of the median is dead."
     )
-    clip_share: float = Field(
-        default=0.005,
-        gt=0,
-        description="Share of samples at a trace's extreme that means clipping.",
+    clip_fraction: Positive = Field(
+        default=0.005, description="Fraction of samples at a trace's extreme that means clipping."
     )
-    rms_outlier_mad_count: float = Field(
-        default=3.0, gt=0, description="RMS off the decay with offset by this many MADs, in log."
+    rms_outlier_mad_count: Positive = Field(
+        default=3.0, description="RMS off the decay with offset by this many MADs, in log."
     )
-    rms_outlier_factor: float = Field(
+    rms_outlier_factor: Finite = Field(
         default=2.0,
         gt=1,
         description="...and by at least this factor: a smooth decay has tiny MADs.",
@@ -93,34 +87,28 @@ class SignalLimits(Model):
         description="dB: the traces' median SNR, by distance from the shot, under which they carry "
         "no wave: the line's reach (line_reach), the traces a record's measures cover.",
     )
-    min_fk_kept_share: float = Field(
+    min_fk_kept_fraction: NonNegative = Field(
         default=0.01,
-        ge=0,
         le=1,
-        description="Share of a passive window's segments its fk selection keeps, at least: good\n"
-        "segments are rare.",
+        description="Fraction of a passive window's segments its fk selection keeps, at least:\n"
+        "good segments are rare.",
     )
-    band_db: float = Field(
-        default=6.0, gt=0, description="Signal above noise, for the usable band."
-    )
-    min_bandwidth_hz: float = Field(
+    band_db: Positive = Field(default=6.0, description="Signal above noise, for the usable band.")
+    min_bandwidth_hz: Positive = Field(
         default=2.0,
-        gt=0,
         description="Hz, the usable band's width at least: narrower, a frequency or two, no "
         "dispersion to see and no band to measure the SNR in.",
     )
-    peak_db: float = Field(
+    peak_db: Positive = Field(
         default=20.0,
-        gt=0,
         description="...and within this much of the signal spectrum's peak: after the wave, the\n"
         "noise window is quieter than the signal window at every frequency.",
     )
-    min_coherence: float = Field(
-        default=0.5, ge=0, le=1, description="Median correlation of neighbouring traces."
+    min_coherence: NonNegative = Field(
+        default=0.5, le=1, description="Median correlation of neighbouring traces."
     )
-    max_trigger_error_s: float = Field(
+    max_trigger_error_s: NonNegative = Field(
         default=0.01,
-        ge=0,
         description="s, the first breaks' shot time off where the muting's trigger put it: "
         "judged on a muted record alone (unmuted, a common delay changes no image).",
     )
@@ -131,58 +119,51 @@ class SignalLimits(Model):
         "wave's (farther, a refractor's head wave arrives first, its intercept time no "
         "trigger's).",
     )
-    max_trigger_scatter_s: float = Field(
+    max_trigger_scatter_s: NonNegative = Field(
         default=0.05,
-        ge=0,
         description="s, the first breaks' scatter about their line: beyond it they are no line, "
         "and no correction fixes the record.",
     )
-    first_break_ratio: float = Field(
-        default=5.0, gt=0, description="A first break is the first sample above this x noise RMS."
+    first_break_ratio: Positive = Field(
+        default=5.0, description="A first break is the first sample above this x noise RMS."
     )
 
 
 class ImageLimits(Model):
     """How a dispersion image is measured, and its limits, measured on test lines."""
 
-    coherent_level: float = Field(
+    coherent_level: Positive = Field(
         default=0.3,
-        gt=0,
         lt=1,
         description="A column is coherent when its peak is this far from the noise floor\n"
         "1 / sqrt(N) towards 1, the most a plane wave gives: the same for every N.",
     )
-    min_coherent_column_share: float = Field(
-        default=0.5, ge=0, le=1, description="Share of the image's columns that must be coherent."
+    min_coherent_column_fraction: NonNegative = Field(
+        default=0.5, le=1, description="Fraction of the image's columns that must be coherent."
     )
-    edge_share: float = Field(
-        default=0.02,
-        gt=0,
-        lt=0.5,
-        description="Share of the velocity range that counts as an edge.",
+    edge_fraction: Positive = Field(
+        default=0.02, lt=0.5, description="Fraction of the velocity range that counts as an edge."
     )
-    max_edge_column_share: float = Field(
-        default=0.2, ge=0, le=1, description="Share of coherent columns peaking on an edge."
+    max_edge_column_fraction: NonNegative = Field(
+        default=0.2, le=1, description="Fraction of coherent columns peaking on an edge."
     )
-    competing_ratio: float = Field(
-        default=0.7, gt=0, lt=1, description="A second ridge at least this share of the first."
+    competing_ratio: Positive = Field(
+        default=0.7, lt=1, description="A second ridge at least this fraction of the first."
     )
-    competing_separation: float = Field(
-        default=0.15, gt=0, description="Its velocity at least this share away from the first's."
+    competing_separation: Positive = Field(
+        default=0.15, description="Its velocity at least this fraction away from the first's."
     )
-    max_competing_column_share: float = Field(
+    max_competing_column_fraction: NonNegative = Field(
         default=0.7,
-        ge=0,
         le=1,
-        description="Share of coherent columns with a second ridge: good 24-receiver windows of "
+        description="Fraction of coherent columns with a second ridge: good 24-receiver windows of "
         "the\ndemo hold one in 52 to 60 % of theirs, 5-receiver ones in 87 to 95 %.",
     )
-    min_band_share: float = Field(
-        default=0.5, gt=0, le=1, description="Coherent band over the usable band, at least."
+    min_band_fraction: Positive = Field(
+        default=0.5, le=1, description="Coherent band over the usable band, at least."
     )
-    min_velocity_floor_m_per_s: float = Field(
+    min_velocity_floor_m_per_s: Positive = Field(
         default=30.0,
-        gt=0,
         description="m/s: energy peaking at a grid's lowest velocity below this is an artifact, "
         "not a slower wave.",
     )
@@ -198,31 +179,27 @@ class PickLimits(Model):
     data (a 5-receiver window cannot be as prominent as a 24-receiver one).
     """
 
-    min_sharpness: float = Field(
+    min_sharpness: Positive = Field(
         default=0.8,
-        gt=0,
         description="Flag when the median peak width is below this multiple of a perfect plane "
         "wave's width for the same window (a plane wave scores 1).",
     )
-    min_prominence: float = Field(
+    min_prominence: Positive = Field(
         default=0.5,
-        gt=0,
         description="Flag when the median peak prominence (height above the noise floor over "
         "its column's median height) is below this multiple of a perfect plane wave's for the "
         "same window (a plane wave scores 1).",
     )
-    min_on_data_share: float = Field(
+    min_on_data_fraction: NonNegative = Field(
         default=0.6,
-        ge=0,
         le=1,
-        description="Flag when a smaller share of the points sit on their column's brightest "
+        description="Flag when a smaller fraction of the points sit on their column's brightest "
         "value (within 10 %).",
     )
-    max_constant_wavelength_fraction: float = Field(
+    max_constant_wavelength_fraction: NonNegative = Field(
         default=0.4,
-        ge=0,
         le=1,
-        description="Flag when a larger share of the points have a velocity growing like "
+        description="Flag when a larger fraction of the points have a velocity growing like "
         "frequency: the edge of what the window resolves, not a dispersion curve.",
     )
 
@@ -234,9 +211,8 @@ class CurveLimits(Model):
         default_factory=PickLimits,
         description="Sharpness, prominence, on_data and constant wavelength.",
     )
-    max_jump: float = Field(
+    max_jump: Positive = Field(
         default=0.3,
-        gt=0,
         description="Relative velocity step between points of the resampled curve consecutive "
         "in frequency, steeper than a ridge turns, or rise over a stretch where it slides onto a "
         "faster mode and does not come back, at most: beyond it the pick jumped onto another "
@@ -245,8 +221,8 @@ class CurveLimits(Model):
     air_wave_band_m_per_s: tuple[float, float] = Field(
         default=(330.0, 345.0), description="m/s, where the air wave sits"
     )
-    max_air_wave_share: float = Field(
-        default=0.5, gt=0, le=1, description="Share of the points in the air wave's band, at most."
+    max_air_wave_fraction: Positive = Field(
+        default=0.5, le=1, description="Fraction of the points in the air wave's band, at most."
     )
     min_point_count: int = Field(
         default=4,
@@ -254,7 +230,7 @@ class CurveLimits(Model):
         description="Points of the resampled curve, at least: fewer, the pick is resampled finer "
         "or keeps more of the ridge.",
     )
-    min_wavelength_ratio: float = Field(
+    min_wavelength_ratio: Finite = Field(
         default=1.34,
         gt=1,
         description="The curve's longest wavelength over its shortest, at least: the inversion "
@@ -267,16 +243,15 @@ class ModelLimits(Model):
     """How an inverted model is measured, and its limits, measured on test lines."""
 
     # The limits older runs saved are read too.
-    max_misfit: float = Field(
+    max_misfit: Positive = Field(
         default=2.0,
-        gt=0,
         description="RMS of the residuals over the curve's uncertainties, in any band, at most: "
         "about 1 is a fit within the errors.",
     )
     band_count: int = Field(
         default=3, ge=1, description="Bands of wavelength the fit is judged in."
     )
-    max_rhat: float = Field(
+    max_rhat: Finite = Field(
         default=1.1,
         gt=1,
         description="Split R-hat of the models' Vs at any depth watched, at most: the chains "
@@ -291,42 +266,37 @@ class ModelLimits(Model):
         "it is a warning, never a failure (their steps adapt in the burn-in, towards 0.3 a "
         "move); the layers given (DREAM, near 0.05 by design) report it only.",
     )
-    min_ess: float = Field(
+    min_ess: Positive = Field(
         default=200.0,
-        gt=0,
         description="Effective samples of the models' Vs at any depth watched, over the chains, "
         "at least: a median and 5 to 95 % band to a few percent (a Vs that jumps between two "
         "values where an interface may be above or below holds fewer than a layer's value).",
     )
-    bound_edge: float = Field(
+    bound_edge: Positive = Field(
         default=0.02,
-        gt=0,
         lt=0.5,
-        description="The edge of a prior's range watched at each bound, as a share of the range.",
+        description="The edge of a prior's range watched at each bound, as a fraction of the "
+        "range.",
     )
-    max_bound_share: float = Field(
+    max_bound_fraction: Positive = Field(
         default=0.1,
-        gt=0,
-        description="Share of a parameter's samples within the edge of a bound, at most: 5 times "
-        "what a flat posterior puts there.",
+        description="Fraction of a parameter's samples within the edge of a bound, at most: 5 "
+        "times what a flat posterior puts there.",
     )
-    useful_uncertainty: float = Field(
+    useful_uncertainty: Positive = Field(
         default=0.25,
-        gt=0,
         description="The depth informed ends where the kept models' relative uncertainty of Vs, "
         "U(z) = (P90 - P10) / (2 P50), gets above this, from the surface down (sigpipe's "
         "useful_depth_m).",
     )
-    min_useful_share: float = Field(
+    min_useful_fraction: Positive = Field(
         default=0.8,
-        gt=0,
         le=1,
-        description="The depth informed, at least this share of the depth the half-space's top "
+        description="The depth informed, at least this fraction of the depth the half-space's top "
         "may reach: shallower, the model is shrunk to what the data inform.",
     )
-    min_contrast: float = Field(
+    min_contrast: NonNegative = Field(
         default=0.05,
-        ge=0,
         description="Adjacent layers of the layered median whose Vs differ less, relative to "
         "their mean, are one: a model that fits loses a layer.",
     )
@@ -335,9 +305,8 @@ class ModelLimits(Model):
 class SoilLimits(Model):
     """How a soil column is measured, and its limits."""
 
-    max_misfit: float = Field(
+    max_misfit: Positive = Field(
         default=2.0,
-        gt=0,
         description="RMS of the residuals over the curve's uncertainties, in any band, at most: "
         "about 1 is a fit within the errors.",
     )

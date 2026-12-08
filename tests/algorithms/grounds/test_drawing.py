@@ -336,7 +336,7 @@ def test_a_soil_takes_its_rock_physics_profile_under_the_water_table() -> None:
 @pytest.mark.parametrize(
     ("soil", "coordination_number", "non_slipping_fraction"),
     [(OWN, 9, 0.3), (SOILS[SoilType.LOAMY_SAND], 7, 0.3), (SOILS[SoilType.SAND], 9, 0.5)],
-    ids=["its own properties", "one of the ten types", "its own non-slipping share"],
+    ids=["its own properties", "one of the ten types", "its own non-slipping fraction"],
 )
 def test_a_soil_is_painted_as_the_rock_physics_gives_its_properties(
     soil: SoilProperties, coordination_number: int, non_slipping_fraction: float

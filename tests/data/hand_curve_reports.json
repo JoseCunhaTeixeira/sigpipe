@@ -32,7 +32,7 @@
         "over": "the pick's 95 points, 4.2-13.6 Hz: on their column's brightest value, within 10 %"
       },
       {
-        "name": "constant_wavelength",
+        "name": "constant_wavelength_fraction",
         "value": 0.0,
         "threshold": 0.4,
         "bound": "max",
@@ -42,7 +42,7 @@
         "over": "the pick's 95 points, 4.2-13.6 Hz: velocity growing like frequency"
       },
       {
-        "name": "n_points",
+        "name": "point_count",
         "value": 95.0,
         "threshold": 2.0,
         "bound": "min",
@@ -102,7 +102,7 @@
         "over": "the curve's 85 points: each step to the next in frequency, and each slide onto a faster mode"
       },
       {
-        "name": "air_wave_share",
+        "name": "air_wave_fraction",
         "value": 0.059,
         "threshold": 0.5,
         "bound": "max",
@@ -150,7 +150,7 @@
       ],
       "sharpness": 0.8695652173913043,
       "prominence": 1.0,
-      "on_data_share": 1.0,
+      "on_data_fraction": 1.0,
       "constant_wavelength_fraction": 0.0
     },
     "frequencies_hz": [
@@ -416,11 +416,11 @@
     ],
     "min_wavelength_m": 10.0,
     "max_wavelength_m": 75.0,
-    "aliased_share": 0.047058823529411764,
-    "beyond_reach_share": 0.17647058823529413,
+    "aliased_fraction": 0.047058823529411764,
+    "beyond_reach_fraction": 0.17647058823529413,
     "wavelength_ratio": 15.000000000000002,
     "largest_jump": 0.033764523721289234,
-    "air_wave_share": 0.058823529411764705,
+    "air_wave_fraction": 0.058823529411764705,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.3999999999999999
   },
@@ -457,7 +457,7 @@
         "over": "the pick's 87 points, 5-13.6 Hz: on their column's brightest value, within 10 %"
       },
       {
-        "name": "constant_wavelength",
+        "name": "constant_wavelength_fraction",
         "value": 0.0,
         "threshold": 0.4,
         "bound": "max",
@@ -467,7 +467,7 @@
         "over": "the pick's 87 points, 5-13.6 Hz: velocity growing like frequency"
       },
       {
-        "name": "n_points",
+        "name": "point_count",
         "value": 87.0,
         "threshold": 2.0,
         "bound": "min",
@@ -527,7 +527,7 @@
         "over": "the curve's 34 points: each step to the next in frequency, and each slide onto a faster mode"
       },
       {
-        "name": "air_wave_share",
+        "name": "air_wave_fraction",
         "value": 0.0,
         "threshold": 0.5,
         "bound": "max",
@@ -575,7 +575,7 @@
       ],
       "sharpness": 0.9090909090909091,
       "prominence": 1.0,
-      "on_data_share": 1.0,
+      "on_data_fraction": 1.0,
       "constant_wavelength_fraction": 0.0
     },
     "frequencies_hz": [
@@ -688,11 +688,11 @@
     ],
     "min_wavelength_m": 10.0,
     "max_wavelength_m": 75.0,
-    "aliased_share": 0.11764705882352941,
-    "beyond_reach_share": 0.0,
+    "aliased_fraction": 0.11764705882352941,
+    "beyond_reach_fraction": 0.0,
     "wavelength_ratio": 6.5,
     "largest_jump": 0.033764486487954465,
-    "air_wave_share": 0.0,
+    "air_wave_fraction": 0.0,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.1659421186057769
   },
@@ -729,7 +729,7 @@
         "over": "the pick's 74 points, 6.3-13.6 Hz: on their column's brightest value, within 10 %"
       },
       {
-        "name": "constant_wavelength",
+        "name": "constant_wavelength_fraction",
         "value": 0.0,
         "threshold": 0.4,
         "bound": "max",
@@ -739,7 +739,7 @@
         "over": "the pick's 74 points, 6.3-13.6 Hz: velocity growing like frequency"
       },
       {
-        "name": "n_points",
+        "name": "point_count",
         "value": 74.0,
         "threshold": 2.0,
         "bound": "min",
@@ -799,7 +799,7 @@
         "over": "the curve's 12 points: each step to the next in frequency, and each slide onto a faster mode"
       },
       {
-        "name": "air_wave_share",
+        "name": "air_wave_fraction",
         "value": 0.0,
         "threshold": 0.5,
         "bound": "max",
@@ -847,7 +847,7 @@
       ],
       "sharpness": 1.026315789473684,
       "prominence": 1.0,
-      "on_data_share": 1.0,
+      "on_data_fraction": 1.0,
       "constant_wavelength_fraction": 0.0
     },
     "frequencies_hz": [
@@ -894,11 +894,11 @@
     ],
     "min_wavelength_m": 10.0,
     "max_wavelength_m": 75.0,
-    "aliased_share": 0.3333333333333333,
-    "beyond_reach_share": 0.0,
+    "aliased_fraction": 0.3333333333333333,
+    "beyond_reach_fraction": 0.0,
     "wavelength_ratio": 2.8333333333333335,
     "largest_jump": 0.0,
-    "air_wave_share": 0.0,
+    "air_wave_fraction": 0.0,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.08090837537294912
   }

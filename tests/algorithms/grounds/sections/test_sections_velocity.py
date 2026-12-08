@@ -1,5 +1,5 @@
 """The shear velocity section on a grid, as PAC shows it: each window's column from its own ground
-down, smoothed along the line over a share of a window's length or not."""
+down, smoothed along the line over a fraction of a window's length or not."""
 
 import numpy as np
 from layered_grounds import SOFT_ON_GRID, STIFF_ON_GRID, layers_of
@@ -7,7 +7,7 @@ from layered_grounds import SOFT_ON_GRID, STIFF_ON_GRID, layers_of
 from sigpipe.algorithms.grounds.sections.velocity import (
     ground_grid,
     informed_elevations,
-    interface_share_grid,
+    interface_fraction_grid,
     shear_velocity_uncertainty_grid,
     velocity_grid,
 )
@@ -150,17 +150,17 @@ def test_the_depth_informed_is_smoothed_as_the_section() -> None:
 
 def test_the_interfaces_are_drawn_from_each_ground() -> None:
     section = VelocitySection(models=tuple(_model(x) for x in WINDOW_POSITIONS_M))
-    # Every model an interface 2 to 2.5 m deep; the fifth window's shares not known.
-    shares = tuple(1.0 if i == 4 else 0.0 for i in range(40))
+    # Every model an interface 2 to 2.5 m deep; the fifth window's fractions not known.
+    fractions = tuple(1.0 if i == 4 else 0.0 for i in range(40))
     windows = [
-        (float(x), _ground_elevation(x), () if i == 4 else shares)
+        (float(x), _ground_elevation(x), () if i == 4 else fractions)
         for i, x in enumerate(WINDOW_POSITIONS_M)
     ]
 
     plain_grid = velocity_grid(section)
-    plain = interface_share_grid(plain_grid, windows)
+    plain = interface_fraction_grid(plain_grid, windows)
     grid = velocity_grid(section, lateral_smoothing=True, window_length_m=3.0)
-    smoothed = interface_share_grid(grid, windows, lateral_smoothing=True, window_length_m=3.0)
+    smoothed = interface_fraction_grid(grid, windows, lateral_smoothing=True, window_length_m=3.0)
 
     for column, x in zip(plain, WINDOW_POSITIONS_M, strict=True):
         depth_m = _ground_elevation(float(x)) - plain_grid.elevations_m
@@ -168,7 +168,7 @@ def test_the_interfaces_are_drawn_from_each_ground() -> None:
             assert np.isnan(column).all()
             continue
         assert (column[(depth_m >= 2.0) & (depth_m < 2.5)] == 1.0).all()
-        # Down to the shares' reach (40 of 0.5 m); nothing above the ground, nor below.
+        # Down to the fractions' reach (40 of 0.5 m); nothing above the ground, nor below.
         reached = (depth_m >= 0.0) & (depth_m < 20.0)
         assert (column[reached & ((depth_m < 2.0) | (depth_m >= 2.5))] == 0.0).all()
         assert np.isnan(column[(depth_m < 0.0) | (depth_m >= 20.0)]).all()

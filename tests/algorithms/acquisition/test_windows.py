@@ -23,7 +23,13 @@ def _profile(sources: list[float | None]) -> Profile:
         for i, x in enumerate(sources)
     )
     kind = ProfileKind.PASSIVE if sources == [None] * len(sources) else ProfileKind.ACTIVE
-    return Profile(name="line", kind=kind, records=records, receivers=RECEIVERS)
+    return Profile(
+        name="line",
+        kind=kind,
+        records=records,
+        receivers=RECEIVERS,
+        trace_indices=tuple(range(len(RECEIVERS))),
+    )
 
 
 def test_windows_slide_along_the_line_with_the_shots_outside_them() -> None:

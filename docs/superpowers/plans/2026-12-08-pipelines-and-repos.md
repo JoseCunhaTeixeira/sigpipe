@@ -653,14 +653,14 @@ The user, 2026-12-08, by survey: sreg_active_p1's last box (channels 73 to 96) w
 - Consumes: Task 5b3's names.
 - Produces: `Profile.trace_indices`; `sigpipe.io.profile_folder.read_stream(folder: Path, profile: Profile, record: Record, acquisition: Acquisition) -> Stream`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `test_a_profile_reads_its_receivers_in_any_order` (tests/io/test_profile_folder.py): two 4-trace records, the positions file listing x 0, 1, 3, 2 m: `read_profile` gives receivers at 0, 1, 2, 3 m and `trace_indices == (0, 1, 3, 2)`;
   - `test_a_record_is_read_in_its_receivers_order` (same file): each trace written holding its own index: `read_stream`'s traces hold 0, 1, 3, 2, on receivers at 0, 1, 2, 3 m;
   - `test_trace_indices_are_a_permutation_of_the_traces` (tests/objects/acquisition/test_profile.py): three receivers with `trace_indices` (0, 0, 1) or (0, 1) raise ValidationError;
   - `test_a_run_without_trace_indices_gets_its_traces_in_order` (upgrade-runs): a run.json whose profile has no `trace_indices` gets 0 to n − 1.
-- [ ] **Step 2: Run them.** Expected: FAIL (the positions file refused, "must be sorted by x"; `read_stream` not found; the profile's field missing).
+- [x] **Step 2: Run them.** Expected: FAIL (the positions file refused, "must be sorted by x"; `read_stream` not found; the profile's field missing).
 - [ ] **Step 3: The order kept at the reading;** the runner, the measures and PAC's gather on `read_stream`; upgrade-runs writing `trace_indices`.
-- [ ] **Step 4: sreg_active_p1 read** (a scratch script on a scratch copy, its positions files' keys in metres; nothing written in PAC's data). Expected: 96 receivers at 0.4 to 38.4 m by 0.4 m, `trace_indices` 0 to 71 then 95 down to 72, and shot 1001's (at 0.2 m) first breaks later along x over the last box as over the others.
+- [x] **Step 4: sreg_active_p1 read** (a scratch script on a scratch copy, its positions files' keys in metres; nothing written in PAC's data). Expected: 96 receivers at 0.4 to 38.4 m by 0.4 m, `trace_indices` 0 to 71 then 95 down to 72, and shot 1001's (at 0.2 m) first breaks later along x over the last box as over the others.
 - [ ] **Step 5: Run sigpipe's, PAC's and upgrade-runs' suites.** Expected: PASS, pyright 0, ruff clean in the repos; upgrade-runs at its 100 columns, never ruff there.
 - [ ] **Step 6: Commit** (sigpipe, PAC; upgrade-runs is no repository)
 

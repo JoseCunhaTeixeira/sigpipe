@@ -123,7 +123,7 @@ def test_dead_clipped_and_nan_traces_are_found() -> None:
     nan_trace[100] = np.nan
     stream = _with_trace(stream, 11, nan_trace)
 
-    dead, clipped, nan = dead_clipped_nan(stream.amplitudes, dead_ratio=0.01, clip_share=0.005)
+    dead, clipped, nan = dead_clipped_nan(stream.amplitudes, dead_ratio=0.01, clip_fraction=0.005)
 
     assert list(np.flatnonzero(dead)) == [3]
     assert list(np.flatnonzero(clipped)) == [7]
@@ -148,7 +148,7 @@ def test_the_snr_matches_the_noise_planted() -> None:
     quiet_snr_db = np.median(snr_db(quiet.amplitudes.astype(float), windows))
     loud_snr_db = np.median(snr_db(loud.amplitudes.astype(float), windows))
 
-    # 50 x less noise RMS is 34 dB more, within the window's own share of the wavelet.
+    # 50 x less noise RMS is 34 dB more, within the window's own fraction of the wavelet.
     assert 25 < quiet_snr_db - loud_snr_db < 40
 
 

@@ -8,6 +8,7 @@ from sigpipe.algorithms.grounds.rock_physics import elastic_column
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.grounds.rock_physics import RockPhysics
 from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.model import Positive
 from sigpipe.pipelines.step import EachStep
 
 
@@ -16,7 +17,7 @@ class ElasticColumn(EachStep[PetroModel, VelocityModel]):
     `constants`, over its substratum (elastic_column)."""
 
     step: Literal["ElasticColumn"] = "ElasticColumn"
-    depth_step_m: float = Field(default=0.01, gt=0, description="m")
+    depth_step_m: Positive = Field(default=0.01, description="m")
     constants: RockPhysics = RockPhysics()
 
     @override

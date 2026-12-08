@@ -41,6 +41,15 @@ def _column(x: float, z: float, shear_velocity_m_per_s: float) -> VelocityModel:
     )
 
 
+def test_a_columns_top_depths_start_at_the_ground_where_its_depths_are_its_bottoms() -> None:
+    column = _column(0.0, 0.0, 100.0)  # layers 2 and 3 m thick
+
+    np.testing.assert_array_equal(column.top_depths_m, [0.0, 2.0])
+    np.testing.assert_array_equal(column.depths_m, [2.0, 5.0])
+    # A half-space drawn or not, its top is where the layer above ends.
+    np.testing.assert_array_equal(SOIL.top_depths_m, [0.0, 2.0, 6.0])
+
+
 def test_a_velocity_model_saved_loads_as_it_was(tmp_path: Path) -> None:
     model = VelocityModel(
         thicknesses_m=np.array([2, 5]),

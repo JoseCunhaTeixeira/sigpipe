@@ -253,7 +253,7 @@ def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> 
 def test_without_data_the_chains_sample_the_prior() -> None:
     # Picks no model can miss (uncertainties of 10^9 m/s), Vs increasing: the number of layers
     # follows the prior's, uniform before the constraints (sorted Vs: 1/k!; layers thick enough:
-    # the gaps' share), which the reversible jumps' acceptance must keep exactly.
+    # the gaps' fraction), which the reversible jumps' acceptance must keep exactly.
     frequencies_hz = np.array([10.0, 20.0, 30.0])
     by_period = np.argsort(1 / frequencies_hz)
     curve = Curve(
@@ -288,8 +288,8 @@ def test_without_data_the_chains_sample_the_prior() -> None:
     expected = np.array(
         [((span - max(0, k - 2) * gap) / span) ** (k - 1) / math.factorial(k) for k in range(1, 5)]
     )
-    shares = np.bincount(chain.layer_counts, minlength=5)[1:] / chain.layer_counts.size
-    assert np.allclose(shares, expected / expected.sum(), atol=0.04)
+    fractions = np.bincount(chain.layer_counts, minlength=5)[1:] / chain.layer_counts.size
+    assert np.allclose(fractions, expected / expected.sum(), atol=0.04)
 
 
 def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcquisition) -> None:

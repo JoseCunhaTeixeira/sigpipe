@@ -3,8 +3,9 @@
 densities are not known, as the inversion's (ratio_column), a column's layers back as tuples
 (layers_of), a line whose ground varies over a
 span (varying), and two columns of three layers, a soft and a stiff one, as given and as a grid's
-columns give them back (SOFT, STIFF; SOFT_ON_GRID, STIFF_ON_GRID), and the grounds that change
-abruptly along a line (ABRUPT_GROUNDS)."""
+columns give them back (SOFT, STIFF; SOFT_ON_GRID, STIFF_ON_GRID), the grounds that change
+abruptly along a line (ABRUPT_GROUNDS) and the substratum of the bundled Silex model's soil columns
+(SUBSTRATUM)."""
 
 import numpy as np
 
@@ -15,6 +16,17 @@ from sigpipe.objects.grounds.velocity_model import (
     HALF_SPACE_THICKNESS_M,
     VelocityModel,
     VelocitySection,
+)
+
+# The substratum of the bundled Grand Est Silex model's soil columns: 5 m at a Vs of 1_000 m/s over a
+# half-space at 2_000 m/s (not drawn), its spread not known; at the origin, the column it lies under
+# placing it.
+SUBSTRATUM = VelocityModel(
+    thicknesses_m=np.array([5.0, 0.0]),
+    shear_velocities_m_per_s=np.array([1_000.0, 2_000.0]),
+    compressional_velocities_m_per_s=np.array([2_000.0, 4_000.0]),
+    densities_kg_per_m3=np.array([2_000.0, 2_500.0]),
+    position=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
 )
 
 # A column's thicknesses, shear and compressional velocities and densities.

@@ -15,7 +15,7 @@ from sigpipe.algorithms.grounds.sections.velocity import (
 )
 from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
-from sigpipe.objects.grounds.sections import RockPhysicsGrid
+from sigpipe.objects.grounds.sections import RockPhysicsGrid, RockPhysicsQuantity
 
 # The grid the rock physics' sections share (m): each window's profile, sampled at its Silex
 # model's step, interpolated onto it.
@@ -24,6 +24,11 @@ PROFILE_DEPTH_STEP_M = 0.01
 # in the next runs straight between them, not in a window's two columns (and the rock physics as
 # finely, beside it).
 MIN_SMOOTHED_COLUMN_COUNT = 300
+# The field of a rock physics profile (SI units) each quantity of a section is read from.
+ROCK_PHYSICS_FIELDS: dict[RockPhysicsQuantity, str] = {
+    "shear_modulus_pa": "frame_shear_moduli_pa",
+    "shear_velocity_m_per_s": "shear_velocities_m_per_s",
+}
 
 
 def petro_grid(
@@ -33,8 +38,8 @@ def petro_grid(
     depth.
 
     Smoothed along the line (`lateral_smoothing`), as the velocity section is (sections.velocity's
-    `velocity_grid`, over a share of a window's length `window_length_m`): the coordination numbers
-    and the water table's depth as the shear velocities; the soils as categories
+    `velocity_grid`, over a fraction of a window's length `window_length_m`): the coordination
+    numbers and the water table's depth as the shear velocities; the soils as categories
     (`smoothed_categories`: a boundary runs straight from a window to the next, a soil one window
     alone holds does not spread).
     """
@@ -121,18 +126,17 @@ def petro_grid(
 def rock_physics_grid(
     models: Sequence[PetroModel],
     profiles: Sequence[RockPhysicsProfile],
-    field: str,
-    scale: float,
+    quantity: RockPhysicsQuantity,
     lateral_smoothing: bool = False,
     window_length_m: float | None = None,
 ) -> RockPhysicsGrid | None:
-    """The `field` of each window's rock physics (`profiles`, one per soil column of `models`,
-    which place them along the line) times `scale` (from SI units to the section's), interpolated
-    within itself onto the line's elevations (each sample's, its column's ground less its depth):
-    the shear modulus and the shear velocity vary continuously with depth, within a soil layer
-    too (saturation and effective pressure do). Smoothed along the line (`lateral_smoothing`) as
-    the velocity section's shear velocities, over a share of a window's length `window_length_m`;
-    None with fewer than two windows."""
+    """The `quantity` of each window's rock physics (`profiles`, one per soil column of `models`,
+    which place them along the line), in its SI unit, interpolated within itself onto the line's
+    elevations (each sample's, its column's ground less its depth): the shear modulus and the
+    shear velocity vary continuously with depth, within a soil layer too (saturation and
+    effective pressure do). Smoothed along the line (`lateral_smoothing`) as the velocity
+    section's shear velocities, over a fraction of a window's length `window_length_m`; None with
+    fewer than two windows."""
     # Each window's position, ground elevation, and its samples' elevations and values.
     entries: list[tuple[float, float, np.ndarray, np.ndarray]] = []
     for model, profile in zip(models, profiles, strict=True):
@@ -142,7 +146,7 @@ def rock_physics_grid(
                 model.position.x_m,
                 ground_elevation_m,
                 ground_elevation_m - profile.depths_m,
-                getattr(profile, field),
+                getattr(profile, ROCK_PHYSICS_FIELDS[quantity]),
             )
         )
     if len(entries) < 2:
@@ -158,9 +162,7 @@ def rock_physics_grid(
         # Saved deepest last; np.interp takes its points in ascending order.
         ascending_m = profile_elevations_m[::-1]
         inside = (elevations_m >= ascending_m[0]) & (elevations_m <= ascending_m[-1])
-        values[i, inside] = np.interp(
-            elevations_m[inside], ascending_m, profile_values[::-1] * scale
-        )
+        values[i, inside] = np.interp(elevations_m[inside], ascending_m, profile_values[::-1])
     stride = max(elevation_count // VIEW_ELEVATION_COUNT, 1)
     plain = RockPhysicsGrid(
         positions_m=np.array([entry[0] for entry in entries]),

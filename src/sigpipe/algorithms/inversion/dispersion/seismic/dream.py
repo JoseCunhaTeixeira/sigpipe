@@ -5,7 +5,7 @@ sampled within its prior, or fixed; the chains run together (DREAM(ZS): ter Braa
 Each chain proposes along differences of past states of all chains, kept in an archive: the
 proposals follow the posterior's trade-offs (a layer thicker and faster, or thinner and slower)
 without a step to tune, and one in five takes a whole difference, a jump between the
-posterior's modes. A proposal moves a share of the parameters, the shares that move the chains
+posterior's modes. A proposal moves a fraction of the parameters, the fractions that move the chains
 furthest chosen more often during the burn-in; one in ten moves along the line through an
 archived state (snooker), across the posterior. Once the burn-in is over, the differences are
 drawn from the states archived since its middle: the priors' draws and the chains' first

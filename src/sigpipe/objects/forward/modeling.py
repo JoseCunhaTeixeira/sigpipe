@@ -2,11 +2,11 @@
 and SPECFEM2D's settings (Specfem2D). SPECFEM2D is sigpipe's one waveform forward model, active
 shots only."""
 
-from typing import Annotated, Literal, Self
+from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from sigpipe.objects.model import Model
+from sigpipe.objects.model import Finite, Model, Positive
 
 # What a record holds: the ground's displacement, or its first or second derivative in time.
 type MotionQuantity = Literal["displacement", "velocity", "acceleration"]
@@ -60,13 +60,13 @@ class Specfem2D(Model):
     geometry: Literal["plane_strain", "axisymmetric"]
     source_type: Literal["vertical", "horizontal", "explosion"]
     absorbing_boundary: Literal["c-pml", "stacey"] = "c-pml"
-    bulk_quality_factor: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    bulk_quality_factor: Positive | None = None
     standard_linear_solid_count: int = Field(default=STANDARD_LINEAR_SOLID_COUNT, ge=1, le=5)
-    points_per_wavelength: float = Field(default=POINTS_PER_WAVELENGTH, gt=0, allow_inf_nan=False)
-    time_step_s: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    points_per_wavelength: Positive = POINTS_PER_WAVELENGTH
+    time_step_s: Positive | None = None
     pml_element_count: int = Field(default=PML_ELEMENT_COUNT, ge=1)
-    max_pml_stretching: float = Field(default=MAX_PML_STRETCHING, ge=1, allow_inf_nan=False)
-    pml_damping: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    max_pml_stretching: Finite = Field(default=MAX_PML_STRETCHING, ge=1)
+    pml_damping: Positive | None = None
     par_file_entries: tuple[ParFileEntry, ...] = ()
 
     @model_validator(mode="after")

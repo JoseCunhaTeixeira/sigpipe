@@ -1,8 +1,10 @@
 """The line's soil section on a grid (petro_grid), on columns made by hand."""
 
 import numpy as np
+import pytest
 
-from sigpipe.algorithms.grounds.sections.petro import petro_grid
+from sigpipe.algorithms.grounds.rock_physics import rock_physics
+from sigpipe.algorithms.grounds.sections.petro import petro_grid, rock_physics_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.petro_model import PetroModel, PetroSection, SoilType
 
@@ -30,3 +32,21 @@ def test_columns_of_unequal_depths_give_both_grids() -> None:
     assert set(smooth.soil_names.ravel().tolist()) <= {"", "sand", "clay"}
     assert smooth.positions_m.size > 3
     assert smooth.coordination_numbers.shape == smooth.soil_names.shape
+
+
+def test_a_rock_physics_grid_is_in_si_units_by_its_quantity() -> None:
+    columns = (_column(0.0, 4.0), _column(12.0, 8.0))
+    profiles = [rock_physics(column) for column in columns]
+
+    moduli = rock_physics_grid(columns, profiles, "shear_modulus_pa")
+    velocities = rock_physics_grid(columns, profiles, "shear_velocity_m_per_s")
+
+    assert moduli is not None and velocities is not None
+    # As the profiles hold them, Pa and m/s: no scale to the section's units (GPa).
+    assert np.nanmedian(moduli.values[0]) == pytest.approx(
+        np.median(profiles[0].frame_shear_moduli_pa), rel=0.01
+    )
+    assert np.nanmedian(velocities.values[1]) == pytest.approx(
+        np.median(profiles[1].shear_velocities_m_per_s), rel=0.01
+    )
+    assert np.nanmin(moduli.values) > 1e6 and np.nanmax(moduli.values) < 1e11

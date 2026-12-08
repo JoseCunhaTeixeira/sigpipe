@@ -203,7 +203,7 @@ def test_a_section_of_old_names_reads_as_not_saved(
             )
         ],
         informed_elevations_m=np.full(2, np.nan),
-        interface_shares=np.full((2, 2), np.nan),
+        interface_fractions=np.full((2, 2), np.nan),
         shear_velocity_uncertainties=np.full((2, 2), np.nan),
     )
     save_product(

@@ -1,9 +1,9 @@
 """The line's velocity section from its windows' inversions: their models along the line on a grid
 (`velocity_grid`), smoothed along the line or not, with the depth the data inform
-(`informed_elevations_m`), the share of the kept models with an interface (`interface_share_grid`)
-and their uncertainty (`shear_velocity_uncertainty_grid`) on it, and each window's column
-(`section_window`), all gathered by `line_section`. The default view is the median of the
-ensemble (DEFAULT_MODEL)."""
+(`informed_elevations_m`), the fraction of the kept models with an interface
+(`interface_fraction_grid`) and their uncertainty (`shear_velocity_uncertainty_grid`) on it, and
+each window's column (`section_window`), all gathered by `line_section`. The default view is the
+median of the ensemble (DEFAULT_MODEL)."""
 
 from collections.abc import Sequence
 
@@ -46,7 +46,7 @@ def velocity_grid(
 
     Unsmoothed: one column per window, at its middle.
 
-    Smoothed along the line (`smoothed`): over SMOOTHED_SHARE of a window's length,
+    Smoothed along the line (`smoothed`): over SMOOTHED_FRACTION of a window's length,
     `window_length_m` (by default STEPS_PER_WINDOW of the windows' median step), the depths the
     models reach too; the ground straight from a window's middle to the next.
     """
@@ -184,29 +184,29 @@ def informed_elevations(
     return grid.ground_elevations_m - along
 
 
-def interface_share_grid(
+def interface_fraction_grid(
     grid: VelocityGrid,
     windows: Sequence[tuple[float, float, tuple[float, ...]]],
     lateral_smoothing: bool = False,
     window_length_m: float | None = None,
 ) -> np.ndarray:
-    """On `grid` (`velocity_grid`'s, of the same windows): the share of the kept models with an
-    interface at each cell, from each window's middle, ground elevation and shares per
+    """On `grid` (`velocity_grid`'s, of the same windows): the fraction of the kept models with an
+    interface at each cell, from each window's middle, ground elevation and fractions per
     INTERFACE_DEPTH_STEP_M from its ground down (none: not known); NaN where not known, and outside
     the grid's columns (above their ground, below their floor). Smoothed along the line as the
-    grid's shear velocities when `lateral_smoothing`; a column nearest a window without shares
+    grid's shear velocities when `lateral_smoothing`; a column nearest a window without fractions
     left without."""
     window_positions_m = np.array([position for position, _, _ in windows])
     values = np.full((len(windows), grid.elevations_m.size), np.nan)
-    for i, (_, ground_elevation_m, shares) in enumerate(windows):
+    for i, (_, ground_elevation_m, fractions) in enumerate(windows):
         steps = np.floor((ground_elevation_m - grid.elevations_m) / INTERFACE_DEPTH_STEP_M).astype(
             int
         )
-        inside = (steps >= 0) & (steps < len(shares))
-        values[i, inside] = np.asarray(shares)[steps[inside]]
+        inside = (steps >= 0) & (steps < len(fractions))
+        values[i, inside] = np.asarray(fractions)[steps[inside]]
     nearest = np.abs(grid.positions_m[:, None] - window_positions_m[None, :]).argmin(axis=1)
-    unknown = np.array([not shares for _, _, shares in windows])[nearest]
-    known = [i for i, (_, _, shares) in enumerate(windows) if shares]
+    unknown = np.array([not fractions for _, _, fractions in windows])[nearest]
+    known = [i for i, (_, _, fractions) in enumerate(windows) if fractions]
     if not lateral_smoothing or not known:
         along = values[nearest]
     else:
@@ -279,7 +279,7 @@ def section_window(
         ground_elevation_m=float(one.position.z_m),
         max_depth_m=max_depth_m,
         informed_depth_m=informed,
-        interface_shares=measures.interface_shares if measures is not None else (),
+        interface_fractions=measures.interface_fractions if measures is not None else (),
         shear_velocity_spread=result.shear_velocity_spread,
     )
 
@@ -294,7 +294,7 @@ def line_section(
     """The section of the model `model` of `results`, the inversions of a line's windows, on a
     grid, and each window's column (section_window, with its `measures`: one a result, None
     where its report holds none); None with fewer than two windows. Smoothed along the line
-    (`lateral_smoothing`) over a share of a window's length `window_length_m` (what a window's
+    (`lateral_smoothing`) over a fraction of a window's length `window_length_m` (what a window's
     model describes); each column down to its models' depth, no half-space carried further."""
     if len(results) < 2:
         return None
@@ -320,14 +320,18 @@ def line_section(
     spreads = [
         (one.position_m, one.ground_elevation_m, one.shear_velocity_spread) for one in windows
     ]
-    shares = [(one.position_m, one.ground_elevation_m, one.interface_shares) for one in windows]
+    fractions = [
+        (one.position_m, one.ground_elevation_m, one.interface_fractions) for one in windows
+    ]
     return LineSection(
         grid=grid,
         windows=windows,
         informed_elevations_m=informed_elevations(
             grid, informed, lateral_smoothing, window_length_m
         ),
-        interface_shares=interface_share_grid(grid, shares, lateral_smoothing, window_length_m),
+        interface_fractions=interface_fraction_grid(
+            grid, fractions, lateral_smoothing, window_length_m
+        ),
         shear_velocity_uncertainties=shear_velocity_uncertainty_grid(
             grid, spreads, lateral_smoothing, window_length_m
         ),

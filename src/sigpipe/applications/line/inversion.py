@@ -62,7 +62,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.posterior import predicted_
 from sigpipe.algorithms.measures.model import (
     MODELS,
     informed_depth,
-    interface_shares,
+    interface_fractions,
     measure_inversion,
     measure_model,
     model_depth,
@@ -288,7 +288,7 @@ def _window_figure(result: InversionResult) -> Figure:
         result.ensemble,
         spread,
         useful_depth(spread, kept_models, 0.25),
-        interface_shares(kept_models, result.prior.bottom_depth_m),
+        interface_fractions(kept_models, result.prior.bottom_depth_m),
         explored=kept_models,
     )
 
@@ -447,7 +447,7 @@ def _finish_timed(
 class InversionSection(LineProduct):
     """The line's section of the default model (`line_section` of
     sigpipe.algorithms.grounds.sections.velocity) as the windows' columns (`plain`) and smoothed along the
-    line over a share of a window's length (`smoothed`); None with fewer than two windows
+    line over a fraction of a window's length (`smoothed`); None with fewer than two windows
     inverted."""
 
     FILE: ClassVar[str] = "SeismicInversion_Section_0000.hdf5"

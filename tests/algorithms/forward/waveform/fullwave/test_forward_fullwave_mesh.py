@@ -303,14 +303,14 @@ def _in_its_column(mesh: Mesh, side: Side | Surface, keep: np.ndarray | None = N
 def _jumps_of(column: VelocityModel) -> np.ndarray:
     """Whether each boundary of `column` is a jump: Vs or density changes across it by more than
     MIN_JUMP_M of its lesser side."""
-    shares = [
+    fractions = [
         np.abs(np.diff(values)) / np.minimum(values[:-1], values[1:])
         for values in (
             np.asarray(column.shear_velocities_m_per_s),
             np.asarray(column.densities_kg_per_m3),
         )
     ]
-    return np.maximum(*shares) > MIN_JUMP_M
+    return np.maximum(*fractions) > MIN_JUMP_M
 
 
 def _away(name: str) -> np.ndarray:
@@ -761,12 +761,12 @@ def test_an_elements_points_are_its_corners_mapped_gll_and_gly_along_r_on_the_ax
         np.testing.assert_allclose(points[:, j, i], corners[:, corner], rtol=0, atol=1e-12)
     on_axis = np.isin(np.arange(len(corners)), mesh.axial_edges[:, 0])
     np.testing.assert_array_equal(corners[on_axis][:, [0, 3], 0], 0.0)
-    for held, expected_shares in ((on_axis, [0.0, 0.2461, 0.5662, 0.8544, 1.0]),
+    for held, expected_fractions in ((on_axis, [0.0, 0.2461, 0.5662, 0.8544, 1.0]),
                                   (~on_axis, [0.0, 0.1727, 0.5, 0.8273, 1.0])):  # fmt: skip
         r = points[held][:, 0, :, 0]
-        shares = (r - r[:, :1]) / (r[:, -1:] - r[:, :1])
+        fractions = (r - r[:, :1]) / (r[:, -1:] - r[:, :1])
         np.testing.assert_allclose(
-            shares, np.broadcast_to(expected_shares, shares.shape), atol=1e-4
+            fractions, np.broadcast_to(expected_fractions, fractions.shape), atol=1e-4
         )
 
 

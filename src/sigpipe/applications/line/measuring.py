@@ -14,6 +14,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import check_silex_model
 from sigpipe.algorithms.measures.image import measure_image
 from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
 from sigpipe.algorithms.measures.traces import trace_snrs
@@ -45,7 +46,7 @@ from sigpipe.applications.line.processing import (
     DISPERSIONS,
     LineProcessing,
     muted,
-    record_acquisition,
+    read_record,
     shot_time,
     trigger_shift,
     window_records,
@@ -53,7 +54,6 @@ from sigpipe.applications.line.processing import (
 from sigpipe.applications.line.products import save_line, save_line_figures
 from sigpipe.figures.records import plot_trace_spectra
 from sigpipe.figures.style import save_figure
-from sigpipe.io.seismic_files import read_streams
 from sigpipe.objects.acquisition.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.measures.limits import ImageLimits, SignalLimits
@@ -134,13 +134,17 @@ def measure_records(
             logger.exception("Could not draw the spectra of %s", path.parent)
 
 
-def measure_run(run_folder: Path, profile_folder: Path, silex_model: str | None = None) -> None:
+def measure_run(
+    run_folder: Path, profile_folder: Path, silex_model_dir: Path | None = None
+) -> None:
     """Every unit of run `run_folder` (its profile as the run read it, its records' files in
     `profile_folder`) measured again from its files, each one's report saved beside it as its
     writer saves it (a run from before its reports): its records, its windows' images and
-    correlations, their picks, their inversions (and their chains) and, with `silex_model`,
-    their soil columns of that Silex model; then the line's products not saved since, saved with
-    their figures (save_line)."""
+    correlations, their picks, their inversions (and their chains) and, with `silex_model_dir`,
+    their soil columns of the Silex model in that folder (ValueError, nothing measured, when it
+    is refused: check_silex_model); then the line's products not saved since, saved with their
+    figures (save_line)."""
+    card = None if silex_model_dir is None else check_silex_model(silex_model_dir)
     manifest = RunManifest.load(run_folder / MANIFEST_FILE)
     processing, profile = manifest.processing, manifest.profile
     measure_records(run_folder, processing, profile, profile_folder, manifest.records)
@@ -155,9 +159,9 @@ def measure_run(run_folder: Path, profile_folder: Path, silex_model: str | None 
         if (result := load_result(folder)) is not None:
             save_model_report(folder, result)
             save_chains(folder, result)
-        if silex_model is not None and (folder / MODEL_FILE).exists():
-            save_soil_report(folder, silex_model)
-    save_line_figures(run_folder, save_line(run_folder, silex_model))
+        if card is not None and (folder / MODEL_FILE).exists():
+            save_soil_report(folder, card.name)
+    save_line_figures(run_folder, save_line(run_folder, silex_model_dir))
 
 
 def unmeasured(run_folder: Path) -> tuple[Path, ...]:
@@ -288,7 +292,7 @@ def record_before_muting(
     path = profile_folder / record.name
     if not muted(processing) or not path.exists():
         return None
-    (raw,) = read_streams([path], [record_acquisition(record, profile)])
+    raw = read_record(profile_folder, profile, record)
     (stream,) = _in_memory(processing.records.without(Shift, Mute)).run([raw])
     return stream, shot_time(processing, record)
 

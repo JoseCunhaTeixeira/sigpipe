@@ -8,8 +8,8 @@ from sigpipe.objects.grounds.velocity_model import VelocityGrid
 from sigpipe.objects.inversion.inversion import ShearVelocitySpread
 from sigpipe.objects.model import Array, Float32Array, Model
 
-# A rock-physics quantity of a soil section.
-type RockPhysicsQuantity = Literal["shear_modulus", "shear_velocity_m_per_s"]
+# A rock-physics quantity of a soil section, named with its SI unit.
+type RockPhysicsQuantity = Literal["shear_modulus_pa", "shear_velocity_m_per_s"]
 
 
 class AlongLine(Model):
@@ -32,9 +32,9 @@ class SectionWindow(Model):
     ground_elevation_m: float
     max_depth_m: float
     informed_depth_m: float | None
-    # Per INTERFACE_DEPTH_STEP_M from its ground, the share of its kept models with an interface
+    # Per INTERFACE_DEPTH_STEP_M from its ground, the fraction of its kept models with an interface
     # there (none when its measures do not say).
-    interface_shares: tuple[float, ...] = ()
+    interface_fractions: tuple[float, ...] = ()
     # Its kept models' shear velocities at each depth, as their 10th, 50th and 90th percentiles
     # (None: none).
     shear_velocity_spread: ShearVelocitySpread | None = None
@@ -46,15 +46,15 @@ class LineSection(Model):
     # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
     # smoothed across positions as the grid is.
     informed_elevations_m: Array
-    # On the grid, the share of the kept models with an interface (NaN: not known).
-    interface_shares: Float32Array
+    # On the grid, the fraction of the kept models with an interface (NaN: not known).
+    interface_fractions: Float32Array
     # On the grid, the kept models' relative uncertainty of their shear velocities,
     # U(z) = (P90 - P10) / (2 P50) (NaN: not known): what the depth informed is read from.
     shear_velocity_uncertainties: Float32Array
 
 
 class RockPhysicsGrid(Model):
-    """A rock-physics quantity along the line, in the section's units: one column per inverted
+    """A rock-physics quantity along the line, in its SI unit (Pa, m/s): one column per inverted
     window, at most VIEW_ELEVATION_COUNT elevations."""
 
     positions_m: Array

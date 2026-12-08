@@ -9,6 +9,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from layered_grounds import SUBSTRATUM
 from pydantic import ValidationError
 
 from sigpipe.algorithms.grounds.sections.petro import petro_grid
@@ -24,7 +25,6 @@ from sigpipe.objects.grounds.petro_model import (
     soil_name,
 )
 from sigpipe.objects.grounds.rock_physics import RockPhysics
-from sigpipe.objects.inversion.silex import SUBSTRATUM
 
 # A soil of its own properties: a loam more porous than the type's.
 OWN = SOILS[SoilType.LOAM].replace(porosity=0.5)
@@ -55,6 +55,13 @@ def _clay(**columns: object) -> PetroModel:
         }
         | columns
     )
+
+
+def test_a_soil_columns_top_depths_start_at_the_ground_as_a_velocity_columns() -> None:
+    column = column_at(0.0)  # layers 1 and 2 m thick
+
+    np.testing.assert_array_equal(column.top_depths_m, [0.0, 1.0])
+    np.testing.assert_array_equal(column.depths_m, [1.0, 3.0])
 
 
 def test_a_soil_column_saved_loads_as_it_was_with_its_substratum(tmp_path: Path) -> None:

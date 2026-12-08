@@ -21,6 +21,7 @@ from sigpipe.objects.dispersion.dispersion import (
     WaveType,
 )
 from sigpipe.objects.dispersion.picking import Picking
+from sigpipe.objects.model import NonNegative, Positive
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.step import EachStep, Step
 
@@ -113,10 +114,10 @@ class DispersionPhaseShift(EachStep[Stream, DispersionImage]):
 
     step: Literal["DispersionPhaseShift"] = "DispersionPhaseShift"
     wave_type: WaveType
-    min_frequency_hz: float = Field(ge=0, description="Hz")
-    max_frequency_hz: float = Field(gt=0, description="Hz")
-    min_velocity_m_per_s: float = Field(gt=0, description="m/s")
-    max_velocity_m_per_s: float = Field(gt=0, description="m/s")
+    min_frequency_hz: NonNegative = Field(description="Hz")
+    max_frequency_hz: Positive = Field(description="Hz")
+    min_velocity_m_per_s: Positive = Field(description="m/s")
+    max_velocity_m_per_s: Positive = Field(description="m/s")
     velocity_count: int = Field(default=1_000, gt=0)
 
     @override
@@ -138,13 +139,13 @@ class DispersionFTAN(Step):
 
     step: Literal["DispersionFTAN"] = "DispersionFTAN"
     wave_type: WaveType
-    min_frequency_hz: float = Field(ge=0, description="Hz")
-    max_frequency_hz: float = Field(gt=0, description="Hz")
-    min_velocity_m_per_s: float = Field(gt=0, description="m/s")
-    max_velocity_m_per_s: float = Field(gt=0, description="m/s")
+    min_frequency_hz: NonNegative = Field(description="Hz")
+    max_frequency_hz: Positive = Field(description="Hz")
+    min_velocity_m_per_s: Positive = Field(description="m/s")
+    max_velocity_m_per_s: Positive = Field(description="m/s")
     frequency_count: int = Field(default=1_000, gt=0)
     velocity_count: int = Field(default=1_000, gt=0)
-    filter_sharpness: float = Field(default=10.0, gt=0)
+    filter_sharpness: Positive = 10.0
     normalize: bool = False
 
     def __call__(self, item: Stream) -> list[DispersionImage]:
@@ -202,7 +203,7 @@ class StackImagesRidgeEntropy(Step):
     (stack_images_ridge_entropy)."""
 
     step: Literal["StackImagesRidgeEntropy"] = "StackImagesRidgeEntropy"
-    weight_sharpness: float = Field(default=5.0, ge=0)
+    weight_sharpness: NonNegative = 5.0
 
     def __call__(self, items: Sequence[DispersionImage]) -> DispersionImage:
         return stack_images_ridge_entropy(list(items), weight_sharpness=self.weight_sharpness)

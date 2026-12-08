@@ -1,9 +1,12 @@
 """A profile read from its folder: a folder of the input folder holding seismic records, a
 receiver_positions.yaml and, for active profiles only, a source_positions.yaml. Every file that is
 not .yaml or .json is a record, read by sigpipe's readers (sigpipe.io.seismic_files), so any
-format obspy can read is accepted; positions become Coordinates. The profile is named by its
-folder and its records by their files: no path in it. A profile's folder is found by its name in
-the input folder (profile_folder), which refuses any other name."""
+format obspy can read is accepted; positions become Coordinates. The positions file lists each
+trace's receiver in the records' trace order, in any order of x: the profile's receivers are
+sorted by x, each with its trace (`Profile.trace_indices`), and a record is read with its traces
+in that order (`read_stream`), so nothing after the reading knows the file's order. The profile
+is named by its folder and its records by their files: no path in it. A profile's folder is
+found by its name in the input folder (profile_folder), which refuses any other name."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -11,8 +14,9 @@ from typing import Any
 
 import yaml
 
-from sigpipe.io.seismic_files import read_seismic_header, write_stream
+from sigpipe.io.seismic_files import read_seismic_header, read_streams, write_stream
 from sigpipe.io.text import read_hand_written
+from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
@@ -68,11 +72,11 @@ def read_profile(folder: Path) -> Profile:
             f"Profile '{name}' has no record files (any file that is not .yaml or .json)."
         )
 
-    receivers = _read_receivers(folder / RECEIVER_POSITIONS_FILE, name)
+    listed = _read_receivers(folder / RECEIVER_POSITIONS_FILE, name)
     sources = _read_sources(folder / SOURCE_POSITIONS_FILE, record_paths, name)
 
     records = tuple(
-        _read_record(path, None if sources is None else sources[path.name], receivers, name)
+        _read_record(path, None if sources is None else sources[path.name], listed, name)
         for path in record_paths
     )
 
@@ -83,21 +87,32 @@ def read_profile(folder: Path) -> Profile:
             f"{', '.join(f'{frequency_hz:g} Hz' for frequency_hz in sampling_frequencies_hz)}."
         )
 
+    # By x, those at one x in the file's order (the sort is stable).
+    trace_indices = tuple(sorted(range(len(listed)), key=lambda trace: listed[trace].x_m))
     return Profile(
         name=name,
         kind=ProfileKind.PASSIVE if sources is None else ProfileKind.ACTIVE,
         records=records,
-        receivers=receivers,
+        receivers=tuple(listed[trace] for trace in trace_indices),
+        trace_indices=trace_indices,
     )
+
+
+def read_stream(folder: Path, profile: Profile, record: Record, acquisition: Acquisition) -> Stream:
+    """`record`'s file in `folder` (the folder `profile` was read from), read by `read_streams` on
+    `acquisition`, its traces put in the order of the profile's receivers: each receiver's trace
+    (`profile.trace_indices`), whatever order the file holds them in."""
+    (stream,) = read_streams([folder / record.name], [acquisition])
+    return stream.replace(amplitudes=stream.amplitudes[list(profile.trace_indices)])
 
 
 def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     """The profile of `records` (a file name each, and its shot's stream) written into `folder`,
     made where missing, as read_profile reads it: each record a MiniSEED file (write_stream),
-    RECEIVER_POSITIONS_FILE (the receivers, which every record shares) and SOURCE_POSITIONS_FILE
-    (each record's shot). FileExistsError where `folder` holds anything: a profile is written
-    into a new or empty folder; ValueError for no record, records that do not share their
-    receivers, or a record without its shot's place."""
+    RECEIVER_POSITIONS_FILE (the receivers, which every record shares, in the order of the
+    traces) and SOURCE_POSITIONS_FILE (each record's shot). FileExistsError where `folder` holds
+    anything: a profile is written into a new or empty folder; ValueError for no record, records
+    that do not share their receivers, or a record without its shot's place."""
     if not records:
         raise ValueError("a profile holds one record at least")
     streams = list(records.values())
@@ -176,7 +191,7 @@ def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
     raw = _load_yaml(path, profile_name)
     if not isinstance(raw, list):
         raise ProfileError(
-            f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} must be a list of {{x, z}} "
+            f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} must be a list of {{x_m, z_m}} "
             "entries."
         )
 
@@ -188,11 +203,6 @@ def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
         raise ProfileError(
             f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers, "
             f"found {len(receivers)}."
-        )
-    positions_m = [receiver.x_m for receiver in receivers]
-    if positions_m != sorted(positions_m):
-        raise ProfileError(
-            f"Profile '{profile_name}': receivers in {RECEIVER_POSITIONS_FILE} must be sorted by x."
         )
     return receivers
 
@@ -208,7 +218,7 @@ def _read_sources(
     if not isinstance(raw, dict):
         raise ProfileError(
             f"Profile '{profile_name}': {SOURCE_POSITIONS_FILE} must map each record file name "
-            "to its {x, z} source position."
+            "to its {x_m, z_m} source position."
         )
 
     record_names = {record_path.name for record_path in record_paths}

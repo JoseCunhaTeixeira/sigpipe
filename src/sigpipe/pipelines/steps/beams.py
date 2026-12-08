@@ -6,6 +6,7 @@ from pydantic import Field
 
 from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
+from sigpipe.objects.model import NonNegative, Positive
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.step import EachStep
 
@@ -22,9 +23,9 @@ class BeamformCross(EachStep[Stream, Beam]):
     max_x_m: float = Field(description="m")
     min_y_m: float = Field(description="m")
     max_y_m: float = Field(description="m")
-    grid_step_m: float = Field(gt=0, description="m")
-    min_frequency_hz: float | None = Field(ge=0, description="Hz; None: the stream's lowest")
-    max_frequency_hz: float | None = Field(gt=0, description="Hz; None: the stream's highest")
+    grid_step_m: Positive = Field(description="m")
+    min_frequency_hz: NonNegative | None = Field(description="Hz; None: the stream's lowest")
+    max_frequency_hz: Positive | None = Field(description="Hz; None: the stream's highest")
 
     @override
     def __call__(self, item: Stream) -> Beam:

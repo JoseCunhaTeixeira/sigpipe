@@ -14,7 +14,6 @@ import numpy as np
 from pydantic import (
     Discriminator,
     Field,
-    NonNegativeFloat,
     Tag,
     field_validator,
     model_validator,
@@ -22,7 +21,15 @@ from pydantic import (
 
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.velocity_model import BOUNDARY_TOLERANCE_M, VelocityModel, layers_at
-from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
+from sigpipe.objects.model import (
+    Array,
+    Finite,
+    Float32Array,
+    Float64Array,
+    Model,
+    NonNegative,
+    Positive,
+)
 
 
 class SoilType(StrEnum):
@@ -43,23 +50,23 @@ class SoilType(StrEnum):
 
 
 class SoilProperties(Model):
-    """A soil's grains and pores: its grains' shares of sand and clay (the silt the rest), its
+    """A soil's grains and pores: its grains' fractions of sand and clay (the silt the rest), its
     porosity, van Genuchten's alpha (1/m, the inverse of its air-entry suction head) and n (how
     spread its pores are), and its residual water content (the water its pores keep however dry,
-    a share of its volume)."""
+    a fraction of its volume)."""
 
-    sand_fraction: float = Field(ge=0, le=1)
-    clay_fraction: float = Field(ge=0, le=1)
-    porosity: float = Field(gt=0, lt=1)
-    van_genuchten_alpha_per_m: float = Field(gt=0)
-    van_genuchten_n: float = Field(gt=1)
-    residual_water_content: float = Field(ge=0)
+    sand_fraction: NonNegative = Field(le=1)
+    clay_fraction: NonNegative = Field(le=1)
+    porosity: Positive = Field(lt=1)
+    van_genuchten_alpha_per_m: Positive
+    van_genuchten_n: Finite = Field(gt=1)
+    residual_water_content: NonNegative
 
     @model_validator(mode="after")
     def _checks(self) -> Self:
         if self.sand_fraction + self.clay_fraction > 1:
             raise ValueError(
-                "sand_fraction and clay_fraction are shares of the grains, together 1 at most, "
+                "sand_fraction and clay_fraction are fractions of the grains, together 1 at most, "
                 f"got {self.sand_fraction:g} and {self.clay_fraction:g}"
             )
         if self.residual_water_content >= self.porosity:
@@ -126,13 +133,13 @@ def soil_name(soil: AnySoil) -> str:
 
 class Soil(Model):
     """A soil of one of the types (its properties SOILS') or of its own properties, its grains'
-    coordination number (their contacts a grain) and the share of those contacts that do not
+    coordination number (their contacts a grain) and the fraction of those contacts that do not
     slip."""
 
     kind: Literal["soil"] = "soil"
     soil: AnySoil
-    coordination_number: float = Field(ge=1, allow_inf_nan=False)
-    non_slipping_fraction: float = Field(ge=0.0, le=1.0)
+    coordination_number: Finite = Field(ge=1)
+    non_slipping_fraction: NonNegative = Field(le=1.0)
 
     @model_validator(mode="after")
     def _a_type(self) -> Self:
@@ -153,7 +160,7 @@ class Soil(Model):
 class PetroModel(Model):
     """A column of soil layers under `position` (its ground; z its elevation), the top layer
     first: each one's thickness (m, above 0), soil (a type, or its own properties), its grains'
-    coordination number (1 or more) and the share of their contacts that do not slip; the water
+    coordination number (1 or more) and the fraction of their contacts that do not slip; the water
     table's depth under its ground (m); and the elastic column under its last soil
     (`substratum`, its last layer the half-space, its densities its own: the soil's are known),
     None when that soil reaches down for ever."""
@@ -162,7 +169,7 @@ class PetroModel(Model):
     soils: tuple[AnySoil, ...]
     coordination_numbers: Float64Array
     non_slipping_fractions: Float64Array
-    water_table_depth_m: NonNegativeFloat
+    water_table_depth_m: NonNegative
     substratum: VelocityModel | None = None
     position: Coordinate
 
@@ -213,6 +220,12 @@ class PetroModel(Model):
     def depths_m(self) -> np.ndarray:
         """Each layer's bottom, its depth (m) under the ground."""
         return np.cumsum(self.thicknesses_m)
+
+    @property
+    def top_depths_m(self) -> np.ndarray:
+        """Each layer's top, its depth (m) under the ground: the first at 0, each other where the
+        layer above ends."""
+        return np.concatenate(([0.0], self.depths_m[:-1]))
 
     @property
     def properties(self) -> tuple[SoilProperties, ...]:

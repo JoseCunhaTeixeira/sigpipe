@@ -56,15 +56,14 @@ from sigpipe.applications.line.processing import (
     LineError,
     LineProcessing,
     check_line,
-    record_acquisition,
+    read_record,
     record_pipeline,
     shot_time,
     trigger_shift,
     window_records,
 )
 from sigpipe.applications.line.runner import preprocess_records, run_line
-from sigpipe.io.profile_folder import read_profile
-from sigpipe.io.seismic_files import read_streams
+from sigpipe.io.profile_folder import read_profile, read_stream
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
@@ -380,7 +379,7 @@ def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
         scores = load_selection(folder / window.folder)
         assert scores is not None and scores.threshold == 0.0
         assert scores.segment_count == len(scores.ratios) == len(scores.kept) > 0
-        assert scores.kept_count == sum(scores.kept) and 0 < scores.kept_share <= 1
+        assert scores.kept_count == sum(scores.kept) and 0 < scores.kept_fraction <= 1
         assert scores.flipped_count == sum(
             1 for ratio, kept in zip(scores.ratios, scores.kept, strict=True) if kept and ratio > 0
         )
@@ -452,7 +451,7 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(input_dir: Path)
     # Neither its trigger shifted (part of the muting) nor muted: as recorded, detrended.
     assert found is not None
     stream, shot = found
-    (raw,) = read_streams([folder / record.name], [record_acquisition(record, profile)])
+    raw = read_record(folder, profile, record)
     (as_recorded,) = ACTIVE.records.without(Save, Plot).run([raw])
     np.testing.assert_allclose(stream.amplitudes, as_recorded.amplitudes)
     # Its shot where the muting's shift puts the time origin; given a trigger, there; not
@@ -461,6 +460,22 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(input_dir: Path)
     assert shot_time(with_step(muting, Shift, trigger_time_s=0.005), record) == pytest.approx(0.005)
     assert shot_time(ACTIVE, record) == pytest.approx(0.02)
     assert record_before_muting(ACTIVE, record, profile, folder) is None
+
+
+def test_a_record_is_read_as_the_line_reads_it(input_dir: Path) -> None:
+    shots = read_profile(input_dir / "shots")
+    noise = read_profile(input_dir / "noise")
+
+    shot = read_record(input_dir / "shots", shots, shots.records[0])
+    ambient = read_record(input_dir / "noise", noise, noise.records[0])
+
+    # Every receiver of the profile, its shot the record's; a passive record's the first
+    # receiver, standing in.
+    assert shot.acquisition.receivers == shots.receivers
+    assert shot.acquisition.source == shots.records[0].source
+    assert ambient.acquisition.source == noise.receivers[0]
+    expected = read_stream(input_dir / "shots", shots, shots.records[0], shot.acquisition)
+    assert shot.model_dump_json() == expected.model_dump_json()
 
 
 def test_a_run_from_before_its_line_processing_is_refused_by_its_preset(
@@ -662,7 +677,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     assert report.model_dump_json() == _model_report(folder / units[0]).model_dump_json()
     measures = report.inversion
     assert {"layers", "top_vs", "half_space_vs", "deepest_interface"} <= {
-        share.parameter for share in measures.bound_shares
+        fraction.parameter for fraction in measures.bound_fractions
     }
     assert measures.max_depth_m == ran.bottom_depth_m
     assert {"layers", "noise"} <= set(measures.rhats)

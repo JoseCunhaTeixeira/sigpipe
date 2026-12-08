@@ -6,7 +6,7 @@ from sigpipe.algorithms.measures.soil import measure_soil
 from sigpipe.objects.measures.limits import ModelLimits, SoilLimits
 from sigpipe.objects.measures.report import (
     BandFit,
-    BoundShare,
+    BoundFraction,
     InversionMeasures,
     ModelFit,
     PetroMeasures,
@@ -46,14 +46,14 @@ def _measures(**changes: object) -> InversionMeasures:
         percentiles={},
         step_sizes={},
         chain_sample_count=250,
-        bound_shares=(BoundShare(parameter="vs2", bound="max", value=500.0, share=0.15),),
+        bound_fractions=(BoundFraction(parameter="vs2", bound="max", value=500.0, fraction=0.15),),
         useful_depth_m=6.0,
         max_depth_m=12.0,
         depths_m=(1.0, 3.0),
         shear_velocities_m_per_s=(150.0, 220.0),
         layered_shear_velocities_m_per_s=(150.0, 155.0, 300.0),
         layered_interface_depths_m=(2.0, 5.0),
-        interface_shares=(),
+        interface_fractions=(),
         mode_checks=(),
     )
     return measures.model_copy(update=changes)
@@ -81,7 +81,7 @@ def test_a_models_measures_say_what_they_describe() -> None:
         "ess",
         "autocorrelation",
         "acceptance",
-        "samples_per_chain",
+        "sample_count_per_chain",
         "at_bound",
     }
     assert {name for name, one in measures.items() if one.of == "model"} == {

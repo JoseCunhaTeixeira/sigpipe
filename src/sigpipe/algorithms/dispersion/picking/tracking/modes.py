@@ -110,7 +110,7 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
             # searched again, the maxima fainter than a mode skipped where a column holds a
             # stronger one (noise or an alias under the ridge, not the fundamental mode).
             on_data = _on_data(values[span], velocities_m_per_s, tracked)
-            if on_data < picking.min_on_data_share:
+            if on_data < picking.min_on_data_fraction:
                 floor = picking.min_mode_ratio * noise_floor(image)
                 above = _searched(image, span, start, stop, picking, floor)
                 if _on_data(values[span], velocities_m_per_s, above) > on_data:
@@ -193,7 +193,7 @@ def _mode(tracked: _Tracked, picking: Picking) -> _Tracked | None:
 
 
 def _on_data(values: np.ndarray, velocities_m_per_s: np.ndarray, tracked: _Tracked | None) -> float:
-    """The share of `tracked`'s kept points within 10 % of their column's brightest velocity (as
+    """The fraction of `tracked`'s kept points within 10 % of their column's brightest velocity (as
     the curve's checks count it), over the whole column: a pick held where the search starts, on
     the flank of an alias under it, lies off it; 0 without a mode."""
     if tracked is None:
@@ -461,7 +461,7 @@ MODE_RISE = 0.5
 # A run rising with frequency at this log-log slope or more, nearly a constant wavelength (1), is
 # an artefact (an alias at one receiver spacing, a correlation's zero lag), never the pick.
 CONSTANT_RISE = 0.8
-# Runs at least this share as wide as the widest, in octaves, tie with it: the lowest is kept.
+# Runs at least this fraction as wide as the widest, in octaves, tie with it: the lowest is kept.
 TIE = 0.9
 # m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as an image's
 # measures count it.
@@ -473,16 +473,17 @@ JUMP_SLOPE = 2.0
 # 50 to 70 % faster on active_p2's 21-receiver windows; a ridge's own wiggle in noise (33 % on
 # a 7-shot test line) stays.
 BRIDGED_RISE = 0.4
-# How close to the level it held a ridge comes back, as a share of it, to be on it again: at most
-# LEVEL_BAND faster (the share that also bounds the columns holding the level) and LEVEL_FALL slower
-# (mode 0 slowing with frequency across the faster ridge; a ridge far slower is an artefact's).
+# How close to the level it held a ridge comes back, as a fraction of it, to be on it again: at
+# most LEVEL_BAND faster (the fraction that also bounds the columns holding the level) and
+# LEVEL_FALL slower (mode 0 slowing with frequency across the faster ridge; a ridge far slower is
+# an artefact's).
 LEVEL_BAND = 0.12
 LEVEL_FALL = 0.2
-# How bright the level's ridge is, at least, as a share of the faster ridge's: mode 0 holding its
+# How bright the level's ridge is, at least, as a fraction of the faster ridge's: mode 0 holding its
 # level, not a faint ridge under the mode (an alias, a smear's edge) the mode would seem to leave.
 LEVEL_STRENGTH = 0.75
 # The widest faster ridge bridged, as the log of its frequencies' ratio (0.4: a third wider at its
-# top than at its foot, about half an octave), and the share of its columns kept at least: a
+# top than at its foot, about half an octave), and the fraction of its columns kept at least: a
 # higher mode brighter over a short band, a ridge of its own, not the noise or stripes of a wide
 # stretch the ridge would seem to come back from.
 BRIDGED_WIDTH = 0.4
@@ -602,8 +603,8 @@ def _slower_below(
     return (peaks & within).any(axis=1)  # pyright: ignore[reportReturnType]
 
 
-# Where a slower ridge under a pick lies, as shares of its velocity: mode 0 under a higher mode (at
-# 1.3 to 2.5 times mode 0), beyond its own corridor.
+# Where a slower ridge under a pick lies, as fractions of its velocity: mode 0 under a higher mode
+# (at 1.3 to 2.5 times mode 0), beyond its own corridor.
 SLOWER_BAND = (0.4, 0.8)
 
 

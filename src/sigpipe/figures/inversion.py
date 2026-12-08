@@ -79,8 +79,7 @@ def plot_petro_window(
         loc="upper center", bbox_to_anchor=(0.5, -0.16), fontsize=_SMALL - 1, frameon=False, ncol=2
     )
 
-    thicknesses_m = model.thicknesses_m
-    top_depths_m = np.concatenate(([0.0], np.cumsum(thicknesses_m)[:-1]))
+    thicknesses_m, top_depths_m = model.thicknesses_m, model.top_depths_m
     total_m = float(thicknesses_m.sum())
     names = [soil_name(soil) for soil in model.soils]
     colours = soil_colors(names)
@@ -483,7 +482,7 @@ def plot_inversion_window(
     (`curve_spreads_m_per_s`, their 10th and 90th percentiles by mode number). Middle: the median of
     the ensemble's shear velocities with the kept models' 10-90 % (`spread`'s, and their relative
     uncertainty U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models
-    place interfaces (`interfaces`: the share of them per `interface_depth_step_m` m from the
+    place interfaces (`interfaces`: the fraction of them per `interface_depth_step_m` m from the
     surface down). Below the depth informed (`informed_depth_m`, m; None: all of it), veiled.
     Every kept model (`explored`) under the profile, thin, grey, darker the better it fits, the
     best on top; the Vs axis framed on their 10-90 %.
@@ -602,10 +601,9 @@ def plot_inversion_window(
             float(np.nanmin(low_shear_velocities_m_per_s)) - 0.25 * span_m_per_s,
             float(np.nanmax(high_shear_velocities_m_per_s)) + 0.25 * span_m_per_s,
         )
-    top_depths_m = np.concatenate(([0.0], np.cumsum(ensemble.thicknesses_m)[:-1]))
     profile_axes.step(
         ensemble.shear_velocities_m_per_s,
-        top_depths_m,
+        ensemble.top_depths_m,
         where="post",
         color=_PROFILE,
         linewidth=1.2,
@@ -616,10 +614,10 @@ def plot_inversion_window(
         100 * uncertainties, depths_m, color=_UNCERTAINTY, linewidth=1.0, label="uncertainty"
     )
     if interfaces:
-        shares = 100 * np.asarray(interfaces)
-        edges = np.arange(shares.size + 1) * interface_depth_step_m
+        fractions = 100 * np.asarray(interfaces)
+        edges = np.arange(fractions.size + 1) * interface_depth_step_m
         interface_axes.stairs(
-            shares,
+            fractions,
             edges,
             orientation="horizontal",
             color=_INTERFACES,

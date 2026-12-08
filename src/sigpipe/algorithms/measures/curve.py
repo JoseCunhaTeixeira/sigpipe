@@ -1,6 +1,6 @@
 """The measures of a picked curve: the pick on its image (measure_pick: sharpness, prominence, on
 the data, constant wavelength), the points the window cannot resolve at either end, the points of
-the resampled curve, the wavelengths it spans, its largest step, the air wave's share, the
+the resampled curve, the wavelengths it spans, its largest step, the air wave's fraction, the
 dispersion trend, the uncertainty, and the nearest shot against the longest wavelength. Each measure
 says what it describes (`of`: the curve) and what it covers."""
 
@@ -60,17 +60,17 @@ def measure_curve(
         ),
         Measure(
             name="on_data",
-            value=pick.on_data_share,
-            threshold=pick_limits.min_on_data_share,
+            value=pick.on_data_fraction,
+            threshold=pick_limits.min_on_data_fraction,
             bound="min",
-            passed=pick.on_data_share is None
-            or pick.on_data_share >= pick_limits.min_on_data_share,
+            passed=pick.on_data_fraction is None
+            or pick.on_data_fraction >= pick_limits.min_on_data_fraction,
             unit="",
             of="curve",
             over=f"{over}: on their column's brightest value, within 10 %",
         ),
         Measure(
-            name="constant_wavelength",
+            name="constant_wavelength_fraction",
             value=pick.constant_wavelength_fraction,
             threshold=pick_limits.max_constant_wavelength_fraction,
             bound="max",
@@ -81,7 +81,7 @@ def measure_curve(
             over=f"{over}: velocity growing like frequency",
         ),
         Measure(
-            name="n_points",
+            name="point_count",
             value=pick.point_count,
             threshold=2,
             bound="min",
@@ -95,7 +95,7 @@ def measure_curve(
         return CurveReport(measures=tuple(measures), pick=pick)
 
     frequencies_hz, velocities_m_per_s = curve.frequencies_hz, curve.velocities_m_per_s
-    wavelengths_m = velocities_m_per_s / frequencies_hz
+    wavelengths_m = curve.wavelengths_m
     order = np.argsort(wavelengths_m)
     frequencies_hz, velocities_m_per_s, wavelengths_m = (
         frequencies_hz[order],
@@ -110,13 +110,13 @@ def measure_curve(
     # resampled every metre, a curve can hold one at exactly twice a 1.5 m spacing, which
     # rounding puts a hair under.
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
-    aliased_share = (
+    aliased_fraction = (
         float(np.mean(_past(wavelengths_m, min_wavelength_m, below=True)))
         if min_wavelength_m
         else 0.0
     )
     max_wavelength_m = longest_reached_wavelength(image.acquisition)
-    beyond_reach_share = (
+    beyond_reach_fraction = (
         float(np.mean(_past(wavelengths_m, max_wavelength_m, below=False)))
         if max_wavelength_m
         else 0.0
@@ -124,10 +124,10 @@ def measure_curve(
     measures += [
         Measure(
             name="aliased_points",
-            value=round(aliased_share, 3),
+            value=round(aliased_fraction, 3),
             threshold=0,
             bound="max",
-            passed=aliased_share == 0,
+            passed=aliased_fraction == 0,
             unit="",
             of="curve",
             over=f"{points}: under twice the receiver spacing"
@@ -135,10 +135,10 @@ def measure_curve(
         ),
         Measure(
             name="beyond_reach_points",
-            value=round(beyond_reach_share, 3),
+            value=round(beyond_reach_fraction, 3),
             threshold=0,
             bound="max",
-            passed=beyond_reach_share == 0,
+            passed=beyond_reach_fraction == 0,
             unit="",
             of="curve",
             over=f"{points}: over three window lengths"
@@ -171,7 +171,7 @@ def measure_curve(
     slid = slide_of(sorted_frequencies_hz, sorted_velocities_m_per_s)
     largest_jump = max(step, slid.rise if slid is not None else 0.0)
     low_m_per_s, high_m_per_s = limits.air_wave_band_m_per_s
-    air_wave_share = (
+    air_wave_fraction = (
         float(np.mean((velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s)))
         if point_count
         else 0.0
@@ -215,11 +215,11 @@ def measure_curve(
             over=f"{points}: each step to the next in frequency, and each slide onto a faster mode",
         ),
         Measure(
-            name="air_wave_share",
-            value=round(air_wave_share, 3),
-            threshold=limits.max_air_wave_share,
+            name="air_wave_fraction",
+            value=round(air_wave_fraction, 3),
+            threshold=limits.max_air_wave_fraction,
             bound="max",
-            passed=air_wave_share <= limits.max_air_wave_share,
+            passed=air_wave_fraction <= limits.max_air_wave_fraction,
             unit="",
             of="curve",
             over=f"{points}: at {low_m_per_s:g}-{high_m_per_s:g} m/s",
@@ -272,11 +272,11 @@ def measure_curve(
         wavelengths_m=wavelengths_m,
         min_wavelength_m=min_wavelength_m,
         max_wavelength_m=max_wavelength_m,
-        aliased_share=aliased_share,
-        beyond_reach_share=beyond_reach_share,
+        aliased_fraction=aliased_fraction,
+        beyond_reach_fraction=beyond_reach_fraction,
         wavelength_ratio=wavelength_ratio,
         largest_jump=largest_jump,
-        air_wave_share=air_wave_share,
+        air_wave_fraction=air_wave_fraction,
         wavelength_trend_ratio=wavelength_trend_ratio,
         median_relative_uncertainty=median_relative_uncertainty,
     )
@@ -300,7 +300,7 @@ def jump_steps(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np
 
 class Slide(Model):
     """A stretch of a curve where it slides onto a faster mode (slide_of): its velocity's rise,
-    as a share, from `start_frequency_hz` to `end_frequency_hz`."""
+    as a fraction, from `start_frequency_hz` to `end_frequency_hz`."""
 
     rise: float
     start_frequency_hz: float  # Hz

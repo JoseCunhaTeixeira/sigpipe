@@ -40,7 +40,7 @@ from sigpipe.objects.measures.limits import ModelLimits
 from sigpipe.objects.measures.report import (
     INTERFACE_DEPTH_STEP_M,
     BandFit,
-    BoundShare,
+    BoundFraction,
     InversionMeasures,
     Measure,
     ModeCheck,
@@ -56,10 +56,10 @@ MODELS: tuple[ModelName, ...] = ("ensemble", "median")
 # picked wavelength.
 WATCHED = 5
 # A stretch where the kept models' uncertainty is too high is only an interface they place at
-# depths a little apart when at least this share of their Vs in it is each one's own Vs just above
-# it or just below it: about all of them then, a fifth to a third when a layer lies in it whose Vs
-# they leave open.
-EXPLAINED_SHARE = 0.8
+# depths a little apart when at least this fraction of their Vs in it is each one's own Vs just
+# above it or just below it: about all of them then, a fifth to a third when a layer lies in it
+# whose Vs they leave open.
+EXPLAINED_FRACTION = 0.8
 # The fit's bands of wavelength, by name, as many as `band_count`: short to long.
 BAND_NAMES = {3: ("short", "middle", "long")}
 
@@ -69,10 +69,10 @@ def informed_depth(measures: InversionMeasures) -> float:
     return measures.max_depth_m if measures.useful_depth_m is None else measures.useful_depth_m
 
 
-def interface_shares(
+def interface_fractions(
     kept_models: KeptModels, bottom_depth_m: float, depth_step_m: float = INTERFACE_DEPTH_STEP_M
 ) -> tuple[float, ...]:
-    """Per `depth_step_m` from the surface down to `bottom_depth_m`: the share of the kept models
+    """Per `depth_step_m` from the surface down to `bottom_depth_m`: the fraction of the kept models
     with an interface there (once a model), where the data put the layering."""
     bin_count = int(np.ceil(bottom_depth_m / depth_step_m))
     depths_m = kept_models.interface_depths_m
@@ -81,7 +81,7 @@ def interface_shares(
     inside = (which >= 0) & (which < bin_count)
     hit = np.zeros((depths_m.shape[0], bin_count), dtype=bool)
     hit[rows[inside], which[inside]] = True
-    return tuple(round(float(share), 3) for share in hit.mean(axis=0))
+    return tuple(round(float(fraction), 3) for fraction in hit.mean(axis=0))
 
 
 def convergence_depths(
@@ -92,7 +92,7 @@ def convergence_depths(
     resolves the models for sure, and so where the chains must agree. Deeper, down to half the
     longest wavelength, the curve still says something, but the deepest interfaces allowed sit
     there, and the Vs of a depth an interface may be above or below takes two values."""
-    wavelengths_m = picked.velocities_m_per_s / picked.frequencies_hz
+    wavelengths_m = picked.wavelengths_m
     top_depth_m = max(0.1, float(np.min(wavelengths_m)) / 3)
     base_depth_m = max(top_depth_m * 1.5, min(float(np.max(wavelengths_m)) / 3, bottom_depth_m))
     return tuple(
@@ -124,14 +124,10 @@ def fit_by_band(
     predicted = np.array(
         [found.get(frequency_hz, np.nan) for frequency_hz in frequencies_hz.tolist()]
     )
-    order = np.argsort(velocities_m_per_s / frequencies_hz)
+    wavelengths_m = picked.wavelengths_m
+    order = np.argsort(wavelengths_m)
     bands = tuple(
-        _band(
-            velocities_m_per_s[band],
-            predicted[band],
-            errors_m_per_s[band],
-            (velocities_m_per_s / frequencies_hz)[band],
-        )
+        _band(velocities_m_per_s[band], predicted[band], errors_m_per_s[band], wavelengths_m[band])
         for band in np.array_split(order, min(band_count, velocities_m_per_s.size))
     )
     known = ~np.isnan(predicted)
@@ -221,10 +217,10 @@ def lag1_autocorrelation(chains: np.ndarray) -> float | None:
     return round(float(np.mean(lagged / variance)), 3)
 
 
-def bound_shares(
+def bound_fractions(
     samples: dict[str, np.ndarray], prior: FixedLayers, edge: float
-) -> tuple[BoundShare, ...]:
-    """For each value sampled and each bound of its prior, the share of the samples within
+) -> tuple[BoundFraction, ...]:
+    """For each value sampled and each bound of its prior, the fraction of the samples within
     `edge` of the prior's range from that bound; the most piled first."""
     bounds = {
         f"vs{place}": (layer.min_shear_velocity_m_per_s, layer.max_shear_velocity_m_per_s)
@@ -236,31 +232,31 @@ def bound_shares(
     }
     fixed = prior.fixed_values()  # not sampled: no prior to pile against
     priors = {name: bound for name, bound in bounds.items() if name not in fixed}
-    shares: list[BoundShare] = []
+    fractions: list[BoundFraction] = []
     for name, (low, high) in priors.items():
         values = np.asarray(samples[name])
         width = edge * (high - low)
-        shares += [
-            BoundShare(
+        fractions += [
+            BoundFraction(
                 parameter=name,
                 bound="min",
                 value=low,
-                share=round(float((values <= low + width).mean()), 3),
+                fraction=round(float((values <= low + width).mean()), 3),
             ),
-            BoundShare(
+            BoundFraction(
                 parameter=name,
                 bound="max",
                 value=high,
-                share=round(float((values >= high - width).mean()), 3),
+                fraction=round(float((values >= high - width).mean()), 3),
             ),
         ]
-    return tuple(sorted(shares, key=lambda share: -share.share))
+    return tuple(sorted(fractions, key=lambda fraction: -fraction.fraction))
 
 
-def free_bound_shares(
+def free_bound_fractions(
     kept_models: KeptModels, prior: FreeLayers, edge: float
-) -> tuple[BoundShare, ...]:
-    """When the data chose the layers: the shares of the models whose top layer's or
+) -> tuple[BoundFraction, ...]:
+    """When the data chose the layers: the fractions of the models whose top layer's or
     half-space's Vs lies within `edge` of the Vs prior's range (in its logarithm, as it is
     sampled) from a bound, whose deepest interface lies as close to the deepest allowed, and
     which hold as many layers as allowed; the most piled first (`prior` resolved)."""
@@ -276,12 +272,12 @@ def free_bound_shares(
     half_space = np.log(
         kept_models.shear_velocities_m_per_s[np.arange(layer_counts.size), layer_counts - 1]
     )
-    shares = [
-        BoundShare(
+    fractions = [
+        BoundFraction(
             parameter=name,
             bound=bound,
             value=round(float(np.exp(limit)), 1),
-            share=round(
+            fraction=round(
                 float(
                     np.mean(values <= limit + width if bound == "min" else values >= limit - width)
                 ),
@@ -294,23 +290,23 @@ def free_bound_shares(
     depths_m = kept_models.interface_depths_m
     deepest = np.nanmax(np.where(np.isnan(depths_m), -np.inf, depths_m), axis=1, initial=-np.inf)
     reach = np.log(prior.max_depth_m) - edge * np.log(prior.max_depth_m / prior.min_depth_m)
-    shares.append(
-        BoundShare(
+    fractions.append(
+        BoundFraction(
             parameter="deepest_interface",
             bound="max",
             value=prior.max_depth_m,
-            share=round(float(np.mean(deepest >= np.exp(reach))), 3),
+            fraction=round(float(np.mean(deepest >= np.exp(reach))), 3),
         )
     )
-    shares.append(
-        BoundShare(
+    fractions.append(
+        BoundFraction(
             parameter="layers",
             bound="max",
             value=float(prior.max_layer_count),
-            share=round(float(np.mean(layer_counts >= prior.max_layer_count)), 3),
+            fraction=round(float(np.mean(layer_counts >= prior.max_layer_count)), 3),
         )
     )
-    return tuple(sorted(shares, key=lambda share: -share.share))
+    return tuple(sorted(fractions, key=lambda fraction: -fraction.fraction))
 
 
 def _ends(low: float, high: float) -> tuple[tuple[Literal["min", "max"], float], ...]:
@@ -322,7 +318,7 @@ def useful_depth(
     spread: ShearVelocitySpread,
     kept_models: KeptModels,
     max_uncertainty: float,
-    explained: float = EXPLAINED_SHARE,
+    explained: float = EXPLAINED_FRACTION,
 ) -> float | None:
     """How deep `kept_models` (their Vs spread `spread`) inform Vs, from them alone
     (no prior, no wavelength): from the surface down, past a top they leave open, to the first
@@ -523,7 +519,7 @@ def measure_model(
         for name, value in measures.autocorrelations.items()
         if value is not None and name in judged
     ]
-    most_at_bound = measures.bound_shares[0] if measures.bound_shares else None
+    most_at_bound = measures.bound_fractions[0] if measures.bound_fractions else None
     median_acceptance_fraction = (
         round(statistics.median(measures.acceptance_fractions), 4)
         if measures.acceptance_fractions
@@ -538,7 +534,7 @@ def measure_model(
     )
     converged = chains_agree and (min_ess is None or min_ess >= limits.min_ess)
     useful_m = measures.useful_depth_m
-    informed = useful_m is None or useful_m >= limits.min_useful_share * depth_m
+    informed = useful_m is None or useful_m >= limits.min_useful_fraction * depth_m
     contrast = least_contrast(measures.layered_shear_velocities_m_per_s)
     chain_count = len(measures.acceptance_fractions)
     watched = f"the models' Vs at the {len(judged)} depths watched, over the {chain_count} chains"
@@ -577,7 +573,7 @@ def measure_model(
             chain_count,
         ),
         Measure(
-            name="samples_per_chain",
+            name="sample_count_per_chain",
             value=measures.chain_sample_count,
             threshold=limits.min_chain_sample_count,
             bound="min",
@@ -588,10 +584,10 @@ def measure_model(
         ),
         Measure(
             name="at_bound",
-            value=most_at_bound.share if most_at_bound else None,
-            threshold=limits.max_bound_share,
+            value=most_at_bound.fraction if most_at_bound else None,
+            threshold=limits.max_bound_fraction,
             bound="max",
-            passed=most_at_bound is None or most_at_bound.share <= limits.max_bound_share,
+            passed=most_at_bound is None or most_at_bound.fraction <= limits.max_bound_fraction,
             unit="",
             of="chains",
             over=f"each parameter's samples within {limits.bound_edge:.0%} of a prior's bound"
@@ -608,7 +604,7 @@ def measure_model(
         Measure(
             name="depth_informed_m",
             value=useful_m,
-            threshold=round(limits.min_useful_share * depth_m, 2),
+            threshold=round(limits.min_useful_fraction * depth_m, 2),
             bound="min",
             passed=informed or free,
             unit="m",
@@ -696,8 +692,8 @@ def _band_over(point_count: int, wavelengths_m: tuple[float, float], model: str)
 def _acceptance(
     value: float | None, band: tuple[float, float] | None, chain_count: int
 ) -> tuple[Measure, ...]:
-    """The chains' median acceptance (a share): with a band, a floor and a ceiling (one row of two,
-    a warning outside it), else reported."""
+    """The chains' median acceptance (a fraction): with a band, a floor and a ceiling (one row of
+    two, a warning outside it), else reported."""
     over = f"the {chain_count} chains' moves accepted, median"
     if band is None:
         return (
@@ -735,7 +731,7 @@ def measure_inversion(
     depths_m: Sequence[float] = (),
 ) -> InversionMeasures:
     """The measures of `result`, an inversion, against `curves`, the curves it inverted (mode 0
-    among them): the fits over `limits.band_count` bands of mode 0's wavelengths, the share of
+    among them): the fits over `limits.band_count` bands of mode 0's wavelengths, the fraction of
     each parameter's samples within `limits.bound_edge` of its prior's range from each bound, the
     useful depth where the kept models' relative uncertainty of Vs, U(z) = (P90 - P10) / (2 P50),
     gets above `limits.useful_uncertainty` (useful_depth_m), where they put interfaces, and the
@@ -772,10 +768,10 @@ def measure_inversion(
         percentiles={name: _percentiles(values) for name, values in series.items()},
         step_sizes=dict(result.steps),
         chain_sample_count=chain_sample_count,
-        bound_shares=(
-            bound_shares(samples, ran, limits.bound_edge)
+        bound_fractions=(
+            bound_fractions(samples, ran, limits.bound_edge)
             if isinstance(ran, FixedLayers)
-            else free_bound_shares(kept_models, ran, limits.bound_edge)
+            else free_bound_fractions(kept_models, ran, limits.bound_edge)
         ),
         useful_depth_m=useful_depth(spread, kept_models, limits.useful_uncertainty),
         max_depth_m=ran.bottom_depth_m,
@@ -789,7 +785,7 @@ def measure_inversion(
         layered_interface_depths_m=tuple(
             round(float(depth_m), 2) for depth_m in np.cumsum(median.thicknesses_m[:-1])
         ),
-        interface_shares=interface_shares(kept_models, ran.bottom_depth_m),
+        interface_fractions=interface_fractions(kept_models, ran.bottom_depth_m),
         mode_checks=mode_checks(median, picked),
     )
 

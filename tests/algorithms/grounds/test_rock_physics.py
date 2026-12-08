@@ -136,7 +136,7 @@ def test_a_soils_own_properties_move_its_profile() -> None:
 @pytest.mark.parametrize(
     "changes",
     [
-        {"sand_fraction": 0.7, "clay_fraction": 0.4},  # the grains' shares over 1
+        {"sand_fraction": 0.7, "clay_fraction": 0.4},  # the grains' fractions over 1
         {"sand_fraction": -0.1},
         {"clay_fraction": 1.2},
         {"porosity": 0.0},

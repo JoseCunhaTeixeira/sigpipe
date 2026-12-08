@@ -8,7 +8,7 @@ from sigpipe.objects.forward.wavelet import Wavelet, WaveletPlot, wavelet_at
 
 # A plot's points in time and in frequency.
 PLOT_POINT_COUNT = 600
-# A wavelet is plotted in time from its onset to where it last holds this share of its peak.
+# A wavelet is plotted in time from its onset to where it last holds this fraction of its peak.
 FADED_LEVEL = 0.01
 # Its spectrum is plotted up to this many times its highest frequency, read FREQUENCY_RESOLUTION_HZ
 # apart.

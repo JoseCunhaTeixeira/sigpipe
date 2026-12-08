@@ -7,10 +7,10 @@ one point on each of the image's frequencies within its band:
   an edge, not a ridge.
 - prominence: peak height above the floor over the column's median height above the floor,
   over the same ratio for the perfect plane wave: 1 is as prominent as the window allows.
-- on_data: share of points on their column's brightest value (within 10 %), so the data and not
+- on_data: fraction of points on their column's brightest value (within 10 %), so the data and not
   the tracker's smoothing drew the curve.
-- constant_wavelength_fraction: share of points where velocity grows like frequency, the signature
-  of the edge of what the window resolves.
+- constant_wavelength_fraction: fraction of points where velocity grows like frequency, the
+  signature of the edge of what the window resolves.
 """
 
 import numpy as np
@@ -70,13 +70,15 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
         band_hz=(float(frequencies_hz.min()), float(frequencies_hz.max())),
         sharpness=_sharpness(above, perfect, peaks, grid_velocities_m_per_s),
         prominence=_prominence(above, perfect, peaks),
-        on_data_share=float(
+        on_data_fraction=float(
             np.mean(
                 np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s
                 < _ON_DATA_TOLERANCE
             )
         ),
-        constant_wavelength_fraction=_constant_wavelength(frequencies_hz, velocities_m_per_s),
+        constant_wavelength_fraction=_constant_wavelength_fraction(
+            frequencies_hz, velocities_m_per_s
+        ),
     )
 
 
@@ -121,8 +123,10 @@ def _prominence(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> fl
     return float(np.median(measured / np.maximum(reference, 1e-3)))
 
 
-def _constant_wavelength(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:
-    """Share of points where the local log-log slope of the pick is close to 1."""
+def _constant_wavelength_fraction(
+    frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray
+) -> float:
+    """Fraction of points where the local log-log slope of the pick is close to 1."""
     return float(
         np.mean(local_slopes(frequencies_hz, velocities_m_per_s) > _CONSTANT_WAVELENGTH_SLOPE_RATIO)
     )

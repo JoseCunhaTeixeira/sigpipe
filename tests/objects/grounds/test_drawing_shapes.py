@@ -115,7 +115,7 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
                 "material": {"kind": "soil", "soil": "sand", "non_slipping_fraction": 1.2},
             },
             "less than or equal to 1",
-            id="a soil's non-slipping share",
+            id="a soil's non-slipping fraction",
         ),
         pytest.param(
             Layer,
@@ -123,8 +123,8 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
                 "points_m": ((0.0, 2.0),),
                 "material": {"kind": "soil", "soil": OWN.model_dump() | {"clay_fraction": 0.5}},
             },
-            "shares of the grains",
-            id="a soil of its own, its shares over 1",
+            "fractions of the grains",
+            id="a soil of its own, its fractions over 1",
         ),
         pytest.param(
             Circle,

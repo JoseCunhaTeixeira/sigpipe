@@ -1,7 +1,9 @@
 """A profile read from its folder (read_profile): its records, named by their files, and its
-receivers; a profile whose records differ, or whose files are missing or malformed, refused,
-saying which; the profiles of an input folder by their folders' names (profile_names), and a
-profile's folder found by its name there (profile_folder), any other name refused."""
+receivers, listed in the records' trace order and read sorted by x, each with its trace; a record
+read in that order (read_stream); a profile whose records differ, or whose files are missing or
+malformed, refused, saying which; the profiles of an input folder by their folders' names
+(profile_names), and a profile's folder found by its name there (profile_folder), any other name
+refused."""
 
 import shutil
 from pathlib import Path
@@ -21,6 +23,7 @@ from sigpipe.io.profile_folder import (
     profile_folder,
     profile_names,
     read_profile,
+    read_stream,
     write_profile,
 )
 from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, LinearAcquisition
@@ -190,14 +193,56 @@ def test_a_malformed_receiver_file_is_refused(broken: Path, content: str, messag
         read_profile(broken)
 
 
-def test_unsorted_receivers_are_refused(broken: Path) -> None:
-    path = broken / RECEIVER_POSITIONS_FILE
-    path.write_text(
-        yaml.safe_dump(yaml.safe_load(path.read_text(encoding="utf-8"))[::-1]), encoding="utf-8"
+def _wired(folder: Path, positions_m: tuple[float, ...]) -> Path:
+    """A profile of two records of one trace a receiver, each trace holding its own index, its
+    positions file listing the receivers at `positions_m` in the records' trace order (each one
+    0.1 m lower than the one before: told apart where they share an x)."""
+    receivers = tuple(
+        Coordinate(x_m=x_m, y_m=0.0, z_m=-0.1 * index) for index, x_m in enumerate(positions_m)
+    )
+    records = {
+        name: Stream(
+            amplitudes=np.tile(np.arange(len(positions_m), dtype=np.float32)[:, None], (1, 50)),
+            times_s=np.arange(50) / 250.0,
+            sampling_frequency_hz=250.0,
+            acquisition=LinearAcquisition(
+                source=Coordinate(x_m=-2.0 - index, y_m=0.0, z_m=0.0), receivers=receivers
+            ),
+        )
+        for index, name in enumerate(("1.mseed", "2.mseed"))
+    }
+    write_profile(folder, records)
+    return folder
+
+
+def test_a_profile_reads_its_receivers_in_any_order(tmp_path: Path) -> None:
+    # The last two wired the other way: the positions file lists x 0, 1, 3, 2 m.
+    profile = read_profile(_wired(tmp_path / "wired", (0.0, 1.0, 3.0, 2.0)))
+
+    assert [receiver.x_m for receiver in profile.receivers] == [0.0, 1.0, 2.0, 3.0]
+    assert profile.trace_indices == (0, 1, 3, 2)
+
+
+def test_receivers_at_one_x_keep_the_files_order(tmp_path: Path) -> None:
+    profile = read_profile(_wired(tmp_path / "tied", (0.0, 2.0, 1.0, 1.0)))
+
+    assert profile.trace_indices == (0, 2, 3, 1)
+    assert [receiver.z_m for receiver in profile.receivers] == pytest.approx(
+        [0.0, -0.2, -0.3, -0.1]
     )
 
-    with pytest.raises(ProfileError, match="must be sorted by x"):
-        read_profile(broken)
+
+def test_a_record_is_read_in_its_receivers_order(tmp_path: Path) -> None:
+    folder = _wired(tmp_path / "wired", (0.0, 1.0, 3.0, 2.0))
+    profile = read_profile(folder)
+    record = profile.records[0]
+    assert record.source is not None
+    acquisition = LinearAcquisition(source=record.source, receivers=profile.receivers)
+
+    stream = read_stream(folder, profile, record, acquisition)
+
+    assert stream.amplitudes[:, 0].tolist() == [0.0, 1.0, 3.0, 2.0]
+    assert [receiver.x_m for receiver in stream.acquisition.receivers] == [0.0, 1.0, 2.0, 3.0]
 
 
 def test_a_source_file_not_matching_the_records_is_refused(broken: Path) -> None:

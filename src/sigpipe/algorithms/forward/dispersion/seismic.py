@@ -212,7 +212,7 @@ def eigenfunctions(
         wave_type=wave_type,
         mode=mode,
         phase_velocity_m_per_s=phase_velocity_m_per_s,
-        depths_m=np.concatenate(([0.0], np.cumsum(model.thicknesses_m[:-1]))),
+        depths_m=model.top_depths_m,
         horizontal_displacements=rows[:, 0],
         horizontal_stresses_pa=rows[:, -1],
         **vertical,

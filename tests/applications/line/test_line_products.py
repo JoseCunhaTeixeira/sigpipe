@@ -19,12 +19,17 @@ from synthetic import line_processing, run_synthetic_line
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.sections import pseudo_section
 from sigpipe.algorithms.forward.dispersion.seismic import mode_curve
-from sigpipe.algorithms.grounds.sections.petro import petro_grid, rock_physics_grid
+from sigpipe.algorithms.grounds.sections.petro import (
+    ROCK_PHYSICS_FIELDS,
+    petro_grid,
+    rock_physics_grid,
+)
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
 from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, line_section
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
-    CARD_FILE,
+    NETWORK_FILE,
     bundled_silex_model_dir,
+    check_silex_model,
     range_gaps,
 )
 from sigpipe.algorithms.inversion.dispersion.seismic.chains import (
@@ -98,13 +103,11 @@ from sigpipe.applications.line.products import (
     save_product,
     unsaved,
 )
-from sigpipe.figures.grounds import ROCK_PHYSICS_QUANTITIES
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
 from sigpipe.objects.inversion.chains import Chains, ChainTraces, Marginal
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
-from sigpipe.objects.inversion.silex import SilexCard
 from sigpipe.objects.measures.report import ModelReport, report_path, reported
 from sigpipe.objects.model import Model
 
@@ -119,6 +122,8 @@ SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 MODE_0 = 0
 MODE_1 = 1
 GRAND_EST = "grand_est_15-50hz_193-415mps"
+MODEL_DIR = bundled_silex_model_dir(GRAND_EST)
+CARD = check_silex_model(MODEL_DIR)
 # Found, not imported: keras needs the backend silex.py sets before its import.
 SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
 
@@ -148,7 +153,7 @@ def petro_line(line: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
         pytest.skip("needs sigpipe's silex extra")
     run = Path(shutil.copytree(line, tmp_path_factory.mktemp("petro") / line.name))
     for unit in window_folders(run)[:2]:
-        invert_window_petro(run / unit, GRAND_EST)
+        invert_window_petro(run / unit, MODEL_DIR)
     return run
 
 
@@ -345,14 +350,11 @@ def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_pat
     assert _same(product.soils, petro_grid(section, False, length))
     assert _same(product.soils_smoothed, petro_grid(section, True, length))
     assert (
-        set(product.rock_physics)
-        == set(product.rock_physics_smoothed)
-        == set(ROCK_PHYSICS_QUANTITIES)
+        set(product.rock_physics) == set(product.rock_physics_smoothed) == set(ROCK_PHYSICS_FIELDS)
     )
-    for quantity, found in ROCK_PHYSICS_QUANTITIES.items():
-        args = (models, profiles, found.field, found.scale)
-        plain = rock_physics_grid(*args, False, length)
-        smoothed = rock_physics_grid(*args, True, length)
+    for quantity in ROCK_PHYSICS_FIELDS:
+        plain = rock_physics_grid(models, profiles, quantity, False, length)
+        smoothed = rock_physics_grid(models, profiles, quantity, True, length)
         assert _same(product.rock_physics[quantity], plain)
         assert _same(product.rock_physics_smoothed[quantity], smoothed)
     run = _copy(petro_line, tmp_path)
@@ -364,13 +366,13 @@ def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
     petro_line: Path, tmp_path: Path
 ) -> None:
     units = window_folders(petro_line)
-    card = SilexCard.load(bundled_silex_model_dir(GRAND_EST) / CARD_FILE)
 
-    product = petro_comparison(petro_line, GRAND_EST)
+    product = petro_comparison(petro_line, CARD)
 
-    assert product.silex_model == GRAND_EST and _same(product.card, card)
+    assert product.card is not None and product.card.name == GRAND_EST
+    assert _same(product.card, CARD)
     assert product.coverage == {
-        unit: range_gaps(card, load_mode_0(petro_line / unit)) for unit in units
+        unit: range_gaps(CARD, load_mode_0(petro_line / unit)) for unit in units
     }
     assert _same(product.comparison, petro.comparison_grids(petro_line, units))
     run = _copy(petro_line, tmp_path)
@@ -400,7 +402,7 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
     )
 
     # No window holds a soil column, as after each failed.
-    product = petro_comparison(run, GRAND_EST)
+    product = petro_comparison(run, CARD)
 
     assert product.comparison is None and set(product.coverage) == set(units)
     assert product.coverage[units[2]] == ("starts_late",)
@@ -414,7 +416,7 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
 def test_the_petro_figures_are_drawn_from_the_products_alone(
     petro_line: Path, tmp_path: Path
 ) -> None:
-    sections, comparison = petro_sections(petro_line), petro_comparison(petro_line, GRAND_EST)
+    sections, comparison = petro_sections(petro_line), petro_comparison(petro_line, CARD)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
 
@@ -436,22 +438,22 @@ def test_the_petro_figures_are_drawn_from_the_products_alone(
     fewer = petro_sections(run)
     assert fewer.soils is None and fewer.rock_physics == {}
     save_petro_figures(run, fewer)
-    save_petro_comparison(run, petro_comparison(run, GRAND_EST))
+    save_petro_comparison(run, petro_comparison(run, CARD))
     assert not any(run.glob("PetroInversion_*.png"))
 
 
 def test_the_line_is_saved_once_until_its_windows_change(petro_line: Path, tmp_path: Path) -> None:
     run = _copy(petro_line, tmp_path)
 
-    assert save_line(run, GRAND_EST) == PRODUCTS
+    assert save_line(run, MODEL_DIR) == PRODUCTS
 
-    assert save_line(run) == () and save_line(run, GRAND_EST) == ()
+    assert save_line(run) == () and save_line(run, MODEL_DIR) == ()
     assert unsaved(run) == ()
 
 
 def test_a_pick_saves_again_what_is_made_of_the_picks(petro_line: Path, tmp_path: Path) -> None:
     run = _copy(petro_line, tmp_path)
-    save_line(run, GRAND_EST)
+    save_line(run, MODEL_DIR)
 
     # Picked again in the window not inverted.
     _picked_as(run / window_folders(run)[2], MODE_0)
@@ -460,14 +462,15 @@ def test_a_pick_saves_again_what_is_made_of_the_picks(petro_line: Path, tmp_path
     assert save_line(run) == (PseudoSections, InversionComparisons, PetroComparison)
     # With the model it was saved with.
     comparison = load_product(run, PetroComparison)
-    assert comparison is not None and comparison.silex_model == GRAND_EST
+    assert comparison is not None and comparison.card is not None
+    assert comparison.card.name == GRAND_EST
 
 
 def test_a_soil_column_set_aside_then_put_back_is_saved_again_each_time(
     petro_line: Path, tmp_path: Path
 ) -> None:
     run = _copy(petro_line, tmp_path)
-    save_line(run, GRAND_EST)
+    save_line(run, MODEL_DIR)
     unit = window_folders(run)[0]
 
     set_aside(run / unit, "petro_inversion")
@@ -486,16 +489,40 @@ def test_a_soil_column_set_aside_then_put_back_is_saved_again_each_time(
     assert again is not None and again.soils is not None
 
 
-def test_another_silex_model_saves_the_comparison_again(petro_line: Path, tmp_path: Path) -> None:
+def test_another_silex_model_saves_the_comparison_again(
+    petro_line: Path, site_model: Path, tmp_path: Path
+) -> None:
     run = _copy(petro_line, tmp_path)
-    save_line(run, GRAND_EST)
+    save_line(run, MODEL_DIR)
 
-    assert save_line(run, "not_bundled") == (PetroComparison,)
+    assert save_line(run, site_model) == (PetroComparison,)
 
     comparison = load_product(run, PetroComparison)
-    assert comparison is not None and comparison.silex_model == "not_bundled"
-    # sigpipe bundles no such model: what it was trained on unknown, and so its coverage.
-    assert comparison.card is None and comparison.coverage == {}
+    # A site's own model, bundled nowhere: what it was trained on known, and so its coverage.
+    assert comparison is not None and comparison.card is not None
+    assert comparison.card.name == site_model.name == "own_model"
+    assert comparison.coverage == {
+        unit: range_gaps(CARD, load_mode_0(run / unit)) for unit in window_folders(run)
+    }
+    # Saved with it, the comparison is made again with it, its folder not given.
+    _picked_as(run / window_folders(run)[2], MODE_0)
+    assert save_line(run) == (PseudoSections, InversionComparisons, PetroComparison)
+    again = load_product(run, PetroComparison)
+    assert again is not None and again.card is not None and again.card.name == "own_model"
+
+
+def test_a_model_that_is_refused_saves_nothing(
+    petro_line: Path, site_model: Path, tmp_path: Path
+) -> None:
+    run = _copy(petro_line, tmp_path)
+    (site_model / NETWORK_FILE).unlink()
+
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        save_line(run, site_model)
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        measure_run(run, tmp_path / "records", site_model)
+
+    assert unsaved(run) == PRODUCTS
 
 
 def _another_form(path: Path) -> None:
@@ -511,7 +538,7 @@ def test_a_line_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(
     petro_line: Path, tmp_path: Path
 ) -> None:
     run = _copy(petro_line, tmp_path)
-    save_line(run, GRAND_EST)
+    save_line(run, MODEL_DIR)
 
     for kind in (PseudoSections, PetroComparison):
         _another_form(run / kind.FILE)
@@ -520,7 +547,7 @@ def test_a_line_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(
     # As a pick saves it: the comparison's Silex model unknown, it waits for one.
     assert save_line(run) == (PseudoSections,)
     # As the Measure job saves it, with the model.
-    assert save_line(run, GRAND_EST) == (PetroComparison,)
+    assert save_line(run, MODEL_DIR) == (PetroComparison,)
     assert unsaved(run) == ()
 
 
@@ -528,13 +555,13 @@ def test_a_run_from_before_is_measured_into_its_products(
     petro_line: Path, input_dir: Path, tmp_path: Path
 ) -> None:
     run = _copy(petro_line, tmp_path)
-    save_line(run, GRAND_EST)
+    save_line(run, MODEL_DIR)
     saved = {kind: load_product(run, kind) for kind in PRODUCTS}
     for kind in PRODUCTS:
         (run / kind.FILE).unlink()
     assert unsaved(run) == PRODUCTS
 
-    measure_run(run, input_dir / "shots", GRAND_EST)
+    measure_run(run, input_dir / "shots", MODEL_DIR)
 
     assert unsaved(run) == ()
     assert all(_same(load_product(run, kind), saved[kind]) for kind in PRODUCTS)

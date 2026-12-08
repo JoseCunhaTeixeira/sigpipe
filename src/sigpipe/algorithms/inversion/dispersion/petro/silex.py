@@ -18,7 +18,7 @@ import numpy as np
 
 os.environ.setdefault("KERAS_BACKEND", "torch")
 # A small network, quick on the CPU: the GPU may be serving another model, and every
-# worker process would take a share of its memory. KERAS_TORCH_DEVICE=cuda overrides it.
+# worker process would take a fraction of its memory. KERAS_TORCH_DEVICE=cuda overrides it.
 os.environ.setdefault("KERAS_TORCH_DEVICE", "cpu")
 
 if "tensorflow" not in sys.modules:
@@ -66,7 +66,13 @@ from sigpipe.objects.grounds.petro_model import PetroModel, SoilType
 from sigpipe.objects.inversion.silex import END, PAD, START, SilexCard, Vocabulary
 from sigpipe.objects.model import Model
 
-from .catalog import CARD_FILE, NETWORK_FILE, VOCABULARY_FILE, resampled_velocities
+from .catalog import (
+    CARD_FILE,
+    NETWORK_FILE,
+    VOCABULARY_FILE,
+    check_silex_model,
+    resampled_velocities,
+)
 
 
 class SilexModel(Model):
@@ -83,16 +89,14 @@ class SilexModel(Model):
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        """The Silex model saved in folder `path`."""
+        """The Silex model saved in folder `path`. ValueError, before keras reads anything, saying
+        what is missing or wrong in it (check_silex_model)."""
+        card = check_silex_model(path)
         network = cast(
             "keras.Model",
             keras.saving.load_model(path / NETWORK_FILE),  # pyright: ignore[reportUnknownMemberType]
         )
-        return cls(
-            network=network,
-            card=SilexCard.load(path / CARD_FILE),
-            vocabulary=Vocabulary.load(path / VOCABULARY_FILE),
-        )
+        return cls(network=network, card=card, vocabulary=Vocabulary.load(path / VOCABULARY_FILE))
 
     def save(self, path: Path) -> None:
         """This model written to folder `path` (made if needed), each file whole or not at all."""

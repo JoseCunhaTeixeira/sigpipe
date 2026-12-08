@@ -28,7 +28,7 @@ NOISE_BOUNDS = (1 / 3, 1.0)
 # than it tells, and the chains crawl on so sharp a posterior. Each point averages the picks of
 # its wavelength band, with their mean uncertainty (errors that go together do not average out).
 MAX_POINTS = 30
-# A pick without an uncertainty gets this share of its velocity, before the noise factor.
+# A pick without an uncertainty gets this fraction of its velocity, before the noise factor.
 FALLBACK_UNCERTAINTY = 0.1
 # The half-space's thickness given to the forward model, which treats the last layer as a
 # half-space whatever its thickness.

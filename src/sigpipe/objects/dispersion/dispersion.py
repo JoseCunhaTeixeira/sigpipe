@@ -14,7 +14,7 @@ import numpy as np
 from pydantic import Field, field_validator, model_validator
 
 from sigpipe.objects.acquisition.acquisition import AnyAcquisition
-from sigpipe.objects.model import Float32Array, Float64Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model, Positive
 
 # Which wave a curve or an image is of: Rayleigh waves, or Love waves.
 type WaveType = Literal["rayleigh", "love"]
@@ -90,6 +90,11 @@ class DispersionCurve(Model):
             )
         return self
 
+    @property
+    def wavelengths_m(self) -> np.ndarray:
+        """Each point's wavelength (m), its velocity over its frequency."""
+        return self.velocities_m_per_s / self.frequencies_hz
+
 
 class Eigenfunctions(Model):
     """Mode `mode` (0 the fundamental mode) of `wave_type` waves at `frequency_hz` (Hz), where it
@@ -98,10 +103,10 @@ class Eigenfunctions(Model):
     vertical one for Rayleigh waves). Rayleigh waves' horizontal and vertical; Love waves'
     horizontal alone (None the vertical ones)."""
 
-    frequency_hz: float = Field(gt=0, allow_inf_nan=False)
+    frequency_hz: Positive
     wave_type: WaveType
     mode: int = Field(ge=0)
-    phase_velocity_m_per_s: float = Field(gt=0, allow_inf_nan=False)
+    phase_velocity_m_per_s: Positive
     depths_m: Float64Array
     horizontal_displacements: Float64Array
     horizontal_stresses_pa: Float64Array

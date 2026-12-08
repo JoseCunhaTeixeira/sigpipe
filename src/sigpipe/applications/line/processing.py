@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Self, override
 
 from sigpipe.algorithms.acquisition.windowing import build_windows
+from sigpipe.io.profile_folder import read_stream
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.acquisition.profile import MODES, ProcessingMode, Profile, Record
 from sigpipe.objects.acquisition.window import Window, Windowing
@@ -127,11 +128,14 @@ def shot_time(processing: LineProcessing, record: Record) -> float:
     return float(record.trigger_time_s or 0.0)
 
 
-def record_acquisition(record: Record, profile: Profile) -> LinearAcquisition:
-    """`record`'s acquisition: every receiver of `profile`, its shot the source (a passive
-    record has none: the first receiver stands in, as in build_windows)."""
+def read_record(folder: Path, profile: Profile, record: Record) -> Stream:
+    """`record` of `profile` read from profile folder `folder` as the line reads it (read_stream):
+    its traces in the order of the profile's receivers, which are all its acquisition's, its shot
+    the source (a passive record has none: the first receiver stands in, as in build_windows)."""
     source = record.source if record.source is not None else profile.receivers[0]
-    return LinearAcquisition(source=source, receivers=profile.receivers)
+    return read_stream(
+        folder, profile, record, LinearAcquisition(source=source, receivers=profile.receivers)
+    )
 
 
 def window_records(window: Window, streams: Mapping[str, Stream]) -> list[Stream]:

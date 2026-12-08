@@ -102,16 +102,16 @@ def test_picks_are_of_their_images_velocity_type_their_spread_a_phase_velocitys(
         assert (curve.velocity_stds_m_per_s is not None) == (velocity_type == "phase")
 
 
-@pytest.mark.parametrize("n_points", [2, 3, 4, 5])
-def test_short_curves_are_picked(image: DispersionImage, n_points: int) -> None:
+@pytest.mark.parametrize("point_count", [2, 3, 4, 5])
+def test_short_curves_are_picked(image: DispersionImage, point_count: int) -> None:
     picked = pick_box(
-        image, modes=[0], min_frequencies_hz=[5.0], max_frequencies_hz=[5.0 + n_points - 1]
+        image, modes=[0], min_frequencies_hz=[5.0], max_frequencies_hz=[5.0 + point_count - 1]
     )
     assert picked is not None
     (curve,) = picked.curves
-    assert len(curve.frequencies_hz) == n_points
+    assert len(curve.frequencies_hz) == point_count
     np.testing.assert_allclose(
-        curve.velocities_m_per_s, TRUE_VELOCITIES_M_PER_S[:n_points], atol=20.0
+        curve.velocities_m_per_s, TRUE_VELOCITIES_M_PER_S[:point_count], atol=20.0
     )
 
 

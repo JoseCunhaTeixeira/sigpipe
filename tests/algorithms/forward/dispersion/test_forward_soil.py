@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import numpy as np
 import pytest
+from layered_grounds import SUBSTRATUM
 
 from sigpipe.algorithms.forward.dispersion import petro
 from sigpipe.algorithms.forward.dispersion.petro import soil_dispersion
@@ -18,7 +19,6 @@ from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.grounds.petro_model import PetroModel, SoilType
 from sigpipe.objects.grounds.rock_physics import RockPhysics
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.inversion.silex import SUBSTRATUM  # the bundled Silex model's
 
 COLUMN = PetroModel(
     thicknesses_m=np.array([2.0, 3.0]),

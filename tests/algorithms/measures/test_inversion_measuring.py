@@ -8,10 +8,10 @@ from layered_grounds import ratio_column
 
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import shear_velocity_spread
 from sigpipe.algorithms.measures.model import (
-    bound_shares,
+    bound_fractions,
     effective_sample_size,
     fit_by_band,
-    interface_shares,
+    interface_fractions,
     lag1_autocorrelation,
     report_depths,
     shear_velocities_at,
@@ -100,16 +100,16 @@ def test_too_few_samples_or_no_spread_say_what_they_can() -> None:
     assert split_rhat(np.full((5, 10), 200.0)) == 1.0
 
 
-def test_a_flat_posterior_puts_its_share_at_each_bound() -> None:
+def test_a_flat_posterior_puts_its_fraction_at_each_bound() -> None:
     samples = {
         "vs1": RNG.uniform(100.0, 500.0, 20_000),
         "vs2": RNG.uniform(100.0, 500.0, 20_000),
         "thick1": RNG.uniform(1.0, 5.0, 20_000),
     }
 
-    shares = bound_shares(samples, PRIOR, 0.02)
-    assert len(shares) == 6
-    assert all(share.share == pytest.approx(0.02, abs=0.005) for share in shares)
+    fractions = bound_fractions(samples, PRIOR, 0.02)
+    assert len(fractions) == 6
+    assert all(fraction.fraction == pytest.approx(0.02, abs=0.005) for fraction in fractions)
 
 
 def test_a_posterior_piled_at_a_bound_is_found_first() -> None:
@@ -120,9 +120,9 @@ def test_a_posterior_piled_at_a_bound_is_found_first() -> None:
         "thick1": RNG.normal(3.0, 0.2, 3_000),
     }
 
-    first = bound_shares(samples, PRIOR, 0.02)[0]
+    first = bound_fractions(samples, PRIOR, 0.02)[0]
     assert (first.parameter, first.bound, first.value) == ("vs2", "min", 100.0)
-    assert first.share > 0.5
+    assert first.fraction > 0.5
 
 
 def test_the_useful_depth_ends_where_the_data_stop_informing_vs() -> None:
@@ -323,7 +323,7 @@ def test_values_fixed_are_left_out_of_the_measures() -> None:
     }
 
     # Not sampled: no prior to pile against; the models end under the fixed thickness.
-    assert {share.parameter for share in bound_shares(samples, prior, 0.02)} == {"vs1"}
+    assert {fraction.parameter for fraction in bound_fractions(samples, prior, 0.02)} == {"vs1"}
     assert prior.bottom_depth_m == 4.0
     assert prior.fixed_values() == {"vs2": 400.0, "thick1": 3.0}
 
@@ -335,11 +335,11 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
     )
     profiles = _kept(depths_m, np.full((4, 3), 300.0))
 
-    shares = interface_shares(profiles, bottom_depth_m=10.0, depth_step_m=0.5)
+    fractions = interface_fractions(profiles, bottom_depth_m=10.0, depth_step_m=0.5)
 
-    assert len(shares) == 20
-    assert (shares[5], shares[6], shares[12], shares[16]) == (0.25, 0.5, 0.25, 0.25)
-    assert sum(shares) == 1.25
+    assert len(fractions) == 20
+    assert (fractions[5], fractions[6], fractions[12], fractions[16]) == (0.25, 0.5, 0.25, 0.25)
+    assert sum(fractions) == 1.25
 
 
 def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:

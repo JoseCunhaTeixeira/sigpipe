@@ -241,3 +241,14 @@ def test_a_modes_energy_integrals_are_one_a_frequency_and_give_its_group_velocit
     for name in ("phase_velocities_m_per_s", *columns):
         with pytest.raises(ValidationError, match=f"{name} has 1 values for 2 frequencies"):
             EnergyIntegrals.model_validate(integrals.model_dump() | {name: np.array([1.0])})
+
+
+def test_a_curves_wavelengths_are_its_velocities_over_its_frequencies() -> None:
+    curve = _curve(velocity_m_per_s=300.0)
+
+    np.testing.assert_allclose(curve.wavelengths_m, [30.0, 15.0, 10.0])
+    # A fact of the curve, not of a setting: it follows the curve's points.
+    np.testing.assert_allclose(
+        curve.replace(velocities_m_per_s=np.array([200.0, 300.0, 600.0])).wavelengths_m,
+        [20.0, 15.0, 20.0],
+    )

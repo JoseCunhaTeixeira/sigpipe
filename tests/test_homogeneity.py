@@ -163,7 +163,7 @@ DIMENSIONLESS = re.compile(
 )
 NUMBERS = frozenset(
     {"float", "int", "ndarray", "np.ndarray", "NDArray", "Float64Array", "Floats", "tuple"}
-    | {"list", "Sequence", "PositiveFloat", "NonNegativeFloat", "PositiveInt", "NonNegativeInt"}
+    | {"list", "Sequence", "Finite", "Positive", "NonNegative", "PositiveInt", "NonNegativeInt"}
 )
 
 
@@ -233,6 +233,104 @@ def test_every_quantity_names_its_unit() -> None:
         if any(QUANTITY.search(word) for word in name.lower().strip("_").split("_"))
         and not UNIT.search(name.lower())
         and not DIMENSIONLESS.search(name.lower())
+    ]
+    assert found == []
+
+
+# A part of a whole is a fraction, in one word (the user, 2026-12-08): no name says share, nor does
+# a measure's id or a key. A word that is no part of a whole (a verb, `shared`) is no name here.
+WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+ONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+CODE = [SOURCE.parents[1] / folder for folder in ("src", "tests", "experiments")]
+# numpy's own name, and the XDG data folder's (~/.local/share).
+NAMES_OF_OTHERS = {"shares_memory", "share"}
+
+
+def _a_part_of_a_whole(name: str) -> bool:
+    return name not in NAMES_OF_OTHERS and any(
+        re.fullmatch(r"shares?", word.lower()) for word in WORDS.findall(name)
+    )
+
+
+def _written_names(path: Path) -> list[tuple[int, str]]:
+    """The names `path` writes: variables, attributes, parameters, keywords, functions, classes,
+    imports, and the strings that are one name (a measure's id, a key)."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Name):
+            found.append((node.lineno, node.id))
+        elif isinstance(node, ast.Attribute):
+            found.append((node.lineno, node.attr))
+        elif isinstance(node, ast.arg):
+            found.append((node.lineno, node.arg))
+        elif isinstance(node, ast.keyword) and node.arg:
+            found.append((node.value.lineno, node.arg))
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            # A test's name is a sentence, its verbs English.
+            if not node.name.startswith("test_"):
+                found.append((node.lineno, node.name))
+        elif isinstance(node, ast.alias):
+            found.append((node.lineno, (node.asname or node.name).split(".")[-1]))
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and ONE_NAME.fullmatch(node.value)
+        ):
+            found.append((node.lineno, node.value))
+    return found
+
+
+def test_a_part_of_a_whole_is_a_fraction() -> None:
+    found = [
+        f"{path.relative_to(SOURCE.parents[1])}:{line} {name}"
+        for folder in CODE
+        for path in sorted(folder.rglob("*.py"))
+        for line, name in _written_names(path)
+        if _a_part_of_a_whole(name)
+    ]
+    assert found == []
+
+
+# One way for a bounded float: Finite, Positive and NonNegative (objects/model.py), with the
+# field's other bounds in its Field. No pydantic type of the kind, no `float` with a bound in its
+# Field nor an `Annotated[float, Field(...)]` written out, no allow_inf_nan: the infinities are
+# refused by the three types and by nothing else.
+BOUNDS = {"gt", "ge", "lt", "le", "multiple_of", "allow_inf_nan"}
+PYDANTIC_FLOATS = {"PositiveFloat", "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat"} | {
+    "FiniteFloat",
+    "confloat",
+}
+
+
+def _bounded_floats(path: Path) -> list[str]:
+    found: list[str] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Name | ast.Attribute):
+            name = node.id if isinstance(node, ast.Name) else node.attr
+            if name in PYDANTIC_FLOATS:
+                found.append(f"{node.lineno} {name}")
+        elif isinstance(node, ast.keyword) and node.arg == "allow_inf_nan":
+            found.append(f"{node.value.lineno} allow_inf_nan")
+        elif isinstance(node, ast.AnnAssign) and "float" in ast.unparse(node.annotation):
+            fields = [
+                call
+                for part in (node.annotation, node.value)
+                for call in (ast.walk(part) if part else [])
+                if isinstance(call, ast.Call) and ast.unparse(call.func) == "Field"
+            ]
+            if any(one.arg in BOUNDS for call in fields for one in call.keywords):
+                found.append(
+                    f"{node.lineno} {ast.unparse(node.target)}: {ast.unparse(node.annotation)}"
+                )
+    return found
+
+
+def test_a_bounded_float_is_finite_positive_or_non_negative() -> None:
+    found = [
+        f"{path.relative_to(SOURCE)}:{one}"
+        for path in sorted(SOURCE.rglob("*.py"))
+        if path != MODEL
+        for one in _bounded_floats(path)
     ]
     assert found == []
 

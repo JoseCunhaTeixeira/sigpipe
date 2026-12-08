@@ -27,12 +27,12 @@ def coherent_columns(image: DispersionImage, level: float) -> np.ndarray:
 def edge_peaks(
     image: DispersionImage,
     coherent_columns: np.ndarray,
-    edge_share: float,
+    edge_fraction: float,
     min_velocity_floor_m_per_s: float = 0.0,
 ) -> tuple[int, int]:
-    """How many coherent columns peak within `edge_share` of the grid's lowest velocity, and,
+    """How many coherent columns peak within `edge_fraction` of the grid's lowest velocity, and,
     looking only where a ridge can lie (from `min_velocity_floor_m_per_s` up, at wavelengths of a
-    receiver spacing or more), within `edge_share` of its highest, among the columns where the
+    receiver spacing or more), within `edge_fraction` of its highest, among the columns where the
     window tells that velocity from an infinite one: a window of aperture L resolves slowness to
     about 1 / (f L), so below f = vmax / L a peak at vmax is energy with no moveout (noise common to
     every trace), not a ridge beyond the grid."""
@@ -53,10 +53,10 @@ def edge_peaks(
     aperture = max_resolvable_wavelength(image.acquisition) or 0.0
     resolved = (frequencies_hz * aperture > velocities_m_per_s.max())[coherent_columns]
     low_edge_column_count = int(
-        np.sum(peaks <= velocities_m_per_s.min() + edge_share * span_m_per_s)
+        np.sum(peaks <= velocities_m_per_s.min() + edge_fraction * span_m_per_s)
     )
     high_edge_column_count = int(
-        np.sum((peaks_above >= velocities_m_per_s.max() - edge_share * span_m_per_s) & resolved)
+        np.sum((peaks_above >= velocities_m_per_s.max() - edge_fraction * span_m_per_s) & resolved)
     )
     return low_edge_column_count, high_edge_column_count
 
@@ -173,14 +173,14 @@ def measure_image(
     velocities_m_per_s = image.velocities_m_per_s
     coherent = coherent_columns(image, limits.coherent_level)
     coherent_count = int(coherent.sum())
-    share = coherent_count / max(coherent.size, 1)
+    fraction = coherent_count / max(coherent.size, 1)
     measures = [
         Measure(
             name="coherent_columns",
-            value=round(share, 3),
-            threshold=limits.min_coherent_column_share,
+            value=round(fraction, 3),
+            threshold=limits.min_coherent_column_fraction,
             bound="min",
-            passed=share >= limits.min_coherent_column_share,
+            passed=fraction >= limits.min_coherent_column_fraction,
             unit="",
             of="image",
             over=f"the image's {coherent.size} columns, "
@@ -196,7 +196,7 @@ def measure_image(
         float(frequencies_hz[coherent].max()),
     )
     low_edge_column_count, high_edge_column_count = edge_peaks(
-        image, coherent, limits.edge_share, limits.min_velocity_floor_m_per_s
+        image, coherent, limits.edge_fraction, limits.min_velocity_floor_m_per_s
     )
     for name, count, edge in (
         ("ridge_at_vmin", low_edge_column_count, velocities_m_per_s.min()),
@@ -206,13 +206,13 @@ def measure_image(
             Measure(
                 name=name,
                 value=round(count / coherent_count, 3),
-                threshold=limits.max_edge_column_share,
+                threshold=limits.max_edge_column_fraction,
                 bound="max",
-                passed=count / coherent_count <= limits.max_edge_column_share,
+                passed=count / coherent_count <= limits.max_edge_column_fraction,
                 unit="",
                 of="image",
                 over=f"the {coherent_count} coherent columns: a peak within "
-                f"{limits.edge_share:.0%} of {number_text(edge)} m/s",
+                f"{limits.edge_fraction:.0%} of {number_text(edge)} m/s",
             )
         )
     rows = np.flatnonzero(coherent)
@@ -244,14 +244,14 @@ def measure_image(
         limits.competing_separation,
         limits.min_velocity_floor_m_per_s,
     )
-    competing_share = int(competing_columns.sum()) / coherent_count
+    competing_fraction = int(competing_columns.sum()) / coherent_count
     measures.append(
         Measure(
             name="competing_ridges",
-            value=round(competing_share, 3),
-            threshold=limits.max_competing_column_share,
+            value=round(competing_fraction, 3),
+            threshold=limits.max_competing_column_fraction,
             bound="max",
-            passed=competing_share <= limits.max_competing_column_share,
+            passed=competing_fraction <= limits.max_competing_column_fraction,
             unit="",
             of="image",
             over=f"the {coherent_count} coherent columns: a second peak "
@@ -287,7 +287,7 @@ def measure_image(
                 over="that level's jumps between neighbouring coherent columns: stripes",
             ),
         ]
-    coherent_band_share: float | None = None
+    coherent_band_fraction: float | None = None
     # The usable band where the image can use it: beyond its frequencies, nothing to compare.
     within = (
         (
@@ -298,14 +298,16 @@ def measure_image(
         else None
     )
     if within is not None and within[1] > within[0]:
-        coherent_band_share = (coherent_band_hz[1] - coherent_band_hz[0]) / (within[1] - within[0])
+        coherent_band_fraction = (coherent_band_hz[1] - coherent_band_hz[0]) / (
+            within[1] - within[0]
+        )
         measures.append(
             Measure(
-                name="band_share_of_usable",
-                value=round(coherent_band_share, 3),
-                threshold=limits.min_band_share,
+                name="band_fraction_of_usable",
+                value=round(coherent_band_fraction, 3),
+                threshold=limits.min_band_fraction,
                 bound="min",
-                passed=coherent_band_share >= limits.min_band_share,
+                passed=coherent_band_fraction >= limits.min_band_fraction,
                 unit="",
                 of="image",
                 over=f"the coherent band, "
@@ -321,6 +323,6 @@ def measure_image(
         low_edge_column_count=low_edge_column_count,
         high_edge_column_count=high_edge_column_count,
         competing_columns=competing_columns,
-        coherent_band_share=coherent_band_share,
-        usable_band_hz=within if coherent_band_share is not None else None,
+        coherent_band_fraction=coherent_band_fraction,
+        usable_band_hz=within if coherent_band_fraction is not None else None,
     )

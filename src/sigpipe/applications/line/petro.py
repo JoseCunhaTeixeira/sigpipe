@@ -35,14 +35,13 @@ from pydantic import Field
 from sigpipe.algorithms.dispersion.sections import grids_of
 from sigpipe.algorithms.forward.dispersion.petro import soil_dispersion
 from sigpipe.algorithms.grounds.rock_physics import rock_physics
-from sigpipe.algorithms.grounds.sections.petro import petro_grid, rock_physics_grid
-from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
-from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
-    CARD_FILE,
-    bundled_silex_model_dir,
-    list_bundled_silex_models,
-    range_gaps,
+from sigpipe.algorithms.grounds.sections.petro import (
+    ROCK_PHYSICS_FIELDS,
+    petro_grid,
+    rock_physics_grid,
 )
+from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import check_silex_model, range_gaps
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
 from sigpipe.applications.line.folder import (
     STAGE_FILES,
@@ -55,11 +54,7 @@ from sigpipe.applications.line.folder import (
 from sigpipe.applications.line.inversion import WAVELENGTH_SUFFIX, save_comparison_figures
 from sigpipe.applications.line.manifest import PetroOutcome, window_length
 from sigpipe.applications.line.picking import load_mode_0
-from sigpipe.figures.grounds import (
-    ROCK_PHYSICS_QUANTITIES,
-    plot_petro_grid,
-    plot_rock_physics_grids,
-)
+from sigpipe.figures.grounds import plot_petro_grid, plot_rock_physics_grids
 from sigpipe.figures.inversion import plot_petro_window
 from sigpipe.figures.style import save_figure
 from sigpipe.objects.dispersion.dispersion import (
@@ -107,18 +102,19 @@ def load_modeled_curve(folder: Path) -> DispersionCurve | None:
 
 
 def invert_window_petro(
-    folder: Path, model_name: str, output_folder: Path | None = None
+    folder: Path, model_dir: Path, output_folder: Path | None = None
 ) -> PetroModel:
-    """Invert the fundamental mode picked in window folder `folder` with the bundled Silex model
-    `model_name`, and write its files beside it, or in `output_folder` (a staging folder: see
-    sigpipe.running.stopping): the model (over the elastic column the Silex model was trained on),
-    the curve it gives back and its rock physics (both as the model's training computed its
-    curves), and its report (save_soil_report). Raises ValueError when the curve falls outside
-    the range the model was trained on, or the column it predicts carries no fundamental mode at
-    the picked frequencies."""
+    """Invert the fundamental mode picked in window folder `folder` with the Silex model in folder
+    `model_dir` (a site's own, or a bundled one's: bundled_silex_model_dir), and write its files
+    beside it, or in `output_folder` (a staging folder: see sigpipe.running.stopping): the model
+    (over the elastic column the Silex model was trained on), the curve it gives back and its rock
+    physics (both as the model's training computed its curves), and its report
+    (save_soil_report). Raises ValueError when the Silex model is refused (check_silex_model),
+    when the curve falls outside the range the model was trained on, or the column it predicts
+    carries no fundamental mode at the picked frequencies."""
     out = output_folder or folder
+    card = check_silex_model(model_dir)
     observed = load_mode_0(folder)
-    model_dir = bundled_silex_model_dir(model_name)
     # Silex's optional libraries (keras) imported when it runs.
     from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 
@@ -130,7 +126,7 @@ def invert_window_petro(
     out.mkdir(parents=True, exist_ok=True)
     result.save(out / MODEL_FILE)
     # As the model's training computed its curves: its rock physics and depth steps.
-    generation = SilexCard.load(model_dir / CARD_FILE).generation
+    generation = card.generation
     modeled = soil_dispersion(
         result,
         observed.frequencies_hz,
@@ -148,7 +144,7 @@ def invert_window_petro(
     rock_physics(
         result, depth_step_m=generation.depth_step_m, constants=generation.rock_physics
     ).save(out / ROCK_PHYSICS_FILE)
-    save_soil_report(folder, model_name, output_folder)
+    save_soil_report(folder, card.name, output_folder)
     draw_petro_figure(folder, output_folder)
     return result
 
@@ -206,17 +202,19 @@ type OnWindow = Callable[[int, int, PetroOutcome], None]
 def invert_line_petro(
     run_folder: Path,
     units: Sequence[str],
-    model_name: str,
+    model_dir: Path,
     workers: int,
     on_window: OnWindow | None = None,
     stop: threading.Event | None = None,
 ) -> tuple[PetroOutcome, ...]:
-    """Each window folder of `units` inverted with the bundled Silex model `model_name`, in up to
-    `workers` processes, in the order given. A window's files are replaced only once its
-    inversion succeeded: one that fails keeps those it had.
+    """Each window folder of `units` inverted with the Silex model in folder `model_dir`
+    (invert_window_petro), in up to `workers` processes, in the order given. A window's files are
+    replaced only once its inversion succeeded: one that fails keeps those it had. ValueError,
+    before any window works, when the Silex model is refused (check_silex_model).
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
     Stopped is raised with the outcomes of those that finished."""
+    check_silex_model(model_dir)
     outcomes: dict[str, PetroOutcome] = {}
     one_thread_each()  # the workers are the cores the line takes (TensorFlow's pools among them)
     with ProcessPoolExecutor(
@@ -226,7 +224,7 @@ def invert_line_petro(
     ) as executor:
         futures: dict[Future[tuple[PetroModel, float]], str] = {
             executor.submit(
-                _invert_timed, run_folder / unit, model_name, staging(run_folder / unit)
+                _invert_timed, run_folder / unit, model_dir, staging(run_folder / unit)
             ): unit
             for unit in units
         }
@@ -260,18 +258,18 @@ def invert_line_petro(
     return tuple(outcomes[unit] for unit in units)
 
 
-def _invert_timed(folder: Path, model_name: str, output_folder: Path) -> tuple[PetroModel, float]:
+def _invert_timed(folder: Path, model_dir: Path, output_folder: Path) -> tuple[PetroModel, float]:
     """Runs in a worker: one window's inversion into `output_folder`, and its duration in
     seconds."""
     start = time.perf_counter()
-    model = invert_window_petro(folder, model_name, output_folder)
+    model = invert_window_petro(folder, model_dir, output_folder)
     return model, time.perf_counter() - start
 
 
 class PetroSections(LineProduct):
     """The line's soils and coordination numbers (`petro_grid` of
     sigpipe.algorithms.grounds.sections.petro) and each rock-physics quantity two windows hold (its
-    `rock_physics_grid`), as the windows' columns and smoothed along the line over a share of a
+    `rock_physics_grid`), as the windows' columns and smoothed along the line over a fraction of a
     window's length; none with fewer than two soil columns."""
 
     FILE: ClassVar[str] = "PetroInversion_Sections_0000.hdf5"
@@ -286,16 +284,16 @@ class PetroSections(LineProduct):
 
 class PetroComparison(LineProduct):
     """The Silex model the windows' soil columns were inverted with, what it was trained on
-    (`card`; None when sigpipe bundles it no longer), how each window's picked fundamental mode
-    falls outside its range (`range_gaps` of sigpipe.algorithms.inversion.dispersion.petro.catalog, by
-    window; none when it covers it), and those modes against the curves the soil columns give
-    back (`comparison_grids` of sigpipe.applications.line.petro; None with fewer than two)."""
+    (`card`, which names it; None while no model is known), how each window's picked fundamental
+    mode falls outside its range (`range_gaps` of
+    sigpipe.algorithms.inversion.dispersion.petro.catalog, by window; none when it covers it), and
+    those modes against the curves the soil columns give back (`comparison_grids` of
+    sigpipe.applications.line.petro; None with fewer than two)."""
 
     FILE: ClassVar[str] = "PetroInversion_Comparison_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "petro_inversion")
 
-    silex_model: str | None = None
     card: SilexCard | None = None
     coverage: dict[str, tuple[RangeGap, ...]] = Field(default_factory=dict)
     comparison: ComparisonGrids | None = None
@@ -323,8 +321,8 @@ def rock_physics_grids(
     lateral_smoothing: bool = False,
     window_length_m: float | None = None,
 ) -> dict[RockPhysicsQuantity, RockPhysicsGrid]:
-    """Each quantity's (ROCK_PHYSICS_QUANTITIES) grid of the rock physics the window folders of `units` hold
-    (rock_physics_grid), each window's soil column and profile read once; the quantities two
+    """Each quantity's (ROCK_PHYSICS_FIELDS) grid of the rock physics the window folders of `units`
+    hold (rock_physics_grid), each window's soil column and profile read once; the quantities two
     windows hold, none otherwise."""
     models: list[PetroModel] = []
     profiles: list[RockPhysicsProfile] = []
@@ -335,10 +333,8 @@ def rock_physics_grids(
             models.append(model)
             profiles.append(profile)
     grids: dict[RockPhysicsQuantity, RockPhysicsGrid | None] = {
-        quantity: rock_physics_grid(
-            models, profiles, found.field, found.scale, lateral_smoothing, window_length_m
-        )
-        for quantity, found in ROCK_PHYSICS_QUANTITIES.items()
+        quantity: rock_physics_grid(models, profiles, quantity, lateral_smoothing, window_length_m)
+        for quantity in ROCK_PHYSICS_FIELDS
     }
     return {quantity: grid for quantity, grid in grids.items() if grid is not None}
 
@@ -404,27 +400,20 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
     )
 
 
-def petro_comparison(run_folder: Path, silex_model: str) -> PetroComparison:
-    """Run `run_folder`'s comparison with Silex model `silex_model`, of the curves and soil
-    columns its windows hold now: each window's coverage though it holds no soil column (its
-    inversion refused, say)."""
+def petro_comparison(run_folder: Path, card: SilexCard) -> PetroComparison:
+    """Run `run_folder`'s comparison with the Silex model `card` is of (check_silex_model), of the
+    curves and soil columns its windows hold now: each window's coverage though it holds no soil
+    column (its inversion refused, say)."""
     made_of = product_inputs(run_folder, PetroComparison)
     units = window_folders(run_folder)
-    card = (
-        SilexCard.load(bundled_silex_model_dir(silex_model) / CARD_FILE)
-        if silex_model in list_bundled_silex_models()
-        else None
-    )
     coverage: dict[str, tuple[RangeGap, ...]] = {}
-    if card is not None:
-        for unit in units:
-            try:
-                curve = load_mode_0(run_folder / unit)
-            except ValueError:
-                continue
-            coverage[unit] = range_gaps(card, curve)
+    for unit in units:
+        try:
+            curve = load_mode_0(run_folder / unit)
+        except ValueError:
+            continue
+        coverage[unit] = range_gaps(card, curve)
     return PetroComparison(
-        silex_model=silex_model,
         card=card,
         coverage=coverage,
         comparison=comparison_grids(run_folder, units),

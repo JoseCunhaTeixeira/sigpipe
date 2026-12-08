@@ -36,6 +36,7 @@ def _manifest() -> RunManifest:
         kind=ProfileKind.ACTIVE,
         records=(_record("1.dat", -1.0), _record("2.dat", 10.0)),
         receivers=tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(10)),
+        trace_indices=tuple(range(10)),
     )
     moment = datetime(2026, 12, 4, tzinfo=UTC)
     return RunManifest(

@@ -18,7 +18,7 @@ VIEW_POSITION_COUNT = 600
 STEPS_PER_WINDOW = 8
 # The smoothing's full width at half height, of a window's length: over the whole of it (what a
 # window's model describes) the section blurred; a third keeps what is a few windows wide.
-SMOOTHED_SHARE = 1 / 3
+SMOOTHED_FRACTION = 1 / 3
 
 
 def smoothed_positions(window_positions_m: np.ndarray, at_least: int = 0) -> np.ndarray:
@@ -52,11 +52,11 @@ def smoothed(
     """`values` (a row per window at `window_positions_m`, NaN where it has none) along the line at
     `positions_m`: each window's value the median of its and its two neighbours' (one odd model
     does not spread); between windows, linear from those holding a value; then a Gaussian along
-    the line whose full width at half height is SMOOTHED_SHARE of `window_length_m`, a window's
+    the line whose full width at half height is SMOOTHED_FRACTION of `window_length_m`, a window's
     length. The cells `empty` (above the ground) left empty, and none of them weighed in."""
     out = _interpolated(values, window_positions_m, positions_m, empty)
     step_m = float(positions_m[1] - positions_m[0]) if positions_m.size > 1 else 1.0
-    sigma = SMOOTHED_SHARE * window_length_m / (2 * np.sqrt(2 * np.log(2))) / step_m
+    sigma = SMOOTHED_FRACTION * window_length_m / (2 * np.sqrt(2 * np.log(2))) / step_m
     weights = (~np.isnan(out)).astype(float)
     total = gaussian_filter1d(np.nan_to_num(out) * weights, sigma, axis=0, mode="nearest")
     weight = gaussian_filter1d(weights, sigma, axis=0, mode="nearest")

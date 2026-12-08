@@ -42,7 +42,7 @@ def number_text(value: float) -> str:
 
 class Measure(Model):
     """One measurement against its limit: the value must stay above it (min) or below it (max);
-    without one, reported only. `unit`: its value's ("" for none: a count, a share, a ratio);
+    without one, reported only. `unit`: its value's ("" for none: a count, a fraction, a ratio);
     `of`: the object it describes (signal, spectrum, ...); `over`: what it covers ("52 of 96
     traces, within 63.35 m of the shot")."""
 
@@ -102,7 +102,7 @@ class ImageReport(Report):
     low_edge_column_count: int = 0  # coherent columns peaking at the grid's lowest velocity
     high_edge_column_count: int = 0  # ...at its highest (among those the window resolves)
     competing_columns: Array | None = None  # bool, by column: a second ridge
-    coherent_band_share: float | None = None  # the coherent band over the usable band within it
+    coherent_band_fraction: float | None = None  # the coherent band over the usable band within it
     usable_band_hz: tuple[float, float] | None = (
         None  # Hz, the records' usable band within the image
     )
@@ -116,7 +116,7 @@ class PickMeasures(Model):
     band_hz: tuple[float, float] | None = None  # Hz
     sharpness: float | None = None
     prominence: float | None = None
-    on_data_share: float | None = None
+    on_data_fraction: float | None = None
     constant_wavelength_fraction: float | None = None
 
 
@@ -131,11 +131,11 @@ class CurveReport(Report):
     wavelengths_m: Array = Field(default_factory=lambda: np.array([]))
     min_wavelength_m: float | None = None  # λmin, twice the receiver spacing
     max_wavelength_m: float | None = None  # λmax, three window lengths
-    aliased_share: float = 0.0  # share of the points under λmin
-    beyond_reach_share: float = 0.0  # ...over λmax
+    aliased_fraction: float = 0.0  # fraction of the points under λmin
+    beyond_reach_fraction: float = 0.0  # ...over λmax
     wavelength_ratio: float = 0.0  # the longest wavelength over the shortest
     largest_jump: float = 0.0  # the largest relative step between points by wavelength
-    air_wave_share: float = 0.0  # share of the points in the air wave's band
+    air_wave_fraction: float = 0.0  # fraction of the points in the air wave's band
     wavelength_trend_ratio: float = float("nan")  # velocity against wavelength, rank correlation
     # The velocities' uncertainty over the velocity, median over the points with one.
     median_relative_uncertainty: float | None = None
@@ -160,7 +160,7 @@ class ModelFit(Model):
     lowest_missing_frequency_hz: float | None  # Hz, the lowest of those points'; None: none missing
 
 
-class BoundShare(Model):
+class BoundFraction(Model):
     """How much of the posterior of one parameter lies at one of its prior's bounds."""
 
     # vs1, ..., thick1, ... (layers from the top) when the layers are given; when the data chose
@@ -168,7 +168,7 @@ class BoundShare(Model):
     parameter: str
     bound: Literal["min", "max"]
     value: float  # the bound
-    share: float  # of the samples within the watched edge of the prior's range
+    fraction: float  # of the samples within the watched edge of the prior's range
 
 
 class ModeCheck(Model):
@@ -193,13 +193,13 @@ class InversionMeasures(Model):
     # chains' mean lag-1 autocorrelation of the saved samples; None: not measurable.
     effective_sample_sizes: dict[str, float | None]
     autocorrelations: dict[str, float | None]
-    acceptance_fractions: tuple[float, ...]  # per chain, the share of its moves accepted
+    acceptance_fractions: tuple[float, ...]  # per chain, the fraction of its moves accepted
     # Each series' 10th, 50th and 90th percentiles over every chain: its median and where the
     # middle 80 % of its samples lie.
     percentiles: dict[str, tuple[float, float, float]]
     step_sizes: dict[str, float]  # each parameter's step as the sampler ran it
     chain_sample_count: int  # the samples each chain kept
-    bound_shares: tuple[BoundShare, ...]  # the most piled first
+    bound_fractions: tuple[BoundFraction, ...]  # the most piled first
     # Where the kept models' uncertainty of Vs gets too high (useful_depth_m), m; None: nowhere.
     useful_depth_m: float | None
     max_depth_m: float  # m, the bottom of the models sigpipe builds
@@ -207,9 +207,9 @@ class InversionMeasures(Model):
     shear_velocities_m_per_s: tuple[float, ...]  # m/s, its Vs at `depths_m`
     layered_shear_velocities_m_per_s: tuple[float, ...]  # m/s, the layered median's, top down
     layered_interface_depths_m: tuple[float, ...]  # m, the layered median's interfaces
-    # Per INTERFACE_DEPTH_STEP_M from the surface down to the bottom, the share of the kept models
-    # with an interface there.
-    interface_shares: tuple[float, ...]
+    # Per INTERFACE_DEPTH_STEP_M from the surface down to the bottom, the fraction of the kept
+    # models with an interface there.
+    interface_fractions: tuple[float, ...]
     mode_checks: tuple[ModeCheck, ...]  # each picked curve against the layered median's modes
 
     def fit(self, model: str) -> ModelFit:
@@ -223,15 +223,15 @@ class ModelReport(Report):
     inversion: InversionMeasures
     worst_rhat: float | None  # over the series watched
     min_ess: float | None  # the fewest effective samples over them
-    median_acceptance_fraction: float | None  # the chains', the share of their moves accepted
+    median_acceptance_fraction: float | None  # the chains', the fraction of their moves accepted
     chains_agree: bool  # the chains agree, with enough samples each
     converged: bool  # ...and enough independent samples
     model_depth_m: float  # m, the deepest the half-space's top may be
     useful_depth_m: float | None  # m, the depth informed (None: all of it)
-    informed: bool  # at least min_useful_share of `model_depth_m`
+    informed: bool  # at least min_useful_fraction of `model_depth_m`
     least_contrast: float | None  # the least between adjacent layers
     least_contrast_layer: int | None  # the upper of those two layers, its index
-    most_at_bound: BoundShare | None  # the parameter most at a bound
+    most_at_bound: BoundFraction | None  # the parameter most at a bound
 
 
 class PetroMeasures(Model):

@@ -176,7 +176,7 @@ def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
         column_peaks(heights)
         & allowed
         & (heights >= rules.min_strength)
-        & (heights >= rules.min_share * highest)
+        & (heights >= rules.min_fraction * highest)
     )
     return _linked(
         frequencies_hz,
@@ -599,7 +599,7 @@ def _fits(
 
 def _exclusive(a: Segment, b: Segment, rules: LineRules) -> bool:
     """Whether two segments of a window share enough of their band to be two modes: at least
-    `overlap_share` of the shorter's points (and `min_shared_point_count`); less, they may be
+    `overlap_fraction` of the shorter's points (and `min_shared_point_count`); less, they may be
     pieces of one mode meeting where the ridge broke."""
     shared = min(
         int(
@@ -617,7 +617,7 @@ def _exclusive(a: Segment, b: Segment, rules: LineRules) -> bool:
     )
     return shared >= max(
         rules.min_shared_point_count,
-        rules.overlap_share * min(a.frequencies_hz.size, b.frequencies_hz.size),
+        rules.overlap_fraction * min(a.frequencies_hz.size, b.frequencies_hz.size),
     )
 
 

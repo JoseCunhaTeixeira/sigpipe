@@ -17,4 +17,4 @@ class Selection(Model):
     segment_count: int
     kept_count: int
     flipped_count: int
-    kept_share: float  # of the segments, 0 to 1
+    kept_fraction: float  # of the segments, 0 to 1

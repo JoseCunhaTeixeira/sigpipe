@@ -12,9 +12,9 @@ from scipy.ndimage import median_filter
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
 
-# The uncertainty a phase velocity is given, as a share of the velocity resolution of the
+# The uncertainty a phase velocity is given, as a fraction of the velocity resolution of the
 # receivers that imaged it: the Lorentzian's 10^-a, a = 0.5.
-UNCERTAINTY_SHARE = 10**-0.5
+UNCERTAINTY_FRACTION = 10**-0.5
 
 
 def lorentzian_uncertainty(
@@ -47,7 +47,7 @@ def lorentzian_uncertainty(
     slower_m_per_s = 1 / (1 / velocities_m_per_s + 1e-12 + slowness_resolution_s_per_m)
     resolution_m_per_s = np.abs(faster_m_per_s - slower_m_per_s)
 
-    raw = UNCERTAINTY_SHARE * resolution_m_per_s
+    raw = UNCERTAINTY_FRACTION * resolution_m_per_s
     uncertainty = np.where(raw > 0.4 * velocities_m_per_s, 0.4 * velocities_m_per_s, raw)
     return np.where(raw < 5, 5, uncertainty)
 
@@ -185,17 +185,17 @@ def _crossings(
         if i < last:
             meets &= grid_m != end_wavelength_m  # the next stretch's, from its first point
         stretch_wavelengths_m = grid_m[meets]
-        share = (stretch_wavelengths_m - start_wavelength_m) / (
+        fraction = (stretch_wavelengths_m - start_wavelength_m) / (
             end_wavelength_m - start_wavelength_m
         )
         met_wavelengths_m.append(stretch_wavelengths_m)
         met_velocities.append(
-            velocities_m_per_s[i] + share * (velocities_m_per_s[i + 1] - velocities_m_per_s[i])
+            velocities_m_per_s[i] + fraction * (velocities_m_per_s[i + 1] - velocities_m_per_s[i])
         )
         if velocity_stds_m_per_s is not None:
             met_velocity_stds_m_per_s.append(
                 velocity_stds_m_per_s[i]
-                + share * (velocity_stds_m_per_s[i + 1] - velocity_stds_m_per_s[i])
+                + fraction * (velocity_stds_m_per_s[i + 1] - velocity_stds_m_per_s[i])
             )
     if not met_wavelengths_m:
         empty = np.empty(0)
@@ -252,19 +252,19 @@ def resample_runs(
     )
 
 
-# The faintest peak a pick takes, as a share of the brightest value it may take in its column:
+# The faintest peak a pick takes, as a fraction of the brightest value it may take in its column:
 # fainter, a bump beside the ridge (a sidelobe, noise) where the bounds cut the ridge itself.
-PEAK_SHARE = 0.5
+PEAK_FRACTION = 0.5
 
 
 def brightest_peaks(
     values: np.ndarray,
     velocities_m_per_s: np.ndarray,
     within: np.ndarray,
-    share: float = PEAK_SHARE,
+    fraction: float = PEAK_FRACTION,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Per frequency (row) of `values` [frequency, velocity]: the brightest of the column's peaks
-    `within` the bounds (a [frequency, velocity] mask), when it reaches `share` of the brightest
+    `within` the bounds (a [frequency, velocity] mask), when it reaches `fraction` of the brightest
     value within them, its velocity refined between cells (refined_peaks). The rows picked, and
     their velocities.
 
@@ -277,7 +277,7 @@ def brightest_peaks(
     peaks = column_peaks(column)
     held = np.where(within, column, -np.inf)
     brightest = held.max(axis=1, initial=-np.inf)
-    candidates = peaks & within & (column >= share * brightest[:, None])
+    candidates = peaks & within & (column >= fraction * brightest[:, None])
     rows = np.flatnonzero(candidates.any(axis=1))
     cells = np.argmax(np.where(candidates[rows], column[rows], -np.inf), axis=1)
     return rows, refined_peaks(column, velocities_m_per_s, rows, cells)

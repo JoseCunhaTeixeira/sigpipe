@@ -4,9 +4,9 @@ sigpipe.algorithms.grounds.rock_physics computes it."""
 
 from typing import ClassVar, Literal, Self
 
-from pydantic import PositiveFloat, model_validator
+from pydantic import model_validator
 
-from sigpipe.objects.model import Float64Array, Model
+from sigpipe.objects.model import Float64Array, Model, Positive
 
 # The effective pressure on a soil's frame (RockPhysics.effective_pressure).
 type EffectivePressure = Literal["constant", "overburden", "suction"]
@@ -19,20 +19,20 @@ class RockPhysics(Model):
     (constant), the weight of the column over it less the air's pressure (overburden), and that
     with the suction above the water table (suction)."""
 
-    clay_shear_modulus_pa: PositiveFloat = 6.8e9
-    silt_shear_modulus_pa: PositiveFloat = 45e9
-    sand_shear_modulus_pa: PositiveFloat = 45e9
-    clay_bulk_modulus_pa: PositiveFloat = 25e9
-    silt_bulk_modulus_pa: PositiveFloat = 37e9
-    sand_bulk_modulus_pa: PositiveFloat = 37e9
-    clay_density_kg_per_m3: PositiveFloat = 2_580.0
-    silt_density_kg_per_m3: PositiveFloat = 2_600.0
-    sand_density_kg_per_m3: PositiveFloat = 2_600.0
-    water_density_kg_per_m3: PositiveFloat = 1_000.0
-    air_density_kg_per_m3: PositiveFloat = 1.0
-    water_bulk_modulus_pa: PositiveFloat = 2.3e9
-    air_bulk_modulus_pa: PositiveFloat = 1.01e5
-    gravity_m_per_s2: PositiveFloat = 9.82
+    clay_shear_modulus_pa: Positive = 6.8e9
+    silt_shear_modulus_pa: Positive = 45e9
+    sand_shear_modulus_pa: Positive = 45e9
+    clay_bulk_modulus_pa: Positive = 25e9
+    silt_bulk_modulus_pa: Positive = 37e9
+    sand_bulk_modulus_pa: Positive = 37e9
+    clay_density_kg_per_m3: Positive = 2_580.0
+    silt_density_kg_per_m3: Positive = 2_600.0
+    sand_density_kg_per_m3: Positive = 2_600.0
+    water_density_kg_per_m3: Positive = 1_000.0
+    air_density_kg_per_m3: Positive = 1.0
+    water_bulk_modulus_pa: Positive = 2.3e9
+    air_bulk_modulus_pa: Positive = 1.01e5
+    gravity_m_per_s2: Positive = 9.82
     effective_pressure: EffectivePressure = "suction"
 
 

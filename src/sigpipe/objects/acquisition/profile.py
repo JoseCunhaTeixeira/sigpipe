@@ -5,6 +5,9 @@ input folder, the profile's name and the record's."""
 import statistics
 from enum import StrEnum
 from itertools import pairwise
+from typing import Self
+
+from pydantic import model_validator
 
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Model
@@ -49,12 +52,35 @@ class Record(Model):
 
 class Profile(Model):
     """Everything processing needs to know about a profile: its records, which share their
-    sampling frequency (read_profile refuses others), and its receivers."""
+    sampling frequency (read_profile refuses others), and its receivers, sorted by x, each with
+    its trace: `receivers[i]` is trace `trace_indices[i]` of every record, in whatever order the
+    records' files hold their traces."""
 
     name: str
     kind: ProfileKind
     records: tuple[Record, ...]
     receivers: tuple[Coordinate, ...]
+    trace_indices: tuple[int, ...]
+
+    @model_validator(mode="after")
+    def _a_trace_each(self) -> Self:
+        count = len(self.receivers)
+        if sorted(self.trace_indices) != list(range(count)):
+            raise ValueError(
+                f"trace_indices must hold each trace 0 to {count - 1} once, one a receiver, got "
+                f"{self.trace_indices}"
+            )
+        return self
+
+    def record(self, name: str) -> Record:
+        """The record whose file is `name`; ValueError naming the records it has when none is."""
+        for record in self.records:
+            if record.name == name:
+                return record
+        raise ValueError(
+            f"profile {self.name!r} has no record {name!r}: "
+            f"{', '.join(record.name for record in self.records)}"
+        )
 
     @property
     def sampling_frequency_hz(self) -> float:

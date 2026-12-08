@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal, Self, override
 
 import numpy as np
-from pydantic import Field, PositiveFloat, model_validator
+from pydantic import Field, model_validator
 
 from sigpipe.algorithms.forward.dispersion.seismic import Method, mode_curve
 from sigpipe.algorithms.forward.waveform.fullwave.runs import check_quality_factor
@@ -29,7 +29,7 @@ from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import AnyWavelet
 from sigpipe.objects.grounds.ground import AnyGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.model import Float64Array, Model
+from sigpipe.objects.model import Float64Array, Model, Positive
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.seeds import Draw, generator
 from sigpipe.pipelines.step import EachStep, Step
@@ -43,7 +43,7 @@ type BadKind = Literal["ringing", "reversed", "clipped", "dead"]
 
 BAD_KINDS: tuple[BadKind, ...] = ("ringing", "reversed", "clipped", "dead")
 
-# The parameters a bad trace draws: the share of its peak a clipped trace is cut at, a ringing
+# The parameters a bad trace draws: the fraction of its peak a clipped trace is cut at, a ringing
 # trace's frequency (Hz, within 0.9 of the Nyquist frequency) and its amplitude in its peak.
 _CLIP_FRACTIONS = (0.1, 0.5)
 
@@ -51,7 +51,7 @@ _RING_FREQUENCIES_HZ = (10.0, 60.0)
 
 _RING_STRENGTHS = (0.3, 1.0)
 
-_NYQUIST_SHARE = 0.9
+_NYQUIST_FRACTION = 0.9
 
 
 class Perturbation(Step, ABC):
@@ -161,7 +161,7 @@ class Bursts(Perturbation):
 
 class Defect(Model):
     """A bad trace: its kind, its receiver's index (from 0), and what its kind draws (a clipped
-    trace's share of its peak, a ringing trace's frequency in Hz and strength in its peak)."""
+    trace's fraction of its peak, a ringing trace's frequency in Hz and strength in its peak)."""
 
     kind: BadKind
     receiver_index: int
@@ -182,7 +182,7 @@ class BadTraces(Step):
     def drawn(self, sampling_frequency_hz: float) -> tuple[Defect, ...]:
         """The bad traces with what each draws, in the order they are applied."""
         rng = generator(self.seed, Draw.BAD_TRACES)
-        high = min(_RING_FREQUENCIES_HZ[1], _NYQUIST_SHARE * sampling_frequency_hz / 2)
+        high = min(_RING_FREQUENCIES_HZ[1], _NYQUIST_FRACTION * sampling_frequency_hz / 2)
         low = min(_RING_FREQUENCIES_HZ[0], high / 2)
         defects: list[Defect] = []
         for kind, receiver_index in self.traces:
@@ -243,7 +243,7 @@ class FullWaveShots(Step):
     sampling_frequency_hz: float
     duration_s: float
     wavelet: AnyWavelet
-    quality_factor: PositiveFloat | None
+    quality_factor: Positive | None
     settings: Specfem2D
     shot_times_s: tuple[float, ...]
     quantity: MotionQuantity

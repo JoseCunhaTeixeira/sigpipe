@@ -13,13 +13,15 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
 
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     MODEL_FILES,
+    NETWORK_FILE,
     bundled_silex_model_dir,
 )
-from sigpipe.algorithms.inversion.dispersion.petro.silex import SilexModel
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION
+from sigpipe.algorithms.inversion.dispersion.petro.silex import SilexModel, inversion_silex
+from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion.dispersion import DispersionCurve
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.grounds.petro_model import SoilType
+from sigpipe.pipelines.steps.inversion import InversionSilex
 
 
 def test_a_silex_model_is_saved_and_loaded(tmp_path: Path) -> None:
@@ -45,3 +47,24 @@ def test_a_silex_model_is_saved_and_loaded(tmp_path: Path) -> None:
         assert column.coordination_numbers.tolist() == [6.0, 9.0, 10.0, 10.0]
         assert column.non_slipping_fractions.tolist() == [0.3] * 4
         assert (column.water_table_depth_m, column.position) == (1.0, here)
+
+
+def test_a_folder_that_is_no_model_is_refused_saying_what_is_missing(site_model: Path) -> None:
+    (site_model / NETWORK_FILE).unlink()
+    here = Coordinate(x_m=6.0, y_m=0.0, z_m=0.0)
+    curve = DispersionCurve(
+        frequencies_hz=np.linspace(14.0, 48.0, 30),
+        velocities_m_per_s=np.linspace(400.0, 220.0, 30),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=LinearAcquisition(source=here, receivers=(here,)),
+    )
+
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        SilexModel.load(site_model)
+    # Whoever inverts on a folder, by the function or by the step, is told the same.
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        inversion_silex([curve], here, site_model)
+    with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
+        InversionSilex(model_dir=site_model)(DispersionCurves(curves=(curve,)))

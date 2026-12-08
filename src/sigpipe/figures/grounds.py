@@ -27,30 +27,73 @@ from sigpipe.objects.grounds.drawing import GridPicture, Shapes
 from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, soil_name
 from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid, RockPhysicsQuantity
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.model import Model
+from sigpipe.objects.inversion.inversion import ShearVelocitySpread
+from sigpipe.objects.model import Float64Array, Model
 
 
 class SectionQuantity(Model):
-    """A rock-physics quantity as the line's section shows it: the profile's field it is read
-    from, its scale to the section's units, its colour bar's label and its colour map."""
+    """A rock-physics quantity as the line's section draws it: its scale from its grid's SI unit
+    to the drawn one, its colour bar's label and its colour map."""
 
-    field: str  # the RockPhysicsProfile's, in SI units
-    scale: float  # from SI units to the section's
+    scale: float  # from SI units to the drawn ones
     label: str  # the section's colour bar
     colormap: str
 
 
 ROCK_PHYSICS_QUANTITIES: dict[RockPhysicsQuantity, SectionQuantity] = {
-    "shear_modulus": SectionQuantity(
-        field="frame_shear_moduli_pa",
+    "shear_modulus_pa": SectionQuantity(
         scale=1e-9,  # Pa to GPa
         label="Shear modulus [GPa]",
         colormap="viridis",
     ),
-    "shear_velocity_m_per_s": SectionQuantity(
-        field="shear_velocities_m_per_s", scale=1.0, label="Vs [m/s]", colormap="terrain"
-    ),
+    "shear_velocity_m_per_s": SectionQuantity(scale=1.0, label="Vs [m/s]", colormap="terrain"),
 }
+
+
+# The most points of a profile a view draws.
+PROFILE_POINT_COUNT = 400
+
+
+class ThinnedProfile(Model):
+    """A shear velocity profile as a view draws it (thinned_profile): the column's layers, their
+    top depths and Vs, and the kept models' spread of Vs, at its depths: the 10th and 90th
+    percentiles and the relative uncertainty U, (P90 - P10) / (2 P50)."""
+
+    top_depths_m: Float64Array
+    shear_velocities_m_per_s: Float64Array
+    spread_depths_m: Float64Array
+    spread_low_shear_velocities_m_per_s: Float64Array
+    spread_high_shear_velocities_m_per_s: Float64Array
+    relative_uncertainties: Float64Array
+
+
+def thinned_profile(
+    model: VelocityModel,
+    spread: ShearVelocitySpread,
+    max_point_count: int = PROFILE_POINT_COUNT,
+) -> ThinnedProfile:
+    """Column `model` and the kept models' `spread` of it as a view draws them: of each, one point
+    in n, n the least that keeps at most `max_point_count` of them, and the last point too (the
+    half-space's top, the deepest depth)."""
+    if max_point_count < 1:
+        raise ValueError(f"max_point_count ({max_point_count}) must be at least 1")
+    layers = _thinned(model.layer_count, max_point_count)
+    depths = _thinned(spread.depths_m.size, max_point_count)
+    return ThinnedProfile(
+        top_depths_m=model.top_depths_m[layers],
+        shear_velocities_m_per_s=model.shear_velocities_m_per_s[layers],
+        spread_depths_m=spread.depths_m[depths],
+        spread_low_shear_velocities_m_per_s=spread.low_shear_velocities_m_per_s[depths],
+        spread_high_shear_velocities_m_per_s=spread.high_shear_velocities_m_per_s[depths],
+        relative_uncertainties=spread.uncertainties()[depths],
+    )
+
+
+def _thinned(point_count: int, max_point_count: int) -> np.ndarray:
+    """The indices of one point in n of `point_count`, n the least that keeps at most
+    `max_point_count` of them, and of the last point."""
+    stride = max(1, -(-point_count // max_point_count))
+    return np.unique(np.append(np.arange(0, point_count, stride), point_count - 1))
 
 
 def plot_petro_grid(grid: PetroGrid) -> Figure:
@@ -105,13 +148,14 @@ def plot_petro_grid(grid: PetroGrid) -> Figure:
 
 
 def plot_rock_physics_grids(grids: Mapping[RockPhysicsQuantity, RockPhysicsGrid]) -> Figure:
-    """`grids` stacked, each quantity with its label and colours."""
+    """`grids` stacked, each quantity drawn at its scale (the shear modulus in GPa) with its label
+    and colours."""
     return plot_sections(
         [
             SectionPanel(
                 positions_m=grid.positions_m,
                 y_values=grid.elevations_m,
-                values=grid.values,
+                values=grid.values * ROCK_PHYSICS_QUANTITIES[quantity].scale,
                 label=ROCK_PHYSICS_QUANTITIES[quantity].label,
                 colormap=ROCK_PHYSICS_QUANTITIES[quantity].colormap,
             )
@@ -152,14 +196,14 @@ def plot_line_section(section: LineSection) -> Figure:
                 floor_elevations_m=grid.floor_elevations_m,
             )
         )
-    interface_shares = 100 * section.interface_shares
-    if np.isfinite(interface_shares).any():
-        top = max(1.0, float(np.nanmax(interface_shares)))
+    interface_fractions = 100 * section.interface_fractions
+    if np.isfinite(interface_fractions).any():
+        top = max(1.0, float(np.nanmax(interface_fractions)))
         panels.append(
             SectionPanel(
                 positions_m=grid.positions_m,
                 y_values=grid.elevations_m,
-                values=interface_shares,
+                values=interface_fractions,
                 label="Interfaces [%]",
                 colormap="Purples",
                 normalization=colors.PowerNorm(0.5, vmin=0.0, vmax=top),

@@ -378,7 +378,7 @@ def test_each_kind_of_bad_trace_is_what_its_name_says() -> None:
         assert not xt[2].any()  # dead: zero
         np.testing.assert_allclose(xt[5], -signal[5], atol=1e-6 * peak[5])  # reversed
         flat = np.abs(xt[8]).max()
-        assert 0.1 - 1e-6 <= flat / peak[8] <= 0.5 + 1e-6  # clipped at a share of its peak
+        assert 0.1 - 1e-6 <= flat / peak[8] <= 0.5 + 1e-6  # clipped at a fraction of its peak
         assert np.sum(np.abs(xt[8]) >= flat * (1 - 1e-7)) >= 3  # flat where it was cut
         ring = xt[11] - signal[11]  # ringing: a sine of 10 to 60 Hz, 0.3 to 1 times the peak
         hz = np.fft.rfftfreq(ring.size, 1 / SAMPLING_FREQUENCY_HZ)[
