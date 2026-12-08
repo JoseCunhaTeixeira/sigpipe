@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from pydantic import Field
 
 from sigpipe.algorithms.forward.dispersion import Method, mode_curve
-from sigpipe.algorithms.forward.rock_physics import elastic
+from sigpipe.algorithms.forward.rock_physics import elastic_column
 from sigpipe.base.transformer import Transformer
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.model import Float64Array
@@ -34,7 +34,7 @@ class Forward(Transformer[PetroModel | VelocityModel, DispersionCurve]):
             column = (
                 model
                 if isinstance(model, VelocityModel)
-                else elastic(model, depth_step=self.depth_step, constants=self.constants)
+                else elastic_column(model, depth_step=self.depth_step, constants=self.constants)
             )
             curve = mode_curve(
                 column,

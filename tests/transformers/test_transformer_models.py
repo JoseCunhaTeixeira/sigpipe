@@ -14,7 +14,7 @@ from sigpipe.transformers import Filter, Flip, Load, Plot, Stack
 def test_a_method_and_its_parameters_are_checked_when_built() -> None:
     built = Filter(method="iir", params={"min_frequency": 5.0, "max_frequency": 50.0})
     assert built.params == {"min_frequency": 5.0, "max_frequency": 50.0}
-    # Each problem said as its writer reads it (base/explaining.py), under `params`.
+    # Each problem said as its writer reads it (objects/explaining.py), under `params`.
     with pytest.raises(
         ValidationError, match=r"params\n.*min_frequency: must be a number \(got 'low'\)"
     ):

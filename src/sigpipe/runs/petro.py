@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 
-from sigpipe.base.stopping import Stopped
+from sigpipe.algorithms.tasks import Stopped
 from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run.history import STAGE_FILES
 from sigpipe.objects.model import Model

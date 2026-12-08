@@ -17,7 +17,7 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
 
-from sigpipe.base.stopping import POLL_INTERVAL, Stopped
+from sigpipe.algorithms.tasks import POLL_INTERVAL, Stopped
 from sigpipe.dataio.run.history import Stage, set_aside
 
 # A task's outputs while it runs, inside the folder they go to once it finished.

@@ -10,7 +10,7 @@ import pytest
 
 from sigpipe.algorithms.forward import rock_physics
 from sigpipe.algorithms.forward.dispersion import dispersion
-from sigpipe.algorithms.forward.rock_physics import elastic, soil_dispersion
+from sigpipe.algorithms.forward.rock_physics import elastic_column, soil_dispersion
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.petro_model import PetroModel, SoilType
@@ -55,8 +55,10 @@ def test_a_soil_columns_elastic_column_is_its_rock_physics_over_its_substratum()
         profile.compressional_velocities[:kept],
         profile.bulk_densities[:kept],
     )
-    alone = elastic(COLUMN, depth_step=0.01, constants=constants)
-    over = elastic(COLUMN.replace(substratum=SUBSTRATUM), depth_step=0.01, constants=constants)
+    alone = elastic_column(COLUMN, depth_step=0.01, constants=constants)
+    over = elastic_column(
+        COLUMN.replace(substratum=SUBSTRATUM), depth_step=0.01, constants=constants
+    )
     for column, under in ((alone, None), (over, SUBSTRATUM)):
         assert column.position == COLUMN.position
         found = (
@@ -95,7 +97,7 @@ def test_a_soil_columns_curve_is_its_elastic_columns() -> None:
             column, FS, depth_step=0.01, min_depth_step=0.001, constants=constants
         )
         expected = dispersion(
-            elastic(column, depth_step=0.01, constants=constants),
+            elastic_column(column, depth_step=0.01, constants=constants),
             FS,
             wave_type="rayleigh",
             velocity_type="phase",
@@ -111,7 +113,7 @@ def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPat
     # step's curve kept, of the frequencies it holds: None where it holds none. No column of
     # Silex's training lacks one at its step (4_000 tried): the column is made to above a step,
     # its elastic column there one without mode 0.
-    real = rock_physics.elastic
+    real = rock_physics.elastic_column
     asked: list[float] = []
 
     def lacking_above(step: float) -> Callable[..., VelocityModel]:
@@ -126,7 +128,7 @@ def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPat
         return column
 
     constants = RockPhysics()
-    monkeypatch.setattr(rock_physics, "elastic", lacking_above(0.05))
+    monkeypatch.setattr(rock_physics, "elastic_column", lacking_above(0.05))
     resolved = soil_dispersion(
         COLUMN, FS, depth_step=0.1, min_depth_step=0.001, constants=constants
     )
@@ -142,7 +144,7 @@ def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPat
     _same_curve(resolved, expected.curves[0])
 
     asked.clear()
-    monkeypatch.setattr(rock_physics, "elastic", lacking_above(0.0))
+    monkeypatch.setattr(rock_physics, "elastic_column", lacking_above(0.0))
     unresolved = soil_dispersion(
         COLUMN, FS, depth_step=0.1, min_depth_step=0.001, constants=constants
     )

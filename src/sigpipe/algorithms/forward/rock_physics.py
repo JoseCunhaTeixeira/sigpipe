@@ -227,7 +227,7 @@ def rock_physics(
     )
 
 
-def elastic(
+def elastic_column(
     model: PetroModel, *, depth_step: float = 0.01, constants: RockPhysics = RockPhysics()
 ) -> VelocityModel:
     """Soil column `model`'s elastic column under its position: its rock physics sampled every
@@ -275,13 +275,13 @@ def soil_dispersion(
     constants: RockPhysics,
 ) -> DispersionCurve | None:
     """Soil column `model`'s fundamental mode of Rayleigh waves, its phase velocities at
-    `frequencies` (Hz), as Silex's training computes its curves: its elastic column's (`elastic`)
+    `frequencies` (Hz), as Silex's training computes its curves: its elastic column's (`elastic_column`)
     at `depth_step`, or a tenth of it while the mode lacks a frequency, down to `min_depth_step`;
     the finest step's curve of the frequencies it holds. None where it holds none."""
     step = depth_step
     while True:
         curve = mode_curve(
-            elastic(model, depth_step=step, constants=constants),
+            elastic_column(model, depth_step=step, constants=constants),
             frequencies,
             wave_type="rayleigh",
             velocity_type="phase",

@@ -1,4 +1,4 @@
-"""Validation errors explained to whoever wrote the values (sigpipe.base.explaining): a field with
+"""Validation errors explained to whoever wrote the values (sigpipe.objects.explaining): a field with
 a choice of kinds, a union tagged by one of its keys, is explained alike whatever its tag's key
 (a method, a mode, a kind), its tag left out of the path its writer reads."""
 
@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 import pytest
 from pydantic import Field, ValidationError
 
-from sigpipe.base.explaining import explain_errors
+from sigpipe.objects.explaining import explain_errors
 from sigpipe.objects.model import Model
 
 

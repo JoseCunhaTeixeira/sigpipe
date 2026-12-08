@@ -4,7 +4,7 @@ from sigpipe.algorithms.imaging.stacking.stacked import stack_reference, stacked
 from sigpipe.objects.dispersion import DispersionImage
 
 
-def stack_root(
+def stack_images_root(
     images: list[DispersionImage],
     *,
     root_order: int = 2,

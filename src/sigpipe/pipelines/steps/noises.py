@@ -1,11 +1,12 @@
-"""The perturbations: what a line adds to its records, Streams to Streams, in the order a line adds
+"""The noises: what a line adds to its records, Streams to Streams, in the order a line adds
 them (traffic, white noise, bursts, spikes, then the bad traces). Each draws record i from its own
 stream, generator(seed, *key, i), works in float64 and gives float32 streams. A record's noise is
 relative to its level (`levels`, one a record: a shot's surface waves' median RMS, a passive
 record's 1; None: each record's median trace RMS)."""
 
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Literal, Self, override
 
 import numpy as np
@@ -22,13 +23,13 @@ from sigpipe.algorithms.processing.noises import (
     ringing,
     signal_level,
 )
-from sigpipe.base.transformer import Transformer
 from sigpipe.objects.ground import AnyGround
 from sigpipe.objects.model import Model
 from sigpipe.objects.modeling import Quantity
 from sigpipe.objects.stream import Stream
-from sigpipe.transformers.modeling import receiver_positions
-from sigpipe.transformers.seeds import Draw, generator
+from sigpipe.pipelines.step import Step
+from sigpipe.pipelines.steps.modeling import receiver_positions
+from sigpipe.pipelines.steps.seeds import Draw, generator
 
 # A spike's strength, in levels: a burst's is add_bursts' own (3).
 SPIKE_STRENGTH = 10.0
@@ -55,19 +56,19 @@ _TAPER_SHARE = 0.5
 _HALVING_COUNT = 8
 
 
-class Perturbation(Transformer[Stream, Stream]):
-    """A perturbation of each record, record i drawn from generator(seed, *key, i)."""
+class Perturbation(Step, ABC):
+    """A noise added to each record, record i drawn from generator(seed, *key, i)."""
 
     seed: int
     key: tuple[int, ...]
     levels: tuple[float, ...] | None = None
 
-    def transform(self, data: Sequence[Stream]) -> list[Stream]:
-        self.validate_sequence(data, Stream)
-        if self.levels is not None and len(self.levels) != len(data):
-            raise ValueError(f"{len(self.levels)} levels for {len(data)} records")
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        if self.levels is not None and len(self.levels) != len(items):
+            raise ValueError(f"{len(self.levels)} levels for {len(items)} records")
         perturbed: list[Stream] = []
-        for index, stream in enumerate(data):
+        for index, stream in enumerate(items):
             traces = np.array(stream.amplitudes, dtype=float)
             level = signal_level(traces, None if self.levels is None else self.levels[index])
             rng = generator(self.seed, *self.key, index)
@@ -92,6 +93,7 @@ class WhiteNoise(Perturbation):
     `max_frequency` (Hz; both or neither, neither: all of it)
     (algorithms.processing.noises.add_white_noise)."""
 
+    step: Literal["WhiteNoise"] = "WhiteNoise"
     snr_db: float
     min_frequency: float | None = None
     max_frequency: float | None = None
@@ -131,6 +133,7 @@ class Bursts(Perturbation):
     levels strong (algorithms.processing.noises.add_bursts); spikes are bursts of one sample,
     SPIKE_STRENGTH strong, keyed (Draw.SPIKES,)."""
 
+    step: Literal["Bursts"] = "Bursts"
     burst_count: int
     strength: float = 3.0
     burst_sample_count: int = 32
@@ -163,6 +166,7 @@ class Traffic(Perturbation):
     record longer than 20 s has it over a window of 20 s at a place drawn, tapered. A speed the
     ground's waves refuse is halved, up to 8 times."""
 
+    step: Literal["Traffic"] = "Traffic"
     ground: AnyGround
     strength: float
     heard_records: tuple[int, ...]
@@ -245,11 +249,12 @@ class Defect(Model):
     strength: float = 0.0
 
 
-class BadTraces(Transformer[Stream, Stream]):
+class BadTraces(Step):
     """The bad `traces` (each its kind and receiver index, from 0), the same in every record:
     their parameters drawn once from the stream (seed, BAD_TRACES), in the order given, and
     applied in BAD_KINDS' order."""
 
+    step: Literal["BadTraces"] = "BadTraces"
     traces: tuple[tuple[BadKind, int], ...]
     seed: int
 
@@ -278,10 +283,10 @@ class BadTraces(Transformer[Stream, Stream]):
                 defects.append(Defect(kind=kind, receiver_index=receiver_index))
         return tuple(sorted(defects, key=lambda defect: BAD_KINDS.index(defect.kind)))
 
-    def transform(self, data: Sequence[Stream]) -> list[Stream]:
-        self.validate_sequence(data, Stream)
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
         perturbed: list[Stream] = []
-        for stream in data:
+        for stream in items:
             traces = np.array(stream.amplitudes, dtype=float)
             for defect in self.drawn(stream.sampling_frequency):
                 indices = [defect.receiver_index]

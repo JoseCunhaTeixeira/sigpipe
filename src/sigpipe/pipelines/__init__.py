@@ -1,0 +1,8 @@
+"""sigpipe's pipelines: its algorithms as typed steps, chained.
+
+- step.py: Step and EachStep, the bases of the steps.
+- steps/: a step per algorithm, by what it computes: processing.py, imaging.py, picking.py,
+  forward.py, inversion.py, modeling.py and noises.py (a line's records made and perturbed),
+  seeds.py (their random draws), files.py (Save, Plot).
+- pipeline.py: Pipeline, steps run in order, written and read as YAML; AnyStep, every step.
+"""

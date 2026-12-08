@@ -1,11 +1,12 @@
 """Validation errors rewritten for whoever wrote the values: one line per problem, saying what to
 write instead. A field with a choice of kinds (a union of models tagged by one of their keys: a
-method, a mode, a kind) is explained by its tag's key, its tag left out of the path."""
+method, a mode, a kind, a pipeline's step), or a list of such choices, is explained by its tag's
+key, its tag left out of the path."""
 
 import difflib
 import json
 import typing
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ValidationError
 from pydantic.fields import FieldInfo
@@ -43,8 +44,9 @@ def explain_error(details: ErrorDetails, root: type[BaseModel], prefix: str = ""
     relative, parent = locate(root, details["loc"])
     path = ".".join(part for part in (prefix, relative) if part)
     key = relative.rpartition(".")[2]
-    # An item of a list (`layers[0]`) is described by its list's field.
+    # An item of a list (`layers[0]`) is described by its list's field: its kinds, the items'.
     field = parent.model_fields.get(key.partition("[")[0]) if parent is not None else None
+    item = key.endswith("]")
     context: dict[str, Any] = details.get("ctx", {})
     kind = details["type"]
     got = _show(details["input"])
@@ -63,7 +65,7 @@ def explain_error(details: ErrorDetails, root: type[BaseModel], prefix: str = ""
         return (
             f"{said}unknown parameter. Allowed: {', '.join(allowed)}.{did_you_mean(key, allowed)}"
         )
-    tag_key, choices = _choices(field)
+    tag_key, choices = _item_choices(field) if item else _choices(field)
     if kind == "union_tag_not_found":
         tag_key = tag_key or str(context.get("discriminator", "")).strip("'")
         return f'{said}missing "{tag_key}".{_contents(field)}'
@@ -105,6 +107,7 @@ def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type
     owner: type[BaseModel] | None = root
     parent: type[BaseModel] | None = root
     items: type[BaseModel] | None = None  # after a list of models: the model of its items
+    kinds: dict[str, type[BaseModel]] = {}  # after a list of choices: its items' kinds by tag
     index = 0
     while index < len(loc):
         part = loc[index]
@@ -112,12 +115,16 @@ def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type
         if isinstance(part, int) and names:
             names[-1] += f"[{part}]"
             owner, items = items, None
+            if index < len(loc) and loc[index] in kinds:
+                owner = kinds[str(loc[index])]
+                index += 1
             continue
         key = str(part)
         names.append(key)
         parent = owner
         field = owner.model_fields.get(key) if owner is not None else None
         _, choices = _choices(field)
+        _, kinds = _item_choices(field)
         items = _items(field.annotation) if field is not None else None
         if index < len(loc) and loc[index] in choices:
             owner = choices[str(loc[index])]
@@ -139,10 +146,28 @@ def _choices(field: FieldInfo | None) -> tuple[str, dict[str, type[BaseModel]]]:
     methods without one) and its models by tag; ("", {}) for any other field."""
     if field is None:
         return "", {}
-    key = field.discriminator if isinstance(field.discriminator, str) else "method"
+    return _tagged(field.annotation, field.discriminator)
+
+
+def _item_choices(field: FieldInfo | None) -> tuple[str, dict[str, type[BaseModel]]]:
+    """A list or tuple of choices of kinds (a pipeline's steps): its items' tag's key and their
+    models by tag; ("", {}) for any other field."""
+    if field is None or typing.get_origin(field.annotation) not in (list, tuple):
+        return "", {}
+    members = [one for one in typing.get_args(field.annotation) if one is not Ellipsis]
+    if len(members) != 1 or typing.get_origin(members[0]) is not Annotated:
+        return "", {}
+    union, *metadata = typing.get_args(members[0])
+    discriminators = [one.discriminator for one in metadata if isinstance(one, FieldInfo)]
+    return _tagged(union, discriminators[0] if discriminators else None)
+
+
+def _tagged(annotation: Any, discriminator: object) -> tuple[str, dict[str, type[BaseModel]]]:  # noqa: ANN401
+    """A union's tag key and models by tag, as _choices says."""
+    key = discriminator if isinstance(discriminator, str) else "method"
     choices = {
         member.model_fields[key].default: member
-        for member in typing.get_args(field.annotation)
+        for member in typing.get_args(annotation)
         if _is_model(member) and key in member.model_fields
     }
     return (key, choices) if choices else ("", {})
@@ -165,6 +190,8 @@ def _contents(field: Any) -> str:  # noqa: ANN401
     if field is None:
         return ""
     key, choices = _choices(field)
+    if not choices:
+        key, choices = _item_choices(field)
     if choices:
         return f" {key.capitalize()}s: {', '.join(choices)}."
     model = field.annotation if _is_model(field.annotation) else _items(field.annotation)

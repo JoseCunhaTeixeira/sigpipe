@@ -56,7 +56,7 @@ from sigpipe.algorithms.forward.waveform.modal.shots import (
     modal_shot,
     surface_level,
 )
-from sigpipe.base.threads import ProgressCallback
+from sigpipe.algorithms.tasks import ProgressCallback
 from sigpipe.objects.ground import AnyGround
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.modeling import (

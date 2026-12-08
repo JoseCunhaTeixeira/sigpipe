@@ -9,6 +9,6 @@ from its file.
   along it, unchanged, varying, with a fault or a channel, under a water table or dry
   (draw_line_ground).
 - rock_physics.py: a soil column's (PetroModel's) rock physics (rock_physics, from van_genuchten,
-  hill_average, effective_fluid, hertz_mindlin and biot_gassmann), its elastic column (elastic)
+  hill_average, effective_fluid, hertz_mindlin and biot_gassmann), its elastic column (elastic_column)
   and its fundamental mode as Silex trains on it (soil_dispersion).
 - waveform/: a ground's records, by method."""

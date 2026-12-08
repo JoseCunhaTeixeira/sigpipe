@@ -16,7 +16,7 @@ def stack_ridge_entropy(
     frequency, sits in a sharp, well-defined ridge over velocity rather
     than smeared broadly across it -- a proxy for "how confidently does
     this image see a dispersion curve" that doesn't need to know the
-    curve itself. Companion to `stack_linear`/`stack_root` in this same
+    curve itself. Companion to `stack_images_linear`/`stack_images_root` in this same
     package: those combine energies with a fixed formula, this estimates a
     per-image quality first and stacks with weights favoring the better
     ones.
@@ -45,10 +45,9 @@ def stack_ridge_entropy(
     Returns `(stacked_image, weights, ridge_entropies)`: `weights` and
     `ridge_entropies` are 1D arrays parallel to `images`, for
     diagnostics (which images the stack effectively leaned on, and why).
-    `stack_ridge_entropy_image` below discards these two and returns just
-    the `DispersionImage`, for use through the `method="entropy"` /
-    `Stack` transformer registry, which -- like `stack_linear`/
-    `stack_root` -- expects a single `DispersionImage` return.
+    `stack_images_ridge_entropy` below discards these two and returns just
+    the `DispersionImage`, as `stack_images_linear` and `stack_images_root`
+    do: the stack a pipeline's step gives.
 
     Deviations from the literal ridge-entropy-weighting spec, and why
     ----------------------------------------------------------------
@@ -148,15 +147,13 @@ def stack_ridge_entropy(
     return stacked, weights, ridge_entropies
 
 
-def stack_ridge_entropy_image(
+def stack_images_ridge_entropy(
     images: list[DispersionImage],
     *,
     weight_sharpness: float = 5.0,
 ) -> DispersionImage:
-    """`stack_ridge_entropy`, discarding its weights/ridge-entropies --
-    the signature the `method="entropy"` `Stack` transformer registry
-    entry needs (matching `stack_linear`/`stack_root`'s single-return
-    signature). Call `stack_ridge_entropy` directly for the diagnostics.
-    """
+    """`stack_ridge_entropy`'s stacked image alone, its weights and ridge entropies
+    discarded, as the linear and root stacks give theirs. Call `stack_ridge_entropy` for the
+    diagnostics."""
     stacked, _, _ = stack_ridge_entropy(images, weight_sharpness=weight_sharpness)
     return stacked

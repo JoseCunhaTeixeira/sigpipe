@@ -11,8 +11,8 @@ from typing import Any
 import yaml
 from pydantic import TypeAdapter, ValidationError
 
-from sigpipe.base.explaining import did_you_mean, explain_errors
 from sigpipe.base.transformer import Pipeline, Transformer
+from sigpipe.objects.explaining import did_you_mean, explain_errors
 from sigpipe.transformers.registry import TRANSFORMERS
 
 # A file's steps: each a transformer's name and its settings (none: its defaults).

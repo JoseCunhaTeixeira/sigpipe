@@ -1,4 +1,4 @@
-"""Overrides of a preset explained to their sender: base/explaining.py's lines, and what only a
+"""Overrides of a preset explained to their sender: objects/explaining.py's lines, and what only a
 preset says (a stage of another preset, its mode set by its name)."""
 
 from collections.abc import Mapping
@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pydantic import BaseModel, ValidationError
 from pydantic_core import ErrorDetails
 
-from sigpipe.base.explaining import did_you_mean, explain_error, keys
+from sigpipe.objects.explaining import did_you_mean, explain_error, keys
 
 
 def explain(error: ValidationError, name: str, presets: Mapping[str, type[BaseModel]]) -> str:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from sigpipe.base.stopping import Stopped
+from sigpipe.algorithms.tasks import Stopped
 from sigpipe.runs.scheduling import Scheduler, Split
 
 

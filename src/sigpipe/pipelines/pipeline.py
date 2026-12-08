@@ -1,0 +1,132 @@
+"""A pipeline: steps run in order, each on what the one before it gave, written and read as YAML,
+each step tagged by its name:
+
+    steps:
+    - step: DetrendLinear
+    - step: FilterIIR
+      min_frequency: 5.0
+      max_frequency: 40.0
+"""
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Annotated, Any, Self, override
+
+from pydantic import Field
+
+from sigpipe.objects.model import Model, load_yaml, save_yaml
+from sigpipe.pipelines.steps.files import Plot, Save
+from sigpipe.pipelines.steps.forward import ElasticColumn, ModeCurve
+from sigpipe.pipelines.steps.imaging import (
+    BeamformCross,
+    DispersionFTAN,
+    DispersionPhaseShift,
+    StackImagesLinear,
+    StackImagesRidgeEntropy,
+    StackImagesRoot,
+)
+from sigpipe.pipelines.steps.inversion import InversionMCMC, InversionSilex
+from sigpipe.pipelines.steps.modeling import FullWaveShots, ModalPassiveRecords, ModalShots
+from sigpipe.pipelines.steps.noises import BadTraces, Bursts, Traffic, WhiteNoise
+from sigpipe.pipelines.steps.picking import PickArrivals, PickBox, PickLasso, PickModes
+from sigpipe.pipelines.steps.processing import (
+    ApodizeHanning,
+    ArrivalResidualPhase,
+    CorrelateActiveShot,
+    CorrelateCross,
+    DetrendConstant,
+    DetrendLinear,
+    FilterIIR,
+    Flip,
+    Mute,
+    NormalizeOnebit,
+    Pad,
+    SelectionFK,
+    Shift,
+    SliceSegments,
+    StackLinear,
+    StackPhaseWeighted,
+    StackRoot,
+    WhitenOnebit,
+    WhitenOnebitApodized,
+    WhitenSavgol,
+    WhitenSTFTOnebit,
+    WhitenSTFTSavgol,
+)
+
+# Every step, told apart in a pipeline's file by its name.
+AnyStep = Annotated[
+    ApodizeHanning
+    | ArrivalResidualPhase
+    | CorrelateActiveShot
+    | CorrelateCross
+    | DetrendConstant
+    | DetrendLinear
+    | FilterIIR
+    | Flip
+    | Mute
+    | NormalizeOnebit
+    | Pad
+    | SelectionFK
+    | Shift
+    | SliceSegments
+    | StackLinear
+    | StackPhaseWeighted
+    | StackRoot
+    | WhitenOnebit
+    | WhitenOnebitApodized
+    | WhitenSavgol
+    | WhitenSTFTOnebit
+    | WhitenSTFTSavgol
+    | BeamformCross
+    | DispersionFTAN
+    | DispersionPhaseShift
+    | StackImagesLinear
+    | StackImagesRidgeEntropy
+    | StackImagesRoot
+    | PickArrivals
+    | PickBox
+    | PickLasso
+    | PickModes
+    | ElasticColumn
+    | ModeCurve
+    | InversionMCMC
+    | InversionSilex
+    | ModalShots
+    | FullWaveShots
+    | ModalPassiveRecords
+    | WhiteNoise
+    | Bursts
+    | Traffic
+    | BadTraces
+    | Save
+    | Plot,
+    Field(discriminator="step"),
+]
+
+
+class Pipeline(Model):
+    """Steps run in order, each on what the one before it gave. Its file is YAML, a person's to
+    write: a step's name and its settings each."""
+
+    steps: tuple[AnyStep, ...]
+
+    def run(self, items: Sequence[Any] = (), folder: Path | None = None) -> list[Any]:
+        """What the steps make of `items`, one after the other, each writing into `folder` (Save,
+        Plot, the f-k selection's scores; None: nothing written, a step that writes refused)."""
+        current: list[Any] = list(items)
+        for step in self.steps:
+            current = step.run(current, folder)
+        return current
+
+    @override
+    def save(self, path: Path) -> None:
+        """This pipeline written to `path` as YAML: each step's name and all its settings."""
+        save_yaml(self, path)
+
+    @override
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """The pipeline written in `path` (load_yaml: a misspelled step's or setting's likely
+        name among its problems)."""
+        return load_yaml(path, cls, "pipeline")

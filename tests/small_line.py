@@ -8,7 +8,7 @@ from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.modeling import ModeExcitation, ShotContent
 from sigpipe.objects.wavelet import BandWavelet
-from sigpipe.transformers.modeling import ModalShots
+from sigpipe.pipelines.steps.modeling import ModalShots
 
 SOIL = layered((2.0, 4.0, 10.0), (150.0, 250.0, 600.0), (400.0, 600.0, 1_400.0), (1_700.0, 1_800.0, 2_000.0))  # fmt: skip
 RECEIVERS = np.arange(12) * 2.0

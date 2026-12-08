@@ -68,8 +68,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     find_programs,
 )
 from sigpipe.algorithms.forward.waveform.modal.modes import Q_REFERENCE_FREQUENCY
-from sigpipe.base.stopping import POLL_INTERVAL, Stopped, check
-from sigpipe.base.threads import ProgressCallback, threaded
+from sigpipe.algorithms.tasks import POLL_INTERVAL, ProgressCallback, Stopped, check, threaded
 from sigpipe.objects.model import Model
 from sigpipe.objects.modeling import ParFileEntry, Specfem2D
 from sigpipe.objects.wavelet import Wavelet, wavelet_at

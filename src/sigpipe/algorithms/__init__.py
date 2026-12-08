@@ -14,5 +14,7 @@ one of several a folder of a file each. Each function is imported from its file.
 - registries.py: the methods of each kind of computation, by the name a stage gives them.
 - resolution.py: what an acquisition resolves: the wavelengths, its phase-shift images' noise
   floor, a perfect plane wave's columns.
+- tasks.py: how an algorithm runs its tasks: a stop requested between them (Stopped, check),
+  a few at once in threads (threaded).
 - windowing/: a line's windows: sliding sub-arrays of receivers and the records that illuminate
   each."""

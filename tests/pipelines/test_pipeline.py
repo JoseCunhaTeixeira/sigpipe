@@ -1,0 +1,79 @@
+"""A pipeline: its steps run in order, written and read as YAML through each step's name."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from sigpipe.algorithms.processing.detrending.linear import detrend_linear
+from sigpipe.algorithms.processing.filtering import filter_iir
+from sigpipe.objects.stream import Stream
+from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.steps.files import Plot, Save
+from sigpipe.pipelines.steps.processing import DetrendLinear, FilterIIR, StackLinear
+
+
+def test_a_pipeline_runs_its_steps_in_order(stream: Stream) -> None:
+    pipeline = Pipeline(steps=(DetrendLinear(), FilterIIR(min_frequency=5.0, max_frequency=40.0)))
+    (out,) = pipeline.run([stream])
+    expected = filter_iir(detrend_linear(stream), min_frequency=5.0, max_frequency=40.0)
+    np.testing.assert_array_equal(out.amplitudes, expected.amplitudes)
+
+
+def test_a_step_over_every_object_gives_one(stream: Stream) -> None:
+    assert len(Pipeline(steps=(StackLinear(),)).run([stream, stream])) == 1
+
+
+def test_a_pipeline_is_read_as_it_was_written(tmp_path: Path) -> None:
+    pipeline = Pipeline(steps=(DetrendLinear(), FilterIIR(min_frequency=5.0, max_frequency=40.0)))
+    pipeline.save(tmp_path / "pipeline.yaml")
+    assert "step: FilterIIR" in (tmp_path / "pipeline.yaml").read_text(encoding="utf-8")
+    assert Pipeline.load(tmp_path / "pipeline.yaml") == pipeline
+
+
+def test_a_misspelled_step_is_refused_by_name(tmp_path: Path) -> None:
+    (tmp_path / "pipeline.yaml").write_text("steps:\n- step: FilterIRR\n", encoding="utf-8")
+    with pytest.raises(
+        ValueError, match=r"steps\[0\]\.step: unknown step 'FilterIRR'.*Did you mean FilterIIR\?"
+    ):
+        Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+def test_a_misspelled_field_is_refused_with_its_step(tmp_path: Path) -> None:
+    text = "steps:\n- step: FilterIIR\n  min_frequncy: 5.0\n"
+    (tmp_path / "pipeline.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(
+        ValueError,
+        match=r"steps\[0\]\.min_frequncy: unknown parameter.*Did you mean min_frequency\?",
+    ):
+        Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+def test_a_step_that_writes_needs_the_folder(stream: Stream) -> None:
+    with pytest.raises(ValueError, match="Save"):
+        Pipeline(steps=(Save(),)).run([stream])
+
+
+def test_save_writes_each_object_as_its_kind(stream: Stream, tmp_path: Path) -> None:
+    Pipeline(steps=(Save(),)).run([stream, stream], tmp_path)
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "Stream_0000.hdf5",
+        "Stream_0001.hdf5",
+    ]
+
+
+def test_a_step_without_its_name_is_refused_with_the_steps(tmp_path: Path) -> None:
+    (tmp_path / "pipeline.yaml").write_text("steps:\n- min_frequency: 5.0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r'steps\[0\]: missing "step"\. Steps: ApodizeHanning'):
+        Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "pipeline.yaml").write_text("steps: [\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid pipeline"):
+        Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+def test_plot_draws_each_object_into_the_folder(stream: Stream, tmp_path: Path) -> None:
+    Pipeline(steps=(Plot(),)).run([stream], tmp_path)
+    assert [path.name for path in tmp_path.iterdir()] == ["Stream_0000.png"]

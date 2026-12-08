@@ -21,7 +21,7 @@ from specfem2d_fakes import LABELS, TESTED, executable, fake_docker, fake_progra
 
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs
 from sigpipe.algorithms.forward.waveform.fullwave.programs import ProgramsMissing
-from sigpipe.base.stopping import Stopped
+from sigpipe.algorithms.tasks import Stopped
 from sigpipe.objects.modeling import Specfem2D
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.objects.wavelet import BandWavelet, Ricker, Wavelet, wavelet_at

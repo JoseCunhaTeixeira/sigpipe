@@ -4,6 +4,7 @@ import numpy as np
 from scipy.fft import irfft, rfft
 from scipy.fftpack import next_fast_len
 
+from sigpipe.algorithms.processing.flipping import FlipAxis, flip
 from sigpipe.objects.stream import Stream
 
 
@@ -68,3 +69,26 @@ def correlate_cross(
         sampling_frequency=stream.sampling_frequency,
         acquisition=acquisition,
     )
+
+
+def correlate_active_shot(stream: Stream) -> Stream | None:
+    """`stream`, a shot's gather, cross-correlated on its receiver nearest the shot, its causal
+    lags, seen from its first receiver: a shot left of the line on its first receiver, one right
+    of it on its last, that gather then flipped in space. A shot inside the line gives None."""
+    source, receivers = stream.acquisition.source, stream.acquisition.receivers
+    if source.x <= receivers[0].x:
+        return correlate_cross(stream, virtual_source_index=0, part="causal")[0]
+    if source.x >= receivers[-1].x:
+        correlated = correlate_cross(stream, virtual_source_index=-1, part="causal")[0]
+        flipped = flip(correlated, axis=FlipAxis.SPACE, flip_acquisition=False)
+        return seen_from_first_receiver(flipped)
+    return None
+
+
+def seen_from_first_receiver(stream: Stream) -> Stream:
+    """A gather correlated on its last receiver, then flipped in space: its zero-lag trace, the
+    virtual source, is now its first, so its offsets count from the first receiver. The flip
+    keeps the receivers in place, which is exact for evenly spaced receivers."""
+    receivers = stream.acquisition.receivers
+    acquisition = type(stream.acquisition)(source=receivers[0], receivers=receivers)
+    return stream.replace(acquisition=acquisition)

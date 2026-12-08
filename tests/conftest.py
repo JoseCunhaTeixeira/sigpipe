@@ -7,7 +7,7 @@ import pytest
 from synthetic import write_profiles
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs, runs, shots
-from sigpipe.base.threads import ProgressCallback, threaded
+from sigpipe.algorithms.tasks import ProgressCallback, threaded
 from sigpipe.base.workspace import Folders
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate

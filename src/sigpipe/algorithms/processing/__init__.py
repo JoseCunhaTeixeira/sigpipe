@@ -2,7 +2,8 @@
 file, one of several a folder of a file each: each function is imported from its file.
 
 - apodization.py: each trace's edges tapered by a Hanning window; call apodize_hanning.
-- correlation.py: every trace cross-correlated with a virtual source's; call correlate_cross.
+- correlation.py: every trace cross-correlated with a virtual source's; call correlate_cross,
+  or correlate_active_shot for a shot off the line's end, seen from its first receiver.
 - detrending/: each trace's trend removed, by method.
 - filtering.py: a zero-phase Butterworth low- or band-pass; call filter_iir.
 - flipping.py: records flipped in space or time; call flip.

@@ -41,7 +41,7 @@ def pick_tracking(image: DispersionImage, **parameters: object) -> DispersionCur
     return pick_modes(image, Picking.model_validate(parameters))
 
 
-def pick_modes(image: DispersionImage, picking: Picking) -> DispersionCurves | None:
+def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> DispersionCurves | None:
     """The curves of `image`'s modes, from mode 0 up; None when not even mode 0 stands above the
     noise floor.
 

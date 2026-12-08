@@ -9,9 +9,9 @@ from collections.abc import Callable
 
 from sigpipe.algorithms.imaging.ftan import dispersion_ftan
 from sigpipe.algorithms.imaging.phase_shift import dispersion_phase_shift
-from sigpipe.algorithms.imaging.stacking.entropy import stack_ridge_entropy_image
-from sigpipe.algorithms.imaging.stacking.linear import stack_linear as stack_images_linear
-from sigpipe.algorithms.imaging.stacking.root import stack_root as stack_images_root
+from sigpipe.algorithms.imaging.stacking.entropy import stack_images_ridge_entropy
+from sigpipe.algorithms.imaging.stacking.linear import stack_images_linear
+from sigpipe.algorithms.imaging.stacking.root import stack_images_root
 from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc
 from sigpipe.algorithms.picking.arrivals import pick_arrivals
 from sigpipe.algorithms.picking.box import pick_box
@@ -97,7 +97,7 @@ DISPERSION_METHODS: dict[str, Callable[..., DispersionImage | list[DispersionIma
 DISPERSION_IMAGE_STACKING_METHODS: dict[str, Callable[..., DispersionImage]] = {
     "linear": stack_images_linear,
     "root": stack_images_root,
-    "entropy": stack_ridge_entropy_image,
+    "entropy": stack_images_ridge_entropy,
 }
 BEAMFORMING_METHODS: dict[str, Callable[..., Beam]] = {"cross": _beamform_cross}
 

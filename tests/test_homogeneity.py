@@ -11,7 +11,7 @@ import sigpipe
 SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "objects" / "model.py"
 # sigpipe's layers, lowest first.
-LAYERS = ("objects", "base", "algorithms", "dataio", "transformers", "runs")
+LAYERS = ("objects", "base", "algorithms", "dataio", "pipelines", "transformers", "runs")
 # The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
 # gates (G1, G2, ...), the applications themselves.
 WORKFLOW = re.compile(r"\b(assistant|agents?|qc|gates?|workflows?|pac|paco)\b", re.IGNORECASE)
@@ -38,7 +38,7 @@ def _other_kinds(path: Path) -> list[str]:
 
 
 # The folders laid out a file per method, each listing its files in its docstring (the user's
-# survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms.
+# survey, 2026-12-07): forward/ in plan 2b; plan 3 lays out the rest of algorithms, plan 4 pipelines.
 LAID_OUT = (
     "algorithms/forward",
     "algorithms/processing",
@@ -46,6 +46,7 @@ LAID_OUT = (
     "algorithms/picking",
     "algorithms/measures",
     "algorithms/inversion",
+    "pipelines",
 )
 # The folders and files named in full (the spec's Names): every folder plan 3 lays out and all of
 # objects/. No parameter of a public function nor field of a class there is a name of the
@@ -53,6 +54,7 @@ LAID_OUT = (
 NAMED_IN_FULL = (
     *("algorithms/processing", "algorithms/imaging", "algorithms/picking"),
     *("algorithms/measures", "algorithms/inversion", "algorithms/resolution.py", "objects"),
+    "pipelines",
 )
 SHORT = frozenset(
     {

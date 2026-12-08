@@ -1,4 +1,4 @@
-"""The modellers (transformers.modeling): a line's acquisitions to their records as Streams, the
+"""The modelling steps (pipelines.steps.modeling): a line's acquisitions to their records as Streams, the
 modal shots (ModalShots), SPECFEM2D's (FullWaveShots, its runs the stub's: conftest's
 specfem_runs) and the passive records (ModalPassiveRecords), each shot stream's arrivals its shot's,
 the shots made a few at once."""
@@ -21,8 +21,8 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
 from sigpipe.algorithms.forward.waveform.modal.passive import passive_record
 from sigpipe.algorithms.forward.waveform.modal.shots import modal_shot
 from sigpipe.objects.modeling import PassiveField, Specfem2D
-from sigpipe.transformers.modeling import FullWaveShots, ModalPassiveRecords
-from sigpipe.transformers.seeds import Draw, generator
+from sigpipe.pipelines.steps.modeling import FullWaveShots, ModalPassiveRecords
+from sigpipe.pipelines.steps.seeds import Draw, generator
 
 FIELD = PassiveField(
     source_count=5, min_distance=100.0, max_distance=150.0, min_frequency=5.0, max_frequency=40.0
@@ -39,7 +39,7 @@ PASSIVE = ModalPassiveRecords(
 
 
 def test_modal_shots_are_the_modal_shot_as_streams() -> None:
-    streams = SHOTS.transform(ACQUISITIONS)
+    streams = SHOTS.run(ACQUISITIONS)
 
     for stream, given, shot_time in zip(streams, ACQUISITIONS, (0.0, 0.004), strict=True):
         traces, _ = modal_shot(
@@ -65,7 +65,7 @@ def test_a_streams_arrivals_are_its_shots_onsets() -> None:
 
 
 def test_modal_shots_record_their_quantity() -> None:
-    made = SHOTS.replace(quantity="velocity").transform(ACQUISITIONS)[0]
+    made = SHOTS.replace(quantity="velocity").run(ACQUISITIONS)[0]
 
     traces, _ = modal_shot(
         SOIL, -4.0, RECEIVERS, SAMPLING_FREQUENCY, DURATION, WAVELET, CONTENT, 0.0,
@@ -76,7 +76,7 @@ def test_modal_shots_record_their_quantity() -> None:
 
 def test_modal_shots_take_one_shot_time_an_acquisition() -> None:
     with pytest.raises(ValueError, match="2 shot times for 1 acquisitions"):
-        SHOTS.transform(ACQUISITIONS[:1])
+        SHOTS.run(ACQUISITIONS[:1])
 
 
 def test_modal_shots_made_a_few_at_once_are_those_made_one_by_one_their_progress_told() -> None:
@@ -90,7 +90,7 @@ def test_modal_shots_made_a_few_at_once_are_those_made_one_by_one_their_progress
 
 
 def test_passive_records_are_the_field_as_a_stream() -> None:
-    [stream] = PASSIVE.transform(ACQUISITIONS[:1])
+    [stream] = PASSIVE.run(ACQUISITIONS[:1])
 
     expected = passive_record(
         SOIL, RECEIVERS, 250.0, 2.0, FIELD, generator(5, Draw.FIELD, 0), quality_factor=30.0,
@@ -101,7 +101,7 @@ def test_passive_records_are_the_field_as_a_stream() -> None:
 
 
 def test_passive_records_record_their_quantity() -> None:
-    [stream] = PASSIVE.replace(quantity="velocity").transform(ACQUISITIONS[:1])
+    [stream] = PASSIVE.replace(quantity="velocity").run(ACQUISITIONS[:1])
 
     expected = passive_record(
         SOIL, RECEIVERS, 250.0, 2.0, FIELD, generator(5, Draw.FIELD, 0), quality_factor=30.0,
@@ -144,9 +144,7 @@ def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams(specfem_runs: li
 
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_record_their_quantity() -> None:
-    made = FULL_WAVE.replace(quantity="acceleration", shot_times=(0.0,)).transform(
-        ACQUISITIONS[:1]
-    )[0]
+    made = FULL_WAVE.replace(quantity="acceleration", shot_times=(0.0,)).run(ACQUISITIONS[:1])[0]
 
     ((traces, _),) = synthesize_shots(
         SOIL, [-4.0], RECEIVERS, SAMPLING_FREQUENCY, DURATION, WAVELET, CONTENT, [0.0], Specfem2D(),

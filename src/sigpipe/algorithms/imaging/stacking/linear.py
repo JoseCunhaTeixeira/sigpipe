@@ -4,7 +4,7 @@ from sigpipe.algorithms.imaging.stacking.stacked import stack_reference, stacked
 from sigpipe.objects.dispersion import DispersionImage
 
 
-def stack_linear(images: list[DispersionImage]) -> DispersionImage:
+def stack_images_linear(images: list[DispersionImage]) -> DispersionImage:
     """The mean of `images`' energies, as one image (stacked_image)."""
     reference = stack_reference(images)
     return stacked_image(

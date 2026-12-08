@@ -18,8 +18,8 @@ from pathlib import Path
 import matplotlib
 
 from sigpipe.algorithms.presets import ActivePreset, PassivePreset, make_preset, resolve_preset
+from sigpipe.algorithms.tasks import Stopped, check
 from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
-from sigpipe.base.stopping import Stopped, check
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE

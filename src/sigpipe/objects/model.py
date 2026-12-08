@@ -1,6 +1,7 @@
 """Model, the one base of sigpipe's objects, and Array, the field type of numpy arrays
-(Float32Array and Float64Array, read-only ones); an object's file, its own (`save`, `load`), and
-a file written whole or not at all (`write_atomic`).
+(Float32Array and Float64Array, read-only ones); an object's file, its own (`save`, `load`), a
+file written whole or not at all (`write_atomic`), and an object's YAML, a file a person writes
+(`save_yaml`, `load_yaml`, each problem explained).
 
 The floats' rule (the SDK design's Floats): an object's field says its type, the one place a type
 is written. Float32Array for the values sampled in time or on a grid (a record's amplitudes, an
@@ -18,8 +19,18 @@ from typing import Annotated, Any, ClassVar, Self
 
 import h5py
 import numpy as np
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, PlainSerializer
+import yaml
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    PlainSerializer,
+    ValidationError,
+)
 from pydantic_core import to_jsonable_python
+
+from sigpipe.objects.explaining import explain_errors
 
 
 def _as_array(value: object) -> object:
@@ -145,6 +156,26 @@ class Model(BaseModel):
             except (LookupError, TypeError) as error:
                 raise ValueError(f"{path} holds no {cls.__name__}: {error!r}") from error
         return cls.model_validate(values)
+
+
+def save_yaml(item: Model, path: Path) -> None:
+    """`item` written to `path` as YAML, whole or not at all: each of its fields, in order."""
+    write_atomic(path, yaml.safe_dump(item.model_dump(mode="json"), sort_keys=False))
+
+
+def load_yaml[M: Model](path: Path, kind: type[M], what: str) -> M:
+    """The `kind` written in `path` as YAML, `what` it is naming it. ValueError where it is not
+    YAML, or where it is not one: a line a problem, at the key it is, saying what to write
+    instead."""
+    try:
+        values = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ValueError(f"Invalid {what} {path}: it is not YAML ({error})") from None
+    try:
+        return kind.model_validate(values)
+    except ValidationError as error:
+        problems = "\n".join(f"- {line}" for line in explain_errors(error, kind))
+        raise ValueError(f"Invalid {what} {path}:\n{problems}") from None
 
 
 def _split(value: object, path: str, arrays: dict[str, np.ndarray]) -> object:

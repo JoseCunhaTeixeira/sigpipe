@@ -1,4 +1,4 @@
-"""Tasks run a few at once in threads (base.threads.threaded): their results in their items' order,
+"""Tasks run a few at once in threads (sigpipe.algorithms.tasks.threaded): their results in their items' order,
 their progress told, a stop heard, and a failure raised once every task ended."""
 
 import threading
@@ -6,8 +6,7 @@ import time
 
 import pytest
 
-from sigpipe.base.stopping import Stopped
-from sigpipe.base.threads import threaded
+from sigpipe.algorithms.tasks import Stopped, threaded
 
 
 def test_the_results_come_in_the_items_order_whatever_ends_first() -> None:

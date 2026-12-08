@@ -133,6 +133,7 @@ extend-immutable-calls = [
     "sigpipe.objects.inversion.FixedLayers",
     "sigpipe.objects.inversion.FreeLayers",
     "sigpipe.objects.inversion.Sampling",
+    "sigpipe.objects.picking.Picking",
     "sigpipe.objects.rock_physics.RockPhysics",
 ]
 

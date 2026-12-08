@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.algorithms.forward.rock_physics import elastic
+from sigpipe.algorithms.forward.rock_physics import elastic_column
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import VelocityType, WaveType
 from sigpipe.objects.petro_model import PetroModel, SoilType
@@ -68,9 +68,9 @@ def test_a_soil_columns_curve_is_its_elastic_columns() -> None:
     asked = Forward(
         frequencies=FS, mode=0, wave_type="rayleigh", velocity_type="phase", depth_step=0.05
     )
-    elastic_column = elastic(column, depth_step=0.05, constants=RockPhysics())
+    column_elastic = elastic_column(column, depth_step=0.05, constants=RockPhysics())
     np.testing.assert_array_equal(
-        asked.transform([column])[0].velocities, asked.transform([elastic_column])[0].velocities
+        asked.transform([column])[0].velocities, asked.transform([column_elastic])[0].velocities
     )
 
 

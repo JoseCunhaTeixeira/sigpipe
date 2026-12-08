@@ -178,6 +178,7 @@ def test_a_step_applies_its_function(stream_1000_hz):
     expected = filter_iir(stream_1000_hz, min_frequency=5.0, max_frequency=40.0)
     assert FilterIIR(min_frequency=5.0, max_frequency=40.0)(stream_1000_hz) == expected  # by value
 
+
 def test_every_registry_method_has_its_step():
     steps = {cls.__name__: cls for cls in get_args(get_args(AnyStep)[0])}
     for registry in REGISTRIES:  # algorithms/registries.py's *_METHODS, while they exist
@@ -185,18 +186,24 @@ def test_every_registry_method_has_its_step():
             step = steps[camel_case(function.__name__)]
             assert keyword_defaults(function) == field_defaults(step)  # the object left out
 
+
 def test_a_band_left_to_none_is_computed_when_the_step_runs(stream_1000_hz):
     assert FilterIIR(min_frequency=1.0)(stream_1000_hz) == filter_iir(
-        stream_1000_hz, min_frequency=1.0, max_frequency=0.95 * 500.0)
+        stream_1000_hz, min_frequency=1.0, max_frequency=0.95 * 500.0
+    )
     assert Mute(min_velocity=100.0)(stream_1000_hz) == mute(
-        stream_1000_hz, min_velocity=100.0, pulse_duration=1 / 1_000)
+        stream_1000_hz, min_velocity=100.0, pulse_duration=1 / 1_000
+    )
     assert WhitenOnebitApodized()(stream_1000_hz) == whiten_onebit_apodized(
-        stream_1000_hz, max_frequency=500.0)
+        stream_1000_hz, max_frequency=500.0
+    )
+
 
 def test_a_misspelled_field_is_refused_with_its_step(tmp_path):
     (tmp_path / "p.yaml").write_text("steps:\n- step: FilterIIR\n  min_frequncy: 5.0\n")
     with pytest.raises(ValueError, match="steps.0.*min_frequncy.*did you mean.*min_frequency"):
         Pipeline.load(tmp_path / "p.yaml")
+
 
 def test_a_pipeline_is_read_as_it_was_written(tmp_path):
     pipeline = Pipeline(steps=(DetrendLinear(), FilterIIR(min_frequency=5.0, max_frequency=40.0)))
@@ -204,14 +211,17 @@ def test_a_pipeline_is_read_as_it_was_written(tmp_path):
     assert "step: FilterIIR" in (tmp_path / "p.yaml").read_text()
     assert Pipeline.load(tmp_path / "p.yaml") == pipeline
 
+
 def test_a_misspelled_step_is_refused_by_name(tmp_path):
     (tmp_path / "p.yaml").write_text("steps:\n- step: FilterIRR\n")
     with pytest.raises(ValueError, match="FilterIRR.*did you mean.*FilterIIR"):
         Pipeline.load(tmp_path / "p.yaml")
 
+
 def test_a_step_that_writes_needs_the_folder(stream_1000_hz):
     with pytest.raises(ValueError, match="Save"):
         Pipeline(steps=(Save(),)).run([stream_1000_hz])
+
 
 def test_a_shift_left_to_the_records_own_trigger_needs_it(stream_1000_hz):
     with pytest.raises(ValueError, match="trigger_time"):
@@ -363,13 +373,18 @@ git commit -m "The presets as saved pipelines (active, passive, passive-active: 
 def test_every_object_with_a_figure_draws_it(any_object):  # parametrized over the kinds above
     assert isinstance(figure(any_object), Figure)
 
+
 def test_plot_writes_each_objects_figure(tmp_path, image):
     Pipeline(steps=(Plot(normalize=True),)).run([image], tmp_path)
     assert (tmp_path / "DispersionImage_0000.png").is_file()
 
+
 def test_a_gather_view_keeps_one_sample_in_n_scaled_by_trace(stream_1000_samples):
     view = gather_view(stream_1000_samples, max_sample_count=800, per_trace=True)
-    assert view.sample_count == 500 and np.abs(view.amplitudes).max(axis=1).tolist() == [1.0] * view.trace_count
+    assert (
+        view.sample_count == 500
+        and np.abs(view.amplitudes).max(axis=1).tolist() == [1.0] * view.trace_count
+    )
 ```
 
 - [ ] **Step 2: Run them to verify they fail**, with `ModuleNotFoundError: sigpipe.pipelines.figures`.
@@ -408,6 +423,7 @@ git commit -m "Each object's figure a function in pipelines.figures (figure, by 
 def test_trace_spectra_are_saved_and_loaded_by_value(tmp_path, spectra):
     spectra.save(tmp_path / "TraceSpectra_0000.hdf5")
     assert TraceSpectra.load(tmp_path / "TraceSpectra_0000.hdf5") == spectra
+
 
 def test_a_profile_folder_is_read_by_its_folder(profile_folder):
     assert read_profile(profile_folder).name == profile_folder.name
@@ -520,8 +536,11 @@ def test_a_model_without_its_network_is_refused_saying_so(tmp_path, silex_model_
     with pytest.raises(ValueError, match="model.keras"):
         check_silex_model(silex_model_folder)
 
+
 def test_an_imported_model_is_listed_beside_the_bundled_ones(client, silex_model_zip): ...
-def test_a_model_named_as_a_bundled_one_is_refused(client, silex_model_zip_named_as_bundled): ...  # 409
+def test_a_model_named_as_a_bundled_one_is_refused(
+    client, silex_model_zip_named_as_bundled
+): ...  # 409
 ```
 
 - [ ] **Step 2: Run them to verify they fail.**

@@ -1,14 +1,37 @@
-"""Tasks run a few at once in threads (the modal shots, which share their caches; SPECFEM2D's runs,
-each its own process), their progress told and a stop heard (sigpipe.base.stopping)."""
+"""How an algorithm runs its tasks: a stop requested between them (a Stop button, or a caller's
+own), and tasks run a few at once in threads (the modal shots, which share their caches;
+SPECFEM2D's runs, each its own process), their progress told.
+
+The caller holds a threading.Event and sets it; the work checks it between its steps and raises
+Stopped. How a line's run undoes what it had begun is the line runner's."""
 
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from sigpipe.base.stopping import check
+# How often a loop waiting on its tasks looks at the stop, in seconds.
+POLL_INTERVAL = 0.2
 
 # What a caller is told as tasks end: those done and the total.
 type ProgressCallback = Callable[[int, int], None]
+
+
+class Stopped(BaseException):
+    """The work stopped on request. `kept`: what the stopped call kept (a loop's finished
+    outcomes, a run's manifest), or None when it kept nothing.
+
+    A BaseException, as KeyboardInterrupt is: an `except Exception` around a task, which turns a
+    failure into an outcome, must not swallow it."""
+
+    def __init__(self, kept: object = None) -> None:
+        super().__init__("Stopped on request.")
+        self.kept = kept
+
+
+def check(stop: threading.Event | None) -> None:
+    """Raise Stopped when `stop` is set: between steps of work done in this process."""
+    if stop is not None and stop.is_set():
+        raise Stopped()
 
 
 def threaded[T, R](

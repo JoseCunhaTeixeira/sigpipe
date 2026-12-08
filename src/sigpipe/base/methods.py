@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import ConfigDict, ValidationError, create_model
 
-from sigpipe.base.explaining import explain_errors
+from sigpipe.objects.explaining import explain_errors
 from sigpipe.objects.model import Model
 
 # Parameters that carry no value to describe: the data (or self), and **params.
