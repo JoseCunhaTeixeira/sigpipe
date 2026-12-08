@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sigpipe.base.transformer import Pipeline
-from sigpipe.transformers import Detrend, Filter, GetArrivals, Plot, Stack
+from sigpipe.transformers import Detrend, Filter, GetArrivals, Plot, Stack, config
 from sigpipe.transformers.config import ConfigError, read_config, write_config
 
 PIPELINE = (
@@ -37,6 +37,18 @@ def test_a_pipeline_written_and_read_back_is_the_same(tmp_path: Path) -> None:
         "- Filter:",
         "    method: iir",
     ]
+
+
+def test_the_modules_example_is_read_as_it_is_written(tmp_path: Path) -> None:
+    # The steps the module's docstring shows, copied into a file as a person would.
+    steps = [
+        line.strip()
+        for line in (config.__doc__ or "").splitlines()
+        if line.strip().startswith("- ")
+    ]
+    path = tmp_path / "pipeline.yaml"
+    path.write_text("\n".join(steps) + "\n", encoding="utf-8")
+    assert repr(read_config(path)) == "Filter >> Plot"
 
 
 def test_a_config_s_mistakes_are_said_one_per_line(tmp_path: Path) -> None:

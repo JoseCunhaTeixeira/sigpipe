@@ -1,7 +1,7 @@
 """A pipeline written as a YAML file, and read back: the list of its steps, each its
 transformer's name and settings, e.g.
 
-    - Filter: {method: iir, params: {fmin: 5.0, fmax: 50.0}}
+    - Filter: {method: iir, params: {min_frequency: 5.0, max_frequency: 50.0}}
     - Plot: {folder_path: figures}
 """
 
