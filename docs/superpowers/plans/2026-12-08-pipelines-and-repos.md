@@ -749,11 +749,11 @@ The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, u
   - a slow one on SPECFEM2D itself: a small elastic line's mode-0 ridge at one midpoint against the column's curve;
   - `test_synthlines_computes_nothing`: no module of `src/synthlines` imports numpy, scipy, obspy or PIL.
 - [x] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`; synthlines importing numpy).
-- [ ] **Step 3: Move the code; synthlines and PACo onto it** (helpers; my review).
-- [ ] **Step 4: Run sigpipe's, synthlines' and PACo's suites, and synthlines' web build, lint and vitest.** Expected:
+- [x] **Step 3: Move the code; synthlines and PACo onto it** (helpers; my review).
+- [x] **Step 4: Run sigpipe's, synthlines' and PACo's suites, and synthlines' web build, lint and vitest.** Expected:
   - PASS, with as many moved tests as before, less those named;
   - `grep -rn "synthlines" PACo/src PACo/tests PACo/scripts PACo/pyproject.toml` finds nothing.
-- [ ] **Step 5: Commit** (sigpipe, synthlines, PACo)
+- [x] **Step 5: Commit** (sigpipe, synthlines, PACo)
 
 ```bash
 git commit -m "A line modelled by sigpipe (model_line, write_line): its description and what it drew sigpipe's objects, its SPECFEM2D shots on the line runner's scheduling and stopping, its folder a profile run_line reads; a drawn section painted, a shot's meshes checked and the pages' figures made by sigpipe; synthlines keeps its GUI and recipes, computing nothing; PACo models its lines with sigpipe and computes their truth"
