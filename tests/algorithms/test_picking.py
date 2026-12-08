@@ -8,7 +8,7 @@ from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.picking.box import pick_box
 from sigpipe.algorithms.picking.lasso import pick_lasso
 from sigpipe.algorithms.picking.peaks import resample_wavelength
-from sigpipe.algorithms.picking.tracking.modes import pick_modes, pick_tracking
+from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.resolution import (
     longest_reached_wavelength,
     max_resolvable_wavelength,
@@ -82,7 +82,7 @@ def test_picks_are_of_their_images_velocity_type_their_spread_a_phase_velocitys(
 
     box = pick_box(on, modes=[0])
     lasso = pick_lasso(on, _around_the_ridge(), 0)
-    tracked = pick_tracking(on)
+    tracked = pick_modes(on)
 
     assert box is not None and lasso is not None and tracked is not None
     for curve in (*box.curves, lasso, *tracked.curves):

@@ -14,11 +14,9 @@ from sigpipe.objects.model import Model
 class Windowing(Model):
     """A line's windows; every field has a default, so a partial override keeps the others."""
 
-    # Its docstring is short: it travels as its schema's description with every preset's
-    # overrides (sigpipe.algorithms.presets.schemas). A window of `length` receivers, one starting
-    # every `step` receivers, stacks the shots whose distance from its middle lies between
-    # `min_distance` and `max_distance` (m, both bounds excluded).
-    # The descriptions say "receivers": a length in metres is an easy mistake.
+    # A window of `length` receivers, one starting every `step` receivers, stacks the shots whose
+    # distance from its middle lies between `min_distance` and `max_distance` (m, both bounds
+    # excluded). The descriptions say "receivers": a length in metres is an easy mistake.
     length: int = Field(default=5, ge=3, description="receivers, not metres")
     step: int = Field(default=1, gt=0, description="receivers between starts")
     # Each may be left out, none (the nearest from 0, the farthest at any distance): no stand-in

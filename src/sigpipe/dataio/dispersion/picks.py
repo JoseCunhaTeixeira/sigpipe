@@ -15,9 +15,7 @@ from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.plot_config import save_figure
-from sigpipe.dataio.run.finding import WINDOW_FILE, window_folders, xmid_of
 from sigpipe.dataio.run.history import Stage
-from sigpipe.dataio.run.models import RunManifest
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import report_path
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
@@ -34,6 +32,8 @@ from sigpipe.objects.dispersion import (
 from sigpipe.objects.limits import CurveLimits
 from sigpipe.objects.profile import ProfileKind
 from sigpipe.objects.window import Window
+from sigpipe.pipelines.line.folder import WINDOW_FILE, window_folders, xmid_of
+from sigpipe.pipelines.line.manifest import RunManifest
 
 CURVES_FILE = "DispersionCurves_0000.json"
 FIGURE_FILE = "DispersionImage_0000.png"

@@ -27,6 +27,7 @@ from pydantic import (
     ConfigDict,
     PlainSerializer,
     ValidationError,
+    WithJsonSchema,
 )
 from pydantic_core import to_jsonable_python
 
@@ -63,9 +64,13 @@ def _read_only_float64(array: np.ndarray) -> np.ndarray:
     return converted
 
 
-# A numpy array as a field holds it: given a list, an array; written to JSON as a list.
+# A numpy array as a field holds it: given a list, an array; written to JSON as a list, as its
+# schema says (a list of lists for an array of more than one dimension).
 _NumpyArray = Annotated[
-    np.ndarray, BeforeValidator(_as_array), PlainSerializer(_as_list, when_used="json")
+    np.ndarray,
+    BeforeValidator(_as_array),
+    PlainSerializer(_as_list, when_used="json"),
+    WithJsonSchema({"type": "array"}),
 ]
 # A numpy array field, its floats float64, anything else as given.
 Array = Annotated[_NumpyArray, AfterValidator(_floats_as_float64)]

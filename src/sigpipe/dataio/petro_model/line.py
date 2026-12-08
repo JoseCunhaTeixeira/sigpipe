@@ -42,7 +42,7 @@ from sigpipe.dataio.petro_model.files import (
     load_rock_physics,
 )
 from sigpipe.dataio.plot_config import coordination_number_colors, save_figure, soil_colors
-from sigpipe.dataio.run.finding import window_folders, window_length
+from sigpipe.dataio.run.finding import window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
@@ -50,6 +50,7 @@ from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, mode_
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 from sigpipe.objects.silex import SilexCard
+from sigpipe.pipelines.line.folder import window_folders
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
 # smoothed laterally and by frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength,

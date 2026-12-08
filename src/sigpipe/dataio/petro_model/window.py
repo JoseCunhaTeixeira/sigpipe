@@ -11,7 +11,6 @@ import matplotlib.pyplot as plt
 
 from sigpipe.algorithms.forward.rock_physics import rock_physics, soil_dispersion
 from sigpipe.algorithms.inversion.petro.catalog import CARD_FILE, bundled_silex_model_dir
-from sigpipe.algorithms.registries import DISPERSION_CURVE_INVERSION_METHODS
 from sigpipe.dataio.dispersion.picks import load_mode_0
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
@@ -38,7 +37,7 @@ def invert_window_petro(
 ) -> PetroModel:
     """Invert the fundamental mode picked in window folder `folder` with the bundled Silex model
     `model_name`, and write its files beside it, or in `output_folder` (a staging folder: see
-    sigpipe.runs.stopping): the model (over the elastic column the Silex model was trained on),
+    sigpipe.pipelines.line.stopping): the model (over the elastic column the Silex model was trained on),
     the curve it gives back and its rock physics (both as the model's training computed its
     curves), and its report (save_soil_report). Raises ValueError when the curve falls outside
     the range the model was trained on, or the column it predicts carries no fundamental mode at
@@ -46,8 +45,10 @@ def invert_window_petro(
     out = output_folder or folder
     observed = load_mode_0(folder)
     model_dir = bundled_silex_model_dir(model_name)
-    # The registry's silex, which imports its optional libraries when it runs, gives a PetroModel.
-    result: PetroModel = DISPERSION_CURVE_INVERSION_METHODS["silex"](  # pyright: ignore[reportAssignmentType]
+    # Silex's optional libraries (keras) imported when it runs.
+    from sigpipe.algorithms.inversion.petro.silex import inversion_silex
+
+    result = inversion_silex(
         dispersion_curves=(observed,),
         position=observed.acquisition.mid_position,
         model_dir=model_dir,

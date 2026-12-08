@@ -10,8 +10,20 @@ import sigpipe
 
 SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "objects" / "model.py"
-# sigpipe's layers, lowest first.
-LAYERS = ("objects", "base", "algorithms", "dataio", "pipelines", "transformers", "runs")
+# sigpipe's layers, lowest first: the packages of one layer may import each other (dataio and
+# pipelines, until dataio dissolves into the others).
+LAYERS = (("objects",), ("base",), ("algorithms",), ("dataio", "pipelines"))
+RANKS = {package: rank for rank, layer in enumerate(LAYERS) for package in layer}
+# What sigpipe dissolved into its layers.
+DISSOLVED = (
+    "masw",
+    "transformers",
+    "runs",
+    "algorithms/presets",
+    "algorithms/registries.py",
+    "base/transformer.py",
+    "base/methods.py",
+)
 # The words of the workflows built on sigpipe: their assistant or agent, their QC process and its
 # gates (G1, G2, ...), the applications themselves.
 WORKFLOW = re.compile(r"\b(assistant|agents?|qc|gates?|workflows?|pac|paco)\b", re.IGNORECASE)
@@ -74,11 +86,12 @@ def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
     for top in LAID_OUT:
         for init in sorted((SOURCE / top).rglob("__init__.py")):
             folder = init.parent
+            # Its modules, its packages and its folders of data (pipelines' presets).
             files = {
                 path.name + ("/" if path.is_dir() else "")
                 for path in folder.iterdir()
-                if path.name != "__init__.py"
-                and (path.suffix == ".py" or (path / "__init__.py").is_file())
+                if path.name not in ("__init__.py", "__pycache__")
+                and (path.suffix == ".py" or path.is_dir())
             }
             listed = re.findall(
                 r"^- (\S+): ", ast.get_docstring(ast.parse(init.read_text())) or "", re.M
@@ -159,18 +172,18 @@ def test_a_layer_imports_none_above_it() -> None:
     found: list[str] = []
     for path in sorted(SOURCE.rglob("*.py")):
         layer = path.relative_to(SOURCE).parts[0]
-        if layer not in LAYERS:
+        if layer not in RANKS:
             continue
         found += [
             f"{path.relative_to(SOURCE)}:{line} imports sigpipe.{package}"
             for line, package in _imported(path)
-            if package in LAYERS and LAYERS.index(package) > LAYERS.index(layer)
+            if package in RANKS and RANKS[package] > RANKS[layer]
         ]
     assert found == []
 
 
-def test_masw_is_dissolved_into_the_layers() -> None:
-    assert not (SOURCE / "masw").exists()
+def test_what_was_dissolved_into_the_layers_is_gone() -> None:
+    assert [name for name in DISSOLVED if (SOURCE / name).exists()] == []
 
 
 def test_no_word_of_a_workflow() -> None:

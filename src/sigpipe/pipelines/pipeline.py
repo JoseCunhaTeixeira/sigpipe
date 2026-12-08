@@ -15,6 +15,7 @@ from typing import Annotated, Any, Self, override
 from pydantic import Field
 
 from sigpipe.objects.model import Model, load_yaml, save_yaml
+from sigpipe.pipelines.step import Step
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.forward import ElasticColumn, ModeCurve
 from sigpipe.pipelines.steps.imaging import (
@@ -118,6 +119,14 @@ class Pipeline(Model):
         for step in self.steps:
             current = step.run(current, folder)
         return current
+
+    def first[S: Step](self, kind: type[S]) -> S | None:
+        """Its first step of `kind`; None without one."""
+        return next((step for step in self.steps if isinstance(step, kind)), None)
+
+    def without(self, *kinds: type[Step]) -> Self:
+        """This pipeline without its steps of `kinds`."""
+        return self.replace(steps=tuple(step for step in self.steps if not isinstance(step, kinds)))
 
     @override
     def save(self, path: Path) -> None:

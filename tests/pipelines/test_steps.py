@@ -3,6 +3,7 @@ to None, and computed when the step runs."""
 
 import importlib
 import inspect
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
@@ -12,7 +13,6 @@ import pytest
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from sigpipe.algorithms import registries
 from sigpipe.algorithms.processing.filtering import filter_iir
 from sigpipe.algorithms.processing.muting import mute
 from sigpipe.algorithms.processing.whitening.onebit_apodized import whiten_onebit_apodized
@@ -21,6 +21,8 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.selection import Selection
 from sigpipe.objects.stream import Stream
 from sigpipe.pipelines.pipeline import AnyStep
+from sigpipe.pipelines.step import Step
+from sigpipe.pipelines.steps.imaging import DispersionPhaseShift
 from sigpipe.pipelines.steps.processing import (
     CorrelateActiveShot,
     FilterIIR,
@@ -43,12 +45,23 @@ FROM_THE_DATA = {
 }
 
 
-# The registries' adapters, by the function each runs: the deferred imports, and the tracker's
-# settings as keyword arguments.
-ADAPTED = {
-    "_beamform_cross": ("sigpipe.algorithms.imaging.beamforming", "beamform_cross"),
-    "_inversion_silex": ("sigpipe.algorithms.inversion.petro.silex", "inversion_silex"),
-    "pick_tracking": ("sigpipe.algorithms.picking.tracking.modes", "pick_modes"),
+# The steps that are no one function's settings: the files', and a synthetic line's records and
+# noises (each drawn from its own models).
+NOT_A_FUNCTION = {
+    "Save",
+    "Plot",
+    "ModalShots",
+    "FullWaveShots",
+    "ModalPassiveRecords",
+    "WhiteNoise",
+    "Bursts",
+    "Traffic",
+    "BadTraces",
+}
+# The functions a step imports as it runs, from an optional dependency's module.
+DEFERRED = {
+    "BeamformCross": ("sigpipe.algorithms.imaging.beamforming", "beamform_cross"),
+    "InversionSilex": ("sigpipe.algorithms.inversion.petro.silex", "inversion_silex"),
 }
 
 
@@ -61,12 +74,19 @@ def _steps() -> dict[str, type]:
     return {step.__name__: step for step in get_args(union)}
 
 
-def _function(function: Callable[..., Any]) -> Callable[..., Any]:
-    """The function a registry's method runs: its deferred imports' and the tracker's adapter's."""
-    if function.__name__ not in ADAPTED:
-        return function
-    module, name = ADAPTED[function.__name__]
-    return getattr(importlib.import_module(module), name)
+def _function(step: type) -> Callable[..., Any]:
+    """The function `step` holds the settings of: its name in snake case, which its module
+    imports (or, deferred, its optional dependency's)."""
+    if step.__name__ in DEFERRED:
+        module, name = DEFERRED[step.__name__]
+        return getattr(importlib.import_module(module), name)
+    functions = {
+        _camel_case(name): value
+        for name, value in vars(sys.modules[step.__module__]).items()
+        if inspect.isfunction(value)
+    }
+    assert step.__name__ in functions, f"{step.__name__} has no function of its name"
+    return functions[step.__name__]
 
 
 def _same(one: Stream, other: Stream) -> None:
@@ -76,17 +96,10 @@ def _same(one: Stream, other: Stream) -> None:
     assert one.acquisition == other.acquisition
 
 
-def test_every_registry_method_has_its_step() -> None:
+def test_every_step_holds_its_functions_settings() -> None:
     steps = _steps()
-    functions = [
-        _function(function)
-        for name in dir(registries)
-        if name.endswith("_METHODS")
-        for function in getattr(registries, name).values()
-    ]
-    for function in functions:
-        name = _camel_case(function.__name__)
-        assert name in steps, f"{function.__name__} has no step {name}"
+    for name in steps.keys() - NOT_A_FUNCTION:
+        function = _function(steps[name])
         parameters = list(inspect.signature(function).parameters.values())[1:]
         expected = {
             parameter.name: parameter.default
@@ -136,11 +149,55 @@ def test_a_shift_left_to_the_records_own_trigger_needs_it(stream: Stream) -> Non
         Shift()(stream)
 
 
-def test_a_band_upside_down_is_refused() -> None:
-    with pytest.raises(
-        ValidationError, match=r"max_frequency \(40\) must be greater than min_frequency \(50\)"
-    ):
-        FilterIIR(min_frequency=50.0, max_frequency=40.0)
+RAYLEIGH = {"wave_type": "rayleigh", "min_velocity": 50.0, "max_velocity": 600.0}
+
+
+@pytest.mark.parametrize(
+    ("step", "settings", "said"),
+    [
+        (
+            FilterIIR,
+            {"min_frequency": 50.0, "max_frequency": 40.0},
+            r"max_frequency \(40\) .* \(50\)",
+        ),
+        (Mute, {"min_time": 0.5, "max_time": 0.1}, r"max_time \(0.1\) .* min_time \(0.5\)"),
+        (Mute, {"min_velocity": 800.0, "max_velocity": 100.0}, r"max_velocity \(100\) .* \(800\)"),
+        (
+            DispersionPhaseShift,
+            {**RAYLEIGH, "min_frequency": 60.0, "max_frequency": 5.0},
+            r"max_frequency \(5\) must be greater than min_frequency \(60\)",
+        ),
+        (
+            SelectionFK,
+            {"threshold": 0.2, "min_velocity": 900.0, "max_velocity": 50.0},
+            r"max_velocity \(50\) must be greater than min_velocity \(900\)",
+        ),
+        (
+            WhitenOnebitApodized,
+            {"min_frequency": 30.0, "max_frequency": 10.0},
+            r"max_frequency \(10\) must be greater than min_frequency \(30\)",
+        ),
+        (Shift, {"trigger_time": -0.1}, "greater than or equal to 0"),
+        (Mute, {"max_velocity": 0.0}, "greater than 0"),
+        (SelectionFK, {"threshold": 1.5}, "less than or equal to 1"),
+    ],
+    ids=[
+        "a filter's band upside down",
+        "a mute's times upside down",
+        "a mute's velocities upside down",
+        "an image's band upside down",
+        "a selection's velocities upside down",
+        "a whitening's band upside down",
+        "a trigger before the record",
+        "a mute up to no velocity",
+        "a selection's threshold above 1",
+    ],
+)
+def test_a_step_refuses_settings_upside_down_or_out_of_bounds(
+    step: type[Step], settings: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(ValidationError, match=said):
+        step(**settings)
 
 
 def _shot(stream: Stream, source_x: float) -> Stream:

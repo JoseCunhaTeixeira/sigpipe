@@ -6,22 +6,22 @@
 
 A Python pipeline for processing seismic/acoustic signals, for both active-source and passive acquisitions.
 
-Raw waveforms go in; dispersion curves and inverted velocity models come out. Each processing step is a composable `Transformer`, chained into a `Pipeline` with `>>`.
+Raw waveforms go in; dispersion curves and inverted velocity models come out. Each processing step is one function's settings, chained into a `Pipeline` written and read as YAML.
 
 ## Features
 
 - **Loading** — active/passive shot-gathers, generic streams, dispersion images/curves, velocity models, beamforming results.
 - **Stream pre-processing** — detrending, padding, muting, flipping, time shifting (a trigger's delay), normalization, spectral whitening, apodization, IIR filtering, slicing.
-- **Correlation & stacking** — cross-correlation, bidirectional correlation, active-shot correlation, linear/root/phase-weighted stacking.
+- **Correlation & stacking** — cross-correlation, active-shot correlation, linear/root/phase-weighted stacking.
 - **Beamforming** — cross-beamforming and f-k based receiver selection.
-- **Dispersion analysis** — phase-shift and FTAN dispersion imaging; curve picking within bounds (`maximum`), inside a hand-drawn polygon (`lasso`) or automatically, mode after mode (`tracking`).
+- **Dispersion analysis** — phase-shift and FTAN dispersion imaging; curve picking within bounds (`PickBox`), inside a hand-drawn polygon (`PickLasso`) or automatically, mode after mode (`PickModes`).
 - **Seismic inversion** — Bayesian inversion (MCMC) of Rayleigh-wave dispersion curves into 1D Vs profiles, each model's curve computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
 - **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)). A Silex model is one site's: every new site needs its own training and model.
-- **Forward modeling** — a layered ground's surface waves as disba computes them: every mode's phase or group velocities of Rayleigh or Love waves, Rayleigh waves' ellipticities, each mode's eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; soil models through their rock physics (van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties); a model's curve by one `Forward` transformer.
+- **Forward modeling** — a layered ground's surface waves as disba computes them: every mode's phase or group velocities of Rayleigh or Love waves, Rayleigh waves' ellipticities, each mode's eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; soil models through their rock physics (van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties); a column's curve by the `ModeCurve` step, a soil column's through `ElasticColumn`.
 - **Synthetic records** — a ground's shot gathers and passive records, each with its truth, by two methods: the modal model (fast: the surface waves summed mode by mode, each mode as a vertical force at the surface excites it, under one constant Q, the body waves and the air wave at their arrival times; a noise field's and a passing vehicle's passive records) and the full wave field of SPECFEM2D's spectral elements (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the same force in both, the records downward positive. The ground is one column, a section's or a grid's columns, or a line's two columns and the change between them (`LineGround`), drawn at random by family for synthetic lines; a line adds its noises (white or band-limited noise, bursts, traffic, bad traces). `ModalShots`, `FullWaveShots` and `ModalPassiveRecords` turn a line's acquisitions into its records. SPECFEM2D installs by one command ([Installation](#installation)).
 - **I/O & plotting** — saving/loading and plotting for every data type above, plus section views across multiple acquisitions.
-- **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, the processing settings (presets), each window's preprocessing and imaging as composite transformers, runs over a line into folders, picks, the inversion of each window and the sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
-- **Configs** — a pipeline is a model: written to YAML and read back (`write_config`, `read_config`), each mistake in a file said on a line of its own.
+- **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, a line's processing (each record's steps and each window's, sigpipe's presets saved as YAML, one a mode), runs over a line into folders (`run_line`), picks, the inversion of each window and the sections of the line, and the measures of their quality. [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
+- **Configs** — a pipeline is a model: written to YAML and read back (`Pipeline.save`, `Pipeline.load`), each mistake in a file said on a line of its own.
 
 ## Project structure
 
@@ -46,8 +46,7 @@ src/sigpipe/
 │                  # the limits its measures are judged against (SignalLimits, ImageLimits,
 │                  # PickLimits, CurveLimits, ModelLimits, SoilLimits); validation errors
 │                  # explained to whoever wrote the values (explaining)
-├── base/          # The other domain types, each on objects' Model: Pipeline, Transformer;
-│                  # the workspace (Folders)
+├── base/          # The workspace (Folders)
 ├── algorithms/    # Pure algorithm implementations by what they compute, then by method (a
 │                  # family of one method a file, of several a folder of a file each):
 │                  # processing/ (what is done to a line's records, the noises they get),
@@ -57,18 +56,16 @@ src/sigpipe/
 │                  # measured: signal, traces, image, pick, curve, model, soil), forward/
 │                  # (the forward models by kind: dispersion, rock physics, the ground
 │                  # families; waveform/, a ground's records: modal/, fullwave/), the
-│                  # presets (presets.yaml), the windows of a line; resolution.py, what an
-│                  # acquisition resolves; registries.py, each kind's methods by name;
+│                  # windows of a line; resolution.py, what an acquisition resolves;
 │                  # tasks.py, a stop requested and tasks run in threads
 ├── pipelines/     # A step per algorithm (steps/: its function's settings, named as it in
 │                  # CamelCase; the modelling steps and noises of synthetic lines; Save, Plot),
-│                  # chained in a Pipeline written and read as YAML
-├── transformers/  # Transformers over the algorithms, used to build pipelines; composites
-│                  # (a window's preprocessing and imaging); configs
+│                  # chained in a Pipeline written and read as YAML; presets/, a line's
+│                  # processing a mode; line/, a line run into a folder: its processing
+│                  # checked, its records and windows in worker processes, cached, stoppable,
+│                  # measured; its windows inverted, its products
 ├── dataio/        # Loading, saving and plotting for every data type; a profile's files, a
 │                  # run's folder, a window's picks and inversions, the line's sections
-├── runs/          # Runs over many items into a folder: a line processed, its windows
-│                  # inverted, in worker processes, cached, stoppable
 └── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
 
 core/              # sigpipe-core, the compiled core (Rust): the inversion's forward model and
@@ -85,11 +82,11 @@ Requires Python 3.14+. Dependencies are managed with [uv](https://docs.astral.sh
 uv sync
 ```
 
-Optional extras, each pulled in only where needed (importing `sigpipe.algorithms`/`sigpipe.transformers` doesn't require any of them):
+Optional extras, each pulled in only where needed (importing `sigpipe.algorithms`/`sigpipe.pipelines` doesn't require any of them):
 
 ```bash
-uv sync --extra silex        # petrophysical inversion (Invert(method="silex", model_dir=…), a site's model)
-uv sync --extra beamforming  # beamforming transformer
+uv sync --extra silex        # petrophysical inversion (InversionSilex(model_dir=…), a site's model)
+uv sync --extra beamforming  # beamforming (BeamformCross)
 ```
 
 SPECFEM2D, for the full-wave records only (the modal ones need nothing more), is built by sigpipe's command, its tested release v8.1.0 alone:
@@ -107,86 +104,69 @@ The build needs git, make, gfortran and a C and a C++ compiler (and NVIDIA's CUD
 
 ## Usage
 
-A pipeline is built by chaining `Transformer` instances with `>>` and running the result:
+A pipeline is a list of steps, each one function's settings, named as it in CamelCase; run on a list of objects, written and read as YAML:
 
 ```python
-from sigpipe.transformers import (
-    Apodize,
-    Correlate,
-    Detrend,
-    Filter,
-    Load,
-    Normalize,
-    Plot,
-    Slice,
-    Stack,
-    Whiten,
-)
-from sigpipe.transformers.dispersion import Dispersion
-from sigpipe.transformers.picking import Pick
-from sigpipe.transformers.saving import Save
+from pathlib import Path
 
-pipeline = (
-    Load(
-        file_paths=file_paths,
-        data_type="seismic",
-        params={"acquisitions": [acquisition] * len(file_paths), "sort": True},
-    )
-    >> Detrend(method="linear")
-    >> Filter(method="iir", params={"min_frequency": 10_000, "max_frequency": 20_000, "order": 4})
-    >> Slice(params={"segment_duration": 0.002, "segment_step": 0.002})
-    >> Whiten(
-        method="onebit_apod",
-        params={"min_frequency": 10_000, "max_frequency": 20_000, "taper_bandwidth": 1_000},
-    )
-    >> Normalize(method="onebit")
-    >> Apodize(method="hanning", params={"taper_fraction": 0.1})
-    >> Correlate(method="cross", params={"virtual_source_index": 0})
-    >> Stack(method="phase_weighted", params={"coherence_power": 2})
-    >> Dispersion(
-        method="phase",
-        params={
-            "wave_type": "rayleigh",
-            "min_frequency": 0,
-            "max_frequency": 2_000_000,
-            "min_velocity": 0,
-            "max_velocity": 7_000,
-        },
-    )
-    >> Pick(
-        method="maximum",
-        params={
-            "modes": [0],
-            "min_frequencies": [20_000],
-            "max_frequencies": [200_000],
-            "min_velocities": [0],
-            "max_velocities": [2_500],
-            "min_wavelengths": [0.0065],
-            "max_wavelengths": [0.1],
-        },
-    )
-    >> Plot(folder_path=saving_dir)
-    >> Save(folder_path=saving_dir)
+from sigpipe.dataio.stream.loading import load_seismic
+from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.steps.files import Plot, Save
+from sigpipe.pipelines.steps.imaging import DispersionPhaseShift
+from sigpipe.pipelines.steps.picking import PickBox
+from sigpipe.pipelines.steps.processing import (
+    ApodizeHanning,
+    CorrelateCross,
+    DetrendLinear,
+    FilterIIR,
+    NormalizeOnebit,
+    SliceSegments,
+    StackPhaseWeighted,
+    WhitenOnebitApodized,
 )
 
-pipeline.run()
+pipeline = Pipeline(
+    steps=(
+        DetrendLinear(),
+        FilterIIR(min_frequency=10_000, max_frequency=20_000, order=4),
+        SliceSegments(segment_duration=0.002, segment_step=0.002),
+        WhitenOnebitApodized(min_frequency=10_000, max_frequency=20_000, taper_bandwidth=1_000),
+        NormalizeOnebit(),
+        ApodizeHanning(taper_fraction=0.1),
+        CorrelateCross(virtual_source_index=0),
+        StackPhaseWeighted(coherence_power=2),
+        DispersionPhaseShift(
+            wave_type="rayleigh",
+            min_frequency=0,
+            max_frequency=2_000_000,
+            min_velocity=1,
+            max_velocity=7_000,
+        ),
+        PickBox(modes=[0], min_frequencies=[20_000], max_frequencies=[200_000]),
+        Plot(),
+        Save(),
+    )
+)
+
+streams = load_seismic(file_paths, [acquisition] * len(file_paths), sort=True)
+pipeline.run(streams, saving_dir)  # Plot and Save write into saving_dir
+pipeline.save(saving_dir / "pipeline.yaml")  # read back by Pipeline.load
 ```
 
 See [experiments/example.py](experiments/example.py) for a complete worked example.
 
-### One pattern: algorithms in registries, transformers over them
+### One pattern: a function and its step
 
-Every processing step follows the same pattern, so that a new method is a function and one line:
+Every processing step follows the same pattern, so that a new method is a function and its step:
 
 1. **An algorithm** is a plain function of one data object and keyword parameters, e.g. `mute(stream, *, min_time, max_time, min_velocity, max_velocity, pulse_duration, taper_sample_count)`.
-2. **A registry** names the algorithms of a category (`sigpipe.algorithms.registries`): `MUTING_METHODS = {"mute": mute}`.
-3. **A transformer** is a model of a method name and its parameters, both checked when it is built, and runs the method on every element: `Mute(method="mute", params={"min_velocity": 80, "max_velocity": 1_500, "taper_sample_count": 50})`. `method="none"` passes the data through.
-4. **Settings schemas** are generated from the algorithms' signatures (`sigpipe.algorithms.presets`, what each preset offers in `presets.yaml`): a form validates the same parameters, with the same names, that the functions take.
-5. **An algorithm with many or nested parameters** takes them as objects: the tracking picker its `Picking` (from `sigpipe.objects.picking`), the MCMC inversion its prior (`FreeLayers`, the layers the data choose, or `FixedLayers`, those given, each a `LayerPrior`, both with the Vs drop allowed and the Vp/Vs ratio) and its chains' effort (`Sampling`), from `sigpipe.objects.inversion`. The call stays a method and its parameters, `Invert(method="mcmc", params={"prior": FreeLayers(max_layer_count=6), "sampling": Sampling(iteration_count=50_000)})`, and a form sends the same fields as JSON.
+2. **A step** is a model of that function's settings, named as it in CamelCase (`sigpipe.pipelines.steps`), each field one of its parameters with the same default, its bounds and unit: `Mute(min_velocity=80, max_velocity=1_500, taper_sample_count=50)`. Called on one object it is its function (`Mute(...)(stream)`); in a pipeline it runs on each. A value the data give (a filter's top at 0.95 of the Nyquist frequency, a mute's pulse of one sample) is left to None and computed when the step runs.
+3. **A pipeline** is a list of steps, one union tagged by each step's name (`step: Mute`), written and read as YAML: a form validates the same fields, with the same names, that the functions take, and a misspelled step or setting is refused with the name it likely means.
+4. **An algorithm with many or nested parameters** takes them as objects: the tracking picker its `Picking` (from `sigpipe.objects.picking`), the MCMC inversion its prior (`FreeLayers`, the layers the data choose, or `FixedLayers`, those given, each a `LayerPrior`, both with the Vs drop allowed and the Vp/Vs ratio) and its chains' effort (`Sampling`), from `sigpipe.objects.inversion`. The step holds the same objects: `InversionMCMC(prior=FreeLayers(max_layer_count=6), sampling=Sampling(iteration_count=50_000))`, and a form sends the same fields as JSON.
 
-Data (streams, dispersion images, curves, models), parameters, settings, transformers and records written to disk are all models on one base, `sigpipe.objects.model.Model` (frozen pydantic models).
+Data (streams, dispersion images, curves, models), parameters, settings, steps and records written to disk are all models on one base, `sigpipe.objects.model.Model` (frozen pydantic models).
 
-To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in a module of its own, `algorithms/picking/cnn.py`, register it in `DISPERSION_PICKING_METHODS`, and it runs as `Pick(method="cnn", params={"model_path": ...})` in any pipeline.
+To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in a module of its own, `algorithms/picking/cnn.py`, and its step `PickCNN(model_path=...)` in `pipelines/steps/picking.py`, added to the pipeline's union: it runs in any pipeline.
 
 ## MASW on a line
 
@@ -200,18 +180,24 @@ from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_pick
 from sigpipe.dataio.inversion.line import save_section
 from sigpipe.dataio.inversion.window import invert_window
+from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run, load_image
 from sigpipe.objects.inversion import FreeLayers, Sampling
 from sigpipe.objects.picking import Picking
-from sigpipe.runs import run_processing
+from sigpipe.objects.profile import ProcessingMode
+from sigpipe.objects.window import Windowing
+from sigpipe.pipelines.line.processing import preset
+from sigpipe.pipelines.line.runner import run_line
 
 workspace = Folders(input_dir=Path("data/input"), output_dir=Path("data/output"), workers=4)
 
 if __name__ == "__main__":  # the run's worker processes need this guard
-    # Process a profile in one of its modes, with a few settings changed from the preset's.
-    manifest = run_processing(
-        "active_p1", "active", {"windowing": {"length": 24, "step": 12}}, workspace
-    )
+    # Process a profile in one of its modes, from its preset, in windows of its own.
+    processing = preset(ProcessingMode.ACTIVE).replace(windowing=Windowing(length=24, step=12))
+    profile = load_profile("active_p1", workspace)
+    folder = workspace.input_dir / profile.name
+    runs = workspace.output_dir / profile.name
+    manifest = run_line(processing, profile, folder, runs, workers=workspace.workers)
     run_folder = find_run(manifest.run_id, workspace)
 
     units = [window.folder for window in manifest.windows if window.status == "succeeded"]
@@ -229,11 +215,9 @@ Each part sits in its layer:
 
 - `objects`: a profile and its records (`profile`), each record named by its file in the profile's folder.
 - `base`: where profiles are read and runs written (`workspace`).
-- `algorithms`: `presets`, the settings schema (`make_preset`, `resolve_preset`, `method_defaults`), its stages in `presets.yaml`; `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `picking`, the pickers (`box`, `lasso`, the line's modes labelled together: `line`, the ridge tracker: `tracking`) and what they share (`peaks`), their settings in `objects.picking`; `resolution`, what an acquisition resolves (its wavelengths, its phase-shift images' noise floor, a perfect plane wave's columns); `measures`, a file by what is measured (a record's signal and its traces, a dispersion image, mode 0's curve on its image, a picked curve, an inverted model, a soil column), each measure judged against its limit (`objects.limits`) and gathered in the unit's report (`objects.report`); `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`); what a window's models say is measured with the rest, in `measures.model`.
-- `pipelines`: a step per algorithm, its function's settings and named as it in CamelCase (`pipelines.steps`: `processing`, `imaging`, `picking`, `forward`, `inversion`; `modeling`, a line's acquisitions to its records, `ModalShots`, `FullWaveShots`, `ModalPassiveRecords`; `noises`, what a line adds to them, `WhiteNoise`, `Bursts`, `Traffic`, `BadTraces`, each part drawing from a stream of its own, `seeds`; `files`, `Save` and `Plot`), chained in a `Pipeline` written and read as YAML (`pipelines.pipeline`).
-- `transformers.composites`: a record's preprocessing (`RecordPreprocessing`) and a window's imaging (`ActiveImaging`, `PassiveImaging`, `PassiveActiveImaging`), built from a preset, each written as a config like any pipeline.
+- `algorithms`: `windowing`, the windows along a line (`build_windows`) and the records and traces a run leaves out; `picking`, the pickers (`box`, `lasso`, the line's modes labelled together: `line`, the ridge tracker: `tracking`) and what they share (`peaks`), their settings in `objects.picking`; `resolution`, what an acquisition resolves (its wavelengths, its phase-shift images' noise floor, a perfect plane wave's columns); `measures`, a file by what is measured (a record's signal and its traces, a dispersion image, mode 0's curve on its image, a picked curve, an inverted model, a soil column), each measure judged against its limit (`objects.limits`) and gathered in the unit's report (`objects.report`); `forward`, the forward models (`dispersion`, a layered ground's curves of every mode, Rayleigh or Love waves, phase or group velocities, its ellipticities, eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; `rock_physics`, a soil column's rock physics, its elastic column and that column's curve; `families`, grounds drawn at random for synthetic lines; `waveform`, a ground's records by method: `modal`, its shots (`modal_shot`) and passive records (`passive_record`, `vehicle_record`), and `fullwave`, SPECFEM2D's shots (`synthesize_shots`), its meshes, runs, programs and build); `processing.noises`, the noises a line's records get; `inversion`, the inversions (a ground from its curves: `seismic`, its samplers, their prior and sampling objects in `objects.inversion`; `petro`, Silex, what its model was trained on and the words it writes in `objects.silex`); what a window's models say is measured with the rest, in `measures.model`.
+- `pipelines`: a step per algorithm, its function's settings and named as it in CamelCase (`pipelines.steps`: `processing`, `imaging`, `picking`, `forward`, `inversion`; `modeling`, a line's acquisitions to its records, `ModalShots`, `FullWaveShots`, `ModalPassiveRecords`; `noises`, what a line adds to them, `WhiteNoise`, `Bursts`, `Traffic`, `BadTraces`, each part drawing from a stream of its own, `seeds`; `files`, `Save` and `Plot`), chained in a `Pipeline` written and read as YAML (`pipelines.pipeline`); `presets`, sigpipe's line processings, a YAML file a mode (`preset`); `line`, a line's work: its processing (`processing`: `LineProcessing`, its mode, its windows, each record's steps and each window's; `check_line`, the rules it must meet on a profile, every problem said), the line run into a run folder (`runner`: `run_line`, each record's steps then each window's in worker processes, a failing record or window kept with its error, stoppable), the run's manifest (`manifest`: `RunManifest`) and folder (`folder`), each unit measured as it is made (`measuring`), the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), the line's products (`products`) and its petrophysical inversion (`petro`).
 - `dataio`: a profile's files (`profile`: `load_profile`, `list_profiles`); a run's folder (`run`: `find_run`, `load_image`, each window's history, the curves' origin, locks and atomic writes); a window's curves (`dispersion.picks`) and the line's modes (`dispersion.modes`); a window's inversion and its files (`inversion.window`: `invert_window`, or `window_parts`, then `finish_window` on the chains' outputs, for a caller that runs the chains itself), their measures (`inversion.measuring`) and the line's sections (`inversion.line`); the same for the petrophysical inversion (`petro_model.window`, `.measuring`, `.line`: a Silex model predicts the soils, their N values and the water table from the fundamental mode; sigpipe's rock physics (`algorithms/forward/rock_physics.py`) gives Vs and the shear modulus with depth; the model needs the `silex` extra, the bundled models' catalog (`algorithms/inversion/petro/catalog.py`) and the rock physics none).
-- `runs`: `run_processing`, the images' cache (`caching`), work in parts on one pool of workers (`scheduling`: a line's windows' chains, each on whichever worker is free), stopping between items (`stopping`), a line's petrophysical inversion (`petro`).
 
 ## Development
 

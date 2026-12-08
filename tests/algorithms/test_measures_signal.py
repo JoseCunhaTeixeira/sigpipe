@@ -24,7 +24,13 @@ from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.limits import SignalLimits
 from sigpipe.objects.stream import Stream
-from sigpipe.transformers import ActiveShotCorrelation, Apodize, Mute, Stack
+from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.steps.processing import (
+    ApodizeHanning,
+    CorrelateActiveShot,
+    Mute,
+    StackLinear,
+)
 
 SAMPLING = 1_000.0
 N_TRACES = 24
@@ -321,9 +327,7 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
     # A shot 30 ms late in its file, the muting's trigger left at 0: on the muted record its
     # first breaks would be the mute's edge; before its muting, they put the shot 30 ms off.
     late = _shot(t0=0.03)
-    muted = Mute(
-        method="mute", params={"min_velocity": VMIN, "max_velocity": VMAX, "pulse_duration": 0.2}
-    ).transform([late])[0]
+    muted = Mute(min_velocity=VMIN, max_velocity=VMAX, pulse_duration=0.2)(late)
 
     report = measure_signal(
         muted,
@@ -409,10 +413,8 @@ def test_noise_alone_correlated_reads_under_the_limit() -> None:
         one.replace(amplitudes=rng.standard_normal(one.amplitudes.shape).astype(np.float32))
         for one in (_shot(seed=k) for k in range(10))
     ]
-    chain = Apodize(method="hanning", params={"taper_fraction": 0.1}).transform(shots)
-    stacked = Stack(method="linear").transform(
-        ActiveShotCorrelation(method="cross").transform(chain)
-    )[0]
+    correlating = Pipeline(steps=(ApodizeHanning(), CorrelateActiveShot(), StackLinear()))
+    (stacked,) = correlating.run(shots)
 
     report = measure_signal(stacked, SignalLimits(), source="virtual", shot_time=0.0)
 

@@ -106,7 +106,7 @@ class FilterIIR(EachStep[Stream, Stream]):
     stream's Nyquist frequency."""
 
     step: Literal["FilterIIR"] = "FilterIIR"
-    min_frequency: float = Field(ge=0, description="Hz")
+    min_frequency: float = Field(default=0.0, ge=0, description="Hz; 0: a low-pass")
     max_frequency: float | None = Field(
         default=None, gt=0, description="Hz; None: 0.95 of the stream's Nyquist frequency"
     )
@@ -336,11 +336,11 @@ class WhitenOnebitApodized(EachStep[Stream, Stream]):
     `max_frequency` left to None: the stream's Nyquist frequency."""
 
     step: Literal["WhitenOnebitApodized"] = "WhitenOnebitApodized"
-    min_frequency: float = Field(ge=0, description="Hz")
+    min_frequency: float = Field(default=0.0, ge=0, description="Hz")
     max_frequency: float | None = Field(
         default=None, gt=0, description="Hz; None: the stream's Nyquist frequency"
     )
-    taper_bandwidth: float = Field(default=1_000.0, gt=0, description="Hz")
+    taper_bandwidth: float = Field(default=5.0, gt=0, description="Hz")
 
     def max_frequency_at(self, sampling_frequency: float) -> float:
         """Its band's top on a stream sampled at `sampling_frequency`."""

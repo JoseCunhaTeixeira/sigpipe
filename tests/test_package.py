@@ -41,14 +41,14 @@ class Blocked:
 
 
 sys.meta_path.insert(0, Blocked())
-import sigpipe.algorithms.registries
+import sigpipe.pipelines.pipeline
 import sigpipe.algorithms.measures.soil
 import sigpipe.objects.report
 """
 
 
-def test_the_registries_and_measures_import_without_keras() -> None:
-    # keras is the silex extra's, imported when Silex runs: the registries, the soil's measures and
+def test_the_steps_and_measures_import_without_keras() -> None:
+    # keras is the silex extra's, imported when Silex runs: the steps, the soil's measures and
     # the reports need none of it.
     done = subprocess.run(
         [sys.executable, "-c", WITHOUT_KERAS], capture_output=True, text=True, check=False

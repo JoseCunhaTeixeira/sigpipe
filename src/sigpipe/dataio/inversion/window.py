@@ -85,7 +85,7 @@ def invert_window(
     """Invert the curves of `modes` saved in window folder `folder` with `prior` and `sampling`,
     the chains in `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other
     models), and write its files next to them, or in `output_folder` (a staging folder: see
-    sigpipe.runs.stopping)."""
+    sigpipe.pipelines.line.stopping)."""
     window = window_parts(folder, prior, sampling, modes, seed)
     return finish_window(window, run_parts(window.inversion.parts, chain_jobs), output_folder)
 
@@ -99,7 +99,7 @@ def window_parts(
 ) -> WindowParts:
     """invert_window's inversion before its chains run, for a caller that runs its parts where
     it chooses, then hands their outputs to finish_window (a line's windows' parts on whichever
-    workers are free: see sigpipe.runs.scheduling): the curves of `modes` saved in window
+    workers are free: see sigpipe.pipelines.line.scheduling): the curves of `modes` saved in window
     folder `folder`, with `prior` and `sampling`, seeded with `seed` (None: unseeded)."""
     curves = _curves(folder, modes)
     inversion = inversion_parts(
@@ -117,7 +117,7 @@ def finish_window(
     window: WindowParts, ran: Sequence[Ran], output_folder: Path | None = None
 ) -> InversionResult:
     """The window's inversion made of its parts' outputs (in its parts' order), its result saved
-    next to its curves, or in `output_folder` (a staging folder: see sigpipe.runs.stopping), then
+    next to its curves, or in `output_folder` (a staging folder: see sigpipe.pipelines.line.stopping), then
     its report (save_model_report), its chains (save_chains) and its figures (draw_figures) made
     from it."""
     folder = window.folder

@@ -12,9 +12,9 @@ from typing import ClassVar
 
 from pydantic import Field
 
-from sigpipe.dataio.run.finding import window_folders
 from sigpipe.dataio.run.history import STAGE_FILES, Stage
 from sigpipe.objects.model import Model
+from sigpipe.pipelines.line.folder import window_folders
 
 logger = logging.getLogger(__name__)
 

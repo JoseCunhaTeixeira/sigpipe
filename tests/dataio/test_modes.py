@@ -20,7 +20,7 @@ from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.picking import LineRules
-from sigpipe.transformers import Save
+from sigpipe.pipelines.steps.files import Save
 
 MODE_0, MODE_1 = 0, 1
 N = 24
@@ -58,7 +58,7 @@ def _run(tmp_path: Path, windows: int = 5, mode_0_to: float = 60.0) -> list[Path
     folders = []
     for i in range(windows):
         folder = tmp_path / f"xmid_{10.0 + i:.2f}"
-        Save(folder_path=folder).transform([_image(mode_0_to)])
+        Save().run([_image(mode_0_to)], folder)
         folders.append(folder)
     return folders
 

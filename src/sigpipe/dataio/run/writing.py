@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TextIO
 
 from sigpipe.dataio.run.locking import lock_file, unlock_file
-from sigpipe.dataio.run.models import RunError
+from sigpipe.pipelines.line.manifest import RunError
 
 RUN_LOCK = ".run.lock"
 # How often a writer waiting for the run tries again.

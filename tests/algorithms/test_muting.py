@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.processing.muting import mute
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.stream import Stream
-from sigpipe.transformers import Mute
 
 
 @pytest.fixture
@@ -19,10 +19,7 @@ def shot() -> Stream:
 
 
 def test_the_surface_wave_window_keeps_the_waves_between_two_velocities(shot: Stream) -> None:
-    (kept,) = Mute(
-        method="mute",
-        params={"min_velocity": 100.0, "max_velocity": 1_000.0, "taper_sample_count": 50},
-    ).transform([shot])
+    kept = mute(shot, min_velocity=100.0, max_velocity=1_000.0, taper_sample_count=50)
 
     # At 10 m: from 10 ms (1,000 m/s) to 100 ms (100 m/s), ramps of 50 samples around.
     first = kept.amplitudes[0]
@@ -33,9 +30,7 @@ def test_the_surface_wave_window_keeps_the_waves_between_two_velocities(shot: St
 
 
 def test_a_ramp_cut_by_the_trace_start_keeps_its_width(shot: Stream) -> None:
-    (kept,) = Mute(
-        method="mute", params={"max_velocity": 1_000.0, "taper_sample_count": 50}
-    ).transform([shot])
+    kept = mute(shot, max_velocity=1_000.0, taper_sample_count=50)
 
     # 10 and 20 samples of ramp before the window: the ramp's last ones, not a whole ramp
     # squeezed in (which starts at 0).
@@ -45,10 +40,7 @@ def test_a_ramp_cut_by_the_trace_start_keeps_its_width(shot: Stream) -> None:
 
 
 def test_a_width_keeps_the_shots_pulse_after_the_slowest_arrival(shot: Stream) -> None:
-    (kept,) = Mute(
-        method="mute",
-        params={"min_velocity": 100.0, "max_velocity": 1_000.0, "pulse_duration": 0.05},
-    ).transform([shot])
+    kept = mute(shot, min_velocity=100.0, max_velocity=1_000.0, pulse_duration=0.05)
 
     # At 10 m: from 10 ms to 100 ms + 50 ms; at 20 m, to 200 ms + 50 ms.
     assert (kept.amplitudes[0][10:150] == 1).all() and (kept.amplitudes[0][151:] == 0).all()

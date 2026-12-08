@@ -2,7 +2,6 @@
 velocity type; and PAC's lasso."""
 
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 import pytest
@@ -31,7 +30,7 @@ from sigpipe.objects.dispersion import (
 from sigpipe.objects.limits import CurveLimits
 from sigpipe.objects.report import CurveReport
 from sigpipe.objects.window import Window
-from sigpipe.transformers import Pick
+from sigpipe.pipelines.steps.picking import PickBox, PickLasso, PickModes
 
 ACQUISITION = LinearAcquisition(
     source=Coordinate(x=0.0, y=0.0, z=0.0),
@@ -149,23 +148,21 @@ def test_a_lasso_too_small_is_refused(image: DispersionImage) -> None:
         pick_lasso(image, [(10.0, 200.0), (10.0, 300.0), (10.0, 250.0)], 0)
 
 
-def test_every_picker_runs_as_a_pick_method(image: DispersionImage) -> None:
+def test_every_picker_runs_as_a_step(image: DispersionImage) -> None:
     upper = [(float(f), float(v) + 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
     lower = [(float(f), float(v) - 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
 
-    cases: list[tuple[Literal["maximum", "lasso", "tracking"], dict[str, object]]] = [
-        ("maximum", {"min_frequencies": [10.0], "max_frequencies": [40.0], "modes": [0]}),
-        ("lasso", {"polygon": [*lower, *reversed(upper)], "mode": 0}),
-        ("tracking", {}),
+    steps: list[PickBox | PickLasso | PickModes] = [
+        PickBox(modes=[0], min_frequencies=[10.0], max_frequencies=[40.0]),
+        PickLasso(polygon=[*lower, *reversed(upper)], mode=0),
+        PickModes(),
     ]
-    for method, params in cases:
-        (picked,) = Pick(method=method, params=params).transform([image])
-        assert isinstance(picked, DispersionCurves), method
+    for step in steps:
+        (picked,) = step.run([image])
+        assert isinstance(picked, DispersionCurves), step.step
         (curve,) = [one for one in picked.curves if one.mode == 0]
         expected = np.interp(curve.frequencies, FS, TRUE_VS)
-        np.testing.assert_allclose(curve.velocities, expected, rtol=0.1, err_msg=method)
-    # "none" picks none.
-    assert Pick(method="none").transform([image]) == []
+        np.testing.assert_allclose(curve.velocities, expected, rtol=0.1, err_msg=step.step)
 
 
 def test_a_windows_mode_0_is_measured_as_it_is_saved(

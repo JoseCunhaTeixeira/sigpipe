@@ -1,12 +1,19 @@
 """The spectral whitenings: each trace's spectrum over its smoothed magnitude, the floor under it
 a fraction of the trace's largest, so the records' unit leaves them as they are."""
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.registries import WHITENING_METHODS
+from sigpipe.algorithms.processing.whitening.savgol import whiten_savgol
+from sigpipe.algorithms.processing.whitening.stft_savgol import whiten_stft_savgol
 from sigpipe.objects.stream import Stream
 
+WHITENINGS: dict[str, Callable[..., Stream]] = {
+    "savgol": whiten_savgol,
+    "stft_savgol": whiten_stft_savgol,
+}
 SETTINGS: dict[str, dict[str, float]] = {
     "savgol": {},
     "stft_savgol": {"frame_duration": 0.2},
@@ -22,7 +29,7 @@ def test_the_whitened_records_are_the_same_whatever_their_unit(
     amplitudes = stream.amplitudes.copy()
     amplitudes[1] = 0.0
     whitened = [
-        WHITENING_METHODS[method](
+        WHITENINGS[method](
             Stream(
                 amplitudes=one,
                 times=stream.times,

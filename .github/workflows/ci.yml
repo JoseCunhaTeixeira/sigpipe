@@ -66,8 +66,8 @@ jobs:
       - name: Build the core
         run: uv pip install ./core
 
-      - name: Import the runs
-        run: uv run --no-sync python -c "import sigpipe.runs, sigpipe.dataio.run"
+      - name: Import the line runner
+        run: uv run --no-sync python -c "import sigpipe.pipelines.line.runner, sigpipe.dataio.run"
 
       - name: Run the locks' tests, and the core's
         run: >-

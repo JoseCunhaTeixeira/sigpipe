@@ -1,0 +1,438 @@
+"""The line's runner: a profile run through a LineProcessing into a run's folder, in worker
+processes; each record processed once, then each window on its processed records, each measured
+as it is made, the windows' units cached."""
+
+import hashlib
+import json
+import os
+import shutil
+import threading
+import time
+import traceback
+from collections.abc import Sequence
+from concurrent.futures import Future, ProcessPoolExecutor
+from datetime import UTC, datetime
+from importlib.metadata import distribution, version
+from pathlib import Path
+
+import matplotlib
+
+from sigpipe.algorithms.tasks import ProgressCallback, Stopped, check
+from sigpipe.algorithms.windowing import Geometry, apply_exclusions, build_windows
+from sigpipe.dataio.profile.loading import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
+from sigpipe.dataio.stream.loading import load_seismic
+from sigpipe.objects.model import write_atomic
+from sigpipe.objects.profile import Profile, Record
+from sigpipe.objects.stream import Stream
+from sigpipe.objects.window import Exclusions, Window
+from sigpipe.pipelines.line.caching import CACHE, window_key
+from sigpipe.pipelines.line.folder import (
+    MANIFEST_FILE,
+    RECORDS_FOLDER,
+    STREAM_FILE,
+    WINDOW_FILE,
+    new_run_folder,
+    record_folder,
+    window_folder,
+)
+from sigpipe.pipelines.line.manifest import InputFile, RecordOutcome, RunManifest, WindowOutcome
+from sigpipe.pipelines.line.measuring import measure_records, measure_window
+from sigpipe.pipelines.line.processing import (
+    LineProcessing,
+    check_line,
+    count_positions,
+    record_acquisition,
+    record_pipeline,
+    window_records,
+)
+from sigpipe.pipelines.line.stopping import STAGING, commit, finished, staging, undo
+from sigpipe.workers import one_thread_each
+
+# How each mode's windows share their receivers once the exclusions are applied.
+GEOMETRIES: dict[str, Geometry] = {
+    "active": "per_record",
+    "passive-active": "shared",
+    "passive": "union",
+}
+
+
+def run_line(
+    processing: LineProcessing,
+    profile: Profile,
+    profile_folder: Path,
+    runs_folder: Path,
+    *,
+    workers: int,
+    on_progress: ProgressCallback | None = None,
+    packages: Sequence[str] = (),
+    stop: threading.Event | None = None,
+) -> RunManifest:
+    """`profile` (its records' files in `profile_folder`) run through `processing` into a new
+    run folder in `runs_folder`, on `workers` processes; its manifest written, which records the
+    versions of sigpipe and of `packages` (the application's).
+
+    `processing` is checked first (check_line): nothing is written for one that does not fit. A
+    record or a window that fails does not stop the run: its error goes to run.json and to its
+    folder's error.log, and a window whose record failed fails with it.
+
+    `stop`, once set, stops the run at once (see stopping): a run stopped before any window
+    succeeded is removed, and Stopped raised; otherwise the run keeps the windows that finished,
+    its manifest says it was stopped, and Stopped carries the manifest.
+
+    Records and windows run in worker processes, which Python 3.14 starts with forkserver: a
+    script calling this function needs an `if __name__ == "__main__":` guard.
+    """
+    check_line(processing, profile)
+    windows = build_windows(profile, processing.windowing)
+    check(stop)
+    run_id, run_folder = new_run_folder(runs_folder)
+    started_at = datetime.now(UTC)
+    try:
+        records = preprocess_records(
+            processing, profile, profile_folder, run_folder, workers, stop=stop
+        )
+    except Stopped:
+        shutil.rmtree(run_folder, ignore_errors=True)  # no window yet: nothing to keep
+        raise Stopped() from None
+    try:
+        outcomes = process_windows(
+            processing,
+            profile,
+            profile_folder,
+            windows,
+            records,
+            run_folder,
+            workers,
+            on_progress=on_progress,
+            stop=stop,
+        )
+    except Stopped as stopped:
+        done: tuple[WindowOutcome, ...] = stopped.kept if isinstance(stopped.kept, tuple) else ()
+        if not any(window.status == "succeeded" for window in done):
+            shutil.rmtree(run_folder, ignore_errors=True)
+            raise Stopped() from None
+        manifest = write_manifest(
+            run_id,
+            run_folder,
+            profile,
+            profile_folder,
+            processing,
+            started_at,
+            records,
+            done,
+            packages=packages,
+            stopped=True,
+        )
+        raise Stopped(manifest) from None
+    return write_manifest(
+        run_id,
+        run_folder,
+        profile,
+        profile_folder,
+        processing,
+        started_at,
+        records,
+        outcomes,
+        packages=packages,
+    )
+
+
+def write_manifest(
+    run_id: str,
+    run_folder: Path,
+    profile: Profile,
+    profile_folder: Path,
+    processing: LineProcessing,
+    started_at: datetime,
+    records: tuple[RecordOutcome, ...],
+    windows: tuple[WindowOutcome, ...],
+    exclusions: Exclusions | None = None,
+    packages: Sequence[str] = (),
+    stopped: bool = False,
+) -> RunManifest:
+    """The run's manifest, run.json: what was processed (`profile`, as the run read it), with
+    what, and how it went, with the versions of sigpipe and of `packages` (the application's)
+    and the profile's files it read, in `profile_folder` (input_files); `stopped`: on request,
+    with the windows that had finished."""
+    manifest = RunManifest(
+        run_id=run_id,
+        profile=profile,
+        processing=processing,
+        versions=package_versions(packages),
+        inputs=input_files(profile, profile_folder),
+        started_at=started_at,
+        finished_at=datetime.now(UTC),
+        position_count=count_positions(profile, processing.windowing),
+        records=records,
+        windows=windows,
+        exclusions=exclusions or Exclusions(),
+        stopped=stopped,
+    )
+    write_atomic(run_folder / MANIFEST_FILE, manifest.model_dump_json(indent=2))
+    return manifest
+
+
+def input_files(profile: Profile, profile_folder: Path) -> tuple[InputFile, ...]:
+    """The files of `profile` a run reads, in `profile_folder`, with their size and SHA-256: its
+    records, then its position files."""
+    names = [record.name for record in profile.records] + [
+        name
+        for name in (RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE)
+        if (profile_folder / name).exists()
+    ]
+    return tuple(_input_file(profile_folder, name) for name in names)
+
+
+def _input_file(folder: Path, name: str) -> InputFile:
+    path = folder / name
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    return InputFile(name=name, bytes=path.stat().st_size, sha256=digest.hexdigest())
+
+
+def preprocess_records(
+    processing: LineProcessing,
+    profile: Profile,
+    profile_folder: Path,
+    run_folder: Path,
+    workers: int,
+    stop: threading.Event | None = None,
+) -> tuple[RecordOutcome, ...]:
+    """Every record of `profile` (its file in `profile_folder`) run through its own steps once
+    (record_pipeline), into <run_folder>/records/<record>/, and measured there
+    (measure_records: its report and its spectra).
+
+    `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
+    those that finished."""
+    outcomes: dict[int, RecordOutcome] = {}
+    one_thread_each()  # the workers are the cores the run takes
+    with ProcessPoolExecutor(
+        max_workers=workers, initializer=start_worker, initargs=(run_folder,)
+    ) as executor:
+        futures: dict[Future[float], tuple[int, Record, Path, bool]] = {}
+        for index, record in enumerate(profile.records):
+            folder = record_folder(run_folder / RECORDS_FOLDER, record.name)
+            created = not folder.exists()
+            folder.mkdir(parents=True)
+            future = executor.submit(
+                _process_record, processing, record, profile, profile_folder, staging(folder)
+            )
+            futures[future] = (index, record, folder, created)
+
+        try:
+            for future in finished(executor, futures, stop):
+                index, record, folder, _ = futures.pop(future)
+                commit(folder)
+                duration, error = _finish(future, folder)
+                outcomes[index] = RecordOutcome(
+                    name=record.name,
+                    folder=f"{RECORDS_FOLDER}/{folder.name}",
+                    status="succeeded" if error is None else "failed",
+                    duration=duration,
+                    error=error,
+                )
+        except Stopped:
+            for _, _, folder, created in futures.values():
+                undo(folder, created)
+            raise Stopped(tuple(outcomes[index] for index in sorted(outcomes))) from None
+    done = tuple(outcomes[index] for index in sorted(outcomes))
+    measure_records(run_folder, processing, profile, profile_folder, done)
+    return done
+
+
+def process_windows(
+    processing: LineProcessing,
+    profile: Profile,
+    profile_folder: Path,
+    windows: list[Window],
+    records: tuple[RecordOutcome, ...],
+    run_folder: Path,
+    workers: int,
+    *,
+    on_progress: ProgressCallback | None = None,
+    records_folder: Path | None = None,
+    exclusions: Exclusions | None = None,
+    stop: threading.Event | None = None,
+) -> tuple[WindowOutcome, ...]:
+    """Each window of `profile` (its records' files in `profile_folder`) run through
+    `processing`'s windows' steps into `run_folder`, on the processed records of
+    `records_folder` (those of `run_folder` by default: trial windows read a run's records),
+    without the records and traces of `exclusions`; each window measured as it is made
+    (measure_window: its reports beside its units).
+
+    A window that uses a record that failed fails at once, with the record's error. The units the
+    cache holds (caching.CACHE, when its caller set one) are taken from it, and those made are
+    kept in it. `stop`, once set, stops them at once: the windows not finished undone (a folder
+    this call made, removed), Stopped raised with the outcomes of those that finished.
+    """
+    records_folder = records_folder or run_folder / RECORDS_FOLDER
+    exclusions = exclusions or Exclusions()
+    cache = CACHE.get()
+    hashes: dict[Path, str] = {}  # the records' content, hashed once in the call
+    failed = {record.name: record.error for record in records if record.status == "failed"}
+    outcomes: list[WindowOutcome] = []
+    one_thread_each()  # the workers are the cores the run takes
+    with ProcessPoolExecutor(
+        max_workers=workers, initializer=start_worker, initargs=(run_folder,)
+    ) as executor:
+        futures: dict[Future[float], tuple[float, Path, bool, str | None]] = {}
+        # Each window's own shot range, kept in its outcome (run.json).
+        ranges = {w.xmid: (w.min_distance, w.max_distance) for w in windows}
+        for built in windows:
+            folder = run_folder / window_folder(built.xmid)
+            created = not folder.exists()
+            folder.mkdir(exist_ok=True)  # exists when the stage is done again
+            window = apply_exclusions(built, exclusions, GEOMETRIES[processing.mode])
+            if window is None:
+                error = "every record, or all but 2 of its receivers, excluded"
+                outcomes.append(_failed(built, folder, error))
+                continue
+            window.save(folder / WINDOW_FILE)
+            if missing := [name for name in window.records if name in failed]:
+                error = f"record {missing[0]} failed preprocessing: {failed[missing[0]]}"
+                outcomes.append(_failed(built, folder, error))
+                continue
+            key = (
+                window_key(processing.windows, window, records_folder, hashes)
+                if cache is not None
+                else None
+            )
+            if cache is not None and key is not None and cache.take(key, staging(folder)):
+                commit(folder)
+                outcomes.append(
+                    WindowOutcome(
+                        xmid=window.xmid,
+                        folder=folder.name,
+                        status="succeeded",
+                        cached=True,
+                        min_distance=built.min_distance,
+                        max_distance=built.max_distance,
+                    )
+                )
+                continue
+            future = executor.submit(
+                _process_window,
+                processing,
+                profile,
+                profile_folder,
+                window,
+                records_folder,
+                staging(folder),
+            )
+            futures[future] = (window.xmid, folder, created, key)
+
+        if on_progress is not None:
+            on_progress(len(outcomes), len(windows))
+        try:
+            for future in finished(executor, futures, stop):
+                xmid, folder, _, key = futures.pop(future)
+                staged = folder / STAGING
+                made = (
+                    [path.name for path in staged.iterdir() if path.is_file()]
+                    if staged.is_dir()
+                    else []
+                )
+                commit(folder)
+                duration, error = _finish(future, folder)
+                if cache is not None and key is not None and error is None:
+                    cache.keep(key, folder, made)
+                outcomes.append(
+                    WindowOutcome(
+                        xmid=xmid,
+                        folder=folder.name,
+                        status="succeeded" if error is None else "failed",
+                        duration=duration,
+                        error=error,
+                        min_distance=ranges.get(xmid, (None, None))[0],
+                        max_distance=ranges.get(xmid, (None, None))[1],
+                    )
+                )
+                if on_progress is not None:
+                    on_progress(len(outcomes), len(windows))
+        except Stopped:
+            for _, folder, created, _ in futures.values():
+                undo(folder, created)
+            raise Stopped(tuple(sorted(outcomes, key=lambda outcome: outcome.xmid))) from None
+
+    if cache is not None:
+        cache.trim()
+    return tuple(sorted(outcomes, key=lambda outcome: outcome.xmid))
+
+
+def _failed(window: Window, folder: Path, error: str) -> WindowOutcome:
+    """A window that failed before it ran, its error in its folder's error.log."""
+    (folder / "error.log").write_text(error + "\n", encoding="utf-8")
+    return WindowOutcome(
+        xmid=window.xmid,
+        folder=folder.name,
+        status="failed",
+        error=error,
+        min_distance=window.min_distance,
+        max_distance=window.max_distance,
+    )
+
+
+def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | None]:
+    """A finished task's duration, or its error, whose traceback goes to <folder>/error.log."""
+    try:
+        return future.result(), None
+    except Exception as exc:
+        (folder / "error.log").write_text(
+            "".join(traceback.format_exception(exc)), encoding="utf-8"
+        )
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def start_worker(run_folder: Path) -> None:
+    """Set up a worker process of a run: in the run folder (what a library writes to its
+    working directory stays inside the run), with no GUI backend."""
+    os.chdir(run_folder)
+    # Figures are only written to files: never start a GUI backend in a worker.
+    matplotlib.use("Agg")
+
+
+def _process_record(
+    processing: LineProcessing,
+    record: Record,
+    profile: Profile,
+    profile_folder: Path,
+    folder: Path,
+) -> float:
+    """Runs in a worker: the record read from its file and run through its own steps into
+    `folder`, returning their duration in seconds."""
+    start = time.perf_counter()
+    (raw,) = load_seismic([profile_folder / record.name], [record_acquisition(record, profile)])
+    record_pipeline(processing, record).run([raw], folder)
+    return time.perf_counter() - start
+
+
+def _process_window(
+    processing: LineProcessing,
+    profile: Profile,
+    profile_folder: Path,
+    window: Window,
+    records_folder: Path,
+    folder: Path,
+) -> float:
+    """Runs in a worker: the window's steps on its processed records, then its measures,
+    returning their duration in seconds."""
+    start = time.perf_counter()
+    streams = {
+        name: Stream.load(record_folder(records_folder, name) / STREAM_FILE)
+        for name in window.records
+    }
+    processing.windows.run(window_records(window, streams), folder)
+    measure_window(processing, profile, profile_folder, window, records_folder, folder)
+    return time.perf_counter() - start
+
+
+def package_versions(packages: Sequence[str] = ()) -> dict[str, str]:
+    """The versions of sigpipe and of `packages`."""
+    versions = {name: version(name) for name in ("sigpipe", *packages)}
+    # sigpipe is installed from git, so its commit says more than its version number.
+    direct_url = json.loads(distribution("sigpipe").read_text("direct_url.json") or "{}")
+    if commit_id := direct_url.get("vcs_info", {}).get("commit_id"):
+        versions["sigpipe"] += f" ({commit_id[:7]})"
+    return versions

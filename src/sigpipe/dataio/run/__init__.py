@@ -1,29 +1,7 @@
-"""A run's folder, <output_dir>/<profile>/<run_id>/: its record (run.json), with everything needed
-to understand or reproduce it, one xmid_<x>/ folder per window, and what each holds; each
+"""A run's folder in an output folder, <output_dir>/<profile>/<run_id>/ (its files as the line's
+runner names them: sigpipe.pipelines.line.folder): finding a run, what each window holds; each
 window's history, the curves' origin, locks and atomic writes."""
 
-from .finding import (
-    find_run,
-    list_runs,
-    load_image,
-    load_manifest,
-    window_folders,
-    window_length,
-    xmid_of,
-)
-from .models import InputFile, RecordOutcome, RunError, RunManifest, WindowOutcome
+from .finding import find_run, list_runs, load_image, load_manifest, window_length
 
-__all__ = [
-    "InputFile",
-    "RecordOutcome",
-    "RunError",
-    "RunManifest",
-    "WindowOutcome",
-    "find_run",
-    "list_runs",
-    "load_image",
-    "load_manifest",
-    "window_folders",
-    "window_length",
-    "xmid_of",
-]
+__all__ = ["find_run", "list_runs", "load_image", "load_manifest", "window_length"]

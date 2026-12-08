@@ -6,7 +6,7 @@ from sigpipe.objects.stream import Stream
 def filter_iir(
     stream: Stream,
     *,
-    min_frequency: float,
+    min_frequency: float = 0.0,
     max_frequency: float,
     order: int = 4,
 ) -> Stream:

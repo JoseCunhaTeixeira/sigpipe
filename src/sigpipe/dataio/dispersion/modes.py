@@ -23,10 +23,11 @@ from sigpipe.algorithms.picking.line import (
 )
 from sigpipe.algorithms.picking.peaks import curve_from_picks, resample_runs
 from sigpipe.dataio.dispersion.picks import load_curves, save_curves
-from sigpipe.dataio.run import load_image, xmid_of
+from sigpipe.dataio.run import load_image
 from sigpipe.dataio.run.origin import curve_origin, mark_auto
 from sigpipe.objects.dispersion import DispersionCurve, WaveType, mode_name
 from sigpipe.objects.picking import LineRules
+from sigpipe.pipelines.line.folder import xmid_of
 
 
 def hand_curves(folder: Path, picked_at: datetime | None) -> HandCurves:

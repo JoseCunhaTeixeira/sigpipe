@@ -2,7 +2,6 @@ import numpy as np
 
 from sigpipe.algorithms.processing.detrending.constant import detrend_constant
 from sigpipe.algorithms.processing.detrending.linear import detrend_linear
-from sigpipe.algorithms.registries import DETRENDING_METHODS
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.stream import Stream
 
@@ -13,13 +12,6 @@ def _stream_with_trend(acquisition: LinearAcquisition, offset: float, slope: flo
     trace = offset + slope * ts
     xt = np.tile(trace, (len(acquisition.receivers), 1))
     return Stream(amplitudes=xt, times=ts, sampling_frequency=1.0, acquisition=acquisition)
-
-
-def test_registry_exposes_expected_methods() -> None:
-    assert {
-        "linear": detrend_linear,
-        "constant": detrend_constant,
-    } == DETRENDING_METHODS
 
 
 def test_detrend_constant_removes_mean(linear_acquisition: LinearAcquisition) -> None:

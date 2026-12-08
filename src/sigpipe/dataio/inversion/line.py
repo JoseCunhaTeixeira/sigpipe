@@ -25,7 +25,7 @@ from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
 from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE, load_result
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.plot_config import save_figure
-from sigpipe.dataio.run.finding import window_folders, window_length
+from sigpipe.dataio.run.finding import window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import report_path, reported
@@ -42,6 +42,7 @@ from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.report import ModelReport
 from sigpipe.objects.velocity_model import VelocityGrid, VelocitySection
+from sigpipe.pipelines.line.folder import window_folders
 
 logger = logging.getLogger(__name__)
 

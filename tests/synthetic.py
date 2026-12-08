@@ -1,12 +1,27 @@
 """Synthetic profiles for the MASW layer, written as PAC keeps them: records (MiniSEED here), a
-receiver_positions.yaml, and for shots a source_positions.yaml."""
+receiver_positions.yaml, and for shots a source_positions.yaml; a line's processing in the
+tests' windows, its steps changed, and run on them as PAC runs a line."""
 
+import threading
 from pathlib import Path
 
 import numpy as np
 import yaml
 from obspy import Stream as ObspyStream
 from obspy import Trace, UTCDateTime
+
+from sigpipe.algorithms.tasks import ProgressCallback
+from sigpipe.base.workspace import Folders
+from sigpipe.dataio.profile import load_profile
+from sigpipe.objects.profile import ProcessingMode
+from sigpipe.objects.window import Windowing
+from sigpipe.pipelines.line.manifest import RunManifest
+from sigpipe.pipelines.line.processing import LineProcessing, preset
+from sigpipe.pipelines.line.runner import run_line
+from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.step import Step
+from sigpipe.pipelines.steps.files import Save
+from sigpipe.pipelines.steps.processing import Shift
 
 SAMPLING = 1_000.0  # Hz
 N_RECEIVERS = 12
@@ -60,3 +75,60 @@ def write_profiles(root: Path) -> None:
     noise.mkdir()
     _write(noise / "1.mseed", rng.standard_normal((N_RECEIVERS, int(4 * SAMPLING))))
     (noise / "receiver_positions.yaml").write_text(yaml.safe_dump(receivers), encoding="utf-8")
+
+
+# The tests' windows: 6 receivers every 3, three windows on the 12 receivers.
+WINDOWING = Windowing(length=6, step=3)
+
+
+def line_processing(mode: str) -> LineProcessing:
+    """sigpipe's preset of `mode`, in the tests' windows."""
+    return preset(ProcessingMode(mode)).replace(windowing=WINDOWING)
+
+
+def with_records(processing: LineProcessing, *steps: Step) -> LineProcessing:
+    """`processing` with `steps` among its records' steps, as a muting adds them: a Shift first,
+    the others after the detrending, before Save."""
+    kept = processing.records.steps
+    at = next(index for index, step in enumerate(kept) if isinstance(step, Save))
+    shifts = tuple(step for step in steps if isinstance(step, Shift))
+    others = tuple(step for step in steps if not isinstance(step, Shift))
+    records = processing.records.replace(steps=(*shifts, *kept[:at], *others, *kept[at:]))
+    return processing.replace(records=records)
+
+
+def with_step(processing: LineProcessing, kind: type[Step], **changes: object) -> LineProcessing:
+    """`processing` with its steps of `kind` changed by `changes`."""
+
+    def changed(pipeline: Pipeline) -> Pipeline:
+        steps = pipeline.steps
+        return pipeline.replace(
+            steps=tuple(
+                step.replace(**changes) if isinstance(step, kind) else step for step in steps
+            )
+        )
+
+    return processing.replace(
+        records=changed(processing.records), windows=changed(processing.windows)
+    )
+
+
+def run_synthetic_line(
+    workspace: Folders,
+    name: str,
+    processing: LineProcessing,
+    *,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> RunManifest:
+    """`processing` run on profile `name` of the workspace's input into its output, as PAC runs a
+    line."""
+    return run_line(
+        processing,
+        load_profile(name, workspace),
+        workspace.input_dir / name,
+        workspace.output_dir / name,
+        workers=workspace.workers,
+        on_progress=on_progress,
+        stop=stop,
+    )

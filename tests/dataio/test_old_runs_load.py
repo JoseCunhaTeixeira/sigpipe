@@ -1,6 +1,6 @@
-"""The classes of a line on Model: the files older runs wrote still load, the presets and profiles
-refuse keys they don't know; a run's files from before its objects saved their own read as
-absent."""
+"""The classes of a line on Model: a run's manifest, its line's processing and its profile
+refuse keys they don't know (the script for people converts older runs); a run's files from
+before its objects saved their own read as absent."""
 
 import json
 from datetime import UTC, datetime
@@ -9,15 +9,14 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.presets import PRESETS, PresetError, make_preset
 from sigpipe.dataio.inversion.files import load_result
 from sigpipe.dataio.inversion.line import is_inverted
 from sigpipe.dataio.petro_model.files import load_petro_model, load_rock_physics
-from sigpipe.dataio.run import RunManifest
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.inversion import MODEL_NAMES
-from sigpipe.objects.model import Model
-from sigpipe.objects.profile import Profile, ProfileKind, Record
+from sigpipe.objects.profile import ProcessingMode, Profile, ProfileKind, Record
+from sigpipe.pipelines.line.manifest import RunManifest
+from sigpipe.pipelines.line.processing import LineProcessing, preset
 
 
 def _record(name: str, source: float) -> Record:
@@ -42,11 +41,11 @@ def _manifest() -> RunManifest:
     return RunManifest(
         run_id="run",
         profile=profile,
-        preset=make_preset("active"),
+        processing=preset(ProcessingMode.ACTIVE),
         versions={"sigpipe": "0"},
         started_at=moment,
         finished_at=moment,
-        n_positions=0,
+        position_count=0,
         windows=(),
     )
 
@@ -58,16 +57,17 @@ def test_a_runs_manifest_holds_its_profile() -> None:
     assert [record.name for record in read.profile.records] == ["1.dat", "2.dat"]
 
 
-def test_old_run_files_with_unknown_keys_load() -> None:
+def test_a_manifest_refuses_keys_it_does_not_know() -> None:
     manifest = json.loads(_manifest().model_dump_json())
     manifest["gone_since"] = 1
-    assert isinstance(RunManifest.model_validate_json(json.dumps(manifest)), Model)
+    with pytest.raises(ValidationError, match="gone_since"):
+        RunManifest.model_validate_json(json.dumps(manifest))
 
 
-def test_presets_derive_from_model_and_refuse_unknown_keys() -> None:
-    assert all(issubclass(preset, Model) for preset in PRESETS.values())
-    with pytest.raises(PresetError):
-        make_preset("active", {"not_a_stage": {}})
+def test_a_line_processing_refuses_keys_it_does_not_know() -> None:
+    values = preset(ProcessingMode.ACTIVE).model_dump() | {"filtering": {"method": "iir"}}
+    with pytest.raises(ValidationError, match="filtering"):
+        LineProcessing.model_validate(values)
 
 
 def test_profiles_refuse_unknown_keys() -> None:

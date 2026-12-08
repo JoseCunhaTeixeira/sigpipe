@@ -7,9 +7,9 @@ from sigpipe.objects.stream import Stream
 def whiten_onebit_apodized(
     stream: Stream,
     *,
-    min_frequency: float,
+    min_frequency: float = 0.0,
     max_frequency: float,
-    taper_bandwidth: float = 1_000,
+    taper_bandwidth: float = 5.0,
 ) -> Stream:
     """One-bit spectral whitening between `min_frequency` and `max_frequency`, the band's edges
     tapered by half cosines `taper_bandwidth` (Hz) wide."""

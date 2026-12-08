@@ -3,7 +3,6 @@ import pytest
 
 from sigpipe.algorithms.processing.shifting import shift
 from sigpipe.objects.stream import Arrival, Stream
-from sigpipe.transformers import Shift
 
 
 def test_a_late_trigger_drops_the_first_samples(stream: Stream) -> None:
@@ -42,4 +41,4 @@ def test_a_shift_as_long_as_the_record_raises(stream: Stream) -> None:
 
 
 def test_no_shift_passes_through(stream: Stream) -> None:
-    assert Shift(params={"trigger_time": 0.0}).transform([stream]) == [stream]
+    assert shift(stream, trigger_time=0.0) is stream

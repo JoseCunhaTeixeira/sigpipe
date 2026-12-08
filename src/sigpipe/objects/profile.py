@@ -37,8 +37,7 @@ class Record(Model):
     frequency (Hz) and its `duration` (s, from its first sample to its last); where its shot was
     (`source`; None: a passive record) and the shot's time after its first sample
     (`trigger_time`, s, from its file's header, SEG-2's DELAY; None: the file does not say).
-    The muting moves each record's time origin by its trigger time (presets' trigger), unless a
-    t0 is given."""
+    A line's Shift moves each record's time origin by its trigger time, unless it is given one."""
 
     name: str
     trace_count: int
@@ -74,5 +73,5 @@ class Profile(Model):
 
     @property
     def modes(self) -> tuple[ProcessingMode, ...]:
-        """How it can be processed (run_processing's mode), its own first."""
+        """How it can be processed (a line's processing's mode), its own first."""
         return MODES[self.kind]

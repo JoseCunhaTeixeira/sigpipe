@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model
 
 
 class Sample(Model):
@@ -102,3 +102,17 @@ def test_models_without_arrays_hash_by_value() -> None:
 def test_models_pickle_with_their_private_attributes() -> None:
     copy = pickle.loads(pickle.dumps(Sample(x=3.0)))
     assert (copy.x, copy._twice) == (3.0, 6.0)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_model_of_arrays_has_a_json_schema() -> None:
+    class Arrays(Model):
+        values: Array
+        amplitudes: Float32Array
+        axis: Float64Array
+
+    schema = Arrays.model_json_schema()
+    assert {name: field["type"] for name, field in schema["properties"].items()} == {
+        "values": "array",
+        "amplitudes": "array",
+        "axis": "array",
+    }

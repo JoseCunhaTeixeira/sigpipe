@@ -34,13 +34,6 @@ from sigpipe.objects.model import Array, Model
 from sigpipe.objects.picking import Picking
 
 
-def pick_tracking(image: DispersionImage, **parameters: object) -> DispersionCurves | None:
-    """The curves of the modes the tracker finds on `image`, Picking's fields given as keyword
-    arguments (the "tracking" method of the picking registry, as Pick runs it); None when it
-    finds none."""
-    return pick_modes(image, Picking.model_validate(parameters))
-
-
 def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> DispersionCurves | None:
     """The curves of `image`'s modes, from mode 0 up; None when not even mode 0 stands above the
     noise floor.

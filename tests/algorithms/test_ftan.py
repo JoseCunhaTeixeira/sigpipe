@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.imaging.ftan import dispersion_ftan
-from sigpipe.algorithms.registries import DISPERSION_METHODS
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage
@@ -26,7 +25,7 @@ def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
         acquisition=acquisition,
     )
 
-    images = DISPERSION_METHODS["group"](
+    images = dispersion_ftan(
         stream,
         wave_type="rayleigh",
         min_frequency=5.0,

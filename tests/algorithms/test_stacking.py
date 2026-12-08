@@ -5,16 +5,25 @@ stacked by none."""
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.imaging.stacking.entropy import stack_images_ridge_entropy
+from sigpipe.algorithms.imaging.stacking.linear import stack_images_linear
+from sigpipe.algorithms.imaging.stacking.root import stack_images_root
 from sigpipe.algorithms.processing.stacking.phase_weighted import (
     instantaneous_phase,
     stack_phase_weighted,
     stack_phase_weighted_given,
 )
-from sigpipe.algorithms.registries import DISPERSION_IMAGE_STACKING_METHODS
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionImage, VelocityType, WaveType
 from sigpipe.objects.stream import Stream
+
+# The dispersion images' stacks, by name.
+IMAGE_STACKS = {
+    "linear": stack_images_linear,
+    "root": stack_images_root,
+    "ridge_entropy": stack_images_ridge_entropy,
+}
 
 
 def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
@@ -53,26 +62,26 @@ def _image(
     )
 
 
-@pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
+@pytest.mark.parametrize("method", sorted(IMAGE_STACKS))
 def test_a_stack_is_of_its_images_wave_and_velocity_type(method: str) -> None:
-    stack = DISPERSION_IMAGE_STACKING_METHODS[method]
+    stack = IMAGE_STACKS[method]
 
     stacked = stack([_image("group", seed, "love") for seed in range(3)])
 
     assert (stacked.wave_type, stacked.velocity_type) == ("love", "group")
 
 
-@pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
+@pytest.mark.parametrize("method", sorted(IMAGE_STACKS))
 def test_images_of_phase_and_group_velocities_do_not_stack(method: str) -> None:
-    stack = DISPERSION_IMAGE_STACKING_METHODS[method]
+    stack = IMAGE_STACKS[method]
 
     with pytest.raises(ValueError, match="velocity type"):
         stack([_image("phase", 0), _image("group", 1)])
 
 
-@pytest.mark.parametrize("method", sorted(DISPERSION_IMAGE_STACKING_METHODS))
+@pytest.mark.parametrize("method", sorted(IMAGE_STACKS))
 def test_images_of_two_waves_are_not_stacked(method: str) -> None:
-    stack = DISPERSION_IMAGE_STACKING_METHODS[method]
+    stack = IMAGE_STACKS[method]
 
     with pytest.raises(ValueError, match="rayleigh and love"):
         stack([_image("phase", 0), _image("phase", 1, "love")])

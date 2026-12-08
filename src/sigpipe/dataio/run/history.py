@@ -65,7 +65,7 @@ def forget(
     results, forgotten: the results of its earlier attempts (attempts/<n>_<stage>/) and with
     `results` the results at the top of its folder (but those matching `keep`) set aside in its
     replaced/<time>_<stage>/ (`into`: the folder a change set aside what it replaced in
-    already). The line's products made of them are no longer current (sigpipe.runs.line saves
+    already). The line's products made of them are no longer current (pipelines.line.products saves
     them again). `folder`: the unit's, when not a window's (a record's, in records/). The stages
     forgotten."""
     stages = downstream(stage) if later else (stage,)

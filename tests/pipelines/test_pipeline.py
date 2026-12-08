@@ -77,3 +77,10 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
 def test_plot_draws_each_object_into_the_folder(stream: Stream, tmp_path: Path) -> None:
     Pipeline(steps=(Plot(),)).run([stream], tmp_path)
     assert [path.name for path in tmp_path.iterdir()] == ["Stream_0000.png"]
+
+
+def test_every_pipeline_has_a_json_schema() -> None:
+    # Every step's settings, as a form or an API describes them: each step's schema by its name.
+    schema = Pipeline.model_json_schema()
+    assert schema["properties"]["steps"]["type"] == "array"
+    assert {"Mute", "ModeCurve", "PickLasso"} <= schema["$defs"].keys()

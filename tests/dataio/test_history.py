@@ -17,7 +17,7 @@ from sigpipe.dataio.run.history import (
     record_change,
     set_aside,
 )
-from sigpipe.runs.stopping import commit, staging
+from sigpipe.pipelines.line.stopping import commit, staging
 
 
 def _run(tmp_path: Path) -> Path:
@@ -87,7 +87,7 @@ def test_picks_changed_by_hand_erase_what_was_made_of_the_old_ones(tmp_path: Pat
         "SeismicInversion_Chains_0000.json",
         "PetroInversion_Model_0000.json",
     }
-    # The line's files left to whoever saves the line again (sigpipe.runs.line: its products
+    # The line's files left to whoever saves the line again (pipelines.line.products: its products
     # record what they were made of); the run's configuration kept.
     assert (run / "SeismicInversion_VelocitySection_0000.png").exists()
     assert (run / "seismic_inversion_config.json").exists()

@@ -5,4 +5,6 @@
   forward.py, inversion.py, modeling.py and noises.py (a line's records made and perturbed),
   seeds.py (their random draws), files.py (Save, Plot).
 - pipeline.py: Pipeline, steps run in order, written and read as YAML; AnyStep, every step.
+- presets/: sigpipe's line processings, a YAML file a mode (active, passive-active, passive).
+- line/: a line's work, a profile run through a line's processing into a run's folder.
 """
