@@ -50,8 +50,15 @@ if "tensorflow" not in sys.modules:
     setattr(_tf_stub, "dtypes", object())  # noqa: B010
     sys.modules["tensorflow"] = _tf_stub
 
-import keras
-import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
+try:
+    import keras
+    import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
+except ModuleNotFoundError as error:
+    raise ModuleNotFoundError(
+        f"Silex needs {error.name}, not installed: install sigpipe's silex extra "
+        "(pip install 'sigpipe[silex]', or uv sync --extra silex)",
+        name=error.name,
+    ) from error
 
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, mode_name

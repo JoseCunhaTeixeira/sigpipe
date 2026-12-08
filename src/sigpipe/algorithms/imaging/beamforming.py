@@ -1,5 +1,13 @@
 import numpy as np
-import torch
+
+try:
+    import torch
+except ModuleNotFoundError as error:
+    raise ModuleNotFoundError(
+        f"The beam needs {error.name}, not installed: install sigpipe's beamforming extra "
+        "(pip install 'sigpipe[beamforming]', or uv sync --extra beamforming)",
+        name=error.name,
+    ) from error
 
 from sigpipe.objects.acquisition import PlanarAcquisition
 from sigpipe.objects.beam import Beam
