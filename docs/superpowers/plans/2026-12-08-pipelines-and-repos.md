@@ -1,0 +1,568 @@
+# Plan 4 with 5: the pipelines, and every repo on them
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. It runs inline; Sonnet helpers do the follow-ups in the other repos and the mechanical moves inside sigpipe, and I review them (the user's choice, 2026-12-07). Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** sigpipe ends as its three layers:
+- `objects`, each with its file;
+- `algorithms`;
+- `sigpipe.pipelines`: typed steps, `Pipeline` written as YAML, the presets as saved pipelines, the figures, and the line runner.
+
+`base`, `dataio`, `runs`, `transformers`, the registries and the presets' machinery go. PAC, PACo, synthlines and silex run on the new sigpipe:
+- PAC answers with sigpipe's objects and computes nothing;
+- PAC's petro page imports a site's own Silex model.
+
+The user's runs are converted once, in place.
+
+**Architecture:**
+- `pipelines/step.py`:
+  - `Step(Model)` is one function's settings. Its fields are the function's parameters, and a `step: Literal["<Name>"]` field names it. `run(items, folder=None) -> list` is what a pipeline calls.
+  - `EachStep(Step)` applies its function to each object alone. Calling it on one object, as in `DetrendLinear()(stream)`, is calling its function.
+  - Steps over every object at once (stacks, the f-k selection, `Save`, `Plot`) implement `run` themselves.
+- A step is its function's name in CamelCase, its acronyms in capitals: `filter_iir` → `FilterIIR`, `dispersion_phase_shift` → `DispersionPhaseShift`, `stack_images_root` → `StackImagesRoot`, `whiten_stft_onebit` → `WhitenSTFTOnebit`, `selection_fk` → `SelectionFK`, `pick_box` → `PickBox`, `inversion_mcmc` → `InversionMCMC`. Whoever knows one knows the other.
+  - Every method of every registry gets one step (the table in Task 1).
+  - The modeling steps keep the spec's names (`ModalShots`, `FullWaveShots`, `ModalPassiveRecords`), and so do the noises (`WhiteNoise`, `Bursts`, `Traffic`, `BadTraces`).
+- `pipelines/steps/`: `processing.py`, `imaging.py`, `picking.py`, `forward.py`, `modeling.py`, `inversion.py` and `files.py` (`Load`, `ReadSeismic`, `Save`).
+- `pipelines/pipeline.py`:
+  - `AnyStep` is the union of every step, tagged by `step` (`Field(discriminator="step")`).
+  - `Pipeline(Model)` has `steps: tuple[AnyStep, ...]`, and `run(items=(), folder=None)` runs the steps in order.
+  - `save` and `load` write and read YAML. An invalid file raises `ValueError` with `explain_errors`' lines (a misspelled step or field gets "did you mean").
+- A value that comes from the data is `None` in the step and computed when the step runs, on the object it gets:
+  - `FilterIIR.max_frequency` is 0.95 × the stream's Nyquist;
+  - `Mute.pulse_duration` is one sample;
+  - `WhitenOnebitApodized.max_frequency` is the Nyquist.
+- `Shift.trigger_time = None` means each record's own trigger, from its file. The line runner gives it to each record's pipeline (`record_pipeline(processing, record)`). A bare stream cannot know it, so `Shift()` alone with `None` raises.
+- `pipelines/line/processing.py`:
+  - `LineProcessing(Model)` holds `mode`, `windowing`, `records: Pipeline` (each record's, once) and `windows: Pipeline` (each window's, on its records cut to its receivers). It is written as YAML.
+  - The presets are `pipelines/presets/{active,passive,passive-active}.yaml`, read by `preset(mode)`. Each holds today's composite as steps, with its `Save`, `Plot` and fixed steps: detrends, apodization 0.1, correlation from the first receiver, flipped negatives.
+  - `check_line(processing, profile)` raises every problem the presets' resolving finds today, before any work.
+  - `run_line(processing, profile, profile_folder, runs_folder, *, workers, on_progress, packages, stop) -> RunManifest` replaces `run_processing`. The wave type sits in `DispersionPhaseShift.wave_type`, as the preset says (`rayleigh`).
+- `pipelines/line/` holds the line runner and its work on a run's folder:
+  - `folder.py`: the layout's names, `window_folders`, `xmid_of`, `window_folder`, `new_run_folder`;
+  - `manifest.py`: `RunManifest`, its outcomes and `PetroOutcome`. Unknown keys are refused, and `processing: LineProcessing` replaces `preset`;
+  - `processing.py`, `caching.py`, `stopping.py` (`finished`), `scheduling.py`, `measuring.py`, `picking.py`, `inversion.py` (with `invert_line`, the scheduling of chains moved from PAC's runner), `petro.py` and `products.py`.
+- `pipelines/figures/`: one module per object kind, plus `style.py` and `sections.py`.
+  - `figure(obj, **options)` is a `functools.singledispatch` over the object kinds.
+  - The `Plot` step draws each object's figure (`normalize: bool = False`) into the folder.
+  - `gather_view(stream, max_sample_count, per_trace)` is what a person sees of a gather: one sample in n kept, scaled to ±1.
+- `objects/`, each with its file:
+  - `spectra.py`: `TraceSpectra`, named in full and written as HDF5;
+  - `chains.py`;
+  - `products.py`: `LineProduct` with `made_of`, and the five products with their grids;
+  - `seismic_files.py`: raw files read into `Stream`s, and `read_seismic_header`;
+  - `profile_folder.py`: `read_profile(folder)`, `profile_names(input_folder)` and `ProfileError`;
+  - `explaining.py`: `explain_errors`;
+  - `report.py` gains `report_path` and `reported`.
+- `algorithms/`:
+  - `sections/` holds the grids' builders: `smoothing.py`, `velocity.py`, `petro.py`, `comparison.py`;
+  - `tasks.py` holds `Stopped`, `check`, `threaded` and `ProgressCallback`. The algorithms that run tasks (SPECFEM2D's runs, the modal shots) use them below the pipelines;
+  - `imaging/spectra.py` holds `trace_spectra(stream) -> TraceSpectra`;
+  - `inversion/seismic/chains.py` holds a result's chains thinned for their figure.
+- PAC:
+  - its bookkeeping moves into `masw/bookkeeping/`: `history.py` (`Change`, `record_change`, `read_changes`, `forget`, `set_aside`), `origin.py`, `locks.py` (`run_lock`, `RunBusy`) and `staging.py` (`staging`, `commit`, `undo`);
+  - its API returns sigpipe's objects;
+  - its forms edit a `LineProcessing`;
+  - its runners call the line runner and keep the bookkeeping.
+- PACo's workflow runs on `run_line` and the steps. It takes no run lock: PAC locks a run it gives the workflow.
+- Silex models:
+  - sigpipe takes a model's folder (`check_silex_model(folder) -> SilexCard`, and the petro inversion on a folder);
+  - PAC copies an imported model into `data/silex_models/<name>/` and lists it beside sigpipe's bundled ones.
+
+**Tech Stack:** Python 3.14, pydantic 2, numpy, scipy, h5py, matplotlib, PyYAML; PAC (FastAPI, React and TypeScript), PACo, synthlines, silex, upgrade-runs.
+
+**Spec:** `sigpipe/docs/superpowers/specs/2026-12-05-sigpipe-sdk-design.md`. This plan covers:
+- Order items 4 and 5, the third plan of "Since 2026-12-07";
+- the Layout;
+- "The pipelines";
+- Files;
+- "Saved, never computed on view";
+- "Around sigpipe";
+- Checks.
+
+## Global Constraints
+
+- From the spec:
+  - "`base`, `dataio`, `runs` and `transformers` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the pipelines."
+  - "**The functions are the API**, called alone in a notebook or a script."
+  - "A step is a small typed model: its fields are its function's parameters, and calling it applies the function… There are no registries, method names, dicts of params, signature reading or "none" methods. A family with several methods has a step per method."
+  - "`Pipeline` is a list of steps, run in order and written and read as YAML through each step's name (a union tagged by it). A preset is a saved pipeline (active, passive, passive-active), so the presets' machinery goes. A value that comes from the data (a band up to the Nyquist) is the step's own default, computed when it runs."
+  - "The figures: each object's figure is a function, and a `Plot` step draws them."
+  - "The line runner: a pipeline over a profile's windows into a folder: the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed what, locks, jobs) is PAC's."
+  - "The name: the package is `sigpipe.pipelines`."
+  - Files:
+    - "Settings and small objects are written as their JSON; a pipeline as YAML, since people write it. Objects of large arrays… are written as HDF5."
+    - "Raw seismic files… are read into `Stream`s. No CSV, GPDC or other text form of an object."
+    - `save` and `load` stay each object's methods, as plans 1a–3 made them.
+  - PAC:
+    - "its API answers with sigpipe's objects (its `*Out` copies go); its runs are the line runner's folders, with its bookkeeping";
+    - "it computes nothing: its views read saved results, its previews call sigpipe (records read through sigpipe, not obspy; a gather decimated and scaled by sigpipe; a curve's wavelengths the curve's own…); the chat stays."
+  - synthlines: "its line files are what it saves, and they run without the GUI". silex: "the card it writes is sigpipe's `SilexCard`". PACo: "on sigpipe's reports, computing only what a decision needs".
+  - These are anti-goals:
+    - "any copy of a sigpipe object in a repo, any conversion between a repo's object and sigpipe's, any second form of an object";
+    - "An adapter that keeps an old file form loading";
+    - "A workflow, a GUI, jobs, an agent or a training loop in sigpipe."
+  - Checks:
+    - curves, images, models, sections and soil models are equal by value;
+    - "PAC's old P2 runs are converted once and load";
+    - lines and inversions stay within 5 % of their time.
+- The user's choices:
+  - the six suites run once, at the final review; a task runs the tests its changes reach;
+  - checks that each behaviour breaks are made on new code only, not on moved code;
+  - Sonnet helpers do the follow-ups and the mechanical moves, and I review them; sigpipe's API does not change while a helper runs;
+  - P2 is made again at the SDK's end, here, against `~/tmp/p3/after-3`;
+  - the user's runs are converted once, here, in place after a reflink copy;
+  - PAC's petro page imports a site's own Silex model: sigpipe checks it, PAC copies it into its data and lists it beside the bundled ones.
+- Code:
+  - `Model` is the one data class;
+  - names are in full (the spec's table), digits are grouped;
+  - sigpipe imports no other repo and names no workflow or agent; PACo never imports PAC;
+  - pyright gives 0 errors and ruff is clean;
+  - a `# pyright: ignore[rule]` comment goes only where pyright misses what the code does;
+  - commits carry no co-author or session trailer.
+
+## Review Focus
+
+1. **A pipeline or a line's processing written by hand, with a step or a field misspelled.** It is refused with the step's place, the field and "did you mean". It never runs on a default.
+2. **A run saved before this plan, opened by the new code**: its `preset`, its `.npz` spectra, an old `history.jsonl` key. It is refused by name until the script converts it, and the converted run shows the same views.
+3. **A value the data give, left to `None` and computed when the step runs.** The filter's top, the mute's pulse, the whitening's top and each record's trigger take the same numbers as the old resolved preset.
+4. **A stop during a line's records, its windows, or a line's inversion.** It behaves as today: with no window done, the run is removed; otherwise the finished windows are kept, the manifest says the run was stopped, and the results set aside come back.
+5. **PAC's form switching a stage's method and back, or turning the muting off.** Its values are kept. The muting off removes `Shift` and `Mute`, and the run is not muted.
+
+---
+
+### Task 1: Steps and `Pipeline`; the running primitives; synthlines on the steps
+
+**Files:**
+- Create in sigpipe:
+  - `pipelines/__init__.py` (docstring);
+  - `pipelines/step.py`, `pipelines/pipeline.py`;
+  - `pipelines/steps/{__init__,processing,imaging,picking,forward,modeling,inversion,files}.py`;
+  - `algorithms/tasks.py` (from `base/stopping.py` and `base/threads.py`);
+  - `objects/explaining.py` (from `base/explaining.py`);
+  - `tests/pipelines/test_steps.py`, `tests/pipelines/test_pipeline.py`.
+- Move: `transformers/modeling.py`, `perturbing.py` and `seeds.py` into `pipelines/steps/modeling.py` (the seeds with them); their tests too.
+- Modify: every import of `base.stopping`, `base.threads` and `base.explaining`, in sigpipe and the repos (helpers).
+- Delete: `base/stopping.py`, `base/threads.py`, `base/explaining.py`, `transformers/{modeling,perturbing,seeds}.py`.
+- Helpers, after sigpipe's commit:
+  - synthlines: `lines.py`, `config.py` (its own `ConfigError`: `transformers/config.py` goes in Task 2), `app/server.py` and the tests;
+  - PACo: `stopping.py`, `synthetic/library.py`, its tests.
+
+**Steps per registry method** (each step's fields are its function's keyword parameters, with the same defaults):
+
+| registry | steps |
+|---|---|
+| apodization, correlation, filtering, flipping, muting, normalization, padding, residual phase, segmentation, selection, shifting | `ApodizeHanning`, `CorrelateCross`, `FilterIIR`, `Flip`, `Mute`, `NormalizeOnebit`, `Pad`, `ArrivalResidualPhase`, `SliceSegments`, `SelectionFK`, `Shift` |
+| detrending | `DetrendConstant`, `DetrendLinear` |
+| stacking (streams) | `StackLinear`, `StackRoot`, `StackPhaseWeighted` |
+| whitening | `WhitenOnebit`, `WhitenOnebitApodized`, `WhitenSavgol`, `WhitenSTFTOnebit`, `WhitenSTFTSavgol` |
+| the composites' correlations | `ActiveShotCorrelation`, `BidirectionalCorrelation` |
+| dispersion, its stacking, beamforming | `DispersionPhaseShift`, `DispersionFTAN`, `StackImagesLinear`, `StackImagesRoot`, `StackRidgeEntropyImage`, `BeamformCross` (torch imported when it runs) |
+| picking | `PickBox`, `PickLasso`, `PickTracking`, `PickArrivals` |
+| inversion | `InversionMCMC`, `InversionSilex` (keras imported when it runs) |
+| forward | `Dispersion` (an elastic column's curve). A petrophysical column takes its rock physics first; the step's name is a ruling if `elastic` clashes with the `Elastic` object. |
+| files | `Load` (objects' files by the kind in their names), `ReadSeismic` (raw files with their acquisitions), `Save`, `Plot` (`normalize: bool = False`) |
+
+`Plot` and `SelectionFK`'s figure call dataio's plotting until Task 3 moves it. `PlotSpectra` has no step: the stacked correlations' spectra are saved by `measure_window`, as a record's are by `measure_records` (Task 2).
+
+**Interfaces:**
+- Produces:
+  - `sigpipe.pipelines.step.Step`, `EachStep`;
+  - `sigpipe.pipelines.pipeline.Pipeline`, `AnyStep`;
+  - `sigpipe.pipelines.steps.<family>.<Step>`;
+  - `sigpipe.algorithms.tasks.{Stopped, check, threaded, ProgressCallback}`;
+  - `sigpipe.objects.explaining.explain_errors`.
+
+- [ ] **Step 1: Write the failing tests** (`tests/pipelines/`)
+
+```python
+def test_a_step_applies_its_function(stream_1000_hz):
+    expected = filter_iir(stream_1000_hz, min_frequency=5.0, max_frequency=40.0)
+    assert FilterIIR(min_frequency=5.0, max_frequency=40.0)(stream_1000_hz) == expected  # by value
+
+def test_every_registry_method_has_its_step():
+    steps = {cls.__name__: cls for cls in get_args(get_args(AnyStep)[0])}
+    for registry in REGISTRIES:  # algorithms/registries.py's *_METHODS, while they exist
+        for function in registry.values():
+            step = steps[camel_case(function.__name__)]
+            assert keyword_defaults(function) == field_defaults(step)  # the object left out
+
+def test_a_band_left_to_none_is_computed_when_the_step_runs(stream_1000_hz):
+    assert FilterIIR(min_frequency=1.0)(stream_1000_hz) == filter_iir(
+        stream_1000_hz, min_frequency=1.0, max_frequency=0.95 * 500.0)
+    assert Mute(min_velocity=100.0)(stream_1000_hz) == mute(
+        stream_1000_hz, min_velocity=100.0, pulse_duration=1 / 1_000)
+    assert WhitenOnebitApodized()(stream_1000_hz) == whiten_onebit_apodized(
+        stream_1000_hz, max_frequency=500.0)
+
+def test_a_misspelled_field_is_refused_with_its_step(tmp_path):
+    (tmp_path / "p.yaml").write_text("steps:\n- step: FilterIIR\n  min_frequncy: 5.0\n")
+    with pytest.raises(ValueError, match="steps.0.*min_frequncy.*did you mean.*min_frequency"):
+        Pipeline.load(tmp_path / "p.yaml")
+
+def test_a_pipeline_is_read_as_it_was_written(tmp_path):
+    pipeline = Pipeline(steps=(DetrendLinear(), FilterIIR(min_frequency=5.0, max_frequency=40.0)))
+    pipeline.save(tmp_path / "p.yaml")
+    assert "step: FilterIIR" in (tmp_path / "p.yaml").read_text()
+    assert Pipeline.load(tmp_path / "p.yaml") == pipeline
+
+def test_a_misspelled_step_is_refused_by_name(tmp_path):
+    (tmp_path / "p.yaml").write_text("steps:\n- step: FilterIRR\n")
+    with pytest.raises(ValueError, match="FilterIRR.*did you mean.*FilterIIR"):
+        Pipeline.load(tmp_path / "p.yaml")
+
+def test_a_step_that_writes_needs_the_folder(stream_1000_hz):
+    with pytest.raises(ValueError, match="Save"):
+        Pipeline(steps=(Save(),)).run([stream_1000_hz])
+
+def test_a_shift_left_to_the_records_own_trigger_needs_it(stream_1000_hz):
+    with pytest.raises(ValueError, match="trigger_time"):
+        Shift()(stream_1000_hz)
+```
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `cd sigpipe && UV_NO_SYNC=1 uv run pytest tests/pipelines -q`
+Expected: FAIL, with `ModuleNotFoundError: No module named 'sigpipe.pipelines'`.
+
+- [ ] **Step 3: Implement the steps, `Pipeline` and its YAML; move tasks, explaining, modeling and the noises**
+
+Each step is a few lines: its fields, its literal, and its call to its function. A field the data give is `None`, with a one-line rule in the step's docstring. `Pipeline.run` passes `folder` on to each step. `Save` and `Plot` refuse to run without one, naming themselves. `SelectionFK`, given a folder, writes its `Selection` there with its figure; that figure function moves in Task 3, and until then the step calls `dataio/selection_plotting.save_selection`.
+
+- [ ] **Step 4: Run them to verify they pass, then sigpipe's moved tests and synthlines' suite**
+
+Run:
+- `cd sigpipe && UV_NO_SYNC=1 uv run pytest tests/pipelines tests/algorithms -q -n auto`
+- `cd synthlines && UV_NO_SYNC=1 uv run pytest -q -n auto`
+
+Expected: PASS.
+
+- [ ] **Step 5: Commit** (sigpipe, then synthlines and PACo after the helpers' review)
+
+```bash
+git commit -m "Steps and Pipeline: a typed step per method (its function's name in CamelCase), a pipeline written and read as YAML through a union tagged by each step's name; the modeling steps and the noises in pipelines.steps.modeling; Stopped, check and threaded in algorithms.tasks; explain_errors in objects.explaining"
+```
+
+### Task 2: The presets as saved pipelines; the line runner's processing; PAC's forms and PACo's workflow on them
+
+**Files:**
+- Create in sigpipe:
+  - `pipelines/line/{__init__,processing,folder,manifest,caching,stopping}.py`;
+  - `pipelines/presets/{active,passive,passive-active}.yaml`;
+  - `tests/pipelines/line/test_processing.py`.
+- Move: `runs/processing.py` → `pipelines/line/processing.py`, `runs/caching.py` → `pipelines/line/caching.py`, and `runs/stopping.py`'s `finished` → `pipelines/line/stopping.py`; `dataio/run/models.py` → `pipelines/line/manifest.py`; the run folder's names from `dataio/run/finding.py` → `pipelines/line/folder.py`.
+- Rename: `trigger_shift_s` → `trigger_shift`, `shot_time_s` → `shot_time` (in `processing.py`, on a `LineProcessing` and a `Record`).
+- Delete: `algorithms/presets/`, `algorithms/registries.py`, `base/transformer.py`, `base/methods.py`, `transformers/`, `runs/processing.py`, `runs/caching.py`, and their tests (the presets' checks become `check_line`'s).
+- Modify:
+  - `runs/measuring.py`: on a `LineProcessing`, `record_pipeline` without `Shift` and `Mute` for the record before its muting; `measure_window` saves the stacked correlations' spectra (`PlotSpectra` goes);
+  - `objects/profile.py`: `ProcessingMode` stays.
+- PAC:
+  - `api/routers/config.py`: `GET /presets/{mode}` answers `{processing: LineProcessing, steps: {name: defaults}}`, the defaults of the steps a form may switch to, from sigpipe's step classes. `POST /config` checks with `check_line`, 422 with its problems;
+  - `api/jobs.py`, `runners/computing.py`: `run_line`;
+  - `io/quality/runs.py`: a setting's origin, from the run's steps against `preset(mode)`'s;
+  - the front end: `presets.ts`, the three config forms, `components/computing.tsx` and `components/FilterSpectrum.tsx` edit a `LineProcessing`. A stage's method is the step's kind; switching it takes the step's defaults from `steps`.
+- PACo:
+  - `workflow/{run,windows,images,picking}.py`, `synthetic/yardstick.py`, `scripts/synthetic_sheet.py` and the tests, on `preset`, `run_line` and the steps;
+  - `workflow/run.py` takes no run lock.
+- upgrade-runs (mine): the plan-4 conversion of `run.json`, written and tested, run in Task 8. Each stage and method of `preset` becomes its step, with the same values and the derived ones kept; `wave_type` goes into `DispersionPhaseShift`; `windowing` and `mode` stay.
+
+**Interfaces:**
+- Consumes: Task 1's steps and `Pipeline`.
+- Produces:
+  - `sigpipe.pipelines.line.processing.{LineProcessing, preset, check_line, run_line, record_pipeline, trigger_shift, shot_time, preprocess_records, process_windows}`;
+  - `sigpipe.pipelines.line.manifest.{RunManifest, RecordOutcome, WindowOutcome, InputFile, RunError}`;
+  - `sigpipe.pipelines.line.folder.{RECORDS_FOLDER, WINDOW_FILE, IMAGE_FILE, window_folder, window_folders, xmid_of, new_run_folder}`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_each_preset_reads_as_its_mode(mode):
+    processing = preset(mode)
+    assert processing.mode == mode and processing.windows.steps  # parametrized over the three
+
+def test_the_active_preset_is_the_old_composite():
+    steps = [step.step for step in preset(ProcessingMode.ACTIVE).records.steps]
+    assert steps == ["Shift", "DetrendConstant", "DetrendLinear", "Mute", "FilterIIR", "Save", "Plot"]
+
+def test_a_record_left_to_its_own_trigger_takes_its_files(profile_with_trigger):
+    record = profile_with_trigger.records[0]  # trigger_time 0.02 in its header
+    shift = record_pipeline(preset(ProcessingMode.ACTIVE), record).steps[0]
+    assert shift == Shift(trigger_time=0.02)
+
+def test_check_line_names_a_filter_above_the_nyquist(profile_1000_hz):
+    processing = preset(ProcessingMode.ACTIVE)  # FilterIIR.max_frequency set to 600 Hz
+    with pytest.raises(ValueError, match=r"FilterIIR.max_frequency \(600 Hz\) must be below the Nyquist"):
+        check_line(with_filter_top(processing, 600.0), profile_1000_hz)
+
+def test_a_manifest_of_the_old_form_is_refused_by_its_key(old_run_json):
+    with pytest.raises(ValidationError, match="preset"):
+        RunManifest.model_validate_json(old_run_json)
+
+def test_a_line_run_with_the_old_and_new_code_gives_the_same_images(...):
+    # temporary: run_processing (before its deletion) and run_line on the test profiles, each
+    # window's image equal by value; deleted with run_processing in Step 3, the P2 check (Task 8)
+    # its lasting form
+```
+
+PAC (pytest and vitest):
+- `test_get_preset_answers_the_saved_pipeline`: the answer validates as a `LineProcessing`, and `steps` has `StackRoot`'s defaults;
+- `test_a_run_with_an_unknown_step_is_refused_with_its_name` (422);
+- `computing.test.tsx`: switching stacking to root and back keeps `coherence_power`; the muting off leaves neither `Shift` nor `Mute` in `records`.
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `cd sigpipe && UV_NO_SYNC=1 uv run pytest tests/pipelines/line -q`
+Expected: FAIL, with `ModuleNotFoundError: sigpipe.pipelines.line`.
+
+- [ ] **Step 3: Implement `LineProcessing`, the presets, `check_line` and `run_line`; compare old and new on the test profiles; delete the old code**
+  - `check_line` keeps `resolving.py`'s rules and their messages, each named by the step's field.
+  - The cache key is made of the windows' pipeline (its JSON), the window, the records' hashes and the code's version.
+  - A failing record or window is kept as today, and a stop behaves as today (Review Focus 4).
+
+- [ ] **Step 4: Run sigpipe's suite, then PAC's tests and front end, PACo's suite and upgrade-runs' new tests**
+
+Run:
+- `cd sigpipe && UV_NO_SYNC=1 uv run pytest -q -n auto`
+- `cd PAC && UV_NO_SYNC=1 uv run pytest -q -n auto && cd frontend && npm run build && npx vitest run`
+- `cd PACo && UV_NO_SYNC=1 uv run pytest -q -n auto`
+- `cd upgrade-runs && <PAC's python> -m pytest test_upgrade_runs.py -q -k plan4`
+
+Expected: PASS.
+
+- [ ] **Step 5: Commit** (each repo)
+
+```bash
+git commit -m "The presets as saved pipelines (active, passive, passive-active: each record's steps and each window's, as YAML) and the line runner's processing (run_line, check_line); the registries, the presets' machinery, the transformers and the processing runs gone; run.json holds the line's processing"
+```
+
+### Task 3: Each object's figure a function; the `Plot` step
+
+**Files:**
+- Create: `pipelines/figures/{__init__,style,stream,spectra,selection,beam,dispersion,velocity,petro,inversion,sections}.py` and `tests/pipelines/test_figures.py`.
+- Move:
+  - `dataio/plot_config.py` → `style.py`;
+  - `dataio/stream/plotting.py` → `stream.py`, adding `gather_view`;
+  - `dataio/signal_plotting.py`'s figure → `spectra.py`;
+  - `dataio/selection_plotting.py`'s figure → `selection.py`;
+  - `dataio/beam/plotting.py` → `beam.py`;
+  - `dataio/dispersion/{plotting,section}.py` → `dispersion.py`;
+  - `dataio/velocity_model/*` → `velocity.py`;
+  - `dataio/petro_model/{plotting,section,window_plotting}.py` → `petro.py`;
+  - `dataio/inversion/{plotting,summary}.py`' figures → `inversion.py`;
+  - `dataio/section_plotting.py` and the line modules' figures → `sections.py`.
+- Name in full: `plot_dispersion_curves`' `fmin`, `fmax`, `vmin` and `vmax` go (no caller passes them).
+- Delete: `dataio/registry.py` (its handlers by type become `figure`, and `Save` and `Load` name files by their kind).
+
+**Interfaces:**
+- Consumes: Task 1's `Plot`, which now draws through `figure`.
+- Produces:
+  - `sigpipe.pipelines.figures.figure` (singledispatch: `Stream`, `TraceSpectra`, `Selection`, `Beam`, `DispersionImage`, `DispersionCurves`, `VelocityModel`, `PetroModel`, `InversionResult`);
+  - `sigpipe.pipelines.figures.stream.gather_view`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_every_object_with_a_figure_draws_it(any_object):  # parametrized over the kinds above
+    assert isinstance(figure(any_object), Figure)
+
+def test_plot_writes_each_objects_figure(tmp_path, image):
+    Pipeline(steps=(Plot(normalize=True),)).run([image], tmp_path)
+    assert (tmp_path / "DispersionImage_0000.png").is_file()
+
+def test_a_gather_view_keeps_one_sample_in_n_scaled_by_trace(stream_1000_samples):
+    view = gather_view(stream_1000_samples, max_sample_count=800, per_trace=True)
+    assert view.sample_count == 500 and np.abs(view.amplitudes).max(axis=1).tolist() == [1.0] * view.trace_count
+```
+
+- [ ] **Step 2: Run them to verify they fail**, with `ModuleNotFoundError: sigpipe.pipelines.figures`.
+- [ ] **Step 3: Move the figures (helper, mechanical), write `figure` and `Plot`; the line runner's figures call them**
+- [ ] **Step 4: Run sigpipe's tests** (`tests/pipelines`, `tests/dataio`) and PAC's, PACo's and synthlines' suites. Expected: PASS.
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "Each object's figure a function in pipelines.figures (figure, by the object's kind), drawn by the Plot step; a gather as a person sees it (gather_view); plot_dispersion_curves without its unused bounds"
+```
+
+### Task 4: The objects' files; the sections' builders in algorithms; `Workspace` gone
+
+**Files:**
+- Create:
+  - `objects/{spectra,chains,products,seismic_files,profile_folder}.py`;
+  - `algorithms/sections/{__init__,smoothing,velocity,petro,comparison}.py`;
+  - `algorithms/imaging/spectra.py`, `algorithms/inversion/seismic/chains.py`.
+- Move:
+  - `dataio/stream/loading.py` and `dataio/_h5.py` → `objects/seismic_files.py`. `load_stream`'s cut to receivers goes: the runner loads each record's `Stream` and cuts it with `window_records`;
+  - `dataio/profile/` → `objects/profile_folder.py`: `load_profile(name, workspace)` → `read_profile(folder)`, `list_profiles` → `profile_names(input_folder)`;
+  - `dataio/signal_plotting.TraceSpectra` → `objects/spectra.py` as `TraceSpectra(positions, frequencies, amplitudes, min_frequency, max_frequency)`, written as HDF5 (`TraceSpectra_<index>.hdf5`, was `.npz`); `trace_spectra` and `stream_spectra` → `algorithms/imaging/spectra.py`;
+  - `dataio/inversion/window.py`'s `Chains`, `ChainTraces` and `Marginal` → `objects/chains.py`, and `window_chains` → `algorithms/inversion/seismic/chains.py`;
+  - `dataio/run/products.py` and the five products with their grids → `objects/products.py`; the grids' math (`velocity_grid`, the smoothing, `along_line`, the informed elevations, the interface shares, the uncertainties, `grids_of`, `petro_grid`, `rock_physics_grid`) → `algorithms/sections/`;
+  - `dataio/run/reports.py` → `objects/report.py`.
+- Delete: `base/workspace.py` (`Workspace`, `Folders`). Functions take the folders they read and write, and a worker count.
+- Repos (helpers): every `load_profile`, `Folders` and moved import. The plan-3 deferral: PAC's `SavedSpectra.band_hz` goes with `TraceSpectra`.
+- upgrade-runs (mine): each `Spectra_<index>.npz` → `TraceSpectra_<index>.hdf5`, written and tested.
+
+**Interfaces:**
+- Produces: `sigpipe.objects.spectra.TraceSpectra`, `sigpipe.objects.chains.Chains`, `sigpipe.objects.products.{LineProduct, PseudoSections, InversionSection, InversionComparisons, PetroSections, PetroComparison}`, `sigpipe.objects.seismic_files.{read_streams, read_seismic_header}`, `sigpipe.objects.profile_folder.{read_profile, profile_names, ProfileError, RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE}`, `sigpipe.objects.report.{report_path, reported}`, `sigpipe.algorithms.sections.<module>.<function>`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_trace_spectra_are_saved_and_loaded_by_value(tmp_path, spectra):
+    spectra.save(tmp_path / "TraceSpectra_0000.hdf5")
+    assert TraceSpectra.load(tmp_path / "TraceSpectra_0000.hdf5") == spectra
+
+def test_a_profile_folder_is_read_by_its_folder(profile_folder):
+    assert read_profile(profile_folder).name == profile_folder.name
+```
+
+The moved tests keep their assertions: the readers, the profile's folder, the products' files, the grids.
+
+- [ ] **Step 2: Run them to verify they fail**, with `ModuleNotFoundError`.
+- [ ] **Step 3: Move (helpers for the mechanical part), write `TraceSpectra` and `read_profile`, and run the upgrade-runs conversion's test**
+- [ ] **Step 4: Run sigpipe's suite and every repo's tests that import the moved names.** Expected: PASS.
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "The objects' files: raw records read into Streams, a profile read from its folder, a stream's spectra (TraceSpectra, named in full, as HDF5), an inversion's chains, the line's products; the sections' builders in algorithms.sections; Workspace gone, each function given its folders"
+```
+
+### Task 5: The line's work on a run's folder in `pipelines/line`; PAC's bookkeeping in PAC; `dataio`, `runs` and `base` gone
+
+**Files:**
+- Move into sigpipe's `pipelines/line/`:
+  - `dataio/dispersion/{modes,picks}.py` → `picking.py`. `hand_curves` takes the hand-picked modes from its caller: who picked a curve is PAC's to say;
+  - `dataio/inversion/{window,files,measuring,line}.py` → `inversion.py`, `measuring.py` and `products.py`;
+  - `dataio/petro_model/*` → `petro.py`, `measuring.py` and `products.py`;
+  - `runs/{line,measuring,petro,scheduling}.py` → `products.py`, `measuring.py`, `petro.py` and `scheduling.py`;
+  - `dataio/run/finding.py`'s rest → `folder.py`.
+- New in sigpipe: `invert_line(run_folder, units, prior, sampling, modes, workers, on_window=None, stop=None) -> tuple[InversionOutcome, ...]`, PAC's `runners/inversion.py`'s scheduling of the chains, the way `invert_line_petro` is built. `InversionOutcome` sits beside `PetroOutcome` in `manifest.py`.
+- Move into PAC's `masw/bookkeeping/`:
+  - `dataio/run/history.py` → `history.py`, refusing unknown keys (the plan-3 deferral);
+  - `dataio/run/origin.py` → `origin.py`;
+  - `dataio/run/{locking,writing}.py` → `locks.py`;
+  - `runs/stopping.py`'s `staging`, `commit` and `undo` → `staging.py`.
+- PACo: `scripts/load_runs.py` moves to PAC's `scripts/` (it loads PAC's runs, their history with them), and PACo's imports follow.
+- upgrade-runs: reads PAC's bookkeeping from PAC.
+- Delete: `dataio/`, `runs/`, `base/`.
+
+**Interfaces:**
+- Consumes: Tasks 2–4's modules.
+- Produces:
+  - `sigpipe.pipelines.line.{picking,inversion,petro,measuring,products,scheduling}.<function>`, with the names of today's functions;
+  - `sigpipe.pipelines.line.inversion.invert_line`;
+  - `masw.bookkeeping.{history,origin,locks,staging}`.
+
+- [ ] **Step 1: Write the failing tests**
+
+`test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself` and `test_invert_line_stopped_keeps_the_windows_done` (sigpipe) test the new code, and get the behaviour-break checks. PAC's tests of its inversion runner test it through `invert_line`. The moved tests keep their assertions.
+
+- [ ] **Step 2: Run them to verify they fail**, with `ModuleNotFoundError`.
+- [ ] **Step 3: Move (helpers), write `invert_line`; PAC's runner keeps its history, staging and lock around it**
+- [ ] **Step 4: Run sigpipe's, PAC's, PACo's and synthlines' suites and upgrade-runs' tests.** Expected: PASS; `grep -rn "sigpipe\.\(dataio\|runs\|base\|transformers\)" sigpipe PAC PACo synthlines silex upgrade-runs --include=*.py` finds nothing.
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "The line's work on a run's folder in pipelines.line (picking, inversion with invert_line, petro, measuring, products, scheduling); who changed what, the curves' origin, the run's lock and the staged results are PAC's; dataio, runs and base gone"
+```
+
+### Task 6: PAC on sigpipe's objects, computing nothing
+
+**Files:**
+- Modify in PAC:
+  - `api/routers/{dispersion_images,inversion,petro_inversion,gather,quality,windows}.py`. A response model that copies a sigpipe object's fields goes, and the route returns the object (`DispersionCurveOut`, `DispersionImageOut`, `PseudoSectionOut`, `VelocitySectionOut`, `SectionWindowOut`, `PseudoSectionComparisonOut`, `PetroSectionOut`, `ContinuousSectionOut`). A model that gathers PAC's own answer (a count, a card, a session) stays;
+  - `io/**`: what computes goes to sigpipe.
+- Move to sigpipe:
+  - the gather and its spectrum read with `read_streams`, then `gather_view` and `trace_spectra`;
+  - a curve's wavelengths become `DispersionCurve.wavelengths`;
+  - a column's top depths become `VelocityModel.top_depths`;
+  - a profile thinned for display becomes `pipelines/figures/velocity.thinned_profile`.
+- Request models refuse unknown fields (`extra="forbid"`, the plan-3 deferral).
+- `_labels` reads `min_frequency` from what was said, never a default of 0.
+- The front end: its types are sigpipe's objects' fields. The short locals (`nf`, `nv`, `t0`, `t1`) are named in full.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_the_image_answer_is_sigpipes_image(client, run_with_image):
+    DispersionImage.model_validate(client.get(f"/dispersion-images/{run_with_image}/xmid_5.00").json())
+
+def test_a_request_with_an_unknown_field_is_refused(client):
+    assert client.post("/config", json={..., "unknown": 1}).status_code == 422
+
+def test_pac_neither_reads_records_nor_computes():
+    sources = [path.read_text() for path in Path("src/masw").rglob("*.py")]
+    assert not any(re.search(r"^\s*(import|from) (numpy|obspy|scipy)\b", s, re.M) for s in sources)
+```
+
+- [ ] **Step 2: Run them to verify they fail.**
+- [ ] **Step 3: Move the computing into sigpipe; return its objects; follow in the front end (helper, then my review)**
+- [ ] **Step 4: Run PAC's tests, its build and vitest, and sigpipe's tests of the new properties and `gather_view`.** Expected: PASS.
+- [ ] **Step 5: Commit** (sigpipe, then PAC)
+
+```bash
+git commit -m "PAC's API answers with sigpipe's objects (its Out copies gone) and computes nothing: records and spectra read through sigpipe, a gather viewed by sigpipe, a curve's wavelengths and a column's depths the objects' own; requests refuse unknown fields"
+```
+
+### Task 7: PAC's petro page imports a site's own Silex model
+
+**Files:**
+- sigpipe:
+  - `algorithms/inversion/petro/silex.py`: `check_silex_model(folder) -> SilexCard` reads its card, vocabulary and network, and says what is missing or wrong;
+  - the petro inversion (`pipelines/line/petro.py`, `InversionSilex`) takes a model's folder. `bundled_silex_model_dir(name)` gives a bundled model's folder.
+- PAC:
+  - `POST /petro/models` takes a model's folder as a zip. It is checked by sigpipe and copied into `data/silex_models/<name>/`; a name already taken, bundled or imported, is refused;
+  - `GET /petro/models` lists the bundled and the imported models, each with its card;
+  - the petro page gets an "Import a model" button beside the model's choice. A run names the model it was inverted with.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_a_model_without_its_network_is_refused_saying_so(tmp_path, silex_model_folder):
+    (silex_model_folder / "model.keras").unlink()
+    with pytest.raises(ValueError, match="model.keras"):
+        check_silex_model(silex_model_folder)
+
+def test_an_imported_model_is_listed_beside_the_bundled_ones(client, silex_model_zip): ...
+def test_a_model_named_as_a_bundled_one_is_refused(client, silex_model_zip_named_as_bundled): ...  # 409
+```
+
+- [ ] **Step 2: Run them to verify they fail.**
+- [ ] **Step 3: Implement the check, the folder-taking inversion, the two routes and the button**
+- [ ] **Step 4: Run PAC's and sigpipe's tests and PAC's build.** Expected: PASS.
+- [ ] **Step 5: Commit** (sigpipe, then PAC)
+
+```bash
+git commit -m "A site's own Silex model imported on the petro page: sigpipe checks it (check_silex_model) and inverts on a model's folder; PAC copies it into its data and lists it beside the bundled ones"
+```
+
+### Task 8: The same numbers and times on P2; your runs converted in place
+
+**Files:**
+- `~/tmp/p3/make.sh`, `pac.py`: the processing requests as a `LineProcessing`.
+- `~/tmp/p3/explained_4.py`: each difference explained by its cause.
+- upgrade-runs: plan 4's conversions (Tasks 2 and 4), and its README.
+
+- [ ] **Step 1: Make the after-4 phase** from `~/tmp/p3/source`, converted by the script first, as plan 3 did.
+- [ ] **Step 2: Compare with `after-3`.**
+  - Curves, images, models, sections and soil models are equal by value.
+  - The differences explained:
+    - `run.json`'s `processing`;
+    - `TraceSpectra` for the `.npz`;
+    - the figures' bytes;
+    - the products' times;
+    - the outcomes' durations;
+    - PAC's API answers: their new shape, each view answering on every converted run;
+    - PACo's seconds.
+  - Times within 5 %.
+  - Run: `python ~/tmp/p3/explained_4.py`. Expected: "every difference explained", exit 0.
+- [ ] **Step 3: Convert the user's runs once, in place**:
+  - `cp -a --reflink=always PAC/data/output PAC/data/output-before-plan4`;
+  - the script on `PAC/data/output` with `--no-measure` (never Measure the user's runs);
+  - every run loads (`PAC/scripts/load_runs.py`).
+
+  The copy stays until the user deletes it.
+- [ ] **Step 4: Ledger the rulings this check needed.**
+
+### Task 9: Records and final review
+
+- [ ] sigpipe's README: the three layers, `sigpipe.pipelines` (the steps, `Pipeline`, the presets, the figures, the line runner). PAC's `REPOS.md`, `TASKS.md`, `PARAMETERS.md` (each method's settings by its step) and `GATES.md`.
+- [ ] The six suites, pyright and ruff (`bash $J/suites-gate.sh sigpipe PAC PACo synthlines silex`, PAC's front end and upgrade-runs' tests). Expected: "GATE: every suite passed".
+- [ ] Final review: a self-review against the Review Focus, its fixes by TDD, the minors deferred. A fresh reviewer is offered with its cost.
