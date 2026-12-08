@@ -26,39 +26,42 @@ class Windows(Model):
 
 
 def signal_windows(
-    offsets: np.ndarray,
-    times: np.ndarray,
-    min_velocity: float,
-    max_velocity: float,
-    padding: float,
+    offsets_m: np.ndarray,
+    times_s: np.ndarray,
+    min_velocity_m_per_s: float,
+    max_velocity_m_per_s: float,
+    padding_s: float,
     within: np.ndarray | None = None,
 ) -> Windows | None:
-    """The surface-wave window of each trace, between the arrivals at `max_velocity` and
-    `min_velocity` (m/s) widened by `padding` seconds on both sides, and a noise window: before
-    the trigger when the record has samples there, else after the slowest arrival of every trace
-    when the record is long enough, else after the slowest arrival of the traces `within` the
+    """The surface-wave window of each trace, between the arrivals at `max_velocity_m_per_s` and
+    `min_velocity_m_per_s` (m/s) widened by `padding_s` seconds on both sides, and a noise window:
+    before the trigger when the record has samples there, else after the slowest arrival of every
+    trace when the record is long enough, else after the slowest arrival of the traces `within` the
     reach (beyond it no trace carries the wave, and none is measured: a long line's record is
     long enough for its reach); None when it is not."""
-    starts = offsets / max_velocity - padding
-    stops = offsets / min_velocity + padding
-    signal = (times[None, :] >= starts[:, None]) & (times[None, :] <= stops[:, None])
-    if times[0] < -padding:
-        noise = np.broadcast_to(times < 0.0, signal.shape)
+    starts_s = offsets_m / max_velocity_m_per_s - padding_s
+    stops_s = offsets_m / min_velocity_m_per_s + padding_s
+    signal = (times_s[None, :] >= starts_s[:, None]) & (times_s[None, :] <= stops_s[:, None])
+    if times_s[0] < -padding_s:
+        noise = np.broadcast_to(times_s < 0.0, signal.shape)
         return Windows(signal=signal, noise=np.array(noise), where="before the trigger")
-    every = np.ones(offsets.size, dtype=bool)
+    every = np.ones(offsets_m.size, dtype=bool)
     reached = every
     for traces in (every, within):
         if traces is None or not traces.any():
             continue
         reached = traces
-        if times[-1] - float(stops[traces].max()) >= (stops[traces] - starts[traces]).mean():
+        if (
+            times_s[-1] - float(stops_s[traces].max())
+            >= (stops_s[traces] - starts_s[traces]).mean()
+        ):
             break
     else:
         return None
-    after = float(stops[reached].max())
-    noise = np.broadcast_to(times > after, signal.shape)
+    after_s = float(stops_s[reached].max())
+    noise = np.broadcast_to(times_s > after_s, signal.shape)
     return Windows(
-        signal=signal, noise=np.array(noise), where=f"after the slowest arrival, {after:.2f} s on"
+        signal=signal, noise=np.array(noise), where=f"after the slowest arrival, {after_s:.2f} s on"
     )
 
 
@@ -78,16 +81,20 @@ def dead_clipped_nan(
 
 
 def rms_decay_outliers(
-    rms: np.ndarray, offsets: np.ndarray, usable: np.ndarray, mad_count: float, factor: float = 2.0
+    rms: np.ndarray,
+    offsets_m: np.ndarray,
+    usable: np.ndarray,
+    mad_count: float,
+    factor: float = 2.0,
 ) -> np.ndarray:
     """Traces whose RMS is far from the fit of log RMS against log offset (the decay with
     distance): by more than `mad_count` median absolute deviations, and by at least `factor`; among
     the usable traces."""
     outliers = np.zeros(rms.size, dtype=bool)
-    fit_on = usable & (rms > 0) & (offsets > 0)
+    fit_on = usable & (rms > 0) & (offsets_m > 0)
     if fit_on.sum() < 4:
         return outliers
-    x, y = np.log(offsets[fit_on]), np.log(rms[fit_on])
+    x, y = np.log(offsets_m[fit_on]), np.log(rms[fit_on])
     fit = np.asarray(theilslopes(y, x))  # robust: one bad trace does not tilt it
     slope, intercept = fit[0], fit[1]
     residuals = y - (slope * x + intercept)
@@ -98,38 +105,44 @@ def rms_decay_outliers(
 
 
 def trace_snrs(
-    stream: Stream, min_velocity: float, max_velocity: float, padding: float, shot_time: float
+    stream: Stream,
+    min_velocity_m_per_s: float,
+    max_velocity_m_per_s: float,
+    padding_s: float,
+    shot_time_s: float,
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Each trace's distance from the shot and its SNR in dB (surface-wave window against noise
-    window, see signal_windows), its times from the shot at `shot_time` (a record whose time
+    window, see signal_windows), its times from the shot at `shot_time_s` (a record whose time
     origin was left where its file puts the trigger); None when the record leaves no room for a
     noise window."""
-    offsets = stream.acquisition.offsets
-    times = stream.times - shot_time
-    windows = signal_windows(offsets, times, min_velocity, max_velocity, padding)
+    offsets_m = stream.acquisition.offsets_m
+    times_s = stream.times_s - shot_time_s
+    windows = signal_windows(
+        offsets_m, times_s, min_velocity_m_per_s, max_velocity_m_per_s, padding_s
+    )
     if windows is None:
         return None
-    return offsets, snr_db(np.nan_to_num(stream.amplitudes), windows)
+    return offsets_m, snr_db(np.nan_to_num(stream.amplitudes), windows)
 
 
 def snr_reach(
-    measured: Sequence[tuple[np.ndarray, np.ndarray]], min_snr_db: float, bin_width: float
+    measured: Sequence[tuple[np.ndarray, np.ndarray]], min_snr_db: float, bin_width_m: float
 ) -> float | None:
     """How far from the shot the traces still carry the wave: over every record's traces
-    `measured` (offsets, SNR), binned every `bin_width` m from the shot, the distance where the
+    `measured` (offsets, SNR), binned every `bin_width_m` m from the shot, the distance where the
     bins' median SNR first falls below `min_snr_db`, between the centres of the last bin above and
     the first below; None when no bin falls below."""
-    if not measured or bin_width <= 0:
+    if not measured or bin_width_m <= 0:
         return None
-    offsets = np.concatenate([one[0] for one in measured])
-    snrs = np.concatenate([one[1] for one in measured])
-    bins = np.floor(offsets / bin_width).astype(int)
+    offsets_m = np.concatenate([one[0] for one in measured])
+    snrs_db = np.concatenate([one[1] for one in measured])
+    bins = np.floor(offsets_m / bin_width_m).astype(int)
     previous: tuple[float, float] | None = None
     for index in range(int(bins.max()) + 1):
-        values = snrs[bins == index]
+        values = snrs_db[bins == index]
         if values.size == 0:
             continue
-        centre, median = (index + 0.5) * bin_width, float(np.median(values))
+        centre, median = (index + 0.5) * bin_width_m, float(np.median(values))
         if median < min_snr_db:
             if previous is None:
                 return round(centre, 2)
@@ -148,7 +161,7 @@ def snr_db(amplitudes: np.ndarray, windows: Windows) -> np.ndarray:
 
 def usable_band(
     amplitudes: np.ndarray,
-    sampling_frequency: float,
+    sampling_frequency_hz: float,
     windows: Windows,
     band_db: float,
     peak_db: float = 20.0,
@@ -157,10 +170,10 @@ def usable_band(
     spectrum exceeds the noise windows' by `band_db` and stays within `peak_db` of its peak
     among them (a hum's line, as loud in the noise, sets no peak); None when no frequency
     does."""
-    spectra = window_spectra(amplitudes, windows, sampling_frequency)
+    spectra = window_spectra(amplitudes, windows, sampling_frequency_hz)
     if spectra is None:
         return None
-    frequencies, signal_power, noise_power = spectra
+    frequencies_hz, signal_power, noise_power = spectra
     above = 10 * np.log10((signal_power + 1e-30) / (noise_power + 1e-30)) > band_db
     if not above.any():
         return None
@@ -173,15 +186,15 @@ def usable_band(
     high = peak
     while high < above.size - 1 and above[high + 1]:
         high += 1
-    return float(frequencies[low]), float(frequencies[high])
+    return float(frequencies_hz[low]), float(frequencies_hz[high])
 
 
 def lateral_coherence(
-    amplitudes: np.ndarray, windows: Windows, sampling_frequency: float, max_lag: float
+    amplitudes: np.ndarray, windows: Windows, sampling_frequency_hz: float, max_lag_s: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """For each pair of neighbouring traces, the peak of their normalized cross-correlation in
-    the signal window within `max_lag` seconds, and its sign: the coherence, and the polarity."""
-    max_lag_sample_count = max(1, round(max_lag * sampling_frequency))
+    the signal window within `max_lag_s` seconds, and its sign: the coherence, and the polarity."""
+    max_lag_sample_count = max(1, round(max_lag_s * sampling_frequency_hz))
     peaks = np.zeros(amplitudes.shape[0] - 1)
     for i in range(amplitudes.shape[0] - 1):
         mask = windows.signal[i] | windows.signal[i + 1]
@@ -197,75 +210,83 @@ def lateral_coherence(
     return np.abs(peaks), np.sign(peaks)
 
 
-def _envelope(amplitudes: np.ndarray, times: np.ndarray) -> np.ndarray:
+def _envelope(amplitudes: np.ndarray, times_s: np.ndarray) -> np.ndarray:
     """Each trace's envelope, smoothed over 5 ms."""
-    span = max(3, round(0.005 / max(float(times[1] - times[0]), 1e-9)))
+    span = max(3, round(0.005 / max(float(times_s[1] - times_s[0]), 1e-9)))
     return uniform_filter1d(np.abs(np.asarray(hilbert(amplitudes, axis=1))), span, axis=1)
 
 
 def first_breaks(
-    amplitudes: np.ndarray, times: np.ndarray, windows: Windows, ratio: float
+    amplitudes: np.ndarray, times_s: np.ndarray, windows: Windows, ratio: float
 ) -> np.ndarray:
     """Each trace's first break: where its envelope, smoothed over 5 ms, first rises above
     `ratio` times its noise RMS; NaN when it never does."""
     noise_rms = np.sqrt(energy_per_sample(amplitudes, windows.noise))
-    envelope = _envelope(amplitudes, times)
-    breaks = np.full(amplitudes.shape[0], np.nan)
+    envelope = _envelope(amplitudes, times_s)
+    breaks_s = np.full(amplitudes.shape[0], np.nan)
     for i, trace in enumerate(envelope):
         above = np.flatnonzero(trace > ratio * noise_rms[i])
         if above.size:
-            breaks[i] = times[above[0]]
-    return breaks
+            breaks_s[i] = times_s[above[0]]
+    return breaks_s
 
 
 def pulse_durations(
-    amplitudes: np.ndarray, times: np.ndarray, breaks: np.ndarray, ratio: float, max_duration: float
+    amplitudes: np.ndarray,
+    times_s: np.ndarray,
+    breaks_s: np.ndarray,
+    ratio: float,
+    max_duration_s: float,
 ) -> np.ndarray:
     """Each trace's pulse, how long its energy lasts from its first break: to where its envelope,
-    smoothed over 5 ms, falls back below `ratio` times the peak it reaches within `max_duration`
+    smoothed over 5 ms, falls back below `ratio` times the peak it reaches within `max_duration_s`
     seconds of the break. NaN without a break, or when it has not fallen back by then."""
-    envelope = _envelope(amplitudes, times)
+    envelope = _envelope(amplitudes, times_s)
     pulses = np.full(amplitudes.shape[0], np.nan)
-    for i, (trace, start) in enumerate(zip(envelope, breaks, strict=True)):
+    for i, (trace, start) in enumerate(zip(envelope, breaks_s, strict=True)):
         if np.isnan(start):
             continue
-        after = np.flatnonzero((times >= start) & (times <= start + max_duration))
+        after = np.flatnonzero((times_s >= start) & (times_s <= start + max_duration_s))
         if after.size < 2:
             continue
         peak = after[np.argmax(trace[after])]
         fallen = after[(after > peak) & (trace[after] < ratio * trace[peak])]
         if fallen.size:
-            pulses[i] = float(times[fallen[0]] - start)
+            pulses[i] = float(times_s[fallen[0]] - start)
     return pulses
 
 
 def trigger_shift(
-    breaks: np.ndarray, offsets: np.ndarray, nearest_count: int | None = None
+    breaks_s: np.ndarray, offsets_m: np.ndarray, nearest_count: int | None = None
 ) -> DirectWave | None:
-    """The first breaks fitted as t = trigger_error + offset / velocity, robustly (Theil-Sen): a
+    """The first breaks fitted as t = trigger_error_s + offset / velocity, robustly (Theil-Sen): a
     DirectWave (the trigger's error, the velocity, the breaks' scatter about the line, as 1.4826
     x their median absolute deviation); None with fewer than 4 breaks. With `nearest_count`,
     that many breaks nearest the shot alone: the direct wave's, whose line runs through the shot
     (farther, a refractor's head wave arrives first, its line crossing the shot's time at its
     intercept time, no trigger's). Without, every break, spanning half the offsets at least (a
     noisy far half fakes a shift)."""
-    valid = ~np.isnan(breaks)
+    valid = ~np.isnan(breaks_s)
     if nearest_count is not None:
-        chosen = [i for i in np.argsort(offsets) if valid[i]][:nearest_count]
-        valid = np.zeros(breaks.size, dtype=bool)
+        chosen = [i for i in np.argsort(offsets_m) if valid[i]][:nearest_count]
+        valid = np.zeros(breaks_s.size, dtype=bool)
         valid[chosen] = True
     if valid.sum() < 4:
         return None
-    span = offsets[valid].max() - offsets[valid].min()
-    if nearest_count is None and span < 0.5 * (offsets.max() - offsets.min()):
+    span_m = offsets_m[valid].max() - offsets_m[valid].min()
+    if nearest_count is None and span_m < 0.5 * (offsets_m.max() - offsets_m.min()):
         return None
-    fit = np.asarray(theilslopes(breaks[valid], offsets[valid]))
-    slowness, trigger_error = float(fit[0]), float(fit[1])
-    if slowness <= 0:
+    fit = np.asarray(theilslopes(breaks_s[valid], offsets_m[valid]))
+    slowness_s_per_m, trigger_error_s = float(fit[0]), float(fit[1])
+    if slowness_s_per_m <= 0:
         return None
-    residuals = breaks[valid] - (trigger_error + slowness * offsets[valid])
-    scatter = float(1.4826 * np.median(np.abs(residuals - np.median(residuals))))
-    return DirectWave(trigger_error=trigger_error, velocity=float(1 / slowness), scatter=scatter)
+    residuals_s = breaks_s[valid] - (trigger_error_s + slowness_s_per_m * offsets_m[valid])
+    scatter_s = float(1.4826 * np.median(np.abs(residuals_s - np.median(residuals_s))))
+    return DirectWave(
+        trigger_error_s=trigger_error_s,
+        velocity_m_per_s=float(1 / slowness_s_per_m),
+        scatter_s=scatter_s,
+    )
 
 
 def energy_per_sample(amplitudes: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -275,7 +296,7 @@ def energy_per_sample(amplitudes: np.ndarray, mask: np.ndarray) -> np.ndarray:
 
 
 def window_spectra(
-    amplitudes: np.ndarray, windows: Windows, sampling_frequency: float
+    amplitudes: np.ndarray, windows: Windows, sampling_frequency_hz: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """The traces' mean power spectra in their surface-wave window and in their noise window,
     per sample, at one resolution: each trace's noise window cut in pieces as long as its
@@ -309,8 +330,8 @@ def window_spectra(
         counted += 1
     if counted == 0:
         return None
-    frequencies = np.fft.rfftfreq(sample_count, d=1 / sampling_frequency)
-    return frequencies, signal_power / counted, noise_power / counted
+    frequencies_hz = np.fft.rfftfreq(sample_count, d=1 / sampling_frequency_hz)
+    return frequencies_hz, signal_power / counted, noise_power / counted
 
 
 def _tapered_power(samples: np.ndarray, taper: np.ndarray, sample_count: int) -> np.ndarray:
@@ -320,27 +341,27 @@ def _tapered_power(samples: np.ndarray, taper: np.ndarray, sample_count: int) ->
 
 def spectral_deviations(
     amplitudes: np.ndarray,
-    sampling_frequency: float,
-    band: tuple[float, float],
+    sampling_frequency_hz: float,
+    band_hz: tuple[float, float],
     neighbour_count: int,
     drop_db: float,
     usable: np.ndarray | None = None,
     shape: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Each trace's power spectrum (Welch's, 1 s pieces) against the median of its
-    `neighbour_count` neighbours on each side that are `usable`, over `band` (Hz): how far it
+    `neighbour_count` neighbours on each side that are `usable`, over `band_hz` (Hz): how far it
     sits from theirs, the median of |10 log10(its / theirs)| (dB: a gain or a response of its
     own), and the share of the band where it falls more than `drop_db` below theirs (a dead
     band). With `shape`, each spectrum's own level taken out first: a shot's traces, louder the
     nearer, compared by their shapes. NaN for a trace not `usable`, with no usable neighbour,
-    or no frequency in `band`."""
+    or no frequency in `band_hz`."""
     trace_count = amplitudes.shape[0]
     usable = np.ones(trace_count, dtype=bool) if usable is None else usable
-    segment_sample_count = min(amplitudes.shape[1], max(8, round(sampling_frequency)))
-    frequencies, power = welch(
-        amplitudes, fs=sampling_frequency, nperseg=segment_sample_count, axis=1
+    segment_sample_count = min(amplitudes.shape[1], max(8, round(sampling_frequency_hz)))
+    frequencies_hz, power = welch(
+        amplitudes, fs=sampling_frequency_hz, nperseg=segment_sample_count, axis=1
     )
-    inside = (frequencies >= band[0]) & (frequencies <= band[1])
+    inside = (frequencies_hz >= band_hz[0]) & (frequencies_hz <= band_hz[1])
     deviation = np.full(trace_count, np.nan)
     dropped = np.full(trace_count, np.nan)
     if not inside.any():

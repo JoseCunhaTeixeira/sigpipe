@@ -88,7 +88,7 @@ from sigpipe.running.tasks import Stopped
 
 def test_a_line_processing_is_read_as_it_was_written(tmp_path: Path) -> None:
     processing = with_records(
-        line_processing("passive-active"), Shift(), Mute(max_velocity=1_500.0), FilterIIR()
+        line_processing("passive-active"), Shift(), Mute(max_velocity_m_per_s=1_500.0), FilterIIR()
     )
 
     processing.save(tmp_path / "line.yaml")
@@ -135,15 +135,16 @@ REFUSED = [
     ),
     pytest.param(
         "shots",
-        ACTIVE.replace(windowing=WINDOWING.replace(length=13)),
-        r"windowing\.length \(13 receivers\) must not exceed the 12 receivers of profile 'shots'",
+        ACTIVE.replace(windowing=WINDOWING.replace(receiver_count=13)),
+        r"windowing\.receiver_count \(13 receivers\) must not exceed the 12 receivers of profile "
+        r"'shots'",
         id="a window longer than the line",
     ),
     pytest.param(
         "shots",
-        ACTIVE.replace(windowing=WINDOWING.replace(min_distance=50.0)),
+        ACTIVE.replace(windowing=WINDOWING.replace(min_distance_m=50.0)),
         r"No window of profile 'shots' has a valid shot: all 3 positions were skipped\. Widen "
-        r"windowing\.min_distance and windowing\.max_distance",
+        r"windowing\.min_distance_m and windowing\.max_distance_m",
         id="no window with its shot in range",
     ),
     pytest.param(
@@ -160,7 +161,7 @@ REFUSED = [
     ),
     pytest.param(
         "noise",
-        with_records(line_processing("passive"), Mute(min_time=1.0)),
+        with_records(line_processing("passive"), Mute(min_time_s=1.0)),
         r"Shift and Mute count from a shot: a passive line has none\. Remove them\.",
         id="a passive line muted",
     ),
@@ -172,23 +173,25 @@ REFUSED = [
     ),
     pytest.param(
         "shots",
-        with_records(ACTIVE, Mute(max_velocity=1_500.0, pulse_duration=0.0)),
-        r"Mute\.pulse_duration \(0 s\) must be at least one sample of profile 'shots' "
+        with_records(ACTIVE, Mute(max_velocity_m_per_s=1_500.0, pulse_duration_s=0.0)),
+        r"Mute\.pulse_duration_s \(0 s\) must be at least one sample of profile 'shots' "
         r"\(0\.001 s\)",
         id="a pulse under one sample",
     ),
     pytest.param(
         "shots",
         with_records(
-            ACTIVE, Shift(trigger_time=0.5), Mute(max_velocity=1_500.0, pulse_duration=0.6)
+            ACTIVE,
+            Shift(trigger_time_s=0.5),
+            Mute(max_velocity_m_per_s=1_500.0, pulse_duration_s=0.6),
         ),
-        r"The trigger \(0\.5 s\) and Mute\.pulse_duration \(0\.6 s\) exceed record 1\.mseed "
+        r"The trigger \(0\.5 s\) and Mute\.pulse_duration_s \(0\.6 s\) exceed record 1\.mseed "
         r"\(1\.00 s\)",
         id="the trigger and the pulse past the record",
     ),
     pytest.param(
         "shots",
-        with_records(ACTIVE, Shift(trigger_time=1.5)),
+        with_records(ACTIVE, Shift(trigger_time_s=1.5)),
         r"The trigger \(1\.5 s\) is past the end of record 1\.mseed \(1\.00 s\): nothing would be "
         r"kept",
         id="a trigger past the record",
@@ -196,32 +199,32 @@ REFUSED = [
     pytest.param(
         "shots",
         with_records(
-            line_processing("passive-active"), Shift(trigger_time=0.2), Mute(min_time=0.9)
+            line_processing("passive-active"), Shift(trigger_time_s=0.2), Mute(min_time_s=0.9)
         ),
-        r"Mute\.min_time \(0\.9 s\) is past the end of record 1\.mseed's data once moved by its "
+        r"Mute\.min_time_s \(0\.9 s\) is past the end of record 1\.mseed's data once moved by its "
         r"trigger \(0\.80 s\)",
         id="a window starting after the data",
     ),
     pytest.param(
         "shots",
-        with_records(ACTIVE, FilterIIR(max_frequency=600.0)),
-        r"FilterIIR\.max_frequency \(600 Hz\) must be below the Nyquist frequency of profile "
+        with_records(ACTIVE, FilterIIR(max_frequency_hz=600.0)),
+        r"FilterIIR\.max_frequency_hz \(600 Hz\) must be below the Nyquist frequency of profile "
         r"'shots' \(500 Hz\)",
         id="a filter above the Nyquist frequency",
     ),
     pytest.param(
         "shots",
-        with_records(ACTIVE, FilterIIR(min_frequency=480.0)),
-        r"FilterIIR\.min_frequency \(480 Hz\) must be below FilterIIR\.max_frequency, which "
+        with_records(ACTIVE, FilterIIR(min_frequency_hz=480.0)),
+        r"FilterIIR\.min_frequency_hz \(480 Hz\) must be below FilterIIR\.max_frequency_hz, which "
         r"defaults to 475 Hz for profile 'shots'",
         id="a filter's bottom above its derived top",
     ),
     pytest.param(
         "shots",
         with_step(
-            with_records(ACTIVE, FilterIIR(min_frequency=5.0, max_frequency=20.0)),
+            with_records(ACTIVE, FilterIIR(min_frequency_hz=5.0, max_frequency_hz=20.0)),
             DispersionPhaseShift,
-            min_frequency=30.0,
+            min_frequency_hz=30.0,
         ),
         r"DispersionPhaseShift's band \(30-100 Hz\) is outside the 5-20 Hz the filtering and the "
         r"whitening keep",
@@ -229,49 +232,54 @@ REFUSED = [
     ),
     pytest.param(
         "shots",
-        with_step(ACTIVE, DispersionPhaseShift, min_frequency=500.0, max_frequency=600.0),
-        r"DispersionPhaseShift\.min_frequency \(500 Hz\) must be below the Nyquist frequency of "
+        with_step(ACTIVE, DispersionPhaseShift, min_frequency_hz=500.0, max_frequency_hz=600.0),
+        r"DispersionPhaseShift\.min_frequency_hz \(500 Hz\) must be below the Nyquist frequency of "
         r"profile 'shots' \(500 Hz\)",
         id="an image above the Nyquist frequency",
     ),
     pytest.param(
         "noise",
-        _whitened(WhitenOnebitApodized(min_frequency=600.0)),
-        r"WhitenOnebitApodized\.min_frequency \(600 Hz\) must be below "
-        r"WhitenOnebitApodized\.max_frequency, which defaults to 500 Hz for profile 'noise'",
+        _whitened(WhitenOnebitApodized(min_frequency_hz=600.0)),
+        r"WhitenOnebitApodized\.min_frequency_hz \(600 Hz\) must be below "
+        r"WhitenOnebitApodized\.max_frequency_hz, which defaults to 500 Hz for profile 'noise'",
         id="a whitening's bottom above its derived top",
     ),
     pytest.param(
         "noise",
         _whitened(
-            WhitenOnebitApodized(min_frequency=10.0, max_frequency=14.0, taper_bandwidth=5.0)
+            WhitenOnebitApodized(
+                min_frequency_hz=10.0, max_frequency_hz=14.0, taper_bandwidth_hz=5.0
+            )
         ),
-        r"WhitenOnebitApodized\.taper_bandwidth \(5 Hz\) must be smaller than the band "
-        r"max_frequency - min_frequency \(4 Hz\)",
+        r"WhitenOnebitApodized\.taper_bandwidth_hz \(5 Hz\) must be smaller than the band "
+        r"max_frequency_hz - min_frequency_hz \(4 Hz\)",
         id="a whitening's taper wider than its band",
     ),
     pytest.param(
         "noise",
         _whitened(
-            WhitenOnebitApodized(min_frequency=10.0, max_frequency=11.5, taper_bandwidth=1.0)
+            WhitenOnebitApodized(
+                min_frequency_hz=10.0, max_frequency_hz=11.5, taper_bandwidth_hz=1.0
+            )
         ),
-        r"WhitenOnebitApodized: the band max_frequency - min_frequency \(1\.5 Hz\) must span at "
+        r"WhitenOnebitApodized: the band max_frequency_hz - min_frequency_hz \(1\.5 Hz\) must "
+        r"span at "
         r"least 2 frequency steps of the 1 s segments \(2 Hz\)",
         id="a whitening's band under two frequency steps",
     ),
     pytest.param(
         "noise",
-        with_step(line_processing("passive"), SliceSegments, segment_step=2.0),
-        r"SliceSegments\.segment_step \(2 s\) must not exceed SliceSegments\.segment_duration "
+        with_step(line_processing("passive"), SliceSegments, segment_step_s=2.0),
+        r"SliceSegments\.segment_step_s \(2 s\) must not exceed SliceSegments\.segment_duration_s "
         r"\(1 s\)",
         id="segments further apart than they last",
     ),
     pytest.param(
         "noise",
         with_step(
-            line_processing("passive"), SliceSegments, segment_duration=5.0, segment_step=5.0
+            line_processing("passive"), SliceSegments, segment_duration_s=5.0, segment_step_s=5.0
         ),
-        r"SliceSegments\.segment_duration \(5 s\) must not exceed the shortest record of profile "
+        r"SliceSegments\.segment_duration_s \(5 s\) must not exceed the shortest record of profile "
         r"'noise' \(3\.999 s\)",
         id="segments longer than the records",
     ),
@@ -287,17 +295,18 @@ def test_a_processing_that_would_leave_nothing_is_refused(
 
 
 def test_every_problem_is_said_a_line_each(input_dir: Path) -> None:
-    longer = ACTIVE.replace(windowing=WINDOWING.replace(length=13))
+    longer = ACTIVE.replace(windowing=WINDOWING.replace(receiver_count=13))
 
     with pytest.raises(LineError) as refused:
         check_line(
-            with_records(longer, FilterIIR(max_frequency=600.0)), read_profile(input_dir / "shots")
+            with_records(longer, FilterIIR(max_frequency_hz=600.0)),
+            read_profile(input_dir / "shots"),
         )
 
     lines = str(refused.value).splitlines()
     assert lines[0] == "The 'active' processing does not fit profile 'shots':"
-    assert lines[1].startswith("- windowing.length (13 receivers)")
-    assert lines[2].startswith("- FilterIIR.max_frequency (600 Hz)")
+    assert lines[1].startswith("- windowing.receiver_count (13 receivers)")
+    assert lines[2].startswith("- FilterIIR.max_frequency_hz (600 Hz)")
     assert len(lines) == 3
 
 
@@ -331,7 +340,7 @@ def test_every_mode_runs_into_pacs_layout(
     assert manifest.inputs[0].sha256 == hashlib.sha256(first.read_bytes()).hexdigest()
     assert manifest.inputs[0].bytes == first.stat().st_size
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
-    assert [window.xmid for window in manifest.windows] == [2.5, 5.5, 8.5]
+    assert [window.xmid_m for window in manifest.windows] == [2.5, 5.5, 8.5]
     assert manifest.position_count == 3
     folder = find_run(manifest.run_id, output_dir)
     assert folder == output_dir / profile / manifest.run_id
@@ -348,7 +357,7 @@ def test_every_mode_runs_into_pacs_layout(
         assert spectra_path.exists() == (mode != "active")
         if spectra_path.exists():
             spectra = TraceSpectra.load(spectra_path)
-            assert spectra.amplitudes.max() == 1.0 and spectra.min_frequency is None
+            assert spectra.amplitudes.max() == 1.0 and spectra.min_frequency_hz is None
         assert ("Selection_0000.png" in figures) == (mode == "passive")
     assert not list(folder.rglob(".partial"))  # every task's outputs moved into place
     for record in manifest.records:
@@ -417,14 +426,14 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
 
 
 def test_a_shift_left_to_none_takes_each_records_own_trigger(input_dir: Path) -> None:
-    record = read_profile(input_dir / "shots").records[0].replace(trigger_time=0.02)  # its file's
-    muting = with_records(ACTIVE, Shift(), Mute(max_velocity=1_500.0))
+    record = read_profile(input_dir / "shots").records[0].replace(trigger_time_s=0.02)  # its file's
+    muting = with_records(ACTIVE, Shift(), Mute(max_velocity_m_per_s=1_500.0))
 
-    assert record_pipeline(muting, record).steps[0] == Shift(trigger_time=0.02)
+    assert record_pipeline(muting, record).steps[0] == Shift(trigger_time_s=0.02)
     assert trigger_shift(muting, record) == pytest.approx(0.02)
     # A trigger time given wins; without a Shift, the record as recorded.
-    given = with_step(muting, Shift, trigger_time=0.005)
-    assert record_pipeline(given, record).steps[0] == Shift(trigger_time=0.005)
+    given = with_step(muting, Shift, trigger_time_s=0.005)
+    assert record_pipeline(given, record).steps[0] == Shift(trigger_time_s=0.005)
     assert trigger_shift(given, record) == pytest.approx(0.005)
     assert record_pipeline(ACTIVE, record) == ACTIVE.records
     assert trigger_shift(ACTIVE, record) == 0.0
@@ -432,9 +441,11 @@ def test_a_shift_left_to_none_takes_each_records_own_trigger(input_dir: Path) ->
 
 def test_a_muted_record_is_measured_as_it_was_before_its_muting(input_dir: Path) -> None:
     profile = read_profile(input_dir / "shots")
-    record = profile.records[0].replace(trigger_time=0.02)  # as its file said
+    record = profile.records[0].replace(trigger_time_s=0.02)  # as its file said
     folder = input_dir / "shots"
-    muting = with_records(ACTIVE, Shift(), Mute(min_velocity=200.0, max_velocity=1_500.0))
+    muting = with_records(
+        ACTIVE, Shift(), Mute(min_velocity_m_per_s=200.0, max_velocity_m_per_s=1_500.0)
+    )
 
     found = record_before_muting(muting, record, profile, folder)
 
@@ -447,7 +458,7 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(input_dir: Path)
     # Its shot where the muting's shift puts the time origin; given a trigger, there; not
     # muted, where its file says. Not muted, its processed record is the same: none made again.
     assert shot == pytest.approx(0.02)
-    assert shot_time(with_step(muting, Shift, trigger_time=0.005), record) == pytest.approx(0.005)
+    assert shot_time(with_step(muting, Shift, trigger_time_s=0.005), record) == pytest.approx(0.005)
     assert shot_time(ACTIVE, record) == pytest.approx(0.02)
     assert record_before_muting(ACTIVE, record, profile, folder) is None
 
@@ -487,7 +498,7 @@ def test_a_windows_steps_in_memory_make_the_image_the_run_saved(
 
     saved = load_image(folder)
     np.testing.assert_array_equal(image.energies, saved.energies)
-    np.testing.assert_array_equal(image.frequencies, saved.frequencies)
+    np.testing.assert_array_equal(image.frequencies_hz, saved.frequencies_hz)
     assert image.acquisition == saved.acquisition
 
 
@@ -503,7 +514,7 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
             input_dir,
             output_folder,
             "shots",
-            ACTIVE.replace(windowing=WINDOWING.replace(step=1)),
+            ACTIVE.replace(windowing=WINDOWING.replace(receiver_step=1)),
             workers=1,
             on_progress=lambda done, _: stop.set() if done >= 1 else None,
             stop=stop,
@@ -583,47 +594,49 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert picked is not None
         (mode_0,) = picked.curves
         # The wave moves out at 200 m/s at every frequency: the pick finds it.
-        assert np.median(mode_0.velocities) == pytest.approx(200.0, rel=0.1)
+        assert np.median(mode_0.velocities_m_per_s) == pytest.approx(200.0, rel=0.1)
         save_pick(folder / unit, image, mode_0)
 
     # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
     prior = FixedLayers(
         layers=(
-            LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
-            LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+            LayerPrior(max_shear_velocity_m_per_s=400.0, max_thickness_m=5.0),
+            LayerPrior(
+                max_shear_velocity_m_per_s=400.0, min_thickness_m=None, max_thickness_m=None
+            ),
         )
     )
     for unit in units:
         result = invert_window(
             folder / unit, prior, Sampling(iteration_count=1_000, chain_count=2), (0,)
         )
-        assert 100 <= result.median.shear_velocities[0] <= 400
+        assert 100 <= result.median.shear_velocities_m_per_s[0] <= 400
         # One file the inversion, its report, its chains and its figures beside it: no other.
         assert _inversion_files(folder / unit) == INVERSION_FILES
         saved = load_result(folder / unit)
         assert saved is not None and saved.model_dump_json() == result.model_dump_json()
         # What the chains ran with, beside the models: each chain's acceptance, each value's
         # typical move.
-        assert isinstance(saved.prior, FixedLayers) and len(saved.acceptance_rates) == 2
+        assert isinstance(saved.prior, FixedLayers) and len(saved.acceptance_fractions) == 2
         assert set(saved.steps) == {"vs1", "vs2", "thick1"}
         # The kept models' curves at the picked frequencies, as the density figure's band: their
         # 10th, 50th and 90th percentiles, for PAC's plot.
         (observed,) = saved.observed_curves
         (spread,) = saved.dispersion_spreads
-        np.testing.assert_array_equal(spread.frequencies, observed.frequencies)
-        assert (spread.low_velocities <= spread.median_velocities).all()
-        assert (spread.median_velocities <= spread.high_velocities).all()
+        np.testing.assert_array_equal(spread.frequencies_hz, observed.frequencies_hz)
+        assert (spread.low_velocities_m_per_s <= spread.median_velocities_m_per_s).all()
+        assert (spread.median_velocities_m_per_s <= spread.high_velocities_m_per_s).all()
         # The kept models' shear velocities at each depth as the same percentiles, down to the
         # models' bottom, for PAC's profile band and section, and the depth informed read from it.
-        shear_velocities = saved.shear_velocity_spread
-        assert shear_velocities.depths[0] == pytest.approx(0.025)
-        assert shear_velocities.depths[-1] < saved.prior.bottom
-        low, median, high = (
-            shear_velocities.low_shear_velocities,
-            shear_velocities.median_shear_velocities,
-            shear_velocities.high_shear_velocities,
+        shear_velocities_m_per_s = saved.shear_velocity_spread
+        assert shear_velocities_m_per_s.depths_m[0] == pytest.approx(0.025)
+        assert shear_velocities_m_per_s.depths_m[-1] < saved.prior.bottom_depth_m
+        low_m_per_s, median_m_per_s, high_m_per_s = (
+            shear_velocities_m_per_s.low_shear_velocities_m_per_s,
+            shear_velocities_m_per_s.median_shear_velocities_m_per_s,
+            shear_velocities_m_per_s.high_shear_velocities_m_per_s,
         )
-        assert (low <= median).all() and (median <= high).all()
+        assert (low_m_per_s <= median_m_per_s).all() and (median_m_per_s <= high_m_per_s).all()
         # Its report beside it: the inversion measured as it ran, at sigpipe's limits; the
         # chains' agreement on Vs at the depths the curve resolves.
         assert reported(folder / unit / RESULT_FILE)
@@ -639,11 +652,11 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     saved = load_result(folder / units[0])
     assert saved is not None
     ran = saved.prior
-    assert isinstance(ran, FreeLayers) and ran.max_depth is not None
+    assert isinstance(ran, FreeLayers) and ran.max_depth_m is not None
     # How its chains moved, saved with it: each move's step and acceptance, the exchanges.
     assert {"vs", "noise"} <= set(saved.steps)
-    assert {"birth", "death"} <= set(saved.move_acceptance_rates)
-    assert saved.exchange_rate is not None
+    assert {"birth", "death"} <= set(saved.move_acceptance_fractions)
+    assert saved.exchange_fraction is not None
     assert reported(folder / units[0] / RESULT_FILE)
     report = ModelReport.load(report_path(folder / units[0] / RESULT_FILE))
     assert report.model_dump_json() == _model_report(folder / units[0]).model_dump_json()
@@ -651,7 +664,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     assert {"layers", "top_vs", "half_space_vs", "deepest_interface"} <= {
         share.parameter for share in measures.bound_shares
     }
-    assert measures.max_depth == ran.bottom
+    assert measures.max_depth_m == ran.bottom_depth_m
     assert {"layers", "noise"} <= set(measures.rhats)
     # Its figures, drawn from its result alone, again as they were.
     figures = [folder / units[0] / name for name in (IMAGE_FIGURE, WINDOW_FIGURE, MARGINALS_FIGURE)]

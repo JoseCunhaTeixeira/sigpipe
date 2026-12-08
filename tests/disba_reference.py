@@ -65,7 +65,7 @@ DIGITS = 12  # significant, each value written with
 PERIOD_EQUATIONS = {"love": 1, "rayleigh": 2}
 NO_WATER = -1  # dltar's llw: the top layer solid
 PARAMETER_STEP = 0.025  # srfker96's dp, each parameter divided by 1 + it
-GROUP_PERIOD_STEP = 0.025  # surf96's dt, a group velocity's periods t / (1 ± it)
+GROUP_PERIOD_FRACTION = 0.025  # surf96's dt, a group velocity's periods t / (1 ± it)
 DUNKIN = np.empty((5, 5))  # dltar's work matrix
 
 type Layers = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
@@ -106,7 +106,7 @@ def rayleigh_mode(period: float, phase_velocity: float, in_km: Layers) -> tuple[
 
 def fundamental_velocity(period: float, in_km: Layers, wave_type: str, velocity_type: str) -> float:
     """Mode 0's phase or group velocity (km/s) at `period`, at disba's roots refined: a group
-    velocity surf96's of the phase velocities at the periods period / (1 ± GROUP_PERIOD_STEP)."""
+    velocity surf96's of the phase velocities at the periods period / (1 ± GROUP_PERIOD_FRACTION)."""
 
     def phase(at: float) -> float:
         counted = PhaseDispersion(*in_km)(np.array([at]), mode=0, wave=wave_type).velocity[0]
@@ -114,7 +114,7 @@ def fundamental_velocity(period: float, in_km: Layers, wave_type: str, velocity_
 
     if velocity_type == "phase":
         return phase(period)
-    shorter, longer = period / (1 + GROUP_PERIOD_STEP), period / (1 - GROUP_PERIOD_STEP)
+    shorter, longer = period / (1 + GROUP_PERIOD_FRACTION), period / (1 - GROUP_PERIOD_FRACTION)
     return (1 / shorter - 1 / longer) / (1 / shorter / phase(shorter) - 1 / longer / phase(longer))
 
 

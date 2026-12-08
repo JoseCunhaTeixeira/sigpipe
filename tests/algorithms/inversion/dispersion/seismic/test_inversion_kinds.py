@@ -1,7 +1,7 @@
 """Every kind of curve inverted, one of each (wave, velocity type, mode): Rayleigh and Love waves,
 phase and group velocities, each predicted as its own kind by the samplers' forward model
-(sigpipe-core's predicted_velocities), each checked against its own kind's modes, its spread kept
-by its kind; and the chains on Rayleigh waves' phase velocities the bits they were before the
+(sigpipe-core's predicted_velocities_m_per_s), each checked against its own kind's modes, its spread
+kept by its kind; and the chains on Rayleigh waves' phase velocities the bits they were before the
 curves had kinds."""
 
 import json
@@ -35,10 +35,10 @@ from sigpipe.objects.inversion.inversion import (
 # kinds (sigpipe 150c280) and again once the samplers' columns held no densities (plan 4, Task
 # 5b2): each case's curves, the arguments its sampler takes and what it gives.
 CHAINS = json.loads((DATA / "chains_reference.json").read_text(encoding="utf-8"))
-FREQUENCIES = np.geomspace(8.0, 50.0, 20)
+FREQUENCIES_HZ = np.geomspace(8.0, 50.0, 20)
 # disba's reference values' "three layers" (disba_reference.json): m, m/s, Vp/Vs 1.77.
-THICKNESSES = np.array([2.5, 6.0, 1_000.0])
-SHEAR_VELOCITIES = np.array([180.0, 320.0, 550.0])
+THICKNESSES_M = np.array([2.5, 6.0, 1_000.0])
+SHEAR_VELOCITIES_M_PER_S = np.array([180.0, 320.0, 550.0])
 KINDS: tuple[tuple[WaveType, VelocityType], ...] = (
     ("rayleigh", "phase"),
     ("rayleigh", "group"),
@@ -46,18 +46,20 @@ KINDS: tuple[tuple[WaveType, VelocityType], ...] = (
     ("love", "group"),
 )
 # The samplers' roots are the count's within 4 TOLERANCE (test_core_located.py); a group velocity,
-# from two phase velocities 2 GROUP_PERIOD_STEP of its period apart, within that over
-# GROUP_PERIOD_STEP.
+# from two phase velocities 2 GROUP_PERIOD_FRACTION of its period apart, within that over
+# GROUP_PERIOD_FRACTION.
 PHASE_TOLERANCE = 4 * sigpipe_core.TOLERANCE
-GROUP_TOLERANCE = PHASE_TOLERANCE / sigpipe_core.GROUP_PERIOD_STEP
+GROUP_TOLERANCE = PHASE_TOLERANCE / sigpipe_core.GROUP_PERIOD_FRACTION
 # Three layers given, each Vs 100 to 1,000 m/s, each layer above the half-space 1 to 10 m thick.
 THREE_LAYERS = FixedLayers(
-    layers=(LayerPrior(), LayerPrior(), LayerPrior(min_thickness=None, max_thickness=None))
+    layers=(LayerPrior(), LayerPrior(), LayerPrior(min_thickness_m=None, max_thickness_m=None))
 )
 
 
 def _ground(acquisition: LinearAcquisition) -> VelocityModel:
-    return ratio_column(THICKNESSES, SHEAR_VELOCITIES, 1.77, position=acquisition.mid_position)
+    return ratio_column(
+        THICKNESSES_M, SHEAR_VELOCITIES_M_PER_S, 1.77, position=acquisition.mid_position_m
+    )
 
 
 def _picked(
@@ -71,23 +73,23 @@ def _picked(
     exists, with `noise` of their values (seeded) and uncertainties of 5 %."""
     row = mode_velocities(
         _ground(acquisition),
-        FREQUENCIES,
+        FREQUENCIES_HZ,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode_count=mode + 1,
     )[mode]
     found = np.isfinite(row)
-    velocities = row[found] * (
+    velocities_m_per_s = row[found] * (
         1 + noise * np.random.default_rng(mode + 7).standard_normal(int(found.sum()))
     )
     return DispersionCurve(
-        frequencies=FREQUENCIES[found],
-        velocities=velocities,
+        frequencies_hz=FREQUENCIES_HZ[found],
+        velocities_m_per_s=velocities_m_per_s,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode=mode,
         acquisition=acquisition,
-        velocity_stds=0.05 * velocities,
+        velocity_stds_m_per_s=0.05 * velocities_m_per_s,
     )
 
 
@@ -95,15 +97,17 @@ def _invert(
     acquisition: LinearAcquisition, curves: list[DispersionCurve], sampling: Sampling
 ) -> InversionResult:
     return inversion_mcmc(
-        curves, acquisition.mid_position, prior=THREE_LAYERS, sampling=sampling, seed=1
+        curves, acquisition.mid_position_m, prior=THREE_LAYERS, sampling=sampling, seed=1
     )
 
 
 def _kept(result: InversionResult, index: int, acquisition: LinearAcquisition) -> VelocityModel:
     """Kept model `index`, its half-space HALF_SPACE_M thick, as the samplers model it."""
-    depths, shear_velocities = result.kept_models.model(index)
-    thicknesses = np.append(np.diff(np.concatenate(([0.0], depths))), HALF_SPACE_M)
-    return ratio_column(thicknesses, shear_velocities, 1.77, position=acquisition.mid_position)
+    depths_m, shear_velocities_m_per_s = result.kept_models.model(index)
+    thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_M)
+    return ratio_column(
+        thicknesses_m, shear_velocities_m_per_s, 1.77, position=acquisition.mid_position_m
+    )
 
 
 def test_each_curve_is_inverted_as_its_own_wave(linear_acquisition: LinearAcquisition) -> None:
@@ -122,32 +126,34 @@ def test_each_curve_is_inverted_as_its_own_wave(linear_acquisition: LinearAcquis
             "phase",
             0,
         )
-        np.testing.assert_array_equal(spread.frequencies, curve.frequencies)
-        velocities = np.array(
+        np.testing.assert_array_equal(spread.frequencies_hz, curve.frequencies_hz)
+        velocities_m_per_s = np.array(
             [
                 mode_velocities(
                     _kept(result, index, linear_acquisition),
-                    curve.frequencies,
+                    curve.frequencies_hz,
                     wave_type=curve.wave_type,
                     velocity_type="phase",
                     mode_count=1,
                 )[0]
-                for index in range(result.kept_models.misfits.size)
+                for index in range(result.kept_models.misfits_m_per_s.size)
             ]
         )
-        low, median, high = np.percentile(velocities, (10, 50, 90), axis=0)
-        np.testing.assert_allclose(spread.low_velocities, low, rtol=PHASE_TOLERANCE)
-        np.testing.assert_allclose(spread.median_velocities, median, rtol=PHASE_TOLERANCE)
-        np.testing.assert_allclose(spread.high_velocities, high, rtol=PHASE_TOLERANCE)
+        low, median, high = np.percentile(velocities_m_per_s, (10, 50, 90), axis=0)
+        np.testing.assert_allclose(spread.low_velocities_m_per_s, low, rtol=PHASE_TOLERANCE)
+        np.testing.assert_allclose(spread.median_velocities_m_per_s, median, rtol=PHASE_TOLERANCE)
+        np.testing.assert_allclose(spread.high_velocities_m_per_s, high, rtol=PHASE_TOLERANCE)
     rayleigh, love = result.dispersion_spreads
-    assert not np.allclose(rayleigh.median_velocities, love.median_velocities, rtol=0.01)
+    assert not np.allclose(
+        rayleigh.median_velocities_m_per_s, love.median_velocities_m_per_s, rtol=0.01
+    )
 
 
 def test_an_inversion_takes_one_curve_of_each_kind(
     linear_acquisition: LinearAcquisition,
 ) -> None:
     phase = _picked(linear_acquisition, "rayleigh", "phase")
-    position = linear_acquisition.mid_position
+    position_m = linear_acquisition.mid_position_m
     # A curve of each wave, velocity type and mode: a phase and a group curve of one mode, and
     # a Love curve of it, taken in their order.
     taken = [
@@ -156,7 +162,7 @@ def test_an_inversion_takes_one_curve_of_each_kind(
         phase.replace(wave_type="love"),
     ]
     parts = inversion_parts(
-        taken, position, prior=THREE_LAYERS, sampling=Sampling(iteration_count=3_000), seed=1
+        taken, position_m, prior=THREE_LAYERS, sampling=Sampling(iteration_count=3_000), seed=1
     )
     assert parts.picked == tuple(taken)
     # Two of one kind: refused, naming it.
@@ -164,7 +170,9 @@ def test_an_inversion_takes_one_curve_of_each_kind(
         ValueError,
         match="one curve of each wave, velocity type and mode; given twice: rayleigh_0 phase",
     ):
-        inversion_parts([phase, phase.replace(velocities=1.1 * phase.velocities)], position)
+        inversion_parts(
+            [phase, phase.replace(velocities_m_per_s=1.1 * phase.velocities_m_per_s)], position_m
+        )
 
 
 def test_a_love_and_a_group_curve_recover_their_ground(
@@ -179,9 +187,9 @@ def test_a_love_and_a_group_curve_recover_their_ground(
     ]
     result = _invert(linear_acquisition, curves, Sampling(iteration_count=6_000, chain_count=3))
 
-    depths = np.array([1.0, 5.0, 14.0])
-    median = np.median(result.kept_models.at(depths), axis=0)
-    np.testing.assert_allclose(median, SHEAR_VELOCITIES, rtol=0.1)
+    depths_m = np.array([1.0, 5.0, 14.0])
+    median = np.median(result.kept_models.at(depths_m), axis=0)
+    np.testing.assert_allclose(median, SHEAR_VELOCITIES_M_PER_S, rtol=0.1)
 
 
 @pytest.mark.parametrize(("wave_type", "velocity_type"), KINDS)
@@ -193,22 +201,34 @@ def test_the_predicted_velocities_are_the_dispersion_functions(
     # of a column without densities.
     expected = mode_velocities(
         _ground(linear_acquisition),
-        FREQUENCIES,
+        FREQUENCIES_HZ,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode_count=2,
     )
     for mode in (0, 1):
         found = np.isfinite(expected[mode]) & np.isfinite(expected[0])
-        by_period = np.argsort(1 / FREQUENCIES[found])
-        periods, velocities = (1 / FREQUENCIES[found])[by_period], expected[mode][found][by_period]
-        curve = (wave_type, velocity_type, mode, periods, velocities, np.ones(periods.size))
+        by_period = np.argsort(1 / FREQUENCIES_HZ[found])
+        periods_s, velocities_m_per_s = (
+            (1 / FREQUENCIES_HZ[found])[by_period],
+            expected[mode][found][by_period],
+        )
+        curve = (
+            wave_type,
+            velocity_type,
+            mode,
+            periods_s,
+            velocities_m_per_s,
+            np.ones(periods_s.size),
+        )
 
-        predicted = sigpipe_core.predicted_velocities([curve], THICKNESSES, SHEAR_VELOCITIES, 1.77)
+        predicted = sigpipe_core.predicted_velocities(
+            [curve], THICKNESSES_M, SHEAR_VELOCITIES_M_PER_S, 1.77
+        )
 
         assert predicted is not None
         tolerance = PHASE_TOLERANCE if velocity_type == "phase" else GROUP_TOLERANCE
-        np.testing.assert_allclose(predicted[0], velocities, rtol=tolerance)
+        np.testing.assert_allclose(predicted[0], velocities_m_per_s, rtol=tolerance)
 
 
 def test_rayleigh_phase_chains_are_the_same_bits() -> None:
@@ -220,9 +240,9 @@ def test_rayleigh_phase_chains_are_the_same_bits() -> None:
                 curve["wave_type"],
                 curve["velocity_type"],
                 curve["mode"],
-                np.array(curve["periods"]),
-                np.array(curve["velocities"]),
-                np.array(curve["velocity_stds"]),
+                np.array(curve["periods_s"]),
+                np.array(curve["velocities_m_per_s"]),
+                np.array(curve["velocity_stds_m_per_s"]),
             )
             for curve in case["curves"]
         ]
@@ -288,8 +308,10 @@ def test_a_phase_and_a_group_curve_of_one_mode_are_kept_apart(
     for curve, spread in zip(curves, (phase, group), strict=True):
         kind = (curve.wave_type, curve.velocity_type, curve.mode)
         assert (spread.wave_type, spread.velocity_type, spread.mode) == kind
-        np.testing.assert_array_equal(spread.frequencies, curve.frequencies)
-    assert not np.allclose(phase.median_velocities, group.median_velocities, rtol=0.01)
+        np.testing.assert_array_equal(spread.frequencies_hz, curve.frequencies_hz)
+    assert not np.allclose(
+        phase.median_velocities_m_per_s, group.median_velocities_m_per_s, rtol=0.01
+    )
     for name in MODEL_NAMES:
         modelled = result.predicted_curves[name]
         assert [curve.velocity_type for curve in modelled] == ["phase", "group"]
@@ -333,15 +355,15 @@ def test_a_windows_figure_says_its_curves_velocity_type(
 ) -> None:
     # A window of group velocities: its curve's axis says so.
     curve = _picked(linear_acquisition, "rayleigh", "group", noise=0.0)
-    depths = np.arange(0.25, 20.0, 0.5)
-    shear_velocities = _ground(linear_acquisition).shear_velocities[
-        np.searchsorted(np.cumsum(THICKNESSES), depths)
+    depths_m = np.arange(0.25, 20.0, 0.5)
+    shear_velocities_m_per_s = _ground(linear_acquisition).shear_velocities_m_per_s[
+        np.searchsorted(np.cumsum(THICKNESSES_M), depths_m)
     ]
     spread = ShearVelocitySpread(
-        depths=depths,
-        low_shear_velocities=0.9 * shear_velocities,
-        median_shear_velocities=shear_velocities,
-        high_shear_velocities=1.1 * shear_velocities,
+        depths_m=depths_m,
+        low_shear_velocities_m_per_s=0.9 * shear_velocities_m_per_s,
+        median_shear_velocities_m_per_s=shear_velocities_m_per_s,
+        high_shear_velocities_m_per_s=1.1 * shear_velocities_m_per_s,
     )
 
     figure = plot_inversion_window([curve], [curve], {}, _ground(linear_acquisition), spread, None)

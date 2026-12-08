@@ -24,31 +24,33 @@ from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.measures.limits import CurveLimits, ImageLimits
 
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(x=0.0, y=0.0, z=0.0),
-    receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(24)),
+    source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+    receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(24)),
 )
-FS = np.arange(5.0, 60.5, 0.5)
-VS = np.arange(10.0, 1_001.0, 1.0)
+FREQUENCIES_HZ = np.arange(5.0, 60.5, 0.5)
+VELOCITIES_M_PER_S = np.arange(10.0, 1_001.0, 1.0)
 FLOOR = 1 / math.sqrt(24)
 
 
-def _ridge(velocities: np.ndarray, height: float = 0.8) -> np.ndarray:
-    centres = velocities[:, None]
-    return height * np.exp(-0.5 * ((VS - centres) / (0.05 * centres)) ** 2)
+def _ridge(velocities_m_per_s: np.ndarray, height: float = 0.8) -> np.ndarray:
+    centres_m_per_s = velocities_m_per_s[:, None]
+    return height * np.exp(
+        -0.5 * ((VELOCITIES_M_PER_S - centres_m_per_s) / (0.05 * centres_m_per_s)) ** 2
+    )
 
 
 def _image(fv_map: np.ndarray) -> DispersionImage:
     return DispersionImage(
         energies=FLOOR + fv_map,
-        frequencies=FS,
-        velocities=VS,
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=VELOCITIES_M_PER_S,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
     )
 
 
-MODE_0 = 150 + 250 * np.exp(-FS / 15)
+MODE_0 = 150 + 250 * np.exp(-FREQUENCIES_HZ / 15)
 
 
 def _mode_0(image: DispersionImage) -> DispersionCurve:
@@ -60,24 +62,24 @@ def _mode_0(image: DispersionImage) -> DispersionCurve:
 
 
 def test_a_ridge_is_coherent_where_it_rises_above_the_noise_floor() -> None:
-    heights = np.where(FS < 30, 0.8, 0.05)
+    heights = np.where(FREQUENCIES_HZ < 30, 0.8, 0.05)
     image = _image(_ridge(MODE_0) * heights[:, None])
 
     assert noise_floor(image) == FLOOR
     coherent = coherent_columns(image, level=0.3)
-    np.testing.assert_array_equal(coherent, FS < 30)
+    np.testing.assert_array_equal(coherent, FREQUENCIES_HZ < 30)
 
 
 def test_peaks_on_the_grids_top_count_only_where_the_window_resolves_velocity() -> None:
     # From 40 Hz the ridge sits just past the grid's top: its energy peaks on the edge. The
     # window (23 m) tells 1000 m/s from infinity only above 1000 / 23 = 43.5 Hz.
-    image = _image(_ridge(np.where(FS >= 40, 1_010.0, MODE_0)))
+    image = _image(_ridge(np.where(FREQUENCIES_HZ >= 40, 1_010.0, MODE_0)))
     coherent = coherent_columns(image, level=0.3)
 
     low, high = edge_peaks(image, coherent, edge_share=0.02)
 
     assert low == 0
-    assert high == int(((FS >= 40) & (FS * 23 > 1_000)).sum())
+    assert high == int(((FREQUENCIES_HZ >= 40) & (FREQUENCIES_HZ * 23 > 1_000)).sum())
 
 
 def test_a_second_ridge_competes() -> None:
@@ -94,13 +96,15 @@ def test_a_ridges_alias_does_not_compete() -> None:
     # Receivers 1 m apart alias the ridge to 1 / (1 / v + 1 / f), under one spacing in
     # wavelength, as bright as the ridge: here brighter, from 20 Hz (below, it lies within a step
     # of the grid of one spacing). The picker never searches there: it picks the ridge.
-    alias = _ridge(1 / (1 / MODE_0 + 1 / FS), 0.85) * (FS >= 20)[:, None]
+    alias = _ridge(1 / (1 / MODE_0 + 1 / FREQUENCIES_HZ), 0.85) * (FREQUENCIES_HZ >= 20)[:, None]
     image = _image(np.maximum(_ridge(MODE_0), alias))
     coherent = coherent_columns(image, level=0.3)
 
     assert not competing_ridges(image, coherent, ratio=0.7, separation=0.15).any()
     curve = _mode_0(image)
-    assert np.allclose(curve.velocities, np.interp(curve.frequencies, FS, MODE_0), rtol=0.02)
+    assert np.allclose(
+        curve.velocities_m_per_s, np.interp(curve.frequencies_hz, FREQUENCIES_HZ, MODE_0), rtol=0.02
+    )
 
 
 def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
@@ -110,9 +114,12 @@ def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
     measures = measure_pick(image, curve)
 
     assert measures.point_count > 10
-    assert measures.band is not None
+    assert measures.band_hz is not None
     assert measures.on_data_share is not None and measures.on_data_share > 0.9
-    assert measures.constant_wavelength is not None and measures.constant_wavelength < 0.2
+    assert (
+        measures.constant_wavelength_fraction is not None
+        and measures.constant_wavelength_fraction < 0.2
+    )
     assert measure_pick(image, None).point_count == 0
     assert measure_pick(image, None).sharpness is None
 
@@ -120,7 +127,7 @@ def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
 def test_a_pick_under_a_brighter_ridge_is_off_its_data() -> None:
     # Under 30 Hz a ridge 1.6 times faster than mode 0 and brighter (0.8 against 0.5): mode 0's pick
     # lies off its columns' brightest value there, 45 % of it.
-    lower = _ridge(1.6 * MODE_0) * (FS < 30)[:, None]
+    lower = _ridge(1.6 * MODE_0) * (FREQUENCIES_HZ < 30)[:, None]
     image = _image(np.maximum(_ridge(MODE_0, height=0.5), lower))
 
     assert (measure_pick(image, _mode_0(image)).on_data_share or 0.0) < 0.6
@@ -133,7 +140,9 @@ def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
     image = _image(_ridge(MODE_0))
     curve = _mode_0(image)
     top = curve.replace(
-        velocities=np.where(curve.frequencies < 15, VS[-1] + 1e-3, curve.velocities)
+        velocities_m_per_s=np.where(
+            curve.frequencies_hz < 15, VELOCITIES_M_PER_S[-1] + 1e-3, curve.velocities_m_per_s
+        )
     )
 
     measures = measure_pick(image, top)
@@ -145,8 +154,13 @@ def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
 def test_the_background_off_the_ridge_and_its_stripes() -> None:
     # A clean ridge over the noise floor; noise all over it; every other column noisier.
     clean = _image(_ridge(MODE_0))
-    noisy = _image(_ridge(MODE_0) + np.random.default_rng(0).uniform(0.0, 0.3, (FS.size, VS.size)))
-    striped = _image(_ridge(MODE_0) + np.where(np.arange(FS.size) % 2 == 0, 0.3, 0.0)[:, None])
+    noisy = _image(
+        _ridge(MODE_0)
+        + np.random.default_rng(0).uniform(0.0, 0.3, (FREQUENCIES_HZ.size, VELOCITIES_M_PER_S.size))
+    )
+    striped = _image(
+        _ridge(MODE_0) + np.where(np.arange(FREQUENCIES_HZ.size) % 2 == 0, 0.3, 0.0)[:, None]
+    )
 
     levels = background(clean, coherent_columns(clean, 0.3), separation=0.25)
 
@@ -169,7 +183,7 @@ def _noisy_images(count: int) -> list[DispersionImage]:
     generator = np.random.default_rng(7)
     images: list[DispersionImage] = []
     for _ in range(count):
-        second = np.full(FS.size, 400 + 300 * generator.random())
+        second = np.full(FREQUENCIES_HZ.size, 400 + 300 * generator.random())
         fv_map = _ridge(MODE_0) + _ridge(second, 0.4 + 0.4 * generator.random())
         fv_map += 0.3 * generator.random(fv_map.shape)
         fv_map[::17] = fv_map[::17].round(1)
@@ -181,20 +195,27 @@ def test_the_background_and_the_competing_ridges_are_each_columns_alone() -> Non
     # Column by column, as their definitions read; the image at once gives the same.
     for image in _noisy_images(6):
         coherent = coherent_columns(image, level=0.3)
-        vs = np.asarray(image.velocities, dtype=float)
+        velocities_m_per_s = np.asarray(image.velocities_m_per_s, dtype=float)
         shortest = shortest_picked_wavelength(image.acquisition) or 0.0
-        searched = (vs[None, :] >= 30.0) & (vs[None, :] >= shortest * FS[:, None])
+        searched = (velocities_m_per_s[None, :] >= 30.0) & (
+            velocities_m_per_s[None, :] >= shortest * FREQUENCIES_HZ[:, None]
+        )
         above = np.where(searched, image.energies, 0.0)
-        levels = np.full(FS.size, np.nan)
-        competing = np.zeros(FS.size, dtype=bool)
+        levels = np.full(FREQUENCIES_HZ.size, np.nan)
+        competing = np.zeros(FREQUENCIES_HZ.size, dtype=bool)
         for row in np.flatnonzero(coherent):
             best = int(above[row].argmax())
-            away = searched[row] & (np.abs(vs - vs[best]) > 0.25 * vs[best])
+            away = searched[row] & (
+                np.abs(velocities_m_per_s - velocities_m_per_s[best])
+                > 0.25 * velocities_m_per_s[best]
+            )
             if above[row][best] > 0 and away.any():
                 levels[row] = np.median(image.energies[row][away]) / above[row][best]
             peaks, _ = find_peaks(image.energies[row], height=0.7 * above[row][best])
             competing[row] = any(
-                searched[row][peak] and abs(vs[peak] - vs[best]) >= 0.15 * vs[best]
+                searched[row][peak]
+                and abs(velocities_m_per_s[peak] - velocities_m_per_s[best])
+                >= 0.15 * velocities_m_per_s[best]
                 for peak in peaks
             )
 
@@ -206,31 +227,31 @@ def test_the_half_widths_are_each_peaks_alone() -> None:
     # Each peak's width at half its height, walked out from it; on the grid's ends, flat
     # columns and peaks below their neighbours too.
     generator = np.random.default_rng(3)
-    columns = generator.random((60, VS.size)) ** 4
+    columns = generator.random((60, VELOCITIES_M_PER_S.size)) ** 4
     columns[:5] = 0.0
     columns[5:10] = 1.0
-    peaks = generator.integers(0, VS.size, 60)
-    peaks[10:13] = (0, VS.size - 1, VS.size // 2)
+    peaks = generator.integers(0, VELOCITIES_M_PER_S.size, 60)
+    peaks[10:13] = (0, VELOCITIES_M_PER_S.size - 1, VELOCITIES_M_PER_S.size // 2)
     expected = []
     for column, peak in zip(columns, peaks, strict=True):
         low = high = int(peak)
         while low > 0 and column[low - 1] >= column[peak] / 2:
             low -= 1
-        while high < VS.size - 1 and column[high + 1] >= column[peak] / 2:
+        while high < VELOCITIES_M_PER_S.size - 1 and column[high + 1] >= column[peak] / 2:
             high += 1
-        expected.append(VS[high] - VS[low])
+        expected.append(VELOCITIES_M_PER_S[high] - VELOCITIES_M_PER_S[low])
 
-    np.testing.assert_array_equal(half_widths(columns, peaks, VS), expected)
+    np.testing.assert_array_equal(half_widths(columns, peaks, VELOCITIES_M_PER_S), expected)
 
 
 def test_an_images_measures_say_what_they_cover() -> None:
     # Coherent below 30 Hz: under half the image's columns, from its lowest frequency, and under
     # half the usable band within the image (10 to 60 Hz of 10 to 80).
-    heights = np.where(FS < 30, 0.8, 0.05)
+    heights = np.where(FREQUENCIES_HZ < 30, 0.8, 0.05)
     report = measure_image(_image(_ridge(MODE_0) * heights[:, None]), ImageLimits(), (10.0, 80.0))
     measures = {measure.name: measure for measure in report.measures}
 
-    assert report.coherent_band == (5.0, 29.5) and report.usable_band == (10.0, 60.0)
+    assert report.coherent_band_hz == (5.0, 29.5) and report.usable_band_hz == (10.0, 60.0)
     assert not measures["coherent_columns"].passed
     assert not measures["band_at_fmin"].passed and measures["band_at_fmax"].passed
     assert measures["band_share_of_usable"].value == 0.49
@@ -240,9 +261,9 @@ def test_an_images_measures_say_what_they_cover() -> None:
 
 def test_the_usable_band_counts_within_the_images_frequencies() -> None:
     # Usable to 120 Hz, the image to 60: a ridge coherent over all of it uses all it can.
-    report = measure_image(_image(_ridge(MODE_0)), ImageLimits(), usable_band=(5.0, 120.0))
+    report = measure_image(_image(_ridge(MODE_0)), ImageLimits(), usable_band_hz=(5.0, 120.0))
 
-    assert report.coherent_band_share == 1.0 and report.usable_band == (5.0, 60.0)
+    assert report.coherent_band_share == 1.0 and report.usable_band_hz == (5.0, 60.0)
     # Nothing coherent: nothing else to measure.
     (only,) = measure_image(_image(0 * _ridge(MODE_0)), ImageLimits()).measures
     assert only.name == "coherent_columns" and only.value == 0 and not only.passed
@@ -252,15 +273,17 @@ def test_a_curve_is_measured_on_its_images_rows_within_its_band() -> None:
     image = _image(_ridge(MODE_0))
     curve = _mode_0(image)
 
-    report = measure_curve(image, curve, CurveLimits(), nearest_offset=40.0)
+    report = measure_curve(image, curve, CurveLimits(), nearest_offset_m=40.0)
 
     # One point on each of the image's rows within the curve's band, each on its column's
     # brightest value: resampled over wavelength, a curve crowds its points into the long
     # wavelengths, where the ridge is broadest.
-    within = (curve.frequencies.min() <= FS) & (curve.frequencies.max() >= FS)
+    within = (curve.frequencies_hz.min() <= FREQUENCIES_HZ) & (
+        curve.frequencies_hz.max() >= FREQUENCIES_HZ
+    )
     assert report.pick.point_count == np.count_nonzero(within)
     assert report.pick.on_data_share == 1.0
-    assert report.pick.band is not None and report.pick.band[1] < 60
+    assert report.pick.band_hz is not None and report.pick.band_hz[1] < 60
     assert all(one.of == "curve" and one.over for one in report.measures)
 
 
@@ -270,8 +293,8 @@ def test_the_nearest_shot_is_reported() -> None:
     near = {one.name: one for one in report.measures}
 
     # Reported, never judged: no limit, whatever its distance.
-    assert (near["near_offset"].value, near["near_offset"].unit) == (1.0, "m")
-    assert near["near_offset"].threshold is None and near["near_offset"].passed
+    assert (near["near_offset_m"].value, near["near_offset_m"].unit) == (1.0, "m")
+    assert near["near_offset_m"].threshold is None and near["near_offset_m"].passed
     # The uncertainty is reported: no limit.
     assert near["uncertainty"].threshold is None and near["uncertainty"].passed
     # No pick: the pick's measures only, none of its points.
@@ -286,10 +309,10 @@ def test_the_nearest_shot_is_reported() -> None:
     assert not missing["n_points"].passed
 
 
-def _jump(fs: np.ndarray, vs: np.ndarray) -> float:
+def _jump(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:
     curve = DispersionCurve(
-        frequencies=fs,
-        velocities=vs,
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
@@ -303,29 +326,29 @@ def _jump(fs: np.ndarray, vs: np.ndarray) -> float:
 
 
 def test_a_jump_is_a_step_or_a_slide_onto_a_faster_mode_not_a_bump_of_the_ridge() -> None:
-    fs = np.arange(8.0, 40.0, 0.5)
-    mode_0 = 150 + 250 * np.exp(-fs / 15)
+    frequencies_hz = np.arange(8.0, 40.0, 0.5)
+    mode_0 = 150 + 250 * np.exp(-frequencies_hz / 15)
     limit = CurveLimits().max_jump
 
     # A step onto a mode 60 % faster at 25 Hz, from one point to the next.
-    assert _jump(fs, np.where(fs >= 25, 1.6 * mode_0, mode_0)) > limit
+    assert _jump(frequencies_hz, np.where(frequencies_hz >= 25, 1.6 * mode_0, mode_0)) > limit
     # The same mode reached over 3 Hz, under 10 % a point, then held: a slide.
-    slide = mode_0 * (1 + 0.6 * np.clip((fs - 20) / 3, 0, 1))
+    slide = mode_0 * (1 + 0.6 * np.clip((frequencies_hz - 20) / 3, 0, 1))
     assert np.max(np.abs(np.diff(slide)) / slide[:-1]) < 0.1
-    assert _jump(fs, slide) > limit
+    assert _jump(frequencies_hz, slide) > limit
     # The ridge's bump, 50 % up from 15 to 19 Hz and back down: by wavelength its two sides
     # interleave, 34 % apart, as a jump's would, but it falls back.
-    bump = mode_0 * (1 + 0.5 * np.exp(-0.5 * ((fs - 19) / 1.5) ** 2))
-    by_wavelength = bump[np.argsort(bump / fs)]
+    bump = mode_0 * (1 + 0.5 * np.exp(-0.5 * ((frequencies_hz - 19) / 1.5) ** 2))
+    by_wavelength = bump[np.argsort(bump / frequencies_hz)]
     assert np.max(np.abs(np.diff(by_wavelength)) / by_wavelength[:-1]) > limit
-    assert _jump(fs, bump) <= limit
+    assert _jump(frequencies_hz, bump) <= limit
     # A steeper curve with a gap in its picks from 8 to 16 Hz (a lasso's, around a streak): the
     # ridge's own dispersion changes the velocity 31 % across it, at a slope of 0.5, no steeper
     # than a ridge turns: no jump.
-    steep = 150 + 400 * np.exp(-fs / 8)
-    gap = (fs > 8) & (fs < 16)
-    assert np.abs(steep[fs == 16][0] / steep[fs == 8][0] - 1) > limit
-    assert _jump(fs[~gap], steep[~gap]) <= limit
+    steep = 150 + 400 * np.exp(-frequencies_hz / 8)
+    gap = (frequencies_hz > 8) & (frequencies_hz < 16)
+    assert np.abs(steep[frequencies_hz == 16][0] / steep[frequencies_hz == 8][0] - 1) > limit
+    assert _jump(frequencies_hz[~gap], steep[~gap]) <= limit
 
 
 def test_a_curves_points_past_the_images_lines_are_measured() -> None:
@@ -333,25 +356,25 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     # beyond the window's reach: measured on the curve. A point on each, a hair past it in
     # float32, is within it.
     acquisition = LinearAcquisition(
-        source=Coordinate(x=0.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(6)),
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(6)),
     )
     curve = DispersionCurve(
         # 200 m, 15.0000004 m, 12 m, 3.2 m, 1.9999998 m, 1.5 m
-        frequencies=np.array(
+        frequencies_hz=np.array(
             [1.0, 6.666666507720947, 10, 50, 75.00000762939453, 100], dtype=np.float32
         ),
-        velocities=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
+        velocities_m_per_s=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
     )
-    fs, vs = np.arange(1.0, 101.0), np.arange(50.0, 301.0)
+    frequencies_hz, velocities_m_per_s = np.arange(1.0, 101.0), np.arange(50.0, 301.0)
     image = DispersionImage(
-        energies=np.full((fs.size, vs.size), 0.5),
-        frequencies=fs,
-        velocities=vs,
+        energies=np.full((frequencies_hz.size, velocities_m_per_s.size), 0.5),
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
@@ -369,16 +392,16 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
 
 def test_a_curve_is_measured_only_on_an_image_of_its_kind() -> None:
     image = _image(_ridge(MODE_0))
-    fs = FS[10:60]
+    frequencies_hz = FREQUENCIES_HZ[10:60]
     curve = DispersionCurve(
-        frequencies=fs,
-        velocities=150 + 250 * np.exp(-fs / 15),
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=150 + 250 * np.exp(-frequencies_hz / 15),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=ACQUISITION,
     )
-    assert measure_pick(image, curve).point_count == fs.size
+    assert measure_pick(image, curve).point_count == frequencies_hz.size
 
     for other, named in (
         (curve.replace(wave_type="love"), r"rayleigh.*love"),

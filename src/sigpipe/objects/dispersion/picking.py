@@ -11,7 +11,7 @@ from sigpipe.objects.model import Model
 # The shortest wavelength the tracker searches, in receiver spacings: one, a clear ridge followed
 # into the aliasing zone under two (resolution.min_resolvable_wavelength), where its points are
 # flagged, not cut.
-PICKED_SPACINGS = 1.0
+PICKED_SPACINGS_M = 1.0
 
 
 class Picking(Model):
@@ -72,7 +72,7 @@ class Picking(Model):
         "limit.",
     )
     min_wavelength_in_spacings: float = Field(
-        default=PICKED_SPACINGS,
+        default=PICKED_SPACINGS_M,
         gt=0,
         description="Shortest wavelength searched, as a multiple of the receiver spacing: 1 "
         "follows a ridge into the aliasing zone (under 2, where it may be its alias), 2 stops at "
@@ -85,7 +85,7 @@ class Picking(Model):
         "at least this share over the velocity grid (below, the window resolves no velocity: "
         "short windows at low frequencies); null: no floor.",
     )
-    max_frequency_gap: float | None = Field(
+    max_frequency_gap_hz: float | None = Field(
         default=2.0,
         ge=0,
         description="The pick is its longest continuous run: columns too weak to keep are "
@@ -115,13 +115,13 @@ class Picking(Model):
         "field, or a ridge the window no longer resolves); at shorter wavelengths a bump or a "
         "rise stays. null: no cut.",
     )
-    min_frequency: float | None = Field(
+    min_frequency_hz: float | None = Field(
         default=None,
         ge=0,
         description="Lowest frequency searched, Hz (where a pick that jumped onto another mode "
         "is cut); null: the image's.",
     )
-    max_frequency: float | None = Field(
+    max_frequency_hz: float | None = Field(
         default=None,
         gt=0,
         description="Highest frequency searched, Hz; null: the image's.",
@@ -134,7 +134,7 @@ class Picking(Model):
         ),
     )
     min_point_count: int = Field(default=5, ge=2, description="Fewest kept points a mode needs.")
-    wavelength_step: float = Field(
+    wavelength_step_m: float = Field(
         default=1.0,
         ge=0.1,
         description="m: the kept points are resampled over wavelength at this step; a pick "
@@ -172,7 +172,7 @@ class LineRules(Model):
     min_share: float = Field(
         default=0.25, gt=0, le=1, description="A peak's least height over its column's highest."
     )
-    min_velocity: float = Field(default=30.0, ge=0, description="m/s: under it, artefacts.")
+    min_velocity_m_per_s: float = Field(default=30.0, ge=0, description="m/s: under it, artefacts.")
     min_wavelength_in_spacings: float = Field(
         default=2.0,
         gt=0,
@@ -201,7 +201,7 @@ class LineRules(Model):
         description="Neighbouring columns' peaks, the later slower, are one ridge however steep "
         "when the image stays this share of the stronger's height between them (a lobe).",
     )
-    max_frequency_gap: float = Field(
+    max_frequency_gap_hz: float = Field(
         default=2.0, ge=0, description="Widest gap a ridge is followed over."
     )
     knee: float = Field(

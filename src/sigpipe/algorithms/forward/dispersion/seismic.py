@@ -1,17 +1,17 @@
 """The dispersion of a layered ground's surface waves, a VelocityModel's of its own columns, as
 disba computes it, by sigpipe-core: every mode's phase or group velocities of Rayleigh or Love
-waves (`mode_velocities`, `dispersion`), Rayleigh waves' ellipticities, each mode's eigenfunctions,
-its energy integrals and its sensitivity kernels, and how strongly a vertical force excites each
-mode of Rayleigh waves (`vertical_force_excitations`).
+waves (`mode_velocities_m_per_s`, `dispersion`), Rayleigh waves' ellipticities, each mode's
+eigenfunctions, its energy integrals and its sensitivity kernels, and how strongly a vertical force
+excites each mode of Rayleigh waves (`vertical_force_excitations`).
 
 A mode's energy integrals are the core's: each layer the motion reaches split into sub-layers at
 most a tenth of the mode's shortest wavelength there thick (its own, or its S wave's in depth
 where it is faster than the layer's shear velocity), each integrated by Gauss-Legendre's five points
 within 1e-11, its eigenfunctions computed at them as at any layer's top, and the half-space's in
 closed form, its P and S waves decaying with depth. They give a mode's group velocity exactly
-(EnergyIntegrals.group_velocities), where `mode_velocities`' group velocities, from periods
-GROUP_PERIOD_STEP apart as disba's, are up to 1 % off where a curve bends, and how strongly a
-vertical force excites each Rayleigh mode (`vertical_force_excitations`).
+(EnergyIntegrals.group_velocities_m_per_s), where `mode_velocities_m_per_s`' group velocities, from
+periods GROUP_PERIOD_FRACTION of a period apart as disba's, are up to 1 % off where a curve bends,
+and how strongly a vertical force excites each Rayleigh mode (`vertical_force_excitations`).
 
 The velocities are found by the core's root count (surf96's period equation, each root within its
 TOLERANCE), or on request by its thin-layer method: an independent method (the eigenvalues of a
@@ -50,7 +50,10 @@ type Method = Literal["count", "thin_layers"]
 METHODS: tuple[Method, ...] = ("count", "thin_layers")
 # What a sensitivity kernel is taken to: each layer's value of one of the model's columns.
 type KernelParameter = Literal[
-    "shear_velocities", "compressional_velocities", "densities", "thicknesses"
+    "shear_velocities_m_per_s",
+    "compressional_velocities_m_per_s",
+    "densities_kg_per_m3",
+    "thicknesses_m",
 ]
 # A kernel's parameter is divided by 1 + PARAMETER_STEP, layer by layer (disba's srfker96's dp).
 PARAMETER_STEP = 0.025
@@ -61,31 +64,36 @@ type Columns = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 def _columns(model: VelocityModel) -> Columns:
     """`model`'s columns as the core takes them: thicknesses, compressional and shear velocities,
     densities (every layer's EQUAL_DENSITY_KG_PER_M3 where they are not known)."""
-    densities = model.densities
-    if densities is None:
-        densities = np.full(model.layer_count, sigpipe_core.EQUAL_DENSITY_KG_PER_M3)
-    return (model.thicknesses, model.compressional_velocities, model.shear_velocities, densities)
+    densities_kg_per_m3 = model.densities_kg_per_m3
+    if densities_kg_per_m3 is None:
+        densities_kg_per_m3 = np.full(model.layer_count, sigpipe_core.EQUAL_DENSITY_KG_PER_M3)
+    return (
+        model.thicknesses_m,
+        model.compressional_velocities_m_per_s,
+        model.shear_velocities_m_per_s,
+        densities_kg_per_m3,
+    )
 
 
 def _densities_known(model: VelocityModel, what: str) -> None:
     """ValueError when `model` holds no densities, which `what` depends on."""
-    if model.densities is None:
+    if model.densities_kg_per_m3 is None:
         raise ValueError(
             f"the column holds no densities, and {what} depend on them, not on their ratios alone"
         )
 
 
-def _periods(frequencies: ArrayLike) -> np.ndarray:
-    """The periods (s) of `frequencies` (Hz); ValueError unless they are positive and finite."""
-    values = np.asarray(frequencies, dtype=float)
-    if not np.all(np.isfinite(values) & (values > 0)):
-        raise ValueError(f"frequencies must be positive and finite, got {values.tolist()}")
-    return 1.0 / values
+def _periods(frequencies_hz: ArrayLike) -> np.ndarray:
+    """The periods (s) of `frequencies_hz` (Hz); ValueError unless they are positive and finite."""
+    values_hz = np.asarray(frequencies_hz, dtype=float)
+    if not np.all(np.isfinite(values_hz) & (values_hz > 0)):
+        raise ValueError(f"frequencies_hz must be positive and finite, got {values_hz.tolist()}")
+    return 1.0 / values_hz
 
 
 def mode_velocities(
     model: VelocityModel,
-    frequencies: ArrayLike,
+    frequencies_hz: ArrayLike,
     *,
     wave_type: WaveType,
     velocity_type: VelocityType,
@@ -94,7 +102,7 @@ def mode_velocities(
     thread_count: int = 1,
 ) -> np.ndarray:
     """The velocities (m/s) of `wave_type` waves' modes 0 to `mode_count` - 1, phase or group
-    velocities as `velocity_type` says, at `frequencies` (Hz, positive, in any order) of `model`:
+    velocities as `velocity_type` says, at `frequencies_hz` (Hz, positive, in any order) of `model`:
     a row a mode, a column a frequency, NaN where a mode does not exist. By `method` (the
     module's), the count's periods dealt to `thread_count` threads, the same bits whatever their
     number. ValueError for another method, or a mode_count below 1."""
@@ -102,17 +110,17 @@ def mode_velocities(
         raise ValueError(f"method must be one of {', '.join(METHODS)}, got {method!r}")
     if mode_count < 1:
         raise ValueError(f"mode_count must be 1 or more, got {mode_count}")
-    periods = _periods(frequencies)
+    periods_s = _periods(frequencies_hz)
     if method == "thin_layers":
         return sigpipe_core.thin_layer_curves(
-            periods,
+            periods_s,
             *_columns(model),
             mode_count - 1,
             wave_type=wave_type,
             velocity_type=velocity_type,
         )
     return sigpipe_core.mode_curves(
-        periods,
+        periods_s,
         *_columns(model),
         mode_count - 1,
         wave_type=wave_type,
@@ -123,7 +131,7 @@ def mode_velocities(
 
 def dispersion(
     model: VelocityModel,
-    frequencies: ArrayLike,
+    frequencies_hz: ArrayLike,
     *,
     wave_type: WaveType,
     velocity_type: VelocityType,
@@ -131,12 +139,12 @@ def dispersion(
     method: Method = "count",
     thread_count: int = 1,
 ) -> DispersionCurves | None:
-    """`mode_velocities`' modes as curves: each mode's at the frequencies where it exists, in
-    their order, a mode found nowhere left out; None where none is found."""
-    frequencies = np.asarray(frequencies, dtype=float)
+    """`mode_velocities_m_per_s`' modes as curves: each mode's at the frequencies where it exists,
+    in their order, a mode found nowhere left out; None where none is found."""
+    frequencies_hz = np.asarray(frequencies_hz, dtype=float)
     rows = mode_velocities(
         model,
-        frequencies,
+        frequencies_hz,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode_count=mode_count,
@@ -145,8 +153,8 @@ def dispersion(
     )
     curves = tuple(
         DispersionCurve(
-            frequencies=frequencies[found],
-            velocities=row[found],
+            frequencies_hz=frequencies_hz[found],
+            velocities_m_per_s=row[found],
             wave_type=wave_type,
             velocity_type=velocity_type,
             mode=mode,
@@ -160,7 +168,7 @@ def dispersion(
 
 def mode_curve(
     model: VelocityModel,
-    frequencies: ArrayLike,
+    frequencies_hz: ArrayLike,
     *,
     wave_type: WaveType,
     velocity_type: VelocityType,
@@ -171,7 +179,7 @@ def mode_curve(
     it exists at none."""
     curves = dispersion(
         model,
-        frequencies,
+        frequencies_hz,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode_count=mode + 1,
@@ -181,56 +189,56 @@ def mode_curve(
 
 
 def eigenfunctions(
-    model: VelocityModel, frequency: float, *, wave_type: WaveType, mode: int
+    model: VelocityModel, frequency_hz: float, *, wave_type: WaveType, mode: int
 ) -> Eigenfunctions | None:
-    """Mode `mode` of `wave_type` waves at `frequency` (Hz) of `model`: its displacements and
+    """Mode `mode` of `wave_type` waves at `frequency_hz` (Hz) of `model`: its displacements and
     stresses at each layer's top, at the count's root refined. None where the mode does not exist
-    at `frequency`, or not below the half-space's shear velocity. ValueError for a column
+    at `frequency_hz`, or not below the half-space's shear velocity. ValueError for a column
     without densities."""
     _densities_known(model, "a mode's eigenfunctions")
     found = sigpipe_core.eigenfunctions(
-        float(_periods([frequency])[0]), *_columns(model), mode, wave_type=wave_type
+        float(_periods([frequency_hz])[0]), *_columns(model), mode, wave_type=wave_type
     )
     if found is None:
         return None
-    phase_velocity, rows = found
+    phase_velocity_m_per_s, rows = found
     vertical = (
-        {"vertical_displacements": rows[:, 1], "vertical_stresses": rows[:, 2]}
+        {"vertical_displacements": rows[:, 1], "vertical_stresses_pa": rows[:, 2]}
         if wave_type == "rayleigh"
         else {}
     )
     return Eigenfunctions(
-        frequency=frequency,
+        frequency_hz=frequency_hz,
         wave_type=wave_type,
         mode=mode,
-        phase_velocity=phase_velocity,
-        depths=np.concatenate(([0.0], np.cumsum(model.thicknesses[:-1]))),
+        phase_velocity_m_per_s=phase_velocity_m_per_s,
+        depths_m=np.concatenate(([0.0], np.cumsum(model.thicknesses_m[:-1]))),
         horizontal_displacements=rows[:, 0],
-        horizontal_stresses=rows[:, -1],
+        horizontal_stresses_pa=rows[:, -1],
         **vertical,
     )
 
 
 def energy_integrals(
     model: VelocityModel,
-    frequencies: ArrayLike,
+    frequencies_hz: ArrayLike,
     *,
     wave_type: WaveType,
     mode: int,
     thread_count: int = 1,
 ) -> EnergyIntegrals:
-    """Mode `mode`'s energy integrals of `wave_type` waves of `model` at `frequencies` (Hz,
+    """Mode `mode`'s energy integrals of `wave_type` waves of `model` at `frequencies_hz` (Hz,
     positive, in any order) where it exists below the half-space's shear velocity, for its
     eigenfunctions as `eigenfunctions` gives them (the module says how the core integrates them),
     the count's periods dealt to `thread_count` threads, the same bits whatever their number."""
-    checked = np.asarray(frequencies, dtype=float)
-    rows = _integral_rows(model, checked, wave_type, mode, thread_count)
+    checked_hz = np.asarray(frequencies_hz, dtype=float)
+    rows = _integral_rows(model, checked_hz, wave_type, mode, thread_count)
     exists = np.isfinite(rows[0])
     return EnergyIntegrals(
-        frequencies=checked[exists],
+        frequencies_hz=checked_hz[exists],
         wave_type=wave_type,
         mode=mode,
-        phase_velocities=rows[0, exists],
+        phase_velocities_m_per_s=rows[0, exists],
         kinetic_energies=rows[1, exists],
         horizontal_strain_energies=rows[2, exists],
         mixed_strain_energies=rows[3, exists],
@@ -239,39 +247,39 @@ def energy_integrals(
 
 
 def vertical_force_excitations(
-    model: VelocityModel, frequencies: ArrayLike, *, mode: int, thread_count: int = 1
+    model: VelocityModel, frequencies_hz: ArrayLike, *, mode: int, thread_count: int = 1
 ) -> np.ndarray:
     """How strongly a vertical force at the surface excites mode `mode` of `model`'s Rayleigh
-    waves at `frequencies` (Hz, positive, in any order): the vertical displacement at the surface
+    waves at `frequencies_hz` (Hz, positive, in any order): the vertical displacement at the surface
     per unit force (m/N), times the mode's H0⁽²⁾(kr) at distance r, r2(0)² / (8·c·U·I0) (Aki and
     Richards, 2002, §7.4) with r2(0) = 1 and c·U·I0 = I1 + I2 / 2k (`energy_integrals`); on a
     half-space, the Rayleigh pole of Lamb's problem. 0 where the mode does not exist, or not below
     the half-space's shear velocity, and where its integrals do not hold (c·U·I0 not finite and
     positive, as near a cut-off they may not): never NaN. The count's periods are dealt to
     `thread_count` threads."""
-    checked = np.asarray(frequencies, dtype=float)
-    rows = _integral_rows(model, checked, "rayleigh", mode, thread_count)
-    wavenumbers = 2 * np.pi * checked / rows[0]
-    flux = rows[2] + rows[3] / (2 * wavenumbers)  # c·U·I0, NaN where the mode is missing
-    excitations = np.zeros(checked.shape)
+    checked_hz = np.asarray(frequencies_hz, dtype=float)
+    rows = _integral_rows(model, checked_hz, "rayleigh", mode, thread_count)
+    wavenumbers_rad_per_m = 2 * np.pi * checked_hz / rows[0]
+    flux = rows[2] + rows[3] / (2 * wavenumbers_rad_per_m)  # c·U·I0, NaN where the mode is missing
+    excitations_m_per_n = np.zeros(checked_hz.shape)
     holds = np.isfinite(flux) & (flux > 0)
-    excitations[holds] = 1 / (8 * flux[holds])
-    return excitations
+    excitations_m_per_n[holds] = 1 / (8 * flux[holds])
+    return excitations_m_per_n
 
 
 def _integral_rows(
     model: VelocityModel,
-    frequencies: np.ndarray,
+    frequencies_hz: np.ndarray,
     wave_type: WaveType,
     mode: int,
     thread_count: int,
 ) -> np.ndarray:
-    """The core's energy integrals of mode `mode` at `frequencies` (Hz): the phase velocities (m/s)
-    and I0 to I3, a row each, NaN where the mode is missing. ValueError for a column without
+    """The core's energy integrals of mode `mode` at `frequencies_hz` (Hz): the phase velocities
+    (m/s) and I0 to I3, a row each, NaN where the mode is missing. ValueError for a column without
     densities."""
     _densities_known(model, "a mode's energy integrals and a force's excitations")
     return sigpipe_core.energy_integrals(
-        _periods(frequencies),
+        _periods(frequencies_hz),
         *_columns(model),
         mode,
         wave_type=wave_type,
@@ -279,17 +287,17 @@ def _integral_rows(
     )
 
 
-def ellipticities(model: VelocityModel, frequencies: ArrayLike, *, mode: int) -> np.ndarray:
-    """The ellipticities of Rayleigh waves' mode `mode` at `frequencies` (Hz) of `model`: its
+def ellipticities(model: VelocityModel, frequencies_hz: ArrayLike, *, mode: int) -> np.ndarray:
+    """The ellipticities of Rayleigh waves' mode `mode` at `frequencies_hz` (Hz) of `model`: its
     horizontal displacement at the surface over its vertical one (H/V, signed), at the count's
     root refined; NaN where the mode does not exist, or not below the half-space's shear
     velocity. A ratio of the motion, given by a column without densities too."""
-    periods = _periods(frequencies)
+    periods_s = _periods(frequencies_hz)
     columns = _columns(model)
-    found = np.full(periods.shape, np.nan)
-    for index, period in enumerate(periods):
+    found = np.full(periods_s.shape, np.nan)
+    for index, period_s in enumerate(periods_s):
         mode_found = sigpipe_core.eigenfunctions(
-            float(period), *columns, mode, wave_type="rayleigh"
+            float(period_s), *columns, mode, wave_type="rayleigh"
         )
         if mode_found is not None:
             _, rows = mode_found
@@ -299,7 +307,7 @@ def ellipticities(model: VelocityModel, frequencies: ArrayLike, *, mode: int) ->
 
 def sensitivity_kernels(
     model: VelocityModel,
-    frequencies: ArrayLike,
+    frequencies_hz: ArrayLike,
     parameter: KernelParameter,
     *,
     wave_type: WaveType,
@@ -307,19 +315,19 @@ def sensitivity_kernels(
     mode: int,
 ) -> np.ndarray:
     """How mode `mode`'s velocity of `wave_type` waves (phase or group as `velocity_type` says)
-    at `frequencies` (Hz) changes with each layer's `parameter` of `model`, as disba's srfker96
+    at `frequencies_hz` (Hz) changes with each layer's `parameter` of `model`, as disba's srfker96
     computes it: the parameter divided by 1 + PARAMETER_STEP in turn, the velocity's change over
     the parameter's (m/s per the parameter's unit), at the count's roots refined; a row a
     frequency, a column a layer. 0 for the half-space's thickness, and for every compressional
     velocity of a Love wave; NaN where the mode does not exist. ValueError for the kernels to the
     densities of a column without them."""
-    if parameter == "densities":
+    if parameter == "densities_kg_per_m3":
         _densities_known(model, "the kernels to the densities")
-    periods = _periods(frequencies)
+    periods_s = _periods(frequencies_hz)
 
     def velocities(layers: VelocityModel) -> np.ndarray:
         return sigpipe_core.mode_curves(
-            periods,
+            periods_s,
             *_columns(layers),
             mode,
             wave_type=wave_type,
@@ -328,12 +336,14 @@ def sensitivity_kernels(
         )[mode]
 
     unchanged = velocities(model)
-    kernels = np.zeros((periods.size, model.layer_count))
+    kernels = np.zeros((periods_s.size, model.layer_count))
     kernels[np.isnan(unchanged)] = np.nan
-    if wave_type == "love" and parameter == "compressional_velocities":
+    if wave_type == "love" and parameter == "compressional_velocities_m_per_s":
         return kernels
     values = getattr(model, parameter)
-    for layer in range(model.layer_count - 1 if parameter == "thicknesses" else model.layer_count):
+    for layer in range(
+        model.layer_count - 1 if parameter == "thicknesses_m" else model.layer_count
+    ):
         changed = values.copy()
         changed[layer] /= 1 + PARAMETER_STEP
         kernels[:, layer] = (velocities(model.replace(**{parameter: changed})) - unchanged) / (

@@ -28,16 +28,18 @@ file_paths = [data_dir / f"file{number}.data" for number in range(1, 5)]
 saving_dir = Path("/path/to/saving/dir/")
 
 # The line's 7 receivers, 1 m apart; a passive record's source stands at the first.
-receivers = tuple(Coordinate(x=x, y=0, z=0) for x in range(7))
+receivers = tuple(Coordinate(x_m=x, y_m=0, z_m=0) for x in range(7))
 acquisition = LinearAcquisition(source=receivers[0], receivers=receivers)
 
 pipeline = Pipeline(
     steps=(
         DetrendConstant(),
         DetrendLinear(),
-        FilterIIR(min_frequency=10_000, max_frequency=20_000, order=4),
-        SliceSegments(segment_duration=0.002, segment_step=0.002),
-        WhitenOnebitApodized(min_frequency=10_000, max_frequency=20_000, taper_bandwidth=1_000),
+        FilterIIR(min_frequency_hz=10_000, max_frequency_hz=20_000, order=4),
+        SliceSegments(segment_duration_s=0.002, segment_step_s=0.002),
+        WhitenOnebitApodized(
+            min_frequency_hz=10_000, max_frequency_hz=20_000, taper_bandwidth_hz=1_000
+        ),
         NormalizeOnebit(),
         ApodizeHanning(taper_fraction=0.1),
         CorrelateCross(virtual_source_index=0),
@@ -47,18 +49,18 @@ pipeline = Pipeline(
         Pad(sample_count=1_000, taper_sample_count=25),
         DispersionPhaseShift(
             wave_type="rayleigh",
-            min_frequency=0,
-            max_frequency=2_000_000,
-            min_velocity=1,
-            max_velocity=7_000,
+            min_frequency_hz=0,
+            max_frequency_hz=2_000_000,
+            min_velocity_m_per_s=1,
+            max_velocity_m_per_s=7_000,
         ),
         PickBox(
             modes=[0],
-            min_frequencies=[20_000],
-            max_frequencies=[200_000],
-            max_velocities=[2_500],
-            min_wavelengths=[0.0065],
-            max_wavelengths=[0.1],
+            min_frequencies_hz=[20_000],
+            max_frequencies_hz=[200_000],
+            max_velocities_m_per_s=[2_500],
+            min_wavelengths_m=[0.0065],
+            max_wavelengths_m=[0.1],
         ),
         Plot(),
         Save(),

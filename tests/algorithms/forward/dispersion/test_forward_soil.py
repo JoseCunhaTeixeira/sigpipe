@@ -21,28 +21,28 @@ from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.silex import SUBSTRATUM  # the bundled Silex model's
 
 COLUMN = PetroModel(
-    thicknesses=np.array([2.0, 3.0]),
+    thicknesses_m=np.array([2.0, 3.0]),
     soils=(SoilType.CLAY, SoilType.SAND),
     coordination_numbers=np.array([7, 9]),
     non_slipping_fractions=np.array([0.3, 0.3]),
-    water_table_depth=1.5,
-    position=Coordinate(x=4.0, y=0.0, z=2.0),
+    water_table_depth_m=1.5,
+    position=Coordinate(x_m=4.0, y_m=0.0, z_m=2.0),
 )
-FS = np.array([10.0, 20.0, 40.0])
+FREQUENCIES_HZ = np.array([10.0, 20.0, 40.0])
 # A stiff layer over a softer half-space, holding its densities as rock physics gives a column's:
 # no Rayleigh wave's mode 0 at FS.
 NO_MODE_0 = VelocityModel(
-    thicknesses=np.array([5.0, 1_000.0]),
-    shear_velocities=np.array([500.0, 200.0]),
-    compressional_velocities=np.array([885.0, 354.0]),
-    densities=np.array([2_000.0, 1_700.0]),
+    thicknesses_m=np.array([5.0, 1_000.0]),
+    shear_velocities_m_per_s=np.array([500.0, 200.0]),
+    compressional_velocities_m_per_s=np.array([885.0, 354.0]),
+    densities_kg_per_m3=np.array([2_000.0, 1_700.0]),
     position=COLUMN.position,
 )
 
 
 def _same_curve(found: DispersionCurve, expected: DispersionCurve) -> None:
-    np.testing.assert_array_equal(found.frequencies, expected.frequencies)
-    np.testing.assert_array_equal(found.velocities, expected.velocities)
+    np.testing.assert_array_equal(found.frequencies_hz, expected.frequencies_hz)
+    np.testing.assert_array_equal(found.velocities_m_per_s, expected.velocities_m_per_s)
     assert (found.wave_type, found.velocity_type, found.mode) == (
         expected.wave_type,
         expected.velocity_type,
@@ -54,35 +54,35 @@ def test_a_soil_columns_elastic_column_is_its_rock_physics_over_its_substratum()
     # Each sample's spacing paired with the first samples' velocities and density, the very last
     # sample dropped, over the substratum's layers; alone, the last spacing the half-space's.
     constants = RockPhysics()
-    profile = rock_physics(COLUMN, depth_step=0.01, constants=constants)
-    kept = profile.depths.size - 1
+    profile = rock_physics(COLUMN, depth_step_m=0.01, constants=constants)
+    kept = profile.depths_m.size - 1
     layers = (
-        np.diff(profile.depths),
-        profile.shear_velocities[:kept],
-        profile.compressional_velocities[:kept],
-        profile.bulk_densities[:kept],
+        np.diff(profile.depths_m),
+        profile.shear_velocities_m_per_s[:kept],
+        profile.compressional_velocities_m_per_s[:kept],
+        profile.bulk_densities_kg_per_m3[:kept],
     )
-    alone = elastic_column(COLUMN, depth_step=0.01, constants=constants)
+    alone = elastic_column(COLUMN, depth_step_m=0.01, constants=constants)
     over = elastic_column(
-        COLUMN.replace(substratum=SUBSTRATUM), depth_step=0.01, constants=constants
+        COLUMN.replace(substratum=SUBSTRATUM), depth_step_m=0.01, constants=constants
     )
     for column, under in ((alone, None), (over, SUBSTRATUM)):
         assert column.position == COLUMN.position
-        assert column.densities is not None  # rock physics gives them
+        assert column.densities_kg_per_m3 is not None  # rock physics gives them
         found = (
-            column.thicknesses,
-            column.shear_velocities,
-            column.compressional_velocities,
-            column.densities,
+            column.thicknesses_m,
+            column.shear_velocities_m_per_s,
+            column.compressional_velocities_m_per_s,
+            column.densities_kg_per_m3,
         )
         expected = layers
         if under is not None:
-            assert under.densities is not None  # a substratum holds its own
+            assert under.densities_kg_per_m3 is not None  # a substratum holds its own
             below = (
-                under.thicknesses,
-                under.shear_velocities,
-                under.compressional_velocities,
-                under.densities,
+                under.thicknesses_m,
+                under.shear_velocities_m_per_s,
+                under.compressional_velocities_m_per_s,
+                under.densities_kg_per_m3,
             )
             expected = tuple(np.concatenate(pair) for pair in zip(layers, below, strict=True))
         for values, wanted in zip(found, expected, strict=True):
@@ -99,35 +99,35 @@ def test_a_soil_columns_curve_is_its_elastic_columns() -> None:
         (COLUMN, [338.1169128417969, 321.8334045410156, 259.53564453125]),
     ):  # fmt: skip
         found = soil_dispersion(
-            column, FS, depth_step=0.01, min_depth_step=0.001, constants=constants
+            column, FREQUENCIES_HZ, depth_step_m=0.01, min_depth_step_m=0.001, constants=constants
         )
         expected = dispersion(
-            elastic_column(column, depth_step=0.01, constants=constants),
-            FS,
+            elastic_column(column, depth_step_m=0.01, constants=constants),
+            FREQUENCIES_HZ,
             wave_type="rayleigh",
             velocity_type="phase",
             mode_count=1,
         )
         assert found is not None and expected is not None
         _same_curve(found, expected.curves[0])
-        np.testing.assert_allclose(found.velocities, pinned, rtol=1e-5)
+        np.testing.assert_allclose(found.velocities_m_per_s, pinned, rtol=1e-5)
 
 
 def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A tenth of the step while mode 0 lacks a frequency, down to min_depth_step, the finest
+    # A tenth of the step while mode 0 lacks a frequency, down to min_depth_step_m, the finest
     # step's curve kept, of the frequencies it holds: None where it holds none. No column of
     # Silex's training lacks one at its step (4_000 tried): the column is made to above a step,
     # its elastic column there one without mode 0.
     real = elastic_column
     asked: list[float] = []
 
-    def lacking_above(step: float) -> Callable[..., VelocityModel]:
+    def lacking_above(step_m: float) -> Callable[..., VelocityModel]:
         def column(
-            model: PetroModel, *, depth_step: float, constants: RockPhysics
+            model: PetroModel, *, depth_step_m: float, constants: RockPhysics
         ) -> VelocityModel:
-            asked.append(depth_step)
-            if depth_step < step:
-                return real(model, depth_step=depth_step, constants=constants)
+            asked.append(depth_step_m)
+            if depth_step_m < step_m:
+                return real(model, depth_step_m=depth_step_m, constants=constants)
             return NO_MODE_0
 
         return column
@@ -135,12 +135,12 @@ def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPat
     constants = RockPhysics()
     monkeypatch.setattr(petro, "elastic_column", lacking_above(0.05))
     resolved = soil_dispersion(
-        COLUMN, FS, depth_step=0.1, min_depth_step=0.001, constants=constants
+        COLUMN, FREQUENCIES_HZ, depth_step_m=0.1, min_depth_step_m=0.001, constants=constants
     )
     assert asked == pytest.approx([0.1, 0.01])
     expected = dispersion(
-        real(COLUMN, depth_step=0.01, constants=constants),
-        FS,
+        real(COLUMN, depth_step_m=0.01, constants=constants),
+        FREQUENCIES_HZ,
         wave_type="rayleigh",
         velocity_type="phase",
         mode_count=1,
@@ -151,7 +151,7 @@ def test_a_soil_column_is_resolved_by_a_finer_step(monkeypatch: pytest.MonkeyPat
     asked.clear()
     monkeypatch.setattr(petro, "elastic_column", lacking_above(0.0))
     unresolved = soil_dispersion(
-        COLUMN, FS, depth_step=0.1, min_depth_step=0.001, constants=constants
+        COLUMN, FREQUENCIES_HZ, depth_step_m=0.1, min_depth_step_m=0.001, constants=constants
     )
     assert asked == pytest.approx([0.1, 0.01, 0.001])
     assert unresolved is None

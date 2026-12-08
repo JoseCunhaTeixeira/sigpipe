@@ -75,11 +75,11 @@ def read_profile(folder: Path) -> Profile:
         for path in record_paths
     )
 
-    sampling_frequencies = sorted({record.sampling_frequency for record in records})
-    if len(sampling_frequencies) > 1:
+    sampling_frequencies_hz = sorted({record.sampling_frequency_hz for record in records})
+    if len(sampling_frequencies_hz) > 1:
         raise ProfileError(
-            f"Profile '{name}': all records must share one sampling frequency, "
-            f"found {', '.join(f'{frequency:g} Hz' for frequency in sampling_frequencies)}."
+            f"Profile '{name}': all records must share one sampling frequency, found "
+            f"{', '.join(f'{frequency_hz:g} Hz' for frequency_hz in sampling_frequencies_hz)}."
         )
 
     return Profile(
@@ -121,10 +121,10 @@ def _read_record(
     return Record(
         name=path.name,
         trace_count=header.trace_count,
-        sampling_frequency=header.sampling_frequency,
-        duration=(header.sample_count - 1) / header.sampling_frequency,
+        sampling_frequency_hz=header.sampling_frequency_hz,
+        duration_s=(header.sample_count - 1) / header.sampling_frequency_hz,
         source=source,
-        trigger_time=header.trigger_time,
+        trigger_time_s=header.trigger_time_s,
     )
 
 
@@ -148,8 +148,8 @@ def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
             f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers, "
             f"found {len(receivers)}."
         )
-    positions = [receiver.x for receiver in receivers]
-    if positions != sorted(positions):
+    positions_m = [receiver.x_m for receiver in receivers]
+    if positions_m != sorted(positions_m):
         raise ProfileError(
             f"Profile '{profile_name}': receivers in {RECEIVER_POSITIONS_FILE} must be sorted by x."
         )
@@ -199,12 +199,12 @@ def _load_yaml(path: Path, profile_name: str) -> Any:  # noqa: ANN401
 
 
 def _parse_coordinate(entry: object, where: str, profile_name: str) -> Coordinate:
-    # Profiles are 2D lines in (x, z): y is ignored and set to 0.
+    # Profiles are 2D lines in (x_m, z_m), metres: y is ignored and set to 0.
     try:
-        return Coordinate(x=float(entry["x"]), y=0.0, z=float(entry["z"]))  # type: ignore[index]
+        return Coordinate(x_m=float(entry["x_m"]), y_m=0.0, z_m=float(entry["z_m"]))  # type: ignore[index]
     except (KeyError, TypeError, ValueError) as error:
         raise ProfileError(
-            f"Profile '{profile_name}': {where} needs numeric 'x' and 'z', got {entry!r}."
+            f"Profile '{profile_name}': {where} needs numeric 'x_m' and 'z_m', got {entry!r}."
         ) from error
 
 

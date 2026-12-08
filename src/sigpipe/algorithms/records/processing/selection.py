@@ -17,16 +17,22 @@ from sigpipe.objects.records.stream import Stream
 
 
 def fk_ratio(
-    stream: Stream, min_velocity: float | None = None, max_velocity: float | None = None
+    stream: Stream,
+    min_velocity_m_per_s: float | None = None,
+    max_velocity_m_per_s: float | None = None,
 ) -> float:
     """How lopsided `stream`'s f-k energy is between positive and negative wavenumbers, in the
-    velocity band between `min_velocity` and `max_velocity` (each when given): from -1 (all
-    negative) to 1 (all positive), 0 when balanced. What `selection_fk` keeps a segment by."""
-    return fk_ratios(stream, [(min_velocity, max_velocity)])[0]
+    velocity band between `min_velocity_m_per_s` and `max_velocity_m_per_s` (each when given): from
+    -1 (all negative) to 1 (all positive), 0 when balanced. What `selection_fk` keeps a segment
+    by."""
+    return fk_ratios(stream, [(min_velocity_m_per_s, max_velocity_m_per_s)])[0]
 
 
-def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]) -> list[float]:
-    """fk_ratio in each of `bands` (min_velocity, max_velocity), from one f-k spectrum."""
+def fk_ratios(
+    stream: Stream, velocity_bands_m_per_s: Sequence[tuple[float | None, float | None]]
+) -> list[float]:
+    """fk_ratio in each of `velocity_bands_m_per_s` (min_velocity_m_per_s, max_velocity_m_per_s),
+    from one f-k spectrum."""
     if stream.trace_count < 2:
         raise ValueError(
             f"At least 2 receivers are required to define a wavenumber axis, got {stream.trace_count}"
@@ -34,33 +40,42 @@ def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]
 
     # Time FFT (real signal -> non-negative frequencies only)
     time_length = next_fast_len(stream.sample_count)
-    frequencies = rfftfreq(time_length, d=1.0 / stream.sampling_frequency)
+    frequencies_hz = rfftfreq(time_length, d=1.0 / stream.sampling_frequency_hz)
     spectra = np.asarray(rfft(stream.amplitudes, n=time_length, axis=1), dtype=np.complex64)
 
     # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies)
-    spacings = np.diff(stream.acquisition.offsets)
-    if not np.allclose(spacings, spacings[0]):
+    spacings_m = np.diff(stream.acquisition.offsets_m)
+    if not np.allclose(spacings_m, spacings_m[0]):
         raise ValueError("Non-uniform receiver spacing")
     space_length = next_fast_len(stream.trace_count)
-    wavenumbers = fftfreq(space_length, d=spacings[0])
+    wavenumbers_rad_per_m = 2 * np.pi * fftfreq(space_length, d=spacings_m[0])
     magnitudes = np.abs(fft(spectra, n=space_length, axis=0)).astype(np.float32)
 
     # Keep, per wavenumber row, only frequencies inside the velocity band, each bound when given:
-    #   min_velocity * |k| <= f <= max_velocity * |k|
+    #   min_velocity_m_per_s * |k| <= 2πf <= max_velocity_m_per_s * |k|
     # inside has shape (wavenumbers, frequencies); True = inside the band (kept).
-    wavenumber_column = np.abs(wavenumbers)[:, None]
-    frequency_row = frequencies[None, :]
+    wavenumber_column_rad_per_m = np.abs(wavenumbers_rad_per_m)[:, None]
+    angular_frequency_row_rad_per_s = 2 * np.pi * frequencies_hz[None, :]
     ratios: list[float] = []
-    for min_velocity, max_velocity in bands:
-        inside = np.ones((wavenumber_column.shape[0], frequency_row.shape[1]), dtype=bool)
-        if min_velocity is not None:
-            inside &= frequency_row >= min_velocity * wavenumber_column
-        if max_velocity is not None:
-            inside &= frequency_row <= max_velocity * wavenumber_column
+    for min_velocity_m_per_s, max_velocity_m_per_s in velocity_bands_m_per_s:
+        inside = np.ones(
+            (wavenumber_column_rad_per_m.shape[0], angular_frequency_row_rad_per_s.shape[1]),
+            dtype=bool,
+        )
+        if min_velocity_m_per_s is not None:
+            inside &= (
+                angular_frequency_row_rad_per_s
+                >= min_velocity_m_per_s * wavenumber_column_rad_per_m
+            )
+        if max_velocity_m_per_s is not None:
+            inside &= (
+                angular_frequency_row_rad_per_s
+                <= max_velocity_m_per_s * wavenumber_column_rad_per_m
+            )
         in_band = magnitudes * inside  # zeros everything out of band
 
-        positive = in_band[wavenumbers > 0].sum()
-        negative = in_band[wavenumbers < 0].sum()
+        positive = in_band[wavenumbers_rad_per_m > 0].sum()
+        negative = in_band[wavenumbers_rad_per_m < 0].sum()
         total = positive + negative
         ratios.append(float((positive - negative) / total) if total > 0 else 0.0)
     return ratios
@@ -69,16 +84,16 @@ def fk_ratios(stream: Stream, bands: Sequence[tuple[float | None, float | None]]
 def selection_fk(
     stream: Stream,
     threshold: float,
-    min_velocity: float | None = None,
-    max_velocity: float | None = None,
+    min_velocity_m_per_s: float | None = None,
+    max_velocity_m_per_s: float | None = None,
     flip_negatives: bool = False,
 ) -> Stream | None:
     """Keep `stream` only if its in-band f-k energy is asymmetric enough between positive and
-    negative wavenumbers (|fk_ratio| > threshold). The band is between `min_velocity` and
-    `max_velocity`, each when given. With `flip_negatives`, a stream whose waves run mostly the
-    negative way, toward smaller offsets (fk_ratio > 0), is space-flipped: every stream kept then
-    runs toward larger offsets."""
-    ratio = fk_ratio(stream, min_velocity, max_velocity)
+    negative wavenumbers (|fk_ratio| > threshold). The band is between `min_velocity_m_per_s` and
+    `max_velocity_m_per_s`, each when given. With `flip_negatives`, a stream whose waves run mostly
+    the negative way, toward smaller offsets (fk_ratio > 0), is space-flipped: every stream kept
+    then runs toward larger offsets."""
+    ratio = fk_ratio(stream, min_velocity_m_per_s, max_velocity_m_per_s)
     return select_by_ratio(stream, ratio, threshold, flip_negatives)
 
 

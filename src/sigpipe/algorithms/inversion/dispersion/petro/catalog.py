@@ -22,9 +22,9 @@ MODEL_FILES = (NETWORK_FILE, CARD_FILE, VOCABULARY_FILE)
 
 def list_bundled_silex_models() -> list[str]:
     """Names of the Silex models bundled with sigpipe (pyproject.toml's package-data), one per
-    folder of `algorithms/inversion/dispersion/petro/bundled/` holding a model's files. Each is named
-    `<site>_<min_frequency>-<max_frequency>hz_<min_velocity>-<max_velocity>mps`, after what it
-    was trained on, its card's name."""
+    folder of `algorithms/inversion/dispersion/petro/bundled/` holding a model's files. Each is
+    named `<site>_<min_frequency>-<max_frequency>hz_<min_velocity>-<max_velocity>mps`, after what
+    it was trained on, its card's name."""
     if not BUNDLED_MODELS_ROOT.is_dir():
         return []
     return sorted(
@@ -50,17 +50,17 @@ def range_gaps(card: SilexCard, curve: DispersionCurve) -> tuple[RangeGap, ...]:
     extrapolated over a missing band has velocities of no meaning."""
     gaps: list[RangeGap] = []
     start_by, end_from = card.band_needed
-    if float(np.nanmin(curve.frequencies)) > start_by:
+    if float(np.nanmin(curve.frequencies_hz)) > start_by:
         gaps.append("starts_late")
-    if float(np.nanmax(curve.frequencies)) < end_from:
+    if float(np.nanmax(curve.frequencies_hz)) < end_from:
         gaps.append("ends_early")
     if gaps:
         return tuple(gaps)
-    slowest, fastest = card.velocities_allowed
-    velocities = _on_axis(card, curve)
-    if float(np.nanmin(velocities)) < slowest:
+    slowest_m_per_s, fastest_m_per_s = card.velocities_allowed_m_per_s
+    velocities_m_per_s = _on_axis(card, curve)
+    if float(np.nanmin(velocities_m_per_s)) < slowest_m_per_s:
         gaps.append("too_slow")
-    if float(np.nanmax(velocities)) > fastest:
+    if float(np.nanmax(velocities_m_per_s)) > fastest_m_per_s:
         gaps.append("too_fast")
     return tuple(gaps)
 
@@ -72,24 +72,26 @@ def resampled_velocities(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     gaps = range_gaps(card, curve)
     if "starts_late" in gaps or "ends_early" in gaps:
         raise ValueError(
-            f"dispersion_curve frequency range [{float(np.nanmin(curve.frequencies)):g}, "
-            f"{float(np.nanmax(curve.frequencies)):g}] Hz does not cover Silex model {card.name}'s "
-            f"trained range [{card.min_frequency:g}, {card.max_frequency:g}] Hz within a "
+            f"dispersion_curve frequency range [{float(np.nanmin(curve.frequencies_hz)):g}, "
+            f"{float(np.nanmax(curve.frequencies_hz)):g}] Hz does not cover Silex model "
+            f"{card.name}'s "
+            f"trained range [{card.min_frequency_hz:g}, {card.max_frequency_hz:g}] Hz within a "
             f"{RANGE_MARGIN_FRACTION:.0%} margin"
         )
-    velocities = _on_axis(card, curve)
+    velocities_m_per_s = _on_axis(card, curve)
     if gaps:
         raise ValueError(
-            f"dispersion_curve velocity range [{float(np.nanmin(velocities)):.0f}, "
-            f"{float(np.nanmax(velocities)):.0f}] m/s (resampled at the model's frequencies) "
+            f"dispersion_curve velocity range [{float(np.nanmin(velocities_m_per_s)):.0f}, "
+            f"{float(np.nanmax(velocities_m_per_s)):.0f}] m/s (resampled at the model's "
+            "frequencies) "
             f"falls outside Silex model {card.name}'s trained range "
-            f"[{card.min_velocity:.0f}, {card.max_velocity:.0f}] m/s within a "
+            f"[{card.min_velocity_m_per_s:.0f}, {card.max_velocity_m_per_s:.0f}] m/s within a "
             f"{RANGE_MARGIN_FRACTION:.0%} margin"
         )
-    return velocities
+    return velocities_m_per_s
 
 
 def _on_axis(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     """`curve`'s velocities at the model's frequencies, extrapolated past its ends."""
-    resample = interp1d(curve.frequencies, curve.velocities, fill_value="extrapolate")  # pyright: ignore[reportArgumentType]
-    return resample(card.frequencies)
+    resample = interp1d(curve.frequencies_hz, curve.velocities_m_per_s, fill_value="extrapolate")  # pyright: ignore[reportArgumentType]
+    return resample(card.frequencies_hz)

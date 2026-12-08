@@ -19,7 +19,7 @@ from sigpipe.objects.grounds.sections import RockPhysicsGrid
 
 # The grid the rock physics' sections share (m): each window's profile, sampled at its Silex
 # model's step, interpolated onto it.
-PROFILE_DEPTH_STEP = 0.01
+PROFILE_DEPTH_STEP_M = 0.01
 # Smoothed along the line, a section's columns at least: a soil boundary deeper in a window than
 # in the next runs straight between them, not in a window's two columns (and the rock physics as
 # finely, beside it).
@@ -27,46 +27,48 @@ MIN_SMOOTHED_COLUMN_COUNT = 300
 
 
 def petro_grid(
-    section: PetroSection, lateral_smoothing: bool = False, window_length: float | None = None
+    section: PetroSection, lateral_smoothing: bool = False, window_length_m: float | None = None
 ) -> PetroGrid:
     """`section` on a grid: one column per window, each from its ground down to its column's
     depth.
 
     Smoothed along the line (`lateral_smoothing`), as the velocity section is (sections.velocity's
-    `velocity_grid`, over a share of a window's length `window_length`): the coordination numbers
+    `velocity_grid`, over a share of a window's length `window_length_m`): the coordination numbers
     and the water table's depth as the shear velocities; the soils as categories
     (`smoothed_categories`: a boundary runs straight from a window to the next, a soil one window
     alone holds does not spread).
     """
     models: Sequence[PetroModel] = section.models
-    ground_elevations = [model.position.z for model in models]
-    floor_elevations = [model.position.z - sum(model.thicknesses.tolist()) for model in models]
-    depth_step = min(float(np.min(model.thicknesses)) for model in models) / 10
-    max_elevation, min_elevation = max(ground_elevations), min(floor_elevations)
-    elevation_count = int(np.floor((max_elevation - min_elevation) / depth_step)) + 1
-    elevations = max_elevation - np.arange(elevation_count) * depth_step
+    ground_elevations_m = [model.position.z_m for model in models]
+    floor_elevations_m = [
+        model.position.z_m - sum(model.thicknesses_m.tolist()) for model in models
+    ]
+    depth_step_m = min(float(np.min(model.thicknesses_m)) for model in models) / 10
+    max_elevation_m, min_elevation_m = max(ground_elevations_m), min(floor_elevations_m)
+    elevation_count = int(np.floor((max_elevation_m - min_elevation_m) / depth_step_m)) + 1
+    elevations_m = max_elevation_m - np.arange(elevation_count) * depth_step_m
     stride = max(elevation_count // VIEW_ELEVATION_COUNT, 1)
-    kept = elevations[::stride]
+    kept_m = elevations_m[::stride]
     plain = PetroGrid(
-        positions=np.array([model.position.x for model in models]),
-        elevations=kept,
-        soil_names=np.array([model.sample_soil_names(kept) for model in models]),
+        positions_m=np.array([model.position.x_m for model in models]),
+        elevations_m=kept_m,
+        soil_names=np.array([model.sample_soil_names(kept_m) for model in models]),
         coordination_numbers=np.array(
-            [model.sample_coordination_numbers(kept) for model in models], dtype=np.float32
+            [model.sample_coordination_numbers(kept_m) for model in models], dtype=np.float32
         ),
-        water_table_elevations=np.array(
-            [model.position.z - model.water_table_depth for model in models]
+        water_table_elevations_m=np.array(
+            [model.position.z_m - model.water_table_depth_m for model in models]
         ),
     )
     if not lateral_smoothing:
         return plain
-    window_positions = plain.positions
+    window_positions_m = plain.positions_m
     frame = along_line(
-        window_positions,
-        np.array(ground_elevations),
-        np.array(ground_elevations) - np.array(floor_elevations),
-        kept,
-        window_length,
+        window_positions_m,
+        np.array(ground_elevations_m),
+        np.array(ground_elevations_m) - np.array(floor_elevations_m),
+        kept_m,
+        window_length_m,
         MIN_SMOOTHED_COLUMN_COUNT,
     )
     # Each soil by its code, no soil ("") -1: the types', then those of their own properties.
@@ -78,30 +80,33 @@ def petro_grid(
             for column in plain.soil_names.tolist()
         ]
     )
-    kept_depth_step = float(kept[0] - kept[1]) if kept.size > 1 else depth_step
+    kept_depth_step_m = float(kept_m[0] - kept_m[1]) if kept_m.size > 1 else depth_step_m
     smoothed_labels = smoothed_categories(
-        labels, window_positions, frame.positions, kept_depth_step, frame.empty
+        labels, window_positions_m, frame.positions_m, kept_depth_step_m, frame.empty
     )
-    water_table_depths = np.array(ground_elevations) - plain.water_table_elevations
-    water_table_elevations = (
-        frame.ground_elevations
+    water_table_depths_m = np.array(ground_elevations_m) - plain.water_table_elevations_m
+    water_table_elevations_m = (
+        frame.ground_elevations_m
         - smoothed(
-            water_table_depths[:, None], window_positions, frame.positions, frame.window_length
+            water_table_depths_m[:, None],
+            window_positions_m,
+            frame.positions_m,
+            frame.window_length_m,
         )[:, 0]
     )
     coordination_numbers = smoothed(
         plain.coordination_numbers,
-        window_positions,
-        frame.positions,
-        frame.window_length,
+        window_positions_m,
+        frame.positions_m,
+        frame.window_length_m,
         frame.empty,
     )
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
     filled = (np.asarray(smoothed_labels) >= 0) | np.isfinite(coordination_numbers)
     rows = rows_with_data(np.where(filled, 1.0, np.nan))
     return PetroGrid(
-        positions=frame.positions,
-        elevations=kept[rows],
+        positions_m=frame.positions_m,
+        elevations_m=kept_m[rows],
         soil_names=np.array(
             [
                 [kinds[code] if code >= 0 else "" for code in column[rows]]
@@ -109,7 +114,7 @@ def petro_grid(
             ]
         ),
         coordination_numbers=coordination_numbers[:, rows],
-        water_table_elevations=water_table_elevations,
+        water_table_elevations_m=water_table_elevations_m,
     )
 
 
@@ -119,24 +124,24 @@ def rock_physics_grid(
     field: str,
     scale: float,
     lateral_smoothing: bool = False,
-    window_length: float | None = None,
+    window_length_m: float | None = None,
 ) -> RockPhysicsGrid | None:
     """The `field` of each window's rock physics (`profiles`, one per soil column of `models`,
     which place them along the line) times `scale` (from SI units to the section's), interpolated
     within itself onto the line's elevations (each sample's, its column's ground less its depth):
     the shear modulus and the shear velocity vary continuously with depth, within a soil layer
     too (saturation and effective pressure do). Smoothed along the line (`lateral_smoothing`) as
-    the velocity section's shear velocities, over a share of a window's length `window_length`;
+    the velocity section's shear velocities, over a share of a window's length `window_length_m`;
     None with fewer than two windows."""
     # Each window's position, ground elevation, and its samples' elevations and values.
     entries: list[tuple[float, float, np.ndarray, np.ndarray]] = []
     for model, profile in zip(models, profiles, strict=True):
-        ground_elevation = model.position.z
+        ground_elevation_m = model.position.z_m
         entries.append(
             (
-                model.position.x,
-                ground_elevation,
-                ground_elevation - profile.depths,
+                model.position.x_m,
+                ground_elevation_m,
+                ground_elevation_m - profile.depths_m,
                 getattr(profile, field),
             )
         )
@@ -144,41 +149,43 @@ def rock_physics_grid(
         return None
     entries.sort(key=lambda entry: entry[0])
 
-    max_elevation = max(entry[1] for entry in entries)
-    min_elevation = min(float(entry[2][-1]) for entry in entries)
-    elevation_count = int(np.floor((max_elevation - min_elevation) / PROFILE_DEPTH_STEP)) + 1
-    elevations = max_elevation - np.arange(elevation_count) * PROFILE_DEPTH_STEP
+    max_elevation_m = max(entry[1] for entry in entries)
+    min_elevation_m = min(float(entry[2][-1]) for entry in entries)
+    elevation_count = int(np.floor((max_elevation_m - min_elevation_m) / PROFILE_DEPTH_STEP_M)) + 1
+    elevations_m = max_elevation_m - np.arange(elevation_count) * PROFILE_DEPTH_STEP_M
     values = np.full((len(entries), elevation_count), np.nan, dtype=np.float32)
-    for i, (_position, _ground, profile_elevations, profile_values) in enumerate(entries):
+    for i, (_position_m, _ground, profile_elevations_m, profile_values) in enumerate(entries):
         # Saved deepest last; np.interp takes its points in ascending order.
-        ascending = profile_elevations[::-1]
-        inside = (elevations >= ascending[0]) & (elevations <= ascending[-1])
-        values[i, inside] = np.interp(elevations[inside], ascending, profile_values[::-1] * scale)
+        ascending_m = profile_elevations_m[::-1]
+        inside = (elevations_m >= ascending_m[0]) & (elevations_m <= ascending_m[-1])
+        values[i, inside] = np.interp(
+            elevations_m[inside], ascending_m, profile_values[::-1] * scale
+        )
     stride = max(elevation_count // VIEW_ELEVATION_COUNT, 1)
     plain = RockPhysicsGrid(
-        positions=np.array([entry[0] for entry in entries]),
-        elevations=elevations[::stride],
+        positions_m=np.array([entry[0] for entry in entries]),
+        elevations_m=elevations_m[::stride],
         values=values[:, ::stride],
     )
     if not lateral_smoothing:
         return plain
-    ground_elevations = np.array([entry[1] for entry in entries])
-    max_depths = ground_elevations - np.array([float(entry[2][-1]) for entry in entries])
+    ground_elevations_m = np.array([entry[1] for entry in entries])
+    max_depths_m = ground_elevations_m - np.array([float(entry[2][-1]) for entry in entries])
     frame = along_line(
-        plain.positions,
-        ground_elevations,
-        max_depths,
-        plain.elevations,
-        window_length,
+        plain.positions_m,
+        ground_elevations_m,
+        max_depths_m,
+        plain.elevations_m,
+        window_length_m,
         MIN_SMOOTHED_COLUMN_COUNT,
     )
     values = smoothed(
-        plain.values, plain.positions, frame.positions, frame.window_length, frame.empty
+        plain.values, plain.positions_m, frame.positions_m, frame.window_length_m, frame.empty
     )
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
     rows = rows_with_data(values)
     return RockPhysicsGrid(
-        positions=frame.positions,
-        elevations=plain.elevations[rows],
+        positions_m=frame.positions_m,
+        elevations_m=plain.elevations_m[rows],
         values=values[:, rows],
     )

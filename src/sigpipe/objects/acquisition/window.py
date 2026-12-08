@@ -14,26 +14,27 @@ from sigpipe.objects.model import Model
 class Windowing(Model):
     """A line's windows; every field has a default, so a partial override keeps the others."""
 
-    # A window of `length` receivers, one starting every `step` receivers, stacks the shots whose
-    # distance from its middle lies between `min_distance` and `max_distance` (m, both bounds
-    # excluded). The descriptions say "receivers": a length in metres is an easy mistake.
-    length: int = Field(default=5, ge=3, description="receivers, not metres")
-    step: int = Field(default=1, gt=0, description="receivers between starts")
+    # A window of `receiver_count` receivers, one starting every `receiver_step` receivers, stacks
+    # the shots whose distance from its middle lies between `min_distance_m` and `max_distance_m`
+    # (m, both bounds excluded). The descriptions say "receivers": a length in metres is an easy
+    # mistake.
+    receiver_count: int = Field(default=5, ge=3, description="receivers, not metres")
+    receiver_step: int = Field(default=1, gt=0, description="receivers between starts")
     # Each may be left out, none (the nearest from 0, the farthest at any distance): no stand-in
     # value (older runs recorded 0 and 1000 m).
-    min_distance: float | None = Field(default=None, ge=0, description="m; null: none")
-    max_distance: float | None = Field(default=None, gt=0, description="m; null: none")
+    min_distance_m: float | None = Field(default=None, ge=0, description="m; null: none")
+    max_distance_m: float | None = Field(default=None, gt=0, description="m; null: none")
 
     @model_validator(mode="after")
     def _a_range(self) -> Self:
         if (
-            self.min_distance is not None
-            and self.max_distance is not None
-            and self.max_distance <= self.min_distance
+            self.min_distance_m is not None
+            and self.max_distance_m is not None
+            and self.max_distance_m <= self.min_distance_m
         ):
             raise ValueError(
-                f"max_distance ({self.max_distance:g}) must be greater than "
-                f"min_distance ({self.min_distance:g})"
+                f"max_distance_m ({self.max_distance_m:g}) must be greater than "
+                f"min_distance_m ({self.min_distance_m:g})"
             )
         return self
 
@@ -56,20 +57,20 @@ class Exclusions(Model):
 
 
 class Window(Model):
-    """A window of a line: its middle `xmid` (m), its receivers (`receiver_indices`, the
+    """A window of a line: its middle `xmid_m` (m), its receivers (`receiver_indices`, the
     line's), the records it stacks by their files' names (`records`), each with its acquisition,
     the receivers each record gives it where some of its traces are left out
     (`receiver_indices_by_record`, a tuple a record; None: each gives them all), and its own shot
-    range, in m from its middle, where a run sets one window by window (`min_distance`,
-    `max_distance`; None: the line's bounds, or none)."""
+    range, in m from its middle, where a run sets one window by window (`min_distance_m`,
+    `max_distance_m`; None: the line's bounds, or none)."""
 
-    xmid: float
+    xmid_m: float
     records: tuple[str, ...]
     receiver_indices: tuple[int, ...]
     acquisitions: tuple[LinearAcquisition, ...]
     receiver_indices_by_record: tuple[tuple[int, ...], ...] | None = None
-    min_distance: float | None = None
-    max_distance: float | None = None
+    min_distance_m: float | None = None
+    max_distance_m: float | None = None
 
     @model_validator(mode="after")
     def _one_a_record(self) -> Self:
@@ -88,13 +89,13 @@ class Window(Model):
         return self
 
     @property
-    def nearest_offset(self) -> float | None:
+    def nearest_offset_m(self) -> float | None:
         """The distance from the window's nearest shot to its nearest receiver, over its
         records (m); None when it has none: a curve's longest wavelengths are read against it
         (the near field)."""
-        distances = [
+        distances_m = [
             math.dist(acquisition.source.to_tuple(), receiver.to_tuple())
             for acquisition in self.acquisitions
             for receiver in acquisition.receivers
         ]
-        return round(min(distances), 3) if distances else None
+        return round(min(distances_m), 3) if distances_m else None

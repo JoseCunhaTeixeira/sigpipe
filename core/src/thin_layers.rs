@@ -98,7 +98,7 @@ struct Medium {
     rho: f64,
 }
 
-/// The phase velocity (km/s) of a half-space's Rayleigh wave, its P- and S-wave velocities `a`
+/// The phase velocity (m/s) of a half-space's Rayleigh wave, its P- and S-wave velocities `a`
 /// and `b` (a > b > 0): the root of (2 − x)² − 4√(1 − x b²/a²)√(1 − x) in x = (c/b)², which is
 /// negative between 0 and the root and positive from it to 1.
 fn rayleigh_velocity(a: f64, b: f64) -> f64 {
@@ -118,8 +118,8 @@ fn rayleigh_velocity(a: f64, b: f64) -> f64 {
     }
 }
 
-/// The ground as the method takes it: its layers' thicknesses (km, the half-space last), media
-/// and wave velocities (P and S for Rayleigh waves, S for Love waves, km/s), its half-space's
+/// The ground as the method takes it: its layers' thicknesses (m, the half-space last), media
+/// and wave velocities (P and S for Rayleigh waves, S for Love waves, m/s), its half-space's
 /// Vs, and the slowest velocity a mode can have: the least of its layers' Rayleigh velocities,
 /// or of their Vs for Love waves.
 struct Ground<'a> {
@@ -162,7 +162,7 @@ impl<'a> Ground<'a> {
         }
     }
 
-    /// Each layer's largest q^(3/2) k^(-1/2) / ω (s/km) over the velocities of the modes up to
+    /// Each layer's largest q^(3/2) k^(-1/2) / ω (s/m) over the velocities of the modes up to
     /// `fastest`: q its waves' vertical wavenumber, k the horizontal one, ω the angular
     /// frequency, a sublayer of thickness h erring by about (q h)⁴ q²/k². That is largest at
     /// either end: across the waves that propagate in the layer, at the fastest mode (the
@@ -185,7 +185,7 @@ impl<'a> Ground<'a> {
     }
 }
 
-/// A period's sublayers, top down: each one's thickness (km) and medium.
+/// A period's sublayers, top down: each one's thickness (m) and medium.
 #[derive(Default)]
 struct Mesh {
     sublayers: Vec<(f64, usize)>,
@@ -230,7 +230,7 @@ struct Inertia {
     surface: f64,
 }
 
-/// A velocity (km/s) T was factorised at.
+/// A velocity (m/s) T was factorised at.
 #[derive(Debug, Clone, Copy)]
 struct Sample {
     c: f64,
@@ -489,7 +489,7 @@ impl Matrices {
     }
 }
 
-/// The velocities (km/s) of modes 0 to `out.len() - 1` at angular frequency `omega`, each
+/// The velocities (m/s) of modes 0 to `out.len() - 1` at angular frequency `omega`, each
 /// located to `location` of itself from the count of the modes slower than a velocity, from
 /// below every mode up to `top`, with their U/c in `ratios` if given. Mode n lies where the
 /// count rises through n: its bracket, first narrowed by T's factorisations at the velocities
@@ -720,10 +720,10 @@ fn curves(
     curves
 }
 
-/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row each,
-/// at the periods `t` (s, positive, in any order) of the layered ground of thicknesses `d` (km, the
-/// last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s, Vs > 0, and Vp >
-/// Vs for Rayleigh waves) and densities `rho` (g/cm3), top down, by the thin-layer method to the
+/// The phase velocities (m/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row each,
+/// at the periods `t` (s, positive, in any order) of the layered ground of thicknesses `d` (m, the
+/// last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (m/s, Vs > 0, and Vp >
+/// Vs for Rayleigh waves) and densities `rho` (kg/m³), top down, by the thin-layer method to the
 /// relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not resolve a mode: at
 /// or above SHEAR_VELOCITY_FRACTION of the half-space's Vs, and from where the final cut's
 /// factorisations show the count falling as the velocity rises (a branch running backward, its
@@ -809,7 +809,7 @@ mod tests {
         matrices
     }
 
-    /// The modes `locate` finds (ω = 1) of `diagonal(entries)` from 0.5 to 5 km/s.
+    /// The modes `locate` finds (ω = 1) of `diagonal(entries)` from 0.5 to 5 m/s.
     fn located(entries: &[(f64, f64)], modes: usize) -> Vec<f64> {
         let (mut samples, mut out) = (Vec::new(), vec![0.0; modes]);
         let mut matrices = diagonal(entries);
@@ -828,7 +828,7 @@ mod tests {
 
     #[test]
     fn a_branch_running_backward_unresolves_the_modes_from_it_where_the_count_shows_it() {
-        // Modes at 1, 3 and 4 km/s, and a branch backward between 1.5 and 2: the first halving
+        // Modes at 1, 3 and 4 m/s, and a branch backward between 1.5 and 2: the first halving
         // (2.75) counts 1, the second (1.625) 2, so the count falls as the velocity rises.
         let mode = |c: f64| (0.0, -1.0 / (c * c));
         let backward = |c1: f64, c2: f64| (-(1.0 / c1 + 1.0 / c2), 1.0 / (c1 * c2));
@@ -839,7 +839,7 @@ mod tests {
 
     #[test]
     fn a_fall_the_samples_show_after_a_mode_is_located_unresolves_it_too() {
-        // Modes at 1, 2, 4 and 4.5 km/s, and a branch backward between 2.5 and 2.8: mode 2 is
+        // Modes at 1, 2, 4 and 4.5 m/s, and a branch backward between 2.5 and 2.8: mode 2 is
         // bracketed before any velocity factorised at lies between 2.8 and 4, which mode 3's
         // first halving (3.875, counting 2 above 2.75's 3) brings.
         let mode = |c: f64| (0.0, -1.0 / (c * c));
@@ -860,7 +860,7 @@ mod tests {
 
     #[test]
     fn a_branch_running_backward_the_count_misses_shifts_the_numbering_above_it_by_two() {
-        // Modes at 1, 2, 3 and 4 km/s, and a branch backward between 2.70 and 2.71 that no
+        // Modes at 1, 2, 3 and 4 m/s, and a branch backward between 2.70 and 2.71 that no
         // velocity factorised at falls in: its two roots cancel in the count, so modes 2 and 3
         // are the fifth and sixth roots.
         let mode = |c: f64| (0.0, -1.0 / (c * c));
@@ -881,17 +881,17 @@ mod tests {
     #[test]
     fn a_poisson_half_space_has_its_rayleigh_wave_and_no_other_mode() {
         // Vp = √3 Vs: the Rayleigh wave at √(2 - 2/√3) of Vs.
-        let vs = 0.3;
+        let vs = 300.0;
         let expected = (2.0 - 2.0 / 3.0_f64.sqrt()).sqrt() * vs;
-        assert!((rayleigh_velocity(3.0_f64.sqrt() * vs, vs) - expected).abs() < 1e-12);
+        assert!((rayleigh_velocity(3.0_f64.sqrt() * vs, vs) - expected).abs() < 1e-9);
         let periods: Vec<f64> = [5.0, 20.0, 60.0, 150.0].map(|f| 1.0 / f).to_vec();
         for accuracy in [1e-4, 1e-3] {
             let curves = thin_layer_curves(
                 &periods,
-                &[1.0],
+                &[1_000.0],
                 &[3.0_f64.sqrt() * vs],
                 &[vs],
-                &[2.0],
+                &[2_000.0],
                 1,
                 Wave::Rayleigh,
                 accuracy,
@@ -909,7 +909,7 @@ mod tests {
     #[test]
     fn love_modes_of_a_layer_over_a_half_space_solve_their_equation() {
         // tan(ωh q₁) = μ₂ q₂ / (μ₁ q₁): its sign changes across each mode, within the accuracy.
-        let (h, b1, rho1, b2, rho2) = (0.008, 0.18, 1.8, 0.45, 2.1);
+        let (h, b1, rho1, b2, rho2) = (8.0, 180.0, 1_800.0, 450.0, 2_100.0);
         let equation = |frequency: f64, c: f64| {
             let q1 = (1.0 / (b1 * b1) - 1.0 / (c * c)).sqrt();
             let q2 = (1.0 / (c * c) - 1.0 / (b2 * b2)).sqrt();
@@ -920,8 +920,8 @@ mod tests {
         let periods: Vec<f64> = frequencies.iter().map(|f| 1.0 / f).collect();
         let curves = thin_layer_curves(
             &periods,
-            &[h, 1.0],
-            &[0.4, 1.0],
+            &[h, 1_000.0],
+            &[400.0, 1_000.0],
             &[b1, b2],
             &[rho1, rho2],
             5,
@@ -948,8 +948,8 @@ mod tests {
     #[test]
     fn modes_are_in_order_below_the_limit_and_alike_in_any_order_of_the_periods() {
         // A stiff crust faster than the half-space over soft soil.
-        let (d, b) = ([0.001, 0.004, 1.0], [0.6, 0.15, 0.4]);
-        let (a, rho) = (b.map(|v| 2.0 * v), [2.0, 1.8, 2.1]);
+        let (d, b) = ([1.0, 4.0, 1_000.0], [600.0, 150.0, 400.0]);
+        let (a, rho) = (b.map(|v| 2.0 * v), [2_000.0, 1_800.0, 2_100.0]);
         let periods: Vec<f64> = (0..40).map(|k| 1.0 / (100.0 - 2.4 * k as f64)).collect();
         let reversed: Vec<f64> = periods.iter().rev().copied().collect();
         let curves = thin_layer_curves(&periods, &d, &a, &b, &rho, 4, Wave::Rayleigh, 1e-4);
@@ -961,7 +961,7 @@ mod tests {
             assert!(column[resolved..].iter().all(|&c| c == 0.0), "{column:?}");
             assert!(column[..resolved].windows(2).all(|pair| pair[0] <= pair[1]));
             assert!(
-                column[resolved - 1] < SHEAR_VELOCITY_FRACTION * 0.4,
+                column[resolved - 1] < SHEAR_VELOCITY_FRACTION * 400.0,
                 "{column:?}"
             );
             for (curve, other) in curves.iter().zip(&backward) {

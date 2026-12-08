@@ -21,42 +21,42 @@ STEPS_PER_WINDOW = 8
 SMOOTHED_SHARE = 1 / 3
 
 
-def smoothed_positions(window_positions: np.ndarray, at_least: int = 0) -> np.ndarray:
+def smoothed_positions(window_positions_m: np.ndarray, at_least: int = 0) -> np.ndarray:
     """The columns of a section smoothed along the line: every half of the windows' smallest step
     (each window two columns at least), `at_least` of them, VIEW_POSITION_COUNT at most."""
-    step = (
-        max(float(np.min(np.diff(window_positions))) / 2, 1e-6)
-        if window_positions.size > 1
+    step_m = (
+        max(float(np.min(np.diff(window_positions_m))) / 2, 1e-6)
+        if window_positions_m.size > 1
         else 1.0
     )
-    span = window_positions[-1] - window_positions[0]
-    count = min(max(int(np.floor(span / step)) + 1, at_least), VIEW_POSITION_COUNT)
-    first, last = float(window_positions[0]), float(window_positions[-1])
-    return np.linspace(first, last, max(count, 2))
+    span_m = window_positions_m[-1] - window_positions_m[0]
+    count = min(max(int(np.floor(span_m / step_m)) + 1, at_least), VIEW_POSITION_COUNT)
+    first_m, last_m = float(window_positions_m[0]), float(window_positions_m[-1])
+    return np.linspace(first_m, last_m, max(count, 2))
 
 
-def default_window(window_positions: np.ndarray) -> float:
+def default_window(window_positions_m: np.ndarray) -> float:
     """A window's length when not known: STEPS_PER_WINDOW of the windows' median step."""
-    if window_positions.size < 2:
+    if window_positions_m.size < 2:
         return 1.0
-    return STEPS_PER_WINDOW * float(np.median(np.diff(window_positions)))
+    return STEPS_PER_WINDOW * float(np.median(np.diff(window_positions_m)))
 
 
 def smoothed(
     values: np.ndarray,
-    window_positions: np.ndarray,
-    positions: np.ndarray,
-    window_length: float,
+    window_positions_m: np.ndarray,
+    positions_m: np.ndarray,
+    window_length_m: float,
     empty: np.ndarray | None = None,
 ) -> np.ndarray:
-    """`values` (a row per window at `window_positions`, NaN where it has none) along the line at
-    `positions`: each window's value the median of its and its two neighbours' (one odd model
+    """`values` (a row per window at `window_positions_m`, NaN where it has none) along the line at
+    `positions_m`: each window's value the median of its and its two neighbours' (one odd model
     does not spread); between windows, linear from those holding a value; then a Gaussian along
-    the line whose full width at half height is SMOOTHED_SHARE of `window_length`, a window's
+    the line whose full width at half height is SMOOTHED_SHARE of `window_length_m`, a window's
     length. The cells `empty` (above the ground) left empty, and none of them weighed in."""
-    out = _interpolated(values, window_positions, positions, empty)
-    step = float(positions[1] - positions[0]) if positions.size > 1 else 1.0
-    sigma = SMOOTHED_SHARE * window_length / (2 * np.sqrt(2 * np.log(2))) / step
+    out = _interpolated(values, window_positions_m, positions_m, empty)
+    step_m = float(positions_m[1] - positions_m[0]) if positions_m.size > 1 else 1.0
+    sigma = SMOOTHED_SHARE * window_length_m / (2 * np.sqrt(2 * np.log(2))) / step_m
     weights = (~np.isnan(out)).astype(float)
     total = gaussian_filter1d(np.nan_to_num(out) * weights, sigma, axis=0, mode="nearest")
     weight = gaussian_filter1d(weights, sigma, axis=0, mode="nearest")
@@ -77,18 +77,18 @@ def _median_of_three(values: np.ndarray) -> np.ndarray:
 
 def _interpolated(
     values: np.ndarray,
-    window_positions: np.ndarray,
-    positions: np.ndarray,
+    window_positions_m: np.ndarray,
+    positions_m: np.ndarray,
     empty: np.ndarray | None,
 ) -> np.ndarray:
     """`smoothed` before its Gaussian: each window's value the median of its and its two
     neighbours', linear between windows, NaN in the cells `empty`."""
     robust = _median_of_three(values)
-    out = np.full((positions.size, robust.shape[1]), np.nan)
+    out = np.full((positions_m.size, robust.shape[1]), np.nan)
     for j in range(robust.shape[1]):
         held = ~np.isnan(robust[:, j])
         if held.any():
-            out[:, j] = np.interp(positions, window_positions[held], robust[held, j])
+            out[:, j] = np.interp(positions_m, window_positions_m[held], robust[held, j])
     if empty is not None:
         out[empty] = np.nan
     return out
@@ -96,13 +96,13 @@ def _interpolated(
 
 def smoothed_categories(
     labels: np.ndarray,
-    window_positions: np.ndarray,
-    positions: np.ndarray,
-    depth_step: float,
+    window_positions_m: np.ndarray,
+    positions_m: np.ndarray,
+    depth_step_m: float,
     empty: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Categories (`labels`, a row per window at `window_positions`, a label per cell
-    `depth_step` apart down its column, -1 where it has none) along the line at `positions`, as
+    """Categories (`labels`, a row per window at `window_positions_m`, a label per cell
+    `depth_step_m` apart down its column, -1 where it has none) along the line at `positions_m`, as
     `smoothed` takes values along it before its Gaussian: each category's signed distance to its
     edges (inside it, how far to another; outside, minus how far to it) the median of a window's
     and its neighbours', linear between windows, the largest winning among those the two windows
@@ -112,14 +112,14 @@ def smoothed_categories(
     would blur a thin layer away. -1 in the cells `empty`, and where no window holds a label."""
     labels = np.asarray(labels)
     kinds = np.unique(labels[labels >= 0])
-    out = np.full((positions.size, labels.shape[1]), -1, dtype=int)
+    out = np.full((positions_m.size, labels.shape[1]), -1, dtype=int)
     if kinds.size == 0:
         return out
-    far = labels.shape[1] * depth_step  # farther than any edge of a column
+    far_m = labels.shape[1] * depth_step_m  # farther than any edge of a column
     robust = np.stack(
         [
             _median_of_three(
-                np.array([_signed_distance(column, kind, depth_step, far) for column in labels])
+                np.array([_signed_distance(column, kind, depth_step_m, far_m) for column in labels])
             )
             for kind in kinds
         ]
@@ -128,16 +128,18 @@ def smoothed_categories(
         held = ~np.isnan(robust[0, :, j])
         if not held.any():
             continue
-        held_positions, values = window_positions[held], robust[:, held, j]
+        held_positions_m, values = window_positions_m[held], robust[:, held, j]
         # Each window's category there: the one it is inside, or the nearest to it.
         own = values.argmax(axis=0)
-        if held_positions.size == 1:
+        if held_positions_m.size == 1:
             out[:, j] = kinds[own[0]]
             continue
-        right = np.clip(np.searchsorted(held_positions, positions), 1, held_positions.size - 1)
+        right = np.clip(
+            np.searchsorted(held_positions_m, positions_m), 1, held_positions_m.size - 1
+        )
         left = right - 1
-        span = held_positions[right] - held_positions[left]
-        fraction = np.clip((positions - held_positions[left]) / span, 0.0, 1.0)
+        span_m = held_positions_m[right] - held_positions_m[left]
+        fraction = np.clip((positions_m - held_positions_m[left]) / span_m, 0.0, 1.0)
         between = (
             values[:, left] * (1 - fraction) + values[:, right] * fraction
         )  # (kinds, positions)
@@ -149,16 +151,18 @@ def smoothed_categories(
     return out
 
 
-def _signed_distance(column: np.ndarray, kind: int, depth_step: float, far: float) -> np.ndarray:
-    """Down a column of labels (-1: none): inside `kind`, how far (m) to another label, `far`
-    without one; elsewhere, minus how far to `kind`, minus `far` without it; NaN where none."""
+def _signed_distance(
+    column: np.ndarray, kind: int, depth_step_m: float, far_m: float
+) -> np.ndarray:
+    """Down a column of labels (-1: none): inside `kind`, how far (m) to another label, `far_m`
+    without one; elsewhere, minus how far to `kind`, minus `far_m` without it; NaN where none."""
     inside = column == kind
     other = (column >= 0) & ~inside
     out = np.full(column.shape, np.nan)
     if inside.any():
-        out[inside] = _cells_to_false(~other)[inside] * depth_step if other.any() else far
+        out[inside] = _cells_to_false(~other)[inside] * depth_step_m if other.any() else far_m
     if other.any():
-        out[other] = -_cells_to_false(~inside)[other] * depth_step if inside.any() else -far
+        out[other] = -_cells_to_false(~inside)[other] * depth_step_m if inside.any() else -far_m
     return out
 
 

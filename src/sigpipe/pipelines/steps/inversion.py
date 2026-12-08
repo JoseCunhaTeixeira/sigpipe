@@ -20,7 +20,7 @@ class InversionMCMC(EachStep[DispersionCurves, InversionResult]):
     step: Literal["InversionMCMC"] = "InversionMCMC"
     prior: AnyPrior = FreeLayers()
     sampling: Sampling = Sampling()
-    depth_step: float = Field(default=0.01, gt=0, description="m")
+    depth_step_m: float = Field(default=0.01, gt=0, description="m")
     chain_jobs: int = Field(default=1, ge=1, description="processes")
     seed: int | None = None
 
@@ -28,10 +28,10 @@ class InversionMCMC(EachStep[DispersionCurves, InversionResult]):
     def __call__(self, item: DispersionCurves) -> InversionResult:
         return inversion_mcmc(
             item.curves,
-            item.curves[0].acquisition.mid_position,
+            item.curves[0].acquisition.mid_position_m,
             prior=self.prior,
             sampling=self.sampling,
-            depth_step=self.depth_step,
+            depth_step_m=self.depth_step_m,
             chain_jobs=self.chain_jobs,
             seed=self.seed,
         )
@@ -49,5 +49,5 @@ class InversionSilex(EachStep[DispersionCurves, PetroModel]):
         from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 
         return inversion_silex(
-            item.curves, item.curves[0].acquisition.mid_position, model_dir=self.model_dir
+            item.curves, item.curves[0].acquisition.mid_position_m, model_dir=self.model_dir
         )

@@ -32,12 +32,12 @@ OWN = SOILS[SoilType.LOAM].replace(porosity=0.5)
 
 def column_at(x: float, z: float = 10.0) -> PetroModel:
     return PetroModel(
-        thicknesses=np.array([1.0, 2.0]),
+        thicknesses_m=np.array([1.0, 2.0]),
         soils=(SoilType.CLAY, SoilType.SAND),
         coordination_numbers=np.array([10, 30]),
         non_slipping_fractions=np.array([0.3, 0.3]),
-        water_table_depth=1.5,
-        position=Coordinate(x=x, y=0.0, z=z),
+        water_table_depth_m=1.5,
+        position=Coordinate(x_m=x, y_m=0.0, z_m=z),
     )
 
 
@@ -46,12 +46,12 @@ def _clay(**columns: object) -> PetroModel:
     water table 1 m down: `columns` in place of any of these."""
     return PetroModel.model_validate(
         {
-            "thicknesses": [1],
+            "thicknesses_m": [1],
             "soils": [SoilType.CLAY],
             "coordination_numbers": [9],
             "non_slipping_fractions": [0.3],
-            "water_table_depth": 1,
-            "position": Coordinate(x=0.0, y=0.0, z=0.0),
+            "water_table_depth_m": 1,
+            "position": Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
         }
         | columns
     )
@@ -59,20 +59,20 @@ def _clay(**columns: object) -> PetroModel:
 
 def test_a_soil_column_saved_loads_as_it_was_with_its_substratum(tmp_path: Path) -> None:
     model = PetroModel(
-        thicknesses=np.array([2, 3]),
+        thicknesses_m=np.array([2, 3]),
         soils=(SoilType.CLAY, SoilType.SAND),
         coordination_numbers=np.array([9, 7]),
         non_slipping_fractions=np.array([0.3, 0.3]),
-        water_table_depth=4.0,
+        water_table_depth_m=4.0,
         substratum=SUBSTRATUM,
-        position=Coordinate(x=3, y=0, z=10),
+        position=Coordinate(x_m=3, y_m=0, z_m=10),
     )
     model.save(tmp_path / "column.json")
     loaded = PetroModel.load(tmp_path / "column.json")
-    assert loaded.soils == model.soils and loaded.water_table_depth == 4.0
+    assert loaded.soils == model.soils and loaded.water_table_depth_m == 4.0
     assert loaded.substratum is not None
-    np.testing.assert_array_equal(loaded.substratum.thicknesses, [5, 0])
-    np.testing.assert_array_equal(loaded.substratum.shear_velocities, [1_000, 2_000])
+    np.testing.assert_array_equal(loaded.substratum.thicknesses_m, [5, 0])
+    np.testing.assert_array_equal(loaded.substratum.shear_velocities_m_per_s, [1_000, 2_000])
     np.testing.assert_array_equal(loaded.coordination_numbers, [9, 7])
     assert loaded.coordination_numbers.dtype == np.float64 and loaded.position == model.position
     model.replace(substratum=None).save(tmp_path / "bare.json")
@@ -83,7 +83,7 @@ def test_a_soil_columns_substratum_holds_its_densities() -> None:
     # The soil's densities are its rock physics': a substratum under it says its own, or its
     # elastic column would hold some layers' densities and not the others'.
     with pytest.raises(ValidationError, match="densities"):
-        _clay(substratum=SUBSTRATUM.replace(densities=None))
+        _clay(substratum=SUBSTRATUM.replace(densities_kg_per_m3=None))
 
 
 def test_a_soil_column_has_a_soil_type_in_every_layer() -> None:
@@ -93,10 +93,10 @@ def test_a_soil_column_has_a_soil_type_in_every_layer() -> None:
 
 def test_a_soil_column_holds_one_value_a_layer_each_within_its_range() -> None:
     with pytest.raises(ValidationError, match="one value a layer"):
-        _clay(thicknesses=[1, 2], coordination_numbers=[9, 9], non_slipping_fractions=[0.3, 0.3])
-    with pytest.raises(ValidationError, match="thicknesses must be"):
+        _clay(thicknesses_m=[1, 2], coordination_numbers=[9, 9], non_slipping_fractions=[0.3, 0.3])
+    with pytest.raises(ValidationError, match="thicknesses_m must be"):
         _clay(
-            thicknesses=[1, 0],
+            thicknesses_m=[1, 0],
             soils=[SoilType.CLAY] * 2,
             coordination_numbers=[9, 9],
             non_slipping_fractions=[0.3, 0.3],
@@ -105,8 +105,8 @@ def test_a_soil_column_holds_one_value_a_layer_each_within_its_range() -> None:
         _clay(non_slipping_fractions=[1.5])
     with pytest.raises(ValidationError, match="coordination_numbers must be"):
         _clay(coordination_numbers=[0.5])
-    with pytest.raises(ValidationError, match="water_table_depth"):
-        _clay(water_table_depth=-1)
+    with pytest.raises(ValidationError, match="water_table_depth_m"):
+        _clay(water_table_depth_m=-1)
 
 
 def test_a_soil_column_samples_its_soils_as_text_and_its_coordination_numbers_within_itself() -> (
@@ -114,23 +114,30 @@ def test_a_soil_column_samples_its_soils_as_text_and_its_coordination_numbers_wi
 ):
     model = column_at(0.0)  # 1 m of clay over 2 m of sand, its ground at 10 m
 
-    elevations = np.array([11.0, 10.0, 9.5, 8.0, 7.0, 6.5])
+    elevations_m = np.array([11.0, 10.0, 9.5, 8.0, 7.0, 6.5])
 
-    assert model.sample_soil_names(elevations).tolist() == ["", "clay", "clay", "sand", "sand", ""]
+    assert model.sample_soil_names(elevations_m).tolist() == [
+        "",
+        "clay",
+        "clay",
+        "sand",
+        "sand",
+        "",
+    ]
     assert np.array_equal(
-        model.sample_coordination_numbers(elevations),
+        model.sample_coordination_numbers(elevations_m),
         [np.nan, 10, 10, 30, 30, np.nan],
         equal_nan=True,
     )
-    assert model.sample_coordination_numbers(elevations).dtype == np.float64
-    assert model.depths.tolist() == [1.0, 3.0] and model.layer_count == 2
+    assert model.sample_coordination_numbers(elevations_m).dtype == np.float64
+    assert model.depths_m.tolist() == [1.0, 3.0] and model.layer_count == 2
     assert model.properties == (SOILS[SoilType.CLAY], SOILS[SoilType.SAND])
 
 
 def test_a_soil_sample_on_an_interface_takes_the_layer_below_whatever_the_sums_rounding() -> None:
     # 0.1 + 0.2 sums to 0.30000000000000004: a sample at 0.3 m is on the second layer's bottom.
     model = _clay(
-        thicknesses=[0.1, 0.2, 1.0],
+        thicknesses_m=[0.1, 0.2, 1.0],
         soils=[SoilType.CLAY, SoilType.SILT, SoilType.SAND],
         coordination_numbers=[9, 10, 11],
         non_slipping_fractions=[0.3, 0.3, 0.3],
@@ -138,7 +145,7 @@ def test_a_soil_sample_on_an_interface_takes_the_layer_below_whatever_the_sums_r
     assert model.sample_soil_names(np.array([-0.1, -0.3])).tolist() == ["silt", "sand"]
     # On its last soil's bottom too: 0.7 + 0.1 sums to 0.7999999999999999.
     short = _clay(
-        thicknesses=[0.7, 0.1],
+        thicknesses_m=[0.7, 0.1],
         soils=[SoilType.CLAY, SoilType.SILT],
         coordination_numbers=[9, 10],
         non_slipping_fractions=[0.3, 0.3],
@@ -198,7 +205,7 @@ def test_a_soil_is_named_by_its_type_or_by_its_own_properties() -> None:
         sand_fraction=0.6,
         clay_fraction=0.1,
         porosity=0.4,
-        van_genuchten_alpha=2.0,
+        van_genuchten_alpha_per_m=2.0,
         van_genuchten_n=1.5,
         residual_water_content=0.05,
     )
@@ -243,7 +250,7 @@ def test_a_soil_grid_keeps_its_types_as_text_in_its_files(tmp_path: Path) -> Non
 
 
 def test_the_rock_physics_constants_are_in_si_units() -> None:
-    assert RockPhysics().clay_shear_modulus == 6.8e9
+    assert RockPhysics().clay_shear_modulus_pa == 6.8e9
     assert RockPhysics().effective_pressure == "suction"
     with pytest.raises(ValidationError, match="effective_pressure"):
         RockPhysics(effective_pressure="hydrostatic")  # pyright: ignore[reportArgumentType]
@@ -254,29 +261,29 @@ def test_a_soil_column_saves_by_full_names(tmp_path: Path) -> None:
         sand_fraction=0.6,
         clay_fraction=0.1,
         porosity=0.4,
-        van_genuchten_alpha=2.0,
+        van_genuchten_alpha_per_m=2.0,
         van_genuchten_n=1.5,
         residual_water_content=0.05,
     )
     model = PetroModel(
-        thicknesses=np.array([1.0, 2.0]),
+        thicknesses_m=np.array([1.0, 2.0]),
         soils=(SoilType.SAND, own),
         coordination_numbers=np.array([9.0, 9.0]),
         non_slipping_fractions=np.array([0.3, 0.3]),
-        water_table_depth=1.5,
+        water_table_depth_m=1.5,
         substratum=SUBSTRATUM,
-        position=Coordinate(x=0.0, y=0.0, z=0.0),
+        position=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
     )
 
     model.save(tmp_path / "column.json")
     saved = json.loads((tmp_path / "column.json").read_text(encoding="utf-8"))
 
     assert set(saved) == {
-        "thicknesses",
+        "thicknesses_m",
         "soils",
         "coordination_numbers",
         "non_slipping_fractions",
-        "water_table_depth",
+        "water_table_depth_m",
         "substratum",
         "position",
     }
@@ -285,7 +292,7 @@ def test_a_soil_column_saves_by_full_names(tmp_path: Path) -> None:
         "sand_fraction",
         "clay_fraction",
         "porosity",
-        "van_genuchten_alpha",
+        "van_genuchten_alpha_per_m",
         "van_genuchten_n",
         "residual_water_content",
     }
@@ -317,15 +324,15 @@ def test_a_soil_grid_holds_names_numbers_and_water_table_elevations(tmp_path: Pa
 
     with h5py.File(tmp_path / "grid.hdf5") as file:
         assert set(file) == {
-            "positions",
-            "elevations",
+            "positions_m",
+            "elevations_m",
             "soil_names",
             "coordination_numbers",
-            "water_table_elevations",
+            "water_table_elevations_m",
         }
     assert grid.soil_names.dtype.kind == "U"
     assert grid.coordination_numbers.shape == grid.soil_names.shape
     # The ground's z less each model's water table depth.
-    np.testing.assert_array_equal(grid.water_table_elevations[[0, -1]], [98.5, 97.5])
-    assert section.positions.tolist() == [0.0, 4.0]
-    assert section.ground_elevations.tolist() == [100.0, 99.0]
+    np.testing.assert_array_equal(grid.water_table_elevations_m[[0, -1]], [98.5, 97.5])
+    assert section.positions_m.tolist() == [0.0, 4.0]
+    assert section.ground_elevations_m.tolist() == [100.0, 99.0]

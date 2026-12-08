@@ -6,41 +6,43 @@ from sigpipe.objects.records.stream import Stream
 def slice_segments(
     stream: Stream,
     *,
-    segment_duration: float,
-    segment_step: float,
+    segment_duration_s: float,
+    segment_step_s: float,
 ) -> list[Stream]:
-    """The segments of `stream`, `segment_duration` seconds long, one every `segment_step`
+    """The segments of `stream`, `segment_duration_s` seconds long, one every `segment_step_s`
     seconds, as long as they fit in the record: each the same number of samples, its start the
     sample nearest its time, so that they stack whatever the step (0.375 s at 500 Hz is 187.5
     samples)."""
-    if segment_duration <= 0:
-        raise ValueError(f"requires segment_duration > 0 s, got {segment_duration} s")
-    if segment_step <= 0:
-        raise ValueError(f"requires segment_step > 0 s, got {segment_step} s")
-    if segment_step > segment_duration:
+    if segment_duration_s <= 0:
+        raise ValueError(f"requires segment_duration_s > 0 s, got {segment_duration_s} s")
+    if segment_step_s <= 0:
+        raise ValueError(f"requires segment_step_s > 0 s, got {segment_step_s} s")
+    if segment_step_s > segment_duration_s:
         raise ValueError(
-            f"requires segment_step <= segment_duration, got {segment_step} s and {segment_duration} s"
+            f"requires segment_step_s <= segment_duration_s, got {segment_step_s} s and "
+            f"{segment_duration_s} s"
         )
-    record_duration = float(stream.times[-1])
-    if segment_duration > record_duration:
+    record_duration_s = float(stream.times_s[-1])
+    if segment_duration_s > record_duration_s:
         raise ValueError(
-            f"requires segment_duration <= record duration, got {segment_duration} s and {record_duration} s"
+            f"requires segment_duration_s <= record duration, got {segment_duration_s} s and "
+            f"{record_duration_s} s"
         )
-    sample_period = float(stream.times[1] - stream.times[0])
-    length = round(segment_duration / sample_period)  # samples after a segment's first
+    sample_period_s = float(stream.times_s[1] - stream.times_s[0])
+    length = round(segment_duration_s / sample_period_s)  # samples after a segment's first
     segments: list[Stream] = []
-    start_time = 0.0
-    while start_time + segment_duration <= record_duration + 1e-12:
-        start = round(start_time / sample_period)
-        if start + length >= len(stream.times):
+    start_time_s = 0.0
+    while start_time_s + segment_duration_s <= record_duration_s + 1e-12:
+        start = round(start_time_s / sample_period_s)
+        if start + length >= len(stream.times_s):
             break
         segments.append(
             Stream(
                 amplitudes=stream.amplitudes[:, start : start + length + 1].copy(),
-                times=stream.times[start : start + length + 1],
-                sampling_frequency=stream.sampling_frequency,
+                times_s=stream.times_s[start : start + length + 1],
+                sampling_frequency_hz=stream.sampling_frequency_hz,
                 acquisition=stream.acquisition,
             )
         )
-        start_time += segment_step
+        start_time_s += segment_step_s
     return segments

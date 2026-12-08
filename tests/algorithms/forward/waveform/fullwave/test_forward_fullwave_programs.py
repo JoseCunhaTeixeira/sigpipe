@@ -152,7 +152,7 @@ def test_docker_hanging_is_an_error_naming_it_never_a_wait(
 ) -> None:
     executable(nowhere / "docker" / "docker", "exec /bin/sleep 5")  # a daemon that never answers
     monkeypatch.setenv("PATH", str(nowhere / "docker"))
-    monkeypatch.setattr(programs, "_DOCKER_TIMEOUT", 0.2)
+    monkeypatch.setattr(programs, "_DOCKER_TIMEOUT_S", 0.2)
     started = time.monotonic()
 
     with pytest.raises(RuntimeError, match=r"Docker does not answer within 0\.2 s"):

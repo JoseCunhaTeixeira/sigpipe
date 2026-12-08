@@ -27,10 +27,10 @@ from sigpipe.objects.inversion.inversion import (
     ShearVelocitySpread,
 )
 
-HALF_SPACE = LayerPrior(min_thickness=None, max_thickness=None)
+HALF_SPACE = LayerPrior(min_thickness_m=None, max_thickness_m=None)
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(x=0.0, y=0.0, z=0.0),
-    receivers=tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(1, 5)),
+    source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+    receivers=tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(1, 5)),
 )
 
 
@@ -38,28 +38,28 @@ def test_a_fixed_layering_ends_with_its_half_space() -> None:
     with pytest.raises(ValidationError, match="half-space"):
         FixedLayers(layers=(LayerPrior(), LayerPrior()))
     with pytest.raises(ValidationError, match="layer 1"):
-        FixedLayers(layers=(LayerPrior(min_thickness=None, max_thickness=None), HALF_SPACE))
+        FixedLayers(layers=(LayerPrior(min_thickness_m=None, max_thickness_m=None), HALF_SPACE))
     with pytest.raises(ValidationError, match="two layers at least"):
         FixedLayers(layers=(HALF_SPACE,))
     # By default, PAC's starting values: a layer over a half-space up to 2,000 m/s.
     layer, half_space = FixedLayers().layers
-    assert (layer.max_shear_velocity, layer.max_thickness) == (1_000.0, 10.0)
-    assert (half_space.max_shear_velocity, half_space.max_thickness) == (2_000.0, None)
+    assert (layer.max_shear_velocity_m_per_s, layer.max_thickness_m) == (1_000.0, 10.0)
+    assert (half_space.max_shear_velocity_m_per_s, half_space.max_thickness_m) == (2_000.0, None)
 
 
 def test_a_layers_bounds_are_ordered() -> None:
-    with pytest.raises(ValidationError, match="max_shear_velocity must be greater"):
-        LayerPrior(min_shear_velocity=500.0, max_shear_velocity=400.0)
-    with pytest.raises(ValidationError, match="max_thickness must be greater"):
-        LayerPrior(min_thickness=5.0, max_thickness=2.0)
-    with pytest.raises(ValidationError, match="max_depth must be greater"):
-        FreeLayers(min_depth=5.0, max_depth=2.0)
+    with pytest.raises(ValidationError, match="max_shear_velocity_m_per_s must be greater"):
+        LayerPrior(min_shear_velocity_m_per_s=500.0, max_shear_velocity_m_per_s=400.0)
+    with pytest.raises(ValidationError, match="max_thickness_m must be greater"):
+        LayerPrior(min_thickness_m=5.0, max_thickness_m=2.0)
+    with pytest.raises(ValidationError, match="max_depth_m must be greater"):
+        FreeLayers(min_depth_m=5.0, max_depth_m=2.0)
 
 
 def test_nothing_left_to_sample_is_refused() -> None:
-    fixed = LayerPrior(fixed_shear_velocity=200.0, fixed_thickness=3.0)
+    fixed = LayerPrior(fixed_shear_velocity_m_per_s=200.0, fixed_thickness_m=3.0)
     with pytest.raises(ValidationError, match="nothing is left to sample"):
-        FixedLayers(layers=(fixed, HALF_SPACE.replace(fixed_shear_velocity=400.0)))
+        FixedLayers(layers=(fixed, HALF_SPACE.replace(fixed_shear_velocity_m_per_s=400.0)))
     # A value fixed is said by its name, as the samplers' values are.
     prior = FixedLayers(layers=(fixed, HALF_SPACE))
     assert prior.fixed_values() == {"vs1": 200.0, "thick1": 3.0}
@@ -67,7 +67,7 @@ def test_nothing_left_to_sample_is_refused() -> None:
 
 def test_a_prior_is_read_back_as_its_kind() -> None:
     adapter = TypeAdapter(AnyPrior)
-    for prior in (FixedLayers(max_shear_velocity_drop=0.5), FreeLayers(max_depth=12.0)):
+    for prior in (FixedLayers(max_shear_velocity_drop_fraction=0.5), FreeLayers(max_depth_m=12.0)):
         read = adapter.validate_json(prior.model_dump_json())
         assert type(read) is type(prior)
         assert read == prior
@@ -76,16 +76,16 @@ def test_a_prior_is_read_back_as_its_kind() -> None:
 def test_free_layers_found_from_the_picks() -> None:
     found = FreeLayers().resolved(np.array([10.0, 40.0]), np.array([400.0, 200.0]))
 
-    assert (found.min_shear_velocity, found.max_shear_velocity) == (100.0, 1_200.0)
-    assert (found.min_depth, found.max_depth) == (1.67, 20.0)
-    assert found.bottom == 25.0
+    assert (found.min_shear_velocity_m_per_s, found.max_shear_velocity_m_per_s) == (100.0, 1_200.0)
+    assert (found.min_depth_m, found.max_depth_m) == (1.67, 20.0)
+    assert found.bottom_depth_m == 25.0
     with pytest.raises(ValueError, match="resolve"):
-        _ = FreeLayers().bottom
+        _ = FreeLayers().bottom_depth_m
 
 
 def test_the_models_bottom_is_below_the_deepest_interface_allowed() -> None:
-    layers = (LayerPrior(max_thickness=4.0), LayerPrior(fixed_thickness=2.5), HALF_SPACE)
-    assert FixedLayers(layers=layers).bottom == 4.0 + 2.5 + 1.0
+    layers = (LayerPrior(max_thickness_m=4.0), LayerPrior(fixed_thickness_m=2.5), HALF_SPACE)
+    assert FixedLayers(layers=layers).bottom_depth_m == 4.0 + 2.5 + 1.0
 
 
 def test_the_ratio_is_chosen_above_the_square_root_of_two() -> None:
@@ -94,7 +94,7 @@ def test_the_ratio_is_chosen_above_the_square_root_of_two() -> None:
     assert FreeLayers().compressional_to_shear_ratio == 1.77
     with pytest.raises(ValidationError, match=r"greater than 1\.414"):
         FixedLayers(compressional_to_shear_ratio=1.4)
-    assert FreeLayers(max_shear_velocity_drop=0.25).min_shear_velocity_ratio == 0.75
+    assert FreeLayers(max_shear_velocity_drop_fraction=0.25).min_shear_velocity_ratio == 0.75
 
 
 def test_the_burn_in_is_a_quarter_unless_given() -> None:
@@ -110,8 +110,8 @@ def _kept_models() -> KeptModels:
     """Four models of two chains, chain after chain: two layers, three, a half-space alone, two
     (NaN beyond a model's layers)."""
     return KeptModels(
-        interface_depths=np.array([[2.0, np.nan], [1.5, 4.0], [np.nan, np.nan], [3.0, np.nan]]),
-        shear_velocities=np.array(
+        interface_depths_m=np.array([[2.0, np.nan], [1.5, 4.0], [np.nan, np.nan], [3.0, np.nan]]),
+        shear_velocities_m_per_s=np.array(
             [
                 [150.0, 300.0, np.nan],
                 [140.0, 220.0, 400.0],
@@ -120,7 +120,7 @@ def _kept_models() -> KeptModels:
             ]
         ),
         noise_factors=np.array([1.0, 1.2, 0.9, 1.1]),
-        misfits=np.array([0.5, 0.4, 0.9, 0.6]),
+        misfits_m_per_s=np.array([0.5, 0.4, 0.9, 0.6]),
         chain_count=2,
     )
 
@@ -129,9 +129,9 @@ def test_kept_models_by_depth_and_chain() -> None:
     kept = _kept_models()
 
     np.testing.assert_array_equal(kept.layer_counts, [2, 3, 1, 2])
-    depths, shear_velocities = kept.model(1)
-    np.testing.assert_array_equal(depths, [1.5, 4.0])
-    np.testing.assert_array_equal(shear_velocities, [140.0, 220.0, 400.0])
+    depths_m, shear_velocities_m_per_s = kept.model(1)
+    np.testing.assert_array_equal(depths_m, [1.5, 4.0])
+    np.testing.assert_array_equal(shear_velocities_m_per_s, [140.0, 220.0, 400.0])
     # A depth on an interface belongs to the layer below; below the deepest, the half-space.
     np.testing.assert_array_equal(
         kept.at(np.array([1.0, 2.0, 10.0])),
@@ -143,24 +143,24 @@ def test_kept_models_by_depth_and_chain() -> None:
         ],
     )
     # As many from each chain, chain after chain.
-    np.testing.assert_array_equal(kept.per_chain(kept.misfits), [[0.5, 0.4], [0.9, 0.6]])
+    np.testing.assert_array_equal(kept.per_chain(kept.misfits_m_per_s), [[0.5, 0.4], [0.9, 0.6]])
     with pytest.raises(ValidationError, match="one value per kept model"):
-        kept.replace(misfits=np.array([0.5, 0.4]))
+        kept.replace(misfits_m_per_s=np.array([0.5, 0.4]))
     with pytest.raises(ValidationError, match="one interface fewer"):
-        kept.replace(interface_depths=np.zeros((4, 3)))
+        kept.replace(interface_depths_m=np.zeros((4, 3)))
 
 
 def _curve(
-    wave_type: WaveType, velocity_type: VelocityType, mode: int, velocities: list[float]
+    wave_type: WaveType, velocity_type: VelocityType, mode: int, velocities_m_per_s: list[float]
 ) -> DispersionCurve:
     return DispersionCurve(
-        frequencies=np.array([10.0, 20.0, 40.0]),
-        velocities=np.array(velocities),
+        frequencies_hz=np.array([10.0, 20.0, 40.0]),
+        velocities_m_per_s=np.array(velocities_m_per_s),
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode=mode,
         acquisition=ACQUISITION,
-        velocity_stds=0.1 * np.array(velocities),
+        velocity_stds_m_per_s=0.1 * np.array(velocities_m_per_s),
     )
 
 
@@ -169,11 +169,11 @@ def _spread(curve: DispersionCurve) -> DispersionSpread:
         wave_type=curve.wave_type,
         velocity_type=curve.velocity_type,
         mode=curve.mode,
-        frequencies=curve.frequencies,
-        low_velocities=0.9 * curve.velocities,
-        median_velocities=curve.velocities,
+        frequencies_hz=curve.frequencies_hz,
+        low_velocities_m_per_s=0.9 * curve.velocities_m_per_s,
+        median_velocities_m_per_s=curve.velocities_m_per_s,
         # A frequency no kept model reaches.
-        high_velocities=np.append(1.1 * curve.velocities[:-1], np.nan),
+        high_velocities_m_per_s=np.append(1.1 * curve.velocities_m_per_s[:-1], np.nan),
     )
 
 
@@ -184,8 +184,8 @@ def _result() -> InversionResult:
         _curve("rayleigh", "phase", 0, [300.0, 250.0, 200.0]),
         _curve("love", "group", 1, [320.0, 260.0, 210.0]),
     )
-    model = ratio_column((2.0, 5.0), (150.0, 300.0), 1.77, position=ACQUISITION.mid_position)
-    predicted = tuple(curve.replace(velocity_stds=None) for curve in observed)
+    model = ratio_column((2.0, 5.0), (150.0, 300.0), 1.77, position=ACQUISITION.mid_position_m)
+    predicted = tuple(curve.replace(velocity_stds_m_per_s=None) for curve in observed)
     return InversionResult(
         observed_curves=observed,
         prior=FixedLayers(),
@@ -199,14 +199,14 @@ def _result() -> InversionResult:
         kept_models=_kept_models(),
         dispersion_spreads=tuple(_spread(curve) for curve in observed),
         shear_velocity_spread=ShearVelocitySpread(
-            depths=np.array([0.025, 0.075]),
-            low_shear_velocities=np.array([140.0, 145.0]),
-            median_shear_velocities=np.array([150.0, 155.0]),
-            high_shear_velocities=np.array([160.0, 165.0]),
+            depths_m=np.array([0.025, 0.075]),
+            low_shear_velocities_m_per_s=np.array([140.0, 145.0]),
+            median_shear_velocities_m_per_s=np.array([150.0, 155.0]),
+            high_shear_velocities_m_per_s=np.array([160.0, 165.0]),
         ),
-        acceptance_rates=(23.5, 25.0),
-        move_acceptance_rates={},
-        exchange_rate=None,
+        acceptance_fractions=(0.235, 0.25),
+        move_acceptance_fractions={},
+        exchange_fraction=None,
         steps={"vs1": 12.5, "thick1": 0.4},
     )
 
@@ -221,12 +221,12 @@ def test_a_result_is_read_back_as_saved(tmp_path: Path) -> None:
     assert isinstance(loaded.prior, FixedLayers)
     assert loaded.predicted_curves["best"] == ()
     arrays = (
-        loaded.kept_models.interface_depths,
-        loaded.kept_models.misfits,
-        loaded.dispersion_spreads[1].high_velocities,
-        loaded.shear_velocity_spread.depths,
-        loaded.ensemble.shear_velocities,
-        loaded.observed_curves[1].velocities,
+        loaded.kept_models.interface_depths_m,
+        loaded.kept_models.misfits_m_per_s,
+        loaded.dispersion_spreads[1].high_velocities_m_per_s,
+        loaded.shear_velocity_spread.depths_m,
+        loaded.ensemble.shear_velocities_m_per_s,
+        loaded.observed_curves[1].velocities_m_per_s,
     )
     assert all(not array.flags.writeable for array in arrays)
 

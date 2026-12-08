@@ -11,52 +11,56 @@ type TupleCoordinate = tuple[float, float, float]
 class Coordinate(Model):
     """A point (x, y, z); numbers of any kind read as floats."""
 
-    x: float
-    y: float
-    z: float
+    x_m: float
+    y_m: float
+    z_m: float
 
     @classmethod
     def from_tuple(cls, values: TupleCoordinate) -> Coordinate:
-        x, y, z = values
-        return cls(x=float(x), y=float(y), z=float(z))
+        x_m, y_m, z_m = values
+        return cls(x_m=float(x_m), y_m=float(y_m), z_m=float(z_m))
 
     def to_tuple(self) -> TupleCoordinate:
-        return self.x, self.y, self.z
+        return self.x_m, self.y_m, self.z_m
 
     def __add__(self, other: Coordinate) -> Coordinate:
-        return Coordinate(x=self.x + other.x, y=self.y + other.y, z=self.z + other.z)
+        return Coordinate(
+            x_m=self.x_m + other.x_m, y_m=self.y_m + other.y_m, z_m=self.z_m + other.z_m
+        )
 
     def __sub__(self, other: Coordinate) -> Coordinate:
-        return Coordinate(x=self.x - other.x, y=self.y - other.y, z=self.z - other.z)
+        return Coordinate(
+            x_m=self.x_m - other.x_m, y_m=self.y_m - other.y_m, z_m=self.z_m - other.z_m
+        )
 
     def __mul__(self, scalar: float) -> Coordinate:
-        return Coordinate(x=self.x * scalar, y=self.y * scalar, z=self.z * scalar)
+        return Coordinate(x_m=self.x_m * scalar, y_m=self.y_m * scalar, z_m=self.z_m * scalar)
 
     def __rmul__(self, scalar: float) -> Coordinate:
         return self.__mul__(scalar)
 
     def dot(self, other: Coordinate) -> float:
-        return self.x * other.x + self.y * other.y + self.z * other.z
+        return self.x_m * other.x_m + self.y_m * other.y_m + self.z_m * other.z_m
 
     def cross(self, other: Coordinate) -> Coordinate:
         return Coordinate(
-            x=self.y * other.z - self.z * other.y,
-            y=self.z * other.x - self.x * other.z,
-            z=self.x * other.y - self.y * other.x,
+            x_m=self.y_m * other.z_m - self.z_m * other.y_m,
+            y_m=self.z_m * other.x_m - self.x_m * other.z_m,
+            z_m=self.x_m * other.y_m - self.y_m * other.x_m,
         )
 
     def norm(self) -> float:
-        return math.sqrt(self.x**2 + self.y**2 + self.z**2)
+        return math.sqrt(self.x_m**2 + self.y_m**2 + self.z_m**2)
 
     def distance_to(self, other: Coordinate) -> float:
         return (self - other).norm()
 
     @property
     def is_unknown(self) -> bool:
-        return math.isnan(self.x) or math.isnan(self.y) or math.isnan(self.z)
+        return math.isnan(self.x_m) or math.isnan(self.y_m) or math.isnan(self.z_m)
 
     def __str__(self) -> str:
-        return f"Coordinate[{self.x:.3f};{self.y:.3f};{self.z:.3f}]"
+        return f"Coordinate[{self.x_m:.3f};{self.y_m:.3f};{self.z_m:.3f}]"
 
 
 def coordinates_to_tuples(
@@ -71,4 +75,4 @@ def tuples_to_coordinates(
     return tuple(Coordinate.from_tuple(t) for t in coords)
 
 
-UNKNOWN_COORDINATE = Coordinate(x=float("nan"), y=float("nan"), z=float("nan"))
+UNKNOWN_COORDINATE = Coordinate(x_m=float("nan"), y_m=float("nan"), z_m=float("nan"))

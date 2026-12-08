@@ -24,12 +24,12 @@ from sigpipe.objects.grounds.petro_model import (
 
 def _model(x: float, soils: tuple[SoilType | SoilProperties, ...]) -> PetroModel:
     return PetroModel(
-        thicknesses=np.array([2.0] * len(soils)),
+        thicknesses_m=np.array([2.0] * len(soils)),
         soils=soils,
         coordination_numbers=np.array([9] * len(soils)),
         non_slipping_fractions=np.array([0.3] * len(soils)),
-        water_table_depth=1.5,
-        position=Coordinate(x=x, y=0.0, z=0.0),
+        water_table_depth_m=1.5,
+        position=Coordinate(x_m=x, y_m=0.0, z_m=0.0),
     )
 
 
@@ -80,17 +80,19 @@ def test_a_windows_columns_name_the_soils_they_hold() -> None:
 def test_the_cards_section_names_the_soils_it_holds() -> None:
     assert _ticks(plot_petro_grid(petro_grid(SECTION))) == HELD
     assert _ticks(plot_petro_grid(petro_grid(MIXED))) == HELD_MIXED
-    smoothed = petro_grid(MIXED, lateral_smoothing=True, window_length=4.0)
+    smoothed = petro_grid(MIXED, lateral_smoothing=True, window_length_m=4.0)
     assert set(_ticks(plot_petro_grid(smoothed))) <= set(HELD_MIXED)
 
 
 def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
-    fs = np.linspace(10.0, 40.0, 8)
-    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(4))
-    acquisition = LinearAcquisition(source=Coordinate(x=-3.0, y=0.0, z=0.0), receivers=receivers)
+    frequencies_hz = np.linspace(10.0, 40.0, 8)
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(4))
+    acquisition = LinearAcquisition(
+        source=Coordinate(x_m=-3.0, y_m=0.0, z_m=0.0), receivers=receivers
+    )
     curve = DispersionCurve(
-        frequencies=fs,
-        velocities=300.0 - 2.0 * fs,
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=300.0 - 2.0 * frequencies_hz,
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,

@@ -21,11 +21,11 @@ from sigpipe.pipelines.steps.files import Save
 from sigpipe.pipelines.steps.records import Shift
 from sigpipe.running.tasks import ProgressCallback
 
-SAMPLING = 1_000.0  # Hz
+SAMPLING_FREQUENCY_HZ = 1_000.0  # Hz
 N_RECEIVERS = 12
-SPACING = 1.0  # m
-VELOCITY = 200.0  # m/s, the surface wave of the shots
-FREQUENCY = 20.0  # Hz, the wavelet's centre
+SPACING_M = 1.0  # m
+VELOCITY_M_PER_S = 200.0  # m/s, the surface wave of the shots
+FREQUENCY_HZ = 20.0  # Hz, the wavelet's centre
 SOURCES = {"1.mseed": -2.0, "2.mseed": 13.0}  # m, before the line and past it
 
 
@@ -33,7 +33,11 @@ def _write(path: Path, xt: np.ndarray) -> None:
     traces = [
         Trace(
             data=row.astype(np.float32),
-            header={"sampling_rate": SAMPLING, "starttime": UTCDateTime(0), "station": f"R{i:02d}"},
+            header={
+                "sampling_rate": SAMPLING_FREQUENCY_HZ,
+                "starttime": UTCDateTime(0),
+                "station": f"R{i:02d}",
+            },
         )
         for i, row in enumerate(xt)
     ]
@@ -42,15 +46,17 @@ def _write(path: Path, xt: np.ndarray) -> None:
 
 def _shot(source_x: float, rng: np.random.Generator) -> np.ndarray:
     """A causal wavelet moving out at VELOCITY from `source_x`, over weak noise, 1 s long."""
-    ts = np.arange(int(SAMPLING)) / SAMPLING
-    offsets = np.abs(np.arange(N_RECEIVERS) * SPACING - source_x)
-    xt = rng.standard_normal((N_RECEIVERS, ts.size)) * 0.01
-    for i, offset in enumerate(offsets):
-        tau = ts - offset / VELOCITY
+    times_s = np.arange(int(SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
+    offsets_m = np.abs(np.arange(N_RECEIVERS) * SPACING_M - source_x)
+    xt = rng.standard_normal((N_RECEIVERS, times_s.size)) * 0.01
+    for i, offset_m in enumerate(offsets_m):
+        tau_s = times_s - offset_m / VELOCITY_M_PER_S
         pulse = np.where(
-            tau >= 0, tau * np.exp(-2 * FREQUENCY * tau) * np.cos(2 * np.pi * FREQUENCY * tau), 0.0
+            tau_s >= 0,
+            tau_s * np.exp(-2 * FREQUENCY_HZ * tau_s) * np.cos(2 * np.pi * FREQUENCY_HZ * tau_s),
+            0.0,
         )
-        xt[i] += pulse / (np.exp(-1) / (2 * FREQUENCY)) / np.sqrt(offset)
+        xt[i] += pulse / (np.exp(-1) / (2 * FREQUENCY_HZ)) / np.sqrt(offset_m)
     return xt
 
 
@@ -58,7 +64,7 @@ def write_profiles(root: Path) -> None:
     """Two profiles in `root`: `shots` (active: two shots, one at each end) and `noise` (passive:
     4 s of ambient noise)."""
     rng = np.random.default_rng(0)
-    receivers = [{"x": i * SPACING, "z": 0.0} for i in range(N_RECEIVERS)]
+    receivers = [{"x_m": i * SPACING_M, "z_m": 0.0} for i in range(N_RECEIVERS)]
 
     shots = root / "shots"
     shots.mkdir()
@@ -66,17 +72,18 @@ def write_profiles(root: Path) -> None:
         _write(shots / name, _shot(x, rng))
     (shots / "receiver_positions.yaml").write_text(yaml.safe_dump(receivers), encoding="utf-8")
     (shots / "source_positions.yaml").write_text(
-        yaml.safe_dump({name: {"x": x, "z": 0.0} for name, x in SOURCES.items()}), encoding="utf-8"
+        yaml.safe_dump({name: {"x_m": x, "z_m": 0.0} for name, x in SOURCES.items()}),
+        encoding="utf-8",
     )
 
     noise = root / "noise"
     noise.mkdir()
-    _write(noise / "1.mseed", rng.standard_normal((N_RECEIVERS, int(4 * SAMPLING))))
+    _write(noise / "1.mseed", rng.standard_normal((N_RECEIVERS, int(4 * SAMPLING_FREQUENCY_HZ))))
     (noise / "receiver_positions.yaml").write_text(yaml.safe_dump(receivers), encoding="utf-8")
 
 
 # The tests' windows: 6 receivers every 3, three windows on the 12 receivers.
-WINDOWING = Windowing(length=6, step=3)
+WINDOWING = Windowing(receiver_count=6, receiver_step=3)
 # The tests' line processings, a YAML file a mode: <mode>.yaml.
 PROCESSINGS = Path(__file__).parent / "processings"
 

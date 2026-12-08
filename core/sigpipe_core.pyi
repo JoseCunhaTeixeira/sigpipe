@@ -26,82 +26,82 @@ TOLERANCE: float
 # depend on the layers' densities' ratios alone, so on no value of this one.
 EQUAL_DENSITY_KG_PER_M3: float
 # The step (m/s) the count samples again by where roots may hide in its own steps.
-FINE_VELOCITY_STEP: float
-# A group velocity's two periods, t / (1 + GROUP_PERIOD_STEP) and t / (1 - GROUP_PERIOD_STEP).
-GROUP_PERIOD_STEP: float
+FINE_VELOCITY_STEP_M_PER_S: float
+# A group velocity's two periods, t / (1 + GROUP_PERIOD_FRACTION) and t / (1 - GROUP_PERIOD_FRACTION).
+GROUP_PERIOD_FRACTION: float
 # The share of the half-space's shear velocity below which thin_layer_curves resolves the modes.
 THIN_LAYER_SHEAR_VELOCITY_FRACTION: float
 
 class TransdimensionalChain(TypedDict):
     layer_counts: NDArray[np.int64]
-    depths: Floats  # kept x (max_layer_count - 1), NaN beyond each model's interfaces
-    shear_velocities: Floats  # kept x max_layer_count
+    depths_m: Floats  # kept x (max_layer_count - 1), NaN beyond each model's interfaces
+    shear_velocities_m_per_s: Floats  # kept x max_layer_count
     noise_factors: Floats
-    predicted_velocities: list[Floats]  # per curve: kept x points, by increasing period
-    rms: Floats
+    predicted_velocities_m_per_s: list[Floats]  # per curve: kept x points, by increasing period
+    rms_m_per_s: Floats
     proposed: dict[str, int]  # each move's (by its label), of the first copy
     accepted: dict[str, int]
     exchanges: tuple[int, int]  # the exchanges accepted, and tried
     steps: dict[str, float]  # each adapted move's, by its label
-    best_depths: Floats
-    best_shear_velocities: Floats
+    best_depths_m: Floats
+    best_shear_velocities_m_per_s: Floats
     best_misfit: float
 
 class DreamChain(TypedDict):
     unit_values: Floats  # kept x (parameters + 1), on the unit cube, the noise factor last
-    predicted_velocities: list[Floats]  # per curve: kept x points, by increasing period
-    rms: Floats
+    predicted_velocities_m_per_s: list[Floats]  # per curve: kept x points, by increasing period
+    rms_m_per_s: Floats
     accepted: int
     squared_moves: Floats
 
 class DreamChains(TypedDict):
     chains: list[DreamChain]
     best_unit_values: Floats
-    best_predicted_velocities: list[Floats]
+    best_predicted_velocities_m_per_s: list[Floats]
     crossover_probabilities: list[float]
 
 def mode_curves(
-    periods: ArrayLike,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
+    periods_s: ArrayLike,
+    thicknesses_m: ArrayLike,
+    compressional_velocities_m_per_s: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
+    densities_kg_per_m3: ArrayLike,
     max_mode: int,
     *,
     wave_type: WaveType,
     velocity_type: VelocityType,
-    velocity_step: float = 5.0,
+    velocity_step_m_per_s: float = 5.0,
     thread_count: int = 1,
     refined: bool = False,
 ) -> Floats: ...  # (max_mode + 1) x periods, m/s, NaN where a mode does not exist
 def located_curves(
-    periods: ArrayLike,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
+    periods_s: ArrayLike,
+    thicknesses_m: ArrayLike,
+    compressional_velocities_m_per_s: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
+    densities_kg_per_m3: ArrayLike,
     max_mode: int,
     *,
     wave_type: WaveType,
     velocity_type: VelocityType,
-    velocity_step: float = 5.0,
+    velocity_step_m_per_s: float = 5.0,
 ) -> Floats: ...  # as mode_curves, the periods increasing
 def period_equation(
-    period: float,
-    phase_velocity: float,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
+    period_s: float,
+    phase_velocity_m_per_s: float,
+    thicknesses_m: ArrayLike,
+    compressional_velocities_m_per_s: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
+    densities_kg_per_m3: ArrayLike,
     *,
     wave_type: WaveType,
 ) -> float: ...
 def thin_layer_curves(
-    periods: ArrayLike,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
+    periods_s: ArrayLike,
+    thicknesses_m: ArrayLike,
+    compressional_velocities_m_per_s: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
+    densities_kg_per_m3: ArrayLike,
     max_mode: int,
     *,
     wave_type: WaveType,
@@ -110,17 +110,17 @@ def thin_layer_curves(
 ) -> Floats: ...  # (max_mode + 1) x periods, m/s, NaN where the method does not resolve a mode
 def predicted_velocities(
     curves: list[Curve],
-    thicknesses: ArrayLike,
-    shear_velocities: ArrayLike,
+    thicknesses_m: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
     compressional_to_shear_ratio: float,
 ) -> list[Floats] | None: ...  # by increasing period, None where a curve's mode or mode 0 lacks
 def transdimensional_chain(
     curves: list[Curve],
     *,
-    min_shear_velocity: float,
-    max_shear_velocity: float,
-    min_depth: float,
-    max_depth: float,
+    min_shear_velocity_m_per_s: float,
+    max_shear_velocity_m_per_s: float,
+    min_depth_m: float,
+    max_depth_m: float,
     max_layer_count: int,
     min_shear_velocity_ratio: float,
     compressional_to_shear_ratio: float,
@@ -139,12 +139,12 @@ def dream_chains(
     *,
     min_values: list[float],
     max_values: list[float],
-    shear_velocities: list[float],
-    thicknesses: list[float],
+    shear_velocities_m_per_s: list[float],
+    thicknesses_m: list[float],
     shear_velocity_indices: list[int],
-    shear_velocity_layers: list[int],
+    shear_velocity_layer_indices: list[int],
     thickness_indices: list[int],
-    thickness_layers: list[int],
+    thickness_layer_indices: list[int],
     min_shear_velocity_ratio: float,
     compressional_to_shear_ratio: float,
     min_noise_factor: float,
@@ -156,38 +156,38 @@ def dream_chains(
     seed: int,
 ) -> DreamChains: ...
 def eigenfunctions(
-    period: float,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
+    period_s: float,
+    thicknesses_m: ArrayLike,
+    compressional_velocities_m_per_s: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
+    densities_kg_per_m3: ArrayLike,
     mode: int,
     *,
     wave_type: WaveType,
-    velocity_step: float = 5.0,
+    velocity_step_m_per_s: float = 5.0,
 ) -> Eigenfunctions | None: ...
 def energy_integrals(
-    periods: ArrayLike,
-    thicknesses: ArrayLike,
-    compressional_velocities: ArrayLike,
-    shear_velocities: ArrayLike,
-    densities: ArrayLike,
+    periods_s: ArrayLike,
+    thicknesses_m: ArrayLike,
+    compressional_velocities_m_per_s: ArrayLike,
+    shear_velocities_m_per_s: ArrayLike,
+    densities_kg_per_m3: ArrayLike,
     mode: int,
     *,
     wave_type: WaveType,
-    velocity_step: float = 5.0,
+    velocity_step_m_per_s: float = 5.0,
     thread_count: int = 1,
 ) -> Floats: ...
 def phase_shift_on_grid(
     spectra: NDArray[np.complex128],
-    frequencies: ArrayLike,
-    velocities: ArrayLike,
-    first_offset: float,
-    receiver_spacing: float,
+    frequencies_hz: ArrayLike,
+    velocities_m_per_s: ArrayLike,
+    first_offset_m: float,
+    receiver_spacing_m: float,
 ) -> Floats: ...
 def phase_shift_at_offsets(
     spectra: NDArray[np.complex64],
-    frequencies: ArrayLike,
-    velocities: ArrayLike,
-    offsets: ArrayLike,
+    frequencies_hz: ArrayLike,
+    velocities_m_per_s: ArrayLike,
+    offsets_m: ArrayLike,
 ) -> Floats: ...

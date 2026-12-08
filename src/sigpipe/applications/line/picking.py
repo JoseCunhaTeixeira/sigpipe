@@ -99,10 +99,10 @@ def save_curves(folder: Path, image: DispersionImage, curves: Sequence[Dispersio
     figure = plot_dispersion_image(
         image,
         picked_curves=curves,
-        # Where the checks' flags start: under min_wavelength the aliasing zone, over
-        # max_wavelength beyond the window's reach.
-        min_wavelength=min_resolvable_wavelength(image.acquisition),
-        max_wavelength=longest_reached_wavelength(image.acquisition),
+        # Where the checks' flags start: under min_wavelength_m the aliasing zone, over
+        # max_wavelength_m beyond the window's reach.
+        min_wavelength_m=min_resolvable_wavelength(image.acquisition),
+        max_wavelength_m=longest_reached_wavelength(image.acquisition),
         normalize=True,
         show_errorbars=True,
     )
@@ -125,7 +125,7 @@ def save_curve_report(
 
 
 def near_field(folder: Path) -> float | None:
-    """How far window folder `folder`'s nearest shot is from its receivers (nearest_offset),
+    """How far window folder `folder`'s nearest shot is from its receivers (nearest_offset_m),
     what its curve's longest wavelengths are read against; None without its window's file, or
     on a passive line (as its run's record says), whose records hold no shot."""
     window = folder / WINDOW_FILE
@@ -134,7 +134,7 @@ def near_field(folder: Path) -> float | None:
     run = folder.parent / MANIFEST_FILE
     if run.exists() and RunManifest.load(run).profile.kind == ProfileKind.PASSIVE:
         return None
-    return Window.load(window).nearest_offset
+    return Window.load(window).nearest_offset_m
 
 
 def save_pick(folder: Path, image: DispersionImage, curve: DispersionCurve) -> bool:
@@ -161,7 +161,7 @@ def anchor_curves(folder: Path, modes: Collection[int]) -> AnchorCurves:
     """The curves of `modes` in window folder `folder`, by mode number, as the labelling's
     anchors."""
     return {
-        curve.mode: (curve.frequencies, curve.velocities)
+        curve.mode: (curve.frequencies_hz, curve.velocities_m_per_s)
         for curve in load_curves(folder)
         if curve.mode in modes
     }
@@ -180,7 +180,7 @@ def label_run(
     for folder in folders:
         windows.append(
             WindowSegments(
-                xmid=xmid_of(folder.name),
+                xmid_m=xmid_of(folder.name),
                 segments=tuple(segments_of(load_image(folder), rules)),
                 anchors=(anchors or {}).get(folder.name, {}),
                 verdicts=tuple((verdicts or {}).get(folder.name, ())),
@@ -201,12 +201,16 @@ def labels_said(labels: WindowLabels, *, wave_type: WaveType) -> dict[str, Any]:
         said = modes.setdefault(
             mode_name(wave_type, label),
             {
-                "min_frequency": float(segment.frequencies[0]),
-                "max_frequency": float(segment.frequencies[-1]),
+                "min_frequency_hz": float(segment.frequencies_hz[0]),
+                "max_frequency_hz": float(segment.frequencies_hz[-1]),
             },
         )
-        said["min_frequency"] = round(min(said["min_frequency"], float(segment.frequencies[0])), 3)
-        said["max_frequency"] = round(max(said["max_frequency"], float(segment.frequencies[-1])), 3)
+        said["min_frequency_hz"] = round(
+            min(said["min_frequency_hz"], float(segment.frequencies_hz[0])), 3
+        )
+        said["max_frequency_hz"] = round(
+            max(said["max_frequency_hz"], float(segment.frequencies_hz[-1])), 3
+        )
         if margin is not None:
             said["margin"] = round(min(said.get("margin", margin), margin), 2)
     return {
@@ -254,13 +258,13 @@ def pseudo_sections(run_folder: Path) -> PseudoSections:
     """Run `run_folder`'s pseudo-sections, of the curves its windows hold now."""
     made_of = product_inputs(run_folder, PseudoSections)
     units = window_folders(run_folder)
-    positions = [xmid_of(unit) for unit in units]
+    positions_m = [xmid_of(unit) for unit in units]
     picked = [load_curves(run_folder / unit) for unit in units]
     sections: dict[str, PseudoSection] = {}
     for mode in sorted({curve.mode for curves in picked for curve in curves}):
         curves = [next((one for one in curves if one.mode == mode), None) for curves in picked]
         if sum(curve is not None for curve in curves) >= 2:
-            section = pseudo_section(positions, curves)
+            section = pseudo_section(positions_m, curves)
             sections[mode_name(section.wave_type, section.mode)] = section
     return PseudoSections(sections=sections, made_of=made_of)
 

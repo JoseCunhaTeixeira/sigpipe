@@ -32,34 +32,40 @@ from sigpipe.pipelines.steps.records import (
     StackLinear,
 )
 
-SAMPLING = 1_000.0
+SAMPLING_FREQUENCY_HZ = 1_000.0
 N_TRACES = 24
-DX = 1.0
-VELOCITY = 200.0  # m/s, the surface wave
-FREQUENCY = 20.0  # Hz, the wavelet's centre
+SPACING_M = 1.0
+VELOCITY_M_PER_S = 200.0  # m/s, the surface wave
+FREQUENCY_HZ = 20.0  # Hz, the wavelet's centre
 # The signal measures' surface-wave window: from 1500 to 80 m/s, 50 ms on both sides.
-VMIN, VMAX, PAD = 80.0, 1_500.0, 0.05
+MIN_VELOCITY_M_PER_S, MAX_VELOCITY_M_PER_S, PADDING_S = 80.0, 1_500.0, 0.05
 
 
-def _shot(noise: float = 0.02, t0: float = 0.0, duration: float = 2.0, seed: int = 0) -> Stream:
+def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: int = 0) -> Stream:
     """A causal wavelet (Berlage: a damped, delayed cosine, starting at the arrival) moving out
     at VELOCITY from a source 2 m before the first receiver, decaying with offset, over white
     noise of RMS `noise`; it peaks at 1 on the nearest trace."""
     rng = np.random.default_rng(seed)
-    ts = np.arange(int(duration * SAMPLING)) / SAMPLING
-    receivers = tuple(Coordinate(x=2.0 + i * DX, y=0.0, z=0.0) for i in range(N_TRACES))
-    acquisition = LinearAcquisition(source=Coordinate(x=0.0, y=0.0, z=0.0), receivers=receivers)
-    xt = rng.standard_normal((N_TRACES, ts.size)) * noise
-    for i, offset in enumerate(acquisition.offsets):
-        tau = ts - (t0 + offset / VELOCITY)
+    times_s = np.arange(int(duration_s * SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
+    receivers = tuple(
+        Coordinate(x_m=2.0 + i * SPACING_M, y_m=0.0, z_m=0.0) for i in range(N_TRACES)
+    )
+    acquisition = LinearAcquisition(
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), receivers=receivers
+    )
+    xt = rng.standard_normal((N_TRACES, times_s.size)) * noise
+    for i, offset_m in enumerate(acquisition.offsets_m):
+        tau = times_s - (t0 + offset_m / VELOCITY_M_PER_S)
         pulse = np.where(
-            tau >= 0, tau * np.exp(-2 * FREQUENCY * tau) * np.cos(2 * np.pi * FREQUENCY * tau), 0.0
+            tau >= 0,
+            tau * np.exp(-2 * FREQUENCY_HZ * tau) * np.cos(2 * np.pi * FREQUENCY_HZ * tau),
+            0.0,
         )
-        xt[i] += pulse / (np.exp(-1) / (2 * FREQUENCY)) / np.sqrt(offset / 2.0)
+        xt[i] += pulse / (np.exp(-1) / (2 * FREQUENCY_HZ)) / np.sqrt(offset_m / 2.0)
     return Stream(
         amplitudes=xt.astype(np.float32),
-        times=ts.astype(np.float32),
-        sampling_frequency=SAMPLING,
+        times_s=times_s.astype(np.float32),
+        sampling_frequency_hz=SAMPLING_FREQUENCY_HZ,
         acquisition=acquisition,
     )
 
@@ -72,7 +78,11 @@ def _with_trace(stream: Stream, index: int, trace: np.ndarray) -> Stream:
 
 def _windows(stream: Stream) -> Windows:
     windows = signal_windows(
-        np.asarray(stream.acquisition.offsets), np.asarray(stream.times), VMIN, VMAX, PAD
+        np.asarray(stream.acquisition.offsets_m),
+        np.asarray(stream.times_s),
+        MIN_VELOCITY_M_PER_S,
+        MAX_VELOCITY_M_PER_S,
+        PADDING_S,
     )
     assert windows is not None
     return windows
@@ -85,15 +95,24 @@ def test_the_windows_follow_the_moveout_and_the_noise_comes_after_the_slowest_ar
     assert windows.where.startswith("after the slowest arrival")
     # The far trace's window ends later than the near one's, and both hold their arrival.
     near, far = windows.signal[0], windows.signal[-1]
-    ts = np.asarray(stream.times)
-    assert ts[near][-1] < ts[far][-1]
+    times_s = np.asarray(stream.times_s)
+    assert times_s[near][-1] < times_s[far][-1]
     for i in (0, -1):
-        arrival = stream.acquisition.offsets[i] / VELOCITY
-        assert windows.signal[i][int(arrival * SAMPLING)]
+        arrival_s = stream.acquisition.offsets_m[i] / VELOCITY_M_PER_S
+        assert windows.signal[i][int(arrival_s * SAMPLING_FREQUENCY_HZ)]
     assert not (windows.signal & windows.noise).any()
     # A record that ends before the slowest arrival has no noise window.
-    offsets = np.asarray(stream.acquisition.offsets)
-    assert signal_windows(offsets, np.asarray(stream.times[:200]), VMIN, VMAX, PAD) is None
+    offsets_m = np.asarray(stream.acquisition.offsets_m)
+    assert (
+        signal_windows(
+            offsets_m,
+            np.asarray(stream.times_s[:200]),
+            MIN_VELOCITY_M_PER_S,
+            MAX_VELOCITY_M_PER_S,
+            PADDING_S,
+        )
+        is None
+    )
 
 
 def test_dead_clipped_and_nan_traces_are_found() -> None:
@@ -116,7 +135,7 @@ def test_an_amplitude_off_the_decay_is_an_outlier() -> None:
     rms = np.sqrt(np.mean(stream.amplitudes.astype(float) ** 2, axis=1))
 
     outliers = rms_decay_outliers(
-        rms, np.asarray(stream.acquisition.offsets), np.ones(N_TRACES, bool), 3.0
+        rms, np.asarray(stream.acquisition.offsets_m), np.ones(N_TRACES, bool), 3.0
     )
 
     assert list(np.flatnonzero(outliers)) == [10]
@@ -126,36 +145,38 @@ def test_the_snr_matches_the_noise_planted() -> None:
     quiet, loud = _shot(noise=0.001), _shot(noise=0.05)
     windows = _windows(quiet)
 
-    quiet_snr = np.median(snr_db(quiet.amplitudes.astype(float), windows))
-    loud_snr = np.median(snr_db(loud.amplitudes.astype(float), windows))
+    quiet_snr_db = np.median(snr_db(quiet.amplitudes.astype(float), windows))
+    loud_snr_db = np.median(snr_db(loud.amplitudes.astype(float), windows))
 
     # 50 x less noise RMS is 34 dB more, within the window's own share of the wavelet.
-    assert 25 < quiet_snr - loud_snr < 40
+    assert 25 < quiet_snr_db - loud_snr_db < 40
 
 
 def test_the_usable_band_holds_the_wavelet_and_no_more() -> None:
     stream = _shot(noise=0.05)
 
-    band = usable_band(stream.amplitudes.astype(float), SAMPLING, _windows(stream), band_db=6.0)
+    band = usable_band(
+        stream.amplitudes.astype(float), SAMPLING_FREQUENCY_HZ, _windows(stream), band_db=6.0
+    )
 
     assert band is not None
-    fmin, fmax = band
+    min_frequency_hz, max_frequency_hz = band
     # A 20 Hz Berlage pulse has its energy between a few Hz and about 60 Hz.
-    assert 0 <= fmin <= 12  # a causal pulse has energy down to 0 Hz
-    assert 35 <= fmax <= 80
+    assert 0 <= min_frequency_hz <= 12  # a causal pulse has energy down to 0 Hz
+    assert 35 <= max_frequency_hz <= 80
 
 
 def test_neighbours_correlate_and_a_reversed_trace_shows_in_the_polarity() -> None:
     stream = _shot()
     windows = _windows(stream)
-    max_lag_s = DX / VMIN
+    max_lag_s = SPACING_M / MIN_VELOCITY_M_PER_S
 
     coherence, polarity = lateral_coherence(
-        stream.amplitudes.astype(float), windows, SAMPLING, max_lag_s
+        stream.amplitudes.astype(float), windows, SAMPLING_FREQUENCY_HZ, max_lag_s
     )
     reversed_stream = _with_trace(stream, 5, -stream.amplitudes[5])
     reversed_coherence, reversed_polarity = lateral_coherence(
-        reversed_stream.amplitudes.astype(float), windows, SAMPLING, max_lag_s
+        reversed_stream.amplitudes.astype(float), windows, SAMPLING_FREQUENCY_HZ, max_lag_s
     )
 
     assert coherence.min() > 0.9
@@ -167,40 +188,40 @@ def test_the_first_breaks_give_the_trigger_and_the_velocity() -> None:
     for t0 in (0.0, 0.05):
         stream = _shot(t0=t0)
         breaks = first_breaks(
-            stream.amplitudes.astype(float), np.asarray(stream.times), _windows(stream), ratio=5.0
+            stream.amplitudes.astype(float), np.asarray(stream.times_s), _windows(stream), ratio=5.0
         )
-        fit = trigger_shift(breaks, np.asarray(stream.acquisition.offsets))
+        fit = trigger_shift(breaks, np.asarray(stream.acquisition.offsets_m))
 
         assert fit is not None
-        assert fit.trigger_error == pytest.approx(t0, abs=0.01)
-        assert 150 < fit.velocity < 250
-        assert fit.scatter < 0.005
+        assert fit.trigger_error_s == pytest.approx(t0, abs=0.01)
+        assert 150 < fit.velocity_m_per_s < 250
+        assert fit.scatter_s < 0.005
 
 
 def test_the_pulse_lasts_from_the_first_break_to_its_energys_fall() -> None:
     # The wavelet's envelope, t exp(-2 f t), peaks at 25 ms and falls to a tenth of its peak at
     # about 120 ms: every trace's pulse, whatever its amplitude. A trace without a break has none.
     stream = _shot()
-    xt, ts = stream.amplitudes.astype(float), np.asarray(stream.times, dtype=float)
-    breaks = first_breaks(xt, ts, _windows(stream), ratio=5.0)
+    xt, times_s = stream.amplitudes.astype(float), np.asarray(stream.times_s, dtype=float)
+    breaks = first_breaks(xt, times_s, _windows(stream), ratio=5.0)
     breaks[3] = np.nan
 
-    pulses = pulse_durations(xt, ts, breaks, ratio=0.1, max_duration=0.5)
+    pulses = pulse_durations(xt, times_s, breaks, ratio=0.1, max_duration_s=0.5)
 
     assert np.isnan(pulses[3])
     assert np.nanmedian(pulses) == pytest.approx(0.12, abs=0.015)
     # Cut short, the search finds no fall.
-    assert np.isnan(pulse_durations(xt, ts, breaks, ratio=0.1, max_duration=0.05)).all()
+    assert np.isnan(pulse_durations(xt, times_s, breaks, ratio=0.1, max_duration_s=0.05)).all()
 
 
 def test_the_reach_is_where_the_traces_median_snr_falls_under_the_limit() -> None:
     # 60 dB at the shot, 0.7 dB less every metre: 6 dB at 77.1 m; bins of 10 m find 77.6.
-    offsets = np.arange(0.0, 100.0, 1.0)
-    measured = [(offsets, 60 - 0.7 * offsets)] * 2
+    offsets_m = np.arange(0.0, 100.0, 1.0)
+    measured = [(offsets_m, 60 - 0.7 * offsets_m)] * 2
 
     assert snr_reach(measured, 6.0, 10.0) == pytest.approx(77.6, abs=0.1)
     # Every trace above the limit: no reach; nothing measured: none either.
-    assert snr_reach([(offsets, np.full(offsets.size, 20.0))], 6.0, 10.0) is None
+    assert snr_reach([(offsets_m, np.full(offsets_m.size, 20.0))], 6.0, 10.0) is None
     assert snr_reach([], 6.0, 10.0) is None
 
 
@@ -211,12 +232,18 @@ def test_each_traces_snr_falls_where_its_wave_ends() -> None:
     xt = shot.amplitudes.copy()
     xt[8:] = (rng.standard_normal(xt[8:].shape) * 0.02).astype(np.float32)
 
-    measured = trace_snrs(shot.replace(amplitudes=xt), VMIN, VMAX, PAD, shot_time=0.0)
+    measured = trace_snrs(
+        shot.replace(amplitudes=xt),
+        MIN_VELOCITY_M_PER_S,
+        MAX_VELOCITY_M_PER_S,
+        PADDING_S,
+        shot_time_s=0.0,
+    )
 
     assert measured is not None
-    offsets, snrs = measured
-    np.testing.assert_allclose(offsets, shot.acquisition.offsets)
-    assert snrs[:8].min() > 10 > snrs[8:].max()
+    offsets_m, snrs_db = measured
+    np.testing.assert_allclose(offsets_m, shot.acquisition.offsets_m)
+    assert snrs_db[:8].min() > 10 > snrs_db[8:].max()
 
 
 def test_a_trace_with_a_dead_band_or_a_gain_of_its_own_stands_out_of_its_neighbours() -> None:
@@ -226,11 +253,13 @@ def test_a_trace_with_a_dead_band_or_a_gain_of_its_own_stands_out_of_its_neighbo
     xt = rng.standard_normal((N_TRACES, 20_000))
     xt[5] *= 10 ** (10 / 20)
     spectrum = np.fft.rfft(xt[12])
-    fs = np.fft.rfftfreq(xt.shape[1], d=1 / SAMPLING)
-    spectrum[(fs >= 20) & (fs <= 40)] = 0
+    frequencies_hz = np.fft.rfftfreq(xt.shape[1], d=1 / SAMPLING_FREQUENCY_HZ)
+    spectrum[(frequencies_hz >= 20) & (frequencies_hz <= 40)] = 0
     xt[12] = np.fft.irfft(spectrum, n=xt.shape[1])
 
-    deviation, dropped = spectral_deviations(xt, SAMPLING, (5.0, 100.0), 2, drop_db=15.0)
+    deviation, dropped = spectral_deviations(
+        xt, SAMPLING_FREQUENCY_HZ, (5.0, 100.0), 2, drop_db=15.0
+    )
 
     assert deviation[5] == pytest.approx(10.0, abs=1.0)
     assert dropped[12] == pytest.approx(20 / 95, abs=0.03)
@@ -240,7 +269,7 @@ def test_a_trace_with_a_dead_band_or_a_gain_of_its_own_stands_out_of_its_neighbo
 
 def test_one_definition_measures_a_shot_and_says_what_each_measure_covers() -> None:
     # Each measure with its object and what it covers.
-    report = measure_signal(_shot(), SignalLimits(), reach=12.0, source="shot", shot_time=0.0)
+    report = measure_signal(_shot(), SignalLimits(), reach_m=12.0, source="shot", shot_time_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     assert list(measures)[:4] == ["dead_traces", "clipped_traces", "nan_traces", "rms_outliers"]
@@ -253,7 +282,8 @@ def test_one_definition_measures_a_shot_and_says_what_each_measure_covers() -> N
     assert snr.over.endswith("; noise after the slowest arrival, 0.36 s on")
     assert measures["usable_band_hz"].of == "spectrum"
     assert (
-        report.usable_band is not None and report.usable_band[0] < FREQUENCY < report.usable_band[1]
+        report.usable_band_hz is not None
+        and report.usable_band_hz[0] < FREQUENCY_HZ < report.usable_band_hz[1]
     )
 
 
@@ -262,14 +292,14 @@ def test_the_snr_and_the_coherence_are_measured_in_the_usable_band() -> None:
     # whole spectrum its SNR fails; in its band (a filter to it would give the same, and a
     # filter common to the traces changes no image) it passes.
     shot = _shot(noise=0.02)
-    hum = 0.5 * np.sin(2 * np.pi * 150.0 * np.asarray(shot.times, dtype=float))
+    hum = 0.5 * np.sin(2 * np.pi * 150.0 * np.asarray(shot.times_s, dtype=float))
     humming = shot.replace(amplitudes=(shot.amplitudes + hum[None, :]).astype(np.float32))
 
-    report = measure_signal(humming, SignalLimits(), source="shot", shot_time=0.0)
+    report = measure_signal(humming, SignalLimits(), source="shot", shot_time_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     snr = measures["snr_db"]
-    assert report.usable_band is not None and report.usable_band[1] < 150.0
+    assert report.usable_band_hz is not None and report.usable_band_hz[1] < 150.0
     assert np.median(snr_db(humming.amplitudes.astype(float), _windows(humming))) < 6.0
     assert snr.passed and snr.value is not None and snr.value > 6.0
     assert "in its usable band" in snr.over
@@ -280,33 +310,33 @@ def test_the_snr_and_the_coherence_are_measured_where_the_images_look() -> None:
     # The usable band (0 to 44.5 Hz here) within the band the dispersion images use: its part
     # under 30 Hz; a record whose band misses theirs has nothing they could use.
     report = measure_signal(
-        _shot(), SignalLimits(), image_band=(0.0, 30.0), source="shot", shot_time=0.0
+        _shot(), SignalLimits(), image_band_hz=(0.0, 30.0), source="shot", shot_time_s=0.0
     )
 
     measures = {one.name: one for one in report.measures}
-    assert report.usable_band is not None and report.usable_band[1] > 30.0
-    assert report.imaged_band == (report.usable_band[0], 30.0)
-    assert f"in its usable band within the images', {report.usable_band[0]:g}-30 Hz" in (
+    assert report.usable_band_hz is not None and report.usable_band_hz[1] > 30.0
+    assert report.imaged_band_hz == (report.usable_band_hz[0], 30.0)
+    assert f"in its usable band within the images', {report.usable_band_hz[0]:g}-30 Hz" in (
         measures["snr_db"].over
     )
     assert measures["lateral_coherence"].over.endswith("in its usable band within the images'")
     missed = measure_signal(
-        _shot(), SignalLimits(), image_band=(200.0, 300.0), source="shot", shot_time=0.0
+        _shot(), SignalLimits(), image_band_hz=(200.0, 300.0), source="shot", shot_time_s=0.0
     )
     band = {one.name: one for one in missed.measures}["usable_band_hz"]
-    assert missed.imaged_band is None and not band.passed
+    assert missed.imaged_band_hz is None and not band.passed
     assert band.over.endswith("; reaching the images' band, 200-300 Hz")
 
 
 def test_a_band_of_a_frequency_or_two_is_no_band() -> None:
-    # Narrower than min_bandwidth: no dispersion to see, and no band to measure the SNR in.
+    # Narrower than min_bandwidth_hz: no dispersion to see, and no band to measure the SNR in.
     report = measure_signal(
-        _shot(), SignalLimits(min_bandwidth=500.0), source="shot", shot_time=0.0
+        _shot(), SignalLimits(min_bandwidth_hz=500.0), source="shot", shot_time_s=0.0
     )
 
     measures = {one.name: one for one in report.measures}
     band = measures["usable_band_hz"]
-    assert report.usable_band is None and not band.passed and band.threshold == 500.0
+    assert report.usable_band_hz is None and not band.passed and band.threshold == 500.0
     assert band.value is not None and 0 < band.value < 500.0
     assert "its whole spectrum, no usable band" in measures["snr_db"].over
 
@@ -314,11 +344,15 @@ def test_a_band_of_a_frequency_or_two_is_no_band() -> None:
 def test_a_record_is_long_enough_when_it_leaves_its_reach_room_for_noise() -> None:
     # 0.5 s: the slowest wave reaches the farthest trace (25 m) at 0.36 s, too late to leave a
     # noise window after it; within 10 m of the shot, at 0.18 s: room.
-    short = _shot(duration=0.5)
+    short = _shot(duration_s=0.5)
 
-    assert measure_signal(short, SignalLimits(), source="shot", shot_time=0.0).noise_window is None
     assert (
-        measure_signal(short, SignalLimits(), reach=10.0, source="shot", shot_time=0.0).noise_window
+        measure_signal(short, SignalLimits(), source="shot", shot_time_s=0.0).noise_window is None
+    )
+    assert (
+        measure_signal(
+            short, SignalLimits(), reach_m=10.0, source="shot", shot_time_s=0.0
+        ).noise_window
         is not None
     )
 
@@ -327,15 +361,19 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
     # A shot 30 ms late in its file, the muting's trigger left at 0: on the muted record its
     # first breaks would be the mute's edge; before its muting, they put the shot 30 ms off.
     late = _shot(t0=0.03)
-    muted = Mute(min_velocity=VMIN, max_velocity=VMAX, pulse_duration=0.2)(late)
+    muted = Mute(
+        min_velocity_m_per_s=MIN_VELOCITY_M_PER_S,
+        max_velocity_m_per_s=MAX_VELOCITY_M_PER_S,
+        pulse_duration_s=0.2,
+    )(late)
 
     report = measure_signal(
         muted,
         SignalLimits(),
-        applied_shift=0.0,
+        applied_shift_s=0.0,
         before_muting=(late, 0.0),
         source="shot",
-        shot_time=0.0,
+        shot_time_s=0.0,
     )
 
     measures = {one.name: one for one in report.measures}
@@ -348,14 +386,14 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
     alone = {
         one.name: one
         for one in measure_signal(
-            muted, SignalLimits(), applied_shift=0.0, source="shot", shot_time=0.0
+            muted, SignalLimits(), applied_shift_s=0.0, source="shot", shot_time_s=0.0
         ).measures
     }
     assert alone["trigger_error_s"].value is None and "pulse_s" not in alone
     # Unmuted, the trigger is reported alone: a common delay changes no image.
     unmuted = {
         one.name: one
-        for one in measure_signal(late, SignalLimits(), source="shot", shot_time=0.0).measures
+        for one in measure_signal(late, SignalLimits(), source="shot", shot_time_s=0.0).measures
     }
     error = unmuted["trigger_error_s"]
     assert error.value == pytest.approx(0.03, abs=0.005)
@@ -366,15 +404,15 @@ def test_the_trigger_is_fitted_on_the_direct_wave_nearest_the_shot() -> None:
     # The direct wave at 400 m/s runs through the shot; past 8.2 m a refractor's head wave at
     # 1500 m/s arrives first, its line crossing the shot's time at 15 ms. Every break fitted
     # reads a trigger 15 ms off; the six nearest, none.
-    offsets = np.arange(1.0, 49.0, 1.0)
-    breaks = np.minimum(offsets / 400.0, 0.015 + offsets / 1_500.0)
+    offsets_m = np.arange(1.0, 49.0, 1.0)
+    breaks_s = np.minimum(offsets_m / 400.0, 0.015 + offsets_m / 1_500.0)
 
-    everything = trigger_shift(breaks, offsets)
-    nearest = trigger_shift(breaks, offsets, nearest_count=6)
+    everything = trigger_shift(breaks_s, offsets_m)
+    nearest = trigger_shift(breaks_s, offsets_m, nearest_count=6)
 
-    assert everything is not None and everything.trigger_error > 0.01
-    assert nearest is not None and nearest.trigger_error == pytest.approx(0.0, abs=0.001)
-    assert nearest.velocity == pytest.approx(400.0, rel=0.01)
+    assert everything is not None and everything.trigger_error_s > 0.01
+    assert nearest is not None and nearest.trigger_error_s == pytest.approx(0.0, abs=0.001)
+    assert nearest.velocity_m_per_s == pytest.approx(400.0, rel=0.01)
 
 
 def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
@@ -384,7 +422,7 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     receivers = shot.acquisition.receivers
     virtual = shot.replace(acquisition=LinearAcquisition(source=receivers[0], receivers=receivers))
 
-    report = measure_signal(virtual, SignalLimits(), source="virtual", shot_time=0.0)
+    report = measure_signal(virtual, SignalLimits(), source="virtual", shot_time_s=0.0)
 
     measures = {one.name: one for one in report.measures}
     assert "trigger_error_s" not in measures and "pulse_s" not in measures
@@ -396,12 +434,12 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     # Its records muted before correlating, without their correlations before the muting: its
     # noise window zeroed, its SNR and band not measured (hundreds of dB whatever the data).
     zeroed = measure_signal(
-        virtual, SignalLimits(), source="virtual", records_muted=True, shot_time=0.0
+        virtual, SignalLimits(), source="virtual", records_muted=True, shot_time_s=0.0
     )
     said = {one.name: one for one in zeroed.measures}
     assert said["snr_db"].value is None and said["snr_db"].passed
     assert said["snr_db"].over.startswith("not measured: its records muted before correlating")
-    assert said["usable_band_hz"].value is None and zeroed.usable_band is None
+    assert said["usable_band_hz"].value is None and zeroed.usable_band_hz is None
 
 
 def test_noise_alone_correlated_reads_under_the_limit() -> None:
@@ -416,6 +454,6 @@ def test_noise_alone_correlated_reads_under_the_limit() -> None:
     correlating = Pipeline(steps=(ApodizeHanning(), CorrelateActiveShot(), StackLinear()))
     (stacked,) = correlating.run(shots)
 
-    report = measure_signal(stacked, SignalLimits(), source="virtual", shot_time=0.0)
+    report = measure_signal(stacked, SignalLimits(), source="virtual", shot_time_s=0.0)
 
     assert report.median_snr_db is not None and report.median_snr_db < 4.0

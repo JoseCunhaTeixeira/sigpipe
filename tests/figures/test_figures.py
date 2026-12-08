@@ -27,42 +27,44 @@ from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Plot, figure
 
 LINE = LinearAcquisition(
-    source=Coordinate(x=0.0, y=0.0, z=0.0),
-    receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),
+    source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+    receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(5)),
 )
-FREQUENCIES = np.geomspace(8.0, 50.0, 12)
-GROUND = ratio_column((3.0, 1_000.0), (200.0, 450.0), 1.77, position=LINE.mid_position)
+FREQUENCIES_HZ = np.geomspace(8.0, 50.0, 12)
+GROUND = ratio_column((3.0, 1_000.0), (200.0, 450.0), 1.77, position=LINE.mid_position_m)
 
 
 def _stream(sample_count: int = 200) -> Stream:
     """Five traces of a 20 Hz sine, the n-th n times the first."""
-    times = np.arange(sample_count) / 500.0
-    amplitudes = np.sin(2 * np.pi * 20.0 * times)[None, :] * np.arange(1.0, 6.0)[:, None]
-    return Stream(amplitudes=amplitudes, times=times, sampling_frequency=500.0, acquisition=LINE)
+    times_s = np.arange(sample_count) / 500.0
+    amplitudes = np.sin(2 * np.pi * 20.0 * times_s)[None, :] * np.arange(1.0, 6.0)[:, None]
+    return Stream(
+        amplitudes=amplitudes, times_s=times_s, sampling_frequency_hz=500.0, acquisition=LINE
+    )
 
 
 def _curve() -> DispersionCurve:
-    (velocities,) = mode_velocities(
-        GROUND, FREQUENCIES, wave_type="rayleigh", velocity_type="phase", mode_count=1
+    (velocities_m_per_s,) = mode_velocities(
+        GROUND, FREQUENCIES_HZ, wave_type="rayleigh", velocity_type="phase", mode_count=1
     )
     return DispersionCurve(
-        frequencies=FREQUENCIES,
-        velocities=velocities,
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=LINE,
-        velocity_stds=0.05 * velocities,
+        velocity_stds_m_per_s=0.05 * velocities_m_per_s,
     )
 
 
 def _image() -> DispersionImage:
-    velocities = np.arange(100.0, 600.0, 5.0)
-    ridge = np.exp(-(((velocities[None, :] - 300.0) / 40.0) ** 2))
+    velocities_m_per_s = np.arange(100.0, 600.0, 5.0)
+    ridge = np.exp(-(((velocities_m_per_s[None, :] - 300.0) / 40.0) ** 2))
     return DispersionImage(
-        energies=np.repeat(ridge, FREQUENCIES.size, axis=0),
-        frequencies=FREQUENCIES,
-        velocities=velocities,
+        energies=np.repeat(ridge, FREQUENCIES_HZ.size, axis=0),
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=LINE,
@@ -72,34 +74,37 @@ def _image() -> DispersionImage:
 def _beam() -> Beam:
     return Beam(
         powers=np.ones((2, 3)),
-        x_positions=np.array([0.1, 0.2]),
-        y_positions=np.array([0.1, 0.2, 0.3]),
+        x_positions_m=np.array([0.1, 0.2]),
+        y_positions_m=np.array([0.1, 0.2, 0.3]),
         acquisition=PlanarAcquisition(
-            source=Coordinate(x=0.0, y=0.0, z=0.0),
-            receivers=(Coordinate(x=3.0, y=4.0, z=0.0), Coordinate(x=0.0, y=5.0, z=0.0)),
+            source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+            receivers=(
+                Coordinate(x_m=3.0, y_m=4.0, z_m=0.0),
+                Coordinate(x_m=0.0, y_m=5.0, z_m=0.0),
+            ),
         ),
     )
 
 
 def _petro_model() -> PetroModel:
     return PetroModel(
-        thicknesses=np.array([2.0, 2.0]),
+        thicknesses_m=np.array([2.0, 2.0]),
         soils=(SoilType.SAND, SoilType.CLAY),
         coordination_numbers=np.array([9, 9]),
         non_slipping_fractions=np.array([0.3, 0.3]),
-        water_table_depth=1.5,
-        position=LINE.mid_position,
+        water_table_depth_m=1.5,
+        position=LINE.mid_position_m,
     )
 
 
 @cache
 def _inversion():  # noqa: ANN202 - the result, sampled once for every test that draws it
     two_layers = FixedLayers(
-        layers=(LayerPrior(), LayerPrior(min_thickness=None, max_thickness=None))
+        layers=(LayerPrior(), LayerPrior(min_thickness_m=None, max_thickness_m=None))
     )
     return inversion_mcmc(
         [_curve()],
-        LINE.mid_position,
+        LINE.mid_position_m,
         prior=two_layers,
         sampling=Sampling(iteration_count=1_000, chain_count=2),
         seed=1,
@@ -149,8 +154,8 @@ def test_a_gather_view_keeps_one_sample_in_n_scaled_by_trace() -> None:
     assert view.sample_count == 500
     assert np.abs(view.amplitudes).max(axis=1).tolist() == [1.0] * view.trace_count
     # The times of the samples kept, and the sampling they make.
-    assert np.array_equal(view.times, stream.times[::2])
-    assert view.sampling_frequency == stream.sampling_frequency / 2
+    assert np.array_equal(view.times_s, stream.times_s[::2])
+    assert view.sampling_frequency_hz == stream.sampling_frequency_hz / 2
 
 
 def test_a_gather_view_scaled_whole_keeps_its_traces_ratios() -> None:

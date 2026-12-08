@@ -29,7 +29,7 @@ class Grid(Model):
     values: Float32Array  # a grid's values, as the objects' grids
     labels: Array
     at: Coordinate
-    step: float
+    step_m: float
     spread: Array | None = None
 
 
@@ -61,7 +61,7 @@ class Keyed(Model):
 
 
 def test_an_object_is_saved_as_its_json_and_loads_as_it_was(tmp_path: Path) -> None:
-    point = Point(name="a", at=Coordinate(x=1, y=2, z=3), values=np.array([1.5, np.nan]))
+    point = Point(name="a", at=Coordinate(x_m=1, y_m=2, z_m=3), values=np.array([1.5, np.nan]))
     point.save(tmp_path / "point.json")
     assert json.loads((tmp_path / "point.json").read_text(encoding="utf-8"))["name"] == "a"
     loaded = Point.load(tmp_path / "point.json")
@@ -74,35 +74,35 @@ def test_an_object_of_arrays_keeps_them_as_datasets_and_the_rest_as_json(tmp_pat
     grid = Grid(
         values=np.arange(6, dtype=np.float32).reshape(2, 3),
         labels=np.array(["clay", ""]),
-        at=Coordinate(x=0, y=0, z=1),
-        step=0.5,
+        at=Coordinate(x_m=0, y_m=0, z_m=1),
+        step_m=0.5,
     )
     grid.save(tmp_path / "grid.hdf5")
     with h5py.File(tmp_path / "grid.hdf5") as file:
         assert set(file) == {"values", "labels"}
         attributes = {name: json.loads(text) for name, text in file.attrs.items()}
-        assert attributes["step"] == 0.5
+        assert attributes["step_m"] == 0.5
     loaded = Grid.load(tmp_path / "grid.hdf5")
     assert loaded.values.dtype == np.float32
     np.testing.assert_array_equal(loaded.values, grid.values)
     assert loaded.labels.tolist() == ["clay", ""]
     assert loaded.at == grid.at
-    assert loaded.step == 0.5
+    assert loaded.step_m == 0.5
     assert loaded.spread is None
 
 
 def test_a_save_leaves_no_partial_file_beside_its_own(tmp_path: Path) -> None:
-    Grid(values=np.zeros(2), labels=np.array(["a"]), at=Coordinate(x=0, y=0, z=0), step=1).save(
-        tmp_path / "grid.hdf5"
-    )
-    Point(name="a", at=Coordinate(x=0, y=0, z=0), values=np.array([1])).save(
+    Grid(
+        values=np.zeros(2), labels=np.array(["a"]), at=Coordinate(x_m=0, y_m=0, z_m=0), step_m=1
+    ).save(tmp_path / "grid.hdf5")
+    Point(name="a", at=Coordinate(x_m=0, y_m=0, z_m=0), values=np.array([1])).save(
         tmp_path / "point.json"
     )
     assert sorted(path.name for path in tmp_path.iterdir()) == ["grid.hdf5", "point.json"]
 
 
 def test_a_models_numbers_are_read_only_float64() -> None:
-    point = Point(name="a", at=Coordinate(x=0, y=0, z=0), values=np.array([1, 2]))
+    point = Point(name="a", at=Coordinate(x_m=0, y_m=0, z_m=0), values=np.array([1, 2]))
     assert point.values.dtype == np.float64
     with pytest.raises(ValueError, match="read-only"):
         point.values[0] = 3.0
@@ -114,7 +114,7 @@ def test_an_hdf5_object_keeps_the_arrays_of_the_objects_it_holds(tmp_path: Path)
         one=Inner(values=np.array([1, 2]), names=np.array(["clay", ""])),
         by_kind={Kind.A: Inner(values=np.array([3]))},
         many=(Inner(values=np.array([np.nan, 5]), label="x"), Inner(values=np.array([]))),
-        at=Coordinate(x=1, y=0, z=2),
+        at=Coordinate(x_m=1, y_m=0, z_m=2),
     )
 
     outer.save(tmp_path / "outer.hdf5")
@@ -129,7 +129,7 @@ def test_an_hdf5_object_keeps_the_arrays_of_the_objects_it_holds(tmp_path: Path)
         assert h5py.check_string_dtype(dataset(file, "one/names").dtype) is not None
         attributes = {name: json.loads(text) for name, text in file.attrs.items()}
         assert attributes["many"][0] == {"values": None, "names": None, "label": "x"}
-        assert attributes["at"] == {"x": 1.0, "y": 0.0, "z": 2.0}
+        assert attributes["at"] == {"x_m": 1.0, "y_m": 0.0, "z_m": 2.0}
 
 
 def test_an_hdf5_object_holding_none_of_its_objects_reads_back_without_them(
@@ -175,13 +175,13 @@ def test_an_hdf5_file_of_plan_1a_reads_as_it_was(tmp_path: Path) -> None:
     with h5py.File(tmp_path / "grid.hdf5", "w") as file:
         file.create_dataset("values", data=np.arange(4, dtype=np.float32).reshape(2, 2))
         file.create_dataset("labels", data=["clay", ""], dtype=h5py.string_dtype())
-        file.attrs["at"] = json.dumps({"x": 0.0, "y": 0.0, "z": 1.0})
-        file.attrs["step"] = json.dumps(0.5)
+        file.attrs["at"] = json.dumps({"x_m": 0.0, "y_m": 0.0, "z_m": 1.0})
+        file.attrs["step_m"] = json.dumps(0.5)
         file.attrs["spread"] = json.dumps(None)
 
     loaded = Grid.load(tmp_path / "grid.hdf5")
 
     assert loaded.values.dtype == np.float32 and loaded.values.tolist() == [[0, 1], [2, 3]]
     assert loaded.labels.tolist() == ["clay", ""]
-    assert loaded.at == Coordinate(x=0, y=0, z=1) and loaded.step == 0.5
+    assert loaded.at == Coordinate(x_m=0, y_m=0, z_m=1) and loaded.step_m == 0.5
     assert loaded.spread is None

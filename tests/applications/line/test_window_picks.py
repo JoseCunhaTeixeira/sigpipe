@@ -32,21 +32,23 @@ from sigpipe.objects.measures.report import CurveReport, report_path, reported
 from sigpipe.pipelines.steps.dispersion import PickBox, PickLasso, PickModes
 
 ACQUISITION = LinearAcquisition(
-    source=Coordinate(x=0.0, y=0.0, z=0.0),
-    receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(24)),
+    source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+    receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(24)),
 )
-FS = np.arange(5.0, 50.5, 0.5, dtype=np.float32)
-VS = np.arange(50.0, 801.0, 1.0, dtype=np.float32)
-TRUE_VS = 150.0 + 300.0 * np.exp(-(FS - 5.0) / 10.0)
+FREQUENCIES_HZ = np.arange(5.0, 50.5, 0.5, dtype=np.float32)
+VELOCITIES_M_PER_S = np.arange(50.0, 801.0, 1.0, dtype=np.float32)
+TRUE_VELOCITIES_M_PER_S = 150.0 + 300.0 * np.exp(-(FREQUENCIES_HZ - 5.0) / 10.0)
 
 
 @pytest.fixture
 def image() -> DispersionImage:
-    fv_map = np.exp(-(((VS[None, :] - TRUE_VS[:, None]) / 15.0) ** 2))
+    fv_map = np.exp(
+        -(((VELOCITIES_M_PER_S[None, :] - TRUE_VELOCITIES_M_PER_S[:, None]) / 15.0) ** 2)
+    )
     return DispersionImage(
         energies=fv_map.astype(np.float32),
-        frequencies=FS,
-        velocities=VS,
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=VELOCITIES_M_PER_S,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
@@ -60,8 +62,8 @@ def _curve(
     velocity_type: VelocityType = "phase",
 ) -> DispersionCurve:
     return DispersionCurve(
-        frequencies=FS[10:40],
-        velocities=TRUE_VS[10:40] * scale,
+        frequencies_hz=FREQUENCIES_HZ[10:40],
+        velocities_m_per_s=TRUE_VELOCITIES_M_PER_S[10:40] * scale,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode=mode,
@@ -80,7 +82,9 @@ def test_a_pick_replaces_its_modes_curve_and_keeps_the_others(
 
     mode_0, mode_1 = load_curves(tmp_path)
     assert (mode_0.mode, mode_1.mode) == (0, 1)
-    np.testing.assert_allclose(mode_0.velocities, TRUE_VS[10:40] * 1.1, rtol=1e-5)
+    np.testing.assert_allclose(
+        mode_0.velocities_m_per_s, TRUE_VELOCITIES_M_PER_S[10:40] * 1.1, rtol=1e-5
+    )
     # Mode 1 kept as it was.
     expected = _curve(1, scale=1.5)
     assert mode_1.model_dump_json() == expected.model_dump_json()
@@ -108,25 +112,41 @@ def test_removing_the_last_curve_removes_the_file(image: DispersionImage, tmp_pa
 
 def test_the_lasso_picks_the_ridge_inside_it(image: DispersionImage) -> None:
     # Around the ridge from 10 to 40 Hz, 60 m/s on either side.
-    upper = [(float(f), float(v) + 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
-    lower = [(float(f), float(v) - 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
+    upper = [
+        (float(frequency_hz), float(velocity_m_per_s) + 60)
+        for frequency_hz, velocity_m_per_s in zip(
+            FREQUENCIES_HZ[10:61], TRUE_VELOCITIES_M_PER_S[10:61], strict=True
+        )
+    ]
+    lower = [
+        (float(frequency_hz), float(velocity_m_per_s) - 60)
+        for frequency_hz, velocity_m_per_s in zip(
+            FREQUENCIES_HZ[10:61], TRUE_VELOCITIES_M_PER_S[10:61], strict=True
+        )
+    ]
     polygon = [*lower, *reversed(upper)]
 
     curve = pick_lasso(image, polygon, 0)
 
     assert curve.mode == 0
-    expected = np.interp(curve.frequencies, FS, TRUE_VS)
-    np.testing.assert_allclose(curve.velocities, expected, rtol=0.05)
+    expected_m_per_s = np.interp(curve.frequencies_hz, FREQUENCIES_HZ, TRUE_VELOCITIES_M_PER_S)
+    np.testing.assert_allclose(curve.velocities_m_per_s, expected_m_per_s, rtol=0.05)
 
 
 def test_the_lassos_curve_stays_inside_it() -> None:
     # A ridge above the lasso's top edge from 16 to 24 Hz: its picks hug the edge, and the
     # smoothing would carry some of them past it.
-    ridge = np.select([FS < 16, FS < 24, FS < 32], [285.0, 430.0, 365.0], 385.0)
+    ridge = np.select(
+        [FREQUENCIES_HZ < 16, FREQUENCIES_HZ < 24, FREQUENCIES_HZ < 32],
+        [285.0, 430.0, 365.0],
+        385.0,
+    )
     image = DispersionImage(
-        energies=np.exp(-(((VS[None, :] - ridge[:, None]) / 15.0) ** 2)).astype(np.float32),
-        frequencies=FS,
-        velocities=VS,
+        energies=np.exp(-(((VELOCITIES_M_PER_S[None, :] - ridge[:, None]) / 15.0) ** 2)).astype(
+            np.float32
+        ),
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=VELOCITIES_M_PER_S,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
@@ -135,8 +155,8 @@ def test_the_lassos_curve_stays_inside_it() -> None:
 
     curve = pick_lasso(image, polygon, 0)
 
-    assert len(curve.frequencies) > 2
-    points = np.column_stack([curve.frequencies, curve.velocities])
+    assert len(curve.frequencies_hz) > 2
+    points = np.column_stack([curve.frequencies_hz, curve.velocities_m_per_s])
     assert PolygonPath(polygon).contains_points(points).all()
 
 
@@ -148,11 +168,21 @@ def test_a_lasso_too_small_is_refused(image: DispersionImage) -> None:
 
 
 def test_every_picker_runs_as_a_step(image: DispersionImage) -> None:
-    upper = [(float(f), float(v) + 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
-    lower = [(float(f), float(v) - 60) for f, v in zip(FS[10:61], TRUE_VS[10:61], strict=True)]
+    upper = [
+        (float(frequency_hz), float(velocity_m_per_s) + 60)
+        for frequency_hz, velocity_m_per_s in zip(
+            FREQUENCIES_HZ[10:61], TRUE_VELOCITIES_M_PER_S[10:61], strict=True
+        )
+    ]
+    lower = [
+        (float(frequency_hz), float(velocity_m_per_s) - 60)
+        for frequency_hz, velocity_m_per_s in zip(
+            FREQUENCIES_HZ[10:61], TRUE_VELOCITIES_M_PER_S[10:61], strict=True
+        )
+    ]
 
     steps: list[PickBox | PickLasso | PickModes] = [
-        PickBox(modes=[0], min_frequencies=[10.0], max_frequencies=[40.0]),
+        PickBox(modes=[0], min_frequencies_hz=[10.0], max_frequencies_hz=[40.0]),
         PickLasso(polygon=[*lower, *reversed(upper)], mode=0),
         PickModes(),
     ]
@@ -160,8 +190,10 @@ def test_every_picker_runs_as_a_step(image: DispersionImage) -> None:
         (picked,) = step.run([image])
         assert isinstance(picked, DispersionCurves), step.step
         (curve,) = [one for one in picked.curves if one.mode == 0]
-        expected = np.interp(curve.frequencies, FS, TRUE_VS)
-        np.testing.assert_allclose(curve.velocities, expected, rtol=0.1, err_msg=step.step)
+        expected_m_per_s = np.interp(curve.frequencies_hz, FREQUENCIES_HZ, TRUE_VELOCITIES_M_PER_S)
+        np.testing.assert_allclose(
+            curve.velocities_m_per_s, expected_m_per_s, rtol=0.1, err_msg=step.step
+        )
 
 
 def test_a_windows_mode_0_is_measured_as_it_is_saved(
@@ -169,7 +201,7 @@ def test_a_windows_mode_0_is_measured_as_it_is_saved(
 ) -> None:
     # A window folder of a run: its window, its nearest shot 2 m from its receivers.
     window = Window(
-        xmid=13.5,
+        xmid_m=13.5,
         records=("1.mseed",),
         receiver_indices=tuple(range(24)),
         acquisitions=(ACQUISITION,),
@@ -180,7 +212,7 @@ def test_a_windows_mode_0_is_measured_as_it_is_saved(
     assert not reported(tmp_path / CURVES_FILE)  # no mode 0, no report
     # Its frequencies a hair off the grid: its file keeps them as they are.
     picked = _curve(0)
-    picked = picked.replace(frequencies=picked.frequencies * np.float32(1.001))
+    picked = picked.replace(frequencies_hz=picked.frequencies_hz * np.float32(1.001))
     save_pick(tmp_path, image, picked)
 
     # Mode 0 as it was saved, measured on its image against the window's nearest shot.

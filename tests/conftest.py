@@ -16,22 +16,22 @@ from sigpipe.running.tasks import ProgressCallback, threaded
 @pytest.fixture
 def linear_acquisition() -> LinearAcquisition:
     return LinearAcquisition(
-        source=Coordinate(x=0.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=float(i), y=0.0, z=0.0) for i in range(1, 5)),
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=float(i), y_m=0.0, z_m=0.0) for i in range(1, 5)),
     )
 
 
 @pytest.fixture
 def stream(linear_acquisition: LinearAcquisition) -> Stream:
-    sampling_frequency = 100.0
+    sampling_frequency_hz = 100.0
     nt = 50
     rng = np.random.default_rng(0)
     xt = rng.standard_normal((len(linear_acquisition.receivers), nt))
-    ts = np.arange(nt) / sampling_frequency
+    times_s = np.arange(nt) / sampling_frequency_hz
     return Stream(
         amplitudes=xt,
-        times=ts,
-        sampling_frequency=sampling_frequency,
+        times_s=times_s,
+        sampling_frequency_hz=sampling_frequency_hz,
         acquisition=linear_acquisition,
     )
 
@@ -78,7 +78,7 @@ def nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 # When the stub's wavelet peaks after the shot (s).
-STUB_DELAY = 0.06
+STUB_DELAY_S = 0.06
 
 
 def stub_seismograms(run: runs.Run) -> np.ndarray:
@@ -89,9 +89,9 @@ def stub_seismograms(run: runs.Run) -> np.ndarray:
     r = np.abs([float(row.split()[2]) for row in rows])[:, None]  # a section's either way
     par_file_rows = run.files["DATA/Par_file"].decode().splitlines()
     par_file = {key: value for key, _, value in (row.partition(" = ") for row in par_file_rows)}
-    sample_interval = float(par_file["DT"]) * int(par_file["NTSTEP_BETWEEN_OUTPUT_SAMPLE"])
-    times = np.arange(run.sample_count)[None, :] * sample_interval
-    squared_argument = (np.pi * 20.0 * (times - STUB_DELAY - r / 200.0)) ** 2
+    sample_interval_s = float(par_file["DT"]) * int(par_file["NTSTEP_BETWEEN_OUTPUT_SAMPLE"])
+    times_s = np.arange(run.sample_count)[None, :] * sample_interval_s
+    squared_argument = (np.pi * 20.0 * (times_s - STUB_DELAY_S - r / 200.0)) ** 2
     return ((1 - 2 * squared_argument) * np.exp(-squared_argument) / np.sqrt(r)).astype(np.float32)
 
 

@@ -19,42 +19,47 @@ class RockPhysics(Model):
     (constant), the weight of the column over it less the air's pressure (overburden), and that
     with the suction above the water table (suction)."""
 
-    clay_shear_modulus: PositiveFloat = 6.8e9
-    silt_shear_modulus: PositiveFloat = 45e9
-    sand_shear_modulus: PositiveFloat = 45e9
-    clay_bulk_modulus: PositiveFloat = 25e9
-    silt_bulk_modulus: PositiveFloat = 37e9
-    sand_bulk_modulus: PositiveFloat = 37e9
-    clay_density: PositiveFloat = 2_580.0
-    silt_density: PositiveFloat = 2_600.0
-    sand_density: PositiveFloat = 2_600.0
-    water_density: PositiveFloat = 1_000.0
-    air_density: PositiveFloat = 1.0
-    water_bulk_modulus: PositiveFloat = 2.3e9
-    air_bulk_modulus: PositiveFloat = 1.01e5
-    gravity: PositiveFloat = 9.82
+    clay_shear_modulus_pa: PositiveFloat = 6.8e9
+    silt_shear_modulus_pa: PositiveFloat = 45e9
+    sand_shear_modulus_pa: PositiveFloat = 45e9
+    clay_bulk_modulus_pa: PositiveFloat = 25e9
+    silt_bulk_modulus_pa: PositiveFloat = 37e9
+    sand_bulk_modulus_pa: PositiveFloat = 37e9
+    clay_density_kg_per_m3: PositiveFloat = 2_580.0
+    silt_density_kg_per_m3: PositiveFloat = 2_600.0
+    sand_density_kg_per_m3: PositiveFloat = 2_600.0
+    water_density_kg_per_m3: PositiveFloat = 1_000.0
+    air_density_kg_per_m3: PositiveFloat = 1.0
+    water_bulk_modulus_pa: PositiveFloat = 2.3e9
+    air_bulk_modulus_pa: PositiveFloat = 1.01e5
+    gravity_m_per_s2: PositiveFloat = 9.82
     effective_pressure: EffectivePressure = "suction"
 
 
 # A profile's values by the sample, and by the layer.
 SAMPLED = (
-    "depths",
-    "pressure_heads",
+    "depths_m",
+    "pressure_heads_m",
     "saturations",
     "effective_saturations",
-    "fluid_bulk_moduli",
-    "fluid_densities",
-    "bulk_densities",
-    "frame_bulk_moduli",
-    "frame_shear_moduli",
-    "compressional_velocities",
-    "shear_velocities",
+    "fluid_bulk_moduli_pa",
+    "fluid_densities_kg_per_m3",
+    "bulk_densities_kg_per_m3",
+    "frame_bulk_moduli_pa",
+    "frame_shear_moduli_pa",
+    "compressional_velocities_m_per_s",
+    "shear_velocities_m_per_s",
 )
-LAYERED = ("grain_shear_moduli", "grain_bulk_moduli", "grain_densities", "grain_poisson_ratios")
+LAYERED = (
+    "grain_shear_moduli_pa",
+    "grain_bulk_moduli_pa",
+    "grain_densities_kg_per_m3",
+    "grain_poisson_ratios",
+)
 
 
 class RockPhysicsProfile(Model):
-    """A soil column's rock physics, sampled from its first sample's depth down (`depths`, m
+    """A soil column's rock physics, sampled from its first sample's depth down (`depths_m`, m
     under its ground, every sample as deep again): each sample's pressure head (m, its height
     over the water table, 0 or less under it), saturation and effective saturation, its pore
     fluid's bulk modulus (Pa) and density (kg/m³), its bulk density, its frame's bulk and shear
@@ -63,20 +68,20 @@ class RockPhysicsProfile(Model):
 
     HDF5: ClassVar[bool] = True
 
-    depths: Float64Array
-    pressure_heads: Float64Array
+    depths_m: Float64Array
+    pressure_heads_m: Float64Array
     saturations: Float64Array
     effective_saturations: Float64Array
-    fluid_bulk_moduli: Float64Array
-    fluid_densities: Float64Array
-    bulk_densities: Float64Array
-    frame_bulk_moduli: Float64Array
-    frame_shear_moduli: Float64Array
-    compressional_velocities: Float64Array
-    shear_velocities: Float64Array
-    grain_shear_moduli: Float64Array
-    grain_bulk_moduli: Float64Array
-    grain_densities: Float64Array
+    fluid_bulk_moduli_pa: Float64Array
+    fluid_densities_kg_per_m3: Float64Array
+    bulk_densities_kg_per_m3: Float64Array
+    frame_bulk_moduli_pa: Float64Array
+    frame_shear_moduli_pa: Float64Array
+    compressional_velocities_m_per_s: Float64Array
+    shear_velocities_m_per_s: Float64Array
+    grain_shear_moduli_pa: Float64Array
+    grain_bulk_moduli_pa: Float64Array
+    grain_densities_kg_per_m3: Float64Array
     grain_poisson_ratios: Float64Array
 
     @model_validator(mode="after")

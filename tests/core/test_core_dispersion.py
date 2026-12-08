@@ -225,7 +225,7 @@ def test_a_cut_off_mode_is_missing_below_its_cutoff_for_both_velocity_types(
     # least one period more. The located search's alike.
     model = _model(next(entry for entry in REFERENCE["models"] if entry["name"] == "two layers"))
     periods = np.sort(1.0 / np.arange(4.0, 80.5, 0.5))
-    step = sigpipe_core.GROUP_PERIOD_STEP
+    step = sigpipe_core.GROUP_PERIOD_FRACTION
 
     def exists(at: np.ndarray) -> np.ndarray:
         phase = sigpipe_core.mode_curves(at, *model, 1, wave_type=wave_type, velocity_type="phase")

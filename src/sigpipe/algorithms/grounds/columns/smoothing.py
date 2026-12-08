@@ -9,39 +9,41 @@ from scipy.interpolate import PchipInterpolator
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 
-def smoothed_column(column: VelocityModel, depth_step: float, max_depth: float) -> VelocityModel:
-    """`column` as layers `depth_step` (m) thick: its profile from its surface to its last
-    layer's middle, carried flat from there down to `max_depth` (m) when shallower. Its half-space
+def smoothed_column(
+    column: VelocityModel, depth_step_m: float, max_depth_m: float
+) -> VelocityModel:
+    """`column` as layers `depth_step_m` (m) thick: its profile from its surface to its last
+    layer's middle, carried flat from there down to `max_depth_m` (m) when shallower. Its half-space
     must be drawn (a thickness above 0): its middle is one of the profile's points."""
-    if column.thicknesses[-1] == 0:
+    if column.thicknesses_m[-1] == 0:
         raise ValueError("a column is smoothed with its half-space drawn (a thickness above 0)")
-    depths = _transition_depths(column)
+    depths_m = _transition_depths(column)
     layers = {
-        "shear_velocities": column.shear_velocities,
-        "compressional_velocities": column.compressional_velocities,
-        "densities": column.densities,
-        "shear_velocity_stds": column.shear_velocity_stds,
+        "shear_velocities_m_per_s": column.shear_velocities_m_per_s,
+        "compressional_velocities_m_per_s": column.compressional_velocities_m_per_s,
+        "densities_kg_per_m3": column.densities_kg_per_m3,
+        "shear_velocity_stds_m_per_s": column.shear_velocity_stds_m_per_s,
     }
     profiles = {
         name: _transition_values(column, values)
         for name, values in layers.items()
         if values is not None
     }
-    if depths[-1] < max_depth:
-        extra_depths = np.append(
-            np.arange(depths[-1] + depth_step, max_depth, depth_step), max_depth
+    if depths_m[-1] < max_depth_m:
+        extra_depths_m = np.append(
+            np.arange(depths_m[-1] + depth_step_m, max_depth_m, depth_step_m), max_depth_m
         )
-        depths = np.concatenate((depths, extra_depths))
+        depths_m = np.concatenate((depths_m, extra_depths_m))
         profiles = {
-            name: np.concatenate((profile, np.full(extra_depths.size, profile[-1])))
+            name: np.concatenate((profile, np.full(extra_depths_m.size, profile[-1])))
             for name, profile in profiles.items()
         }
-    smooth_depths = np.arange(depths[0], depths[-1], depth_step)
+    smooth_depths_m = np.arange(depths_m[0], depths_m[-1], depth_step_m)
     return VelocityModel(
-        thicknesses=np.full(smooth_depths.size, depth_step),
+        thicknesses_m=np.full(smooth_depths_m.size, depth_step_m),
         position=column.position,
         **{
-            name: PchipInterpolator(depths, profile)(smooth_depths)
+            name: PchipInterpolator(depths_m, profile)(smooth_depths_m)
             for name, profile in profiles.items()
         },
     )
@@ -50,13 +52,13 @@ def smoothed_column(column: VelocityModel, depth_step: float, max_depth: float) 
 def _transition_depths(column: VelocityModel) -> np.ndarray:
     """The depths of the layers' middles and of the midpoints of their boundaries, from the
     surface down."""
-    depths = [0.0]
-    for i, thickness in enumerate(column.thicknesses.tolist()):
-        depths.append(depths[-1] + thickness / 2)
+    depths_m = [0.0]
+    for i, thickness_m in enumerate(column.thicknesses_m.tolist()):
+        depths_m.append(depths_m[-1] + thickness_m / 2)
         if i == column.layer_count - 1:
             break
-        depths.append(depths[-1] + thickness / 2)
-    return np.array(depths)
+        depths_m.append(depths_m[-1] + thickness_m / 2)
+    return np.array(depths_m)
 
 
 def _transition_values(column: VelocityModel, values: np.ndarray) -> np.ndarray:

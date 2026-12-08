@@ -20,7 +20,7 @@ def apodize_hanning(
     weights[-taper_sample_count:] = window[taper_sample_count:]
     return Stream(
         amplitudes=stream.amplitudes * weights,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
     )

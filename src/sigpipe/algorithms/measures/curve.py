@@ -22,7 +22,7 @@ def measure_curve(
     image: DispersionImage,
     curve: DispersionCurve | None,
     limits: CurveLimits,
-    nearest_offset: float | None = None,
+    nearest_offset_m: float | None = None,
 ) -> CurveReport:
     """`curve`, mode 0's on `image` (however picked), measured against `limits`,
     each measure saying what it covers: the curve on its image, sampled as a pick is
@@ -31,8 +31,9 @@ def measure_curve(
     ValueError for a curve of another wave or velocity type than the image's."""
     pick = measure_pick(image, curve)
     over = (
-        f"the pick's {pick.point_count} points, {number_text(pick.band[0])}-{number_text(pick.band[1])} Hz"
-        if pick.band is not None
+        f"the pick's {pick.point_count} points, "
+        f"{number_text(pick.band_hz[0])}-{number_text(pick.band_hz[1])} Hz"
+        if pick.band_hz is not None
         else f"the pick's {pick.point_count} points"
     )
     pick_limits = limits.metrics
@@ -70,11 +71,11 @@ def measure_curve(
         ),
         Measure(
             name="constant_wavelength",
-            value=pick.constant_wavelength,
-            threshold=pick_limits.max_constant_wavelength,
+            value=pick.constant_wavelength_fraction,
+            threshold=pick_limits.max_constant_wavelength_fraction,
             bound="max",
-            passed=pick.constant_wavelength is None
-            or pick.constant_wavelength <= pick_limits.max_constant_wavelength,
+            passed=pick.constant_wavelength_fraction is None
+            or pick.constant_wavelength_fraction <= pick_limits.max_constant_wavelength_fraction,
             unit="",
             of="curve",
             over=f"{over}: velocity growing like frequency",
@@ -93,24 +94,32 @@ def measure_curve(
     if curve is None:
         return CurveReport(measures=tuple(measures), pick=pick)
 
-    frequencies, velocities = curve.frequencies, curve.velocities
-    wavelengths = velocities / frequencies
-    order = np.argsort(wavelengths)
-    frequencies, velocities, wavelengths = frequencies[order], velocities[order], wavelengths[order]
-    point_count = int(velocities.size)
+    frequencies_hz, velocities_m_per_s = curve.frequencies_hz, curve.velocities_m_per_s
+    wavelengths_m = velocities_m_per_s / frequencies_hz
+    order = np.argsort(wavelengths_m)
+    frequencies_hz, velocities_m_per_s, wavelengths_m = (
+        frequencies_hz[order],
+        velocities_m_per_s[order],
+        wavelengths_m[order],
+    )
+    point_count = int(velocities_m_per_s.size)
     points = f"the curve's {point_count} points"
     # The picker follows its ridge as far as it holds, at either end: its points under twice the
     # spacing (the aliasing zone, where the ridge may be its alias) and over three window lengths
     # (beyond the window's reach, where it resolves no velocity). A point on a limit is within it:
     # resampled every metre, a curve can hold one at exactly twice a 1.5 m spacing, which
     # rounding puts a hair under.
-    min_wavelength = min_resolvable_wavelength(image.acquisition)
+    min_wavelength_m = min_resolvable_wavelength(image.acquisition)
     aliased_share = (
-        float(np.mean(_past(wavelengths, min_wavelength, below=True))) if min_wavelength else 0.0
+        float(np.mean(_past(wavelengths_m, min_wavelength_m, below=True)))
+        if min_wavelength_m
+        else 0.0
     )
-    max_wavelength = longest_reached_wavelength(image.acquisition)
+    max_wavelength_m = longest_reached_wavelength(image.acquisition)
     beyond_reach_share = (
-        float(np.mean(_past(wavelengths, max_wavelength, below=False))) if max_wavelength else 0.0
+        float(np.mean(_past(wavelengths_m, max_wavelength_m, below=False)))
+        if max_wavelength_m
+        else 0.0
     )
     measures += [
         Measure(
@@ -122,7 +131,7 @@ def measure_curve(
             unit="",
             of="curve",
             over=f"{points}: under twice the receiver spacing"
-            + (f", {number_text(min_wavelength)} m" if min_wavelength else ""),
+            + (f", {number_text(min_wavelength_m)} m" if min_wavelength_m else ""),
         ),
         Measure(
             name="beyond_reach_points",
@@ -133,7 +142,7 @@ def measure_curve(
             unit="",
             of="curve",
             over=f"{points}: over three window lengths"
-            + (f", {max_wavelength:.3g} m" if max_wavelength else ""),
+            + (f", {max_wavelength_m:.3g} m" if max_wavelength_m else ""),
         ),
         Measure(
             name="curve_points",
@@ -148,32 +157,41 @@ def measure_curve(
     ]
     # The wavelengths the curve spans, as a ratio: however many its points, a narrow span
     # resolves no layered model.
-    wavelength_ratio = float(wavelengths.max() / wavelengths.min()) if point_count else 0.0
+    wavelength_ratio = float(wavelengths_m.max() / wavelengths_m.min()) if point_count else 0.0
     # The pick jumped onto another mode: a steep step between points consecutive in frequency
     # (jump_steps), or a slide onto a faster one over many (slide_of). The ridge's own bumps, which
     # rise and fall back, are neither; by wavelength their two sides would interleave as a jump's
     # do.
-    by_frequency = np.argsort(frequencies, kind="stable")
-    sorted_frequencies, sorted_velocities = frequencies[by_frequency], velocities[by_frequency]
-    step = float(jump_steps(sorted_frequencies, sorted_velocities).max(initial=0.0))
-    slid = slide_of(sorted_frequencies, sorted_velocities)
+    by_frequency = np.argsort(frequencies_hz, kind="stable")
+    sorted_frequencies_hz, sorted_velocities_m_per_s = (
+        frequencies_hz[by_frequency],
+        velocities_m_per_s[by_frequency],
+    )
+    step = float(jump_steps(sorted_frequencies_hz, sorted_velocities_m_per_s).max(initial=0.0))
+    slid = slide_of(sorted_frequencies_hz, sorted_velocities_m_per_s)
     largest_jump = max(step, slid.rise if slid is not None else 0.0)
-    low, high = limits.air_wave_band
+    low_m_per_s, high_m_per_s = limits.air_wave_band_m_per_s
     air_wave_share = (
-        float(np.mean((velocities >= low) & (velocities <= high))) if point_count else 0.0
+        float(np.mean((velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s)))
+        if point_count
+        else 0.0
     )
     # Normal dispersion: velocity rising with wavelength.
-    wavelength_trend = _spearman(wavelengths, velocities) if point_count >= 3 else float("nan")
+    wavelength_trend_ratio = (
+        _spearman(wavelengths_m, velocities_m_per_s) if point_count >= 3 else float("nan")
+    )
     # Over the points with an uncertainty: one without must not make the median unknown.
     relative = (
-        curve.velocity_stds[order] / velocities
-        if curve.velocity_stds is not None and point_count
+        curve.velocity_stds_m_per_s[order] / velocities_m_per_s
+        if curve.velocity_stds_m_per_s is not None and point_count
         else np.array([])
     )
     known = relative[np.isfinite(relative)]
     median_relative_uncertainty = float(np.median(known)) if known.size else None
     spans = (
-        f"{points}, {wavelengths.min():.3g}-{wavelengths.max():.3g} m" if point_count else points
+        f"{points}, {wavelengths_m.min():.3g}-{wavelengths_m.max():.3g} m"
+        if point_count
+        else points
     )
     measures += [
         Measure(
@@ -204,14 +222,16 @@ def measure_curve(
             passed=air_wave_share <= limits.max_air_wave_share,
             unit="",
             of="curve",
-            over=f"{points}: at {low:g}-{high:g} m/s",
+            over=f"{points}: at {low_m_per_s:g}-{high_m_per_s:g} m/s",
         ),
         Measure(
             name="trend",
-            value=None if not np.isfinite(wavelength_trend) else round(wavelength_trend, 3),
+            value=None
+            if not np.isfinite(wavelength_trend_ratio)
+            else round(wavelength_trend_ratio, 3),
             threshold=0,
             bound="min",
-            passed=not (np.isfinite(wavelength_trend) and wavelength_trend < 0),
+            passed=not (np.isfinite(wavelength_trend_ratio) and wavelength_trend_ratio < 0),
             unit="",
             of="curve",
             over=f"{points}: velocity against wavelength, rank correlation",
@@ -233,11 +253,11 @@ def measure_curve(
     ]
     # Reported, never judged: a window stacking the shots next to it (the line's choice) has its
     # nearest within half its longest wavelength, whatever its own data.
-    if nearest_offset is not None and point_count:
+    if nearest_offset_m is not None and point_count:
         measures.append(
             Measure(
-                name="near_offset",
-                value=round(nearest_offset, 2),
+                name="near_offset_m",
+                value=round(nearest_offset_m, 2),
                 passed=True,
                 unit="m",
                 of="curve",
@@ -247,17 +267,17 @@ def measure_curve(
     return CurveReport(
         measures=tuple(measures),
         pick=pick,
-        frequencies=frequencies,
-        velocities=velocities,
-        wavelengths=wavelengths,
-        min_wavelength=min_wavelength,
-        max_wavelength=max_wavelength,
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
+        wavelengths_m=wavelengths_m,
+        min_wavelength_m=min_wavelength_m,
+        max_wavelength_m=max_wavelength_m,
         aliased_share=aliased_share,
         beyond_reach_share=beyond_reach_share,
         wavelength_ratio=wavelength_ratio,
         largest_jump=largest_jump,
         air_wave_share=air_wave_share,
-        wavelength_trend=wavelength_trend,
+        wavelength_trend_ratio=wavelength_trend_ratio,
         median_relative_uncertainty=median_relative_uncertainty,
     )
 
@@ -267,12 +287,12 @@ def measure_curve(
 JUMP_SLOPE = 2.0
 
 
-def jump_steps(frequencies: np.ndarray, velocities: np.ndarray) -> np.ndarray:
-    """The relative velocity step from each point to the next (`frequencies` sorted), where it is
+def jump_steps(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
+    """The relative velocity step from each point to the next (`frequencies_hz` sorted), where it is
     steeper than JUMP_SLOPE, 0 elsewhere: a step onto another mode, not the ridge's dispersion
     across a gap in the picks. Empty under 2 points."""
-    log_frequencies = np.log(frequencies)
-    log_velocities = np.log(velocities)
+    log_frequencies = np.log(frequencies_hz)
+    log_velocities = np.log(velocities_m_per_s)
     steps = np.abs(np.expm1(np.diff(log_velocities)))
     slopes = np.abs(np.diff(log_velocities)) / np.maximum(np.diff(log_frequencies), 1e-9)
     return np.where(slopes > JUMP_SLOPE, steps, 0.0)
@@ -280,14 +300,14 @@ def jump_steps(frequencies: np.ndarray, velocities: np.ndarray) -> np.ndarray:
 
 class Slide(Model):
     """A stretch of a curve where it slides onto a faster mode (slide_of): its velocity's rise,
-    as a share, from `start_frequency` to `end_frequency`."""
+    as a share, from `start_frequency_hz` to `end_frequency_hz`."""
 
     rise: float
-    start_frequency: float  # Hz
-    end_frequency: float  # Hz
+    start_frequency_hz: float  # Hz
+    end_frequency_hz: float  # Hz
 
 
-def slide_of(frequencies: np.ndarray, velocities: np.ndarray) -> Slide | None:
+def slide_of(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Slide | None:
     """The largest rise of velocity over a stretch of the curve (in frequency order) where its
     wavelength grows (the velocity rising faster than the frequency), that the curve does not
     come back from: over three times the stretch's band past it (or to the curve's end), its
@@ -295,10 +315,10 @@ def slide_of(frequencies: np.ndarray, velocities: np.ndarray) -> Slide | None:
     itself dispersive. None without one. A pick sliding over many columns onto another mode
     steps little from each to the next; the ridge's bumps fall back, more slowly than they
     rose."""
-    order = np.argsort(frequencies, kind="stable")
-    frequencies = np.asarray(frequencies)[order]
-    velocities = np.asarray(velocities)[order]
-    grows = np.diff(velocities / frequencies) > 0
+    order = np.argsort(frequencies_hz, kind="stable")
+    frequencies_hz = np.asarray(frequencies_hz)[order]
+    velocities_m_per_s = np.asarray(velocities_m_per_s)[order]
+    grows = np.diff(velocities_m_per_s / frequencies_hz) > 0
     largest: Slide | None = None
     i = 0
     while i < grows.size:
@@ -308,28 +328,28 @@ def slide_of(frequencies: np.ndarray, velocities: np.ndarray) -> Slide | None:
         end = i
         while end < grows.size and grows[end]:
             end += 1
-        rise = float(velocities[end] / velocities[i] - 1)
-        reach = frequencies[end] + 3 * (frequencies[end] - frequencies[i])
-        after = velocities[end:][frequencies[end:] <= reach]
-        if (largest is None or rise > largest.rise) and after.min() > velocities[i] * (
-            1 + rise / 2
-        ):
+        rise = float(velocities_m_per_s[end] / velocities_m_per_s[i] - 1)
+        reach_hz = frequencies_hz[end] + 3 * (frequencies_hz[end] - frequencies_hz[i])
+        after_m_per_s = velocities_m_per_s[end:][frequencies_hz[end:] <= reach_hz]
+        if (largest is None or rise > largest.rise) and after_m_per_s.min() > velocities_m_per_s[
+            i
+        ] * (1 + rise / 2):
             largest = Slide(
                 rise=rise,
-                start_frequency=float(frequencies[i]),
-                end_frequency=float(frequencies[end]),
+                start_frequency_hz=float(frequencies_hz[i]),
+                end_frequency_hz=float(frequencies_hz[end]),
             )
         i = end
     return largest
 
 
-def _past(wavelengths: np.ndarray, limit: float | None, below: bool) -> np.ndarray:
-    """The points strictly past `limit` (under it with `below`, else over it): a point on the
+def _past(wavelengths_m: np.ndarray, limit_m: float | None, below: bool) -> np.ndarray:
+    """The points strictly past `limit_m` (under it with `below`, else over it): a point on the
     limit, to rounding, is within it."""
-    if limit is None:
-        return np.zeros(wavelengths.size, dtype=bool)
-    past = wavelengths < limit if below else wavelengths > limit
-    return past & ~np.isclose(wavelengths, limit)
+    if limit_m is None:
+        return np.zeros(wavelengths_m.size, dtype=bool)
+    past = wavelengths_m < limit_m if below else wavelengths_m > limit_m
+    return past & ~np.isclose(wavelengths_m, limit_m)
 
 
 def _spearman(x: np.ndarray, y: np.ndarray) -> float:

@@ -23,15 +23,15 @@ class ComparisonGrids(Model):
 
     wave_type: WaveType
     mode: int = Field(ge=0)
-    positions: Array
-    frequencies: Array
-    wavelengths: Array
-    observed_phase_velocities_by_frequency: Float32Array
-    predicted_phase_velocities_by_frequency: Float32Array
-    phase_velocity_residuals_by_frequency: Float32Array
-    observed_phase_velocities_by_wavelength: Float32Array
-    predicted_phase_velocities_by_wavelength: Float32Array
-    phase_velocity_residuals_by_wavelength: Float32Array
+    positions_m: Array
+    frequencies_hz: Array
+    wavelengths_m: Array
+    observed_phase_velocities_by_frequency_m_per_s: Float32Array
+    predicted_phase_velocities_by_frequency_m_per_s: Float32Array
+    phase_velocity_residual_fractions_by_frequency: Float32Array
+    observed_phase_velocities_by_wavelength_m_per_s: Float32Array
+    predicted_phase_velocities_by_wavelength_m_per_s: Float32Array
+    phase_velocity_residual_fractions_by_wavelength: Float32Array
 
 
 class DispersionSection(Model):
@@ -51,10 +51,10 @@ class DispersionSection(Model):
             "mode",
             (mode_name(curve.wave_type, curve.mode) for curve in curves),
         )
-        positions = [curve.acquisition.xmid for curve in curves]
-        if len(positions) != len(set(positions)):
+        positions_m = [curve.acquisition.xmid_m for curve in curves]
+        if len(positions_m) != len(set(positions_m)):
             raise ValueError("A section holds one curve a position")
-        return tuple(sorted(curves, key=lambda curve: curve.acquisition.xmid))
+        return tuple(sorted(curves, key=lambda curve: curve.acquisition.xmid_m))
 
     @property
     def wave_type(self) -> WaveType:
@@ -69,9 +69,9 @@ class DispersionSection(Model):
         return self.curves[0].mode
 
     @property
-    def positions(self) -> np.ndarray:
+    def positions_m(self) -> np.ndarray:
         """Its curves' positions (m), in order."""
-        return np.array([curve.acquisition.xmid for curve in self.curves])
+        return np.array([curve.acquisition.xmid_m for curve in self.curves])
 
 
 class PseudoSection(Model):
@@ -81,8 +81,8 @@ class PseudoSection(Model):
 
     wave_type: WaveType
     mode: int = Field(ge=0)
-    positions: Array
-    frequencies: Array
-    phase_velocities_by_frequency: Float32Array
-    wavelengths: Array
-    phase_velocities_by_wavelength: Float32Array
+    positions_m: Array
+    frequencies_hz: Array
+    phase_velocities_by_frequency_m_per_s: Float32Array
+    wavelengths_m: Array
+    phase_velocities_by_wavelength_m_per_s: Float32Array

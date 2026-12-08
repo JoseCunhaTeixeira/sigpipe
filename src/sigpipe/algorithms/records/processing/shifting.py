@@ -8,17 +8,17 @@ from sigpipe.objects.records.stream import Stream
 def shift(
     stream: Stream,
     *,
-    trigger_time: float,
+    trigger_time_s: float,
 ) -> Stream:
-    """Move the time origin to `trigger_time` seconds, keeping the record's length: a trigger
-    late drops the first `trigger_time` seconds and pads zeros at the end, an early one
-    (`trigger_time` < 0) pads zeros at the start. Arrival times follow."""
-    samples = round(trigger_time * stream.sampling_frequency)
+    """Move the time origin to `trigger_time_s` seconds, keeping the record's length: a trigger
+    late drops the first `trigger_time_s` seconds and pads zeros at the end, an early one
+    (`trigger_time_s` < 0) pads zeros at the start. Arrival times follow."""
+    samples = round(trigger_time_s * stream.sampling_frequency_hz)
     if samples == 0:
         return stream
     if abs(samples) >= stream.sample_count:
         raise ValueError(
-            f"trigger_time ({trigger_time} s) must be shorter than the record "
+            f"trigger_time_s ({trigger_time_s} s) must be shorter than the record "
             f"({stream.sample_count} samples)"
         )
 
@@ -32,7 +32,7 @@ def shift(
     if stream.arrivals is not None:
         arrivals = tuple(
             tuple(
-                arrival.replace(time=arrival.time - samples / stream.sampling_frequency)
+                arrival.replace(time_s=arrival.time_s - samples / stream.sampling_frequency_hz)
                 for arrival in trace
             )
             for trace in stream.arrivals
@@ -40,8 +40,8 @@ def shift(
 
     return Stream(
         amplitudes=amplitudes,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
         arrivals=arrivals,
     )

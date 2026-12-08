@@ -19,15 +19,15 @@ def stack_linear(
     ):
         raise ValueError("Inconsistent Stream dimensions.")
 
-    if any(stream.sampling_frequency != reference.sampling_frequency for stream in streams):
+    if any(stream.sampling_frequency_hz != reference.sampling_frequency_hz for stream in streams):
         raise ValueError("Inconsistent sampling frequencies.")
 
-    if any(not np.allclose(stream.times, reference.times) for stream in streams):
+    if any(not np.allclose(stream.times_s, reference.times_s) for stream in streams):
         raise ValueError("Inconsistent time axes.")
 
     return Stream(
         amplitudes=np.mean(np.stack([stream.amplitudes for stream in streams], axis=0), axis=0),
-        times=reference.times,
-        sampling_frequency=reference.sampling_frequency,
+        times_s=reference.times_s,
+        sampling_frequency_hz=reference.sampling_frequency_hz,
         acquisition=reference.acquisition,
     )

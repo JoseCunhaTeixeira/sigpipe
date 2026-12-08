@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from synthetic import N_RECEIVERS, SPACING, line_processing, run_synthetic_line, with_records
+from synthetic import N_RECEIVERS, SPACING_M, line_processing, run_synthetic_line, with_records
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.image import measure_image
@@ -48,13 +48,15 @@ from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.pipelines.steps.records import Mute, Shift
 
 ACTIVE = line_processing("active")
-MUTED = with_records(ACTIVE, Shift(), Mute(min_velocity=150.0, max_velocity=1_500.0))
+MUTED = with_records(
+    ACTIVE, Shift(), Mute(min_velocity_m_per_s=150.0, max_velocity_m_per_s=1_500.0)
+)
 LIMITS = SignalLimits()
 # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
 PRIOR = FixedLayers(
     layers=(
-        LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
-        LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+        LayerPrior(max_shear_velocity_m_per_s=400.0, max_thickness_m=5.0),
+        LayerPrior(max_shear_velocity_m_per_s=400.0, min_thickness_m=None, max_thickness_m=None),
     )
 )
 SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
@@ -73,50 +75,50 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     # The line's reach, from every trace's SNR (one definition, on the reports' own SNRs).
     reach = line_reach(
         [
-            (one.trace_distances, one.trace_snrs_db)
+            (one.trace_distances_m, one.trace_snrs_db)
             for one in reports.values()
-            if one.trace_distances is not None and one.trace_snrs_db is not None
+            if one.trace_distances_m is not None and one.trace_snrs_db is not None
         ],
         LIMITS,
-        (N_RECEIVERS - 1) * SPACING,
+        (N_RECEIVERS - 1) * SPACING_M,
     )
     dispersion = ACTIVE.windows.first(DispersionPhaseShift)
     assert dispersion is not None
-    band = dispersion.min_frequency, dispersion.max_frequency
+    band_hz = dispersion.min_frequency_hz, dispersion.max_frequency_hz
     for record in records:
         path = run_folder / record.folder / STREAM_FILE
         stream = Stream.load(path)
         report = reports[record.name]
-        assert report.reach == reach
+        assert report.reach_m == reach
         # Each record measured as sigpipe measures a shot, within the line's reach, its SNR in
         # the band its images use; its traces' SNRs as trace_snrs gives them.
         expected = measure_signal(
             stream,
             LIMITS,
             source="shot",
-            reach=reach,
+            reach_m=reach,
             spectra=True,
-            image_band=band,
-            shot_time=0.0,
+            image_band_hz=band_hz,
+            shot_time_s=0.0,
         )
         assert report.model_dump_json(
             include={"measures", "usable_band"}
         ) == expected.model_dump_json(include={"measures", "usable_band"})
         found = trace_snrs(
             stream,
-            LIMITS.min_group_velocity,
-            LIMITS.max_group_velocity,
-            LIMITS.window_padding,
-            shot_time=0.0,
+            LIMITS.min_group_velocity_m_per_s,
+            LIMITS.max_group_velocity_m_per_s,
+            LIMITS.window_padding_s,
+            shot_time_s=0.0,
         )
         assert found is not None
-        assert report.trace_distances is not None and report.trace_snrs_db is not None
-        assert np.array_equal(report.trace_distances, found[0])
+        assert report.trace_distances_m is not None and report.trace_snrs_db is not None
+        assert np.array_equal(report.trace_distances_m, found[0])
         assert np.allclose(report.trace_snrs_db, found[1])
         # Its spectra beside it, its usable band drawn.
         spectra = TraceSpectra.load(path.parent / SPECTRA_FILE)
-        drawn = report.usable_band or (None, None)
-        assert (spectra.min_frequency, spectra.max_frequency) == drawn
+        drawn = report.usable_band_hz or (None, None)
+        assert (spectra.min_frequency_hz, spectra.max_frequency_hz) == drawn
 
     # A failed record has none.
     failed = (records[0].replace(status="failed"), *records[1:])
@@ -162,10 +164,10 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     unmuted, _ = found
     found = trace_snrs(
         unmuted,
-        LIMITS.min_group_velocity,
-        LIMITS.max_group_velocity,
-        LIMITS.window_padding,
-        shot_time=0.0,
+        LIMITS.min_group_velocity_m_per_s,
+        LIMITS.max_group_velocity_m_per_s,
+        LIMITS.window_padding_s,
+        shot_time_s=0.0,
     )
     assert found is not None and report.trace_snrs_db is not None
     assert np.allclose(report.trace_snrs_db, found[1], atol=1e-3)
@@ -181,8 +183,8 @@ def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
     records = preprocess_records(passive, profile, input_dir / "noise", run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
 
-    assert report.reach is None
-    assert report.trace_distances is None and report.trace_snrs_db is None
+    assert report.reach_m is None
+    assert report.trace_distances_m is None and report.trace_snrs_db is None
     assert {one.name for one in report.measures} >= {"dead_traces", "spectral_outliers"}
 
 
@@ -209,7 +211,7 @@ def test_a_lines_windows_hold_their_images_reports(input_dir: Path, output_dir: 
         folder = run_folder / outcome.folder
         window = Window.load(folder / WINDOW_FILE)
         # The band every record of the window keeps usable, as their reports say.
-        bands = [records[name].usable_band for name in window.records]
+        bands = [records[name].usable_band_hz for name in window.records]
         known = [band for band in bands if band is not None]
         low, high = max(one[0] for one in known), min(one[1] for one in known)
         expected = measure_image(load_image(folder), ImageLimits(), (low, high))
@@ -236,8 +238,8 @@ def test_a_passive_windows_correlations_report_holds_its_selection(
             LIMITS,
             source="virtual",
             spectra=True,
-            image_band=(dispersion.min_frequency, dispersion.max_frequency),
-            shot_time=0.0,
+            image_band_hz=(dispersion.min_frequency_hz, dispersion.max_frequency_hz),
+            shot_time_s=0.0,
         )
         selection = load_selection(folder)
         assert selection is not None

@@ -41,53 +41,53 @@ from sigpipe.objects.model import Array, Model
 def mode_curves(
     image: DispersionImage,
     labels: WindowLabels,
-    wavelength_step: float,
-    band: tuple[float | None, float | None] = (None, None),
-    low_ends: Mapping[int, float] | None = None,
+    wavelength_step_m: float,
+    band_hz: tuple[float | None, float | None] = (None, None),
+    low_ends_hz: Mapping[int, float] | None = None,
 ) -> list[DispersionCurve]:
     """The automatic curves of `image` from its `labels`: each mode its points
-    within `band` (Hz, a bound None: none), a higher mode's within the band of a slower one too
+    within `band_hz` (Hz, a bound None: none), a higher mode's within the band of a slower one too
     (where the labels compare it with one: past it, nothing tells its mode), each mode from its
-    `low_ends` frequency up (by mode number, a review's: where its ridge holds), resampled over
-    wavelength every `wavelength_step` metres piece by piece, each point's uncertainty from the
+    `low_ends_hz` frequency up (by mode number, a review's: where its ridge holds), resampled over
+    wavelength every `wavelength_step_m` metres piece by piece, each point's uncertainty from the
     window length that imaged it; none for a mode of its anchors."""
     points = mode_points(labels)
     spans = {
-        number: (float(frequencies.min()), float(frequencies.max()))
-        for number, (frequencies, _) in points.items()
+        number: (float(frequencies_hz.min()), float(frequencies_hz.max()))
+        for number, (frequencies_hz, _) in points.items()
     }
     spans.update(
         {
-            number: (float(np.min(frequencies)), float(np.max(frequencies)))
-            for number, (frequencies, _) in labels.anchors.items()
+            number: (float(np.min(frequencies_hz)), float(np.max(frequencies_hz)))
+            for number, (frequencies_hz, _) in labels.anchors.items()
         }
     )
     curves: list[DispersionCurve] = []
-    for number, (frequencies, velocities) in points.items():
+    for number, (frequencies_hz, velocities_m_per_s) in points.items():
         if number in labels.anchors:
             continue
-        low, high = band
-        if low_ends and number in low_ends:
-            low = max(low_ends[number], low) if low is not None else low_ends[number]
+        low_hz, high_hz = band_hz
+        if low_ends_hz and number in low_ends_hz:
+            low_hz = max(low_ends_hz[number], low_hz) if low_hz is not None else low_ends_hz[number]
         keep = (
-            np.zeros(frequencies.size, dtype=bool)
+            np.zeros(frequencies_hz.size, dtype=bool)
             if number > 0
-            else np.ones(frequencies.size, dtype=bool)
+            else np.ones(frequencies_hz.size, dtype=bool)
         )
         for lower in range(number):
             if lower in spans:
-                keep |= (frequencies >= spans[lower][0]) & (frequencies <= spans[lower][1])
-        if low is not None:
-            keep &= frequencies >= low
-        if high is not None:
-            keep &= frequencies <= high
-        frequencies, velocities = frequencies[keep], velocities[keep]
-        if frequencies.size < 2:
+                keep |= (frequencies_hz >= spans[lower][0]) & (frequencies_hz <= spans[lower][1])
+        if low_hz is not None:
+            keep &= frequencies_hz >= low_hz
+        if high_hz is not None:
+            keep &= frequencies_hz <= high_hz
+        frequencies_hz, velocities_m_per_s = frequencies_hz[keep], velocities_m_per_s[keep]
+        if frequencies_hz.size < 2:
             continue
-        rows = np.argmin(np.abs(image.frequencies[None, :] - frequencies[:, None]), axis=1)
-        curve = curve_from_picks(image, frequencies, velocities, number)
-        resampled = resample_runs(curve, rows, step=wavelength_step)
-        if resampled.frequencies.size >= 2:
+        rows = np.argmin(np.abs(image.frequencies_hz[None, :] - frequencies_hz[:, None]), axis=1)
+        curve = curve_from_picks(image, frequencies_hz, velocities_m_per_s, number)
+        resampled = resample_runs(curve, rows, step_m=wavelength_step_m)
+        if resampled.frequencies_hz.size >= 2:
             curves.append(resampled)
     return curves
 
@@ -100,8 +100,8 @@ type AnchorCurves = Mapping[int, tuple[np.ndarray, np.ndarray]]
 class Segment(Model):
     """A ridge of one image: a peak followed across frequency, its height at each point."""
 
-    frequencies: Array  # Hz, increasing
-    velocities: Array  # m/s
+    frequencies_hz: Array  # Hz, increasing
+    velocities_m_per_s: Array  # m/s
     strengths: Array  # each point's, from the floor (0) to a plane wave's (1)
 
     @property
@@ -109,15 +109,15 @@ class Segment(Model):
         return float(self.strengths.sum())
 
     @property
-    def velocity(self) -> float:
-        return float(np.median(self.velocities))
+    def velocity_m_per_s(self) -> float:
+        return float(np.median(self.velocities_m_per_s))
 
 
 class WindowSegments(Model):
-    """A window's segments, along the line at `xmid`, its anchors, and the verdicts a review
+    """A window's segments, along the line at `xmid_m`, its anchors, and the verdicts a review
     gave on its pieces."""
 
-    xmid: float
+    xmid_m: float
     segments: tuple[Segment, ...]
     anchors: AnchorCurves = Field(default_factory=dict)
     verdicts: tuple[Verdict, ...] = ()
@@ -127,9 +127,9 @@ class Verdict(Model):
     """What a review said of one piece of a window (a segment: its band, Hz, and its median
     velocity, m/s): the labels it may take, -1 none (not a ridge, or no mode)."""
 
-    min_frequency: float
-    max_frequency: float
-    velocity: float
+    min_frequency_hz: float
+    max_frequency_hz: float
+    velocity_m_per_s: float
     labels: frozenset[int]
 
 
@@ -137,7 +137,7 @@ class WindowLabels(Model):
     """A window's labels: each automatic segment's mode number or None, and its margin (None:
     no labelling kept gives it another label); the segments on its anchors' ridges left out."""
 
-    xmid: float
+    xmid_m: float
     segments: tuple[Segment, ...]
     labels: tuple[int | None, ...]
     margins: tuple[float | None, ...]
@@ -147,23 +147,28 @@ class WindowLabels(Model):
 def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
     """The ridges of `image`: each column's peaks, from its floor 1/√N (N its receivers) up,
     from λmin (`min_wavelength_in_spacings` receiver spacings) up in wavelength (to
-    `max_wavelength_in_window_lengths` window lengths when given) and above `min_velocity`, each
-    linked to the ridge it continues across frequency."""
-    frequencies = image.frequencies
-    velocities = image.velocities
+    `max_wavelength_in_window_lengths` window lengths when given) and above `min_velocity_m_per_s`,
+    each linked to the ridge it continues across frequency."""
+    frequencies_hz = image.frequencies_hz
+    velocities_m_per_s = image.velocities_m_per_s
     floor = 1 / math.sqrt(len(image.acquisition.receivers))
     heights = np.clip((np.asarray(image.energies, dtype=float) - floor) / (1 - floor), 0, 1)
-    spacings = receiver_spacings(image.acquisition)
+    spacings_m = receiver_spacings(image.acquisition)
     aperture = max_resolvable_wavelength(image.acquisition)
-    grid_velocities, grid_frequencies = velocities[None, :], frequencies[:, None]
-    allowed = (grid_velocities >= rules.min_velocity) & (grid_frequencies > 0)
-    if spacings:
+    grid_velocities_m_per_s, grid_frequencies_hz = (
+        velocities_m_per_s[None, :],
+        frequencies_hz[:, None],
+    )
+    allowed = (grid_velocities_m_per_s >= rules.min_velocity_m_per_s) & (grid_frequencies_hz > 0)
+    if spacings_m:
         allowed &= (
-            grid_velocities >= rules.min_wavelength_in_spacings * min(spacings) * grid_frequencies
+            grid_velocities_m_per_s
+            >= rules.min_wavelength_in_spacings * min(spacings_m) * grid_frequencies_hz
         )
     if aperture and rules.max_wavelength_in_window_lengths is not None:
         allowed &= (
-            grid_velocities <= rules.max_wavelength_in_window_lengths * aperture * grid_frequencies
+            grid_velocities_m_per_s
+            <= rules.max_wavelength_in_window_lengths * aperture * grid_frequencies_hz
         )
     held = np.where(allowed, heights, 0.0)
     highest = held.max(axis=1, keepdims=True)
@@ -174,17 +179,21 @@ def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
         & (heights >= rules.min_share * highest)
     )
     return _linked(
-        frequencies, velocities, heights, _lobes(peaks, heights, velocities, rules.split), rules
+        frequencies_hz,
+        velocities_m_per_s,
+        heights,
+        _lobes(peaks, heights, velocities_m_per_s, rules.split),
+        rules,
     )
 
 
 def _lobes(
-    peaks: np.ndarray, heights: np.ndarray, velocities: np.ndarray, split: float
+    peaks: np.ndarray, heights: np.ndarray, velocities_m_per_s: np.ndarray, split: float
 ) -> np.ndarray:
     """`peaks` without those within `split` (|Δ ln v|) of a stronger one in their column: maxima
     of one lobe, not two ridges."""
     kept = peaks.copy()
-    log_velocities = np.log(np.maximum(velocities, 1e-9))
+    log_velocities = np.log(np.maximum(velocities_m_per_s, 1e-9))
     for row in np.flatnonzero(peaks.sum(axis=1) > 1):
         cells = [int(one) for one in np.flatnonzero(peaks[row])]
         held: list[int] = []
@@ -197,8 +206,8 @@ def _lobes(
 
 
 def _linked(
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     heights: np.ndarray,
     peaks: np.ndarray,
     rules: LineRules,
@@ -206,53 +215,60 @@ def _linked(
     """The peaks linked column by column, from the lowest frequency: each to the open ridge whose
     last point it continues best (within `link`, or `link_slope` in log-log; from the column
     before, slower, however steep, when the image stays bright between them: mode 0's lobe rising at
-    the lowest frequencies), the strongest first; a ridge left more than `max_frequency_gap`
+    the lowest frequencies), the strongest first; a ridge left more than `max_frequency_gap_hz`
     without a point ends."""
     open_: list[list[tuple[int, float, float]]] = []  # each: (row, velocity, height) points
     done: list[list[tuple[int, float, float]]] = []
-    for row in range(frequencies.size):
+    for row in range(frequencies_hz.size):
         cells = np.flatnonzero(peaks[row])
         if cells.size:
-            peak_velocities = refined_peaks(heights, velocities, np.full(cells.size, row), cells)
+            peak_velocities_m_per_s = refined_peaks(
+                heights, velocities_m_per_s, np.full(cells.size, row), cells
+            )
             order = sorted(
-                range(cells.size), key=lambda i: (-heights[row, cells[i]], peak_velocities[i])
+                range(cells.size),
+                key=lambda i: (-heights[row, cells[i]], peak_velocities_m_per_s[i]),
             )
             taken: set[int] = set()
             for i in order:
-                velocity, height = float(peak_velocities[i]), float(heights[row, cells[i]])
-                best, distance = None, math.inf
+                velocity_m_per_s, height = (
+                    float(peak_velocities_m_per_s[i]),
+                    float(heights[row, cells[i]]),
+                )
+                best, distance_m = None, math.inf
                 for ridge_index, ridge in enumerate(open_):
-                    last_row, last_velocity, last_height = ridge[-1]
+                    last_row, last_velocity_m_per_s, last_height = ridge[-1]
                     if ridge_index in taken or last_row == row:
                         continue
-                    step = abs(math.log(velocity / last_velocity))
+                    step = abs(math.log(velocity_m_per_s / last_velocity_m_per_s))
                     reach = max(
                         rules.link,
-                        rules.link_slope * abs(math.log(frequencies[row] / frequencies[last_row])),
+                        rules.link_slope
+                        * abs(math.log(frequencies_hz[row] / frequencies_hz[last_row])),
                     )
                     bridged = (
                         last_row == row - 1
-                        and velocity < last_velocity
+                        and velocity_m_per_s < last_velocity_m_per_s
                         and _bright_between(
                             heights[last_row : row + 1],
-                            velocities,
-                            (velocity, last_velocity),
+                            velocities_m_per_s,
+                            (velocity_m_per_s, last_velocity_m_per_s),
                             rules.bridge * max(height, last_height),
                         )
                     )
-                    if (step <= reach or bridged) and step < distance:
-                        best, distance = ridge_index, step
+                    if (step <= reach or bridged) and step < distance_m:
+                        best, distance_m = ridge_index, step
                 if best is None:
-                    open_.append([(row, velocity, height)])
+                    open_.append([(row, velocity_m_per_s, height)])
                     taken.add(len(open_) - 1)
                 else:
-                    open_[best].append((row, velocity, height))
+                    open_[best].append((row, velocity_m_per_s, height))
                     taken.add(best)
         still: list[list[tuple[int, float, float]]] = []
         for ridge in open_:
             (
                 done
-                if frequencies[row] - frequencies[ridge[-1][0]] > rules.max_frequency_gap
+                if frequencies_hz[row] - frequencies_hz[ridge[-1][0]] > rules.max_frequency_gap_hz
                 else still
             ).append(ridge)
         open_ = still
@@ -262,8 +278,8 @@ def _linked(
             continue
         rows = np.array([point[0] for point in ridge])
         whole = Segment(
-            frequencies=frequencies[rows],
-            velocities=np.array([point[1] for point in ridge]),
+            frequencies_hz=frequencies_hz[rows],
+            velocities_m_per_s=np.array([point[1] for point in ridge]),
             strengths=np.array([point[2] for point in ridge]),
         )
         segments += [one for one in _split(whole, rules) if _rise(one) < rules.constant_rise]
@@ -274,7 +290,10 @@ def _split(segment: Segment, rules: LineRules) -> list[Segment]:
     """`segment` split at its sharpest knee, where its log-log slope (over `knee_span` of ln f
     each side) changes more than `knee`, and each piece again: two ridges met there; each piece
     at least `min_point_count`."""
-    log_frequencies, log_velocities = np.log(segment.frequencies), np.log(segment.velocities)
+    log_frequencies, log_velocities = (
+        np.log(segment.frequencies_hz),
+        np.log(segment.velocities_m_per_s),
+    )
     best, at = rules.knee, None
     for j in range(rules.min_point_count - 1, log_frequencies.size - rules.min_point_count + 1):
         before = np.flatnonzero(log_frequencies <= log_frequencies[j] - rules.knee_span)
@@ -298,8 +317,8 @@ def _split(segment: Segment, rules: LineRules) -> list[Segment]:
         for part in pieces
         for piece in _split(
             Segment(
-                frequencies=segment.frequencies[part],
-                velocities=segment.velocities[part],
+                frequencies_hz=segment.frequencies_hz[part],
+                velocities_m_per_s=segment.velocities_m_per_s[part],
                 strengths=segment.strengths[part],
             ),
             rules,
@@ -308,21 +327,26 @@ def _split(segment: Segment, rules: LineRules) -> list[Segment]:
 
 
 def _bright_between(
-    columns: np.ndarray, velocities: np.ndarray, between: tuple[float, float], least: float
+    columns: np.ndarray,
+    velocities_m_per_s: np.ndarray,
+    between_m_per_s: tuple[float, float],
+    least: float,
 ) -> bool:
-    """Whether, at every velocity `between` two points of neighbouring `columns` (heights,
+    """Whether, at every velocity `between_m_per_s` two points of neighbouring `columns` (heights,
     [2, velocity]), one of them reaches `least`: one ridge passing between the columns, without a
     trough."""
-    low, high = sorted(between)
-    cells = (velocities >= low) & (velocities <= high)
+    low_m_per_s, high_m_per_s = sorted(between_m_per_s)
+    cells = (velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s)
     return not cells.any() or float(columns[:, cells].max(axis=0).min()) >= least
 
 
 def _rise(segment: Segment) -> float:
     """The segment's log-log slope of velocity against frequency."""
-    if segment.frequencies.size < 3 or segment.frequencies[-1] <= segment.frequencies[0]:
+    if segment.frequencies_hz.size < 3 or segment.frequencies_hz[-1] <= segment.frequencies_hz[0]:
         return 0.0
-    return float(np.polyfit(np.log(segment.frequencies), np.log(segment.velocities), 1)[0])
+    return float(
+        np.polyfit(np.log(segment.frequencies_hz), np.log(segment.velocities_m_per_s), 1)[0]
+    )
 
 
 def label_line(windows: Sequence[WindowSegments], rules: LineRules) -> list[WindowLabels]:
@@ -367,7 +391,7 @@ def label_line(windows: Sequence[WindowSegments], rules: LineRules) -> list[Wind
             margins.append(float(totals[i][other].min() - optimum) if other.any() else None)
         found.append(
             WindowLabels(
-                xmid=one.xmid,
+                xmid_m=one.xmid_m,
                 segments=one.automatic,
                 labels=tuple(int(label) if label >= 0 else None for label in chosen),
                 margins=tuple(margins),
@@ -387,13 +411,13 @@ def mode_points(labelled: WindowLabels) -> dict[int, tuple[np.ndarray, np.ndarra
             for segment, one in zip(labelled.segments, labelled.labels, strict=True)
             if one == label
         ]
-        frequencies = np.concatenate([segment.frequencies for segment in chosen])
-        velocities = np.concatenate([segment.velocities for segment in chosen])
+        frequencies_hz = np.concatenate([segment.frequencies_hz for segment in chosen])
+        velocities_m_per_s = np.concatenate([segment.velocities_m_per_s for segment in chosen])
         strengths = np.concatenate([segment.strengths for segment in chosen])
-        order = np.lexsort((-strengths, frequencies))
-        frequencies, velocities = frequencies[order], velocities[order]
-        first = np.concatenate(([True], np.diff(frequencies) > 0))
-        found[label] = (frequencies[first], velocities[first])
+        order = np.lexsort((-strengths, frequencies_hz))
+        frequencies_hz, velocities_m_per_s = frequencies_hz[order], velocities_m_per_s[order]
+        first = np.concatenate(([True], np.diff(frequencies_hz) > 0))
+        found[label] = (frequencies_hz[first], velocities_m_per_s[first])
     return found
 
 
@@ -401,7 +425,7 @@ class _Prepared(Model):
     """A window as the labelling sees it: its automatic segments (the strongest labelled, the
     others left), and its anchors as segments of fixed labels."""
 
-    xmid: float
+    xmid_m: float
     automatic: tuple[Segment, ...]
     labelled: tuple[int, ...]  # the automatic segments the labelling labels, by index
     fixed: tuple[tuple[Segment, int], ...]
@@ -413,13 +437,13 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
     fixed = tuple(
         (
             Segment(
-                frequencies=np.asarray(frequencies, float),
-                velocities=np.asarray(velocities, float),
-                strengths=np.ones(len(frequencies)),
+                frequencies_hz=np.asarray(frequencies_hz, float),
+                velocities_m_per_s=np.asarray(velocities_m_per_s, float),
+                strengths=np.ones(len(frequencies_hz)),
             ),
             mode,
         )
-        for mode, (frequencies, velocities) in sorted(window.anchors.items())
+        for mode, (frequencies_hz, velocities_m_per_s) in sorted(window.anchors.items())
     )
     automatic = tuple(
         piece for segment in window.segments for piece in _around(segment, fixed, rules)
@@ -428,7 +452,7 @@ def _prepared(window: WindowSegments, rules: LineRules) -> _Prepared:
     labelled = tuple(sorted(strongest[: rules.max_segment_count]))
     allowed = tuple(_allowed(segment, window.verdicts, rules) for segment in automatic)
     return _Prepared(
-        xmid=window.xmid,
+        xmid_m=window.xmid_m,
         automatic=automatic,
         labelled=labelled,
         fixed=fixed,
@@ -444,12 +468,15 @@ def _allowed(
     points within their band, at their velocity); None, any."""
     found: frozenset[int] | None = None
     for verdict in verdicts:
-        within = (segment.frequencies >= verdict.min_frequency) & (
-            segment.frequencies <= verdict.max_frequency
+        within = (segment.frequencies_hz >= verdict.min_frequency_hz) & (
+            segment.frequencies_hz <= verdict.max_frequency_hz
         )
-        if within.sum() < max(rules.min_shared_point_count, 0.5 * segment.frequencies.size):
+        if within.sum() < max(rules.min_shared_point_count, 0.5 * segment.frequencies_hz.size):
             continue
-        gap = abs(float(np.median(np.log(segment.velocities[within]))) - math.log(verdict.velocity))
+        gap = abs(
+            float(np.median(np.log(segment.velocities_m_per_s[within])))
+            - math.log(verdict.velocity_m_per_s)
+        )
         if gap <= rules.match:
             found = verdict.labels if found is None else found & verdict.labels
     return found
@@ -460,11 +487,11 @@ def _around(
 ) -> list[Segment]:
     """`segment` without its points on an anchor's ridge, within that anchor's band, each piece
     left of at least `min_point_count`."""
-    keep = np.ones(segment.frequencies.size, dtype=bool)
+    keep = np.ones(segment.frequencies_hz.size, dtype=bool)
     for anchor, _ in fixed:
         if _compared(segment, anchor, rules)[1]:
-            keep &= (segment.frequencies < anchor.frequencies[0]) | (
-                segment.frequencies > anchor.frequencies[-1]
+            keep &= (segment.frequencies_hz < anchor.frequencies_hz[0]) | (
+                segment.frequencies_hz > anchor.frequencies_hz[-1]
             )
     if keep.all():
         return [segment]
@@ -475,8 +502,8 @@ def _around(
             part = slice(int(start), int(end))
             pieces.append(
                 Segment(
-                    frequencies=segment.frequencies[part],
-                    velocities=segment.velocities[part],
+                    frequencies_hz=segment.frequencies_hz[part],
+                    velocities_m_per_s=segment.velocities_m_per_s[part],
                     strengths=segment.strengths[part],
                 )
             )
@@ -486,16 +513,20 @@ def _around(
 def _compared(segment: Segment, other: Segment, rules: LineRules) -> tuple[int, bool, bool]:
     """What two segments share: the points of `segment` within `other`'s band, and whether they
     are one ridge (their median |Δ ln v| within `match`) or two (`jumped` or more)."""
-    within = (segment.frequencies >= other.frequencies[0]) & (
-        segment.frequencies <= other.frequencies[-1]
+    within = (segment.frequencies_hz >= other.frequencies_hz[0]) & (
+        segment.frequencies_hz <= other.frequencies_hz[-1]
     )
     shared = int(within.sum())
     if shared < rules.min_shared_point_count:
         return shared, False, False
     other_log_velocities = np.interp(
-        np.log(segment.frequencies[within]), np.log(other.frequencies), np.log(other.velocities)
+        np.log(segment.frequencies_hz[within]),
+        np.log(other.frequencies_hz),
+        np.log(other.velocities_m_per_s),
     )
-    gap = float(np.median(np.abs(np.log(segment.velocities[within]) - other_log_velocities)))
+    gap = float(
+        np.median(np.abs(np.log(segment.velocities_m_per_s[within]) - other_log_velocities))
+    )
     return shared, gap <= rules.match, gap >= rules.jumped
 
 
@@ -557,11 +588,13 @@ def _fits(
         elif not _ordered(segment, label, other, theirs, rules):
             return False
     # A mode's pieces joined to their neighbours in frequency only, each pair once.
-    below = [piece for piece in pieces if piece.frequencies[0] < segment.frequencies[0]]
-    above = [piece for piece in pieces if piece.frequencies[0] > segment.frequencies[0]]
-    if below and not _joins(max(below, key=lambda piece: piece.frequencies[0]), segment, rules):
+    below = [piece for piece in pieces if piece.frequencies_hz[0] < segment.frequencies_hz[0]]
+    above = [piece for piece in pieces if piece.frequencies_hz[0] > segment.frequencies_hz[0]]
+    if below and not _joins(max(below, key=lambda piece: piece.frequencies_hz[0]), segment, rules):
         return False
-    return not above or _joins(segment, min(above, key=lambda piece: piece.frequencies[0]), rules)
+    return not above or _joins(
+        segment, min(above, key=lambda piece: piece.frequencies_hz[0]), rules
+    )
 
 
 def _exclusive(a: Segment, b: Segment, rules: LineRules) -> bool:
@@ -569,12 +602,22 @@ def _exclusive(a: Segment, b: Segment, rules: LineRules) -> bool:
     `overlap_share` of the shorter's points (and `min_shared_point_count`); less, they may be
     pieces of one mode meeting where the ridge broke."""
     shared = min(
-        int(((a.frequencies >= b.frequencies[0]) & (a.frequencies <= b.frequencies[-1])).sum()),
-        int(((b.frequencies >= a.frequencies[0]) & (b.frequencies <= a.frequencies[-1])).sum()),
+        int(
+            (
+                (a.frequencies_hz >= b.frequencies_hz[0])
+                & (a.frequencies_hz <= b.frequencies_hz[-1])
+            ).sum()
+        ),
+        int(
+            (
+                (b.frequencies_hz >= a.frequencies_hz[0])
+                & (b.frequencies_hz <= a.frequencies_hz[-1])
+            ).sum()
+        ),
     )
     return shared >= max(
         rules.min_shared_point_count,
-        rules.overlap_share * min(a.frequencies.size, b.frequencies.size),
+        rules.overlap_share * min(a.frequencies_hz.size, b.frequencies_hz.size),
     )
 
 
@@ -604,30 +647,39 @@ def _on_slower_ridge(window: _Prepared, labels: Sequence[int], rules: LineRules)
             pieces = modes.get(lower)
             if not pieces:
                 continue
-            frequencies = np.concatenate([piece.frequencies for piece in pieces])
-            order = np.argsort(frequencies)
-            frequencies = frequencies[order]
-            velocities = np.concatenate([piece.velocities for piece in pieces])[order]
+            frequencies_hz = np.concatenate([piece.frequencies_hz for piece in pieces])
+            order = np.argsort(frequencies_hz)
+            frequencies_hz = frequencies_hz[order]
+            velocities_m_per_s = np.concatenate([piece.velocities_m_per_s for piece in pieces])[
+                order
+            ]
             # Just past the slower mode's end or before its start, at its velocity there: on.
             if (
-                segment.frequencies[0] > frequencies[-1]
-                and abs(math.log(segment.velocities[0] / velocities[-1])) <= rules.match
+                segment.frequencies_hz[0] > frequencies_hz[-1]
+                and abs(math.log(segment.velocities_m_per_s[0] / velocities_m_per_s[-1]))
+                <= rules.match
             ):
                 return True
             if (
-                segment.frequencies[-1] < frequencies[0]
-                and abs(math.log(segment.velocities[-1] / velocities[0])) <= rules.match
+                segment.frequencies_hz[-1] < frequencies_hz[0]
+                and abs(math.log(segment.velocities_m_per_s[-1] / velocities_m_per_s[0]))
+                <= rules.match
             ):
                 return True
-            within = (segment.frequencies >= frequencies[0]) & (
-                segment.frequencies <= frequencies[-1]
+            within = (segment.frequencies_hz >= frequencies_hz[0]) & (
+                segment.frequencies_hz <= frequencies_hz[-1]
             )
             if within.sum() < rules.min_shared_point_count:
                 continue
             there = np.interp(
-                np.log(segment.frequencies[within]), np.log(frequencies), np.log(velocities)
+                np.log(segment.frequencies_hz[within]),
+                np.log(frequencies_hz),
+                np.log(velocities_m_per_s),
             )
-            if float(np.median(np.abs(np.log(segment.velocities[within]) - there))) <= rules.match:
+            if (
+                float(np.median(np.abs(np.log(segment.velocities_m_per_s[within]) - there)))
+                <= rules.match
+            ):
                 return True
     return False
 
@@ -642,30 +694,40 @@ def _ordered(a: Segment, label_a: int, b: Segment, label_b: int, rules: LineRule
     high, low = (a, b) if label_a > label_b else (b, a)
     if _two_ridges(a, b, rules):
         return _slower(low, high)
-    if high.frequencies[-1] < low.frequencies[0]:
-        return math.log(float(high.velocities[-1]) / float(low.velocities[0])) >= -rules.join_rise
-    if high.frequencies[0] > low.frequencies[-1]:
-        return math.log(float(high.velocities[0]) / float(low.velocities[-1])) >= -rules.join_fall
+    if high.frequencies_hz[-1] < low.frequencies_hz[0]:
+        return (
+            math.log(float(high.velocities_m_per_s[-1]) / float(low.velocities_m_per_s[0]))
+            >= -rules.join_rise
+        )
+    if high.frequencies_hz[0] > low.frequencies_hz[-1]:
+        return (
+            math.log(float(high.velocities_m_per_s[0]) / float(low.velocities_m_per_s[-1]))
+            >= -rules.join_fall
+        )
     return True
 
 
 def _slower(segment: Segment, other: Segment) -> bool:
     """Whether `segment` is slower than `other` where they overlap (their medians, apart)."""
-    within = (segment.frequencies >= other.frequencies[0]) & (
-        segment.frequencies <= other.frequencies[-1]
+    within = (segment.frequencies_hz >= other.frequencies_hz[0]) & (
+        segment.frequencies_hz <= other.frequencies_hz[-1]
     )
     if within.sum() == 0:
-        return segment.velocity < other.velocity
-    other_velocities = np.interp(segment.frequencies[within], other.frequencies, other.velocities)
-    return float(np.median(segment.velocities[within] - other_velocities)) < 0
+        return segment.velocity_m_per_s < other.velocity_m_per_s
+    other_velocities_m_per_s = np.interp(
+        segment.frequencies_hz[within], other.frequencies_hz, other.velocities_m_per_s
+    )
+    return float(np.median(segment.velocities_m_per_s[within] - other_velocities_m_per_s)) < 0
 
 
 def _joins(low: Segment, high: Segment, rules: LineRules) -> bool:
     """Whether `high` (the piece starting at the higher frequency) continues `low` as one mode:
     its first point at most `join_rise` faster and `join_fall` slower (ln) than `low` there (its
     last point, past its end)."""
-    there = float(np.interp(float(high.frequencies[0]), low.frequencies, low.velocities))
-    step = math.log(float(high.velocities[0]) / there)
+    there_m_per_s = float(
+        np.interp(float(high.frequencies_hz[0]), low.frequencies_hz, low.velocities_m_per_s)
+    )
+    step = math.log(float(high.velocities_m_per_s[0]) / there_m_per_s)
     return -rules.join_fall <= step <= rules.join_rise
 
 
@@ -689,19 +751,19 @@ def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:
             continue
         cost += rules.label_cost
         if label > 0:
-            slower = np.zeros(segment.frequencies.size, dtype=bool)
+            slower = np.zeros(segment.frequencies_hz.size, dtype=bool)
             starts: list[float] = []
             for other, theirs in modes:
                 if theirs < label:
-                    slower |= (segment.frequencies >= other.frequencies[0]) & (
-                        segment.frequencies <= other.frequencies[-1]
+                    slower |= (segment.frequencies_hz >= other.frequencies_hz[0]) & (
+                        segment.frequencies_hz <= other.frequencies_hz[-1]
                     )
                 if theirs == label - 1:
-                    starts.append(float(other.frequencies[0]))
+                    starts.append(float(other.frequencies_hz[0]))
             early = (
-                segment.frequencies < min(starts)
+                segment.frequencies_hz < min(starts)
                 if starts
-                else np.ones(segment.frequencies.size, dtype=bool)
+                else np.ones(segment.frequencies_hz.size, dtype=bool)
             )
             cost += rules.below_cutoff_cost * float(early.sum())
             cost += rules.missing_lower_cost * float((~slower & ~early).sum())

@@ -26,8 +26,8 @@ RNG = np.random.default_rng(7)
 # A layer 1 to 5 m thick over the half-space, each Vs 100 to 500 m/s.
 PRIOR = FixedLayers(
     layers=(
-        LayerPrior(max_shear_velocity=500.0, max_thickness=5.0),
-        LayerPrior(max_shear_velocity=500.0, min_thickness=None, max_thickness=None),
+        LayerPrior(max_shear_velocity_m_per_s=500.0, max_thickness_m=5.0),
+        LayerPrior(max_shear_velocity_m_per_s=500.0, min_thickness_m=None, max_thickness_m=None),
     )
 )
 
@@ -37,17 +37,19 @@ def _useful(
 ) -> float | None:
     """The depth informed of two-layer samples, read from their relative uncertainty U(z)."""
     profiles = _profiles(samples)
-    return useful_depth(shear_velocity_spread(profiles, prior.bottom), profiles, max_uncertainty)
+    return useful_depth(
+        shear_velocity_spread(profiles, prior.bottom_depth_m), profiles, max_uncertainty
+    )
 
 
-def _kept(interface_depths: np.ndarray, shear_velocities: np.ndarray) -> KeptModels:
+def _kept(interface_depths_m: np.ndarray, shear_velocities_m_per_s: np.ndarray) -> KeptModels:
     """Models kept by one chain, their noise factors and misfits of no matter here."""
-    count = shear_velocities.shape[0]
+    count = shear_velocities_m_per_s.shape[0]
     return KeptModels(
-        interface_depths=interface_depths,
-        shear_velocities=shear_velocities,
+        interface_depths_m=interface_depths_m,
+        shear_velocities_m_per_s=shear_velocities_m_per_s,
         noise_factors=np.ones(count),
-        misfits=np.ones(count),
+        misfits_m_per_s=np.ones(count),
         chain_count=1,
     )
 
@@ -57,15 +59,17 @@ def _profiles(samples: dict[str, np.ndarray]) -> KeptModels:
     return _kept(samples["thick1"][:, None], np.column_stack([samples["vs1"], samples["vs2"]]))
 
 
-def _curve(vs: np.ndarray, fs: np.ndarray, errors: np.ndarray | None = None) -> DispersionCurve:
+def _curve(
+    velocities_m_per_s: np.ndarray, frequencies_hz: np.ndarray, errors: np.ndarray | None = None
+) -> DispersionCurve:
     return DispersionCurve(
-        frequencies=fs,
-        velocities=vs,
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=UNKNOWN_ACQUISITION,
-        velocity_stds=errors,
+        velocity_stds_m_per_s=errors,
     )
 
 
@@ -129,8 +133,8 @@ def test_the_useful_depth_ends_where_the_data_stop_informing_vs() -> None:
         "vs2": RNG.uniform(100.0, 500.0, 3_000),
     }
 
-    depth = _useful(samples)
-    assert depth is not None and 2.8 <= depth <= 3.1
+    depth_m = _useful(samples)
+    assert depth_m is not None and 2.8 <= depth_m <= 3.1
 
 
 def test_a_thin_top_layer_the_data_cannot_resolve_does_not_end_the_useful_depth() -> None:
@@ -141,7 +145,7 @@ def test_a_thin_top_layer_the_data_cannot_resolve_does_not_end_the_useful_depth(
         "vs2": RNG.normal(250.0, 5.0, 3_000),
     }
     layer, half_space = PRIOR.layers
-    prior = PRIOR.replace(layers=(layer.replace(max_thickness=1.05), half_space))
+    prior = PRIOR.replace(layers=(layer.replace(max_thickness_m=1.05), half_space))
 
     # Informed below the top layer, to the models' bottom.
     assert _useful(samples, prior=prior) is None
@@ -184,8 +188,8 @@ def test_a_layer_the_models_disagree_on_ends_the_depth_informed_though_they_agre
             ),
         )
 
-        depth = useful_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
-        assert depth is not None and 2.9 <= depth <= 3.05
+        depth_m = useful_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
+        assert depth_m is not None and 2.9 <= depth_m <= 3.05
 
 
 def test_an_interface_the_models_place_alike_does_not_end_the_depth_informed() -> None:
@@ -208,23 +212,25 @@ def test_the_limit_sets_how_uncertain_a_vs_still_informs() -> None:
     }
 
     assert _useful(samples, max_uncertainty=0.25) is None
-    depth = _useful(samples, max_uncertainty=0.125)
-    assert depth is not None and 2.8 <= depth <= 3.1
+    depth_m = _useful(samples, max_uncertainty=0.125)
+    assert depth_m is not None and 2.8 <= depth_m <= 3.1
 
 
 def test_the_fit_is_judged_by_band_of_wavelength() -> None:
-    fs = np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0])
-    picked = _curve(np.array([300.0, 260.0, 240.0, 230.0, 225.0, 220.0]), fs, np.full(6, 10.0))
+    frequencies_hz = np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0])
+    picked = _curve(
+        np.array([300.0, 260.0, 240.0, 230.0, 225.0, 220.0]), frequencies_hz, np.full(6, 10.0)
+    )
     # The model is right at long wavelengths, 20 m/s too fast at the short ones, and 10 m/s at
     # 5.75 m.
-    predicted = _curve(np.array([300.0, 260.0, 240.0, 240.0, 245.0, 240.0]), fs)
+    predicted = _curve(np.array([300.0, 260.0, 240.0, 240.0, 245.0, 240.0]), frequencies_hz)
 
     fit = fit_by_band("smooth_median", picked, predicted, 3)
 
     assert fit.missing_point_count == 0
     # Short wavelengths first: 3.67 and 4.5 m, then 5.75 and 8 m, then 13 and 30 m.
     assert [band.misfit for band in fit.bands] == [2.0, 0.707, 0.0]
-    assert fit.bands[0].wavelength_band == (3.67, 4.5)
+    assert fit.bands[0].wavelength_band_m == (3.67, 4.5)
     assert fit.bands[0].residual == pytest.approx(0.0825, abs=0.001)  # 20/240 and 20/245
     assert fit.misfit == pytest.approx(np.sqrt((4 + 4 + 1) / 6), abs=0.001)
 
@@ -232,24 +238,24 @@ def test_the_fit_is_judged_by_band_of_wavelength() -> None:
 def test_points_without_a_mode_are_counted_not_fitted() -> None:
     # The model's curve holds the frequencies where its mode exists (a missing one NaN in the
     # curves saved before 2026-12-07): nothing is read off it beyond them.
-    fs = np.array([10.0, 20.0, 30.0])
-    picked = _curve(np.array([300.0, 260.0, 240.0]), fs, np.full(3, 10.0))
+    frequencies_hz = np.array([10.0, 20.0, 30.0])
+    picked = _curve(np.array([300.0, 260.0, 240.0]), frequencies_hz, np.full(3, 10.0))
     for predicted in (
-        _curve(np.array([300.0, 260.0]), fs[:2]),
-        _curve(np.array([300.0, 260.0, np.nan]), fs),
+        _curve(np.array([300.0, 260.0]), frequencies_hz[:2]),
+        _curve(np.array([300.0, 260.0, np.nan]), frequencies_hz),
     ):
         fit = fit_by_band("median", picked, predicted, 3)
         assert (fit.missing_point_count, fit.misfit) == (1, 0.0)
         assert fit.bands[0].misfit is None  # 240 m/s at 8 m, the shortest wavelength
-        assert fit.lowest_missing_frequency == 30.0
+        assert fit.lowest_missing_frequency_hz == 30.0
     assert fit_by_band("median", picked, None, 3).misfit is None
 
 
 def test_points_without_an_uncertainty_weigh_nothing() -> None:
     # A pick's end point can carry no uncertainty, which would make the whole band's misfit NaN.
-    fs = np.array([10.0, 20.0, 30.0])
-    picked = _curve(np.array([300.0, 260.0, 240.0]), fs, np.array([10.0, 10.0, np.nan]))
-    predicted = _curve(np.array([310.0, 260.0, 250.0]), fs)
+    frequencies_hz = np.array([10.0, 20.0, 30.0])
+    picked = _curve(np.array([300.0, 260.0, 240.0]), frequencies_hz, np.array([10.0, 10.0, np.nan]))
+    predicted = _curve(np.array([310.0, 260.0, 250.0]), frequencies_hz)
 
     fit = fit_by_band("petro", picked, predicted, 3)
 
@@ -269,7 +275,7 @@ def test_a_layered_model_is_read_at_depths() -> None:
 
 
 @pytest.mark.parametrize(
-    ("longest", "depths"),
+    ("longest", "depths_m"),
     [
         ([11.0, 11.0, 10.0], (1.0, 2.0, 3.0, 4.0, 5.0)),
         ([7.0], (1.0, 2.0, 3.0)),
@@ -279,9 +285,9 @@ def test_a_layered_model_is_read_at_depths() -> None:
     ],
 )
 def test_report_depths_are_round_and_within_reach(
-    longest: list[float], depths: tuple[float, ...]
+    longest: list[float], depths_m: tuple[float, ...]
 ) -> None:
-    assert report_depths(longest) == depths
+    assert report_depths(longest) == depths_m
 
 
 def test_the_effective_sample_size_counts_independent_samples() -> None:
@@ -304,8 +310,10 @@ def test_the_effective_sample_size_counts_independent_samples() -> None:
 def test_values_fixed_are_left_out_of_the_measures() -> None:
     prior = FixedLayers(
         layers=(
-            LayerPrior(fixed_thickness=3.0),
-            LayerPrior(fixed_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+            LayerPrior(fixed_thickness_m=3.0),
+            LayerPrior(
+                fixed_shear_velocity_m_per_s=400.0, min_thickness_m=None, max_thickness_m=None
+            ),
         )
     )
     samples = {
@@ -316,18 +324,18 @@ def test_values_fixed_are_left_out_of_the_measures() -> None:
 
     # Not sampled: no prior to pile against; the models end under the fixed thickness.
     assert {share.parameter for share in bound_shares(samples, prior, 0.02)} == {"vs1"}
-    assert prior.bottom == 4.0
+    assert prior.bottom_depth_m == 4.0
     assert prior.fixed_values() == {"vs2": 400.0, "thick1": 3.0}
 
 
 def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
     # Four models: interfaces near 3 m in three, one at 8 m, two in one bin in the last.
-    depths = np.array(
+    depths_m = np.array(
         [[3.1, np.nan], [3.2, 8.0], [2.9, np.nan], [6.1, 6.3]],
     )
-    profiles = _kept(depths, np.full((4, 3), 300.0))
+    profiles = _kept(depths_m, np.full((4, 3), 300.0))
 
-    shares = interface_shares(profiles, bottom=10.0, depth_step=0.5)
+    shares = interface_shares(profiles, bottom_depth_m=10.0, depth_step_m=0.5)
 
     assert len(shares) == 20
     assert (shares[5], shares[6], shares[12], shares[16]) == (0.25, 0.5, 0.25, 0.25)
@@ -341,26 +349,32 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     from sigpipe.objects.coordinate import Coordinate
     from sigpipe.objects.dispersion.dispersion import DispersionCurve
 
-    origin = Coordinate(x=0.0, y=0.0, z=0.0)
+    origin = Coordinate(x_m=0.0, y_m=0.0, z_m=0.0)
     model = ratio_column((5.0, 10.0, 0.0), (180.0, 350.0, 600.0), 1.77, position=origin)
-    fs = np.linspace(15.0, 60.0, 25)
+    frequencies_hz = np.linspace(15.0, 60.0, 25)
     line = LinearAcquisition(
-        source=origin, receivers=tuple(Coordinate(x=float(k), y=0.0, z=0.0) for k in range(24))
+        source=origin,
+        receivers=tuple(Coordinate(x_m=float(k), y_m=0.0, z_m=0.0) for k in range(24)),
     )
     mode_0, mode_1 = mode_velocities(
-        model, fs, wave_type="rayleigh", velocity_type="phase", mode_count=2
+        model, frequencies_hz, wave_type="rayleigh", velocity_type="phase", mode_count=2
     )
     known = np.isfinite(mode_1)
     # Mode 1's points labelled mode 0, beside a true mode 0.
     curves = [
-        DispersionCurve(frequencies=fs, velocities=mode_0, wave_type="rayleigh", velocity_type="phase", mode=0, acquisition=line, velocity_stds=0.03 * mode_0),
         DispersionCurve(
-            frequencies=fs[known], velocities=mode_1[known], wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line,
-            velocity_stds=0.03 * mode_1[known],
+            frequencies_hz=frequencies_hz, velocities_m_per_s=mode_0, wave_type="rayleigh",
+            velocity_type="phase", mode=0, acquisition=line, velocity_stds_m_per_s=0.03 * mode_0,
         ),
         DispersionCurve(
-            frequencies=fs[known], velocities=mode_1[known], wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line,
-            velocity_stds=0.03 * mode_1[known],
+            frequencies_hz=frequencies_hz[known], velocities_m_per_s=mode_1[known],
+            wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line,
+            velocity_stds_m_per_s=0.03 * mode_1[known],
+        ),
+        DispersionCurve(
+            frequencies_hz=frequencies_hz[known], velocities_m_per_s=mode_1[known],
+            wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line,
+            velocity_stds_m_per_s=0.03 * mode_1[known],
         ),
     ]  # fmt: skip
 

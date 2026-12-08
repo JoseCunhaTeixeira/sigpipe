@@ -16,9 +16,11 @@ from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, StackLinea
 
 
 def test_a_pipeline_runs_its_steps_in_order(stream: Stream) -> None:
-    pipeline = Pipeline(steps=(DetrendLinear(), FilterIIR(min_frequency=5.0, max_frequency=40.0)))
+    pipeline = Pipeline(
+        steps=(DetrendLinear(), FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0))
+    )
     (out,) = pipeline.run([stream])
-    expected = filter_iir(detrend_linear(stream), min_frequency=5.0, max_frequency=40.0)
+    expected = filter_iir(detrend_linear(stream), min_frequency_hz=5.0, max_frequency_hz=40.0)
     np.testing.assert_array_equal(out.amplitudes, expected.amplitudes)
 
 
@@ -27,7 +29,9 @@ def test_a_step_over_every_object_gives_one(stream: Stream) -> None:
 
 
 def test_a_pipeline_is_read_as_it_was_written(tmp_path: Path) -> None:
-    pipeline = Pipeline(steps=(DetrendLinear(), FilterIIR(min_frequency=5.0, max_frequency=40.0)))
+    pipeline = Pipeline(
+        steps=(DetrendLinear(), FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0))
+    )
     pipeline.save(tmp_path / "pipeline.yaml")
     assert "step: FilterIIR" in (tmp_path / "pipeline.yaml").read_text(encoding="utf-8")
     assert Pipeline.load(tmp_path / "pipeline.yaml") == pipeline
@@ -46,7 +50,7 @@ def test_a_misspelled_field_is_refused_with_its_step(tmp_path: Path) -> None:
     (tmp_path / "pipeline.yaml").write_text(text, encoding="utf-8")
     with pytest.raises(
         ValueError,
-        match=r"steps\[0\]\.min_frequncy: unknown parameter.*Did you mean min_frequency\?",
+        match=r"steps\[0\]\.min_frequncy: unknown parameter.*Did you mean min_frequency_hz\?",
     ):
         Pipeline.load(tmp_path / "pipeline.yaml")
 
@@ -65,7 +69,7 @@ def test_save_writes_each_object_as_its_kind(stream: Stream, tmp_path: Path) -> 
 
 
 def test_a_step_without_its_name_is_refused_with_the_steps(tmp_path: Path) -> None:
-    (tmp_path / "pipeline.yaml").write_text("steps:\n- min_frequency: 5.0\n", encoding="utf-8")
+    (tmp_path / "pipeline.yaml").write_text("steps:\n- min_frequency_hz: 5.0\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r'steps\[0\]: missing "step"\. Steps: ApodizeHanning'):
         Pipeline.load(tmp_path / "pipeline.yaml")
 

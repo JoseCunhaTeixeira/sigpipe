@@ -13,16 +13,16 @@ from sigpipe.objects.records.spectra import TraceSpectra
 
 def _spectra(**changes: Any) -> TraceSpectra:  # noqa: ANN401 - a field's value of any kind
     values: dict[str, Any] = {
-        "positions": np.array([1.0, 2.0]),
-        "frequencies": np.array([0.0, 50.0, 100.0]),
+        "positions_m": np.array([1.0, 2.0]),
+        "frequencies_hz": np.array([0.0, 50.0, 100.0]),
         "amplitudes": np.array([[0.0, 1.0, 0.5], [1.0, 0.25, 0.0]], dtype=np.float32),
-        "min_frequency": 5.0,
-        "max_frequency": 80.0,
+        "min_frequency_hz": 5.0,
+        "max_frequency_hz": 80.0,
     }
     return TraceSpectra(**(values | changes))
 
 
-@pytest.mark.parametrize("band", [{}, {"min_frequency": None, "max_frequency": None}])
+@pytest.mark.parametrize("band", [{}, {"min_frequency_hz": None, "max_frequency_hz": None}])
 def test_trace_spectra_are_saved_and_loaded_by_value(tmp_path: Path, band: dict[str, Any]) -> None:
     spectra = _spectra(**band)
     spectra.save(tmp_path / "TraceSpectra_0000.hdf5")
@@ -37,10 +37,10 @@ def test_trace_spectra_hold_a_spectrum_a_position() -> None:
 @pytest.mark.parametrize(
     ("band", "said"),
     [
-        ({"max_frequency": None}, "both its bounds or none"),
+        ({"max_frequency_hz": None}, "both its bounds or none"),
         (
-            {"min_frequency": 80.0, "max_frequency": 5.0},
-            r"max_frequency \(5\) must be greater than min_frequency \(80\)",
+            {"min_frequency_hz": 80.0, "max_frequency_hz": 5.0},
+            r"max_frequency_hz \(5\) must be greater than min_frequency_hz \(80\)",
         ),
     ],
     ids=["half a band", "a band upside down"],

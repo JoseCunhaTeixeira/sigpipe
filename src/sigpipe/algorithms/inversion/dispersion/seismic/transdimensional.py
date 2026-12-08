@@ -8,11 +8,11 @@ and each layer's Vs, and the noise factor of the picks' uncertainties (data.py).
   growing share of the models as layers are added, a parsimony on top of the data's own (made
   uniform over the models allowed instead, the prior on the count favours as many layers as
   allowed: each constraint's toll outweighs the Occam factor of a new layer);
-- the interfaces uniform in the logarithm of depth, between `min_depth` and `max_depth`: a
+- the interfaces uniform in the logarithm of depth, between `min_depth_m` and `max_depth_m`: a
   shallow interface as likely as a deep one relative to its depth, as the wavelengths resolve
   them; a layer at least `MIN_THICKNESS_RATIO` of its top's depth thick;
-- each Vs uniform in its logarithm between `min_shear_velocity` and `max_shear_velocity`, each at
-  least `min_shear_velocity_ratio` of the one above it;
+- each Vs uniform in its logarithm between `min_shear_velocity_m_per_s` and
+  `max_shear_velocity_m_per_s`, each at least `min_shear_velocity_ratio` of the one above it;
 - the noise factor uniform in its logarithm (data.NOISE_BOUNDS).
 
 A chain moves by births (an interface anywhere, the new layer's Vs near the one it splits from)
@@ -54,10 +54,10 @@ class Space(Model):
     """The data and the priors."""
 
     curves: tuple[Curve, ...]
-    min_shear_velocity: float  # m/s
-    max_shear_velocity: float
-    min_depth: float  # m: the shallowest and deepest interface
-    max_depth: float
+    min_shear_velocity_m_per_s: float  # m/s
+    max_shear_velocity_m_per_s: float
+    min_depth_m: float  # m: the shallowest and deepest interface
+    max_depth_m: float
     max_layer_count: int  # the half-space included
     min_shear_velocity_ratio: float  # a layer's Vs over the one above it, at least (0: any)
     compressional_to_shear_ratio: float
@@ -75,17 +75,19 @@ class Chain(Model):
     """One chain's kept models (padded with NaN beyond their layers) and how it ran."""
 
     layer_counts: Array  # (kept,) the half-space included
-    depths: Array  # (kept, max_layer_count - 1) m, the interfaces' depths
-    shear_velocities: Array  # (kept, max_layer_count) m/s
+    depths_m: Array  # (kept, max_layer_count - 1) m, the interfaces' depths
+    shear_velocities_m_per_s: Array  # (kept, max_layer_count) m/s
     noise_factors: Array  # (kept,)
-    predicted_velocities: tuple[Array, ...]  # per curve: (kept, points), in the picked order
-    rms: Array  # (kept,) m/s
-    acceptance: dict[str, float]  # each move's, %, of the first copy
-    accepted: float  # every move's, %, of the first copy
-    exchanges: float  # the exchanges accepted, %
+    predicted_velocities_m_per_s: tuple[
+        Array, ...
+    ]  # per curve: (kept, points), in the picked order
+    rms_m_per_s: Array  # (kept,)
+    move_acceptance_fractions: dict[str, float]  # the share each move is accepted, first copy
+    accepted_fraction: float  # the share of every move accepted, of the first copy
+    exchange_fraction: float  # the share of the exchanges accepted
     steps: dict[str, float]  # each move's step after the burn-in, of the first copy (log units)
-    best_depths: Array  # the best model visited (least misfit), at any temperature
-    best_shear_velocities: Array
+    best_depths_m: Array  # the best model visited (least misfit), at any temperature
+    best_shear_velocities_m_per_s: Array
     best_misfit: float
 
 
@@ -93,10 +95,10 @@ def run_chain(space: Space, settings: Settings, seed: int) -> Chain:
     """One chain and its hotter copies, from random models of the priors."""
     ran = sigpipe_core.transdimensional_chain(
         core_curves(space.curves),
-        min_shear_velocity=space.min_shear_velocity,
-        max_shear_velocity=space.max_shear_velocity,
-        min_depth=space.min_depth,
-        max_depth=space.max_depth,
+        min_shear_velocity_m_per_s=space.min_shear_velocity_m_per_s,
+        max_shear_velocity_m_per_s=space.max_shear_velocity_m_per_s,
+        min_depth_m=space.min_depth_m,
+        max_depth_m=space.max_depth_m,
         max_layer_count=space.max_layer_count,
         min_shear_velocity_ratio=space.min_shear_velocity_ratio,
         compressional_to_shear_ratio=space.compressional_to_shear_ratio,
@@ -114,21 +116,23 @@ def run_chain(space: Space, settings: Settings, seed: int) -> Chain:
     exchanged, tried = ran["exchanges"]
     return Chain(
         layer_counts=ran["layer_counts"],
-        depths=ran["depths"],
-        shear_velocities=ran["shear_velocities"],
+        depths_m=ran["depths_m"],
+        shear_velocities_m_per_s=ran["shear_velocities_m_per_s"],
         noise_factors=ran["noise_factors"],
-        predicted_velocities=tuple(
-            velocities[:, curve.order]
-            for velocities, curve in zip(ran["predicted_velocities"], space.curves, strict=True)
+        predicted_velocities_m_per_s=tuple(
+            velocities_m_per_s[:, curve.order]
+            for velocities_m_per_s, curve in zip(
+                ran["predicted_velocities_m_per_s"], space.curves, strict=True
+            )
         ),
-        rms=ran["rms"],
-        acceptance={
-            move: round(100 * accepted[move] / max(proposed[move], 1), 1) for move in proposed
+        rms_m_per_s=ran["rms_m_per_s"],
+        move_acceptance_fractions={
+            move: round(accepted[move] / max(proposed[move], 1), 3) for move in proposed
         },
-        accepted=round(100 * sum(accepted.values()) / max(sum(proposed.values()), 1), 2),
-        exchanges=round(100 * exchanged / max(tried, 1), 1),
+        accepted_fraction=round(sum(accepted.values()) / max(sum(proposed.values()), 1), 4),
+        exchange_fraction=round(exchanged / max(tried, 1), 3),
         steps=dict(ran["steps"]),
-        best_depths=ran["best_depths"],
-        best_shear_velocities=ran["best_shear_velocities"],
+        best_depths_m=ran["best_depths_m"],
+        best_shear_velocities_m_per_s=ran["best_shear_velocities_m_per_s"],
         best_misfit=ran["best_misfit"],
     )

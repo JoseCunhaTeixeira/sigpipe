@@ -4,7 +4,7 @@ quantity."""
 
 import numpy as np
 import pytest
-from small_line import ACQUISITIONS, SAMPLING_FREQUENCY, SHOTS, SOIL
+from small_line import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS, SOIL
 
 from sigpipe.algorithms.forward.waveform.noises import add_white_noise
 from sigpipe.pipelines.seeds import Draw, generator
@@ -36,8 +36,8 @@ def test_a_perturbation_draws_each_record_from_its_own_stream() -> None:
 
 
 def test_a_white_noise_needs_both_ends_of_its_band_or_neither() -> None:
-    with pytest.raises(ValueError, match="both min_frequency and max_frequency"):
-        WhiteNoise(snr_db=10.0, seed=7, min_frequency=5.0)
+    with pytest.raises(ValueError, match="both min_frequency_hz and max_frequency_hz"):
+        WhiteNoise(snr_db=10.0, seed=7, min_frequency_hz=5.0)
 
 
 def test_bad_traces_are_the_same_in_every_record() -> None:
@@ -49,7 +49,7 @@ def test_bad_traces_are_the_same_in_every_record() -> None:
     np.testing.assert_array_equal(first.amplitudes, second.amplitudes)
     assert not first.amplitudes[7].any()
     assert np.array_equal(first.amplitudes[1], -record.amplitudes[1])
-    drawn = bad.drawn(SAMPLING_FREQUENCY)
+    drawn = bad.drawn(SAMPLING_FREQUENCY_HZ)
     # Drawn in the order given, applied in BAD_KINDS' order.
     assert [(one.kind, one.receiver_index) for one in drawn] == [
         ("ringing", 5),

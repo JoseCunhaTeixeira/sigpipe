@@ -82,18 +82,20 @@ def check_line(processing: LineProcessing, profile: Profile) -> None:
 
 def count_positions(profile: Profile, windowing: Windowing) -> int:
     """The window positions along `profile`, before any is skipped for want of a shot."""
-    return len(range(0, len(profile.receivers) - windowing.length + 1, windowing.step))
+    return len(
+        range(0, len(profile.receivers) - windowing.receiver_count + 1, windowing.receiver_step)
+    )
 
 
 def record_pipeline(processing: LineProcessing, record: Record) -> Pipeline:
-    """`record`'s own steps: the records', a Shift whose trigger_time is left to None given the
+    """`record`'s own steps: the records', a Shift whose trigger_time_s is left to None given the
     record's own trigger, from its file (0 when it says none)."""
-    own = record.trigger_time or 0.0
+    own_s = record.trigger_time_s or 0.0
     steps = processing.records.steps
     return processing.records.replace(
         steps=tuple(
-            step.replace(trigger_time=own)
-            if isinstance(step, Shift) and step.trigger_time is None
+            step.replace(trigger_time_s=own_s)
+            if isinstance(step, Shift) and step.trigger_time_s is None
             else step
             for step in steps
         )
@@ -107,14 +109,14 @@ def muted(processing: LineProcessing) -> bool:
 
 
 def trigger_shift(processing: LineProcessing, record: Record) -> float:
-    """The shift `processing` gives `record`'s time origin, s: its Shift's trigger_time or, left
+    """The shift `processing` gives `record`'s time origin, s: its Shift's trigger_time_s or, left
     to None, the record's own trigger from its file (0 when it says none); 0 without a Shift, the
     record left as recorded."""
     shift = processing.records.first(Shift)
     if shift is None:
         return 0.0
-    given = shift.trigger_time
-    return float(given if given is not None else record.trigger_time or 0.0)
+    given_s = shift.trigger_time_s
+    return float(given_s if given_s is not None else record.trigger_time_s or 0.0)
 
 
 def shot_time(processing: LineProcessing, record: Record) -> float:
@@ -122,7 +124,7 @@ def shot_time(processing: LineProcessing, record: Record) -> float:
     (trigger_shift), else its file's trigger, else 0."""
     if processing.records.first(Shift) is not None:
         return trigger_shift(processing, record)
-    return float(record.trigger_time or 0.0)
+    return float(record.trigger_time_s or 0.0)
 
 
 def record_acquisition(record: Record, profile: Profile) -> LinearAcquisition:
@@ -162,14 +164,15 @@ def _windowing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     problems = [
         f"windowing.{key} ({getattr(windowing, key)} receivers) must not exceed the {receivers} "
         f"receivers of profile '{profile.name}'."
-        for key in ("length", "step")
+        for key in ("receiver_count", "receiver_step")
         if getattr(windowing, key) > receivers
     ]
     if not problems and not build_windows(profile, windowing):
         problems.append(
             f"No window of profile '{profile.name}' has a valid shot: all "
             f"{count_positions(profile, windowing)} positions were skipped. Widen "
-            "windowing.min_distance and windowing.max_distance, or change windowing.length."
+            "windowing.min_distance_m and windowing.max_distance_m, or change "
+            "windowing.receiver_count."
         )
     return problems
 
@@ -201,39 +204,41 @@ def _muting_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     if processing.mode == ProcessingMode.PASSIVE:
         return ["Shift and Mute count from a shot: a passive line has none. Remove them."]
     shifts = {record.name: trigger_shift(processing, record) for record in profile.records}
-    bounds = ("min_time", "max_time", "min_velocity", "max_velocity")
+    bounds = ("min_time_s", "max_time_s", "min_velocity_m_per_s", "max_velocity_m_per_s")
     if (mute is None or all(getattr(mute, bound) is None for bound in bounds)) and not any(
         shifts.values()
     ):
         return ["Shift and Mute keep everything: give Mute a time or a velocity, or remove them."]
     problems: list[str] = []
     # At least one sample kept after the slowest arrival: the trace at the shot never emptied.
-    sample = 1 / profile.sampling_frequency
-    pulse = None if mute is None else mute.pulse_duration_at(profile.sampling_frequency)
-    if pulse is not None and pulse < sample * (1 - 1e-9):
+    sample_s = 1 / profile.sampling_frequency_hz
+    pulse = None if mute is None else mute.pulse_duration_at(profile.sampling_frequency_hz)
+    if pulse is not None and pulse < sample_s * (1 - 1e-9):
         problems.append(
-            f"Mute.pulse_duration ({pulse:g} s) must be at least one sample of profile "
-            f"'{profile.name}' ({sample:g} s): the trace at the shot would keep nothing."
+            f"Mute.pulse_duration_s ({pulse:g} s) must be at least one sample of profile "
+            f"'{profile.name}' ({sample_s:g} s): the trace at the shot would keep nothing."
         )
     # The record whose data, once moved by its trigger, ends first: every record keeps its part.
-    record = min(profile.records, key=lambda one: one.duration - shifts[one.name])
-    shift_time = shifts[record.name]
-    end = record.duration - shift_time
-    if pulse is not None and pulse > end * (1 + 1e-9):
+    record = min(profile.records, key=lambda one: one.duration_s - shifts[one.name])
+    shift_time_s = shifts[record.name]
+    end_s = record.duration_s - shift_time_s
+    if pulse is not None and pulse > end_s * (1 + 1e-9):
         problems.append(
-            f"The trigger ({shift_time:g} s) and Mute.pulse_duration ({pulse:g} s) exceed record "
-            f"{record.name} ({record.duration:.2f} s): the pulse at the shot would not fit. "
+            f"The trigger ({shift_time_s:g} s) and Mute.pulse_duration_s ({pulse:g} s) exceed "
+            "record "
+            f"{record.name} ({record.duration_s:.2f} s): the pulse at the shot would not fit. "
             "Lower the trigger or the pulse."
         )
-    elif pulse is None and end <= 0:
+    elif pulse is None and end_s <= 0:
         problems.append(
-            f"The trigger ({shift_time:g} s) is past the end of record {record.name} "
-            f"({record.duration:.2f} s): nothing would be kept. Lower the trigger."
+            f"The trigger ({shift_time_s:g} s) is past the end of record {record.name} "
+            f"({record.duration_s:.2f} s): nothing would be kept. Lower the trigger."
         )
-    if mute is not None and mute.min_time is not None and mute.min_time >= end:
+    if mute is not None and mute.min_time_s is not None and mute.min_time_s >= end_s:
         problems.append(
-            f"Mute.min_time ({mute.min_time:g} s) is past the end of record {record.name}'s data "
-            f"once moved by its trigger ({end:.2f} s): nothing would be kept."
+            f"Mute.min_time_s ({mute.min_time_s:g} s) is past the end of record {record.name}'s "
+            "data "
+            f"once moved by its trigger ({end_s:.2f} s): nothing would be kept."
         )
     return problems
 
@@ -241,86 +246,95 @@ def _muting_rules(processing: LineProcessing, profile: Profile) -> list[str]:
 def _band_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     """Each band within the profile's: the filter's and the whitening's below the Nyquist
     frequency, their derived tops above their bottoms; the images' within what they keep."""
-    name, nyquist = profile.name, profile.nyquist_frequency
+    name, nyquist_hz = profile.name, profile.nyquist_frequency_hz
     problems: list[str] = []
-    kept = (0.0, nyquist)  # the band the filter and the whitening keep
+    kept = (0.0, nyquist_hz)  # the band the filter and the whitening keep
     if (filtering := processing.records.first(FilterIIR)) is not None:
-        if filtering.max_frequency is None:
-            top = IIR_MAX_FREQUENCY_NYQUIST_FRACTION * nyquist
-            problems += _below_derived("FilterIIR", filtering.min_frequency, top, profile)
-        elif filtering.max_frequency >= nyquist:
-            top = filtering.max_frequency
+        if filtering.max_frequency_hz is None:
+            top_hz = IIR_MAX_FREQUENCY_NYQUIST_FRACTION * nyquist_hz
+            problems += _below_derived("FilterIIR", filtering.min_frequency_hz, top_hz, profile)
+        elif filtering.max_frequency_hz >= nyquist_hz:
+            top_hz = filtering.max_frequency_hz
             problems.append(
-                f"FilterIIR.max_frequency ({top:g} Hz) must be below the Nyquist frequency of "
-                f"profile '{name}' ({nyquist:g} Hz)."
+                f"FilterIIR.max_frequency_hz ({top_hz:g} Hz) must be below the Nyquist frequency "
+                f"of profile '{name}' ({nyquist_hz:g} Hz)."
             )
         else:
-            top = filtering.max_frequency
-        kept = (filtering.min_frequency, top)
+            top_hz = filtering.max_frequency_hz
+        kept = (filtering.min_frequency_hz, top_hz)
     if (whitening := processing.windows.first(WhitenOnebitApodized)) is not None:
-        top = whitening.max_frequency if whitening.max_frequency is not None else nyquist
-        if whitening.max_frequency is None:
+        top_hz = (
+            whitening.max_frequency_hz if whitening.max_frequency_hz is not None else nyquist_hz
+        )
+        if whitening.max_frequency_hz is None:
             problems += _below_derived(
-                "WhitenOnebitApodized", whitening.min_frequency, top, profile
+                "WhitenOnebitApodized", whitening.min_frequency_hz, top_hz, profile
             )
-        problems += _whitening_rules(whitening.min_frequency, top, whitening, processing, profile)
-        kept = (max(kept[0], whitening.min_frequency), min(kept[1], top))
+        problems += _whitening_rules(
+            whitening.min_frequency_hz, top_hz, whitening, processing, profile
+        )
+        kept = (max(kept[0], whitening.min_frequency_hz), min(kept[1], top_hz))
     if (dispersion := processing.windows.first(DispersionPhaseShift)) is not None:
-        low, high = dispersion.min_frequency, dispersion.max_frequency
-        if low >= nyquist:
+        low_hz, high_hz = dispersion.min_frequency_hz, dispersion.max_frequency_hz
+        if low_hz >= nyquist_hz:
             problems.append(
-                f"DispersionPhaseShift.min_frequency ({low:g} Hz) must be below the Nyquist "
-                f"frequency of profile '{name}' ({nyquist:g} Hz)."
+                f"DispersionPhaseShift.min_frequency_hz ({low_hz:g} Hz) must be below the Nyquist "
+                f"frequency of profile '{name}' ({nyquist_hz:g} Hz)."
             )
         # The image within the band the filter and the whitening keep: outside, noise alone.
-        elif kept != (0.0, nyquist) and not (low < kept[1] and high > kept[0]):
+        elif kept != (0.0, nyquist_hz) and not (low_hz < kept[1] and high_hz > kept[0]):
             problems.append(
-                f"DispersionPhaseShift's band ({low:g}-{high:g} Hz) is outside the "
+                f"DispersionPhaseShift's band ({low_hz:g}-{high_hz:g} Hz) is outside the "
                 f"{kept[0]:g}-{kept[1]:g} Hz the filtering and the whitening keep: the image "
                 "would hold noise alone."
             )
     return problems
 
 
-def _below_derived(step: str, low: float, top: float, profile: Profile) -> list[str]:
-    """A step's min_frequency below the max_frequency it takes left to None, `top`."""
-    if low < top:
+def _below_derived(step: str, low_hz: float, top_hz: float, profile: Profile) -> list[str]:
+    """A step's min_frequency_hz below the max_frequency_hz it takes left to None, `top_hz`."""
+    if low_hz < top_hz:
         return []
     return [
-        f"{step}.min_frequency ({low:g} Hz) must be below {step}.max_frequency, which defaults "
-        f"to {top:g} Hz for profile '{profile.name}'. Lower {step}.min_frequency or set "
-        f"{step}.max_frequency."
+        f"{step}.min_frequency_hz ({low_hz:g} Hz) must be below {step}.max_frequency_hz, which "
+        "defaults "
+        f"to {top_hz:g} Hz for profile '{profile.name}'. Lower {step}.min_frequency_hz or set "
+        f"{step}.max_frequency_hz."
     ]
 
 
 def _whitening_rules(
-    low: float,
-    high: float,
+    low_hz: float,
+    high_hz: float,
     whitening: WhitenOnebitApodized,
     processing: LineProcessing,
     profile: Profile,
 ) -> list[str]:
-    """An apodized whitening's band, from `low` to `high`, wider than its tapers and two of the
-    segments' frequency steps at least (each segment is whitened on its own)."""
+    """An apodized whitening's band, from `low_hz` to `high_hz`, wider than its tapers and two of
+    the segments' frequency steps at least (each segment is whitened on its own)."""
     slicing = processing.windows.first(SliceSegments)
-    if slicing is None or low >= high:
+    if slicing is None or low_hz >= high_hz:
         return []
-    band, taper = high - low, whitening.taper_bandwidth
+    band_hz, taper_hz = high_hz - low_hz, whitening.taper_bandwidth_hz
     # sigpipe's frequency step on a segment: sampling rate / samples, with
     # round(duration * sampling rate) + 1 samples in a segment.
-    duration = slicing.segment_duration
-    step = profile.sampling_frequency / (round(duration * profile.sampling_frequency) + 1)
+    duration_s = slicing.segment_duration_s
+    step_hz = profile.sampling_frequency_hz / (
+        round(duration_s * profile.sampling_frequency_hz) + 1
+    )
     problems: list[str] = []
-    if band <= taper:
+    if band_hz <= taper_hz:
         problems.append(
-            f"WhitenOnebitApodized.taper_bandwidth ({taper:g} Hz) must be smaller than the band "
-            f"max_frequency - min_frequency ({band:g} Hz)."
+            f"WhitenOnebitApodized.taper_bandwidth_hz ({taper_hz:g} Hz) must be smaller than the "
+            f"band max_frequency_hz - min_frequency_hz ({band_hz:g} Hz)."
         )
-    if int(band / step) < 2:
+    if int(band_hz / step_hz) < 2:
         problems.append(
-            f"WhitenOnebitApodized: the band max_frequency - min_frequency ({band:g} Hz) must "
-            f"span at least 2 frequency steps of the {duration:g} s segments ({2 * step:.3g} Hz). "
-            "Widen the band or lengthen SliceSegments.segment_duration."
+            f"WhitenOnebitApodized: the band max_frequency_hz - min_frequency_hz ({band_hz:g} Hz) "
+            "must "
+            f"span at least 2 frequency steps of the {duration_s:g} s segments ({2 * step_hz:.3g} "
+            "Hz). "
+            "Widen the band or lengthen SliceSegments.segment_duration_s."
         )
     return problems
 
@@ -330,17 +344,17 @@ def _slicing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     slicing = processing.windows.first(SliceSegments)
     if slicing is None:
         return []
-    duration, step = slicing.segment_duration, slicing.segment_step
-    shortest = min(record.duration for record in profile.records)
+    duration_s, step_s = slicing.segment_duration_s, slicing.segment_step_s
+    shortest = min(record.duration_s for record in profile.records)
     problems: list[str] = []
-    if step > duration:
+    if step_s > duration_s:
         problems.append(
-            f"SliceSegments.segment_step ({step:g} s) must not exceed "
-            f"SliceSegments.segment_duration ({duration:g} s)."
+            f"SliceSegments.segment_step_s ({step_s:g} s) must not exceed "
+            f"SliceSegments.segment_duration_s ({duration_s:g} s)."
         )
-    if duration > shortest:
+    if duration_s > shortest:
         problems.append(
-            f"SliceSegments.segment_duration ({duration:g} s) must not exceed the shortest "
+            f"SliceSegments.segment_duration_s ({duration_s:g} s) must not exceed the shortest "
             f"record of profile '{profile.name}' ({shortest:g} s)."
         )
     return problems

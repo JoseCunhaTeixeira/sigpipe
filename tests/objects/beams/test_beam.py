@@ -11,15 +11,15 @@ from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcq
 from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
 
-SOURCE = Coordinate(x=0.0, y=0.0, z=0.0)
-RECEIVERS = (Coordinate(x=3.0, y=0.0, z=0.0), Coordinate(x=4.0, y=0.0, z=0.0))
+SOURCE = Coordinate(x_m=0.0, y_m=0.0, z_m=0.0)
+RECEIVERS = (Coordinate(x_m=3.0, y_m=0.0, z_m=0.0), Coordinate(x_m=4.0, y_m=0.0, z_m=0.0))
 
 
 def _beam(**changes: object) -> Beam:
     values: dict[str, object] = {
         "powers": np.arange(6).reshape(3, 2),
-        "x_positions": np.array([-1.0, 0.0, 1.0]),
-        "y_positions": np.array([0.0, 2.0]),
+        "x_positions_m": np.array([-1.0, 0.0, 1.0]),
+        "y_positions_m": np.array([0.0, 2.0]),
         "acquisition": PlanarAcquisition(source=SOURCE, receivers=RECEIVERS),
     }
     return Beam.model_validate(values | changes)
@@ -31,8 +31,8 @@ def test_a_beam_saved_is_read_back_as_it_was(tmp_path: Path) -> None:
     loaded = Beam.load(tmp_path / "beam.hdf5")
     assert loaded.powers.dtype == np.float32
     np.testing.assert_array_equal(loaded.powers, beam.powers)
-    np.testing.assert_array_equal(loaded.x_positions, beam.x_positions)
-    np.testing.assert_array_equal(loaded.y_positions, beam.y_positions)
+    np.testing.assert_array_equal(loaded.x_positions_m, beam.x_positions_m)
+    np.testing.assert_array_equal(loaded.y_positions_m, beam.y_positions_m)
     assert isinstance(loaded.acquisition, PlanarAcquisition)
     assert loaded.acquisition == beam.acquisition
 

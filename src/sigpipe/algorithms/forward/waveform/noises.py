@@ -22,8 +22,8 @@ The choices:
   neighbouring traces at once, each trace drawn apart, at a place drawn so that it fits the
   record. Its strength is its RMS at the window's peak, in levels.
 - A dead trace is zero. A clipped one is cut at `fraction` times its peak absolute value. A
-  reversed one has its sign changed. A ringing one has a sine of `frequency` added along the whole
-  of it, of amplitude `strength` times its peak, from phase 0."""
+  reversed one has its sign changed. A ringing one has a sine of `frequency_hz` added along the
+  whole of it, of amplitude `strength` times its peak, from phase 0."""
 
 import math
 from collections.abc import Sequence
@@ -39,32 +39,32 @@ def add_white_noise(
     snr_db: float,
     rng: np.random.Generator,
     *,
-    min_frequency: float | None = None,
-    max_frequency: float | None = None,
+    min_frequency_hz: float | None = None,
+    max_frequency_hz: float | None = None,
     level: float | None = None,
-    sampling_frequency: float | None = None,
+    sampling_frequency_hz: float | None = None,
 ) -> np.ndarray:
     """`traces` (receivers, samples) with white noise added, `snr_db` (dB) under the signal's
     `level` (an RMS amplitude; by default the median trace's RMS over the whole trace): the noise
     added has exactly the power level² / 10^(snr_db / 10) over the array. With a band, from
-    `min_frequency` to `max_frequency` (Hz; both or neither), the noise is flat in it and zero
+    `min_frequency_hz` to `max_frequency_hz` (Hz; both or neither), the noise is flat in it and zero
     outside it, and that power is the band's; a band is in Hz of a record at
-    `sampling_frequency`, which it then needs."""
+    `sampling_frequency_hz`, which it then needs."""
     noisy = _copy(traces)
     if not math.isfinite(snr_db):
         raise ValueError(f"snr_db must be finite, got {snr_db}")
-    if (min_frequency is None) != (max_frequency is None):
+    if (min_frequency_hz is None) != (max_frequency_hz is None):
         raise ValueError(
-            "A band needs both min_frequency and max_frequency, or neither, got "
-            f"{min_frequency} and {max_frequency}"
+            "A band needs both min_frequency_hz and max_frequency_hz, or neither, got "
+            f"{min_frequency_hz} and {max_frequency_hz}"
         )
     keep = None
-    if min_frequency is not None and max_frequency is not None:
-        if sampling_frequency is None:
+    if min_frequency_hz is not None and max_frequency_hz is not None:
+        if sampling_frequency_hz is None:
             raise ValueError(
-                "A band is in Hz: pass sampling_frequency, the record's sampling frequency"
+                "A band is in Hz: pass sampling_frequency_hz, the record's sampling frequency"
             )
-        keep = _band_mask(min_frequency, max_frequency, sampling_frequency, noisy.shape[1])
+        keep = _band_mask(min_frequency_hz, max_frequency_hz, sampling_frequency_hz, noisy.shape[1])
     noise_rms = signal_level(noisy, level) * 10 ** (-snr_db / 20)
     noise = rng.standard_normal(noisy.shape)
     if keep is not None:
@@ -142,23 +142,23 @@ def reversed_polarity(traces: np.ndarray, trace_indices: Sequence[int]) -> np.nd
 def ringing(
     traces: np.ndarray,
     trace_indices: Sequence[int],
-    frequency: float,
+    frequency_hz: float,
     strength: float,
-    sampling_frequency: float,
+    sampling_frequency_hz: float,
 ) -> np.ndarray:
-    """`traces` (receivers, samples, sampled at `sampling_frequency`, Hz) with a sine of
-    `frequency` (Hz) added along the whole of each trace numbered `trace_indices`, of amplitude
+    """`traces` (receivers, samples, sampled at `sampling_frequency_hz`, Hz) with a sine of
+    `frequency_hz` (Hz) added along the whole of each trace numbered `trace_indices`, of amplitude
     `strength` times the trace's peak absolute value."""
     perturbed = _copy(traces)
     index = _pick(perturbed, trace_indices)
-    _check_sampling(sampling_frequency)
-    if not 0 < frequency < sampling_frequency / 2:
+    _check_sampling(sampling_frequency_hz)
+    if not 0 < frequency_hz < sampling_frequency_hz / 2:
         raise ValueError(
-            "frequency must be above 0 and under the Nyquist frequency "
-            f"({sampling_frequency / 2:g} Hz), got {frequency}"
+            "frequency_hz must be above 0 and under the Nyquist frequency "
+            f"({sampling_frequency_hz / 2:g} Hz), got {frequency_hz}"
         )
     _check_strength(strength)
-    sine = np.sin(2 * np.pi * frequency * np.arange(perturbed.shape[1]) / sampling_frequency)
+    sine = np.sin(2 * np.pi * frequency_hz * np.arange(perturbed.shape[1]) / sampling_frequency_hz)
     perturbed[index] += strength * np.abs(perturbed[index]).max(axis=1, keepdims=True) * sine
     return perturbed
 
@@ -213,9 +213,9 @@ def _rms(traces: np.ndarray) -> float:
     return math.sqrt(float(np.einsum("ij,ij->", traces, traces)) / traces.size)
 
 
-def _check_sampling(sampling_frequency: float) -> None:
-    if not (math.isfinite(sampling_frequency) and sampling_frequency > 0):
-        raise ValueError(f"sampling_frequency must be > 0, got {sampling_frequency}")
+def _check_sampling(sampling_frequency_hz: float) -> None:
+    if not (math.isfinite(sampling_frequency_hz) and sampling_frequency_hz > 0):
+        raise ValueError(f"sampling_frequency_hz must be > 0, got {sampling_frequency_hz}")
 
 
 def _check_strength(strength: float) -> None:
@@ -224,23 +224,27 @@ def _check_strength(strength: float) -> None:
 
 
 def _band_mask(
-    min_frequency: float, max_frequency: float, sampling_frequency: float, sample_count: int
+    min_frequency_hz: float,
+    max_frequency_hz: float,
+    sampling_frequency_hz: float,
+    sample_count: int,
 ) -> np.ndarray:
-    """Which of the frequencies of an FFT of `sample_count` samples at `sampling_frequency` lie
-    from `min_frequency` to `max_frequency` (Hz); the band must hold one."""
-    _check_sampling(sampling_frequency)
-    nyquist = sampling_frequency / 2
-    if not 0 <= min_frequency < max_frequency <= nyquist:
+    """Which of the frequencies of an FFT of `sample_count` samples at `sampling_frequency_hz` lie
+    from `min_frequency_hz` to `max_frequency_hz` (Hz); the band must hold one."""
+    _check_sampling(sampling_frequency_hz)
+    nyquist_hz = sampling_frequency_hz / 2
+    if not 0 <= min_frequency_hz < max_frequency_hz <= nyquist_hz:
         raise ValueError(
-            "A band must be 0 <= min_frequency < max_frequency <= the Nyquist frequency "
-            f"({nyquist:g} Hz), got {min_frequency:g} to {max_frequency:g} Hz"
+            "A band must be 0 <= min_frequency_hz < max_frequency_hz <= the Nyquist frequency "
+            f"({nyquist_hz:g} Hz), got {min_frequency_hz:g} to {max_frequency_hz:g} Hz"
         )
-    frequencies = np.fft.rfftfreq(sample_count, 1 / sampling_frequency)
-    keep = (frequencies >= min_frequency) & (frequencies <= max_frequency)
+    frequencies_hz = np.fft.rfftfreq(sample_count, 1 / sampling_frequency_hz)
+    keep = (frequencies_hz >= min_frequency_hz) & (frequencies_hz <= max_frequency_hz)
     if not keep.any():
         raise ValueError(
-            f"The band {min_frequency:g} to {max_frequency:g} Hz holds no frequency of a record "
-            f"of {sample_count} samples at {sampling_frequency:g} Hz"
+            f"The band {min_frequency_hz:g} to {max_frequency_hz:g} Hz holds no frequency of a "
+            "record "
+            f"of {sample_count} samples at {sampling_frequency_hz:g} Hz"
         )
     return keep
 

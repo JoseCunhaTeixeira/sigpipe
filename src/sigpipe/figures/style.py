@@ -11,10 +11,10 @@ from matplotlib.figure import Figure
 from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
 from sigpipe.objects.grounds.petro_model import SoilType
 
-CM = 0.3937008  # cm to inch
-SINGLE_COLUMN_CM = 9.0
-DOUBLE_COLUMN_CM = 18.0
-HEIGHT_CM = 9.0
+INCHES_PER_M = 39.37008  # matplotlib sizes a figure in inches
+SINGLE_COLUMN_M = 0.09
+DOUBLE_COLUMN_M = 0.18
+HEIGHT_M = 0.09
 DISP_DPI = 300
 SAVING_DPI = 300
 

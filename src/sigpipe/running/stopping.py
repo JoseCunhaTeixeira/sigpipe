@@ -16,7 +16,7 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
 
-from sigpipe.running.tasks import POLL_INTERVAL, Stopped
+from sigpipe.running.tasks import POLL_INTERVAL_S, Stopped
 
 # A task's outputs while it runs, inside the folder they go to once it finished.
 STAGING = ".partial"
@@ -48,7 +48,7 @@ def finished[T](
             continue
         done, pending = wait(
             pending,
-            timeout=POLL_INTERVAL if stop is not None else None,
+            timeout=POLL_INTERVAL_S if stop is not None else None,
             return_when=FIRST_COMPLETED,
         )
         yield from done

@@ -21,12 +21,12 @@ def test_problem_pickles_with_its_derived_arrays() -> None:
     )
     copy = pickle.loads(pickle.dumps(problem))
     for name in (
-        "_shear_velocities",
-        "_thicknesses",
+        "_shear_velocities_m_per_s",
+        "_thicknesses_m",
         "_shear_velocity_indices",
-        "_shear_velocity_layers",
+        "_shear_velocity_layer_indices",
         "_thickness_indices",
-        "_thickness_layers",
+        "_thickness_layer_indices",
     ):
         assert np.array_equal(getattr(copy, name), getattr(problem, name), equal_nan=True)
     assert isinstance(problem, Model)

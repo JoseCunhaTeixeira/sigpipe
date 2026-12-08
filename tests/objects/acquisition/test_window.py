@@ -11,16 +11,16 @@ from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.acquisition.window import Exclusions, Window, Windowing
 from sigpipe.objects.coordinate import Coordinate
 
-RECEIVERS = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(6))
+RECEIVERS = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(6))
 
 
 def _acquisition(source: float) -> LinearAcquisition:
-    return LinearAcquisition(source=Coordinate(x=source, y=0.0, z=0.0), receivers=RECEIVERS)
+    return LinearAcquisition(source=Coordinate(x_m=source, y_m=0.0, z_m=0.0), receivers=RECEIVERS)
 
 
 def _window(**changes: object) -> Window:
     values: dict[str, object] = {
-        "xmid": 2.5,
+        "xmid_m": 2.5,
         "records": ("a.dat", "b.dat"),
         "receiver_indices": tuple(range(6)),
         "acquisitions": (_acquisition(-3.0), _acquisition(6.5)),
@@ -31,8 +31,8 @@ def _window(**changes: object) -> Window:
 def test_a_window_saved_is_read_back_as_it_was(tmp_path: Path) -> None:
     window = _window(
         receiver_indices_by_record=((0, 2, 3, 5), (0, 1, 2, 3, 4, 5)),
-        min_distance=1.0,
-        max_distance=12.0,
+        min_distance_m=1.0,
+        max_distance_m=12.0,
     )
     window.save(tmp_path / "window.json")
     assert Window.load(tmp_path / "window.json") == window
@@ -59,17 +59,22 @@ def test_a_window_and_exclusions_refuse_an_unknown_key() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"length": 2},
-        {"step": 0},
-        {"min_distance": -1.0},
-        {"max_distance": 0.0},
-        {"min_distance": 5.0, "max_distance": 5.0},
+        {"receiver_count": 2},
+        {"receiver_step": 0},
+        {"min_distance_m": -1.0},
+        {"max_distance_m": 0.0},
+        {"min_distance_m": 5.0, "max_distance_m": 5.0},
     ],
 )
 def test_windowing_refuses_a_max_distance_not_past_its_min_distance(
     overrides: dict[str, float],
 ) -> None:
-    valid = {"length": 24, "step": 12, "min_distance": 1.0, "max_distance": 10.0}
+    valid = {
+        "receiver_count": 24,
+        "receiver_step": 12,
+        "min_distance_m": 1.0,
+        "max_distance_m": 10.0,
+    }
     Windowing.model_validate(valid)
     with pytest.raises(ValidationError):
         Windowing.model_validate(valid | overrides)
@@ -77,5 +82,5 @@ def test_windowing_refuses_a_max_distance_not_past_its_min_distance(
 
 def test_the_nearest_offset_is_from_the_nearest_shot_to_the_nearest_receiver() -> None:
     # 3 m before the first receiver, 1.5 m past the last.
-    assert _window().nearest_offset == 1.5
-    assert _window(records=(), acquisitions=()).nearest_offset is None
+    assert _window().nearest_offset_m == 1.5
+    assert _window(records=(), acquisitions=()).nearest_offset_m is None

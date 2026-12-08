@@ -107,10 +107,10 @@ class SilexModel(Model):
 
     def decode(self, inputs: np.ndarray) -> tuple[int, ...]:
         """The indices of the words the network writes for `inputs`, END last: a curve's
-        velocities at its card's frequencies, scaled from its min_velocity to its max_velocity as
-        0 to 1. Each step, the likeliest word its grammar allows there (the vocabulary's
-        forbidden indices masked), as silex's training taught it (keras-nlp's restrictive greedy
-        sampler)."""
+        velocities at its card's frequencies, scaled from its min_velocity_m_per_s to its
+        max_velocity_m_per_s as 0 to 1. Each step, the likeliest word its grammar allows there (the
+        vocabulary's forbidden indices masked), as silex's training taught it (keras-nlp's
+        restrictive greedy sampler)."""
         indices = self.vocabulary.indices
         steps = self.vocabulary.forbidden_indices
         prompt = np.full((1, len(steps) + 1), indices[PAD], dtype=np.int32)
@@ -138,19 +138,21 @@ class SilexModel(Model):
         fundamental mode's phase velocities: its soils, their thicknesses and coordination
         numbers and the water table's depth, each layer its card's non-slipping fraction, over
         its card's substratum. ValueError when the curve falls outside what it was trained on
-        (resampled_velocities)."""
+        (resampled_velocities_m_per_s)."""
         card = self.card
-        velocities = resampled_velocities(card, dispersion_curve)
-        scaled = (velocities - card.min_velocity) / (card.max_velocity - card.min_velocity)
+        velocities_m_per_s = resampled_velocities(card, dispersion_curve)
+        scaled = (velocities_m_per_s - card.min_velocity_m_per_s) / (
+            card.max_velocity_m_per_s - card.min_velocity_m_per_s
+        )
         words = [self.vocabulary.words[index] for index in self.decode(scaled)]
         # WATER_TABLE <depth>, then each layer's [SOILi] <soil> [THICKNESSi] <m> [Ni] <N>, END.
         layers = [words[start : start + 6] for start in range(2, len(words) - 1, 6)]
         return PetroModel(
-            thicknesses=np.array([float(layer[3]) for layer in layers]),
+            thicknesses_m=np.array([float(layer[3]) for layer in layers]),
             soils=tuple(SoilType(layer[1]) for layer in layers),
             coordination_numbers=np.array([float(layer[5]) for layer in layers]),
             non_slipping_fractions=np.full(len(layers), card.generation.non_slipping_fraction),
-            water_table_depth=float(words[1]),
+            water_table_depth_m=float(words[1]),
             substratum=card.generation.substratum,
             position=position,
         )

@@ -106,8 +106,8 @@ class Model(BaseModel):
     written as HDF5 instead: each array field a dataset of its name (text as UTF-8), every other
     field its JSON in an attribute of its name, and the arrays of the objects it holds (a model,
     a dict or a sequence of them) datasets at their path from the field
-    (`plain/grid/shear_velocities`, a dict's key or a sequence's index a step each), null in its
-    JSON where each one is."""
+    (`plain/grid/shear_velocities_m_per_s`, a dict's key or a sequence's index a step each), null in
+    its JSON where each one is."""
 
     # NaN and the infinities written as JSON's constants (NaN, Infinity), which pydantic reads
     # back, not as null, which it cannot: a model's file read back as it was saved.

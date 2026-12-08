@@ -22,8 +22,8 @@ def chain_series(result: InversionResult, watched: Sequence[str] = ()) -> dict[s
     kept_models, prior = result.kept_models, result.prior
     series: dict[str, np.ndarray] = {}
     if watched:
-        shear_velocities = kept_models.at(np.array([depth_of(name) for name in watched]))
-        series = {name: shear_velocities[:, j] for j, name in enumerate(watched)}
+        shear_velocities_m_per_s = kept_models.at(np.array([depth_of(name) for name in watched]))
+        series = {name: shear_velocities_m_per_s[:, j] for j, name in enumerate(watched)}
     fixed = prior.fixed_values()
     series |= {
         name: values
@@ -51,26 +51,29 @@ def series_priors(prior: AnyPrior, names: Iterable[str]) -> dict[str, tuple[floa
     none."""
     own: dict[str, tuple[float, float]] = {}
     if isinstance(prior, FixedLayers):
-        shear_velocity_range = (
-            min(layer.min_shear_velocity for layer in prior.layers),
-            max(layer.max_shear_velocity for layer in prior.layers),
+        shear_velocity_range_m_per_s = (
+            min(layer.min_shear_velocity_m_per_s for layer in prior.layers),
+            max(layer.max_shear_velocity_m_per_s for layer in prior.layers),
         )
         layers = (float(len(prior.layers)), float(len(prior.layers)))
         own = {
-            f"vs{place}": (layer.min_shear_velocity, layer.max_shear_velocity)
+            f"vs{place}": (layer.min_shear_velocity_m_per_s, layer.max_shear_velocity_m_per_s)
             for place, layer in enumerate(prior.layers, 1)
         } | {
-            f"thick{place}": layer.thickness_bounds
+            f"thick{place}": layer.thickness_bounds_m
             for place, layer in enumerate(prior.layers[:-1], 1)
         }
     else:
-        shear_velocity_range = (prior.min_shear_velocity or 0.0, prior.max_shear_velocity or 0.0)
+        shear_velocity_range_m_per_s = (
+            prior.min_shear_velocity_m_per_s or 0.0,
+            prior.max_shear_velocity_m_per_s or 0.0,
+        )
         layers = (1.0, float(prior.max_layer_count))
     fixed = prior.fixed_values()
     found: dict[str, tuple[float, float]] = {}
     for name in names:
         if name.startswith("vs@"):
-            found[name] = shear_velocity_range
+            found[name] = shear_velocity_range_m_per_s
         elif name == "layers":
             found[name] = layers
         elif name == "noise":
@@ -95,11 +98,14 @@ def marginals(result: InversionResult) -> dict[str, np.ndarray]:
             shown[name] = values
     if "layers" in samples and isinstance(prior, FreeLayers):
         shown["layers"] = samples["layers"]
-        top, bottom = prior.min_depth, prior.max_depth
-        if top and bottom:
-            depths = np.round(np.geomspace(top, bottom, 3), 1)
-            shear_velocities = result.kept_models.at(depths)
-            shown |= {f"vs@{depth:g}m": shear_velocities[:, i] for i, depth in enumerate(depths)}
+        top_depth_m, bottom_depth_m = prior.min_depth_m, prior.max_depth_m
+        if top_depth_m and bottom_depth_m:
+            depths_m = np.round(np.geomspace(top_depth_m, bottom_depth_m, 3), 1)
+            shear_velocities_m_per_s = result.kept_models.at(depths_m)
+            shown |= {
+                f"vs@{depth_m:g}m": shear_velocities_m_per_s[:, i]
+                for i, depth_m in enumerate(depths_m)
+            }
     if "noise" in samples:
         shown["noise"] = samples["noise"]
     return {name: values for name, values in shown.items() if np.ptp(values) > 0}

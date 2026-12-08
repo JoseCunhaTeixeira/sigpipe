@@ -16,25 +16,25 @@ CORNERS = ((0.0, 0.0), (20.0, 0.0), (0.0, 10.0), (20.0, 10.0), (10.0, 0.0), (10.
 def _beam(amplitudes: np.ndarray) -> np.ndarray:
     """The powers of `amplitudes` (six traces 2 s long at 200 Hz) over the grid, every 2 m."""
     acquisition = PlanarAcquisition(
-        source=Coordinate(x=10.0, y=5.0, z=0.0),
-        receivers=tuple(Coordinate(x=x, y=y, z=0.0) for x, y in CORNERS),
+        source=Coordinate(x_m=10.0, y_m=5.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=x, y_m=y, z_m=0.0) for x, y in CORNERS),
     )
     stream = Stream(
         amplitudes=amplitudes,
-        times=np.arange(400) / 200.0,
-        sampling_frequency=200.0,
+        times_s=np.arange(400) / 200.0,
+        sampling_frequency_hz=200.0,
         acquisition=acquisition,
     )
     return beamform_cross(
         stream,
         medium_velocity=300.0,
-        min_x=0.0,
-        max_x=20.0,
-        min_y=0.0,
-        max_y=10.0,
-        grid_step=2.0,
-        min_frequency=5.0,
-        max_frequency=40.0,
+        min_x_m=0.0,
+        max_x_m=20.0,
+        min_y_m=0.0,
+        max_y_m=10.0,
+        grid_step_m=2.0,
+        min_frequency_hz=5.0,
+        max_frequency_hz=40.0,
     ).powers
 
 

@@ -50,7 +50,7 @@ BUILD_RECORD = "sigpipe-specfem2d.json"
 VERSION_LABEL = "sigpipe.specfem2d.version"
 COMMIT_LABEL = "sigpipe.specfem2d.commit"
 # How long Docker is waited for to say whether it holds an image (s).
-_DOCKER_TIMEOUT = 60.0
+_DOCKER_TIMEOUT_S = 60.0
 
 type ProgramsSource = Literal["variable", "installed", "path", "image"]
 
@@ -182,12 +182,12 @@ def programs_in_image(image: str) -> Programs | None:
             ["docker", "image", "inspect", image],
             capture_output=True,
             text=True,
-            timeout=_DOCKER_TIMEOUT,
+            timeout=_DOCKER_TIMEOUT_S,
             check=False,
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError(
-            f"Docker does not answer within {_DOCKER_TIMEOUT:g} s: start it, or install "
+            f"Docker does not answer within {_DOCKER_TIMEOUT_S:g} s: start it, or install "
             f"SPECFEM2D on this system with `{INSTALL_COMMAND}`"
         ) from None
     if answer.returncode == 0:

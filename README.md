@@ -101,21 +101,23 @@ from sigpipe.pipelines.steps.records import (
 pipeline = Pipeline(
     steps=(
         DetrendLinear(),
-        FilterIIR(min_frequency=10_000, max_frequency=20_000, order=4),
-        SliceSegments(segment_duration=0.002, segment_step=0.002),
-        WhitenOnebitApodized(min_frequency=10_000, max_frequency=20_000, taper_bandwidth=1_000),
+        FilterIIR(min_frequency_hz=10_000, max_frequency_hz=20_000, order=4),
+        SliceSegments(segment_duration_s=0.002, segment_step_s=0.002),
+        WhitenOnebitApodized(
+            min_frequency_hz=10_000, max_frequency_hz=20_000, taper_bandwidth_hz=1_000
+        ),
         NormalizeOnebit(),
         ApodizeHanning(taper_fraction=0.1),
         CorrelateCross(virtual_source_index=0),
         StackPhaseWeighted(coherence_power=2),
         DispersionPhaseShift(
             wave_type="rayleigh",
-            min_frequency=0,
-            max_frequency=2_000_000,
-            min_velocity=1,
-            max_velocity=7_000,
+            min_frequency_hz=0,
+            max_frequency_hz=2_000_000,
+            min_velocity_m_per_s=1,
+            max_velocity_m_per_s=7_000,
         ),
-        PickBox(modes=[0], min_frequencies=[20_000], max_frequencies=[200_000]),
+        PickBox(modes=[0], min_frequencies_hz=[20_000], max_frequencies_hz=[200_000]),
         Plot(),
         Save(),
     )
@@ -132,8 +134,8 @@ See [experiments/example.py](experiments/example.py) for a complete worked examp
 
 Every processing step follows the same pattern, so that a new method is a function and its step:
 
-1. **An algorithm** is a plain function of one data object and keyword parameters, e.g. `mute(stream, *, min_time, max_time, min_velocity, max_velocity, pulse_duration, taper_sample_count)`.
-2. **A step** is a model of that function's settings, named as it in CamelCase (`sigpipe.pipelines.steps`), each field one of its parameters with the same default, its bounds and unit: `Mute(min_velocity=80, max_velocity=1_500, taper_sample_count=50)`. Called on one object it is its function (`Mute(...)(stream)`); in a pipeline it runs on each. A value the data give (a filter's top at 0.95 of the Nyquist frequency, a mute's pulse of one sample) is left to None and computed when the step runs.
+1. **An algorithm** is a plain function of one data object and keyword parameters, e.g. `mute(stream, *, min_time_s, max_time_s, min_velocity_m_per_s, max_velocity_m_per_s, pulse_duration_s, taper_sample_count)`.
+2. **A step** is a model of that function's settings, named as it in CamelCase (`sigpipe.pipelines.steps`), each field one of its parameters with the same default, its bounds and unit: `Mute(min_velocity_m_per_s=80, max_velocity_m_per_s=1_500, taper_sample_count=50)`. Called on one object it is its function (`Mute(...)(stream)`); in a pipeline it runs on each. A value the data give (a filter's top at 0.95 of the Nyquist frequency, a mute's pulse of one sample) is left to None and computed when the step runs.
 3. **A pipeline** is a list of steps, one union tagged by each step's name (`step: Mute`), written and read as YAML: a form validates the same fields, with the same names, that the functions take, and a misspelled step or setting is refused with the name it likely means.
 4. **An algorithm with many or nested parameters** takes them as objects: the tracking picker its `Picking` (from `sigpipe.objects.dispersion.picking`), the MCMC inversion its prior (`FreeLayers`, the layers the data choose, or `FixedLayers`, those given, each a `LayerPrior`, both with the Vs drop allowed and the Vp/Vs ratio) and its chains' effort (`Sampling`), from `sigpipe.objects.inversion.inversion`. The step holds the same objects: `InversionMCMC(prior=FreeLayers(max_layer_count=6), sampling=Sampling(iteration_count=50_000))`, and a form sends the same fields as JSON.
 
@@ -163,7 +165,7 @@ input_folder, output_folder = Path("data/input"), Path("data/output")
 
 if __name__ == "__main__":  # the run's worker processes need this guard
     # Process a profile by a line's processing written as YAML, in windows of its own.
-    processing = LineProcessing.load(Path("active.yaml")).replace(windowing=Windowing(length=24, step=12))
+    processing = LineProcessing.load(Path("active.yaml")).replace(windowing=Windowing(receiver_count=24, receiver_step=12))
     folder = input_folder / "active_p1"
     profile = read_profile(folder)  # named by its folder
     runs = output_folder / profile.name

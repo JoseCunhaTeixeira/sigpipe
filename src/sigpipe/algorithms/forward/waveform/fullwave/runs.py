@@ -15,8 +15,8 @@ wrote them). A record's velocity and acceleration are its derivatives, shots': S
 own a sample every few time steps, unfiltered, and the steps' content past the record's Nyquist
 frequency folds back into it. It is viscoelastic (the settings' standard_linear_solid_count standard
 linear solids; Qμ the run's quality factor, Qκ it or the settings' bulk_quality_factor; the
-velocities those at sigpipe's Q_REFERENCE_FREQUENCY, the source's f0, about which the solids' band
-is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no
+velocities those at sigpipe's Q_REFERENCE_FREQUENCY_HZ, the source's f0, about which the solids'
+band is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no
 attenuation: every Q NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point
 (MODEL = gll): the mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the
 model's files (mesh_files, and the Q's); its elements all of one material, elastic, whose own values
@@ -30,7 +30,7 @@ refused (_growth). Its time step is the mesh's stable one, or the settings', cut
 of the record's sample interval, the seismograms written at the record's rate. Its Par_file is one
 template, the run's entries written over it, then the settings' other entries, passed through. The
 source's time function is the wavelet's causal half-integral (W·(i2πf)^-1/2) from its onset, where
-the run starts (a zero-phase wavelet's lead_time before its time zero), the modal shot's force
+the run starts (a zero-phase wavelet's lead_time_s before its time zero), the modal shot's force
 (modal.modes.half_integral_factors): a half-space's surface waves are the modal generator's, phase
 and all, the wavelet's band turned by a quarter period
 (tests/algorithms/test_forward_fullwave_physics.py).
@@ -67,11 +67,11 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     Programs,
     find_programs,
 )
-from sigpipe.algorithms.forward.waveform.modal.modes import Q_REFERENCE_FREQUENCY
+from sigpipe.algorithms.forward.waveform.modal.modes import Q_REFERENCE_FREQUENCY_HZ
 from sigpipe.objects.forward.modeling import ParFileEntry, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
 from sigpipe.objects.model import Model
-from sigpipe.running.tasks import POLL_INTERVAL, ProgressCallback, Stopped, check, threaded
+from sigpipe.running.tasks import POLL_INTERVAL_S, ProgressCallback, Stopped, check, threaded
 
 # The release the files are written for, and their own version: a change to either is a new key.
 RUN_VERSION = f"specfem2d {SPECFEM2D_VERSION}, files 3"
@@ -94,7 +94,7 @@ COMPARED_TENTH_COUNT = 3
 _LOG_LINE_COUNT = 20
 # How long a stopped run's program is given to end once asked (SIGTERM, which Docker passes on to
 # its container) before it is killed (s).
-_TERMINATION_TIMEOUT = 5.0
+_TERMINATION_TIMEOUT_S = 5.0
 # The seismograms' file: the vertical displacement (seismotype 1).
 _SEISMOGRAMS_FILE = "OUTPUT_FILES/Uz_file_single_d.bin"
 
@@ -228,7 +228,7 @@ source_type = 1
 time_function_type = 8
 name_of_source_file = ./DATA/stf.txt
 burst_band_width = 0.
-f0 = {Q_REFERENCE_FREQUENCY!r}
+f0 = {Q_REFERENCE_FREQUENCY_HZ!r}
 tshift = 0.0
 anglesource = 0.
 Mxx = 1.
@@ -251,7 +251,7 @@ _OWN_ENTRIES = {
         "NSTEP", "NTSTEP_BETWEEN_OUTPUT_SEISMOS", "NTSTEP_BETWEEN_OUTPUT_SAMPLE", "USER_T0",
         "seismotype",
     ),
-    "the settings' time_step": ("DT",),
+    "the settings' time_step_s": ("DT",),
     "the settings' geometry": ("P_SV", "AXISYM"),
     (
         "the ground and its Q (the settings' attenuation, bulk_quality_factor and "
@@ -330,32 +330,32 @@ def cache_folder() -> Path:
 
 def prepare(
     mesh: Mesh,
-    station_positions: np.ndarray,
+    station_positions_m: np.ndarray,
     wavelet: Wavelet,
     quality_factor: float,
-    sampling_frequency: float,
-    duration: float,
+    sampling_frequency_hz: float,
+    duration_s: float,
     settings: Specfem2D,
 ) -> Run:
     """The run of `mesh` (a side of a shot, or its section) recording the vertical displacement
-    at `station_positions` (m from the shot, on the mesh's surface) for `duration` at
-    `sampling_frequency` from the `wavelet`'s onset, its source the wavelet's causal
+    at `station_positions_m` (m from the shot, on the mesh's surface) for `duration_s` at
+    `sampling_frequency_hz` from the `wavelet`'s onset, its source the wavelet's causal
     half-integral at the shot on the surface, and its quality factor `quality_factor`, by the
     `settings` (the module says how). ValueError where the settings' time step is above the
     mesh's stable one, or where their Par_file entries are refused (check_par_file_entries)."""
     check_par_file_entries(settings.par_file_entries)
-    station_positions = np.asarray(station_positions)
-    r, z = mesh.surface_points.T
-    heights = np.interp(station_positions, r, z).tolist()
+    station_positions_m = np.asarray(station_positions_m)
+    r, z = mesh.surface_points_m.T
+    heights = np.interp(station_positions_m, r, z).tolist()
     source_entries = (
         ("zs", float(np.interp(0.0, r, z))),
         *_SOURCE_TYPE_ENTRIES[settings.source_type],
     )
-    sample_count = round(duration * sampling_frequency)
-    steps_in_sample = steps_per_sample(mesh, sampling_frequency, settings)
-    time_step = 1 / (sampling_frequency * steps_in_sample)
+    sample_count = round(duration_s * sampling_frequency_hz)
+    steps_in_sample = steps_per_sample(mesh, sampling_frequency_hz, settings)
+    time_step_s = 1 / (sampling_frequency_hz * steps_in_sample)
     step_count = sample_count * steps_in_sample
-    times = np.arange(step_count) * time_step
+    times_s = np.arange(step_count) * time_step_s
     shear_quality_factor, bulk_quality_factor = (
         (
             min(quality_factor, NO_ATTENUATION_QUALITY_FACTOR),
@@ -365,20 +365,21 @@ def prepare(
         else (NO_ATTENUATION_QUALITY_FACTOR, NO_ATTENUATION_QUALITY_FACTOR)
     )
     # One of its points: the model holds each's.
-    density = float(mesh.densities[0, 0, 0])
-    compressional_velocity = float(mesh.compressional_velocities[0, 0, 0])
-    shear_velocity = float(mesh.shear_velocities[0, 0, 0])
+    density_kg_per_m3 = float(mesh.densities_kg_per_m3[0, 0, 0])
+    compressional_velocity_m_per_s = float(mesh.compressional_velocities_m_per_s[0, 0, 0])
+    shear_velocity_m_per_s = float(mesh.shear_velocities_m_per_s[0, 0, 0])
     material = (
-        f"1 1 {density!r} {compressional_velocity!r} {shear_velocity!r} 0 0 {bulk_quality_factor!r}"
+        f"1 1 {density_kg_per_m3!r} {compressional_velocity_m_per_s!r} {shear_velocity_m_per_s!r} "
+        f"0 0 {bulk_quality_factor!r}"
         f" {shear_quality_factor!r} 0 0 0 0 0 0"
     )
     entries = (
         ("NSTEP", step_count),
-        ("DT", time_step),
+        ("DT", time_step_s),
         ("AXISYM", mesh.axisymmetric),
         ("ATTENUATION_VISCOELASTIC", settings.attenuation),
         ("N_SLS", settings.standard_linear_solid_count),
-        ("ATTENUATION_f0_REFERENCE", Q_REFERENCE_FREQUENCY),
+        ("ATTENUATION_f0_REFERENCE", Q_REFERENCE_FREQUENCY_HZ),
         ("NTSTEP_BETWEEN_OUTPUT_SEISMOS", step_count),
         ("NTSTEP_BETWEEN_OUTPUT_SAMPLE", steps_in_sample),
         ("PML_BOUNDARY_CONDITIONS", settings.absorbing_boundary == "c-pml"),
@@ -394,41 +395,43 @@ def prepare(
         "DATA/SOURCE": _written(_SOURCE, source_entries),
         "DATA/STATIONS": "".join(
             f"S{i + 1:04d} PA {x!r} {height!r} 0.0 0.0\n"
-            for i, (x, height) in enumerate(zip(station_positions.tolist(), heights, strict=True))
+            for i, (x, height) in enumerate(zip(station_positions_m.tolist(), heights, strict=True))
         ),
         "DATA/stf.txt": "".join(
-            f"{time!r} {value!r}\n"
-            for time, value in zip(
-                times.tolist(), half_integral(wavelet, time_step, step_count).tolist(), strict=True
+            f"{time_s!r} {value!r}\n"
+            for time_s, value in zip(
+                times_s.tolist(),
+                half_integral(wavelet, time_step_s, step_count).tolist(),
+                strict=True,
             )
         ),
     }
     files = {name: text.encode() for name, text in texts.items()} | mesh_files(mesh)
     if settings.attenuation:
-        shape = mesh.densities.shape
+        shape = mesh.densities_kg_per_m3.shape
         files |= {f"DATA/proc000000_{name}.bin": _record(np.full(shape, value))
                   for name, value in (("Qkappa", bulk_quality_factor),
                                       ("Qmu", shear_quality_factor))}  # fmt: skip
     return Run(
         files=files,
-        station_count=station_positions.size,
+        station_count=station_positions_m.size,
         sample_count=sample_count,
         gpu_capable=settings.geometry == "plane_strain" and settings.absorbing_boundary == "stacey",
     )
 
 
-def steps_per_sample(mesh: Mesh, sampling_frequency: float, settings: Specfem2D) -> int:
+def steps_per_sample(mesh: Mesh, sampling_frequency_hz: float, settings: Specfem2D) -> int:
     """The time steps a run of `mesh` takes in each of the record's samples (at
-    `sampling_frequency`): the fewest that keep its step at or under the mesh's stable one, or
+    `sampling_frequency_hz`): the fewest that keep its step at or under the mesh's stable one, or
     the settings'. ValueError where the settings' step is above the mesh's stable one."""
-    time_step = settings.time_step
-    if time_step is not None and time_step > mesh.max_time_step:
+    time_step_s = settings.time_step_s
+    if time_step_s is not None and time_step_s > mesh.max_time_step_s:
         raise ValueError(
-            f"The settings' time_step ({time_step:g} s) is above the mesh's stable time step "
-            f"({mesh.max_time_step:g} s)"
+            f"The settings' time_step_s ({time_step_s:g} s) is above the mesh's stable time step "
+            f"({mesh.max_time_step_s:g} s)"
         )
     return math.ceil(
-        1 / (sampling_frequency * (mesh.max_time_step if time_step is None else time_step))
+        1 / (sampling_frequency_hz * (mesh.max_time_step_s if time_step_s is None else time_step_s))
     )
 
 
@@ -438,7 +441,8 @@ def pml_damping(mesh: Mesh, settings: Specfem2D) -> float:
     if settings.pml_damping is not None:
         return float(settings.pml_damping)
     return max(
-        MIN_PML_DAMPING, float(mesh.compressional_velocities.max() / mesh.shear_velocities.min())
+        MIN_PML_DAMPING,
+        float(mesh.compressional_velocities_m_per_s.max() / mesh.shear_velocities_m_per_s.min()),
     )
 
 
@@ -456,12 +460,14 @@ def _written(file: str, entries: Sequence[tuple[str, str | int | float | bool]])
     return "\n".join(rows) + "\n"
 
 
-def half_integral(wavelet: Wavelet, time_step: float, sample_count: int) -> np.ndarray:
-    """The causal half-integral of `wavelet` at the times 0, time_step, ... (sample_count of
-    them) from its onset (lead_time before its time zero): its Riemann-Liouville integral of
+def half_integral(wavelet: Wavelet, time_step_s: float, sample_count: int) -> np.ndarray:
+    """The causal half-integral of `wavelet` at the times 0, time_step_s, ... (sample_count of
+    them) from its onset (lead_time_s before its time zero): its Riemann-Liouville integral of
     order 1/2 by the product trapezoidal rule, exact for the wavelet linear between its samples;
     0 at its onset."""
-    wavelet_samples = wavelet_at(wavelet, np.arange(sample_count) * time_step - wavelet.lead_time)
+    wavelet_samples = wavelet_at(
+        wavelet, np.arange(sample_count) * time_step_s - wavelet.lead_time_s
+    )
     indices = np.arange(1, sample_count, dtype=float)
     weights = np.ones(sample_count)
     # (indices+1)^1.5 - 2 indices^1.5 + (indices-1)^1.5, without the cancellation of its terms
@@ -474,7 +480,7 @@ def half_integral(wavelet: Wavelet, time_step: float, sample_count: int) -> np.n
         (indices - 1) ** 1.5 - (indices - 1.5) * indices**0.5 - weights[1:]
     )  # its first sample's
     total[0] = 0.0
-    return total * time_step**0.5 / math.gamma(2.5)
+    return total * time_step_s**0.5 / math.gamma(2.5)
 
 
 def simulate(
@@ -617,15 +623,15 @@ def _execute(
 def _ended(process: subprocess.Popen[bytes], stop: threading.Event | None) -> int:
     """`process`'s exit status once it ends; once `stop` is set, asked to end (SIGTERM, which
     Docker passes on to its container's program), killed where it has not within
-    _TERMINATION_TIMEOUT, and Stopped raised."""
+    _TERMINATION_TIMEOUT_S, and Stopped raised."""
     while True:
         try:
-            return process.wait(timeout=None if stop is None else POLL_INTERVAL)
+            return process.wait(timeout=None if stop is None else POLL_INTERVAL_S)
         except subprocess.TimeoutExpired:
             if stop is not None and stop.is_set():
                 process.terminate()
                 try:
-                    process.wait(timeout=_TERMINATION_TIMEOUT)
+                    process.wait(timeout=_TERMINATION_TIMEOUT_S)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
@@ -666,10 +672,10 @@ def mesh_files(mesh: Mesh) -> dict[str, bytes]:
         )
     )
     pml_rows = np.column_stack((mesh.pml_regions[:, 0] + 1, mesh.pml_regions[:, 1]))
-    node_rows = "".join(f"{r!r} {z!r}\n" for r, z in mesh.node_positions.tolist())
+    node_rows = "".join(f"{r!r} {z!r}\n" for r, z in mesh.node_positions_m.tolist())
     texts = {
         "DATA/mesh_file": f"{len(mesh.element_nodes)}\n{rows(mesh.element_nodes + 1)}",
-        "DATA/nodes_coords_file": f"{len(mesh.node_positions)}\n{node_rows}",
+        "DATA/nodes_coords_file": f"{len(mesh.node_positions_m)}\n{node_rows}",
         "DATA/materials_file": "1\n" * len(mesh.element_nodes),
         "DATA/free_surface_file": "0\n",
         "DATA/axial_elements_file": f"{len(axis_rows)}\n{rows(axis_rows)}",
@@ -680,7 +686,11 @@ def mesh_files(mesh: Mesh) -> dict[str, bytes]:
         f"DATA/proc000000_{name}.bin": _record(values)
         for name, values in zip(
             ("rho", "vp", "vs"),
-            (mesh.densities, mesh.compressional_velocities, mesh.shear_velocities),
+            (
+                mesh.densities_kg_per_m3,
+                mesh.compressional_velocities_m_per_s,
+                mesh.shear_velocities_m_per_s,
+            ),
             strict=True,
         )
     }

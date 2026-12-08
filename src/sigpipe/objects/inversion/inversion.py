@@ -16,7 +16,7 @@ from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Float64Array, Model
 
 # The depths a run's smooth and ensemble models are sampled at, so many metres apart.
-MODEL_DEPTH_STEP = 0.01
+MODEL_DEPTH_STEP_M = 0.01
 
 
 # Each chain keeps one model every SAVE_EVERY iterations after the burn-in: iteration i when
@@ -36,16 +36,16 @@ class LayerPrior(Model):
     (m), each sampled within it, or its value fixed, not sampled (its range then not read). The
     half-space, the last layer, has no thickness: its range None."""
 
-    min_shear_velocity: float = Field(default=100.0, gt=0, description="m/s")
-    max_shear_velocity: float = Field(default=1_000.0, gt=0, description="m/s")
-    fixed_shear_velocity: float | None = Field(
+    min_shear_velocity_m_per_s: float = Field(default=100.0, gt=0, description="m/s")
+    max_shear_velocity_m_per_s: float = Field(default=1_000.0, gt=0, description="m/s")
+    fixed_shear_velocity_m_per_s: float | None = Field(
         default=None,
         gt=0,
         description="m/s: the layer's Vs, fixed, not sampled (its bounds then unused)",
     )
-    min_thickness: float | None = Field(default=1.0, gt=0, description="m; the half-space: none")
-    max_thickness: float | None = Field(default=10.0, gt=0, description="m; the half-space: none")
-    fixed_thickness: float | None = Field(
+    min_thickness_m: float | None = Field(default=1.0, gt=0, description="m; the half-space: none")
+    max_thickness_m: float | None = Field(default=10.0, gt=0, description="m; the half-space: none")
+    fixed_thickness_m: float | None = Field(
         default=None,
         gt=0,
         description="m: the layer's thickness, fixed, not sampled (its bounds then unused)",
@@ -53,47 +53,49 @@ class LayerPrior(Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.max_shear_velocity <= self.min_shear_velocity:
-            raise ValueError("max_shear_velocity must be greater than min_shear_velocity")
-        if (self.min_thickness is None) != (self.max_thickness is None):
+        if self.max_shear_velocity_m_per_s <= self.min_shear_velocity_m_per_s:
             raise ValueError(
-                "min_thickness and max_thickness are both given, or both none (the half-space)"
+                "max_shear_velocity_m_per_s must be greater than min_shear_velocity_m_per_s"
             )
-        if self.min_thickness is None:
-            if self.fixed_thickness is not None:
+        if (self.min_thickness_m is None) != (self.max_thickness_m is None):
+            raise ValueError(
+                "min_thickness_m and max_thickness_m are both given, or both none (the half-space)"
+            )
+        if self.min_thickness_m is None:
+            if self.fixed_thickness_m is not None:
                 raise ValueError("the half-space has no thickness to fix")
-        elif self.max_thickness is not None and self.max_thickness <= self.min_thickness:
-            raise ValueError("max_thickness must be greater than min_thickness")
+        elif self.max_thickness_m is not None and self.max_thickness_m <= self.min_thickness_m:
+            raise ValueError("max_thickness_m must be greater than min_thickness_m")
         return self
 
     @property
     def is_half_space(self) -> bool:
         """Whether it is the half-space: no thickness."""
-        return self.min_thickness is None
+        return self.min_thickness_m is None
 
     @property
-    def shear_velocity_bounds(self) -> tuple[float, float]:
+    def shear_velocity_bounds_m_per_s(self) -> tuple[float, float]:
         """The range its Vs takes: its prior's, or its fixed value's own."""
-        if self.fixed_shear_velocity is not None:
-            return self.fixed_shear_velocity, self.fixed_shear_velocity
-        return self.min_shear_velocity, self.max_shear_velocity
+        if self.fixed_shear_velocity_m_per_s is not None:
+            return self.fixed_shear_velocity_m_per_s, self.fixed_shear_velocity_m_per_s
+        return self.min_shear_velocity_m_per_s, self.max_shear_velocity_m_per_s
 
     @property
-    def thickness_bounds(self) -> tuple[float, float]:
+    def thickness_bounds_m(self) -> tuple[float, float]:
         """The range its thickness takes: its prior's, or its fixed value's own. ValueError for
         the half-space, which has none."""
-        if self.fixed_thickness is not None:
-            return self.fixed_thickness, self.fixed_thickness
-        if self.min_thickness is None or self.max_thickness is None:
+        if self.fixed_thickness_m is not None:
+            return self.fixed_thickness_m, self.fixed_thickness_m
+        if self.min_thickness_m is None or self.max_thickness_m is None:
             raise ValueError("the half-space has no thickness")
-        return self.min_thickness, self.max_thickness
+        return self.min_thickness_m, self.max_thickness_m
 
 
 class Prior(Model):
     """What both layerings share: how far a layer's Vs may fall below the one above it, and Vp
     over Vs in every layer."""
 
-    max_shear_velocity_drop: float = Field(
+    max_shear_velocity_drop_fraction: float = Field(
         default=0.2,
         ge=0,
         le=1,
@@ -114,7 +116,7 @@ class Prior(Model):
     @property
     def min_shear_velocity_ratio(self) -> float:
         """A layer's Vs over the one above it, at least."""
-        return 1.0 - self.max_shear_velocity_drop
+        return 1.0 - self.max_shear_velocity_drop_fraction
 
 
 class FreeLayers(Prior):
@@ -122,23 +124,23 @@ class FreeLayers(Prior):
     bounds; each bound left out is found from the curves (resolved)."""
 
     layering: Literal["free"] = "free"
-    min_shear_velocity: float | None = Field(
+    min_shear_velocity_m_per_s: float | None = Field(
         default=None,
         gt=0,
         description="m/s, every layer's least Vs. Left out: half the slowest pick.",
     )
-    max_shear_velocity: float | None = Field(
+    max_shear_velocity_m_per_s: float | None = Field(
         default=None,
         gt=0,
         description="m/s, every layer's greatest Vs. Left out: three times the fastest pick.",
     )
-    min_depth: float | None = Field(
+    min_depth_m: float | None = Field(
         default=None,
         gt=0,
         description="m, the shallowest interface. Left out: a third of the shortest picked "
         "wavelength (thinner is not resolved).",
     )
-    max_depth: float | None = Field(
+    max_depth_m: float | None = Field(
         default=None,
         gt=0,
         description="m, the deepest interface. Left out: half the longest picked wavelength.",
@@ -150,56 +152,60 @@ class FreeLayers(Prior):
     @model_validator(mode="after")
     def _check(self) -> Self:
         if (
-            self.min_shear_velocity is not None
-            and self.max_shear_velocity is not None
-            and self.max_shear_velocity <= self.min_shear_velocity
+            self.min_shear_velocity_m_per_s is not None
+            and self.max_shear_velocity_m_per_s is not None
+            and self.max_shear_velocity_m_per_s <= self.min_shear_velocity_m_per_s
         ):
-            raise ValueError("max_shear_velocity must be greater than min_shear_velocity")
+            raise ValueError(
+                "max_shear_velocity_m_per_s must be greater than min_shear_velocity_m_per_s"
+            )
         if (
-            self.min_depth is not None
-            and self.max_depth is not None
-            and self.max_depth <= self.min_depth
+            self.min_depth_m is not None
+            and self.max_depth_m is not None
+            and self.max_depth_m <= self.min_depth_m
         ):
-            raise ValueError("max_depth must be greater than min_depth")
+            raise ValueError("max_depth_m must be greater than min_depth_m")
         return self
 
-    def resolved(self, frequencies: np.ndarray, velocities: np.ndarray) -> Self:
+    def resolved(self, frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Self:
         """Each bound left out, from the picks of every curve (frequencies Hz, velocities m/s)."""
-        wavelengths = velocities / frequencies
-        min_shear_velocity = (
-            self.min_shear_velocity
-            if self.min_shear_velocity is not None
-            else round(0.5 * float(np.min(velocities)))
+        wavelengths_m = velocities_m_per_s / frequencies_hz
+        min_shear_velocity_m_per_s = (
+            self.min_shear_velocity_m_per_s
+            if self.min_shear_velocity_m_per_s is not None
+            else round(0.5 * float(np.min(velocities_m_per_s)))
         )
-        max_shear_velocity = (
-            self.max_shear_velocity
-            if self.max_shear_velocity is not None
-            else round(3.0 * float(np.max(velocities)))
+        max_shear_velocity_m_per_s = (
+            self.max_shear_velocity_m_per_s
+            if self.max_shear_velocity_m_per_s is not None
+            else round(3.0 * float(np.max(velocities_m_per_s)))
         )
-        min_depth = (
-            self.min_depth
-            if self.min_depth is not None
-            else round(float(np.min(wavelengths)) / 3, 2)
+        min_depth_m = (
+            self.min_depth_m
+            if self.min_depth_m is not None
+            else round(float(np.min(wavelengths_m)) / 3, 2)
         )
-        max_depth = (
-            self.max_depth
-            if self.max_depth is not None
-            else round(float(np.max(wavelengths)) / 2, 2)
+        max_depth_m = (
+            self.max_depth_m
+            if self.max_depth_m is not None
+            else round(float(np.max(wavelengths_m)) / 2, 2)
         )
         return self.replace(
-            min_shear_velocity=max(1.0, min_shear_velocity),
-            max_shear_velocity=max(max_shear_velocity, min_shear_velocity + 1.0),
-            min_depth=min_depth,
-            max_depth=max(max_depth, 1.5 * min_depth),
+            min_shear_velocity_m_per_s=max(1.0, min_shear_velocity_m_per_s),
+            max_shear_velocity_m_per_s=max(
+                max_shear_velocity_m_per_s, min_shear_velocity_m_per_s + 1.0
+            ),
+            min_depth_m=min_depth_m,
+            max_depth_m=max(max_depth_m, 1.5 * min_depth_m),
         )
 
     @property
-    def bottom(self) -> float:
+    def bottom_depth_m(self) -> float:
         """The bottom of the models built (m): a quarter below the deepest interface (its bounds
         resolved)."""
-        if self.max_depth is None:
+        if self.max_depth_m is None:
             raise ValueError("the free layering's depth is found from the curves: resolve it")
-        return round(1.25 * self.max_depth, 2)
+        return round(1.25 * self.max_depth_m, 2)
 
     def fixed_values(self) -> dict[str, float]:
         """The values fixed: none, the data choose the layers."""
@@ -215,7 +221,9 @@ class FixedLayers(Prior):
         default=(
             LayerPrior(),
             # The half-space may be faster than the layers above.
-            LayerPrior(max_shear_velocity=2_000.0, min_thickness=None, max_thickness=None),
+            LayerPrior(
+                max_shear_velocity_m_per_s=2_000.0, min_thickness_m=None, max_thickness_m=None
+            ),
         ),
         description="Top down, the half-space last (its thickness none).",
     )
@@ -227,8 +235,8 @@ class FixedLayers(Prior):
         *above, half_space = self.layers
         if not half_space.is_half_space:
             raise ValueError(
-                "the half-space, the last layer, has no thickness: its min_thickness and "
-                "max_thickness none"
+                "the half-space, the last layer, has no thickness: its min_thickness_m and "
+                "max_thickness_m none"
             )
         for place, layer in enumerate(above, 1):
             if layer.is_half_space:
@@ -243,23 +251,23 @@ class FixedLayers(Prior):
         return self
 
     @property
-    def bottom(self) -> float:
+    def bottom_depth_m(self) -> float:
         """The bottom of the models built (m): the deepest interface the prior allows (a
         thickness fixed, its own) plus 1 m."""
-        return float(sum(layer.thickness_bounds[1] for layer in self.layers[:-1])) + 1.0
+        return float(sum(layer.thickness_bounds_m[1] for layer in self.layers[:-1])) + 1.0
 
     def fixed_values(self) -> dict[str, float]:
         """The values fixed, by the name the samplers give them (vs1, ..., thick1, ...): not
         sampled."""
         found = {
-            f"vs{place}": layer.fixed_shear_velocity
+            f"vs{place}": layer.fixed_shear_velocity_m_per_s
             for place, layer in enumerate(self.layers, 1)
-            if layer.fixed_shear_velocity is not None
+            if layer.fixed_shear_velocity_m_per_s is not None
         }
         return found | {
-            f"thick{place}": layer.fixed_thickness
+            f"thick{place}": layer.fixed_thickness_m
             for place, layer in enumerate(self.layers[:-1], 1)
-            if layer.fixed_thickness is not None
+            if layer.fixed_thickness_m is not None
         }
 
 
@@ -343,44 +351,52 @@ class KeptModels(Model):
     scaled by it) and misfit (the RMS of its curves' residuals, m/s). The one form of both
     layerings' models."""
 
-    interface_depths: Float64Array  # (models, most layers - 1)
-    shear_velocities: Float64Array  # (models, most layers)
+    interface_depths_m: Float64Array  # (models, most layers - 1)
+    shear_velocities_m_per_s: Float64Array  # (models, most layers)
     noise_factors: Float64Array  # (models,)
-    misfits: Float64Array  # (models,)
+    misfits_m_per_s: Float64Array  # (models,)
     chain_count: int = Field(ge=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        model_count, layer_count = self.shear_velocities.shape
-        if self.interface_depths.shape != (model_count, layer_count - 1):
+        model_count, layer_count = self.shear_velocities_m_per_s.shape
+        if self.interface_depths_m.shape != (model_count, layer_count - 1):
             raise ValueError(
-                "a kept model holds one interface fewer than its layers: interface_depths "
-                f"{self.interface_depths.shape}, shear_velocities {self.shear_velocities.shape}"
+                "a kept model holds one interface fewer than its layers: interface_depths_m "
+                f"{self.interface_depths_m.shape}, shear_velocities_m_per_s "
+                f"{self.shear_velocities_m_per_s.shape}"
             )
-        if self.noise_factors.shape != (model_count,) or self.misfits.shape != (model_count,):
+        if self.noise_factors.shape != (model_count,) or self.misfits_m_per_s.shape != (
+            model_count,
+        ):
             raise ValueError(
-                f"one value per kept model ({model_count}) in noise_factors and misfits"
+                f"one value per kept model ({model_count}) in noise_factors and misfits_m_per_s"
             )
         return self
 
     @property
     def layer_counts(self) -> np.ndarray:
         """Each model's layers, the half-space included."""
-        return np.sum(~np.isnan(self.shear_velocities), axis=1)
+        return np.sum(~np.isnan(self.shear_velocities_m_per_s), axis=1)
 
     def model(self, index: int) -> tuple[np.ndarray, np.ndarray]:
         """Model `index`'s interfaces' depths and layers' shear velocities."""
-        depths, shear_velocities = self.interface_depths[index], self.shear_velocities[index]
-        return depths[~np.isnan(depths)], shear_velocities[~np.isnan(shear_velocities)]
+        depths_m, shear_velocities_m_per_s = (
+            self.interface_depths_m[index],
+            self.shear_velocities_m_per_s[index],
+        )
+        return depths_m[~np.isnan(depths_m)], shear_velocities_m_per_s[
+            ~np.isnan(shear_velocities_m_per_s)
+        ]
 
-    def at(self, depths: np.ndarray) -> np.ndarray:
-        """Every model's shear velocity at `depths` (models x depths); a depth on an interface
+    def at(self, depths_m: np.ndarray) -> np.ndarray:
+        """Every model's shear velocity at `depths_m` (models x depths); a depth on an interface
         belongs to the layer below."""
-        depths = np.asarray(depths)
+        depths_m = np.asarray(depths_m)
         # The interfaces at or above each depth; the padding (NaN) never is.
-        interfaces = np.nan_to_num(self.interface_depths, nan=np.inf)
-        above = np.sum(interfaces[:, None, :] <= depths[None, :, None], axis=2)
-        return np.take_along_axis(self.shear_velocities, above, axis=1)
+        interfaces = np.nan_to_num(self.interface_depths_m, nan=np.inf)
+        above = np.sum(interfaces[:, None, :] <= depths_m[None, :, None], axis=2)
+        return np.take_along_axis(self.shear_velocities_m_per_s, above, axis=1)
 
     def per_chain(self, values: np.ndarray) -> np.ndarray:
         """`values` (one per model, or models x anything) split by chain: chains x models x
@@ -397,26 +413,26 @@ class DispersionSpread(Model):
     wave_type: WaveType
     velocity_type: VelocityType
     mode: int = Field(ge=0)
-    frequencies: Float64Array  # Hz, in the curve's order
-    low_velocities: Float64Array  # m/s, the 10th percentile
-    median_velocities: Float64Array  # the 50th
-    high_velocities: Float64Array  # the 90th
+    frequencies_hz: Float64Array  # Hz, in the curve's order
+    low_velocities_m_per_s: Float64Array  # m/s, the 10th percentile
+    median_velocities_m_per_s: Float64Array  # the 50th
+    high_velocities_m_per_s: Float64Array  # the 90th
 
 
 class ShearVelocitySpread(Model):
     """The kept models' shear velocities at depths from the surface down: their 10th, 50th and
     90th percentiles."""
 
-    depths: Float64Array  # m, each cell's middle
-    low_shear_velocities: Float64Array  # m/s, the 10th percentile
-    median_shear_velocities: Float64Array  # the 50th
-    high_shear_velocities: Float64Array  # the 90th
+    depths_m: Float64Array  # m, each cell's middle
+    low_shear_velocities_m_per_s: Float64Array  # m/s, the 10th percentile
+    median_shear_velocities_m_per_s: Float64Array  # the 50th
+    high_shear_velocities_m_per_s: Float64Array  # the 90th
 
     def uncertainties(self) -> np.ndarray:
         """U(z), the relative uncertainty of the shear velocity at each depth:
         (P90 - P10) / (2 P50)."""
-        return (self.high_shear_velocities - self.low_shear_velocities) / (
-            2 * self.median_shear_velocities
+        return (self.high_shear_velocities_m_per_s - self.low_shear_velocities_m_per_s) / (
+            2 * self.median_shear_velocities_m_per_s
         )
 
 
@@ -427,10 +443,10 @@ class InversionResult(Model):
     frequencies (`predicted_curves`, none where none of its modes exists), the models the chains
     kept and the spreads of their curves (one per observed curve; none in an inversion saved
     before they were) and of their shear velocities, and how the chains ran: each chain's
-    acceptance over the run (%, the burn-in included), each value's typical move (vs1, ...,
+    acceptance over the run (a share, the burn-in included), each value's typical move (vs1, ...,
     thick1, ... when the layers are given) or each move's step after the burn-in (vs, interface,
     noise, shift, stretch, in the logarithm of the values moved) when the data chose them, with
-    each move's acceptance and the exchanges between tempered copies (%, the chains' medians).
+    each move's acceptance and the exchanges between tempered copies (shares, the chains' medians).
     Its file is HDF5."""
 
     HDF5: ClassVar[bool] = True
@@ -447,9 +463,9 @@ class InversionResult(Model):
     kept_models: KeptModels
     dispersion_spreads: tuple[DispersionSpread, ...]
     shear_velocity_spread: ShearVelocitySpread
-    acceptance_rates: tuple[float, ...]
-    move_acceptance_rates: dict[str, float]
-    exchange_rate: float | None
+    acceptance_fractions: tuple[float, ...]
+    move_acceptance_fractions: dict[str, float]
+    exchange_fraction: float | None
     steps: dict[str, float]
 
     @model_validator(mode="after")

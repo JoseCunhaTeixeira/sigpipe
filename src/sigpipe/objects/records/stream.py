@@ -17,21 +17,21 @@ class Arrival(Model):
     its residual phase in rad."""
 
     label: str
-    time: float
+    time_s: float
     amplitude: float
     residual_phase: float | None = None
 
 
 class Stream(Model):
-    """A record's traces: `amplitudes` by trace and sample, at `times` (s), sampled at
-    `sampling_frequency` (Hz), its `acquisition` a receiver a trace (any count where its
+    """A record's traces: `amplitudes` by trace and sample, at `times_s` (s), sampled at
+    `sampling_frequency_hz` (Hz), its `acquisition` a receiver a trace (any count where its
     positions are unknown), and `arrivals`, where known, a tuple a trace."""
 
     HDF5: ClassVar[bool] = True
 
     amplitudes: Float32Array
-    times: Float64Array
-    sampling_frequency: float
+    times_s: Float64Array
+    sampling_frequency_hz: float
     acquisition: AnyAcquisition
     arrivals: tuple[tuple[Arrival, ...], ...] | None = None
 
@@ -41,12 +41,12 @@ class Stream(Model):
             raise ValueError(
                 f"A stream's amplitudes are by trace and sample, 2D: got {self.amplitudes.ndim}D"
             )
-        if self.times.ndim != 1:
-            raise ValueError(f"A stream's times are one a sample, 1D: got {self.times.ndim}D")
-        if self.times.size != self.sample_count:
+        if self.times_s.ndim != 1:
+            raise ValueError(f"A stream's times are one a sample, 1D: got {self.times_s.ndim}D")
+        if self.times_s.size != self.sample_count:
             raise ValueError(
                 f"A stream's times are one a sample: {self.sample_count} samples, "
-                f"{self.times.size} times"
+                f"{self.times_s.size} times"
             )
         receiver_count = len(self.acquisition.receivers)
         if receiver_count != self.trace_count and not self.acquisition.is_unknown:

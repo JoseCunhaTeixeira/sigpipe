@@ -15,21 +15,23 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType
 from sigpipe.objects.dispersion.sections import DispersionSection, PseudoSection
 
-FS = np.array([10.0, 20.0, 30.0])
+FREQUENCIES_HZ = np.array([10.0, 20.0, 30.0])
 
 
-def _section(velocity: float, wave_type: WaveType = "rayleigh", mode: int = 0) -> DispersionSection:
+def _section(
+    velocity_m_per_s: float, wave_type: WaveType = "rayleigh", mode: int = 0
+) -> DispersionSection:
     """Two windows, each a curve of one velocity at every frequency."""
     curves = []
     for start in (0.0, 5.0):
         acquisition = LinearAcquisition(
-            source=Coordinate(x=start, y=0.0, z=0.0),
-            receivers=tuple(Coordinate(x=start + i, y=0.0, z=0.0) for i in range(1, 5)),
+            source=Coordinate(x_m=start, y_m=0.0, z_m=0.0),
+            receivers=tuple(Coordinate(x_m=start + i, y_m=0.0, z_m=0.0) for i in range(1, 5)),
         )
         curves.append(
             DispersionCurve(
-                frequencies=FS,
-                velocities=np.full(3, velocity),
+                frequencies_hz=FREQUENCIES_HZ,
+                velocities_m_per_s=np.full(3, velocity_m_per_s),
                 wave_type=wave_type,
                 velocity_type="phase",
                 mode=mode,
@@ -40,20 +42,20 @@ def _section(velocity: float, wave_type: WaveType = "rayleigh", mode: int = 0) -
 
 
 def _curve(
-    xmid: float,
-    velocity: float,
+    xmid_m: float,
+    velocity_m_per_s: float,
     mode: int = 0,
     wave_type: WaveType = "love",
     velocity_type: VelocityType = "phase",
 ) -> DispersionCurve:
-    """A curve of one velocity at every frequency, under an acquisition whose middle is `xmid`."""
+    """A curve of one velocity at every frequency, under an acquisition whose middle is `xmid_m`."""
     acquisition = LinearAcquisition(
-        source=Coordinate(x=xmid - 2.5, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=xmid - 2.5 + i, y=0.0, z=0.0) for i in range(1, 5)),
+        source=Coordinate(x_m=xmid_m - 2.5, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=xmid_m - 2.5 + i, y_m=0.0, z_m=0.0) for i in range(1, 5)),
     )
     return DispersionCurve(
-        frequencies=FS,
-        velocities=np.full(3, velocity),
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=np.full(3, velocity_m_per_s),
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode=mode,
@@ -69,14 +71,14 @@ def test_a_pseudo_section_says_its_wave_and_mode_and_mixes_none() -> None:
     assert list(PseudoSection.model_fields) == [
         "wave_type",
         "mode",
-        "positions",
-        "frequencies",
-        "phase_velocities_by_frequency",
-        "wavelengths",
-        "phase_velocities_by_wavelength",
+        "positions_m",
+        "frequencies_hz",
+        "phase_velocities_by_frequency_m_per_s",
+        "wavelengths_m",
+        "phase_velocities_by_wavelength_m_per_s",
     ]
     assert (grid.wave_type, grid.mode) == ("love", 1)
-    assert np.array_equal(grid.phase_velocities_by_frequency[:, 2], [200.0, 300.0])
+    assert np.array_equal(grid.phase_velocities_by_frequency_m_per_s[:, 2], [200.0, 300.0])
     with pytest.raises(ValueError, match="rayleigh and love"):
         pseudo_section([5.0, 10.0], [_curve(5.0, 200.0, wave_type="rayleigh"), far])
     with pytest.raises(ValueError, match="love_0 and love_1"):
@@ -89,18 +91,18 @@ def test_a_pseudo_section_says_its_wave_and_mode_and_mixes_none() -> None:
 def test_a_model_10_percent_faster_shows_the_same_residual_along_either_axis(along: str) -> None:
     picked, modelled = _section(300.0), _section(330.0)
 
-    positions, ys, observed, predicted, residual = pseudo_section_comparison_grids(
+    positions_m, ys, observed, predicted, residual_fractions = pseudo_section_comparison_grids(
         picked,
         modelled,
         along=along,  # pyright: ignore[reportArgumentType]
     )
 
-    assert positions.size == 2 and np.all(np.diff(ys) > 0)
+    assert positions_m.size == 2 and np.all(np.diff(ys) > 0)
     # As many rows either way: 1 Hz steps over 10-30 Hz.
     assert ys.size == 21
     both = ~np.isnan(observed) & ~np.isnan(predicted)
     assert both.any()
-    np.testing.assert_allclose(residual[both], (330 - 300) / 330 * 100, rtol=1e-5)
+    np.testing.assert_allclose(residual_fractions[both], (330 - 300) / 330, rtol=1e-5)
     if along == "wavelength":
         # From the picks' shortest wavelength (300 m/s at 30 Hz) to the model's longest.
         assert ys[0] == pytest.approx(10.0) and ys[-1] == pytest.approx(33.0)

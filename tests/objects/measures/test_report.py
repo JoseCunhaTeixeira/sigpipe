@@ -41,13 +41,13 @@ def _refused(kind: type[Model], values: dict[str, Any]) -> list[tuple[int | str,
 
 
 def _inversion_measures() -> InversionMeasures:
-    band = BandFit(wavelength_band=(2.0, 4.0), point_count=5, misfit=0.8, residual=0.01)
+    band = BandFit(wavelength_band_m=(2.0, 4.0), point_count=5, misfit=0.8, residual=0.01)
     fit = ModelFit(
         model="ensemble",
         misfit=0.8,
         missing_point_count=0,
         bands=(band,),
-        lowest_missing_frequency=None,
+        lowest_missing_frequency_hz=None,
     )
     return InversionMeasures(
         fits=(fit,),
@@ -55,17 +55,17 @@ def _inversion_measures() -> InversionMeasures:
         watched_series=("vs@1m",),
         effective_sample_sizes={"vs@1m": 420.0},
         autocorrelations={"vs@1m": 0.4},
-        acceptance_rates=(22.0,),
+        acceptance_fractions=(0.22,),
         percentiles={"vs@1m": (140.0, 150.0, 160.0)},
         step_sizes={"vs1": 5.0},
         chain_sample_count=250,
         bound_shares=(),
-        useful_depth=6.0,
-        max_depth=12.0,
-        depths=(1.0,),
-        shear_velocities=(150.0,),
-        layered_shear_velocities=(150.0, 300.0),
-        layered_interface_depths=(2.0,),
+        useful_depth_m=6.0,
+        max_depth_m=12.0,
+        depths_m=(1.0,),
+        shear_velocities_m_per_s=(150.0,),
+        layered_shear_velocities_m_per_s=(150.0, 300.0),
+        layered_interface_depths_m=(2.0,),
         interface_shares=(0.0, 0.5),
         mode_checks=(),
     )
@@ -75,8 +75,8 @@ def test_a_report_from_before_is_refused_by_name() -> None:
     snr = Measure(
         name="snr_db", value=21.5, threshold=6.0, bound="min", passed=True, of="signal", unit="dB"
     )
-    signal = SignalReport(measures=(snr,), usable_band=(5.0, 42.0)).model_dump(mode="json")
-    signal["band"] = signal.pop("usable_band")
+    signal = SignalReport(measures=(snr,), usable_band_hz=(5.0, 42.0)).model_dump(mode="json")
+    signal["band"] = signal.pop("usable_band_hz")
     assert _refused(SignalReport, signal) == [("band",)]
 
     measures = _inversion_measures().model_dump(mode="json")
@@ -90,11 +90,11 @@ def _report() -> SignalReport:
     )
     return SignalReport(
         measures=(snr,),
-        usable_band=(5.0, 42.0),
-        trace_distances=np.array([2.0, 4.0, 6.0]),
+        usable_band_hz=(5.0, 42.0),
+        trace_distances_m=np.array([2.0, 4.0, 6.0]),
         # A noise-free trace's SNR is infinite, a dead one's undefined.
         trace_snrs_db=np.array([30.0, np.inf, np.nan]),
-        reach=5.0,
+        reach_m=5.0,
     )
 
 

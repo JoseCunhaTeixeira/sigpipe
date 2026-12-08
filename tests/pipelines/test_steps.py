@@ -38,10 +38,10 @@ ACRONYMS = {"iir": "IIR", "fk": "FK", "stft": "STFT", "ftan": "FTAN", "mcmc": "M
 GIVEN = {"position"}
 # The fields a step leaves to None for the data to give, where its function has a default or none.
 FROM_THE_DATA = {
-    "FilterIIR": {"max_frequency"},
-    "Mute": {"pulse_duration"},
-    "WhitenOnebitApodized": {"max_frequency"},
-    "Shift": {"trigger_time"},
+    "FilterIIR": {"max_frequency_hz"},
+    "Mute": {"pulse_duration_s"},
+    "WhitenOnebitApodized": {"max_frequency_hz"},
+    "Shift": {"trigger_time_s"},
 }
 
 
@@ -90,8 +90,8 @@ def _function(step: type) -> Callable[..., Any]:
 
 def _same(one: Stream, other: Stream) -> None:
     np.testing.assert_array_equal(one.amplitudes, other.amplitudes)
-    np.testing.assert_array_equal(one.times, other.times)
-    assert one.sampling_frequency == other.sampling_frequency
+    np.testing.assert_array_equal(one.times_s, other.times_s)
+    assert one.sampling_frequency_hz == other.sampling_frequency_hz
     assert one.acquisition == other.acquisition
 
 
@@ -122,33 +122,35 @@ def test_every_step_holds_its_functions_settings() -> None:
 
 def test_a_step_applies_its_function(stream: Stream) -> None:
     _same(
-        FilterIIR(min_frequency=5.0, max_frequency=40.0)(stream),
-        filter_iir(stream, min_frequency=5.0, max_frequency=40.0),
+        FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0)(stream),
+        filter_iir(stream, min_frequency_hz=5.0, max_frequency_hz=40.0),
     )
 
 
 def test_a_value_left_to_none_is_computed_when_the_step_runs(stream: Stream) -> None:
     # The stream samples at 100 Hz: its Nyquist frequency 50 Hz, a sample 0.01 s.
     _same(
-        FilterIIR(min_frequency=1.0)(stream),
-        filter_iir(stream, min_frequency=1.0, max_frequency=0.95 * 50.0),
+        FilterIIR(min_frequency_hz=1.0)(stream),
+        filter_iir(stream, min_frequency_hz=1.0, max_frequency_hz=0.95 * 50.0),
     )
     _same(
-        Mute(min_velocity=100.0)(stream),
-        mute(stream, min_velocity=100.0, pulse_duration=0.01),
+        Mute(min_velocity_m_per_s=100.0)(stream),
+        mute(stream, min_velocity_m_per_s=100.0, pulse_duration_s=0.01),
     )
     _same(
-        WhitenOnebitApodized(min_frequency=0.0, taper_bandwidth=5.0)(stream),
-        whiten_onebit_apodized(stream, min_frequency=0.0, max_frequency=50.0, taper_bandwidth=5.0),
+        WhitenOnebitApodized(min_frequency_hz=0.0, taper_bandwidth_hz=5.0)(stream),
+        whiten_onebit_apodized(
+            stream, min_frequency_hz=0.0, max_frequency_hz=50.0, taper_bandwidth_hz=5.0
+        ),
     )
 
 
 def test_a_shift_left_to_the_records_own_trigger_needs_it(stream: Stream) -> None:
-    with pytest.raises(ValueError, match="trigger_time"):
+    with pytest.raises(ValueError, match="trigger_time_s"):
         Shift()(stream)
 
 
-RAYLEIGH = {"wave_type": "rayleigh", "min_velocity": 50.0, "max_velocity": 600.0}
+RAYLEIGH = {"wave_type": "rayleigh", "min_velocity_m_per_s": 50.0, "max_velocity_m_per_s": 600.0}
 
 
 @pytest.mark.parametrize(
@@ -156,28 +158,32 @@ RAYLEIGH = {"wave_type": "rayleigh", "min_velocity": 50.0, "max_velocity": 600.0
     [
         (
             FilterIIR,
-            {"min_frequency": 50.0, "max_frequency": 40.0},
-            r"max_frequency \(40\) .* \(50\)",
+            {"min_frequency_hz": 50.0, "max_frequency_hz": 40.0},
+            r"max_frequency_hz \(40\) .* \(50\)",
         ),
-        (Mute, {"min_time": 0.5, "max_time": 0.1}, r"max_time \(0.1\) .* min_time \(0.5\)"),
-        (Mute, {"min_velocity": 800.0, "max_velocity": 100.0}, r"max_velocity \(100\) .* \(800\)"),
+        (Mute, {"min_time_s": 0.5, "max_time_s": 0.1}, r"max_time_s \(0.1\) .* min_time_s \(0.5\)"),
+        (
+            Mute,
+            {"min_velocity_m_per_s": 800.0, "max_velocity_m_per_s": 100.0},
+            r"max_velocity_m_per_s \(100\) .* \(800\)",
+        ),
         (
             DispersionPhaseShift,
-            {**RAYLEIGH, "min_frequency": 60.0, "max_frequency": 5.0},
-            r"max_frequency \(5\) must be greater than min_frequency \(60\)",
+            {**RAYLEIGH, "min_frequency_hz": 60.0, "max_frequency_hz": 5.0},
+            r"max_frequency_hz \(5\) must be greater than min_frequency_hz \(60\)",
         ),
         (
             SelectionFK,
-            {"threshold": 0.2, "min_velocity": 900.0, "max_velocity": 50.0},
-            r"max_velocity \(50\) must be greater than min_velocity \(900\)",
+            {"threshold": 0.2, "min_velocity_m_per_s": 900.0, "max_velocity_m_per_s": 50.0},
+            r"max_velocity_m_per_s \(50\) must be greater than min_velocity_m_per_s \(900\)",
         ),
         (
             WhitenOnebitApodized,
-            {"min_frequency": 30.0, "max_frequency": 10.0},
-            r"max_frequency \(10\) must be greater than min_frequency \(30\)",
+            {"min_frequency_hz": 30.0, "max_frequency_hz": 10.0},
+            r"max_frequency_hz \(10\) must be greater than min_frequency_hz \(30\)",
         ),
-        (Shift, {"trigger_time": -0.1}, "greater than or equal to 0"),
-        (Mute, {"max_velocity": 0.0}, "greater than 0"),
+        (Shift, {"trigger_time_s": -0.1}, "greater than or equal to 0"),
+        (Mute, {"max_velocity_m_per_s": 0.0}, "greater than 0"),
         (SelectionFK, {"threshold": 1.5}, "less than or equal to 1"),
     ],
     ids=[
@@ -200,7 +206,7 @@ def test_a_step_refuses_settings_upside_down_or_out_of_bounds(
 
 
 def _shot(stream: Stream, source_x: float) -> Stream:
-    source = Coordinate(x=source_x, y=0.0, z=0.0)
+    source = Coordinate(x_m=source_x, y_m=0.0, z_m=0.0)
     acquisition = LinearAcquisition(source=source, receivers=stream.acquisition.receivers)
     return stream.replace(acquisition=acquisition)
 
@@ -211,7 +217,7 @@ def test_an_active_shot_is_seen_from_its_first_receiver(
 ) -> None:
     (out,) = CorrelateActiveShot().run([_shot(stream, source_x)])
     assert out.acquisition.source == stream.acquisition.receivers[0]
-    np.testing.assert_allclose(out.acquisition.offsets, [0.0, 1.0, 2.0, 3.0])
+    np.testing.assert_allclose(out.acquisition.offsets_m, [0.0, 1.0, 2.0, 3.0])
     # The virtual source's own trace, first: its autocorrelation at zero lag.
     energy = float(np.sum(stream.amplitudes[zero_lag_trace].astype(np.float64) ** 2))
     np.testing.assert_allclose(out.amplitudes[0, 0], energy, rtol=1e-4)

@@ -15,9 +15,9 @@ def test_pad_appends_zeros(stream: Stream) -> None:
 
 def test_pad_extends_ts_at_same_sampling_rate(stream: Stream) -> None:
     out = pad(stream, sample_count=10)
-    dt = 1.0 / stream.sampling_frequency
-    np.testing.assert_allclose(np.diff(out.times), dt, atol=1e-5)
-    assert out.times[0] == stream.times[0]
+    time_step_s = 1.0 / stream.sampling_frequency_hz
+    np.testing.assert_allclose(np.diff(out.times_s), time_step_s, atol=1e-5)
+    assert out.times_s[0] == stream.times_s[0]
 
 
 def test_pad_zero_n_is_a_noop_on_length(stream: Stream) -> None:
@@ -39,8 +39,10 @@ def test_pad_taper_exceeding_nt_raises(stream: Stream) -> None:
 def test_pad_taper_tapers_trailing_samples(linear_acquisition: LinearAcquisition) -> None:
     nt = 20
     xt = np.ones((len(linear_acquisition.receivers), nt))
-    ts = np.arange(nt, dtype=np.float32)
-    s = Stream(amplitudes=xt, times=ts, sampling_frequency=1.0, acquisition=linear_acquisition)
+    times_s = np.arange(nt, dtype=np.float32)
+    s = Stream(
+        amplitudes=xt, times_s=times_s, sampling_frequency_hz=1.0, acquisition=linear_acquisition
+    )
 
     out = pad(s, sample_count=0, taper_sample_count=10)
 

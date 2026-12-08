@@ -26,7 +26,7 @@ def correlate_cross(
     if part.lower() not in {"causal", "acausal", "both"}:
         raise ValueError(f"part must be 'causal', 'acausal' or 'both, got {part.lower()!r}")
 
-    times = np.arange(stream.sample_count) / stream.sampling_frequency
+    times_s = np.arange(stream.sample_count) / stream.sampling_frequency_hz
     # Every trace against the virtual source's at once, through their spectra: scipy's
     # correlate(trace, source, "full") at each lag, the causal lags 0 to sample_count-1 and the
     # acausal 0 to -(sample_count-1), padded so that no lag wraps onto another.
@@ -47,8 +47,8 @@ def correlate_cross(
         return (
             Stream(
                 amplitudes=causal,
-                times=times,
-                sampling_frequency=stream.sampling_frequency,
+                times_s=times_s,
+                sampling_frequency_hz=stream.sampling_frequency_hz,
                 acquisition=acquisition,
             ),
         )
@@ -56,20 +56,20 @@ def correlate_cross(
         return (
             Stream(
                 amplitudes=acausal,
-                times=times,
-                sampling_frequency=stream.sampling_frequency,
+                times_s=times_s,
+                sampling_frequency_hz=stream.sampling_frequency_hz,
                 acquisition=acquisition,
             ),
         )
     return Stream(
         amplitudes=causal,
-        times=times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=acquisition,
     ), Stream(
         amplitudes=acausal,
-        times=times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=acquisition,
     )
 
@@ -79,9 +79,9 @@ def correlate_active_shot(stream: Stream) -> Stream | None:
     lags, seen from its first receiver: a shot left of the line on its first receiver, one right
     of it on its last, that gather then flipped in space. A shot inside the line gives None."""
     source, receivers = stream.acquisition.source, stream.acquisition.receivers
-    if source.x <= receivers[0].x:
+    if source.x_m <= receivers[0].x_m:
         return correlate_cross(stream, virtual_source_index=0, part="causal")[0]
-    if source.x >= receivers[-1].x:
+    if source.x_m >= receivers[-1].x_m:
         correlated = correlate_cross(stream, virtual_source_index=-1, part="causal")[0]
         flipped = flip(correlated, axis=FlipAxis.SPACE, flip_acquisition=False)
         return seen_from_first_receiver(flipped)

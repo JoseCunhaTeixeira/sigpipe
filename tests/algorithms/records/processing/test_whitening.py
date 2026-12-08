@@ -16,7 +16,7 @@ WHITENINGS: dict[str, Callable[..., Stream]] = {
 }
 SETTINGS: dict[str, dict[str, float]] = {
     "savgol": {},
-    "stft_savgol": {"frame_duration": 0.2},
+    "stft_savgol": {"frame_duration_s": 0.2},
 }
 
 
@@ -32,8 +32,8 @@ def test_the_whitened_records_are_the_same_whatever_their_unit(
         WHITENINGS[method](
             Stream(
                 amplitudes=one,
-                times=stream.times,
-                sampling_frequency=stream.sampling_frequency,
+                times_s=stream.times_s,
+                sampling_frequency_hz=stream.sampling_frequency_hz,
                 acquisition=stream.acquisition,
             ),
             **SETTINGS[method],

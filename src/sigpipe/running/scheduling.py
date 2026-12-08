@@ -25,7 +25,7 @@ from typing import Any, Self
 import matplotlib
 
 from sigpipe.objects.model import Model
-from sigpipe.running.tasks import POLL_INTERVAL, Stopped
+from sigpipe.running.tasks import POLL_INTERVAL_S, Stopped
 
 
 class Split[T](Model):
@@ -124,7 +124,7 @@ class Scheduler:
                 raise RuntimeError("Futures not submitted to this scheduler")
             ready, _ = wait(
                 self._running,
-                timeout=POLL_INTERVAL if stop is not None else None,
+                timeout=POLL_INTERVAL_S if stop is not None else None,
                 return_when=FIRST_COMPLETED,
             )
             for step in ready:

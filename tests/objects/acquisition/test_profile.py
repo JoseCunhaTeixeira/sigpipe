@@ -12,10 +12,10 @@ def _record(name: str, **changes: object) -> Record:
     values: dict[str, object] = {
         "name": name,
         "trace_count": 4,
-        "sampling_frequency": 500.0,
-        "duration": 1.998,
-        "source": Coordinate(x=-1.5, y=0.0, z=0.0),
-        "trigger_time": None,
+        "sampling_frequency_hz": 500.0,
+        "duration_s": 1.998,
+        "source": Coordinate(x_m=-1.5, y_m=0.0, z_m=0.0),
+        "trigger_time_s": None,
     }
     return Record.model_validate(values | changes)
 
@@ -25,19 +25,19 @@ def profile() -> Profile:
     return Profile(
         name="line",
         kind=ProfileKind.ACTIVE,
-        records=(_record("1.dat"), _record("2.dat", source=Coordinate(x=6.0, y=0.0, z=0.0))),
-        receivers=tuple(Coordinate(x=x, y=0.0, z=0.0) for x in (0.0, 1.5, 3.0, 4.5)),
+        records=(_record("1.dat"), _record("2.dat", source=Coordinate(x_m=6.0, y_m=0.0, z_m=0.0))),
+        receivers=tuple(Coordinate(x_m=x, y_m=0.0, z_m=0.0) for x in (0.0, 1.5, 3.0, 4.5)),
     )
 
 
 def test_a_profile_says_its_rate_nyquist_spacing_and_modes() -> None:
     line = profile()
-    assert line.receiver_spacing == 1.5
-    assert (line.sampling_frequency, line.nyquist_frequency) == (500.0, 250.0)
+    assert line.receiver_spacing_m == 1.5
+    assert (line.sampling_frequency_hz, line.nyquist_frequency_hz) == (500.0, 250.0)
     assert line.modes == (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE)
 
 
-@pytest.mark.parametrize("field", ["source", "trigger_time"])
+@pytest.mark.parametrize("field", ["source", "trigger_time_s"])
 def test_a_record_says_its_shot_and_its_trigger(field: str) -> None:
     values = _record("1.dat").model_dump()
     del values[field]

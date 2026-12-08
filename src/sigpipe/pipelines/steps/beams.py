@@ -18,13 +18,13 @@ class BeamformCross(EachStep[Stream, Beam]):
     medium_velocity: float | DispersionCurve = Field(
         description="m/s, or a dispersion curve's velocities"
     )
-    min_x: float = Field(description="m")
-    max_x: float = Field(description="m")
-    min_y: float = Field(description="m")
-    max_y: float = Field(description="m")
-    grid_step: float = Field(gt=0, description="m")
-    min_frequency: float | None = Field(ge=0, description="Hz; None: the stream's lowest")
-    max_frequency: float | None = Field(gt=0, description="Hz; None: the stream's highest")
+    min_x_m: float = Field(description="m")
+    max_x_m: float = Field(description="m")
+    min_y_m: float = Field(description="m")
+    max_y_m: float = Field(description="m")
+    grid_step_m: float = Field(gt=0, description="m")
+    min_frequency_hz: float | None = Field(ge=0, description="Hz; None: the stream's lowest")
+    max_frequency_hz: float | None = Field(gt=0, description="Hz; None: the stream's highest")
 
     @override
     def __call__(self, item: Stream) -> Beam:
@@ -33,11 +33,11 @@ class BeamformCross(EachStep[Stream, Beam]):
         return beamform_cross(
             item,
             medium_velocity=self.medium_velocity,
-            min_x=self.min_x,
-            max_x=self.max_x,
-            min_y=self.min_y,
-            max_y=self.max_y,
-            grid_step=self.grid_step,
-            min_frequency=self.min_frequency,
-            max_frequency=self.max_frequency,
+            min_x_m=self.min_x_m,
+            max_x_m=self.max_x_m,
+            min_y_m=self.min_y_m,
+            max_y_m=self.max_y_m,
+            grid_step_m=self.grid_step_m,
+            min_frequency_hz=self.min_frequency_hz,
+            max_frequency_hz=self.max_frequency_hz,
         )

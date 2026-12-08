@@ -3,35 +3,35 @@
   "ground": {
    "change": "varying",
    "left": {
-    "thicknesses": [
+    "thicknesses_m": [
      1.352102880770984,
      1.64886974699649,
      5.741642266458875,
      4.109417963981914,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      174.89167936601723,
      237.94440153614738,
      276.02529789127425,
      331.7200621214491,
      490.5749181131936
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      413.47674367273754,
      623.5337894526131,
      798.5735685776125,
      728.3099290468194,
      955.8079776805242
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      2072.8237567023953,
      2002.2163504614903,
      1907.4293880898963,
      2090.041861581795,
      1929.4451613220158
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
@@ -39,41 +39,41 @@
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
    "right": {
-    "thicknesses": [
+    "thicknesses_m": [
      1.352102880770984,
      1.64886974699649,
      5.741642266458875,
      4.109417963981914,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      174.89167936601723,
      237.94440153614738,
      276.02529789127425,
      331.7200621214491,
      490.5749181131936
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      413.47674367273754,
      623.5337894526131,
      798.5735685776125,
      728.3099290468194,
      955.8079776805242
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      2072.8237567023953,
      2002.2163504614903,
      1907.4293880898963,
      2090.041861581795,
      1929.4451613220158
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
@@ -81,16 +81,16 @@
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
-   "change_start": 0.0,
-   "change_end": 46.0,
-   "water_table_depth": 3.0,
+   "change_start_m": 0.0,
+   "change_end_m": 46.0,
+   "water_table_depth_m": 3.0,
    "variation": {
-    "span": [
+    "span_m": [
      0.0,
      46.0
     ],
@@ -417,7 +417,7 @@
     "trend": -1.0656157133344557
    }
   },
-  "receiver_positions": [
+  "receiver_positions_m": [
    0.0,
    2.0,
    4.0,
@@ -443,7 +443,7 @@
    44.0,
    46.0
   ],
-  "source_positions": {
+  "source_positions_m": {
    "1.mseed": -4.0,
    "2.mseed": 8.0,
    "3.mseed": 16.0,
@@ -452,7 +452,7 @@
    "6.mseed": 40.0,
    "7.mseed": 56.0
   },
-  "shot_times": {
+  "shot_times_s": {
    "1.mseed": 0.007601952462276599,
    "2.mseed": 0.002534005973165242,
    "3.mseed": 0.008451211394247114,
@@ -461,27 +461,27 @@
    "6.mseed": 0.005719549808218971,
    "7.mseed": 0.0023945812430362723
   },
-  "path_step": 1.0,
-  "sampling_frequency": 500.0,
-  "duration": 1.5,
+  "path_step_m": 1.0,
+  "sampling_frequency_hz": 500.0,
+  "duration_s": 1.5,
   "wavelet": {
    "kind": "band",
-   "min_frequency": 4.0,
-   "max_frequency": 60.0
+   "min_frequency_hz": 4.0,
+   "max_frequency_hz": 60.0
   },
   "content": {
    "mode_excitations": [
     {
      "mode": 0,
      "strength": 1.0,
-     "min_frequency": 1.0,
-     "max_frequency": 120.0
+     "min_frequency_hz": 1.0,
+     "max_frequency_hz": 120.0
     },
     {
      "mode": 1,
      "strength": 0.6,
-     "min_frequency": 12.0,
-     "max_frequency": 80.0
+     "min_frequency_hz": 12.0,
+     "max_frequency_hz": 80.0
     }
    ],
    "direct_p_wave": 0.4,
@@ -495,84 +495,84 @@
   "ground": {
    "change": "fault",
    "left": {
-    "thicknesses": [
+    "thicknesses_m": [
      2.1527062329495297,
      4.352228713863923,
      1.5753969106172374,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      289.35058857188494,
      516.1958299006807,
      913.117962443279,
      1415.2755788781444
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      958.7217612553087,
      1674.866994787499,
      1556.9470811195888,
      3785.3513879379334
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      1664.110764414244,
      1754.7729752565942,
      1850.1376243798616,
      1872.169673111966
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
    "right": {
-    "thicknesses": [
+    "thicknesses_m": [
      4.894200460110361,
      2.006723489508849,
      1.671758686491963,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      181.61969361119685,
      332.19783944697264,
      893.4311786062343,
      1445.9111765599746
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      558.3943178039045,
      576.8322160201224,
      3039.5254397608473,
      2809.6340905474963
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      1960.0661713177606,
      1851.4042288068808,
      1794.3370312804457,
      1702.1477629381627
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
-   "change_start": 30.73856531568969,
-   "change_end": 30.73856531568969,
-   "water_table_depth": null,
+   "change_start_m": 30.73856531568969,
+   "change_end_m": 30.73856531568969,
+   "water_table_depth_m": null,
    "variation": {
-    "span": [
+    "span_m": [
      0.0,
      46.0
     ],
@@ -829,7 +829,7 @@
     "trend": 0.0
    }
   },
-  "receiver_positions": [
+  "receiver_positions_m": [
    0.0,
    2.0,
    4.0,
@@ -855,7 +855,7 @@
    44.0,
    46.0
   ],
-  "source_positions": {
+  "source_positions_m": {
    "1.mseed": -5.0,
    "2.mseed": 5.0,
    "3.mseed": 11.0,
@@ -866,7 +866,7 @@
    "8.mseed": 41.0,
    "9.mseed": 59.0
   },
-  "shot_times": {
+  "shot_times_s": {
    "1.mseed": 0.005,
    "2.mseed": 0.005,
    "3.mseed": 0.005,
@@ -877,27 +877,27 @@
    "8.mseed": 0.005,
    "9.mseed": 0.005
   },
-  "path_step": 1.0,
-  "sampling_frequency": 500.0,
-  "duration": 1.5,
+  "path_step_m": 1.0,
+  "sampling_frequency_hz": 500.0,
+  "duration_s": 1.5,
   "wavelet": {
    "kind": "band",
-   "min_frequency": 4.0,
-   "max_frequency": 60.0
+   "min_frequency_hz": 4.0,
+   "max_frequency_hz": 60.0
   },
   "content": {
    "mode_excitations": [
     {
      "mode": 0,
      "strength": 1.0,
-     "min_frequency": 1.0,
-     "max_frequency": 120.0
+     "min_frequency_hz": 1.0,
+     "max_frequency_hz": 120.0
     },
     {
      "mode": 1,
      "strength": 0.6,
-     "min_frequency": 12.0,
-     "max_frequency": 80.0
+     "min_frequency_hz": 12.0,
+     "max_frequency_hz": 80.0
     }
    ],
    "direct_p_wave": 0.4,
@@ -911,74 +911,74 @@
   "ground": {
    "change": "channel",
    "left": {
-    "thicknesses": [
+    "thicknesses_m": [
      0.8921695421247149,
      3.3859972885921072,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      559.439276104976,
      185.5302514932059,
      805.5116993921711
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      1904.1290053060372,
      520.3798957863861,
      1373.184274050256
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      2146.2443068395028,
      2190.8820851425335,
      1771.7779624997022
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
    "right": {
-    "thicknesses": [
+    "thicknesses_m": [
      0.8921695421247149,
      3.3859972885921072,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      365.5365133906262,
      121.22509833683323,
      805.5116993921711
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      1244.15411533409,
      340.0151917625454,
      1373.184274050256
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      2146.2443068395028,
      2190.8820851425335,
      1771.7779624997022
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
-   "change_start": 10.478503019744744,
-   "change_end": 22.564185351703355,
-   "water_table_depth": null,
+   "change_start_m": 10.478503019744744,
+   "change_end_m": 22.564185351703355,
+   "water_table_depth_m": null,
    "variation": {
-    "span": [
+    "span_m": [
      0.0,
      46.0
     ],
@@ -1165,7 +1165,7 @@
     "trend": 0.0
    }
   },
-  "receiver_positions": [
+  "receiver_positions_m": [
    0.0,
    2.0,
    4.0,
@@ -1191,35 +1191,35 @@
    44.0,
    46.0
   ],
-  "source_positions": {
+  "source_positions_m": {
    "1.mseed": -10.0,
    "2.mseed": 58.0
   },
-  "shot_times": {
+  "shot_times_s": {
    "1.mseed": 0.0,
    "2.mseed": 0.0
   },
-  "path_step": 1.0,
-  "sampling_frequency": 500.0,
-  "duration": 1.5,
+  "path_step_m": 1.0,
+  "sampling_frequency_hz": 500.0,
+  "duration_s": 1.5,
   "wavelet": {
    "kind": "band",
-   "min_frequency": 4.0,
-   "max_frequency": 60.0
+   "min_frequency_hz": 4.0,
+   "max_frequency_hz": 60.0
   },
   "content": {
    "mode_excitations": [
     {
      "mode": 0,
      "strength": 1.0,
-     "min_frequency": 1.0,
-     "max_frequency": 120.0
+     "min_frequency_hz": 1.0,
+     "max_frequency_hz": 120.0
     },
     {
      "mode": 1,
      "strength": 0.6,
-     "min_frequency": 12.0,
-     "max_frequency": 80.0
+     "min_frequency_hz": 12.0,
+     "max_frequency_hz": 80.0
     }
    ],
    "direct_p_wave": 0.4,
@@ -1233,85 +1233,85 @@
   "ground": {
    "change": "none",
    "left": {
-    "thicknesses": [
+    "thicknesses_m": [
      4.206587403940823,
      3.7418160440665695,
      4.8115671126559665,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      224.64749783336674,
      418.05701230565967,
      297.1640345092462,
      916.0712719915566
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      671.5535670165718,
      1062.242633224173,
      811.3844324559407,
      2787.9532150899054
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      1638.1383514835181,
      1988.1256256253243,
      2041.6342857374466,
      1839.255307076765
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
    "right": {
-    "thicknesses": [
+    "thicknesses_m": [
      4.206587403940823,
      3.7418160440665695,
      4.8115671126559665,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      224.64749783336674,
      418.05701230565967,
      297.1640345092462,
      916.0712719915566
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      671.5535670165718,
      1062.242633224173,
      811.3844324559407,
      2787.9532150899054
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      1638.1383514835181,
      1988.1256256253243,
      2041.6342857374466,
      1839.255307076765
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
-   "change_start": 0.0,
-   "change_end": 0.0,
-   "water_table_depth": null,
+   "change_start_m": 0.0,
+   "change_end_m": 0.0,
+   "water_table_depth_m": null,
    "variation": null
   },
-  "receiver_positions": [
+  "receiver_positions_m": [
    0.0,
    2.0,
    4.0,
@@ -1337,41 +1337,41 @@
    44.0,
    46.0
   ],
-  "source_positions": {
+  "source_positions_m": {
    "1.mseed": -18.0,
    "2.mseed": 12.0,
    "3.mseed": 24.0,
    "4.mseed": 36.0,
    "5.mseed": 58.0
   },
-  "shot_times": {
+  "shot_times_s": {
    "1.mseed": 0.0,
    "2.mseed": 0.0,
    "3.mseed": 0.0,
    "4.mseed": 0.0,
    "5.mseed": 0.0
   },
-  "path_step": 1.0,
-  "sampling_frequency": 500.0,
-  "duration": 1.5,
+  "path_step_m": 1.0,
+  "sampling_frequency_hz": 500.0,
+  "duration_s": 1.5,
   "wavelet": {
    "kind": "band",
-   "min_frequency": 4.0,
-   "max_frequency": 60.0
+   "min_frequency_hz": 4.0,
+   "max_frequency_hz": 60.0
   },
   "content": {
    "mode_excitations": [
     {
      "mode": 0,
      "strength": 1.0,
-     "min_frequency": 1.0,
-     "max_frequency": 120.0
+     "min_frequency_hz": 1.0,
+     "max_frequency_hz": 120.0
     },
     {
      "mode": 1,
      "strength": 0.6,
-     "min_frequency": 12.0,
-     "max_frequency": 80.0
+     "min_frequency_hz": 12.0,
+     "max_frequency_hz": 80.0
     }
    ],
    "direct_p_wave": 0.4,
@@ -1385,35 +1385,35 @@
   "ground": {
    "change": "varying",
    "left": {
-    "thicknesses": [
+    "thicknesses_m": [
      1.352102880770984,
      1.64886974699649,
      5.741642266458875,
      4.109417963981914,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      174.89167936601723,
      237.94440153614738,
      276.02529789127425,
      331.7200621214491,
      490.5749181131936
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      413.47674367273754,
      623.5337894526131,
      798.5735685776125,
      728.3099290468194,
      955.8079776805242
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      2072.8237567023953,
      2002.2163504614903,
      1907.4293880898963,
      2090.041861581795,
      1929.4451613220158
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
@@ -1421,41 +1421,41 @@
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
    "right": {
-    "thicknesses": [
+    "thicknesses_m": [
      1.352102880770984,
      1.64886974699649,
      5.741642266458875,
      4.109417963981914,
      1000.0
     ],
-    "shear_velocities": [
+    "shear_velocities_m_per_s": [
      174.89167936601723,
      237.94440153614738,
      276.02529789127425,
      331.7200621214491,
      490.5749181131936
     ],
-    "compressional_velocities": [
+    "compressional_velocities_m_per_s": [
      413.47674367273754,
      623.5337894526131,
      798.5735685776125,
      728.3099290468194,
      955.8079776805242
     ],
-    "densities": [
+    "densities_kg_per_m3": [
      2072.8237567023953,
      2002.2163504614903,
      1907.4293880898963,
      2090.041861581795,
      1929.4451613220158
     ],
-    "shear_velocity_stds": [
+    "shear_velocity_stds_m_per_s": [
      0.0,
      0.0,
      0.0,
@@ -1463,16 +1463,16 @@
      0.0
     ],
     "position": {
-     "x": 0.0,
-     "y": 0.0,
-     "z": 0.0
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "z_m": 0.0
     }
    },
-   "change_start": 0.0,
-   "change_end": 46.0,
-   "water_table_depth": 3.0,
+   "change_start_m": 0.0,
+   "change_end_m": 46.0,
+   "water_table_depth_m": 3.0,
    "variation": {
-    "span": [
+    "span_m": [
      0.0,
      46.0
     ],
@@ -1799,7 +1799,7 @@
     "trend": -1.0656157133344557
    }
   },
-  "receiver_positions": [
+  "receiver_positions_m": [
    0.0,
    2.0,
    4.0,
@@ -1825,7 +1825,7 @@
    44.0,
    46.0
   ],
-  "source_positions": {
+  "source_positions_m": {
    "1.mseed": -4.0,
    "2.mseed": 8.0,
    "3.mseed": 16.0,
@@ -1834,7 +1834,7 @@
    "6.mseed": 40.0,
    "7.mseed": 56.0
   },
-  "shot_times": {
+  "shot_times_s": {
    "1.mseed": 0.0,
    "2.mseed": 0.0,
    "3.mseed": 0.0,
@@ -1843,27 +1843,27 @@
    "6.mseed": 0.0,
    "7.mseed": 0.0
   },
-  "path_step": 1.0,
-  "sampling_frequency": 500.0,
-  "duration": 1.5,
+  "path_step_m": 1.0,
+  "sampling_frequency_hz": 500.0,
+  "duration_s": 1.5,
   "wavelet": {
    "kind": "band",
-   "min_frequency": 4.0,
-   "max_frequency": 60.0
+   "min_frequency_hz": 4.0,
+   "max_frequency_hz": 60.0
   },
   "content": {
    "mode_excitations": [
     {
      "mode": 0,
      "strength": 1.0,
-     "min_frequency": 1.0,
-     "max_frequency": 120.0
+     "min_frequency_hz": 1.0,
+     "max_frequency_hz": 120.0
     },
     {
      "mode": 1,
      "strength": 0.6,
-     "min_frequency": 12.0,
-     "max_frequency": 80.0
+     "min_frequency_hz": 12.0,
+     "max_frequency_hz": 80.0
     }
    ],
    "direct_p_wave": 0.4,

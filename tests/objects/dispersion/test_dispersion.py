@@ -28,29 +28,29 @@ from sigpipe.objects.dispersion.dispersion import (
 from sigpipe.objects.dispersion.sections import DispersionSection
 
 
-def _acquisition(xmid: float) -> LinearAcquisition:
+def _acquisition(xmid_m: float) -> LinearAcquisition:
     return LinearAcquisition(
-        source=Coordinate(x=xmid - 3.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=xmid - 1.5 + i, y=0.0, z=0.0) for i in range(4)),
+        source=Coordinate(x_m=xmid_m - 3.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=xmid_m - 1.5 + i, y_m=0.0, z_m=0.0) for i in range(4)),
     )
 
 
 def _curve(
     mode: int = 0,
-    xmid: float = 10.0,
-    velocity: float = 300.0,
+    xmid_m: float = 10.0,
+    velocity_m_per_s: float = 300.0,
     stds: bool = False,
     velocity_type: VelocityType = "phase",
     wave_type: WaveType = "rayleigh",
 ) -> DispersionCurve:
     return DispersionCurve(
-        frequencies=np.array([10.0, 20.0, 30.0]),
-        velocities=np.full(3, velocity),
-        velocity_stds=np.full(3, 5.0) if stds else None,
+        frequencies_hz=np.array([10.0, 20.0, 30.0]),
+        velocities_m_per_s=np.full(3, velocity_m_per_s),
+        velocity_stds_m_per_s=np.full(3, 5.0) if stds else None,
         wave_type=wave_type,
         velocity_type=velocity_type,
         mode=mode,
-        acquisition=_acquisition(xmid),
+        acquisition=_acquisition(xmid_m),
     )
 
 
@@ -59,8 +59,8 @@ def _image(
 ) -> DispersionImage:
     return DispersionImage(
         energies=np.arange(24.0).reshape(4, 6) / 24,
-        frequencies=np.linspace(5.0, 50.0, 4),
-        velocities=np.linspace(100.0, 600.0, 6),
+        frequencies_hz=np.linspace(5.0, 50.0, 4),
+        velocities_m_per_s=np.linspace(100.0, 600.0, 6),
         wave_type=wave_type,
         velocity_type=velocity_type,
         acquisition=_acquisition(10.0),
@@ -76,9 +76,13 @@ def test_an_image_file_is_its_hdf5(tmp_path: Path) -> None:
     assert loaded.model_dump_json() == image.model_dump_json()
     assert type(loaded.acquisition) is LinearAcquisition
     with h5py.File(tmp_path / "DispersionImage_0000.hdf5", "r") as file:
-        assert sorted(file) == ["energies", "frequencies", "velocities"]
+        assert sorted(file) == ["energies", "frequencies_hz", "velocities_m_per_s"]
         assert dataset(file, "energies").dtype == np.float32
-        assert dataset(file, "frequencies").dtype == dataset(file, "velocities").dtype == np.float64
+        assert (
+            dataset(file, "frequencies_hz").dtype
+            == dataset(file, "velocities_m_per_s").dtype
+            == np.float64
+        )
 
 
 def test_an_images_energies_are_by_frequency_and_velocity() -> None:
@@ -138,7 +142,7 @@ def test_a_mode_is_a_number_named_with_its_wave() -> None:
 
 
 def test_a_windows_curves_file_is_their_json(tmp_path: Path) -> None:
-    curves = DispersionCurves(curves=(_curve(1, velocity=450.0), _curve(0, stds=True)))
+    curves = DispersionCurves(curves=(_curve(1, velocity_m_per_s=450.0), _curve(0, stds=True)))
 
     curves.save(tmp_path / "DispersionCurves_0000.json")
 
@@ -147,8 +151,11 @@ def test_a_windows_curves_file_is_their_json(tmp_path: Path) -> None:
     assert loaded.model_dump_json() == curves.model_dump_json()
     mode_0 = loaded.curves[0]
     assert type(mode_0.acquisition) is LinearAcquisition
-    assert mode_0.frequencies.dtype == np.float64
-    assert mode_0.velocity_stds is not None and mode_0.velocity_stds.dtype == np.float64
+    assert mode_0.frequencies_hz.dtype == np.float64
+    assert (
+        mode_0.velocity_stds_m_per_s is not None
+        and mode_0.velocity_stds_m_per_s.dtype == np.float64
+    )
 
 
 def test_a_curve_says_whether_its_velocities_are_phase_or_group(tmp_path: Path) -> None:
@@ -168,17 +175,17 @@ def test_a_windows_curves_are_of_one_wave_and_one_velocity_type() -> None:
     with pytest.raises(ValidationError, match="phase and group"):
         DispersionCurves(curves=(_curve(0), _curve(1, velocity_type="group")))
     with pytest.raises(ValidationError, match="rayleigh_1"):
-        DispersionCurves(curves=(_curve(1), _curve(1, velocity=310.0)))
+        DispersionCurves(curves=(_curve(1), _curve(1, velocity_m_per_s=310.0)))
     with pytest.raises(ValidationError):
         DispersionCurves(curves=())
 
 
 def test_a_curves_spread_is_as_long_as_its_frequencies() -> None:
-    with pytest.raises(ValidationError, match="velocity_stds"):
+    with pytest.raises(ValidationError, match="velocity_stds_m_per_s"):
         DispersionCurve(
-            frequencies=np.array([10.0, 20.0, 30.0]),
-            velocities=np.array([300.0, 250.0, 200.0]),
-            velocity_stds=np.array([5.0, 5.0]),
+            frequencies_hz=np.array([10.0, 20.0, 30.0]),
+            velocities_m_per_s=np.array([300.0, 250.0, 200.0]),
+            velocity_stds_m_per_s=np.array([5.0, 5.0]),
             wave_type="rayleigh",
             velocity_type="phase",
             mode=0,
@@ -188,22 +195,25 @@ def test_a_curves_spread_is_as_long_as_its_frequencies() -> None:
 
 def test_a_section_is_of_one_wave_one_velocity_type_and_one_mode() -> None:
     section = DispersionSection(
-        curves=(_curve(xmid=10.0, velocity=300.0), _curve(xmid=5.0, velocity=200.0))
+        curves=(
+            _curve(xmid_m=10.0, velocity_m_per_s=300.0),
+            _curve(xmid_m=5.0, velocity_m_per_s=200.0),
+        )
     )
 
-    assert section.positions.tolist() == [5.0, 10.0]
+    assert section.positions_m.tolist() == [5.0, 10.0]
     assert (section.wave_type, section.velocity_type, section.mode) == ("rayleigh", "phase", 0)
     with pytest.raises(ValidationError, match="rayleigh_0 and rayleigh_1"):
-        DispersionSection(curves=(_curve(0), _curve(1, xmid=5.0)))
+        DispersionSection(curves=(_curve(0), _curve(1, xmid_m=5.0)))
     with pytest.raises(ValidationError, match="rayleigh and love"):
-        DispersionSection(curves=(_curve(), _curve(xmid=5.0, wave_type="love")))
+        DispersionSection(curves=(_curve(), _curve(xmid_m=5.0, wave_type="love")))
     with pytest.raises(ValidationError, match="phase and group"):
-        DispersionSection(curves=(_curve(), _curve(xmid=5.0, velocity_type="group")))
+        DispersionSection(curves=(_curve(), _curve(xmid_m=5.0, velocity_type="group")))
 
 
 def test_a_modes_energy_integrals_are_one_a_frequency_and_give_its_group_velocities() -> None:
-    frequencies = np.array([10.0, 20.0])
-    phase_velocities = np.array([200.0, 190.0])
+    frequencies_hz = np.array([10.0, 20.0])
+    phase_velocities_m_per_s = np.array([200.0, 190.0])
     columns = {
         "kinetic_energies": np.array([2.0, 1.0]),
         "horizontal_strain_energies": np.array([7.0e4, 3.0e4]),
@@ -211,23 +221,23 @@ def test_a_modes_energy_integrals_are_one_a_frequency_and_give_its_group_velocit
         "vertical_strain_energies": np.array([5.0e3, 1.0e4]),
     }
     integrals = EnergyIntegrals(
-        frequencies=frequencies,
+        frequencies_hz=frequencies_hz,
         wave_type="rayleigh",
         mode=0,
-        phase_velocities=phase_velocities,
+        phase_velocities_m_per_s=phase_velocities_m_per_s,
         **columns,
     )
-    wavenumbers = 2 * np.pi * frequencies / phase_velocities
-    np.testing.assert_allclose(integrals.wavenumbers, wavenumbers, rtol=1e-15)
+    wavenumbers_rad_per_m = 2 * np.pi * frequencies_hz / phase_velocities_m_per_s
+    np.testing.assert_allclose(integrals.wavenumbers_rad_per_m, wavenumbers_rad_per_m, rtol=1e-15)
     np.testing.assert_allclose(
-        integrals.group_velocities,
+        integrals.group_velocities_m_per_s,
         (
             columns["horizontal_strain_energies"]
-            + columns["mixed_strain_energies"] / (2 * wavenumbers)
+            + columns["mixed_strain_energies"] / (2 * wavenumbers_rad_per_m)
         )
-        / (phase_velocities * columns["kinetic_energies"]),
+        / (phase_velocities_m_per_s * columns["kinetic_energies"]),
         rtol=1e-15,
     )
-    for name in ("phase_velocities", *columns):
+    for name in ("phase_velocities_m_per_s", *columns):
         with pytest.raises(ValidationError, match=f"{name} has 1 values for 2 frequencies"):
             EnergyIntegrals.model_validate(integrals.model_dump() | {name: np.array([1.0])})

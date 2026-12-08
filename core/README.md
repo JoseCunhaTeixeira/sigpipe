@@ -22,11 +22,13 @@ sigpipe's compiled core, in Rust:
   and mode: reversible-jump chains with parallel tempering, and DREAM(ZS);
 - the phase-shift transform's delay and sum.
 
-The dispersion functions take and give SI units (m, m/s and kg/m³, periods in s) and any float
-array, each kind named (`wave_type="rayleigh"` or `"love"`, `velocity_type="phase"` or
-`"group"`); they compute in CPS's km, km/s and g/cm³. `sigpipe_core.pyi` says what each takes.
-sigpipe's modules call it (`forward/dispersion.py`, a soil column's curves through it too,
-`inversion/seismic/mcmc.py`, `transdimensional.py`, `dream.py`, `phase_shift.py`).
+The dispersion functions take, compute in and give SI units (m, m/s and kg/m³, periods in s),
+each quantity named with its unit (`thicknesses_m`, `shear_velocities_m_per_s`,
+`densities_kg_per_m3`, `periods_s`), on any float array, each kind named (`wave_type="rayleigh"`
+or `"love"`, `velocity_type="phase"` or `"group"`). `sigpipe_core.pyi` says what each takes.
+sigpipe's algorithms call it: `forward/dispersion/seismic.py` (a soil column's curves through it
+too), `inversion/dispersion/seismic/`'s `mcmc.py`, `transdimensional.py` and `dream.py`, and
+`dispersion/imaging/phase_shift.py`.
 
 ## Installing
 

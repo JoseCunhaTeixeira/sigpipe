@@ -183,7 +183,7 @@ def window_parts(
     curves = _curves(folder, modes)
     inversion = inversion_parts(
         curves.curves,
-        curves.curves[0].acquisition.mid_position,
+        curves.curves[0].acquisition.mid_position_m,
         prior=prior,
         sampling=sampling,
         seed=seed,
@@ -262,10 +262,10 @@ def _image_figure(folder: Path, result: InversionResult) -> Figure:
         image,
         picked_curves=result.observed_curves,
         modeled_curves=result.predicted_curves["ensemble"],
-        # Where the checks' flags start: under min_wavelength the aliasing zone, over
-        # max_wavelength beyond the window's reach.
-        min_wavelength=min_resolvable_wavelength(image.acquisition),
-        max_wavelength=longest_reached_wavelength(image.acquisition),
+        # Where the checks' flags start: under min_wavelength_m the aliasing zone, over
+        # max_wavelength_m beyond the window's reach.
+        min_wavelength_m=min_resolvable_wavelength(image.acquisition),
+        max_wavelength_m=longest_reached_wavelength(image.acquisition),
         normalize=True,
         show_errorbars=True,
     )
@@ -277,17 +277,18 @@ def _window_figure(result: InversionResult) -> Figure:
     uncertainty U, the depth informed at the checks' default limit and where the models place
     interfaces."""
     kept_models, spread = result.kept_models, result.shear_velocity_spread
-    curve_spreads = {
-        band.mode: (band.low_velocities, band.high_velocities) for band in result.dispersion_spreads
+    curve_spreads_m_per_s = {
+        band.mode: (band.low_velocities_m_per_s, band.high_velocities_m_per_s)
+        for band in result.dispersion_spreads
     }
     return plot_inversion_window(
         result.observed_curves,
         result.predicted_curves["ensemble"],
-        curve_spreads,
+        curve_spreads_m_per_s,
         result.ensemble,
         spread,
         useful_depth(spread, kept_models, 0.25),
-        interface_shares(kept_models, result.prior.bottom),
+        interface_shares(kept_models, result.prior.bottom_depth_m),
         explored=kept_models,
     )
 
@@ -295,7 +296,7 @@ def _window_figure(result: InversionResult) -> Figure:
 def _chains_figure(folder: Path, result: InversionResult) -> Figure:
     """Each chain's saved samples of what it sampled (chain_series) along the run, Vs at the
     depths the chains' agreement is measured at included."""
-    series = chain_series(result, watched_series(load_mode_0(folder), result.prior.bottom))
+    series = chain_series(result, watched_series(load_mode_0(folder), result.prior.bottom_depth_m))
     priors = series_priors(result.prior, series)
     per_chain = result.kept_models.per_chain
     return plot_chains(
@@ -311,7 +312,9 @@ def save_chains(folder: Path, result: InversionResult, output_folder: Path | Non
     its report (save_model_report)."""
     out = output_folder or folder
     try:
-        chains = inversion_chains(result, watched_series(load_mode_0(folder), result.prior.bottom))
+        chains = inversion_chains(
+            result, watched_series(load_mode_0(folder), result.prior.bottom_depth_m)
+        )
     except OSError, ValueError:
         logger.warning("The chains of %s were not saved", folder.name, exc_info=True)
         (out / CHAINS_FILE).unlink(missing_ok=True)
@@ -397,10 +400,10 @@ def invert_line(
             for future in scheduler.finished(futures, stop):
                 unit = futures.pop(future)
                 try:
-                    duration = future.result()
+                    duration_s = future.result()
                     aside = set_aside(run_folder / unit, "inversion")
                     commit(run_folder / unit, replacing=STAGE_FILES["inversion"])
-                    outcome = InversionOutcome(unit=unit, duration=duration, aside=aside)
+                    outcome = InversionOutcome(unit=unit, duration_s=duration_s, aside=aside)
                 except Exception as error:
                     undo(run_folder / unit, created=False)
                     outcome = _failed(unit, error)
@@ -500,10 +503,10 @@ def inversion_section(run_folder: Path) -> InversionSection:
     results = inverted_windows(run_folder, window_folders(run_folder))
     inverted = list(results.values())
     measures = [load_inversion_measures(run_folder / unit) for unit in results]
-    length = window_length(run_folder)
+    length_m = window_length(run_folder)
     return InversionSection(
-        plain=line_section(inverted, measures, DEFAULT_MODEL, False, length),
-        smoothed=line_section(inverted, measures, DEFAULT_MODEL, True, length),
+        plain=line_section(inverted, measures, DEFAULT_MODEL, False, length_m),
+        smoothed=line_section(inverted, measures, DEFAULT_MODEL, True, length_m),
         made_of=made_of,
     )
 
@@ -627,19 +630,19 @@ def save_line_summary(
             (
                 float(unit.removeprefix("xmid_")),
                 informed_depth(measures),
-                measures.max_depth,
+                measures.max_depth_m,
                 fit.misfit if fit is not None else None,
                 max(agreement) if agreement else None,
-                len(measures.layered_shear_velocities),
+                len(measures.layered_shear_velocities_m_per_s),
             )
         )
     if len(rows) < 2:
         return None
     rows.sort()
     figure = line_summary_figure(
-        positions=np.array([row[0] for row in rows]),
-        informed_depths=np.array([np.nan if row[1] is None else row[1] for row in rows]),
-        bottom_depths=np.array([row[2] for row in rows]),
+        positions_m=np.array([row[0] for row in rows]),
+        informed_depths_m=np.array([np.nan if row[1] is None else row[1] for row in rows]),
+        bottom_depths_m=np.array([row[2] for row in rows]),
         misfits=np.array([np.nan if row[3] is None else row[3] for row in rows]),
         rhats=np.array([np.nan if row[4] is None else row[4] for row in rows]),
         layer_counts=np.array([row[5] for row in rows], dtype=float),

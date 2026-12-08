@@ -17,9 +17,11 @@ from sigpipe.algorithms.forward.waveform.noises import (
     ringing,
 )
 
-SAMPLING_FREQUENCY = 1_000.0
+SAMPLING_FREQUENCY_HZ = 1_000.0
 # 24 receivers, a 20 Hz sine of 2 s on each.
-TRACES = np.sin(2 * np.pi * 20 * np.arange(2_000) / SAMPLING_FREQUENCY)[None, :] * np.ones((24, 1))
+TRACES = np.sin(2 * np.pi * 20 * np.arange(2_000) / SAMPLING_FREQUENCY_HZ)[None, :] * np.ones(
+    (24, 1)
+)
 
 Call = Callable[[np.ndarray, np.random.Generator], np.ndarray]
 # Each function on a record and a generator (the ones that draw nothing ignore it).
@@ -29,15 +31,15 @@ CALLS: dict[str, Call] = {
         traces,
         20.0,
         rng,
-        min_frequency=5.0,
-        max_frequency=40.0,
-        sampling_frequency=SAMPLING_FREQUENCY,
+        min_frequency_hz=5.0,
+        max_frequency_hz=40.0,
+        sampling_frequency_hz=SAMPLING_FREQUENCY_HZ,
     ),
     "add_bursts": lambda traces, rng: add_bursts(traces, 3, rng),
     "dead": lambda traces, _rng: dead(traces, [3]),
     "clipped": lambda traces, _rng: clipped(traces, [5], 0.3),
     "reversed_polarity": lambda traces, _rng: reversed_polarity(traces, [7]),
-    "ringing": lambda traces, _rng: ringing(traces, [9], 37.0, 0.5, SAMPLING_FREQUENCY),
+    "ringing": lambda traces, _rng: ringing(traces, [9], 37.0, 0.5, SAMPLING_FREQUENCY_HZ),
 }
 RANDOM = ("add_white_noise", "add_white_noise in a band", "add_bursts")
 
@@ -47,12 +49,12 @@ def rms(values: np.ndarray) -> float:
 
 
 def spectrum(
-    traces: np.ndarray, sampling_frequency: float = SAMPLING_FREQUENCY
+    traces: np.ndarray, sampling_frequency_hz: float = SAMPLING_FREQUENCY_HZ
 ) -> tuple[np.ndarray, np.ndarray]:
     """The frequencies (Hz) and the power at each, summed over the traces."""
-    frequencies = np.fft.rfftfreq(traces.shape[-1], 1 / sampling_frequency)
-    power = (np.abs(np.fft.rfft(traces, axis=-1)) ** 2).reshape(-1, frequencies.size).sum(axis=0)
-    return frequencies, power
+    frequencies_hz = np.fft.rfftfreq(traces.shape[-1], 1 / sampling_frequency_hz)
+    power = (np.abs(np.fft.rfft(traces, axis=-1)) ** 2).reshape(-1, frequencies_hz.size).sum(axis=0)
+    return frequencies_hz, power
 
 
 # --- every function
@@ -95,14 +97,14 @@ def test_an_integer_record_comes_back_as_floats() -> None:
 def test_white_noise_reaches_its_snr_within_1_db() -> None:
     before = TRACES.copy()
     noisy = add_white_noise(TRACES, snr_db=20.0, rng=np.random.default_rng(0))
-    snr = 10 * np.log10((TRACES**2).mean() / ((noisy - TRACES) ** 2).mean())
-    assert abs(snr - 20.0) <= 1.0 and np.array_equal(TRACES, before)  # the input untouched
+    snr_db = 10 * np.log10((TRACES**2).mean() / ((noisy - TRACES) ** 2).mean())
+    assert abs(snr_db - 20.0) <= 1.0 and np.array_equal(TRACES, before)  # the input untouched
 
 
-@pytest.mark.parametrize("snr", [0.0, 10.0, 40.0])
-def test_the_noise_added_has_exactly_the_power_the_snr_asks_for(snr: float) -> None:
-    noise = add_white_noise(TRACES, snr, np.random.default_rng(1)) - TRACES
-    assert rms(noise) == pytest.approx(rms(TRACES) * 10 ** (-snr / 20), rel=1e-9)
+@pytest.mark.parametrize("snr_db", [0.0, 10.0, 40.0])
+def test_the_noise_added_has_exactly_the_power_the_snr_asks_for(snr_db: float) -> None:
+    noise = add_white_noise(TRACES, snr_db, np.random.default_rng(1)) - TRACES
+    assert rms(noise) == pytest.approx(rms(TRACES) * 10 ** (-snr_db / 20), rel=1e-9)
 
 
 def test_the_default_level_is_the_median_traces_rms() -> None:
@@ -133,18 +135,18 @@ def test_band_limited_noise_holds_its_band_and_its_snr() -> None:
         TRACES,
         15.0,
         np.random.default_rng(5),
-        min_frequency=low,
-        max_frequency=high,
-        sampling_frequency=SAMPLING_FREQUENCY,
+        min_frequency_hz=low,
+        max_frequency_hz=high,
+        sampling_frequency_hz=SAMPLING_FREQUENCY_HZ,
     )
     noise = noisy - TRACES
-    frequencies, power = spectrum(noise)
-    inside = (frequencies >= low) & (frequencies <= high)
+    frequencies_hz, power = spectrum(noise)
+    inside = (frequencies_hz >= low) & (frequencies_hz <= high)
     assert power[~inside].sum() < 1e-12 * power.sum()
     # the SNR is the one of the noise actually added, not of the white noise before its band
     assert rms(noise) == pytest.approx(rms(TRACES) * 10 ** (-15 / 20), rel=1e-9)
     middle = (low + high) / 2
-    lower, upper = inside & (frequencies < middle), inside & (frequencies >= middle)
+    lower, upper = inside & (frequencies_hz < middle), inside & (frequencies_hz >= middle)
     assert 0.75 < power[lower].sum() / power[upper].sum() < 1.33
 
 
@@ -154,30 +156,32 @@ def test_a_band_includes_its_edge_frequencies() -> None:
         TRACES,
         20.0,
         np.random.default_rng(5),
-        min_frequency=10.0,
-        max_frequency=10.5,
-        sampling_frequency=SAMPLING_FREQUENCY,
+        min_frequency_hz=10.0,
+        max_frequency_hz=10.5,
+        sampling_frequency_hz=SAMPLING_FREQUENCY_HZ,
     )
-    frequencies, power = spectrum(noisy - TRACES)
-    assert frequencies[power > 1e-12 * power.max()] == pytest.approx([10.0, 10.5])
+    frequencies_hz, power = spectrum(noisy - TRACES)
+    assert frequencies_hz[power > 1e-12 * power.max()] == pytest.approx([10.0, 10.5])
 
 
 @pytest.mark.parametrize(
-    ("band", "sampling_frequency", "said"),
+    ("band", "sampling_frequency_hz", "said"),
     [
-        pytest.param((5.0, 40.0), None, "sampling_frequency", id="no sampling frequency"),
-        pytest.param((40.0, 5.0), SAMPLING_FREQUENCY, "Nyquist", id="reversed"),
-        pytest.param((-1.0, 40.0), SAMPLING_FREQUENCY, "Nyquist", id="below 0 Hz"),
-        pytest.param((5.0, 600.0), SAMPLING_FREQUENCY, "Nyquist", id="above the Nyquist frequency"),
+        pytest.param((5.0, 40.0), None, "sampling_frequency_hz", id="no sampling frequency"),
+        pytest.param((40.0, 5.0), SAMPLING_FREQUENCY_HZ, "Nyquist", id="reversed"),
+        pytest.param((-1.0, 40.0), SAMPLING_FREQUENCY_HZ, "Nyquist", id="below 0 Hz"),
         pytest.param(
-            (10.1, 10.2), SAMPLING_FREQUENCY, "holds no frequency", id="between two frequencies"
+            (5.0, 600.0), SAMPLING_FREQUENCY_HZ, "Nyquist", id="above the Nyquist frequency"
         ),
-        pytest.param((5.0, None), SAMPLING_FREQUENCY, "both", id="no max_frequency"),
-        pytest.param((None, 40.0), SAMPLING_FREQUENCY, "both", id="no min_frequency"),
+        pytest.param(
+            (10.1, 10.2), SAMPLING_FREQUENCY_HZ, "holds no frequency", id="between two frequencies"
+        ),
+        pytest.param((5.0, None), SAMPLING_FREQUENCY_HZ, "both", id="no max_frequency_hz"),
+        pytest.param((None, 40.0), SAMPLING_FREQUENCY_HZ, "both", id="no min_frequency_hz"),
     ],
 )
 def test_a_band_the_record_cannot_hold_is_refused(
-    band: tuple[float | None, float | None], sampling_frequency: float | None, said: str
+    band: tuple[float | None, float | None], sampling_frequency_hz: float | None, said: str
 ) -> None:
     low, high = band
     with pytest.raises(ValueError, match=said):
@@ -185,9 +189,9 @@ def test_a_band_the_record_cannot_hold_is_refused(
             TRACES,
             20.0,
             np.random.default_rng(0),
-            min_frequency=low,
-            max_frequency=high,
-            sampling_frequency=sampling_frequency,
+            min_frequency_hz=low,
+            max_frequency_hz=high,
+            sampling_frequency_hz=sampling_frequency_hz,
         )
 
 
@@ -336,17 +340,17 @@ def test_reversed_trace_is_negated() -> None:
     assert np.array_equal(np.delete(out, 7, axis=0), np.delete(TRACES, 7, axis=0))
 
 
-@pytest.mark.parametrize("sampling_frequency", [500.0, 1_000.0, 2_000.0])
+@pytest.mark.parametrize("sampling_frequency_hz", [500.0, 1_000.0, 2_000.0])
 def test_ringing_adds_a_sine_at_its_frequency_along_the_whole_trace(
-    sampling_frequency: float,
+    sampling_frequency_hz: float,
 ) -> None:
-    times = np.arange(int(2 * sampling_frequency)) / sampling_frequency
-    traces = np.sin(2 * np.pi * 20 * times)[None, :] * np.ones((3, 1))
-    out = ringing(traces, [1], 37.0, 0.5, sampling_frequency)
+    times_s = np.arange(int(2 * sampling_frequency_hz)) / sampling_frequency_hz
+    traces = np.sin(2 * np.pi * 20 * times_s)[None, :] * np.ones((3, 1))
+    out = ringing(traces, [1], 37.0, 0.5, sampling_frequency_hz)
     added = out[1] - traces[1]
     peak = np.abs(traces[1]).max()
-    frequencies, power = spectrum(added, sampling_frequency)
-    assert frequencies[power.argmax()] == pytest.approx(37.0)
+    frequencies_hz, power = spectrum(added, sampling_frequency_hz)
+    assert frequencies_hz[power.argmax()] == pytest.approx(37.0)
     assert np.abs(added).max() == pytest.approx(0.5 * peak, rel=1e-2)
     fifth = added.size // 5  # as strong at the start as at the end
     assert np.abs(added[:fifth]).max() == pytest.approx(0.5 * peak, rel=1e-2)
@@ -356,7 +360,7 @@ def test_ringing_adds_a_sine_at_its_frequency_along_the_whole_trace(
 
 def test_ringing_is_relative_to_each_traces_own_peak() -> None:
     traces = np.stack([TRACES[0], 4.0 * TRACES[1]])
-    added = ringing(traces, [0, 1], 37.0, 0.25, SAMPLING_FREQUENCY) - traces
+    added = ringing(traces, [0, 1], 37.0, 0.25, SAMPLING_FREQUENCY_HZ) - traces
     assert np.abs(added[1]).max() == pytest.approx(4 * np.abs(added[0]).max(), rel=1e-6)
 
 
@@ -366,7 +370,7 @@ def test_traces_that_are_not_receiver_numbers_are_refused(trace_indices: list[An
         lambda: dead(TRACES, trace_indices),
         lambda: clipped(TRACES, trace_indices, 0.5),
         lambda: reversed_polarity(TRACES, trace_indices),
-        lambda: ringing(TRACES, trace_indices, 37.0, 0.5, SAMPLING_FREQUENCY),
+        lambda: ringing(TRACES, trace_indices, 37.0, 0.5, SAMPLING_FREQUENCY_HZ),
     ):
         with pytest.raises(ValueError, match="receiver numbers"):
             call()
@@ -377,30 +381,32 @@ def test_no_trace_at_all_changes_nothing() -> None:
         dead(TRACES, []),
         clipped(TRACES, [], 0.5),
         reversed_polarity(TRACES, []),
-        ringing(TRACES, [], 37.0, 0.5, SAMPLING_FREQUENCY),
+        ringing(TRACES, [], 37.0, 0.5, SAMPLING_FREQUENCY_HZ),
     )
     for out in nothing:
         assert np.array_equal(out, TRACES) and out is not TRACES
 
 
 @pytest.mark.parametrize(
-    ("frequency", "strength", "sampling_frequency", "said"),
+    ("frequency_hz", "strength", "sampling_frequency_hz", "said"),
     [
-        pytest.param(0.0, 0.5, SAMPLING_FREQUENCY, "frequency must be above 0", id="no frequency"),
+        pytest.param(
+            0.0, 0.5, SAMPLING_FREQUENCY_HZ, "frequency_hz must be above 0", id="no frequency"
+        ),
         pytest.param(
             500.0,
             0.5,
-            SAMPLING_FREQUENCY,
-            "frequency must be above 0",
+            SAMPLING_FREQUENCY_HZ,
+            "frequency_hz must be above 0",
             id="at the Nyquist frequency",
         ),
-        pytest.param(37.0, -0.5, SAMPLING_FREQUENCY, "strength", id="negative strength"),
-        pytest.param(37.0, np.nan, SAMPLING_FREQUENCY, "strength", id="NaN strength"),
-        pytest.param(37.0, 0.5, 0.0, "sampling_frequency", id="no sampling frequency"),
+        pytest.param(37.0, -0.5, SAMPLING_FREQUENCY_HZ, "strength", id="negative strength"),
+        pytest.param(37.0, np.nan, SAMPLING_FREQUENCY_HZ, "strength", id="NaN strength"),
+        pytest.param(37.0, 0.5, 0.0, "sampling_frequency_hz", id="no sampling frequency"),
     ],
 )
 def test_a_ringing_that_cannot_be_made_is_refused(
-    frequency: float, strength: float, sampling_frequency: float, said: str
+    frequency_hz: float, strength: float, sampling_frequency_hz: float, said: str
 ) -> None:
     with pytest.raises(ValueError, match=said):
-        ringing(TRACES, [9], frequency, strength, sampling_frequency)
+        ringing(TRACES, [9], frequency_hz, strength, sampling_frequency_hz)

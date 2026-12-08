@@ -20,27 +20,29 @@ from sigpipe.objects.inversion.inversion import (
 
 def _inverted(acquisition: LinearAcquisition, prior: AnyPrior) -> InversionResult:
     """A short seeded inversion of a curve slowing from 400 to 200 m/s over 10 to 40 Hz."""
-    velocities = np.linspace(400.0, 200.0, 12)
+    velocities_m_per_s = np.linspace(400.0, 200.0, 12)
     curve = DispersionCurve(
-        frequencies=np.geomspace(10.0, 40.0, 12),
-        velocities=velocities,
+        frequencies_hz=np.geomspace(10.0, 40.0, 12),
+        velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
-        velocity_stds=0.25 * velocities,
+        velocity_stds_m_per_s=0.25 * velocities_m_per_s,
     )
     sampling = Sampling(iteration_count=1_000, chain_count=2)
-    return inversion_mcmc([curve], acquisition.mid_position, prior=prior, sampling=sampling, seed=1)
+    return inversion_mcmc(
+        [curve], acquisition.mid_position_m, prior=prior, sampling=sampling, seed=1
+    )
 
 
 def test_the_marginals_are_each_series_by_its_name(
     linear_acquisition: LinearAcquisition,
 ) -> None:
     two_layers = FixedLayers(
-        layers=(LayerPrior(), LayerPrior(min_thickness=None, max_thickness=None))
+        layers=(LayerPrior(), LayerPrior(min_thickness_m=None, max_thickness_m=None))
     )
-    free = FreeLayers(min_depth=1.0, max_depth=16.0)
+    free = FreeLayers(min_depth_m=1.0, max_depth_m=16.0)
 
     given = marginals(_inverted(linear_acquisition, two_layers))
     chosen = marginals(_inverted(linear_acquisition, free))

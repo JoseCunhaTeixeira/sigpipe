@@ -12,10 +12,10 @@ def dispersion_ftan(
     stream: Stream,
     *,
     wave_type: WaveType,
-    min_frequency: float,
-    max_frequency: float,
-    min_velocity: float,
-    max_velocity: float,
+    min_frequency_hz: float,
+    max_frequency_hz: float,
+    min_velocity_m_per_s: float,
+    max_velocity_m_per_s: float,
     frequency_count: int = 1_000,
     velocity_count: int = 1_000,
     filter_sharpness: float = 10.0,
@@ -26,15 +26,15 @@ def dispersion_ftan(
     if stream.acquisition.is_unknown:
         raise ValueError("dispersion has unknown acquisition")
     images = []
-    for trace, offset in zip(stream.amplitudes, stream.acquisition.offsets, strict=False):
-        frequencies, velocities, energies = ftan(
+    for trace, offset_m in zip(stream.amplitudes, stream.acquisition.offsets_m, strict=False):
+        frequencies_hz, velocities_m_per_s, energies = ftan(
             trace=trace,
-            offset=offset,
-            sampling_frequency=stream.sampling_frequency,
-            min_frequency=min_frequency,
-            max_frequency=max_frequency,
-            min_velocity=min_velocity,
-            max_velocity=max_velocity,
+            offset_m=offset_m,
+            sampling_frequency_hz=stream.sampling_frequency_hz,
+            min_frequency_hz=min_frequency_hz,
+            max_frequency_hz=max_frequency_hz,
+            min_velocity_m_per_s=min_velocity_m_per_s,
+            max_velocity_m_per_s=max_velocity_m_per_s,
             frequency_count=frequency_count,
             velocity_count=velocity_count,
             filter_sharpness=filter_sharpness,
@@ -43,8 +43,8 @@ def dispersion_ftan(
         images.append(
             DispersionImage(
                 energies=energies,
-                frequencies=frequencies,
-                velocities=velocities,
+                frequencies_hz=frequencies_hz,
+                velocities_m_per_s=velocities_m_per_s,
                 wave_type=wave_type,
                 velocity_type="group",
                 acquisition=stream.acquisition,
@@ -55,13 +55,13 @@ def dispersion_ftan(
 
 def ftan(
     trace: np.ndarray,
-    offset: float,
-    sampling_frequency: float,
+    offset_m: float,
+    sampling_frequency_hz: float,
     *,
-    min_frequency: float,
-    max_frequency: float,
-    min_velocity: float,
-    max_velocity: float,
+    min_frequency_hz: float,
+    max_frequency_hz: float,
+    min_velocity_m_per_s: float,
+    max_velocity_m_per_s: float,
     frequency_count: int = 1_000,
     velocity_count: int = 1_000,
     filter_sharpness: float = 10.0,
@@ -75,19 +75,19 @@ def ftan(
     """
     if not isinstance(trace, np.ndarray) or trace.ndim != 1:
         raise TypeError("trace must be a 1D numpy array [sample]")
-    if sampling_frequency <= 0:
-        raise ValueError(f"requires sampling_frequency > 0 Hz, got {sampling_frequency} Hz")
-    if offset < 0:
-        raise ValueError(f"requires offset >= 0 m, got {offset} m")
-    if not (0 < min_frequency < max_frequency):
+    if sampling_frequency_hz <= 0:
+        raise ValueError(f"requires sampling_frequency_hz > 0 Hz, got {sampling_frequency_hz} Hz")
+    if offset_m < 0:
+        raise ValueError(f"requires offset >= 0 m, got {offset_m} m")
+    if not (0 < min_frequency_hz < max_frequency_hz):
         raise ValueError(
-            "requires 0 Hz < min_frequency < max_frequency, "
-            f"got {min_frequency} Hz and {max_frequency} Hz"
+            "requires 0 Hz < min_frequency_hz < max_frequency_hz, "
+            f"got {min_frequency_hz} Hz and {max_frequency_hz} Hz"
         )
-    if not (0 < min_velocity < max_velocity):
+    if not (0 < min_velocity_m_per_s < max_velocity_m_per_s):
         raise ValueError(
-            "requires 0 m/s < min_velocity < max_velocity, "
-            f"got {min_velocity} m/s and {max_velocity} m/s"
+            "requires 0 m/s < min_velocity_m_per_s < max_velocity_m_per_s, "
+            f"got {min_velocity_m_per_s} m/s and {max_velocity_m_per_s} m/s"
         )
     if frequency_count <= 0 or velocity_count <= 0:
         raise ValueError(
@@ -96,22 +96,27 @@ def ftan(
         )
     if filter_sharpness <= 0:
         raise ValueError(f"requires filter_sharpness > 0, got {filter_sharpness}")
-    sample_period = 1 / sampling_frequency
-    times = np.arange(len(trace)) * sample_period
+    sample_period_s = 1 / sampling_frequency_hz
+    times_s = np.arange(len(trace)) * sample_period_s
     spectrum = fft(trace)
-    spectrum_frequencies = fftfreq(len(trace), sample_period)
-    frequencies = np.logspace(np.log10(min_frequency), np.log10(max_frequency), frequency_count)
-    velocities = np.linspace(min_velocity, max_velocity, velocity_count)
+    spectrum_frequencies_hz = fftfreq(len(trace), sample_period_s)
+    frequencies_hz = np.logspace(
+        np.log10(min_frequency_hz), np.log10(max_frequency_hz), frequency_count
+    )
+    velocities_m_per_s = np.linspace(min_velocity_m_per_s, max_velocity_m_per_s, velocity_count)
     energies = np.zeros((frequency_count, velocity_count))
-    for row, frequency in enumerate(frequencies):
+    for row, frequency_hz in enumerate(frequencies_hz):
         gaussian = np.exp(
-            -filter_sharpness * ((np.abs(spectrum_frequencies) - frequency) / frequency) ** 2
+            -filter_sharpness
+            * ((np.abs(spectrum_frequencies_hz) - frequency_hz) / frequency_hz) ** 2
         )
         filtered = np.array(ifft(spectrum * gaussian), dtype=np.complex64).real
         envelope = np.abs(np.array(hilbert(filtered), dtype=np.complex64))
-        for column, velocity in enumerate(velocities):
-            energies[row, column] = np.interp(offset / velocity, times, envelope, left=0, right=0)
+        for column, velocity_m_per_s in enumerate(velocities_m_per_s):
+            energies[row, column] = np.interp(
+                offset_m / velocity_m_per_s, times_s, envelope, left=0, right=0
+            )
     if normalize:
         peaks = np.max(energies, axis=1, keepdims=True)
         energies = np.divide(energies, peaks, out=np.zeros_like(energies), where=peaks > 0)
-    return frequencies, velocities, energies
+    return frequencies_hz, velocities_m_per_s, energies

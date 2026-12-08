@@ -14,34 +14,36 @@ logger = logging.getLogger(__name__)
 
 
 def build_windows(profile: Profile, windowing: Windowing) -> list[Window]:
-    receiver_count = len(profile.receivers)
-    if windowing.length > receiver_count:
+    profile_receiver_count = len(profile.receivers)
+    if windowing.receiver_count > profile_receiver_count:
         raise ValueError(
-            f"length ({windowing.length}) exceeds the {receiver_count} receivers "
-            f"of profile '{profile.name}'."
+            f"receiver_count ({windowing.receiver_count}) exceeds the {profile_receiver_count} "
+            f"receivers of profile '{profile.name}'."
         )
 
     windows: list[Window] = []
 
-    for start in range(0, receiver_count - windowing.length + 1, windowing.step):
-        stop = start + windowing.length
+    for start in range(
+        0, profile_receiver_count - windowing.receiver_count + 1, windowing.receiver_step
+    ):
+        stop = start + windowing.receiver_count
         receivers = profile.receivers[start:stop]
 
         # sigpipe finds the window middle by arc length along (x, z). The source plays no part
         # in it, so the first receiver fills that slot.
-        xmid = LinearAcquisition(source=receivers[0], receivers=receivers).xmid
+        xmid_m = LinearAcquisition(source=receivers[0], receivers=receivers).xmid_m
 
         records, acquisitions = window_shots(
-            profile, receivers, xmid, windowing.min_distance, windowing.max_distance
+            profile, receivers, xmid_m, windowing.min_distance_m, windowing.max_distance_m
         )
 
         if not records:
-            logger.warning("No valid shots for xmid=%.2f", xmid)
+            logger.warning("No valid shots for xmid=%.2f", xmid_m)
             continue
 
         windows.append(
             Window(
-                xmid=xmid,
+                xmid_m=xmid_m,
                 records=tuple(records),
                 receiver_indices=tuple(range(start, stop)),
                 acquisitions=tuple(acquisitions),
@@ -56,14 +58,15 @@ def build_windows(profile: Profile, windowing: Windowing) -> list[Window]:
 def window_shots(
     profile: Profile,
     receivers: tuple[Coordinate, ...],
-    xmid: float,
-    min_distance: float | None,
-    max_distance: float | None,
+    xmid_m: float,
+    min_distance_m: float | None,
+    max_distance_m: float | None,
 ) -> tuple[list[str], list[LinearAcquisition]]:
-    """The records a window over `receivers` (its middle at `xmid`) stacks, by name, with their
+    """The records a window over `receivers` (its middle at `xmid_m`) stacks, by name, with their
     acquisitions: every record of a passive profile; a shot outside the window whose distance
-    from its middle lies between `min_distance` and `max_distance` (m; each bound None: none)."""
-    min_x, max_x = receivers[0].x, receivers[-1].x
+    from its middle lies between `min_distance_m` and `max_distance_m` (m; each bound None:
+    none)."""
+    min_x_m, max_x_m = receivers[0].x_m, receivers[-1].x_m
     records: list[str] = []
     acquisitions: list[LinearAcquisition] = []
 
@@ -78,14 +81,14 @@ def window_shots(
             source = record.source
 
             # The source must be outside the window...
-            if min_x < source.x < max_x:
+            if min_x_m < source.x_m < max_x_m:
                 continue
 
             # ...and at a usable distance from its middle, each bound when given.
-            distance = abs(source.x - xmid)
-            if min_distance is not None and distance <= min_distance:
+            distance_m = abs(source.x_m - xmid_m)
+            if min_distance_m is not None and distance_m <= min_distance_m:
                 continue
-            if max_distance is not None and distance >= max_distance:
+            if max_distance_m is not None and distance_m >= max_distance_m:
                 continue
 
         records.append(record.name)
@@ -118,29 +121,29 @@ def apply_exclusions(
     kept = [index for index, name in enumerate(window.records) if name not in exclusions.records]
     records = [window.records[index] for index in kept]
     dropped = {trace for name in records for trace in exclusions.traces.get(name, ())}
-    positions = [
+    positions_m = [
         position
         for position, receiver in enumerate(window.receiver_indices)
         if receiver not in dropped
     ]
-    if not records or len(positions) < 3:
+    if not records or len(positions_m) < 3:
         return None
     acquisitions = tuple(
         LinearAcquisition(
             source=window.acquisitions[index].source,
             receivers=tuple(
-                window.acquisitions[index].receivers[position] for position in positions
+                window.acquisitions[index].receivers[position] for position in positions_m
             ),
         )
         for index in kept
     )
     return Window(
-        xmid=window.xmid,
+        xmid_m=window.xmid_m,
         records=tuple(records),
-        receiver_indices=tuple(window.receiver_indices[position] for position in positions),
+        receiver_indices=tuple(window.receiver_indices[position] for position in positions_m),
         acquisitions=acquisitions,
-        min_distance=window.min_distance,
-        max_distance=window.max_distance,
+        min_distance_m=window.min_distance_m,
+        max_distance_m=window.max_distance_m,
     )
 
 
@@ -164,26 +167,26 @@ def _shared(window: Window, exclusions: Exclusions) -> Window | None:
         for name, acquisition in records
         if set(exclusions.traces.get(name, ())) & inside <= shared
     ]
-    positions = [
+    positions_m = [
         position
         for position, receiver in enumerate(window.receiver_indices)
         if receiver not in shared
     ]
-    if not kept or len(positions) < 3:
+    if not kept or len(positions_m) < 3:
         return None
     return Window(
-        xmid=window.xmid,
+        xmid_m=window.xmid_m,
         records=tuple(name for name, _ in kept),
-        receiver_indices=tuple(window.receiver_indices[position] for position in positions),
+        receiver_indices=tuple(window.receiver_indices[position] for position in positions_m),
         acquisitions=tuple(
             LinearAcquisition(
                 source=acquisition.source,
-                receivers=tuple(acquisition.receivers[position] for position in positions),
+                receivers=tuple(acquisition.receivers[position] for position in positions_m),
             )
             for _, acquisition in kept
         ),
-        min_distance=window.min_distance,
-        max_distance=window.max_distance,
+        min_distance_m=window.min_distance_m,
+        max_distance_m=window.max_distance_m,
     )
 
 
@@ -207,30 +210,30 @@ def _per_record(window: Window, exclusions: Exclusions) -> Window | None:
     own: list[tuple[int, ...]] = []
     for name, acquisition in records:
         dropped = set(exclusions.traces.get(name, ())) | shared
-        positions = [
+        positions_m = [
             position
             for position, receiver in enumerate(window.receiver_indices)
             if receiver not in dropped
         ]
-        if len(positions) < 3:
+        if len(positions_m) < 3:
             continue
         names.append(name)
-        own.append(tuple(window.receiver_indices[position] for position in positions))
+        own.append(tuple(window.receiver_indices[position] for position in positions_m))
         acquisitions.append(
             LinearAcquisition(
                 source=acquisition.source,
-                receivers=tuple(acquisition.receivers[position] for position in positions),
+                receivers=tuple(acquisition.receivers[position] for position in positions_m),
             )
         )
     if not names:
         return None
     untouched = all(len(indices) == len(window.receiver_indices) for indices in own)
     return Window(
-        xmid=window.xmid,
+        xmid_m=window.xmid_m,
         records=tuple(names),
         receiver_indices=window.receiver_indices,
         acquisitions=tuple(acquisitions),
         receiver_indices_by_record=None if untouched else tuple(own),
-        min_distance=window.min_distance,
-        max_distance=window.max_distance,
+        min_distance_m=window.min_distance_m,
+        max_distance_m=window.max_distance_m,
     )

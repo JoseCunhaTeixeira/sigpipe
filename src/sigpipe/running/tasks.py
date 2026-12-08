@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # How often a loop waiting on its tasks looks at the stop, in seconds.
-POLL_INTERVAL = 0.2
+POLL_INTERVAL_S = 0.2
 
 # What a caller is told as tasks end: those done and the total.
 type ProgressCallback = Callable[[int, int], None]

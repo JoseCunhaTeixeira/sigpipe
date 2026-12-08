@@ -21,13 +21,13 @@ from sigpipe.running.tasks import Stopped
 # A layer 1 to 5 m thick over the half-space, each Vs up to 400 m/s; two short chains.
 PRIOR = FixedLayers(
     layers=(
-        LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
-        LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+        LayerPrior(max_shear_velocity_m_per_s=400.0, max_thickness_m=5.0),
+        LayerPrior(max_shear_velocity_m_per_s=400.0, min_thickness_m=None, max_thickness_m=None),
     )
 )
 SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
-FREQUENCIES = np.arange(10.0, 52.0, 2.0, dtype=np.float32)
-VELOCITIES = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
+FREQUENCIES_HZ = np.arange(10.0, 52.0, 2.0, dtype=np.float32)
+VELOCITIES_M_PER_S = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
 OLDER = "an older inversion's models"
 
 
@@ -35,28 +35,28 @@ def _window(run_folder: Path, x: float, mode: int = 0) -> str:
     """A window centred on `x` whose image holds one ridge, picked as mode `mode`, an older
     inversion's result beside it."""
     acquisition = LinearAcquisition(
-        source=Coordinate(x=x - 6.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=x - 5.5 + k, y=0.0, z=0.0) for k in range(12)),
+        source=Coordinate(x_m=x - 6.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=x - 5.5 + k, y_m=0.0, z_m=0.0) for k in range(12)),
     )
-    velocities = 210.0 + 190.0 * np.exp(-(FREQUENCIES - 10.0) / 10.0)
+    velocities_m_per_s = 210.0 + 190.0 * np.exp(-(FREQUENCIES_HZ - 10.0) / 10.0)
     image = DispersionImage(
-        energies=np.exp(-(((VELOCITIES[None, :] - velocities[:, None]) / 15.0) ** 2)).astype(
-            np.float32
-        ),
-        frequencies=FREQUENCIES,
-        velocities=VELOCITIES,
+        energies=np.exp(
+            -(((VELOCITIES_M_PER_S[None, :] - velocities_m_per_s[:, None]) / 15.0) ** 2)
+        ).astype(np.float32),
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=VELOCITIES_M_PER_S,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
     )
     curve = DispersionCurve(
-        frequencies=FREQUENCIES,
-        velocities=velocities.astype(np.float32),
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=velocities_m_per_s.astype(np.float32),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=mode,
         acquisition=acquisition,
-        velocity_stds=np.full(FREQUENCIES.size, 10.0, dtype=np.float32),
+        velocity_stds_m_per_s=np.full(FREQUENCIES_HZ.size, 10.0, dtype=np.float32),
     )
     folder = run_folder / f"xmid_{x:.2f}"
     folder.mkdir(parents=True)
@@ -101,7 +101,7 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
     # Each window inverted: its result in place of the older one, which is set aside.
     for outcome in (outcomes[0], outcomes[2]):
         folder = tmp_path / outcome.unit
-        assert outcome.duration is not None and outcome.duration > 0
+        assert outcome.duration_s is not None and outcome.duration_s > 0
         result = load_result(folder)
         assert result is not None and [curve.mode for curve in result.observed_curves] == [0]
         assert outcome.aside is not None
@@ -111,7 +111,7 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
     refused, unplaced = outcomes[1], outcomes[3]
     assert "No curve of mode 0" in (refused.message or "")
     for failed in (refused, unplaced):
-        assert failed.traceback and failed.duration is None and failed.aside is None
+        assert failed.traceback and failed.duration_s is None and failed.aside is None
         assert _as_it_was(tmp_path / failed.unit)
     # Each window said as it ended, the refused one first.
     assert [(done, total) for done, total, _ in progress] == [(1, 4), (2, 4), (3, 4), (4, 4)]

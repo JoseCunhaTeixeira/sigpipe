@@ -16,9 +16,9 @@ from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
 
 from sigpipe.figures.style import (
-    CM,
     DISP_DPI,
-    DOUBLE_COLUMN_CM,
+    DOUBLE_COLUMN_M,
+    INCHES_PER_M,
     VELOCITY_LABELS,
     WATER_TABLE_COLOR,
     kind_title,
@@ -43,16 +43,18 @@ def plot_petro_window(
     """Left, the picked fundamental mode with its uncertainties and the curve the soil column
     `model` gives back (`modelled`, none when it gave none back); right, the column to scale:
     each layer in its soil's colour with its N value, the water table dashed."""
-    figure = plt.figure(figsize=(DOUBLE_COLUMN_CM * CM, 10.0 * CM), dpi=DISP_DPI)
+    figure = plt.figure(figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.10 * INCHES_PER_M), dpi=DISP_DPI)
     grid = figure.add_gridspec(1, 2, width_ratios=(1.5, 0.7), wspace=0.3)
     fit_axes = figure.add_subplot(grid[0])
     column_axes = figure.add_subplot(grid[1])
 
-    order = np.argsort(observed.frequencies)
+    order = np.argsort(observed.frequencies_hz)
     fit_axes.errorbar(
-        np.asarray(observed.frequencies)[order],
-        np.asarray(observed.velocities)[order],
-        yerr=None if observed.velocity_stds is None else np.asarray(observed.velocity_stds)[order],
+        np.asarray(observed.frequencies_hz)[order],
+        np.asarray(observed.velocities_m_per_s)[order],
+        yerr=None
+        if observed.velocity_stds_m_per_s is None
+        else np.asarray(observed.velocity_stds_m_per_s)[order],
         fmt="o",
         color=_PICKED,
         markersize=1.8,
@@ -61,10 +63,10 @@ def plot_petro_window(
         label="picked, ± its uncertainty",
     )
     if modelled is not None:
-        order = np.argsort(modelled.frequencies)
+        order = np.argsort(modelled.frequencies_hz)
         fit_axes.plot(
-            np.asarray(modelled.frequencies)[order],
-            np.asarray(modelled.velocities)[order],
+            np.asarray(modelled.frequencies_hz)[order],
+            np.asarray(modelled.velocities_m_per_s)[order],
             color=_MODELLED,
             linestyle="--",
             linewidth=1.0,
@@ -77,28 +79,28 @@ def plot_petro_window(
         loc="upper center", bbox_to_anchor=(0.5, -0.16), fontsize=_SMALL - 1, frameon=False, ncol=2
     )
 
-    thicknesses = model.thicknesses
-    top_depths = np.concatenate(([0.0], np.cumsum(thicknesses)[:-1]))
-    total = float(thicknesses.sum())
+    thicknesses_m = model.thicknesses_m
+    top_depths_m = np.concatenate(([0.0], np.cumsum(thicknesses_m)[:-1]))
+    total_m = float(thicknesses_m.sum())
     names = [soil_name(soil) for soil in model.soils]
     colours = soil_colors(names)
-    for top_depth, thickness, soil, name, coordination_number in zip(
-        top_depths, thicknesses, model.soils, names, model.coordination_numbers, strict=True
+    for top_depth_m, thickness_m, soil, name, coordination_number in zip(
+        top_depths_m, thicknesses_m, model.soils, names, model.coordination_numbers, strict=True
     ):
         column_axes.add_patch(
             Rectangle(
-                (0.0, top_depth),
+                (0.0, top_depth_m),
                 1.0,
-                thickness,
+                thickness_m,
                 facecolor=colours[name],
                 edgecolor="white",
                 linewidth=1,
             )
         )
-        if thickness >= 0.035 * total:
+        if thickness_m >= 0.035 * total_m:
             column_axes.text(
                 0.5,
-                top_depth + thickness / 2,
+                top_depth_m + thickness_m / 2,
                 # A soil of its own properties named briefly: its name does not fit.
                 f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · N {coordination_number:g}",
                 ha="center",
@@ -107,12 +109,12 @@ def plot_petro_window(
                 color="#1a1a1a",
             )
     column_axes.axhline(
-        model.water_table_depth, color=WATER_TABLE_COLOR, linestyle=(0, (4, 3)), linewidth=1.0
+        model.water_table_depth_m, color=WATER_TABLE_COLOR, linestyle=(0, (4, 3)), linewidth=1.0
     )
     column_axes.text(
         0.98,
-        model.water_table_depth,
-        f"water table {model.water_table_depth:.1f} m",
+        model.water_table_depth_m,
+        f"water table {model.water_table_depth_m:.1f} m",
         ha="right",
         va="bottom",
         fontsize=_SMALL - 1,
@@ -120,7 +122,7 @@ def plot_petro_window(
         bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
     )
     column_axes.set_xlim(0.0, 1.0)
-    column_axes.set_ylim(total, 0.0)
+    column_axes.set_ylim(total_m, 0.0)
     column_axes.set_xticks([])
     column_axes.set_ylabel("Depth [m]", fontsize=_SMALL)
     column_axes.set_title("Soil column", fontsize=_SMALL + 1, loc="left")
@@ -141,12 +143,13 @@ _MODEL_STYLE: dict[ModelName, tuple[str, str]] = {
 }
 
 
-def _hdi_levels(density: np.ndarray, probabilities: tuple[float, ...]) -> list[float]:
-    """Density thresholds whose enclosed area contains each given probability mass, then the
-    density's peak: the bounds of the filled bands, increasing. A mass the peak's node holds on
-    its own (a density narrower than the grid's cells, a few far samples stretching the grid) has
-    the peak for threshold and no band: left out, as a threshold two masses share is given once."""
-    flat = np.sort(density.ravel())[::-1]
+def _hdi_levels(kernel_estimates: np.ndarray, probabilities: tuple[float, ...]) -> list[float]:
+    """Thresholds of `kernel_estimates` (a density estimated at the grid's nodes) whose enclosed
+    area contains each given probability mass, then its peak: the bounds of the filled bands,
+    increasing. A mass the peak's node holds on its own (a density narrower than the grid's cells,
+    a few far samples stretching the grid) has the peak for threshold and no band: left out, as a
+    threshold two masses share is given once."""
+    flat = np.sort(kernel_estimates.ravel())[::-1]
     cumulative = np.cumsum(flat)
     cumulative /= cumulative[-1]
     peak = flat[0]
@@ -171,9 +174,9 @@ def _density_bands(
     except np.linalg.LinAlgError:
         return None
     mesh_x, mesh_y = np.meshgrid(grid_x, grid_y)
-    density = kde(np.vstack([mesh_x.ravel(), mesh_y.ravel()])).reshape(mesh_x.shape)
-    levels = _hdi_levels(density, probabilities)
-    return (mesh_x, mesh_y, density, levels) if len(levels) > 1 else None
+    kernel_estimates = kde(np.vstack([mesh_x.ravel(), mesh_y.ravel()])).reshape(mesh_x.shape)
+    levels = _hdi_levels(kernel_estimates, probabilities)
+    return (mesh_x, mesh_y, kernel_estimates, levels) if len(levels) > 1 else None
 
 
 def plot_posterior_marginals(
@@ -198,7 +201,7 @@ def plot_posterior_marginals(
     figure, axes = plt.subplots(
         name_count,
         name_count,
-        figsize=(3.2 * CM * name_count, 3.0 * CM * name_count),
+        figsize=(0.032 * INCHES_PER_M * name_count, 0.03 * INCHES_PER_M * name_count),
         dpi=DISP_DPI,
         squeeze=False,
     )
@@ -233,8 +236,10 @@ def plot_posterior_marginals(
                 if bands is None:
                     panel_axes.scatter(x, y, s=2, color="tab:blue")
                 else:
-                    mesh_x, mesh_y, density, levels = bands
-                    panel_axes.contourf(mesh_x, mesh_y, density, levels=levels, cmap="Blues")
+                    mesh_x, mesh_y, kernel_estimates, levels = bands
+                    panel_axes.contourf(
+                        mesh_x, mesh_y, kernel_estimates, levels=levels, cmap="Blues"
+                    )
 
             # Three ticks an axis, whole numbers for a count of layers.
             panel_axes.xaxis.set_major_locator(MaxNLocator(3, integer=name_j == "Layers"))
@@ -274,7 +279,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
     """
     observed_curves = result.observed_curves
     models = {name: result.model(name) for name in MODEL_NAMES}
-    max_depth = max(float(np.sum(model.thicknesses)) for model in models.values())
+    max_depth_m = max(float(np.sum(model.thicknesses_m)) for model in models.values())
     kinds: list[tuple[WaveType, VelocityType]] = list(
         dict.fromkeys((curve.wave_type, curve.velocity_type) for curve in observed_curves)
     )
@@ -282,7 +287,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
     figure, panel_axes = plt.subplots(
         1,
         len(kinds) + 1,
-        figsize=(DOUBLE_COLUMN_CM * CM * (len(kinds) + 1) / 2, 12 * CM),
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M * (len(kinds) + 1) / 2, 0.12 * INCHES_PER_M),
         dpi=DISP_DPI,
         squeeze=False,
     )
@@ -302,19 +307,19 @@ def plot_density_curves(result: InversionResult) -> Figure:
         fit_axes = panels[observed_curve.wave_type, observed_curve.velocity_type]
         kind = (observed_curve.wave_type, observed_curve.velocity_type, observed_curve.mode)
         spread = result.dispersion_spreads[index] if result.dispersion_spreads else None
-        if spread is not None and np.isfinite(spread.median_velocities).any():
+        if spread is not None and np.isfinite(spread.median_velocities_m_per_s).any():
             fit_axes.fill_between(
-                observed_curve.frequencies,
-                spread.low_velocities,
-                spread.high_velocities,
+                observed_curve.frequencies_hz,
+                spread.low_velocities_m_per_s,
+                spread.high_velocities_m_per_s,
                 color="k",
                 alpha=0.2,
                 label=once(fit_axes, "10th-90th percentiles"),
                 zorder=1,
             )
             fit_axes.plot(
-                observed_curve.frequencies,
-                spread.median_velocities,
+                observed_curve.frequencies_hz,
+                spread.median_velocities_m_per_s,
                 color="k",
                 linewidth=0.2,
                 linestyle="--",
@@ -325,9 +330,9 @@ def plot_density_curves(result: InversionResult) -> Figure:
         # Observed data always renders behind the modeled markers below, so
         # it's never hidden by a model that fits closely on top of it.
         fit_axes.errorbar(
-            observed_curve.frequencies,
-            observed_curve.velocities,
-            yerr=observed_curve.velocity_stds,
+            observed_curve.frequencies_hz,
+            observed_curve.velocities_m_per_s,
+            yerr=observed_curve.velocity_stds_m_per_s,
             fmt="o",
             color="tab:blue",
             markersize=1.5,
@@ -349,8 +354,8 @@ def plot_density_curves(result: InversionResult) -> Figure:
             if modeled is None:
                 continue
             fit_axes.plot(
-                modeled.frequencies,
-                modeled.velocities,
+                modeled.frequencies_hz,
+                modeled.velocities_m_per_s,
                 "o",
                 color=color,
                 markersize=1.5,
@@ -366,39 +371,45 @@ def plot_density_curves(result: InversionResult) -> Figure:
 
     colormap = plt.get_cmap("Greys_r")
     kept_models = result.kept_models
-    misfits = kept_models.misfits
+    misfits_m_per_s = kept_models.misfits_m_per_s
     normalization = colors.LogNorm(
-        vmin=max(float(np.min(misfits)), 1e-12), vmax=float(np.max(misfits))
+        vmin=max(float(np.min(misfits_m_per_s)), 1e-12), vmax=float(np.max(misfits_m_per_s))
     )
-    worst_first = np.argsort(misfits)[::-1]  # best (lowest misfit) drawn last, on top
+    worst_first = np.argsort(misfits_m_per_s)[::-1]  # best (lowest misfit) drawn last, on top
     for model_index in worst_first:
-        interfaces, shear_velocities = kept_models.model(int(model_index))
-        bottom = max(max_depth, float(interfaces[-1]) if interfaces.size else 0.0)
-        depths = np.concatenate(([0.0], interfaces, [bottom]))
-        stepped = np.append(shear_velocities, shear_velocities[-1])
+        interfaces, shear_velocities_m_per_s = kept_models.model(int(model_index))
+        bottom_depth_m = max(max_depth_m, float(interfaces[-1]) if interfaces.size else 0.0)
+        depths_m = np.concatenate(([0.0], interfaces, [bottom_depth_m]))
+        stepped_m_per_s = np.append(shear_velocities_m_per_s, shear_velocities_m_per_s[-1])
         # where="pre": each layer's own Vs spans its own depth range (depths[i]
         # to depths[i+1]); where="post" would draw the *next* layer's Vs there
         # instead, collapsing the first layer to a zero-length point at depth 0.
         profile_axes.step(
-            stepped,
-            depths,
+            stepped_m_per_s,
+            depths_m,
             where="pre",
-            color=colormap(normalization(misfits[model_index])),
+            color=colormap(normalization(misfits_m_per_s[model_index])),
             linewidth=0.5,
         )
 
     for name, (color, label) in _MODEL_STYLE.items():
         model = models[name]
-        depths = np.insert(model.depths, 0, 0.0)
-        stepped = np.append(model.shear_velocities, model.shear_velocities[-1])
-        profile_axes.step(stepped, depths, where="pre", color=color, label=label, linewidth=1)
+        depths_m = np.insert(model.depths_m, 0, 0.0)
+        stepped_m_per_s = np.append(
+            model.shear_velocities_m_per_s, model.shear_velocities_m_per_s[-1]
+        )
+        profile_axes.step(
+            stepped_m_per_s, depths_m, where="pre", color=color, label=label, linewidth=1
+        )
         # The kept models' own spread at each depth, the ensemble's.
-        shear_velocity_stds = model.shear_velocity_stds
-        if name == "ensemble" and shear_velocity_stds is not None:
-            stepped_stds = np.append(shear_velocity_stds, shear_velocity_stds[-1])
+        shear_velocity_stds_m_per_s = model.shear_velocity_stds_m_per_s
+        if name == "ensemble" and shear_velocity_stds_m_per_s is not None:
+            stepped_stds_m_per_s = np.append(
+                shear_velocity_stds_m_per_s, shear_velocity_stds_m_per_s[-1]
+            )
             profile_axes.step(
-                stepped - stepped_stds,
-                depths,
+                stepped_m_per_s - stepped_stds_m_per_s,
+                depths_m,
                 where="pre",
                 color=color,
                 linewidth=1,
@@ -406,8 +417,8 @@ def plot_density_curves(result: InversionResult) -> Figure:
                 label="Standard deviation",
             )
             profile_axes.step(
-                stepped + stepped_stds,
-                depths,
+                stepped_m_per_s + stepped_stds_m_per_s,
+                depths_m,
                 where="pre",
                 color=color,
                 linewidth=1,
@@ -415,7 +426,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
                 label="_nolegend_",
             )
 
-    profile_axes.set_ylim(max_depth, 0)
+    profile_axes.set_ylim(max_depth_m, 0)
     profile_axes.set_xlabel("Shear wave velocity $v_{S}$ [m/s]")
     profile_axes.set_ylabel("Depth [m]")
     profile_axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
@@ -457,31 +468,35 @@ _SMALL = 7
 def plot_inversion_window(
     observed_curves: Sequence[DispersionCurve],
     modelled_curves: Sequence[DispersionCurve],
-    curve_spreads: dict[int, tuple[np.ndarray, np.ndarray]],
+    curve_spreads_m_per_s: dict[int, tuple[np.ndarray, np.ndarray]],
     ensemble: VelocityModel,
     spread: ShearVelocitySpread,
-    informed_depth: float | None,
+    informed_depth_m: float | None,
     interfaces: tuple[float, ...] = (),
-    interface_depth_step: float = 0.5,
+    interface_depth_step_m: float = 0.5,
     explored: KeptModels | None = None,
 ) -> Figure:
     """One window's inversion, the median of the ensemble alone.
 
     Left: the picked curves with their uncertainties, the median of the ensemble's curves
-    (`modelled_curves`) and the kept models' 10-90 % at the picked frequencies (`curve_spreads`,
-    their 10th and 90th percentiles by mode number). Middle: the median of the ensemble's shear
-    velocities with the kept models' 10-90 % (`spread`'s, and their relative uncertainty
-    U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models place
-    interfaces (`interfaces`: the share of them per `interface_depth_step` m from the surface
-    down). Below the depth informed (`informed_depth`, m; None: all of it), veiled.
+    (`modelled_curves`) and the kept models' 10-90 % at the picked frequencies
+    (`curve_spreads_m_per_s`, their 10th and 90th percentiles by mode number). Middle: the median of
+    the ensemble's shear velocities with the kept models' 10-90 % (`spread`'s, and their relative
+    uncertainty U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models
+    place interfaces (`interfaces`: the share of them per `interface_depth_step_m` m from the
+    surface down). Below the depth informed (`informed_depth_m`, m; None: all of it), veiled.
     Every kept model (`explored`) under the profile, thin, grey, darker the better it fits, the
     best on top; the Vs axis framed on their 10-90 %.
     """
-    depths, uncertainties = spread.depths, spread.uncertainties()
-    low_shear_velocities = spread.low_shear_velocities
-    high_shear_velocities = spread.high_shear_velocities
-    bottom = float(depths[-1] + (depths[1] - depths[0]) / 2) if depths.size > 1 else 1.0
-    figure = plt.figure(figsize=(DOUBLE_COLUMN_CM * CM, 11.5 * CM), dpi=DISP_DPI)
+    depths_m, uncertainties = spread.depths_m, spread.uncertainties()
+    low_shear_velocities_m_per_s = spread.low_shear_velocities_m_per_s
+    high_shear_velocities_m_per_s = spread.high_shear_velocities_m_per_s
+    bottom_depth_m = (
+        float(depths_m[-1] + (depths_m[1] - depths_m[0]) / 2) if depths_m.size > 1 else 1.0
+    )
+    figure = plt.figure(
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.115 * INCHES_PER_M), dpi=DISP_DPI
+    )
     # The curve, then the profile with U and the interfaces on its depths: room between the two
     # for the profile's depth axis.
     outer = figure.add_gridspec(1, 2, width_ratios=(1.3, 1.9), wspace=0.2)
@@ -494,12 +509,12 @@ def plot_inversion_window(
 
     # The curves: the models' band, the median of the ensemble's, the picks over them.
     for i, observed in enumerate(observed_curves):
-        order = np.argsort(observed.frequencies)
-        frequencies = np.asarray(observed.frequencies)[order]
-        band = curve_spreads.get(observed.mode)
+        order = np.argsort(observed.frequencies_hz)
+        frequencies_hz = np.asarray(observed.frequencies_hz)[order]
+        band = curve_spreads_m_per_s.get(observed.mode)
         if band is not None:
             fit_axes.fill_between(
-                frequencies,
+                frequencies_hz,
                 band[0][order],
                 band[1][order],
                 color=_MODELLED_SOFT,
@@ -508,11 +523,11 @@ def plot_inversion_window(
                 zorder=1,
             )
         fit_axes.errorbar(
-            frequencies,
-            np.asarray(observed.velocities)[order],
+            frequencies_hz,
+            np.asarray(observed.velocities_m_per_s)[order],
             yerr=None
-            if observed.velocity_stds is None
-            else np.asarray(observed.velocity_stds)[order],
+            if observed.velocity_stds_m_per_s is None
+            else np.asarray(observed.velocity_stds_m_per_s)[order],
             fmt="o",
             color=_PICKED,
             markersize=1.8,
@@ -522,10 +537,10 @@ def plot_inversion_window(
             zorder=2,
         )
     for i, modelled in enumerate(modelled_curves):
-        order = np.argsort(modelled.frequencies)
+        order = np.argsort(modelled.frequencies_hz)
         fit_axes.plot(
-            np.asarray(modelled.frequencies)[order],
-            np.asarray(modelled.velocities)[order],
+            np.asarray(modelled.frequencies_hz)[order],
+            np.asarray(modelled.velocities_m_per_s)[order],
             color=_MODELLED,
             linestyle="--",
             linewidth=1.0,
@@ -539,51 +554,58 @@ def plot_inversion_window(
 
     # The profile: the band, the median of the ensemble, what the data inform.
     profile_axes.fill_betweenx(
-        depths,
-        low_shear_velocities,
-        high_shear_velocities,
+        depths_m,
+        low_shear_velocities_m_per_s,
+        high_shear_velocities_m_per_s,
         color=_PROFILE_SOFT,
         linewidth=0,
         label="10-90 % of the models",
     )
     if explored is not None:
-        misfits = explored.misfits
+        misfits_m_per_s = explored.misfits_m_per_s
         lines = []
-        for index in range(misfits.size):
-            boundaries, shear_velocities = explored.model(index)
-            edges = np.concatenate(([0.0], boundaries, [max(bottom, *boundaries, 0.0)]))
+        for index in range(misfits_m_per_s.size):
+            boundaries, shear_velocities_m_per_s = explored.model(index)
+            edges = np.concatenate(([0.0], boundaries, [max(bottom_depth_m, *boundaries, 0.0)]))
             lines.append(
                 np.column_stack(
                     (
-                        np.repeat(shear_velocities, 2),
+                        np.repeat(shear_velocities_m_per_s, 2),
                         np.column_stack((edges[:-1], edges[1:])).ravel(),
                     )
                 )
             )
-        order = np.argsort(misfits)[::-1]  # the best drawn last, on top
+        order = np.argsort(misfits_m_per_s)[::-1]  # the best drawn last, on top
         normalization = colors.LogNorm(
-            vmin=max(float(np.min(misfits)), 1e-12),
-            vmax=max(float(np.max(misfits)), float(np.min(misfits)) * 1.001, 1e-12),
+            vmin=max(float(np.min(misfits_m_per_s)), 1e-12),
+            vmax=max(float(np.max(misfits_m_per_s)), float(np.min(misfits_m_per_s)) * 1.001, 1e-12),
         )
         colormap = plt.get_cmap("Greys_r")
         profile_axes.add_collection(
             LineCollection(
                 [lines[i] for i in order],
-                colors=[colormap(0.25 + 0.6 * float(normalization(misfits[i]))) for i in order],
+                colors=[
+                    colormap(0.25 + 0.6 * float(normalization(misfits_m_per_s[i]))) for i in order
+                ],
                 linewidths=0.3,
                 zorder=0.8,  # over the grid, under the band and the median
             )
         )
         profile_axes.plot([], [], color=_EXPLORED, linewidth=0.8, label="each kept model")
-        span = float(np.nanmax(high_shear_velocities) - np.nanmin(low_shear_velocities)) or 1.0
-        profile_axes.set_xlim(
-            float(np.nanmin(low_shear_velocities)) - 0.25 * span,
-            float(np.nanmax(high_shear_velocities)) + 0.25 * span,
+        span_m_per_s = (
+            float(
+                np.nanmax(high_shear_velocities_m_per_s) - np.nanmin(low_shear_velocities_m_per_s)
+            )
+            or 1.0
         )
-    top_depths = np.concatenate(([0.0], np.cumsum(ensemble.thicknesses)[:-1]))
+        profile_axes.set_xlim(
+            float(np.nanmin(low_shear_velocities_m_per_s)) - 0.25 * span_m_per_s,
+            float(np.nanmax(high_shear_velocities_m_per_s)) + 0.25 * span_m_per_s,
+        )
+    top_depths_m = np.concatenate(([0.0], np.cumsum(ensemble.thicknesses_m)[:-1]))
     profile_axes.step(
-        ensemble.shear_velocities,
-        top_depths,
+        ensemble.shear_velocities_m_per_s,
+        top_depths_m,
         where="post",
         color=_PROFILE,
         linewidth=1.2,
@@ -591,11 +613,11 @@ def plot_inversion_window(
         zorder=3,
     )
     uncertainty_axes.plot(
-        100 * uncertainties, depths, color=_UNCERTAINTY, linewidth=1.0, label="uncertainty"
+        100 * uncertainties, depths_m, color=_UNCERTAINTY, linewidth=1.0, label="uncertainty"
     )
     if interfaces:
         shares = 100 * np.asarray(interfaces)
-        edges = np.arange(shares.size + 1) * interface_depth_step
+        edges = np.arange(shares.size + 1) * interface_depth_step_m
         interface_axes.stairs(
             shares,
             edges,
@@ -604,14 +626,14 @@ def plot_inversion_window(
             linewidth=1.0,
             label="interfaces",
         )
-    if informed_depth is not None and informed_depth < bottom:
+    if informed_depth_m is not None and informed_depth_m < bottom_depth_m:
         for axes in (profile_axes, uncertainty_axes, interface_axes):
-            axes.axhspan(informed_depth, bottom, color=_VEIL, linewidth=0, zorder=0)
-            axes.axhline(informed_depth, color=_INFORMED, linestyle="--", linewidth=0.8, zorder=4)
+            axes.axhspan(informed_depth_m, bottom_depth_m, color=_VEIL, linewidth=0, zorder=0)
+            axes.axhline(informed_depth_m, color=_INFORMED, linestyle="--", linewidth=0.8, zorder=4)
         profile_axes.text(
             0.98,
-            informed_depth,
-            f"informed to {informed_depth:g} m" if informed_depth > 0 else "not informed",
+            informed_depth_m,
+            f"informed to {informed_depth_m:g} m" if informed_depth_m > 0 else "not informed",
             transform=profile_axes.get_yaxis_transform(),
             ha="right",
             va="bottom",
@@ -624,7 +646,7 @@ def plot_inversion_window(
     else:  # said too when the data inform all of it: no line drawn is no depth left out
         profile_axes.text(
             0.98,
-            bottom,
+            bottom_depth_m,
             "informed to the whole model",
             transform=profile_axes.get_yaxis_transform(),
             ha="right",
@@ -634,7 +656,7 @@ def plot_inversion_window(
             bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
             zorder=4,
         )
-    profile_axes.set_ylim(bottom, 0)
+    profile_axes.set_ylim(bottom_depth_m, 0)
     profile_axes.set_xlabel("Vs [m/s]", fontsize=small)
     profile_axes.set_ylabel("Depth [m]", fontsize=small)
     profile_axes.set_title("Vs profile", fontsize=small + 1, loc="left")
@@ -707,7 +729,7 @@ def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, fl
     figure, axes = plt.subplots(
         rows,
         columns,
-        figsize=(DOUBLE_COLUMN_CM * CM, (3.4 * rows + 1.4) * CM),
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, (0.034 * rows + 0.014) * INCHES_PER_M),
         dpi=DISP_DPI,
         squeeze=False,
     )
@@ -753,14 +775,14 @@ def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, fl
         fontsize=small - 1,
         frameon=False,
     )
-    figure.tight_layout(rect=(0, 0.9 * CM / figure.get_figheight(), 1, 1), h_pad=0.8)
+    figure.tight_layout(rect=(0, 0.009 * INCHES_PER_M / figure.get_figheight(), 1, 1), h_pad=0.8)
     return figure
 
 
 def line_summary_figure(
-    positions: np.ndarray,
-    informed_depths: np.ndarray,
-    bottom_depths: np.ndarray,
+    positions_m: np.ndarray,
+    informed_depths_m: np.ndarray,
+    bottom_depths_m: np.ndarray,
     misfits: np.ndarray,
     rhats: np.ndarray,
     layer_counts: np.ndarray,
@@ -768,24 +790,24 @@ def line_summary_figure(
     max_misfit: float,
     max_rhat: float,
 ) -> Figure:
-    """The line's inversions at a glance, a value per window along the line (`positions`,
-    increasing; NaN where a window has none): the depth the data inform (`informed_depths`, its
-    models' bottom, `bottom_depths`, beside it), the RMS misfit of the median of the ensemble
+    """The line's inversions at a glance, a value per window along the line (`positions_m`,
+    increasing; NaN where a window has none): the depth the data inform (`informed_depths_m`, its
+    models' bottom, `bottom_depths_m`, beside it), the RMS misfit of the median of the ensemble
     (`misfits`; `max_misfit` dashed), the largest split R-hat of Vs at the depths watched
     (`rhats`; `max_rhat` dashed), and the layered median's number of layers (`layer_counts`); a
     value past its limit in red."""
     figure, panel_axes = plt.subplots(
         4,
         1,
-        figsize=(DOUBLE_COLUMN_CM * CM, 16.0 * CM),
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.16 * INCHES_PER_M),
         dpi=DISP_DPI,
         sharex=True,
         layout="constrained",
     )
     depth_axes, misfit_axes, rhat_axes, layer_axes = panel_axes
     depth_axes.step(
-        positions,
-        bottom_depths,
+        positions_m,
+        bottom_depths_m,
         where="mid",
         color=_LIMIT,
         linewidth=0.8,
@@ -793,15 +815,15 @@ def line_summary_figure(
         label="the models' bottom",
     )
     depth_axes.plot(
-        positions,
-        informed_depths,
+        positions_m,
+        informed_depths_m,
         "o-",
         color=_VALUE,
         markersize=2.5,
         linewidth=0.8,
         label="informed to",
     )
-    depth_axes.set_ylim(float(np.nanmax(bottom_depths)) * 1.05, 0.0)
+    depth_axes.set_ylim(float(np.nanmax(bottom_depths_m)) * 1.05, 0.0)
     depth_axes.set_ylabel("Depth informed [m]", fontsize=_SMALL)
     depth_axes.legend(
         fontsize=_SMALL - 1, frameon=False, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2
@@ -811,13 +833,13 @@ def line_summary_figure(
         (rhat_axes, rhats, max_rhat, "R-hat"),
     ):
         off = values > limit
-        axes.plot(positions, values, "-", color=_VALUE, linewidth=0.8)
-        axes.plot(positions[~off], values[~off], "o", color=_VALUE, markersize=2.5)
-        axes.plot(positions[off], values[off], "o", color=_OFF, markersize=3)
+        axes.plot(positions_m, values, "-", color=_VALUE, linewidth=0.8)
+        axes.plot(positions_m[~off], values[~off], "o", color=_VALUE, markersize=2.5)
+        axes.plot(positions_m[off], values[off], "o", color=_OFF, markersize=3)
         axes.axhline(limit, color=_LIMIT, linestyle=(0, (4, 3)), linewidth=0.8)
         axes.set_ylabel(label, fontsize=_SMALL)
-    layer_axes.step(positions, layer_counts, where="mid", color=_VALUE, linewidth=0.9)
-    layer_axes.plot(positions, layer_counts, "o", color=_VALUE, markersize=2.5)
+    layer_axes.step(positions_m, layer_counts, where="mid", color=_VALUE, linewidth=0.9)
+    layer_axes.plot(positions_m, layer_counts, "o", color=_VALUE, markersize=2.5)
     layer_axes.set_ylabel("Layers", fontsize=_SMALL)
     layer_axes.yaxis.get_major_locator().set_params(integer=True)
     layer_axes.set_xlabel("Position [m]", fontsize=_SMALL)

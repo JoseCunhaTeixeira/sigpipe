@@ -1,6 +1,6 @@
 """The line's velocity section from its windows' inversions: their models along the line on a grid
 (`velocity_grid`), smoothed along the line or not, with the depth the data inform
-(`informed_elevations`), the share of the kept models with an interface (`interface_share_grid`)
+(`informed_elevations_m`), the share of the kept models with an interface (`interface_share_grid`)
 and their uncertainty (`shear_velocity_uncertainty_grid`) on it, and each window's column
 (`section_window`), all gathered by `line_section`. The default view is the median of the
 ensemble (DEFAULT_MODEL)."""
@@ -18,12 +18,12 @@ from sigpipe.objects.grounds.ground import Ground
 from sigpipe.objects.grounds.sections import AlongLine, LineSection, SectionWindow
 from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocitySection
 from sigpipe.objects.inversion.inversion import (
-    MODEL_DEPTH_STEP,
+    MODEL_DEPTH_STEP_M,
     InversionResult,
     ModelName,
     ShearVelocitySpread,
 )
-from sigpipe.objects.measures.report import INTERFACE_DEPTH_STEP, InversionMeasures
+from sigpipe.objects.measures.report import INTERFACE_DEPTH_STEP_M, InversionMeasures
 
 # The model shown unless another is asked for: at each depth, the kept models' median Vs, with
 # their spread (what the data support; the smooth models' curves are drawn, and fit worse).
@@ -37,81 +37,87 @@ def velocity_grid(
     section: VelocitySection,
     lateral_smoothing: bool = False,
     elevation_count: int = VIEW_ELEVATION_COUNT,
-    window_length: float | None = None,
-    max_depths: Sequence[float] | None = None,
+    window_length_m: float | None = None,
+    max_depths_m: Sequence[float] | None = None,
 ) -> VelocityGrid:
     """`section` on a grid of about `elevation_count` elevations, its models sampled at them,
-    each column from its ground down to the depth its model was built to (`max_depths`, one a
+    each column from its ground down to the depth its model was built to (`max_depths_m`, one a
     model; by default each model's own), its half-space carried no deeper.
 
     Unsmoothed: one column per window, at its middle.
 
     Smoothed along the line (`smoothed`): over SMOOTHED_SHARE of a window's length,
-    `window_length` (by default STEPS_PER_WINDOW of the windows' median step), the depths the
+    `window_length_m` (by default STEPS_PER_WINDOW of the windows' median step), the depths the
     models reach too; the ground straight from a window's middle to the next.
     """
     models = section.models
-    ground_elevations = np.array([model.position.z for model in models])
-    if max_depths is None:
-        max_depths = [sum(model.thicknesses.tolist()) for model in models]
-    floor_elevations = ground_elevations - np.asarray(max_depths)
-    top = ground_elevations.max()
-    row_count = int(np.floor((top - floor_elevations.min()) / MODEL_DEPTH_STEP)) + 1
+    ground_elevations_m = np.array([model.position.z_m for model in models])
+    if max_depths_m is None:
+        max_depths_m = [sum(model.thicknesses_m.tolist()) for model in models]
+    floor_elevations_m = ground_elevations_m - np.asarray(max_depths_m)
+    top_m = ground_elevations_m.max()
+    row_count = int(np.floor((top_m - floor_elevations_m.min()) / MODEL_DEPTH_STEP_M)) + 1
     rows = np.arange(row_count)
-    elevations = (top - rows * MODEL_DEPTH_STEP)[:: max(row_count // elevation_count, 1)]
-    window_positions = np.array([model.position.x for model in models])
-    shear_velocities = np.array(
-        [model.sample_shear_velocities(elevations) for model in models], dtype=np.float32
+    elevations_m = (top_m - rows * MODEL_DEPTH_STEP_M)[:: max(row_count // elevation_count, 1)]
+    window_positions_m = np.array([model.position.x_m for model in models])
+    shear_velocities_m_per_s = np.array(
+        [model.sample_shear_velocities(elevations_m) for model in models], dtype=np.float32
     )
-    shear_velocity_stds = np.array(
-        [model.sample_shear_velocity_stds(elevations) for model in models], dtype=np.float32
+    shear_velocity_stds_m_per_s = np.array(
+        [model.sample_shear_velocity_stds(elevations_m) for model in models], dtype=np.float32
     )
     plain = VelocityGrid(
-        positions=window_positions,
-        elevations=elevations,
-        shear_velocities=shear_velocities,
-        shear_velocity_stds=shear_velocity_stds,
-        ground_elevations=ground_elevations,
-        floor_elevations=floor_elevations,
+        positions_m=window_positions_m,
+        elevations_m=elevations_m,
+        shear_velocities_m_per_s=shear_velocities_m_per_s,
+        shear_velocity_stds_m_per_s=shear_velocity_stds_m_per_s,
+        ground_elevations_m=ground_elevations_m,
+        floor_elevations_m=floor_elevations_m,
     )
     outside = plain.outside()
-    shear_velocities = np.where(outside, np.nan, shear_velocities)
-    shear_velocity_stds = np.where(outside, np.nan, shear_velocity_stds)
+    shear_velocities_m_per_s = np.where(outside, np.nan, shear_velocities_m_per_s)
+    shear_velocity_stds_m_per_s = np.where(outside, np.nan, shear_velocity_stds_m_per_s)
     plain = plain.replace(
-        shear_velocities=shear_velocities, shear_velocity_stds=shear_velocity_stds
+        shear_velocities_m_per_s=shear_velocities_m_per_s,
+        shear_velocity_stds_m_per_s=shear_velocity_stds_m_per_s,
     )
     if not lateral_smoothing:
         return plain
-    positions = smoothed_positions(window_positions)
-    width = window_length or default_window(window_positions)
-    column_ground_elevations = np.interp(positions, window_positions, ground_elevations)
+    positions_m = smoothed_positions(window_positions_m)
+    width_m = window_length_m or default_window(window_positions_m)
+    column_ground_elevations_m = np.interp(positions_m, window_positions_m, ground_elevations_m)
     # The depths the models reach smoothed as their shear velocities: the section's bottom a
     # smooth line.
-    column_max_depths = smoothed(
-        (ground_elevations - floor_elevations)[:, None], window_positions, positions, width
+    column_max_depths_m = smoothed(
+        (ground_elevations_m - floor_elevations_m)[:, None],
+        window_positions_m,
+        positions_m,
+        width_m,
     )[:, 0]
     grid = VelocityGrid(
-        positions=positions,
-        elevations=elevations,
-        shear_velocities=shear_velocities,
-        shear_velocity_stds=shear_velocity_stds,
-        ground_elevations=column_ground_elevations,
-        floor_elevations=column_ground_elevations - column_max_depths,
+        positions_m=positions_m,
+        elevations_m=elevations_m,
+        shear_velocities_m_per_s=shear_velocities_m_per_s,
+        shear_velocity_stds_m_per_s=shear_velocity_stds_m_per_s,
+        ground_elevations_m=column_ground_elevations_m,
+        floor_elevations_m=column_ground_elevations_m - column_max_depths_m,
     )
     empty = grid.outside()
-    smoothed_shear_velocities = smoothed(
-        shear_velocities, window_positions, positions, width, empty
+    smoothed_shear_velocities_m_per_s = smoothed(
+        shear_velocities_m_per_s, window_positions_m, positions_m, width_m, empty
     )
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
-    with_data = rows_with_data(smoothed_shear_velocities)
-    smoothed_stds = smoothed(shear_velocity_stds, window_positions, positions, width, empty)
+    with_data = rows_with_data(smoothed_shear_velocities_m_per_s)
+    smoothed_stds = smoothed(
+        shear_velocity_stds_m_per_s, window_positions_m, positions_m, width_m, empty
+    )
     return VelocityGrid(
-        positions=positions,
-        elevations=elevations[with_data],
-        shear_velocities=smoothed_shear_velocities[:, with_data],
-        shear_velocity_stds=smoothed_stds[:, with_data],
-        ground_elevations=grid.ground_elevations,
-        floor_elevations=grid.floor_elevations,
+        positions_m=positions_m,
+        elevations_m=elevations_m[with_data],
+        shear_velocities_m_per_s=smoothed_shear_velocities_m_per_s[:, with_data],
+        shear_velocity_stds_m_per_s=smoothed_stds[:, with_data],
+        ground_elevations_m=grid.ground_elevations_m,
+        floor_elevations_m=grid.floor_elevations_m,
     )
 
 
@@ -123,32 +129,32 @@ def rows_with_data(values: np.ndarray) -> slice:
 
 
 def along_line(
-    window_positions: np.ndarray,
-    ground_elevations: np.ndarray,
-    max_depths: np.ndarray,
-    elevations: np.ndarray,
-    window_length: float | None = None,
+    window_positions_m: np.ndarray,
+    ground_elevations_m: np.ndarray,
+    max_depths_m: np.ndarray,
+    elevations_m: np.ndarray,
+    window_length_m: float | None = None,
     at_least: int = 0,
 ) -> AlongLine:
-    """The columns of windows at `window_positions` (their grounds at `ground_elevations`,
-    reaching `max_depths` m down) smoothed along the line as `velocity_grid` smooths them:
+    """The columns of windows at `window_positions_m` (their grounds at `ground_elevations_m`,
+    reaching `max_depths_m` m down) smoothed along the line as `velocity_grid` smooths them:
     `smoothed_positions` (`at_least` of them), the ground straight from a window's middle to the
-    next, the depths reached smoothed; over `window_length`, by default `default_window`."""
-    positions = smoothed_positions(window_positions, at_least)
-    width = window_length or default_window(window_positions)
-    column_ground_elevations = np.interp(positions, window_positions, ground_elevations)
-    reached = smoothed(np.asarray(max_depths)[:, None], window_positions, positions, width)
-    column_floor_elevations = column_ground_elevations - reached[:, 0]
-    cell_elevations = elevations[None, :]
-    empty = (cell_elevations > column_ground_elevations[:, None] + 1e-3) | (
-        cell_elevations < column_floor_elevations[:, None] - 1e-3
+    next, the depths reached smoothed; over `window_length_m`, by default `default_window`."""
+    positions_m = smoothed_positions(window_positions_m, at_least)
+    width_m = window_length_m or default_window(window_positions_m)
+    column_ground_elevations_m = np.interp(positions_m, window_positions_m, ground_elevations_m)
+    reached = smoothed(np.asarray(max_depths_m)[:, None], window_positions_m, positions_m, width_m)
+    column_floor_elevations_m = column_ground_elevations_m - reached[:, 0]
+    cell_elevations_m = elevations_m[None, :]
+    empty = (cell_elevations_m > column_ground_elevations_m[:, None] + 1e-3) | (
+        cell_elevations_m < column_floor_elevations_m[:, None] - 1e-3
     )
     return AlongLine(
-        positions=positions,
-        ground_elevations=column_ground_elevations,
-        floor_elevations=column_floor_elevations,
+        positions_m=positions_m,
+        ground_elevations_m=column_ground_elevations_m,
+        floor_elevations_m=column_floor_elevations_m,
         empty=empty,
-        window_length=width,
+        window_length_m=width_m,
     )
 
 
@@ -156,53 +162,57 @@ def informed_elevations(
     grid: VelocityGrid,
     windows: Sequence[tuple[float, float, float | None]],
     lateral_smoothing: bool = False,
-    window_length: float | None = None,
+    window_length_m: float | None = None,
 ) -> np.ndarray:
     """Per column of `grid` (`velocity_grid`'s, of the same windows): the elevation down to which
     the data inform the section, from each window's middle, ground elevation and depth informed
     (m; None: not known), NaN where not known. Smoothed along the line as the grid's shear
     velocities when `lateral_smoothing`: the depths, so that no elevation rises above its ground;
     a column nearest a window without one left without."""
-    window_positions = np.array([position for position, _, _ in windows])
-    informed_depths = np.array([np.nan if depth is None else depth for _, _, depth in windows])
-    positions = grid.positions
+    window_positions_m = np.array([position for position, _, _ in windows])
+    informed_depths_m = np.array(
+        [np.nan if depth_m is None else depth_m for _, _, depth_m in windows]
+    )
+    positions_m = grid.positions_m
     # Each column's window: its own unsmoothed, the nearest smoothed.
-    nearest = np.abs(positions[:, None] - window_positions[None, :]).argmin(axis=1)
+    nearest = np.abs(positions_m[:, None] - window_positions_m[None, :]).argmin(axis=1)
     if not lateral_smoothing:
-        return grid.ground_elevations - informed_depths[nearest]
-    width = window_length or default_window(window_positions)
-    along = smoothed(informed_depths[:, None], window_positions, positions, width)[:, 0]
-    along[np.isnan(informed_depths)[nearest]] = np.nan
-    return grid.ground_elevations - along
+        return grid.ground_elevations_m - informed_depths_m[nearest]
+    width = window_length_m or default_window(window_positions_m)
+    along = smoothed(informed_depths_m[:, None], window_positions_m, positions_m, width)[:, 0]
+    along[np.isnan(informed_depths_m)[nearest]] = np.nan
+    return grid.ground_elevations_m - along
 
 
 def interface_share_grid(
     grid: VelocityGrid,
     windows: Sequence[tuple[float, float, tuple[float, ...]]],
     lateral_smoothing: bool = False,
-    window_length: float | None = None,
+    window_length_m: float | None = None,
 ) -> np.ndarray:
     """On `grid` (`velocity_grid`'s, of the same windows): the share of the kept models with an
     interface at each cell, from each window's middle, ground elevation and shares per
-    INTERFACE_DEPTH_STEP from its ground down (none: not known); NaN where not known, and outside
+    INTERFACE_DEPTH_STEP_M from its ground down (none: not known); NaN where not known, and outside
     the grid's columns (above their ground, below their floor). Smoothed along the line as the
     grid's shear velocities when `lateral_smoothing`; a column nearest a window without shares
     left without."""
-    window_positions = np.array([position for position, _, _ in windows])
-    values = np.full((len(windows), grid.elevations.size), np.nan)
-    for i, (_, ground_elevation, shares) in enumerate(windows):
-        steps = np.floor((ground_elevation - grid.elevations) / INTERFACE_DEPTH_STEP).astype(int)
+    window_positions_m = np.array([position for position, _, _ in windows])
+    values = np.full((len(windows), grid.elevations_m.size), np.nan)
+    for i, (_, ground_elevation_m, shares) in enumerate(windows):
+        steps = np.floor((ground_elevation_m - grid.elevations_m) / INTERFACE_DEPTH_STEP_M).astype(
+            int
+        )
         inside = (steps >= 0) & (steps < len(shares))
         values[i, inside] = np.asarray(shares)[steps[inside]]
-    nearest = np.abs(grid.positions[:, None] - window_positions[None, :]).argmin(axis=1)
+    nearest = np.abs(grid.positions_m[:, None] - window_positions_m[None, :]).argmin(axis=1)
     unknown = np.array([not shares for _, _, shares in windows])[nearest]
     known = [i for i, (_, _, shares) in enumerate(windows) if shares]
     if not lateral_smoothing or not known:
         along = values[nearest]
     else:
-        width = window_length or default_window(window_positions)
+        width = window_length_m or default_window(window_positions_m)
         along = smoothed(
-            values[known], window_positions[known], grid.positions, width, grid.outside()
+            values[known], window_positions_m[known], grid.positions_m, width, grid.outside()
         )
         along[unknown] = np.nan
     along[grid.outside()] = np.nan
@@ -213,7 +223,7 @@ def shear_velocity_uncertainty_grid(
     grid: VelocityGrid,
     windows: Sequence[tuple[float, float, ShearVelocitySpread | None]],
     lateral_smoothing: bool = False,
-    window_length: float | None = None,
+    window_length_m: float | None = None,
 ) -> np.ndarray:
     """On `grid` (`velocity_grid`'s, of the same windows): the kept models' relative uncertainty
     of their shear velocities, U(z) = (P90 - P10) / (2 P50) (what the depth informed is read
@@ -221,26 +231,26 @@ def shear_velocity_uncertainty_grid(
     not known, and outside the grid's columns. Smoothed along the line as the grid's shear
     velocities when `lateral_smoothing`; a column nearest a window without a spread left
     without."""
-    window_positions = np.array([position for position, _, _ in windows])
-    values = np.full((len(windows), grid.elevations.size), np.nan)
-    for i, (_, ground_elevation, spread) in enumerate(windows):
+    window_positions_m = np.array([position for position, _, _ in windows])
+    values = np.full((len(windows), grid.elevations_m.size), np.nan)
+    for i, (_, ground_elevation_m, spread) in enumerate(windows):
         if spread is not None:
             # From the ground (its first cell's), down to its last cell.
             values[i] = np.interp(
-                ground_elevation - grid.elevations,
-                spread.depths,
+                ground_elevation_m - grid.elevations_m,
+                spread.depths_m,
                 spread.uncertainties(),
                 right=np.nan,
             )
-    nearest = np.abs(grid.positions[:, None] - window_positions[None, :]).argmin(axis=1)
+    nearest = np.abs(grid.positions_m[:, None] - window_positions_m[None, :]).argmin(axis=1)
     unknown = np.array([spread is None for _, _, spread in windows])[nearest]
     known = [i for i, (_, _, spread) in enumerate(windows) if spread is not None]
     if not lateral_smoothing or not known:
         along = values[nearest]
     else:
-        width = window_length or default_window(window_positions)
+        width = window_length_m or default_window(window_positions_m)
         along = smoothed(
-            values[known], window_positions[known], grid.positions, width, grid.outside()
+            values[known], window_positions_m[known], grid.positions_m, width, grid.outside()
         )
         along[unknown] = np.nan
     along[grid.outside()] = np.nan
@@ -257,18 +267,18 @@ def section_window(
     one = result.model(model)
     # How deep its models were built (a layered model's own file ends half way into the
     # half-space); the model's own depth without measures.
-    max_depth = round(
-        measures.max_depth if measures is not None else float(np.sum(one.thicknesses)), 2
+    max_depth_m = round(
+        measures.max_depth_m if measures is not None else float(np.sum(one.thicknesses_m)), 2
     )
     informed = None
     if measures is not None:
         # All of it: the model's own depth, the bottom the section draws.
-        informed = max_depth if measures.useful_depth is None else measures.useful_depth
+        informed = max_depth_m if measures.useful_depth_m is None else measures.useful_depth_m
     return SectionWindow(
-        position=float(one.position.x),
-        ground_elevation=float(one.position.z),
-        max_depth=max_depth,
-        informed_depth=informed,
+        position_m=float(one.position.x_m),
+        ground_elevation_m=float(one.position.z_m),
+        max_depth_m=max_depth_m,
+        informed_depth_m=informed,
         interface_shares=measures.interface_shares if measures is not None else (),
         shear_velocity_spread=result.shear_velocity_spread,
     )
@@ -279,69 +289,75 @@ def line_section(
     measures: Sequence[InversionMeasures | None],
     model: ModelName = DEFAULT_MODEL,
     lateral_smoothing: bool = False,
-    window_length: float | None = None,
+    window_length_m: float | None = None,
 ) -> LineSection | None:
     """The section of the model `model` of `results`, the inversions of a line's windows, on a
     grid, and each window's column (section_window, with its `measures`: one a result, None
     where its report holds none); None with fewer than two windows. Smoothed along the line
-    (`lateral_smoothing`) over a share of a window's length `window_length` (what a window's
+    (`lateral_smoothing`) over a share of a window's length `window_length_m` (what a window's
     model describes); each column down to its models' depth, no half-space carried further."""
     if len(results) < 2:
         return None
     ordered = sorted(
-        zip(results, measures, strict=True), key=lambda pair: pair[0].model(model).position.x
+        zip(results, measures, strict=True), key=lambda pair: pair[0].model(model).position.x_m
     )
     section = VelocitySection(models=tuple(result.model(model) for result, _ in ordered))
     windows = [section_window(result, found, model) for result, found in ordered]
     grid = velocity_grid(
         section,
         lateral_smoothing,
-        window_length=window_length,
-        max_depths=[one.max_depth for one in windows],
+        window_length_m=window_length_m,
+        max_depths_m=[one.max_depth_m for one in windows],
     )
     informed = [
         (
-            one.position,
-            one.ground_elevation,
-            None if one.informed_depth is None else min(one.informed_depth, one.max_depth),
+            one.position_m,
+            one.ground_elevation_m,
+            None if one.informed_depth_m is None else min(one.informed_depth_m, one.max_depth_m),
         )
         for one in windows
     ]
-    spreads = [(one.position, one.ground_elevation, one.shear_velocity_spread) for one in windows]
-    shares = [(one.position, one.ground_elevation, one.interface_shares) for one in windows]
+    spreads = [
+        (one.position_m, one.ground_elevation_m, one.shear_velocity_spread) for one in windows
+    ]
+    shares = [(one.position_m, one.ground_elevation_m, one.interface_shares) for one in windows]
     return LineSection(
         grid=grid,
         windows=windows,
-        informed_elevations=informed_elevations(grid, informed, lateral_smoothing, window_length),
-        interface_shares=interface_share_grid(grid, shares, lateral_smoothing, window_length),
+        informed_elevations_m=informed_elevations(
+            grid, informed, lateral_smoothing, window_length_m
+        ),
+        interface_shares=interface_share_grid(grid, shares, lateral_smoothing, window_length_m),
         shear_velocity_uncertainties=shear_velocity_uncertainty_grid(
-            grid, spreads, lateral_smoothing, window_length
+            grid, spreads, lateral_smoothing, window_length_m
         ),
     )
 
 
 def ground_grid(
-    ground: Ground, positions: np.ndarray, depth_step: float, max_depth: float
+    ground: Ground, positions_m: np.ndarray, depth_step_m: float, max_depth_m: float
 ) -> VelocityGrid:
-    """`ground` on a grid: the columns under `positions` (m along the line), each sampled every
-    `depth_step` m from elevation 0 to just above `max_depth` (m), as sigpipe samples a column (a
-    sample on an interface takes the layer under it, so that a sample holds the cell below it; NaN
-    above its surface), with their compressional velocities and their densities (when every
+    """`ground` on a grid: the columns under `positions_m` (m along the line), each sampled every
+    `depth_step_m` m from elevation 0 to just above `max_depth_m` (m), as sigpipe samples a column
+    (a sample on an interface takes the layer under it, so that a sample holds the cell below it;
+    NaN above its surface), with their compressional velocities and their densities (when every
     column holds them; none when one does not), the grid's ground at each column's surface."""
-    elevations = -depth_step * np.arange(round(max_depth / depth_step))
-    found = [ground.column(float(position)) for position in positions]
-    shear_velocities = np.array([one.sample_shear_velocities(elevations) for one in found])
+    elevations_m = -depth_step_m * np.arange(round(max_depth_m / depth_step_m))
+    found = [ground.column(float(position)) for position in positions_m]
+    shear_velocities_m_per_s = np.array(
+        [one.sample_shear_velocities(elevations_m) for one in found]
+    )
     return VelocityGrid(
-        positions=np.asarray(positions),
-        elevations=elevations,
-        shear_velocities=shear_velocities,
-        shear_velocity_stds=np.zeros_like(shear_velocities),
-        ground_elevations=np.array([one.position.z for one in found]),
-        floor_elevations=np.full(len(found), elevations[-1]),
-        compressional_velocities=np.array(
-            [one.sample_compressional_velocities(elevations) for one in found]
+        positions_m=np.asarray(positions_m),
+        elevations_m=elevations_m,
+        shear_velocities_m_per_s=shear_velocities_m_per_s,
+        shear_velocity_stds_m_per_s=np.zeros_like(shear_velocities_m_per_s),
+        ground_elevations_m=np.array([one.position.z_m for one in found]),
+        floor_elevations_m=np.full(len(found), elevations_m[-1]),
+        compressional_velocities_m_per_s=np.array(
+            [one.sample_compressional_velocities(elevations_m) for one in found]
         ),
-        densities=np.array([one.sample_densities(elevations) for one in found])
-        if all(one.densities is not None for one in found)
+        densities_kg_per_m3=np.array([one.sample_densities(elevations_m) for one in found])
+        if all(one.densities_kg_per_m3 is not None for one in found)
         else None,
     )

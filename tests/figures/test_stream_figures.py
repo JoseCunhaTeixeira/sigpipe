@@ -40,8 +40,8 @@ def test_a_gather_is_drawn_the_same_whatever_its_unit(stream: Stream, unit: floa
             axes,
             Stream(
                 amplitudes=one,
-                times=stream.times,
-                sampling_frequency=stream.sampling_frequency,
+                times_s=stream.times_s,
+                sampling_frequency_hz=stream.sampling_frequency_hz,
                 acquisition=stream.acquisition,
             ),
         )

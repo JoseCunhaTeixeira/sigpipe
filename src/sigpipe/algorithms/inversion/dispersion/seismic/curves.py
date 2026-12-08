@@ -1,7 +1,7 @@
 """What both samplers of the seismic inversion share: the picked curves, one of each wave,
 velocity type and mode, each predicted as its own kind by the forward model (surf96's root search
-on a layered model, in sigpipe-core: its predicted_velocities), and the likelihood's noise factor.
-The samplers, in sigpipe-core, compute the forward model and the likelihood.
+on a layered model, in sigpipe-core: its predicted_velocities_m_per_s), and the likelihood's noise
+factor. The samplers, in sigpipe-core, compute the forward model and the likelihood.
 
 The picks' uncertainties are scaled by a noise factor sampled with the model (hierarchical
 Bayes, Bodin et al. 2012). An array's resolving power, which sets them, is the width of the
@@ -43,10 +43,10 @@ class Curve(Model):
     wave_type: WaveType
     velocity_type: VelocityType
     mode: int
-    periods: Array  # s, increasing
-    velocities: Array  # m/s, along `periods`
-    velocity_stds: Array  # m/s, the picks' uncertainties, before the noise factor
-    order: Array  # the picked curve's order, from `periods`'
+    periods_s: Array  # s, increasing
+    velocities_m_per_s: Array  # m/s, along `periods_s`
+    velocity_stds_m_per_s: Array  # m/s, the picks' uncertainties, before the noise factor
+    order: Array  # the picked curve's order, from `periods_s`'
 
 
 # A curve as sigpipe-core takes it: its wave and velocity type, its mode, its periods, velocities
@@ -63,26 +63,26 @@ def curves_of(
     one_curve_of_each_kind(dispersion_curves)
     curves: list[Curve] = []
     for curve in dispersion_curves:
-        frequencies = curve.frequencies
-        velocities = curve.velocities
-        velocity_stds = (
-            curve.velocity_stds
-            if curve.velocity_stds is not None
-            else FALLBACK_UNCERTAINTY * velocities
+        frequencies_hz = curve.frequencies_hz
+        velocities_m_per_s = curve.velocities_m_per_s
+        velocity_stds_m_per_s = (
+            curve.velocity_stds_m_per_s
+            if curve.velocity_stds_m_per_s is not None
+            else FALLBACK_UNCERTAINTY * velocities_m_per_s
         )
-        if max_points is not None and frequencies.size > max_points:
-            frequencies, velocities, velocity_stds = _by_wavelength(
-                frequencies, velocities, velocity_stds, max_points
+        if max_points is not None and frequencies_hz.size > max_points:
+            frequencies_hz, velocities_m_per_s, velocity_stds_m_per_s = _by_wavelength(
+                frequencies_hz, velocities_m_per_s, velocity_stds_m_per_s, max_points
             )
-        by_period = np.argsort(1 / frequencies)
+        by_period = np.argsort(1 / frequencies_hz)
         curves.append(
             Curve(
                 wave_type=curve.wave_type,
                 velocity_type=curve.velocity_type,
                 mode=curve.mode,
-                periods=(1 / frequencies)[by_period],
-                velocities=velocities[by_period],
-                velocity_stds=np.maximum(velocity_stds[by_period], 1e-3),
+                periods_s=(1 / frequencies_hz)[by_period],
+                velocities_m_per_s=velocities_m_per_s[by_period],
+                velocity_stds_m_per_s=np.maximum(velocity_stds_m_per_s[by_period], 1e-3),
                 order=np.argsort(by_period),
             )
         )
@@ -96,20 +96,23 @@ def core_curves(curves: Sequence[Curve]) -> list[CoreCurve]:
             curve.wave_type,
             curve.velocity_type,
             curve.mode,
-            np.ascontiguousarray(curve.periods, dtype=np.float64),
-            np.ascontiguousarray(curve.velocities, dtype=np.float64),
-            np.ascontiguousarray(curve.velocity_stds, dtype=np.float64),
+            np.ascontiguousarray(curve.periods_s, dtype=np.float64),
+            np.ascontiguousarray(curve.velocities_m_per_s, dtype=np.float64),
+            np.ascontiguousarray(curve.velocity_stds_m_per_s, dtype=np.float64),
         )
         for curve in curves
     ]
 
 
 def _by_wavelength(
-    frequencies: np.ndarray, velocities: np.ndarray, velocity_stds: np.ndarray, count: int
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
+    velocity_stds_m_per_s: np.ndarray,
+    count: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The picks averaged in `count` bands evenly spaced in the logarithm of wavelength (the
     empty bands left out): each band's mean frequency, velocity and uncertainty."""
-    log_wavelengths = np.log(velocities / frequencies)
+    log_wavelengths = np.log(velocities_m_per_s / frequencies_hz)
     edges = np.linspace(log_wavelengths.min(), log_wavelengths.max(), count + 1)
     bands = np.clip(np.searchsorted(edges, log_wavelengths, side="right") - 1, 0, count - 1)
     used = np.unique(bands)
@@ -117,4 +120,4 @@ def _by_wavelength(
     def mean(values: np.ndarray) -> np.ndarray:
         return np.array([values[bands == band].mean() for band in used])
 
-    return mean(frequencies), mean(velocities), mean(velocity_stds)
+    return mean(frequencies_hz), mean(velocities_m_per_s), mean(velocity_stds_m_per_s)

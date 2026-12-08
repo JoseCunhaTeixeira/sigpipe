@@ -12,13 +12,13 @@ from sigpipe.objects.model import Model
 class SignalLimits(Model):
     """How a signal is measured, and its limits, measured on test lines."""
 
-    min_group_velocity: float = Field(
+    min_group_velocity_m_per_s: float = Field(
         default=80.0, gt=0, description="m/s, the slowest surface wave kept"
     )
-    max_group_velocity: float = Field(
+    max_group_velocity_m_per_s: float = Field(
         default=1_500.0, gt=0, description="m/s, the fastest arrival kept"
     )
-    window_padding: float = Field(
+    window_padding_s: float = Field(
         default=0.05, ge=0, description="s, added on both sides of the window"
     )
     pulse_ratio: float = Field(
@@ -31,16 +31,16 @@ class SignalLimits(Model):
     pulse_trace_count: int = Field(
         default=3, ge=1, description="Traces nearest the shot whose pulses give the record's"
     )
-    max_pulse_duration: float = Field(
+    max_pulse_duration_s: float = Field(
         default=0.5, gt=0, description="s, the longest pulse searched: longer, not measured"
     )
     # A noise record's traces, and a shot's, against their neighbours' spectra: flagged, never left
     # out. On the demo, a passive trace sits 1 dB from its neighbours (3.4 at the 99th percentile);
     # a shot's, its own level taken out and the five nearest the shot aside, 1.7 (5.6).
-    spectra_min_frequency: float = Field(
+    spectra_min_frequency_hz: float = Field(
         default=2.0, ge=0, description="Hz, where the traces' spectra are compared from"
     )
-    spectra_max_frequency_share: float = Field(
+    spectra_max_frequency_nyquist_fraction: float = Field(
         default=0.8, gt=0, le=1, description="Share of Nyquist the spectra are compared up to"
     )
     spectra_neighbour_count: int = Field(
@@ -103,7 +103,7 @@ class SignalLimits(Model):
     band_db: float = Field(
         default=6.0, gt=0, description="Signal above noise, for the usable band."
     )
-    min_bandwidth: float = Field(
+    min_bandwidth_hz: float = Field(
         default=2.0,
         gt=0,
         description="Hz, the usable band's width at least: narrower, a frequency or two, no "
@@ -118,7 +118,7 @@ class SignalLimits(Model):
     min_coherence: float = Field(
         default=0.5, ge=0, le=1, description="Median correlation of neighbouring traces."
     )
-    max_trigger_error: float = Field(
+    max_trigger_error_s: float = Field(
         default=0.01,
         ge=0,
         description="s, the first breaks' shot time off where the muting's trigger put it: "
@@ -131,7 +131,7 @@ class SignalLimits(Model):
         "wave's (farther, a refractor's head wave arrives first, its intercept time no "
         "trigger's).",
     )
-    max_trigger_scatter: float = Field(
+    max_trigger_scatter_s: float = Field(
         default=0.05,
         ge=0,
         description="s, the first breaks' scatter about their line: beyond it they are no line, "
@@ -180,7 +180,7 @@ class ImageLimits(Model):
     min_band_share: float = Field(
         default=0.5, gt=0, le=1, description="Coherent band over the usable band, at least."
     )
-    min_velocity_floor: float = Field(
+    min_velocity_floor_m_per_s: float = Field(
         default=30.0,
         gt=0,
         description="m/s: energy peaking at a grid's lowest velocity below this is an artifact, "
@@ -218,7 +218,7 @@ class PickLimits(Model):
         description="Flag when a smaller share of the points sit on their column's brightest "
         "value (within 10 %).",
     )
-    max_constant_wavelength: float = Field(
+    max_constant_wavelength_fraction: float = Field(
         default=0.4,
         ge=0,
         le=1,
@@ -242,7 +242,7 @@ class CurveLimits(Model):
         "faster mode and does not come back, at most: beyond it the pick jumped onto another "
         "mode.",
     )
-    air_wave_band: tuple[float, float] = Field(
+    air_wave_band_m_per_s: tuple[float, float] = Field(
         default=(330.0, 345.0), description="m/s, where the air wave sits"
     )
     max_air_wave_share: float = Field(
@@ -285,11 +285,11 @@ class ModelLimits(Model):
     min_chain_sample_count: int = Field(
         default=100, ge=2, description="Models each chain keeps after the burn-in, at least."
     )
-    acceptance_band: tuple[float, float] = Field(
-        default=(20.0, 30.0),
-        description="%: when the data choose the layers, the chains' median acceptance outside "
-        "it is a warning, never a failure (their steps adapt in the burn-in, towards 30 % a "
-        "move); the layers given (DREAM, near 5 % by design) report it only.",
+    acceptance_fraction_band: tuple[float, float] = Field(
+        default=(0.2, 0.3),
+        description="When the data choose the layers, the chains' median acceptance outside "
+        "it is a warning, never a failure (their steps adapt in the burn-in, towards 0.3 a "
+        "move); the layers given (DREAM, near 0.05 by design) report it only.",
     )
     min_ess: float = Field(
         default=200.0,
@@ -315,7 +315,7 @@ class ModelLimits(Model):
         gt=0,
         description="The depth informed ends where the kept models' relative uncertainty of Vs, "
         "U(z) = (P90 - P10) / (2 P50), gets above this, from the surface down (sigpipe's "
-        "useful_depth).",
+        "useful_depth_m).",
     )
     min_useful_share: float = Field(
         default=0.8,

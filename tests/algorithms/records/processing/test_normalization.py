@@ -16,6 +16,6 @@ def test_onebit_preserves_sign(stream: Stream) -> None:
 
 def test_onebit_preserves_metadata(stream: Stream) -> None:
     out = normalize_onebit(stream)
-    np.testing.assert_array_equal(out.times, stream.times)
+    np.testing.assert_array_equal(out.times_s, stream.times_s)
     assert out.acquisition == stream.acquisition
-    assert out.sampling_frequency == stream.sampling_frequency
+    assert out.sampling_frequency_hz == stream.sampling_frequency_hz

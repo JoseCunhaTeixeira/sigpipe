@@ -148,11 +148,13 @@ def _pseudo(mode: int, wave_type: WaveType = "rayleigh") -> PseudoSection:
     return PseudoSection(
         wave_type=wave_type,
         mode=mode,
-        positions=np.array([1.0, 2.0]),
-        frequencies=np.array([5.0, 10.0, 20.0]),
-        phase_velocities_by_frequency=np.array([[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]),
-        wavelengths=np.array([10.0, 60.0]),
-        phase_velocities_by_wavelength=np.array([[np.nan, 300.0], [200.0, 310.0]]),
+        positions_m=np.array([1.0, 2.0]),
+        frequencies_hz=np.array([5.0, 10.0, 20.0]),
+        phase_velocities_by_frequency_m_per_s=np.array(
+            [[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]
+        ),
+        wavelengths_m=np.array([10.0, 60.0]),
+        phase_velocities_by_wavelength_m_per_s=np.array([[np.nan, 300.0], [200.0, 310.0]]),
     )
 
 
@@ -187,18 +189,20 @@ def test_a_section_of_old_names_reads_as_not_saved(
 ) -> None:
     run = _run(tmp_path)
     grid = VelocityGrid(
-        positions=np.array([1.0, 2.0], dtype=np.float32),
-        elevations=np.array([0.0, -1.0], dtype=np.float32),
-        shear_velocities=np.full((2, 2), 200.0, dtype=np.float32),
-        ground_elevations=np.zeros(2, dtype=np.float32),
-        floor_elevations=np.full(2, -1.0, dtype=np.float32),
+        positions_m=np.array([1.0, 2.0], dtype=np.float32),
+        elevations_m=np.array([0.0, -1.0], dtype=np.float32),
+        shear_velocities_m_per_s=np.full((2, 2), 200.0, dtype=np.float32),
+        ground_elevations_m=np.zeros(2, dtype=np.float32),
+        floor_elevations_m=np.full(2, -1.0, dtype=np.float32),
     )
     section = LineSection(
         grid=grid,
         windows=[
-            SectionWindow(position=1.0, ground_elevation=0.0, max_depth=1.0, informed_depth=None)
+            SectionWindow(
+                position_m=1.0, ground_elevation_m=0.0, max_depth_m=1.0, informed_depth_m=None
+            )
         ],
-        informed_elevations=np.full(2, np.nan),
+        informed_elevations_m=np.full(2, np.nan),
         interface_shares=np.full((2, 2), np.nan),
         shear_velocity_uncertainties=np.full((2, 2), np.nan),
     )
@@ -209,8 +213,8 @@ def test_a_section_of_old_names_reads_as_not_saved(
     assert InversionSection not in unsaved(run)
     # As plan 1b's sigpipe saved it: the grid's shear velocities under their old name.
     with h5py.File(run / InversionSection.FILE, "a") as file:
-        file.move("plain/grid/shear_velocities", "plain/grid/vs")
-        file.attrs["plain"] = str(file.attrs["plain"]).replace('"shear_velocities"', '"vs"')
+        file.move("plain/grid/shear_velocities_m_per_s", "plain/grid/vs")
+        file.attrs["plain"] = str(file.attrs["plain"]).replace('"shear_velocities_m_per_s"', '"vs"')
 
     with caplog.at_level(logging.WARNING):
         assert saved_product(run, InversionSection) is None

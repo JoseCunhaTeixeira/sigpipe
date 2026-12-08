@@ -18,7 +18,7 @@ from pydantic import Field
 from sigpipe.objects.model import Array, Model
 
 # The depth bins the kept models' interfaces are counted in (m).
-INTERFACE_DEPTH_STEP = 0.5
+INTERFACE_DEPTH_STEP_M = 0.5
 
 
 def report_path(unit: Path) -> Path:
@@ -67,9 +67,9 @@ class DirectWave(Model):
     """The direct wave's line through the first breaks nearest the shot: its time at the shot (the
     trigger's error, s), its velocity (m/s) and the breaks' scatter about it (s)."""
 
-    trigger_error: float
-    velocity: float
-    scatter: float
+    trigger_error_s: float
+    velocity_m_per_s: float
+    scatter_s: float
 
 
 class SignalReport(Report):
@@ -79,29 +79,33 @@ class SignalReport(Report):
 
     noise_window: str | None = None  # where the noise was measured, "…, before the muting" too
     median_snr_db: float | None = None
-    usable_band: tuple[float, float] | None = None  # Hz, the whole of it
-    imaged_band: tuple[float, float] | None = None  # Hz, the part of it the images use, its SNR's
+    usable_band_hz: tuple[float, float] | None = None  # Hz, the whole of it
+    imaged_band_hz: tuple[float, float] | None = (
+        None  # Hz, the part of it the images use, its SNR's
+    )
     median_coherence: float | None = None
     direct_wave: DirectWave | None = None
-    first_break_scatter: float | None = None  # s, of every break about a line through them all
-    pulse_duration: float | None = None  # s
+    first_break_scatter_s: float | None = None  # s, of every break about a line through them all
+    pulse_duration_s: float | None = None  # s
     # Each trace's distance from the shot (m) and its SNR (dB), on the record before its muting:
     # what the line's reach is found from (line_reach).
-    trace_distances: Array | None = None
+    trace_distances_m: Array | None = None
     trace_snrs_db: Array | None = None
-    reach: float | None = None  # m, the line's reach the record was measured within
+    reach_m: float | None = None  # m, the line's reach the record was measured within
 
 
 class ImageReport(Report):
     """A dispersion image's measures, and what its checks act on."""
 
     coherent_columns: Array  # bool, by column (frequency): its peak over the level
-    coherent_band: tuple[float, float] | None = None  # Hz, the coherent columns' span
+    coherent_band_hz: tuple[float, float] | None = None  # Hz, the coherent columns' span
     low_edge_column_count: int = 0  # coherent columns peaking at the grid's lowest velocity
     high_edge_column_count: int = 0  # ...at its highest (among those the window resolves)
     competing_columns: Array | None = None  # bool, by column: a second ridge
     coherent_band_share: float | None = None  # the coherent band over the usable band within it
-    usable_band: tuple[float, float] | None = None  # Hz, the records' usable band within the image
+    usable_band_hz: tuple[float, float] | None = (
+        None  # Hz, the records' usable band within the image
+    )
 
 
 class PickMeasures(Model):
@@ -109,28 +113,30 @@ class PickMeasures(Model):
     the image's frequencies within its band), only how many points it was sampled on."""
 
     point_count: int
-    band: tuple[float, float] | None = None  # Hz
+    band_hz: tuple[float, float] | None = None  # Hz
     sharpness: float | None = None
     prominence: float | None = None
     on_data_share: float | None = None
-    constant_wavelength: float | None = None
+    constant_wavelength_fraction: float | None = None
 
 
 class CurveReport(Report):
     """A picked curve's measures, and what its checks act on: its points by wavelength."""
 
     pick: PickMeasures  # the pick on its image
-    frequencies: Array = Field(default_factory=lambda: np.array([]))  # the curve's, by wavelength
-    velocities: Array = Field(default_factory=lambda: np.array([]))
-    wavelengths: Array = Field(default_factory=lambda: np.array([]))
-    min_wavelength: float | None = None  # λmin, twice the receiver spacing
-    max_wavelength: float | None = None  # λmax, three window lengths
+    frequencies_hz: Array = Field(
+        default_factory=lambda: np.array([])
+    )  # the curve's, by wavelength
+    velocities_m_per_s: Array = Field(default_factory=lambda: np.array([]))
+    wavelengths_m: Array = Field(default_factory=lambda: np.array([]))
+    min_wavelength_m: float | None = None  # λmin, twice the receiver spacing
+    max_wavelength_m: float | None = None  # λmax, three window lengths
     aliased_share: float = 0.0  # share of the points under λmin
     beyond_reach_share: float = 0.0  # ...over λmax
     wavelength_ratio: float = 0.0  # the longest wavelength over the shortest
     largest_jump: float = 0.0  # the largest relative step between points by wavelength
     air_wave_share: float = 0.0  # share of the points in the air wave's band
-    wavelength_trend: float = float("nan")  # velocity against wavelength, rank correlation
+    wavelength_trend_ratio: float = float("nan")  # velocity against wavelength, rank correlation
     # The velocities' uncertainty over the velocity, median over the points with one.
     median_relative_uncertainty: float | None = None
 
@@ -138,7 +144,7 @@ class CurveReport(Report):
 class BandFit(Model):
     """A model's fit to the picked curve over one band of wavelengths."""
 
-    wavelength_band: tuple[float, float]  # m
+    wavelength_band_m: tuple[float, float]  # m
     point_count: int
     misfit: float | None  # RMS of (picked - modelled) / uncertainty; None: no mode there
     residual: float | None  # median (modelled - picked) / modelled: the residual, signed
@@ -151,7 +157,7 @@ class ModelFit(Model):
     misfit: float | None  # over every point the model has a mode at; None: at none
     missing_point_count: int  # picked points at which the model has no mode 0
     bands: tuple[BandFit, ...]  # short wavelengths first
-    lowest_missing_frequency: float | None  # Hz, the lowest of those points'; None: none missing
+    lowest_missing_frequency_hz: float | None  # Hz, the lowest of those points'; None: none missing
 
 
 class BoundShare(Model):
@@ -187,21 +193,21 @@ class InversionMeasures(Model):
     # chains' mean lag-1 autocorrelation of the saved samples; None: not measurable.
     effective_sample_sizes: dict[str, float | None]
     autocorrelations: dict[str, float | None]
-    acceptance_rates: tuple[float, ...]  # per chain, %
+    acceptance_fractions: tuple[float, ...]  # per chain, the share of its moves accepted
     # Each series' 10th, 50th and 90th percentiles over every chain: its median and where the
     # middle 80 % of its samples lie.
     percentiles: dict[str, tuple[float, float, float]]
     step_sizes: dict[str, float]  # each parameter's step as the sampler ran it
     chain_sample_count: int  # the samples each chain kept
     bound_shares: tuple[BoundShare, ...]  # the most piled first
-    # Where the kept models' uncertainty of Vs gets too high (useful_depth), m; None: nowhere.
-    useful_depth: float | None
-    max_depth: float  # m, the bottom of the models sigpipe builds
-    depths: tuple[float, ...]  # m, where the monitored model's Vs is reported
-    shear_velocities: tuple[float, ...]  # m/s, its Vs at `depths`
-    layered_shear_velocities: tuple[float, ...]  # m/s, the layered median's, top down
-    layered_interface_depths: tuple[float, ...]  # m, the layered median's interfaces
-    # Per INTERFACE_DEPTH_STEP from the surface down to the bottom, the share of the kept models
+    # Where the kept models' uncertainty of Vs gets too high (useful_depth_m), m; None: nowhere.
+    useful_depth_m: float | None
+    max_depth_m: float  # m, the bottom of the models sigpipe builds
+    depths_m: tuple[float, ...]  # m, where the monitored model's Vs is reported
+    shear_velocities_m_per_s: tuple[float, ...]  # m/s, its Vs at `depths_m`
+    layered_shear_velocities_m_per_s: tuple[float, ...]  # m/s, the layered median's, top down
+    layered_interface_depths_m: tuple[float, ...]  # m, the layered median's interfaces
+    # Per INTERFACE_DEPTH_STEP_M from the surface down to the bottom, the share of the kept models
     # with an interface there.
     interface_shares: tuple[float, ...]
     mode_checks: tuple[ModeCheck, ...]  # each picked curve against the layered median's modes
@@ -217,12 +223,12 @@ class ModelReport(Report):
     inversion: InversionMeasures
     worst_rhat: float | None  # over the series watched
     min_ess: float | None  # the fewest effective samples over them
-    median_acceptance: float | None  # the chains', %
+    median_acceptance_fraction: float | None  # the chains', the share of their moves accepted
     chains_agree: bool  # the chains agree, with enough samples each
     converged: bool  # ...and enough independent samples
-    model_depth: float  # m, the deepest the half-space's top may be
-    useful_depth: float | None  # m, the depth informed (None: all of it)
-    informed: bool  # at least min_useful_share of `model_depth`
+    model_depth_m: float  # m, the deepest the half-space's top may be
+    useful_depth_m: float | None  # m, the depth informed (None: all of it)
+    informed: bool  # at least min_useful_share of `model_depth_m`
     least_contrast: float | None  # the least between adjacent layers
     least_contrast_layer: int | None  # the upper of those two layers, its index
     most_at_bound: BoundShare | None  # the parameter most at a bound
@@ -233,9 +239,9 @@ class PetroMeasures(Model):
 
     silex_model: str
     fit: ModelFit  # the curve the soil column gives back, against the pick
-    water_table_depth: float  # m
-    depths: tuple[float, ...]  # m, where the rock physics' Vs is reported
-    shear_velocities: tuple[float, ...]  # m/s, its Vs at `depths`
+    water_table_depth_m: float  # m
+    depths_m: tuple[float, ...]  # m, where the rock physics' Vs is reported
+    shear_velocities_m_per_s: tuple[float, ...]  # m/s, its Vs at `depths_m`
 
 
 class SoilReport(Report):

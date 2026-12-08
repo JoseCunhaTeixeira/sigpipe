@@ -51,7 +51,7 @@ class SoilProperties(Model):
     sand_fraction: float = Field(ge=0, le=1)
     clay_fraction: float = Field(ge=0, le=1)
     porosity: float = Field(gt=0, lt=1)
-    van_genuchten_alpha: float = Field(gt=0)
+    van_genuchten_alpha_per_m: float = Field(gt=0)
     van_genuchten_n: float = Field(gt=1)
     residual_water_content: float = Field(ge=0)
 
@@ -77,7 +77,7 @@ class SoilProperties(Model):
 # Each type's properties (Carsel and Parrish, 1988; Solazzi et al., 2021).
 SOILS: dict[SoilType, SoilProperties] = {
     soil: SoilProperties(sand_fraction=sand, clay_fraction=clay, porosity=porosity,
-                         van_genuchten_alpha=alpha, van_genuchten_n=n,
+                         van_genuchten_alpha_per_m=alpha, van_genuchten_n=n,
                          residual_water_content=residual)
     for soil, (sand, clay, porosity, alpha, n, residual) in {
         SoilType.CLAY: (0.149, 0.552, 0.38, 0.8, 1.09, 0.068),
@@ -119,7 +119,7 @@ def soil_name(soil: AnySoil) -> str:
         return soil.value
     return (
         f"own soil (sand {soil.sand_fraction:g}, clay {soil.clay_fraction:g}, porosity "
-        f"{soil.porosity:g}, alpha {soil.van_genuchten_alpha:g}, n {soil.van_genuchten_n:g}, "
+        f"{soil.porosity:g}, alpha {soil.van_genuchten_alpha_per_m:g}, n {soil.van_genuchten_n:g}, "
         f"residual {soil.residual_water_content:g})"
     )
 
@@ -158,18 +158,18 @@ class PetroModel(Model):
     (`substratum`, its last layer the half-space, its densities its own: the soil's are known),
     None when that soil reaches down for ever."""
 
-    thicknesses: Float64Array
+    thicknesses_m: Float64Array
     soils: tuple[AnySoil, ...]
     coordination_numbers: Float64Array
     non_slipping_fractions: Float64Array
-    water_table_depth: NonNegativeFloat
+    water_table_depth_m: NonNegativeFloat
     substratum: VelocityModel | None = None
     position: Coordinate
 
     @model_validator(mode="after")
     def _layers(self) -> Self:
         columns = {
-            "thicknesses": self.thicknesses,
+            "thicknesses_m": self.thicknesses_m,
             "coordination_numbers": self.coordination_numbers,
             "non_slipping_fractions": self.non_slipping_fractions,
         }
@@ -187,8 +187,8 @@ class PetroModel(Model):
                 "every layer holds a soil, a type or its own properties, got soils "
                 f"{[soil_name(soil) for soil in self.soils]}"
             )
-        if not np.all(self.thicknesses > 0):
-            raise ValueError(f"thicknesses must be above 0, got {self.thicknesses.tolist()}")
+        if not np.all(self.thicknesses_m > 0):
+            raise ValueError(f"thicknesses_m must be above 0, got {self.thicknesses_m.tolist()}")
         if not np.all(self.coordination_numbers >= 1):
             raise ValueError(
                 f"coordination_numbers must be 1 or more, got {self.coordination_numbers.tolist()}"
@@ -198,7 +198,7 @@ class PetroModel(Model):
             raise ValueError(
                 f"non_slipping_fractions must be from 0 to 1, got {fractions.tolist()}"
             )
-        if self.substratum is not None and self.substratum.densities is None:
+        if self.substratum is not None and self.substratum.densities_kg_per_m3 is None:
             raise ValueError(
                 "the substratum must hold its densities: the soil's are known, and an elastic "
                 "column holds every layer's or none"
@@ -207,36 +207,38 @@ class PetroModel(Model):
 
     @property
     def layer_count(self) -> int:
-        return self.thicknesses.size
+        return self.thicknesses_m.size
 
     @property
-    def depths(self) -> np.ndarray:
+    def depths_m(self) -> np.ndarray:
         """Each layer's bottom, its depth (m) under the ground."""
-        return np.cumsum(self.thicknesses)
+        return np.cumsum(self.thicknesses_m)
 
     @property
     def properties(self) -> tuple[SoilProperties, ...]:
         """Each layer's grains' and pores' properties: its type's, or its own."""
         return tuple(soil_properties(soil) for soil in self.soils)
 
-    def _sample(self, elevations: np.ndarray, values: np.ndarray, outside: object) -> np.ndarray:
-        """`values`, one a layer, at `elevations`: `outside` above its ground and below its last
+    def _sample(self, elevations_m: np.ndarray, values: np.ndarray, outside: object) -> np.ndarray:
+        """`values`, one a layer, at `elevations_m`: `outside` above its ground and below its last
         soil, a column never read past what it describes."""
-        depths = self.position.z - np.asarray(elevations)
-        bottoms = self.depths
-        index = np.minimum(layers_at(bottoms, depths), values.size - 1)
-        sampled = np.full(depths.shape, outside, dtype=values.dtype)
-        inside = (depths >= -BOUNDARY_TOLERANCE_M) & (depths <= bottoms[-1] + BOUNDARY_TOLERANCE_M)
+        depths_m = self.position.z_m - np.asarray(elevations_m)
+        bottoms_m = self.depths_m
+        index = np.minimum(layers_at(bottoms_m, depths_m), values.size - 1)
+        sampled = np.full(depths_m.shape, outside, dtype=values.dtype)
+        inside = (depths_m >= -BOUNDARY_TOLERANCE_M) & (
+            depths_m <= bottoms_m[-1] + BOUNDARY_TOLERANCE_M
+        )
         sampled[inside] = values[index[inside]]
         return sampled
 
-    def sample_soil_names(self, elevations: np.ndarray) -> np.ndarray:
-        """Its soils' names at `elevations` (soil_name): "" outside the column."""
-        return self._sample(elevations, np.array([soil_name(soil) for soil in self.soils]), "")
+    def sample_soil_names(self, elevations_m: np.ndarray) -> np.ndarray:
+        """Its soils' names at `elevations_m` (soil_name): "" outside the column."""
+        return self._sample(elevations_m, np.array([soil_name(soil) for soil in self.soils]), "")
 
-    def sample_coordination_numbers(self, elevations: np.ndarray) -> np.ndarray:
-        """Its coordination numbers at `elevations`: NaN outside the column."""
-        return self._sample(elevations, self.coordination_numbers, np.nan)
+    def sample_coordination_numbers(self, elevations_m: np.ndarray) -> np.ndarray:
+        """Its coordination numbers at `elevations_m`: NaN outside the column."""
+        return self._sample(elevations_m, self.coordination_numbers, np.nan)
 
 
 class PetroGrid(Model):
@@ -246,11 +248,11 @@ class PetroGrid(Model):
 
     HDF5: ClassVar[bool] = True
 
-    positions: Array
-    elevations: Array
+    positions_m: Array
+    elevations_m: Array
     soil_names: Array  # (positions, elevations)
     coordination_numbers: Float32Array  # (positions, elevations)
-    water_table_elevations: Array  # per column
+    water_table_elevations_m: Array  # per column
 
     @field_validator("soil_names", mode="after")
     @classmethod
@@ -271,15 +273,15 @@ class PetroSection(Model):
     def _by_position(cls, models: tuple[PetroModel, ...]) -> tuple[PetroModel, ...]:
         if not models:
             raise ValueError("a section holds one model at least")
-        positions = [model.position.x for model in models]
-        if len(set(positions)) != len(positions):
-            raise ValueError(f"a section holds one model a position, got positions x {positions}")
-        return tuple(sorted(models, key=lambda model: model.position.x))
+        positions_m = [model.position.x_m for model in models]
+        if len(set(positions_m)) != len(positions_m):
+            raise ValueError(f"a section holds one model a position, got positions x {positions_m}")
+        return tuple(sorted(models, key=lambda model: model.position.x_m))
 
     @property
-    def positions(self) -> np.ndarray:
-        return np.array([model.position.x for model in self.models])
+    def positions_m(self) -> np.ndarray:
+        return np.array([model.position.x_m for model in self.models])
 
     @property
-    def ground_elevations(self) -> np.ndarray:
-        return np.array([model.position.z for model in self.models])
+    def ground_elevations_m(self) -> np.ndarray:
+        return np.array([model.position.z_m for model in self.models])

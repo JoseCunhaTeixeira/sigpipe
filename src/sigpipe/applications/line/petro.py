@@ -124,7 +124,7 @@ def invert_window_petro(
 
     result = inversion_silex(
         dispersion_curves=(observed,),
-        position=observed.acquisition.mid_position,
+        position=observed.acquisition.mid_position_m,
         model_dir=model_dir,
     )
     out.mkdir(parents=True, exist_ok=True)
@@ -133,9 +133,9 @@ def invert_window_petro(
     generation = SilexCard.load(model_dir / CARD_FILE).generation
     modeled = soil_dispersion(
         result,
-        observed.frequencies,
-        depth_step=generation.depth_step,
-        min_depth_step=generation.min_depth_step,
+        observed.frequencies_hz,
+        depth_step_m=generation.depth_step_m,
+        min_depth_step_m=generation.min_depth_step_m,
         constants=generation.rock_physics,
     )
     if modeled is None:
@@ -145,9 +145,9 @@ def invert_window_petro(
         )
     DispersionCurves(curves=(modeled,)).save(out / MODELED_CURVE_FILE)
     # Computed once: the sections read it back.
-    rock_physics(result, depth_step=generation.depth_step, constants=generation.rock_physics).save(
-        out / ROCK_PHYSICS_FILE
-    )
+    rock_physics(
+        result, depth_step_m=generation.depth_step_m, constants=generation.rock_physics
+    ).save(out / ROCK_PHYSICS_FILE)
     save_soil_report(folder, model_name, output_folder)
     draw_petro_figure(folder, output_folder)
     return result
@@ -234,11 +234,13 @@ def invert_line_petro(
             for future in finished(executor, futures, stop):
                 unit = futures.pop(future)
                 try:
-                    model, duration = future.result()
+                    model, duration_s = future.result()
                     # Its new results replace all its old ones, set aside.
                     aside = set_aside(run_folder / unit, "petro_inversion")
                     commit(run_folder / unit, replacing=STAGE_FILES["petro_inversion"])
-                    outcome = PetroOutcome(unit=unit, model=model, duration=duration, aside=aside)
+                    outcome = PetroOutcome(
+                        unit=unit, model=model, duration_s=duration_s, aside=aside
+                    )
                 except Exception as error:
                     undo(run_folder / unit, created=False)
                     outcome = PetroOutcome(
@@ -319,7 +321,7 @@ def rock_physics_grids(
     run_folder: Path,
     units: Sequence[str],
     lateral_smoothing: bool = False,
-    window_length: float | None = None,
+    window_length_m: float | None = None,
 ) -> dict[RockPhysicsQuantity, RockPhysicsGrid]:
     """Each quantity's (ROCK_PHYSICS_QUANTITIES) grid of the rock physics the window folders of `units` hold
     (rock_physics_grid), each window's soil column and profile read once; the quantities two
@@ -334,7 +336,7 @@ def rock_physics_grids(
             profiles.append(profile)
     grids: dict[RockPhysicsQuantity, RockPhysicsGrid | None] = {
         quantity: rock_physics_grid(
-            models, profiles, found.field, found.scale, lateral_smoothing, window_length
+            models, profiles, found.field, found.scale, lateral_smoothing, window_length_m
         )
         for quantity, found in ROCK_PHYSICS_QUANTITIES.items()
     }
@@ -346,13 +348,13 @@ def petro_sections(run_folder: Path) -> PetroSections:
     window length."""
     made_of = product_inputs(run_folder, PetroSections)
     units = window_folders(run_folder)
-    length = window_length(run_folder)
+    length_m = window_length(run_folder)
     section = petro_models(run_folder, units)
     return PetroSections(
-        soils=None if section is None else petro_grid(section, False, length),
-        soils_smoothed=None if section is None else petro_grid(section, True, length),
-        rock_physics=rock_physics_grids(run_folder, units, False, length),
-        rock_physics_smoothed=rock_physics_grids(run_folder, units, True, length),
+        soils=None if section is None else petro_grid(section, False, length_m),
+        soils_smoothed=None if section is None else petro_grid(section, True, length_m),
+        rock_physics=rock_physics_grids(run_folder, units, False, length_m),
+        rock_physics_smoothed=rock_physics_grids(run_folder, units, True, length_m),
         made_of=made_of,
     )
 

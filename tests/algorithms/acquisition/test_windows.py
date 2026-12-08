@@ -6,7 +6,7 @@ from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Exclusions, Window, Windowing
 from sigpipe.objects.coordinate import Coordinate
 
-RECEIVERS = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(10))
+RECEIVERS = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(10))
 
 
 def _profile(sources: list[float | None]) -> Profile:
@@ -15,10 +15,10 @@ def _profile(sources: list[float | None]) -> Profile:
         Record(
             name=f"{i}.dat",
             trace_count=len(RECEIVERS),
-            sampling_frequency=1_000.0,
-            duration=1.0,
-            source=None if x is None else Coordinate(x=x, y=0.0, z=0.0),
-            trigger_time=None,
+            sampling_frequency_hz=1_000.0,
+            duration_s=1.0,
+            source=None if x is None else Coordinate(x_m=x, y_m=0.0, z_m=0.0),
+            trigger_time_s=None,
         )
         for i, x in enumerate(sources)
     )
@@ -30,19 +30,19 @@ def test_windows_slide_along_the_line_with_the_shots_outside_them() -> None:
     # Shots before the line, past it, and one inside it.
     profile = _profile([-1.0, 11.0, 4.5])
 
-    windows = build_windows(profile, Windowing(length=5, step=1))
+    windows = build_windows(profile, Windowing(receiver_count=5, receiver_step=1))
 
-    assert [window.xmid for window in windows] == [2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+    assert [window.xmid_m for window in windows] == [2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
     for window in windows:
         receivers = [RECEIVERS[i] for i in window.receiver_indices]
-        low, high = receivers[0].x, receivers[-1].x
+        low_m, high_m = receivers[0].x_m, receivers[-1].x_m
         inside = [name for name in window.records if name == "2.dat"]
-        assert inside == ([] if low < 4.5 < high else ["2.dat"])
+        assert inside == ([] if low_m < 4.5 < high_m else ["2.dat"])
         assert all(one.receivers == tuple(receivers) for one in window.acquisitions)
 
 
 def test_built_windows_name_their_records() -> None:
-    windows = build_windows(_profile([-1.0, 11.0]), Windowing(length=5, step=5))
+    windows = build_windows(_profile([-1.0, 11.0]), Windowing(receiver_count=5, receiver_step=5))
 
     assert [window.records for window in windows] == [("0.dat", "1.dat")] * 2
 
@@ -51,24 +51,29 @@ def test_the_distance_from_the_shot_bounds_the_windows_it_serves() -> None:
     profile = _profile([-1.0])
 
     windows = build_windows(
-        profile, Windowing(length=3, step=1, min_distance=2.0, max_distance=5.0)
+        profile,
+        Windowing(receiver_count=3, receiver_step=1, min_distance_m=2.0, max_distance_m=5.0),
     )
 
     # The window middle 2 to 5 m from the shot, both bounds excluded: xmids 2 and 3 m.
-    assert [window.xmid for window in windows] == [2.0, 3.0]
+    assert [window.xmid_m for window in windows] == [2.0, 3.0]
     # A bound left out is none: the nearest from 0, the farthest at any distance.
-    nearest = build_windows(profile, Windowing(length=3, step=1, max_distance=5.0))
-    farthest = build_windows(profile, Windowing(length=3, step=1, min_distance=2.0))
-    every = build_windows(profile, Windowing(length=3, step=1))
-    assert [window.xmid for window in nearest] == [1.0, 2.0, 3.0]
-    assert [window.xmid for window in farthest][:2] == [2.0, 3.0]
-    assert every[0].xmid == 1.0 and len(every) == len(farthest) + 1
+    nearest = build_windows(
+        profile, Windowing(receiver_count=3, receiver_step=1, max_distance_m=5.0)
+    )
+    farthest = build_windows(
+        profile, Windowing(receiver_count=3, receiver_step=1, min_distance_m=2.0)
+    )
+    every = build_windows(profile, Windowing(receiver_count=3, receiver_step=1))
+    assert [window.xmid_m for window in nearest] == [1.0, 2.0, 3.0]
+    assert [window.xmid_m for window in farthest][:2] == [2.0, 3.0]
+    assert every[0].xmid_m == 1.0 and len(every) == len(farthest) + 1
 
 
 def test_passive_records_serve_every_window_from_its_first_receiver() -> None:
-    windows = build_windows(_profile([None, None]), Windowing(length=4, step=3))
+    windows = build_windows(_profile([None, None]), Windowing(receiver_count=4, receiver_step=3))
 
-    assert [window.xmid for window in windows] == [1.5, 4.5, 7.5]
+    assert [window.xmid_m for window in windows] == [1.5, 4.5, 7.5]
     for window in windows:
         assert len(window.records) == 2
         first = RECEIVERS[window.receiver_indices[0]]
@@ -77,17 +82,19 @@ def test_passive_records_serve_every_window_from_its_first_receiver() -> None:
 
 def test_a_window_longer_than_the_line_is_refused() -> None:
     with pytest.raises(ValueError, match="exceeds the 10 receivers"):
-        build_windows(_profile([-1.0]), Windowing(length=11))
+        build_windows(_profile([-1.0]), Windowing(receiver_count=11))
 
 
 def test_each_record_leaves_out_its_own_traces_on_active_windows() -> None:
-    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(6))
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(6))
 
     def acquisition(source: float) -> LinearAcquisition:
-        return LinearAcquisition(source=Coordinate(x=source, y=0.0, z=0.0), receivers=receivers)
+        return LinearAcquisition(
+            source=Coordinate(x_m=source, y_m=0.0, z_m=0.0), receivers=receivers
+        )
 
     window = Window(
-        xmid=2.5,
+        xmid_m=2.5,
         records=("a.dat", "b.dat", "c.dat"),
         receiver_indices=tuple(range(6)),
         acquisitions=(acquisition(-1.0), acquisition(-2.0), acquisition(7.0)),
@@ -119,19 +126,19 @@ def test_each_record_leaves_out_its_own_traces_on_active_windows() -> None:
 
 @pytest.mark.parametrize("geometry", ["per_record", "shared", "union"])
 def test_a_windows_own_shot_range_outlives_its_exclusions(geometry: str) -> None:
-    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(6))
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(6))
     window = Window(
-        xmid=2.5,
+        xmid_m=2.5,
         records=("a.dat", "b.dat", "c.dat"),
         receiver_indices=tuple(range(6)),
         acquisitions=tuple(
-            LinearAcquisition(source=Coordinate(x=x, y=0.0, z=0.0), receivers=receivers)
+            LinearAcquisition(source=Coordinate(x_m=x, y_m=0.0, z_m=0.0), receivers=receivers)
             for x in (-4.0, -5.0, 9.0)
         ),
-        min_distance=4.0,
-        max_distance=12.0,
+        min_distance_m=4.0,
+        max_distance_m=12.0,
     )
 
     kept = apply_exclusions(window, Exclusions(traces={"a.dat": (1,)}), geometry)  # pyright: ignore[reportArgumentType]
 
-    assert kept is not None and (kept.min_distance, kept.max_distance) == (4.0, 12.0)
+    assert kept is not None and (kept.min_distance_m, kept.max_distance_m) == (4.0, 12.0)

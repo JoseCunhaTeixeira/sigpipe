@@ -18,10 +18,10 @@ GRAND_EST = "grand_est_15-50hz_193-415mps"
 
 
 def _curve(f_start: float, f_end: float, v_high: float, v_low: float) -> DispersionCurve:
-    fs = np.linspace(f_start, f_end, 30)
+    frequencies_hz = np.linspace(f_start, f_end, 30)
     return DispersionCurve(
-        frequencies=fs,
-        velocities=np.linspace(v_high, v_low, 30),
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=np.linspace(v_high, v_low, 30),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
@@ -48,7 +48,7 @@ def test_a_curve_is_checked_against_the_trained_range() -> None:
 
     covered = resampled_velocities(card, _curve(14.0, 48.0, 400.0, 220.0))
 
-    assert covered.shape == card.frequencies.shape
+    assert covered.shape == card.frequencies_hz.shape
     # 20% of the 35 Hz band on each end: a curve must reach 43 Hz. Each refusal names the band
     # and the velocities the model was trained on.
     with pytest.raises(

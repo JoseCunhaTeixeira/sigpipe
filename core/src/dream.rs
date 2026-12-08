@@ -23,9 +23,9 @@ pub struct Problem {
     pub shear_velocities: Vec<f64>, // the layers' Vs, the fixed ones in place (NaN where sampled)
     pub thicknesses: Vec<f64>,      // the layers' thicknesses, the same way
     pub shear_velocity_indices: Vec<usize>, // the sampled Vs' places in the values, top down
-    pub shear_velocity_layers: Vec<usize>, // and their layers
+    pub shear_velocity_layer_indices: Vec<usize>, // and their layers
     pub thickness_indices: Vec<usize>,
-    pub thickness_layers: Vec<usize>,
+    pub thickness_layer_indices: Vec<usize>,
     pub min_shear_velocity_ratio: f64,
     pub compressional_to_shear_ratio: f64,
     pub min_noise_factor: f64, // the noise factor's prior (data.py's NOISE_BOUNDS)
@@ -38,12 +38,16 @@ impl Problem {
         for (&index, &layer) in self
             .shear_velocity_indices
             .iter()
-            .zip(&self.shear_velocity_layers)
+            .zip(&self.shear_velocity_layer_indices)
         {
             shear_velocities[layer] = values[index];
         }
         let mut thicknesses = self.thicknesses.clone();
-        for (&index, &layer) in self.thickness_indices.iter().zip(&self.thickness_layers) {
+        for (&index, &layer) in self
+            .thickness_indices
+            .iter()
+            .zip(&self.thickness_layer_indices)
+        {
             thicknesses[layer] = values[index];
         }
         (thicknesses, shear_velocities)

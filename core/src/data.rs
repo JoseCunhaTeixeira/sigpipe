@@ -3,9 +3,9 @@
 
 use crate::surf96::{VelocityType, Wave, located_curves, velocities_of};
 
-/// The phase-velocity increment of the roots' bracketing, km/s, as in sigpipe's other forward
+/// The phase-velocity increment of the roots' bracketing (m/s), as in sigpipe's other forward
 /// models.
-pub const DC_KM_S: f64 = 0.005;
+pub const VELOCITY_STEP_M_PER_S: f64 = 5.0;
 /// The half-space's thickness given to the forward model, which treats the last layer as a
 /// half-space whatever its thickness (data.py's HALF_SPACE_M).
 pub const HALF_SPACE_M: f64 = 1_000.0;
@@ -50,46 +50,23 @@ pub fn predicted_velocities(
         .map(|velocity| velocity * compressional_to_shear_ratio)
         .collect();
     let densities = vec![EQUAL_DENSITY_KG_PER_M3; shear_velocities.len()];
-    // The layers in CPS's units (km, km/s, g/cm3), as the period equation takes them.
-    let [
-        thicknesses,
-        compressional_velocities,
-        shear_velocities,
-        densities,
-    ] = [
-        thicknesses,
-        &compressional_velocities,
-        shear_velocities,
-        &densities,
-    ]
-    .map(|values| {
-        values
-            .iter()
-            .map(|value| value / 1_000.0)
-            .collect::<Vec<f64>>()
-    });
     curves
         .iter()
         .map(|curve| {
             let rows = velocities_of(curve.velocity_type, &curve.periods, |periods| {
                 located_curves(
                     periods,
-                    &thicknesses,
+                    thicknesses,
                     &compressional_velocities,
-                    &shear_velocities,
+                    shear_velocities,
                     &densities,
                     curve.mode,
                     curve.wave_type,
-                    DC_KM_S,
+                    VELOCITY_STEP_M_PER_S,
                 )
             });
             let exists = |row: &[f64]| row.iter().all(|&value| value > 0.0);
-            (exists(&rows[0]) && exists(&rows[curve.mode])).then(|| {
-                rows[curve.mode]
-                    .iter()
-                    .map(|value| value * 1_000.0)
-                    .collect()
-            })
+            (exists(&rows[0]) && exists(&rows[curve.mode])).then(|| rows[curve.mode].clone())
         })
         .collect()
 }

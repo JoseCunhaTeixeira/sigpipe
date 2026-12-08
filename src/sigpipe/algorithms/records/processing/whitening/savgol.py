@@ -55,7 +55,7 @@ def whiten_savgol(
         raise ValueError("IFFT failed: empty result")
     return Stream(
         amplitudes=amplitudes,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
     )

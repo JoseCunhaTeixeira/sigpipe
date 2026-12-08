@@ -36,14 +36,14 @@ def predicted_curve(
     )
     if predicted is None:
         return None
-    return predicted.replace(acquisition=observed.acquisition, velocity_stds=None)
+    return predicted.replace(acquisition=observed.acquisition, velocity_stds_m_per_s=None)
 
 
 # The kept models' spread, at each depth (ShearVelocitySpread) and along the picked curves: their
 # 10th, 50th and 90th percentiles.
 SPREAD_PERCENTILES = (10.0, 50.0, 90.0)
 
-SHEAR_VELOCITY_SPREAD_DEPTH_STEP = 0.05  # m between the depths of a ShearVelocitySpread
+SHEAR_VELOCITY_SPREAD_DEPTH_STEP_M = 0.05  # m between the depths of a ShearVelocitySpread
 
 
 def sampled_values(kept_models: KeptModels, prior: AnyPrior) -> dict[str, np.ndarray]:
@@ -54,12 +54,12 @@ def sampled_values(kept_models: KeptModels, prior: AnyPrior) -> dict[str, np.nda
     values: dict[str, np.ndarray]
     if isinstance(prior, FixedLayers):
         layer_count = len(prior.layers)
-        thicknesses = np.diff(kept_models.interface_depths, axis=1, prepend=0.0)
+        thicknesses_m = np.diff(kept_models.interface_depths_m, axis=1, prepend=0.0)
         values = {
-            f"vs{place}": kept_models.shear_velocities[:, place - 1]
+            f"vs{place}": kept_models.shear_velocities_m_per_s[:, place - 1]
             for place in range(1, layer_count + 1)
         }
-        values |= {f"thick{place}": thicknesses[:, place - 1] for place in range(1, layer_count)}
+        values |= {f"thick{place}": thicknesses_m[:, place - 1] for place in range(1, layer_count)}
     else:
         values = {"layers": kept_models.layer_counts.astype(float)}
     return values | {"noise": kept_models.noise_factors}
@@ -67,34 +67,34 @@ def sampled_values(kept_models: KeptModels, prior: AnyPrior) -> dict[str, np.nda
 
 def shear_velocity_spread(
     kept_models: KeptModels,
-    bottom: float,
-    depth_step: float = SHEAR_VELOCITY_SPREAD_DEPTH_STEP,
+    bottom_depth_m: float,
+    depth_step_m: float = SHEAR_VELOCITY_SPREAD_DEPTH_STEP_M,
 ) -> ShearVelocitySpread:
-    """`kept_models`' shear velocities in cells `depth_step` thick down to `bottom` (m), at each
-    cell's middle, as their SPREAD_PERCENTILES."""
-    depths = (np.arange(max(int(np.ceil(bottom / depth_step)), 1)) + 0.5) * depth_step
-    low, median, high = np.percentile(kept_models.at(depths), SPREAD_PERCENTILES, axis=0)
+    """`kept_models`' shear velocities in cells `depth_step_m` thick down to `bottom_depth_m` (m),
+    at each cell's middle, as their SPREAD_PERCENTILES."""
+    depths_m = (np.arange(max(int(np.ceil(bottom_depth_m / depth_step_m)), 1)) + 0.5) * depth_step_m
+    low, median, high = np.percentile(kept_models.at(depths_m), SPREAD_PERCENTILES, axis=0)
     return ShearVelocitySpread(
-        depths=depths,
-        low_shear_velocities=low,
-        median_shear_velocities=median,
-        high_shear_velocities=high,
+        depths_m=depths_m,
+        low_shear_velocities_m_per_s=low,
+        median_shear_velocities_m_per_s=median,
+        high_shear_velocities_m_per_s=high,
     )
 
 
-def dispersion_spread(curve: DispersionCurve, velocities: np.ndarray) -> DispersionSpread:
-    """The kept models' `velocities` at `curve`'s frequencies (a row per model, a column per
+def dispersion_spread(curve: DispersionCurve, velocities_m_per_s: np.ndarray) -> DispersionSpread:
+    """The kept models' `velocities_m_per_s` at `curve`'s frequencies (a row per model, a column per
     frequency, NaN where a model's mode does not exist) as their SPREAD_PERCENTILES: NaN at a
     frequency no model reaches."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # a frequency no model reaches
-        low, median, high = np.nanpercentile(velocities, SPREAD_PERCENTILES, axis=0)
+        low, median, high = np.nanpercentile(velocities_m_per_s, SPREAD_PERCENTILES, axis=0)
     return DispersionSpread(
         wave_type=curve.wave_type,
         velocity_type=curve.velocity_type,
         mode=curve.mode,
-        frequencies=curve.frequencies,
-        low_velocities=low,
-        median_velocities=median,
-        high_velocities=high,
+        frequencies_hz=curve.frequencies_hz,
+        low_velocities_m_per_s=low,
+        median_velocities_m_per_s=median,
+        high_velocities_m_per_s=high,
     )

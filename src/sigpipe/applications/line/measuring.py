@@ -101,35 +101,35 @@ def measure_records(
         )
         found = trace_snrs(
             stream,
-            limits.min_group_velocity,
-            limits.max_group_velocity,
-            limits.window_padding,
+            limits.min_group_velocity_m_per_s,
+            limits.max_group_velocity_m_per_s,
+            limits.window_padding_s,
             shot,
         )
         if found is not None:
             snrs[record.name] = found
-    reach = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
-    band = image_band(processing)
+    reach_m = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
+    band_hz = image_band(processing)
     for record, path in done:
         stream = Stream.load(path)
-        shot, applied_shift = shot_context(processing, record)
+        shot, applied_shift_s = shot_context(processing, record)
         report = measure_signal(
             stream,
             limits,
             source="shot" if active else "none",
-            shot_time=shot,
-            applied_shift=applied_shift,
-            reach=reach,
+            shot_time_s=shot,
+            applied_shift_s=applied_shift_s,
+            reach_m=reach_m,
             before_muting=unmuted.get(record.name),
             spectra=True,
-            image_band=band,
+            image_band_hz=band_hz,
         )
-        distances, snrs_db = snrs.get(record.name) or (None, None)
-        report.model_copy(update={"trace_distances": distances, "trace_snrs_db": snrs_db}).save(
+        distances_m, snrs_db = snrs.get(record.name) or (None, None)
+        report.model_copy(update={"trace_distances_m": distances_m, "trace_snrs_db": snrs_db}).save(
             report_path(path)
         )
         try:
-            _save_spectra(stream, path.parent, report.usable_band)
+            _save_spectra(stream, path.parent, report.usable_band_hz)
         except Exception:  # a figure must not lose the report
             logger.exception("Could not draw the spectra of %s", path.parent)
 
@@ -230,11 +230,11 @@ def measure_window(
         correlations,
         limits,
         source="virtual",
-        shot_time=0.0,  # the virtual source at the correlations' zero lag
+        shot_time_s=0.0,  # the virtual source at the correlations' zero lag
         spectra=True,
         records_muted=muted(processing),
         before_muting=None if before is None else (before, 0.0),
-        image_band=image_band(processing),
+        image_band_hz=image_band(processing),
     )
     selection = load_selection(folder)
     chosen = selection_measures(selection, limits) if selection is not None else ()
@@ -249,12 +249,13 @@ def records_band(window: Window, records_folder: Path) -> tuple[float, float] | 
     """The band every record of `window` keeps usable, as their reports say: the highest low
     edge, the lowest high edge; None when none says one, or they keep none in common."""
     units = [record_folder(records_folder, name) / STREAM_FILE for name in window.records]
-    bands = [
-        band
+    bands_hz = [
+        band_hz
         for unit in units
-        if reported(unit) and (band := SignalReport.load(report_path(unit)).usable_band) is not None
+        if reported(unit)
+        and (band_hz := SignalReport.load(report_path(unit)).usable_band_hz) is not None
     ]
-    return common_band(bands)
+    return common_band(bands_hz)
 
 
 def shot_context(processing: LineProcessing, record: Record) -> tuple[float, float | None]:
@@ -266,14 +267,14 @@ def shot_context(processing: LineProcessing, record: Record) -> tuple[float, flo
 
 
 def image_band(processing: LineProcessing) -> tuple[float, float] | None:
-    """The band `processing`'s images use (its first dispersion's min_frequency and
-    max_frequency): what a signal's SNR and coherence are measured in; None without one."""
+    """The band `processing`'s images use (its first dispersion's min_frequency_hz and
+    max_frequency_hz): what a signal's SNR and coherence are measured in; None without one."""
     dispersion = next(
         (step for step in processing.windows.steps if isinstance(step, DISPERSIONS)), None
     )
     if dispersion is None:
         return None
-    return dispersion.min_frequency, dispersion.max_frequency
+    return dispersion.min_frequency_hz, dispersion.max_frequency_hz
 
 
 def record_before_muting(
@@ -282,7 +283,7 @@ def record_before_muting(
     """`record` before its muting, and where its shot is on it (s): what its noise is measured
     on, a muting zeroing the noise window after the slowest arrival and a trigger's shift the
     one before the trigger. Its file read and run through the records' steps in memory, without
-    Shift and Mute (its times the file's, its shot at shot_time). None when it is not muted (its
+    Shift and Mute (its times the file's, its shot at shot_time_s). None when it is not muted (its
     processed record is the same), or its file is not in `profile_folder`."""
     path = profile_folder / record.name
     if not muted(processing) or not path.exists():
@@ -318,7 +319,7 @@ def _correlations_before_muting(
     try:
         (correlations,) = correlating.run(window_records(window, streams))
     except Exception:  # a measure must not lose the window
-        logger.exception("Could not correlate the records of %s before their muting", window.xmid)
+        logger.exception("Could not correlate the records of %s before their muting", window.xmid_m)
         return None
     return correlations
 
@@ -329,15 +330,15 @@ def _in_memory(steps: Pipeline) -> Pipeline:
 
 
 def _span(profile: Profile) -> float:
-    positions = [receiver.x for receiver in profile.receivers]
-    return max(positions) - min(positions) if positions else 0.0
+    positions_m = [receiver.x_m for receiver in profile.receivers]
+    return max(positions_m) - min(positions_m) if positions_m else 0.0
 
 
-def _save_spectra(stream: Stream, folder: Path, band: tuple[float, float] | None) -> None:
-    """`stream`'s spectra in `folder` (SPECTRA_FILE), `band` drawn over them, and their figure
+def _save_spectra(stream: Stream, folder: Path, band_hz: tuple[float, float] | None) -> None:
+    """`stream`'s spectra in `folder` (SPECTRA_FILE), `band_hz` drawn over them, and their figure
     (SPECTRA_FIGURE), for a view to show them without computing them."""
-    low, high = band if band is not None else (None, None)
-    spectra = stream_spectra(stream, min_frequency=low, max_frequency=high)
+    low, high = band_hz if band_hz is not None else (None, None)
+    spectra = stream_spectra(stream, min_frequency_hz=low, max_frequency_hz=high)
     spectra.save(folder / SPECTRA_FILE)
     figure = plot_trace_spectra(spectra)
     save_figure(figure, folder / SPECTRA_FIGURE)

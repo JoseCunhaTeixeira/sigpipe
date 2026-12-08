@@ -12,10 +12,10 @@ from matplotlib.patches import Patch
 
 from sigpipe.figures.sections import SectionPanel, categories, plot_sections
 from sigpipe.figures.style import (
-    CM,
     DISP_DPI,
-    HEIGHT_CM,
-    SINGLE_COLUMN_CM,
+    HEIGHT_M,
+    INCHES_PER_M,
+    SINGLE_COLUMN_M,
     coordination_number_colors,
     soil_colors,
 )
@@ -37,13 +37,13 @@ class SectionQuantity(Model):
 
 ROCK_PHYSICS_QUANTITIES: dict[RockPhysicsQuantity, SectionQuantity] = {
     "shear_modulus": SectionQuantity(
-        field="frame_shear_moduli",
+        field="frame_shear_moduli_pa",
         scale=1e-9,  # Pa to GPa
         label="Shear modulus [GPa]",
         colormap="viridis",
     ),
-    "shear_velocity": SectionQuantity(
-        field="shear_velocities", scale=1.0, label="Vs [m/s]", colormap="terrain"
+    "shear_velocity_m_per_s": SectionQuantity(
+        field="shear_velocities_m_per_s", scale=1.0, label="Vs [m/s]", colormap="terrain"
     ),
 }
 
@@ -72,28 +72,28 @@ def plot_petro_grid(grid: PetroGrid) -> Figure:
     number_map, number_norm, number_ticks = categories(
         [f"{number}" for number in found], [number_colours[number] for number in found]
     )
-    water_table_elevations = grid.water_table_elevations
+    water_table_elevations_m = grid.water_table_elevations_m
     return plot_sections(
         [
             SectionPanel(
-                positions=grid.positions,
-                y_values=grid.elevations,
+                positions_m=grid.positions_m,
+                y_values=grid.elevations_m,
                 values=soils,
                 label="Soil",
                 colormap=soil_map,
                 normalization=soil_norm,
                 ticks=soil_ticks,
-                water_table_elevations=water_table_elevations,
+                water_table_elevations_m=water_table_elevations_m,
             ),
             SectionPanel(
-                positions=grid.positions,
-                y_values=grid.elevations,
+                positions_m=grid.positions_m,
+                y_values=grid.elevations_m,
                 values=number_codes,
                 label="N",
                 colormap=number_map,
                 normalization=number_norm,
                 ticks=number_ticks,
-                water_table_elevations=water_table_elevations,
+                water_table_elevations_m=water_table_elevations_m,
             ),
         ]
     )
@@ -104,8 +104,8 @@ def plot_rock_physics_grids(grids: Mapping[RockPhysicsQuantity, RockPhysicsGrid]
     return plot_sections(
         [
             SectionPanel(
-                positions=grid.positions,
-                y_values=grid.elevations,
+                positions_m=grid.positions_m,
+                y_values=grid.elevations_m,
                 values=grid.values,
                 label=ROCK_PHYSICS_QUANTITIES[quantity].label,
                 colormap=ROCK_PHYSICS_QUANTITIES[quantity].colormap,
@@ -122,29 +122,29 @@ def plot_line_section(section: LineSection) -> Figure:
     grid = section.grid
     panels = [
         SectionPanel(
-            positions=grid.positions,
-            y_values=grid.elevations,
-            values=grid.shear_velocities,
+            positions_m=grid.positions_m,
+            y_values=grid.elevations_m,
+            values=grid.shear_velocities_m_per_s,
             label="Vs [m/s]",
             colormap="terrain",
-            informed_elevations=section.informed_elevations,
-            floor_elevations=grid.floor_elevations,
+            informed_elevations_m=section.informed_elevations_m,
+            floor_elevations_m=grid.floor_elevations_m,
         )
     ]
     uncertainties = 100 * section.shear_velocity_uncertainties
     if np.isfinite(uncertainties).any():
         panels.append(
             SectionPanel(
-                positions=grid.positions,
-                y_values=grid.elevations,
+                positions_m=grid.positions_m,
+                y_values=grid.elevations_m,
                 values=uncertainties,
                 label="Vs uncertainty [%]",
                 colormap="afmhot_r",
                 normalization=colors.Normalize(
                     vmin=0.0, vmax=max(1.0, float(np.nanmax(uncertainties)))
                 ),
-                informed_elevations=section.informed_elevations,
-                floor_elevations=grid.floor_elevations,
+                informed_elevations_m=section.informed_elevations_m,
+                floor_elevations_m=grid.floor_elevations_m,
             )
         )
     interface_shares = 100 * section.interface_shares
@@ -152,14 +152,14 @@ def plot_line_section(section: LineSection) -> Figure:
         top = max(1.0, float(np.nanmax(interface_shares)))
         panels.append(
             SectionPanel(
-                positions=grid.positions,
-                y_values=grid.elevations,
+                positions_m=grid.positions_m,
+                y_values=grid.elevations_m,
                 values=interface_shares,
                 label="Interfaces [%]",
                 colormap="Purples",
                 normalization=colors.PowerNorm(0.5, vmin=0.0, vmax=top),
-                informed_elevations=section.informed_elevations,
-                floor_elevations=grid.floor_elevations,
+                informed_elevations_m=section.informed_elevations_m,
+                floor_elevations_m=grid.floor_elevations_m,
             )
         )
     return plot_sections(panels)
@@ -179,19 +179,19 @@ def _bar_column(axes: Axes, petro_model: PetroModel, colors: list[str]) -> None:
     surface, more negative going down) -- plain non-inverted axes then
     already put the surface at the top and read out in negative meters,
     with no invert_yaxis() needed."""
-    top_depths = np.insert(petro_model.depths[:-1], 0, 0.0)
-    for top_depth, thickness, color in zip(
-        top_depths, petro_model.thicknesses, colors, strict=True
+    top_depths_m = np.insert(petro_model.depths_m[:-1], 0, 0.0)
+    for top_depth_m, thickness_m, color in zip(
+        top_depths_m, petro_model.thicknesses_m, colors, strict=True
     ):
         axes.barh(
-            y=-(top_depth + thickness / 2),
+            y=-(top_depth_m + thickness_m / 2),
             width=1.0,
-            height=thickness,
+            height=thickness_m,
             color=color,
             edgecolor="black",
             linewidth=0.5,
         )
-    axes.axhline(-petro_model.water_table_depth, color="royalblue", linestyle="--", linewidth=1.5)
+    axes.axhline(-petro_model.water_table_depth_m, color="royalblue", linestyle="--", linewidth=1.5)
     axes.set_xlim(0, 1)
     axes.set_xticks([])
 
@@ -228,14 +228,14 @@ def plot_petro_models(
     figure, axes = plt.subplots(
         2,
         len(petro_models),
-        figsize=(SINGLE_COLUMN_CM * CM * len(petro_models), HEIGHT_CM * CM * 1.6),
+        figsize=(SINGLE_COLUMN_M * INCHES_PER_M * len(petro_models), HEIGHT_M * INCHES_PER_M * 1.6),
         dpi=DISP_DPI,
         sharey="row",
         squeeze=False,
     )
     soil_row, number_row = axes[0], axes[1]
 
-    max_depth = max(petro_model.depths[-1] for petro_model in petro_models.values())
+    max_depth_m = max(petro_model.depths_m[-1] for petro_model in petro_models.values())
 
     for soil_axes, number_axes, (label, petro_model) in zip(
         soil_row, number_row, petro_models.items(), strict=True
@@ -255,9 +255,9 @@ def plot_petro_models(
     # N columns together) -- it does NOT share soil's row with N's row, so
     # both need this set explicitly or the N row is left at its own default
     # (non-negative, un-inverted) autoscale and reads upside down.
-    soil_row[0].set_ylim(-max_depth, 0)
+    soil_row[0].set_ylim(-max_depth_m, 0)
     soil_row[0].set_ylabel("Depth [m]")
-    number_row[0].set_ylim(-max_depth, 0)
+    number_row[0].set_ylim(-max_depth_m, 0)
     number_row[0].set_ylabel("Depth [m]")
 
     # Legends attached to each row's own rightmost axes (rather than floating
@@ -308,32 +308,36 @@ def plot_velocity_models(
         velocity_models = {"Model": velocity_models}
 
     figure, axes = plt.subplots(
-        figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
+        figsize=(SINGLE_COLUMN_M * INCHES_PER_M, HEIGHT_M * INCHES_PER_M),
         dpi=DISP_DPI,
     )
 
-    max_depth = 0.0
+    max_depth_m = 0.0
     for label, velocity_model in velocity_models.items():
-        depths = np.insert(velocity_model.depths, 0, 0.0)
-        max_depth = max(max_depth, float(depths[-1]))
+        depths_m = np.insert(velocity_model.depths_m, 0, 0.0)
+        max_depth_m = max(max_depth_m, float(depths_m[-1]))
 
-        shear_velocities = np.append(
-            velocity_model.shear_velocities, velocity_model.shear_velocities[-1]
+        shear_velocities_m_per_s = np.append(
+            velocity_model.shear_velocities_m_per_s, velocity_model.shear_velocities_m_per_s[-1]
         )
 
         # where="pre": each layer's own Vs spans its own depth range (depths[i]
         # to depths[i+1]); where="post" would draw the *next* layer's Vs there
         # instead, collapsing the first layer to a zero-length point at depth 0.
-        (line,) = axes.step(shear_velocities, depths, where="pre", label=label, linewidth=1)
+        (line,) = axes.step(
+            shear_velocities_m_per_s, depths_m, where="pre", label=label, linewidth=1
+        )
         color = line.get_color()
 
-        shear_velocity_stds = velocity_model.shear_velocity_stds
-        if show_spread and shear_velocity_stds is not None:
-            shear_velocity_stds = np.append(shear_velocity_stds, shear_velocity_stds[-1])
+        shear_velocity_stds_m_per_s = velocity_model.shear_velocity_stds_m_per_s
+        if show_spread and shear_velocity_stds_m_per_s is not None:
+            shear_velocity_stds_m_per_s = np.append(
+                shear_velocity_stds_m_per_s, shear_velocity_stds_m_per_s[-1]
+            )
             for sign in (-1, 1):
                 axes.step(
-                    shear_velocities + sign * shear_velocity_stds,
-                    depths,
+                    shear_velocities_m_per_s + sign * shear_velocity_stds_m_per_s,
+                    depths_m,
                     where="pre",
                     color=color,
                     linewidth=0.5,
@@ -342,7 +346,7 @@ def plot_velocity_models(
                 )
 
     axes.invert_yaxis()
-    axes.set_ylim(max_depth, 0)
+    axes.set_ylim(max_depth_m, 0)
     axes.set_ylabel("Depth [m]")
     axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
     axes.set_xlabel("$v_S$ [m/s]")

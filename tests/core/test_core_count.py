@@ -56,7 +56,7 @@ HIGH = np.arange(120, 241) / 2.0  # Hz, 0.5 Hz from 60 to 120 Hz
 # holding each cusp, a velocity of the half-space below the top.
 REFERENCE_VELOCITY_STEP = 0.1  # m/s
 DIP_SAMPLES = 2_000
-VELOCITY_STEP = 5.0  # m/s, the core's own
+VELOCITY_STEP_M_PER_S = 5.0  # m/s, the core's own
 
 type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 WAVE_TYPES: tuple[WaveType, ...] = ("rayleigh", "love")
@@ -152,7 +152,7 @@ def _count(
     model: Model,
     max_mode: int,
     wave_type: WaveType,
-    velocity_step: float = VELOCITY_STEP,
+    velocity_step_m_per_s: float = VELOCITY_STEP_M_PER_S,
     thread_count: int = 1,
 ) -> np.ndarray:
     """The count's phase velocities of `model` at `periods`, modes 0 to `max_mode` (m/s, NaN where
@@ -163,7 +163,7 @@ def _count(
         max_mode,
         wave_type=wave_type,
         velocity_type="phase",
-        velocity_step=velocity_step,
+        velocity_step_m_per_s=velocity_step_m_per_s,
         thread_count=thread_count,
     )
 
@@ -381,7 +381,7 @@ def test_every_mode_is_counted_from_the_bottom_on_crowded_grounds(
     model = _model(ground)
 
     coarse = _count(PERIODS, model, max_mode, wave_type)
-    fine = _count(PERIODS, model, max_mode, wave_type, sigpipe_core.FINE_VELOCITY_STEP)
+    fine = _count(PERIODS, model, max_mode, wave_type, sigpipe_core.FINE_VELOCITY_STEP_M_PER_S)
 
     assert coarse.shape == (max_mode + 1, PERIODS.size)
     np.testing.assert_allclose(coarse, fine, rtol=1e-5, atol=0.0, equal_nan=True)
@@ -531,10 +531,12 @@ def test_the_modes_a_few_mm_s_above_a_very_soft_layers_vs_are_counted(
     )
 
 
-@pytest.mark.parametrize("velocity_step", [VELOCITY_STEP, sigpipe_core.FINE_VELOCITY_STEP])
+@pytest.mark.parametrize(
+    "velocity_step_m_per_s", [VELOCITY_STEP_M_PER_S, sigpipe_core.FINE_VELOCITY_STEP_M_PER_S]
+)
 @pytest.mark.parametrize("frequency", [35.5, 36.0])
 def test_mode_0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
-    frequency: float, velocity_step: float
+    frequency: float, velocity_step_m_per_s: float
 ) -> None:
     thickness, vs = TRIPLET
     model = _of_vs([*thickness, 1_000.0], vs)
@@ -549,7 +551,7 @@ def test_mode_0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
     )
     roots = cs[1:][below[1:] != below[:-1]]
 
-    alone = _count(periods, model, 0, "rayleigh", velocity_step)[0]
+    alone = _count(periods, model, 0, "rayleigh", velocity_step_m_per_s)[0]
     # Each mode located as a curve asks it, as the highest of the modes it locates.
     each = [
         sigpipe_core.located_curves(
@@ -558,7 +560,7 @@ def test_mode_0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
             mode,
             wave_type="rayleigh",
             velocity_type="phase",
-            velocity_step=velocity_step,
+            velocity_step_m_per_s=velocity_step_m_per_s,
         )[mode]
         for mode in range(3)
     ]
@@ -574,18 +576,18 @@ def test_mode_0_asked_alone_is_the_slowest_of_three_roots_in_one_step(
 def test_a_mode_is_the_same_whatever_the_highest_mode_asked(
     model: Model, wave_type: WaveType
 ) -> None:
-    for velocity_step in (VELOCITY_STEP, sigpipe_core.FINE_VELOCITY_STEP):
-        most = _count(PERIODS, model, 7, wave_type, velocity_step)
+    for velocity_step_m_per_s in (VELOCITY_STEP_M_PER_S, sigpipe_core.FINE_VELOCITY_STEP_M_PER_S):
+        most = _count(PERIODS, model, 7, wave_type, velocity_step_m_per_s)
 
         for max_mode in range(7):
-            curves = _count(PERIODS, model, max_mode, wave_type, velocity_step)
+            curves = _count(PERIODS, model, max_mode, wave_type, velocity_step_m_per_s)
             np.testing.assert_allclose(
                 curves,
                 most[: max_mode + 1],
                 rtol=1e-5,
                 atol=0.0,
                 equal_nan=True,
-                err_msg=f"max_mode {max_mode}, velocity_step {velocity_step}",
+                err_msg=f"max_mode {max_mode}, velocity_step_m_per_s {velocity_step_m_per_s}",
             )
 
 
@@ -634,8 +636,8 @@ def test_the_count_ends_on_any_step() -> None:
     # the caller's step would take billions of samples to its top.
     model = _of_vs([20.0, 1_000.0], [150.0, 800.0])
     periods = np.array([1 / 60])
-    fine = _count(periods, model, 0, "rayleigh", sigpipe_core.FINE_VELOCITY_STEP)[0]
-    keywords = "wave_type='rayleigh', velocity_type='phase', velocity_step=1e-15"
+    fine = _count(periods, model, 0, "rayleigh", sigpipe_core.FINE_VELOCITY_STEP_M_PER_S)[0]
+    keywords = "wave_type='rayleigh', velocity_type='phase', velocity_step_m_per_s=1e-15"
 
     counted = _counted_apart(
         model,
@@ -675,25 +677,27 @@ def test_the_core_refuses_no_thread() -> None:
         _count(np.array([1 / 60]), model, 0, "rayleigh", thread_count=0)
 
 
-@pytest.mark.parametrize("velocity_step", [0.0, -5.0, float("nan"), float("inf")])
-def test_the_core_refuses_a_step_that_is_not_positive_and_finite(velocity_step: float) -> None:
+@pytest.mark.parametrize("velocity_step_m_per_s", [0.0, -5.0, float("nan"), float("inf")])
+def test_the_core_refuses_a_step_that_is_not_positive_and_finite(
+    velocity_step_m_per_s: float,
+) -> None:
     model = _of_vs([20.0, 1_000.0], [150.0, 800.0])
     periods = np.array([1 / 60])
 
     calls = [
-        lambda: _count(periods, model, 0, "rayleigh", velocity_step),
+        lambda: _count(periods, model, 0, "rayleigh", velocity_step_m_per_s),
         lambda: sigpipe_core.located_curves(
             periods,
             *model,
             0,
             wave_type="rayleigh",
             velocity_type="phase",
-            velocity_step=velocity_step,
+            velocity_step_m_per_s=velocity_step_m_per_s,
         ),
     ]
 
     for call in calls:
-        with pytest.raises(ValueError, match="velocity_step must be positive and finite"):
+        with pytest.raises(ValueError, match="velocity_step_m_per_s must be positive and finite"):
             call()
 
 
@@ -794,13 +798,13 @@ def test_the_core_has_one_search() -> None:
     )
     model = _model(ground)
     periods = np.sort(1.0 / FINE_FROM_10)
-    count = _count(periods, model, 0, "rayleigh", sigpipe_core.FINE_VELOCITY_STEP)[0]
+    count = _count(periods, model, 0, "rayleigh", sigpipe_core.FINE_VELOCITY_STEP_M_PER_S)[0]
     script = (
         "import json, numpy as np, sigpipe_core\n"
         f"model = [np.array(column) for column in {json.dumps([c.tolist() for c in model])}]\n"
         f"periods = np.array({json.dumps(periods.tolist())})\n"
         "velocity = sigpipe_core.mode_curves(periods, *model, 0, wave_type='rayleigh',"
-        " velocity_type='phase', velocity_step=sigpipe_core.FINE_VELOCITY_STEP)[0]\n"
+        " velocity_type='phase', velocity_step_m_per_s=sigpipe_core.FINE_VELOCITY_STEP_M_PER_S)[0]\n"
         "print(json.dumps([hasattr(sigpipe_core, 'search'), velocity.tolist()]))\n"
     )
 

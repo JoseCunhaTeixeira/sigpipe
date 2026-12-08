@@ -13,7 +13,7 @@ from sigpipe.objects.model import Model
 
 class _Layers(Model):
     kind: Literal["layers"] = "layers"
-    shear_velocities: tuple[float, ...]
+    shear_velocities_m_per_s: tuple[float, ...]
 
 
 class _Drawn(Model):
@@ -46,7 +46,7 @@ def test_a_kinds_error_is_explained_at_the_key_its_writer_wrote() -> None:
 
 
 def test_a_kind_missing_or_unknown_is_explained_with_the_kinds() -> None:
-    assert _explained({"ground": {"shear_velocities": [100.0]}}) == [
+    assert _explained({"ground": {"shear_velocities_m_per_s": [100.0]}}) == [
         'ground: missing "kind". Kinds: layers, drawn, plain.'
     ]
     assert _explained({"ground": {"kind": "drown"}}) == [
@@ -55,8 +55,8 @@ def test_a_kind_missing_or_unknown_is_explained_with_the_kinds() -> None:
     assert _explained({"ground": "drawn"}) == [
         "ground: must be an object (got 'drawn'). Kinds: layers, drawn, plain."
     ]
-    assert _explained({"ground": {"kind": "plain", "shear_velocities": [1.0]}}) == [
-        "ground.shear_velocities: unknown parameter; kind 'plain' takes no parameters."
+    assert _explained({"ground": {"kind": "plain", "shear_velocities_m_per_s": [1.0]}}) == [
+        "ground.shear_velocities_m_per_s: unknown parameter; kind 'plain' takes no parameters."
     ]
 
 

@@ -22,28 +22,30 @@ def measure_petro(
     rock_physics: RockPhysicsProfile | None,
     silex_model: str,
     limits: SoilLimits,
-    depths: Sequence[float] = (),
+    depths_m: Sequence[float] = (),
 ) -> PetroMeasures:
     """Soil column `column`, made by Silex model `silex_model` of the picked mode 0 `picked`,
     measured: the fit of the curve it gives back (`modelled`; None when it gives none) in
     `limits.band_count` bands of the pick's points, its water table, and the Vs of its rock
-    physics (`rock_physics`; None when it has none) at `depths`, those within the column."""
+    physics (`rock_physics`; None when it has none) at `depths_m`, those within the column."""
     fit = fit_by_band("petro", picked, modelled, limits.band_count)
-    reported_depths: tuple[float, ...] = ()
-    shear_velocities: tuple[float, ...] = ()
+    reported_depths_m: tuple[float, ...] = ()
+    shear_velocities_m_per_s: tuple[float, ...] = ()
     if rock_physics is not None:
-        found = rock_physics.depths  # increasing
-        reported_depths = tuple(float(depth) for depth in depths if found[0] <= depth <= found[-1])
-        shear_velocities = tuple(
-            round(float(np.interp(depth, found, rock_physics.shear_velocities)), 1)
-            for depth in reported_depths
+        found_m = rock_physics.depths_m  # increasing
+        reported_depths_m = tuple(
+            float(depth_m) for depth_m in depths_m if found_m[0] <= depth_m <= found_m[-1]
+        )
+        shear_velocities_m_per_s = tuple(
+            round(float(np.interp(depth_m, found_m, rock_physics.shear_velocities_m_per_s)), 1)
+            for depth_m in reported_depths_m
         )
     return PetroMeasures(
         silex_model=silex_model,
         fit=fit,
-        water_table_depth=column.water_table_depth,
-        depths=reported_depths,
-        shear_velocities=shear_velocities,
+        water_table_depth_m=column.water_table_depth_m,
+        depths_m=reported_depths_m,
+        shear_velocities_m_per_s=shear_velocities_m_per_s,
     )
 
 
@@ -51,13 +53,13 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
     """The soil column `petro` measured against `limits`, each measure saying what it covers:
     its curve's fit by band (a band with no point to weigh is not measured: the others judge),
     their residuals, its water table (reported). One definition for whoever reads them."""
-    fit, water_table_depth = petro.fit, petro.water_table_depth
+    fit, water_table_depth_m = petro.fit, petro.water_table_depth_m
     names = BAND_NAMES.get(len(fit.bands), tuple(f"band{i + 1}" for i in range(len(fit.bands))))
 
-    def over(point_count: int, wavelengths: tuple[float, float]) -> str:
+    def over(point_count: int, wavelengths_m: tuple[float, float]) -> str:
         return (
-            f"the {point_count} picked points at {number_text(wavelengths[0])}-"
-            f"{number_text(wavelengths[1])} m of wavelength, against the soil column's curve"
+            f"the {point_count} picked points at {number_text(wavelengths_m[0])}-"
+            f"{number_text(wavelengths_m[1])} m of wavelength, against the soil column's curve"
         )
 
     measures = [
@@ -69,26 +71,26 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
             passed=band.misfit is None or band.misfit <= limits.max_misfit,
             unit="",
             of="fit",
-            over=over(band.point_count, band.wavelength_band),
+            over=over(band.point_count, band.wavelength_band_m),
         )
         for name, band in zip(names, fit.bands, strict=True)
     ]
     measures += [
         Measure(
             name=f"residual_{name}",
-            value=None if band.residual is None else round(100 * band.residual, 1),
+            value=None if band.residual is None else round(band.residual, 3),
             passed=True,
-            unit="%",
+            unit="",
             of="fit",
-            over=over(band.point_count, band.wavelength_band)
+            over=over(band.point_count, band.wavelength_band_m)
             + ": (modelled - picked) / modelled, median",
         )
         for name, band in zip(names, fit.bands, strict=True)
     ]
     measures.append(
         Measure(
-            name="water_table",
-            value=water_table_depth,
+            name="water_table_depth_m",
+            value=water_table_depth_m,
             passed=True,
             unit="m",
             of="soil",

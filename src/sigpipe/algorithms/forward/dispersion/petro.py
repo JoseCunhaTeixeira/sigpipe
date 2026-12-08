@@ -13,26 +13,27 @@ from sigpipe.objects.grounds.rock_physics import RockPhysics
 
 def soil_dispersion(
     model: PetroModel,
-    frequencies: ArrayLike,
+    frequencies_hz: ArrayLike,
     *,
-    depth_step: float,
-    min_depth_step: float,
+    depth_step_m: float,
+    min_depth_step_m: float,
     constants: RockPhysics,
 ) -> DispersionCurve | None:
     """Soil column `model`'s fundamental mode of Rayleigh waves, its phase velocities at
-    `frequencies` (Hz), as Silex's training computes its curves: its elastic column's (`elastic_column`)
-    at `depth_step`, or a tenth of it while the mode lacks a frequency, down to `min_depth_step`;
-    the finest step's curve of the frequencies it holds. None where it holds none."""
-    step = depth_step
+    `frequencies_hz` (Hz), as Silex's training computes its curves: its elastic column's
+    (`elastic_column`) at `depth_step_m`, or a tenth of it while the mode lacks a frequency, down to
+    `min_depth_step_m`; the finest step's curve of the frequencies it holds. None where it holds
+    none."""
+    step_m = depth_step_m
     while True:
         curve = mode_curve(
-            elastic_column(model, depth_step=step, constants=constants),
-            frequencies,
+            elastic_column(model, depth_step_m=step_m, constants=constants),
+            frequencies_hz,
             wave_type="rayleigh",
             velocity_type="phase",
             mode=0,
         )
-        resolved = curve is not None and curve.frequencies.size == np.size(frequencies)
-        if resolved or step / 10 < min_depth_step:
+        resolved = curve is not None and curve.frequencies_hz.size == np.size(frequencies_hz)
+        if resolved or step_m / 10 < min_depth_step_m:
             return curve
-        step /= 10
+        step_m /= 10

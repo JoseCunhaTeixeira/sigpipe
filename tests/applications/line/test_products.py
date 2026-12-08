@@ -15,28 +15,30 @@ def _pseudo(mode: int, wave_type: WaveType = "rayleigh") -> PseudoSection:
     return PseudoSection(
         wave_type=wave_type,
         mode=mode,
-        positions=np.array([1.0, 2.0]),
-        frequencies=np.array([5.0, 10.0, 20.0]),
-        phase_velocities_by_frequency=np.array([[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]),
-        wavelengths=np.array([10.0, 60.0]),
-        phase_velocities_by_wavelength=np.array([[np.nan, 300.0], [200.0, 310.0]]),
+        positions_m=np.array([1.0, 2.0]),
+        frequencies_hz=np.array([5.0, 10.0, 20.0]),
+        phase_velocities_by_frequency_m_per_s=np.array(
+            [[300.0, 250.0, np.nan], [310.0, 260.0, 200.0]]
+        ),
+        wavelengths_m=np.array([10.0, 60.0]),
+        phase_velocities_by_wavelength_m_per_s=np.array([[np.nan, 300.0], [200.0, 310.0]]),
     )
 
 
 def _comparison(mode: int, wave_type: WaveType = "rayleigh") -> ComparisonGrids:
-    velocities = np.array([[300.0, 250.0], [310.0, 260.0]])
+    velocities_m_per_s = np.array([[300.0, 250.0], [310.0, 260.0]])
     return ComparisonGrids(
         wave_type=wave_type,
         mode=mode,
-        positions=np.array([1.0, 2.0]),
-        frequencies=np.array([5.0, 10.0]),
-        wavelengths=np.array([10.0, 60.0]),
-        observed_phase_velocities_by_frequency=velocities,
-        predicted_phase_velocities_by_frequency=velocities,
-        phase_velocity_residuals_by_frequency=np.zeros((2, 2)),
-        observed_phase_velocities_by_wavelength=velocities,
-        predicted_phase_velocities_by_wavelength=velocities,
-        phase_velocity_residuals_by_wavelength=np.zeros((2, 2)),
+        positions_m=np.array([1.0, 2.0]),
+        frequencies_hz=np.array([5.0, 10.0]),
+        wavelengths_m=np.array([10.0, 60.0]),
+        observed_phase_velocities_by_frequency_m_per_s=velocities_m_per_s,
+        predicted_phase_velocities_by_frequency_m_per_s=velocities_m_per_s,
+        phase_velocity_residual_fractions_by_frequency=np.zeros((2, 2)),
+        observed_phase_velocities_by_wavelength_m_per_s=velocities_m_per_s,
+        predicted_phase_velocities_by_wavelength_m_per_s=velocities_m_per_s,
+        phase_velocity_residual_fractions_by_wavelength=np.zeros((2, 2)),
     )
 
 

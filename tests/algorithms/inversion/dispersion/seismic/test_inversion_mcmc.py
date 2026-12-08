@@ -47,31 +47,33 @@ from sigpipe.objects.inversion.inversion import (
 # test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before runs, to their 6
 # significant digits.
 # A soft layer over a stiffer one, and its mode 0 from 10 to 40 Hz with 2 % noise.
-TRUTH_THICKNESS, TRUTH_VS = 4.0, (200.0, 450.0)
-FREQUENCIES = np.geomspace(10.0, 40.0, 16)
+TRUTH_THICKNESS_M, TRUTH_VS = 4.0, (200.0, 450.0)
+FREQUENCIES_HZ = np.geomspace(10.0, 40.0, 16)
 
 
-def _truth(depths: np.ndarray) -> np.ndarray:
-    return np.where(depths < TRUTH_THICKNESS, TRUTH_VS[0], TRUTH_VS[1])
+def _truth(depths_m: np.ndarray) -> np.ndarray:
+    return np.where(depths_m < TRUTH_THICKNESS_M, TRUTH_VS[0], TRUTH_VS[1])
 
 
-def _picked(acquisition: LinearAcquisition, point_count: int = FREQUENCIES.size) -> DispersionCurve:
-    frequencies = np.geomspace(10.0, 40.0, point_count)
+def _picked(
+    acquisition: LinearAcquisition, point_count: int = FREQUENCIES_HZ.size
+) -> DispersionCurve:
+    frequencies_hz = np.geomspace(10.0, 40.0, point_count)
     truth = ratio_column(
-        (TRUTH_THICKNESS, 1_000.0), TRUTH_VS, 1.77, position=acquisition.mid_position
+        (TRUTH_THICKNESS_M, 1_000.0), TRUTH_VS, 1.77, position=acquisition.mid_position_m
     )
     (clean,) = mode_velocities(
-        truth, frequencies, wave_type="rayleigh", velocity_type="phase", mode_count=1
+        truth, frequencies_hz, wave_type="rayleigh", velocity_type="phase", mode_count=1
     )
     noisy = clean * (1 + 0.02 * np.random.default_rng(3).standard_normal(point_count))
     return DispersionCurve(
-        frequencies=frequencies,
-        velocities=noisy,
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=noisy,
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
-        velocity_stds=0.25 * noisy,  # as wide as an array's resolving power makes them
+        velocity_stds_m_per_s=0.25 * noisy,  # as wide as an array's resolving power makes them
     )
 
 
@@ -83,7 +85,7 @@ def _invert(
 ) -> InversionResult:
     return inversion_mcmc(
         [_picked(acquisition)],
-        position=acquisition.mid_position,
+        position=acquisition.mid_position_m,
         prior=prior,
         sampling=sampling,
         chain_jobs=chain_jobs,
@@ -92,14 +94,14 @@ def _invert(
 
 
 # Two layers given, each Vs 100 to 1,000 m/s, the top one 1 to 10 m thick.
-FIXED = FixedLayers(layers=(LayerPrior(), LayerPrior(min_thickness=None, max_thickness=None)))
+FIXED = FixedLayers(layers=(LayerPrior(), LayerPrior(min_thickness_m=None, max_thickness_m=None)))
 
 
 def test_chain_jobs_are_one_at_least(linear_acquisition: LinearAcquisition) -> None:
     with pytest.raises(ValueError, match="chain_jobs must be at least 1"):
         inversion_mcmc(
             [_picked(linear_acquisition)],
-            position=linear_acquisition.mid_position,
+            position=linear_acquisition.mid_position_m,
             chain_jobs=0,
         )
 
@@ -121,9 +123,13 @@ def test_the_ratio_chosen_is_the_inversions_one_above_the_highest_checked_said_r
             linear_acquisition, FIXED.replace(compressional_to_shear_ratio=3.0), sampling
         )
 
-    assert not np.array_equal(chosen.kept_models.misfits, checked.kept_models.misfits)
+    assert not np.array_equal(
+        chosen.kept_models.misfits_m_per_s, checked.kept_models.misfits_m_per_s
+    )
     median = chosen.median
-    assert np.allclose(median.compressional_velocities / median.shear_velocities, 3.0)
+    assert np.allclose(
+        median.compressional_velocities_m_per_s / median.shear_velocities_m_per_s, 3.0
+    )
     assert chosen.prior.compressional_to_shear_ratio == 3.0
 
 
@@ -140,12 +146,12 @@ def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> No
     samples = sampled_values(kept_models, result.prior)
     assert set(samples) == {"vs1", "vs2", "thick1", "noise"}
     assert NOISE_BOUNDS[0] <= float(np.median(samples["noise"])) < 0.4
-    assert len(result.acceptance_rates) == 3 and set(result.steps) == {"vs1", "vs2", "thick1"}
+    assert len(result.acceptance_fractions) == 3 and set(result.steps) == {"vs1", "vs2", "thick1"}
     # As many kept from each chain, a layer over the half-space each.
     kept = (8_000 - 2_000) // SAVE_EVERY
-    assert kept_models.shear_velocities.shape == (3 * kept, 2)
-    assert kept_models.interface_depths.shape == (3 * kept, 1)
-    assert kept_models.noise_factors.shape == kept_models.misfits.shape == (3 * kept,)
+    assert kept_models.shear_velocities_m_per_s.shape == (3 * kept, 2)
+    assert kept_models.interface_depths_m.shape == (3 * kept, 1)
+    assert kept_models.noise_factors.shape == kept_models.misfits_m_per_s.shape == (3 * kept,)
     assert isinstance(result.prior, FixedLayers)
 
 
@@ -161,7 +167,7 @@ def test_an_inversions_columns_hold_no_densities(linear_acquisition: LinearAcqui
         result.smooth_median,
         result.ensemble,
     )
-    assert all(column.densities is None for column in columns)
+    assert all(column.densities_kg_per_m3 is None for column in columns)
 
 
 def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> None:
@@ -181,20 +187,22 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     # The bounds left out, found from the picks.
     free = result.prior
     assert isinstance(free, FreeLayers)
-    wavelengths = _picked(linear_acquisition).velocities / FREQUENCIES
-    assert free.max_depth == round(float(wavelengths.max()) / 2, 2)
-    assert free.min_shear_velocity is not None and free.max_shear_velocity is not None
-    assert 0 < free.min_shear_velocity < free.max_shear_velocity
-    assert len(result.acceptance_rates) == 2
+    wavelengths_m = _picked(linear_acquisition).velocities_m_per_s / FREQUENCIES_HZ
+    assert free.max_depth_m == round(float(wavelengths_m.max()) / 2, 2)
+    assert (
+        free.min_shear_velocity_m_per_s is not None and free.max_shear_velocity_m_per_s is not None
+    )
+    assert 0 < free.min_shear_velocity_m_per_s < free.max_shear_velocity_m_per_s
+    assert len(result.acceptance_fractions) == 2
     # How the chains moved: each move's step after the burn-in and its acceptance, and the
     # exchanges between tempered copies (the chains' medians).
     assert set(result.steps) == {"interface", "vs", "noise", "shift", "stretch"}
     assert all(step > 0 for step in result.steps.values())
-    assert {"birth", "death", "vs", "noise"} <= set(result.move_acceptance_rates)
-    assert all(0 <= rate <= 100 for rate in result.move_acceptance_rates.values())
-    assert result.exchange_rate is not None and 0 < result.exchange_rate <= 100
+    assert {"birth", "death", "vs", "noise"} <= set(result.move_acceptance_fractions)
+    assert all(0 <= fraction <= 1 for fraction in result.move_acceptance_fractions.values())
+    assert result.exchange_fraction is not None and 0 < result.exchange_fraction <= 1
     # Two chains of their own, as many kept each.
-    first, second = np.split(kept_models.shear_velocities[:, 0], 2)
+    first, second = np.split(kept_models.shear_velocities_m_per_s[:, 0], 2)
     assert first.size == second.size > 1 and not np.array_equal(first, second)
 
 
@@ -210,7 +218,7 @@ def test_the_parts_run_apart_make_the_same_inversion(
     expected = _invert(linear_acquisition, prior, sampling)
     parts = inversion_parts(
         [_picked(linear_acquisition)],
-        position=linear_acquisition.mid_position,
+        position=linear_acquisition.mid_position_m,
         prior=prior,
         sampling=sampling,
         seed=1,
@@ -223,7 +231,7 @@ def test_the_parts_run_apart_make_the_same_inversion(
     # A part's cost, the forward models it computes: its curve's points at each iteration of
     # each tempered copy of its chain, or of each chain DREAM runs together.
     copies = TEMPERATURE_COUNT if layering == "free" else 3
-    assert parts.cost == 3_000 * copies * FREQUENCIES.size
+    assert parts.cost == 3_000 * copies * FREQUENCIES_HZ.size
     with pytest.raises(ValueError, match="One output for each of the"):
         inversion_result(parts, [ran[0]] * (len(ran) + 1))
 
@@ -232,7 +240,7 @@ def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> 
     layer, half_space = FIXED.layers
     result = _invert(
         linear_acquisition,
-        FIXED.replace(layers=(layer, half_space.replace(fixed_shear_velocity=450.0))),
+        FIXED.replace(layers=(layer, half_space.replace(fixed_shear_velocity_m_per_s=450.0))),
         Sampling(iteration_count=3_000, chain_count=2),
     )
 
@@ -246,23 +254,23 @@ def test_without_data_the_chains_sample_the_prior() -> None:
     # Picks no model can miss (uncertainties of 10^9 m/s), Vs increasing: the number of layers
     # follows the prior's, uniform before the constraints (sorted Vs: 1/k!; layers thick enough:
     # the gaps' share), which the reversible jumps' acceptance must keep exactly.
-    frequencies = np.array([10.0, 20.0, 30.0])
-    by_period = np.argsort(1 / frequencies)
+    frequencies_hz = np.array([10.0, 20.0, 30.0])
+    by_period = np.argsort(1 / frequencies_hz)
     curve = Curve(
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
-        periods=(1 / frequencies)[by_period],
-        velocities=np.full(3, 300.0),
-        velocity_stds=np.full(3, 1e9),
+        periods_s=(1 / frequencies_hz)[by_period],
+        velocities_m_per_s=np.full(3, 300.0),
+        velocity_stds_m_per_s=np.full(3, 1e9),
         order=np.argsort(by_period),
     )
     space = Space(
         curves=(curve,),
-        min_shear_velocity=100.0,
-        max_shear_velocity=1_000.0,
-        min_depth=1.0,
-        max_depth=30.0,
+        min_shear_velocity_m_per_s=100.0,
+        max_shear_velocity_m_per_s=1_000.0,
+        min_depth_m=1.0,
+        max_depth_m=30.0,
         max_layer_count=4,
         min_shear_velocity_ratio=1.0,
         compressional_to_shear_ratio=1.77,
@@ -290,15 +298,15 @@ def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcq
     picked = _picked(linear_acquisition, point_count=90)
     (curve,) = curves_of([picked])
 
-    assert curve.velocities.size <= MAX_POINTS
-    assert np.all(np.diff(curve.periods) > 0)
-    assert picked.velocity_stds is not None
-    assert float(curve.velocity_stds.mean()) == pytest.approx(
-        float(np.mean(picked.velocity_stds)), rel=0.1
+    assert curve.velocities_m_per_s.size <= MAX_POINTS
+    assert np.all(np.diff(curve.periods_s) > 0)
+    assert picked.velocity_stds_m_per_s is not None
+    assert float(curve.velocity_stds_m_per_s.mean()) == pytest.approx(
+        float(np.mean(picked.velocity_stds_m_per_s)), rel=0.1
     )
     # Every pick, in the picked order, when asked.
     (whole,) = curves_of([picked], max_points=None)
-    assert np.allclose(whole.velocities[whole.order], picked.velocities)
+    assert np.allclose(whole.velocities_m_per_s[whole.order], picked.velocities_m_per_s)
 
 
 def test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before(
@@ -318,7 +326,7 @@ def test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before(
             "phase",
             0,
         )
-        np.testing.assert_array_equal(predicted.frequencies, observed.frequencies)
+        np.testing.assert_array_equal(predicted.frequencies_hz, observed.frequencies_hz)
     (spread,) = result.dispersion_spreads
     written = np.loadtxt(
         DATA / "dispersion_spread_reference.csv", delimiter=",", skiprows=1, usecols=(3, 4, 5, 6)
@@ -326,24 +334,24 @@ def test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before(
     np.testing.assert_allclose(
         np.column_stack(
             (
-                spread.frequencies,
-                spread.low_velocities,
-                spread.median_velocities,
-                spread.high_velocities,
+                spread.frequencies_hz,
+                spread.low_velocities_m_per_s,
+                spread.median_velocities_m_per_s,
+                spread.high_velocities_m_per_s,
             )
         ),
         written,
         rtol=1e-5,
     )
-    shear_velocities = result.shear_velocity_spread
+    shear_velocities_m_per_s = result.shear_velocity_spread
     written = np.loadtxt(DATA / "shear_velocity_spread_reference.csv", delimiter=",", skiprows=1)
     np.testing.assert_allclose(
         np.column_stack(
             (
-                shear_velocities.depths,
-                shear_velocities.low_shear_velocities,
-                shear_velocities.median_shear_velocities,
-                shear_velocities.high_shear_velocities,
+                shear_velocities_m_per_s.depths_m,
+                shear_velocities_m_per_s.low_shear_velocities_m_per_s,
+                shear_velocities_m_per_s.median_shear_velocities_m_per_s,
+                shear_velocities_m_per_s.high_shear_velocities_m_per_s,
             )
         ),
         written,

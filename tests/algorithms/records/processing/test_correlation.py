@@ -27,5 +27,5 @@ def test_each_trace_against_the_source_as_scipy_correlates_them(
         )
     assert causal.amplitudes.shape == acausal.amplitudes.shape == stream.amplitudes.shape
     np.testing.assert_allclose(
-        causal.times, np.arange(stream.sample_count) / stream.sampling_frequency
+        causal.times_s, np.arange(stream.sample_count) / stream.sampling_frequency_hz
     )

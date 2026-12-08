@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.figures.style import CM, DISP_DPI, DOUBLE_COLUMN_CM, WATER_TABLE_COLOR
+from sigpipe.figures.style import DISP_DPI, DOUBLE_COLUMN_M, INCHES_PER_M, WATER_TABLE_COLOR
 from sigpipe.objects.model import Array, Float32Array, Model
 
 # The depth informed (light theme): its line, the veil below it; the water table.
@@ -22,13 +22,13 @@ _SMALL = 7
 
 
 class SectionPanel(Model):
-    """One section: `values` (positions x y_values, NaN: empty) at `positions` and `y_values`
+    """One section: `values` (positions x y_values, NaN: empty) at `positions_m` and `y_values`
     (elevations, or a pseudo-section's frequencies or wavelengths), coloured by `colormap` over
     `normalization`; with, per position, the elevation down to which the data inform it
-    (`informed_elevations`, NaN: not known) above the lowest one drawn (`floor_elevations`), and
-    the water table's elevation (`water_table_elevations`)."""
+    (`informed_elevations_m`, NaN: not known) above the lowest one drawn (`floor_elevations_m`), and
+    the water table's elevation (`water_table_elevations_m`)."""
 
-    positions: Array
+    positions_m: Array
     y_values: Array
     values: Float32Array
     label: str  # its colour bar's
@@ -36,9 +36,9 @@ class SectionPanel(Model):
     normalization: colors.Normalize | None = None
     # Categories (soils, N): the colour bar's ticks, a value's name.
     ticks: dict[float, str] | None = None
-    informed_elevations: Array | None = None
-    floor_elevations: Array | None = None
-    water_table_elevations: Array | None = None
+    informed_elevations_m: Array | None = None
+    floor_elevations_m: Array | None = None
+    water_table_elevations_m: Array | None = None
 
 
 def plot_sections(
@@ -50,7 +50,7 @@ def plot_sections(
     figure, panel_axes = plt.subplots(
         len(panels),
         1,
-        figsize=(DOUBLE_COLUMN_CM * CM, (4.4 * len(panels) + 1.6) * CM),
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, (0.044 * len(panels) + 0.016) * INCHES_PER_M),
         dpi=DISP_DPI,
         sharex=True,
         squeeze=False,
@@ -59,7 +59,7 @@ def plot_sections(
     legend: dict[str, Artist] = {}
     for axes, panel in zip(panel_axes[:, 0], panels, strict=True):
         mesh = axes.pcolormesh(
-            panel.positions,
+            panel.positions_m,
             panel.y_values,
             np.ma.masked_invalid(panel.values).T,
             shading="nearest",
@@ -71,32 +71,32 @@ def plot_sections(
         if panel.ticks:
             colorbar.set_ticks(list(panel.ticks), labels=list(panel.ticks.values()))
         colorbar.ax.tick_params(labelsize=_SMALL - 1)
-        if panel.informed_elevations is not None:
-            floor_elevations = (
-                panel.floor_elevations
-                if panel.floor_elevations is not None
-                else np.full(panel.positions.size, float(np.nanmin(panel.y_values)))
+        if panel.informed_elevations_m is not None:
+            floor_elevations_m = (
+                panel.floor_elevations_m
+                if panel.floor_elevations_m is not None
+                else np.full(panel.positions_m.size, float(np.nanmin(panel.y_values)))
             )
-            known = ~np.isnan(panel.informed_elevations)
+            known = ~np.isnan(panel.informed_elevations_m)
             axes.fill_between(
-                panel.positions,
-                np.where(known, panel.informed_elevations, floor_elevations),
-                floor_elevations,
+                panel.positions_m,
+                np.where(known, panel.informed_elevations_m, floor_elevations_m),
+                floor_elevations_m,
                 where=known,
                 step="mid",
                 color=_VEIL,
                 linewidth=0,
             )
             axes.step(
-                panel.positions,
-                panel.informed_elevations,
+                panel.positions_m,
+                panel.informed_elevations_m,
                 where="mid",
                 color="white",
                 linewidth=2.2,
             )
             axes.step(
-                panel.positions,
-                panel.informed_elevations,
+                panel.positions_m,
+                panel.informed_elevations_m,
                 where="mid",
                 color=_INFORMED,
                 linewidth=1.0,
@@ -104,17 +104,17 @@ def plot_sections(
             )
             legend["depth informed"] = Line2D([], [], color=_INFORMED, linestyle=(0, (5, 4)))
             legend["not informed by the data"] = Patch(facecolor="#d9d9d9", edgecolor="none")
-        if panel.water_table_elevations is not None:
+        if panel.water_table_elevations_m is not None:
             axes.step(
-                panel.positions,
-                panel.water_table_elevations,
+                panel.positions_m,
+                panel.water_table_elevations_m,
                 where="mid",
                 color=WATER_TABLE_COLOR,
                 linewidth=1.0,
                 linestyle=(0, (4, 3)),
             )
             legend["water table"] = Line2D([], [], color=WATER_TABLE_COLOR, linestyle=(0, (4, 3)))
-        axes.set_xlim(float(panel.positions[0]), float(panel.positions[-1]))
+        axes.set_xlim(float(panel.positions_m[0]), float(panel.positions_m[-1]))
         low, high = float(np.nanmin(panel.y_values)), float(np.nanmax(panel.y_values))
         axes.set_ylim((high, low) if downward else (low, high))
         axes.set_ylabel(y_label, fontsize=_SMALL)

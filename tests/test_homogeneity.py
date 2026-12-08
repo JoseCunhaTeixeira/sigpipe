@@ -68,7 +68,8 @@ def _other_kinds(path: Path) -> list[str]:
 
 
 # No parameter of a public function nor field of a class is a name of the table's old column,
-# says its unit by an abbreviation or counts by an n_.
+# says its unit by an abbreviation, a prefix or outside SI (degrees and dB its two others), or
+# counts by an n_.
 SHORT = frozenset(
     {
         *("f", "fs", "freqs", "f0", "f0s", "fmin", "fmax", "fmins", "fmaxs", "nf", "n_freqs"),
@@ -80,7 +81,9 @@ SHORT = frozenset(
         *("idx", "params", "cfg", "arr", "val", "tmp", "res", "info", "fig", "ax"),
     }
 )
-ABBREVIATED = re.compile(r"(_hz|_Hz|_m|_s|_sec|_pts)$|^n_")
+ABBREVIATED = re.compile(
+    r"(_Hz|_sec|_pts|_ms|_km|_kms|_km_per_s|_cm|_mm|_gpa|_mpa|_kpa|_g_per_cm3|_pct|_percent)$|^n_"
+)
 
 
 def _contents(folder: Path) -> set[str]:
@@ -140,6 +143,96 @@ def test_names_are_in_full() -> None:
         for path in sorted(SOURCE.rglob("*.py"))
         for line, name in _names(path)
         if name in SHORT or ABBREVIATED.search(name)
+    ]
+    assert found == []
+
+
+# A quantity's name ends with its SI unit, '/' written _per_ (the user, 2026-12-08); a dimensionless
+# one with none.
+QUANTITY = re.compile(
+    r"^(velocit|frequenc|period|time|duration|delay|lags?$|depth|thickness|elevation|position|"
+    r"distance|offset|spacing|wavelength|slowness|wavenumber|densit|modul|pressure|stress|"
+    r"excitation|azimuth|angle|snr)"
+)
+UNIT = re.compile(
+    r"_(m|s|hz|kg|pa|n|m_per_s|s_per_m|kg_per_m3|m_per_n|rad_per_m|rad_per_s|degrees|db)$"
+)
+DIMENSIONLESS = re.compile(
+    r"_(ratio|fraction|factor|count|index|indice|type|kind|mode|number)s?$|_indices$"
+    r"|_in_[a-z_]+s$|^(\w+_)?(points|samples|cells|receivers|elements|nodes)_per_\w+$"
+)
+NUMBERS = frozenset(
+    {"float", "int", "ndarray", "np.ndarray", "NDArray", "Float64Array", "Floats", "tuple"}
+    | {"list", "Sequence", "PositiveFloat", "NonNegativeFloat", "PositiveInt", "NonNegativeInt"}
+)
+
+
+def _leaves(annotation: ast.expr) -> list[str]:
+    """The types an annotation is made of: Annotated's first, both sides of a |, a container's
+    items."""
+    if isinstance(annotation, ast.Subscript):
+        container = ast.unparse(annotation.value)
+        items = (
+            annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
+        )
+        if container in ("Annotated", "typing.Annotated"):
+            return _leaves(items[0])
+        return [container, *(leaf for item in items for leaf in _leaves(item))]
+    if isinstance(annotation, ast.BinOp):
+        return [*_leaves(annotation.left), *_leaves(annotation.right)]
+    if isinstance(annotation, ast.Constant):
+        return ["None"] if annotation.value is None else ["..."]
+    return [ast.unparse(annotation)]
+
+
+def _numeric(annotation: ast.expr | None) -> bool:
+    if annotation is None:
+        return False
+    leaves = set(_leaves(annotation)) - {"None", "..."}
+    return bool(leaves) and leaves <= NUMBERS and bool(leaves - {"tuple", "list", "Sequence"})
+
+
+def _quantities(path: Path) -> list[tuple[int, str]]:
+    """The names a number of `path` is given by: its functions' parameters, its classes' fields
+    and its module's constants, each typed as a number."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            arguments = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+            found += [(one.lineno, one.arg) for one in arguments if _numeric(one.annotation)]
+        elif isinstance(node, ast.ClassDef):
+            found += [
+                (one.lineno, one.target.id)
+                for one in node.body
+                if isinstance(one, ast.AnnAssign)
+                and isinstance(one.target, ast.Name)
+                and _numeric(one.annotation)
+            ]
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant | ast.Tuple):
+            values = node.value.elts if isinstance(node.value, ast.Tuple) else [node.value]
+            if values and all(
+                isinstance(one, ast.Constant)
+                and isinstance(one.value, int | float)
+                and not isinstance(one.value, bool)
+                for one in values
+            ):
+                found += [
+                    (node.lineno, one.id) for one in node.targets if isinstance(one, ast.Name)
+                ]
+    return found
+
+
+def test_every_quantity_names_its_unit() -> None:
+    sources = [*sorted(SOURCE.rglob("*.py")), SOURCE.parents[1] / "core" / "sigpipe_core.pyi"]
+    found = [
+        f"{path.name}:{line} {name}"
+        for path in sources
+        for line, name in _quantities(path)
+        if any(QUANTITY.search(word) for word in name.lower().strip("_").split("_"))
+        and not UNIT.search(name.lower())
+        and not DIMENSIONLESS.search(name.lower())
     ]
     assert found == []
 

@@ -7,7 +7,7 @@ from sigpipe.objects.records.stream import Stream
 
 class FlipAxis(StrEnum):
     SPACE = "space"
-    TIME = "time"
+    TIME_S = "time"
 
 
 def flip(
@@ -27,7 +27,7 @@ def flip(
                 source=stream.acquisition.source,
                 receivers=tuple(reversed(stream.acquisition.receivers)),
             )
-    elif axis is FlipAxis.TIME:
+    elif axis is FlipAxis.TIME_S:
         amplitudes = amplitudes[:, ::-1]
 
     arrivals = None
@@ -36,8 +36,8 @@ def flip(
 
     return Stream(
         amplitudes=amplitudes,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=acquisition,
         arrivals=arrivals,
     )

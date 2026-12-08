@@ -34,17 +34,17 @@ MODES: dict[ProfileKind, tuple[ProcessingMode, ...]] = {
 
 class Record(Model):
     """A record of a profile: its file's `name` in the profile's folder, its traces, its sampling
-    frequency (Hz) and its `duration` (s, from its first sample to its last); where its shot was
+    frequency (Hz) and its `duration_s` (s, from its first sample to its last); where its shot was
     (`source`; None: a passive record) and the shot's time after its first sample
-    (`trigger_time`, s, from its file's header, SEG-2's DELAY; None: the file does not say).
+    (`trigger_time_s`, s, from its file's header, SEG-2's DELAY; None: the file does not say).
     A line's Shift moves each record's time origin by its trigger time, unless it is given one."""
 
     name: str
     trace_count: int
-    sampling_frequency: float
-    duration: float
+    sampling_frequency_hz: float
+    duration_s: float
     source: Coordinate | None
-    trigger_time: float | None
+    trigger_time_s: float | None
 
 
 class Profile(Model):
@@ -57,19 +57,19 @@ class Profile(Model):
     receivers: tuple[Coordinate, ...]
 
     @property
-    def sampling_frequency(self) -> float:
+    def sampling_frequency_hz(self) -> float:
         """Its records' sampling frequency, Hz."""
-        return self.records[0].sampling_frequency
+        return self.records[0].sampling_frequency_hz
 
     @property
-    def nyquist_frequency(self) -> float:
+    def nyquist_frequency_hz(self) -> float:
         """Half its sampling frequency, Hz."""
-        return self.sampling_frequency / 2
+        return self.sampling_frequency_hz / 2
 
     @property
-    def receiver_spacing(self) -> float:
+    def receiver_spacing_m(self) -> float:
         """The median spacing of its receivers along x, m."""
-        return statistics.median(b.x - a.x for a, b in pairwise(self.receivers))
+        return statistics.median(b.x_m - a.x_m for a, b in pairwise(self.receivers))
 
     @property
     def modes(self) -> tuple[ProcessingMode, ...]:

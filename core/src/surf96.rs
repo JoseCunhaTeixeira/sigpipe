@@ -60,17 +60,17 @@
 //! the resonances of the waveguides under those layers and the modes of the layers above them
 //! (`Factor`); where two factors change sign within a step, so that the equation's sign need not,
 //! it is sampled between their zeros (`changes`). Steps where roots may hide in pairs are sampled
-//! again on a grid FINE_DC_KM_S apart (`Scan::flag`), and a pair closer than that is found where
-//! the samples dip toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`). Up to the
-//! half-space's Vs the roots found are then checked against a count of the roots below a velocity,
-//! which holds however close two roots lie: Love waves' by their vector's half-turns
+//! again on a grid FINE_VELOCITY_STEP_M_PER_S apart (`Scan::flag`), and a pair closer than that is
+//! found where the samples dip toward zero, by locating the dip's minimum (`Scan::pairs_in_dips`).
+//! Up to the half-space's Vs the roots found are then checked against a count of the roots below a
+//! velocity, which holds however close two roots lie: Love waves' by their vector's half-turns
 //! (`Scan::love_check`), Rayleigh waves' by Wittrick and Williams' count on the layers' stiffness
-//! matrices (`modes_below`, `Scan::rayleigh_check`); a step holding more than the roots found in
-//! it is halved until each shows its sign change (`Scan::split`). A sign change across a pole is
-//! no root (`root_at`). Every loop of the count ends: the grids' steps are TOLERANCE of the top
-//! at least, and the samples where modes crowd rise by TOLERANCE of their velocity (but to a
-//! cusp); each step is sampled again, split, and each dip searched once at most; and each search
-//! is bounded.
+//! matrices (`modes_below`, `Scan::rayleigh_check`); a step holding more than the roots found in it
+//! is halved until each shows its sign change (`Scan::split`). A sign change across a pole is no
+//! root (`root_at`). Every loop of the count ends: the grids' steps are TOLERANCE of the top at
+//! least, and the samples where modes crowd rise by TOLERANCE of their velocity (but to a cusp);
+//! each step is sampled again, split, and each dip searched once at most; and each search is
+//! bounded.
 //!
 //! The samplers' forward model (`located_curves`) takes a shortcut: each root located from the
 //! roots at the period before by the modes below a velocity (`Isolated`; Love waves' by their
@@ -103,7 +103,7 @@ pub enum VelocityType {
     Group,
 }
 
-/// A layered model in km, km/s and g/cm3, top down, the last layer a half-space; `llw` is 0
+/// A layered model in m, m/s and kg/m³, top down, the last layer a half-space; `llw` is 0
 /// when the top layer is water (no S wave), -1 otherwise.
 pub(crate) struct Model<'a> {
     pub(crate) d: &'a [f64],
@@ -138,17 +138,19 @@ pub(crate) fn sign(x: f64) -> f64 {
     }
 }
 
-/// A vector divided by its largest component's magnitude (by 1 where that is below 1e-40),
-/// which it gives.
-pub(crate) fn normc<const N: usize>(ee: &mut [f64; N]) -> f64 {
+/// `vector` divided by its largest component in `units`, each component's own (of the
+/// half-space's density, the wavenumber and the angular frequency: the largest is no unit's, and
+/// the period equations' magnitudes, which tell their roots from their poles, depend on no unit),
+/// by 1 where that is below 1e-40; gives what it divided by.
+pub(crate) fn normalize<const N: usize>(vector: &mut [f64; N], units: &[f64; N]) -> f64 {
     let mut t1 = 0.0_f64;
-    for value in ee.iter() {
-        t1 = t1.max(value.abs());
+    for (value, unit) in vector.iter().zip(units) {
+        t1 = t1.max((value / unit).abs());
     }
     if t1 < 1.0e-40 {
         t1 = 1.0;
     }
-    for value in ee.iter_mut() {
+    for value in vector.iter_mut() {
         *value /= t1;
     }
     t1
@@ -327,6 +329,7 @@ fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Facto
     let gam = gammk * wvno2;
     let gamm1 = gam - 1.0;
     let rho1 = m.rho[n - 1];
+    let units = [rho1 * rho1, rho1 * wvno, rho1, rho1 * wvno, wvno2];
     let mut e = [
         rho1 * rho1 * (gamm1 * gamm1 - gam * gammk * ra * rb),
         -rho1 * ra,
@@ -374,7 +377,11 @@ fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Facto
                 below = if ee[1] < 0.0 { -1.0 } else { 1.0 };
             }
         }
-        normc(&mut ee);
+        // Each vector scaled but the top's, whose first component is the equation: scaled, it
+        // would stand at its largest wherever it is, and fall to its roots within a hair of them.
+        if layer > m.llw + 1 {
+            normalize(&mut ee, &units);
+        }
         e = ee;
         layer -= 1;
     }
@@ -384,7 +391,7 @@ fn rayleigh(wvno: f64, omega: f64, m: &Model, mut factors: Option<&mut Vec<Facto
         ra = ((wvno + xka) * (wvno - xka).abs()).sqrt();
         let dpth = m.d[0];
         let p = ra * dpth;
-        let products = var(p, q, ra, 1.0e-5, wvno, xka, xkb, dpth);
+        let products = var(p, q, ra, 1.0e-8, wvno, xka, xkb, dpth);
         products.cosp * e[0] - m.rho[0] * products.w * e[1]
     } else {
         e[0]
@@ -601,6 +608,7 @@ fn love_propagation(wvno: f64, omega: f64, m: &Model, count: bool) -> (f64, f64)
     let rb = ((wvno + xkb) * (wvno - xkb).abs()).sqrt();
     let mut e1 = m.rho[n - 1] * rb;
     let mut e2 = 1.0 / (beta * beta);
+    let units = [m.rho[n - 1] * wvno, wvno * wvno / (omega * omega)];
     // The half-space's vector, in its own scaling (e1 against mu nu e2), lies at π/4: also at
     // its Vs, where nu is 0 (the limit either side).
     let mut angle = FRAC_PI_4;
@@ -635,14 +643,11 @@ fn love_propagation(wvno: f64, omega: f64, m: &Model, count: bool) -> (f64, f64)
             z = rb * sinq;
         }
 
-        let e10 = e1 * cosq + e2 * xmu * z;
-        let e20 = e1 * y / xmu + e2 * cosq;
-        let mut norm = e10.abs().max(e20.abs());
-        if norm < 1.0e-40 {
-            norm = 1.0;
+        let mut vector = [e1 * cosq + e2 * xmu * z, e1 * y / xmu + e2 * cosq];
+        if layer > m.llw + 1 {
+            normalize(&mut vector, &units); // the top's not, as Rayleigh waves'
         }
-        e1 = e10 / norm;
-        e2 = e20 / norm;
+        [e1, e2] = vector;
         if count {
             angle = if wvno < xkb {
                 angle + q
@@ -735,9 +740,11 @@ fn gtsolh(a: f64, b: f64) -> f64 {
     c
 }
 
-/// The step (km/s) the count samples again by where roots may hide within one of the caller's
+/// The step (m/s) the count samples again by where roots may hide within one of the caller's
 /// steps, two or more whose sign changes cancel (`Scan::flag`).
-pub const FINE_DC_KM_S: f64 = 0.0002;
+pub const FINE_VELOCITY_STEP_M_PER_S: f64 = 0.2;
+/// A layer slower in shear than this (m/s) is a fluid's: its P velocity bounds the count.
+const FLUID_SHEAR_VELOCITY_M_PER_S: f64 = 10.0;
 /// A sign change whose equation, on the floats either side of it, is more than this many times
 /// what it is 8 tolerances below is a pole's (`root_at`).
 const POLE: f64 = 1.0e3;
@@ -749,7 +756,7 @@ const POLE: f64 = 1.0e3;
 /// resonances behind weaker layers to the samples.
 const FACTOR_DECAY: f64 = 4.0;
 
-/// The velocities (km/s) the count scans between, surf96's: 0.9 times the half-space Rayleigh
+/// The velocities (m/s) the count scans between, surf96's: 0.9 times the half-space Rayleigh
 /// velocity of the slowest layer (a fluid layer's P velocity where that is the slowest), and
 /// the fastest Vs.
 fn scan_bounds(a: &[f64], b: &[f64]) -> (f64, f64) {
@@ -758,9 +765,9 @@ fn scan_bounds(a: &[f64], b: &[f64]) -> (f64, f64) {
     let mut jmn = 0;
     let mut jsol = false;
     for (i, (&p, &s)) in a.iter().zip(b).enumerate() {
-        if s > 0.01 && s < betmn {
+        if s > FLUID_SHEAR_VELOCITY_M_PER_S && s < betmn {
             (betmn, jmn, jsol) = (s, i, false);
-        } else if s < 0.01 && p < betmn {
+        } else if s < FLUID_SHEAR_VELOCITY_M_PER_S && p < betmn {
             (betmn, jmn, jsol) = (p, i, true);
         }
         betmx = betmx.max(s);
@@ -1052,14 +1059,15 @@ struct Scan {
 
 impl Scan {
     /// Counts the roots of `wave`'s period equation at angular frequency `omega` (`roots` gives
-    /// them): from `floor` up (`next_sample`) until `want` are found and two samples more, or
-    /// to `top`; then the flagged steps (`flag`) are sampled again on the fine grid, their sign
-    /// changes replacing the step's, the pairs in the dips of the samples FINE_DC_KM_S or less
-    /// apart are found (`pairs_in_dips`), and the steps holding more roots than found are split
-    /// (`love_check`, `rayleigh_check`), until none finds more; and on again where fewer than
-    /// `want` roots are then left. With `dc` no wider than FINE_DC_KM_S, no step is sampled
-    /// again: its own samples' dips are searched. A `dc` below TOLERANCE of the top is taken as
-    /// that. Bounds that are not finite, or no range, hold no root.
+    /// them): from `floor` up (`next_sample`) until `want` are found and two samples more, or to
+    /// `top`; then the flagged steps (`flag`) are sampled again on the fine grid, their sign
+    /// changes replacing the step's, the pairs in the dips of the samples
+    /// FINE_VELOCITY_STEP_M_PER_S or less apart are found (`pairs_in_dips`), and the steps holding
+    /// more roots than found are split (`love_check`, `rayleigh_check`), until none finds more; and
+    /// on again where fewer than `want` roots are then left. With `dc` no wider than
+    /// FINE_VELOCITY_STEP_M_PER_S, no step is sampled again: its own samples' dips are searched. A
+    /// `dc` below TOLERANCE of the top is taken as that. Bounds that are not finite, or no range,
+    /// hold no root.
     fn count(
         &mut self,
         wave: Wave,
@@ -1096,7 +1104,7 @@ impl Scan {
         // root is refined to that), so geometrically: ln(top / floor) / TOLERANCE of them at most.
         let least = TOLERANCE * top;
         self.dc = dc.max(least);
-        self.fine_dc = FINE_DC_KM_S.max(least);
+        self.fine_dc = FINE_VELOCITY_STEP_M_PER_S.max(least);
         let (dc, again) = (self.dc, self.dc > self.fine_dc);
         // The half-space's velocities below the top: past them its waves no longer decay, and
         // the equation has a cusp there, roots on either side of it.
@@ -1319,8 +1327,9 @@ impl Scan {
         }
     }
 
-    /// Samples step `step` again at the fine grid's points inside it, floor + j FINE_DC_KM_S as
-    /// the count by that step samples them, its sign changes replacing the step's; once.
+    /// Samples step `step` again at the fine grid's points inside it, floor + j
+    /// FINE_VELOCITY_STEP_M_PER_S as the count by that step samples them, its sign changes
+    /// replacing the step's; once.
     fn scan_fine(&mut self, wave: Wave, omega: f64, m: &Model, step: usize) {
         let (low, high) = (self.samples[step - 1], self.samples[step]);
         // A point a hair from the step's ends is theirs.
@@ -1553,13 +1562,13 @@ impl Scan {
         self.split(wave, omega, m, (middle, high), step);
     }
 
-    /// Finds the pairs of roots the dips of the samples FINE_DC_KM_S or less apart may hold (a
-    /// sample of the same sign as the two beside it and less than both in magnitude). With
-    /// `again`, a dip whose steps have not been sampled again waits for them to be (here, the
+    /// Finds the pairs of roots the dips of the samples FINE_VELOCITY_STEP_M_PER_S or less apart
+    /// may hold (a sample of the same sign as the two beside it and less than both in magnitude).
+    /// With `again`, a dip whose steps have not been sampled again waits for them to be (here, the
     /// dip then searched on their samples): the samples of a dip searched are kept. Each dip's
-    /// minimum is located (`crossing_in_dip`), and where the equation crosses zero there the
-    /// two roots it brackets are counted, their step said to have hidden roots. A dip is
-    /// searched once. Whether a pair was found or a step sampled again.
+    /// minimum is located (`crossing_in_dip`), and where the equation crosses zero there the two
+    /// roots it brackets are counted, their step said to have hidden roots. A dip is searched once.
+    /// Whether a pair was found or a step sampled again.
     fn pairs_in_dips(&mut self, wave: Wave, omega: f64, m: &Model, again: bool) -> bool {
         self.merged.clear();
         self.merged.extend_from_slice(&self.samples);
@@ -1624,16 +1633,16 @@ impl Scan {
     }
 }
 
-/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row
-/// each, at the periods `t` (s, positive, in any order) of the layers' thicknesses `d` (km, the
-/// last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (km/s) and densities
-/// `rho` (g/cm3), top down; 0 where a mode does not exist at a period. Each period is
-/// searched on its own, so a velocity is the same whichever periods are asked with it: the
-/// period equation's roots counted up from surf96's floor to its top (`scan_bounds`) by steps of
-/// `dc` (km/s, > 0; below TOLERANCE of the top, taken as that), closer where modes crowd, and of
-/// FINE_DC_KM_S where roots may hide (`Scan::count`), root n being mode n. Where a mode's branch
-/// folds back, both roots of the pair are counted (one of negative group velocity), which a count
-/// of the modes below a velocity alone would not see.
+/// The phase velocities (m/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row each,
+/// at the periods `t` (s, positive, in any order) of the layers' thicknesses `d` (m, the last one's
+/// ignored: a half-space), P- and S-wave velocities `a` and `b` (m/s) and densities `rho` (kg/m³),
+/// top down; 0 where a mode does not exist at a period. Each period is searched on its own, so a
+/// velocity is the same whichever periods are asked with it: the period equation's roots counted up
+/// from surf96's floor to its top (`scan_bounds`) by steps of `dc` (m/s, > 0; below TOLERANCE of
+/// the top, taken as that), closer where modes crowd, and of FINE_VELOCITY_STEP_M_PER_S where roots
+/// may hide (`Scan::count`), root n being mode n. Where a mode's branch folds back, both roots of
+/// the pair are counted (one of negative group velocity), which a count of the modes below a
+/// velocity alone would not see.
 #[allow(clippy::too_many_arguments)]
 pub fn mode_curves(
     t: &[f64],
@@ -1663,7 +1672,7 @@ pub fn mode_curves_on(
     wave: Wave,
     dc: f64,
 ) -> Vec<Vec<f64>> {
-    assert!(dc > 0.0, "the count's step must be > 0 km/s, got {dc}");
+    assert!(dc > 0.0, "the count's step must be > 0 m/s, got {dc}");
     let m = Model::new(d, a, b, rho);
     let bounds = scan_bounds(a, b);
     let want = max_mode + 1;
@@ -1741,7 +1750,7 @@ pub(crate) fn refined(wave: Wave, omega: f64, c: f64, m: &Model) -> f64 {
     }
 }
 
-/// `curves` (km/s, `mode_curves`' at the periods `t`, a row a mode) with each root refined
+/// `curves` (m/s, `mode_curves`' at the periods `t`, a row a mode) with each root refined
 /// (`refined`) on the layered model as `mode_curves` takes it; 0 where a mode does not exist.
 #[allow(clippy::too_many_arguments)]
 pub fn refined_curves(
@@ -1764,11 +1773,11 @@ pub fn refined_curves(
     curves
 }
 
-/// The phase velocities (km/s) of `wave`'s modes 0 to `max_mode`, a row each, at the periods `t`
+/// The phase velocities (m/s) of `wave`'s modes 0 to `max_mode`, a row each, at the periods `t`
 /// (s, increasing) of the layered model as `mode_curves` takes it, 0 where a mode does not
 /// exist at a period: the samplers' forward model. Each root located by the modes below a
 /// velocity (`Isolated`), from the roots at the period before; where that count cannot vouch for
-/// every root wanted, the period scanned as `mode_curves` scans it (by steps of `dc`, km/s).
+/// every root wanted, the period scanned as `mode_curves` scans it (by steps of `dc`, m/s).
 /// Below the half-space's Vs, the count's but where a Rayleigh mode's branch folds back among the
 /// roots wanted: two roots of one branch, one of negative group velocity, cancel in that count,
 /// so such a pair can be skipped, mode 0 too (a high Vp/Vs and a deep Vs drop together); Love
@@ -1786,7 +1795,7 @@ pub fn located_curves(
     wave: Wave,
     dc: f64,
 ) -> Vec<Vec<f64>> {
-    assert!(dc > 0.0, "the count's step must be > 0 km/s, got {dc}");
+    assert!(dc > 0.0, "the count's step must be > 0 m/s, got {dc}");
     assert!(
         t.windows(2).all(|pair| pair[0] <= pair[1]),
         "the periods must increase"
@@ -2002,17 +2011,24 @@ impl Isolated {
 }
 
 /// How far apart, as a share of a period, the two periods a group velocity is computed from lie
-/// about it: t / (1 + GROUP_PERIOD_STEP) and t / (1 - GROUP_PERIOD_STEP), as surf96 has them.
-pub const GROUP_PERIOD_STEP: f64 = 0.025;
+/// about it: t / (1 + GROUP_PERIOD_FRACTION) and t / (1 - GROUP_PERIOD_FRACTION), as surf96 has
+/// them.
+pub const GROUP_PERIOD_FRACTION: f64 = 0.025;
 
-/// The group velocities (km/s) at the periods `t` (s) of the modes whose phase velocities
+/// The group velocities (m/s) at the periods `t` (s) of the modes whose phase velocities
 /// `phase` gives at any periods (a row a mode, 0 where a mode does not exist), as surf96 computes
 /// them: U = (1/t1 - 1/t2) / ((1/t1)/c1 - (1/t2)/c2), c1 and c2 the phase velocities at
-/// t1 = t / (1 + GROUP_PERIOD_STEP) and t2 = t / (1 - GROUP_PERIOD_STEP); 0 where either is
+/// t1 = t / (1 + GROUP_PERIOD_FRACTION) and t2 = t / (1 - GROUP_PERIOD_FRACTION); 0 where either is
 /// missing. Both shifted axes keep `t`'s order.
 pub fn group_velocities(t: &[f64], phase: impl Fn(&[f64]) -> Vec<Vec<f64>>) -> Vec<Vec<f64>> {
-    let shorter: Vec<f64> = t.iter().map(|&p| p / (1.0 + GROUP_PERIOD_STEP)).collect();
-    let longer: Vec<f64> = t.iter().map(|&p| p / (1.0 - GROUP_PERIOD_STEP)).collect();
+    let shorter: Vec<f64> = t
+        .iter()
+        .map(|&p| p / (1.0 + GROUP_PERIOD_FRACTION))
+        .collect();
+    let longer: Vec<f64> = t
+        .iter()
+        .map(|&p| p / (1.0 - GROUP_PERIOD_FRACTION))
+        .collect();
     let (at_shorter, at_longer) = (phase(&shorter), phase(&longer));
     at_shorter
         .iter()
@@ -2033,7 +2049,7 @@ pub fn group_velocities(t: &[f64], phase: impl Fn(&[f64]) -> Vec<Vec<f64>>) -> V
         .collect()
 }
 
-/// The velocities of `velocity_type` at the periods `t` (s): `phase`'s (km/s, a row a mode, 0
+/// The velocities of `velocity_type` at the periods `t` (s): `phase`'s (m/s, a row a mode, 0
 /// where a mode does not exist, at any periods asked), or the group velocities computed from them
 /// (`group_velocities`).
 pub fn velocities_of(
@@ -2047,7 +2063,7 @@ pub fn velocities_of(
     }
 }
 
-/// `wave`'s period equation at phase velocity `c` (km/s) and period `t` (s): a check of the
+/// `wave`'s period equation at phase velocity `c` (m/s) and period `t` (s): a check of the
 /// roots found.
 pub fn period_equation(
     wave: Wave,
@@ -2066,23 +2082,23 @@ pub fn period_equation(
 mod tests {
     use super::*;
 
-    /// Two layers over a half-space (km, km/s, g/cm³): Vp 1.77 Vs, the densities (0.32 Vp + 0.77
-    /// g/cm³) the tests' cases were found on.
+    /// Two layers over a half-space (m, m/s, kg/m³): Vp 1.77 Vs, the densities (0.32 Vp + 770
+    /// kg/m³) the tests' cases were found on.
     fn layered() -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
-        let d = [0.003, 0.006, 1.0];
-        let b = [0.18, 0.32, 0.55];
+        let d = [3.0, 6.0, 1_000.0];
+        let b = [180.0, 320.0, 550.0];
         let a = b.map(|v| v * 1.77);
-        let rho = a.map(|v| (0.32 * v * 1000.0 + 770.0) / 1000.0);
+        let rho = a.map(|v| 0.32 * v + 770.0);
         (d, a, b, rho)
     }
 
     #[test]
     fn a_poisson_half_space_has_its_rayleigh_wave_at_every_period() {
         // Vp = sqrt(3) Vs: the Rayleigh wave at sqrt(2 - 2 / sqrt(3)) of Vs.
-        let vs = 0.3;
+        let vs = 300.0;
         let periods: Vec<f64> = (1..=30).map(|k| 1.0 / (80.0 - 2.5 * k as f64)).collect();
-        let (d, a, b, rho) = ([1.0], [3.0_f64.sqrt() * vs], [vs], [2.0]);
-        let c = located_curves(&periods, &d, &a, &b, &rho, 0, Wave::Rayleigh, 0.005).remove(0);
+        let (d, a, b, rho) = ([1_000.0], [3.0_f64.sqrt() * vs], [vs], [2_000.0]);
+        let c = located_curves(&periods, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0).remove(0);
         let expected = (2.0 - 2.0 / 3.0_f64.sqrt()).sqrt() * vs;
         for value in c {
             assert!(
@@ -2098,7 +2114,7 @@ mod tests {
         let periods: Vec<f64> = (0..20).map(|k| 1.0 / (60.0 - 2.0 * k as f64)).collect();
         for wave in [Wave::Rayleigh, Wave::Love] {
             for mode in 0..2 {
-                let c = mode_curves(&periods, &d, &a, &b, &rho, mode, wave, 0.005).remove(mode);
+                let c = mode_curves(&periods, &d, &a, &b, &rho, mode, wave, 5.0).remove(mode);
                 for (&t, &v) in periods.iter().zip(&c) {
                     if v > 0.0 {
                         let below =
@@ -2119,23 +2135,28 @@ mod tests {
     fn love_waves_lie_between_the_top_layer_and_the_half_space() {
         // A soft layer over a stiff half-space: the fundamental Love mode starts near the
         // layer's Vs at short periods and rises toward the half-space's at long ones.
-        let (d, a, b, rho) = ([0.005, 1.0], [0.354, 0.885], [0.2, 0.5], [1.88, 2.1]);
+        let (d, a, b, rho) = (
+            [5.0, 1_000.0],
+            [354.0, 885.0],
+            [200.0, 500.0],
+            [1_880.0, 2_100.0],
+        );
         let periods: Vec<f64> = (0..25).map(|k| 1.0 / (60.0 - 2.2 * k as f64)).collect();
-        let c = mode_curves(&periods, &d, &a, &b, &rho, 0, Wave::Love, 0.005).remove(0);
-        assert!(c.iter().all(|&v| v > 0.2 && v < 0.5), "{c:?}");
+        let c = mode_curves(&periods, &d, &a, &b, &rho, 0, Wave::Love, 5.0).remove(0);
+        assert!(c.iter().all(|&v| v > 200.0 && v < 500.0), "{c:?}");
         assert!(c.windows(2).all(|pair| pair[1] >= pair[0]), "{c:?}");
     }
 
-    /// Layers of Vs `b` (km/s), Vp twice as much, the densities as in `layered`.
+    /// Layers of Vs `b` (m/s), Vp twice as much, the densities as in `layered`.
     fn of_vs<const N: usize>(d: [f64; N], b: [f64; N]) -> [[f64; N]; 4] {
         let a = b.map(|v| v * 2.0);
-        let rho = a.map(|v| (0.32 * v * 1000.0 + 770.0) / 1000.0);
+        let rho = a.map(|v| 0.32 * v + 770.0);
         [d, a, b, rho]
     }
 
-    /// A stiff crust over soft soil: Vs 0.5 (1 m) over 0.15 (4 m) over a half-space of 0.6.
+    /// A stiff crust over soft soil: Vs 500 m/s (1 m) over 150 (4 m) over a half-space of 600.
     fn stiff_crust() -> [[f64; 3]; 4] {
-        of_vs([0.001, 0.004, 1.0], [0.5, 0.15, 0.6])
+        of_vs([1.0, 4.0, 1_000.0], [500.0, 150.0, 600.0])
     }
 
     /// Grounds whose layers stiffen steeply with depth (Vs 1.8 to 3 times the layer's above, Vp
@@ -2153,19 +2174,19 @@ mod tests {
         (0..count)
             .map(|_| {
                 let layers = 3 + (uniform() * 2.0) as usize;
-                let mut vs = 0.1 + 0.1 * uniform();
+                let mut vs = 100.0 + 100.0 * uniform();
                 let mut ground: [Vec<f64>; 4] = Default::default();
                 for layer in 0..=layers {
                     let vp = vs * (1.8 + 1.7 * uniform());
                     let thickness = if layer == layers {
-                        1.0
+                        1_000.0
                     } else {
-                        0.001 + 0.006 * uniform()
+                        1.0 + 6.0 * uniform()
                     };
                     ground[0].push(thickness);
                     ground[1].push(vp);
                     ground[2].push(vs);
-                    ground[3].push((0.32 * vp * 1000.0 + 770.0) / 1000.0);
+                    ground[3].push(0.32 * vp + 770.0);
                     vs *= 1.8 + 1.2 * uniform();
                 }
                 ground
@@ -2174,9 +2195,9 @@ mod tests {
     }
 
     /// Models as the samplers propose them, drawn by a linear congruential generator: 2 to 8
-    /// layers, interfaces from 0.5 to 50 m, Vs from 0.08 to 2.5 km/s, each layer at least 0.8 of
+    /// layers, interfaces from 0.5 to 50 m, Vs from 80 to 2,500 m/s, each layer at least 0.8 of
     /// the one above, Vp 1.77 times Vs (the seismic inversion's ratio) and every layer's density
-    /// the same (g/cm³), as the samplers take them.
+    /// the same (EQUAL_DENSITY_KG_PER_M3), as the samplers take them.
     fn sampler_stacks(count: usize) -> Vec<[Vec<f64>; 4]> {
         let mut state = 0x9E37_79B9_7F4A_7C15_u64;
         let mut uniform = move || {
@@ -2188,21 +2209,20 @@ mod tests {
         (0..count)
             .map(|_| {
                 let layers = 2 + (uniform() * 7.0) as usize;
-                let mut depths: Vec<f64> =
-                    (1..layers).map(|_| 0.0005 + 0.0495 * uniform()).collect();
+                let mut depths: Vec<f64> = (1..layers).map(|_| 0.5 + 49.5 * uniform()).collect();
                 depths.sort_by(f64::total_cmp);
                 let mut ground: [Vec<f64>; 4] = Default::default();
-                let mut vs = 0.08 + 0.52 * uniform();
+                let mut vs = 80.0 + 520.0 * uniform();
                 let mut top = 0.0;
                 for bottom in depths.iter().copied().map(Some).chain([None]) {
-                    let thickness = bottom.map_or(1.0, |z| z - top);
+                    let thickness = bottom.map_or(1_000.0, |z| z - top);
                     top = bottom.unwrap_or(top);
                     let vp = 1.77 * vs;
                     ground[0].push(thickness);
                     ground[1].push(vp);
                     ground[2].push(vs);
-                    ground[3].push(crate::data::EQUAL_DENSITY_KG_PER_M3 / 1_000.0);
-                    vs = (vs * (0.8 + 1.7 * uniform())).clamp(0.08, 2.5);
+                    ground[3].push(crate::data::EQUAL_DENSITY_KG_PER_M3);
+                    vs = (vs * (0.8 + 1.7 * uniform())).clamp(80.0, 2_500.0);
                 }
                 ground
             })
@@ -2226,7 +2246,7 @@ mod tests {
         ) -> (usize, usize) {
             let [d, a, b, rho] = ground;
             let before = EVALUATIONS.with(std::cell::Cell::get);
-            let curves = located_curves(periods, d, a, b, rho, max_mode, wave, 0.005);
+            let curves = located_curves(periods, d, a, b, rho, max_mode, wave, 5.0);
             let roots = curves.iter().flatten().filter(|&&v| v > 0.0).count();
             (EVALUATIONS.with(std::cell::Cell::get) - before, roots)
         }
@@ -2239,7 +2259,7 @@ mod tests {
         let grounds = [
             [d, a, b, rho],
             stiff_crust(),
-            of_vs([0.004, 0.008, 1.0], [0.2, 0.35, 0.6]),
+            of_vs([4.0, 8.0, 1_000.0], [200.0, 350.0, 600.0]),
         ];
         for wave in [Wave::Rayleigh, Wave::Love] {
             for (max_mode, periods) in [(0, band(5.0, 60.0)), (1, band(25.0, 60.0))] {
@@ -2270,8 +2290,8 @@ mod tests {
             .map(|k| 1.0 / (60.0 * (5.0_f64 / 60.0).powf(k as f64 / 29.0)))
             .collect();
         for (g, [d, a, b, rho]) in sampler_stacks(200).into_iter().enumerate() {
-            let scanned = mode_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 0.005);
-            let located = located_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 0.005);
+            let scanned = mode_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 5.0);
+            let located = located_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 5.0);
             let top = 0.9999 * b[b.len() - 1];
             for (mode, (found, expected)) in located.iter().zip(&scanned).enumerate() {
                 for (k, (&u, &v)) in found.iter().zip(expected).enumerate() {
@@ -2285,13 +2305,13 @@ mod tests {
     }
 
     /// The grounds Love waves are located on: `layered`'s, the stiff crust's, and a soft layer's
-    /// (Vs 0.3 over 0.15 over a half-space of 0.45 km/s, 3 and 4 m).
+    /// (Vs 300 over 150 over a half-space of 450 m/s, 3 and 4 m).
     fn love_grounds() -> Vec<[Vec<f64>; 4]> {
         let (d, a, b, rho) = layered();
         [
             [d, a, b, rho],
             stiff_crust(),
-            of_vs([0.003, 0.004, 1.0], [0.3, 0.15, 0.45]),
+            of_vs([3.0, 4.0, 1_000.0], [300.0, 150.0, 450.0]),
         ]
         .into_iter()
         .map(|ground| ground.map(|column| column.to_vec()))
@@ -2308,14 +2328,14 @@ mod tests {
             let (floor, _) = scan_bounds(a, b);
             for t in [1.0 / 60.0, 1.0 / 20.0, 1.0 / 5.0] {
                 let omega = TWO_PI / t;
-                let curves = mode_curves(&[t], d, a, b, rho, 5, Wave::Love, 0.005);
+                let curves = mode_curves(&[t], d, a, b, rho, 5, Wave::Love, 5.0);
                 let mut edges = vec![floor];
                 edges.extend(curves.iter().map(|curve| curve[0]).filter(|&c| c > 0.0));
                 edges.push(b[b.len() - 1]);
                 for (n, pair) in edges.windows(2).enumerate() {
                     let c = 0.5 * (pair[0] + pair[1]);
                     let below = modes_below_of(Wave::Love, omega / c, omega, &m);
-                    assert_eq!(below, n as f64, "ground {g} at {t} s: {c} km/s, {edges:?}");
+                    assert_eq!(below, n as f64, "ground {g} at {t} s: {c} m/s, {edges:?}");
                 }
             }
         }
@@ -2329,8 +2349,8 @@ mod tests {
             .map(|k| 1.0 / (60.0 * (5.0_f64 / 60.0).powf(k as f64 / 29.0)))
             .collect();
         for (g, [d, a, b, rho]) in love_grounds().iter().enumerate() {
-            let counted = mode_curves(&periods, d, a, b, rho, 2, Wave::Love, 0.005);
-            let located = located_curves(&periods, d, a, b, rho, 2, Wave::Love, 0.005);
+            let counted = mode_curves(&periods, d, a, b, rho, 2, Wave::Love, 5.0);
+            let located = located_curves(&periods, d, a, b, rho, 2, Wave::Love, 5.0);
             assert!(
                 counted[0].iter().all(|&c| c > 0.0),
                 "ground {g}: {counted:?}"
@@ -2341,14 +2361,23 @@ mod tests {
 
     #[test]
     fn the_group_formula_is_surf96s() {
-        // Phase velocities of 0.2 km/s at 0.1 / 1.025 s and 0.21 km/s at 0.1 / 0.975 s: surf96's
-        // group velocity at 0.1 s, (1/t1 - 1/t2) / (1/(t1 c1) - 1/(t2 c2)), 0.5 / (51.25 - 9.75
-        // / 0.21) = 14 / 135 km/s; none where either phase velocity is missing.
+        // Phase velocities of 200 m/s at 0.1 / 1.025 s and 210 m/s at 0.1 / 0.975 s: surf96's
+        // group velocity at 0.1 s, (1/t1 - 1/t2) / (1/(t1 c1) - 1/(t2 c2)), 0.5 / (10.25 / 200 -
+        // 9.75 / 210) = 14,000 / 135 m/s; none where either phase velocity is missing.
         let phase = |c2: f64| {
-            move |t: &[f64]| vec![t.iter().map(|&p| if p < 0.1 { 0.2 } else { c2 }).collect()]
+            move |t: &[f64]| {
+                vec![
+                    t.iter()
+                        .map(|&p| if p < 0.1 { 200.0 } else { c2 })
+                        .collect(),
+                ]
+            }
         };
-        let group = group_velocities(&[0.1], phase(0.21));
-        assert!((group[0][0] - 14.0 / 135.0).abs() <= 1.0e-12, "{group:?}");
+        let group = group_velocities(&[0.1], phase(210.0));
+        assert!(
+            (group[0][0] - 14_000.0 / 135.0).abs() <= 1.0e-9,
+            "{group:?}"
+        );
         assert_eq!(group_velocities(&[0.1], phase(0.0)), vec![vec![0.0]]);
     }
 
@@ -2357,19 +2386,19 @@ mod tests {
         // A Poisson half-space's Rayleigh wave does not disperse: its group velocity is its phase
         // velocity, within what the formula makes of the roots' tolerance (each phase velocity's
         // error over the periods' 5 % apart), counted or located alike.
-        let vs = 0.3;
+        let vs = 300.0;
         let periods: Vec<f64> = (1..=30).map(|k| 1.0 / (80.0 - 2.5 * k as f64)).collect();
-        let (d, a, b, rho) = ([1.0], [3.0_f64.sqrt() * vs], [vs], [2.0]);
+        let (d, a, b, rho) = ([1_000.0], [3.0_f64.sqrt() * vs], [vs], [2_000.0]);
         let expected = (2.0 - 2.0 / 3.0_f64.sqrt()).sqrt() * vs;
         let counted = group_velocities(&periods, |t| {
-            mode_curves(t, &d, &a, &b, &rho, 0, Wave::Rayleigh, 0.005)
+            mode_curves(t, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0)
         });
         let located = group_velocities(&periods, |t| {
-            located_curves(t, &d, &a, &b, &rho, 0, Wave::Rayleigh, 0.005)
+            located_curves(t, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0)
         });
         for value in counted[0].iter().chain(&located[0]) {
             assert!(
-                (value - expected).abs() <= TOLERANCE / GROUP_PERIOD_STEP * expected,
+                (value - expected).abs() <= TOLERANCE / GROUP_PERIOD_FRACTION * expected,
                 "{value} {expected}"
             );
         }
@@ -2380,9 +2409,9 @@ mod tests {
         // Each period is searched on its own: dealt to any number of threads, the same bits.
         let (d, a, b, rho) = layered();
         let grid: Vec<f64> = (0..239).map(|k| 1.0 / (120.0 - 0.5 * k as f64)).collect();
-        let one = mode_curves(&grid, &d, &a, &b, &rho, 3, Wave::Rayleigh, 0.005);
+        let one = mode_curves(&grid, &d, &a, &b, &rho, 3, Wave::Rayleigh, 5.0);
         for threads in [2, 7, 500] {
-            let many = mode_curves_on(threads, &grid, &d, &a, &b, &rho, 3, Wave::Rayleigh, 0.005);
+            let many = mode_curves_on(threads, &grid, &d, &a, &b, &rho, 3, Wave::Rayleigh, 5.0);
             assert_eq!(many, one, "{threads} threads");
         }
     }
@@ -2390,22 +2419,22 @@ mod tests {
     #[test]
     fn a_folded_pair_is_counted_on_any_axis() {
         // A ground of the steps family whose mode 1 folds back near 18 Hz: there the period
-        // equation changes sign at 0.2724, 0.4426, 0.6745 and 0.9393 km/s, the middle two a pair
+        // equation changes sign at 272.4, 442.6, 674.5 and 939.3 m/s, the middle two a pair
         // the modes below a velocity do not see. Then grounds as steep. On GRID by increasing and
         // by decreasing period and period by period, the same roots, every plain root counted at
         // 18, 6 and 25 Hz.
         let folded = [
-            vec![0.001424733935, 0.004146148834, 0.004877858732, 1.0],
-            vec![0.3025359131, 0.6715317108, 1.761049373, 3.778411761],
-            vec![0.1154453586, 0.2203684078, 0.5361069127, 1.454094352],
-            vec![2.07694307, 1.633103374, 2.038215509, 2.06374164],
+            vec![1.424733935, 4.146148834, 4.877858732, 1_000.0],
+            vec![302.5359131, 671.5317108, 1_761.049373, 3_778.411761],
+            vec![115.4453586, 220.3684078, 536.1069127, 1_454.094352],
+            vec![2_076.94307, 1_633.103374, 2_038.215509, 2_063.74164],
         ];
         let grid: Vec<f64> = (0..239).map(|k| 1.0 / (120.0 - 0.5 * k as f64)).collect();
         let reversed: Vec<f64> = grid.iter().rev().copied().collect();
         let singles = [18.0, 6.0, 25.0].map(|f| 1.0 / f);
         for (g, [d, a, b, rho]) in std::iter::once(folded).chain(steep_grounds(40)).enumerate() {
             let what = format!("ground {g}");
-            let curves = |t: &[f64]| mode_curves(t, &d, &a, &b, &rho, 2, Wave::Rayleigh, 0.005);
+            let curves = |t: &[f64]| mode_curves(t, &d, &a, &b, &rho, 2, Wave::Rayleigh, 5.0);
             let up = curves(&grid);
             let mut down = curves(&reversed);
             down.iter_mut().for_each(|curve| curve.reverse());
@@ -2473,8 +2502,8 @@ mod tests {
             let at = |c: f64| period_equation(wave, t, c, d, a, b, rho);
             let mut unmatched = roots.iter();
             let (mut c, mut del) = (floor, at(floor));
-            while c < (highest + 2.0e-5).min(top) {
-                let next = (c + 1.0e-5).min(top);
+            while c < (highest + 0.02).min(top) {
+                let next = (c + 0.01).min(top);
                 let after = at(next);
                 if (del < 0.0) != (after < 0.0) && c <= highest + tolerance {
                     let counted =
@@ -2514,18 +2543,18 @@ mod tests {
         // every 0.01 m/s, and every 0.01 mm/s where that shows fewer sign changes than modes: two
         // waveguides' resonances cross behind stiff layers.
         let buried = of_vs(
-            [0.002, 0.008, 0.01, 0.015, 1.0],
-            [0.45, 0.15, 0.42, 0.14, 0.9],
+            [2.0, 8.0, 10.0, 15.0, 1_000.0],
+            [450.0, 150.0, 420.0, 140.0, 900.0],
         );
         let coupled = of_vs(
-            [0.00825, 0.02063, 0.00417, 0.02192, 0.01574, 0.01697, 1.0],
-            [0.5787, 0.324, 0.32, 0.3074, 0.3193, 0.3129, 0.766],
+            [8.25, 20.63, 4.17, 21.92, 15.74, 16.97, 1_000.0],
+            [578.7, 324.0, 320.0, 307.4, 319.3, 312.9, 766.0],
         );
         let water = [
-            vec![0.002, 0.03, 1.0],
-            vec![1.5, 3.2, 4.5],
-            vec![0.0, 1.8, 2.6],
-            vec![1.0, 2.2, 2.5],
+            vec![2.0, 30.0, 1_000.0],
+            vec![1_500.0, 3_200.0, 4_500.0],
+            vec![0.0, 1_800.0, 2_600.0],
+            vec![1_000.0, 2_200.0, 2_500.0],
         ];
         let (d, a, b, rho) = layered();
         let grounds = [
@@ -2545,13 +2574,13 @@ mod tests {
                 let below = |c: f64| modes_below(omega / c, omega, &m);
                 let (mut low, mut under) = (floor, below(floor));
                 while low < high {
-                    let c = (low + 5.0e-4).min(high);
+                    let c = (low + 0.5).min(high);
                     let held = below(c) - under;
-                    let mut changes = sign_changes(omega, &m, low, c, 1.0e-5);
+                    let mut changes = sign_changes(omega, &m, low, c, 0.01);
                     if changes < held {
-                        changes = sign_changes(omega, &m, low, c, 1.0e-8);
+                        changes = sign_changes(omega, &m, low, c, 1.0e-5);
                     }
-                    assert_eq!(held, changes, "{name} at {frequency} Hz, {low} to {c} km/s");
+                    assert_eq!(held, changes, "{name} at {frequency} Hz, {low} to {c} m/s");
                     (low, under, modes) = (c, under + held, modes + held);
                 }
             }
@@ -2565,24 +2594,22 @@ mod tests {
         // and 0.06 m/s apart with no sample between them, lie 0.2 m/s below a third root, the
         // three within one step of 5 m/s.
         let [d, a, b, rho] = of_vs(
-            [
-                0.00414, 0.023405, 0.013047, 0.025219, 0.006538, 0.020865, 1.0,
-            ],
-            [0.5937, 0.2352, 0.246, 0.2354, 0.2812, 0.2339, 0.8649],
+            [4.14, 23.405, 13.047, 25.219, 6.538, 20.865, 1_000.0],
+            [593.7, 235.2, 246.0, 235.4, 281.2, 233.9, 864.9],
         );
         let periods = [1.0 / 35.5, 1.0 / 36.0];
-        for dc in [0.005, FINE_DC_KM_S] {
+        for dc in [5.0, FINE_VELOCITY_STEP_M_PER_S] {
             let most = mode_curves(&periods, &d, &a, &b, &rho, 7, Wave::Rayleigh, dc);
             for k in 0..periods.len() {
                 let apart = [most[1][k] - most[0][k], most[2][k] - most[0][k]];
                 assert!(
-                    0.0 < apart[0] && apart[0] < 1.0e-4 && apart[1] < 0.005,
+                    0.0 < apart[0] && apart[0] < 0.1 && apart[1] < 5.0,
                     "{most:?}"
                 );
             }
             for max_mode in 0..7 {
                 let curves = mode_curves(&periods, &d, &a, &b, &rho, max_mode, Wave::Rayleigh, dc);
-                let what = format!("modes 0 to {max_mode} by {dc} km/s");
+                let what = format!("modes 0 to {max_mode} by {dc} m/s");
                 assert_same_modes(&curves, &most[..=max_mode], &what);
                 // The samplers' roots, located from the period before by increasing period.
                 let increasing = [periods[1], periods[0]];
@@ -2599,10 +2626,19 @@ mod tests {
     fn the_count_finds_two_roots_closer_than_its_step() {
         // A 20 m soft layer over bedrock: at high frequencies its higher modes crowd just
         // above its Vs, several in one step of 5 m/s.
-        let [d, a, b, rho] = of_vs([0.02, 1.0], [0.15, 0.8]);
+        let [d, a, b, rho] = of_vs([20.0, 1_000.0], [150.0, 800.0]);
         let periods: Vec<f64> = (0..=30).map(|k| 1.0 / (120.0 - 2.0 * k as f64)).collect();
-        let coarse = mode_curves(&periods, &d, &a, &b, &rho, 5, Wave::Rayleigh, 0.005);
-        let fine = mode_curves(&periods, &d, &a, &b, &rho, 5, Wave::Rayleigh, FINE_DC_KM_S);
+        let coarse = mode_curves(&periods, &d, &a, &b, &rho, 5, Wave::Rayleigh, 5.0);
+        let fine = mode_curves(
+            &periods,
+            &d,
+            &a,
+            &b,
+            &rho,
+            5,
+            Wave::Rayleigh,
+            FINE_VELOCITY_STEP_M_PER_S,
+        );
         assert_same_modes(&coarse, &fine, "soft layer");
         assert_plain_roots_counted(
             &coarse,
@@ -2615,7 +2651,7 @@ mod tests {
             "soft layer",
         );
         let close = (0..periods.len())
-            .any(|k| (1..=5).any(|n| fine[n - 1][k] > 0.0 && fine[n][k] - fine[n - 1][k] < 0.005));
+            .any(|k| (1..=5).any(|n| fine[n - 1][k] > 0.0 && fine[n][k] - fine[n - 1][k] < 5.0));
         assert!(
             close,
             "no two neighbouring modes closer than the step: {fine:?}"
@@ -2632,7 +2668,7 @@ mod tests {
             // past it surf96's equation is not the one counted, so the probe above stops there.
             let top = scan_bounds(&a, &b).1;
             for wave in [Wave::Rayleigh, Wave::Love] {
-                let curves = mode_curves(&periods, &d, &a, &b, &rho, 5, wave, 0.005);
+                let curves = mode_curves(&periods, &d, &a, &b, &rho, 5, wave, 5.0);
                 for (mode, curve) in curves.iter().enumerate() {
                     for (&t, &v) in periods.iter().zip(curve) {
                         if v > 0.0 {
@@ -2652,11 +2688,20 @@ mod tests {
 
     #[test]
     fn a_layer_faster_than_the_half_space_is_counted_to_the_fastest_vs() {
-        let [d, a, b, rho] = of_vs([0.001, 0.004, 1.0], [0.6, 0.15, 0.4]);
-        assert_eq!(scan_bounds(&a, &b).1, 0.6);
+        let [d, a, b, rho] = of_vs([1.0, 4.0, 1_000.0], [600.0, 150.0, 400.0]);
+        assert_eq!(scan_bounds(&a, &b).1, 600.0);
         let periods: Vec<f64> = (0..40).map(|k| 1.0 / (100.0 - 2.5 * k as f64)).collect();
-        let coarse = mode_curves(&periods, &d, &a, &b, &rho, 3, Wave::Rayleigh, 0.005);
-        let fine = mode_curves(&periods, &d, &a, &b, &rho, 3, Wave::Rayleigh, FINE_DC_KM_S);
+        let coarse = mode_curves(&periods, &d, &a, &b, &rho, 3, Wave::Rayleigh, 5.0);
+        let fine = mode_curves(
+            &periods,
+            &d,
+            &a,
+            &b,
+            &rho,
+            3,
+            Wave::Rayleigh,
+            FINE_VELOCITY_STEP_M_PER_S,
+        );
         assert_same_modes(&coarse, &fine, "faster crust");
         assert_plain_roots_counted(
             &coarse,
@@ -2669,7 +2714,7 @@ mod tests {
             "faster crust",
         );
         assert!(
-            coarse.iter().flatten().any(|&v| v > 0.4),
+            coarse.iter().flatten().any(|&v| v > 400.0),
             "no root above the half-space's Vs: {coarse:?}"
         );
     }
@@ -2677,14 +2722,23 @@ mod tests {
     #[test]
     fn a_water_layer_is_counted_from_its_p_velocity() {
         // Water over ground stiffer than it, so that its P velocity is the slowest velocity.
-        let d = [0.002, 0.03, 1.0];
-        let a = [1.5, 3.2, 4.5];
-        let b = [0.0, 1.8, 2.6];
-        let rho = [1.0, 2.2, 2.5];
-        assert_eq!(scan_bounds(&a, &b).0, 0.9 * 1.5);
+        let d = [2.0, 30.0, 1_000.0];
+        let a = [1_500.0, 3_200.0, 4_500.0];
+        let b = [0.0, 1_800.0, 2_600.0];
+        let rho = [1_000.0, 2_200.0, 2_500.0];
+        assert_eq!(scan_bounds(&a, &b).0, 0.9 * 1_500.0);
         let periods: Vec<f64> = (0..40).map(|k| 1.0 / (120.0 - 2.9 * k as f64)).collect();
-        let coarse = mode_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 0.005);
-        let fine = mode_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, FINE_DC_KM_S);
+        let coarse = mode_curves(&periods, &d, &a, &b, &rho, 2, Wave::Rayleigh, 5.0);
+        let fine = mode_curves(
+            &periods,
+            &d,
+            &a,
+            &b,
+            &rho,
+            2,
+            Wave::Rayleigh,
+            FINE_VELOCITY_STEP_M_PER_S,
+        );
         assert_same_modes(&coarse, &fine, "water");
         assert_plain_roots_counted(&coarse, &periods, Wave::Rayleigh, &d, &a, &b, &rho, "water");
         assert!(
@@ -2697,7 +2751,7 @@ mod tests {
     fn a_mode_missing_at_some_periods_is_zero_there() {
         let (d, a, b, rho) = layered();
         let periods: Vec<f64> = (0..60).map(|k| 1.0 / (60.0 - k as f64)).collect();
-        let curves = mode_curves(&periods, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005);
+        let curves = mode_curves(&periods, &d, &a, &b, &rho, 1, Wave::Rayleigh, 5.0);
         let m1 = &curves[1];
         assert!(m1[0] > 0.0 && m1[periods.len() - 1] == 0.0, "{m1:?}");
         assert!(curves[0].iter().all(|&v| v > 0.0), "{:?}", curves[0]);

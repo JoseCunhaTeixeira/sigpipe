@@ -44,19 +44,23 @@ def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) 
 
     header = read_seismic_header(Path("1.dat"))
 
-    assert (header.trace_count, header.sample_count, header.trigger_time) == (
+    assert (header.trace_count, header.sample_count, header.trigger_time_s) == (
         3,
         100,
         pytest.approx(0.02),
     )
     traces[1].stats.seg2 = AttribDict({"DELAY": "0.000"})  # traces that disagree: none
-    assert read_seismic_header(Path("1.dat")).trigger_time is None
+    assert read_seismic_header(Path("1.dat")).trigger_time_s is None
 
 
 def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(input_dir: Path) -> None:
     path = input_dir / "shots" / "1.mseed"
-    receivers = tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in reversed(range(N_RECEIVERS)))
-    acquisition = LinearAcquisition(source=Coordinate(x=-2.0, y=0.0, z=0.0), receivers=receivers)
+    receivers = tuple(
+        Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in reversed(range(N_RECEIVERS))
+    )
+    acquisition = LinearAcquisition(
+        source=Coordinate(x_m=-2.0, y_m=0.0, z_m=0.0), receivers=receivers
+    )
 
     (as_recorded,) = read_streams([path], [acquisition])
     (ordered,) = read_streams([path], [acquisition], by_offset=True)

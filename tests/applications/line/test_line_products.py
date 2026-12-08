@@ -111,8 +111,8 @@ from sigpipe.objects.model import Model
 # A layer 1 to 5 m thick over the half-space, each Vs 100 to 400 m/s; two short chains.
 PRIOR = FixedLayers(
     layers=(
-        LayerPrior(max_shear_velocity=400.0, max_thickness=5.0),
-        LayerPrior(max_shear_velocity=400.0, min_thickness=None, max_thickness=None),
+        LayerPrior(max_shear_velocity_m_per_s=400.0, max_thickness_m=5.0),
+        LayerPrior(max_shear_velocity_m_per_s=400.0, min_thickness_m=None, max_thickness_m=None),
     )
 )
 SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
@@ -191,21 +191,23 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     assert result is not None and result.prior.compressional_to_shear_ratio == 2.0
     # The median's curve saved with it, and its modes checked against the picks, at 2.0.
     median = result.median
-    assert np.allclose(median.compressional_velocities / median.shear_velocities, 2.0)
+    assert np.allclose(
+        median.compressional_velocities_m_per_s / median.shear_velocities_m_per_s, 2.0
+    )
     (picked,) = load_curves(folder)
     (modelled,) = result.predicted_curves["median"]
     expected = mode_curve(
-        median, picked.frequencies, wave_type="rayleigh", velocity_type="phase", mode=0
+        median, picked.frequencies_hz, wave_type="rayleigh", velocity_type="phase", mode=0
     )
     assert expected is not None
-    np.testing.assert_array_equal(modelled.frequencies, expected.frequencies)
-    assert modelled.velocities == pytest.approx(expected.velocities)
+    np.testing.assert_array_equal(modelled.frequencies_hz, expected.frequencies_hz)
+    assert modelled.velocities_m_per_s == pytest.approx(expected.velocities_m_per_s)
     assert reported(folder / RESULT_FILE)
     report = ModelReport.load(report_path(folder / RESULT_FILE))
     assert report.inversion.mode_checks == mode_checks(median, (picked,))
     # The model's own Vp at 2.0: at 1.77 its modes fit the picks otherwise.
     at_default = ratio_column(
-        median.thicknesses, median.shear_velocities, 1.77, position=median.position
+        median.thicknesses_m, median.shear_velocities_m_per_s, 1.77, position=median.position
     )
     assert report.inversion.mode_checks != mode_checks(at_default, (picked,))
 
@@ -326,7 +328,7 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     assert list(fewer.sections) == ["rayleigh_0"]
     save_picks_figures(run, fewer)
     assert not (run / f"{PICKS_FIGURE_STEM}_rayleigh_1.png").exists()
-    assert np.isfinite(fewer.sections["rayleigh_0"].phase_velocities_by_frequency).any()
+    assert np.isfinite(fewer.sections["rayleigh_0"].phase_velocities_by_frequency_m_per_s).any()
 
 
 def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
@@ -384,14 +386,16 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
     # The third window's mode 0 from 30 Hz: past where the model needs a curve to start.
     folder = run / units[2]
     (picked,) = [curve for curve in load_curves(folder) if curve.mode == MODE_0]
-    late = picked.frequencies >= 30.0
+    late = picked.frequencies_hz >= 30.0
     save_pick(
         folder,
         load_image(folder),
         picked.replace(
-            frequencies=picked.frequencies[late],
-            velocities=picked.velocities[late],
-            velocity_stds=None if picked.velocity_stds is None else picked.velocity_stds[late],
+            frequencies_hz=picked.frequencies_hz[late],
+            velocities_m_per_s=picked.velocities_m_per_s[late],
+            velocity_stds_m_per_s=None
+            if picked.velocity_stds_m_per_s is None
+            else picked.velocity_stds_m_per_s[late],
         ),
     )
 

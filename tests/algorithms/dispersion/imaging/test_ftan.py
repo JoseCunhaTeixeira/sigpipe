@@ -15,23 +15,23 @@ from sigpipe.objects.records.stream import Stream
 
 def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
     acquisition = LinearAcquisition(
-        source=Coordinate(x=0.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=5.0 + 2.0 * i, y=0.0, z=0.0) for i in range(3)),
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=5.0 + 2.0 * i, y_m=0.0, z_m=0.0) for i in range(3)),
     )
     stream = Stream(
         amplitudes=np.random.default_rng(0).standard_normal((3, 400)),
-        times=np.arange(400) / 200.0,
-        sampling_frequency=200.0,
+        times_s=np.arange(400) / 200.0,
+        sampling_frequency_hz=200.0,
         acquisition=acquisition,
     )
 
     images = dispersion_ftan(
         stream,
         wave_type="rayleigh",
-        min_frequency=5.0,
-        max_frequency=40.0,
-        min_velocity=100.0,
-        max_velocity=600.0,
+        min_frequency_hz=5.0,
+        max_frequency_hz=40.0,
+        min_velocity_m_per_s=100.0,
+        max_velocity_m_per_s=600.0,
         frequency_count=12,
         velocity_count=20,
     )
@@ -40,7 +40,7 @@ def test_ftan_gives_an_image_of_group_velocities(tmp_path: Path) -> None:
     image = images[0]
     assert isinstance(image, DispersionImage) and image.velocity_type == "group"
     assert image.energies.shape == (12, 20)
-    assert image.velocities[[0, -1]].tolist() == [100.0, 600.0]
+    assert image.velocities_m_per_s[[0, -1]].tolist() == [100.0, 600.0]
     image.save(tmp_path / "DispersionImage_0000.hdf5")
     loaded = DispersionImage.load(tmp_path / "DispersionImage_0000.hdf5")
     assert loaded.model_dump_json() == image.model_dump_json()
@@ -51,8 +51,8 @@ def test_ftan_s_image_is_the_same_whatever_the_records_unit(unit: float) -> None
     # Each frequency's row over its largest value: a shot in metres per newton (near 1e-10) gives
     # the images a shot in any unit does; a dead trace's image is dark.
     acquisition = LinearAcquisition(
-        source=Coordinate(x=0.0, y=0.0, z=0.0),
-        receivers=tuple(Coordinate(x=5.0 + 2.0 * i, y=0.0, z=0.0) for i in range(3)),
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=5.0 + 2.0 * i, y_m=0.0, z_m=0.0) for i in range(3)),
     )
     xt = np.random.default_rng(0).standard_normal((3, 400))
     xt[1] = 0.0
@@ -62,15 +62,15 @@ def test_ftan_s_image_is_the_same_whatever_the_records_unit(unit: float) -> None
             for image in dispersion_ftan(
                 Stream(
                     amplitudes=amplitudes,
-                    times=np.arange(400) / 200.0,
-                    sampling_frequency=200.0,
+                    times_s=np.arange(400) / 200.0,
+                    sampling_frequency_hz=200.0,
                     acquisition=acquisition,
                 ),
                 wave_type="rayleigh",
-                min_frequency=5.0,
-                max_frequency=40.0,
-                min_velocity=100.0,
-                max_velocity=600.0,
+                min_frequency_hz=5.0,
+                max_frequency_hz=40.0,
+                min_velocity_m_per_s=100.0,
+                max_velocity_m_per_s=600.0,
                 frequency_count=12,
                 velocity_count=20,
                 normalize=True,

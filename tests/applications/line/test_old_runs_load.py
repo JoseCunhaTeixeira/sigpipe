@@ -23,10 +23,10 @@ def _record(name: str, source: float) -> Record:
     return Record(
         name=name,
         trace_count=10,
-        sampling_frequency=1_000.0,
-        duration=1.0,
-        source=Coordinate(x=source, y=0.0, z=0.0),
-        trigger_time=0.02,
+        sampling_frequency_hz=1_000.0,
+        duration_s=1.0,
+        source=Coordinate(x_m=source, y_m=0.0, z_m=0.0),
+        trigger_time_s=0.02,
     )
 
 
@@ -35,7 +35,7 @@ def _manifest() -> RunManifest:
         name="line",
         kind=ProfileKind.ACTIVE,
         records=(_record("1.dat", -1.0), _record("2.dat", 10.0)),
-        receivers=tuple(Coordinate(x=float(x), y=0.0, z=0.0) for x in range(10)),
+        receivers=tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(10)),
     )
     moment = datetime(2026, 12, 4, tzinfo=UTC)
     return RunManifest(
@@ -75,10 +75,10 @@ def test_profiles_refuse_unknown_keys() -> None:
         Record(
             name="0.dat",
             trace_count=10,
-            sampling_frequency=1_000.0,
-            duration=1.0,
+            sampling_frequency_hz=1_000.0,
+            duration_s=1.0,
             source=None,
-            trigger_time=None,
+            trigger_time_s=None,
             unknown=1,  # pyright: ignore[reportCallIssue]
         )
 

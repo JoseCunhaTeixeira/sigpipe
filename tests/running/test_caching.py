@@ -37,7 +37,7 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     with using(cache):
         first = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
         again = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
-    other = with_step(ACTIVE, DispersionPhaseShift, max_frequency=40.0)
+    other = with_step(ACTIVE, DispersionPhaseShift, max_frequency_hz=40.0)
     with using(cache):
         changed = run_synthetic_line(input_dir, output_dir, "shots", other)
     outside = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
@@ -67,7 +67,7 @@ def test_the_key_holds_the_windows_steps_and_its_records_content(
     # The records' Love waves image to another image; another window, another one.
     love = with_step(manifest.processing, DispersionPhaseShift, wave_type="love").windows
     assert window_key(love, window, records, {}) != key
-    assert window_key(steps, window.replace(xmid=window.xmid + 1), records, {}) != key
+    assert window_key(steps, window.replace(xmid_m=window.xmid_m + 1), records, {}) != key
     stream.write_bytes(stream.read_bytes() + b"\0")
     assert window_key(steps, window, records, {}) != key
 

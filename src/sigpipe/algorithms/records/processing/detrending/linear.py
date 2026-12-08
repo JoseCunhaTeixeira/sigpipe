@@ -9,7 +9,7 @@ def detrend_linear(stream: Stream) -> Stream:
     xt_detrended = detrend(stream.amplitudes, axis=1, type="linear")
     return Stream(
         amplitudes=xt_detrended,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
     )

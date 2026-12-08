@@ -15,7 +15,7 @@ PSEUDO_SECTION_POINTS = 200
 
 
 def pseudo_section(
-    positions: Sequence[float],
+    positions_m: Sequence[float],
     curves: Sequence[DispersionCurve | None],
     points: int = PSEUDO_SECTION_POINTS,
 ) -> PseudoSection:
@@ -36,38 +36,49 @@ def pseudo_section(
             "A pseudo-section is of phase velocities: a wavelength is a phase velocity over its "
             "frequency"
         )
-    frequencies = np.linspace(
-        min(float(curve.frequencies.min()) for curve in picked),
-        max(float(curve.frequencies.max()) for curve in picked),
+    frequencies_hz = np.linspace(
+        min(float(curve.frequencies_hz.min()) for curve in picked),
+        max(float(curve.frequencies_hz.max()) for curve in picked),
         points,
     )
-    by_frequency = np.full((len(positions), points), np.nan, dtype=np.float32)
-    lengths = [None if curve is None else curve.velocities / curve.frequencies for curve in curves]
-    wavelengths = np.linspace(
-        min(float(one.min()) for one in lengths if one is not None),
-        max(float(one.max()) for one in lengths if one is not None),
+    phase_velocities_by_frequency_m_per_s = np.full(
+        (len(positions_m), points), np.nan, dtype=np.float32
+    )
+    curve_wavelengths_m = [
+        None if curve is None else curve.velocities_m_per_s / curve.frequencies_hz
+        for curve in curves
+    ]
+    wavelengths_m = np.linspace(
+        min(float(one.min()) for one in curve_wavelengths_m if one is not None),
+        max(float(one.max()) for one in curve_wavelengths_m if one is not None),
         points,
     )
-    by_wavelength = np.full((len(positions), points), np.nan, dtype=np.float32)
-    for i, (curve, length) in enumerate(zip(curves, lengths, strict=True)):
-        if curve is None or length is None:
+    phase_velocities_by_wavelength_m_per_s = np.full(
+        (len(positions_m), points), np.nan, dtype=np.float32
+    )
+    for i, (curve, curve_wavelength_m) in enumerate(zip(curves, curve_wavelengths_m, strict=True)):
+        if curve is None or curve_wavelength_m is None:
             continue
-        within = (frequencies >= curve.frequencies.min()) & (frequencies <= curve.frequencies.max())
-        by_frequency[i, within] = np.interp(
-            frequencies[within], curve.frequencies, curve.velocities
+        within = (frequencies_hz >= curve.frequencies_hz.min()) & (
+            frequencies_hz <= curve.frequencies_hz.max()
         )
-        order = np.argsort(length)
-        ordered, velocities = length[order], curve.velocities[order]
-        within = (wavelengths >= ordered.min()) & (wavelengths <= ordered.max())
-        by_wavelength[i, within] = np.interp(wavelengths[within], ordered, velocities)
+        phase_velocities_by_frequency_m_per_s[i, within] = np.interp(
+            frequencies_hz[within], curve.frequencies_hz, curve.velocities_m_per_s
+        )
+        order = np.argsort(curve_wavelength_m)
+        ordered_m, velocities_m_per_s = curve_wavelength_m[order], curve.velocities_m_per_s[order]
+        within = (wavelengths_m >= ordered_m.min()) & (wavelengths_m <= ordered_m.max())
+        phase_velocities_by_wavelength_m_per_s[i, within] = np.interp(
+            wavelengths_m[within], ordered_m, velocities_m_per_s
+        )
     return PseudoSection(
         wave_type=picked[0].wave_type,
         mode=picked[0].mode,
-        positions=np.asarray(positions),
-        frequencies=frequencies,
-        phase_velocities_by_frequency=by_frequency,
-        wavelengths=wavelengths,
-        phase_velocities_by_wavelength=by_wavelength,
+        positions_m=np.asarray(positions_m),
+        frequencies_hz=frequencies_hz,
+        phase_velocities_by_frequency_m_per_s=phase_velocities_by_frequency_m_per_s,
+        wavelengths_m=wavelengths_m,
+        phase_velocities_by_wavelength_m_per_s=phase_velocities_by_wavelength_m_per_s,
     )
 
 
@@ -82,7 +93,7 @@ def pseudo_section_comparison_grids(
     `observed` and `predicted` must cover the same positions (one curve per position in each),
     of one wave, velocity type and mode. The axis is frequencies, or with along="wavelength"
     wavelengths (each curve's velocity over its frequency), as many either way. The three grids
-    have shape (positions, axis); the residual is (predicted - observed) / predicted * 100.
+    have shape (positions, axis); the residual is (predicted - observed) / predicted.
     """
     of_one_kind("A comparison's sections", (observed, predicted))
     of_one(
@@ -93,30 +104,32 @@ def pseudo_section_comparison_grids(
             mode_name(predicted.wave_type, predicted.mode),
         ),
     )
-    positions = observed.positions
-    if positions.shape != predicted.positions.shape or not np.allclose(
-        positions, predicted.positions
+    positions_m = observed.positions_m
+    if positions_m.shape != predicted.positions_m.shape or not np.allclose(
+        positions_m, predicted.positions_m
     ):
         raise ValueError("observed and predicted sections must cover the same positions")
 
-    min_frequency = min(
-        min(float(curve.frequencies.min()) for curve in observed.curves),
-        min(float(curve.frequencies.min()) for curve in predicted.curves),
+    min_frequency_hz = min(
+        min(float(curve.frequencies_hz.min()) for curve in observed.curves),
+        min(float(curve.frequencies_hz.min()) for curve in predicted.curves),
     )
-    max_frequency = max(
-        max(float(curve.frequencies.max()) for curve in observed.curves),
-        max(float(curve.frequencies.max()) for curve in predicted.curves),
+    max_frequency_hz = max(
+        max(float(curve.frequencies_hz.max()) for curve in observed.curves),
+        max(float(curve.frequencies_hz.max()) for curve in predicted.curves),
     )
     # The axis has as many values along wavelengths as along frequencies.
-    frequency_count = round(max_frequency - min_frequency) + 1
+    frequency_count = round(max_frequency_hz - min_frequency_hz) + 1
 
     def along_axis(curve: DispersionCurve) -> tuple[np.ndarray, np.ndarray]:
         """The curve's abscissae along the axis, increasing, and its velocities with them."""
         abscissae = (
-            curve.frequencies if along == "frequency" else curve.velocities / curve.frequencies
+            curve.frequencies_hz
+            if along == "frequency"
+            else curve.velocities_m_per_s / curve.frequencies_hz
         )
         order = np.argsort(abscissae)
-        return abscissae[order], curve.velocities[order]
+        return abscissae[order], curve.velocities_m_per_s[order]
 
     curves = [along_axis(curve) for curve in (*observed.curves, *predicted.curves)]
     axis = np.linspace(
@@ -125,52 +138,56 @@ def pseudo_section_comparison_grids(
         frequency_count,
     )
 
-    predicted_by_position = {float(curve.acquisition.xmid): curve for curve in predicted.curves}
+    predicted_by_position = {float(curve.acquisition.xmid_m): curve for curve in predicted.curves}
 
-    observed_grid = np.full((len(positions), frequency_count), np.nan, dtype=np.float32)
-    predicted_grid = np.full((len(positions), frequency_count), np.nan, dtype=np.float32)
+    observed_grid = np.full((len(positions_m), frequency_count), np.nan, dtype=np.float32)
+    predicted_grid = np.full((len(positions_m), frequency_count), np.nan, dtype=np.float32)
     for i, observed_curve in enumerate(observed.curves):
-        abscissae, velocities = along_axis(observed_curve)
+        abscissae, velocities_m_per_s = along_axis(observed_curve)
         inside = (axis >= abscissae.min()) & (axis <= abscissae.max())
-        observed_grid[i, inside] = np.interp(axis[inside], abscissae, velocities)
+        observed_grid[i, inside] = np.interp(axis[inside], abscissae, velocities_m_per_s)
 
-        abscissae, velocities = along_axis(
-            predicted_by_position[float(observed_curve.acquisition.xmid)]
+        abscissae, velocities_m_per_s = along_axis(
+            predicted_by_position[float(observed_curve.acquisition.xmid_m)]
         )
         inside = (axis >= abscissae.min()) & (axis <= abscissae.max())
-        predicted_grid[i, inside] = np.interp(axis[inside], abscissae, velocities)
+        predicted_grid[i, inside] = np.interp(axis[inside], abscissae, velocities_m_per_s)
 
     if np.all(np.isnan(observed_grid)) or np.all(np.isnan(predicted_grid)):
-        residual = np.full_like(observed_grid, np.nan)
+        residual_fractions = np.full_like(observed_grid, np.nan)
     else:
-        residual = (predicted_grid - observed_grid) / predicted_grid * 100
+        residual_fractions = (predicted_grid - observed_grid) / predicted_grid
 
-    return positions, axis, observed_grid, predicted_grid, residual
+    return positions_m, axis, observed_grid, predicted_grid, residual_fractions
 
 
 def grids_of(observed: DispersionSection, predicted: DispersionSection) -> ComparisonGrids:
     """`observed` against `predicted` on both grids; ValueError for sections of two kinds
     (pseudo_section_comparison_grids)."""
     (
-        positions,
-        frequencies,
-        observed_by_frequency,
-        predicted_by_frequency,
-        residuals_by_frequency,
+        positions_m,
+        frequencies_hz,
+        observed_velocities_by_frequency_m_per_s,
+        predicted_velocities_by_frequency_m_per_s,
+        residual_fractions_by_frequency,
     ) = pseudo_section_comparison_grids(observed, predicted)
-    _, wavelengths, observed_by_wavelength, predicted_by_wavelength, residuals_by_wavelength = (
-        pseudo_section_comparison_grids(observed, predicted, along="wavelength")
-    )
+    (
+        _,
+        wavelengths_m,
+        observed_velocities_by_wavelength_m_per_s,
+        predicted_velocities_by_wavelength_m_per_s,
+        residual_fractions_by_wavelength,
+    ) = pseudo_section_comparison_grids(observed, predicted, along="wavelength")
     return ComparisonGrids(
         wave_type=observed.wave_type,
         mode=observed.mode,
-        positions=positions,
-        frequencies=frequencies,
-        wavelengths=wavelengths,
-        observed_phase_velocities_by_frequency=observed_by_frequency,
-        predicted_phase_velocities_by_frequency=predicted_by_frequency,
-        phase_velocity_residuals_by_frequency=residuals_by_frequency,
-        observed_phase_velocities_by_wavelength=observed_by_wavelength,
-        predicted_phase_velocities_by_wavelength=predicted_by_wavelength,
-        phase_velocity_residuals_by_wavelength=residuals_by_wavelength,
+        positions_m=positions_m,
+        frequencies_hz=frequencies_hz,
+        wavelengths_m=wavelengths_m,
+        observed_phase_velocities_by_frequency_m_per_s=observed_velocities_by_frequency_m_per_s,
+        predicted_phase_velocities_by_frequency_m_per_s=predicted_velocities_by_frequency_m_per_s,
+        phase_velocity_residual_fractions_by_frequency=residual_fractions_by_frequency,
+        observed_phase_velocities_by_wavelength_m_per_s=observed_velocities_by_wavelength_m_per_s,
+        predicted_phase_velocities_by_wavelength_m_per_s=predicted_velocities_by_wavelength_m_per_s,
+        phase_velocity_residual_fractions_by_wavelength=residual_fractions_by_wavelength,
     )

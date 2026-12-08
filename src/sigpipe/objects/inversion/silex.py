@@ -33,11 +33,11 @@ WATER_TABLE = "[WT]"
 # silex's substratum: 5 m at a Vs of 1_000 m/s over a half-space at 2_000 m/s (not drawn). Under
 # every soil column, it stands nowhere: at the origin, the column it lies under placing it.
 SUBSTRATUM = VelocityModel(
-    thicknesses=np.array([5.0, 0.0]),
-    shear_velocities=np.array([1_000.0, 2_000.0]),
-    compressional_velocities=np.array([2_000.0, 4_000.0]),
-    densities=np.array([2_000.0, 2_500.0]),
-    position=Coordinate(x=0.0, y=0.0, z=0.0),
+    thicknesses_m=np.array([5.0, 0.0]),
+    shear_velocities_m_per_s=np.array([1_000.0, 2_000.0]),
+    compressional_velocities_m_per_s=np.array([2_000.0, 4_000.0]),
+    densities_kg_per_m3=np.array([2_000.0, 2_500.0]),
+    position=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
 )
 
 
@@ -58,32 +58,32 @@ def _step_count(start: float, stop: float, step: float) -> int:
 class Generation(Model):
     """How a Silex model's training columns are drawn, and their curves computed. `model_count`
     columns of 1 to `max_layer_count` layers (as many with `layer_count_weights`' odds), each
-    layer a soil of `soils` (never the one above it), a thickness of `thicknesses` (m), a
+    layer a soil of `soils` (never the one above it), a thickness of `thicknesses_m` (m), a
     coordination number of `coordination_numbers` and `non_slipping_fraction` of its grains'
     contacts not slipping (the site's grains, given by whoever draws them), its soils reaching
-    `max_depth` (m) over `substratum`, its water table one of `water_table_depths` (m) down. A
-    column's curve: its fundamental Rayleigh mode's phase velocities at `frequencies` (Hz), with
-    `rock_physics`, the column sampled every `depth_step` (m), or finer while a frequency is not
-    resolved, down to `min_depth_step`."""
+    `max_depth_m` (m) over `substratum`, its water table one of `water_table_depths_m` (m) down. A
+    column's curve: its fundamental Rayleigh mode's phase velocities at `frequencies_hz` (Hz), with
+    `rock_physics`, the column sampled every `depth_step_m` (m), or finer while a frequency is not
+    resolved, down to `min_depth_step_m`."""
 
     model_count: PositiveInt
     soils: tuple[SoilType, ...] = (SoilType.CLAY, SoilType.LOAM, SoilType.SILT, SoilType.SAND)
     max_layer_count: PositiveInt = 4
     layer_count_weights: tuple[NonNegativeFloat, ...] = (0.01, 0.05, 0.25, 0.69)
-    min_thickness: PositiveFloat = 0.5
-    thickness_step: PositiveFloat = 0.5
-    max_depth: PositiveFloat = 20.0
-    min_water_table_depth: NonNegativeFloat = 1.0
-    max_water_table_depth: NonNegativeFloat = 10.0
-    water_table_depth_step: PositiveFloat = 1.0
+    min_thickness_m: PositiveFloat = 0.5
+    thickness_step_m: PositiveFloat = 0.5
+    max_depth_m: PositiveFloat = 20.0
+    min_water_table_depth_m: NonNegativeFloat = 1.0
+    max_water_table_depth_m: NonNegativeFloat = 10.0
+    water_table_depth_step_m: PositiveFloat = 1.0
     coordination_numbers: tuple[PositiveInt, ...]
     non_slipping_fraction: float = Field(ge=0, le=1)
-    depth_step: PositiveFloat = 0.1
-    min_depth_step: PositiveFloat = 0.001
+    depth_step_m: PositiveFloat = 0.1
+    min_depth_step_m: PositiveFloat = 0.001
     substratum: VelocityModel = SUBSTRATUM
-    min_frequency: PositiveFloat = 5.0
-    max_frequency: PositiveFloat = 100.0
-    frequency_step: PositiveFloat = 1.0
+    min_frequency_hz: PositiveFloat = 5.0
+    max_frequency_hz: PositiveFloat = 100.0
+    frequency_step_hz: PositiveFloat = 1.0
     rock_physics: RockPhysics = RockPhysics()
 
     @model_validator(mode="after")
@@ -98,77 +98,89 @@ class Generation(Model):
         if not (self.soils and self.coordination_numbers):
             raise ValueError("a soil and a coordination number to draw at least")
         for name, low, high in (
-            ("thicknesses", self.min_thickness, self.max_depth),
-            ("water table depths", self.min_water_table_depth, self.max_water_table_depth),
-            ("frequencies", self.min_frequency, self.max_frequency),
-            ("depth steps", self.min_depth_step, self.depth_step),
+            ("thicknesses", self.min_thickness_m, self.max_depth_m),
+            ("water table depths", self.min_water_table_depth_m, self.max_water_table_depth_m),
+            ("frequencies", self.min_frequency_hz, self.max_frequency_hz),
+            ("depth steps", self.min_depth_step_m, self.depth_step_m),
         ):
             if high < low:
                 raise ValueError(f"the {name} run from {low:g} up, not to {high:g}")
-        _step_count(self.min_frequency, self.max_frequency, self.frequency_step)
+        _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
         return self
 
     @property
-    def thicknesses(self) -> np.ndarray:
+    def thicknesses_m(self) -> np.ndarray:
         """The thicknesses a layer may have, m."""
-        return _steps(self.min_thickness, self.max_depth, self.thickness_step)
+        return _steps(self.min_thickness_m, self.max_depth_m, self.thickness_step_m)
 
     @property
-    def water_table_depths(self) -> np.ndarray:
+    def water_table_depths_m(self) -> np.ndarray:
         """The depths the water table may lie at, m."""
         return _steps(
-            self.min_water_table_depth, self.max_water_table_depth, self.water_table_depth_step
+            self.min_water_table_depth_m,
+            self.max_water_table_depth_m,
+            self.water_table_depth_step_m,
         )
 
     @property
-    def frequencies(self) -> np.ndarray:
+    def frequencies_hz(self) -> np.ndarray:
         """The frequencies of a column's curve, Hz."""
-        count = _step_count(self.min_frequency, self.max_frequency, self.frequency_step)
-        return self.min_frequency + self.frequency_step * np.arange(count)
+        count = _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
+        return self.min_frequency_hz + self.frequency_step_hz * np.arange(count)
 
 
 class SilexCard(Model):
-    """What Silex model `name` was trained on: a curve's velocities at `frequencies` (Hz,
-    `min_frequency` to `max_frequency` by `frequency_step`), scaled from `min_velocity` to
-    `max_velocity` (m/s) as 0 to 1, the soil columns of `generation` giving them; where its
-    generation's settings come from when they are not the training's own, `generation_note`."""
+    """What Silex model `name` was trained on: a curve's velocities at `frequencies_hz` (Hz,
+    `min_frequency_hz` to `max_frequency_hz` by `frequency_step_hz`), scaled from
+    `min_velocity_m_per_s` to `max_velocity_m_per_s` (m/s) as 0 to 1, the soil columns of
+    `generation` giving them; where its generation's settings come from when they are not the
+    training's own, `generation_note`."""
 
     name: str = Field(min_length=1)
-    min_frequency: PositiveFloat
-    max_frequency: PositiveFloat
-    frequency_step: PositiveFloat
-    min_velocity: PositiveFloat
-    max_velocity: PositiveFloat
+    min_frequency_hz: PositiveFloat
+    max_frequency_hz: PositiveFloat
+    frequency_step_hz: PositiveFloat
+    min_velocity_m_per_s: PositiveFloat
+    max_velocity_m_per_s: PositiveFloat
     generation: Generation
     generation_note: str | None = None
 
     @model_validator(mode="after")
     def _ranges(self) -> Self:
-        if not (self.min_frequency < self.max_frequency and self.min_velocity < self.max_velocity):
+        if not (
+            self.min_frequency_hz < self.max_frequency_hz
+            and self.min_velocity_m_per_s < self.max_velocity_m_per_s
+        ):
             raise ValueError(
-                f"a band and velocities of some width, got {self.min_frequency:g} to "
-                f"{self.max_frequency:g} Hz, {self.min_velocity:g} to {self.max_velocity:g} m/s"
+                f"a band and velocities of some width, got {self.min_frequency_hz:g} to "
+                f"{self.max_frequency_hz:g} Hz, {self.min_velocity_m_per_s:g} to "
+                f"{self.max_velocity_m_per_s:g} m/s"
             )
-        _step_count(self.min_frequency, self.max_frequency, self.frequency_step)
+        _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
         return self
 
     @property
-    def frequencies(self) -> np.ndarray:
+    def frequencies_hz(self) -> np.ndarray:
         """The frequencies the model takes a curve's velocities at, Hz."""
-        count = _step_count(self.min_frequency, self.max_frequency, self.frequency_step)
-        return self.min_frequency + self.frequency_step * np.arange(count)
+        count = _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
+        return self.min_frequency_hz + self.frequency_step_hz * np.arange(count)
 
     @property
     def band_needed(self) -> tuple[float, float]:
         """The latest a curve may start and the earliest it may end, Hz."""
-        margin = RANGE_MARGIN_FRACTION * (self.max_frequency - self.min_frequency)
-        return self.min_frequency + margin, self.max_frequency - margin
+        margin_hz = RANGE_MARGIN_FRACTION * (self.max_frequency_hz - self.min_frequency_hz)
+        return self.min_frequency_hz + margin_hz, self.max_frequency_hz - margin_hz
 
     @property
-    def velocities_allowed(self) -> tuple[float, float]:
+    def velocities_allowed_m_per_s(self) -> tuple[float, float]:
         """The slowest and fastest a curve may be at the model's frequencies, m/s."""
-        margin = RANGE_MARGIN_FRACTION * (self.max_velocity - self.min_velocity)
-        return self.min_velocity - margin, self.max_velocity + margin
+        margin_m_per_s = RANGE_MARGIN_FRACTION * (
+            self.max_velocity_m_per_s - self.min_velocity_m_per_s
+        )
+        return (
+            self.min_velocity_m_per_s - margin_m_per_s,
+            self.max_velocity_m_per_s + margin_m_per_s,
+        )
 
 
 class Vocabulary(Model):

@@ -10,21 +10,21 @@ from sigpipe.objects.records.stream import Stream
 def whiten_stft_savgol(
     stream: Stream,
     *,
-    frame_duration: float,
+    frame_duration_s: float,
     smoothing_bin_count: int = 11,
     smoothing_order: int = 1,
     water_level: float = 1e-10,
 ) -> Stream:
     """Short-time Fourier transform-based spectral whitening using Savitzky-Golay smoothing: each
-    frame (`frame_duration` s) of each trace over its magnitude smoothed over
+    frame (`frame_duration_s` s) of each trace over its magnitude smoothed over
     `smoothing_bin_count` bins by a polynomial of `smoothing_order`, `water_level` of its largest
     added under it (the records' unit leaves the whitened records as they are; a silent frame
     stays silent)."""
-    if frame_duration <= 0:
-        raise ValueError("frame_duration must be > 0")
-    frame_sample_count = int(frame_duration * stream.sampling_frequency)
+    if frame_duration_s <= 0:
+        raise ValueError("frame_duration_s must be > 0")
+    frame_sample_count = int(frame_duration_s * stream.sampling_frequency_hz)
     if frame_sample_count < 2:
-        raise ValueError("FFT size too small; increase frame_duration or sampling_frequency")
+        raise ValueError("FFT size too small; increase frame_duration_s or sampling_frequency_hz")
     _, _, spectra = stft(stream.amplitudes, nperseg=frame_sample_count)
     _, frequency_count, _ = spectra.shape
     if smoothing_bin_count < 3:
@@ -55,7 +55,7 @@ def whiten_stft_savgol(
     _, amplitudes = istft(whitened, nperseg=frame_sample_count)
     return Stream(
         amplitudes=np.array(amplitudes, dtype=np.complex64).real,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
     )

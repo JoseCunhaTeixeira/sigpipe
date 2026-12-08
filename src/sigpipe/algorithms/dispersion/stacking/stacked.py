@@ -21,9 +21,9 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
     for image in images[1:]:
         if image.energies.shape != reference.energies.shape:
             raise ValueError("All images' energies must have the same shape.")
-        if not np.allclose(image.frequencies, reference.frequencies):
+        if not np.allclose(image.frequencies_hz, reference.frequencies_hz):
             raise ValueError("All frequency axes must match.")
-        if not np.allclose(image.velocities, reference.velocities):
+        if not np.allclose(image.velocities_m_per_s, reference.velocities_m_per_s):
             raise ValueError("All velocity axes must match.")
         if image.acquisition.receivers != reference.acquisition.receivers:
             warnings.warn(

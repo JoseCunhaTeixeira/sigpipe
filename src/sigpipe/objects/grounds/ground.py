@@ -20,16 +20,16 @@ class Ground(Protocol):
     """A ground along a line: its column under any position (m along the line), the span beyond
     which it does not change, and its slowest shear velocity."""
 
-    def column(self, position: float) -> VelocityModel: ...
+    def column(self, position_m: float) -> VelocityModel: ...
 
     @property
-    def span(self) -> tuple[float, float] | None:
+    def span_m(self) -> tuple[float, float] | None:
         """The span (m along the line) the ground changes within: beyond it, on either side, one
         column (None: one column everywhere)."""
         ...
 
     @property
-    def slowest_shear_velocity(self) -> float:
+    def slowest_shear_velocity_m_per_s(self) -> float:
         """Its slowest shear velocity (m/s), what a record's length is made for."""
         ...
 
@@ -59,7 +59,7 @@ def deeper_layers(layer_count: int) -> range:
 
 class Variation(Model):
     """A ground's smooth variation along a line: each layer's thickness (above the half-space) and
-    velocities times a factor that changes with the position, the same beyond `span` (m) as at its
+    velocities times a factor that changes with the position, the same beyond `span_m` (m) as at its
     nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
     within e^±A of 1, and its logarithm changing by A·2π/λ a metre at most. `thickness_curves`
     holds a curve for each layer above the half-space, `velocity_curves` one for each layer, the
@@ -68,23 +68,23 @@ class Variation(Model):
     start to its end, log-linearly, half of it either side of its middle (negative: they thin; 0:
     none)."""
 
-    span: tuple[float, float]
+    span_m: tuple[float, float]
     thickness_curves: tuple[Curve, ...]
     velocity_curves: tuple[Curve, ...]
     strength: float = 0.0
     trend: float = 0.0
 
-    def factors(self, position: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        """Each layer's thickness factor (the half-space's 1) and velocity factor at `position`
+    def factors(self, position_m: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """Each layer's thickness factor (the half-space's 1) and velocity factor at `position_m`
         (m)."""
-        start, end = self.span
-        at = min(max(position, start), end)
+        start, end = self.span_m
+        at = min(max(position_m, start), end)
 
         def factor(curve: Curve) -> float:
             amplitude, terms = curve
             wave = sum(
-                weight * math.sin(2 * math.pi * at / wavelength + phase)
-                for wavelength, phase, weight in terms
+                weight * math.sin(2 * math.pi * at / wavelength_m + phase)
+                for wavelength_m, phase, weight in terms
             )
             return math.exp(amplitude * wave)
 
@@ -111,26 +111,26 @@ class Variation(Model):
 
 class LineGround(Model):
     """The ground along a line: `left` at its start and `right` where it has changed, the `change`
-    at `change_start` or between `change_start` and `change_end` (m along the line), its smooth
-    `variation` (None: none) over all of it, and its water table `water_table_depth` (m down;
-    None: dry) under all of it. `left` and `right` are the dry grounds the change is between, and
-    the variation's layers are theirs: the column under a position is the variation's there, then
-    the table's (VelocityModel.with_water_table)."""
+    at `change_start_m` or between `change_start_m` and `change_end_m` (m along the line), its
+    smooth `variation` (None: none) over all of it, and its water table `water_table_depth_m` (m
+    down; None: dry) under all of it. `left` and `right` are the dry grounds the change is between,
+    and the variation's layers are theirs: the column under a position is the variation's there,
+    then the table's (VelocityModel.with_water_table)."""
 
     change: LateralChange
     left: VelocityModel
     right: VelocityModel
-    change_start: float
-    change_end: float
-    water_table_depth: NonNegativeFloat | None = None
+    change_start_m: float
+    change_end_m: float
+    water_table_depth_m: NonNegativeFloat | None = None
     variation: Variation | None = None
 
     @model_validator(mode="after")
     def _checks(self) -> Self:
-        if not self.change_start <= self.change_end:
+        if not self.change_start_m <= self.change_end_m:
             raise ValueError(
-                "A change needs change_start <= change_end, got "
-                f"{self.change_start} and {self.change_end}"
+                "A change needs change_start_m <= change_end_m, got "
+                f"{self.change_start_m} and {self.change_end_m}"
             )
         if self.variation is not None:
             layer_count = len(self.variation.velocity_curves)
@@ -141,62 +141,66 @@ class LineGround(Model):
                 )
         return self
 
-    def column(self, position: float) -> VelocityModel:
-        """The column under `position` (m along the line): `left` before the change and `right`
+    def column(self, position_m: float) -> VelocityModel:
+        """The column under `position_m` (m along the line): `left` before the change and `right`
         after it, a channel's `right` over its span only; varied there (Variation), each layer's
         density its own (no relation ties it to the velocities); then the water table, in whatever
         ground that is (a lens's included). It stands at (position, 0, 0), with no spread."""
-        dry = self._dry(position)
-        if self.water_table_depth is None:
+        dry = self._dry(position_m)
+        if self.water_table_depth_m is None:
             return dry
-        return dry.with_water_table(self.water_table_depth)
+        return dry.with_water_table(self.water_table_depth_m)
 
-    def _dry(self, position: float) -> VelocityModel:
-        """The column under `position` before the water table."""
-        base = self.base(position)
-        thicknesses = base.thicknesses
-        shear_velocities = base.shear_velocities
-        compressional_velocities = base.compressional_velocities
-        densities = base.densities
+    def _dry(self, position_m: float) -> VelocityModel:
+        """The column under `position_m` before the water table."""
+        base = self.base(position_m)
+        thicknesses_m = base.thicknesses_m
+        shear_velocities_m_per_s = base.shear_velocities_m_per_s
+        compressional_velocities_m_per_s = base.compressional_velocities_m_per_s
+        densities_kg_per_m3 = base.densities_kg_per_m3
         if self.variation is not None:
-            thickness_factors, velocity_factors = map(np.array, self.variation.factors(position))
-            thicknesses = thicknesses * thickness_factors
-            shear_velocities = shear_velocities * velocity_factors
-            compressional_velocities = compressional_velocities * velocity_factors
+            thickness_factors, velocity_factors = map(np.array, self.variation.factors(position_m))
+            thicknesses_m = thicknesses_m * thickness_factors
+            shear_velocities_m_per_s = shear_velocities_m_per_s * velocity_factors
+            compressional_velocities_m_per_s = compressional_velocities_m_per_s * velocity_factors
         return VelocityModel(
-            thicknesses=thicknesses,
-            shear_velocities=shear_velocities,
-            compressional_velocities=compressional_velocities,
-            densities=densities,
-            shear_velocity_stds=np.zeros(base.layer_count),
-            position=Coordinate(x=position, y=0.0, z=0.0),
+            thicknesses_m=thicknesses_m,
+            shear_velocities_m_per_s=shear_velocities_m_per_s,
+            compressional_velocities_m_per_s=compressional_velocities_m_per_s,
+            densities_kg_per_m3=densities_kg_per_m3,
+            shear_velocity_stds_m_per_s=np.zeros(base.layer_count),
+            position=Coordinate(x_m=position_m, y_m=0.0, z_m=0.0),
         )
 
-    def base(self, position: float) -> VelocityModel:
-        """The ground the change puts under `position`, before the variation and the water
+    def base(self, position_m: float) -> VelocityModel:
+        """The ground the change puts under `position_m`, before the variation and the water
         table: `left`, `right` past a fault or inside a channel."""
         if self.change is LateralChange.FAULT:
-            return self.left if position < self.change_start else self.right
+            return self.left if position_m < self.change_start_m else self.right
         if self.change is LateralChange.CHANNEL:
-            return self.right if self.change_start <= position <= self.change_end else self.left
+            return (
+                self.right if self.change_start_m <= position_m <= self.change_end_m else self.left
+            )
         return self.left
 
     @property
-    def span(self) -> tuple[float, float]:
+    def span_m(self) -> tuple[float, float]:
         """The change's span and its variation's: beyond them, its ends' ground."""
         ends = (
-            self.change_start,
-            self.change_end,
-            *(() if self.variation is None else self.variation.span),
+            self.change_start_m,
+            self.change_end_m,
+            *(() if self.variation is None else self.variation.span_m),
         )
         return min(ends), max(ends)
 
     @property
-    def slowest_shear_velocity(self) -> float:
+    def slowest_shear_velocity_m_per_s(self) -> float:
         """Its two grounds' slowest shear velocity, before the variation: the water table leaves
         shear velocities as they are, and the variation slows a layer 1.6 times at most, well
         within the tenth a record is made for."""
-        return float(min(self.left.shear_velocities.min(), self.right.shear_velocities.min()))
+        return float(
+            min(self.left.shear_velocities_m_per_s.min(), self.right.shear_velocities_m_per_s.min())
+        )
 
 
 # Any of the kinds of ground, as a model's field holds one (a modeller's, a line's truth).

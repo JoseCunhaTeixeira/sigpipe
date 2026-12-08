@@ -48,7 +48,7 @@ def lowest_ridge(
 
 def followed_ridge(
     image: np.ndarray,
-    velocities: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     start: np.ndarray,
     stop: np.ndarray,
     threshold: float,
@@ -68,7 +68,7 @@ def followed_ridge(
     (the ridge broke, or a brighter one appeared under it): from there on, the lowest ridge.
     """
     lowest = lowest_ridge(image, start, stop, threshold, floor)
-    log_velocities = np.log(velocities)
+    log_velocities = np.log(velocities_m_per_s)
     reach = math.log1p(jump)
     ridge = lowest.copy()
     for edge, step in ((stretch[1], 1), (stretch[0], -1)):
@@ -79,17 +79,17 @@ def followed_ridge(
             if log_velocities[here] - log_velocities[previous] > reach:
                 low = int(start[i])
                 maxima = low + _peaks(image[i, low : int(stop[i]) + 1], floor)
-                distances = np.abs(log_velocities[maxima] - log_velocities[previous])
-                if not (distances <= reach).any():
+                distances_m = np.abs(log_velocities[maxima] - log_velocities[previous])
+                if not (distances_m <= reach).any():
                     break
-                here = int(maxima[np.argmin(distances)])
+                here = int(maxima[np.argmin(distances_m)])
             elif log_velocities[previous] - log_velocities[here] > reach:
                 low = int(start[i])
                 maxima = low + _maxima(image[i, low : int(stop[i]) + 1], threshold, floor)
-                distances = np.abs(log_velocities[maxima] - log_velocities[previous])
-                if not (distances <= reach).any():
+                distances_m = np.abs(log_velocities[maxima] - log_velocities[previous])
+                if not (distances_m <= reach).any():
                     break
-                nearest = int(maxima[np.argmin(distances)])
+                nearest = int(maxima[np.argmin(distances_m)])
                 if image[i, nearest] <= image[i, here]:
                     break
                 here = nearest
@@ -119,7 +119,7 @@ def _maxima(column: np.ndarray, threshold: float, floor: float = 0.0) -> np.ndar
 
 
 def corridor(
-    velocities: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     ridge: np.ndarray,
     start: np.ndarray,
     stop: np.ndarray,
@@ -127,9 +127,9 @@ def corridor(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Index bounds, both included, of `ridge` +/- `half_width` times its velocity, kept between
     `start` and `stop`. Always at least two cells wide, so the tracking has a choice."""
-    centre = velocities[ridge]
-    low = np.searchsorted(velocities, centre * (1 - half_width), side="left")
-    high = np.searchsorted(velocities, centre * (1 + half_width), side="right") - 1
+    centre_m_per_s = velocities_m_per_s[ridge]
+    low = np.searchsorted(velocities_m_per_s, centre_m_per_s * (1 - half_width), side="left")
+    high = np.searchsorted(velocities_m_per_s, centre_m_per_s * (1 + half_width), side="right") - 1
     low = np.minimum(np.maximum(low, start), stop - 1)
     high = np.maximum(np.minimum(high, stop), low + 1)
     return low, high
@@ -137,8 +137,8 @@ def corridor(
 
 def track(
     image: np.ndarray,
-    velocities: np.ndarray,
-    frequencies: np.ndarray,
+    velocities_m_per_s: np.ndarray,
+    frequencies_hz: np.ndarray,
     low: np.ndarray,
     high: np.ndarray,
     smoothness: float,
@@ -150,16 +150,16 @@ def track(
     same at 150 and at 800 m/s, and per Hz, so it does not depend on the frequency step. Exact
     dynamic programming (Viterbi), restricted to the corridor cells.
     """
-    frequency_count = frequencies.size
-    frequency_step = float(frequencies[1] - frequencies[0]) if frequency_count > 1 else 1.0
-    log_velocities = np.log(velocities)
+    frequency_count = frequencies_hz.size
+    frequency_step_hz = float(frequencies_hz[1] - frequencies_hz[0]) if frequency_count > 1 else 1.0
+    log_velocities = np.log(velocities_m_per_s)
 
     total = image[0, low[0] : high[0] + 1].astype(float)
     backs: list[np.ndarray] = []
     for i in range(1, frequency_count):
         previous = log_velocities[low[i - 1] : high[i - 1] + 1]
         current = log_velocities[low[i] : high[i] + 1]
-        penalty = smoothness * ((current[:, None] - previous[None, :]) / frequency_step) ** 2
+        penalty = smoothness * ((current[:, None] - previous[None, :]) / frequency_step_hz) ** 2
         candidates = total[None, :] - penalty
         back = np.argmax(candidates, axis=1)
         total = image[i, low[i] : high[i] + 1] + candidates[np.arange(current.size), back]

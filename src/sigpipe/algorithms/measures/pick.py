@@ -9,8 +9,8 @@ one point on each of the image's frequencies within its band:
   over the same ratio for the perfect plane wave: 1 is as prominent as the window allows.
 - on_data: share of points on their column's brightest value (within 10 %), so the data and not
   the tracker's smoothing drew the curve.
-- constant_wavelength: share of points where velocity grows like frequency, the signature of the
-  edge of what the window resolves.
+- constant_wavelength_fraction: share of points where velocity grows like frequency, the signature
+  of the edge of what the window resolves.
 """
 
 import numpy as np
@@ -23,7 +23,7 @@ from sigpipe.objects.measures.report import PickMeasures
 # A point is on the data when its velocity is within this fraction of its column's brightest one.
 _ON_DATA_TOLERANCE = 0.1
 # Velocity grows like frequency when the local log-log slope of the pick is above this.
-_CONSTANT_WAVELENGTH_SLOPE = 0.7
+_CONSTANT_WAVELENGTH_SLOPE_RATIO = 0.7
 # The local slope is fitted over this many neighbouring points.
 _SLOPE_POINTS = 7
 # Prominence is counted up to this: beyond, any ridge stands out enough. A long array's perfect
@@ -41,46 +41,58 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
     if curve is None:
         return PickMeasures(point_count=0)
     of_one_kind("A curve and the image it is measured on", (image, curve))
-    order = np.argsort(curve.frequencies)
-    curve_frequencies = curve.frequencies[order]
-    grid = image.frequencies
+    order = np.argsort(curve.frequencies_hz)
+    curve_frequencies_hz = curve.frequencies_hz[order]
+    grid_hz = image.frequencies_hz
     rows = (
         np.flatnonzero(
-            (grid >= curve_frequencies.min()) & (grid <= curve_frequencies.max()) & (grid > 0)
+            (grid_hz >= curve_frequencies_hz.min())
+            & (grid_hz <= curve_frequencies_hz.max())
+            & (grid_hz > 0)
         )
-        if curve_frequencies.size
+        if curve_frequencies_hz.size
         else np.empty(0, dtype=int)
     )
-    frequencies = grid[rows]
-    if frequencies.size < 2:
-        return PickMeasures(point_count=int(frequencies.size))
-    velocities = np.interp(frequencies, curve_frequencies, curve.velocities[order])
+    frequencies_hz = grid_hz[rows]
+    if frequencies_hz.size < 2:
+        return PickMeasures(point_count=int(frequencies_hz.size))
+    velocities_m_per_s = np.interp(
+        frequencies_hz, curve_frequencies_hz, curve.velocities_m_per_s[order]
+    )
 
-    grid_velocities = image.velocities
-    peaks = _peak_rows(grid_velocities, velocities)
+    grid_velocities_m_per_s = image.velocities_m_per_s
+    peaks = _peak_rows(grid_velocities_m_per_s, velocities_m_per_s)
     above = np.clip(image.energies[rows].astype(float) - noise_floor(image), 0, None)
-    perfect = plane_wave_columns(image, frequencies, velocities)
-    brightest = grid_velocities[np.argmax(above, axis=1)]
+    perfect = plane_wave_columns(image, frequencies_hz, velocities_m_per_s)
+    brightest_m_per_s = grid_velocities_m_per_s[np.argmax(above, axis=1)]
     return PickMeasures(
-        point_count=int(frequencies.size),
-        band=(float(frequencies.min()), float(frequencies.max())),
-        sharpness=_sharpness(above, perfect, peaks, grid_velocities),
+        point_count=int(frequencies_hz.size),
+        band_hz=(float(frequencies_hz.min()), float(frequencies_hz.max())),
+        sharpness=_sharpness(above, perfect, peaks, grid_velocities_m_per_s),
         prominence=_prominence(above, perfect, peaks),
         on_data_share=float(
-            np.mean(np.abs(brightest - velocities) / velocities < _ON_DATA_TOLERANCE)
+            np.mean(
+                np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s
+                < _ON_DATA_TOLERANCE
+            )
         ),
-        constant_wavelength=_constant_wavelength(frequencies, velocities),
+        constant_wavelength_fraction=_constant_wavelength(frequencies_hz, velocities_m_per_s),
     )
 
 
-def _peak_rows(grid_velocities: np.ndarray, velocities: np.ndarray) -> np.ndarray:
+def _peak_rows(grid_velocities_m_per_s: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
     """Each point's velocity row: the first at or above its velocity, the grid's last for a point
     on its top (a column peaking on the grid's edge, a hair above it once rounded), never past
     it."""
-    return np.minimum(np.searchsorted(grid_velocities, velocities), grid_velocities.size - 1)
+    return np.minimum(
+        np.searchsorted(grid_velocities_m_per_s, velocities_m_per_s),
+        grid_velocities_m_per_s.size - 1,
+    )
 
 
-def half_widths(columns: np.ndarray, peaks: np.ndarray, grid_velocities: np.ndarray) -> np.ndarray:
+def half_widths(
+    columns: np.ndarray, peaks: np.ndarray, grid_velocities_m_per_s: np.ndarray
+) -> np.ndarray:
     """The width at half its height of each column's peak (`peaks`: its row in each): between
     the last row under that height before the peak and the first after it, the grid's ends
     where there is none."""
@@ -88,16 +100,16 @@ def half_widths(columns: np.ndarray, peaks: np.ndarray, grid_velocities: np.ndar
     under = columns < columns[np.arange(columns.shape[0]), peaks][:, None] / 2
     low = np.where(under & (rows < peaks[:, None]), rows, -1).max(axis=1) + 1
     high = np.where(under & (rows > peaks[:, None]), rows, rows.size).min(axis=1) - 1
-    return grid_velocities[high] - grid_velocities[low]
+    return grid_velocities_m_per_s[high] - grid_velocities_m_per_s[low]
 
 
 def _sharpness(
-    above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray, grid_velocities: np.ndarray
+    above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray, grid_velocities_m_per_s: np.ndarray
 ) -> float:
     """Median peak width at half its height above the floor, over a perfect plane wave's."""
-    widths = half_widths(perfect, peaks, grid_velocities)
+    widths = half_widths(perfect, peaks, grid_velocities_m_per_s)
     kept = widths > 0
-    ratios = half_widths(above, peaks, grid_velocities)[kept] / widths[kept]
+    ratios = half_widths(above, peaks, grid_velocities_m_per_s)[kept] / widths[kept]
     return float(np.median(ratios)) if ratios.size else 1.0
 
 
@@ -109,28 +121,32 @@ def _prominence(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> fl
     return float(np.median(measured / np.maximum(reference, 1e-3)))
 
 
-def _constant_wavelength(frequencies: np.ndarray, velocities: np.ndarray) -> float:
+def _constant_wavelength(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:
     """Share of points where the local log-log slope of the pick is close to 1."""
-    return float(np.mean(local_slopes(frequencies, velocities) > _CONSTANT_WAVELENGTH_SLOPE))
+    return float(
+        np.mean(local_slopes(frequencies_hz, velocities_m_per_s) > _CONSTANT_WAVELENGTH_SLOPE_RATIO)
+    )
 
 
-def constant_wavelength_start(frequencies: np.ndarray, velocities: np.ndarray) -> float | None:
+def constant_wavelength_start(
+    frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray
+) -> float | None:
     """The shortest wavelength (m) of the stretch at the pick's long-wavelength end where
     velocity grows like frequency (the edge of what the window resolves): where to cut it.
     None when the longest wavelengths do not follow it."""
-    wavelengths = velocities / frequencies
-    along = local_slopes(frequencies, velocities) > _CONSTANT_WAVELENGTH_SLOPE
+    wavelengths_m = velocities_m_per_s / frequencies_hz
+    along = local_slopes(frequencies_hz, velocities_m_per_s) > _CONSTANT_WAVELENGTH_SLOPE_RATIO
     start: float | None = None
-    for index in np.argsort(wavelengths)[::-1]:
+    for index in np.argsort(wavelengths_m)[::-1]:
         if not along[index]:
             break
-        start = float(wavelengths[index])
+        start = float(wavelengths_m[index])
     return start
 
 
-def local_slopes(frequencies: np.ndarray, velocities: np.ndarray) -> np.ndarray:
+def local_slopes(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
     """The pick's local log-log slope at each point, fitted over its neighbours."""
-    log_frequencies, log_velocities = np.log(frequencies), np.log(velocities)
+    log_frequencies, log_velocities = np.log(frequencies_hz), np.log(velocities_m_per_s)
     half = _SLOPE_POINTS // 2
     return np.array(
         [
@@ -139,6 +155,6 @@ def local_slopes(frequencies: np.ndarray, velocities: np.ndarray) -> np.ndarray:
                 log_velocities[max(0, index - half) : index + half + 1],
                 1,
             )[0]
-            for index in range(frequencies.size)
+            for index in range(frequencies_hz.size)
         ]
     )

@@ -46,24 +46,24 @@ def measure_signal(
     limits: SignalLimits,
     *,
     source: Source,
-    shot_time: float,
-    applied_shift: float | None = None,
+    shot_time_s: float,
+    applied_shift_s: float | None = None,
     excluded: Collection[int] = (),
-    reach: float | None = None,
+    reach_m: float | None = None,
     before_muting: tuple[Stream, float] | None = None,
     spectra: bool = False,
     records_muted: bool = False,
-    image_band: tuple[float, float] | None = None,
+    image_band_hz: tuple[float, float] | None = None,
 ) -> SignalReport:
     """`stream`'s measures against `limits`. Its traces `excluded` already (receiver indices)
     are left out of every measure; the decay with offset, the SNR, the usable band and the
-    lateral coherence are measured on the traces within `reach` of the source (the line's
+    lateral coherence are measured on the traces within `reach_m` of the source (the line's
     reach, beyond which the traces carry no wave; a virtual source's own trace aside), and the
     record is long enough when it leaves them room for a noise window. Times from the source at
-    `shot_time`; `applied_shift`, the shift the muting applied (None: off). The SNR and the
+    `shot_time_s`; `applied_shift_s`, the shift the muting applied (None: off). The SNR and the
     coherence are measured in the usable band (as a filter to it would, which changes no image),
-    within the band the dispersion images use (`image_band`: the dispersion's min_frequency and
-    max_frequency); the noise, the usable band, the first breaks and the shot's pulse on the
+    within the band the dispersion images use (`image_band_hz`: the dispersion's min_frequency_hz
+    and max_frequency_hz); the noise, the usable band, the first breaks and the shot's pulse on the
     record before its muting (`before_muting`: it, and where its shot is on it), when muted. With
     `spectra`, the traces off their neighbours' spectra, reported. A virtual shot (stacked
     correlations) is measured as a shot, each lag scaled for the samples it sums;
@@ -101,9 +101,9 @@ def measure_signal(
             shots=source != "none",
             near_trace_count=_near_traces(source, limits),
         )
-        spectra_band = (
-            limits.spectra_min_frequency,
-            limits.spectra_max_frequency_share * stream.sampling_frequency / 2,
+        spectra_band_hz = (
+            limits.spectra_min_frequency_hz,
+            limits.spectra_max_frequency_nyquist_fraction * stream.sampling_frequency_hz / 2,
         )
         measures.append(
             Measure(
@@ -113,29 +113,29 @@ def measure_signal(
                 unit="",
                 of="spectrum",
                 over=f"{_traces(int(judged.sum()), trace_count)}, "
-                f"{number_text(spectra_band[0])}-{number_text(spectra_band[1])} Hz"
+                f"{number_text(spectra_band_hz[0])}-{number_text(spectra_band_hz[1])} Hz"
                 + (", their shapes" if source != "none" else ""),
             )
         )
 
     if source == "none":
-        return SignalReport(measures=tuple(measures), reach=reach)
-    offsets = stream.acquisition.offsets
-    within = _within(offsets, reach)
+        return SignalReport(measures=tuple(measures), reach_m=reach_m)
+    offsets_m = stream.acquisition.offsets_m
+    within = _within(offsets_m, reach_m)
     if source == "virtual":
-        within &= offsets > 0  # the virtual source's own trace: its autocorrelation
+        within &= offsets_m > 0  # the virtual source's own trace: its autocorrelation
     # Times from the shot where it should be: its windows on its arrivals, muted or not.
-    times = stream.times - shot_time
+    times_s = stream.times_s - shot_time_s
     windows = signal_windows(
-        offsets,
-        times,
-        limits.min_group_velocity,
-        limits.max_group_velocity,
-        limits.window_padding,
+        offsets_m,
+        times_s,
+        limits.min_group_velocity_m_per_s,
+        limits.max_group_velocity_m_per_s,
+        limits.window_padding_s,
         within,
     )
     if windows is None:
-        return SignalReport(measures=tuple(measures), reach=reach)
+        return SignalReport(measures=tuple(measures), reach_m=reach_m)
 
     # In double precision: a correlation's samples are products of traces, and their squares'
     # sums overflow a record's single precision.
@@ -149,7 +149,7 @@ def measure_signal(
         # measures leave them out.
         rms = np.sqrt(np.mean(finite**2, axis=1))
         outliers, fitted = _off_decay(
-            rms, offsets, ~(dead | clipped | nan), within, left_out, limits
+            rms, offsets_m, ~(dead | clipped | nan), within, left_out, limits
         )
         measures.append(
             Measure(
@@ -158,24 +158,24 @@ def measure_signal(
                 passed=True,
                 unit="",
                 of="signal",
-                over=f"{_traces(int(fitted.sum()), trace_count)} alive" + _reach(reach, within),
+                over=f"{_traces(int(fitted.sum()), trace_count)} alive" + _reach(reach_m, within),
             )
         )
     usable = ~(bad | outliers)
     measured = usable & within if (usable & within).any() else usable
-    unmuted = _unmuted(before_muting, finite, times, windows, offsets, limits, within, scale)
+    unmuted = _unmuted(before_muting, finite, times_s, windows, offsets_m, limits, within, scale)
     noise = unmuted.windows
     # A virtual shot of muted records without their correlations before the muting: its noise
     # window zeroed, its SNR hundreds of dB whatever the data.
     zeroed = source == "virtual" and records_muted and not unmuted.muted
-    over = f"{_traces(int(measured.sum()), trace_count)}" + _reach(reach, within)
+    over = f"{_traces(int(measured.sum()), trace_count)}" + _reach(reach_m, within)
     if source == "virtual":
         over += ", the virtual source's own aside, each lag scaled for the samples it sums"
     noise_window = noise.where + (", before the muting" if unmuted.muted else "")
     found = (
         usable_band(
             unmuted.amplitudes[measured],
-            stream.sampling_frequency,
+            stream.sampling_frequency_hz,
             Windows(signal=noise.signal[measured], noise=noise.noise[measured], where=noise.where),
             limits.band_db,
             limits.peak_db,
@@ -183,19 +183,24 @@ def measure_signal(
         if measured.any() and not zeroed
         else None
     )
-    band = found if found is not None and found[1] - found[0] >= limits.min_bandwidth else None
+    band_hz = (
+        found if found is not None and found[1] - found[0] >= limits.min_bandwidth_hz else None
+    )
     # The part of it the dispersion images use: above it, a record's near-source energy no image
     # uses, where neighbouring traces agree less.
-    imaged_band = _imaged(band, image_band, limits.min_bandwidth)
+    imaged_band_hz = _imaged(band_hz, image_band_hz, limits.min_bandwidth_hz)
     # The SNR and the coherence in that band, as a filter to it would give them: a filter common
     # to the traces changes no dispersion image, so neither may it change these measures.
-    snr = snr_db(_band_passed(unmuted.amplitudes, stream.sampling_frequency, imaged_band), noise)
-    median_snr_db = float(np.median(snr[measured])) if measured.any() else float("nan")
+    snrs_db = snr_db(
+        _band_passed(unmuted.amplitudes, stream.sampling_frequency_hz, imaged_band_hz), noise
+    )
+    median_snr_db = float(np.median(snrs_db[measured])) if measured.any() else float("nan")
     snr_ok = zeroed or median_snr_db >= limits.min_snr_db
-    within = " within the images'" if image_band is not None else ""
+    within = " within the images'" if image_band_hz is not None else ""
     in_band = (
-        f"in its usable band{within}, {number_text(imaged_band[0])}-{number_text(imaged_band[1])} Hz"
-        if imaged_band is not None
+        f"in its usable band{within}, "
+        f"{number_text(imaged_band_hz[0])}-{number_text(imaged_band_hz[1])} Hz"
+        if imaged_band_hz is not None
         else f"its whole spectrum, no usable band{within}"
     )
     not_measured = "not measured: its records muted before correlating, their noise zeroed"
@@ -215,31 +220,32 @@ def measure_signal(
         Measure(
             name="usable_band_hz",
             value=None if found is None else _finite(found[1] - found[0]),
-            threshold=limits.min_bandwidth,
+            threshold=limits.min_bandwidth_hz,
             bound="min",
-            passed=zeroed or imaged_band is not None,
+            passed=zeroed or imaged_band_hz is not None,
             unit="Hz",
             of="spectrum",
             over=not_measured
             if zeroed
             else f"{over}; {limits.band_db:g} dB over the noise {noise_window}"
             + (
-                f"; reaching the images' band, {number_text(image_band[0])}-{number_text(image_band[1])} Hz"
-                if image_band is not None
+                f"; reaching the images' band, "
+                f"{number_text(image_band_hz[0])}-{number_text(image_band_hz[1])} Hz"
+                if image_band_hz is not None
                 else ""
             ),
         )
     )
-    max_lag = (  # s
-        float(np.diff(np.sort(offsets)).min()) / limits.min_group_velocity
-        if offsets.size > 1
+    max_lag_s = (  # s
+        float(np.diff(np.sort(offsets_m)).min()) / limits.min_group_velocity_m_per_s
+        if offsets_m.size > 1
         else 0.0
     )
     coherence, _ = lateral_coherence(
-        _band_passed(finite, stream.sampling_frequency, imaged_band),
+        _band_passed(finite, stream.sampling_frequency_hz, imaged_band_hz),
         windows,
-        stream.sampling_frequency,
-        max_lag,
+        stream.sampling_frequency_hz,
+        max_lag_s,
     )
     # Within the reach too: pairs of noise traces beyond it are not the record's fault.
     pair_ok = measured[:-1] & measured[1:]
@@ -254,7 +260,7 @@ def measure_signal(
             unit="",
             of="signal",
             over=f"{int(pair_ok.sum())} pairs of neighbouring traces, in the surface-wave window"
-            + (f", in its usable band{within}" if imaged_band is not None else ""),
+            + (f", in its usable band{within}" if imaged_band_hz is not None else ""),
         )
     )
     if source == "virtual":
@@ -262,43 +268,43 @@ def measure_signal(
             measures=tuple(measures),
             noise_window=noise_window,
             median_snr_db=None if zeroed else _finite(median_snr_db),
-            usable_band=band,
-            imaged_band=imaged_band,
+            usable_band_hz=band_hz,
+            imaged_band_hz=imaged_band_hz,
             median_coherence=_finite(median_coherence),
-            reach=reach,
+            reach_m=reach_m,
         )
 
     # The arrivals on the record before its muting: a mute zeroes what comes before the fastest
     # arrival, and a first break on it is the mute's edge.
-    arrivals = unmuted.muted or applied_shift is None
-    breaks = (
-        first_breaks(unmuted.amplitudes, unmuted.times, noise, limits.first_break_ratio)
+    arrivals = unmuted.muted or applied_shift_s is None
+    breaks_s = (
+        first_breaks(unmuted.amplitudes, unmuted.times_s, noise, limits.first_break_ratio)
         if arrivals
         else np.full(trace_count, np.nan)
     )
     # Only the traces whose own SNR passes: a noisy trace's envelope crosses the threshold on
     # noise, early or late.
-    breaks[~usable | (snr < limits.min_snr_db)] = np.nan
+    breaks_s[~usable | (snrs_db < limits.min_snr_db)] = np.nan
     # The shot's pulse: how long its energy lasts after the first break, the median over the traces
     # nearest the shot that show one; the width a mute keeps after the slowest arrival.
-    pulse_duration: float | None = None
+    pulse_duration_s: float | None = None
     if arrivals:
         pulses = pulse_durations(
             unmuted.amplitudes,
-            unmuted.times,
-            breaks,
+            unmuted.times_s,
+            breaks_s,
             limits.pulse_ratio,
-            limits.max_pulse_duration,
+            limits.max_pulse_duration_s,
         )
-        nearest = [i for i in np.argsort(offsets) if np.isfinite(pulses[i])]
+        nearest = [i for i in np.argsort(offsets_m) if np.isfinite(pulses[i])]
         found_pulse = (
             float(np.median(pulses[nearest[: limits.pulse_trace_count]])) if nearest else None
         )
-        pulse_duration = _finite(found_pulse)
+        pulse_duration_s = _finite(found_pulse)
         measures.append(
             Measure(
                 name="pulse_s",
-                value=pulse_duration,
+                value=pulse_duration_s,
                 passed=True,
                 unit="s",
                 of="signal",
@@ -312,38 +318,41 @@ def measure_signal(
     # Without four breaks, or on a noisy record whose breaks come late, neither is measured,
     # nor wrong.
     direct_wave = (
-        trigger_shift(breaks, offsets, nearest_count=limits.trigger_trace_count) if snr_ok else None
+        trigger_shift(breaks_s, offsets_m, nearest_count=limits.trigger_trace_count)
+        if snr_ok
+        else None
     )
-    every = trigger_shift(breaks, offsets) if snr_ok else None
-    trigger_error = None if direct_wave is None else direct_wave.trigger_error
-    first_break_scatter = None if every is None else every.scatter
-    break_count = int(np.isfinite(breaks).sum())
+    every = trigger_shift(breaks_s, offsets_m) if snr_ok else None
+    trigger_error_s = None if direct_wave is None else direct_wave.trigger_error_s
+    first_break_scatter_s = None if every is None else every.scatter_s
+    break_count = int(np.isfinite(breaks_s).sum())
     before = ", before the muting" if unmuted.muted else ""
     error_over = (
         f"the first breaks of the {min(break_count, limits.trigger_trace_count)} traces nearest "
         f"the shot whose SNR passes{before}"
     )
     # The trigger is the muting's: unmuted, a common delay changes no image, reported.
-    muted = applied_shift is not None
+    muted = applied_shift_s is not None
     measures += [
         Measure(
             name="trigger_error_s",
-            value=_finite(trigger_error),
-            threshold=limits.max_trigger_error if muted else None,
+            value=_finite(trigger_error_s),
+            threshold=limits.max_trigger_error_s if muted else None,
             bound="max" if muted else None,
             passed=not muted
-            or trigger_error is None
-            or abs(trigger_error) <= limits.max_trigger_error,
+            or trigger_error_s is None
+            or abs(trigger_error_s) <= limits.max_trigger_error_s,
             unit="s",
             of="signal",
             over=error_over,
         ),
         Measure(
             name="trigger_scatter_s",
-            value=_finite(first_break_scatter),
-            threshold=limits.max_trigger_scatter,
+            value=_finite(first_break_scatter_s),
+            threshold=limits.max_trigger_scatter_s,
             bound="max",
-            passed=first_break_scatter is None or first_break_scatter <= limits.max_trigger_scatter,
+            passed=first_break_scatter_s is None
+            or first_break_scatter_s <= limits.max_trigger_scatter_s,
             unit="s",
             of="signal",
             over=f"the first breaks of the {break_count} traces whose SNR passes{before}",
@@ -353,25 +362,25 @@ def measure_signal(
         measures=tuple(measures),
         noise_window=noise_window,
         median_snr_db=_finite(median_snr_db),
-        usable_band=band,
-        imaged_band=imaged_band,
+        usable_band_hz=band_hz,
+        imaged_band_hz=imaged_band_hz,
         median_coherence=_finite(median_coherence),
         direct_wave=direct_wave,
-        first_break_scatter=first_break_scatter,
-        pulse_duration=pulse_duration,
-        reach=reach,
+        first_break_scatter_s=first_break_scatter_s,
+        pulse_duration_s=pulse_duration_s,
+        reach_m=reach_m,
     )
 
 
 def line_reach(
-    trace_snrs: Sequence[tuple[np.ndarray, np.ndarray]], limits: SignalLimits, span: float
+    measured: Sequence[tuple[np.ndarray, np.ndarray]], limits: SignalLimits, span_m: float
 ) -> float | None:
     """How far from the shots the line's traces still carry the wave: each trace's SNR over
-    every record (`trace_snrs`: each record's traces' distances from its shot and their SNRs,
+    every record (`measured`: each record's traces' distances from its shot and their SNRs,
     before its muting, as the measures' trace_snrs gives them), binned every fifteenth of the
-    line (`span`, m), where their median falls under `reach_snr_db` (snr_reach); None when it
+    line (`span_m`, m), where their median falls under `reach_snr_db` (snr_reach); None when it
     never does."""
-    return snr_reach(trace_snrs, limits.reach_snr_db, span / 15) if span > 0 else None
+    return snr_reach(measured, limits.reach_snr_db, span_m / 15) if span_m > 0 else None
 
 
 def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Measure, ...]:
@@ -412,17 +421,17 @@ def decay_outliers(
     stream: Stream,
     limits: SignalLimits,
     excluded: Collection[int] = (),
-    reach: float | None = None,
+    reach_m: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The record's traces off the decay with offset (receiver indices as a mask), and those
-    judged for it: alive, within `reach` of the shot, not `excluded`."""
+    judged for it: alive, within `reach_m` of the shot, not `excluded`."""
     amplitudes = stream.amplitudes
     left_out = _left_out(amplitudes.shape[0], excluded)
     dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_share)
-    offsets = stream.acquisition.offsets
+    offsets_m = stream.acquisition.offsets_m
     rms = np.sqrt(np.mean(np.nan_to_num(amplitudes) ** 2, axis=1))
     return _off_decay(
-        rms, offsets, ~(dead | clipped | nan), _within(offsets, reach), left_out, limits
+        rms, offsets_m, ~(dead | clipped | nan), _within(offsets_m, reach_m), left_out, limits
     )
 
 
@@ -441,17 +450,17 @@ def spectral_outliers(
     dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_share)
     usable = ~(dead | clipped | nan | _left_out(amplitudes.shape[0], excluded))
     if shots:
-        offsets = stream.acquisition.offsets
+        offsets_m = stream.acquisition.offsets_m
         aside = limits.spectra_near_trace_count if near_trace_count is None else near_trace_count
-        usable[np.argsort(offsets)[:aside]] = False
-    band = (
-        limits.spectra_min_frequency,
-        limits.spectra_max_frequency_share * stream.sampling_frequency / 2,
+        usable[np.argsort(offsets_m)[:aside]] = False
+    band_hz = (
+        limits.spectra_min_frequency_hz,
+        limits.spectra_max_frequency_nyquist_fraction * stream.sampling_frequency_hz / 2,
     )
     deviation, dropped = spectral_deviations(
         np.nan_to_num(np.asarray(amplitudes, dtype=float)),
-        stream.sampling_frequency,
-        band,
+        stream.sampling_frequency_hz,
+        band_hz,
         limits.spectra_neighbour_count,
         limits.dead_band_db,
         usable,
@@ -475,7 +484,7 @@ class _Unmuted(Model):
     muted, the record's before its muting (its times from its shot)."""
 
     amplitudes: Float32Array
-    times: Float64Array
+    times_s: Float64Array
     windows: Windows
     muted: bool  # the record before its muting's
 
@@ -483,47 +492,49 @@ class _Unmuted(Model):
 def _unmuted(
     before_muting: tuple[Stream, float] | None,
     finite: np.ndarray,
-    times: np.ndarray,
+    times_s: np.ndarray,
     windows: Windows,
-    offsets: np.ndarray,
+    offsets_m: np.ndarray,
     limits: SignalLimits,
     within: np.ndarray,
     scale: Callable[[np.ndarray], np.ndarray],
 ) -> _Unmuted:
     """The record before its muting (`before_muting`: it, and where its shot is on it), scaled
-    as the signal is; the signal itself (`finite`, `times`, `windows`) when not muted, or when the
+    as the signal is; the signal itself (`finite`, `times_s`, `windows`) when not muted, or when the
     record before its muting leaves no room for a noise window."""
     if before_muting is None:
-        return _Unmuted(amplitudes=finite, times=times, windows=windows, muted=False)
-    stream, shot_time = before_muting
-    its_times = stream.times - shot_time
+        return _Unmuted(amplitudes=finite, times_s=times_s, windows=windows, muted=False)
+    stream, shot_time_s = before_muting
+    its_times_s = stream.times_s - shot_time_s
     found = signal_windows(
-        offsets,
-        its_times,
-        limits.min_group_velocity,
-        limits.max_group_velocity,
-        limits.window_padding,
+        offsets_m,
+        its_times_s,
+        limits.min_group_velocity_m_per_s,
+        limits.max_group_velocity_m_per_s,
+        limits.window_padding_s,
         within,
     )
     if found is None or stream.amplitudes.shape != finite.shape:
-        return _Unmuted(amplitudes=finite, times=times, windows=windows, muted=False)
+        return _Unmuted(amplitudes=finite, times_s=times_s, windows=windows, muted=False)
     return _Unmuted(
         amplitudes=scale(np.nan_to_num(np.asarray(stream.amplitudes, dtype=float))),
-        times=its_times,
+        times_s=its_times_s,
         windows=found,
         muted=True,
     )
 
 
 def _imaged(
-    band: tuple[float, float] | None, image_band: tuple[float, float] | None, min_width: float
+    band_hz: tuple[float, float] | None,
+    image_band_hz: tuple[float, float] | None,
+    min_width_hz: float,
 ) -> tuple[float, float] | None:
-    """The part of usable `band` within `image_band` (the band the dispersion images use), when
-    at least `min_width` wide; `band` itself without an image band."""
-    if band is None or image_band is None:
-        return band
-    low, high = max(band[0], image_band[0]), min(band[1], image_band[1])
-    return (low, high) if high - low >= min_width else None
+    """The part of usable `band_hz` within `image_band_hz` (the band the dispersion images use),
+    when at least `min_width_hz` wide; `band_hz` itself without an image band."""
+    if band_hz is None or image_band_hz is None:
+        return band_hz
+    low_hz, high_hz = max(band_hz[0], image_band_hz[0]), min(band_hz[1], image_band_hz[1])
+    return (low_hz, high_hz) if high_hz - low_hz >= min_width_hz else None
 
 
 def _as_is(amplitudes: np.ndarray) -> np.ndarray:
@@ -539,30 +550,32 @@ def _lags_scaled(amplitudes: np.ndarray) -> np.ndarray:
 
 
 def _band_passed(
-    amplitudes: np.ndarray, sampling_frequency: float, band: tuple[float, float] | None
+    amplitudes: np.ndarray, sampling_frequency_hz: float, band_hz: tuple[float, float] | None
 ) -> np.ndarray:
-    """`amplitudes` filtered to `band` as the preprocessing's IIR filter does (a 4th-order
+    """`amplitudes` filtered to `band_hz` as the preprocessing's IIR filter does (a 4th-order
     Butterworth, run both ways), its top kept under Nyquist as FilterIIR keeps it (0.95 of it); left
     whole without a band, or with a band over the whole spectrum."""
-    if band is None:
+    if band_hz is None:
         return amplitudes
-    nyquist = sampling_frequency / 2
-    low, high = band[0], min(band[1], 0.95 * nyquist)
-    top = high >= 0.95 * nyquist
-    if (low <= 0 and top) or low >= high:
+    nyquist_hz = sampling_frequency_hz / 2
+    low_hz, high_hz = band_hz[0], min(band_hz[1], 0.95 * nyquist_hz)
+    top = high_hz >= 0.95 * nyquist_hz
+    if (low_hz <= 0 and top) or low_hz >= high_hz:
         return amplitudes
-    if low <= 0:
-        sections = butter(4, high / nyquist, btype="low", output="sos")
+    if low_hz <= 0:
+        sections = butter(4, high_hz / nyquist_hz, btype="low", output="sos")
     elif top:
-        sections = butter(4, low / nyquist, btype="high", output="sos")
+        sections = butter(4, low_hz / nyquist_hz, btype="high", output="sos")
     else:
-        sections = butter(4, [low / nyquist, high / nyquist], btype="band", output="sos")
+        sections = butter(
+            4, [low_hz / nyquist_hz, high_hz / nyquist_hz], btype="band", output="sos"
+        )
     return np.asarray(sosfiltfilt(sections, amplitudes, axis=-1))
 
 
 def _off_decay(
     rms: np.ndarray,
-    offsets: np.ndarray,
+    offsets_m: np.ndarray,
     alive: np.ndarray,
     within: np.ndarray,
     left_out: np.ndarray,
@@ -576,7 +589,7 @@ def _off_decay(
     fit_on = alive & within
     outliers = (
         rms_decay_outliers(
-            rms, offsets, fit_on, limits.rms_outlier_mad_count, limits.rms_outlier_factor
+            rms, offsets_m, fit_on, limits.rms_outlier_mad_count, limits.rms_outlier_factor
         )
         & ~left_out
         & within
@@ -584,12 +597,12 @@ def _off_decay(
     return outliers, fit_on & ~left_out
 
 
-def _within(offsets: np.ndarray, reach: float | None) -> np.ndarray:
+def _within(offsets_m: np.ndarray, reach_m: float | None) -> np.ndarray:
     """The traces within the line's reach: beyond it they carry no wave, and no window stacks
     them."""
-    if reach is not None and (offsets <= reach).any():
-        return offsets <= reach
-    return np.ones(offsets.size, dtype=bool)
+    if reach_m is not None and (offsets_m <= reach_m).any():
+        return offsets_m <= reach_m
+    return np.ones(offsets_m.size, dtype=bool)
 
 
 def _left_out(trace_count: int, excluded: Collection[int]) -> np.ndarray:
@@ -602,11 +615,11 @@ def _traces(count: int, total: int) -> str:
     return f"{count} of {total} traces" if count != total else f"all {total} traces"
 
 
-def _reach(reach: float | None, within: np.ndarray) -> str:
+def _reach(reach_m: float | None, within: np.ndarray) -> str:
     """The reach, when it leaves some traces out."""
     return (
-        f", within {number_text(reach)} m of the source"
-        if reach is not None and not within.all()
+        f", within {number_text(reach_m)} m of the source"
+        if reach_m is not None and not within.all()
         else ""
     )
 

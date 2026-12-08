@@ -7,7 +7,7 @@ from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.figure import Figure
 
-from sigpipe.figures.style import CM, DISP_DPI, DOUBLE_COLUMN_CM
+from sigpipe.figures.style import DISP_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.spectra import TraceSpectra
 from sigpipe.objects.records.stream import Stream
@@ -32,7 +32,9 @@ def plot_selection(selection: Selection) -> Figure:
     threshold = selection.threshold
     segments = np.arange(1, ratios.size + 1)
     figure, axes = plt.subplots(
-        figsize=(DOUBLE_COLUMN_CM * CM, 7.0 * CM), dpi=DISP_DPI, layout="constrained"
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.07 * INCHES_PER_M),
+        dpi=DISP_DPI,
+        layout="constrained",
     )
     axes.axhspan(-threshold, threshold, color=(0.5, 0.5, 0.55, 0.08), linewidth=0)
     for bound in (-threshold, threshold):
@@ -85,14 +87,16 @@ _SMALL = 7
 def plot_trace_spectra(spectra: TraceSpectra) -> Figure:
     """Each trace's amplitude spectrum (`spectra.amplitudes`, traces x `spectra.frequencies`, each
     scaled to its own largest) at its receiver's position, bone reversed (white: nothing, black:
-    the trace's largest): the whole of it, 0 to Nyquist; its band (`spectra.min_frequency` to
-    `spectra.max_frequency`, Hz) dashed. No title."""
+    the trace's largest): the whole of it, 0 to Nyquist; its band (`spectra.min_frequency_hz` to
+    `spectra.max_frequency_hz`, Hz) dashed. No title."""
     figure, axes = plt.subplots(
-        figsize=(DOUBLE_COLUMN_CM * CM, 9.0 * CM), dpi=DISP_DPI, layout="constrained"
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.09 * INCHES_PER_M),
+        dpi=DISP_DPI,
+        layout="constrained",
     )
     mesh = axes.pcolormesh(
-        spectra.positions,
-        spectra.frequencies,
+        spectra.positions_m,
+        spectra.frequencies_hz,
         spectra.amplitudes.T,
         shading="nearest",
         cmap="bone_r",
@@ -102,16 +106,16 @@ def plot_trace_spectra(spectra: TraceSpectra) -> Figure:
     colorbar = figure.colorbar(mesh, ax=axes, pad=0.01, fraction=0.035)
     colorbar.set_label("Amplitude [normalized per trace]", fontsize=_SMALL)
     colorbar.ax.tick_params(labelsize=_SMALL - 1)
-    low, high = spectra.min_frequency, spectra.max_frequency
-    if low is not None and high is not None:
-        for frequency in (low, high):
-            axes.axhline(frequency, color=_BAND, linestyle=(0, (5, 4)), linewidth=1.0)
+    low_hz, high_hz = spectra.min_frequency_hz, spectra.max_frequency_hz
+    if low_hz is not None and high_hz is not None:
+        for frequency_hz in (low_hz, high_hz):
+            axes.axhline(frequency_hz, color=_BAND, linestyle=(0, (5, 4)), linewidth=1.0)
         axes.plot(
             [],
             [],
             color=_BAND,
             linestyle=(0, (5, 4)),
-            label=f"usable band, {low:.0f}-{high:.0f} Hz",
+            label=f"usable band, {low_hz:.0f}-{high_hz:.0f} Hz",
         )
         axes.legend(fontsize=_SMALL - 1, frameon=True, loc="upper right")
     axes.set_xlabel("Position [m]", fontsize=_SMALL)
@@ -143,15 +147,17 @@ def gather_view(stream: Stream, max_sample_count: int, per_trace: bool) -> Strea
     )
     return stream.replace(
         amplitudes=np.divide(kept, peaks, out=np.zeros(kept.shape), where=peaks > 0),
-        times=stream.times[::stride],
-        sampling_frequency=stream.sampling_frequency / stride,
+        times_s=stream.times_s[::stride],
+        sampling_frequency_hz=stream.sampling_frequency_hz / stride,
     )
 
 
 def plot_stream(stream: Stream, normalize: bool = True) -> Figure:
     """`stream`'s gather on a figure of its own, as draw_stream draws it."""
     figure, axes = plt.subplots(
-        figsize=(DOUBLE_COLUMN_CM * CM, 11.0 * CM), dpi=DISP_DPI, layout="constrained"
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.11 * INCHES_PER_M),
+        dpi=DISP_DPI,
+        layout="constrained",
     )
     draw_stream(axes, stream, normalize)
     return figure
@@ -164,41 +170,41 @@ def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
     at most GATHER_SAMPLES samples a trace; time down. A shot off the receivers is a star above
     its position (a virtual source or a passive record's stand-in, on a receiver, none)."""
     view = gather_view(stream, GATHER_SAMPLES, per_trace=normalize)
-    amplitudes, times = view.amplitudes, view.times
+    amplitudes, times_s = view.amplitudes, view.times_s
     receivers = stream.acquisition.receivers
-    positions = np.array([receiver.x for receiver in receivers])
-    if np.ptp(positions) == 0 and positions.size > 1:
-        positions = stream.acquisition.offsets
-    gaps = np.diff(np.sort(positions))
-    gap = float(np.min(gaps[gaps > 0])) if (gaps > 0).any() else 1.0
-    half = 0.9 * gap
+    positions_m = np.array([receiver.x_m for receiver in receivers])
+    if np.ptp(positions_m) == 0 and positions_m.size > 1:
+        positions_m = stream.acquisition.offsets_m
+    gaps_m = np.diff(np.sort(positions_m))
+    gap_m = float(np.min(gaps_m[gaps_m > 0])) if (gaps_m > 0).any() else 1.0
+    half_m = 0.9 * gap_m
     wiggles = [
-        np.column_stack((x + half * trace, times))
-        for x, trace in zip(positions, amplitudes, strict=True)
+        np.column_stack((x + half_m * trace, times_s))
+        for x, trace in zip(positions_m, amplitudes, strict=True)
     ]
     lobes = [
         np.column_stack(
             (
-                np.concatenate(([x], x + half * np.maximum(trace, 0.0), [x])),
-                np.concatenate(([times[0]], times, [times[-1]])),
+                np.concatenate(([x], x + half_m * np.maximum(trace, 0.0), [x])),
+                np.concatenate(([times_s[0]], times_s, [times_s[-1]])),
             )
         )
-        for x, trace in zip(positions, amplitudes, strict=True)
+        for x, trace in zip(positions_m, amplitudes, strict=True)
     ]
     axes.add_collection(PolyCollection(lobes, facecolors=_INK, edgecolors="none", linewidths=0))
     axes.add_collection(LineCollection(wiggles, colors=_INK, linewidths=0.35))
-    source = stream.acquisition.source.x
-    shot = bool(np.isfinite(source)) and not bool(np.any(np.isclose(positions, source)))
+    source_m = stream.acquisition.source.x_m
+    shot = bool(np.isfinite(source_m)) and not bool(np.any(np.isclose(positions_m, source_m)))
     if shot:
-        axes.plot([source], [times[0]], marker="*", color=_SOURCE, markersize=9, clip_on=False)
+        axes.plot([source_m], [times_s[0]], marker="*", color=_SOURCE, markersize=9, clip_on=False)
     if stream.arrivals is not None:
-        for arrivals, x in zip(stream.arrivals, positions, strict=False):
+        for arrivals, x in zip(stream.arrivals, positions_m, strict=False):
             for arrival in arrivals:
-                axes.plot([x], [arrival.time], marker="+", color="red", markersize=5)
-    low = min(float(positions.min()), source) if shot else float(positions.min())
-    high = max(float(positions.max()), source) if shot else float(positions.max())
-    axes.set_xlim(low - gap, high + gap)
-    axes.set_ylim(float(times[-1]), float(times[0]))
+                axes.plot([x], [arrival.time_s], marker="+", color="red", markersize=5)
+    low_m = min(float(positions_m.min()), source_m) if shot else float(positions_m.min())
+    high_m = max(float(positions_m.max()), source_m) if shot else float(positions_m.max())
+    axes.set_xlim(low_m - gap_m, high_m + gap_m)
+    axes.set_ylim(float(times_s[-1]), float(times_s[0]))
     axes.set_xlabel("Position [m]", fontsize=7)
     axes.set_ylabel("Time [s]", fontsize=7)
     axes.tick_params(labelsize=6)

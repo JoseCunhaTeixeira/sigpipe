@@ -26,13 +26,13 @@ def pick_lasso(
     if np.count_nonzero(inside.any(axis=1)) < 2:
         raise ValueError("lasso selection is too small to pick a curve")
 
-    rows, velocities = lasso_picks(image, inside)
+    rows, velocities_m_per_s = lasso_picks(image, inside)
     if rows.size < 2:
         raise ValueError(
             "the image peaks inside the lasso at fewer than 2 frequencies, too few to pick a "
             "curve: draw it around a ridge"
         )
-    new_curve = lasso_curve(image, rows, velocities, polygon, mode)
+    new_curve = lasso_curve(image, rows, velocities_m_per_s, polygon, mode)
     if new_curve is None:
         raise ValueError("too few of the curve's points stay inside the lasso to pick a curve")
     return new_curve

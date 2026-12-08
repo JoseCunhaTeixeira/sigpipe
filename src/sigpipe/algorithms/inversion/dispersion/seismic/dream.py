@@ -54,12 +54,12 @@ class Placement(TypedDict):
     fixed ones in place (NaN where sampled), then the sampled Vs' places in the values and in the
     layers, and the sampled thicknesses'."""
 
-    shear_velocities: list[float]
-    thicknesses: list[float]
+    shear_velocities_m_per_s: list[float]
+    thicknesses_m: list[float]
     shear_velocity_indices: list[int]
-    shear_velocity_layers: list[int]
+    shear_velocity_layer_indices: list[int]
     thickness_indices: list[int]
-    thickness_layers: list[int]
+    thickness_layer_indices: list[int]
 
 
 class Problem(Model):
@@ -75,53 +75,55 @@ class Problem(Model):
     min_shear_velocity_ratio: float = 0.0  # a layer's Vs over the one above it, at least (0: any)
     # Where each value goes: the layers' Vs and thicknesses with the fixed ones in place, and
     # the sampled ones' places in the values and in the layers.
-    _shear_velocities: np.ndarray = PrivateAttr()
-    _thicknesses: np.ndarray = PrivateAttr()
+    _shear_velocities_m_per_s: np.ndarray = PrivateAttr()
+    _thicknesses_m: np.ndarray = PrivateAttr()
     _shear_velocity_indices: np.ndarray = PrivateAttr()
-    _shear_velocity_layers: np.ndarray = PrivateAttr()
+    _shear_velocity_layer_indices: np.ndarray = PrivateAttr()
     _thickness_indices: np.ndarray = PrivateAttr()
-    _thickness_layers: np.ndarray = PrivateAttr()
+    _thickness_layer_indices: np.ndarray = PrivateAttr()
 
     def model_post_init(self, _context: object, /) -> None:
-        self._shear_velocities = np.array(
+        self._shear_velocities_m_per_s = np.array(
             [self.fixed.get(f"vs{layer + 1}", np.nan) for layer in range(self.layer_count)]
         )
-        self._thicknesses = np.array(
+        self._thicknesses_m = np.array(
             [self.fixed.get(f"thick{layer + 1}", np.nan) for layer in range(self.layer_count - 1)]
             + [HALF_SPACE_M]
         )
         indices = {name: index for index, name in enumerate(self.names)}
-        shear_velocity_layers = [
+        shear_velocity_layer_indices = [
             layer for layer in range(self.layer_count) if f"vs{layer + 1}" in indices
         ]
-        thickness_layers = [
+        thickness_layer_indices = [
             layer for layer in range(self.layer_count - 1) if f"thick{layer + 1}" in indices
         ]
         self._shear_velocity_indices = np.array(
-            [indices[f"vs{layer + 1}"] for layer in shear_velocity_layers], dtype=int
+            [indices[f"vs{layer + 1}"] for layer in shear_velocity_layer_indices], dtype=int
         )
-        self._shear_velocity_layers = np.array(shear_velocity_layers, dtype=int)
+        self._shear_velocity_layer_indices = np.array(shear_velocity_layer_indices, dtype=int)
         self._thickness_indices = np.array(
-            [indices[f"thick{layer + 1}"] for layer in thickness_layers], dtype=int
+            [indices[f"thick{layer + 1}"] for layer in thickness_layer_indices], dtype=int
         )
-        self._thickness_layers = np.array(thickness_layers, dtype=int)
+        self._thickness_layer_indices = np.array(thickness_layer_indices, dtype=int)
 
     def layers(self, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Each layer's thickness and Vs (m, m/s), top down, from the values sampled."""
-        shear_velocities = self._shear_velocities.copy()
-        shear_velocities[self._shear_velocity_layers] = values[self._shear_velocity_indices]
-        thicknesses = self._thicknesses.copy()
-        thicknesses[self._thickness_layers] = values[self._thickness_indices]
-        return thicknesses, shear_velocities
+        shear_velocities_m_per_s = self._shear_velocities_m_per_s.copy()
+        shear_velocities_m_per_s[self._shear_velocity_layer_indices] = values[
+            self._shear_velocity_indices
+        ]
+        thicknesses_m = self._thicknesses_m.copy()
+        thicknesses_m[self._thickness_layer_indices] = values[self._thickness_indices]
+        return thicknesses_m, shear_velocities_m_per_s
 
     def placement(self) -> Placement:
         return Placement(
-            shear_velocities=self._shear_velocities.tolist(),
-            thicknesses=self._thicknesses.tolist(),
+            shear_velocities_m_per_s=self._shear_velocities_m_per_s.tolist(),
+            thicknesses_m=self._thicknesses_m.tolist(),
             shear_velocity_indices=self._shear_velocity_indices.tolist(),
-            shear_velocity_layers=self._shear_velocity_layers.tolist(),
+            shear_velocity_layer_indices=self._shear_velocity_layer_indices.tolist(),
             thickness_indices=self._thickness_indices.tolist(),
-            thickness_layers=self._thickness_layers.tolist(),
+            thickness_layer_indices=self._thickness_layer_indices.tolist(),
         )
 
 
@@ -137,8 +139,10 @@ class ChainResult(Model):
 
     values: Array  # (kept, parameters)
     noise_factors: Array  # (kept,)
-    predicted_velocities: tuple[Array, ...]  # per curve: (kept, points), by increasing period
-    rms: Array  # (kept,) m/s
+    predicted_velocities_m_per_s: tuple[
+        Array, ...
+    ]  # per curve: (kept, points), by increasing period
+    rms_m_per_s: Array  # (kept,)
     accepted: int  # moves accepted, the burn-in included
     proposed: int
     steps: Array  # each parameter's typical accepted move, in its own unit
@@ -149,7 +153,7 @@ class Sampled(Model):
 
     chains: tuple[ChainResult, ...]
     best_values: Array
-    best_predicted_velocities: tuple[Array, ...]
+    best_predicted_velocities_m_per_s: tuple[Array, ...]
     crossover_probabilities: tuple[float, ...]  # each crossover value's, final
 
 
@@ -199,8 +203,8 @@ def sample(problem: Problem, settings: Settings, seed: int) -> Sampled:
             ChainResult(
                 values=values[:, :parameter_count],
                 noise_factors=np.exp(values[:, -1]),
-                predicted_velocities=tuple(chain["predicted_velocities"]),
-                rms=chain["rms"],
+                predicted_velocities_m_per_s=tuple(chain["predicted_velocities_m_per_s"]),
+                rms_m_per_s=chain["rms_m_per_s"],
                 accepted=chain["accepted"],
                 proposed=settings.iteration_count,
                 steps=relative * typical,
@@ -209,6 +213,6 @@ def sample(problem: Problem, settings: Settings, seed: int) -> Sampled:
     return Sampled(
         chains=tuple(chains),
         best_values=from_unit(ran["best_unit_values"])[:parameter_count],
-        best_predicted_velocities=tuple(ran["best_predicted_velocities"]),
+        best_predicted_velocities_m_per_s=tuple(ran["best_predicted_velocities_m_per_s"]),
         crossover_probabilities=tuple(ran["crossover_probabilities"]),
     )

@@ -20,7 +20,7 @@ class RecordOutcome(Model):
     name: str  # the record's file name, e.g. 1.dat
     folder: str  # records/<stem>, inside the run folder: the processed stream and its figure
     status: Literal["succeeded", "failed"]
-    duration: float | None = None  # s
+    duration_s: float | None = None  # s
     error: str | None = None  # "<type>: <message>"; the traceback is in <folder>/error.log
 
 
@@ -36,18 +36,18 @@ class InputFile(Model):
 class WindowOutcome(Model):
     """One window's processing: its image and the units made with it."""
 
-    xmid: float
+    xmid_m: float
     folder: str  # xmid_<x>, inside the run folder
     status: Literal["succeeded", "failed"]
-    duration: float | None = None  # s
+    duration_s: float | None = None  # s
     error: str | None = None  # "<type>: <message>"; the traceback is in <folder>/error.log
     # Its units taken from the cache (caching.py): made before, by the same code, from the same
     # records with the same steps.
     cached: bool = False
     # Its own shot range (m from its middle), where a run sets one window by window; None: the
     # line's windowing, or no bound.
-    min_distance: float | None = None
-    max_distance: float | None = None
+    min_distance_m: float | None = None
+    max_distance_m: float | None = None
 
 
 class RunManifest(Model):
@@ -73,12 +73,12 @@ class RunManifest(Model):
 
 
 class InversionOutcome(Model):
-    """What the seismic inversion of one window folder gave: done in `duration` (its chains',
+    """What the seismic inversion of one window folder gave: done in `duration_s` (its chains',
     files' and report's time in the workers), or failed (`error_type`, `message` and
     `traceback` say why)."""
 
     unit: str
-    duration: float | None = None  # s; None when it failed
+    duration_s: float | None = None  # s; None when it failed
     error_type: str | None = None
     message: str | None = None
     traceback: str | None = None
@@ -91,7 +91,7 @@ class PetroOutcome(Model):
 
     unit: str
     model: PetroModel | None  # None when it failed
-    duration: float | None = None  # s
+    duration_s: float | None = None  # s
     error_type: str | None = None
     message: str | None = None
     traceback: str | None = None
@@ -111,4 +111,4 @@ def window_length(run_folder: Path) -> float | None:
     if not path.exists():
         return None
     manifest = RunManifest.load(path)
-    return (manifest.processing.windowing.length - 1) * manifest.profile.receiver_spacing
+    return (manifest.processing.windowing.receiver_count - 1) * manifest.profile.receiver_spacing_m

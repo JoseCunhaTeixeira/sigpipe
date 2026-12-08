@@ -31,14 +31,22 @@ class PickBox(Step):
 
     step: Literal["PickBox"] = "PickBox"
     modes: list[int]
-    min_frequencies: list[float | None] | None = Field(default=None, description="Hz, a mode each")
-    max_frequencies: list[float | None] | None = Field(default=None, description="Hz, a mode each")
-    min_velocities: list[float | None] | None = Field(default=None, description="m/s, a mode each")
-    max_velocities: list[float | None] | None = Field(default=None, description="m/s, a mode each")
-    min_wavelengths: list[float | None] | None = Field(default=None, description="m, a mode each")
-    max_wavelengths: list[float | None] | None = Field(default=None, description="m, a mode each")
+    min_frequencies_hz: list[float | None] | None = Field(
+        default=None, description="Hz, a mode each"
+    )
+    max_frequencies_hz: list[float | None] | None = Field(
+        default=None, description="Hz, a mode each"
+    )
+    min_velocities_m_per_s: list[float | None] | None = Field(
+        default=None, description="m/s, a mode each"
+    )
+    max_velocities_m_per_s: list[float | None] | None = Field(
+        default=None, description="m/s, a mode each"
+    )
+    min_wavelengths_m: list[float | None] | None = Field(default=None, description="m, a mode each")
+    max_wavelengths_m: list[float | None] | None = Field(default=None, description="m, a mode each")
     modeled_curves: list[DispersionCurve | None] | None = None
-    modeled_velocity_margins: list[float | None] | None = Field(
+    modeled_velocity_margins_m_per_s: list[float | None] | None = Field(
         default=None, description="m/s, a mode each"
     )
     resample_over_wavelength: bool = False
@@ -47,14 +55,14 @@ class PickBox(Step):
         return pick_box(
             item,
             modes=self.modes,
-            min_frequencies=self.min_frequencies,
-            max_frequencies=self.max_frequencies,
-            min_velocities=self.min_velocities,
-            max_velocities=self.max_velocities,
-            min_wavelengths=self.min_wavelengths,
-            max_wavelengths=self.max_wavelengths,
+            min_frequencies_hz=self.min_frequencies_hz,
+            max_frequencies_hz=self.max_frequencies_hz,
+            min_velocities_m_per_s=self.min_velocities_m_per_s,
+            max_velocities_m_per_s=self.max_velocities_m_per_s,
+            min_wavelengths_m=self.min_wavelengths_m,
+            max_wavelengths_m=self.max_wavelengths_m,
             modeled_curves=self.modeled_curves,
-            modeled_velocity_margins=self.modeled_velocity_margins,
+            modeled_velocity_margins_m_per_s=self.modeled_velocity_margins_m_per_s,
             resample_over_wavelength=self.resample_over_wavelength,
         )
 
@@ -105,10 +113,10 @@ class DispersionPhaseShift(EachStep[Stream, DispersionImage]):
 
     step: Literal["DispersionPhaseShift"] = "DispersionPhaseShift"
     wave_type: WaveType
-    min_frequency: float = Field(ge=0, description="Hz")
-    max_frequency: float = Field(gt=0, description="Hz")
-    min_velocity: float = Field(gt=0, description="m/s")
-    max_velocity: float = Field(gt=0, description="m/s")
+    min_frequency_hz: float = Field(ge=0, description="Hz")
+    max_frequency_hz: float = Field(gt=0, description="Hz")
+    min_velocity_m_per_s: float = Field(gt=0, description="m/s")
+    max_velocity_m_per_s: float = Field(gt=0, description="m/s")
     velocity_count: int = Field(default=1_000, gt=0)
 
     @override
@@ -116,10 +124,10 @@ class DispersionPhaseShift(EachStep[Stream, DispersionImage]):
         return dispersion_phase_shift(
             item,
             wave_type=self.wave_type,
-            min_frequency=self.min_frequency,
-            max_frequency=self.max_frequency,
-            min_velocity=self.min_velocity,
-            max_velocity=self.max_velocity,
+            min_frequency_hz=self.min_frequency_hz,
+            max_frequency_hz=self.max_frequency_hz,
+            min_velocity_m_per_s=self.min_velocity_m_per_s,
+            max_velocity_m_per_s=self.max_velocity_m_per_s,
             velocity_count=self.velocity_count,
         )
 
@@ -130,10 +138,10 @@ class DispersionFTAN(Step):
 
     step: Literal["DispersionFTAN"] = "DispersionFTAN"
     wave_type: WaveType
-    min_frequency: float = Field(ge=0, description="Hz")
-    max_frequency: float = Field(gt=0, description="Hz")
-    min_velocity: float = Field(gt=0, description="m/s")
-    max_velocity: float = Field(gt=0, description="m/s")
+    min_frequency_hz: float = Field(ge=0, description="Hz")
+    max_frequency_hz: float = Field(gt=0, description="Hz")
+    min_velocity_m_per_s: float = Field(gt=0, description="m/s")
+    max_velocity_m_per_s: float = Field(gt=0, description="m/s")
     frequency_count: int = Field(default=1_000, gt=0)
     velocity_count: int = Field(default=1_000, gt=0)
     filter_sharpness: float = Field(default=10.0, gt=0)
@@ -143,10 +151,10 @@ class DispersionFTAN(Step):
         return dispersion_ftan(
             item,
             wave_type=self.wave_type,
-            min_frequency=self.min_frequency,
-            max_frequency=self.max_frequency,
-            min_velocity=self.min_velocity,
-            max_velocity=self.max_velocity,
+            min_frequency_hz=self.min_frequency_hz,
+            max_frequency_hz=self.max_frequency_hz,
+            min_velocity_m_per_s=self.min_velocity_m_per_s,
+            max_velocity_m_per_s=self.max_velocity_m_per_s,
             frequency_count=self.frequency_count,
             velocity_count=self.velocity_count,
             filter_sharpness=self.filter_sharpness,

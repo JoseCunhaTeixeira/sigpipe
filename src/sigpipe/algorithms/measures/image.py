@@ -28,29 +28,35 @@ def edge_peaks(
     image: DispersionImage,
     coherent_columns: np.ndarray,
     edge_share: float,
-    min_velocity_floor: float = 0.0,
+    min_velocity_floor_m_per_s: float = 0.0,
 ) -> tuple[int, int]:
     """How many coherent columns peak within `edge_share` of the grid's lowest velocity, and,
-    looking only where a ridge can lie (from `min_velocity_floor` up, at wavelengths of a receiver
-    spacing or more), within `edge_share` of its highest, among the columns where the window tells
-    that velocity from an infinite one: a window of aperture L resolves slowness to about
-    1 / (f L), so below f = vmax / L a peak at vmax is energy with no moveout (noise common to
+    looking only where a ridge can lie (from `min_velocity_floor_m_per_s` up, at wavelengths of a
+    receiver spacing or more), within `edge_share` of its highest, among the columns where the
+    window tells that velocity from an infinite one: a window of aperture L resolves slowness to
+    about 1 / (f L), so below f = vmax / L a peak at vmax is energy with no moveout (noise common to
     every trace), not a ridge beyond the grid."""
-    velocities = image.velocities
-    frequencies = image.frequencies
-    span = velocities.max() - velocities.min()
+    velocities_m_per_s = image.velocities_m_per_s
+    frequencies_hz = image.frequencies_hz
+    span_m_per_s = velocities_m_per_s.max() - velocities_m_per_s.min()
     peaks = (
-        velocities[image.energies[coherent_columns].argmax(axis=1)]
+        velocities_m_per_s[image.energies[coherent_columns].argmax(axis=1)]
         if coherent_columns.any()
         else np.array([])
     )
-    above = np.where(_searched(image, min_velocity_floor), image.energies, 0.0)[coherent_columns]
-    peaks_above = velocities[above.argmax(axis=1)] if coherent_columns.any() else np.array([])
+    above = np.where(_searched(image, min_velocity_floor_m_per_s), image.energies, 0.0)[
+        coherent_columns
+    ]
+    peaks_above = (
+        velocities_m_per_s[above.argmax(axis=1)] if coherent_columns.any() else np.array([])
+    )
     aperture = max_resolvable_wavelength(image.acquisition) or 0.0
-    resolved = (frequencies * aperture > velocities.max())[coherent_columns]
-    low_edge_column_count = int(np.sum(peaks <= velocities.min() + edge_share * span))
+    resolved = (frequencies_hz * aperture > velocities_m_per_s.max())[coherent_columns]
+    low_edge_column_count = int(
+        np.sum(peaks <= velocities_m_per_s.min() + edge_share * span_m_per_s)
+    )
     high_edge_column_count = int(
-        np.sum((peaks_above >= velocities.max() - edge_share * span) & resolved)
+        np.sum((peaks_above >= velocities_m_per_s.max() - edge_share * span_m_per_s) & resolved)
     )
     return low_edge_column_count, high_edge_column_count
 
@@ -60,25 +66,25 @@ def competing_ridges(
     coherent_columns: np.ndarray,
     ratio: float,
     separation: float,
-    min_velocity_floor: float = 0.0,
+    min_velocity_floor_m_per_s: float = 0.0,
 ) -> np.ndarray:
     """For each coherent column, whether a second local maximum reaches `ratio` of the highest
     while lying at least `separation` (relative) away from it in velocity, both where a ridge can
-    lie: from `min_velocity_floor` up (below lie artifacts) and at wavelengths of a receiver
+    lie: from `min_velocity_floor_m_per_s` up (below lie artifacts) and at wavelengths of a receiver
     spacing or more (below lie the ridges' aliases)."""
-    velocities = image.velocities
+    velocities_m_per_s = image.velocities_m_per_s
     rows = np.flatnonzero(coherent_columns)
     values = image.energies[rows]
-    searched = _searched(image, min_velocity_floor)[rows]
+    searched = _searched(image, min_velocity_floor_m_per_s)[rows]
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
-    centre = velocities[best][:, None]
+    centre_m_per_s = velocities_m_per_s[best][:, None]
     # The maxima of the whole column: where the search starts, an alias's flank is no peak.
     others = (
         _peaks(values)
         & (values >= ratio * above[np.arange(rows.size), best][:, None])
         & searched
-        & (np.abs(velocities - centre) >= separation * centre)
+        & (np.abs(velocities_m_per_s - centre_m_per_s) >= separation * centre_m_per_s)
     )
     result = np.zeros(image.energies.shape[0], dtype=bool)
     result[rows] = others.any(axis=1)
@@ -89,22 +95,22 @@ def background(
     image: DispersionImage,
     coherent_columns: np.ndarray,
     separation: float,
-    min_velocity_floor: float = 0.0,
+    min_velocity_floor_m_per_s: float = 0.0,
 ) -> np.ndarray:
     """For each coherent column, the median level of the image farther than `separation`
     (relative, in velocity) from its peak, over that peak, looking only where a ridge can lie
-    (from `min_velocity_floor` up, at wavelengths of a receiver spacing or more); NaN for the
-    other columns. A clean image is quiet off its ridge: noise, a hard mute's edges or a lateral
+    (from `min_velocity_floor_m_per_s` up, at wavelengths of a receiver spacing or more); NaN for
+    the other columns. A clean image is quiet off its ridge: noise, a hard mute's edges or a lateral
     change under the window raise it, unevenly from column to column (stripes)."""
-    velocities = image.velocities
+    velocities_m_per_s = image.velocities_m_per_s
     rows = np.flatnonzero(coherent_columns)
     values = image.energies[rows]
-    searched = _searched(image, min_velocity_floor)[rows]
+    searched = _searched(image, min_velocity_floor_m_per_s)[rows]
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
     peak = above[np.arange(rows.size), best]
-    centre = velocities[best][:, None]
-    away = searched & (np.abs(velocities - centre) > separation * centre)
+    centre_m_per_s = velocities_m_per_s[best][:, None]
+    away = searched & (np.abs(velocities_m_per_s - centre_m_per_s) > separation * centre_m_per_s)
     kept = (peak > 0) & away.any(axis=1)
     levels = np.full(image.energies.shape[0], np.nan)
     levels[rows[kept]] = _medians(np.where(away, values, np.nan)[kept]) / peak[kept]
@@ -140,31 +146,31 @@ def _peaks(values: np.ndarray) -> np.ndarray:
     return peaks
 
 
-def _searched(image: DispersionImage, min_velocity_floor: float) -> np.ndarray:
+def _searched(image: DispersionImage, min_velocity_floor_m_per_s: float) -> np.ndarray:
     """By column and velocity, where a ridge can lie, as the picker searches: from
-    `min_velocity_floor` up (below, a correlation's zero lag or a mute's edge puts energy no
+    `min_velocity_floor_m_per_s` up (below, a correlation's zero lag or a mute's edge puts energy no
     surface wave has) and at wavelengths of one receiver spacing or more. Under one spacing lie
     the aliases of the ridges above it, at 1 / (1 / v + n / (f dx)): on evenly spaced receivers
     as bright as the ridge itself."""
-    velocities = image.velocities
-    frequencies = image.frequencies
-    min_wavelength = shortest_picked_wavelength(image.acquisition) or 0.0
-    return (velocities[None, :] >= min_velocity_floor) & (
-        velocities[None, :] >= min_wavelength * frequencies[:, None]
+    velocities_m_per_s = image.velocities_m_per_s
+    frequencies_hz = image.frequencies_hz
+    min_wavelength_m = shortest_picked_wavelength(image.acquisition) or 0.0
+    return (velocities_m_per_s[None, :] >= min_velocity_floor_m_per_s) & (
+        velocities_m_per_s[None, :] >= min_wavelength_m * frequencies_hz[:, None]
     )
 
 
 def measure_image(
     image: DispersionImage,
     limits: ImageLimits,
-    usable_band: tuple[float, float] | None = None,
+    usable_band_hz: tuple[float, float] | None = None,
 ) -> ImageReport:
     """`image`'s measures against `limits`, each saying what it covers: its coherent columns,
     those peaking on the grid's edges, the coherent band against the image's ends, the columns
-    with a second ridge, and, with the records' `usable_band`, the coherent band over the part
+    with a second ridge, and, with the records' `usable_band_hz`, the coherent band over the part
     of it the image spans. One definition for whoever reads them."""
-    frequencies = image.frequencies
-    velocities = image.velocities
+    frequencies_hz = image.frequencies_hz
+    velocities_m_per_s = image.velocities_m_per_s
     coherent = coherent_columns(image, limits.coherent_level)
     coherent_count = int(coherent.sum())
     share = coherent_count / max(coherent.size, 1)
@@ -178,20 +184,23 @@ def measure_image(
             unit="",
             of="image",
             over=f"the image's {coherent.size} columns, "
-            f"{number_text(frequencies.min())}-{number_text(frequencies.max())} "
+            f"{number_text(frequencies_hz.min())}-{number_text(frequencies_hz.max())} "
             f"Hz: a peak {limits.coherent_level:.0%} of the way from the noise floor to 1",
         )
     ]
     if coherent_count == 0:
         return ImageReport(measures=tuple(measures), coherent_columns=coherent)
 
-    coherent_band = (float(frequencies[coherent].min()), float(frequencies[coherent].max()))
+    coherent_band_hz = (
+        float(frequencies_hz[coherent].min()),
+        float(frequencies_hz[coherent].max()),
+    )
     low_edge_column_count, high_edge_column_count = edge_peaks(
-        image, coherent, limits.edge_share, limits.min_velocity_floor
+        image, coherent, limits.edge_share, limits.min_velocity_floor_m_per_s
     )
     for name, count, edge in (
-        ("ridge_at_vmin", low_edge_column_count, velocities.min()),
-        ("ridge_at_vmax", high_edge_column_count, velocities.max()),
+        ("ridge_at_vmin", low_edge_column_count, velocities_m_per_s.min()),
+        ("ridge_at_vmax", high_edge_column_count, velocities_m_per_s.max()),
     ):
         measures.append(
             Measure(
@@ -208,12 +217,13 @@ def measure_image(
         )
     rows = np.flatnonzero(coherent)
     ends = (
-        f"the coherent band, {number_text(coherent_band[0])}-{number_text(coherent_band[1])} Hz, "
+        f"the coherent band, "
+        f"{number_text(coherent_band_hz[0])}-{number_text(coherent_band_hz[1])} Hz, "
         "against the image's, "
     )
     for name, touches, end in (
-        ("band_at_fmin", rows[0] == 0, frequencies.min()),
-        ("band_at_fmax", rows[-1] == frequencies.size - 1, frequencies.max()),
+        ("band_at_fmin", rows[0] == 0, frequencies_hz.min()),
+        ("band_at_fmax", rows[-1] == frequencies_hz.size - 1, frequencies_hz.max()),
     ):
         measures.append(
             Measure(
@@ -232,7 +242,7 @@ def measure_image(
         coherent,
         limits.competing_ratio,
         limits.competing_separation,
-        limits.min_velocity_floor,
+        limits.min_velocity_floor_m_per_s,
     )
     competing_share = int(competing_columns.sum()) / coherent_count
     measures.append(
@@ -251,7 +261,9 @@ def measure_image(
         )
     )
     # Reported: how quiet the image is off its ridge, and how evenly along its frequencies.
-    levels = background(image, coherent, BACKGROUND_SEPARATION, limits.min_velocity_floor)[coherent]
+    levels = background(image, coherent, BACKGROUND_SEPARATION, limits.min_velocity_floor_m_per_s)[
+        coherent
+    ]
     known = levels[~np.isnan(levels)]
     if known.size:
         jumps = np.abs(np.diff(known))
@@ -264,7 +276,7 @@ def measure_image(
                 of="image",
                 over=f"the {coherent_count} coherent columns: the median level farther than "
                 f"{BACKGROUND_SEPARATION:.0%} from each one's peak, over that peak, at "
-                "wavelengths of a receiver spacing or more",
+                "wavelengths_m of a receiver spacing or more",
             ),
             Measure(
                 name="stripes",
@@ -279,14 +291,14 @@ def measure_image(
     # The usable band where the image can use it: beyond its frequencies, nothing to compare.
     within = (
         (
-            max(usable_band[0], float(frequencies.min())),
-            min(usable_band[1], float(frequencies.max())),
+            max(usable_band_hz[0], float(frequencies_hz.min())),
+            min(usable_band_hz[1], float(frequencies_hz.max())),
         )
-        if usable_band is not None
+        if usable_band_hz is not None
         else None
     )
     if within is not None and within[1] > within[0]:
-        coherent_band_share = (coherent_band[1] - coherent_band[0]) / (within[1] - within[0])
+        coherent_band_share = (coherent_band_hz[1] - coherent_band_hz[0]) / (within[1] - within[0])
         measures.append(
             Measure(
                 name="band_share_of_usable",
@@ -296,18 +308,19 @@ def measure_image(
                 passed=coherent_band_share >= limits.min_band_share,
                 unit="",
                 of="image",
-                over=f"the coherent band, {number_text(coherent_band[0])}-{number_text(coherent_band[1])} "
-                "Hz, over the records' usable band within the image's, "
+                over=f"the coherent band, "
+                f"{number_text(coherent_band_hz[0])}-{number_text(coherent_band_hz[1])} Hz, "
+                "over the records' usable band within the image's, "
                 f"{number_text(within[0])}-{number_text(within[1])} Hz",
             )
         )
     return ImageReport(
         measures=tuple(measures),
         coherent_columns=coherent,
-        coherent_band=coherent_band,
+        coherent_band_hz=coherent_band_hz,
         low_edge_column_count=low_edge_column_count,
         high_edge_column_count=high_edge_column_count,
         competing_columns=competing_columns,
         coherent_band_share=coherent_band_share,
-        usable_band=within if coherent_band_share is not None else None,
+        usable_band_hz=within if coherent_band_share is not None else None,
     )

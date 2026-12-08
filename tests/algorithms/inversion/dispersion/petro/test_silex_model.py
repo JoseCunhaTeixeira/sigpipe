@@ -27,21 +27,21 @@ def test_a_silex_model_is_saved_and_loaded(tmp_path: Path) -> None:
     bundled.save(tmp_path / "copy")
     copy = SilexModel.load(tmp_path / "copy")
     curve = DispersionCurve(
-        frequencies=np.linspace(14.0, 48.0, 30),
-        velocities=np.linspace(400.0, 220.0, 30),
+        frequencies_hz=np.linspace(14.0, 48.0, 30),
+        velocities_m_per_s=np.linspace(400.0, 220.0, 30),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
         acquisition=UNKNOWN_ACQUISITION,
     )
-    here = Coordinate(x=6.0, y=0.0, z=0.0)
+    here = Coordinate(x_m=6.0, y_m=0.0, z_m=0.0)
 
     assert sorted(path.name for path in (tmp_path / "copy").iterdir()) == sorted(MODEL_FILES)
     for model in (bundled, copy):
         column = model.predict(curve, here)
         # As the bundled model predicted on this curve before plan 1d.
-        assert column.thicknesses.tolist() == [2.0, 1.0, 1.0, 16.0]
+        assert column.thicknesses_m.tolist() == [2.0, 1.0, 1.0, 16.0]
         assert column.soils == (SoilType.CLAY, SoilType.SAND, SoilType.SILT, SoilType.SAND)
         assert column.coordination_numbers.tolist() == [6.0, 9.0, 10.0, 10.0]
         assert column.non_slipping_fractions.tolist() == [0.3] * 4
-        assert (column.water_table_depth, column.position) == (1.0, here)
+        assert (column.water_table_depth_m, column.position) == (1.0, here)

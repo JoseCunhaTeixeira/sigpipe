@@ -26,23 +26,27 @@ def test_a_card_is_read_back_as_saved(tmp_path: Path) -> None:
     card.save(tmp_path / CARD_FILE)
 
     assert SilexCard.load(tmp_path / CARD_FILE).model_dump_json() == card.model_dump_json()
-    np.testing.assert_array_equal(card.frequencies, np.arange(15.0, 51.0))
+    np.testing.assert_array_equal(card.frequencies_hz, np.arange(15.0, 51.0))
 
 
 def test_the_bundled_card_says_what_it_was_trained_on() -> None:
     card = SilexCard.load(FOLDER / CARD_FILE)
     generation = card.generation
 
-    assert (card.name, card.min_velocity, card.max_velocity) == (GRAND_EST, 192.854, 414.835)
+    assert (card.name, card.min_velocity_m_per_s, card.max_velocity_m_per_s) == (
+        GRAND_EST,
+        192.854,
+        414.835,
+    )
     # Its substratum: 5 m at a Vs of 1_000 m/s over a half-space at 2_000 m/s, not drawn.
-    assert generation.substratum.thicknesses.tolist() == [5.0, 0.0]
-    assert generation.substratum.shear_velocities.tolist() == [1_000.0, 2_000.0]
+    assert generation.substratum.thicknesses_m.tolist() == [5.0, 0.0]
+    assert generation.substratum.shear_velocities_m_per_s.tolist() == [1_000.0, 2_000.0]
     assert generation.soils == (SoilType.CLAY, SoilType.LOAM, SoilType.SILT, SoilType.SAND)
     assert generation.rock_physics == RockPhysics()
-    assert (generation.non_slipping_fraction, generation.depth_step) == (0.3, 0.1)
+    assert (generation.non_slipping_fraction, generation.depth_step_m) == (0.3, 0.1)
     # Its thicknesses and water tables as its vocabulary gives them; where they come from said.
-    np.testing.assert_array_equal(generation.thicknesses, np.arange(1.0, 21.0))
-    np.testing.assert_array_equal(generation.water_table_depths, np.arange(0.5, 10.5, 0.5))
+    np.testing.assert_array_equal(generation.thicknesses_m, np.arange(1.0, 21.0))
+    np.testing.assert_array_equal(generation.water_table_depths_m, np.arange(0.5, 10.5, 0.5))
     assert card.generation_note is not None and "unconfirmed" in card.generation_note
 
 
@@ -59,7 +63,7 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
     vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
 
     with pytest.raises(ValueError, match="whole steps"):
-        card.replace(frequency_step=1.5)
+        card.replace(frequency_step_hz=1.5)
     with pytest.raises(ValueError, match="one weight a layer count"):
         Generation(
             model_count=10,

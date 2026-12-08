@@ -27,14 +27,14 @@ from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.running.tasks import Stopped
 
 LAYER = layered(
-    thicknesses=(5.0, 1_000.0),
-    shear_velocities=(150.0, 450.0),
-    compressional_velocities=(300.0, 900.0),
-    densities=(1_800.0, 2_000.0),
+    thicknesses_m=(5.0, 1_000.0),
+    shear_velocities_m_per_s=(150.0, 450.0),
+    compressional_velocities_m_per_s=(300.0, 900.0),
+    densities_kg_per_m3=(1_800.0, 2_000.0),
 )
-WAVELET = BandWavelet(min_frequency=10.0, max_frequency=40.0)
-STATION_POSITIONS = np.array([1.0, 2.0, 4.0, 6.0])
-SAMPLING_FREQUENCY = 1_000.0
+WAVELET = BandWavelet(min_frequency_hz=10.0, max_frequency_hz=40.0)
+STATION_POSITIONS_M = np.array([1.0, 2.0, 4.0, 6.0])
+SAMPLING_FREQUENCY_HZ = 1_000.0
 
 
 # The value of a seismogram's samples whose four bytes are each 0o100 (_solver's).
@@ -74,7 +74,7 @@ def _solver(run: runs.Run, log: Path, byte: int = 0) -> str:
 
 def _side(ground: VelocityModel) -> mesh.Mesh:
     return mesh.side_mesh(
-        ground.column, STATION_POSITIONS, WAVELET.highest_frequency, WAVELET.min_frequency
+        ground.column, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
     )
 
 
@@ -86,23 +86,23 @@ def _mesh() -> mesh.Mesh:
 @cache
 def _section() -> mesh.Mesh:
     return mesh.section_mesh(
-        LAYER.column, STATION_POSITIONS, WAVELET.highest_frequency, WAVELET.min_frequency
+        LAYER.column, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
     )
 
 
 def _sloping(r: float) -> VelocityModel:
     """LAYER under a surface sloping up from 1 m below 0 at the shot, a fifth along r."""
     column = LAYER.column(r)
-    return column.replace(position=column.position.replace(z=0.2 * r - 1.0))
+    return column.replace(position=column.position.replace(z_m=0.2 * r - 1.0))
 
 
 def _run(on: mesh.Mesh | None = None, **changed: object) -> runs.Run:
     given: dict[str, object] = {
-        "station_positions": STATION_POSITIONS,
+        "station_positions_m": STATION_POSITIONS_M,
         "wavelet": WAVELET,
         "quality_factor": 30.0,
-        "sampling_frequency": SAMPLING_FREQUENCY,
-        "duration": 0.5,
+        "sampling_frequency_hz": SAMPLING_FREQUENCY_HZ,
+        "duration_s": 0.5,
         "settings": Specfem2D(geometry="axisymmetric"),  # the side's
     }
     given.update(changed)
@@ -151,9 +151,9 @@ def test_a_runs_key_is_every_file_it_reads() -> None:
         assert run.replace(files={**run.files, name: data + b"\n"}).key != run.key, name
     others = (
         _run(quality_factor=20.0),
-        _run(station_positions=STATION_POSITIONS + 0.5),
-        _run(wavelet=BandWavelet(min_frequency=10.0, max_frequency=35.0)),
-        _run(duration=0.6),
+        _run(station_positions_m=STATION_POSITIONS_M + 0.5),
+        _run(wavelet=BandWavelet(min_frequency_hz=10.0, max_frequency_hz=35.0)),
+        _run(duration_s=0.6),
         _run(settings=Specfem2D(max_pml_stretching=4.0)),
     )
     assert len({run.key, *(other.key for other in others)}) == 1 + len(others)
@@ -165,16 +165,22 @@ def test_the_pml_is_damped_for_the_grounds_slowest_s_wave() -> None:
     def damping(ground: VelocityModel, settings: Specfem2D | None = None) -> str:
         side = _side(ground)
         run = runs.prepare(
-            side, STATION_POSITIONS, WAVELET, 30.0, SAMPLING_FREQUENCY, 0.5, settings or Specfem2D()
+            side,
+            STATION_POSITIONS_M,
+            WAVELET,
+            30.0,
+            SAMPLING_FREQUENCY_HZ,
+            0.5,
+            settings or Specfem2D(),
         )
         return _par_file_entries(run)["damping_change_factor_elastic"]
 
     assert damping(LAYER) == "6.0d0"
     even = layered(
-        thicknesses=(10.0, 1_000.0),
-        shear_velocities=(200.0, 200.0),
-        compressional_velocities=(360.0, 360.0),
-        densities=(1_800.0, 1_800.0),
+        thicknesses_m=(10.0, 1_000.0),
+        shear_velocities_m_per_s=(200.0, 200.0),
+        compressional_velocities_m_per_s=(360.0, 360.0),
+        densities_kg_per_m3=(1_800.0, 1_800.0),
     )
     assert damping(even) == "2.0d0"
     assert damping(LAYER, Specfem2D(pml_damping=3.5)) == "3.5d0"
@@ -183,23 +189,25 @@ def test_the_pml_is_damped_for_the_grounds_slowest_s_wave() -> None:
 
 def test_steps_per_sample_hold_the_stable_step() -> None:
     side = _mesh()
-    steps_in_sample = runs.steps_per_sample(side, SAMPLING_FREQUENCY, Specfem2D())
+    steps_in_sample = runs.steps_per_sample(side, SAMPLING_FREQUENCY_HZ, Specfem2D())
     assert (
-        1 / (SAMPLING_FREQUENCY * steps_in_sample)
-        <= side.max_time_step
-        < 1 / (SAMPLING_FREQUENCY * (steps_in_sample - 1))
+        1 / (SAMPLING_FREQUENCY_HZ * steps_in_sample)
+        <= side.max_time_step_s
+        < 1 / (SAMPLING_FREQUENCY_HZ * (steps_in_sample - 1))
     )
-    given_time_step = side.max_time_step / 3
+    given_time_step_s = side.max_time_step_s / 3
     steps_in_sample = runs.steps_per_sample(
-        side, SAMPLING_FREQUENCY, Specfem2D(time_step=given_time_step)
+        side, SAMPLING_FREQUENCY_HZ, Specfem2D(time_step_s=given_time_step_s)
     )
     assert (
-        1 / (SAMPLING_FREQUENCY * steps_in_sample)
-        <= given_time_step
-        < 1 / (SAMPLING_FREQUENCY * (steps_in_sample - 1))
+        1 / (SAMPLING_FREQUENCY_HZ * steps_in_sample)
+        <= given_time_step_s
+        < 1 / (SAMPLING_FREQUENCY_HZ * (steps_in_sample - 1))
     )
-    with pytest.raises(ValueError, match="time_step"):
-        runs.steps_per_sample(side, SAMPLING_FREQUENCY, Specfem2D(time_step=2 * side.max_time_step))
+    with pytest.raises(ValueError, match="time_step_s"):
+        runs.steps_per_sample(
+            side, SAMPLING_FREQUENCY_HZ, Specfem2D(time_step_s=2 * side.max_time_step_s)
+        )
 
 
 def test_a_runs_mesh_files_are_its_meshs() -> None:
@@ -219,7 +227,11 @@ def test_a_runs_ground_is_its_meshs_values_by_the_point() -> None:
     assert run.files["DATA/materials_file"] == b"1\n" * len(side.element_nodes)
     for name, values in zip(
         ("rho", "vp", "vs"),
-        (side.densities, side.compressional_velocities, side.shear_velocities),
+        (
+            side.densities_kg_per_m3,
+            side.compressional_velocities_m_per_s,
+            side.shear_velocities_m_per_s,
+        ),
         strict=True,
     ):
         np.testing.assert_array_equal(_model(run, name), values.astype(np.float32))
@@ -319,21 +331,21 @@ def test_a_run_runs_the_section_by_default() -> None:
 
 
 def test_the_time_step_is_the_meshs_stable_one_or_the_one_given() -> None:
-    stable = _mesh().max_time_step
-    time_step = float(_par_file_entries(_run())["DT"])
+    stable_s = _mesh().max_time_step_s
+    time_step_s = float(_par_file_entries(_run())["DT"])
     steps_in_sample = int(_par_file_entries(_run())["NTSTEP_BETWEEN_OUTPUT_SAMPLE"])
     assert (
-        time_step <= stable
-        and np.isclose(time_step * steps_in_sample, 1 / SAMPLING_FREQUENCY)
-        and time_step > stable / 2
+        time_step_s <= stable_s
+        and np.isclose(time_step_s * steps_in_sample, 1 / SAMPLING_FREQUENCY_HZ)
+        and time_step_s > stable_s / 2
     )
-    given_entries = _par_file_entries(_run(settings=Specfem2D(time_step=stable / 3)))
-    assert float(given_entries["DT"]) <= stable / 3 and np.isclose(
+    given_entries = _par_file_entries(_run(settings=Specfem2D(time_step_s=stable_s / 3)))
+    assert float(given_entries["DT"]) <= stable_s / 3 and np.isclose(
         float(given_entries["DT"]) * int(given_entries["NTSTEP_BETWEEN_OUTPUT_SAMPLE"]),
-        1 / SAMPLING_FREQUENCY,
+        1 / SAMPLING_FREQUENCY_HZ,
     )
-    with pytest.raises(ValueError, match="time_step"):
-        _run(settings=Specfem2D(time_step=2 * stable))
+    with pytest.raises(ValueError, match="time_step_s"):
+        _run(settings=Specfem2D(time_step_s=2 * stable_s))
 
 
 def test_par_file_entries_never_set_what_the_runs_write() -> None:
@@ -348,7 +360,7 @@ def test_par_file_entries_never_set_what_the_runs_write() -> None:
     ):  # fmt: skip
         with pytest.raises(ValueError, match=f"par_file_entries: {entry} is written from "):
             runs.check_par_file_entries([(entry, 1)])
-    for entry, source in (("DT", "the settings' time_step"), ("GPU_MODE", "the programs found")):
+    for entry, source in (("DT", "the settings' time_step_s"), ("GPU_MODE", "the programs found")):
         with pytest.raises(ValueError, match=re.escape(f"{entry} is written from {source}")):
             runs.check_par_file_entries([(entry, 1)])
     with pytest.raises(ValueError, match="NOT_AN_ENTRY is not an entry of SPECFEM2D's Par_file"):
@@ -360,18 +372,24 @@ def test_par_file_entries_never_set_what_the_runs_write() -> None:
 @pytest.mark.parametrize("meshed", ["side", "section"])
 def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> None:
     side = meshed == "side"
-    station_positions = (
-        STATION_POSITIONS if side else np.concatenate((-STATION_POSITIONS, STATION_POSITIONS))
+    station_positions_m = (
+        STATION_POSITIONS_M if side else np.concatenate((-STATION_POSITIONS_M, STATION_POSITIONS_M))
     )
     mesh_of, geometry = (
         (mesh.side_mesh, "axisymmetric") if side else (mesh.section_mesh, "plane_strain")
     )
-    hill = mesh_of(_sloping, station_positions, WAVELET.highest_frequency, WAVELET.min_frequency)
-    run = _run(on=hill, station_positions=station_positions, settings=Specfem2D(geometry=geometry))
+    hill = mesh_of(
+        _sloping, station_positions_m, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+    )
+    run = _run(
+        on=hill, station_positions_m=station_positions_m, settings=Specfem2D(geometry=geometry)
+    )
     rows = [row.split() for row in run.files["DATA/STATIONS"].decode().splitlines()]
-    r, z = hill.surface_points.T
-    assert [float(row[2]) for row in rows] == station_positions.tolist()
-    np.testing.assert_allclose([float(row[3]) for row in rows], np.interp(station_positions, r, z))
+    r, z = hill.surface_points_m.T
+    assert [float(row[2]) for row in rows] == station_positions_m.tolist()
+    np.testing.assert_allclose(
+        [float(row[3]) for row in rows], np.interp(station_positions_m, r, z)
+    )
     source_entries = _entries(run, "DATA/SOURCE")
     assert float(source_entries["xs"]) == 0.0
     assert float(source_entries["zs"]) == pytest.approx(float(np.interp(0.0, r, z)))
@@ -383,22 +401,26 @@ def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> 
     assert _entries(level, "DATA/SOURCE")["zs"] == "0.0"
 
 
-@pytest.mark.parametrize("wavelet", [WAVELET, Ricker(peak_frequency=20.0)], ids=["band", "ricker"])
+@pytest.mark.parametrize(
+    "wavelet", [WAVELET, Ricker(peak_frequency_hz=20.0)], ids=["band", "ricker"]
+)
 def test_the_time_function_is_the_wavelets_causal_half_integral(wavelet: Wavelet) -> None:
-    run = _run(wavelet=wavelet, duration=1.0)
-    times, source_time_function = np.loadtxt(io.BytesIO(run.files["DATA/stf.txt"])).T
-    time_step = float(times[1] - times[0])
-    assert times[0] == 0.0 and np.allclose(np.diff(times), time_step, rtol=0, atol=1e-12)
+    run = _run(wavelet=wavelet, duration_s=1.0)
+    times_s, source_time_function = np.loadtxt(io.BytesIO(run.files["DATA/stf.txt"])).T
+    time_step_s = float(times_s[1] - times_s[0])
+    assert times_s[0] == 0.0 and np.allclose(np.diff(times_s), time_step_s, rtol=0, atol=1e-12)
     assert source_time_function[0] == 0.0  # nothing before the wavelet's onset, the run's start
-    # Its spectrum times (i2πf)^½ is the wavelet's, from its onset (lead_time before its time
+    # Its spectrum times (i2πf)^½ is the wavelet's, from its onset (lead_time_s before its time
     # zero), over the band and its top edge (its tail, cut where the file ends, leaves 5e-5).
-    padded_sample_count = 2 * times.size
-    frequencies = np.fft.rfftfreq(padded_sample_count, time_step)
+    padded_sample_count = 2 * times_s.size
+    frequencies_hz = np.fft.rfftfreq(padded_sample_count, time_step_s)
     back = np.fft.rfft(source_time_function, padded_sample_count) * np.sqrt(
-        2j * np.pi * frequencies
+        2j * np.pi * frequencies_hz
     )
-    shape = np.fft.rfft(wavelet_at(wavelet, times - wavelet.lead_time), padded_sample_count)
-    band = (frequencies >= wavelet.min_frequency) & (frequencies <= wavelet.highest_frequency)
+    shape = np.fft.rfft(wavelet_at(wavelet, times_s - wavelet.lead_time_s), padded_sample_count)
+    band = (frequencies_hz >= wavelet.min_frequency_hz) & (
+        frequencies_hz <= wavelet.highest_frequency_hz
+    )
     assert np.abs(back - shape)[band].max() <= 1e-4 * np.abs(shape).max()
 
 
@@ -420,7 +442,7 @@ def test_a_cached_run_is_not_run_again(
     first = runs.simulate([run, run], workers=2)
     again = runs.simulate([_run()])
     assert calls == [run.key]
-    assert first[0].shape == (STATION_POSITIONS.size, 500)
+    assert first[0].shape == (STATION_POSITIONS_M.size, 500)
     assert all(np.array_equal(record, first[0]) for record in (*first, *again))
     assert not any((cache_folder / "scratch").iterdir())
 
@@ -602,7 +624,7 @@ def test_a_stopped_program_is_asked_to_end_then_killed(
     ended = tmp_path / "ended"
     asked = f"trap 'echo asked > {ended}; exit 143' TERM\nwhile :; do sleep 0.05; done"
     deaf = "trap '' TERM\nwhile :; do sleep 0.05; done"
-    monkeypatch.setattr(runs, "_TERMINATION_TIMEOUT", 0.5)
+    monkeypatch.setattr(runs, "_TERMINATION_TIMEOUT_S", 0.5)
     for solver, quality_factor in ((asked, 20.0), (deaf, 21.0)):
         folder = _specfem2d(tmp_path / f"bin{quality_factor:g}", monkeypatch)
         executable(folder / "xspecfem2D", solver)

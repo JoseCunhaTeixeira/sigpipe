@@ -47,8 +47,8 @@ def stack_phase_weighted_given(
         )
     return Stream(
         amplitudes=stacked,
-        times=reference.times,
-        sampling_frequency=reference.sampling_frequency,
+        times_s=reference.times_s,
+        sampling_frequency_hz=reference.sampling_frequency_hz,
         acquisition=reference.acquisition,
     )
 

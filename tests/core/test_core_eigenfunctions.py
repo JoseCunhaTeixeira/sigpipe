@@ -150,7 +150,7 @@ def test_a_fluid_layer_is_refused() -> None:
     thicknesses, compressional_velocities, shear_velocities, densities = _columns(MODELS[0])
     shear_velocities[0] = 0.0
     for wave_type in WAVE_TYPES:
-        with pytest.raises(ValueError, match=r"solid: shear_velocities\[0\] is 0"):
+        with pytest.raises(ValueError, match=r"solid: shear_velocities_m_per_s\[0\] is 0"):
             sigpipe_core.eigenfunctions(
                 0.05,
                 thicknesses,

@@ -40,41 +40,43 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
 
     Each mode is searched above the corridor of the one below it, then its pick goes on past
     its run's ends as far as its ridge does, its kept points picked as a lasso drawn along its
-    corridor picks them, resampled over wavelength every `wavelength_step` metres. The search
+    corridor picks them, resampled over wavelength every `wavelength_step_m` metres. The search
     stops at the first mode with fewer than `min_point_count` kept points, or whose kept points
     have a median coherence under `min_mode_ratio` times the noise floor. With a lasso
     (`lasso_vertices`), mode 0 is picked inside it as pick_lasso picks (none when it holds fewer
     than 2 peaks), each higher mode searched above it.
     """
-    frequencies = image.frequencies
-    velocities = image.velocities
+    frequencies_hz = image.frequencies_hz
+    velocities_m_per_s = image.velocities_m_per_s
     values = image.energies.astype(float)
-    velocity_count = velocities.size
+    velocity_count = velocities_m_per_s.size
 
-    # The search starts at min_wavelength spacings: one by default, a ridge followed into the
+    # The search starts at min_wavelength_m spacings: one by default, a ridge followed into the
     # aliasing zone (under two spacings), where its points are flagged by the checks, not cut.
     shortest = (
         shortest_picked_wavelength(image.acquisition, picking.min_wavelength_in_spacings) or 0.0
     )
-    start = np.searchsorted(velocities, shortest * frequencies, side="left")
+    start = np.searchsorted(velocities_m_per_s, shortest * frequencies_hz, side="left")
     # Above the longest wavelength the window resolves, if limited, the search stops.
-    stop = np.full(frequencies.size, velocity_count - 1)
+    stop = np.full(frequencies_hz.size, velocity_count - 1)
     if picking.max_wavelength_in_window_lengths is not None:
         receivers = image.acquisition.receivers
-        longest = picking.max_wavelength_in_window_lengths * abs(receivers[-1].x - receivers[0].x)
-        stop = np.searchsorted(velocities, longest * frequencies, side="right") - 1
+        longest = picking.max_wavelength_in_window_lengths * abs(
+            receivers[-1].x_m - receivers[0].x_m
+        )
+        stop = np.searchsorted(velocities_m_per_s, longest * frequencies_hz, side="right") - 1
 
     # A band cut (the first fix for a mode jump): the columns outside are not searched.
-    outside = np.zeros(frequencies.size, dtype=bool)
-    if picking.min_frequency is not None:
-        outside |= frequencies < picking.min_frequency
-    if picking.max_frequency is not None:
-        outside |= frequencies > picking.max_frequency
+    outside = np.zeros(frequencies_hz.size, dtype=bool)
+    if picking.min_frequency_hz is not None:
+        outside |= frequencies_hz < picking.min_frequency_hz
+    if picking.max_frequency_hz is not None:
+        outside |= frequencies_hz > picking.max_frequency_hz
     # A guide steers within its own band: beyond its ends it says nothing (the neighbours give no
     # curve there), and a corridor held on its last velocity would follow the noise.
     if picking.guide_points:
-        guided = [frequency for frequency, _ in picking.guide_points]
-        outside |= (frequencies < min(guided)) | (frequencies > max(guided))
+        guided = [frequency_hz for frequency_hz, _ in picking.guide_points]
+        outside |= (frequencies_hz < min(guided)) | (frequencies_hz > max(guided))
     start = np.where(outside, velocity_count, start)
 
     curves: list[DispersionCurve] = []
@@ -94,7 +96,9 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
 
         guide = picking.guide_points if number == 0 else None
         if guide:
-            ridge = _guided_ridge(guide, frequencies[span], velocities, start[span], stop[span])
+            ridge = _guided_ridge(
+                guide, frequencies_hz[span], velocities_m_per_s, start[span], stop[span]
+            )
             tracked = _mode(_tracked(image, span, ridge, start, stop, picking), picking)
         else:
             # The lowest maxima that reach the noise floor, as the points are judged: random
@@ -105,11 +109,11 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
             # No mode along the lowest maxima, or one mostly off its columns' brightest values:
             # searched again, the maxima fainter than a mode skipped where a column holds a
             # stronger one (noise or an alias under the ridge, not the fundamental mode).
-            on_data = _on_data(values[span], velocities, tracked)
+            on_data = _on_data(values[span], velocities_m_per_s, tracked)
             if on_data < picking.min_on_data_share:
                 floor = picking.min_mode_ratio * noise_floor(image)
                 above = _searched(image, span, start, stop, picking, floor)
-                if _on_data(values[span], velocities, above) > on_data:
+                if _on_data(values[span], velocities_m_per_s, above) > on_data:
                     tracked = above
         if tracked is None:
             break
@@ -117,10 +121,10 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
         # The kept points, as a lasso along the ridge the search tracked picks them.
         curve = _curve(
             image,
-            frequencies[span][tracked.kept],
+            frequencies_hz[span][tracked.kept],
             _picked(image, span, tracked),
             number,
-            picking.wavelength_step,
+            picking.wavelength_step_m,
         )
         if curve is not None:
             curves.append(curve)
@@ -158,14 +162,14 @@ def _searched(
     ridge does, where the lowest ridge drops under it onto a dimmer sidelobe or alias: further to
     the low and high frequencies, on the same ridge."""
     values = image.energies.astype(float)[span]
-    velocities = image.velocities
+    velocities_m_per_s = image.velocities_m_per_s
     ridge = lowest_ridge(values, start[span], stop[span], picking.threshold, floor)
     tracked = _tracked(image, span, ridge, start, stop, picking)
     if tracked.kept.any():
         run = np.flatnonzero(tracked.kept)
         followed = followed_ridge(
             values,
-            velocities,
+            velocities_m_per_s,
             start[span],
             stop[span],
             picking.threshold,
@@ -188,16 +192,16 @@ def _mode(tracked: _Tracked, picking: Picking) -> _Tracked | None:
     return tracked
 
 
-def _on_data(values: np.ndarray, velocities: np.ndarray, tracked: _Tracked | None) -> float:
+def _on_data(values: np.ndarray, velocities_m_per_s: np.ndarray, tracked: _Tracked | None) -> float:
     """The share of `tracked`'s kept points within 10 % of their column's brightest velocity (as
     the curve's checks count it), over the whole column: a pick held where the search starts, on
     the flank of an alias under it, lies off it; 0 without a mode."""
     if tracked is None:
         return 0.0
     rows = np.flatnonzero(tracked.kept)
-    brightest = velocities[np.argmax(values[rows], axis=1)]
-    picked = velocities[tracked.path[rows]]
-    return float(np.mean(np.abs(brightest - picked) / picked < 0.1))
+    brightest_m_per_s = velocities_m_per_s[np.argmax(values[rows], axis=1)]
+    picked_m_per_s = velocities_m_per_s[tracked.path[rows]]
+    return float(np.mean(np.abs(brightest_m_per_s - picked_m_per_s) / picked_m_per_s < 0.1))
 
 
 def _tracked(
@@ -214,41 +218,43 @@ def _tracked(
     (_faster_ridge: a higher mode brighter there, mode 0 a shoulder under it), it is tracked again
     along its level there (_levelled), the columns `bridged` holding no point of the mode's: left
     out, the run going on across them."""
-    frequencies = image.frequencies[span]
-    velocities = image.velocities
+    frequencies_hz = image.frequencies_hz[span]
+    velocities_m_per_s = image.velocities_m_per_s
     values = image.energies.astype(float)[span]
-    low, high = corridor(velocities, ridge, start[span], stop[span], picking.corridor)
-    path, on_edge = track(values, velocities, frequencies, low, high, picking.smoothness)
+    low, high = corridor(velocities_m_per_s, ridge, start[span], stop[span], picking.corridor)
+    path, on_edge = track(values, velocities_m_per_s, frequencies_hz, low, high, picking.smoothness)
     # A ridge cut by a search bound stays pinned, wherever the smoothing moved the pick.
     pinned = on_edge | (ridge == start[span]) | (ridge == stop[span])
     coherence = values[np.arange(path.size), path]
     ratio = coherence / noise_floor(image)
     # Judged on its kept points only: pinned points are where a bound, not the data, decided,
     # and 0 Hz has no wavelength.
-    kept = ~pinned & (ratio >= picking.min_point_ratio) & (frequencies > 0)
+    kept = ~pinned & (ratio >= picking.min_point_ratio) & (frequencies_hz > 0)
     # Points far below the mode's typical coherence are sidelobes or noise, not its ridge.
     if kept.any():
         kept &= coherence >= picking.min_relative_coherence * np.median(coherence[kept])
     # Where even a perfect plane wave barely varies over the grid, the window resolves no
     # velocity: the pick there is the tracker's, not the data's.
     if picking.min_contrast is not None and kept.any():
-        kept &= _resolved(image, frequencies, velocities[path], kept, picking.min_contrast)
+        kept &= _resolved(
+            image, frequencies_hz, velocities_m_per_s[path], kept, picking.min_contrast
+        )
     if bridged is None:
         strength = values[np.arange(ridge.size), ridge]
         bridged = _faster_ridge(
-            frequencies, velocities[ridge], strength, kept, picking.min_point_count
+            frequencies_hz, velocities_m_per_s[ridge], strength, kept, picking.min_point_count
         )
         if bridged.any():
-            levelled = _levelled(frequencies, velocities, ridge, bridged)
+            levelled = _levelled(frequencies_hz, velocities_m_per_s, ridge, bridged)
             return _tracked(image, span, levelled, start, stop, picking, bridged)
     kept &= ~bridged
     # Where the ridge breaks, at either end, the pick stops: its longest continuous run.
-    if picking.max_frequency_gap is not None:
+    if picking.max_frequency_gap_hz is not None:
         kept = _continuous_run(
-            frequencies,
-            velocities[path],
+            frequencies_hz,
+            velocities_m_per_s[path],
             kept,
-            picking.max_frequency_gap,
+            picking.max_frequency_gap_hz,
             picking.break_slope,
             picking.reach_slope,
             (
@@ -256,15 +262,19 @@ def _tracked(
                 longest_reached_wavelength(image.acquisition),
             ),
             picking.min_point_count,
-            _slower_below(values, velocities, path, picking.min_point_ratio * noise_floor(image)),
+            _slower_below(
+                values, velocities_m_per_s, path, picking.min_point_ratio * noise_floor(image)
+            ),
             bridged,
         )
     # Where it slows down toward its lowest frequencies, at wavelengths longer than the window,
     # its low end is dropped.
     if picking.max_low_fall is not None:
         receivers = image.acquisition.receivers
-        length = abs(receivers[-1].x - receivers[0].x)
-        kept = _low_end(frequencies, velocities[path], kept, picking.max_low_fall, length)
+        length_m = abs(receivers[-1].x_m - receivers[0].x_m)
+        kept = _low_end(
+            frequencies_hz, velocities_m_per_s[path], kept, picking.max_low_fall, length_m
+        )
     return _Tracked(
         high=high, low=low, path=path, pinned=pinned, coherence=coherence, ratio=ratio, kept=kept
     )
@@ -272,23 +282,23 @@ def _tracked(
 
 def _guided_ridge(
     guide: tuple[tuple[float, float], ...],
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     start: np.ndarray,
     stop: np.ndarray,
 ) -> np.ndarray:
     """The guide's velocity at each frequency (interpolated, held flat beyond its ends), as
     indices on the velocity grid within the search bounds: where the corridor is centred."""
     points = np.array(sorted(guide), dtype=float)
-    centre = np.interp(frequencies, points[:, 0], points[:, 1])
-    ridge = np.searchsorted(velocities, centre, side="left")
+    centre = np.interp(frequencies_hz, points[:, 0], points[:, 1])
+    ridge = np.searchsorted(velocities_m_per_s, centre, side="left")
     return np.clip(ridge, start, stop)
 
 
 def _resolved(
     image: DispersionImage,
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     kept: np.ndarray,
     contrast: float,
 ) -> np.ndarray:
@@ -297,37 +307,36 @@ def _resolved(
     are computed)."""
     resolved = np.zeros_like(kept)
     indices = np.flatnonzero(kept)
-    columns = plane_wave_columns(image, frequencies[indices], velocities[indices])
+    columns = plane_wave_columns(image, frequencies_hz[indices], velocities_m_per_s[indices])
     peaks = np.minimum(
-        np.searchsorted(image.velocities, velocities[indices]),
-        image.velocities.size - 1,
+        np.searchsorted(image.velocities_m_per_s, velocities_m_per_s[indices]),
+        image.velocities_m_per_s.size - 1,
     )
     resolved[indices] = prominences(columns, peaks) >= 1 + contrast
     return resolved
 
 
 def _continuous_run(
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     kept: np.ndarray,
-    max_frequency_gap: float,
+    max_frequency_gap_hz: float,
     break_slope: float,
     reach_slope: float,
-    resolved: tuple[float | None, float | None],
+    resolved_wavelengths_m: tuple[float | None, float | None],
     min_point_count: int,
     slower: np.ndarray,
     bridged: np.ndarray | None = None,
 ) -> np.ndarray:
     """`kept` reduced to its longest continuous run (the widest in octaves; the lowest on a tie):
     consecutive kept points stay in one run while the columns between them that are not kept
-    span at most `max_frequency_gap` (a faster ridge's columns, `bridged`, not counted: the
+    span at most `max_frequency_gap_hz` (a faster ridge's columns, `bridged`, not counted: the
     ridge left its level there and came back, _faster_ridge), and the step between them is at
-    most `break_slope` in
-    |d ln v / d ln f|, `reach_slope` where either lies beyond the window's reach (`resolved`:
-    the shortest and longest wavelengths the window resolves, m; None: unknown, `break_slope`
-    throughout). A pick goes down as far as the ridge holds: a ridge turning fast steps less
-    than a jump onto another ridge, while beyond the reach a pick climbing steeply is on the
-    smear of a ridge the window no longer resolves.
+    most `break_slope` in |d ln v / d ln f|, `reach_slope` where either lies beyond the window's
+    reach (`resolved_wavelengths_m`: the shortest and longest wavelengths the window resolves, m;
+    None: unknown, `break_slope` throughout). A pick goes down as far as the ridge holds: a ridge
+    turning fast steps less than a jump onto another ridge, while beyond the reach a pick climbing
+    steeply is on the smear of a ridge the window no longer resolves.
 
     A run starting more than HIGHER_RISE faster than the end of a run of the mode's below it (at
     least `min_point_count`, its wavelengths mostly within what the window resolves, its velocity
@@ -341,20 +350,22 @@ def _continuous_run(
     indices = np.flatnonzero(kept)
     if indices.size < 2:
         return kept
-    shortest, longest = resolved
-    column = float(np.min(np.diff(frequencies)))
-    wavelengths = velocities / np.where(frequencies > 0, frequencies, np.inf)
+    shortest_m, longest_m = resolved_wavelengths_m
+    column_hz = float(np.min(np.diff(frequencies_hz)))
+    wavelengths_m = velocities_m_per_s / np.where(frequencies_hz > 0, frequencies_hz, np.inf)
     runs: list[tuple[int, int]] = []
     start = int(indices[0])
     for before, after in zip(indices[:-1].tolist(), indices[1:].tolist(), strict=True):
-        gap = frequencies[after] - frequencies[before] - column
+        gap_hz = frequencies_hz[after] - frequencies_hz[before] - column_hz
         if bridged is not None:
-            gap -= column * int(bridged[before + 1 : after].sum())
-        slope = abs(math.log(velocities[after] / velocities[before])) / math.log(
-            frequencies[after] / frequencies[before]
+            gap_hz -= column_hz * int(bridged[before + 1 : after].sum())
+        slope = abs(math.log(velocities_m_per_s[after] / velocities_m_per_s[before])) / math.log(
+            frequencies_hz[after] / frequencies_hz[before]
         )
-        beyond = longest is not None and max(wavelengths[before], wavelengths[after]) > longest
-        if gap > max_frequency_gap + 1e-9 or slope > (reach_slope if beyond else break_slope):
+        beyond = (
+            longest_m is not None and max(wavelengths_m[before], wavelengths_m[after]) > longest_m
+        )
+        if gap_hz > max_frequency_gap_hz + 1e-9 or slope > (reach_slope if beyond else break_slope):
             runs.append((start, before))
             start = after
     runs.append((start, int(indices[-1])))
@@ -366,13 +377,15 @@ def _continuous_run(
         within = kept[run[0] : run[1] + 1]
         if int(within.sum()) < min_point_count:
             return False
-        run_wavelengths = wavelengths[run[0] : run[1] + 1][within]
-        resolved_here = (run_wavelengths >= (shortest or 0.0)) & (
-            run_wavelengths <= (longest or np.inf)
+        run_wavelengths_m = wavelengths_m[run[0] : run[1] + 1][within]
+        resolved_here = (run_wavelengths_m >= (shortest_m or 0.0)) & (
+            run_wavelengths_m <= (longest_m or np.inf)
         )
-        log_frequencies = np.log(frequencies[run[0] : run[1] + 1][within])
+        log_frequencies = np.log(frequencies_hz[run[0] : run[1] + 1][within])
         trend = float(
-            np.polyfit(log_frequencies, np.log(velocities[run[0] : run[1] + 1][within]), 1)[0]
+            np.polyfit(log_frequencies, np.log(velocities_m_per_s[run[0] : run[1] + 1][within]), 1)[
+                0
+            ]
         )
         return float(np.mean(resolved_here)) > 0.5 and trend < MODE_RISE
 
@@ -381,9 +394,11 @@ def _continuous_run(
         within = kept[run[0] : run[1] + 1]
         if int(within.sum()) < 3:
             return 0.0
-        log_frequencies = np.log(frequencies[run[0] : run[1] + 1][within])
+        log_frequencies = np.log(frequencies_hz[run[0] : run[1] + 1][within])
         return float(
-            np.polyfit(log_frequencies, np.log(velocities[run[0] : run[1] + 1][within]), 1)[0]
+            np.polyfit(log_frequencies, np.log(velocities_m_per_s[run[0] : run[1] + 1][within]), 1)[
+                0
+            ]
         )
 
     candidates: list[tuple[int, int]] = []
@@ -391,13 +406,16 @@ def _continuous_run(
     for run in runs:
         higher = (
             below is not None
-            and velocities[run[0]] > (1 + HIGHER_RISE) * velocities[below[1]]
+            and velocities_m_per_s[run[0]] > (1 + HIGHER_RISE) * velocities_m_per_s[below[1]]
             and float(np.mean(slower[run[0] : run[1] + 1][kept[run[0] : run[1] + 1]])) > 0.5
         )
         # Rising with frequency as a constant wavelength does, or slower than any surface wave:
         # an artefact, no mode's.
         within = kept[run[0] : run[1] + 1]
-        slow = float(np.median(velocities[run[0] : run[1] + 1][within])) < ARTEFACT_SPEED
+        slow = (
+            float(np.median(velocities_m_per_s[run[0] : run[1] + 1][within]))
+            < ARTEFACT_SPEED_M_PER_S
+        )
         if not higher and not slow and trend(run) < CONSTANT_RISE:
             candidates.append(run)
             if substantial(run):
@@ -413,11 +431,12 @@ def _continuous_run(
         wavelengths it spans at a steady velocity, without the fall of a smear's), over its kept
         points within what the window resolves if `reach`; 0 under 2 such points."""
         within = kept[run[0] : run[1] + 1]
-        band = frequencies[run[0] : run[1] + 1][within]
+        band = frequencies_hz[run[0] : run[1] + 1][within]
         if reach:
-            run_wavelengths = wavelengths[run[0] : run[1] + 1][within]
+            run_wavelengths_m = wavelengths_m[run[0] : run[1] + 1][within]
             band = band[
-                (run_wavelengths >= (shortest or 0.0)) & (run_wavelengths <= (longest or np.inf))
+                (run_wavelengths_m >= (shortest_m or 0.0))
+                & (run_wavelengths_m <= (longest_m or np.inf))
             ]
         return math.log(band.max() / band.min()) if band.size >= 2 else 0.0
 
@@ -446,7 +465,7 @@ CONSTANT_RISE = 0.8
 TIE = 0.9
 # m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as an image's
 # measures count it.
-ARTEFACT_SPEED = 30.0
+ARTEFACT_SPEED_M_PER_S = 30.0
 # A step steeper than this |d ln v / d ln f| is a jump onto another ridge (a curve's mode jump,
 # sigpipe.algorithms.measures.curve.JUMP_SLOPE): a ridge turns less steeply.
 JUMP_SLOPE = 2.0
@@ -471,18 +490,18 @@ BRIDGED_KEPT = 0.5
 
 
 def _faster_ridge(
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     strength: np.ndarray,
     kept: np.ndarray,
     min_point_count: int,
 ) -> np.ndarray:
-    """The columns where the ridge followed (`velocities` and its value `strength`, at each column)
-    has left its level for a faster ridge it comes back to the level from: those between the last
-    kept column within LEVEL_BAND of the level before the rise and the first kept one back within
-    it, its median over 5 kept columns too and the next `min_point_count` kept columns'. The ridge
-    rises more than BRIDGED_RISE above the level, by a step steeper than JUMP_SLOPE from that last
-    column. The level is the one the ridge holds just before: the slowest of its medians over 5
+    """The columns where the ridge followed (`velocities_m_per_s` and its value `strength`, at each
+    column) has left its level for a faster ridge it comes back to the level from: those between the
+    last kept column within LEVEL_BAND of the level before the rise and the first kept one back
+    within it, its median over 5 kept columns too and the next `min_point_count` kept columns'. The
+    ridge rises more than BRIDGED_RISE above the level, by a step steeper than JUMP_SLOPE from that
+    last column. The level is the one the ridge holds just before: the slowest of its medians over 5
     kept columns at the `min_point_count` kept columns before the rise, all within LEVEL_BAND of it
     (a ridge falling fast, or a stray column far below, holds none), the ridge there at least
     LEVEL_STRENGTH as bright as the faster one. Mode 0 is the slowest mode: the faster ridge is a
@@ -492,31 +511,31 @@ def _faster_ridge(
     indices = np.flatnonzero(kept)
     if indices.size <= 2 * min_point_count:
         return faster
-    kept_frequencies = frequencies[indices]
-    kept_velocities = velocities[indices]
+    kept_frequencies_hz = frequencies_hz[indices]
+    kept_velocities_m_per_s = velocities_m_per_s[indices]
     kept_strengths = strength[indices]
-    medians = median_filter(kept_velocities, size=5, mode="nearest")
+    medians = median_filter(kept_velocities_m_per_s, size=5, mode="nearest")
     position = min_point_count
-    while position < kept_velocities.size:
+    while position < kept_velocities_m_per_s.size:
         before = medians[position - min_point_count : position]
         level = float(before.min())
         band = (1 + LEVEL_BAND) * level
-        if before.max() > band or kept_velocities[position] <= (1 + BRIDGED_RISE) * level:
+        if before.max() > band or kept_velocities_m_per_s[position] <= (1 + BRIDGED_RISE) * level:
             position += 1
             continue
         floor = (1 - LEVEL_FALL) * level
         foot = position - 1
-        while foot >= 0 and not floor <= kept_velocities[foot] <= band:
+        while foot >= 0 and not floor <= kept_velocities_m_per_s[foot] <= band:
             foot -= 1
         back = position + 1
-        while back < kept_velocities.size and not (
-            floor <= kept_velocities[back] <= band and floor <= medians[back] <= band
+        while back < kept_velocities_m_per_s.size and not (
+            floor <= kept_velocities_m_per_s[back] <= band and floor <= medians[back] <= band
         ):
             back += 1
         after = medians[back : back + min_point_count]
         steep = foot >= 0 and (
-            math.log(kept_velocities[position] / kept_velocities[foot])
-            / math.log(kept_frequencies[position] / kept_frequencies[foot])
+            math.log(kept_velocities_m_per_s[position] / kept_velocities_m_per_s[foot])
+            / math.log(kept_frequencies_hz[position] / kept_frequencies_hz[foot])
             > JUMP_SLOPE
         )
         held = (
@@ -529,9 +548,9 @@ def _faster_ridge(
         ) >= LEVEL_STRENGTH * float(np.median(kept_strengths[foot + 1 : back]))
         narrow = (
             steep
-            and back < kept_velocities.size
+            and back < kept_velocities_m_per_s.size
             and (
-                math.log(kept_frequencies[back] / kept_frequencies[foot]) <= BRIDGED_WIDTH
+                math.log(kept_frequencies_hz[back] / kept_frequencies_hz[foot]) <= BRIDGED_WIDTH
                 and (back - foot - 1) >= BRIDGED_KEPT * (indices[back] - indices[foot] - 1)
             )
         )
@@ -544,7 +563,10 @@ def _faster_ridge(
 
 
 def _levelled(
-    frequencies: np.ndarray, velocities: np.ndarray, ridge: np.ndarray, bridged: np.ndarray
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
+    ridge: np.ndarray,
+    bridged: np.ndarray,
 ) -> np.ndarray:
     """`ridge` (velocity indices) along its level across each stretch of `bridged` columns: its
     velocity there interpolated, in log-log, between the columns on either side."""
@@ -552,16 +574,20 @@ def _levelled(
     columns = np.flatnonzero(bridged)
     for stretch in np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1):
         first, last = int(stretch[0]) - 1, int(stretch[-1]) + 1
-        ends = np.log(frequencies[[first, last]])
+        ends = np.log(frequencies_hz[[first, last]])
         level = np.exp(
-            np.interp(np.log(frequencies[stretch]), ends, np.log(velocities[ridge[[first, last]]]))
+            np.interp(
+                np.log(frequencies_hz[stretch]),
+                ends,
+                np.log(velocities_m_per_s[ridge[[first, last]]]),
+            )
         )
-        levelled[stretch] = np.searchsorted(velocities, level, side="left")
+        levelled[stretch] = np.searchsorted(velocities_m_per_s, level, side="left")
     return levelled
 
 
 def _slower_below(
-    values: np.ndarray, velocities: np.ndarray, path: np.ndarray, floor: float
+    values: np.ndarray, velocities_m_per_s: np.ndarray, path: np.ndarray, floor: float
 ) -> np.ndarray:
     """Per column, whether a slower ridge stands under the pick: a local maximum reaching `floor`
     between SLOWER_BAND times the pick's velocity, where mode 0 lies under a higher mode."""
@@ -569,8 +595,10 @@ def _slower_below(
     inner = (values[:, 1:-1] >= values[:, :-2]) & (values[:, 1:-1] >= values[:, 2:])
     peaks = np.zeros(values.shape, dtype=bool)
     peaks[:, 1:-1] = inner & (values[:, 1:-1] >= floor)
-    picked = velocities[path][:, None]
-    within = (velocities[None, :] >= low * picked) & (velocities[None, :] <= high * picked)
+    picked_m_per_s = velocities_m_per_s[path][:, None]
+    within = (velocities_m_per_s[None, :] >= low * picked_m_per_s) & (
+        velocities_m_per_s[None, :] <= high * picked_m_per_s
+    )
     return (peaks & within).any(axis=1)  # pyright: ignore[reportReturnType]
 
 
@@ -580,23 +608,26 @@ SLOWER_BAND = (0.4, 0.8)
 
 
 def _low_end(
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     kept: np.ndarray,
     fall: float,
-    length: float,
+    length_m: float,
 ) -> np.ndarray:
     """`kept` without its low-frequency end where the pick slows down toward low frequencies,
-    where its wavelengths are longer than the window (`length`, m): from the lowest kept point
+    where its wavelengths are longer than the window (`length_m`, m): from the lowest kept point
     up, each more than `fall` slower than the fastest kept point above it there is dropped, until
     one is not. A mode's velocity rises toward its lowest frequencies; one that falls there is the
     near field, or a ridge the window no longer resolves. At shorter wavelengths nothing is cut:
     a bump or a rise stays."""
-    indices = np.flatnonzero(kept & (velocities >= length * frequencies))
+    indices = np.flatnonzero(kept & (velocities_m_per_s >= length_m * frequencies_hz))
     trimmed = kept.copy()
     for position, index in enumerate(indices.tolist()):
         above = indices[position + 1 :]
-        if not above.size or velocities[index] >= (1 - fall) * velocities[above].max():
+        if (
+            not above.size
+            or velocities_m_per_s[index] >= (1 - fall) * velocities_m_per_s[above].max()
+        ):
             break
         trimmed[index] = False
     return trimmed
@@ -628,20 +659,20 @@ def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarra
     its knee, a bump) and where a column's maxima pull its corridor away. Each column's peak is
     that frequency's velocity."""
     kept = tracked.kept
-    rows = np.arange(image.frequencies.size)[span][kept]
-    grid = image.velocities
+    rows = np.arange(image.frequencies_hz.size)[span][kept]
+    grid_m_per_s = image.velocities_m_per_s
     if rows.size == 0:
         return np.empty(0)
-    cells = np.arange(grid.size)
+    cells = np.arange(grid_m_per_s.size)
     within = (cells[None, :] >= tracked.low[kept, None]) & (
         cells[None, :] <= tracked.high[kept, None]
     )
     values = image.energies[rows]
-    found, peaks = brightest_peaks(values, grid, within)
-    velocities = grid[tracked.path[kept]]
-    velocities[found] = peaks
-    neighbours = median_filter(velocities, size=5, mode="nearest")
-    return clean_picks(image.frequencies[rows], velocities, fallback=neighbours)
+    found, peaks = brightest_peaks(values, grid_m_per_s, within)
+    velocities_m_per_s = grid_m_per_s[tracked.path[kept]]
+    velocities_m_per_s[found] = peaks
+    neighbours = median_filter(velocities_m_per_s, size=5, mode="nearest")
+    return clean_picks(image.frequencies_hz[rows], velocities_m_per_s, fallback=neighbours)
 
 
 def _lassoed(
@@ -653,12 +684,12 @@ def _lassoed(
     """Mode 0 picked inside the picking's lasso as pick_lasso picks, within the search bounds
     `start` to `stop`: each column's brightest peak inside, cleaned, kept where it reaches the
     noise floor as the tracker's points must (min_point_ratio), none where the lasso's edge cuts
-    a ridge still rising there; its curve resampled every wavelength_step metres of wavelength
+    a ridge still rising there; its curve resampled every wavelength_step_m metres of wavelength
     (None when under 2 of its points stay inside). With where the next mode is searched from,
     above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
     polygon = picking.lasso_vertices or ()
-    grid = image.velocities
-    cells = np.arange(grid.size)
+    grid_m_per_s = image.velocities_m_per_s
+    cells = np.arange(grid_m_per_s.size)
     inside = (
         lasso_cells(image, polygon)
         & (cells[None, :] >= start[:, None])
@@ -670,24 +701,24 @@ def _lassoed(
     held = np.flatnonzero(inside.any(axis=1))
     span = slice(int(held[0]), int(held[-1]) + 1)
     within = inside[span]
-    last = grid.size - 1 - np.argmax(within[:, ::-1], axis=1)
-    above = np.full_like(start, grid.size)
-    above[span] = np.where(within.any(axis=1), last + 1, grid.size)
-    curve = lasso_curve(image, rows, picked, polygon, 0, picking.wavelength_step)
+    last = grid_m_per_s.size - 1 - np.argmax(within[:, ::-1], axis=1)
+    above = np.full_like(start, grid_m_per_s.size)
+    above[span] = np.where(within.any(axis=1), last + 1, grid_m_per_s.size)
+    curve = lasso_curve(image, rows, picked, polygon, 0, picking.wavelength_step_m)
     return curve, above
 
 
 def _curve(
     image: DispersionImage,
-    frequencies: np.ndarray,
-    velocities: np.ndarray,
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray,
     number: int,
-    step: float,
+    step_m: float,
 ) -> DispersionCurve | None:
     """The kept points as a sigpipe curve, like a box's or a lasso's picks (curve_from_picks):
-    labelled mode <n>, resampled over wavelength every `step` metres, along the curve where its
+    labelled mode <n>, resampled over wavelength every `step_m` metres, along the curve where its
     wavelength turns back."""
-    if frequencies.size < 2:
+    if frequencies_hz.size < 2:
         return None
-    curve = curve_from_picks(image, frequencies, velocities, number)
-    return resample_wavelength(curve, step=step, along=True)
+    curve = curve_from_picks(image, frequencies_hz, velocities_m_per_s, number)
+    return resample_wavelength(curve, step_m=step_m, along=True)

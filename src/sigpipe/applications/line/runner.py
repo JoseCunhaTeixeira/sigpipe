@@ -247,12 +247,12 @@ def preprocess_records(
             for future in finished(executor, futures, stop):
                 index, record, folder, _ = futures.pop(future)
                 commit(folder)
-                duration, error = _finish(future, folder)
+                duration_s, error = _finish(future, folder)
                 outcomes[index] = RecordOutcome(
                     name=record.name,
                     folder=f"{RECORDS_FOLDER}/{folder.name}",
                     status="succeeded" if error is None else "failed",
-                    duration=duration,
+                    duration_s=duration_s,
                     error=error,
                 )
         except Stopped:
@@ -301,9 +301,9 @@ def process_windows(
     ) as executor:
         futures: dict[Future[float], tuple[float, Path, bool, str | None]] = {}
         # Each window's own shot range, kept in its outcome (run.json).
-        ranges = {w.xmid: (w.min_distance, w.max_distance) for w in windows}
+        ranges = {w.xmid_m: (w.min_distance_m, w.max_distance_m) for w in windows}
         for built in windows:
-            folder = run_folder / window_folder(built.xmid)
+            folder = run_folder / window_folder(built.xmid_m)
             created = not folder.exists()
             folder.mkdir(exist_ok=True)  # exists when the stage is done again
             window = apply_exclusions(built, exclusions, GEOMETRIES[processing.mode])
@@ -325,12 +325,12 @@ def process_windows(
                 commit(folder)
                 outcomes.append(
                     WindowOutcome(
-                        xmid=window.xmid,
+                        xmid_m=window.xmid_m,
                         folder=folder.name,
                         status="succeeded",
                         cached=True,
-                        min_distance=built.min_distance,
-                        max_distance=built.max_distance,
+                        min_distance_m=built.min_distance_m,
+                        max_distance_m=built.max_distance_m,
                     )
                 )
                 continue
@@ -343,13 +343,13 @@ def process_windows(
                 records_folder,
                 staging(folder),
             )
-            futures[future] = (window.xmid, folder, created, key)
+            futures[future] = (window.xmid_m, folder, created, key)
 
         if on_progress is not None:
             on_progress(len(outcomes), len(windows))
         try:
             for future in finished(executor, futures, stop):
-                xmid, folder, _, key = futures.pop(future)
+                xmid_m, folder, _, key = futures.pop(future)
                 staged = folder / STAGING
                 made = (
                     [path.name for path in staged.iterdir() if path.is_file()]
@@ -357,18 +357,18 @@ def process_windows(
                     else []
                 )
                 commit(folder)
-                duration, error = _finish(future, folder)
+                duration_s, error = _finish(future, folder)
                 if cache is not None and key is not None and error is None:
                     cache.keep(key, folder, made)
                 outcomes.append(
                     WindowOutcome(
-                        xmid=xmid,
+                        xmid_m=xmid_m,
                         folder=folder.name,
                         status="succeeded" if error is None else "failed",
-                        duration=duration,
+                        duration_s=duration_s,
                         error=error,
-                        min_distance=ranges.get(xmid, (None, None))[0],
-                        max_distance=ranges.get(xmid, (None, None))[1],
+                        min_distance_m=ranges.get(xmid_m, (None, None))[0],
+                        max_distance_m=ranges.get(xmid_m, (None, None))[1],
                     )
                 )
                 if on_progress is not None:
@@ -376,23 +376,23 @@ def process_windows(
         except Stopped:
             for _, folder, created, _ in futures.values():
                 undo(folder, created)
-            raise Stopped(tuple(sorted(outcomes, key=lambda outcome: outcome.xmid))) from None
+            raise Stopped(tuple(sorted(outcomes, key=lambda outcome: outcome.xmid_m))) from None
 
     if cache is not None:
         cache.trim()
-    return tuple(sorted(outcomes, key=lambda outcome: outcome.xmid))
+    return tuple(sorted(outcomes, key=lambda outcome: outcome.xmid_m))
 
 
 def _failed(window: Window, folder: Path, error: str) -> WindowOutcome:
     """A window that failed before it ran, its error in its folder's error.log."""
     (folder / "error.log").write_text(error + "\n", encoding="utf-8")
     return WindowOutcome(
-        xmid=window.xmid,
+        xmid_m=window.xmid_m,
         folder=folder.name,
         status="failed",
         error=error,
-        min_distance=window.min_distance,
-        max_distance=window.max_distance,
+        min_distance_m=window.min_distance_m,
+        max_distance_m=window.max_distance_m,
     )
 
 

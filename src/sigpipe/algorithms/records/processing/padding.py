@@ -28,13 +28,13 @@ def pad(
         amplitudes[:, -taper_sample_count:] *= window
 
     amplitudes = np.pad(amplitudes, ((0, 0), (0, sample_count)), mode="constant")
-    times = np.arange(amplitudes.shape[1], dtype=np.float32) / stream.sampling_frequency
-    if stream.times.size:
-        times += stream.times[0]
+    times_s = np.arange(amplitudes.shape[1], dtype=np.float32) / stream.sampling_frequency_hz
+    if stream.times_s.size:
+        times_s += stream.times_s[0]
 
     return Stream(
         amplitudes=amplitudes,
-        times=times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
     )

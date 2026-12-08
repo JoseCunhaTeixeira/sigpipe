@@ -109,10 +109,10 @@ def record_folder(records_folder: Path, name: str) -> Path:
     return records_folder / Path(name).stem
 
 
-def window_folder(xmid: float) -> str:
-    """The folder of the window at `xmid` (m) inside a run's folder: xmid_<x>, to the
+def window_folder(xmid_m: float) -> str:
+    """The folder of the window at `xmid_m` (m) inside a run's folder: xmid_<x>, to the
     centimetre."""
-    return f"xmid_{xmid:.2f}"
+    return f"xmid_{xmid_m:.2f}"
 
 
 def window_folders(run_folder: Path) -> list[str]:

@@ -10,16 +10,16 @@ from sigpipe.objects.records.stream import Stream
 def whiten_stft_onebit(
     stream: Stream,
     *,
-    frame_duration: float,
+    frame_duration_s: float,
 ) -> Stream:
     """Short-time Fourier transform-based one-bit spectral whitening, over frames of
-    `frame_duration` seconds."""
-    if frame_duration <= 0:
-        raise ValueError("frame_duration must be > 0")
-    frame_sample_count = int(frame_duration * stream.sampling_frequency)
+    `frame_duration_s` seconds."""
+    if frame_duration_s <= 0:
+        raise ValueError("frame_duration_s must be > 0")
+    frame_sample_count = int(frame_duration_s * stream.sampling_frequency_hz)
     if frame_sample_count < 2:
         raise ValueError(
-            f"a frame's {frame_sample_count} samples are too few. Increase frame_duration or "
+            f"a frame's {frame_sample_count} samples are too few. Increase frame_duration_s or "
             "the sampling frequency"
         )
     if frame_sample_count > stream.sample_count:
@@ -36,7 +36,7 @@ def whiten_stft_onebit(
         raise ValueError("ISTFT failed or returned empty output")
     return Stream(
         amplitudes=amplitudes,
-        times=stream.times,
-        sampling_frequency=stream.sampling_frequency,
+        times_s=stream.times_s,
+        sampling_frequency_hz=stream.sampling_frequency_hz,
         acquisition=stream.acquisition,
     )

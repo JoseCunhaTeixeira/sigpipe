@@ -31,8 +31,8 @@ def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
     streams = [
         Stream(
             amplitudes=rng.standard_normal(stream.amplitudes.shape).astype(np.float32),
-            times=stream.times,
-            sampling_frequency=stream.sampling_frequency,
+            times_s=stream.times_s,
+            sampling_frequency_hz=stream.sampling_frequency_hz,
             acquisition=stream.acquisition,
         )
         for _ in range(7)
@@ -51,13 +51,13 @@ def _image(
 ) -> DispersionImage:
     return DispersionImage(
         energies=np.random.default_rng(seed).random((4, 6)),
-        frequencies=np.linspace(5.0, 50.0, 4),
-        velocities=np.linspace(100.0, 600.0, 6),
+        frequencies_hz=np.linspace(5.0, 50.0, 4),
+        velocities_m_per_s=np.linspace(100.0, 600.0, 6),
         wave_type=wave_type,
         velocity_type=velocity_type,
         acquisition=LinearAcquisition(
-            source=Coordinate(x=0.0, y=0.0, z=0.0),
-            receivers=tuple(Coordinate(x=2.0 + i, y=0.0, z=0.0) for i in range(4)),
+            source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+            receivers=tuple(Coordinate(x_m=2.0 + i, y_m=0.0, z_m=0.0) for i in range(4)),
         ),
     )
 

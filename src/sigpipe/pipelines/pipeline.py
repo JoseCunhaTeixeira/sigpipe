@@ -4,8 +4,8 @@ each step tagged by its name:
     steps:
     - step: DetrendLinear
     - step: FilterIIR
-      min_frequency: 5.0
-      max_frequency: 40.0
+      min_frequency_hz: 5.0
+      max_frequency_hz: 40.0
 
 A pipeline holds sigpipe's steps (SigpipeStep); a program's own steps join them in its own
 pipelines, `Pipeline[SigpipeStep | Mine]`, each a Step whose `step` field is a literal of its name.
