@@ -40,7 +40,7 @@ The user's runs are converted once, in place.
   - `folder.py`: the layout's names, `window_folders`, `xmid_of`, `window_folder`, `new_run_folder`;
   - `manifest.py`: `RunManifest`, its outcomes and `PetroOutcome`. Unknown keys are refused, and `processing: LineProcessing` replaces `preset`;
   - `processing.py`, `caching.py`, `stopping.py` (`finished`), `scheduling.py`, `measuring.py`, `picking.py`, `inversion.py` (with `invert_line`, the scheduling of chains moved from PAC's runner), `petro.py` and `products.py`.
-- `pipelines/figures/`: one module per object kind, plus `style.py` and `sections.py`.
+- `pipelines/figures/` (Task 5b: `figures/`, a module per domain): one module per object kind, plus `style.py` and `sections.py`.
   - `figure(obj, **options)` is a `functools.singledispatch` over the object kinds.
   - The `Plot` step draws each object's figure (`normalize: bool = False`) into the folder.
   - `gather_view(stream, max_sample_count, per_trace)` is what a person sees of a gather: one sample in n kept, scaled to ±1.
@@ -479,34 +479,71 @@ git commit -m "The objects' files: raw records read into Streams, a profile read
 git commit -m "The line's work on a run's folder in pipelines.line (picking, inversion with invert_line, petro, measuring, products, scheduling); who changed what, the curves' origin, the run's lock and the staged results are PAC's; dataio, runs and base gone"
 ```
 
-### Task 5b: `sigpipe.line`, everything specific to a line, in the core's three layers
+### Task 5b: Every layer sorted by domain; the line an application (`applications/line/`)
 
-The user, 2026-12-08 (spec, "Layout"): sigpipe stands alone and is not only for lines; by survey, "Core + a line folder" and "Three layers, as the core".
+The user, 2026-12-08, approving `docs/superpowers/specs/2026-12-08-sigpipe-architecture.md` by survey:
+- the core (objects, io, algorithms, figures, steps, running) is sorted by the same domains in every layer, objects included;
+- forward and inversion mirror each other;
+- the line is an application that applies the core's steps, computing and drawing nothing, its modules directly in `applications/line/`.
+
+The first try (the line's own three layers) is set aside in each repo's stash, unused.
 
 **Files:**
-- Move in sigpipe, the names of modules, classes and functions kept:
-  - `objects/{profile,profile_folder,window,products}.py` → `line/objects/`; `objects/picking.py`'s `LineRules` → `line/objects/picking.py` (`objects/picking.py` keeps `Picking`, the ridge tracker's settings);
-  - `algorithms/windowing.py` → `line/algorithms/windowing.py`; `algorithms/picking/line.py` → `line/algorithms/picking.py`; `algorithms/sections/` → `line/algorithms/sections/`;
-  - `pipelines/line/*` → `line/pipelines/`; `pipelines/figures/sections.py` → `line/pipelines/figures/sections.py`;
-  - their tests → `tests/line/{objects,algorithms,pipelines}/`, the basenames unique;
-  - each new package's `__init__.py` docstring lists its files, as the core's do; the core's say where a line's parts went.
-- The 2D grounds and the forward models stay the core's (a section along x).
-- `tests/test_homogeneity.py`: `LAYERS` holds `line/`'s three layers under the core's rules.
-- README: the layout block and the examples.
-- PAC, PACo, synthlines, silex and upgrade-runs: their imports follow, from a map of each old path to its new one written from the code (a helper; my review).
+- Move every module of sigpipe to its place in the architecture's tree (`git mv`).
+  - The map (each old module → its new one, and each moved name where a module splits) is written from the tree as `$J/architecture_map.py`.
+  - The imports and dotted paths are rewritten from it in sigpipe, PAC, PACo, synthlines, silex and upgrade-runs: code, tests and docs, except `docs/superpowers`' history.
+- Split where the architecture says, names kept:
+  - `objects/products.py`:
+    - `ComparisonGrids` → `objects/dispersion/sections.py`, beside `DispersionSection` and `PseudoSection` from `objects/dispersion.py`;
+    - the drawn section's grids (`AlongLine`, `SectionWindow`, `LineSection`, `RockPhysicsGrid`, `RockPhysicsQuantity`) → `objects/grounds/sections.py`;
+    - `LineProduct` and its kinds → `applications/line/products.py`;
+    - `Stage` → `applications/line/folder.py`.
+  - Out of `objects/dispersion.py`: `pseudo_section()` → `algorithms/dispersion/sections.py`, beside `algorithms/sections/comparison.py`'s grids.
+  - Out of `algorithms/measures/model.py`:
+    - the posterior summaries (`sampled_values`, `shear_velocity_spread`, `dispersion_spread` and their constants) → `algorithms/inversion/dispersion/seismic/posterior.py`;
+    - `depth_of` → `objects/inversion/chains.py`;
+    - `INTERFACE_DEPTH_STEP` → `objects/measures/report.py`.
+  - `MODEL_DEPTH_STEP` → `objects/inversion/inversion.py`.
+  - `soil_dispersion` → `algorithms/forward/dispersion/petro.py`. `algorithms/forward/dispersion.py` → `algorithms/forward/dispersion/seismic.py`.
+  - `pipelines/line/stopping.py` → `running/stopping.py`; `set_aside` and `replaced_folder` → `applications/line/folder.py`, with `commit` no longer calling the line's `set_aside`.
+  - `pipelines/line/caching.py` → `running/caching.py`; `window_key` → `applications/line/runner.py`.
+- Merge the steps and the figures by domain, as the tree says.
+- Into the core, out of the line's modules:
+  - what they draw (`section_figure`, `petro_figure`, `rock_physics_figure`, `SectionQuantity`, the comparisons' and the line summary's drawing) → `figures/`;
+  - what they compute (`predicted_curve`, `mode_curves`, the records' common band) → their domains' algorithms.
+- Move the tests to mirror the source tree, basenames unique.
+- `tests/test_homogeneity.py`: the layout and import rules below.
+- Each folder's `__init__.py` docstring lists its files. README: the layout block.
+- `pyproject.toml`: the bundled Silex models' package data at their new place.
 
 **Interfaces:**
-- Consumes: Task 5's `sigpipe.pipelines.line.*`.
-- Produces: `sigpipe.line.objects.{profile,profile_folder,window,products,picking}`, `sigpipe.line.algorithms.{windowing,picking,sections}`, `sigpipe.line.pipelines.*` (Task 5's modules, names kept), `sigpipe.line.pipelines.figures.sections`.
+- Consumes: Task 5's modules.
+- Produces the architecture's tree:
+  - `sigpipe.objects.<domain>.*`, `sigpipe.io.*`, `sigpipe.algorithms.<domain>.*`;
+  - `sigpipe.figures.<domain>`, `sigpipe.pipelines.steps.<domain>`;
+  - `sigpipe.running.{tasks,workers,scheduling,stopping,caching,locking}`;
+  - `sigpipe.applications.line.{processing,folder,manifest,runner,picking,inversion,petro,measuring,products,picking_products,inversion_products,petro_products}`.
+  - Names are kept but for those the architecture moves.
 
-- [ ] **Step 1: Write the failing test** `test_the_core_never_imports_the_line` (test_homogeneity): no module under `objects/`, `algorithms/` or `pipelines/` imports `sigpipe.line`; with `LAYERS` naming `line/`'s three layers.
-- [ ] **Step 2: Run it.** Expected: FAIL (no `sigpipe/line/`).
-- [ ] **Step 3: Move (`git mv`, then the imports by the map)**
-- [ ] **Step 4: Run the six suites.** Expected: PASS; `grep -rn "sigpipe\.pipelines\.line\|sigpipe\.objects\.\(profile\|profile_folder\|window\|products\)\b\|sigpipe\.algorithms\.\(windowing\|sections\|picking\.line\)" sigpipe PAC PACo synthlines silex upgrade-runs --include=*.py --include=*.md` finds only `docs/superpowers`' history.
-- [ ] **Step 5: Commit** (each repo)
+- [ ] **Step 1: Write the failing tests** (`test_homogeneity`):
+  - `test_every_layer_is_sorted_by_domain`: `objects/`' and `algorithms/`' folders, and `figures/`' and `pipelines/steps/`' modules, are the domains, beside their shared modules (`objects/model.py`, `explaining.py`, `coordinate.py`; `figures/style.py`, `sections.py`; `steps/files.py`).
+  - `test_imports_go_one_way`:
+    - objects import objects; `running` imports the objects' base alone; `io` imports objects;
+    - algorithms import objects, `running` and other algorithms of their own domain or of the domains above;
+    - figures import objects; steps import objects, `running`, algorithms and figures;
+    - applications import the core and never each other.
+  - `test_the_core_never_imports_an_application`.
+  - `test_the_core_imports_without_its_extras`: every module of the core imported with torch and keras blocked, but `beams/beamforming.py`'s and Silex's.
+- [ ] **Step 2: Run them.** Expected: FAIL (no domain folders).
+- [ ] **Step 3: Move by the map and rewrite every repo's imports (a script; my review)**
+- [ ] **Step 4: Split and merge as listed, the tests moved with them**
+- [ ] **Step 5: Run the six suites.** Expected:
+  - PASS;
+  - a grep of the map's old paths through sigpipe, PAC, PACo, synthlines, silex and upgrade-runs finds only `docs/superpowers`' history.
+- [ ] **Step 6: Commit** (each repo; sigpipe in two: the move, then the splits)
 
 ```bash
-git commit -m "Everything specific to a line in sigpipe.line, in the core's three layers: its profile, windows, picker's rules and products; its windows built, its modes picked together, its sections; its runs. The core, for any acquisition, never imports it"
+git commit -m "Every layer sorted by the same domains (acquisition, records, dispersion, beams, grounds, forward, inversion, measures), forward and inversion mirrored; io and running the core's; the line an application, applications/line, applying the core's steps"
 ```
 
 ### Task 5c: A line modelled by sigpipe (`model_line`); synthlines and PACo on it
@@ -515,17 +552,17 @@ The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, u
 
 **Files:**
 - Create in sigpipe:
-  - `line/objects/modeling.py`: a synthetic line's description (synthlines' `config.LineFile`: its sections, its checks and its YAML read with each error said where it is), without the defaults that say what the data are (the ground, the receivers, the shots, the record and the generator required; tuning defaults kept); the truth of a modelled line (`LineTruth`, `RunTruth`, `ShotFacts`);
-  - `line/pipelines/modeling.py`: `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine` (synthlines' `lines.make_line` and its helpers, its shots on `line/pipelines/scheduling.py`, stopped by `sigpipe.algorithms.tasks.Stopped`), `write_line(line, folder) -> None` (synthlines' `dataio/run.write_run`: the profile folder `read_profile` reads, its truth in `truth/`) and `load_truth(folder) -> LineTruth`.
-- Move synthlines' `tests/test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/line/pipelines/test_modeling*.py` and `tests/line/objects/test_line_description.py`, their assertions kept.
+  - `applications/line/modelling.py`: a synthetic line's description (synthlines' `config.LineFile`: its sections, its checks and its YAML read with each error said where it is), without the defaults that say what the data are (the ground, the receivers, the shots, the record and the generator required; tuning defaults kept); the truth of a modelled line (`LineTruth`, `RunTruth`, `ShotFacts`);
+  - beside them, `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine` (synthlines' `lines.make_line` and its helpers, its shots on `running/scheduling.py`, stopped by `sigpipe.running.tasks.Stopped`), `write_line(line, folder) -> None` (synthlines' `dataio/run.write_run`: the profile folder `read_profile` reads, its truth in `truth/`) and `load_truth(folder) -> LineTruth`.
+- Move synthlines' `tests/test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/applications/line/test_modelling*.py`, their assertions kept.
 - synthlines: `config.py` becomes its recipes (the defaults its form and its files give sigpipe's description); its server and CLI call `model_line` and `write_line`; `lines.py` and `dataio/run.py` go.
 - PACo: `synthetic/` and its tests and scripts make their lines with `model_line` and read `load_truth`; PACo imports synthlines nowhere, and its `pyproject.toml` drops it.
 
 **Interfaces:**
-- Consumes: Task 5b's `sigpipe.line`.
-- Produces: `sigpipe.line.objects.modeling.{LineDescription, LineTruth}` (names settled in Step 3 from synthlines' own, a ruling each), `sigpipe.line.pipelines.modeling.{model_line, write_line, load_truth}`.
+- Consumes: Task 5b's `sigpipe.applications.line` and `sigpipe.running`.
+- Produces: `sigpipe.applications.line.modelling.{LineDescription, LineTruth, model_line, write_line, load_truth}` (names settled in Step 3 from synthlines' own, a ruling each).
 
-- [ ] **Step 1: Move the tests first** (onto `sigpipe.line`'s imports) and add `test_a_modelled_line_is_a_profile_run_line_processes` (a two-shot modal line written by `write_line`, read by `read_profile`, run by `run_line` in active mode: one window imaged).
+- [ ] **Step 1: Move the tests first** (onto `sigpipe.applications.line.modelling`'s imports) and add `test_a_modelled_line_is_a_profile_run_line_processes` (a two-shot modal line written by `write_line`, read by `read_profile`, run by `run_line` in active mode: one window imaged).
 - [ ] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`).
 - [ ] **Step 3: Move the code; synthlines and PACo onto it (helper for PACo's imports; my review)**
 - [ ] **Step 4: Run the six suites.** Expected: PASS; `grep -rn "synthlines" PACo/src PACo/tests PACo/scripts PACo/pyproject.toml` finds nothing.
@@ -541,14 +578,14 @@ The user, 2026-12-08: "every processing I do in a repo I need to be able to do i
 
 **Files:**
 - Move into sigpipe's core (a 2D section's, not a line's):
-  - synthlines' `app/shapes.py`: the drawn section (`Shapes`, its regions and curves) → `objects/drawing.py`; its painting onto a grid (`painted`, `cells_grid`, `shapes_grid`, `from_layers`, `blank` and their helpers) → `algorithms/grounds/drawing.py`, beside the ground families (`algorithms/forward/families.py` → `algorithms/grounds/families.py`: a ground made is no forward model);
-  - synthlines' `app/meshes.py`'s checks (`Check`, `grid_check`, `mesh_checks`, `shot_meshes`) → `algorithms/forward/waveform/fullwave/checks.py`.
+  - synthlines' `app/shapes.py`: the drawn section (`Shapes`, its regions and curves) → `objects/grounds/drawing.py`; its painting onto a grid (`painted`, `cells_grid`, `shapes_grid`, `from_layers`, `blank` and their helpers) → `algorithms/grounds/drawing.py`, beside the ground families (Task 5b's `algorithms/grounds/families.py`);
+  - synthlines' `app/meshes.py`'s checks (`Check`, `grid_check`, `mesh_checks`, `shot_meshes`) → `algorithms/forward/records/fullwave/checks.py`.
 - Their tests (`tests/app/test_shapes.py`, `test_meshes.py`) move with them, assertions kept.
 - synthlines: its server shows what sigpipe paints and checks; `app/shapes.py` and `app/meshes.py` keep nothing that computes; its sources import neither numpy nor scipy (`test_synthlines_computes_nothing`).
 
 **Interfaces:**
 - Consumes: Task 5c's description.
-- Produces: `sigpipe.objects.drawing.Shapes`, `sigpipe.algorithms.grounds.{drawing,families}`, `sigpipe.algorithms.forward.waveform.fullwave.checks`.
+- Produces: `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.records.fullwave.checks`.
 
 - [ ] **Step 1: Write the failing test** `test_synthlines_computes_nothing` (synthlines: no module of `src/synthlines` imports numpy, scipy or obspy), and move the tests.
 - [ ] **Step 2: Run them.** Expected: FAIL.
@@ -557,7 +594,7 @@ The user, 2026-12-08: "every processing I do in a repo I need to be able to do i
 - [ ] **Step 5: Commit** (sigpipe, synthlines)
 
 ```bash
-git commit -m "A drawn section painted onto its grid and a shot's meshes checked by sigpipe (objects.drawing, algorithms.grounds, fullwave checks); synthlines shows them, computing nothing"
+git commit -m "A drawn section painted onto its grid and a shot's meshes checked by sigpipe (objects.grounds.drawing, algorithms.grounds.drawing, the full-wave checks); synthlines shows them, computing nothing"
 ```
 
 ### Task 6: PAC on sigpipe's objects, computing nothing
@@ -570,7 +607,7 @@ git commit -m "A drawn section painted onto its grid and a shot's meshes checked
   - the gather and its spectrum read with `read_streams`, then `gather_view` and `trace_spectra`;
   - a curve's wavelengths become `DispersionCurve.wavelengths`;
   - a column's top depths become `VelocityModel.top_depths`;
-  - a profile thinned for display becomes `pipelines/figures/velocity.thinned_profile`.
+  - a profile thinned for display becomes `figures/grounds.thinned_profile`.
 - Request models refuse unknown fields (`extra="forbid"`, the plan-3 deferral).
 - `_labels` reads `min_frequency` from what was said, never a default of 0.
 - The front end: its types are sigpipe's objects' fields. The short locals (`nf`, `nv`, `t0`, `t1`) are named in full.
@@ -639,6 +676,10 @@ git commit -m "A site's own Silex model imported on the petro page: sigpipe chec
 - `~/tmp/p3/make.sh`, `pac.py`: the processing requests as a `LineProcessing`.
 - `~/tmp/p3/explained_4.py`: each difference explained by its cause.
 - upgrade-runs: plan 4's conversions (Tasks 2 and 4), and its README.
+- upgrade-runs: the curves a person picked before PAC kept its records, recorded as changed by hand (the user, 2026-12-08, by survey: "Yes, mark them mine").
+  - On your P2 runs these are 12: 6 of mode 0 in `active_p2/20261130-211201-3e6e`, 6 of mode 1 in `passive_p2/20261130-213242-5f11` and `-213942-eb59`.
+  - The rule: no change by hand recorded, and no automatic pick known (none recorded, no older agent's pick in the run's QC log).
+  - Each is written into its window's `picks_edited.json` at the curves file's time, so PAC counts it the person's (`masw.bookkeeping.origin`).
 
 - [ ] **Step 1: Make the after-4 phase** from `~/tmp/p3/source`, converted by the script first, as plan 3 did.
 - [ ] **Step 2: Compare with `after-3`.**

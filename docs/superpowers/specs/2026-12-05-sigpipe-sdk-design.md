@@ -42,46 +42,15 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
 
 ## Layout
 
-```
-sigpipe/
-  objects/        the objects any acquisition uses, each with its file form (save, load)
-  algorithms/     the physics: functions from objects to objects
-  pipelines/      the steps, Pipeline, the figures
-  line/           everything specific to a line, in the same three layers:
-    objects/        its profile and records, its windows, its picker's rules, its products
-    algorithms/     its windows built, its modes picked together, its sections
-    pipelines/      a line modelled into a profile folder, run, picked, inverted (seismic,
-                    petro), measured, its products; its run folder, scheduling, stopping, caching
-  workers.py, locking.py, text.py, specfem2d.py    the utilities
-```
+Replaced on 2026-12-08 by `2026-12-08-sigpipe-architecture.md`, which the user approved by survey:
+- sigpipe is the core plus its applications. The core is objects, io, algorithms (and the Rust crate), figures, steps and `Pipeline`, and running: everything that holds data, computes, draws, reads or writes, for any acquisition.
+- `applications/line/` applies the core's steps to a line, by code. It computes nothing and draws nothing.
+- The repos are the programs people use. They hold the choices and the bookkeeping of people.
+- Every layer is sorted by the same domains, the data a part works on: acquisition, records, dispersion, beams, grounds, forward, inversion, measures. Inside each, parts go by what they compute, then a file per method.
+- Forward and inversion mirror each other: first what is modelled or inverted, then the ground (seismic, petro) or the method.
+- Imports go one way, and a test checks them.
 
-`base`, `dataio`, `runs` and `transformers` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the pipelines. sigpipe-core (surf96, the samplers) stays the compiled part.
-
-sigpipe stands alone, with no GUI: every processing a repo does can be done by code in sigpipe, the repos adding their GUIs and extending it (the user, 2026-12-08: "I need sigpipe to be a standalone repo without the guis that are the other repos. So every processing I do in a repo I need to be able to do it by code in sigpipe. The repos add gui and extend sigpipe with other stuff"). It is not only for lines ("Sigpipe is not necessarily for lines / For example we also have planar acquisitions"): the core (`objects/`, `algorithms/`, `pipelines/`) holds what any acquisition uses, linear or planar (`PlanarAcquisition`, beamforming), and never imports `line/`; `line/` holds everything specific to a line, in the core's three layers and under their rules (the user, 2026-12-08, by survey: "Core + a line folder", "Three layers, as the core"). A 2D ground and its forward models (a section along x: the grounds, the modal and full-wave records) stay the core's, the physics any section's modelling uses. Planar arrays get `planar/` beside `line/` once they have runs of their own.
-
-`algorithms/` by what each part computes (the user, 2026-12-06: "everything that belongs to forward and inversion in separate folders… do not hesitate to find better architectures, same for picking"):
-
-```
-algorithms/
-  processing/   Stream → Stream, a module a family: apodization, correlation, detrending,
-                filtering, flipping, muting, normalization, padding, residual_phase,
-                segmentation, selection, shifting, stacking, whitening
-  imaging/      Stream → an image: phase_shift, ftan, beamforming; stacking (of images)
-  picking/      an image → its curves: peaks (what every picker shares: a column's peaks,
-                their width and the spread it gives, a curve resampled by wavelength),
-                box, lasso, tracking/ (one image's modes);
-                arrivals (a stream's)
-  resolution.py what an acquisition resolves: the shortest and longest wavelengths
-  forward/      a ground → what it gives: dispersion.py (VelocityModel → DispersionCurve, its
-                ellipticity, eigenfunctions and kernels), rock_physics.py (PetroModel →
-                VelocityModel); waveform/ (a ground → records) by method: modal/ (shots.py,
-                passive.py, modes.py, paths.py), fullwave/ (SPECFEM2D today: shots.py, mesh.py,
-                runs.py, programs.py, installing.py; passive.py with its passive records)
-  inversion/    curves → a ground: seismic/ (parameters, priors, the samplers), petro/ (Silex)
-  measures/     an object → its report: signal, image, pick, curve, model, soil
-```
-
-A line's own algorithms are `line/algorithms/`'s: `windowing.py` (a profile → its windows), `picking.py` (a line's modes at once), `sections/` (models along a line → a section → its grid).
+What the sections below say of `line/`'s three layers, `pipelines/figures/` and the flat `objects/` is superseded by that document's tree.
 
 - Every folder sorted as `forward/` is (the user, 2026-12-07: "the way you sorted forward, do the same for inversion and the rest"): by what it computes, then by method, a folder for a method of several files (`waveform/modal/`, `waveform/fullwave/`; `inversion/seismic/` and `inversion/petro/` by their methods so too), a file per method otherwise, holding its functions; each folder's `__init__.py` says in its docstring which files it holds and what to call in each. There are no package exports: a function has one import path (the user, 2026-12-07, by survey, on "it is not clear where to find the endpoints"; `sigpipe.algorithms` kept as the second level, not the domains right under `sigpipe`).
 - The records' methods apart, each with its shots and its passive records (the user, 2026-12-07: "isnt the passive also modal ? because late we could do passive specfem records"). The full-wave folder is named for its method, not for its modeler (the user: "maybe do not call the folder specfem2d but fullwave if some day i chose to change to another modeler"); a step names its method (`ModalShots`, `ModalPassiveRecords`, `FullWaveShots`), and what is SPECFEM2D's own keeps its name (its settings `Specfem2D`, its install command, its programs, its saved runs).

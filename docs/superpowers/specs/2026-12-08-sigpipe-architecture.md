@@ -1,0 +1,248 @@
+# sigpipe's architecture
+
+2026-12-08, for your review. Nothing moves until you approve it. It replaces the SDK design's "Layout" (2026-12-05) and Task 5b of plan 4.
+
+## What you asked
+
+- "the core sigpipe is the rust and python algos, and objects, and io, and atomic steps to construct pipelines, and the way to run / Then we have applications that build pipelines in several ways to their applications"
+- "I do not want to need to correct for example picking in sigpipe/algorithms and then also in line"
+- "stacking for dispersion images is next to beamforming that does not even work with dispersion images"
+- "sigpipe is the core repo and must stay the core and sdk"
+- "redo a better architecture that classifies stuff, and optimizes and is industrial"
+- "Also inversion and forward should be symmetrical of what we are inverting from and what we are modeling"
+
+My stopped move (5b, uncommitted) gave the line objects and algorithms of its own. That put picking in two places. This design undoes it.
+
+## The rules
+
+1. **sigpipe is the core plus its applications.**
+   - **The core** is everything that holds data, computes, draws, reads or writes:
+     - objects, io, algorithms (Python, and the Rust crate);
+     - figures, steps and `Pipeline`;
+     - the way to run: threads, workers, scheduling, stopping, caching, file locks.
+
+     It serves any acquisition. A linear one is the core's too: `LinearAcquisition`, the windows along a line, the sections.
+   - **An application** (`applications/line/` today, a planar one later) applies the core's steps to one use, by code. It holds:
+     - what its processing is made of;
+     - the folder a run writes;
+     - the run's record;
+     - its stages in order.
+
+     It computes nothing, draws nothing and reads no format itself. A function that does is the core's, even when one application alone calls it.
+   - **The repos** are the programs people use: PAC and synthlines (GUIs), PACo (the agent), silex (training). They hold:
+     - the choices: presets, defaults, recipes;
+     - the bookkeeping of people: who picked what, the run's lock between programs.
+
+     A repo adds no step and no algorithm: a missing one goes into sigpipe.
+2. **Every layer is sorted by the same domains.** A domain is the data a part works on. Inside a domain, parts are sorted by what they compute, then a file per method:
+   - images are stacked in `dispersion/`;
+   - traces are stacked in `records/`;
+   - beams are formed in `beams/`.
+
+   Forward and inversion mirror each other:
+   - first by what is modelled or inverted: dispersion, records;
+   - then by the ground modelled from or inverted into: seismic (an elastic column) or petro (a soil column);
+   - or, for records, by method: modal, full-wave.
+
+   So `forward/dispersion/seismic.py` faces `inversion/dispersion/seismic/`, and `forward/dispersion/petro.py` faces `inversion/dispersion/petro/`. `inversion/records/` comes when records are inverted.
+3. **Imports go one way, and a test checks them:**
+   - Objects import objects only.
+   - `running` imports only the objects' base (`objects/model.py`).
+   - `io` imports objects.
+   - Algorithms import:
+     - objects, `running` and the Rust crate;
+     - from other algorithms, only their own domain's and the domains listed above theirs.
+   - Figures import objects.
+   - Steps import objects, `running`, algorithms and figures.
+   - Applications import the core and never each other.
+   - The core never imports `applications/`.
+
+## The domains
+
+They are listed in import order:
+
+| Domain | Works on | Its objects | Its algorithms |
+|---|---|---|---|
+| `acquisition` | where the data were recorded | `Acquisition` (any, planar, linear), `Profile`, `Windowing`, `Window` | windows built along a line |
+| `records` | seismic records | `Stream`, `Arrival`, `TraceSpectra`, `Selection` | processing (`Stream` → `Stream`), spectra, arrivals picked |
+| `dispersion` | dispersion images and curves | `DispersionImage`, `DispersionCurve(s)`, `Eigenfunctions`, pseudo-sections, `Picking`, `LineRules` | imaging (phase shift, FTAN), images stacked, curves picked (on one image, along a whole line), resolution, pseudo-sections |
+| `beams` | beams | `Beam` | beamforming |
+| `grounds` | elastic and soil columns, grounds along a line, their sections | `VelocityModel`, `PetroModel`, `RockPhysics`, `Ground`, the sections' grids | rock physics (soil → elastic), grounds drawn at random, sections along a line |
+| `forward` | grounds → data | what the generators are given and give back, wavelets | dispersion (a seismic column's curves, eigenfunctions, kernels; a petro column's through its seismic one), records (modal, full-wave, their noises) |
+| `inversion` | data → grounds, forward's mirror | priors, sampling, results, chains, Silex's card | dispersion into a seismic column (the MCMC, its posterior summaries), into a petro column (Silex) |
+| `measures` | any unit → its report | reports, limits | each unit's measures |
+
+The import order means that the inversion uses the forward models, and the measures use every domain. Nothing computes from a measure.
+
+## The tree
+
+Each `←` gives the file's place today. A file without one stays where it is.
+
+```
+sigpipe/
+  core/                          the Rust crate sigpipe-core: phase shift, surf96 and thin layers,
+                                 eigenfunctions, DREAM and transdimensional chains
+  src/sigpipe/
+    running/                     the way to run, on the objects' base alone
+      tasks.py                   a stop between tasks, tasks in threads     ← algorithms/tasks.py
+      workers.py                 one thread a worker                        ← workers.py
+      scheduling.py              parts shared by a pool's workers           ← pipelines/line/scheduling.py
+      stopping.py                staged writes committed or undone          ← pipelines/line/stopping.py (its generic part)
+      caching.py                 a cache keyed by content and code version  ← pipelines/line/caching.py (its generic part)
+      locking.py                 a file locked across processes             ← locking.py
+    objects/
+      model.py, explaining.py, coordinate.py     the base
+      acquisition/   acquisition.py, profile.py, window.py                  ← objects/
+      records/       stream.py, spectra.py, selection.py                    ← objects/
+      dispersion/    dispersion.py (images, curves, a mode's eigenfunctions) ← objects/dispersion.py
+                     sections.py (curves along a line, pseudo-sections, picked against modelled)
+                                                                            ← objects/dispersion.py, ComparisonGrids from objects/products.py
+                     picking.py (Picking, LineRules)                        ← objects/picking.py
+      beams/         beam.py                                                ← objects/beam.py
+      grounds/       velocity_model.py, petro_model.py, rock_physics.py, ground.py   ← objects/
+                     sections.py (a line's section as drawn: AlongLine, SectionWindow,
+                     LineSection, RockPhysicsGrid)                          ← objects/products.py
+      forward/       modeling.py, wavelet.py                                ← objects/
+      inversion/     inversion.py, chains.py, silex.py                      ← objects/
+      measures/      report.py, limits.py                                   ← objects/
+    io/                          the world's formats read into objects
+      seismic_files.py           SEG-2, SEG-Y, MiniSEED, gero               ← objects/seismic_files.py
+      profile_folder.py          a profile read from its folder             ← objects/profile_folder.py
+      text.py                    text a person wrote                        ← text.py
+    algorithms/
+      acquisition/   windowing.py                                           ← algorithms/windowing.py
+      records/       processing/ (a file a family, Stream → Stream)         ← algorithms/processing/ (noises.py out)
+                     spectra.py                                             ← algorithms/imaging/spectra.py
+                     arrivals.py                                            ← algorithms/picking/arrivals.py
+      dispersion/    imaging/ (phase_shift.py, ftan.py)                     ← algorithms/imaging/
+                     stacking/ (linear, root, entropy, stacked)             ← algorithms/imaging/stacking/
+                     picking/ (peaks, box, lasso, tracking/, line.py)       ← algorithms/picking/
+                     resolution.py                                          ← algorithms/resolution.py
+                     sections.py (pseudo-sections, picked against modelled) ← algorithms/sections/comparison.py, pseudo_section() from objects/dispersion.py
+      beams/         beamforming.py                                         ← algorithms/imaging/beamforming.py
+      grounds/       rock_physics.py                                        ← algorithms/forward/rock_physics.py
+                     families.py                                            ← algorithms/forward/families.py
+                     sections/ (velocity.py, petro.py, smoothing.py)        ← algorithms/sections/
+      forward/       by what is modelled, then from which ground or by which method
+                     dispersion/ seismic.py (curves, eigenfunctions, kernels)  ← algorithms/forward/dispersion.py
+                                 petro.py (a soil column's, through its elastic one)  ← soil_dispersion from rock_physics.py
+                     records/    modal/, fullwave/                          ← algorithms/forward/waveform/
+                                 noises.py                                  ← algorithms/processing/noises.py
+      inversion/     by what is inverted, then into which ground: forward's mirror
+                     dispersion/ seismic/ (mcmc, dream, transdimensional, curves, chains,
+                                 posterior.py: the kept models summarised)  ← algorithms/inversion/seismic/, posterior summaries from measures/model.py
+                                 petro/ (silex.py, catalog.py, bundled/)    ← algorithms/inversion/petro/, bundled/ from sigpipe/models/silex/
+      measures/      signal, traces, image, pick, curve, model, soil
+    figures/                     each object's figure, objects in, a figure out
+      style.py, sections.py      what the figures share (sections: panels along a line)
+      records.py                                                            ← figures/stream, spectra, selection
+      dispersion.py                                                         ← figures/dispersion (+ the line's comparison figure)
+      beams.py                                                              ← figures/beam
+      grounds.py                                                            ← figures/velocity, petro (+ the line's section, soil and rock-physics figures)
+      inversion.py                                                          ← figures/inversion (+ the petro window's fit)
+    pipelines/
+      step.py, pipeline.py       a step, Pipeline (YAML)
+      seeds.py                   a step's random stream                     ← pipelines/steps/seeds.py
+      steps/                     one file a domain, the steps of its algorithms
+        records.py               ← steps/processing.py, PickArrivals
+        dispersion.py            ← steps/imaging.py (images, stacks), steps/picking.py
+        beams.py                 ← BeamformCross
+        grounds.py               ← ElasticColumn
+        forward.py               ← ModeCurve, steps/modeling.py, steps/noises.py
+        inversion.py, files.py (Save, Plot)
+    applications/
+      line/                      a line processed or modelled by code: no computing, no drawing
+        processing.py            LineProcessing, check_line                 ← pipelines/line/processing.py
+        folder.py                a run's folder, each stage's files, a stage set aside
+                                                                            ← pipelines/line/folder.py, stopping's set_aside
+        manifest.py              the run's record                           ← pipelines/line/manifest.py
+        runner.py                run_line, a window's cache key             ← pipelines/line/runner.py, caching's window_key
+        picking.py, inversion.py, petro.py, measuring.py                    ← pipelines/line/
+        products.py, picking_products.py, inversion_products.py, petro_products.py
+                                 the line's products (LineProduct and its kinds) made of
+                                 its windows' files                         ← pipelines/line/, objects/products.py
+        modelling.py             model_line (Task 5c)                       ← synthlines' make_line, write_run
+    specfem2d.py                 the command: python -m sigpipe.specfem2d install
+```
+
+Some code moves into the core because it computes or draws:
+- the posterior summaries the MCMC uses (`sampled_values`, the spreads), out of `measures/model.py`;
+- `pseudo_section()`, out of `objects/dispersion.py`;
+- `depth_of`, to the chains' objects;
+- the grid steps, to the objects they grid;
+- from the line's modules:
+  - the figures they build (`section_figure`, `petro_figure`, `rock_physics_figure`, the comparisons' drawing);
+  - what they compute (`predicted_curve`, `mode_curves`, the records' common band).
+
+## Your earlier words that conflict, and how this design settles them
+
+| You said | Against | Settled |
+|---|---|---|
+| "put everything for lines in a folder"; by survey "three layers, as the core" | "I do not want to correct picking in algorithms and then also in line" | Every algorithm, object and figure lives in the core, by its domain, even when only the line uses it. For example, `label_line` lives in `dispersion/picking/`, the windows in `acquisition/`, the sections in `grounds/` and `dispersion/`. The line holds only how a run applies them. |
+| by survey, `runs/` as the line's top folder | the line now holds nothing but runs | `applications/line/` is the runs, without a `runs/` level (your call: question 2) |
+| by survey, the line's section figures in the line's figures | figures beside the algorithms | Every figure lives in the core's `figures/`. The line saves its figures into its run. |
+| "line … into sigpipe/applications/" | "sigpipe must stay the core and SDK" | No conflict once an application holds code only: no GUI, no choices, no bookkeeping. It is the SDK running a whole line. The repos stay the programs people use. |
+| "the repos build their own specific pipelines" | "every processing … doable by code in sigpipe" | A repo's pipelines are choices written with sigpipe's steps (YAML presets, defaults). sigpipe runs them. |
+| "algorithms by what they compute, then by method" (2026-12-06) | "stacking for dispersion images next to beamforming" | One more level comes first: the data they work on (the domain). Then what they compute, then a file per method. |
+
+## Industrial
+
+- **Architecture checked by a test.** `test_homogeneity.py` grows to check:
+  - the layers' imports and the domains' order;
+  - that the core never imports `applications/`;
+  - that no package imports in a cycle.
+- **One import path per name.** Each folder's `__init__.py` docstring lists its files, with no re-exports, as now.
+- **Heavy libraries only where used:**
+  - torch (the `beamforming` extra), keras (the `silex` extra) and obspy (`io/`) are imported in the module that needs them, lazily as now;
+  - SPECFEM2D is an outside program, installed by sigpipe's command;
+  - a test imports the whole core without the extras, so a run that doesn't use them starts its workers without them.
+- **The Rust crate holds the hot kernels.** Python holds the API, the checks and the rest. Code moves to Rust once a profile of a real run shows it dominates and the algorithm is settled.
+- **Optimised by computing once:**
+  - images are cached by content and code version;
+  - measures are saved once beside their unit, and views read files;
+  - records and windows run in parallel processes, one BLAS thread each;
+  - records are float32.
+- **Files:**
+  - each object saves and loads itself (HDF5 arrays, JSON or YAML settings), written atomically, unknown keys refused;
+  - a run records the versions of sigpipe and of its libraries.
+- **Tests mirror the source tree.** For example, `tests/algorithms/dispersion/picking/test_box.py` tests `algorithms/dispersion/picking/box.py`.
+  - Reference numbers are saved once (disba's).
+  - One fast suite, pyright with 0 errors, ruff.
+
+## What each repo keeps
+
+This section is unchanged from the SDK design:
+- **PAC:** the GUI of MASW, its forms' presets, its bookkeeping (history, the curves' origin, changes, the run's lock), its jobs, the chat.
+- **synthlines:** the GUI of modelling and its recipes. It calls `applications/line/modelling.py`.
+- **PACo:** the workflow and the agent, its starting presets, its evaluation library. It decides from sigpipe's reports.
+- **silex:** the training. It writes sigpipe's `SilexCard`.
+
+## Approaches considered
+
+- **Layers first, domains inside (this design).**
+  - It is what you described: algos, objects, io, steps, the way to run.
+  - It keeps today's layers, so each layer has one rule.
+- **Domains first** (`sigpipe/dispersion/{objects, algorithms, figures, steps}`).
+  - A domain's code would sit together.
+  - But objects cross domains everywhere (an inversion's result holds velocity models and curves), so the domains would import each other anyway, and every import would change twice as much.
+- **Only the algorithms re-sorted, objects flat.**
+  - The least change.
+  - But the layers would be sorted differently, and objects would stay unsorted.
+
+## How we get there, after your go
+
+- **5b, redone:**
+  - every module moved to its place in the tree, by one script, with every repo's imports rewritten together;
+  - then the moves of computing and drawing listed under the tree;
+  - then the architecture test extended;
+  - one commit per repo, the six suites green.
+- **5c:** a line modelled by sigpipe (`model_line`, from synthlines' `make_line` and `write_run`). synthlines and PACo move onto it.
+- **5d:** synthlines computes nothing. A drawn section is painted by `grounds/`, and the meshes are checked by `forward/waveform/fullwave/`.
+- **Then tasks 6–9 as planned.** The SDK design's "Layout" and the plan's tasks 5b–5d are rewritten from this document.
+
+## Decided (your survey, 2026-12-08)
+
+1. **Objects are sorted by domain**, like the other layers (`objects/records/stream.py`).
+2. **The line's runs sit directly in `applications/line/`**, with no `runs/` level.
+3. **My stopped move is set aside:** `git stash` in sigpipe, PAC, PACo and synthlines, and the upgrade script's imports put back. The move is redone from Task 5's commits.
+4. **The 12 P2 curves** that PAC counted as hand-picked only because no picker was known are yours: 6 of mode 0 in `active_p2/20261130-211201-3e6e`, 6 of mode 1 in `passive_p2/20261130-213242-5f11` and `-213942-eb59`. Since Task 5, PAC counts a curve without a recorded change by hand as automatic. When your runs are converted (Task 8), the conversion records these 12 as changed by you, so they stay yours.
