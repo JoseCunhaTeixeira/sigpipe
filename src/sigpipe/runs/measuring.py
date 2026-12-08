@@ -12,16 +12,10 @@ from pathlib import Path
 
 import numpy as np
 
+from sigpipe.algorithms.measures.image import measure_image
+from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
+from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.algorithms.presets import PassiveActivePreset, Preset, stage_kwargs
-from sigpipe.algorithms.quality.image import ImageLimits, measure_image
-from sigpipe.algorithms.quality.measures import (
-    SignalLimits,
-    SignalReport,
-    line_reach,
-    measure_signal,
-    selection_measures,
-)
-from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.workspace import Workspace
 from sigpipe.dataio.dispersion.picks import CURVES_FILE, load_curves, save_curve_report
 from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
@@ -32,10 +26,12 @@ from sigpipe.dataio.petro_model.measuring import save_soil_report
 from sigpipe.dataio.run import load_image, window_folders
 from sigpipe.dataio.run.finding import IMAGE_FILE, RECORDS_FOLDER, WINDOW_FILE
 from sigpipe.dataio.run.models import RecordOutcome, RunManifest
-from sigpipe.dataio.run.reports import load_report, reported, save_report
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import save_spectra
+from sigpipe.objects.limits import ImageLimits, SignalLimits
 from sigpipe.objects.profile import ProcessingMode, Profile, ProfileKind, Record
+from sigpipe.objects.report import SignalReport
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.runs.line import save_line, save_line_figures
@@ -82,32 +78,41 @@ def measure_records(
     }
     snrs: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for record, path in done if active else ():
-        stream, shot_s = unmuted.get(record.name) or (
+        stream, shot_time = unmuted.get(record.name) or (
             Stream.load(path),
             shot_context(preset, record)[0],
         )
-        found = trace_snrs(stream, limits.vg_min, limits.vg_max, limits.pad_s, shot_s)
+        found = trace_snrs(
+            stream,
+            limits.min_group_velocity,
+            limits.max_group_velocity,
+            limits.window_padding,
+            shot_time,
+        )
         if found is not None:
             snrs[record.name] = found
-    reach_m = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
+    reach = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
     band = image_band(preset)
     for record, path in done:
         stream = Stream.load(path)
-        shot_s, applied_s = shot_context(preset, record)
+        shot_time, applied_shift = shot_context(preset, record)
         report = measure_signal(
             stream,
             limits,
             source="shot" if active else "none",
-            shot_s=shot_s,
-            applied_s=applied_s,
-            reach_m=reach_m,
+            shot_time=shot_time,
+            applied_shift=applied_shift,
+            reach=reach,
             before_muting=unmuted.get(record.name),
             spectra=True,
             image_band=band,
         )
-        save_report(path, report.model_copy(update={"snrs": snrs.get(record.name)}))
+        distances, snrs_db = snrs.get(record.name) or (None, None)
+        report.model_copy(update={"trace_distances": distances, "trace_snrs_db": snrs_db}).save(
+            report_path(path)
+        )
         try:
-            save_spectra(stream, path.parent, report.band)
+            save_spectra(stream, path.parent, report.usable_band)
         except Exception:  # a figure must not lose the report
             logger.exception("Could not draw the spectra of %s", path.parent)
 
@@ -171,12 +176,13 @@ def _measured(unit: Path) -> bool:
 def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[str, SignalReport]:
     """The reports of `records` that run `run_folder` preprocessed and measured, by record
     name: those saved, as new as their records."""
-    return {
-        outcome.name: report
+    units = {
+        outcome.name: run_folder / outcome.folder / PREPROCESSED
         for outcome in records
         if outcome.status == "succeeded"
-        and (report := load_report(run_folder / outcome.folder / PREPROCESSED, SignalReport))
-        is not None
+    }
+    return {
+        name: SignalReport.load(report_path(unit)) for name, unit in units.items() if reported(unit)
     }
 
 
@@ -194,10 +200,10 @@ def measure_window(
     selection's measures with them, a muted line's noise on its correlations made again from
     its records before their muting, their files in the profile's folder under `input_dir`
     (not measured without them)."""
-    save_report(
-        folder / IMAGE_FILE,
-        measure_image(load_image(folder), ImageLimits(), records_band(window, records_folder)),
+    image_report = measure_image(
+        load_image(folder), ImageLimits(), records_band(window, records_folder)
     )
+    image_report.save(report_path(folder / IMAGE_FILE))
     stacked = folder / PREPROCESSED
     if preset.mode == ProcessingMode.ACTIVE or not stacked.exists():
         return
@@ -207,7 +213,7 @@ def measure_window(
         Stream.load(stacked),
         limits,
         source="virtual",
-        shot_s=0.0,  # the virtual source at the correlations' zero lag
+        shot_time=0.0,  # the virtual source at the correlations' zero lag
         spectra=True,
         records_muted=muting_on(preset),
         before_muting=None if before is None else (before, 0.0),
@@ -215,18 +221,17 @@ def measure_window(
     )
     selection = load_selection(folder)
     chosen = selection_measures(selection, limits) if selection is not None else ()
-    save_report(stacked, report.model_copy(update={"measures": (*report.measures, *chosen)}))
+    report.model_copy(update={"measures": (*report.measures, *chosen)}).save(report_path(stacked))
 
 
 def records_band(window: Window, records_folder: Path) -> tuple[float, float] | None:
     """The band every record of `window` keeps usable, as their reports say: the highest low
     edge, the lowest high edge; None when none says one, or they keep none in common."""
+    units = [record_folder(records_folder, name) / PREPROCESSED for name in window.records]
     bands = [
         band
-        for name in window.records
-        if (report := load_report(record_folder(records_folder, name) / PREPROCESSED, SignalReport))
-        is not None
-        and (band := report.band) is not None
+        for unit in units
+        if reported(unit) and (band := SignalReport.load(report_path(unit)).usable_band) is not None
     ]
     if not bands:
         return None
@@ -281,8 +286,8 @@ def shot_context(preset: Preset, record: Record) -> tuple[float, float | None]:
 
 def image_band(preset: Preset) -> tuple[float, float] | None:
     """The band `preset`'s dispersion images use (its dispersion's min_frequency and
-    max_frequency), what a
-    signal's SNR and coherence are measured in; None when either is not set."""
+    max_frequency), what a signal's SNR and coherence are measured in; None when either is not
+    set."""
     dispersion = stage_kwargs(preset, "dispersion")
     low, high = dispersion.get("min_frequency"), dispersion.get("max_frequency")
     if isinstance(low, int | float) and isinstance(high, int | float):

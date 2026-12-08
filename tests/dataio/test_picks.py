@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from matplotlib.path import Path as PolygonPath
 
+from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.picking.lasso import pick_lasso
-from sigpipe.algorithms.quality.curve import CurveLimits, CurveReport, measure_curve
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
     FIGURE_FILE,
@@ -18,7 +18,7 @@ from sigpipe.dataio.dispersion.picks import (
     save_curves,
     save_pick,
 )
-from sigpipe.dataio.run.reports import load_report, report_path
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import (
@@ -28,6 +28,8 @@ from sigpipe.objects.dispersion import (
     VelocityType,
     WaveType,
 )
+from sigpipe.objects.limits import CurveLimits
+from sigpipe.objects.report import CurveReport
 from sigpipe.objects.window import Window
 from sigpipe.transformers import Pick
 
@@ -179,7 +181,7 @@ def test_a_windows_mode_0_is_measured_as_it_is_saved(
     (tmp_path / "window.json").write_text(window.model_dump_json(), encoding="utf-8")
 
     save_pick(tmp_path, image, _curve(1, scale=1.5))
-    assert load_report(tmp_path / CURVES_FILE, CurveReport) is None  # no mode 0, no report
+    assert not reported(tmp_path / CURVES_FILE)  # no mode 0, no report
     # Its frequencies a hair off the grid: its file keeps them as they are.
     picked = _curve(0)
     picked = picked.replace(frequencies=picked.frequencies * np.float32(1.001))
@@ -189,8 +191,9 @@ def test_a_windows_mode_0_is_measured_as_it_is_saved(
     mode_0 = next(curve for curve in load_curves(tmp_path) if curve.mode == 0)
     assert mode_0.model_dump_json() == picked.model_dump_json()
     expected = measure_curve(image, mode_0, CurveLimits(), 2.0)
-    report = load_report(tmp_path / CURVES_FILE, CurveReport)
-    assert report is not None and report.model_dump_json() == expected.model_dump_json()
+    assert reported(tmp_path / CURVES_FILE)
+    report = CurveReport.load(report_path(tmp_path / CURVES_FILE))
+    assert report.model_dump_json() == expected.model_dump_json()
     # Mode 0 removed, its report with it.
     remove_pick(tmp_path, image, 0)
     assert not report_path(tmp_path / CURVES_FILE).exists()

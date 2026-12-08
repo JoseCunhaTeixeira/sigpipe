@@ -8,11 +8,11 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from sigpipe.algorithms.inversion.measuring import MODELS, informed_depth
-from sigpipe.algorithms.quality.model import ModelReport
+from sigpipe.algorithms.measures.model import MODELS, informed_depth
 from sigpipe.dataio.inversion.files import RESULT_FILE
 from sigpipe.dataio.plot_config import CM, DISP_DPI, DOUBLE_COLUMN_CM, save_figure
-from sigpipe.dataio.run.reports import load_report
+from sigpipe.dataio.run.reports import report_path, reported
+from sigpipe.objects.report import ModelReport
 
 LINE_SUMMARY_FIGURE = "SeismicInversion_LineSummary_0000.png"
 # The colours: the values, those past their limit, the limits, the models' bottom.
@@ -33,24 +33,24 @@ def save_line_summary(
     red. None with fewer than two windows measured."""
     rows: list[tuple[float, float | None, float, float | None, float | None, int]] = []
     for unit in units:
-        report = load_report(run_folder / unit / RESULT_FILE, ModelReport)
-        if report is None:
+        path = run_folder / unit / RESULT_FILE
+        if not reported(path):
             continue
-        measures = report.inversion
+        measures = ModelReport.load(report_path(path)).inversion
         fit = next((one for one in measures.fits if one.model == MODELS[0]), None)
         agreement = [
             value
-            for name, value in measures.rhat.items()
-            if name in measures.watched and value is not None
+            for name, value in measures.rhats.items()
+            if name in measures.watched_series and value is not None
         ]
         rows.append(
             (
                 float(unit.removeprefix("xmid_")),
                 informed_depth(measures),
-                measures.depth_max_m,
+                measures.max_depth,
                 fit.misfit if fit is not None else None,
                 max(agreement) if agreement else None,
-                len(measures.vs_layers),
+                len(measures.layered_shear_velocities),
             )
         )
     if len(rows) < 2:

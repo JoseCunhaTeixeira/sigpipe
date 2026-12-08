@@ -14,9 +14,9 @@ import pytest
 import sigpipe_core
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.algorithms.inversion.measuring import mode_checks
-from sigpipe.algorithms.inversion.seismic.data import HALF_SPACE_M
+from sigpipe.algorithms.inversion.seismic.curves import HALF_SPACE_M
 from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc, inversion_parts
+from sigpipe.algorithms.measures.model import mode_checks
 from sigpipe.dataio.inversion.plotting import plot_density_curves, plot_inversion_window
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
@@ -268,7 +268,7 @@ def test_mode_checks_predict_each_curve_as_its_kind(
     for curve, check in zip(curves, checks, strict=True):
         assert check.mode == curve.mode
         assert check.misfits[curve.mode] == 0.0
-        assert check.best == curve.mode
+        assert check.best_mode == curve.mode
         assert all(
             value is None or value > 0
             for number, value in check.misfits.items()

@@ -14,7 +14,7 @@ from obspy import Trace
 from obspy.core.util import AttribDict
 from synthetic import SAMPLING
 
-from sigpipe.algorithms.inversion.measuring import USEFUL_REFERENCE
+from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.presets import (
     ActivePreset,
@@ -23,11 +23,9 @@ from sigpipe.algorithms.presets import (
     resolve_preset,
     stage_kwargs,
 )
-from sigpipe.algorithms.quality.model import ModelLimits, ModelReport, measure_model, model_depth
 from sigpipe.base.workspace import Folders
-from sigpipe.dataio.dispersion.picks import save_pick
+from sigpipe.dataio.dispersion.picks import load_curves, save_pick
 from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
-from sigpipe.dataio.inversion.measuring import measure_inversion
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.dataio.inversion.window import (
     CHAINS_FIGURE,
@@ -42,12 +40,14 @@ from sigpipe.dataio.inversion.window import (
 )
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import RunError, RunManifest, find_run, load_image, load_manifest
-from sigpipe.dataio.run.reports import load_report, report_path
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.dataio.stream import loading as stream_loading
 from sigpipe.objects.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
+from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.picking import Picking
+from sigpipe.objects.report import ModelReport
 from sigpipe.runs import Stopped, run_processing
 from sigpipe.runs.processing import preprocess_records, window_folder
 from sigpipe.transformers import Mute, Shift
@@ -497,13 +497,12 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert (low <= median).all() and (median <= high).all()
         # Its report beside it: the inversion measured as it ran, at sigpipe's limits; the
         # chains' agreement on Vs at the depths the curve resolves.
-        report = load_report(folder / unit / RESULT_FILE, ModelReport)
-        assert report is not None
+        assert reported(folder / unit / RESULT_FILE)
+        report = ModelReport.load(report_path(folder / unit / RESULT_FILE))
         assert report.model_dump_json() == _model_report(folder / unit).model_dump_json()
         measures = report.inversion
-        assert measures.useful_reference == USEFUL_REFERENCE
-        assert measures.watched and set(measures.watched) <= set(measures.rhat)
-        assert {"vs1", "vs2", "thick1", "noise"} <= set(measures.rhat)
+        assert measures.watched_series and set(measures.watched_series) <= set(measures.rhats)
+        assert {"vs1", "vs2", "thick1", "noise"} <= set(measures.rhats)
 
     # The data choosing the layers: the bounds left out found from the curve, saved as run.
     free, sampling = FreeLayers(), Sampling(iteration_count=1_500, chain_count=2)
@@ -516,15 +515,15 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     assert {"vs", "noise"} <= set(saved.steps)
     assert {"birth", "death"} <= set(saved.move_acceptance_rates)
     assert saved.exchange_rate is not None
-    report = load_report(folder / units[0] / RESULT_FILE, ModelReport)
-    assert report is not None
+    assert reported(folder / units[0] / RESULT_FILE)
+    report = ModelReport.load(report_path(folder / units[0] / RESULT_FILE))
     assert report.model_dump_json() == _model_report(folder / units[0]).model_dump_json()
     measures = report.inversion
     assert {"layers", "top_vs", "half_space_vs", "deepest_interface"} <= {
-        share.parameter for share in measures.at_bounds
+        share.parameter for share in measures.bound_shares
     }
-    assert measures.depth_max_m == ran.bottom
-    assert {"layers", "noise"} <= set(measures.rhat)
+    assert measures.max_depth == ran.bottom
+    assert {"layers", "noise"} <= set(measures.rhats)
     # Its figures, drawn from its result alone, again as they were.
     figures = [folder / units[0] / name for name in (IMAGE_FIGURE, WINDOW_FIGURE, MARGINALS_FIGURE)]
     assert all(figure.exists() for figure in figures)
@@ -584,13 +583,7 @@ def _model_report(folder: Path) -> ModelReport:
     result = load_result(folder)
     assert result is not None
     limits = ModelLimits()
-    measures = measure_inversion(
-        folder,
-        result,
-        n_bands=limits.n_bands,
-        bound_edge=limits.bound_edge,
-        max_uncertainty=limits.useful_uncertainty,
-    )
+    measures = measure_inversion(result, load_curves(folder), limits)
     ran = result.prior
     return measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
 

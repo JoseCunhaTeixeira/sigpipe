@@ -2,7 +2,7 @@
 picked fundamental mode lies in the bundled Silex model's range. Needs the silex extra."""
 
 import importlib.util
-import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -13,10 +13,10 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
 from sigpipe.algorithms.forward.rock_physics import soil_dispersion
+from sigpipe.algorithms.inversion.petro.catalog import CARD_FILE, bundled_silex_model_dir
 from sigpipe.algorithms.inversion.petro.silex import inversion_silex
-from sigpipe.algorithms.inversion.petro.silex_catalog import CARD_FILE, bundled_silex_model_dir
-from sigpipe.algorithms.quality.soil import SoilLimits, SoilReport, measure_soil
-from sigpipe.dataio.dispersion.picks import save_pick
+from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
+from sigpipe.dataio.dispersion.picks import load_mode_0, save_pick
 from sigpipe.dataio.inversion.line import smoothed_name
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
@@ -38,13 +38,14 @@ from sigpipe.dataio.petro_model.line import (
     save_petro_comparison,
     save_petro_figures,
 )
-from sigpipe.dataio.petro_model.measuring import measure_petro, save_soil_report
+from sigpipe.dataio.petro_model.measuring import save_soil_report
 from sigpipe.dataio.petro_model.window import WINDOW_FIGURE, invert_window_petro
-from sigpipe.dataio.run.reports import load_report, report_path
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, VelocityType
-from sigpipe.objects.petro_model import soil_name
+from sigpipe.objects.limits import SoilLimits
+from sigpipe.objects.report import PetroMeasures, SoilReport
 from sigpipe.objects.silex import SilexCard
 from sigpipe.runs.petro import invert_line_petro
 
@@ -225,49 +226,34 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
 def test_a_windows_inversion_is_measured(run: tuple[Path, list[str]]) -> None:
     run_folder, units = run
 
-    measures = measure_petro(run_folder / units[0], GRAND_EST, (0.5, 1.0, 2.0, 100.0))
+    measures = _measured(run_folder / units[0], (0.5, 1.0, 2.0, 100.0))
 
     assert measures.silex_model == GRAND_EST
     assert measures.fit.misfit is not None and len(measures.fit.bands) == 3
-    assert measures.soils and len(measures.soils) == len(measures.thicknesses_m)
-    assert len(measures.ns) == len(measures.soils) and measures.water_table_m > 0
+    assert measures.water_table_depth > 0
     # 100 m is below the soil column: left out.
-    assert [depth for depth, _ in measures.vs_at_depths] == [0.5, 1.0, 2.0]
-    assert all(vs > 0 for _, vs in measures.vs_at_depths)
-
-
-def test_a_soil_of_its_own_properties_is_measured_by_its_name(
-    run: tuple[Path, list[str]], tmp_path: Path
-) -> None:
-    folder = tmp_path / "window"
-    shutil.copytree(run[0] / run[1][0], folder)
-    column = load_petro_model(folder)
-    assert column is not None
-    own = column.properties[0].replace(porosity=0.45)
-    column.replace(soils=(own, *column.soils[1:])).save(folder / MODEL_FILE)
-
-    measures = measure_petro(folder, GRAND_EST, ())
-
-    saved = load_petro_model(folder)
-    assert saved is not None
-    assert measures.soils[0] == soil_name(own) == soil_name(saved.soils[0])
+    assert list(measures.depths) == [0.5, 1.0, 2.0]
+    assert all(shear_velocity > 0 for shear_velocity in measures.shear_velocities)
+    assert len(measures.shear_velocities) == len(measures.depths)
 
 
 def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> None:
     run_folder, units = run
     folder = run_folder / units[0]
     limits = SoilLimits()
-    expected = measure_soil(measure_petro(folder, GRAND_EST, (), limits.n_bands), limits)
+    expected = measure_soil(_measured(folder), limits)
 
-    report = load_report(folder / MODEL_FILE, SoilReport)
+    assert reported(folder / MODEL_FILE)
+    report = SoilReport.load(report_path(folder / MODEL_FILE))
 
     # Measured as it was saved: its fit, at sigpipe's limits, and the column.
-    assert report is not None and report.model_dump_json() == expected.model_dump_json()
+    assert report.model_dump_json() == expected.model_dump_json()
     # Measured again from its files, as a run from before is: the same report.
     report_path(folder / MODEL_FILE).unlink()
     save_soil_report(folder, GRAND_EST)
-    again = load_report(folder / MODEL_FILE, SoilReport)
-    assert again is not None and again.model_dump_json() == report.model_dump_json()
+    assert reported(folder / MODEL_FILE)
+    again = SoilReport.load(report_path(folder / MODEL_FILE))
+    assert again.model_dump_json() == report.model_dump_json()
 
 
 def test_one_window_makes_no_section(run: tuple[Path, list[str]]) -> None:
@@ -327,3 +313,13 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
         f"{COMPARISON_STEM}_wavelength.png",
     } <= {path.name for path in tmp_path.iterdir()}
     assert comparison.coverage == {units[0]: (), units[1]: (), units[2]: ("ends_early",)}
+
+
+def _measured(folder: Path, depths: Sequence[float] = ()) -> PetroMeasures:
+    """Window folder `folder`'s soil column measured from its files, as save_soil_report measures
+    it, the Vs of its rock physics at `depths`."""
+    column = load_petro_model(folder)
+    assert column is not None
+    modelled, rock_physics = load_modeled_curve(folder), load_rock_physics(folder)
+    picked = load_mode_0(folder)
+    return measure_petro(column, picked, modelled, rock_physics, GRAND_EST, SoilLimits(), depths)

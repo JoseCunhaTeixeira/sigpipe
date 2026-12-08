@@ -10,13 +10,13 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from sigpipe.algorithms.forward.rock_physics import rock_physics, soil_dispersion
-from sigpipe.algorithms.inversion.petro.silex_catalog import CARD_FILE, bundled_silex_model_dir
+from sigpipe.algorithms.inversion.petro.catalog import CARD_FILE, bundled_silex_model_dir
 from sigpipe.algorithms.registries import DISPERSION_CURVE_INVERSION_METHODS
+from sigpipe.dataio.dispersion.picks import load_mode_0
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
     MODELED_CURVE_FILE,
     ROCK_PHYSICS_FILE,
-    fundamental_curve,
     load_modeled_curve,
     load_petro_model,
 )
@@ -44,7 +44,7 @@ def invert_window_petro(
     the range the model was trained on, or the column it predicts carries no fundamental mode at
     the picked frequencies."""
     out = output_folder or folder
-    observed = fundamental_curve(folder)
+    observed = load_mode_0(folder)
     model_dir = bundled_silex_model_dir(model_name)
     # The registry's silex, which imports its optional libraries when it runs, gives a PetroModel.
     result: PetroModel = DISPERSION_CURVE_INVERSION_METHODS["silex"](  # pyright: ignore[reportAssignmentType]
@@ -89,7 +89,7 @@ def draw_petro_figure(folder: Path, output_folder: Path | None = None) -> None:
         model = load_petro_model(out)
         if model is None:
             return
-        figure = plot_petro_window(fundamental_curve(folder), load_modeled_curve(out), model)
+        figure = plot_petro_window(load_mode_0(folder), load_modeled_curve(out), model)
         save_figure(figure, out / WINDOW_FIGURE)
     except Exception:  # a figure must not lose the inversion
         logger.exception("Could not draw %s in %s", WINDOW_FIGURE, out)

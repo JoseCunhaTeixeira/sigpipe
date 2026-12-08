@@ -10,13 +10,7 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.forward.dispersion import mode_velocities
-from sigpipe.algorithms.inversion.measuring import sampled_values
-from sigpipe.algorithms.inversion.seismic.data import (
-    MAX_POINTS,
-    NOISE_BOUNDS,
-    Curve,
-    curves_of,
-)
+from sigpipe.algorithms.inversion.seismic.curves import MAX_POINTS, NOISE_BOUNDS, Curve, curves_of
 from sigpipe.algorithms.inversion.seismic.mcmc import (
     TEMPERATURE_COUNT,
     inversion_mcmc,
@@ -29,6 +23,7 @@ from sigpipe.algorithms.inversion.seismic.transdimensional import (
     Space,
     run_chain,
 )
+from sigpipe.algorithms.measures.model import sampled_values
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.inversion import (

@@ -1,23 +1,18 @@
 """The measures of an inverted model and of a soil column: what each describes (the fit, the
 chains, the model, the soil column), what it covers, and the limits it is judged against."""
 
-from sigpipe.algorithms.inversion.measuring import (
-    USEFUL_REFERENCE,
-    BandFit,
-    BoundShare,
-    InversionMeasures,
-    ModelFit,
-)
-from sigpipe.algorithms.quality.model import ModelLimits, measure_model
-from sigpipe.algorithms.quality.soil import PetroMeasures, SoilLimits, measure_soil
+from sigpipe.algorithms.measures.model import measure_model
+from sigpipe.algorithms.measures.soil import measure_soil
+from sigpipe.objects.limits import ModelLimits, SoilLimits
+from sigpipe.objects.report import BandFit, BoundShare, InversionMeasures, ModelFit, PetroMeasures
 
 
 def _fit(model: str, misfits: tuple[float | None, ...], missing: int = 0) -> ModelFit:
     """A fit by band, short wavelengths first (None: no point to weigh in that band)."""
     bands = tuple(
         BandFit(
-            wavelength_m=(2.0 * i + 2, 2.0 * i + 4),
-            n_points=5,
+            wavelength_band=(2.0 * i + 2, 2.0 * i + 4),
+            point_count=5,
             misfit=misfit,
             residual=None if misfit is None else 0.01 * misfit,
         )
@@ -25,7 +20,11 @@ def _fit(model: str, misfits: tuple[float | None, ...], missing: int = 0) -> Mod
     )
     known = [misfit for misfit in misfits if misfit is not None]
     return ModelFit(
-        model=model, misfit=max(known) if known else None, n_missing=missing, bands=bands
+        model=model,
+        misfit=max(known) if known else None,
+        missing_point_count=missing,
+        bands=bands,
+        lowest_missing_frequency=None,
     )
 
 
@@ -33,19 +32,23 @@ def _measures(**changes: object) -> InversionMeasures:
     """Four chains, watched at two depths: thick1 disagrees, but it is not watched."""
     measures = InversionMeasures(
         fits=(_fit("ensemble", (0.8, None, 1.2)), _fit("median", (0.9, 1.0, 1.1))),
-        rhat={"vs@1m": 1.02, "vs@3m": 1.05, "thick1": 1.6},
-        watched=("vs@1m", "vs@3m"),
-        ess={"vs@1m": 420.0, "vs@3m": 310.0, "thick1": 12.0},
-        autocorrelation={"vs@1m": 0.4, "vs@3m": 0.6},
-        acceptance=(18.0, 22.0, 26.0, 35.0),
-        samples_per_chain=250,
-        at_bounds=(BoundShare(parameter="vs2", bound="max", value=500.0, share=0.15),),
-        useful_depth_m=6.0,
-        useful_reference=USEFUL_REFERENCE,
-        depth_max_m=12.0,
-        vs_at_depths=((1.0, 150.0), (3.0, 220.0)),
-        vs_layers=(150.0, 155.0, 300.0),
-        interfaces_m=(2.0, 5.0),
+        rhats={"vs@1m": 1.02, "vs@3m": 1.05, "thick1": 1.6},
+        watched_series=("vs@1m", "vs@3m"),
+        effective_sample_sizes={"vs@1m": 420.0, "vs@3m": 310.0, "thick1": 12.0},
+        autocorrelations={"vs@1m": 0.4, "vs@3m": 0.6},
+        acceptance_rates=(18.0, 22.0, 26.0, 35.0),
+        percentiles={},
+        step_sizes={},
+        chain_sample_count=250,
+        bound_shares=(BoundShare(parameter="vs2", bound="max", value=500.0, share=0.15),),
+        useful_depth=6.0,
+        max_depth=12.0,
+        depths=(1.0, 3.0),
+        shear_velocities=(150.0, 220.0),
+        layered_shear_velocities=(150.0, 155.0, 300.0),
+        layered_interface_depths=(2.0, 5.0),
+        interface_shares=(),
+        mode_checks=(),
     )
     return measures.model_copy(update=changes)
 
@@ -106,21 +109,13 @@ def test_when_the_data_choose_the_layers_the_acceptance_is_judged_in_its_band() 
     assert depth.passed and not report.informed
 
 
-def test_the_depth_informed_is_left_out_when_read_by_an_older_rule() -> None:
-    report = measure_model(_measures(useful_reference="curve"), ModelLimits(), 10.0, False)
-
-    assert "depth_informed" not in {measure.name for measure in report.measures}
-
-
 def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> None:
     petro = PetroMeasures(
         silex_model="silex",
         fit=_fit("soil", (0.5, 2.5, None)),
-        soils=("clay", "sand"),
-        thicknesses_m=(1.5,),
-        ns=(8, 20),
-        water_table_m=1.8,
-        vs_at_depths=(),
+        water_table_depth=1.8,
+        depths=(),
+        shear_velocities=(),
     )
     report = measure_soil(petro, SoilLimits())
     measures = {measure.name: measure for measure in report.measures}

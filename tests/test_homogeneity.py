@@ -44,13 +44,15 @@ LAID_OUT = (
     "algorithms/processing",
     "algorithms/imaging",
     "algorithms/picking",
+    "algorithms/measures",
+    "algorithms/inversion",
 )
-# The folders and files named in full (the spec's Names), plan 3 naming each as it lays it out:
-# no parameter of a public function nor field of a class there is a name of the table's old
-# column, says its unit by an abbreviation or counts by an n_.
+# The folders and files named in full (the spec's Names): every folder plan 3 lays out and all of
+# objects/. No parameter of a public function nor field of a class there is a name of the
+# table's old column, says its unit by an abbreviation or counts by an n_.
 NAMED_IN_FULL = (
     *("algorithms/processing", "algorithms/imaging", "algorithms/picking"),
-    *("algorithms/resolution.py", "objects/selection.py", "objects/picking.py"),
+    *("algorithms/measures", "algorithms/inversion", "algorithms/resolution.py", "objects"),
 )
 SHORT = frozenset(
     {

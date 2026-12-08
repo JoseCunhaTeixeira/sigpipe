@@ -46,7 +46,7 @@ from pydantic import PrivateAttr
 
 from sigpipe.objects.model import Array, Model
 
-from .data import HALF_SPACE_M, NOISE_BOUNDS, Curve, core_curves
+from .curves import HALF_SPACE_M, NOISE_BOUNDS, Curve, core_curves
 
 
 class Placement(TypedDict):

@@ -143,17 +143,17 @@
       }
     ],
     "pick": {
-      "n_points": 95,
-      "band_hz": [
+      "point_count": 95,
+      "band": [
         4.19999885559082,
         13.599989891052246
       ],
       "sharpness": 0.8695652173913043,
       "prominence": 1.0,
-      "on_data": 1.0,
+      "on_data_share": 1.0,
       "constant_wavelength": 0.0
     },
-    "fs": [
+    "frequencies": [
       13.667289655527759,
       11.71956908693657,
       10.275305035071101,
@@ -240,7 +240,7 @@
       4.115175544282531,
       4.105844278300827
     ],
-    "vs": [
+    "velocities": [
       82.00373793316655,
       82.03698360855599,
       82.20244028056881,
@@ -414,15 +414,15 @@
       89.0,
       90.00000000000001
     ],
-    "shortest": 10.0,
-    "longest": 75.0,
-    "aliased": 0.047058823529411764,
-    "beyond": 0.17647058823529413,
-    "ratio": 15.000000000000002,
-    "jump": 0.033764523721289234,
-    "air": 0.058823529411764705,
-    "trend": 1.0,
-    "uncertainty": 0.3999999999999999
+    "min_wavelength": 10.0,
+    "max_wavelength": 75.0,
+    "aliased_share": 0.047058823529411764,
+    "beyond_reach_share": 0.17647058823529413,
+    "wavelength_ratio": 15.000000000000002,
+    "largest_jump": 0.033764523721289234,
+    "air_wave_share": 0.058823529411764705,
+    "wavelength_trend": 1.0,
+    "median_relative_uncertainty": 0.3999999999999999
   },
   "lasso": {
     "measures": [
@@ -568,17 +568,17 @@
       }
     ],
     "pick": {
-      "n_points": 87,
-      "band_hz": [
+      "point_count": 87,
+      "band": [
         4.999998092651367,
         13.599989891052246
       ],
       "sharpness": 0.9090909090909091,
       "prominence": 1.0,
-      "on_data": 1.0,
+      "on_data_share": 1.0,
       "constant_wavelength": 0.0
     },
-    "fs": [
+    "frequencies": [
       13.667289730069987,
       11.719569460897626,
       10.275306142717346,
@@ -614,7 +614,7 @@
       4.951987671882554,
       4.921975976362106
     ],
-    "vs": [
+    "velocities": [
       82.00373838041992,
       82.03698622628337,
       82.20244914173877,
@@ -686,15 +686,15 @@
       38.0,
       39.0
     ],
-    "shortest": 10.0,
-    "longest": 75.0,
-    "aliased": 0.11764705882352941,
-    "beyond": 0.0,
-    "ratio": 6.5,
-    "jump": 0.033764486487954465,
-    "air": 0.0,
-    "trend": 1.0,
-    "uncertainty": 0.1659421186057769
+    "min_wavelength": 10.0,
+    "max_wavelength": 75.0,
+    "aliased_share": 0.11764705882352941,
+    "beyond_reach_share": 0.0,
+    "wavelength_ratio": 6.5,
+    "largest_jump": 0.033764486487954465,
+    "air_wave_share": 0.0,
+    "wavelength_trend": 1.0,
+    "median_relative_uncertainty": 0.1659421186057769
   },
   "cut_lasso": {
     "measures": [
@@ -840,17 +840,17 @@
       }
     ],
     "pick": {
-      "n_points": 74,
-      "band_hz": [
+      "point_count": 74,
+      "band": [
         6.299996852874756,
         13.599989891052246
       ],
       "sharpness": 1.026315789473684,
       "prominence": 1.0,
-      "on_data": 1.0,
+      "on_data_share": 1.0,
       "constant_wavelength": 0.0
     },
-    "fs": [
+    "frequencies": [
       13.667289906020992,
       11.7195703472161,
       10.275308786022897,
@@ -864,7 +864,7 @@
       6.373198222664612,
       6.224068114951292
     ],
-    "vs": [
+    "velocities": [
       82.00373943612595,
       82.0369924305127,
       82.20247028818318,
@@ -892,14 +892,14 @@
       16.0,
       17.0
     ],
-    "shortest": 10.0,
-    "longest": 75.0,
-    "aliased": 0.3333333333333333,
-    "beyond": 0.0,
-    "ratio": 2.8333333333333335,
-    "jump": 0.0,
-    "air": 0.0,
-    "trend": 1.0,
-    "uncertainty": 0.08090837537294912
+    "min_wavelength": 10.0,
+    "max_wavelength": 75.0,
+    "aliased_share": 0.3333333333333333,
+    "beyond_reach_share": 0.0,
+    "wavelength_ratio": 2.8333333333333335,
+    "largest_jump": 0.0,
+    "air_wave_share": 0.0,
+    "wavelength_trend": 1.0,
+    "median_relative_uncertainty": 0.08090837537294912
   }
 }

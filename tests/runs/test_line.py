@@ -15,20 +15,20 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.forward.dispersion import mode_curve
-from sigpipe.algorithms.inversion.measuring import mode_checks
-from sigpipe.algorithms.inversion.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.catalog import (
     CARD_FILE,
     bundled_silex_model_dir,
     range_gaps,
 )
+from sigpipe.algorithms.measures.model import mode_checks
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
-from sigpipe.algorithms.quality.model import ModelReport
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import (
     CURVES_FILE,
     PICKS_FIGURE_STEM,
     PseudoSections,
     load_curves,
+    load_mode_0,
     pseudo_sections,
     save_pick,
     save_picks_figures,
@@ -64,7 +64,7 @@ from sigpipe.dataio.inversion.window import (
     series_priors,
 )
 from sigpipe.dataio.petro_model import line as petro
-from sigpipe.dataio.petro_model.files import QUANTITIES, fundamental_curve
+from sigpipe.dataio.petro_model.files import QUANTITIES
 from sigpipe.dataio.petro_model.line import (
     PetroComparison,
     PetroSections,
@@ -80,11 +80,12 @@ from sigpipe.dataio.petro_model.window import invert_window_petro
 from sigpipe.dataio.run import find_run, load_image, window_folders, window_length, xmid_of
 from sigpipe.dataio.run.history import REPLACED_FOLDER, STAGE_FILES, Stage, forget
 from sigpipe.dataio.run.products import load_product, save_product
-from sigpipe.dataio.run.reports import load_report
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.objects.dispersion import pseudo_section
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.model import Model
 from sigpipe.objects.picking import Picking
+from sigpipe.objects.report import ModelReport
 from sigpipe.objects.silex import SilexCard
 from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.runs import line as runs_line
@@ -189,8 +190,8 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     assert expected is not None
     np.testing.assert_array_equal(modelled.frequencies, expected.frequencies)
     assert modelled.velocities == pytest.approx(expected.velocities)
-    report = load_report(folder / RESULT_FILE, ModelReport)
-    assert report is not None
+    assert reported(folder / RESULT_FILE)
+    report = ModelReport.load(report_path(folder / RESULT_FILE))
     assert report.inversion.mode_checks == mode_checks(median, (picked,))
     # The model's own Vp at 2.0: at 1.77 its modes fit the picks otherwise.
     at_default = VelocityModel.from_shear_velocities(
@@ -347,7 +348,7 @@ def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
 
     assert product.silex_model == GRAND_EST and _same(product.card, card)
     assert product.coverage == {
-        unit: range_gaps(card, fundamental_curve(petro_line / unit)) for unit in units
+        unit: range_gaps(card, load_mode_0(petro_line / unit)) for unit in units
     }
     assert _same(product.comparison, petro.comparison_grids(petro_line, units))
     run = _copy(petro_line, tmp_path)
@@ -541,8 +542,8 @@ def _chains_as_pac_answered(folder: Path) -> Chains:
     before they were saved (masw.io.quality.inversion's _series, _traces and _marginals)."""
     result = load_result(folder)
     assert result is not None
-    report = load_report(folder / RESULT_FILE, ModelReport)
-    watched = report.inversion.watched if report else ()
+    path = folder / RESULT_FILE
+    watched = ModelReport.load(report_path(path)).inversion.watched_series if reported(path) else ()
     series = chain_series(result, watched)
     chain_count = result.kept_models.chain_count
 
@@ -590,9 +591,10 @@ def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line
 def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> None:
     for unit in window_folders(line)[:2]:
         folder = line / unit
-        report, result = load_report(folder / RESULT_FILE, ModelReport), load_result(folder)
-        assert report is not None and result is not None
-        series = chain_series(result, report.inversion.watched)
+        result = load_result(folder)
+        assert reported(folder / RESULT_FILE) and result is not None
+        report = ModelReport.load(report_path(folder / RESULT_FILE))
+        series = chain_series(result, report.inversion.watched_series)
 
         # Each series' 10th, 50th and 90th percentiles over every chain, as PAC's inversion card
         # read them from the samples (masw.io.quality.inversion's _rows): one per series measured.
@@ -600,7 +602,7 @@ def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> 
             name: tuple(round(float(one), 3) for one in np.percentile(values, [10, 50, 90]))
             for name, values in series.items()
         }
-        assert report.inversion.percentiles.keys() == report.inversion.rhat.keys()
+        assert report.inversion.percentiles.keys() == report.inversion.rhats.keys()
 
 
 def test_a_windows_chains_are_none_once_its_result_is_written_again(

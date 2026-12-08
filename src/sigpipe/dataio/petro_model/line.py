@@ -14,13 +14,14 @@ import numpy as np
 from matplotlib.figure import Figure
 from pydantic import Field
 
-from sigpipe.algorithms.inversion.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.catalog import (
     CARD_FILE,
     RangeGap,
     bundled_silex_model_dir,
     list_bundled_silex_models,
     range_gaps,
 )
+from sigpipe.dataio.dispersion.picks import load_mode_0
 from sigpipe.dataio.inversion.line import (
     VIEW_ELEVATION_COUNT,
     WAVELENGTH_SUFFIX,
@@ -36,7 +37,6 @@ from sigpipe.dataio.inversion.line import (
 from sigpipe.dataio.petro_model.files import (
     QUANTITIES,
     Quantity,
-    fundamental_curve,
     load_modeled_curve,
     load_petro_model,
     load_rock_physics,
@@ -371,7 +371,7 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
     predicted: list[DispersionCurve] = []
     for unit in units:
         try:
-            picked = fundamental_curve(run_folder / unit)
+            picked = load_mode_0(run_folder / unit)
         except ValueError:
             continue
         modeled = load_modeled_curve(run_folder / unit)
@@ -420,7 +420,7 @@ def petro_comparison(run_folder: Path, silex_model: str) -> PetroComparison:
     if card is not None:
         for unit in units:
             try:
-                curve = fundamental_curve(run_folder / unit)
+                curve = load_mode_0(run_folder / unit)
             except ValueError:
                 continue
             coverage[unit] = range_gaps(card, curve)

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.catalog import (
     CARD_FILE,
     VOCABULARY_FILE,
     bundled_silex_model_dir,

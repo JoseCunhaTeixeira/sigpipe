@@ -19,8 +19,7 @@ from matplotlib.figure import Figure
 from pydantic import Field, field_validator
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
-from sigpipe.algorithms.inversion.measuring import INTERFACE_DEPTH_STEP, informed_depth
-from sigpipe.algorithms.quality.model import ModelLimits, ModelReport
+from sigpipe.algorithms.measures.model import INTERFACE_DEPTH_STEP
 from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
 from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE, load_result
@@ -29,7 +28,7 @@ from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import window_folders, window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
-from sigpipe.dataio.run.reports import load_report
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import (
     DispersionCurve,
@@ -39,7 +38,9 @@ from sigpipe.objects.dispersion import (
     under_mode_names,
 )
 from sigpipe.objects.inversion import InversionResult, ModelName, ShearVelocitySpread
+from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.model import Array, Float32Array, Model
+from sigpipe.objects.report import ModelReport
 from sigpipe.objects.velocity_model import VelocityGrid, VelocitySection
 
 logger = logging.getLogger(__name__)
@@ -488,26 +489,25 @@ def section_window(
     folder: Path, result: InversionResult, model: ModelName = DEFAULT_MODEL
 ) -> SectionWindow:
     """Window folder `folder`'s column, of its inversion `result`'s model `model`: what its
-    inversion saved, nothing measured (a report older than its result, or reading the depth
-    informed by an older rule, not shown)."""
+    inversion saved, nothing measured (a report older than its result not shown)."""
     one = result.model(model)
-    report = load_report(folder / RESULT_FILE, ModelReport)
-    measures = report.inversion if report is not None else None
+    path = folder / RESULT_FILE
+    measures = ModelReport.load(report_path(path)).inversion if reported(path) else None
     # How deep its models were built (a layered model's own file ends half way into the
     # half-space); the model's own depth without measures.
     max_depth = round(
-        measures.depth_max_m if measures is not None else float(np.sum(one.thicknesses)), 2
+        measures.max_depth if measures is not None else float(np.sum(one.thicknesses)), 2
     )
     informed = None
-    if measures is not None and (known := informed_depth(measures)) is not None:
+    if measures is not None:
         # All of it: the model's own depth, the bottom the section draws.
-        informed = max_depth if measures.useful_depth_m is None else known
+        informed = max_depth if measures.useful_depth is None else measures.useful_depth
     return SectionWindow(
         position=float(one.position.x),
         ground_elevation=float(one.position.z),
         max_depth=max_depth,
         informed_depth=informed,
-        interface_shares=measures.interfaces if measures is not None else (),
+        interface_shares=measures.interface_shares if measures is not None else (),
         shear_velocity_spread=result.shear_velocity_spread,
     )
 

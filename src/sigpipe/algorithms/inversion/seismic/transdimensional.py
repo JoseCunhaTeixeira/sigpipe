@@ -44,7 +44,7 @@ import sigpipe_core
 
 from sigpipe.objects.model import Array, Model
 
-from .data import NOISE_BOUNDS, Curve, core_curves
+from .curves import NOISE_BOUNDS, Curve, core_curves
 
 # A layer is at least this share of its top's depth thick (a gap in the logarithm of depth).
 MIN_THICKNESS_RATIO = 0.15

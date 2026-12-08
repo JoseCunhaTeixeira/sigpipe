@@ -455,7 +455,7 @@ TIE = 0.9
 # measures count it.
 ARTEFACT_SPEED = 30.0
 # A step steeper than this |d ln v / d ln f| is a jump onto another ridge (a curve's mode jump,
-# sigpipe.algorithms.quality.curve.JUMP_SLOPE): a ridge turns less steeply.
+# sigpipe.algorithms.measures.curve.JUMP_SLOPE): a ridge turns less steeply.
 JUMP_SLOPE = 2.0
 # How much faster than the level the ridge climbs, at least, to be bridged: a higher mode's,
 # 50 to 70 % faster on active_p2's 21-receiver windows; a ridge's own wiggle in noise (33 % on

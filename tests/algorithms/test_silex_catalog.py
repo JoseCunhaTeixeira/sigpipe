@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.petro.silex_catalog import (
+from sigpipe.algorithms.inversion.petro.catalog import (
     CARD_FILE,
     bundled_silex_model_dir,
     list_bundled_silex_models,

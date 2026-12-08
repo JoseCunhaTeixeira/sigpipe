@@ -1,3 +1,7 @@
+"""A Silex model (SilexModel) and the petrophysical inversion by it (inversion_silex): a soil
+column (a PetroModel) predicted from the phase velocities of Rayleigh waves' mode 0 by the
+model's network (keras: the silex extra)."""
+
 from __future__ import annotations
 
 import importlib.machinery
@@ -55,7 +59,7 @@ from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel, SoilType
 from sigpipe.objects.silex import END, PAD, START, SilexCard, Vocabulary
 
-from .silex_catalog import CARD_FILE, NETWORK_FILE, VOCABULARY_FILE, resampled_velocities
+from .catalog import CARD_FILE, NETWORK_FILE, VOCABULARY_FILE, resampled_velocities
 
 
 class SilexModel(Model):

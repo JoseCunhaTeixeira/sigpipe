@@ -6,7 +6,6 @@ objects saved their own files (PetroInversion_Model_0000.csv) read as none."""
 from pathlib import Path
 from typing import Literal
 
-from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves
 from sigpipe.objects.model import Model
 from sigpipe.objects.petro_model import PetroModel
@@ -39,15 +38,6 @@ QUANTITIES: dict[Quantity, RockPhysicsQuantity] = {
         field="shear_velocities", scale=1.0, label="Vs [m/s]", cmap="terrain"
     ),
 }
-
-
-def fundamental_curve(folder: Path) -> DispersionCurve:
-    """The curve of the fundamental mode (mode 0) picked in window folder `folder`, as Silex
-    takes it."""
-    curve = next((one for one in load_curves(folder) if one.mode == 0), None)
-    if curve is None:
-        raise ValueError(f"No curve of mode 0 picked in {folder.name}")
-    return curve
 
 
 def load_petro_model(folder: Path) -> PetroModel | None:

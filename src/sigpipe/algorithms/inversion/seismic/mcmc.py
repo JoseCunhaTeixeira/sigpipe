@@ -30,7 +30,7 @@ import sigpipe_core
 from pydantic import Field
 
 from sigpipe.algorithms.forward.dispersion import mode_curve
-from sigpipe.algorithms.inversion.measuring import dispersion_spread, shear_velocity_spread
+from sigpipe.algorithms.measures.model import dispersion_spread, shear_velocity_spread
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve
 from sigpipe.objects.inversion import (
@@ -49,7 +49,7 @@ from sigpipe.objects.velocity_model import VelocityModel
 from sigpipe.workers import one_thread_each
 
 from . import dream, transdimensional
-from .data import HALF_SPACE_M, CoreCurve, Curve, core_curves, curves_of
+from .curves import HALF_SPACE_M, CoreCurve, Curve, core_curves, curves_of
 
 # The free layering's tempered copies of each chain, and the hottest one's temperature.
 TEMPERATURE_COUNT = 5

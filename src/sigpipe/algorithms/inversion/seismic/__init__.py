@@ -1,0 +1,8 @@
+"""The seismic inversion: layered Vs models sampled against picked dispersion curves.
+
+- mcmc.py: the inversion (inversion_mcmc), its parts run and gathered into its result.
+- transdimensional.py: the layers chosen by the data, reversible-jump chains with parallel
+  tempering (run_chain).
+- dream.py: the layers given, the chains run together, DREAM(ZS) (sample).
+- curves.py: what both samplers share: the picked curves as they are predicted, and the
+  likelihood's noise factor."""

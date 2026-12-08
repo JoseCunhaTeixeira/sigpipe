@@ -13,8 +13,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from pydantic import ValidationError
 
-from sigpipe.algorithms.inversion.measuring import interface_shares, sampled_values, useful_depth
-from sigpipe.algorithms.inversion.seismic.data import NOISE_BOUNDS
+from sigpipe.algorithms.inversion.seismic.curves import NOISE_BOUNDS
 from sigpipe.algorithms.inversion.seismic.mcmc import (
     InversionParts,
     Ran,
@@ -22,11 +21,18 @@ from sigpipe.algorithms.inversion.seismic.mcmc import (
     inversion_result,
     run_parts,
 )
+from sigpipe.algorithms.measures.model import (
+    depth_of,
+    interface_shares,
+    sampled_values,
+    useful_depth,
+    watched_series,
+)
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
-from sigpipe.dataio.dispersion.picks import load_curves
+from sigpipe.dataio.dispersion.picks import load_curves, load_mode_0
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE
-from sigpipe.dataio.inversion.measuring import depth_of, save_model_report, watched_series
+from sigpipe.dataio.inversion.measuring import save_model_report
 from sigpipe.dataio.inversion.plotting import (
     plot_chains,
     plot_inversion_window,
@@ -190,7 +196,7 @@ def _window_figure(result: InversionResult) -> Figure:
 def _chains_figure(folder: Path, result: InversionResult) -> Figure:
     """Each chain's saved samples of what it sampled (chain_series) along the run, Vs at the
     depths the chains' agreement is measured at included."""
-    series = chain_series(result, watched_series(folder, result.prior.bottom))
+    series = chain_series(result, watched_series(load_mode_0(folder), result.prior.bottom))
     priors = series_priors(result.prior, series)
     per_chain = result.kept_models.per_chain
     return plot_chains(
@@ -333,7 +339,7 @@ def window_chains(folder: Path, result: InversionResult) -> Chains:
     series, every sample_step-th sample (at most TRACE_POINTS, to 3 decimals), and its marginal of
     each series whose prior spans. ValueError without a mode 0 picked in `folder` to watch Vs at
     its depths."""
-    series = chain_series(result, watched_series(folder, result.prior.bottom))
+    series = chain_series(result, watched_series(load_mode_0(folder), result.prior.bottom))
     per_chain = {name: result.kept_models.per_chain(values) for name, values in series.items()}
     traces: list[ChainTraces] = []
     for name, chains in per_chain.items():

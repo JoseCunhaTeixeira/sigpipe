@@ -11,7 +11,7 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 from pydantic import Field, field_validator
 
-from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve
+from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
 from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.plot_config import save_figure
@@ -19,7 +19,7 @@ from sigpipe.dataio.run.finding import WINDOW_FILE, window_folders, xmid_of
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.models import RunManifest
 from sigpipe.dataio.run.products import LineProduct, product_inputs
-from sigpipe.dataio.run.reports import report_path, save_report
+from sigpipe.dataio.run.reports import report_path
 from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import (
     DispersionCurve,
@@ -31,6 +31,7 @@ from sigpipe.objects.dispersion import (
     pseudo_section,
     under_mode_names,
 )
+from sigpipe.objects.limits import CurveLimits
 from sigpipe.objects.profile import ProfileKind
 from sigpipe.objects.window import Window
 
@@ -65,6 +66,14 @@ def load_curves(folder: Path) -> tuple[DispersionCurve, ...]:
     converted)."""
     path = folder / CURVES_FILE
     return DispersionCurves.load(path).curves if path.exists() else ()
+
+
+def load_mode_0(folder: Path) -> DispersionCurve:
+    """The curve of mode 0 picked in window folder `folder`; ValueError when none is."""
+    curve = next((one for one in load_curves(folder) if one.mode == 0), None)
+    if curve is None:
+        raise ValueError(f"No curve of mode 0 picked in {folder.name}")
+    return curve
 
 
 def save_curves(folder: Path, image: DispersionImage, curves: Sequence[DispersionCurve]) -> None:
@@ -104,7 +113,7 @@ def save_curve_report(
     if mode_0 is None:
         report_path(path).unlink(missing_ok=True)
         return
-    save_report(path, measure_curve(image, mode_0, CurveLimits(), near_field(folder)))
+    measure_curve(image, mode_0, CurveLimits(), near_field(folder)).save(report_path(path))
 
 
 def near_field(folder: Path) -> float | None:

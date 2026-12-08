@@ -40,7 +40,7 @@ def test_the_forward_models_are_no_inversion() -> None:
         "sigpipe.algorithms.forward.dispersion",
         "sigpipe.algorithms.forward.rock_physics",
         "sigpipe.algorithms.inversion.seismic.mcmc",
-        "sigpipe.algorithms.inversion.petro.silex_catalog",
+        "sigpipe.algorithms.inversion.petro.catalog",
     ],
 )
 def test_the_inversions_are_named_by_their_ground(module: str) -> None:
@@ -54,7 +54,8 @@ def test_the_inversions_are_named_by_their_ground(module: str) -> None:
         *("apodization", "beamforming", "correlation", "detrending", "dispersion", "filtering"),
         *("flipping", "mutting", "normalization", "padding", "residual_phase", "segmentation"),
         *("selection", "shifting", "stacking", "whitening", "picking.dispersion"),
-        "picking.stream",
+        *("picking.stream", "quality", "inversion.measuring", "inversion.seismic.data"),
+        "inversion.petro.silex_catalog",
     ],
 )
 def test_the_old_folders_are_gone(folder: str) -> None:
@@ -80,6 +81,26 @@ def test_each_picker_is_one_module_and_the_measures_read_curves() -> None:
         others = [f"sigpipe.algorithms.picking.{other}" for other in PICKERS if other != picker]
         crossed = {one for one in imported for other in others if one.startswith(other)}
         assert not crossed, f"{picker} imports {crossed}"
-    for source in _sources(ALGORITHMS / "quality"):
+    for source in _sources(ALGORITHMS / "measures"):
         tracker = {one for one in _imported(source) if "picking.tracking" in one}
         assert not tracker, f"{source.name} imports {tracker}"
+
+
+def test_an_inversion_is_measured_in_one_place() -> None:
+    # The measures in algorithms/measures (plan 3): nothing imports the old quality folder nor the
+    # inversion's measuring, and one module measures an inversion's models.
+    sources = sorted(ALGORITHMS.parent.rglob("*.py"))
+    old = ("sigpipe.algorithms.quality", "sigpipe.algorithms.inversion.measuring")
+    importing = sorted(
+        f"{source.relative_to(ALGORITHMS.parent)}: {one}"
+        for source in sources
+        for one in _imported(source)
+        if one.startswith(old)
+    )
+    assert importing == []
+    measuring = [
+        source.relative_to(ALGORITHMS.parent).as_posix()
+        for source in sources
+        if "\ndef measure_inversion(" in source.read_text(encoding="utf-8")
+    ]
+    assert measuring == ["algorithms/measures/model.py"]

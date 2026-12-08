@@ -1,24 +1,21 @@
-"""What a window's petrophysical inversion gives, measured: the fit of the curve its soil column
-gives back to the pick, by band as the seismic models', and the model with depth; its report
-beside it (those measures against sigpipe's limits: SoilReport)."""
+"""A window's petrophysical inversion measured in its folder: sigpipe.algorithms.measures.soil's
+measures of its soil column against the curve picked there, and its report beside it (those
+measures against sigpipe's limits: SoilReport)."""
 
 import logging
-from collections.abc import Sequence
 from pathlib import Path
 
-import numpy as np
-
-from sigpipe.algorithms.inversion.measuring import fit_by_band
-from sigpipe.algorithms.quality.soil import PetroMeasures, SoilLimits, measure_soil
+from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
+from sigpipe.dataio.dispersion.picks import load_mode_0
 from sigpipe.dataio.petro_model.files import (
     MODEL_FILE,
-    fundamental_curve,
     load_modeled_curve,
     load_petro_model,
     load_rock_physics,
 )
-from sigpipe.dataio.run.reports import report_path, save_report
-from sigpipe.objects.petro_model import soil_name
+from sigpipe.dataio.run.reports import report_path
+from sigpipe.objects.limits import SoilLimits
+from sigpipe.objects.report import PetroMeasures
 
 logger = logging.getLogger(__name__)
 
@@ -30,44 +27,20 @@ def save_soil_report(folder: Path, silex_model: str, output_folder: Path | None 
     out = output_folder or folder
     limits = SoilLimits()
     try:
-        petro = measure_petro(folder, silex_model, (), limits.n_bands, output_folder)
+        petro = _measure(folder, out, silex_model, limits)
     except ValueError:
         logger.warning("The soil column of %s was not measured", folder.name, exc_info=True)
         report_path(out / MODEL_FILE).unlink(missing_ok=True)
         return
-    save_report(out / MODEL_FILE, measure_soil(petro, limits))
+    measure_soil(petro, limits).save(report_path(out / MODEL_FILE))
 
 
-def measure_petro(
-    folder: Path,
-    silex_model: str,
-    depths: Sequence[float],
-    n_bands: int = 3,
-    output_folder: Path | None = None,
-) -> PetroMeasures:
-    """The petrophysical inversion of window folder `folder` (saved there, or in `output_folder`,
-    a staging folder, the pick staying in `folder`), made with Silex model `silex_model`,
-    measured: its fit in `n_bands` bands of the pick's points, and the Vs of its rock physics
-    at `depths` (those within the soil column)."""
-    out = output_folder or folder
-    model = load_petro_model(out)
-    if model is None:
+def _measure(folder: Path, out: Path, silex_model: str, limits: SoilLimits) -> PetroMeasures:
+    """The soil column in folder `out`, made by Silex model `silex_model` of window folder
+    `folder`'s pick, measured at `limits`; ValueError without a soil column in `out` or a mode 0
+    picked in `folder`."""
+    column = load_petro_model(out)
+    if column is None:
         raise ValueError(f"{folder.name} holds no petrophysical model")
-    fit = fit_by_band("petro", fundamental_curve(folder), load_modeled_curve(out), n_bands)
-    vs_at_depths: tuple[tuple[float, float], ...] = ()
-    if (profile := load_rock_physics(out)) is not None:
-        found = profile.depths  # increasing
-        vs_at_depths = tuple(
-            (float(depth), round(float(np.interp(depth, found, profile.shear_velocities)), 1))
-            for depth in depths
-            if found[0] <= depth <= found[-1]
-        )
-    return PetroMeasures(
-        silex_model=silex_model,
-        fit=fit,
-        soils=tuple(soil_name(soil) for soil in model.soils),
-        thicknesses_m=tuple(model.thicknesses.tolist()),
-        ns=tuple(model.coordination_numbers.tolist()),
-        water_table_m=model.water_table_depth,
-        vs_at_depths=vs_at_depths,
-    )
+    modelled, rock_physics = load_modeled_curve(out), load_rock_physics(out)
+    return measure_petro(column, load_mode_0(folder), modelled, rock_physics, silex_model, limits)

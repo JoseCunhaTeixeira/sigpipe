@@ -11,8 +11,8 @@ import pytest
 if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
     pytest.skip("needs sigpipe's silex extra", allow_module_level=True)
 
+from sigpipe.algorithms.inversion.petro.catalog import MODEL_FILES, bundled_silex_model_dir
 from sigpipe.algorithms.inversion.petro.silex import SilexModel
-from sigpipe.algorithms.inversion.petro.silex_catalog import MODEL_FILES, bundled_silex_model_dir
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion import DispersionCurve

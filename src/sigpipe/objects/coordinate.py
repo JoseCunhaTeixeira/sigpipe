@@ -14,8 +14,8 @@ class Coordinate(Model):
     z: float
 
     @classmethod
-    def from_tuple(cls, t: TupleCoordinate) -> Coordinate:
-        x, y, z = t
+    def from_tuple(cls, values: TupleCoordinate) -> Coordinate:
+        x, y, z = values
         return cls(x=float(x), y=float(y), z=float(z))
 
     def to_tuple(self) -> TupleCoordinate:

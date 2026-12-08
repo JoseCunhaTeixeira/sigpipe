@@ -4,11 +4,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.picking.box import pick_box
 from sigpipe.algorithms.picking.lasso import pick_lasso
 from sigpipe.algorithms.picking.peaks import resample_wavelength
 from sigpipe.algorithms.picking.tracking.modes import pick_modes, pick_tracking
-from sigpipe.algorithms.quality.curve import CurveLimits, measure_curve
 from sigpipe.algorithms.resolution import (
     longest_reached_wavelength,
     max_resolvable_wavelength,
@@ -23,6 +23,7 @@ from sigpipe.objects.dispersion import (
     DispersionImage,
     VelocityType,
 )
+from sigpipe.objects.limits import CurveLimits
 from sigpipe.objects.picking import Picking
 
 FS = np.linspace(5.0, 50.0, 46, dtype=np.float32)

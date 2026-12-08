@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.quality.measures import Measure, SignalReport
 from sigpipe.dataio.run.history import STAGE_FILES
-from sigpipe.dataio.run.reports import load_report, report_path, save_report
+from sigpipe.dataio.run.reports import report_path, reported
+from sigpipe.objects.report import Measure, SignalReport
 
 # Each kind of unit, the stage that writes it, and its report's name.
 UNITS = (
@@ -27,10 +27,11 @@ def _report() -> SignalReport:
     )
     return SignalReport(
         measures=(snr,),
-        band=(5.0, 42.0),
+        usable_band=(5.0, 42.0),
+        trace_distances=np.array([2.0, 4.0, 6.0]),
         # A noise-free trace's SNR is infinite, a dead one's undefined.
-        snrs=(np.array([2.0, 4.0, 6.0]), np.array([30.0, np.inf, np.nan])),
-        reach_m=5.0,
+        trace_snrs_db=np.array([30.0, np.inf, np.nan]),
+        reach=5.0,
     )
 
 
@@ -50,24 +51,24 @@ def test_a_report_is_read_back_as_it_was_saved(tmp_path: Path) -> None:
     unit.write_bytes(b"")
     report = _report()
 
-    save_report(unit, report)
-    back = load_report(unit, SignalReport)
+    report.save(report_path(unit))
+    back = SignalReport.load(report_path(unit))
 
-    assert back is not None and back.model_dump_json() == report.model_dump_json()
-    assert back.snrs is not None
-    np.testing.assert_array_equal(back.snrs[1], [30.0, np.inf, np.nan])
+    assert reported(unit) and back.model_dump_json() == report.model_dump_json()
+    assert back.trace_snrs_db is not None
+    np.testing.assert_array_equal(back.trace_snrs_db, [30.0, np.inf, np.nan])
 
 
-def test_a_report_without_its_unit_or_older_than_it_is_none(tmp_path: Path) -> None:
+def test_a_unit_without_its_report_or_written_after_it_is_not_reported(tmp_path: Path) -> None:
     unit = tmp_path / "Stream_0000.hdf5"
-    assert load_report(unit, SignalReport) is None  # neither
+    assert not reported(unit)  # neither
     unit.write_bytes(b"")
-    assert load_report(unit, SignalReport) is None  # no report
-    save_report(unit, _report())
-    assert load_report(unit, SignalReport) is not None
+    assert not reported(unit)  # no report
+    _report().save(report_path(unit))
+    assert reported(unit)
 
     # The unit written again after its report: the report is of the unit before.
     later = report_path(unit).stat().st_mtime_ns + 1_000_000
     os.utime(unit, ns=(later, later))
 
-    assert load_report(unit, SignalReport) is None
+    assert not reported(unit)

@@ -5,17 +5,17 @@ band."""
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.inversion.measuring import (
+from sigpipe.algorithms.measures.model import (
     bound_shares,
     effective_sample_size,
     fit_by_band,
     interface_shares,
     lag1_autocorrelation,
     report_depths,
+    shear_velocities_at,
     shear_velocity_spread,
     split_rhat,
     useful_depth,
-    vs_at,
 )
 from sigpipe.objects.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.dispersion import DispersionCurve
@@ -220,10 +220,10 @@ def test_the_fit_is_judged_by_band_of_wavelength() -> None:
 
     fit = fit_by_band("smooth_median", picked, predicted, 3)
 
-    assert fit.n_missing == 0
+    assert fit.missing_point_count == 0
     # Short wavelengths first: 3.67 and 4.5 m, then 5.75 and 8 m, then 13 and 30 m.
     assert [band.misfit for band in fit.bands] == [2.0, 0.707, 0.0]
-    assert fit.bands[0].wavelength_m == (3.67, 4.5)
+    assert fit.bands[0].wavelength_band == (3.67, 4.5)
     assert fit.bands[0].residual == pytest.approx(0.0825, abs=0.001)  # 20/240 and 20/245
     assert fit.misfit == pytest.approx(np.sqrt((4 + 4 + 1) / 6), abs=0.001)
 
@@ -238,9 +238,9 @@ def test_points_without_a_mode_are_counted_not_fitted() -> None:
         _curve(np.array([300.0, 260.0, np.nan]), fs),
     ):
         fit = fit_by_band("median", picked, predicted, 3)
-        assert (fit.n_missing, fit.misfit) == (1, 0.0)
+        assert (fit.missing_point_count, fit.misfit) == (1, 0.0)
         assert fit.bands[0].misfit is None  # 240 m/s at 8 m, the shortest wavelength
-        assert fit.lowest_missing_hz == 30.0
+        assert fit.lowest_missing_frequency == 30.0
     assert fit_by_band("median", picked, None, 3).misfit is None
 
 
@@ -252,15 +252,19 @@ def test_points_without_an_uncertainty_weigh_nothing() -> None:
 
     fit = fit_by_band("petro", picked, predicted, 3)
 
-    assert (fit.n_missing, fit.misfit) == (0, pytest.approx(np.sqrt(1 / 2), abs=0.001))
+    assert (fit.missing_point_count, fit.misfit) == (0, pytest.approx(np.sqrt(1 / 2), abs=0.001))
     assert fit.bands[0].misfit is None and fit.bands[0].residual is not None
 
 
 def test_a_layered_model_is_read_at_depths() -> None:
     # A depth on an interface belongs to the layer below, as in sigpipe's models.
-    assert vs_at((2.0, 1_000.0), (200.0, 400.0), (1.0, 2.0, 3.0)) == (200.0, 400.0, 400.0)
+    assert shear_velocities_at((2.0, 1_000.0), (200.0, 400.0), (1.0, 2.0, 3.0)) == (
+        200.0,
+        400.0,
+        400.0,
+    )
     # Whatever the sums' rounding: 0.1 + 0.2 sums to 0.30000000000000004.
-    assert vs_at((0.1, 0.2, 1.0), (100.0, 200.0, 300.0), (0.3,)) == (300.0,)
+    assert shear_velocities_at((0.1, 0.2, 1.0), (100.0, 200.0, 300.0), (0.3,)) == (300.0,)
 
 
 @pytest.mark.parametrize(
@@ -331,7 +335,7 @@ def test_the_interfaces_are_counted_once_a_model_by_depth() -> None:
 
 def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     from sigpipe.algorithms.forward.dispersion import mode_velocities
-    from sigpipe.algorithms.inversion.measuring import mode_checks
+    from sigpipe.algorithms.measures.model import mode_checks
     from sigpipe.objects.acquisition import LinearAcquisition
     from sigpipe.objects.coordinate import Coordinate
     from sigpipe.objects.dispersion import DispersionCurve
@@ -365,5 +369,5 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     checks = mode_checks(model, curves)
 
     assert [check.mode for check in checks] == [0, 1, 2]
-    assert [check.best for check in checks] == [0, 1, 1]
+    assert [check.best_mode for check in checks] == [0, 1, 1]
     assert checks[2].misfits[1] is not None and checks[2].misfits[1] < 0.1

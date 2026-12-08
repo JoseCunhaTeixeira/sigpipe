@@ -8,17 +8,11 @@ import numpy as np
 import pytest
 from synthetic import N_RECEIVERS, SPACING
 
+from sigpipe.algorithms.measures.image import measure_image
+from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
+from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.algorithms.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.presets import make_preset, resolve_preset, stage_kwargs
-from sigpipe.algorithms.quality.image import ImageLimits, ImageReport, measure_image
-from sigpipe.algorithms.quality.measures import (
-    SignalLimits,
-    SignalReport,
-    line_reach,
-    measure_signal,
-    selection_measures,
-)
-from sigpipe.algorithms.quality.signal import trace_snrs
 from sigpipe.base.workspace import Folders
 from sigpipe.dataio.dispersion.picks import save_curves, save_pick
 from sigpipe.dataio.inversion.files import RESULT_FILE, load_result
@@ -27,11 +21,13 @@ from sigpipe.dataio.inversion.window import invert_window
 from sigpipe.dataio.profile import load_profile
 from sigpipe.dataio.run import find_run, load_image
 from sigpipe.dataio.run.finding import IMAGE_FILE
-from sigpipe.dataio.run.reports import load_report, report_path
+from sigpipe.dataio.run.reports import report_path, reported
 from sigpipe.dataio.selection_plotting import load_selection
 from sigpipe.dataio.signal_plotting import load_spectra
 from sigpipe.objects.inversion import FixedLayers, LayerPrior, Sampling
+from sigpipe.objects.limits import ImageLimits, SignalLimits
 from sigpipe.objects.picking import Picking
+from sigpipe.objects.report import ImageReport, SignalReport
 from sigpipe.objects.stream import Stream
 from sigpipe.objects.window import Window
 from sigpipe.runs import run_processing
@@ -71,7 +67,11 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     assert set(reports) == {"1.mseed", "2.mseed"}
     # The line's reach, from every trace's SNR (one definition, on the reports' own SNRs).
     reach = line_reach(
-        [one.snrs for one in reports.values() if one.snrs is not None],
+        [
+            (one.trace_distances, one.trace_snrs_db)
+            for one in reports.values()
+            if one.trace_distances is not None and one.trace_snrs_db is not None
+        ],
         LIMITS,
         (N_RECEIVERS - 1) * SPACING,
     )
@@ -81,28 +81,35 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
         path = run_folder / record.folder / PREPROCESSED
         stream = Stream.load(path)
         report = reports[record.name]
-        assert report.reach_m == reach
+        assert report.reach == reach
         # Each record measured as sigpipe measures a shot, within the line's reach, its SNR in
         # the band its images use; its traces' SNRs as trace_snrs gives them.
         expected = measure_signal(
             stream,
             LIMITS,
             source="shot",
-            reach_m=reach,
+            reach=reach,
             spectra=True,
             image_band=band,
-            shot_s=0.0,
+            shot_time=0.0,
         )
-        assert report.model_dump_json(include={"measures", "band"}) == expected.model_dump_json(
-            include={"measures", "band"}
+        assert report.model_dump_json(
+            include={"measures", "usable_band"}
+        ) == expected.model_dump_json(include={"measures", "usable_band"})
+        found = trace_snrs(
+            stream,
+            LIMITS.min_group_velocity,
+            LIMITS.max_group_velocity,
+            LIMITS.window_padding,
+            shot_time=0.0,
         )
-        found = trace_snrs(stream, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s, shot_s=0.0)
-        assert found is not None and report.snrs is not None
-        assert np.array_equal(report.snrs[0], found[0])
-        assert np.allclose(report.snrs[1], found[1])
+        assert found is not None
+        assert report.trace_distances is not None and report.trace_snrs_db is not None
+        assert np.array_equal(report.trace_distances, found[0])
+        assert np.allclose(report.trace_snrs_db, found[1])
         # Its spectra beside it, its usable band drawn.
         spectra = load_spectra(path.parent)
-        assert spectra is not None and spectra.band == report.band
+        assert spectra is not None and spectra.band == report.usable_band
 
     # A failed record has none.
     failed = (records[0].replace(status="failed"), *records[1:])
@@ -149,9 +156,15 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     assert before_muting(unmuted_preset, profile.records[0], profile, workspace.input_dir) is None
     # Its traces' SNRs on the record before its muting: the muted one has no noise left.
     unmuted = unmuted_record(preset, profile.records[0], profile, workspace.input_dir)
-    found = trace_snrs(unmuted, LIMITS.vg_min, LIMITS.vg_max, LIMITS.pad_s, shot_s=0.0)
-    assert found is not None and report.snrs is not None
-    assert np.allclose(report.snrs[1], found[1], atol=1e-3)
+    found = trace_snrs(
+        unmuted,
+        LIMITS.min_group_velocity,
+        LIMITS.max_group_velocity,
+        LIMITS.window_padding,
+        shot_time=0.0,
+    )
+    assert found is not None and report.trace_snrs_db is not None
+    assert np.allclose(report.trace_snrs_db, found[1], atol=1e-3)
 
 
 def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
@@ -164,7 +177,8 @@ def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
     records = preprocess_records(preset, profile, workspace.input_dir, run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
 
-    assert report.reach_m is None and report.snrs is None
+    assert report.reach is None
+    assert report.trace_distances is None and report.trace_snrs_db is None
     assert {one.name for one in report.measures} >= {"dead_traces", "spectral_outliers"}
 
 
@@ -191,12 +205,13 @@ def test_a_lines_windows_hold_their_images_reports(workspace: Folders) -> None:
         folder = run_folder / outcome.folder
         window = Window.load(folder / "window.json")
         # The band every record of the window keeps usable, as their reports say.
-        bands = [records[name].band for name in window.records]
+        bands = [records[name].usable_band for name in window.records]
         known = [band for band in bands if band is not None]
         low, high = max(one[0] for one in known), min(one[1] for one in known)
         expected = measure_image(load_image(folder), ImageLimits(), (low, high))
-        report = load_report(folder / IMAGE_FILE, ImageReport)
-        assert report is not None and report.model_dump_json() == expected.model_dump_json()
+        assert reported(folder / IMAGE_FILE)
+        report = ImageReport.load(report_path(folder / IMAGE_FILE))
+        assert report.model_dump_json() == expected.model_dump_json()
 
 
 def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Folders) -> None:
@@ -215,17 +230,17 @@ def test_a_passive_windows_correlations_report_holds_its_selection(workspace: Fo
             source="virtual",
             spectra=True,
             image_band=(dispersion["min_frequency"], dispersion["max_frequency"]),
-            shot_s=0.0,
+            shot_time=0.0,
         )
         selection = load_selection(folder)
         assert selection is not None
         measures = (*expected.measures, *selection_measures(selection, LIMITS))
-        report = load_report(path, SignalReport)
-        assert report is not None
+        assert reported(path)
+        report = SignalReport.load(report_path(path))
         assert [one.model_dump_json() for one in report.measures] == [
             one.model_dump_json() for one in measures
         ]
-        assert load_report(folder / IMAGE_FILE, ImageReport) is not None
+        assert reported(folder / IMAGE_FILE)
 
 
 def _reports(run_folder: Path) -> dict[Path, str]:
