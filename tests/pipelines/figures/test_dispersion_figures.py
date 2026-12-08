@@ -1,15 +1,20 @@
 """A dispersion image as PAC shows it: on a figure of its own, or on axes given, a panel of a
-larger figure."""
+larger figure; a line's curves as a pseudo-section."""
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.collections import QuadMesh
+from matplotlib.figure import Figure
 
-from sigpipe.dataio.dispersion.plotting import draw_dispersion_image, plot_dispersion_image
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion import DispersionImage
+from sigpipe.objects.dispersion import DispersionCurve, DispersionImage, DispersionSection
+from sigpipe.pipelines.figures.dispersion import (
+    draw_dispersion_image,
+    plot_dispersion_curves_section,
+    plot_dispersion_image,
+)
 
 FS = np.arange(5.0, 50.5, 0.5, dtype=np.float32)
 VS = np.arange(50.0, 801.0, 1.0, dtype=np.float32)
@@ -31,9 +36,11 @@ def test_an_image_drawn_on_given_axes_as_on_its_own_figure() -> None:
         ),
     )
     figure, (panel, other) = plt.subplots(1, 2)
-    own = plot_dispersion_image(image, normalize=True, lbmin=2.0, lbmax=12.0)
+    own = plot_dispersion_image(image, normalize=True, min_wavelength=2.0, max_wavelength=12.0)
 
-    mesh = draw_dispersion_image(panel, image, normalize=True, lbmin=2.0, lbmax=12.0)
+    mesh = draw_dispersion_image(
+        panel, image, normalize=True, min_wavelength=2.0, max_wavelength=12.0
+    )
 
     (drawn,) = [one for one in own.axes[0].collections if isinstance(one, QuadMesh)]
     for values in (mesh.get_array(), drawn.get_array()):
@@ -70,8 +77,32 @@ def test_an_image_is_drawn_the_same_whatever_its_unit(unit: float) -> None:
                 receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),
             ),
         )
-        mesh = draw_dispersion_image(axes, image, normalize=True, lbmin=2.0, lbmax=12.0)
+        mesh = draw_dispersion_image(
+            axes, image, normalize=True, min_wavelength=2.0, max_wavelength=12.0
+        )
         drawn.append(np.asarray(mesh.get_array(), dtype=float))
         plt.close(figure)
     assert np.isfinite(drawn[1]).all()
     np.testing.assert_allclose(drawn[1], drawn[0], rtol=1e-5, atol=1e-6)
+
+
+def test_a_section_is_drawn() -> None:
+    curves = []
+    for start in (0.0, 5.0):
+        acquisition = LinearAcquisition(
+            source=Coordinate(x=start, y=0.0, z=0.0),
+            receivers=tuple(Coordinate(x=start + i, y=0.0, z=0.0) for i in range(1, 5)),
+        )
+        curves.append(
+            DispersionCurve(
+                frequencies=np.array([10.0, 20.0, 30.0]),
+                velocities=np.full(3, 300.0),
+                wave_type="rayleigh",
+                velocity_type="phase",
+                mode=0,
+                acquisition=acquisition,
+            )
+        )
+    assert isinstance(
+        plot_dispersion_curves_section(DispersionSection(curves=tuple(curves))), Figure
+    )

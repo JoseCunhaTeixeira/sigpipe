@@ -7,7 +7,7 @@ from matplotlib.collections import PathCollection
 from matplotlib.contour import ContourSet
 from scipy.stats import gaussian_kde
 
-from sigpipe.dataio.inversion.plotting import plot_posterior_marginals
+from sigpipe.pipelines.figures.inversion import plot_posterior_marginals
 
 
 def test_two_values_that_move_together_show_their_samples() -> None:

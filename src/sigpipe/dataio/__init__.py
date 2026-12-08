@@ -1,35 +1,7 @@
-from .beam.plotting import plot_beamforming
-from .dispersion.plotting import (
-    plot_dispersion_curves,
-    plot_dispersion_image,
-)
-from .dispersion.section import plot_dispersion_curves_section
-from .inversion.plotting import plot_posterior_marginals
-from .plot_config import (
-    CM,
-    DISP_DPI,
-    DOUBLE_COLUMN_CM,
-    HEIGHT_CM,
-    SAVING_DPI,
-    SINGLE_COLUMN_CM,
-)
 from .stream.loading import load_gero_active, load_gero_passive, load_stream
-from .stream.plotting import plot_stream
 
 __all__ = [
-    "CM",
-    "DISP_DPI",
-    "DOUBLE_COLUMN_CM",
-    "HEIGHT_CM",
-    "SAVING_DPI",
-    "SINGLE_COLUMN_CM",
     "load_gero_active",
     "load_gero_passive",
     "load_stream",
-    "plot_beamforming",
-    "plot_dispersion_curves",
-    "plot_dispersion_curves_section",
-    "plot_dispersion_image",
-    "plot_posterior_marginals",
-    "plot_stream",
 ]

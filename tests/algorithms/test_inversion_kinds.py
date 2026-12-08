@@ -17,7 +17,6 @@ from sigpipe.algorithms.forward.dispersion import mode_velocities
 from sigpipe.algorithms.inversion.seismic.curves import HALF_SPACE_M
 from sigpipe.algorithms.inversion.seismic.mcmc import inversion_mcmc, inversion_parts
 from sigpipe.algorithms.measures.model import mode_checks
-from sigpipe.dataio.inversion.plotting import plot_density_curves, plot_inversion_window
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion import DispersionCurve, VelocityType, WaveType
 from sigpipe.objects.inversion import (
@@ -29,6 +28,7 @@ from sigpipe.objects.inversion import (
     ShearVelocitySpread,
 )
 from sigpipe.objects.velocity_model import VelocityModel
+from sigpipe.pipelines.figures.inversion import plot_density_curves, plot_inversion_window
 
 # The chains sigpipe-core ran on Rayleigh waves' phase velocities before the curves had kinds
 # (sigpipe 150c280): each case's curves, the arguments its sampler took and what it gave.

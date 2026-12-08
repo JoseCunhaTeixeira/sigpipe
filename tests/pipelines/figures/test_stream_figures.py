@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from matplotlib.collections import LineCollection, PolyCollection
 
-from sigpipe.dataio.stream.plotting import draw_stream, plot_stream
 from sigpipe.objects.stream import Stream
+from sigpipe.pipelines.figures.stream import draw_stream, plot_stream
 
 
 def test_a_gather_drawn_on_given_axes_as_on_its_own_figure(stream: Stream) -> None:

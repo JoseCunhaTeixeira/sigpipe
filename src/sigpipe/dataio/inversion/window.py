@@ -30,15 +30,8 @@ from sigpipe.algorithms.measures.model import (
 )
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
 from sigpipe.dataio.dispersion.picks import load_curves, load_mode_0
-from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
 from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE
 from sigpipe.dataio.inversion.measuring import save_model_report
-from sigpipe.dataio.inversion.plotting import (
-    plot_chains,
-    plot_inversion_window,
-    plot_posterior_marginals,
-)
-from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run import load_image
 from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.inversion import (
@@ -49,6 +42,13 @@ from sigpipe.objects.inversion import (
     Sampling,
 )
 from sigpipe.objects.model import Model, write_atomic
+from sigpipe.pipelines.figures.dispersion import plot_dispersion_image
+from sigpipe.pipelines.figures.inversion import (
+    plot_chains,
+    plot_inversion_window,
+    plot_posterior_marginals,
+)
+from sigpipe.pipelines.figures.style import save_figure
 
 logger = logging.getLogger(__name__)
 
@@ -163,10 +163,10 @@ def _image_figure(folder: Path, result: InversionResult) -> Figure:
         image,
         picked_curves=result.observed_curves,
         modeled_curves=result.predicted_curves["ensemble"],
-        # Where the checks' flags start: under lbmin the aliasing zone, over lbmax beyond the
-        # window's reach.
-        lbmin=min_resolvable_wavelength(image.acquisition),
-        lbmax=longest_reached_wavelength(image.acquisition),
+        # Where the checks' flags start: under min_wavelength the aliasing zone, over
+        # max_wavelength beyond the window's reach.
+        min_wavelength=min_resolvable_wavelength(image.acquisition),
+        max_wavelength=longest_reached_wavelength(image.acquisition),
         normalize=True,
         show_errorbars=True,
     )

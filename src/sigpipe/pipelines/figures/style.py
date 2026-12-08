@@ -1,3 +1,6 @@
+"""What the figures share: their sizes and resolution, the colours of the soils, the labels of the
+velocity axes, and `save_figure`, how every figure of sigpipe is saved."""
+
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -70,7 +73,7 @@ def soil_colors(names: Iterable[str]) -> dict[str, str]:
 
 
 # Shared "no data" color for section plots (soil and N alike): cells above a
-# position's local topography, rendered via Colormap.set_bad on NaN rather
+# position's local topography, rendered as a colormap's bad colour on NaN rather
 # than as a labeled class, so it never shows up as a colorbar/legend entry.
 NO_DATA_COLOR = "#FFFFFF"
 
@@ -83,6 +86,6 @@ def coordination_number_colors(values: Iterable[int]) -> dict[int, str]:
     to build the mapping from whatever distinct values are actually present, per call, rather
     than being a constant.
     """
-    sorted_values = sorted({int(v) for v in values})
-    cmap = plt.get_cmap("tab10" if len(sorted_values) <= 10 else "tab20")
-    return {v: to_hex(cmap(i)) for i, v in enumerate(sorted_values)}
+    sorted_values = sorted({int(value) for value in values})
+    colormap = plt.get_cmap("tab10" if len(sorted_values) <= 10 else "tab20")
+    return {value: to_hex(colormap(i)) for i, value in enumerate(sorted_values)}

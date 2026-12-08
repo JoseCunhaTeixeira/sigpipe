@@ -24,12 +24,10 @@ from sigpipe.dataio.dispersion.picks import load_curves
 from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
 from sigpipe.dataio.inversion.files import DEPTH_STEP, RESULT_FILE, load_result
 from sigpipe.dataio.inversion.summary import LINE_SUMMARY_FIGURE, save_line_summary
-from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.finding import window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import report_path, reported
-from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionSection,
@@ -42,6 +40,8 @@ from sigpipe.objects.limits import ModelLimits
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.report import ModelReport
 from sigpipe.objects.velocity_model import VelocityGrid, VelocitySection
+from sigpipe.pipelines.figures.sections import SectionPanel, plot_sections
+from sigpipe.pipelines.figures.style import save_figure
 from sigpipe.pipelines.line.folder import window_folders
 
 logger = logging.getLogger(__name__)
@@ -609,10 +609,10 @@ def section_figure(section: LineSection) -> Figure:
     panels = [
         SectionPanel(
             positions=grid.positions,
-            ys=grid.elevations,
+            y_values=grid.elevations,
             values=grid.shear_velocities,
             label="Vs [m/s]",
-            cmap="terrain",
+            colormap="terrain",
             informed_elevations=section.informed_elevations,
             floor_elevations=grid.floor_elevations,
         )
@@ -622,11 +622,13 @@ def section_figure(section: LineSection) -> Figure:
         panels.append(
             SectionPanel(
                 positions=grid.positions,
-                ys=grid.elevations,
+                y_values=grid.elevations,
                 values=uncertainties,
                 label="Vs uncertainty [%]",
-                cmap="afmhot_r",
-                norm=colors.Normalize(vmin=0.0, vmax=max(1.0, float(np.nanmax(uncertainties)))),
+                colormap="afmhot_r",
+                normalization=colors.Normalize(
+                    vmin=0.0, vmax=max(1.0, float(np.nanmax(uncertainties)))
+                ),
                 informed_elevations=section.informed_elevations,
                 floor_elevations=grid.floor_elevations,
             )
@@ -637,11 +639,11 @@ def section_figure(section: LineSection) -> Figure:
         panels.append(
             SectionPanel(
                 positions=grid.positions,
-                ys=grid.elevations,
+                y_values=grid.elevations,
                 values=interface_shares,
                 label="Interfaces [%]",
-                cmap="Purples",
-                norm=colors.PowerNorm(0.5, vmin=0.0, vmax=top),
+                colormap="Purples",
+                normalization=colors.PowerNorm(0.5, vmin=0.0, vmax=top),
                 informed_elevations=section.informed_elevations,
                 floor_elevations=grid.floor_elevations,
             )
@@ -733,27 +735,27 @@ def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
         panels = [
             SectionPanel(
                 positions=grids.positions,
-                ys=ys,
+                y_values=ys,
                 values=observed,
                 label="Picked phase velocity [m/s]",
-                cmap="cividis",
-                norm=shared,
+                colormap="cividis",
+                normalization=shared,
             ),
             SectionPanel(
                 positions=grids.positions,
-                ys=ys,
+                y_values=ys,
                 values=predicted,
                 label="Modelled phase velocity [m/s]",
-                cmap="cividis",
-                norm=shared,
+                colormap="cividis",
+                normalization=shared,
             ),
             SectionPanel(
                 positions=grids.positions,
-                ys=ys,
+                y_values=ys,
                 values=residual,
                 label="Residual [%]",
-                cmap="bwr",
-                norm=colors.Normalize(vmin=-max(bound, 0.1), vmax=max(bound, 0.1)),
+                colormap="bwr",
+                normalization=colors.Normalize(vmin=-max(bound, 0.1), vmax=max(bound, 0.1)),
             ),
         ]
         figure = plot_sections(panels, label, downward)

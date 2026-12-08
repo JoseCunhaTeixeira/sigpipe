@@ -1,3 +1,6 @@
+"""Dispersion: an image by frequency and velocity with the curves picked and modelled over it, curves
+alone, and a line's curves as a pseudo-section."""
+
 from collections.abc import Sequence
 from enum import StrEnum
 
@@ -7,17 +10,25 @@ from matplotlib.axes import Axes
 from matplotlib.collections import QuadMesh
 from matplotlib.figure import Figure
 
-from sigpipe.dataio.plot_config import (
+from sigpipe.objects.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    DispersionSection,
+    mode_name,
+)
+from sigpipe.pipelines.figures.style import (
     CM,
     DISP_DPI,
     HEIGHT_CM,
     SINGLE_COLUMN_CM,
     VELOCITY_LABELS,
 )
-from sigpipe.objects.dispersion import DispersionCurve, DispersionCurves, DispersionImage, mode_name
 
 
-class FrequencyUnity(StrEnum):
+class FrequencyUnit(StrEnum):
+    """What a frequency axis counts in: Hz, kHz, or frequency times a thickness (kHz.mm)."""
+
     HZ = "Hz"
     KHZ = "kHz"
     KHZMM = "kH.mm"
@@ -30,59 +41,59 @@ def plot_dispersion_image(
     modeled_curves: Sequence[DispersionCurve] = (),
     full_modeled_curves: Sequence[DispersionCurve] = (),
     thickness: float | None = None,
-    lbmin: float | None = None,
-    lbmax: float | None = None,
+    min_wavelength: float | None = None,
+    max_wavelength: float | None = None,
     normalize: bool = False,
-    show_cbar: bool = False,
+    show_colorbar: bool = False,
     show_legend: bool = False,
     show_errorbars: bool = False,
-    unity: FrequencyUnity = FrequencyUnity.HZ,
+    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
 ) -> Figure:
     """
     Plot a frequency-velocity dispersion image on a figure of its own, as
     draw_dispersion_image draws it.
     """
-    fig, ax = plt.subplots(
+    figure, axes = plt.subplots(
         figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
         dpi=DISP_DPI,
     )
     mesh = draw_dispersion_image(
-        ax,
+        axes,
         dispersion_image,
         picked_curves=picked_curves,
         modeled_curves=modeled_curves,
         full_modeled_curves=full_modeled_curves,
         thickness=thickness,
-        lbmin=lbmin,
-        lbmax=lbmax,
+        min_wavelength=min_wavelength,
+        max_wavelength=max_wavelength,
         normalize=normalize,
         show_legend=show_legend,
         show_errorbars=show_errorbars,
-        unity=unity,
+        frequency_unit=frequency_unit,
     )
-    if show_cbar:
-        fig.colorbar(mesh, ax=ax, pad=0.02, aspect=40)
-    fig.tight_layout()
-    return fig
+    if show_colorbar:
+        figure.colorbar(mesh, ax=axes, pad=0.02, aspect=40)
+    figure.tight_layout()
+    return figure
 
 
 def draw_dispersion_image(
-    ax: Axes,
+    axes: Axes,
     dispersion_image: DispersionImage,
     *,
     picked_curves: Sequence[DispersionCurve] = (),
     modeled_curves: Sequence[DispersionCurve] = (),
     full_modeled_curves: Sequence[DispersionCurve] = (),
     thickness: float | None = None,
-    lbmin: float | None = None,
-    lbmax: float | None = None,
+    min_wavelength: float | None = None,
+    max_wavelength: float | None = None,
     normalize: bool = False,
     show_legend: bool = False,
     show_errorbars: bool = False,
-    unity: FrequencyUnity = FrequencyUnity.HZ,
+    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
 ) -> QuadMesh:
     """
-    Draw a frequency-velocity dispersion image on `ax`, a panel of a larger
+    Draw a frequency-velocity dispersion image on `axes`, a panel of a larger
     figure, by phase velocity or, FTAN's, by group velocity; its mesh returned, for a colorbar.
     `normalize` scales each frequency's row from its least value to its largest.
 
@@ -93,29 +104,31 @@ def draw_dispersion_image(
     — e.g. to show all superior modes a model predicts, not just the picked
     ones.
     """
-    _validate_bounds(lbmin, lbmax)
+    _validate_bounds(min_wavelength, max_wavelength)
     velocities = dispersion_image.velocities
     velocity_label = VELOCITY_LABELS[dispersion_image.velocity_type]
-    fv_plot = _normalize_rows(dispersion_image.energies) if normalize else dispersion_image.energies
-    fs_plot, xlabel = _scale_frequency(
-        fs=dispersion_image.frequencies,
-        thickness=thickness,
-        unity=unity,
+    energies = (
+        _normalize_rows(dispersion_image.energies) if normalize else dispersion_image.energies
     )
-    mesh = ax.pcolormesh(
-        fs_plot,
+    shown_frequencies, x_label = _scale_frequency(
+        frequencies=dispersion_image.frequencies,
+        thickness=thickness,
+        frequency_unit=frequency_unit,
+    )
+    mesh = axes.pcolormesh(
+        shown_frequencies,
         velocities,
-        fv_plot.T,
+        energies.T,
         cmap="gist_stern_r",
         shading="auto",
         vmin=0.0 if normalize else None,
         vmax=1.0 if normalize else None,
     )
-    for bound in (lbmin, lbmax):
+    for bound in (min_wavelength, max_wavelength):
         if bound is not None:
-            ax.plot(
-                fs_plot,
-                fs_plot * bound,
+            axes.plot(
+                shown_frequencies,
+                shown_frequencies * bound,
                 color="grey",
                 linestyle="--",
                 linewidth=1.0,
@@ -127,13 +140,13 @@ def draw_dispersion_image(
     # regardless of draw order, so they're never hidden by a curve drawn on
     # top of them.
     for picked_curve in picked_curves:
-        picked_fs, _ = _scale_frequency(
-            fs=picked_curve.frequencies,
+        picked_frequencies, _ = _scale_frequency(
+            frequencies=picked_curve.frequencies,
             thickness=thickness,
-            unity=unity,
+            frequency_unit=frequency_unit,
         )
-        ax.errorbar(
-            picked_fs,
+        axes.errorbar(
+            picked_frequencies,
             picked_curve.velocities,
             yerr=picked_curve.velocity_stds if show_errorbars else None,
             fmt="o-",
@@ -146,13 +159,13 @@ def draw_dispersion_image(
             zorder=2,
         )
     for modeled_curve in modeled_curves:
-        model_fs, _ = _scale_frequency(
-            fs=modeled_curve.frequencies,
+        modeled_frequencies, _ = _scale_frequency(
+            frequencies=modeled_curve.frequencies,
             thickness=thickness,
-            unity=unity,
+            frequency_unit=frequency_unit,
         )
-        ax.errorbar(
-            model_fs,
+        axes.errorbar(
+            modeled_frequencies,
             modeled_curve.velocities,
             fmt="o",
             color="orange",
@@ -164,24 +177,24 @@ def draw_dispersion_image(
         )
 
     for full_modeled_curve in full_modeled_curves:
-        full_model_fs, _ = _scale_frequency(
-            fs=full_modeled_curve.frequencies,
+        full_modeled_frequencies, _ = _scale_frequency(
+            frequencies=full_modeled_curve.frequencies,
             thickness=thickness,
-            unity=unity,
+            frequency_unit=frequency_unit,
         )
-        ax.plot(
-            full_model_fs,
+        axes.plot(
+            full_modeled_frequencies,
             full_modeled_curve.velocities,
             color="orange",
             linewidth=1.0,
             zorder=4,
         )
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(velocity_label)
-    ax.set_xlim(fs_plot[0], fs_plot[-1])
-    ax.set_ylim(velocities[0], velocities[-1])
+    axes.set_xlabel(x_label)
+    axes.set_ylabel(velocity_label)
+    axes.set_xlim(shown_frequencies[0], shown_frequencies[-1])
+    axes.set_ylim(velocities[0], velocities[-1])
     if show_legend is True:
-        ax.legend(frameon=False, fontsize=6)
+        axes.legend(frameon=False, fontsize=6)
     return mesh
 
 
@@ -190,36 +203,32 @@ def plot_dispersion_curves(
     *,
     modeled_curves: DispersionCurves | None = None,
     thickness: float | None = None,
-    fmin: float | None = None,
-    fmax: float | None = None,
-    vmin: float | None = None,
-    vmax: float | None = None,
     show_errorbars: bool = False,
-    unity: FrequencyUnity = FrequencyUnity.HZ,
+    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
 ) -> Figure:
     """
     Plot dispersion curves.
     """
-    fig, ax = plt.subplots(
+    figure, axes = plt.subplots(
         figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
         dpi=DISP_DPI,
     )
-    xlabel = "Frequency [kHz]"
+    x_label = "Frequency [kHz]"
     picked = picked_curves.curves if picked_curves is not None else ()
     modeled = modeled_curves.curves if modeled_curves is not None else ()
-    cmap = plt.colormaps["viridis"]
+    colormap = plt.colormaps["viridis"]
     for i, picked_curve in enumerate(picked):
-        picked_fs, xlabel = _scale_frequency(
-            fs=picked_curve.frequencies,
+        picked_frequencies, x_label = _scale_frequency(
+            frequencies=picked_curve.frequencies,
             thickness=thickness,
-            unity=unity,
+            frequency_unit=frequency_unit,
         )
-        ax.errorbar(
-            picked_fs,
+        axes.errorbar(
+            picked_frequencies,
             picked_curve.velocities,
             yerr=picked_curve.velocity_stds if show_errorbars else None,
             fmt="-",
-            color=cmap(i / max(len(picked) - 1, 1)),
+            color=colormap(i / max(len(picked) - 1, 1)),
             linewidth=0.5,
             elinewidth=0.5,
             capsize=0,
@@ -227,31 +236,60 @@ def plot_dispersion_curves(
             zorder=2,
         )
     for modeled_curve in modeled:
-        model_fs, xlabel = _scale_frequency(
-            fs=modeled_curve.frequencies,
+        modeled_frequencies, x_label = _scale_frequency(
+            frequencies=modeled_curve.frequencies,
             thickness=thickness,
-            unity=unity,
+            frequency_unit=frequency_unit,
         )
-        ax.plot(
-            model_fs,
+        axes.plot(
+            modeled_frequencies,
             modeled_curve.velocities,
             color="red",
             linewidth=0.5,
             label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modelled",
             zorder=3,
         )
-    ax.set_xlabel(xlabel)
+    axes.set_xlabel(x_label)
     shown = next(iter((*picked, *modeled)), None)
-    ax.set_ylabel(VELOCITY_LABELS[shown.velocity_type if shown is not None else "phase"])
-    ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
-    if fmin is not None and fmax is not None:
-        ax.set_xlim(0.90 * fmin * 1e-3, 1.05 * fmax * 1e-3)
-    if vmin is not None and vmax is not None:
-        ax.set_ylim(0.90 * vmin, 1.05 * vmax)
-    if ax.has_data():
-        ax.legend(frameon=False, fontsize=6)
-    fig.tight_layout()
-    return fig
+    axes.set_ylabel(VELOCITY_LABELS[shown.velocity_type if shown is not None else "phase"])
+    axes.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
+    if axes.has_data():
+        axes.legend(frameon=False, fontsize=6)
+    figure.tight_layout()
+    return figure
+
+
+def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
+    """
+    Velocity pseudo-section, built directly from dispersion curves (no inversion).
+
+    X-axis: position [m]
+    Y-axis: frequency [Hz]
+    Color: phase/group velocity [m/s]
+    """
+    grid = pseudo_section.to_grid()
+    figure, axes = plt.subplots(
+        figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
+        dpi=DISP_DPI,
+    )
+    mesh = axes.pcolormesh(
+        grid.positions,
+        grid.frequencies,
+        grid.phase_velocities_by_frequency.T,
+        shading="nearest",
+        cmap="viridis",
+    )
+
+    axes.set_xlim(grid.positions[0], grid.positions[-1])
+
+    colorbar = figure.colorbar(mesh, ax=axes)
+    colorbar.set_label(VELOCITY_LABELS["phase"])
+
+    axes.set_xlabel("Position [m]")
+    axes.set_ylabel("Frequency [Hz]")
+    figure.tight_layout()
+
+    return figure
 
 
 def _normalize_rows(array: np.ndarray) -> np.ndarray:
@@ -262,28 +300,36 @@ def _normalize_rows(array: np.ndarray) -> np.ndarray:
 
 
 def _validate_bounds(
-    lbmin: float | None,
-    lbmax: float | None,
+    min_wavelength: float | None,
+    max_wavelength: float | None,
 ) -> None:
     """Validate lower-bound slope parameters."""
-    if lbmin is not None and lbmin <= 0:
-        raise ValueError(f"lbmin must be > 0, got {lbmin}")
-    if lbmax is not None and lbmax <= 0:
-        raise ValueError(f"lbmax must be > 0, got {lbmax}")
-    if lbmin is not None and lbmax is not None and lbmin >= lbmax:
-        raise ValueError(f"Expected lbmin < lbmax, got {lbmin} >= {lbmax}")
+    if min_wavelength is not None and min_wavelength <= 0:
+        raise ValueError(f"min_wavelength must be > 0, got {min_wavelength}")
+    if max_wavelength is not None and max_wavelength <= 0:
+        raise ValueError(f"max_wavelength must be > 0, got {max_wavelength}")
+    if (
+        min_wavelength is not None
+        and max_wavelength is not None
+        and min_wavelength >= max_wavelength
+    ):
+        raise ValueError(
+            f"Expected min_wavelength < max_wavelength, got {min_wavelength} >= {max_wavelength}"
+        )
 
 
 def _scale_frequency(
-    fs: np.ndarray,
-    unity: FrequencyUnity = FrequencyUnity.HZ,
+    frequencies: np.ndarray,
+    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
     thickness: float | None = None,
 ) -> tuple[np.ndarray, str]:
     """Scale frequency axis and return axis label."""
-    if unity == FrequencyUnity.HZ:
-        return fs, "Frequency [Hz]"
-    if unity == FrequencyUnity.KHZ:
-        return fs * 1e-3, "Frequency [kHz]"
-    if unity == FrequencyUnity.KHZMM and thickness is not None:
-        return fs * thickness, "Frequency x Thickness [kHz.mm]"
-    raise ValueError(f"unity and thickness combination not handled, got {unity} and {thickness}")
+    if frequency_unit == FrequencyUnit.HZ:
+        return frequencies, "Frequency [Hz]"
+    if frequency_unit == FrequencyUnit.KHZ:
+        return frequencies * 1e-3, "Frequency [kHz]"
+    if frequency_unit == FrequencyUnit.KHZMM and thickness is not None:
+        return frequencies * thickness, "Frequency x Thickness [kHz.mm]"
+    raise ValueError(
+        f"frequency_unit and thickness combination not handled, got {frequency_unit} and {thickness}"
+    )

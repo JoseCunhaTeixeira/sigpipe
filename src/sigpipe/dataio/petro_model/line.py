@@ -41,15 +41,15 @@ from sigpipe.dataio.petro_model.files import (
     load_petro_model,
     load_rock_physics,
 )
-from sigpipe.dataio.plot_config import coordination_number_colors, save_figure, soil_colors
 from sigpipe.dataio.run.finding import window_length
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
-from sigpipe.dataio.section_plotting import SectionPanel, categories, plot_sections
 from sigpipe.objects.dispersion import DispersionCurve, DispersionSection, mode_name
 from sigpipe.objects.model import Array, Float32Array, Model
 from sigpipe.objects.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
 from sigpipe.objects.silex import SilexCard
+from sigpipe.pipelines.figures.sections import SectionPanel, categories, plot_sections
+from sigpipe.pipelines.figures.style import coordination_number_colors, save_figure, soil_colors
 from sigpipe.pipelines.line.folder import window_folders
 
 # The figures of the line a petrophysical run saves, as Visualization shows them: the views not
@@ -188,21 +188,21 @@ def petro_figure(grid: PetroGrid) -> Figure:
         [
             SectionPanel(
                 positions=grid.positions,
-                ys=grid.elevations,
+                y_values=grid.elevations,
                 values=soils,
                 label="Soil",
-                cmap=soil_map,
-                norm=soil_norm,
+                colormap=soil_map,
+                normalization=soil_norm,
                 ticks=soil_ticks,
                 water_table_elevations=water_table_elevations,
             ),
             SectionPanel(
                 positions=grid.positions,
-                ys=grid.elevations,
+                y_values=grid.elevations,
                 values=number_codes,
                 label="N",
-                cmap=number_map,
-                norm=number_norm,
+                colormap=number_map,
+                normalization=number_norm,
                 ticks=number_ticks,
                 water_table_elevations=water_table_elevations,
             ),
@@ -293,10 +293,10 @@ def rock_physics_figure(grids: Mapping[Quantity, RockPhysicsGrid]) -> Figure:
         [
             SectionPanel(
                 positions=grid.positions,
-                ys=grid.elevations,
+                y_values=grid.elevations,
                 values=grid.values,
                 label=QUANTITIES[quantity].label,
-                cmap=QUANTITIES[quantity].cmap,
+                colormap=QUANTITIES[quantity].cmap,
             )
             for quantity, grid in grids.items()
         ]

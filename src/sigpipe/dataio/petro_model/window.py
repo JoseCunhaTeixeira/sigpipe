@@ -20,11 +20,11 @@ from sigpipe.dataio.petro_model.files import (
     load_petro_model,
 )
 from sigpipe.dataio.petro_model.measuring import save_soil_report
-from sigpipe.dataio.petro_model.window_plotting import plot_petro_window
-from sigpipe.dataio.plot_config import save_figure
 from sigpipe.objects.dispersion import DispersionCurves
 from sigpipe.objects.petro_model import PetroModel
 from sigpipe.objects.silex import SilexCard
+from sigpipe.pipelines.figures.petro import plot_petro_window
+from sigpipe.pipelines.figures.style import save_figure
 
 logger = logging.getLogger(__name__)
 

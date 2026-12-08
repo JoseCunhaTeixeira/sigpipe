@@ -7,4 +7,6 @@
 - pipeline.py: Pipeline, steps run in order, written and read as YAML; AnyStep, every step.
 - presets/: sigpipe's line processings, a YAML file a mode (active, passive-active, passive).
 - line/: a line's work, a profile run through a line's processing into a run's folder.
+- figures/: every figure of sigpipe, a module a kind of object, and `figure`, which draws any of
+  them by its kind (what the Plot step calls).
 """

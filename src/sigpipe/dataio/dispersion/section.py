@@ -1,16 +1,7 @@
 from typing import Literal
 
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.figure import Figure
 
-from sigpipe.dataio.plot_config import (
-    CM,
-    DISP_DPI,
-    HEIGHT_CM,
-    SINGLE_COLUMN_CM,
-    VELOCITY_LABELS,
-)
 from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionSection,
@@ -18,39 +9,6 @@ from sigpipe.objects.dispersion import (
     of_one,
     of_one_kind,
 )
-
-
-def plot_dispersion_curves_section(pseudo_section: DispersionSection) -> Figure:
-    """
-    Velocity pseudo-section, built directly from dispersion curves (no inversion).
-
-    X-axis: position [m]
-    Y-axis: frequency [Hz]
-    Color: phase/group velocity [m/s]
-    """
-    grid = pseudo_section.to_grid()
-    fig, ax = plt.subplots(
-        figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
-        dpi=DISP_DPI,
-    )
-    pcm = ax.pcolormesh(
-        grid.positions,
-        grid.frequencies,
-        grid.phase_velocities_by_frequency.T,
-        shading="nearest",
-        cmap="viridis",
-    )
-
-    ax.set_xlim(grid.positions[0], grid.positions[-1])
-
-    cbar = fig.colorbar(pcm, ax=ax)
-    cbar.set_label(VELOCITY_LABELS["phase"])
-
-    ax.set_xlabel("Position [m]")
-    ax.set_ylabel("Frequency [Hz]")
-    fig.tight_layout()
-
-    return fig
 
 
 def pseudo_section_comparison_grids(

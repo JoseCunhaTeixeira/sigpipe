@@ -13,12 +13,9 @@ from pydantic import Field, field_validator
 
 from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.algorithms.resolution import longest_reached_wavelength, min_resolvable_wavelength
-from sigpipe.dataio.dispersion.plotting import plot_dispersion_image
-from sigpipe.dataio.plot_config import save_figure
 from sigpipe.dataio.run.history import Stage
 from sigpipe.dataio.run.products import LineProduct, product_inputs
 from sigpipe.dataio.run.reports import report_path
-from sigpipe.dataio.section_plotting import SectionPanel, plot_sections
 from sigpipe.objects.dispersion import (
     DispersionCurve,
     DispersionCurves,
@@ -32,6 +29,9 @@ from sigpipe.objects.dispersion import (
 from sigpipe.objects.limits import CurveLimits
 from sigpipe.objects.profile import ProfileKind
 from sigpipe.objects.window import Window
+from sigpipe.pipelines.figures.dispersion import plot_dispersion_image
+from sigpipe.pipelines.figures.sections import SectionPanel, plot_sections
+from sigpipe.pipelines.figures.style import save_figure
 from sigpipe.pipelines.line.folder import WINDOW_FILE, window_folders, xmid_of
 from sigpipe.pipelines.line.manifest import RunManifest
 
@@ -91,10 +91,10 @@ def save_curves(folder: Path, image: DispersionImage, curves: Sequence[Dispersio
     figure = plot_dispersion_image(
         image,
         picked_curves=curves,
-        # Where the checks' flags start: under lbmin the aliasing zone, over lbmax beyond the
-        # window's reach.
-        lbmin=min_resolvable_wavelength(image.acquisition),
-        lbmax=longest_reached_wavelength(image.acquisition),
+        # Where the checks' flags start: under min_wavelength the aliasing zone, over
+        # max_wavelength beyond the window's reach.
+        min_wavelength=min_resolvable_wavelength(image.acquisition),
+        max_wavelength=longest_reached_wavelength(image.acquisition),
         normalize=True,
         show_errorbars=True,
     )
@@ -193,10 +193,10 @@ def save_picks_figures(run_folder: Path, product: PseudoSections) -> tuple[Path,
         for suffix, axis, downward, ys, values in views:
             panel = SectionPanel(
                 positions=section.positions,
-                ys=ys,
+                y_values=ys,
                 values=values,
                 label="Phase velocity [m/s]",
-                cmap="cividis",
+                colormap="cividis",
             )
             figure = plot_sections([panel], axis, downward)
             path = run_folder / f"{PICKS_FIGURE_STEM}_{name}{suffix}.png"

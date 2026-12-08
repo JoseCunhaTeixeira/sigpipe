@@ -9,9 +9,9 @@ from typing import Literal, override
 from matplotlib import pyplot as plt
 from pydantic import Field
 
-from sigpipe.dataio.plot_config import save_figure
-from sigpipe.dataio.registry import PLOT_HANDLERS, resolve_handler
 from sigpipe.objects.model import Model
+from sigpipe.pipelines.figures import figure
+from sigpipe.pipelines.figures.style import save_figure
 from sigpipe.pipelines.step import Step
 
 
@@ -39,9 +39,10 @@ class Save(Step):
 
 
 class Plot(Step):
-    """Each object's figure, `<Kind>_<i>.png`. `normalize`: each frequency's row of an image
-    from its least energy to its largest, each trace of a gather to its own largest; None, each
-    kind's own (a gather's traces, an image as it is)."""
+    """Each object's figure, `<Kind>_<i>.png`, drawn by `figure` according to its kind.
+    `normalize`: each frequency's row of an image from its least energy to its largest, each
+    trace of a gather to its own largest; None, each kind's own (a gather's traces, an image as it
+    is)."""
 
     step: Literal["Plot"] = "Plot"
     normalize: bool | None = Field(default=None, description="None: each kind's own")
@@ -51,10 +52,7 @@ class Plot(Step):
         folder = _folder(folder, "Plot")
         options = {} if self.normalize is None else {"normalize": self.normalize}
         for index, item in enumerate(items):
-            draw = resolve_handler(PLOT_HANDLERS, item)
-            if draw is None:
-                raise TypeError(f"Plot draws no {type(item).__name__}")
-            figure = draw(item, **options)
-            save_figure(figure, folder / f"{type(item).__name__}_{index:04d}.png")
-            plt.close(figure)
+            drawn = figure(item, **options)
+            save_figure(drawn, folder / f"{type(item).__name__}_{index:04d}.png")
+            plt.close(drawn)
         return list(items)

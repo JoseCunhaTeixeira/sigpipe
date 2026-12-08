@@ -1,11 +1,7 @@
 import numpy as np
 import pytest
-from matplotlib.figure import Figure
 
-from sigpipe.dataio.dispersion.section import (
-    plot_dispersion_curves_section,
-    pseudo_section_comparison_grids,
-)
+from sigpipe.dataio.dispersion.section import pseudo_section_comparison_grids
 from sigpipe.dataio.inversion.line import grids_of
 from sigpipe.objects.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
@@ -55,10 +51,6 @@ def test_a_model_10_percent_faster_shows_the_same_residual_along_either_axis(alo
         # From the picks' shortest wavelength (300 m/s at 30 Hz) to the model's longest.
         assert ys[0] == pytest.approx(10.0) and ys[-1] == pytest.approx(33.0)
         np.testing.assert_allclose(observed[~np.isnan(observed)], 300.0)
-
-
-def test_a_section_is_drawn() -> None:
-    assert isinstance(plot_dispersion_curves_section(_section(300.0)), Figure)
 
 
 def test_a_comparison_is_of_one_kind() -> None:
