@@ -8,6 +8,7 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 from layered_grounds import ABRUPT_GROUNDS, layered, varying
+from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
@@ -33,7 +34,6 @@ WAVELET = BandWavelet(min_frequency_hz=10.0, max_frequency_hz=40.0)
 SAMPLING_FREQUENCY_HZ = 1_000.0
 QUALITY_FACTOR = 30.0
 RECEIVER_POSITIONS_M = np.arange(12) * 1.0
-AXISYMMETRIC, PLANE = Specfem2D(geometry="axisymmetric"), Specfem2D(geometry="plane_strain")
 
 
 def _station_positions(run: runs.Run) -> np.ndarray:
@@ -121,7 +121,9 @@ def _grid() -> VelocityGrid:
     return ground_grid(LAYER, np.arange(-5.0, 20.0), 0.1, 12.0)
 
 
-@pytest.mark.parametrize("settings", [AXISYMMETRIC, PLANE], ids=["axisymmetric", "plane_strain"])
+@pytest.mark.parametrize(
+    "settings", [AXISYMMETRIC, PLANE_STRAIN], ids=["axisymmetric", "plane_strain"]
+)
 @pytest.mark.parametrize("ground", [_flat, lambda: LAYER, _grid], ids=["line", "column", "grid"])
 def test_an_unchanged_ground_is_run_once_for_all_its_shots(
     specfem_runs: list[runs.Run], ground: Callable[[], AnyGround], settings: Specfem2D
@@ -159,7 +161,7 @@ def test_an_axisymmetric_run_is_refused_on_a_ground_that_changes_before_any_run(
     with pytest.raises(ValueError, match="plane strain"):
         _shot(ground, 4.0, 0.0)
     assert not specfem_runs
-    _shot(ground, 4.0, 0.0, PLANE)  # there it runs
+    _shot(ground, 4.0, 0.0, PLANE_STRAIN)  # there it runs
     assert specfem_runs
 
 
@@ -191,7 +193,7 @@ def test_a_ground_whose_surface_moves_runs_shot_by_shot(specfem_runs: list[runs.
         WAVELET,
         QUALITY_FACTOR,
         [0.0, 0.0],
-        PLANE,
+        PLANE_STRAIN,
         quantity="displacement",
     )
     assert len(made) == 2 and len(specfem_runs) == 2  # the section of each shot
@@ -210,7 +212,7 @@ def test_a_plane_strain_shot_is_one_run_over_the_section(
         WAVELET,
         QUALITY_FACTOR,
         [0.0, 0.0, 0.0],
-        PLANE,
+        PLANE_STRAIN,
         quantity="displacement",
     )
     assert len(made) == 3 and len(specfem_runs) == 3  # one run a shot
@@ -236,7 +238,7 @@ def test_a_plane_strain_record_is_a_line_sources_with_the_runs_own_amplitude() -
     # Nothing turns it into a point source's by its distance: on one ground it is the
     # axisymmetric shot's on the same stub, its peak falling as the stub's 1/√r.
     plane, axisymmetric = (
-        _shot(_flat(), -2.0, 0.0, settings) for settings in (PLANE, AXISYMMETRIC)
+        _shot(_flat(), -2.0, 0.0, settings) for settings in (PLANE_STRAIN, AXISYMMETRIC)
     )
     np.testing.assert_array_equal(plane, axisymmetric)
     r_m = RECEIVER_POSITIONS_M + 2.0
@@ -265,7 +267,7 @@ def test_a_run_lasts_the_record_and_its_taper_whatever_the_ground(
             WAVELET,
             QUALITY_FACTOR,
             [0.0],
-            PLANE,
+            PLANE_STRAIN,
             quantity="displacement",
         )
         assert specfem_runs[-1].sample_count == round(
@@ -274,7 +276,9 @@ def test_a_run_lasts_the_record_and_its_taper_whatever_the_ground(
 
 
 @pytest.mark.usefixtures("specfem_runs")
-@pytest.mark.parametrize("settings", [AXISYMMETRIC, PLANE], ids=["axisymmetric", "plane_strain"])
+@pytest.mark.parametrize(
+    "settings", [AXISYMMETRIC, PLANE_STRAIN], ids=["axisymmetric", "plane_strain"]
+)
 def test_a_records_velocity_is_its_displacements_derivative_to_its_end(
     settings: Specfem2D,
 ) -> None:

@@ -1,5 +1,8 @@
-"""Shear velocity models: profiles with depth, and a line's section of any of its quantities."""
+"""Shear velocity models: profiles with depth, and a line's section of any of its quantities; a
+drawn section's grid as a picture (drawn_grid_picture)."""
 
+import base64
+import io
 from collections.abc import Mapping
 
 import matplotlib.pyplot as plt
@@ -7,6 +10,7 @@ import numpy as np
 from matplotlib import colors
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.image import imsave
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
@@ -19,6 +23,7 @@ from sigpipe.figures.style import (
     coordination_number_colors,
     soil_colors,
 )
+from sigpipe.objects.grounds.drawing import GridPicture, Shapes
 from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, soil_name
 from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid, RockPhysicsQuantity
 from sigpipe.objects.grounds.velocity_model import VelocityModel
@@ -353,3 +358,35 @@ def plot_velocity_models(
     figure.tight_layout()
 
     return figure
+
+
+def drawn_grid_picture(shapes: Shapes, cells: np.ndarray) -> GridPicture:
+    """The grid of the drawing `shapes` (`cells`: its painted cells, (3, positions, elevations):
+    shear and compressional velocities and density) as a picture of its shear velocities: a pixel
+    a cell, grey from the least (black) to the greatest (white), transparent where a cell holds
+    none."""
+    shear_velocities_m_per_s = cells[0].T  # a row a depth, from the surface down
+    held = np.isfinite(shear_velocities_m_per_s)
+    grey = np.zeros(shear_velocities_m_per_s.shape, dtype=np.uint8)
+    min_m_per_s = max_m_per_s = None
+    if held.any():
+        min_m_per_s = float(shear_velocities_m_per_s[held].min())
+        max_m_per_s = float(shear_velocities_m_per_s[held].max())
+        if max_m_per_s > min_m_per_s:
+            grey[held] = np.round(
+                255 * (shear_velocities_m_per_s[held] - min_m_per_s) / (max_m_per_s - min_m_per_s)
+            )
+    buffer = io.BytesIO()
+    imsave(
+        buffer, np.dstack((grey, grey, grey, np.where(held, 255, 0).astype(np.uint8))), format="png"
+    )
+    (start_m, _), (across_m, down_m) = shapes.span_m, shapes.cell_m
+    position_count, elevation_count = cells[0].shape
+    return GridPicture(
+        png="data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
+        start_m=start_m - across_m / 2,
+        end_m=start_m + across_m * (position_count - 1) + across_m / 2,
+        depth_m=elevation_count * down_m,
+        min_shear_velocity_m_per_s=min_m_per_s,
+        max_shear_velocity_m_per_s=max_m_per_s,
+    )

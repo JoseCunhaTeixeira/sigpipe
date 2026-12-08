@@ -1,11 +1,13 @@
 """A seismic ground along a line, as the forward models read it (Ground): its column under any
 position. One column everywhere (VelocityModel), a section's nearest column (VelocitySection), a
 grid's (VelocityGrid), or a line's two columns and the change between them (LineGround: varying
-along the line or not). Beyond the span a ground changes within, its column is its end's."""
+along the line or not). Beyond the span a ground changes within, its column is its end's. A grid
+or a section may be a file (GridFile, SectionFile)."""
 
 import math
 from enum import StrEnum
-from typing import Protocol, Self
+from pathlib import Path
+from typing import Literal, Protocol, Self
 
 import numpy as np
 from pydantic import model_validator
@@ -194,3 +196,27 @@ class LineGround(Model):
 
 # Any of the kinds of ground, as a model's field holds one (a modeller's, a line's truth).
 type AnyGround = VelocityModel | VelocitySection | VelocityGrid | LineGround
+
+
+class GridFile(Model):
+    """A ground on a grid, its file (a VelocityGrid, saved in HDF5): `path`, relative to whatever
+    names the file (a line's description, a drawing's folder) or absolute."""
+
+    kind: Literal["grid"] = "grid"
+    path: Path
+
+    def read(self) -> VelocityGrid:
+        """The grid the file holds."""
+        return VelocityGrid.load(self.path)
+
+
+class SectionFile(Model):
+    """A ground from a section of layered columns, its file (a VelocitySection, saved as its
+    JSON): `path`, relative to whatever names the file or absolute."""
+
+    kind: Literal["section"] = "section"
+    path: Path
+
+    def read(self) -> VelocitySection:
+        """The section the file holds."""
+        return VelocitySection.load(self.path)

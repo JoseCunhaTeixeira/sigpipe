@@ -42,7 +42,7 @@ My stopped move (5b, uncommitted) gave the line objects and algorithms of its ow
    Forward and inversion mirror each other:
    - first by what is modelled or inverted: dispersion, waveforms;
    - then by the ground modelled from or inverted into: seismic (an elastic column) or petro (a soil column);
-   - or, for waveforms, by method: modal, full-wave.
+   - or, for waveforms, by method: full-wave (SPECFEM2D's).
 
    So `forward/dispersion/seismic.py` faces `inversion/dispersion/seismic/`, and `forward/dispersion/petro.py` faces `inversion/dispersion/petro/`. `inversion/waveform/` comes when waveforms are inverted.
 3. **Imports go one way, and a test checks them:**
@@ -63,12 +63,12 @@ They are listed in import order:
 
 | Domain | Works on | Its objects | Its algorithms |
 |---|---|---|---|
-| `acquisition` | where the data were recorded | `Acquisition` (any, planar, linear), `Profile`, `Windowing`, `Window` | windows built along a line |
+| `acquisition` | where the data were recorded | `Acquisition` (any, planar, linear), `Profile`, `Windowing`, `Window` | windows built along a line, a line's receivers and shots placed |
 | `records` | seismic records | `Stream`, `Arrival`, `TraceSpectra`, `Selection` | processing (`Stream` → `Stream`), spectra, arrivals picked |
 | `dispersion` | dispersion images and curves | `DispersionImage`, `DispersionCurve(s)`, `Eigenfunctions`, pseudo-sections, `Picking`, `LineRules` | imaging (phase shift, FTAN), images stacked, curves picked (on one image, along a whole line), resolution, pseudo-sections |
 | `beams` | beams | `Beam` | beamforming |
-| `grounds` | elastic and soil columns, grounds along a line, their sections | `VelocityModel`, `PetroModel`, `RockPhysics`, `Ground`, the sections' grids | rock physics (soil → elastic), grounds drawn at random, sections along a line |
-| `forward` | grounds → data | what the generators are given and give back, wavelets | dispersion (a seismic column's curves, eigenfunctions, kernels; a petro column's through its seismic one), waveforms (modal, full-wave, their noises) |
+| `grounds` | elastic and soil columns, grounds along a line, their sections, a section drawn | `VelocityModel`, `PetroModel`, `RockPhysics`, `Ground`, the sections' grids, a drawn section's regions | rock physics (soil → elastic), a drawn section painted on a grid, sections along a line |
+| `forward` | grounds → data | what the generators are given and give back, wavelets | dispersion (a seismic column's curves, eigenfunctions, kernels; a petro column's through its seismic one), waveforms (SPECFEM2D's active shots, their noises, the checks of their meshes) |
 | `inversion` | data → grounds, forward's mirror | priors, sampling, results, chains, Silex's card | dispersion into a seismic column (the MCMC, its posterior summaries), into a petro column (Silex) |
 | `measures` | any unit → its report | reports, limits | each unit's measures |
 
@@ -100,17 +100,20 @@ sigpipe/
                      picking.py (Picking, LineRules)                        ← objects/picking.py
       beams/         beam.py                                                ← objects/beam.py
       grounds/       velocity_model.py, petro_model.py, rock_physics.py, ground.py   ← objects/
+                     drawing.py (a drawn section: its regions, curves and materials)  ← synthlines' app/shapes.py
                      sections.py (a line's section as drawn: AlongLine, SectionWindow,
                      LineSection, RockPhysicsGrid)                          ← objects/products.py
       forward/       modeling.py, wavelet.py                                ← objects/
+                     checks.py (what a check of a mesh or a grid found)      ← synthlines' app/meshes.py
       inversion/     inversion.py, chains.py, silex.py                      ← objects/
       measures/      report.py, limits.py                                   ← objects/
     io/                          the world's formats read into objects
-      seismic_files.py           SEG-2, SEG-Y, MiniSEED, gero               ← objects/seismic_files.py
-      profile_folder.py          a profile read from its folder             ← objects/profile_folder.py
+      seismic_files.py           SEG-2, SEG-Y, MiniSEED, gero, read; MiniSEED written  ← objects/seismic_files.py
+      profile_folder.py          a profile read from its folder, or written into one  ← objects/profile_folder.py
       text.py                    text a person wrote                        ← text.py
     algorithms/
       acquisition/   windowing.py                                           ← algorithms/windowing.py
+                     receivers.py, shots.py (a line's receivers and shots placed)  ← synthlines' lines.py
       records/       processing/ (a file a family, Stream → Stream)         ← algorithms/processing/ (noises.py out)
                      spectra.py                                             ← algorithms/imaging/spectra.py
                      arrivals.py                                            ← algorithms/picking/arrivals.py
@@ -121,13 +124,13 @@ sigpipe/
                      sections.py (pseudo-sections, picked against modelled) ← algorithms/sections/comparison.py, pseudo_section() from objects/dispersion.py
       beams/         beamforming.py                                         ← algorithms/imaging/beamforming.py
       grounds/       rock_physics.py                                        ← algorithms/forward/rock_physics.py
+                     drawing.py (a drawn section painted, the drawings a line begins from)  ← synthlines' app/shapes.py
+                     surface.py (a ground's surface at a position)          ← synthlines' lines.py
                      sections/ (velocity.py, petro.py, smoothing.py)        ← algorithms/sections/
       forward/       by what is modelled, then from which ground or by which method
-                     families.py (grounds drawn at random, each with its mode 0 on the modal grid: they
-                                 import the dispersion forward, so they sit beside it)
                      dispersion/ seismic.py (curves, eigenfunctions, kernels)  ← algorithms/forward/dispersion.py
                                  petro.py (a soil column's, through its elastic one)  ← soil_dispersion from rock_physics.py
-                     waveform/   modal/, fullwave/
+                     waveform/   fullwave/ (SPECFEM2D's shots, their meshes and the checks of them)
                                  noises.py                                  ← algorithms/processing/noises.py
       inversion/     by what is inverted, then into which ground: forward's mirror
                      dispersion/ seismic/ (mcmc, dream, transdimensional, curves, chains,
@@ -136,10 +139,11 @@ sigpipe/
       measures/      signal, traces, image, pick, curve, model, soil
     figures/                     each object's figure, objects in, a figure out
       style.py, sections.py      what the figures share (sections: panels along a line)
-      records.py                                                            ← figures/stream, spectra, selection
+      records.py                                                            ← figures/stream, spectra, selection (+ a gather as a person sees it)
+      forward.py                                                            ← a wavelet plotted
       dispersion.py                                                         ← figures/dispersion (+ the line's comparison figure)
       beams.py                                                              ← figures/beam
-      grounds.py                                                            ← figures/velocity, petro (+ the line's section, soil and rock-physics figures)
+      grounds.py                                                            ← figures/velocity, petro (+ the line's section, soil and rock-physics figures, a drawn grid as a picture)
       inversion.py                                                          ← figures/inversion (+ the petro window's fit)
     pipelines/
       step.py, pipeline.py       a step, Pipeline (YAML)
@@ -167,7 +171,8 @@ sigpipe/
         measuring.py                                                        ← pipelines/line/
         products.py              the line's products (LineProduct) made of its windows'
                                  files, saved and read                      ← pipelines/line/, objects/products.py
-        modelling.py             model_line (Task 5c)                       ← synthlines' make_line, write_run
+        modelling.py             a line's description, model_line, write_line, read_line_files
+                                                                            ← synthlines' config.py, make_line, write_run
     specfem2d.py                 the command: python -m sigpipe.specfem2d install
 ```
 

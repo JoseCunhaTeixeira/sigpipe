@@ -647,7 +647,7 @@ The user, 2026-12-08, by survey: sreg_active_p1's last box (channels 73 to 96) w
   - `applications/line/runner.py`, `measuring.py`: each record read by `read_stream`;
   - the README's profile folder and the SDK design's: the positions file in the records' trace order.
 - PAC: `api/routers/gather.py`'s gather and spectrum read the record by `read_stream` on its profile (Task 6 then moves their views into sigpipe).
-- upgrade-runs: a run's profile without `trace_indices` gets 0 to n − 1, true of every older run (its receivers were sorted by x, each trace its receiver).
+- upgrade-runs (the upgrade helper's, by message): a run's profile without `trace_indices` gets 0 to n − 1, true of every older run (its receivers were sorted by x, each trace its receiver).
 
 **Interfaces:**
 - Consumes: Task 5b3's names.
@@ -661,7 +661,7 @@ The user, 2026-12-08, by survey: sreg_active_p1's last box (channels 73 to 96) w
 - [ ] **Step 2: Run them.** Expected: FAIL (the positions file refused, "must be sorted by x"; `read_stream` not found; the profile's field missing).
 - [ ] **Step 3: The order kept at the reading;** the runner, the measures and PAC's gather on `read_stream`; upgrade-runs writing `trace_indices`.
 - [ ] **Step 4: sreg_active_p1 read** (a scratch script on a scratch copy, its positions files' keys in metres; nothing written in PAC's data). Expected: 96 receivers at 0.4 to 38.4 m by 0.4 m, `trace_indices` 0 to 71 then 95 down to 72, and shot 1001's (at 0.2 m) first breaks later along x over the last box as over the others.
-- [ ] **Step 5: Run sigpipe's, PAC's and upgrade-runs' suites.** Expected: PASS, pyright 0, ruff clean (upgrade-runs at its 88 columns).
+- [ ] **Step 5: Run sigpipe's, PAC's and upgrade-runs' suites.** Expected: PASS, pyright 0, ruff clean in the repos; upgrade-runs at its 100 columns, never ruff there.
 - [ ] **Step 6: Commit** (sigpipe, PAC; upgrade-runs is no repository)
 
 ```bash
@@ -736,15 +736,19 @@ The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, u
 **Interfaces:**
 - Consumes: Task 5b's `sigpipe.applications.line` and `sigpipe.running`; Task 5b5's SPECFEM2D shots.
 - Produces:
-  - `sigpipe.applications.line.modelling.{LineDescription, model_line, write_line}`, what the line drew and its reader (names settled from synthlines' own, a ruling each);
-  - `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.waveform.fullwave.checks`;
+  - `sigpipe.applications.line.modelling.{LineDescription, model_line, write_line}`, what the line drew (`DrawnLine`) and its reader (`read_line_files`) (names settled from synthlines' own, a ruling each). From the review:
+    - the line's Q is one fact: `quality_factor` at the description's top, required, None for elastic (`Specfem2D.attenuation` gone);
+    - `Specfem2D.geometry` and `source_type` are required;
+    - a line's folder holds its ground's file (`ground.hdf5`, `ground.json`);
+    - `LineNoise.snr_db` is None (no white noise) unless given;
+  - `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.waveform.fullwave.checks` (`drawing_checks`: a drawing's checks in one call);
   - `paco.synthetic.truth` (its `load_truth`) and `paco.synthetic.families`.
 
-- [ ] **Step 1: Move the tests first** (onto sigpipe's imports), and add:
+- [x] **Step 1: Move the tests first** (onto sigpipe's imports), and add:
   - `test_a_modelled_line_is_a_profile_run_line_processes`: a two-shot line on SPECFEM2D's fake programs, written by `write_line`, read by `read_profile` and run by `run_line` in active mode; one window imaged;
   - a slow one on SPECFEM2D itself: a small elastic line's mode-0 ridge at one midpoint against the column's curve;
   - `test_synthlines_computes_nothing`: no module of `src/synthlines` imports numpy, scipy, obspy or PIL.
-- [ ] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`; synthlines importing numpy).
+- [x] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`; synthlines importing numpy).
 - [ ] **Step 3: Move the code; synthlines and PACo onto it** (helpers; my review).
 - [ ] **Step 4: Run sigpipe's, synthlines' and PACo's suites, and synthlines' web build, lint and vitest.** Expected:
   - PASS, with as many moved tests as before, less those named;

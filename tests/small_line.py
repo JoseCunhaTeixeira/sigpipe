@@ -4,10 +4,10 @@ specfem_runs)."""
 
 import numpy as np
 from layered_grounds import layered
+from specfem2d_settings import PLANE_STRAIN
 
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.pipelines.steps.forward import FullWaveShots
 
@@ -23,7 +23,7 @@ SHOTS = FullWaveShots(
     duration_s=DURATION_S,
     wavelet=WAVELET,
     quality_factor=QUALITY_FACTOR,
-    settings=Specfem2D(),
+    settings=PLANE_STRAIN,
     shot_times_s=(0.0, 0.004),
     quantity="displacement",
 )

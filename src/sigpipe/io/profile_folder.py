@@ -5,16 +5,17 @@ format obspy can read is accepted; positions become Coordinates. The profile is 
 folder and its records by their files: no path in it. A profile's folder is found by its name in
 the input folder (profile_folder), which refuses any other name."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from sigpipe.io.seismic_files import read_seismic_header
+from sigpipe.io.seismic_files import read_seismic_header, write_stream
 from sigpipe.io.text import read_hand_written
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.records.stream import Stream
 
 RECEIVER_POSITIONS_FILE = "receiver_positions.yaml"
 SOURCE_POSITIONS_FILE = "source_positions.yaml"
@@ -88,6 +89,46 @@ def read_profile(folder: Path) -> Profile:
         records=records,
         receivers=receivers,
     )
+
+
+def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
+    """The profile of `records` (a file name each, and its shot's stream) written into `folder`,
+    made where missing, as read_profile reads it: each record a MiniSEED file (write_stream),
+    RECEIVER_POSITIONS_FILE (the receivers, which every record shares) and SOURCE_POSITIONS_FILE
+    (each record's shot). FileExistsError where `folder` holds anything: a profile is written
+    into a new or empty folder; ValueError for no record, records that do not share their
+    receivers, or a record without its shot's place."""
+    if not records:
+        raise ValueError("a profile holds one record at least")
+    streams = list(records.values())
+    receivers = streams[0].acquisition.receivers
+    if any(stream.acquisition.receivers != receivers for stream in streams):
+        raise ValueError("a profile's records share their receivers: these do not")
+    if any(stream.acquisition.source.is_unknown for stream in streams):
+        raise ValueError("a profile of shots: each record needs the place of its shot")
+    check_empty(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, stream in records.items():
+        write_stream(stream, folder / name)
+    (folder / RECEIVER_POSITIONS_FILE).write_text(
+        yaml.safe_dump([_place(receiver) for receiver in receivers]), encoding="utf-8"
+    )
+    sources = {name: _place(stream.acquisition.source) for name, stream in records.items()}
+    (folder / SOURCE_POSITIONS_FILE).write_text(yaml.safe_dump(sources), encoding="utf-8")
+
+
+def check_empty(folder: Path) -> None:
+    """FileExistsError where `folder` holds anything: a profile is written into a new or empty
+    folder, never over other files."""
+    if folder.exists() and any(folder.iterdir()):
+        raise FileExistsError(
+            f"{folder} is not empty: a profile is written into a new or empty folder"
+        )
+
+
+def _place(coordinate: Coordinate) -> dict[str, float]:
+    """`coordinate` as a positions file lists it: x_m and z_m."""
+    return {"x_m": coordinate.x_m, "z_m": coordinate.z_m}
 
 
 def _unknown(name: str, input_folder: Path) -> ProfileError:

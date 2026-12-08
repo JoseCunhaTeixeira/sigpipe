@@ -29,17 +29,18 @@ type ParFileEntry = tuple[str, str | int | float | bool]
 class Specfem2D(Model):
     """SPECFEM2D's settings for a line's full-wave shots (algorithms.forward.waveform.fullwave):
 
-    - geometry: plane strain (each shot's section meshed whole, a line source across it: a force
-      per metre, its records a line source's), or axisymmetric (a ground the same all along, meshed
-      once and spun round the shot, a point source on the axis: exact for flat layers; a ground
-      that changes along the line is refused, it is run in plane strain);
+    - geometry, required: plane strain (each shot's section meshed whole, a line source across it:
+      a force per metre, its records a line source's), or axisymmetric (a ground the same all
+      along, meshed once and spun round the shot, a point source on the axis: exact for flat
+      layers; a ground that changes along the line is refused, it is run in plane strain);
+    - source_type, required: a vertical force at the shot, or in plane strain a horizontal one or
+      an explosion;
     - absorbing_boundary: the sides and bottom by C-PML, or in plane strain by Stacey's condition
       (the PML's elements plain ones);
-    - attenuation: viscoelastic, the shear quality factor the line's and the bulk one
-      bulk_quality_factor (None: the line's too), by standard_linear_solid_count standard linear
-      solids (1 to 5); else elastic, and bulk_quality_factor refused;
-    - source_type: a vertical force at the shot, or in plane strain a horizontal one or an
-      explosion;
+    - bulk_quality_factor, standard_linear_solid_count: how the line's attenuation is made, by
+      standard_linear_solid_count standard linear solids (1 to 5), the bulk quality factor
+      bulk_quality_factor (None: the line's too). The line's quality factor, the shear one of
+      every layer, is the line's (a line without one is elastic, and takes no bulk one);
     - points_per_wavelength: the element size, these GLL points for each S wavelength at the
       wavelet's top frequency;
     - time_step_s (s): the mesh's stable one (None), or this, cut to a whole fraction of the
@@ -56,12 +57,11 @@ class Specfem2D(Model):
     (absorbing_boundary "stacey"): SPECFEM2D runs no axisymmetric run and no C-PML on a GPU, so
     these, the default C-PML's too, run on the CPU (the runs warn of them)."""
 
-    geometry: Literal["plane_strain", "axisymmetric"] = "plane_strain"
+    geometry: Literal["plane_strain", "axisymmetric"]
+    source_type: Literal["vertical", "horizontal", "explosion"]
     absorbing_boundary: Literal["c-pml", "stacey"] = "c-pml"
-    attenuation: bool = True
     bulk_quality_factor: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
     standard_linear_solid_count: int = Field(default=STANDARD_LINEAR_SOLID_COUNT, ge=1, le=5)
-    source_type: Literal["vertical", "horizontal", "explosion"] = "vertical"
     points_per_wavelength: float = Field(default=POINTS_PER_WAVELENGTH, gt=0, allow_inf_nan=False)
     time_step_s: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
     pml_element_count: int = Field(default=PML_ELEMENT_COUNT, ge=1)
@@ -81,10 +81,6 @@ class Specfem2D(Model):
             raise ValueError(
                 "absorbing_boundary: SPECFEM2D has no Stacey condition in an axisymmetric run;"
                 " c-pml"
-            )
-        if self.bulk_quality_factor is not None and not self.attenuation:
-            raise ValueError(
-                "bulk_quality_factor is the attenuation's: a run without attenuation takes none"
             )
         names = [name for name, _ in self.par_file_entries]
         for name in names:

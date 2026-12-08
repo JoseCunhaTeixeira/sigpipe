@@ -17,12 +17,16 @@ from sigpipe.io.profile_folder import (
     RECEIVER_POSITIONS_FILE,
     SOURCE_POSITIONS_FILE,
     ProfileError,
+    check_empty,
     profile_folder,
     profile_names,
     read_profile,
+    write_profile,
 )
+from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, LinearAcquisition
 from sigpipe.objects.acquisition.profile import ProcessingMode, ProfileKind
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.records.stream import Stream
 
 
 def test_a_profile_folder_is_read_by_its_folder(input_dir: Path) -> None:
@@ -233,3 +237,77 @@ def test_a_file_sigpipe_cannot_read_is_refused(broken: Path) -> None:
 
     with pytest.raises(ProfileError, match=r"sigpipe cannot load record notes\.txt"):
         read_profile(broken)
+
+
+def _shots(count: int = 2, receiver_count: int = 4) -> dict[str, Stream]:
+    """`count` shots, one past the receivers' start each, as records `01.mseed`, `02.mseed`..."""
+    receivers = tuple(
+        Coordinate(x_m=float(x), y_m=0.0, z_m=-0.1 * x) for x in range(receiver_count)
+    )
+    rng = np.random.default_rng(0)
+    return {
+        f"{shot + 1:02d}.mseed": Stream(
+            amplitudes=rng.normal(size=(receiver_count, 50)).astype(np.float32),
+            times_s=np.arange(50) / 250.0,
+            sampling_frequency_hz=250.0,
+            acquisition=LinearAcquisition(
+                source=Coordinate(x_m=-2.0 - shot, y_m=0.0, z_m=0.0), receivers=receivers
+            ),
+        )
+        for shot in range(count)
+    }
+
+
+def test_a_written_profile_is_read_back_as_written(tmp_path: Path) -> None:
+    shots = _shots(3)
+
+    write_profile(tmp_path / "a" / "b" / "profile", shots)  # folders made where missing
+
+    profile = read_profile(tmp_path / "a" / "b" / "profile")
+    assert profile.kind is ProfileKind.ACTIVE
+    assert [record.name for record in profile.records] == list(shots)
+    first = next(iter(shots.values()))
+    assert [(r.x_m, r.z_m) for r in profile.receivers] == [
+        (r.x_m, r.z_m) for r in first.acquisition.receivers
+    ]
+    for record, stream in zip(profile.records, shots.values(), strict=True):
+        assert record.source == stream.acquisition.source
+        assert record.trace_count == 4 and record.sampling_frequency_hz == 250.0
+    assert sorted(path.name for path in (tmp_path / "a" / "b" / "profile").iterdir()) == sorted(
+        [*shots, RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE]
+    )
+    sources = yaml.safe_load((tmp_path / "a" / "b" / "profile" / SOURCE_POSITIONS_FILE).read_text())
+    assert sources == {name: {"x_m": -2.0 - shot, "z_m": 0.0} for shot, name in enumerate(shots)}
+
+
+def test_a_profile_is_written_into_a_new_or_empty_folder_only(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    write_profile(empty, _shots())
+    before = {path: path.read_bytes() for path in empty.iterdir()}
+
+    with pytest.raises(FileExistsError, match="not empty"):
+        write_profile(empty, _shots(3))
+    with pytest.raises(FileExistsError, match="not empty"):
+        check_empty(empty)  # asked before the records are made
+    check_empty(tmp_path / "new")  # a folder to make: nothing said
+
+    assert {path: path.read_bytes() for path in empty.iterdir()} == before
+
+
+def test_a_profile_of_nothing_or_of_records_that_differ_is_not_written(tmp_path: Path) -> None:
+    shots = _shots()
+    with pytest.raises(ValueError, match="one record at least"):
+        write_profile(tmp_path / "none", {})
+    moved = shots["02.mseed"].acquisition
+    shifted = tuple(r.replace(x_m=r.x_m + 1.0) for r in moved.receivers)
+    other = {
+        **shots,
+        "02.mseed": shots["02.mseed"].replace(acquisition=moved.replace(receivers=shifted)),
+    }
+    with pytest.raises(ValueError, match="share their receivers"):
+        write_profile(tmp_path / "other", other)
+    unplaced = shots["01.mseed"].replace(acquisition=UNKNOWN_ACQUISITION)
+    with pytest.raises(ValueError, match="needs the place of its shot"):
+        write_profile(tmp_path / "unplaced", {"01.mseed": unplaced})
+    assert not any((tmp_path / name).exists() for name in ("none", "other", "unplaced"))

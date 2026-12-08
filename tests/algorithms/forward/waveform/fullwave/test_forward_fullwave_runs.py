@@ -19,6 +19,7 @@ import pytest
 from layered_grounds import layered
 from pydantic import ValidationError
 from specfem2d_fakes import LABELS, TESTED, executable, fake_docker, fake_programs
+from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs
 from sigpipe.algorithms.forward.waveform.fullwave.programs import ProgramsMissing
@@ -104,7 +105,7 @@ def _run(on: mesh.Mesh | None = None, **changed: object) -> runs.Run:
         "quality_factor": 30.0,
         "sampling_frequency_hz": SAMPLING_FREQUENCY_HZ,
         "duration_s": 0.5,
-        "settings": Specfem2D(geometry="axisymmetric"),  # the side's
+        "settings": AXISYMMETRIC,  # the side's
     }
     given.update(changed)
     return runs.prepare(on or _mesh(), **given)  # pyright: ignore[reportArgumentType]
@@ -155,7 +156,7 @@ def test_a_runs_key_is_every_file_it_reads() -> None:
         _run(station_positions_m=STATION_POSITIONS_M + 0.5),
         _run(wavelet=BandWavelet(min_frequency_hz=10.0, max_frequency_hz=35.0)),
         _run(duration_s=0.6),
-        _run(settings=Specfem2D(max_pml_stretching=4.0)),
+        _run(settings=AXISYMMETRIC.replace(max_pml_stretching=4.0)),
     )
     assert len({run.key, *(other.key for other in others)}) == 1 + len(others)
 
@@ -172,7 +173,7 @@ def test_the_pml_is_damped_for_the_grounds_slowest_s_wave() -> None:
             30.0,
             SAMPLING_FREQUENCY_HZ,
             0.5,
-            settings or Specfem2D(),
+            settings or AXISYMMETRIC,
         )
         return _par_file_entries(run)["damping_change_factor_elastic"]
 
@@ -184,13 +185,13 @@ def test_the_pml_is_damped_for_the_grounds_slowest_s_wave() -> None:
         densities_kg_per_m3=(1_800.0, 1_800.0),
     )
     assert damping(even) == "2.0d0"
-    assert damping(LAYER, Specfem2D(pml_damping=3.5)) == "3.5d0"
-    assert runs.pml_damping(_mesh(), Specfem2D()) == 6.0
+    assert damping(LAYER, AXISYMMETRIC.replace(pml_damping=3.5)) == "3.5d0"
+    assert runs.pml_damping(_mesh(), AXISYMMETRIC) == 6.0
 
 
 def test_steps_per_sample_hold_the_stable_step() -> None:
     side = _mesh()
-    steps_in_sample = runs.steps_per_sample(side, SAMPLING_FREQUENCY_HZ, Specfem2D())
+    steps_in_sample = runs.steps_per_sample(side, SAMPLING_FREQUENCY_HZ, AXISYMMETRIC)
     assert (
         1 / (SAMPLING_FREQUENCY_HZ * steps_in_sample)
         <= side.max_time_step_s
@@ -198,7 +199,7 @@ def test_steps_per_sample_hold_the_stable_step() -> None:
     )
     given_time_step_s = side.max_time_step_s / 3
     steps_in_sample = runs.steps_per_sample(
-        side, SAMPLING_FREQUENCY_HZ, Specfem2D(time_step_s=given_time_step_s)
+        side, SAMPLING_FREQUENCY_HZ, AXISYMMETRIC.replace(time_step_s=given_time_step_s)
     )
     assert (
         1 / (SAMPLING_FREQUENCY_HZ * steps_in_sample)
@@ -207,7 +208,7 @@ def test_steps_per_sample_hold_the_stable_step() -> None:
     )
     with pytest.raises(ValueError, match="time_step_s"):
         runs.steps_per_sample(
-            side, SAMPLING_FREQUENCY_HZ, Specfem2D(time_step_s=2 * side.max_time_step_s)
+            side, SAMPLING_FREQUENCY_HZ, AXISYMMETRIC.replace(time_step_s=2 * side.max_time_step_s)
         )
 
 
@@ -239,14 +240,14 @@ def test_a_runs_ground_is_its_meshs_values_by_the_point() -> None:
     # Viscoelastic, its Qκ and Qμ at every point; elastic, none.
     np.testing.assert_array_equal(_model(run, "Qkappa"), 30.0)
     np.testing.assert_array_equal(_model(run, "Qmu"), 30.0)
-    elastic = _run(settings=Specfem2D(attenuation=False))
+    elastic = _run(quality_factor=None)
     assert not {"DATA/proc000000_Qkappa.bin", "DATA/proc000000_Qmu.bin"} & set(elastic.files)
 
 
 def test_the_settings_reach_the_par_file() -> None:
     passed = (("time_stepping_scheme", 2), ("OUTPUT_ENERGY", True))
     entries = _par_file_entries(
-        _run(settings=Specfem2D(max_pml_stretching=4.0, par_file_entries=passed))
+        _run(settings=AXISYMMETRIC.replace(max_pml_stretching=4.0, par_file_entries=passed))
     )
     assert entries["K_MAX_PML"] == "4.0d0"
     assert entries["time_stepping_scheme"] == "2" and entries["OUTPUT_ENERGY"] == ".true."
@@ -262,7 +263,7 @@ def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
     # section's bottom, right and left (1, 2, 4), not its surface. SPECFEM2D has no Stacey on
     # the axis (its error: "not implemented for axisymmetric simulations").
     pml, stacey = (
-        _run(on=_section(), settings=Specfem2D(absorbing_boundary=absorbing_boundary))
+        _run(on=_section(), settings=PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))
         for absorbing_boundary in ("c-pml", "stacey")
     )
     assert _par_file_entries(pml)["PML_BOUNDARY_CONDITIONS"] == ".true."
@@ -275,17 +276,21 @@ def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
         name: data for name, data in pml.files.items() if name != "DATA/Par_file"
     }
     with pytest.raises(ValidationError, match="Stacey"):
-        Specfem2D(geometry="axisymmetric", absorbing_boundary="stacey")
+        AXISYMMETRIC.replace(absorbing_boundary="stacey")
 
 
-def test_without_attenuation_a_run_is_elastic() -> None:
-    run = _run(settings=Specfem2D(attenuation=False))
+def test_without_a_quality_factor_a_run_is_elastic() -> None:
+    run = _run(quality_factor=None)
     assert _par_file_entries(run)["ATTENUATION_VISCOELASTIC"] == ".false."
     assert {(row[7], row[8]) for row in _materials(run)} == {("9999.0", "9999.0")}
     assert "DATA/proc000000_Qmu.bin" not in run.files
     assert _par_file_entries(_run())["ATTENUATION_VISCOELASTIC"] == ".true."
-    with pytest.raises(ValidationError, match="bulk_quality_factor"):
-        Specfem2D(attenuation=False, bulk_quality_factor=50.0)
+    with pytest.raises(ValueError, match="bulk_quality_factor is the attenuation's"):
+        _run(quality_factor=None, settings=AXISYMMETRIC.replace(bulk_quality_factor=50.0))
+    with pytest.raises(ValueError, match="bulk_quality_factor is the attenuation's"):
+        runs.check_quality_factor(None, PLANE_STRAIN.replace(bulk_quality_factor=50.0))
+    runs.check_quality_factor(None, PLANE_STRAIN)  # an elastic line without a bulk one
+    runs.check_quality_factor(30.0, PLANE_STRAIN.replace(bulk_quality_factor=50.0))
 
 
 def test_the_bulk_quality_factor_stands_apart_from_the_shear_one_the_lines_quality_factor() -> None:
@@ -294,7 +299,10 @@ def test_the_bulk_quality_factor_stands_apart_from_the_shear_one_the_lines_quali
         return tuple(set(_model(run, name).ravel().tolist()) for name in ("Qkappa", "Qmu"))  # pyright: ignore[reportReturnType]  # two names, two sets
 
     assert quality_factors(_run()) == ({30.0}, {30.0})
-    assert quality_factors(_run(settings=Specfem2D(bulk_quality_factor=60.0))) == ({60.0}, {30.0})
+    assert quality_factors(_run(settings=AXISYMMETRIC.replace(bulk_quality_factor=60.0))) == (
+        {60.0},
+        {30.0},
+    )
     # A Q past SPECFEM2D's none (NO_ATTENUATION_QUALITY_FACTOR) is written as none.
     none = runs.NO_ATTENUATION_QUALITY_FACTOR
     assert quality_factors(_run(quality_factor=1e6)) == ({none}, {none})
@@ -303,18 +311,21 @@ def test_the_bulk_quality_factor_stands_apart_from_the_shear_one_the_lines_quali
 def test_the_standard_linear_solids_are_the_settings() -> None:
     assert _par_file_entries(_run())["N_SLS"] == "3"
     assert (
-        _par_file_entries(_run(settings=Specfem2D(standard_linear_solid_count=5)))["N_SLS"] == "5"
+        _par_file_entries(_run(settings=AXISYMMETRIC.replace(standard_linear_solid_count=5)))[
+            "N_SLS"
+        ]
+        == "5"
     )
     for wrong in (0, 6):
         with pytest.raises(ValidationError, match="standard_linear_solid_count"):
-            Specfem2D(standard_linear_solid_count=wrong)
+            AXISYMMETRIC.replace(standard_linear_solid_count=wrong)
 
 
 def test_the_source_is_a_vertical_force_a_horizontal_one_or_an_explosion() -> None:
     vertical = _entries(_run(), "DATA/SOURCE")
     assert vertical["source_type"] == "1" and float(vertical["anglesource"]) == 0
     explosion = _entries(
-        _run(on=_section(), settings=Specfem2D(source_type="explosion")), "DATA/SOURCE"
+        _run(on=_section(), settings=PLANE_STRAIN.replace(source_type="explosion")), "DATA/SOURCE"
     )
     assert explosion["source_type"] == "2"
     assert [float(explosion[name]) for name in ("Mxx", "Mzz", "Mxz")] == [1, 1, 0]
@@ -331,15 +342,17 @@ def test_a_force_of_1_n_is_an_axisymmetric_runs_factor_one_over_2_pi_and_a_secti
     # SPECFEM2D's axisymmetric equations are per radian: a force of 1 N takes 1/(2π). A section's
     # force is 1 N a metre across it.
     axisymmetric = _entries(_run(), "DATA/SOURCE")
-    section = _entries(
-        _run(on=_section(), settings=Specfem2D(geometry="plane_strain")), "DATA/SOURCE"
-    )
+    section = _entries(_run(on=_section(), settings=PLANE_STRAIN), "DATA/SOURCE")
     assert float(axisymmetric["factor"]) == pytest.approx(1 / (2 * math.pi), rel=1e-14)
     assert float(section["factor"]) == 1.0
 
 
-def test_a_run_runs_the_section_by_default() -> None:
-    assert Specfem2D().geometry == "plane_strain"
+def test_the_geometry_and_the_source_are_for_the_settings_to_say() -> None:
+    # What the data are: a line source's records or a point source's, a force or an explosion.
+    with pytest.raises(ValidationError, match="geometry"):
+        Specfem2D.model_validate({"source_type": "vertical"})
+    with pytest.raises(ValidationError, match="source_type"):
+        Specfem2D.model_validate({"geometry": "plane_strain"})
 
 
 def test_the_time_step_is_the_meshs_stable_one_or_the_one_given() -> None:
@@ -351,13 +364,13 @@ def test_the_time_step_is_the_meshs_stable_one_or_the_one_given() -> None:
         and np.isclose(time_step_s * steps_in_sample, 1 / SAMPLING_FREQUENCY_HZ)
         and time_step_s > stable_s / 2
     )
-    given_entries = _par_file_entries(_run(settings=Specfem2D(time_step_s=stable_s / 3)))
+    given_entries = _par_file_entries(_run(settings=AXISYMMETRIC.replace(time_step_s=stable_s / 3)))
     assert float(given_entries["DT"]) <= stable_s / 3 and np.isclose(
         float(given_entries["DT"]) * int(given_entries["NTSTEP_BETWEEN_OUTPUT_SAMPLE"]),
         1 / SAMPLING_FREQUENCY_HZ,
     )
     with pytest.raises(ValueError, match="time_step_s"):
-        _run(settings=Specfem2D(time_step_s=2 * stable_s))
+        _run(settings=AXISYMMETRIC.replace(time_step_s=2 * stable_s))
 
 
 def test_par_file_entries_never_set_what_the_runs_write() -> None:
@@ -378,7 +391,7 @@ def test_par_file_entries_never_set_what_the_runs_write() -> None:
     with pytest.raises(ValueError, match="NOT_AN_ENTRY is not an entry of SPECFEM2D's Par_file"):
         runs.check_par_file_entries([("NOT_AN_ENTRY", 1)])
     with pytest.raises(ValueError, match="DT is written from"):  # checked as a run is prepared
-        _run(settings=Specfem2D(geometry="axisymmetric", par_file_entries=(("DT", 1e-4),)))
+        _run(settings=AXISYMMETRIC.replace(par_file_entries=(("DT", 1e-4),)))
 
 
 @pytest.mark.parametrize("meshed", ["side", "section"])
@@ -394,7 +407,9 @@ def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> 
         _sloping, station_positions_m, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
     )
     run = _run(
-        on=hill, station_positions_m=station_positions_m, settings=Specfem2D(geometry=geometry)
+        on=hill,
+        station_positions_m=station_positions_m,
+        settings=Specfem2D(geometry=geometry, source_type="vertical"),
     )
     rows = [row.split() for row in run.files["DATA/STATIONS"].decode().splitlines()]
     r, z = hill.surface_points_m.T
@@ -499,8 +514,8 @@ def test_a_kept_run_is_read_by_a_build_of_its_release_and_commit_on_its_device(
     # 2026-12-07, by survey): two builds of one release share their runs, and compared, each
     # takes a cache of its own.
     log = tmp_path / "ran.log"
-    stacey = _run(_section(), settings=Specfem2D(absorbing_boundary="stacey"))
-    pml = _run(_section(), settings=Specfem2D())  # on a CUDA build's CPU
+    stacey = _run(_section(), settings=PLANE_STRAIN.replace(absorbing_boundary="stacey"))
+    pml = _run(_section(), settings=PLANE_STRAIN)  # on a CUDA build's CPU
     assert (pml.station_count, pml.sample_count) == (stacey.station_count, stacey.sample_count)
 
     def made(name: str, byte: int, **built: object) -> list[float]:
@@ -568,7 +583,9 @@ def test_a_cuda_build_runs_only_plane_strain_runs_with_stacey_on_its_gpu(
     absorbing_boundary: Literal["c-pml", "stacey"],
     on_gpu: bool,
 ) -> None:
-    settings = Specfem2D(geometry=geometry, absorbing_boundary=absorbing_boundary)
+    settings = Specfem2D(
+        geometry=geometry, source_type="vertical", absorbing_boundary=absorbing_boundary
+    )
     run = _run(_mesh() if geometry == "axisymmetric" else _section(), settings=settings)
     log = tmp_path / "ran.log"
     folder = _specfem2d(tmp_path / "bin", monkeypatch, {**TESTED, "cuda": cuda})
@@ -588,7 +605,7 @@ def test_a_cuda_build_runs_only_plane_strain_runs_with_stacey_on_its_gpu(
 def test_a_run_in_the_image_runs_in_its_container(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cuda: bool
 ) -> None:
-    run = _run(_section(), settings=Specfem2D(absorbing_boundary="stacey"))
+    run = _run(_section(), settings=PLANE_STRAIN.replace(absorbing_boundary="stacey"))
     inside = tmp_path / "image"  # the programs the image holds
     executable(inside / "xmeshfem2D", "exit 0")
     executable(inside / "xspecfem2D", _solver(run, tmp_path / "ran.log"))

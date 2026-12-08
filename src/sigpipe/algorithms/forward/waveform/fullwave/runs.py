@@ -15,11 +15,12 @@ Uz negated: SPECFEM2D's z points up, and its vertical force at anglesource 0 pus
 its sign fix of May 2018; the displacement along the force, its runs kept as SPECFEM2D wrote them).
 A record's velocity and acceleration are its derivatives, shots': SPECFEM2D writes its own a sample
 every few time steps, unfiltered, and the steps' content past the record's Nyquist frequency folds
-back into it. It is viscoelastic (the settings' standard_linear_solid_count standard linear solids;
-Qμ the run's quality factor, Qκ it or the settings' bulk_quality_factor; the velocities those at
-Q_REFERENCE_FREQUENCY_HZ, the source's f0, about which the solids' band is centred; a Q of
-NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none), or elastic (no attenuation: every Q
-NO_ATTENUATION_QUALITY_FACTOR). Its ground is SPECFEM2D's model by the point
+back into it. It is viscoelastic where the line has a quality factor (the settings'
+standard_linear_solid_count standard linear solids; Qμ the quality factor, Qκ it or the settings'
+bulk_quality_factor; the velocities those at Q_REFERENCE_FREQUENCY_HZ, the source's f0, about
+which the solids' band is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none),
+or elastic where it has none (no attenuation: every Q NO_ATTENUATION_QUALITY_FACTOR, and a bulk
+quality factor refused). Its ground is SPECFEM2D's model by the point
 (MODEL = gll): the mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the
 model's files (mesh_files, and the Q's); its elements all of one material, elastic, whose own values
 those replace. Its sides and bottom (beside the axis, right and bottom) absorb by C-PML, stretched
@@ -265,7 +266,7 @@ _OWN_ENTRIES = {
     "the settings' time_step_s": ("DT",),
     "the settings' geometry": ("P_SV", "AXISYM"),
     (
-        "the ground and its Q (the settings' attenuation, bulk_quality_factor and "
+        "the ground and its Q (the line's quality factor, the settings' bulk_quality_factor and "
         "standard_linear_solid_count)"
     ): (
         "MODEL", "nbmodels", "ATTENUATION_VISCOELASTIC", "N_SLS", "ATTENUATION_f0_REFERENCE",
@@ -311,6 +312,16 @@ def check_par_file_entries(entries: Sequence[ParFileEntry]) -> None:
                 raise ValueError(f"par_file_entries: {name} is written from {source}")
 
 
+def check_quality_factor(quality_factor: float | None, settings: Specfem2D) -> None:
+    """Refuse (ValueError) a bulk_quality_factor of the `settings` where the line has no
+    `quality_factor` (None: elastic): the bulk one is the attenuation's."""
+    if quality_factor is None and settings.bulk_quality_factor is not None:
+        raise ValueError(
+            "bulk_quality_factor is the attenuation's: a line without a quality_factor (elastic) "
+            "takes none"
+        )
+
+
 class Run(Model):
     """One SPECFEM2D run: the files it reads (path in its folder: contents), the shape of its
     seismograms, `station_count` by `sample_count` at the record's rate, and whether a CUDA
@@ -343,7 +354,7 @@ def prepare(
     mesh: Mesh,
     station_positions_m: np.ndarray,
     wavelet: Wavelet,
-    quality_factor: float,
+    quality_factor: float | None,
     sampling_frequency_hz: float,
     duration_s: float,
     settings: Specfem2D,
@@ -351,10 +362,12 @@ def prepare(
     """The run of `mesh` (a side of a shot, or its section) recording the vertical displacement
     at `station_positions_m` (m from the shot, on the mesh's surface) for `duration_s` at
     `sampling_frequency_hz` from the `wavelet`'s onset, its source the wavelet's causal
-    half-integral at the shot on the surface, and its quality factor `quality_factor`, by the
-    `settings` (the module says how). ValueError where the settings' time step is above the
-    mesh's stable one, or where their Par_file entries are refused (check_par_file_entries)."""
+    half-integral at the shot on the surface, and its quality factor `quality_factor` (None:
+    elastic), by the `settings` (the module says how). ValueError where the settings' time step is
+    above the mesh's stable one, where their Par_file entries are refused (check_par_file_entries)
+    or where they hold a bulk quality factor for an elastic run (check_quality_factor)."""
     check_par_file_entries(settings.par_file_entries)
+    check_quality_factor(quality_factor, settings)
     station_positions_m = np.asarray(station_positions_m)
     r, z = mesh.surface_points_m.T
     heights = np.interp(station_positions_m, r, z).tolist()
@@ -369,12 +382,12 @@ def prepare(
     step_count = sample_count * steps_in_sample
     times_s = np.arange(step_count) * time_step_s
     shear_quality_factor, bulk_quality_factor = (
-        (
+        (NO_ATTENUATION_QUALITY_FACTOR, NO_ATTENUATION_QUALITY_FACTOR)
+        if quality_factor is None
+        else (
             min(quality_factor, NO_ATTENUATION_QUALITY_FACTOR),
             min(settings.bulk_quality_factor or quality_factor, NO_ATTENUATION_QUALITY_FACTOR),
         )
-        if settings.attenuation
-        else (NO_ATTENUATION_QUALITY_FACTOR, NO_ATTENUATION_QUALITY_FACTOR)
     )
     # One of its points: the model holds each's.
     density_kg_per_m3 = float(mesh.densities_kg_per_m3[0, 0, 0])
@@ -389,7 +402,7 @@ def prepare(
         ("NSTEP", step_count),
         ("DT", time_step_s),
         ("AXISYM", mesh.axisymmetric),
-        ("ATTENUATION_VISCOELASTIC", settings.attenuation),
+        ("ATTENUATION_VISCOELASTIC", quality_factor is not None),
         ("N_SLS", settings.standard_linear_solid_count),
         ("ATTENUATION_f0_REFERENCE", Q_REFERENCE_FREQUENCY_HZ),
         ("NTSTEP_BETWEEN_OUTPUT_SEISMOS", step_count),
@@ -419,7 +432,7 @@ def prepare(
         ),
     }
     files = {name: text.encode() for name, text in texts.items()} | mesh_files(mesh)
-    if settings.attenuation:
+    if quality_factor is not None:
         shape = mesh.densities_kg_per_m3.shape
         files |= {f"DATA/proc000000_{name}.bin": _record(np.full(shape, value))
                   for name, value in (("Qkappa", bulk_quality_factor),

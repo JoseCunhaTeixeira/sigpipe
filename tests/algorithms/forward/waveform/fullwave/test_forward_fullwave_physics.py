@@ -1,25 +1,26 @@
 """The full-wave shots' physics (shots), run by SPECFEM2D (slow; skipped without it), in both
 geometries, plane strain under C-PML and under Stacey's condition. A layer over a half-space
-images its true mode 0, the column's curve of sigpipe's dispersion forward, wherever three of its
-wavelengths fit the spread, and its run neither grows nor changes with a finer, deeper mesh, nor
-grows under a gentle hill; a layered run dies away however long. SPECFEM2D is sigpipe's one
-waveform forward model, active shots only."""
+images, in an elastic run, its true mode 0, the column's curve of sigpipe's dispersion forward
+(exact there; Q's effect is PACo's), wherever three of its wavelengths fit the spread, and its run
+neither grows nor changes with a finer, deeper mesh, nor grows under a gentle hill; a layered run
+dies away however long. SPECFEM2D is sigpipe's one waveform forward model, active shots only."""
 
 import itertools
-from pathlib import Path
 
 import numpy as np
 import pytest
 from layered_grounds import layered
+from ridges import MODE_0_TOLERANCE, ridge_error
+from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
-from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs, shots
+from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Wavelet
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("specfem2d_cache")]
 
 SAMPLING_FREQUENCY_HZ = 1_000.0
 QUALITY_FACTOR = 30.0
@@ -39,10 +40,9 @@ CRUST = layered(
     densities_kg_per_m3=(1_850.0, 1_925.0, 2_070.0),
 )
 CRUST_WAVELET = BandWavelet(min_frequency_hz=6.6, max_frequency_hz=56.4)
-AXISYMMETRIC, PLANE = Specfem2D(geometry="axisymmetric"), Specfem2D(geometry="plane_strain")
-STACEY = PLANE.replace(absorbing_boundary="stacey")
+STACEY = PLANE_STRAIN.replace(absorbing_boundary="stacey")
 SETTINGS = pytest.mark.parametrize(
-    "settings", [AXISYMMETRIC, PLANE, STACEY], ids=["axisymmetric", "plane_strain", "stacey"]
+    "settings", [AXISYMMETRIC, PLANE_STRAIN, STACEY], ids=["axisymmetric", "plane_strain", "stacey"]
 )
 
 
@@ -55,23 +55,14 @@ def _bar(
     settings: Specfem2D, axisymmetric: float, plane_strain: float, stacey: float | None = None
 ) -> float:
     """The geometry's bar where plane strain's differs: its waves and its boundaries' reflections
-    spread less in a section (none for its surface waves), so its run falls slower and its mesh's
-    PMLs show more. Stacey's where its differs (plane strain's otherwise): its condition, of the
-    first order, sends back some of what reaches the mesh's edges aslant, so its far traces hold
-    more of their echoes, its run falls slower and a deeper mesh moves its bottom's."""
+    spread less in a section (none for its surface waves), so its run falls slower, its mesh's
+    PMLs show more, and its far traces weigh as its near ones in an image, whose sidelobes stand
+    higher. Stacey's where its differs (plane strain's otherwise): its condition, of the first
+    order, sends back some of what reaches the mesh's edges aslant, so its far traces hold more of
+    their echoes, its run falls slower and a deeper mesh moves its bottom's."""
     if settings.absorbing_boundary == "stacey":
         return plane_strain if stacey is None else stacey
     return axisymmetric if settings.geometry == "axisymmetric" else plane_strain
-
-
-@pytest.fixture(autouse=True)
-def _cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The runs kept in tmp_path; skipped where SPECFEM2D is not found."""
-    try:
-        programs.find_programs()
-    except programs.ProgramsMissing:
-        pytest.skip("SPECFEM2D is not found")
-    monkeypatch.setenv(runs.CACHE_VARIABLE, str(tmp_path / "specfem2d"))
 
 
 def _record(
@@ -80,8 +71,10 @@ def _record(
     source_position_m: float,
     duration_s: float,
     settings: Specfem2D,
+    quality_factor: float | None = QUALITY_FACTOR,
 ) -> np.ndarray:
-    """The full-wave record (receivers, samples) of a shot at `source_position_m` over `ground`."""
+    """The full-wave record (receivers, samples) of a shot at `source_position_m` over `ground`,
+    its waves damped by `quality_factor` (None: elastic)."""
     (record,) = shots.synthesize_shots(
         ground,
         [source_position_m],
@@ -89,7 +82,7 @@ def _record(
         SAMPLING_FREQUENCY_HZ,
         duration_s,
         WAVELET,
-        QUALITY_FACTOR,
+        quality_factor,
         [0.0],
         settings,
         quantity="displacement",
@@ -97,36 +90,14 @@ def _record(
     return record
 
 
-def _ridge_error(
-    values: np.ndarray,
-    velocities_m_per_s: np.ndarray,
-    trace_count: int,
-    true_velocities_m_per_s: np.ndarray,
-) -> float:
-    """The share of the frequencies where `true_velocities_m_per_s` (m/s, NaN elsewhere) hold at
-    which the image `values` (frequencies, `velocities_m_per_s`) of `trace_count` traces misses it:
-    its slowest interior peak along velocity above the noise floor 2/√trace_count, a person's mode 0
-    there, more than 5 % off the truth or none (the yardstick's ridge error)."""
-    image = values
-    peak = (
-        (image[:, 1:-1] > image[:, :-2])
-        & (image[:, 1:-1] >= image[:, 2:])
-        & (image[:, 1:-1] > 2 / trace_count**0.5)
-    )
-    slowest_velocities_m_per_s = np.where(
-        peak.any(axis=1), velocities_m_per_s[peak.argmax(axis=1) + 1], np.nan
-    )
-    held = np.isfinite(true_velocities_m_per_s)
-    hit = np.abs(slowest_velocities_m_per_s[held] / true_velocities_m_per_s[held] - 1) <= 0.05
-    return float(1.0 - hit.mean())
-
-
 @SETTINGS
-def test_a_layer_over_a_half_space_images_its_true_mode_0(
-    monkeypatch: pytest.MonkeyPatch, settings: Specfem2D
-) -> None:
+def test_a_layer_over_a_half_space_images_its_true_mode_0(settings: Specfem2D) -> None:
+    # Elastic, the dispersion forward is exact: the ridge is within MODE_0_TOLERANCE of it at each
+    # frequency three wavelengths fit (ridges.py: the numbers it was set by), at most 5 % of them
+    # missing in any geometry. Measured: none axisymmetric; 2 of the 55 (3.6 %) in plane strain and
+    # under Stacey's condition, where a sidelobe clears the picker's floor.
     receiver_positions_m = np.arange(48) * 1.0
-    full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings)
+    full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings, quality_factor=None)
     frequencies_hz, phase_velocities_m_per_s, energies = phase_shift(
         full,
         SAMPLING_FREQUENCY_HZ,
@@ -143,14 +114,24 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(
     fit = (
         true_velocities_m_per_s / frequencies_hz <= 47.0 / 3
     )  # three wavelengths in the spread: from 14 Hz
-    error = _ridge_error(
+    error = ridge_error(
         np.asarray(energies),
         np.asarray(phase_velocities_m_per_s),
         receiver_positions_m.size,
         np.where(fit, true_velocities_m_per_s, np.nan),
+        MODE_0_TOLERANCE,
     )
-    assert error <= 0.05
-    # A finer mesh (8 points a wavelength) twice as deep changes it little.
+    assert fit.sum() == 55 and error <= 0.05
+
+
+@SETTINGS
+def test_a_finer_deeper_mesh_changes_a_layers_run_little(
+    monkeypatch: pytest.MonkeyPatch, settings: Specfem2D
+) -> None:
+    # A finer mesh (8 points a wavelength) twice as deep changes it little: the run as it is run,
+    # attenuated (Q 30).
+    receiver_positions_m = np.arange(48) * 1.0
+    full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings)
     monkeypatch.setattr(mesh, "DEPTH_IN_WAVELENGTHS", 2.0)
     finer = _record(
         LAYER, receiver_positions_m, -5.0, 1.5, settings.replace(points_per_wavelength=8.0)
@@ -167,13 +148,13 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(
         *(
             pytest.param(LAYER.column(0.0), WAVELET, np.arange(5.0, 53.0), 2.0, settings,
                          id=f"layer-{_named(settings)}")
-            for settings in (AXISYMMETRIC, PLANE, STACEY)
+            for settings in (AXISYMMETRIC, PLANE_STRAIN, STACEY)
         ),
         # and here damped for its fastest P wave, from about 2 s.
         *(
             pytest.param(CRUST.column(0.0), CRUST_WAVELET, np.arange(1.0, 33.0), 3.0, settings,
                          id=f"crust-{_named(settings)}")
-            for settings in (AXISYMMETRIC, PLANE, STACEY)
+            for settings in (AXISYMMETRIC, PLANE_STRAIN, STACEY)
         ),
     ],
 )  # fmt: skip

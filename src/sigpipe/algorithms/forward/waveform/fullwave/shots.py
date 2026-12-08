@@ -36,7 +36,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     section_mesh,
     side_mesh,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, prepare, simulate
+from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, simulate
 from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.ground import AnyGround, Ground
@@ -66,7 +66,7 @@ def synthesize_shots(
     sampling_frequency_hz: float,
     duration_s: float,
     wavelet: Wavelet,
-    quality_factor: float,
+    quality_factor: float | None,
     shot_times_s: Sequence[float],
     settings: Specfem2D,
     *,
@@ -78,22 +78,13 @@ def synthesize_shots(
     """The records (receivers, samples; float64) of the shots at `source_positions_m` (m along
     `ground`) at their `shot_times_s` (s), each `duration_s` (s) long at `sampling_frequency_hz`,
     their waves SPECFEM2D's by the `settings` (the module says how) and damped by `quality_factor`
-    (runs.prepare), their runs made `workers` at once, their progress told and a stop heard
-    (runs.simulate). ValueError before any run for an axisymmetric geometry on a ground that
+    (None: elastic; runs.prepare), their runs made `workers` at once, their progress told and a
+    stop heard (runs.simulate). ValueError before any run for an axisymmetric geometry on a ground that
     changes along the line."""
-    receiver_positions_m = np.asarray(receiver_positions_m)
-    same_all_along = unchanged(ground)
-    if settings.geometry == "axisymmetric" and not same_all_along:
-        raise ValueError(
-            "An axisymmetric run spins the ground round the shot, so the ground must be the same "
-            "all along the line: a ground that changes is run in plane strain (the settings' "
-            "geometry)"
-        )
+    plans, run_rows = shot_runs(ground, source_positions_m, receiver_positions_m, settings)
     taper_duration_s = _taper_duration(duration_s, sampling_frequency_hz)
-    stations_m = [station_positions(float(x), receiver_positions_m) for x in source_positions_m]
-
-    def run(column_at: ColumnAt, run_stations_m: np.ndarray) -> Run:
-        return prepare(
+    runs = [
+        prepare(
             run_mesh(column_at, run_stations_m, wavelet, settings),
             run_stations_m,
             wavelet,
@@ -102,24 +93,8 @@ def synthesize_shots(
             wavelet.lead_time_s + duration_s + taper_duration_s,
             settings,
         )
-
-    if same_all_along:  # one ground: one run, its stations every distance needed
-        column = ground.column(0.0)
-        run_stations_m = np.unique(np.abs(np.concatenate(stations_m)))
-        runs = [run(lambda _: column, run_stations_m)]
-        run_rows = [
-            (0, np.searchsorted(run_stations_m, np.abs(shot_stations_m)))
-            for shot_stations_m in stations_m
-        ]
-    else:  # plane strain: one run over the section around each shot
-        runs = [
-            run(along(ground, float(x)), np.unique(shot_stations_m))
-            for x, shot_stations_m in zip(source_positions_m, stations_m, strict=True)
-        ]
-        run_rows = [
-            (run_index, np.searchsorted(np.unique(shot_stations_m), shot_stations_m))
-            for run_index, shot_stations_m in enumerate(stations_m)
-        ]
+        for column_at, run_stations_m in plans
+    ]
     seismograms = simulate(runs, workers, on_progress, stop)
 
     sample_count = round(duration_s * sampling_frequency_hz)
@@ -141,6 +116,49 @@ def synthesize_shots(
             )
         )
     return records
+
+
+def shot_runs(
+    ground: AnyGround,
+    source_positions_m: Sequence[float],
+    receiver_positions_m: np.ndarray,
+    settings: Specfem2D,
+) -> tuple[list[tuple[ColumnAt, np.ndarray]], list[tuple[int, np.ndarray]]]:
+    """The runs that make the shots at `source_positions_m` (m along `ground`) read at
+    `receiver_positions_m`: each run's ground (the column at r m from its shot; the same one for
+    every r where the ground is one column) and its stations (m), and for each shot the run it is
+    made by and the rows of that run's stations its receivers read. A ground that is one column
+    all along the line is run once, its stations every distance the shots need; else, in plane
+    strain, each shot is one run over the section around it. ValueError for an axisymmetric
+    geometry on a ground that changes along the line: it is run in plane strain (the settings'
+    geometry)."""
+    receiver_positions_m = np.asarray(receiver_positions_m)
+    same_all_along = unchanged(ground)
+    if settings.geometry == "axisymmetric" and not same_all_along:
+        raise ValueError(
+            "An axisymmetric run spins the ground round the shot, so the ground must be the same "
+            "all along the line: a ground that changes is run in plane strain (the settings' "
+            "geometry)"
+        )
+    stations_m = [station_positions(float(x), receiver_positions_m) for x in source_positions_m]
+    if same_all_along:  # one ground: one run, its stations every distance needed
+        column = ground.column(0.0)
+        run_stations_m = np.unique(np.abs(np.concatenate(stations_m)))
+        plans: list[tuple[ColumnAt, np.ndarray]] = [(lambda _: column, run_stations_m)]
+        run_rows = [
+            (0, np.searchsorted(run_stations_m, np.abs(shot_stations_m)))
+            for shot_stations_m in stations_m
+        ]
+    else:  # plane strain: one run over the section around each shot
+        plans = [
+            (along(ground, float(x)), np.unique(shot_stations_m))
+            for x, shot_stations_m in zip(source_positions_m, stations_m, strict=True)
+        ]
+        run_rows = [
+            (run_index, np.searchsorted(np.unique(shot_stations_m), shot_stations_m))
+            for run_index, shot_stations_m in enumerate(stations_m)
+        ]
+    return plans, run_rows
 
 
 def station_positions(source_position_m: float, receiver_positions_m: np.ndarray) -> np.ndarray:

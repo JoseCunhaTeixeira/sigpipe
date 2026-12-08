@@ -1,7 +1,8 @@
 """Raw seismic files read into streams: a record's file (SEG-2, SEG-Y, MiniSEED…, by obspy:
 `read_streams`, its header `read_seismic_header`) and gero's HDF5 files (`read_gero_passive`, a
 passive record; `read_gero_active`, an active file's shots), each on the acquisitions given and,
-asked, ordered by offset. `dataset` reads a dataset of an HDF5 file by hand."""
+asked, ordered by offset; a stream written as a MiniSEED record (`write_stream`). `dataset` reads
+a dataset of an HDF5 file by hand."""
 
 import warnings
 from collections.abc import Sequence
@@ -10,6 +11,8 @@ from typing import TypeGuard
 
 import h5py
 import numpy as np
+from obspy import Stream as ObspyStream
+from obspy import Trace, UTCDateTime
 from obspy import read as read_obspy
 
 from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, Acquisition
@@ -86,6 +89,17 @@ def read_streams(
         stream = _record(amplitudes, float(traces[0].stats.sampling_rate), acquisition)
         streams.append(_by_offset(stream) if by_offset else stream)
     return streams
+
+
+def write_stream(stream: Stream, path: Path) -> None:
+    """`stream` written to `path` as a MiniSEED record: one float32 trace a receiver, from time 0,
+    at its sampling frequency, the stations named R00, R01, ..."""
+    header = {"sampling_rate": stream.sampling_frequency_hz, "starttime": UTCDateTime(0)}
+    traces = [
+        Trace(data=np.array(row), header=header | {"station": f"R{index:02d}"})
+        for index, row in enumerate(stream.amplitudes)
+    ]
+    ObspyStream(traces).write(str(path), format="MSEED")
 
 
 def read_gero_passive(

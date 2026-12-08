@@ -6,6 +6,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.figure import Figure
+from scipy.signal import resample_poly
 
 from sigpipe.figures.style import DISP_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
 from sigpipe.objects.records.selection import Selection
@@ -132,13 +133,15 @@ _SOURCE = "#2a78d6"
 
 
 def gather_view(stream: Stream, max_sample_count: int, per_trace: bool) -> Stream:
-    """What a person sees of `stream`'s gather: one sample in n kept, n the least that keeps at
-    most `max_sample_count` a trace, then scaled to ±1, each trace by its own largest value
+    """What a person sees of `stream`'s gather, its traces in its receivers' order, each at its
+    receiver's position (its acquisition's): resampled to one sample in n (scipy's resample_poly,
+    which filters what the fewer samples would alias), n the least that keeps at most
+    `max_sample_count` a trace, then scaled to ±1, each trace by its own largest value
     (`per_trace`) or the gather by its largest; a trace without signal stays flat."""
     if max_sample_count < 1:
         raise ValueError(f"max_sample_count ({max_sample_count}) must be at least 1")
     stride = max(1, -(-stream.sample_count // max_sample_count))
-    kept = stream.amplitudes[:, ::stride]
+    kept = stream.amplitudes if stride == 1 else resample_poly(stream.amplitudes, 1, stride, axis=1)
     magnitudes = np.abs(kept)
     peaks = (
         magnitudes.max(axis=1, keepdims=True, initial=0.0)

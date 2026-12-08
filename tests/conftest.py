@@ -77,6 +77,18 @@ def nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.fixture
+def specfem2d_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder SPECFEM2D's runs are kept in, the test's own; the test is skipped where sigpipe
+    finds no SPECFEM2D."""
+    try:
+        programs.find_programs()
+    except programs.ProgramsMissing:
+        pytest.skip("SPECFEM2D is not found")
+    monkeypatch.setenv(runs.CACHE_VARIABLE, str(tmp_path / "specfem2d"))
+    return tmp_path / "specfem2d"
+
+
 # When the stub's wavelet peaks after the shot (s).
 STUB_DELAY_S = 0.06
 
@@ -108,12 +120,12 @@ def specfem_runs(monkeypatch: pytest.MonkeyPatch) -> list[runs.Run]:
 
     def simulate(
         given: list[runs.Run],
-        workers: int = 1,  # noqa: ARG001
+        workers: int = 1,
         on_progress: ProgressCallback | None = None,
         stop: threading.Event | None = None,
     ) -> list[np.ndarray]:
         asked.extend(given)
-        return threaded(stub_seismograms, given, 1, on_progress, stop)
+        return threaded(stub_seismograms, given, workers, on_progress, stop)
 
     monkeypatch.setattr(shots, "simulate", simulate)
     return asked

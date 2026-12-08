@@ -1,0 +1,280 @@
+"""A line written (applications.line.modelling.write_line): its records and positions as a profile
+sigpipe reads, its description and what it drew beside them, read back (read_line_files); and the
+line sigpipe's own runner processes."""
+
+import json
+import shutil
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+from described_lines import QUIET, SAMPLING_FREQUENCY_HZ, changed, modeled
+from layered_grounds import SOFT, STIFF, layered, layers_of
+from obspy import UTCDateTime
+from obspy import read as read_obspy
+
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
+from sigpipe.applications.line.folder import find_run
+from sigpipe.applications.line.modelling import (
+    DESCRIPTION_FILE,
+    DRAWN_FILE,
+    DrawnLine,
+    ModeledLine,
+    described_ground,
+    model_line,
+    read_description,
+    read_line_files,
+    write_line,
+)
+from sigpipe.applications.line.processing import LineProcessing
+from sigpipe.applications.line.runner import run_line
+from sigpipe.io.profile_folder import read_profile
+from sigpipe.io.seismic_files import read_streams
+from sigpipe.objects.acquisition.profile import ProfileKind
+from sigpipe.objects.acquisition.window import Windowing
+from sigpipe.objects.dispersion.dispersion import DispersionImage
+from sigpipe.objects.grounds.ground import GridFile, SectionFile
+from sigpipe.objects.grounds.velocity_model import VelocitySection
+from sigpipe.objects.model import save_yaml
+
+pytestmark = pytest.mark.usefixtures("specfem_runs")
+
+# Twelve shots: names of two digits, which sort as the shots stand.
+TWELVE = changed(QUIET, shots__every=1)
+SMALL = changed(QUIET, shots__every=4)
+PROCESSINGS = Path(__file__).parents[2] / "processings"
+
+
+def written(line: ModeledLine, folder: Path) -> Path:
+    write_line(line, folder)
+    return folder
+
+
+# The profile.
+
+
+def test_a_written_line_is_a_profile_sigpipe_reads(tmp_path: Path) -> None:
+    line = modeled(TWELVE)
+    input_folder = tmp_path / "input"
+    written(line, input_folder / "syn")
+    profile = read_profile(input_folder / "syn")
+
+    assert profile.kind is ProfileKind.ACTIVE
+    assert [(r.x_m, r.z_m) for r in profile.receivers] == [
+        (r.x_m, 0.0) for r in line.records["01.mseed"].acquisition.receivers
+    ]
+    names = [f"{i:02d}.mseed" for i in range(1, 13)]
+    assert [record.name for record in profile.records] == names == list(line.records)
+    for record, shot in zip(profile.records, line.drew.shots, strict=True):
+        assert record.source is not None
+        assert (record.source.x_m, record.source.z_m) == (shot.position_m, 0.0)
+        assert record.trace_count == 12 and record.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ
+        assert record.duration_s == pytest.approx(0.5 - 1 / SAMPLING_FREQUENCY_HZ)
+        assert record.trigger_time_s is None  # MiniSEED has no trigger header
+    xs = [record.source.x_m for record in profile.records if record.source is not None]
+    assert xs == sorted(xs)
+
+
+def test_the_positions_are_written_as_a_list_and_a_map_of_x_and_z(tmp_path: Path) -> None:
+    line = modeled(SMALL)
+    folder = written(line, tmp_path / "a" / "b" / "c")  # folders made where missing
+    receivers = yaml.safe_load((folder / "receiver_positions.yaml").read_text())
+    assert receivers == [{"x_m": float(x), "z_m": 0.0} for x in range(12)]
+    sources = yaml.safe_load((folder / "source_positions.yaml").read_text())
+    assert sources == {
+        shot.record: {"x_m": shot.position_m, "z_m": 0.0} for shot in line.drew.shots
+    }
+    assert {path.name for path in folder.iterdir()} == {
+        *line.records,
+        "receiver_positions.yaml",
+        "source_positions.yaml",
+        DESCRIPTION_FILE,
+        DRAWN_FILE,
+    }
+
+
+def test_the_positions_stand_on_the_grounds_surface(tmp_path: Path) -> None:
+    # A grid of two layers under a surface falling a twentieth along the line from 1 m down.
+    positions_m = np.arange(-20.0, 41.0)
+    grid = ground_grid(SOFT, positions_m, 0.25, 20.0)
+    surface_m = -1.0 - 0.05 * positions_m
+    shear_velocities_m_per_s = np.where(
+        grid.elevations_m[None, :] > surface_m[:, None], np.nan, grid.shear_velocities_m_per_s
+    )
+    grid.replace(
+        shear_velocities_m_per_s=shear_velocities_m_per_s, ground_elevations_m=surface_m
+    ).save(tmp_path / "grid.hdf5")
+    line = modeled(changed(SMALL, ground=GridFile(path=tmp_path / "grid.hdf5")))
+
+    folder = written(line, tmp_path / "run")
+
+    receivers = yaml.safe_load((folder / "receiver_positions.yaml").read_text())
+    assert receivers == [
+        {"x_m": float(x), "z_m": pytest.approx(-1.0 - 0.05 * x)} for x in range(12)
+    ]
+    sources = yaml.safe_load((folder / "source_positions.yaml").read_text())
+    assert sources == {
+        shot.record: {"x_m": shot.position_m, "z_m": pytest.approx(-1.0 - 0.05 * shot.position_m)}
+        for shot in line.drew.shots
+    }
+
+
+def test_the_records_read_back_as_made(tmp_path: Path) -> None:
+    line = modeled(SMALL)
+    folder = written(line, tmp_path / "run")
+    for name, stream in line.records.items():
+        traces = read_obspy(str(folder / name))
+        assert len(traces) == 12
+        assert all(trace.stats.starttime == UTCDateTime(0) for trace in traces)
+        assert all(trace.stats.sampling_rate == SAMPLING_FREQUENCY_HZ for trace in traces)
+        np.testing.assert_array_equal(np.array([trace.data for trace in traces]), stream.amplitudes)
+        assert traces[0].data.dtype == np.float32
+        [loaded] = read_streams([folder / name], [stream.acquisition])
+        np.testing.assert_array_equal(loaded.amplitudes, stream.amplitudes)
+        np.testing.assert_array_equal(loaded.times_s, stream.times_s)
+
+
+def test_a_line_is_not_written_over_another(tmp_path: Path) -> None:
+    folder = written(modeled(SMALL), tmp_path / "run")
+    before = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+    with pytest.raises(FileExistsError, match="not empty"):
+        write_line(modeled(TWELVE), folder)
+    assert {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()} == before
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    write_line(modeled(SMALL), empty)  # an empty folder is written into
+    assert (empty / DESCRIPTION_FILE).exists()
+
+
+# The description and what the line drew.
+
+
+def test_the_description_and_what_the_line_drew_read_back(tmp_path: Path) -> None:
+    noisy = changed(
+        SMALL,
+        noise__bad_traces=(("ringing", 3), ("clipped", 5)),
+        noise__min_trigger_error_s=0.002,
+        noise__max_trigger_error_s=0.02,
+    )
+    line = modeled(noisy)
+    folder = written(line, tmp_path / "run")
+
+    description, drew = read_line_files(folder)
+
+    assert description == read_description(folder / DESCRIPTION_FILE) == line.description
+    assert drew == line.drew == DrawnLine.load(folder / DRAWN_FILE)
+    assert [shot.record for shot in drew.shots] == list(line.records)
+    assert any(shot.time_s > 0.0 for shot in drew.shots)
+    assert [defect.kind for defect in drew.bad_traces] == ["ringing", "clipped"]
+    facts = json.loads((folder / DRAWN_FILE).read_text())
+    assert set(facts) == {"shots", "bad_traces"}
+    assert set(facts["shots"][0]) == {"record", "position_m", "time_s"}
+
+
+def test_the_description_written_makes_the_same_line_again(tmp_path: Path) -> None:
+    line = modeled(changed(SMALL, noise__burst_count=2, noise__bad_traces=(("dead", 4),)))
+    folder = written(line, tmp_path / "run")
+
+    again = model_line(read_line_files(folder)[0], workers=1)
+
+    assert again.drew == line.drew
+    for name, stream in line.records.items():
+        np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
+
+
+def _grounds_file(folder: Path, kind: str) -> tuple[Path, GridFile | SectionFile]:
+    """A ground's file in `folder` (a grid's or a section's, by `kind`) and the description's
+    ground naming it, as a description beside it would: by its relative name."""
+    if kind == "grid":
+        ground_grid(SOFT, np.arange(-20.0, 41.0), 0.5, 20.0).save(folder / "grid.hdf5")
+        return folder / "grid.hdf5", GridFile(path=Path("grid.hdf5"))
+    section = VelocitySection(
+        models=(
+            layered(*layers_of(SOFT), position_m=-20.0),
+            layered(*layers_of(STIFF), position_m=40.0),
+        )
+    )
+    section.save(folder / "section.json")
+    return folder / "section.json", SectionFile(path=Path("section.json"))
+
+
+@pytest.mark.parametrize(("kind", "copied"), [("grid", "ground.hdf5"), ("section", "ground.json")])
+def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
+    tmp_path: Path, kind: str, copied: str
+) -> None:
+    # The folder holds all that makes the line again: the ground's file is copied in and the
+    # description names it by its relative name, no path of the machine it was written on.
+    here = tmp_path / "here"
+    here.mkdir()
+    file, ground = _grounds_file(here, kind)
+    save_yaml(changed(SMALL, ground=ground), here / "line.yaml")
+    line = model_line(read_description(here / "line.yaml"), workers=1)  # its ground read beside it
+
+    folder = written(line, tmp_path / "elsewhere" / "run")
+
+    assert (folder / copied).read_bytes() == file.read_bytes()
+    named = yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]
+    assert named == {"kind": kind, "path": copied}
+    assert str(tmp_path) not in (folder / DESCRIPTION_FILE).read_text()
+    before = described_ground(line.description)
+    moved = tmp_path / "moved" / "far" / "run"
+    moved.parent.mkdir(parents=True)
+    shutil.move(folder, moved)
+    shutil.rmtree(here)  # the line is made again from what the folder holds
+    read, _ = read_line_files(moved)
+    assert read.ground.path == moved / copied  # pyright: ignore[reportAttributeAccessIssue]
+    assert described_ground(read) == before
+    assert read.replace(ground=ground) == line.description.replace(ground=ground)
+    again = model_line(read, workers=1)
+    assert again.drew == line.drew
+    for name, stream in line.records.items():
+        np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
+
+
+def test_a_line_on_a_column_copies_no_ground_file(tmp_path: Path) -> None:
+    folder = written(modeled(SMALL), tmp_path / "run")
+    assert not [path for path in folder.iterdir() if path.name.startswith("ground.")]
+    assert yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]["kind"] == "column"
+
+
+# A modelled line is a profile sigpipe's runner processes.
+
+
+def test_a_modelled_line_is_a_profile_run_line_processes(tmp_path: Path) -> None:
+    # Two shots, one past each end of eight receivers, modelled on the stub (a wave of 200 m/s),
+    # written, read as a profile and run in active mode: one window, imaged.
+    line = model_line(changed(QUIET, receivers__count=8, receivers__spacing_m=1.0), workers=1)
+    assert len(line.records) == 2
+    input_folder = tmp_path / "input"
+    write_line(line, input_folder / "modelled")
+    processing = LineProcessing.load(PROCESSINGS / "active.yaml").replace(
+        windowing=Windowing(receiver_count=8, receiver_step=8)
+    )
+    profile = read_profile(input_folder / "modelled")
+    stop = threading.Event()
+
+    manifest = run_line(
+        processing,
+        profile,
+        input_folder / "modelled",
+        tmp_path / "output" / "modelled",
+        workers=1,
+        stop=stop,
+    )
+
+    assert profile.kind is ProfileKind.ACTIVE and not stop.is_set()
+    assert [record.status for record in manifest.records] == ["succeeded"] * 2
+    (window,) = manifest.windows
+    assert window.status == "succeeded"
+    folder = find_run(manifest.run_id, tmp_path / "output")
+    image = DispersionImage.load(folder / window.folder / "DispersionImage_0000.hdf5")
+    energies = image.energies
+    frequencies_hz = image.frequencies_hz
+    velocities_m_per_s = image.velocities_m_per_s
+    # The stub's wave does not disperse: its ridge stands at 200 m/s where it holds the energy.
+    loud = (frequencies_hz >= 20.0) & (frequencies_hz <= 40.0)
+    ridge_m_per_s = velocities_m_per_s[energies[loud].argmax(axis=1)]
+    assert np.median(np.abs(ridge_m_per_s / 200.0 - 1.0)) < 0.1
+    assert profile.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ

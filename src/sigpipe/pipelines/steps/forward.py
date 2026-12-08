@@ -12,6 +12,7 @@ import numpy as np
 from pydantic import Field, PositiveFloat, model_validator
 
 from sigpipe.algorithms.forward.dispersion.seismic import Method, mode_curve
+from sigpipe.algorithms.forward.waveform.fullwave.runs import check_quality_factor
 from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
 from sigpipe.algorithms.forward.waveform.noises import (
     add_bursts,
@@ -231,7 +232,8 @@ class BadTraces(Step):
 
 class FullWaveShots(Step):
     """Each acquisition's shot over `ground`, its waves SPECFEM2D's by the `settings` and damped by
-    `quality_factor` (algorithms.forward.waveform.fullwave.shots.synthesize_shots), at its time in
+    `quality_factor` (the shear one of every layer; None: elastic, and `settings` with no bulk
+    quality factor; algorithms.forward.waveform.fullwave.shots.synthesize_shots), at its time in
     its record (`shot_times_s`, one an acquisition), the records the ground's `quantity`, from
     `wavelet`'s force, `duration_s` (s) long at `sampling_frequency_hz` (Hz). The acquisitions
     share their receivers, as a line's do."""
@@ -241,10 +243,15 @@ class FullWaveShots(Step):
     sampling_frequency_hz: float
     duration_s: float
     wavelet: AnyWavelet
-    quality_factor: PositiveFloat
+    quality_factor: PositiveFloat | None
     settings: Specfem2D
     shot_times_s: tuple[float, ...]
     quantity: MotionQuantity
+
+    @model_validator(mode="after")
+    def _attenuated_or_elastic(self) -> Self:
+        check_quality_factor(self.quality_factor, self.settings)
+        return self
 
     @override
     def run(self, items: Sequence[LinearAcquisition], folder: Path | None = None) -> list[Stream]:

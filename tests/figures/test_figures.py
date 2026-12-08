@@ -166,6 +166,24 @@ def test_a_gather_view_scaled_whole_keeps_its_traces_ratios() -> None:
     assert np.allclose(peaks / peaks[0], np.arange(1.0, 6.0))
 
 
+def test_a_gather_view_filters_what_the_fewer_samples_would_alias() -> None:
+    # One sample in two of a gather at 500 Hz keeps up to 125 Hz: a 200 Hz tone, which taking
+    # every second sample would fold onto 50 Hz at full strength, is filtered away; a 20 Hz one
+    # stays (the middle of the traces, the filter's ends apart).
+    times_s = np.arange(1_000) / 500.0
+    tones_hz = (20.0, 200.0, 20.0, 200.0, 20.0)
+    amplitudes = np.array([np.sin(2 * np.pi * tone_hz * times_s) for tone_hz in tones_hz])
+    stream = _stream(1_000).replace(amplitudes=amplitudes)
+
+    view = gather_view(stream, max_sample_count=800, per_trace=False)
+
+    middle = np.abs(view.amplitudes[:, 100:-100]).max(axis=1)
+    assert view.sample_count == 500
+    assert middle[[0, 2, 4]].min() > 0.95  # the 20 Hz tone kept
+    assert middle[[1, 3]].max() < 0.02  # the 200 Hz tone filtered away...
+    assert np.abs(stream.amplitudes[1, ::2][100:-100]).max() > 0.95  # ...where taking keeps it
+
+
 def test_a_dead_trace_stays_flat_in_a_gather_view() -> None:
     stream = _stream()
     amplitudes = stream.amplitudes.copy()

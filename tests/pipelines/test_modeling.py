@@ -14,10 +14,10 @@ from small_line import (
     SOIL,
     WAVELET,
 )
+from specfem2d_settings import PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run
 from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
-from sigpipe.objects.forward.modeling import Specfem2D
 
 
 @pytest.mark.usefixtures("specfem_runs")
@@ -25,7 +25,7 @@ def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
     made = SHOTS.shots(ACQUISITIONS)
     expected = synthesize_shots(
         SOIL, [-4.0, 26.0], RECEIVERS, SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR,
-        [0.0, 0.004], Specfem2D(), quantity="displacement",
+        [0.0, 0.004], PLANE_STRAIN, quantity="displacement",
     )  # fmt: skip
 
     for stream, traces, given in zip(made, expected, ACQUISITIONS, strict=True):
@@ -49,7 +49,7 @@ def test_specfem2d_shots_record_their_quantity() -> None:
 
     (traces,) = synthesize_shots(
         SOIL, [-4.0], RECEIVERS, SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR, [0.0],
-        Specfem2D(), quantity="acceleration",
+        PLANE_STRAIN, quantity="acceleration",
     )  # fmt: skip
     np.testing.assert_array_equal(made.amplitudes, traces.astype(np.float32))
 
@@ -58,6 +58,22 @@ def test_specfem2d_shots_damp_their_waves_by_the_quality_factor(specfem_runs: li
     SHOTS.replace(quality_factor=12.0).run(ACQUISITIONS)
 
     assert " 12.0 12.0 0 0" in specfem_runs[0].files["DATA/Par_file"].decode()
+
+
+def test_an_elastic_line_has_elastic_runs_and_takes_no_bulk_quality_factor(
+    specfem_runs: list[Run],
+) -> None:
+    # No quality factor: no attenuation, every Q SPECFEM2D's none (9999), no files of Q.
+    SHOTS.replace(quality_factor=None).run(ACQUISITIONS)
+
+    run = specfem_runs[0]
+    assert "ATTENUATION_VISCOELASTIC = .false." in run.files["DATA/Par_file"].decode()
+    assert " 9999.0 9999.0 0 0" in run.files["DATA/Par_file"].decode()
+    assert not [name for name in run.files if "Qmu" in name or "Qkappa" in name]
+    bulk = PLANE_STRAIN.replace(bulk_quality_factor=50.0)
+    SHOTS.replace(settings=bulk)  # a bulk one is the attenuation's: a line that has one
+    with pytest.raises(ValueError, match="bulk_quality_factor is the attenuation's"):
+        SHOTS.replace(quality_factor=None, settings=bulk)
 
 
 def test_specfem2d_shots_take_one_shot_time_an_acquisition() -> None:

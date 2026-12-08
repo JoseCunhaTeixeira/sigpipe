@@ -7,14 +7,21 @@ import h5py
 import numpy as np
 import pytest
 from obspy import Stream as ObspyStream
-from obspy import Trace
+from obspy import Trace, UTCDateTime
+from obspy import read as read_obspy
 from obspy.core.util import AttribDict
 from synthetic import N_RECEIVERS
 
 from sigpipe.io import seismic_files
-from sigpipe.io.seismic_files import dataset, read_seismic_header, read_streams
+from sigpipe.io.seismic_files import (
+    dataset,
+    read_seismic_header,
+    read_streams,
+    write_stream,
+)
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.records.stream import Stream
 
 
 def test_a_dataset_is_read_by_its_key(tmp_path: Path) -> None:
@@ -72,3 +79,30 @@ def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(input_dir:
         read_streams([path], [acquisition.replace(receivers=receivers[:2])])
     with pytest.raises(ValueError, match="one acquisition per file"):
         read_streams([path], [acquisition, acquisition])
+
+
+def test_a_stream_is_written_as_a_miniseed_record_one_trace_a_receiver(tmp_path: Path) -> None:
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(3))
+    acquisition = LinearAcquisition(
+        source=Coordinate(x_m=-2.0, y_m=0.0, z_m=0.0), receivers=receivers
+    )
+    amplitudes = np.random.default_rng(0).normal(size=(3, 100)).astype(np.float32)
+    stream = Stream(
+        amplitudes=amplitudes,
+        times_s=np.arange(100) / 500.0,
+        sampling_frequency_hz=500.0,
+        acquisition=acquisition,
+    )
+
+    write_stream(stream, tmp_path / "1.mseed")
+
+    traces = read_obspy(str(tmp_path / "1.mseed"))
+    assert [trace.stats.station for trace in traces] == ["R00", "R01", "R02"]
+    assert all(trace.stats.sampling_rate == 500.0 for trace in traces)
+    assert all(trace.stats.starttime == UTCDateTime(0) for trace in traces)
+    assert all(trace.data.dtype == np.float32 for trace in traces)
+    np.testing.assert_array_equal(np.array([trace.data for trace in traces]), amplitudes)
+    (read,) = read_streams([tmp_path / "1.mseed"], [acquisition])
+    np.testing.assert_array_equal(read.amplitudes, amplitudes)
+    np.testing.assert_array_equal(read.times_s, stream.times_s)
+    assert read.sampling_frequency_hz == 500.0

@@ -1,5 +1,6 @@
 """Model, the one base of sigpipe's objects, and Array, the field type of numpy arrays
-(Float32Array and Float64Array, read-only ones); an object's file, its own (`save`, `load`), a
+(Float32Array and Float64Array, read-only ones), and the field types of floats that are finite
+(Finite, Positive, NonNegative); an object's file, its own (`save`, `load`), a
 file written whole or not at all (`write_atomic`), and an object's YAML, a file a person writes
 (`save_yaml`, `load_yaml`, each problem explained).
 
@@ -26,6 +27,7 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
+    Field,
     PlainSerializer,
     ValidationError,
     WithJsonSchema,
@@ -80,6 +82,11 @@ Array = Annotated[_NumpyArray, AfterValidator(_floats_as_float64)]
 Float32Array = Annotated[_NumpyArray, AfterValidator(_read_only_float32)]
 # A numpy array made float64 and read-only: the models' columns, the curves, the axes.
 Float64Array = Annotated[_NumpyArray, AfterValidator(_read_only_float64)]
+# A float field that is finite; finite and above 0; finite and 0 or above: a drawn point's, a
+# distance's, a period's (the infinities and NaN refused).
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
 @contextmanager
