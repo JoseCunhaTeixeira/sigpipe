@@ -44,12 +44,20 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
 
 ```
 sigpipe/
-  objects/        the objects, each with its file form (save, load)
+  objects/        the objects any acquisition uses, each with its file form (save, load)
   algorithms/     the physics: functions from objects to objects
-  pipelines/      the steps, Pipeline, the figures, the line runner
+  pipelines/      the steps, Pipeline, the figures
+  line/           everything specific to a line, in the same three layers:
+    objects/        its profile and records, its windows, its picker's rules, its products
+    algorithms/     its windows built, its modes picked together, its sections
+    pipelines/      a line modelled into a profile folder, run, picked, inverted (seismic,
+                    petro), measured, its products; its run folder, scheduling, stopping, caching
+  workers.py, locking.py, text.py, specfem2d.py    the utilities
 ```
 
 `base`, `dataio`, `runs` and `transformers` dissolve into these three: an object's file into the object, its figure and the running of pipelines into the pipelines. sigpipe-core (surf96, the samplers) stays the compiled part.
+
+sigpipe stands alone, with no GUI: every processing a repo does can be done by code in sigpipe, the repos adding their GUIs and extending it (the user, 2026-12-08: "I need sigpipe to be a standalone repo without the guis that are the other repos. So every processing I do in a repo I need to be able to do it by code in sigpipe. The repos add gui and extend sigpipe with other stuff"). It is not only for lines ("Sigpipe is not necessarily for lines / For example we also have planar acquisitions"): the core (`objects/`, `algorithms/`, `pipelines/`) holds what any acquisition uses, linear or planar (`PlanarAcquisition`, beamforming), and never imports `line/`; `line/` holds everything specific to a line, in the core's three layers and under their rules (the user, 2026-12-08, by survey: "Core + a line folder", "Three layers, as the core"). A 2D ground and its forward models (a section along x: the grounds, the modal and full-wave records) stay the core's, the physics any section's modelling uses. Planar arrays get `planar/` beside `line/` once they have runs of their own.
 
 `algorithms/` by what each part computes (the user, 2026-12-06: "everything that belongs to forward and inversion in separate folders… do not hesitate to find better architectures, same for picking"):
 
@@ -61,19 +69,19 @@ algorithms/
   imaging/      Stream → an image: phase_shift, ftan, beamforming; stacking (of images)
   picking/      an image → its curves: peaks (what every picker shares: a column's peaks,
                 their width and the spread it gives, a curve resampled by wavelength),
-                box, lasso, tracking/ (one image's modes), line (a line's modes at once);
+                box, lasso, tracking/ (one image's modes);
                 arrivals (a stream's)
   resolution.py what an acquisition resolves: the shortest and longest wavelengths
-  windowing/    Profile → its windows
   forward/      a ground → what it gives: dispersion.py (VelocityModel → DispersionCurve, its
                 ellipticity, eigenfunctions and kernels), rock_physics.py (PetroModel →
                 VelocityModel); waveform/ (a ground → records) by method: modal/ (shots.py,
                 passive.py, modes.py, paths.py), fullwave/ (SPECFEM2D today: shots.py, mesh.py,
                 runs.py, programs.py, installing.py; passive.py with its passive records)
   inversion/    curves → a ground: seismic/ (parameters, priors, the samplers), petro/ (Silex)
-  sections/     models along a line → a section → its grid
   measures/     an object → its report: signal, image, pick, curve, model, soil
 ```
+
+A line's own algorithms are `line/algorithms/`'s: `windowing.py` (a profile → its windows), `picking.py` (a line's modes at once), `sections/` (models along a line → a section → its grid).
 
 - Every folder sorted as `forward/` is (the user, 2026-12-07: "the way you sorted forward, do the same for inversion and the rest"): by what it computes, then by method, a folder for a method of several files (`waveform/modal/`, `waveform/fullwave/`; `inversion/seismic/` and `inversion/petro/` by their methods so too), a file per method otherwise, holding its functions; each folder's `__init__.py` says in its docstring which files it holds and what to call in each. There are no package exports: a function has one import path (the user, 2026-12-07, by survey, on "it is not clear where to find the endpoints"; `sigpipe.algorithms` kept as the second level, not the domains right under `sigpipe`).
 - The records' methods apart, each with its shots and its passive records (the user, 2026-12-07: "isnt the passive also modal ? because late we could do passive specfem records"). The full-wave folder is named for its method, not for its modeler (the user: "maybe do not call the folder specfem2d but fullwave if some day i chose to change to another modeler"); a step names its method (`ModalShots`, `ModalPassiveRecords`, `FullWaveShots`), and what is SPECFEM2D's own keeps its name (its settings `Specfem2D`, its install command, its programs, its saved runs).
@@ -181,10 +189,12 @@ The user, 2026-12-05, asked whether the transformers make sigpipe easier or more
   - There are no registries, method names, dicts of params, signature reading or "none" methods.
   - A family with several methods has a step per method.
 - **`Pipeline` is a list of steps**, run in order and written and read as YAML through each step's name (a union tagged by it).
-  - A preset is a saved pipeline (active, passive, passive-active), so the presets' machinery goes.
+  - A preset is a saved pipeline (active, passive, passive-active), so the presets' machinery goes. The presets are each repo's own (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc"): PAC keeps its forms' defaults, PACo its workflow's starting point, copies that may drift; sigpipe keeps the line's processing (`LineProcessing`), its YAML file and its checks, and its tests write their own.
   - A value that comes from the data (a band up to the Nyquist) is the step's own default, computed when it runs.
 - **The figures:** each object's figure is a function, and a `Plot` step draws it.
-- **The line runner:** a pipeline over a profile's windows into a folder: the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed what, locks, jobs) is PAC's.
+- **The line runner** (`line/pipelines/`): a pipeline over a profile's windows into a folder: the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed or picked what, changes by hand, the run's lock for several programs, jobs) is PAC's: sigpipe is code, with no UI, and records none of it (the user, 2026-12-08), not even which curves its own picker made. The line runner is a utility, holding no app choice: its caller passes the pipelines, the prior and the rules (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc").
+- **A line modelled** (`line/pipelines/modeling.py`): a synthetic line's description (sigpipe's object: its ground, receivers, shots, records, generator and noises, what synthlines' line file holds today) modelled into a profile folder that `read_profile` and `run_line` read, its truth beside it, on the line runner's scheduling and stopping. synthlines' GUI and PACo call it, their recipes (default grounds and settings) their own (the user, 2026-12-08).
+- **The utilities:** what the repos build their own tools on, beside the objects' files: the workers' threads (`workers.py`), text a person writes (`text.py`), a file locked against other processes (`locking.py`: PAC's run lock is built on it, in PAC (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc")).
 - **The name:** the package is `sigpipe.pipelines` (the steps and `Pipeline`). "Transformer" names silex's network in these repos, and the layer exists for pipelines.
 
 ## Files
@@ -241,16 +251,16 @@ The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Do
   - the chat stays.
 - **synthlines, the GUI of modeling**:
   - drawing a ground (its shapes become a `VelocityGrid` or `PetroGrid` through sigpipe) and a survey;
-  - running sigpipe's forward models and viewing the records;
-  - its line files are what it saves, and they run without the GUI.
-  - Its generators, grounds, wavelets, noises, meshes and SPECFEM2D runs move to sigpipe. The ground families of the evaluation library go to PACo (my call: only the library uses them).
+  - running sigpipe's line modelling (`model_line`) and viewing the records;
+  - its recipes (default grounds and settings) are its own; a line it saves is sigpipe's description, which runs without the GUI.
+  - Its generators, grounds, wavelets, noises, meshes and SPECFEM2D runs move to sigpipe, and with them, by the 2026-12-08 rule, whatever it still computes: a line's modelling and its folder (`make_line`, `write_run`), a drawn section painted onto its grid (`Shapes`), the meshes' checks. The ground families of the evaluation library go to PACo (my call: only the library uses them).
 - **silex, the training tool**:
   - the dataset from sigpipe's `GenerationConfig`, rock physics and forward;
   - the network, its training and evaluation;
   - the card it writes is sigpipe's `SilexCard`.
 - **PACo, the agent**:
   - the workflow and the agent on sigpipe, used inside PAC by PAC, computing only what a decision needs, on sigpipe's reports;
-  - its evaluation library, scoring and yardstick;
+  - its evaluation library and the choices its yardstick scores; its measures against a line's truth (`scoring`) are sigpipe's, moved at the workflow step, and its synthetic lines are sigpipe's `model_line`'s, not synthlines';
   - The old workflow and agent (`qc`, `autonomous`, `evaluation`, `inversion`, `choices`, the old server; PAC's quality views) are deleted, not ported. The chat and its model settings stay.
 
 ## Checks

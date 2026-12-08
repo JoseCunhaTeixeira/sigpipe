@@ -479,6 +479,87 @@ git commit -m "The objects' files: raw records read into Streams, a profile read
 git commit -m "The line's work on a run's folder in pipelines.line (picking, inversion with invert_line, petro, measuring, products, scheduling); who changed what, the curves' origin, the run's lock and the staged results are PAC's; dataio, runs and base gone"
 ```
 
+### Task 5b: `sigpipe.line`, everything specific to a line, in the core's three layers
+
+The user, 2026-12-08 (spec, "Layout"): sigpipe stands alone and is not only for lines; by survey, "Core + a line folder" and "Three layers, as the core".
+
+**Files:**
+- Move in sigpipe, the names of modules, classes and functions kept:
+  - `objects/{profile,profile_folder,window,products}.py` → `line/objects/`; `objects/picking.py`'s `LineRules` → `line/objects/picking.py` (`objects/picking.py` keeps `Picking`, the ridge tracker's settings);
+  - `algorithms/windowing.py` → `line/algorithms/windowing.py`; `algorithms/picking/line.py` → `line/algorithms/picking.py`; `algorithms/sections/` → `line/algorithms/sections/`;
+  - `pipelines/line/*` → `line/pipelines/`; `pipelines/figures/sections.py` → `line/pipelines/figures/sections.py`;
+  - their tests → `tests/line/{objects,algorithms,pipelines}/`, the basenames unique;
+  - each new package's `__init__.py` docstring lists its files, as the core's do; the core's say where a line's parts went.
+- The 2D grounds and the forward models stay the core's (a section along x).
+- `tests/test_homogeneity.py`: `LAYERS` holds `line/`'s three layers under the core's rules.
+- README: the layout block and the examples.
+- PAC, PACo, synthlines, silex and upgrade-runs: their imports follow, from a map of each old path to its new one written from the code (a helper; my review).
+
+**Interfaces:**
+- Consumes: Task 5's `sigpipe.pipelines.line.*`.
+- Produces: `sigpipe.line.objects.{profile,profile_folder,window,products,picking}`, `sigpipe.line.algorithms.{windowing,picking,sections}`, `sigpipe.line.pipelines.*` (Task 5's modules, names kept), `sigpipe.line.pipelines.figures.sections`.
+
+- [ ] **Step 1: Write the failing test** `test_the_core_never_imports_the_line` (test_homogeneity): no module under `objects/`, `algorithms/` or `pipelines/` imports `sigpipe.line`; with `LAYERS` naming `line/`'s three layers.
+- [ ] **Step 2: Run it.** Expected: FAIL (no `sigpipe/line/`).
+- [ ] **Step 3: Move (`git mv`, then the imports by the map)**
+- [ ] **Step 4: Run the six suites.** Expected: PASS; `grep -rn "sigpipe\.pipelines\.line\|sigpipe\.objects\.\(profile\|profile_folder\|window\|products\)\b\|sigpipe\.algorithms\.\(windowing\|sections\|picking\.line\)" sigpipe PAC PACo synthlines silex upgrade-runs --include=*.py --include=*.md` finds only `docs/superpowers`' history.
+- [ ] **Step 5: Commit** (each repo)
+
+```bash
+git commit -m "Everything specific to a line in sigpipe.line, in the core's three layers: its profile, windows, picker's rules and products; its windows built, its modes picked together, its sections; its runs. The core, for any acquisition, never imports it"
+```
+
+### Task 5c: A line modelled by sigpipe (`model_line`); synthlines and PACo on it
+
+The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, using the same scheduling and stopping", writing "a profile folder that read_profile and run_line read directly"; "the recipes (default grounds and settings) stay each repo's own".
+
+**Files:**
+- Create in sigpipe:
+  - `line/objects/modeling.py`: a synthetic line's description (synthlines' `config.LineFile`: its sections, its checks and its YAML read with each error said where it is), without the defaults that say what the data are (the ground, the receivers, the shots, the record and the generator required; tuning defaults kept); the truth of a modelled line (`LineTruth`, `RunTruth`, `ShotFacts`);
+  - `line/pipelines/modeling.py`: `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine` (synthlines' `lines.make_line` and its helpers, its shots on `line/pipelines/scheduling.py`, stopped by `sigpipe.algorithms.tasks.Stopped`), `write_line(line, folder) -> None` (synthlines' `dataio/run.write_run`: the profile folder `read_profile` reads, its truth in `truth/`) and `load_truth(folder) -> LineTruth`.
+- Move synthlines' `tests/test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/line/pipelines/test_modeling*.py` and `tests/line/objects/test_line_description.py`, their assertions kept.
+- synthlines: `config.py` becomes its recipes (the defaults its form and its files give sigpipe's description); its server and CLI call `model_line` and `write_line`; `lines.py` and `dataio/run.py` go.
+- PACo: `synthetic/` and its tests and scripts make their lines with `model_line` and read `load_truth`; PACo imports synthlines nowhere, and its `pyproject.toml` drops it.
+
+**Interfaces:**
+- Consumes: Task 5b's `sigpipe.line`.
+- Produces: `sigpipe.line.objects.modeling.{LineDescription, LineTruth}` (names settled in Step 3 from synthlines' own, a ruling each), `sigpipe.line.pipelines.modeling.{model_line, write_line, load_truth}`.
+
+- [ ] **Step 1: Move the tests first** (onto `sigpipe.line`'s imports) and add `test_a_modelled_line_is_a_profile_run_line_processes` (a two-shot modal line written by `write_line`, read by `read_profile`, run by `run_line` in active mode: one window imaged).
+- [ ] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`).
+- [ ] **Step 3: Move the code; synthlines and PACo onto it (helper for PACo's imports; my review)**
+- [ ] **Step 4: Run the six suites.** Expected: PASS; `grep -rn "synthlines" PACo/src PACo/tests PACo/scripts PACo/pyproject.toml` finds nothing.
+- [ ] **Step 5: Commit** (sigpipe, synthlines, PACo)
+
+```bash
+git commit -m "A line modelled by sigpipe (model_line, write_line, load_truth): its description and truth sigpipe's objects, its shots on the line runner's scheduling and stopping, its folder a profile run_line reads; synthlines keeps its GUI and recipes, PACo models its lines with sigpipe"
+```
+
+### Task 5d: synthlines computes nothing: a drawn section painted by sigpipe, the meshes checked by sigpipe
+
+The user, 2026-12-08: "every processing I do in a repo I need to be able to do it by code in sigpipe".
+
+**Files:**
+- Move into sigpipe's core (a 2D section's, not a line's):
+  - synthlines' `app/shapes.py`: the drawn section (`Shapes`, its regions and curves) → `objects/drawing.py`; its painting onto a grid (`painted`, `cells_grid`, `shapes_grid`, `from_layers`, `blank` and their helpers) → `algorithms/grounds/drawing.py`, beside the ground families (`algorithms/forward/families.py` → `algorithms/grounds/families.py`: a ground made is no forward model);
+  - synthlines' `app/meshes.py`'s checks (`Check`, `grid_check`, `mesh_checks`, `shot_meshes`) → `algorithms/forward/waveform/fullwave/checks.py`.
+- Their tests (`tests/app/test_shapes.py`, `test_meshes.py`) move with them, assertions kept.
+- synthlines: its server shows what sigpipe paints and checks; `app/shapes.py` and `app/meshes.py` keep nothing that computes; its sources import neither numpy nor scipy (`test_synthlines_computes_nothing`).
+
+**Interfaces:**
+- Consumes: Task 5c's description.
+- Produces: `sigpipe.objects.drawing.Shapes`, `sigpipe.algorithms.grounds.{drawing,families}`, `sigpipe.algorithms.forward.waveform.fullwave.checks`.
+
+- [ ] **Step 1: Write the failing test** `test_synthlines_computes_nothing` (synthlines: no module of `src/synthlines` imports numpy, scipy or obspy), and move the tests.
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Move the code; synthlines' server on it**
+- [ ] **Step 4: Run sigpipe's, synthlines' and PACo's suites, synthlines' web build and vitest.** Expected: PASS.
+- [ ] **Step 5: Commit** (sigpipe, synthlines)
+
+```bash
+git commit -m "A drawn section painted onto its grid and a shot's meshes checked by sigpipe (objects.drawing, algorithms.grounds, fullwave checks); synthlines shows them, computing nothing"
+```
+
 ### Task 6: PAC on sigpipe's objects, computing nothing
 
 **Files:**
