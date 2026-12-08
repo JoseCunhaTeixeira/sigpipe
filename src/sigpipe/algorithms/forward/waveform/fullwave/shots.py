@@ -355,7 +355,7 @@ def _unchanged(ground: AnyGround) -> bool:
     start, end = span
     positions = np.arange(start - PROBE_STEP, end + 2 * PROBE_STEP, PROBE_STEP)
 
-    def column_layers(position: float) -> tuple[tuple[tuple[float, ...], ...], float]:
+    def column_layers(position: float) -> tuple[tuple[tuple[float, ...] | None, ...], float]:
         column = ground.column(position)
         layers = (
             column.thicknesses,
@@ -363,7 +363,10 @@ def _unchanged(ground: AnyGround) -> bool:
             column.compressional_velocities,
             column.densities,
         )
-        return tuple(tuple(values.tolist()) for values in layers), column.position.z
+        return (
+            tuple(None if values is None else tuple(values.tolist()) for values in layers),
+            column.position.z,
+        )
 
     first = column_layers(float(positions[0]))
     return all(column_layers(float(position)) == first for position in positions[1:])

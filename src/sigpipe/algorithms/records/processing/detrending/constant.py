@@ -1,3 +1,5 @@
+"""Each trace less its mean; call detrend_constant."""
+
 from scipy.signal import detrend
 
 from sigpipe.objects.records.stream import Stream

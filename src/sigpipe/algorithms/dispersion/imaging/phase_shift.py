@@ -1,3 +1,6 @@
+"""A window's phase velocity image, by the phase shift (Park et al., 1998); call
+dispersion_phase_shift."""
+
 import warnings
 
 import numpy as np

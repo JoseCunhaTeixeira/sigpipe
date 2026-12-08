@@ -140,7 +140,8 @@ def _model(ground: Ground) -> Model:
 
 def _of_vs(thicknesses: list[float], shear_velocities: list[float]) -> Model:
     """Layers of `thicknesses` (m) and `shear_velocities` (m/s), their compressional velocities
-    twice as much, Gardner's densities (kg/m³)."""
+    twice as much, their densities 0.32 Vp + 770 kg/m³: the grounds the cases below were found on
+    (the core's tests' own)."""
     shear = np.array(shear_velocities)
     compressional = 2 * shear
     return np.array(thicknesses), compressional, shear, 0.32 * compressional + 770

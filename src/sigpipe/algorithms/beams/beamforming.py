@@ -1,3 +1,6 @@
+"""The cross-correlation beam of a stream's records over a grid of points (torch: sigpipe's
+beamforming extra)."""
+
 import numpy as np
 
 try:

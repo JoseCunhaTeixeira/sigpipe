@@ -8,6 +8,7 @@ import warnings
 import numpy as np
 import pytest
 from data_folder import DATA
+from layered_grounds import ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.curves import (
@@ -31,7 +32,6 @@ from sigpipe.algorithms.inversion.dispersion.seismic.transdimensional import (
 )
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
-from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.inversion import (
     MODEL_NAMES,
     SAVE_EVERY,
@@ -57,11 +57,8 @@ def _truth(depths: np.ndarray) -> np.ndarray:
 
 def _picked(acquisition: LinearAcquisition, point_count: int = FREQUENCIES.size) -> DispersionCurve:
     frequencies = np.geomspace(10.0, 40.0, point_count)
-    truth = VelocityModel.from_shear_velocities(
-        np.array([TRUTH_THICKNESS, 1_000.0]),
-        np.array(TRUTH_VS),
-        1.77,
-        position=acquisition.mid_position,
+    truth = ratio_column(
+        (TRUTH_THICKNESS, 1_000.0), TRUTH_VS, 1.77, position=acquisition.mid_position
     )
     (clean,) = mode_velocities(
         truth, frequencies, wave_type="rayleigh", velocity_type="phase", mode_count=1
@@ -150,6 +147,21 @@ def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> No
     assert kept_models.interface_depths.shape == (3 * kept, 1)
     assert kept_models.noise_factors.shape == kept_models.misfits.shape == (3 * kept,)
     assert isinstance(result.prior, FixedLayers)
+
+
+def test_an_inversions_columns_hold_no_densities(linear_acquisition: LinearAcquisition) -> None:
+    # A curve tells the layers' densities' ratios at most, the inversion takes them equal: its
+    # columns hold none, none made up.
+    result = _invert(linear_acquisition, FIXED, Sampling(iteration_count=3_000, chain_count=2))
+
+    columns = (
+        result.best,
+        result.smooth_best,
+        result.median,
+        result.smooth_median,
+        result.ensemble,
+    )
+    assert all(column.densities is None for column in columns)
 
 
 def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> None:

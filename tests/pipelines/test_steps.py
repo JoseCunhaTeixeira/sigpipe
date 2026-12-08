@@ -20,7 +20,7 @@ from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.stream import Stream
-from sigpipe.pipelines.pipeline import AnyStep
+from sigpipe.pipelines.pipeline import SigpipeStep
 from sigpipe.pipelines.step import Step
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.pipelines.steps.records import (
@@ -70,8 +70,7 @@ def _camel_case(name: str) -> str:
 
 
 def _steps() -> dict[str, type]:
-    (union, _) = get_args(AnyStep)
-    return {step.__name__: step for step in get_args(union)}
+    return {step.__name__: step for step in get_args(SigpipeStep)}
 
 
 def _function(step: type) -> Callable[..., Any]:

@@ -546,6 +546,66 @@ The first try (the line's own three layers) is set aside in each repo's stash, u
 git commit -m "Every layer sorted by the same domains (acquisition, records, dispersion, beams, grounds, forward, inversion, measures), forward and inversion mirrored; io and running the core's; the line an application, applications/line, applying the core's steps"
 ```
 
+### Task 5b2: One way for anything: grids and columns by algorithms, each fact written once, a module per line stage, a program's own steps in its pipelines
+
+The user, 2026-12-08, said three things:
+- "i need the simplest architectures, one way for anything, no repetition, you have the liberty to change it and putting stuff back to the other repos if you find it more logical in an industrial repos";
+- "i need sigpipe to become the next reference in near surface seismic processing so it needs to be modular and easy to implement on";
+- by survey, a lab's own step is "Named in the lab's code" (`Pipeline[SigpipeStep | PickCNN]`, with the line application on sigpipe's steps only), with no registry.
+- "do we really need to write pieplines in yaml ? i liked the >>"; "i want on way to do things, i beleive it is getting too complicated"; "aaha no do not replace yaml with json, if you necessarly need tohose file syaml is ok"; "do wahaterver yiu find best and simpler, and straight to the pint, non redundant": a pipeline is built one way, `Pipeline(steps=(...))`, the constructor pydantic reads its file through (no `>>`, a second way); its file and the presets stay YAML.
+
+The rule this task applies:
+- An object holds its data, its checks, its own file and its answers about itself, by its own definition: a column's velocities at elevations, a ground's column at a position with its water table, a wavelet's samples.
+- A new object made by a method with choices of its own is an algorithm, and a figure takes the computed object. Such choices are a grid's steps or a smoothing.
+- Not known is empty, never made up (the user, 2026-12-08: "if we do not know something we do not make it up, we let that empty"; "do not keep your gardner thing, it does not make sense for our applications").
+
+**Files:**
+- Grids and columns out of the objects:
+  - Remove `VelocitySection.to_grid` and `PetroSection.to_grid`, which grid by the nearest model. With them go `plot_velocity_models_section` and `plot_petro_models_section`, the figures that called them; no program uses these. A section is gridded by `velocity_grid` and `petro_grid` and drawn by `plot_line_section` and `plot_petro_grid`.
+  - `objects/grounds/ground.py`'s `to_grid` becomes `ground_grid(ground: Ground, positions: np.ndarray, depth_step: float, max_depth: float) -> VelocityGrid` in `algorithms/grounds/sections/velocity.py`.
+  - `VelocityModel.from_shear_velocities` goes, and with it the densities 0.32 Vp + 770 kg/m³ it gave every inversion's column since sigpipe's first inversion:
+    - a column's `densities` are None when not known, and an inversion's columns hold none;
+    - the curves' forward (sigpipe's and the core's samplers) gives every layer one density, sigpipe-core's `EQUAL_DENSITY_KG_PER_M3` (1,000), whose value cancels: the curves depend on the densities' ratios alone;
+    - what depends on the densities themselves (a mode's eigenfunctions and energy integrals, a force's excitations, the kernels to the densities, a mesh, a shot) refuses a column without them;
+    - a soil column's substratum holds its densities; a varying synthetic line keeps each layer's drawn density (no 1/4-power scaling with the velocities).
+  - `VelocityModel.smoothed` (with its transitions) becomes `smoothed_column(column: VelocityModel, depth_step: float, max_depth: float) -> VelocityModel` in `algorithms/grounds/columns/smoothing.py`.
+- A program's own steps:
+  - In `pipelines/pipeline.py`, `SigpipeStep` is the union of sigpipe's steps; `AnyStep` goes, and its tag moves onto the pipeline's field.
+  - `class Pipeline[Steps: Step = SigpipeStep]` holds `steps: tuple[Annotated[Steps, Field(discriminator="step")], ...]`.
+  - `Pipeline[SigpipeStep | PickCNN]` holds, reads and writes a lab's step beside sigpipe's; a bare `Pipeline` holds sigpipe's steps.
+  - README's guide to adding a method says both ways.
+- Each fact written once:
+  - A package's docstring says what the package is, without listing its files.
+  - A module's docstring says what it holds and what to call.
+  - README's layout shows the top level only.
+- One module per line stage: `picking_products.py` merges into `picking.py`, `inversion_products.py` into `inversion.py`, and `petro_products.py` into `petro.py`.
+- `objects/measures/report.py`'s `figure` (a number as the measures' texts write it) is renamed `number_text`, leaving one `figure` in sigpipe, the dispatcher.
+- Every repo's imports follow: PAC, PACo, synthlines, silex and upgrade-runs.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_a_programs_own_step_runs_in_its_pipelines_read_and_written` (tests/pipelines/test_pipeline.py):
+    - a `Gain` step (`factor`, the amplitudes times it) is defined in the test;
+    - `Pipeline[SigpipeStep | Gain](steps=(Gain(factor=3.0), DetrendLinear()))` is that pipeline;
+    - it runs on a stream as `detrend_linear` of the amplitudes tripled;
+    - it is read back as written from its YAML by `Pipeline[SigpipeStep | Gain].load`;
+    - `Pipeline.load` of that file refuses it, naming `Gain`.
+  - `test_every_module_says_what_it_holds_and_a_package_lists_no_files` (tests/test_homogeneity.py): every module of `src/sigpipe` has a docstring, and no `__init__.py` holds a line `- <name>.py:` or anything but its docstring. It replaces `test_a_folder_lists_its_files_and_what_to_call_in_each`.
+  - The ground's grid tests move to tests/algorithms/grounds/sections/test_sections_velocity.py on `ground_grid`: `test_a_ground_on_a_grid_samples_its_columns`, `test_a_grid_gives_back_the_columns_whose_interfaces_lie_on_its_cells` and `test_a_ground_on_a_grid_keeps_its_surfaces_elevations`.
+  - The column's smoothing tests move to tests/algorithms/grounds/columns/test_columns_smoothing.py.
+  - Densities not known:
+    - test_velocity_model.py: `test_a_column_whose_densities_are_not_known_holds_none`, `test_a_grid_without_densities_gives_its_columns_without_them`;
+    - test_sections_velocity.py: `test_a_ground_without_densities_is_gridded_without_them`;
+    - test_forward_dispersion.py: `test_a_column_without_densities_has_the_curves_of_any_one_density_in_every_layer`, `test_what_depends_on_the_densities_themselves_needs_them`;
+    - `test_an_inversions_columns_hold_no_densities` (test_inversion_mcmc.py), `test_a_soil_columns_substratum_holds_its_densities` (test_petro_model.py), `test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_density` (test_ground.py), `test_a_mesh_needs_its_grounds_densities` (test_forward_fullwave_mesh.py), `test_a_modes_excitations_need_its_columns_densities` (test_forward_modal_paths.py).
+- [ ] **Step 2: Run them.** Expected: FAIL. The new names do not exist yet, and the packages' docstrings still list their files.
+- [ ] **Step 3: Move, merge and rename as listed, and follow in every repo.** README and the architecture doc say each rule once.
+- [ ] **Step 4: Run the six suites.** Expected: PASS, with pyright 0 and ruff clean in each.
+- [ ] **Step 5: Commit** each repo.
+
+```bash
+git commit -m "One way for anything: a section's, a ground's and a column's grids and smoothing algorithms; densities not known left empty (the objects hold their data, checks, files and answers about themselves); a program's own steps in its pipelines (Pipeline[SigpipeStep | Mine]); each module's docstring says what it holds, a package's what it is; the line a module per stage"
+```
+
 ### Task 5c: A line modelled by sigpipe (`model_line`); synthlines and PACo on it
 
 The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, using the same scheduling and stopping", writing "a profile folder that read_profile and run_line read directly"; "the recipes (default grounds and settings) stay each repo's own".

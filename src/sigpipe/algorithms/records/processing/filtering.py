@@ -1,3 +1,5 @@
+"""A zero-phase Butterworth low- or band-pass; call filter_iir."""
+
 from scipy.signal import butter, sosfiltfilt
 
 from sigpipe.objects.records.stream import Stream

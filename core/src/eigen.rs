@@ -617,12 +617,12 @@ fn half_space_integrals(wave: Wave, top: &[f64], wvno: f64, omega: f64, m: &Mode
 mod tests {
     use super::*;
 
-    /// Three layers over a half-space (km, km/s, g/cm³): Vp 1.77 Vs, Gardner's densities.
+    /// Three layers over a half-space (km, km/s, g/cm³): Vp 1.77 Vs, densities rising with depth.
     fn layered() -> [Vec<f64>; 4] {
         let d = vec![0.002, 0.004, 0.003, 1.0];
         let b = vec![0.15, 0.25, 0.2, 0.6];
         let a: Vec<f64> = b.iter().map(|v| 1.77 * v).collect();
-        let rho = a.iter().map(|v| 0.32 * v + 0.77).collect();
+        let rho = vec![1.7, 1.8, 1.9, 2.0];
         [d, a, b, rho]
     }
 
@@ -662,7 +662,7 @@ mod tests {
         // - 1), many times its wavenumber: its sub-layers follow that wavelength, not its own.
         let (d, b) = ([0.03, 1.0], [0.1, 1.0]);
         let a = b.map(|value| 1.77 * value);
-        let rho = a.map(|value| 0.32 * value + 0.77);
+        let rho = [1.6, 2.0];
         let mut fast = 0;
         for wave in [Wave::Rayleigh, Wave::Love] {
             for t in [0.1, 0.05, 1.0 / 30.0, 0.02] {
@@ -709,7 +709,7 @@ mod tests {
         // in closed form.
         let (d, b) = ([0.004, 1.0], [0.2, 0.45]);
         let a = b.map(|v| 1.77 * v);
-        let rho = a.map(|v| 0.32 * v + 0.77);
+        let rho = [1.8, 2.0];
         let mu = [0, 1].map(|i| rho[i] * b[i] * b[i]);
         for (t, mode) in [(0.02, 0), (0.05, 0), (0.1, 0), (0.02, 1)] {
             let (c, found) =
@@ -743,7 +743,7 @@ mod tests {
         // Mode 1 of 4 m of 0.2 km/s over 0.45 km/s exists above its cut-off alone.
         let (d, b) = ([0.004, 1.0], [0.2, 0.45]);
         let a = b.map(|v| 1.77 * v);
-        let rho = a.map(|v| 0.32 * v + 0.77);
+        let rho = [1.8, 2.0];
         assert!(energy_integrals(0.2, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005).is_none());
         assert!(energy_integrals(0.01, &d, &a, &b, &rho, 1, Wave::Rayleigh, 0.005).is_some());
     }
@@ -795,7 +795,7 @@ mod tests {
         // no stress at the surface.
         let (d, b) = ([0.004, 1.0], [0.2, 0.45]);
         let a = b.map(|v| 1.77 * v);
-        let rho = a.map(|v| 0.32 * v + 0.77);
+        let rho = [1.8, 2.0];
         let (mu, mu_below) = (rho[0] * b[0] * b[0], rho[1] * b[1] * b[1]);
         for (t, mode) in [(0.02, 0), (0.05, 0), (0.1, 0), (0.02, 1)] {
             let (c, rows) = eigenfunctions(t, &d, &a, &b, &rho, mode, Wave::Love, 0.005).unwrap();

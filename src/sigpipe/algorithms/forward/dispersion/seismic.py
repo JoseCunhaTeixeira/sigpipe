@@ -20,7 +20,13 @@ banded matrix, no root search) at its default accuracy (1e-4), which holds no mo
 half-space, and may leave out the pair of roots the count gives where a mode's branch folds back
 (a root of negative group velocity). The eigenfunctions and the kernels are computed at the
 count's roots refined to the float: a kernel, the change of a velocity by as little as 2e-5 of it
-for a layer's change of 2.5 %, is no better than its roots."""
+for a layer's change of 2.5 %, is no better than its roots.
+
+A column whose densities are not known (None) gives what depends on their ratios alone: its
+velocities, curves and ellipticities, and its kernels to its velocities and thicknesses, every
+layer then taking one density, sigpipe-core's EQUAL_DENSITY_KG_PER_M3, whose value cancels. What
+depends on the densities themselves (a mode's eigenfunctions and energy integrals, a force's
+excitations, the kernels to the densities) refuses it."""
 
 from typing import Literal
 
@@ -54,13 +60,19 @@ type Columns = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
 def _columns(model: VelocityModel) -> Columns:
     """`model`'s columns as the core takes them: thicknesses, compressional and shear velocities,
-    densities."""
-    return (
-        model.thicknesses,
-        model.compressional_velocities,
-        model.shear_velocities,
-        model.densities,
-    )
+    densities (every layer's EQUAL_DENSITY_KG_PER_M3 where they are not known)."""
+    densities = model.densities
+    if densities is None:
+        densities = np.full(model.layer_count, sigpipe_core.EQUAL_DENSITY_KG_PER_M3)
+    return (model.thicknesses, model.compressional_velocities, model.shear_velocities, densities)
+
+
+def _densities_known(model: VelocityModel, what: str) -> None:
+    """ValueError when `model` holds no densities, which `what` depends on."""
+    if model.densities is None:
+        raise ValueError(
+            f"the column holds no densities, and {what} depend on them, not on their ratios alone"
+        )
 
 
 def _periods(frequencies: ArrayLike) -> np.ndarray:
@@ -173,7 +185,9 @@ def eigenfunctions(
 ) -> Eigenfunctions | None:
     """Mode `mode` of `wave_type` waves at `frequency` (Hz) of `model`: its displacements and
     stresses at each layer's top, at the count's root refined. None where the mode does not exist
-    at `frequency`, or not below the half-space's shear velocity."""
+    at `frequency`, or not below the half-space's shear velocity. ValueError for a column
+    without densities."""
+    _densities_known(model, "a mode's eigenfunctions")
     found = sigpipe_core.eigenfunctions(
         float(_periods([frequency])[0]), *_columns(model), mode, wave_type=wave_type
     )
@@ -253,7 +267,9 @@ def _integral_rows(
     thread_count: int,
 ) -> np.ndarray:
     """The core's energy integrals of mode `mode` at `frequencies` (Hz): the phase velocities (m/s)
-    and I0 to I3, a row each, NaN where the mode is missing."""
+    and I0 to I3, a row each, NaN where the mode is missing. ValueError for a column without
+    densities."""
+    _densities_known(model, "a mode's energy integrals and a force's excitations")
     return sigpipe_core.energy_integrals(
         _periods(frequencies),
         *_columns(model),
@@ -267,13 +283,17 @@ def ellipticities(model: VelocityModel, frequencies: ArrayLike, *, mode: int) ->
     """The ellipticities of Rayleigh waves' mode `mode` at `frequencies` (Hz) of `model`: its
     horizontal displacement at the surface over its vertical one (H/V, signed), at the count's
     root refined; NaN where the mode does not exist, or not below the half-space's shear
-    velocity."""
-    found = np.full(np.shape(frequencies), np.nan)
-    for index, frequency in enumerate(np.asarray(frequencies, dtype=float)):
-        rows = eigenfunctions(model, frequency, wave_type="rayleigh", mode=mode)
-        if rows is not None:
-            assert rows.vertical_displacements is not None  # a Rayleigh wave's
-            found[index] = rows.horizontal_displacements[0] / rows.vertical_displacements[0]
+    velocity. A ratio of the motion, given by a column without densities too."""
+    periods = _periods(frequencies)
+    columns = _columns(model)
+    found = np.full(periods.shape, np.nan)
+    for index, period in enumerate(periods):
+        mode_found = sigpipe_core.eigenfunctions(
+            float(period), *columns, mode, wave_type="rayleigh"
+        )
+        if mode_found is not None:
+            _, rows = mode_found
+            found[index] = rows[0, 0] / rows[0, 1]  # horizontal over vertical, at the surface
     return found
 
 
@@ -291,7 +311,10 @@ def sensitivity_kernels(
     computes it: the parameter divided by 1 + PARAMETER_STEP in turn, the velocity's change over
     the parameter's (m/s per the parameter's unit), at the count's roots refined; a row a
     frequency, a column a layer. 0 for the half-space's thickness, and for every compressional
-    velocity of a Love wave; NaN where the mode does not exist."""
+    velocity of a Love wave; NaN where the mode does not exist. ValueError for the kernels to the
+    densities of a column without them."""
+    if parameter == "densities":
+        _densities_known(model, "the kernels to the densities")
     periods = _periods(frequencies)
 
     def velocities(layers: VelocityModel) -> np.ndarray:

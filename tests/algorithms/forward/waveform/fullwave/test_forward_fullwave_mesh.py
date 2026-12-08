@@ -22,7 +22,8 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     section_mesh,
     side_mesh,
 )
-from sigpipe.objects.grounds.ground import LateralChange, LineGround, to_grid
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
+from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocityModel
 from sigpipe.objects.model import Model
 
@@ -116,10 +117,10 @@ def _fault(
 def _lens() -> Side:
     """LAYER on a grid, every metre out to 60 m and every 0.25 m down to 12 m, with a softer lens
     from 10 to 16 m along it and from 1 to 2.5 m down: its columns there hold two more layers."""
-    grid = to_grid(LAYER, np.arange(61.0), 0.25, 12.0)
+    grid = ground_grid(LAYER, np.arange(61.0), 0.25, 12.0)
     assert (
         grid.compressional_velocities is not None and grid.densities is not None
-    )  # to_grid gives both
+    )  # ground_grid gives both
     x, depths = np.meshgrid(grid.positions, -grid.elevations, indexing="ij")
     inside = (x >= 10.0) & (x <= 16.0) & (depths >= 1.0) & (depths < 2.5)
     lens = grid.replace(
@@ -134,7 +135,7 @@ def _graded() -> Side:
     """A grid's ground graded down to 8 m (Vs from 150 m/s up by 2 % a cell of 0.25 m, Vp twice
     it, its density up by 0.5 %), over a jump to a stiffer half-space: each step a boundary of
     its columns, the jump alone beyond MIN_JUMP."""
-    grid = to_grid(LAYER, np.arange(61.0), 0.25, 12.0)
+    grid = ground_grid(LAYER, np.arange(61.0), 0.25, 12.0)
     cell_indices = np.arange(grid.elevations.size)
     graded = cell_indices < 32  # down to 8 m
     shear_velocities = np.where(graded, 150.0 * 1.02**cell_indices, 600.0)
@@ -321,6 +322,7 @@ def _held(
 ) -> np.ndarray:
     """Whether the values `found_properties` (points, 3: density, Vp, Vs) are those of the layer of
     `column` holding `depth` (m, under its surface; one for every point, or theirs)."""
+    assert column.densities is not None  # a mesh's grounds hold theirs
     properties = np.column_stack(
         (column.densities, column.compressional_velocities, column.shear_velocities)
     )
@@ -744,3 +746,12 @@ def test_an_elements_points_are_its_corners_mapped_gll_and_gly_along_r_on_the_ax
         np.testing.assert_allclose(
             shares, np.broadcast_to(expected_shares, shares.shape), atol=1e-4
         )
+
+
+def test_a_mesh_needs_its_grounds_densities() -> None:
+    # A wave's amplitudes follow the densities themselves: a ground whose densities are not known
+    # has no mesh.
+    unknown = _none(LAYER.replace(densities=None))
+
+    with pytest.raises(ValueError, match="no densities"):
+        side_mesh(unknown.at, STATION_POSITIONS, MAX_FREQUENCY, MIN_FREQUENCY)

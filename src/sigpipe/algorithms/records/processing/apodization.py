@@ -1,3 +1,5 @@
+"""Each trace's edges tapered by a Hanning window; call apodize_hanning."""
+
 import numpy as np
 from scipy.signal.windows import hann
 

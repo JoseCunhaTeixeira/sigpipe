@@ -139,7 +139,7 @@ Every processing step follows the same pattern, so that a new method is a functi
 
 Data (streams, dispersion images, curves, models), parameters, settings, steps and records written to disk are all models on one base, `sigpipe.objects.model.Model` (frozen pydantic models).
 
-To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in a module of its own, `algorithms/dispersion/picking/cnn.py`, and its step `PickCNN(model_path=...)` in `pipelines/steps/dispersion.py`, added to the pipeline's union: it runs in any pipeline.
+To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *, model_path, ...) -> DispersionCurves | None` (the curves it picks) in a module of its own, `algorithms/dispersion/picking/cnn.py`, and its step `PickCNN(model_path=...)` in `pipelines/steps/dispersion.py`, added to sigpipe's steps (`SigpipeStep`, in `pipelines/pipeline.py`): it runs in any pipeline. Outside sigpipe, a step of a lab's own (a `Step` whose `step` field is a literal of its name) runs in the lab's pipelines, `Pipeline[SigpipeStep | PickCNN]`, read and written as sigpipe's.
 
 ## MASW on a line
 
@@ -154,8 +154,7 @@ from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.io.profile_folder import read_profile
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.applications.line.folder import find_run, load_image
-from sigpipe.applications.line.inversion import invert_window
-from sigpipe.applications.line.inversion_products import save_section
+from sigpipe.applications.line.inversion import invert_window, save_section
 from sigpipe.applications.line.picking import save_pick
 from sigpipe.applications.line.processing import LineProcessing
 from sigpipe.applications.line.runner import run_line
@@ -183,9 +182,9 @@ if __name__ == "__main__":  # the run's worker processes need this guard
 ```
 
 Every layer is sorted by the same domains, the data a part works on, in import order:
-acquisition, records, dispersion, beams, grounds, forward, inversion and measures. Each folder's
-`__init__.py` lists its files, what each holds and what to call in it; each name has one import
-path, its file's. The layers import one way, as `tests/test_homogeneity.py` checks:
+acquisition, records, dispersion, beams, grounds, forward, inversion and measures. Each module's
+docstring says what it holds and what to call in it, a package's what it is; each name has one
+import path, its file's. The layers import one way, as `tests/test_homogeneity.py` checks:
 
 - `objects` import objects; `io` and `figures` import objects; `running` imports the objects'
   base alone.

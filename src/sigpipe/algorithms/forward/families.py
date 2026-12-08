@@ -35,8 +35,8 @@ _STEP = (1.15, 1.5)
 _LENS = (0.5, 0.85)
 # A varying line: its layers' thickness within 1.5 times or 1/1.5 of the ground's and their
 # velocities within 1.25 times or 1/1.25, over wavelengths of 10 to 80 m; each curve the sum of a
-# part all the layers share and a part of its own, of TERMS sinusoids each; the density times the
-# velocities' factor to the 1/4 (Gardner's rule). The deeper layers (the nearer half of those
+# part all the layers share and a part of its own, of TERMS sinusoids each; each layer's density
+# its own. The deeper layers (the nearer half of those
 # above the half-space, one at least) change by a strength each line draws, uniform from 0 to 1:
 # their bounds from those to 3 times in thickness and 1.6 times in velocity, log-linearly, so that
 # some lines change gently along their length and others strongly. A

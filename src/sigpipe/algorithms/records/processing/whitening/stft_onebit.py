@@ -1,3 +1,6 @@
+"""Each trace's spectrum whitened: each short-time frame's bins to their phases; call
+whiten_stft_onebit."""
+
 import numpy as np
 from scipy.signal import istft, stft
 

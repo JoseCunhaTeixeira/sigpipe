@@ -1,3 +1,5 @@
+"""A point (Coordinate)."""
+
 import math
 from collections.abc import Sequence
 

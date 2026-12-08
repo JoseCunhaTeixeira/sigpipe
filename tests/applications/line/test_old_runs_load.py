@@ -10,8 +10,7 @@ import pytest
 from pydantic import ValidationError
 from synthetic import line_processing
 
-from sigpipe.applications.line.inversion import load_result
-from sigpipe.applications.line.inversion_products import is_inverted
+from sigpipe.applications.line.inversion import is_inverted, load_result
 from sigpipe.applications.line.manifest import RunManifest
 from sigpipe.applications.line.petro import load_petro_model, load_rock_physics
 from sigpipe.applications.line.processing import LineProcessing

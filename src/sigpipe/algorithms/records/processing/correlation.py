@@ -1,3 +1,6 @@
+"""Every trace cross-correlated with a virtual source's; call correlate_cross, or
+correlate_active_shot for a shot off the line's end, seen from its first receiver."""
+
 from typing import Literal
 
 import numpy as np

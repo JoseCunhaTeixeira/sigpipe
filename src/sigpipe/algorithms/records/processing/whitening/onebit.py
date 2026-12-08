@@ -1,3 +1,5 @@
+"""Each trace's spectrum whitened: each bin to its phase; call whiten_onebit."""
+
 import numpy as np
 from scipy.fft import fft, ifft
 

@@ -155,7 +155,8 @@ class PetroModel(Model):
     first: each one's thickness (m, above 0), soil (a type, or its own properties), its grains'
     coordination number (1 or more) and the share of their contacts that do not slip; the water
     table's depth under its ground (m); and the elastic column under its last soil
-    (`substratum`, its last layer the half-space), None when that soil reaches down for ever."""
+    (`substratum`, its last layer the half-space, its densities its own: the soil's are known),
+    None when that soil reaches down for ever."""
 
     thicknesses: Float64Array
     soils: tuple[AnySoil, ...]
@@ -196,6 +197,11 @@ class PetroModel(Model):
         if not np.all((fractions >= 0) & (fractions <= 1)):
             raise ValueError(
                 f"non_slipping_fractions must be from 0 to 1, got {fractions.tolist()}"
+            )
+        if self.substratum is not None and self.substratum.densities is None:
+            raise ValueError(
+                "the substratum must hold its densities: the soil's are known, and an elastic "
+                "column holds every layer's or none"
             )
         return self
 
@@ -277,51 +283,3 @@ class PetroSection(Model):
     @property
     def ground_elevations(self) -> np.ndarray:
         return np.array([model.position.z for model in self.models])
-
-    def to_grid(self, depth_step: float | None, position_step: float | None = None) -> PetroGrid:
-        """The section on a grid `depth_step` m by `position_step` m (by default a hundredth of
-        the thinnest layer and of the closest models' spacing), from the highest ground to the
-        deepest floor: each column its nearest model's values."""
-        model_positions = self.positions
-        if position_step is None:
-            if len(model_positions) < 2:
-                raise ValueError("position_step must be given when there is only one model")
-            position_step = float(np.min(np.diff(model_positions))) / 100
-
-        min_thickness = min(float(np.min(model.thicknesses)) for model in self.models)
-        if depth_step is None:
-            depth_step = min_thickness / 100
-        if depth_step > min_thickness:
-            raise ValueError(
-                f"depth_step ({depth_step}) must be smaller than the minimum layer thickness "
-                f"({min_thickness})"
-            )
-
-        ground_elevations = [model.position.z for model in self.models]
-        floor_elevations = [
-            model.position.z - float(np.sum(model.thicknesses)) for model in self.models
-        ]
-        top = max(ground_elevations)
-        bottom = min(floor_elevations)
-        elevation_count = int(np.floor((top - bottom) / depth_step)) + 1
-        elevations = top - np.arange(elevation_count) * depth_step
-        position_count = (
-            int(np.floor((model_positions.max() - model_positions.min()) / position_step)) + 1
-        )
-        positions = model_positions.min() + np.arange(position_count) * position_step
-        nearest = np.abs(positions[:, None] - model_positions[None, :]).argmin(axis=1)
-        water_table_elevations = np.array(
-            [model.position.z - model.water_table_depth for model in self.models]
-        )
-        soil_names = np.array([model.sample_soil_names(elevations) for model in self.models])
-        coordination_numbers = np.array(
-            [model.sample_coordination_numbers(elevations) for model in self.models],
-            dtype=np.float32,
-        )
-        return PetroGrid(
-            positions=positions,
-            elevations=elevations,
-            soil_names=soil_names[nearest],
-            coordination_numbers=coordination_numbers[nearest],
-            water_table_elevations=water_table_elevations[nearest],
-        )

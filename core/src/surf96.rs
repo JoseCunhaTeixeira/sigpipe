@@ -2066,6 +2066,8 @@ pub fn period_equation(
 mod tests {
     use super::*;
 
+    /// Two layers over a half-space (km, km/s, g/cm³): Vp 1.77 Vs, the densities (0.32 Vp + 0.77
+    /// g/cm³) the tests' cases were found on.
     fn layered() -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
         let d = [0.003, 0.006, 1.0];
         let b = [0.18, 0.32, 0.55];
@@ -2173,7 +2175,8 @@ mod tests {
 
     /// Models as the samplers propose them, drawn by a linear congruential generator: 2 to 8
     /// layers, interfaces from 0.5 to 50 m, Vs from 0.08 to 2.5 km/s, each layer at least 0.8 of
-    /// the one above, Vp 1.77 times Vs (the seismic inversion's ratio) and Gardner's density.
+    /// the one above, Vp 1.77 times Vs (the seismic inversion's ratio) and every layer's density
+    /// the same (g/cm³), as the samplers take them.
     fn sampler_stacks(count: usize) -> Vec<[Vec<f64>; 4]> {
         let mut state = 0x9E37_79B9_7F4A_7C15_u64;
         let mut uniform = move || {
@@ -2198,7 +2201,7 @@ mod tests {
                     ground[0].push(thickness);
                     ground[1].push(vp);
                     ground[2].push(vs);
-                    ground[3].push((0.32 * vp * 1000.0 + 770.0) / 1000.0);
+                    ground[3].push(crate::data::EQUAL_DENSITY_KG_PER_M3 / 1_000.0);
                     vs = (vs * (0.8 + 1.7 * uniform())).clamp(0.08, 2.5);
                 }
                 ground

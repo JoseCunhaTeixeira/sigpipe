@@ -158,6 +158,8 @@ def _item_choices(field: FieldInfo | None) -> tuple[str, dict[str, type[BaseMode
     if len(members) != 1 or typing.get_origin(members[0]) is not Annotated:
         return "", {}
     union, *metadata = typing.get_args(members[0])
+    if isinstance(union, typing.TypeVar):  # an unparametrized generic's: its default
+        union = union.__default__
     discriminators = [one.discriminator for one in metadata if isinstance(one, FieldInfo)]
     return _tagged(union, discriminators[0] if discriminators else None)
 

@@ -1,3 +1,6 @@
+"""Each trace's spectrum whitened: each bin to its phase within a band, its edges tapered; call
+whiten_onebit_apodized."""
+
 import numpy as np
 from scipy.fft import fft, fftfreq, ifft
 

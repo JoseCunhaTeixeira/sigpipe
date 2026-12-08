@@ -6,11 +6,14 @@ each step tagged by its name:
     - step: FilterIIR
       min_frequency: 5.0
       max_frequency: 40.0
+
+A pipeline holds sigpipe's steps (SigpipeStep); a program's own steps join them in its own
+pipelines, `Pipeline[SigpipeStep | Mine]`, each a Step whose `step` field is a literal of its name.
 """
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Any, Self, override
+from typing import Annotated, Any, Generic, Self, TypeVar, override
 
 from pydantic import Field
 
@@ -66,8 +69,8 @@ from sigpipe.pipelines.steps.records import (
     WhitenSTFTSavgol,
 )
 
-# Every step, told apart in a pipeline's file by its name.
-AnyStep = Annotated[
+# sigpipe's steps, told apart in a pipeline's file by their names.
+SigpipeStep = (
     ApodizeHanning
     | ArrivalResidualPhase
     | CorrelateActiveShot
@@ -112,16 +115,20 @@ AnyStep = Annotated[
     | Traffic
     | BadTraces
     | Save
-    | Plot,
-    Field(discriminator="step"),
-]
+    | Plot
+)
+# A pipeline's steps, sigpipe's by default. Covariant, as a pipeline is frozen: one holding some
+# of sigpipe's steps is one of sigpipe's, one holding a program's own is not (declared: type
+# checkers do not see pydantic's frozen config, and PEP 695's syntax declares no variance).
+Steps = TypeVar("Steps", bound=Step, covariant=True, default=SigpipeStep)
 
 
-class Pipeline(Model):
-    """Steps run in order, each on what the one before it gave. Its file is YAML, a person's to
-    write: a step's name and its settings each."""
+class Pipeline(Model, Generic[Steps]):
+    """Steps run in order, each on what the one before it gave: sigpipe's (`Steps`, by default),
+    or a program's own beside them. Its file is YAML, a person's to write: a step's name and its
+    settings each."""
 
-    steps: tuple[AnyStep, ...]
+    steps: tuple[Annotated[Steps, Field(discriminator="step")], ...]
 
     def run(self, items: Sequence[Any] = (), folder: Path | None = None) -> list[Any]:
         """What the steps make of `items`, one after the other, each writing into `folder` (Save,

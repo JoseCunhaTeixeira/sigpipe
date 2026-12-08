@@ -1,3 +1,5 @@
+"""Each sample to its sign; call normalize_onebit."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

@@ -13,6 +13,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from layered_grounds import ratio_column
 from synthetic import line_processing, run_synthetic_line
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
@@ -33,7 +34,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.chains import (
     series_priors,
 )
 from sigpipe.algorithms.measures.model import mode_checks
-from sigpipe.applications.line import petro_products as petro
+from sigpipe.applications.line import petro
 from sigpipe.applications.line import products as line_products
 from sigpipe.applications.line.folder import (
     REPLACED_FOLDER,
@@ -47,43 +48,46 @@ from sigpipe.applications.line.folder import (
 )
 from sigpipe.applications.line.inversion import (
     CHAINS_FILE,
-    RESULT_FILE,
-    invert_window,
-    load_chains,
-    load_inversion_measures,
-    load_result,
-)
-from sigpipe.applications.line.inversion_products import (
     COMPARISON_STEM,
     LINE_SUMMARY_FIGURE,
+    RESULT_FILE,
     SECTION_FIGURE,
     InversionComparisons,
     InversionSection,
     comparison_grids,
     inversion_comparisons,
     inversion_section,
+    invert_window,
     inverted_windows,
+    load_chains,
+    load_inversion_measures,
+    load_result,
     picked_curve,
     save_comparisons,
     save_section,
 )
 from sigpipe.applications.line.manifest import window_length
 from sigpipe.applications.line.measuring import measure_run, unmeasured
-from sigpipe.applications.line.petro import MODEL_FILE, ROCK_PHYSICS_FILE, invert_window_petro
-from sigpipe.applications.line.petro_products import (
+from sigpipe.applications.line.petro import (
+    MODEL_FILE,
+    ROCK_PHYSICS_FILE,
     PetroComparison,
     PetroSections,
+    invert_window_petro,
     petro_comparison,
     petro_models,
     petro_sections,
     save_petro_comparison,
     save_petro_figures,
 )
-from sigpipe.applications.line.picking import CURVES_FILE, load_curves, load_mode_0, save_pick
-from sigpipe.applications.line.picking_products import (
+from sigpipe.applications.line.picking import (
+    CURVES_FILE,
     PICKS_FIGURE_STEM,
     PseudoSections,
+    load_curves,
+    load_mode_0,
     pseudo_sections,
+    save_pick,
     save_picks_figures,
 )
 from sigpipe.applications.line.products import (
@@ -98,7 +102,6 @@ from sigpipe.figures.grounds import ROCK_PHYSICS_QUANTITIES
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
-from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.chains import Chains, ChainTraces, Marginal
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.inversion.silex import SilexCard
@@ -201,7 +204,7 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     report = ModelReport.load(report_path(folder / RESULT_FILE))
     assert report.inversion.mode_checks == mode_checks(median, (picked,))
     # The model's own Vp at 2.0: at 1.77 its modes fit the picks otherwise.
-    at_default = VelocityModel.from_shear_velocities(
+    at_default = ratio_column(
         median.thicknesses, median.shear_velocities, 1.77, position=median.position
     )
     assert report.inversion.mode_checks != mode_checks(at_default, (picked,))

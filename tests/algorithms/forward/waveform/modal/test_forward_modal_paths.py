@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import sigpipe_core
 from data_folder import DATA
-from layered_grounds import layered, layers_of, varying
+from layered_grounds import layered, layers_of, ratio_column, varying
 
 from sigpipe.algorithms.forward.dispersion.seismic import (
     mode_velocities,
@@ -94,6 +94,7 @@ def line_121_grounds() -> list[VelocityModel]:
 def cores_count(ground: VelocityModel, max_mode: int, frequencies: np.ndarray) -> np.ndarray:
     """The core's count of `ground`'s Rayleigh modes 0 to `max_mode` at `frequencies` (m/s; a row a
     mode)."""
+    assert ground.densities is not None  # the tests' grounds hold theirs
     return sigpipe_core.mode_curves(
         1.0 / frequencies,
         ground.thicknesses,
@@ -153,11 +154,8 @@ def test_higher_mode_missing_below_its_cut_off_is_nan() -> None:
 def test_phase_velocities_are_those_of_sigpipes_forward_model() -> None:
     # sigpipe's Rayleigh waves' phase velocities of the column's own columns, below the
     # half-space's Vs.
-    ground = VelocityModel.from_shear_velocities(
-        np.array([3.0, 5.0, 1_000.0]),
-        np.array([140.0, 260.0, 520.0]),
-        2.0,
-        position=Coordinate(x=0.0, y=0.0, z=0.0),
+    ground = ratio_column(
+        (3.0, 5.0, 1_000.0), (140.0, 260.0, 520.0), 2.0, position=Coordinate(x=0.0, y=0.0, z=0.0)
     )
     frequencies = np.linspace(2.0, 60.0, 30)
     expected = mode_velocities(
@@ -647,3 +645,12 @@ def test_the_excitations_between_two_places_are_the_geometric_mean_of_theirs() -
     np.testing.assert_allclose(found[2], np.sqrt(at(-1.0) * at(21.0)), rtol=1e-14)
     np.testing.assert_allclose(found[3], (at(3.0) + at(4.0)) / 2, rtol=1e-14)
     assert not np.allclose(at(3.0), at(12.0), rtol=0.1, atol=0)  # the line does vary
+
+
+def test_a_modes_excitations_need_its_columns_densities() -> None:
+    # A force's excitation follows the densities themselves, a mode's curve their ratios alone.
+    unknown = SOIL.replace(densities=None)
+
+    assert np.isfinite(phase_velocities(unknown, 0, FREQUENCIES)).any()
+    with pytest.raises(ValueError, match="no densities"):
+        excitations(unknown, 0, FREQUENCIES)

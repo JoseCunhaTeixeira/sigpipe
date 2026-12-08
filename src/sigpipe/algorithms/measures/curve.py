@@ -14,7 +14,7 @@ from sigpipe.algorithms.dispersion.resolution import (
 from sigpipe.algorithms.measures.pick import measure_pick
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.measures.limits import CurveLimits
-from sigpipe.objects.measures.report import CurveReport, Measure, figure
+from sigpipe.objects.measures.report import CurveReport, Measure, number_text
 from sigpipe.objects.model import Model
 
 
@@ -31,7 +31,7 @@ def measure_curve(
     ValueError for a curve of another wave or velocity type than the image's."""
     pick = measure_pick(image, curve)
     over = (
-        f"the pick's {pick.point_count} points, {figure(pick.band[0])}-{figure(pick.band[1])} Hz"
+        f"the pick's {pick.point_count} points, {number_text(pick.band[0])}-{number_text(pick.band[1])} Hz"
         if pick.band is not None
         else f"the pick's {pick.point_count} points"
     )
@@ -122,7 +122,7 @@ def measure_curve(
             unit="",
             of="curve",
             over=f"{points}: under twice the receiver spacing"
-            + (f", {figure(min_wavelength)} m" if min_wavelength else ""),
+            + (f", {number_text(min_wavelength)} m" if min_wavelength else ""),
         ),
         Measure(
             name="beyond_reach_points",

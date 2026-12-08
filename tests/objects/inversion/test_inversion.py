@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from layered_grounds import ratio_column
 from pydantic import TypeAdapter, ValidationError
 
 from sigpipe.applications.line.inversion import RESULT_FILE
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType
-from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.inversion import (
     MODEL_NAMES,
     SAVE_EVERY,
@@ -184,9 +184,7 @@ def _result() -> InversionResult:
         _curve("rayleigh", "phase", 0, [300.0, 250.0, 200.0]),
         _curve("love", "group", 1, [320.0, 260.0, 210.0]),
     )
-    model = VelocityModel.from_shear_velocities(
-        np.array([2.0, 5.0]), np.array([150.0, 300.0]), 1.77, position=ACQUISITION.mid_position
-    )
+    model = ratio_column((2.0, 5.0), (150.0, 300.0), 1.77, position=ACQUISITION.mid_position)
     predicted = tuple(curve.replace(velocity_stds=None) for curve in observed)
     return InversionResult(
         observed_curves=observed,

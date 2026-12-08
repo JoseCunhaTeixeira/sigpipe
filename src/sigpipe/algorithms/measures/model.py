@@ -46,7 +46,7 @@ from sigpipe.objects.measures.report import (
     ModeCheck,
     ModelFit,
     ModelReport,
-    figure,
+    number_text,
 )
 
 # The monitored model first (the default view: at each depth, the kept models' median Vs), then
@@ -578,7 +578,7 @@ def measure_model(
             unit="m",
             of="model",
             over=f"from the surface down, where the models' Vs spread U stays under "
-            f"{limits.useful_uncertainty:.0%}; of the {figure(depth)} m the half-space's top "
+            f"{limits.useful_uncertainty:.0%}; of the {number_text(depth)} m the half-space's top "
             "may reach",
         )
     )
@@ -649,8 +649,8 @@ def fits_within(fit: ModelFit, max_misfit: float) -> bool:
 
 def _band_over(point_count: int, wavelengths: tuple[float, float], model: str) -> str:
     return (
-        f"the {point_count} picked points at {figure(wavelengths[0])}-"
-        f"{figure(wavelengths[1])} m of wavelength, against the {model.replace('_', ' ')} "
+        f"the {point_count} picked points at {number_text(wavelengths[0])}-"
+        f"{number_text(wavelengths[1])} m of wavelength, against the {model.replace('_', ' ')} "
         "model's curve"
     )
 

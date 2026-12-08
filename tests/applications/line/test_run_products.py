@@ -13,8 +13,8 @@ import numpy as np
 import pytest
 
 from sigpipe.applications.line.folder import LineProduct, Stage, product_inputs
-from sigpipe.applications.line.inversion_products import InversionSection
-from sigpipe.applications.line.picking_products import PseudoSections
+from sigpipe.applications.line.inversion import InversionSection
+from sigpipe.applications.line.picking import PseudoSections
 from sigpipe.applications.line.products import load_product, save_product, saved_product, unsaved
 from sigpipe.objects.dispersion.dispersion import WaveType
 from sigpipe.objects.dispersion.sections import PseudoSection

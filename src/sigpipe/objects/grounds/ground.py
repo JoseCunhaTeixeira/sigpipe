@@ -15,10 +15,6 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocityModel, VelocitySection
 from sigpipe.objects.model import Model
 
-# How a layer's density follows a change of its velocities: times the change to this power
-# (Gardner's rule, density ∝ Vp^0.25).
-GARDNER_EXPONENT = 0.25
-
 
 class Ground(Protocol):
     """A ground along a line: its column under any position (m along the line), the span beyond
@@ -147,9 +143,9 @@ class LineGround(Model):
 
     def column(self, position: float) -> VelocityModel:
         """The column under `position` (m along the line): `left` before the change and `right`
-        after it, a channel's `right` over its span only; varied there (Variation), the density
-        with the velocities by Gardner's rule; then the water table, in whatever ground that is (a
-        lens's included). It stands at (position, 0, 0), with no spread."""
+        after it, a channel's `right` over its span only; varied there (Variation), each layer's
+        density its own (no relation ties it to the velocities); then the water table, in whatever
+        ground that is (a lens's included). It stands at (position, 0, 0), with no spread."""
         dry = self._dry(position)
         if self.water_table_depth is None:
             return dry
@@ -167,7 +163,6 @@ class LineGround(Model):
             thicknesses = thicknesses * thickness_factors
             shear_velocities = shear_velocities * velocity_factors
             compressional_velocities = compressional_velocities * velocity_factors
-            densities = densities * velocity_factors**GARDNER_EXPONENT
         return VelocityModel(
             thicknesses=thicknesses,
             shear_velocities=shear_velocities,
@@ -206,28 +201,3 @@ class LineGround(Model):
 
 # Any of the kinds of ground, as a model's field holds one (a modeller's, a line's truth).
 type AnyGround = VelocityModel | VelocitySection | VelocityGrid | LineGround
-
-
-def to_grid(
-    ground: Ground, positions: np.ndarray, depth_step: float, max_depth: float
-) -> VelocityGrid:
-    """`ground` on a grid: the columns under `positions` (m along the line), each sampled every
-    `depth_step` m from elevation 0 to just above `max_depth` (m), as sigpipe samples a column (a
-    sample on an interface takes the layer under it, so that a sample holds the cell below it; NaN
-    above its surface), with their compressional velocities and densities, the grid's ground at
-    each column's surface."""
-    elevations = -depth_step * np.arange(round(max_depth / depth_step))
-    found = [ground.column(float(position)) for position in positions]
-    shear_velocities = np.array([one.sample_shear_velocities(elevations) for one in found])
-    return VelocityGrid(
-        positions=np.asarray(positions),
-        elevations=elevations,
-        shear_velocities=shear_velocities,
-        shear_velocity_stds=np.zeros_like(shear_velocities),
-        ground_elevations=np.array([one.position.z for one in found]),
-        floor_elevations=np.full(len(found), elevations[-1]),
-        compressional_velocities=np.array(
-            [one.sample_compressional_velocities(elevations) for one in found]
-        ),
-        densities=np.array([one.sample_densities(elevations) for one in found]),
-    )

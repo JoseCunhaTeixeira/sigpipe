@@ -31,7 +31,7 @@ from sigpipe.algorithms.measures.traces import (
     usable_band,
 )
 from sigpipe.objects.measures.limits import SignalLimits
-from sigpipe.objects.measures.report import Measure, SignalReport, figure
+from sigpipe.objects.measures.report import Measure, SignalReport, number_text
 from sigpipe.objects.model import Float32Array, Float64Array, Model
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.stream import Stream
@@ -113,7 +113,7 @@ def measure_signal(
                 unit="",
                 of="spectrum",
                 over=f"{_traces(int(judged.sum()), trace_count)}, "
-                f"{figure(spectra_band[0])}-{figure(spectra_band[1])} Hz"
+                f"{number_text(spectra_band[0])}-{number_text(spectra_band[1])} Hz"
                 + (", their shapes" if source != "none" else ""),
             )
         )
@@ -194,7 +194,7 @@ def measure_signal(
     snr_ok = zeroed or median_snr_db >= limits.min_snr_db
     within = " within the images'" if image_band is not None else ""
     in_band = (
-        f"in its usable band{within}, {figure(imaged_band[0])}-{figure(imaged_band[1])} Hz"
+        f"in its usable band{within}, {number_text(imaged_band[0])}-{number_text(imaged_band[1])} Hz"
         if imaged_band is not None
         else f"its whole spectrum, no usable band{within}"
     )
@@ -224,7 +224,7 @@ def measure_signal(
             if zeroed
             else f"{over}; {limits.band_db:g} dB over the noise {noise_window}"
             + (
-                f"; reaching the images' band, {figure(image_band[0])}-{figure(image_band[1])} Hz"
+                f"; reaching the images' band, {number_text(image_band[0])}-{number_text(image_band[1])} Hz"
                 if image_band is not None
                 else ""
             ),
@@ -605,7 +605,7 @@ def _traces(count: int, total: int) -> str:
 def _reach(reach: float | None, within: np.ndarray) -> str:
     """The reach, when it leaves some traces out."""
     return (
-        f", within {figure(reach)} m of the source"
+        f", within {number_text(reach)} m of the source"
         if reach is not None and not within.all()
         else ""
     )

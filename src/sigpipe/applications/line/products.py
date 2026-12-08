@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from sigpipe.applications.line.folder import STAGE_FILES, LineProduct, product_inputs, window_files
-from sigpipe.applications.line.inversion_products import (
+from sigpipe.applications.line.inversion import (
     InversionComparisons,
     InversionSection,
     inversion_comparisons,
@@ -19,7 +19,7 @@ from sigpipe.applications.line.inversion_products import (
     save_comparisons,
     save_section,
 )
-from sigpipe.applications.line.petro_products import (
+from sigpipe.applications.line.petro import (
     PetroComparison,
     PetroSections,
     petro_comparison,
@@ -27,7 +27,7 @@ from sigpipe.applications.line.petro_products import (
     save_petro_comparison,
     save_petro_figures,
 )
-from sigpipe.applications.line.picking_products import (
+from sigpipe.applications.line.picking import (
     PseudoSections,
     pseudo_sections,
     save_picks_figures,

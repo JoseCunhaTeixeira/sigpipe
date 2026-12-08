@@ -19,26 +19,24 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import CARD_FILE, bun
 from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
 from sigpipe.applications.line.petro import (
+    COMPARISON_STEM,
     MODEL_FILE,
+    ROCK_PHYSICS_FIGURE,
+    SECTION_FIGURE,
     WINDOW_FIGURE,
+    comparison_grids,
     invert_line_petro,
     invert_window_petro,
     load_modeled_curve,
     load_petro_model,
     load_rock_physics,
-    save_soil_report,
-)
-from sigpipe.applications.line.petro_products import (
-    COMPARISON_STEM,
-    ROCK_PHYSICS_FIGURE,
-    SECTION_FIGURE,
-    comparison_grids,
     petro_comparison,
     petro_models,
     petro_sections,
     rock_physics_grids,
     save_petro_comparison,
     save_petro_figures,
+    save_soil_report,
 )
 from sigpipe.applications.line.picking import load_mode_0, save_pick
 from sigpipe.figures.grounds import ROCK_PHYSICS_QUANTITIES

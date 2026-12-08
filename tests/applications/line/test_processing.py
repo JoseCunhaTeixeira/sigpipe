@@ -38,6 +38,7 @@ from sigpipe.applications.line.inversion import (
     CHAINS_FIGURE,
     CHAINS_FILE,
     IMAGE_FIGURE,
+    LINE_SUMMARY_FIGURE,
     MARGINALS_FIGURE,
     RESULT_FILE,
     WINDOW_FIGURE,
@@ -45,9 +46,9 @@ from sigpipe.applications.line.inversion import (
     finish_window,
     invert_window,
     load_result,
+    save_line_summary,
     window_parts,
 )
-from sigpipe.applications.line.inversion_products import LINE_SUMMARY_FIGURE, save_line_summary
 from sigpipe.applications.line.manifest import RunManifest, load_manifest
 from sigpipe.applications.line.measuring import record_before_muting
 from sigpipe.applications.line.picking import load_curves, save_pick

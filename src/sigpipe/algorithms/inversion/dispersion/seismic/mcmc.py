@@ -8,7 +8,7 @@ Both samplers keep models as layers (sigpipe.objects.inversion.inversion.KeptMod
   logarithm of Vs over the depths): a model the chains kept, which fits as they do, where the
   median of each layer's values would glue different models' layers together;
 - the best model, the least misfit of every model the chains visited;
-- the smooth best and median, their layers' steps eased (VelocityModel.smoothed);
+- the smooth best and median, their layers' steps eased (smoothed_column);
 - each model's curves at the observed frequencies, and the spreads of the kept models' curves and
   shear velocities.
 
@@ -30,6 +30,7 @@ import sigpipe_core
 from pydantic import Field
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_curve
+from sigpipe.algorithms.grounds.columns.smoothing import smoothed_column
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
     dispersion_spread,
     shear_velocity_spread,
@@ -110,7 +111,8 @@ def inversion_mcmc(
     own kind.
 
     `prior`: the layers the data choose within bounds, or those given, the Vs drop allowed and the
-    Vp/Vs ratio Vp and density follow Vs by; `sampling`: the chains' effort. The free layering's
+    Vp/Vs ratio Vp follows Vs by (the densities, which a curve does not tell, none: the columns
+    hold none); `sampling`: the chains' effort. The free layering's
     chains run in `chain_jobs` processes (1: one after the other, in this process, as when a
     caller already runs windows in parallel); the fixed layering's run together in this one. The
     smooth and ensemble models are sampled every `depth_step` metres. `seed` makes a run
@@ -337,10 +339,10 @@ def _result(
     rasters = kept_models.at(grid)  # models x depths
     median_shear_velocities = np.median(rasters, axis=0)
     spread = np.std(rasters, axis=0)
-    ensemble = VelocityModel.from_shear_velocities(
-        np.full(rows, depth_step),
-        median_shear_velocities,
-        compressional_to_shear_ratio,
+    ensemble = VelocityModel(
+        thicknesses=np.full(rows, depth_step),
+        shear_velocities=median_shear_velocities,
+        compressional_velocities=compressional_to_shear_ratio * median_shear_velocities,
         shear_velocity_stds=spread,
         position=position,
     )
@@ -354,9 +356,9 @@ def _result(
     best = _layered(*run.best, spread, grid, bottom, compressional_to_shear_ratio, position)
     models = {
         "best": best,
-        "smooth_best": best.smoothed(depth_step, bottom),
+        "smooth_best": smoothed_column(best, depth_step, bottom),
         "median": median,
-        "smooth_median": median.smoothed(depth_step, bottom),
+        "smooth_median": smoothed_column(median, depth_step, bottom),
         "ensemble": ensemble,
     }
 
@@ -439,10 +441,10 @@ def _layered(
             for top, base in zip(tops, below, strict=True)
         ]
     )
-    return VelocityModel.from_shear_velocities(
-        thicknesses,
-        shear_velocities,
-        compressional_to_shear_ratio,
+    return VelocityModel(
+        thicknesses=thicknesses,
+        shear_velocities=shear_velocities,
+        compressional_velocities=compressional_to_shear_ratio * shear_velocities,
         shear_velocity_stds=shear_velocity_stds,
         position=position,
     )

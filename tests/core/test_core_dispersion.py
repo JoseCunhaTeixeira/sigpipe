@@ -51,10 +51,16 @@ def _layers(
     compressional_to_shear_ratio: float,
 ) -> Model:
     """Layers of `thicknesses` (m) and `shear_velocities` (m/s), their compressional velocities
-    `compressional_to_shear_ratio` times those, Gardner's densities (kg/m³)."""
+    `compressional_to_shear_ratio` times those, every layer's density the same, as the samplers
+    take them."""
     shear = np.asarray(shear_velocities, dtype=float)
-    compressional = compressional_to_shear_ratio * shear
-    return np.asarray(thicknesses, dtype=float), compressional, shear, 0.32 * compressional + 770.0
+    densities = np.full(shear.size, sigpipe_core.EQUAL_DENSITY_KG_PER_M3)
+    return (
+        np.asarray(thicknesses, dtype=float),
+        compressional_to_shear_ratio * shear,
+        shear,
+        densities,
+    )
 
 
 def _random(rng: np.random.Generator, layer_count: int) -> Model:

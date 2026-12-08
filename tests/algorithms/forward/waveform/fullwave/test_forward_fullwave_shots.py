@@ -18,6 +18,7 @@ from sigpipe.algorithms.forward.waveform.modal.shots import (
     modal_shot,
     surface_level,
 )
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.forward.modeling import (
     ModeExcitation,
     MotionQuantity,
@@ -26,7 +27,7 @@ from sigpipe.objects.forward.modeling import (
     Specfem2D,
 )
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
-from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround, to_grid
+from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import VelocityGrid
 
 LAYER = layered(
@@ -176,7 +177,7 @@ def test_a_shots_parts_are_its_sides_or_its_section() -> None:
 
 
 def _grid() -> VelocityGrid:
-    return to_grid(LAYER, np.arange(-5.0, 20.0), 0.1, 12.0)
+    return ground_grid(LAYER, np.arange(-5.0, 20.0), 0.1, 12.0)
 
 
 @pytest.mark.parametrize("settings", [AXISYMMETRIC, PLANE], ids=["axisymmetric", "plane_strain"])
@@ -239,7 +240,7 @@ def test_a_ground_whose_surface_moves_runs_shot_by_shot(specfem_runs: list[runs.
     # 0.25 m, as the mesh probes a ground): the columns' layers alike, their elevations not.
     positions = np.arange(0.0, 20.25, 0.25)
     surface_elevations = -0.25 * (np.arange(positions.size) // 4)
-    level = to_grid(LAYER, positions, 0.25, 50.0)
+    level = ground_grid(LAYER, positions, 0.25, 50.0)
     depths = (
         surface_elevations[:, None] - level.elevations[None, :]
     )  # each cell's depth under the surface

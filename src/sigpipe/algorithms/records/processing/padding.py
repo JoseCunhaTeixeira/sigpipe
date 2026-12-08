@@ -1,3 +1,5 @@
+"""Zeros after each trace, its end tapered to them; call pad."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

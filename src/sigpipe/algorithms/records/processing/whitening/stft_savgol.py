@@ -1,3 +1,6 @@
+"""Each trace's spectrum whitened: each short-time frame's bins over their smoothed magnitudes;
+call whiten_stft_savgol."""
+
 import numpy as np
 from scipy.signal import istft, savgol_filter, stft
 

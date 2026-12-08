@@ -1,3 +1,6 @@
+"""A window's dispersion images stacked into one: their energies' root mean; call
+stack_images_root."""
+
 import numpy as np
 
 from sigpipe.algorithms.dispersion.stacking.stacked import stack_reference, stacked_image

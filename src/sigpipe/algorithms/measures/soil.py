@@ -12,7 +12,7 @@ from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
 from sigpipe.objects.measures.limits import SoilLimits
-from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport, figure
+from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport, number_text
 
 
 def measure_petro(
@@ -56,8 +56,8 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
 
     def over(point_count: int, wavelengths: tuple[float, float]) -> str:
         return (
-            f"the {point_count} picked points at {figure(wavelengths[0])}-"
-            f"{figure(wavelengths[1])} m of wavelength, against the soil column's curve"
+            f"the {point_count} picked points at {number_text(wavelengths[0])}-"
+            f"{number_text(wavelengths[1])} m of wavelength, against the soil column's curve"
         )
 
     measures = [

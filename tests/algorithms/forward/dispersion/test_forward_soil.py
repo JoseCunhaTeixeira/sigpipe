@@ -29,9 +29,14 @@ COLUMN = PetroModel(
     position=Coordinate(x=4.0, y=0.0, z=2.0),
 )
 FS = np.array([10.0, 20.0, 40.0])
-# A stiff layer over a softer half-space: no Rayleigh wave's mode 0 at FS.
-NO_MODE_0 = VelocityModel.from_shear_velocities(
-    np.array([5.0, 1_000.0]), np.array([500.0, 200.0]), 1.77, position=COLUMN.position
+# A stiff layer over a softer half-space, holding its densities as rock physics gives a column's:
+# no Rayleigh wave's mode 0 at FS.
+NO_MODE_0 = VelocityModel(
+    thicknesses=np.array([5.0, 1_000.0]),
+    shear_velocities=np.array([500.0, 200.0]),
+    compressional_velocities=np.array([885.0, 354.0]),
+    densities=np.array([2_000.0, 1_700.0]),
+    position=COLUMN.position,
 )
 
 
@@ -63,27 +68,25 @@ def test_a_soil_columns_elastic_column_is_its_rock_physics_over_its_substratum()
     )
     for column, under in ((alone, None), (over, SUBSTRATUM)):
         assert column.position == COLUMN.position
+        assert column.densities is not None  # rock physics gives them
         found = (
             column.thicknesses,
             column.shear_velocities,
             column.compressional_velocities,
             column.densities,
         )
-        below = (
-            ()
-            if under is None
-            else (
+        expected = layers
+        if under is not None:
+            assert under.densities is not None  # a substratum holds its own
+            below = (
                 under.thicknesses,
                 under.shear_velocities,
                 under.compressional_velocities,
                 under.densities,
             )
-        )
-        for index, values in enumerate(found):
-            expected = (
-                layers[index] if under is None else np.concatenate((layers[index], below[index]))
-            )
-            np.testing.assert_array_equal(values, expected)
+            expected = tuple(np.concatenate(pair) for pair in zip(layers, below, strict=True))
+        for values, wanted in zip(found, expected, strict=True):
+            np.testing.assert_array_equal(values, wanted)
 
 
 def test_a_soil_columns_curve_is_its_elastic_columns() -> None:

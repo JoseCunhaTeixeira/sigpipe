@@ -93,12 +93,17 @@ def _contents(folder: Path) -> set[str]:
     }
 
 
-def test_a_folder_lists_its_files_and_what_to_call_in_each() -> None:
-    for init in sorted(SOURCE.rglob("__init__.py")):
-        tree = ast.parse(init.read_text(encoding="utf-8"))
-        listed = re.findall(r"^- (\S+): ", ast.get_docstring(tree) or "", re.M)
-        assert sorted(listed) == sorted(_contents(init.parent)), init.parent.relative_to(SOURCE)
-        assert all(isinstance(node, ast.Expr) for node in tree.body)  # no exports: one import path
+def test_every_module_says_what_it_holds_and_a_package_lists_no_files() -> None:
+    # Each fact written once: a module's docstring says what it holds, a package's what it is
+    # (its files listed by pydoc, not by hand); a package holds its docstring alone (no exports:
+    # one import path).
+    for source in sorted(SOURCE.rglob("*.py")):
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        docstring = ast.get_docstring(tree)
+        assert docstring, source.relative_to(SOURCE)
+        if source.name == "__init__.py":
+            assert not re.search(r"^- \S+: ", docstring, re.M), source.relative_to(SOURCE)
+            assert all(isinstance(node, ast.Expr) for node in tree.body), source.relative_to(SOURCE)
 
 
 def test_every_layer_is_sorted_by_domain() -> None:

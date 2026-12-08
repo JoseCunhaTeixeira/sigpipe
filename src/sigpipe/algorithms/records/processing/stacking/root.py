@@ -1,3 +1,5 @@
+"""Records stacked into one: their root stack (Schimmel and Paulssen, 1997); call stack_root."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

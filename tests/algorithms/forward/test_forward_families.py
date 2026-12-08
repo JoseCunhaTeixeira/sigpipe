@@ -52,6 +52,7 @@ def test_every_family_draws_a_valid_ground() -> None:
     for family in Family:
         for _ in range(20):
             g = draw_ground(family, rng)
+            assert g.densities is not None  # a drawn ground's are its own
             assert (
                 len(g.shear_velocities)
                 == len(g.compressional_velocities)
@@ -82,7 +83,7 @@ def test_vp_vs_ratio_and_density_stay_in_their_ranges() -> None:
                 1.7,
                 3.5,
             )
-            assert inside(g.densities, 1_600, 2_200)
+            assert g.densities is not None and inside(g.densities, 1_600, 2_200)
 
 
 def test_a_drawn_half_space_has_sigpipes_forward_models_thickness() -> None:
@@ -371,20 +372,6 @@ def test_the_trend_thickens_the_deeper_layers_from_one_end_to_the_other() -> Non
         assert velocity_factors == pytest.approx((1.0,) * 5)
     thinning = variation.replace(trend=-math.log(4.0))
     assert thinning.factors(0.0)[0] == pytest.approx((1.0, 1.0, 2.0, 2.0, 1.0))
-
-
-def test_the_density_follows_the_velocities() -> None:
-    line = draw_line_ground(Family.GRADIENT, LateralChange.VARYING, 60.0, np.random.default_rng(24))
-    for x in (0.0, 17.0, 43.5):
-        base, ground = unvaried(line).column(x), line.column(x)
-        factor = np.asarray(ground.shear_velocities) / np.asarray(base.shear_velocities)
-        np.testing.assert_allclose(
-            np.asarray(ground.compressional_velocities) / np.asarray(base.compressional_velocities),
-            factor,
-        )
-        np.testing.assert_allclose(
-            np.asarray(ground.densities) / np.asarray(base.densities), factor**0.25
-        )
 
 
 @pytest.mark.parametrize("change", [LateralChange.FAULT, LateralChange.CHANNEL])
@@ -793,8 +780,8 @@ REFERENCES = DATA / "references" / "specs.json"
 
 def test_the_references_grounds_are_drawn_again() -> None:
     # The old generator's lines (data/references): each receiver's column drawn again from
-    # the line's seed, to the rounding of a product (sigpipe takes the density's power of its
-    # factor on arrays, the old generator on floats: a last digit may differ).
+    # the line's seed, to the rounding of a product; a varying line's densities its layers' own
+    # as drawn (the old generator scaled them with the velocities).
     for name, entry in json.loads(REFERENCES.read_text()).items():
         spec, receivers_x = entry["spec"], entry["receivers_x"]
         line = draw_line_ground(

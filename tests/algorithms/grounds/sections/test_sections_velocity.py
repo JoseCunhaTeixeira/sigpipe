@@ -2,14 +2,17 @@
 down, smoothed along the line over a share of a window's length or not."""
 
 import numpy as np
+from layered_grounds import SOFT_ON_GRID, STIFF_ON_GRID, layers_of
 
 from sigpipe.algorithms.grounds.sections.velocity import (
+    ground_grid,
     informed_elevations,
     interface_share_grid,
     shear_velocity_uncertainty_grid,
     velocity_grid,
 )
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel, VelocitySection
 from sigpipe.objects.inversion.inversion import ShearVelocitySpread
 
@@ -214,3 +217,75 @@ def test_the_uncertainty_is_drawn_from_each_ground_and_smoothed_as_the_shear_vel
     assert np.isnan(smooth[smooth_grid.outside()]).all()
     held = smooth[~smooth_grid.outside()]
     assert np.nanmin(held) >= 0.1 - 1e-6 and np.nanmax(held) <= 0.75 + 1e-6
+
+
+# A fault at 7 m: the soft ground on its left, the stiff one on its right.
+FAULT = LineGround(
+    change=LateralChange.FAULT,
+    left=SOFT_ON_GRID,
+    right=STIFF_ON_GRID,
+    change_start=7.0,
+    change_end=7.0,
+)
+
+
+def test_a_ground_on_a_grid_samples_its_columns() -> None:
+    fault = FAULT
+    positions = np.array([0.0, 5.0, 10.0, 15.0])
+
+    grid = ground_grid(fault, positions, depth_step=0.5, max_depth=12.0)
+
+    np.testing.assert_array_equal(grid.positions, positions)
+    np.testing.assert_array_equal(grid.elevations, -0.5 * np.arange(24))
+    assert grid.compressional_velocities is not None and grid.densities is not None
+    for i, position in enumerate(positions.tolist()):
+        expected = fault.column(position)
+        np.testing.assert_array_equal(
+            grid.shear_velocities[i], expected.sample_shear_velocities(grid.elevations)
+        )
+        np.testing.assert_array_equal(
+            grid.compressional_velocities[i],
+            expected.sample_compressional_velocities(grid.elevations),
+        )
+        np.testing.assert_array_equal(grid.densities[i], expected.sample_densities(grid.elevations))
+    np.testing.assert_array_equal(grid.ground_elevations, 0.0)
+    np.testing.assert_array_equal(grid.floor_elevations, grid.elevations[-1])
+    assert not grid.outside().any()
+
+
+def test_a_grid_gives_back_the_columns_whose_interfaces_lie_on_its_cells() -> None:
+    grid = ground_grid(SOFT_ON_GRID, np.array([0.0, 1.0]), depth_step=0.5, max_depth=10.0)
+
+    assert layers_of(grid.column(0.3)) == layers_of(SOFT_ON_GRID)
+
+
+def test_a_ground_without_densities_is_gridded_without_them() -> None:
+    grid = ground_grid(
+        SOFT_ON_GRID.replace(densities=None), np.array([0.0, 1.0]), depth_step=0.5, max_depth=10.0
+    )
+
+    assert grid.densities is None
+
+
+def test_a_ground_on_a_grid_keeps_its_surfaces_elevations() -> None:
+    fault = FAULT
+    sloping = ground_grid(fault, np.array([0.0, 10.0]), depth_step=0.5, max_depth=12.0)
+    shear_velocities = np.where(
+        sloping.elevations[None, :] > np.array([[-1.0], [-2.0]]), np.nan, sloping.shear_velocities
+    )
+    ground = sloping.replace(
+        shear_velocities=shear_velocities, ground_elevations=np.array([-1.0, -2.0])
+    )
+
+    grid = ground_grid(ground, np.array([0.0, 5.0, 10.0]), depth_step=0.5, max_depth=12.0)
+
+    np.testing.assert_allclose(grid.ground_elevations, [-1.0, -1.5, -2.0])
+    for i, position in enumerate(grid.positions.tolist()):
+        np.testing.assert_array_equal(
+            grid.shear_velocities[i],
+            ground.column(position).sample_shear_velocities(grid.elevations),
+        )
+    assert (
+        np.isnan(grid.shear_velocities[1, :3]).all()
+        and not np.isnan(grid.shear_velocities[1, 3:]).any()
+    )

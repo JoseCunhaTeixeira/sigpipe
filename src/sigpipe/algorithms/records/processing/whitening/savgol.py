@@ -1,3 +1,6 @@
+"""Each trace's spectrum whitened: each bin over its Savitzky-Golay smoothed magnitude; call
+whiten_savgol."""
+
 import numpy as np
 from scipy.fft import fft, ifft
 from scipy.signal import savgol_filter

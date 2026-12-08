@@ -161,10 +161,12 @@ sigpipe/
                                                                             ← pipelines/line/folder.py, stopping's set_aside
         manifest.py              the run's record                           ← pipelines/line/manifest.py
         runner.py                run_line, a window's cache key             ← pipelines/line/runner.py, caching's window_key
-        picking.py, inversion.py, petro.py, measuring.py                    ← pipelines/line/
-        products.py, picking_products.py, inversion_products.py, petro_products.py
-                                 the line's products (LineProduct and its kinds) made of
-                                 its windows' files                         ← pipelines/line/, objects/products.py
+        picking.py, inversion.py, petro.py
+                                 a stage each: its windows' work, then the line's products
+                                 it makes (Task 5b2)                        ← pipelines/line/, its *_products.py
+        measuring.py                                                        ← pipelines/line/
+        products.py              the line's products (LineProduct) made of its windows'
+                                 files, saved and read                      ← pipelines/line/, objects/products.py
         modelling.py             model_line (Task 5c)                       ← synthlines' make_line, write_run
     specfem2d.py                 the command: python -m sigpipe.specfem2d install
 ```
@@ -195,7 +197,11 @@ Some code moves into the core because it computes or draws:
   - the layers' imports and the domains' order;
   - that the core never imports `applications/`;
   - that no package imports in a cycle.
-- **One import path per name.** Each folder's `__init__.py` docstring lists its files, with no re-exports, as now.
+- **One import path per name.** No re-exports: a package holds its docstring alone.
+- **Each fact written once (Task 5b2).** A module's docstring says what it holds and what to call in it; a package's says what it is, without listing its files.
+- **One rule for objects and algorithms (Task 5b2).** An object holds its data, its checks, its own file and its answers about itself by its own definition: a column's velocities at elevations, a ground's column at a position, a wavelet's samples. A new object made by a method with choices of its own is an algorithm: a grid's steps, a smoothing. A figure takes the computed object.
+- **Not known is empty (Task 5b2).** A value the data do not give is None, never made up by a relation: an inversion's columns hold no densities (a curve tells their ratios at most), and what depends on the densities themselves (eigenfunctions, excitations, density kernels, shots) refuses such a column.
+- **A program's own steps (Task 5b2).** A pipeline holds sigpipe's steps (`SigpipeStep`); a program's own steps join them in its own pipelines, `Pipeline[SigpipeStep | Mine]`, with no registry. The line application runs sigpipe's steps.
 - **Heavy libraries only where used:**
   - torch (the `beamforming` extra), keras (the `silex` extra) and obspy (`io/`) are imported in the module that needs them, lazily as now;
   - SPECFEM2D is an outside program, installed by sigpipe's command;

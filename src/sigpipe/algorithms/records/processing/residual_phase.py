@@ -1,3 +1,5 @@
+"""Each arrival's residual phase at a frequency; call arrival_residual_phase."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

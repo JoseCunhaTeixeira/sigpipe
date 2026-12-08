@@ -274,6 +274,11 @@ class _Columns:
         properties (density, Vp, Vs)."""
         if r not in self._kept:
             column = self._column_at(r)
+            if column.densities is None:
+                raise ValueError(
+                    f"the ground's column at {r:g} m holds no densities: a full-wave mesh needs "
+                    "them, its waves' amplitudes following the densities themselves"
+                )
             depths = np.cumsum(column.thicknesses[:-1])
             properties = np.column_stack(
                 (column.densities, column.compressional_velocities, column.shear_velocities)

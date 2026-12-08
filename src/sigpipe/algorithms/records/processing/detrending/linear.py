@@ -1,3 +1,5 @@
+"""Each trace less its least-squares line; call detrend_linear."""
+
 from scipy.signal import detrend
 
 from sigpipe.objects.records.stream import Stream

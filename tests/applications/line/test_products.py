@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.applications.line.inversion_products import InversionComparisons
-from sigpipe.applications.line.picking_products import PseudoSections
+from sigpipe.applications.line.inversion import InversionComparisons
+from sigpipe.applications.line.picking import PseudoSections
 from sigpipe.objects.dispersion.dispersion import WaveType
 from sigpipe.objects.dispersion.sections import ComparisonGrids, PseudoSection
 

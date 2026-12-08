@@ -12,11 +12,11 @@ import pytest
 from layered_grounds import layered
 from pydantic import ValidationError
 
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.velocity_model import (
     WATER_COMPRESSIONAL_VELOCITY,
     Elastic,
-    VelocityGrid,
     VelocityModel,
     VelocitySection,
 )
@@ -121,6 +121,31 @@ def test_a_column_without_a_spread_has_none_to_sample() -> None:
         model.sample_shear_velocity_stds(np.array([-0.5]))
 
 
+def test_a_column_whose_densities_are_not_known_holds_none(tmp_path: Path) -> None:
+    # Not known is empty, never made up: its water table and its file keep it so, a sample of it
+    # refused.
+    unknown = SOIL.replace(densities=None)
+
+    unknown.save(tmp_path / "model.json")
+
+    assert unknown.densities is None
+    assert unknown.with_water_table(3.0).densities is None
+    assert VelocityModel.load(tmp_path / "model.json").densities is None
+    with pytest.raises(ValueError, match="no densities"):
+        unknown.sample_densities(np.array([-0.5]))
+
+
+def test_a_grid_without_densities_gives_its_columns_without_them() -> None:
+    known, unknown = (
+        ground_grid(ground, np.arange(3.0), depth_step=0.5, max_depth=10.0).column(1.0)
+        for ground in (SOIL, SOIL.replace(densities=None))
+    )
+
+    assert unknown.densities is None
+    np.testing.assert_array_equal(unknown.shear_velocities, known.shear_velocities)
+    np.testing.assert_array_equal(unknown.thicknesses, known.thicknesses)
+
+
 def test_a_sample_on_an_interface_takes_the_layer_below_whatever_the_sums_rounding() -> None:
     # 0.1 + 0.2 sums to 0.30000000000000004: a sample at 0.3 m is on the second layer's bottom.
     model = VelocityModel(
@@ -182,35 +207,9 @@ def test_a_section_holds_its_models_by_position_each_position_once() -> None:
         VelocitySection(models=())
 
 
-def test_a_velocity_section_on_a_grid_holds_each_columns_nearest_model() -> None:
-    models = (_column(0.0, 100.0, 200.0), _column(10.0, 99.0, 300.0))
-
-    grid = VelocitySection(models=models).to_grid(depth_step=0.5, position_step=5.0)
-
-    assert isinstance(grid, VelocityGrid)
-    assert np.array_equal(grid.positions, [0.0, 5.0, 10.0])
-    assert grid.elevations[0] == 100.0 and grid.elevations[-1] == 94.0
-    # The middle column is the first model's (the nearest, the first of a tie).
-    for column, model in zip(range(3), (models[0], models[0], models[1]), strict=True):
-        elevations = grid.elevations
-        assert grid.shear_velocity_stds is not None
-        assert grid.compressional_velocities is not None and grid.densities is not None
-        for name, values in (
-            ("shear_velocities", grid.shear_velocities),
-            ("shear_velocity_stds", grid.shear_velocity_stds),
-            ("compressional_velocities", grid.compressional_velocities),
-            ("densities", grid.densities),
-        ):
-            sampled = getattr(model, f"sample_{name}")(elevations)
-            assert np.array_equal(values[column], sampled, equal_nan=True)
-    # Each column from its model's ground down to its floor.
-    assert np.array_equal(grid.ground_elevations, [100.0, 100.0, 99.0])
-    assert np.array_equal(grid.floor_elevations, [95.0, 95.0, 94.0])
-
-
 def test_a_grid_saves_its_cells_by_their_full_names(tmp_path: Path) -> None:
     models = (_column(0.0, 100.0, 200.0), _column(10.0, 99.0, 300.0))
-    grid = VelocitySection(models=models).to_grid(depth_step=0.5, position_step=1.0)
+    grid = ground_grid(VelocitySection(models=models), np.arange(11.0), 0.5, 10.0)
     grid.save(tmp_path / "grid.hdf5")
     with h5py.File(tmp_path / "grid.hdf5") as file:
         assert set(file) == {
@@ -224,64 +223,6 @@ def test_a_grid_saves_its_cells_by_their_full_names(tmp_path: Path) -> None:
             "densities",
         }
     assert grid.positions.size == 11 and grid.ground_elevations[-1] == 99.0
-
-
-def test_a_grid_holds_a_spread_only_where_every_column_does(tmp_path: Path) -> None:
-    bare = VelocityModel(
-        thicknesses=np.array([2, 0]), shear_velocities=np.array([200, 400]), compressional_velocities=np.array([400, 800]),
-        densities=np.array([1_800, 2_000]), position=Coordinate(x=10, y=0, z=99),
-    )  # fmt: skip
-    section = VelocitySection(models=(_column(0.0, 100.0, 200.0), bare))
-    grid = section.to_grid(depth_step=0.5, position_step=5.0)
-    assert grid.shear_velocity_stds is None
-    # Its half-space not drawn: the column ends at its last layer's bottom.
-    assert grid.floor_elevations.tolist() == [95.0, 95.0, 97.0]
-
-    grid.save(tmp_path / "grid.hdf5")
-    loaded = VelocityGrid.load(tmp_path / "grid.hdf5")
-    assert loaded.shear_velocity_stds is None and loaded.compressional_velocities is not None
-    for name in (
-        "positions",
-        "elevations",
-        "shear_velocities",
-        "ground_elevations",
-        "floor_elevations",
-        "compressional_velocities",
-        "densities",
-    ):
-        np.testing.assert_array_equal(getattr(loaded, name), getattr(grid, name))
-    np.testing.assert_array_equal(loaded.outside(), grid.outside())
-
-
-def test_a_smoothed_column_keeps_its_spread_or_its_lack_of_one() -> None:
-    spread = _column(0.0, 0.0, 200.0).smoothed(depth_step=0.1, max_depth=8.0)
-    bare = _column(0.0, 0.0, 200.0).replace(shear_velocity_stds=None).smoothed(0.1, 8.0)
-    assert spread.shear_velocity_stds is not None and bare.shear_velocity_stds is None
-    np.testing.assert_array_equal(spread.shear_velocities, bare.shear_velocities)
-    assert np.all(spread.thicknesses == 0.1)
-
-
-def test_a_smoothed_column_keeps_its_values() -> None:
-    # Pinned at plan 1b+'s start, before the ground's fields were named in full.
-    model = VelocityModel(
-        thicknesses=np.array([2.0, 3.0, 4.0]),
-        shear_velocities=np.array([200.0, 300.0, 500.0]),
-        compressional_velocities=np.array([400.0, 600.0, 1_000.0]),
-        densities=np.array([1_800.0, 1_900.0, 2_000.0]),
-        shear_velocity_stds=np.array([10.0, 20.0, 30.0]),
-        position=Coordinate(x=0.0, y=0.0, z=0.0),
-    )
-    smoothed = model.smoothed(depth_step=0.1, max_depth=20.0)
-    assert smoothed.layer_count == 200 and smoothed.thicknesses[0] == 0.1
-    at = [0, 10, 25, 50, 100, -1]
-    pinned = {
-        "shear_velocities": [200.0, 200.0, 267.0337, 400.0, 500.0, 500.0],
-        "compressional_velocities": [400.0, 400.0, 534.067401, 800.0, 1_000.0, 1_000.0],
-        "densities": [1_800.0, 1_800.0, 1_868.268268, 1_950.0, 2_000.0, 2_000.0],
-        "shear_velocity_stds": [10.0, 10.0, 16.826827, 25.0, 30.0, 30.0],
-    }
-    for name, values in pinned.items():
-        np.testing.assert_allclose(getattr(smoothed, name)[at], values, rtol=0, atol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -328,6 +269,7 @@ def test_a_water_table_splits_the_layer_it_crosses() -> None:
 
     assert wet.thicknesses.tolist() == [2.0, 1.0, 3.0, 10.0]
     assert wet.shear_velocities.tolist() == [150.0, 250.0, 250.0, 600.0]
+    assert wet.densities is not None
     assert wet.densities.tolist() == [1_700.0, 1_800.0, 1_800.0, 2_000.0]
     assert wet.compressional_velocities.tolist() == [400.0, 600.0, 1_500.0, 1_500.0]
 

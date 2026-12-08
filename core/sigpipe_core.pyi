@@ -22,6 +22,9 @@ type Eigenfunctions = tuple[float, Floats]
 
 # A root is refined until its bracket is this share of it wide.
 TOLERANCE: float
+# The density (kg/m³) every layer of a column whose densities are not known is given: the curves
+# depend on the layers' densities' ratios alone, so on no value of this one.
+EQUAL_DENSITY_KG_PER_M3: float
 # The step (m/s) the count samples again by where roots may hide in its own steps.
 FINE_VELOCITY_STEP: float
 # A group velocity's two periods, t / (1 + GROUP_PERIOD_STEP) and t / (1 - GROUP_PERIOD_STEP).

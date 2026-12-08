@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import sigpipe_core
 from data_folder import DATA
+from layered_grounds import ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.curves import HALF_SPACE_M
@@ -30,8 +31,9 @@ from sigpipe.objects.inversion.inversion import (
     ShearVelocitySpread,
 )
 
-# The chains sigpipe-core ran on Rayleigh waves' phase velocities before the curves had kinds
-# (sigpipe 150c280): each case's curves, the arguments its sampler took and what it gave.
+# The chains sigpipe-core runs on Rayleigh waves' phase velocities, pinned before the curves had
+# kinds (sigpipe 150c280) and again once the samplers' columns held no densities (plan 4, Task
+# 5b2): each case's curves, the arguments its sampler takes and what it gives.
 CHAINS = json.loads((DATA / "chains_reference.json").read_text(encoding="utf-8"))
 FREQUENCIES = np.geomspace(8.0, 50.0, 20)
 # disba's reference values' "three layers" (disba_reference.json): m, m/s, Vp/Vs 1.77.
@@ -55,9 +57,7 @@ THREE_LAYERS = FixedLayers(
 
 
 def _ground(acquisition: LinearAcquisition) -> VelocityModel:
-    return VelocityModel.from_shear_velocities(
-        THICKNESSES, SHEAR_VELOCITIES, 1.77, position=acquisition.mid_position
-    )
+    return ratio_column(THICKNESSES, SHEAR_VELOCITIES, 1.77, position=acquisition.mid_position)
 
 
 def _picked(
@@ -103,9 +103,7 @@ def _kept(result: InversionResult, index: int, acquisition: LinearAcquisition) -
     """Kept model `index`, its half-space HALF_SPACE_M thick, as the samplers model it."""
     depths, shear_velocities = result.kept_models.model(index)
     thicknesses = np.append(np.diff(np.concatenate(([0.0], depths))), HALF_SPACE_M)
-    return VelocityModel.from_shear_velocities(
-        thicknesses, shear_velocities, 1.77, position=acquisition.mid_position
-    )
+    return ratio_column(thicknesses, shear_velocities, 1.77, position=acquisition.mid_position)
 
 
 def test_each_curve_is_inverted_as_its_own_wave(linear_acquisition: LinearAcquisition) -> None:
@@ -190,8 +188,9 @@ def test_a_love_and_a_group_curve_recover_their_ground(
 def test_the_predicted_velocities_are_the_dispersion_functions(
     wave_type: WaveType, velocity_type: VelocityType, linear_acquisition: LinearAcquisition
 ) -> None:
-    # The samplers' forward model, Vp and densities following Vs by the ratio given, at the
-    # frequencies where modes 0 and 1 exist, against the count's.
+    # The samplers' forward model, Vp following Vs by the ratio given and the densities not known
+    # (every layer's the same), at the frequencies where modes 0 and 1 exist, against the count's
+    # of a column without densities.
     expected = mode_velocities(
         _ground(linear_acquisition),
         FREQUENCIES,

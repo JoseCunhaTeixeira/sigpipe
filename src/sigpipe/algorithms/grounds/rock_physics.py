@@ -244,6 +244,7 @@ def elastic_column(
     )
     under = model.substratum
     if under is not None:
+        assert under.densities is not None  # a soil column's substratum holds them (PetroModel)
         below = (
             under.thicknesses,
             under.shear_velocities,

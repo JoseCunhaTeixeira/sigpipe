@@ -53,8 +53,11 @@ _POINT_LENGTH = 1e-6
 _SNAP_STEPS = 1e-9
 
 # A column's layers, what its waves depend on (not its position nor its spread): their
-# thicknesses, shear and compressional velocities and densities, a value that keys a cache.
-type _Layers = tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...]]
+# thicknesses, shear and compressional velocities and densities (None: not known), a value that
+# keys a cache.
+type _Layers = tuple[
+    tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...] | None
+]
 
 
 def _layers(column: VelocityModel) -> _Layers:
@@ -63,7 +66,7 @@ def _layers(column: VelocityModel) -> _Layers:
         tuple(column.thicknesses.tolist()),
         tuple(column.shear_velocities.tolist()),
         tuple(column.compressional_velocities.tolist()),
-        tuple(column.densities.tolist()),
+        None if column.densities is None else tuple(column.densities.tolist()),
     )
 
 

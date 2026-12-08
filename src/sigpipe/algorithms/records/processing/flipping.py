@@ -1,3 +1,5 @@
+"""Records flipped in space or time; call flip."""
+
 from enum import StrEnum
 
 from sigpipe.objects.records.stream import Stream

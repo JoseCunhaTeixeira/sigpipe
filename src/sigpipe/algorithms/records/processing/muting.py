@@ -1,3 +1,5 @@
+"""What lies outside a time window or between two velocities muted, tapered; call mute."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

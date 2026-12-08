@@ -8,6 +8,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from layered_grounds import ratio_column
 from matplotlib.figure import Figure
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
@@ -20,7 +21,6 @@ from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionCurves, DispersionImage
 from sigpipe.objects.grounds.petro_model import PetroModel, SoilType
-from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.pipeline import Pipeline
@@ -31,9 +31,7 @@ LINE = LinearAcquisition(
     receivers=tuple(Coordinate(x=2.0 + k, y=0.0, z=0.0) for k in range(5)),
 )
 FREQUENCIES = np.geomspace(8.0, 50.0, 12)
-GROUND = VelocityModel.from_shear_velocities(
-    np.array([3.0, 1_000.0]), np.array([200.0, 450.0]), 1.77, position=LINE.mid_position
-)
+GROUND = ratio_column((3.0, 1_000.0), (200.0, 450.0), 1.77, position=LINE.mid_position)
 
 
 def _stream(sample_count: int = 200) -> Stream:

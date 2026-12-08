@@ -405,7 +405,8 @@ fn thin_layer_curves<'py>(
 
 /// Each curve's velocities (m/s, by increasing period) for a layered model as the samplers draw
 /// it, `thicknesses` (m, the last layer a half-space) and `shear_velocities` (m/s) top down, Vp
-/// and density following Vs by `compressional_to_shear_ratio` and Gardner's relation: the
+/// following Vs by `compressional_to_shear_ratio`, every layer's density the same
+/// (EQUAL_DENSITY_KG_PER_M3, a curve telling none): the
 /// samplers' forward model (data.rs's `predicted_velocities`), each curve its wave's mode, its
 /// phase or group velocities; None where a curve's mode or mode 0 does not exist over its periods.
 #[pyfunction]
@@ -840,6 +841,7 @@ fn phase_shift_at_offsets<'py>(
 #[pymodule]
 fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TOLERANCE", surf96::TOLERANCE)?;
+    m.add("EQUAL_DENSITY_KG_PER_M3", data::EQUAL_DENSITY_KG_PER_M3)?;
     m.add("FINE_VELOCITY_STEP", surf96::FINE_DC_KM_S * SI_PER_CPS)?;
     m.add("GROUP_PERIOD_STEP", surf96::GROUP_PERIOD_STEP)?;
     m.add(

@@ -35,7 +35,7 @@ def reported(unit: Path) -> bool:
     return unit.exists() and path.exists() and path.stat().st_mtime_ns >= unit.stat().st_mtime_ns
 
 
-def figure(value: float) -> str:
+def number_text(value: float) -> str:
     """A number as the measures' texts say it: to the hundredth, without trailing zeros."""
     return f"{round(float(value), 2):g}"
 

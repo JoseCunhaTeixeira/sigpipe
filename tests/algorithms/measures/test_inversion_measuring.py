@@ -4,6 +4,7 @@ band."""
 
 import numpy as np
 import pytest
+from layered_grounds import ratio_column
 
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import shear_velocity_spread
 from sigpipe.algorithms.measures.model import (
@@ -339,12 +340,9 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     from sigpipe.objects.acquisition.acquisition import LinearAcquisition
     from sigpipe.objects.coordinate import Coordinate
     from sigpipe.objects.dispersion.dispersion import DispersionCurve
-    from sigpipe.objects.grounds.velocity_model import VelocityModel
 
     origin = Coordinate(x=0.0, y=0.0, z=0.0)
-    model = VelocityModel.from_shear_velocities(
-        np.array([5.0, 10.0, 0.0]), np.array([180.0, 350.0, 600.0]), 1.77, position=origin
-    )
+    model = ratio_column((5.0, 10.0, 0.0), (180.0, 350.0, 600.0), 1.77, position=origin)
     fs = np.linspace(15.0, 60.0, 25)
     line = LinearAcquisition(
         source=origin, receivers=tuple(Coordinate(x=float(k), y=0.0, z=0.0) for k in range(24))

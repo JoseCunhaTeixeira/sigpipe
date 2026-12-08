@@ -2,9 +2,7 @@
 mode's phase or group velocities of Rayleigh or Love waves, disba's (disba_reference.json), a mode
 left out where it does not exist; Rayleigh waves' ellipticities and each mode's eigenfunctions,
 disba's at its roots refined; each layer's sensitivity kernels, srfker96's there, a Love wave blind
-to compressional velocities; the thin-layer method the count's; a model from its shear
-velocities alone, its compressional velocities by a ratio, Gardner's densities; and each mode's
-energy integrals, Rayleigh's principle and the group velocity, and the excitation of its Rayleigh
+to compressional velocities; the thin-layer method the count's; and each mode's energy integrals, Rayleigh's principle and the group velocity, and the excitation of its Rayleigh
 waves by a vertical force, Lamb's on a half-space."""
 
 import json
@@ -16,6 +14,7 @@ import pytest
 import sigpipe_core
 from data_folder import DATA
 from drawn_grounds import drawn
+from layered_grounds import layered, ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import (
     KernelParameter,
@@ -49,48 +48,23 @@ PARAMETERS: tuple[KernelParameter, ...] = (
     "densities",
     "thicknesses",
 )
-SOIL = VelocityModel.from_shear_velocities(
-    np.array([2.0, 4.0, 1_000.0]), np.array([150.0, 250.0, 600.0]), 1.77, position=ORIGIN
-)
+SOIL = layered((2.0, 4.0, 1_000.0), (150.0, 250.0, 600.0), (265.5, 442.5, 1_062.0), (1_700.0, 1_800.0, 2_000.0))  # fmt: skip
 FS = np.linspace(5.0, 60.0, 56)
 
 
 def _model(entry: dict[str, Any]) -> VelocityModel:
-    """A reference model, its compressional velocities and densities from its shear velocities."""
-    return VelocityModel.from_shear_velocities(
-        np.array(entry["thicknesses"]),
-        np.array(entry["shear_velocities"]),
-        REFERENCE["compressional_to_shear_ratio"],
+    """A reference model, as disba was given it."""
+    return VelocityModel(
+        thicknesses=np.array(entry["thicknesses"]),
+        shear_velocities=np.array(entry["shear_velocities"]),
+        compressional_velocities=np.array(entry["compressional_velocities"]),
+        densities=np.array(entry["densities"]),
         position=ORIGIN,
     )
 
 
 def _named(name: str) -> VelocityModel:
     return _model(next(entry for entry in MODELS if entry["name"] == name))
-
-
-def test_a_model_from_shear_velocities_holds_gardners_densities() -> None:
-    # Vp the ratio times Vs, the density 0.32 Vp + 770 kg/m³ (Gardner's): the reference's columns,
-    # to the 12 digits they are written with; the spread and the position as given.
-    for entry in MODELS:
-        model = _model(entry)
-        np.testing.assert_allclose(
-            model.compressional_velocities, entry["compressional_velocities"], rtol=1e-11
-        )
-        np.testing.assert_allclose(model.densities, entry["densities"], rtol=1e-11)
-    place = Coordinate(x=5.0, y=0.0, z=12.0)
-    spread = VelocityModel.from_shear_velocities(
-        np.array([3.0, 0.0]),
-        np.array([200.0, 400.0]),
-        2.0,
-        shear_velocity_stds=np.array([10.0, 20.0]),
-        position=place,
-    )
-    np.testing.assert_allclose(spread.compressional_velocities, [400.0, 800.0], rtol=1e-15)
-    np.testing.assert_allclose(spread.densities, [898.0, 1_026.0], rtol=1e-15)
-    assert spread.shear_velocity_stds is not None
-    np.testing.assert_array_equal(spread.shear_velocity_stds, [10.0, 20.0])
-    assert spread.position == place
 
 
 @pytest.mark.parametrize("entry", MODELS, ids=lambda entry: entry["name"])
@@ -144,11 +118,8 @@ def test_dispersion_leaves_out_where_a_mode_does_not_exist() -> None:
     for model, frequencies in (
         (_named("two layers"), np.arange(4.0, 80.5, 0.5)),
         (
-            VelocityModel.from_shear_velocities(
-                np.array([3.0, 2.0, 4.0, 1_000.0]),
-                np.array([200.0, 470.0, 285.0, 430.0]),
-                1.77,
-                position=ORIGIN,
+            ratio_column(
+                (3.0, 2.0, 4.0, 1_000.0), (200.0, 470.0, 285.0, 430.0), 1.77, position=ORIGIN
             ),
             np.arange(1.0, 60.5, 0.5),
         ),
@@ -162,9 +133,7 @@ def test_dispersion_leaves_out_where_a_mode_does_not_exist() -> None:
         np.testing.assert_array_equal(fundamental.frequencies, frequencies)
         np.testing.assert_array_equal(first.frequencies, frequencies[found])
         np.testing.assert_array_equal(first.velocities, velocities[1, found])
-    half_space = VelocityModel.from_shear_velocities(
-        np.array([1_000.0]), np.array([300.0]), math.sqrt(3), position=ORIGIN
-    )
+    half_space = ratio_column((1_000.0,), (300.0,), math.sqrt(3), position=ORIGIN)
     alone = dispersion(half_space, FS, **rayleigh, mode_count=3)
     assert alone is not None and [curve.mode for curve in alone.curves] == [0]
     assert dispersion(half_space, FS, wave_type="love", velocity_type="phase", mode_count=1) is None
@@ -205,6 +174,7 @@ def test_a_models_modes_are_the_cores_count_of_its_own_columns() -> None:
         densities=np.array([1_700.0, 1_900.0, 2_150.0]),
         position=ORIGIN,
     )
+    assert model.densities is not None
     columns = (
         model.thicknesses,
         model.compressional_velocities,
@@ -248,9 +218,7 @@ def test_the_thin_layer_method_finds_no_mode_above_the_half_space() -> None:
     # Under a stiff top over a softer half-space no Rayleigh wave is trapped: the count's roots
     # there lie above the half-space's shear velocity (its equation continued past the half-space),
     # and the thin-layer method finds none.
-    stiff_over_soft = VelocityModel.from_shear_velocities(
-        np.array([5.0, 1_000.0]), np.array([500.0, 200.0]), 1.77, position=ORIGIN
-    )
+    stiff_over_soft = ratio_column((5.0, 1_000.0), (500.0, 200.0), 1.77, position=ORIGIN)
     rayleigh: dict[str, Any] = {"wave_type": "rayleigh", "velocity_type": "phase", "mode_count": 1}
     (count,) = mode_velocities(stiff_over_soft, FS, **rayleigh)
     found = count[np.isfinite(count)]
@@ -300,6 +268,7 @@ def test_eigenfunctions_hold_their_columns_by_wave() -> None:
     # Love waves' displacement and stress alone, no vertical one; none where the mode does not
     # exist.
     model = _named("three layers")
+    assert model.densities is not None  # disba's models hold theirs
     columns = (
         model.thicknesses,
         model.compressional_velocities,
@@ -493,11 +462,13 @@ def test_the_energy_integrals_hold_rayleighs_principle_and_give_the_group_veloci
 def test_the_energy_integrals_are_the_same_on_a_layer_split_in_two() -> None:
     # Each layer's integrals are its sub-layers' sum: a layer split in two at any depth is the
     # same, within the quadrature's 1e-11.
+    assert SOIL.densities is not None
     split = SOIL.replace(
         thicknesses=np.array([0.7, 1.3, 4.0, 1_000.0]),
         shear_velocities=np.array([150.0, 150.0, 250.0, 600.0]),
         compressional_velocities=SOIL.compressional_velocities[[0, 0, 1, 2]],
         densities=SOIL.densities[[0, 0, 1, 2]],
+        shear_velocity_stds=np.zeros(4),
     )
     frequencies = np.array([8.0, 40.0])
     whole = energy_integrals(SOIL, frequencies, wave_type="rayleigh", mode=0)
@@ -573,3 +544,56 @@ def test_a_mode_is_not_excited_where_it_does_not_exist() -> None:
     assert exists.any() and not exists.all()
     assert np.isfinite(found).all()
     np.testing.assert_array_equal(found > 0, exists)
+
+
+def test_a_column_without_densities_has_the_curves_of_any_one_density_in_every_layer() -> None:
+    # The curves depend on the layers' densities' ratios alone: with none known, every layer takes
+    # the same, whatever it is; so do the ellipticities, a ratio of the motion, and the kernels to
+    # the velocities and the thicknesses.
+    unknown = SOIL.replace(densities=None)
+    for density in (1_000.0, 2_600.0):
+        equal = SOIL.replace(densities=np.full(SOIL.layer_count, density))
+        for wave_type in WAVE_TYPES:
+            for velocity_type in VELOCITY_TYPES:
+                found, expected = (
+                    mode_velocities(
+                        column, FS, wave_type=wave_type, velocity_type=velocity_type, mode_count=3
+                    )
+                    for column in (unknown, equal)
+                )
+                np.testing.assert_allclose(found, expected, rtol=GROUP_TOLERANCE)
+        np.testing.assert_allclose(
+            ellipticities(unknown, FS, mode=0), ellipticities(equal, FS, mode=0), rtol=1e-4
+        )
+        np.testing.assert_allclose(
+            sensitivity_kernels(
+                unknown,
+                FS,
+                "shear_velocities",
+                wave_type="rayleigh",
+                velocity_type="phase",
+                mode=0,
+            ),
+            sensitivity_kernels(
+                equal, FS, "shear_velocities", wave_type="rayleigh", velocity_type="phase", mode=0
+            ),
+            rtol=1e-3,
+            atol=1e-6,
+        )
+
+
+def test_what_depends_on_the_densities_themselves_needs_them() -> None:
+    # A mode's stresses, energy integrals, excitation by a force and kernels to the densities
+    # scale with the densities, not their ratios: a column without them has none of these.
+    unknown = SOIL.replace(densities=None)
+    calls = (
+        lambda: eigenfunctions(unknown, 20.0, wave_type="rayleigh", mode=0),
+        lambda: energy_integrals(unknown, FS, wave_type="rayleigh", mode=0),
+        lambda: vertical_force_excitations(unknown, FS, mode=0),
+        lambda: sensitivity_kernels(
+            unknown, FS, "densities", wave_type="rayleigh", velocity_type="phase", mode=0
+        ),
+    )
+    for call in calls:
+        with pytest.raises(ValueError, match="no densities"):
+            call()

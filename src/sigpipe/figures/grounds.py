@@ -1,13 +1,11 @@
 """Shear velocity models: profiles with depth, and a line's section of any of its quantities."""
 
 from collections.abc import Mapping
-from typing import Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors
 from matplotlib.axes import Axes
-from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -16,16 +14,14 @@ from sigpipe.figures.sections import SectionPanel, categories, plot_sections
 from sigpipe.figures.style import (
     CM,
     DISP_DPI,
-    DOUBLE_COLUMN_CM,
     HEIGHT_CM,
-    NO_DATA_COLOR,
     SINGLE_COLUMN_CM,
     coordination_number_colors,
     soil_colors,
 )
-from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, PetroSection, soil_name
+from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, soil_name
 from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid, RockPhysicsQuantity
-from sigpipe.objects.grounds.velocity_model import VelocityModel, VelocitySection
+from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Model
 
 
@@ -296,115 +292,6 @@ def plot_petro_models(
     return figure
 
 
-def plot_petro_models_section(
-    petro_section: PetroSection,
-    *,
-    depth_step: float = 0.01,
-    position_step: float | None = None,
-) -> Figure:
-    """
-    Soil-type section, with the grains' coordination numbers (N) and the water table.
-
-    X-axis: position [m]
-    Y-axis: elevation [m] (decreasing downward)
-    Top: soil type (categorical), water table as a dashed line.
-    Bottom: N, also categorical -- N is a small set of integers, not a
-    continuous field, so it gets one solid color per class rather than a
-    gradient.
-    """
-    grid = petro_section.to_grid(depth_step=depth_step, position_step=position_step)
-
-    # No soil ("", above a shallower position's local topography) isn't in
-    # soil_colors/soil_order at all -- it maps to NaN, which the colormap's
-    # bad colour below renders as plain white with no colorbar entry, rather than being
-    # a labeled class of its own.
-    colours = soil_colors(grid.soil_names.ravel().tolist())
-    soil_order = list(colours)
-    soil_to_code = {soil: code for code, soil in enumerate(soil_order)}
-    soil_code_grid = np.array(
-        [[soil_to_code.get(soil, np.nan) for soil in column] for column in grid.soil_names.tolist()]
-    )
-
-    soil_colormap = ListedColormap(list(colours.values())).with_extremes(bad=NO_DATA_COLOR)
-    soil_normalization = BoundaryNorm(np.arange(-0.5, len(soil_order) + 0.5), soil_colormap.N)
-
-    coordination_numbers = grid.coordination_numbers
-    held = ~np.isnan(coordination_numbers)
-    numbers = sorted({int(number) for number in coordination_numbers[held]})
-    number_colors = coordination_number_colors(numbers)
-    number_to_code = {number: code for code, number in enumerate(numbers)}
-    number_code_grid = np.full(coordination_numbers.shape, np.nan, dtype=np.float32)
-    number_code_grid[held] = np.vectorize(number_to_code.get)(
-        coordination_numbers[held].astype(int)
-    )
-
-    number_colormap = ListedColormap([number_colors[number] for number in numbers]).with_extremes(
-        bad=NO_DATA_COLOR
-    )
-    number_normalization = BoundaryNorm(np.arange(-0.5, len(numbers) + 0.5), number_colormap.N)
-
-    figure, (soil_axes, number_axes) = plt.subplots(
-        2, 1, figsize=(DOUBLE_COLUMN_CM * CM, 10 * CM), dpi=DISP_DPI, sharex=True
-    )
-
-    soil_mesh = soil_axes.pcolormesh(
-        grid.positions,
-        grid.elevations,
-        soil_code_grid.T,
-        cmap=soil_colormap,
-        norm=soil_normalization,
-        shading="nearest",
-    )
-    soil_axes.plot(
-        grid.positions,
-        grid.water_table_elevations,
-        color="royalblue",
-        linewidth=1.5,
-        linestyle="--",
-        label="Water table",
-    )
-    # ticks=range(len(soil_order)) + set_yticklabels below: exactly one tick per
-    # class, no extra interpolated ticks in between (BoundaryNorm's continuous
-    # default locator would otherwise add those).
-    soil_colorbar = figure.colorbar(soil_mesh, ax=soil_axes, ticks=range(len(soil_order)))
-    soil_colorbar.ax.set_yticklabels(soil_order)
-    soil_axes.set_ylabel("Elevation [m]")
-    soil_axes.legend(loc="lower right")
-
-    number_mesh = number_axes.pcolormesh(
-        grid.positions,
-        grid.elevations,
-        number_code_grid.T,
-        cmap=number_colormap,
-        norm=number_normalization,
-        shading="nearest",
-    )
-    number_colorbar = figure.colorbar(number_mesh, ax=number_axes, ticks=range(len(numbers)))
-    number_colorbar.ax.set_yticklabels([str(number) for number in numbers])
-    number_colorbar.set_label("N [#]")
-    number_axes.set_xlabel("Position [m]")
-    number_axes.set_ylabel("Elevation [m]")
-
-    soil_axes.set_xlim(grid.positions[0], grid.positions[-1])
-    number_axes.set_xlim(grid.positions[0], grid.positions[-1])
-
-    figure.tight_layout()
-
-    return figure
-
-
-type VelocityModelField = Literal[
-    "shear_velocities", "compressional_velocities", "densities", "shear_velocity_stds"
-]
-
-_QUANTITY_LABELS: dict[VelocityModelField, str] = {
-    "shear_velocities": "Shear wave velocity $v_{S}$ [m/s]",
-    "compressional_velocities": "Compression wave velocity $v_{P}$ [m/s]",
-    "densities": "Density [kg/m$^3$]",
-    "shear_velocity_stds": "Shear wave velocity std [m/s]",
-}
-
-
 def plot_velocity_models(
     velocity_models: dict[str, VelocityModel] | VelocityModel,
     *,
@@ -459,51 +346,6 @@ def plot_velocity_models(
     axes.set_ylabel("Depth [m]")
     axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
     axes.set_xlabel("$v_S$ [m/s]")
-    figure.tight_layout()
-
-    return figure
-
-
-def plot_velocity_models_section(
-    velocity_section: VelocitySection,
-    *,
-    quantity: VelocityModelField = "shear_velocities",
-    depth_step: float = 0.01,
-    position_step: float | None = None,
-) -> Figure:
-    """
-    Velocity section.
-
-    X-axis: position [m]
-    Y-axis: elevation [m] (decreasing downward)
-    Color: the grid's field `quantity`
-    """
-    grid = velocity_section.to_grid(depth_step=depth_step, position_step=position_step)
-    values = {
-        "shear_velocities": grid.shear_velocities,
-        "compressional_velocities": grid.compressional_velocities,
-        "densities": grid.densities,
-        "shear_velocity_stds": grid.shear_velocity_stds,
-    }[quantity]
-    if values is None:
-        raise ValueError(f"The section's grid holds no {quantity}")
-
-    figure, axes = plt.subplots(
-        figsize=(SINGLE_COLUMN_CM * CM, HEIGHT_CM * CM),
-        dpi=DISP_DPI,
-    )
-
-    mesh = axes.pcolormesh(
-        grid.positions, grid.elevations, values.T, shading="nearest", cmap="viridis"
-    )
-
-    axes.set_xlim(grid.positions[0], grid.positions[-1])
-
-    colorbar = figure.colorbar(mesh, ax=axes)
-    colorbar.set_label(_QUANTITY_LABELS[quantity])
-
-    axes.set_xlabel("Position [m]")
-    axes.set_ylabel("Elevation [m]")
     figure.tight_layout()
 
     return figure

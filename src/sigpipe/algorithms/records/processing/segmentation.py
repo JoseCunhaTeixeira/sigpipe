@@ -1,3 +1,5 @@
+"""A record cut into segments of one length; call slice_segments."""
+
 from sigpipe.objects.records.stream import Stream
 
 

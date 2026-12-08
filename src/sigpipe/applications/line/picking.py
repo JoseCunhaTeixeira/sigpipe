@@ -7,13 +7,19 @@ A run's modes picked along its whole line together: its windows' images labelled
 (algorithms.dispersion.picking.line), each window's automatic curves built from its labels and saved beside
 the curves it keeps as they are, the labelling's anchors. A mode's points are resampled over
 wavelength piece by piece, nothing drawn across a gap; each point's uncertainty is the Lorentzian
-of the window that imaged it. Along the line, each mode's pseudo-section: picking_products.py."""
+of the window that imaged it.
+
+The picked curves along a run's line: each mode's pseudo-section (PseudoSections, one of the
+line's products: products.py), made of the curves its windows hold now, and its figures, saved at the
+run's root.
+"""
 
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import matplotlib.pyplot as plt
+from pydantic import Field, field_validator
 
 from sigpipe.algorithms.dispersion.picking.line import (
     AnchorCurves,
@@ -27,10 +33,20 @@ from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
+from sigpipe.algorithms.dispersion.sections import pseudo_section
 from sigpipe.algorithms.measures.curve import measure_curve
-from sigpipe.applications.line.folder import MANIFEST_FILE, WINDOW_FILE, load_image, xmid_of
+from sigpipe.applications.line.folder import (
+    MANIFEST_FILE,
+    WINDOW_FILE,
+    LineProduct,
+    Stage,
+    load_image,
+    product_inputs,
+    window_folders,
+    xmid_of,
+)
 from sigpipe.applications.line.manifest import RunManifest
-from sigpipe.figures.dispersion import plot_dispersion_image
+from sigpipe.figures.dispersion import plot_dispersion_image, plot_pseudo_section
 from sigpipe.figures.style import save_figure
 from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Window
@@ -41,8 +57,10 @@ from sigpipe.objects.dispersion.dispersion import (
     WaveType,
     mode_name,
     of_one_kind,
+    under_mode_names,
 )
 from sigpipe.objects.dispersion.picking import LineRules
+from sigpipe.objects.dispersion.sections import PseudoSection
 from sigpipe.objects.measures.limits import CurveLimits
 from sigpipe.objects.measures.report import report_path
 
@@ -208,3 +226,56 @@ def save_modes(
     made = [curve for curve in curves if curve.mode not in kept_modes]
     save_curves(folder, image, (*kept, *made))
     return [curve.mode for curve in made]
+
+
+class PseudoSections(LineProduct):
+    """Each mode's picked curves along the line (pseudo_section, over every window), under its
+    name (mode_name), all of one wave: the modes picked in two windows or more."""
+
+    FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.hdf5"
+    STAGE: ClassVar[Stage] = "picking"
+    INPUTS: ClassVar[tuple[Stage, ...]] = ("picking",)
+
+    sections: dict[str, PseudoSection] = Field(default_factory=dict)
+
+    @field_validator("sections")
+    @classmethod
+    def _of_one_wave(cls, sections: dict[str, PseudoSection]) -> dict[str, PseudoSection]:
+        under_mode_names("A line's pseudo-sections", sections)
+        return sections
+
+
+# The figures of the picked curves' pseudo-sections a run saves at its root, a mode's by
+# frequency (<stem>_rayleigh_0.png) and by wavelength (<stem>_rayleigh_0_wavelength.png).
+PICKS_FIGURE_STEM = "DispersionPicking_PseudoSection_0000"
+
+
+def pseudo_sections(run_folder: Path) -> PseudoSections:
+    """Run `run_folder`'s pseudo-sections, of the curves its windows hold now."""
+    made_of = product_inputs(run_folder, PseudoSections)
+    units = window_folders(run_folder)
+    positions = [xmid_of(unit) for unit in units]
+    picked = [load_curves(run_folder / unit) for unit in units]
+    sections: dict[str, PseudoSection] = {}
+    for mode in sorted({curve.mode for curves in picked for curve in curves}):
+        curves = [next((one for one in curves if one.mode == mode), None) for curves in picked]
+        if sum(curve is not None for curve in curves) >= 2:
+            section = pseudo_section(positions, curves)
+            sections[mode_name(section.wave_type, section.mode)] = section
+    return PseudoSections(sections=sections, made_of=made_of)
+
+
+def save_picks_figures(run_folder: Path, product: PseudoSections) -> tuple[Path, ...]:
+    """The figures of `product`'s pseudo-sections (plot_pseudo_section), by frequency and by
+    wavelength, at run folder `run_folder`'s root (PICKS_FIGURE_STEM), those from before removed.
+    Their paths."""
+    for path in run_folder.glob(f"{PICKS_FIGURE_STEM}_*.png"):
+        path.unlink(missing_ok=True)
+    saved: list[Path] = []
+    for name, section in product.sections.items():
+        for figure, suffix in zip(plot_pseudo_section(section), ("", "_wavelength"), strict=True):
+            path = run_folder / f"{PICKS_FIGURE_STEM}_{name}{suffix}.png"
+            save_figure(figure, path)
+            plt.close(figure)
+            saved.append(path)
+    return tuple(saved)

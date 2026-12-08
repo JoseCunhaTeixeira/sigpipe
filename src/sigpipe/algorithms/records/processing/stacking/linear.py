@@ -1,3 +1,5 @@
+"""Records stacked into one: their mean; call stack_linear."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

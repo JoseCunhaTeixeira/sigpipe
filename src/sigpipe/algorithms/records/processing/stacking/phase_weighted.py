@@ -1,3 +1,6 @@
+"""Records stacked into one: their mean weighted by their phases' coherence (Schimmel and Paulssen, 1997); call
+stack_phase_weighted, or stack_phase_weighted_given with the phases made before."""
+
 from collections.abc import Sequence
 
 import numpy as np

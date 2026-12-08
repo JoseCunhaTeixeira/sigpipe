@@ -1,3 +1,5 @@
+"""A group velocity image a trace, by frequency-time analysis; call dispersion_ftan."""
+
 import numpy as np
 from scipy.fft import fft, fftfreq, ifft
 from scipy.signal import hilbert

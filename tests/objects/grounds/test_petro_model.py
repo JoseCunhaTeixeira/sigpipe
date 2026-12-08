@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from sigpipe.algorithms.grounds.sections.petro import petro_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.petro_model import (
     SOILS,
@@ -76,6 +77,13 @@ def test_a_soil_column_saved_loads_as_it_was_with_its_substratum(tmp_path: Path)
     assert loaded.coordination_numbers.dtype == np.float64 and loaded.position == model.position
     model.replace(substratum=None).save(tmp_path / "bare.json")
     assert PetroModel.load(tmp_path / "bare.json").substratum is None
+
+
+def test_a_soil_columns_substratum_holds_its_densities() -> None:
+    # The soil's densities are its rock physics': a substratum under it says its own, or its
+    # elastic column would hold some layers' densities and not the others'.
+    with pytest.raises(ValidationError, match="densities"):
+        _clay(substratum=SUBSTRATUM.replace(densities=None))
 
 
 def test_a_soil_column_has_a_soil_type_in_every_layer() -> None:
@@ -210,7 +218,7 @@ def test_a_soil_grid_names_a_soil_of_its_own_properties(tmp_path: Path) -> None:
         soil_name(OWN),
         "",
     ]
-    grid = PetroSection(models=(model, column_at(4.0))).to_grid(depth_step=0.5, position_step=1)
+    grid = petro_grid(PetroSection(models=(model, column_at(4.0))))
     grid.save(tmp_path / "grid.hdf5")
     assert set(PetroGrid.load(tmp_path / "grid.hdf5").soil_names.ravel().tolist()) == {
         "clay",
@@ -219,29 +227,8 @@ def test_a_soil_grid_names_a_soil_of_its_own_properties(tmp_path: Path) -> None:
     }
 
 
-def test_a_petrophysical_section_on_a_grid_holds_each_columns_nearest_model() -> None:
-    models = (column_at(0.0, 100.0), column_at(10.0, 99.0))
-
-    grid = PetroSection(models=models).to_grid(depth_step=0.5, position_step=10.0)
-
-    assert isinstance(grid, PetroGrid)
-    assert np.array_equal(grid.positions, [0.0, 10.0])
-    for column, model in enumerate(models):
-        assert grid.soil_names[column].tolist() == model.sample_soil_names(grid.elevations).tolist()
-        assert np.array_equal(
-            grid.coordination_numbers[column],
-            model.sample_coordination_numbers(grid.elevations),
-            equal_nan=True,
-        )
-    assert np.array_equal(grid.water_table_elevations, [98.5, 97.5])
-    with pytest.raises(ValidationError, match="position"):
-        PetroSection(models=(models[0], models[0]))
-
-
 def test_a_soil_grid_keeps_its_types_as_text_in_its_files(tmp_path: Path) -> None:
-    grid = PetroSection(models=(column_at(0), column_at(4))).to_grid(
-        depth_step=0.5, position_step=1
-    )
+    grid = petro_grid(PetroSection(models=(column_at(0), column_at(4))))
     grid.save(tmp_path / "grid.hdf5")
     for loaded in (
         PetroGrid.load(tmp_path / "grid.hdf5"),
@@ -325,7 +312,7 @@ def test_a_soil_grid_holds_names_numbers_and_water_table_elevations(tmp_path: Pa
     models = (column_at(0.0, 100.0), column_at(4.0, 99.0))
     section = PetroSection(models=models)
 
-    grid = section.to_grid(depth_step=0.5, position_step=1.0)
+    grid = petro_grid(section)
     grid.save(tmp_path / "grid.hdf5")
 
     with h5py.File(tmp_path / "grid.hdf5") as file:
@@ -338,7 +325,7 @@ def test_a_soil_grid_holds_names_numbers_and_water_table_elevations(tmp_path: Pa
         }
     assert grid.soil_names.dtype.kind == "U"
     assert grid.coordination_numbers.shape == grid.soil_names.shape
-    # The ground's z less each model's water table depth, each column its nearest model's.
+    # The ground's z less each model's water table depth.
     np.testing.assert_array_equal(grid.water_table_elevations[[0, -1]], [98.5, 97.5])
     assert section.positions.tolist() == [0.0, 4.0]
     assert section.ground_elevations.tolist() == [100.0, 99.0]

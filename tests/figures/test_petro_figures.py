@@ -1,13 +1,12 @@
 """The petrophysical figures name the soils they hold and no others, in their colours' order (the
 types', then those of their own properties): a window's columns (plot_petro_models) and its
-figure (plot_petro_window), the line's section (plot_petro_models_section) and Visualization's
-card (plot_petro_grid)."""
+figure (plot_petro_window) and the line's section (plot_petro_grid)."""
 
 import numpy as np
 from matplotlib.figure import Figure
 
 from sigpipe.algorithms.grounds.sections.petro import petro_grid
-from sigpipe.figures.grounds import plot_petro_grid, plot_petro_models, plot_petro_models_section
+from sigpipe.figures.grounds import plot_petro_grid, plot_petro_models
 from sigpipe.figures.inversion import plot_petro_window
 from sigpipe.figures.style import SOIL_TYPE_COLORS, soil_colors
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
@@ -76,11 +75,6 @@ def test_a_windows_columns_name_the_soils_they_hold() -> None:
     assert _legend(figure) == [*HELD, "Water table"]
     mixed = plot_petro_models({"Best": MIXED.models[0], "Median": MIXED.models[1]})
     assert _legend(mixed) == [*HELD_MIXED, "Water table"]
-
-
-def test_the_lines_section_names_the_soils_it_holds() -> None:
-    assert _ticks(plot_petro_models_section(SECTION, depth_step=0.1)) == HELD
-    assert _ticks(plot_petro_models_section(MIXED, depth_step=0.1)) == HELD_MIXED
 
 
 def test_the_cards_section_names_the_soils_it_holds() -> None:

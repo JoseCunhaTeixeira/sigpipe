@@ -1,3 +1,5 @@
+"""The time origin moved to the trigger; call shift."""
+
 import numpy as np
 
 from sigpipe.objects.records.stream import Stream

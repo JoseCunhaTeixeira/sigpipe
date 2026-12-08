@@ -710,6 +710,7 @@ def test_a_denser_ground_makes_a_weaker_shot() -> None:
     # twice as dense moves half as much, its body waves (relative to mode 0's peak) with it. Its
     # modes travel at the same velocities to the root count's tolerance (mode 1's within 1e-7 of
     # each other), so the halves agree to 1e-8 of the peak, not to the last digit.
+    assert SOIL.densities is not None
     denser = SOIL.replace(densities=2 * SOIL.densities)
     line = LineGround(
         change=LateralChange.NONE, left=denser, right=denser, change_start=0.0, change_end=0.0

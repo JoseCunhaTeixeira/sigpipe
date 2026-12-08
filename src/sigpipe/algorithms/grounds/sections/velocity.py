@@ -14,6 +14,7 @@ from sigpipe.algorithms.grounds.sections.smoothing import (
     smoothed,
     smoothed_positions,
 )
+from sigpipe.objects.grounds.ground import Ground
 from sigpipe.objects.grounds.sections import AlongLine, LineSection, SectionWindow
 from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocitySection
 from sigpipe.objects.inversion.inversion import (
@@ -316,4 +317,31 @@ def line_section(
         shear_velocity_uncertainties=shear_velocity_uncertainty_grid(
             grid, spreads, lateral_smoothing, window_length
         ),
+    )
+
+
+def ground_grid(
+    ground: Ground, positions: np.ndarray, depth_step: float, max_depth: float
+) -> VelocityGrid:
+    """`ground` on a grid: the columns under `positions` (m along the line), each sampled every
+    `depth_step` m from elevation 0 to just above `max_depth` (m), as sigpipe samples a column (a
+    sample on an interface takes the layer under it, so that a sample holds the cell below it; NaN
+    above its surface), with their compressional velocities and their densities (when every
+    column holds them; none when one does not), the grid's ground at each column's surface."""
+    elevations = -depth_step * np.arange(round(max_depth / depth_step))
+    found = [ground.column(float(position)) for position in positions]
+    shear_velocities = np.array([one.sample_shear_velocities(elevations) for one in found])
+    return VelocityGrid(
+        positions=np.asarray(positions),
+        elevations=elevations,
+        shear_velocities=shear_velocities,
+        shear_velocity_stds=np.zeros_like(shear_velocities),
+        ground_elevations=np.array([one.position.z for one in found]),
+        floor_elevations=np.full(len(found), elevations[-1]),
+        compressional_velocities=np.array(
+            [one.sample_compressional_velocities(elevations) for one in found]
+        ),
+        densities=np.array([one.sample_densities(elevations) for one in found])
+        if all(one.densities is not None for one in found)
+        else None,
     )

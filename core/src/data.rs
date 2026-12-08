@@ -9,6 +9,10 @@ pub const DC_KM_S: f64 = 0.005;
 /// The half-space's thickness given to the forward model, which treats the last layer as a
 /// half-space whatever its thickness (data.py's HALF_SPACE_M).
 pub const HALF_SPACE_M: f64 = 1_000.0;
+/// The density every layer of a column whose densities are not known is given (kg/m³): the
+/// curves depend on the layers' densities' ratios alone, so on no value of this one. It is no
+/// density a column is said to have.
+pub const EQUAL_DENSITY_KG_PER_M3: f64 = 1_000.0;
 
 /// A picked curve by increasing period, as the samplers take it: mode `mode` (0: the
 /// fundamental) of its wave, its phase or group velocities.
@@ -29,8 +33,9 @@ pub fn point_count(curves: &[Curve]) -> usize {
 /// m, the last layer a half-space; `shear_velocities` in m/s; top down): its wave's mode, its phase
 /// velocities or its group velocities from the phase velocities at two periods about each
 /// (`group_velocities`); None where its mode or mode 0 does not exist over its periods (over the
-/// two about each, for group velocities). Vp and density follow Vs by
-/// `compressional_to_shear_ratio` and Gardner's relation; the roots are `located_curves`', located
+/// two about each, for group velocities). Vp follows Vs by `compressional_to_shear_ratio`, and
+/// the densities, which a curve does not tell, are every layer's EQUAL_DENSITY_KG_PER_M3; the
+/// roots are `located_curves`', located
 /// from the period before: the count's below the half-space's Vs at a low ratio such as the
 /// inversion's 1.77 (a high one with a deep Vs drop folds Rayleigh branches back, a pair they can
 /// skip).
@@ -44,10 +49,7 @@ pub fn predicted_velocities(
         .iter()
         .map(|velocity| velocity * compressional_to_shear_ratio)
         .collect();
-    let densities: Vec<f64> = compressional_velocities
-        .iter()
-        .map(|velocity| 0.32 * velocity + 770.0) // kg/m3
-        .collect();
+    let densities = vec![EQUAL_DENSITY_KG_PER_M3; shear_velocities.len()];
     // The layers in CPS's units (km, km/s, g/cm3), as the period equation takes them.
     let [
         thicknesses,

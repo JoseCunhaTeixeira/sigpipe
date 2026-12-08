@@ -9,6 +9,8 @@ import h5py
 import numpy as np
 
 from sigpipe.algorithms.dispersion.sections import pseudo_section
+from sigpipe.algorithms.grounds.sections.petro import petro_grid
+from sigpipe.algorithms.grounds.sections.velocity import velocity_grid
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
@@ -114,40 +116,40 @@ def test_grids_hold_float32_values_on_float64_axes() -> None:
         )
         for x in (0.0, 4.4)
     )
-    velocity_grid = VelocitySection(models=velocity_models).to_grid(
-        depth_step=0.3, position_step=1.1
-    )
-    petro_grid = PetroSection(
-        models=tuple(
-            PetroModel(
-                thicknesses=np.array([1.0, 2.0]),
-                soils=(SoilType.CLAY, SoilType.SAND),
-                coordination_numbers=np.array([10, 30]),
-                non_slipping_fractions=np.array([0.3, 0.3]),
-                water_table_depth=1.5,
-                position=Coordinate(x=x, y=0.0, z=10.0),
+    velocities = velocity_grid(VelocitySection(models=velocity_models))
+    soils = petro_grid(
+        PetroSection(
+            models=tuple(
+                PetroModel(
+                    thicknesses=np.array([1.0, 2.0]),
+                    soils=(SoilType.CLAY, SoilType.SAND),
+                    coordination_numbers=np.array([10, 30]),
+                    non_slipping_fractions=np.array([0.3, 0.3]),
+                    water_table_depth=1.5,
+                    position=Coordinate(x=x, y=0.0, z=10.0),
+                )
+                for x in (0.0, 4.4)
             )
-            for x in (0.0, 4.4)
         )
-    ).to_grid(depth_step=0.3, position_step=1.1)
+    )
     pseudo = pseudo_section([10.0, 14.4], [_curve(10.0), _curve(14.4)])
     values = [
-        velocity_grid.shear_velocities,
-        velocity_grid.shear_velocity_stds,
-        velocity_grid.compressional_velocities,
-        velocity_grid.densities,
-        petro_grid.coordination_numbers,
+        velocities.shear_velocities,
+        velocities.shear_velocity_stds,
+        velocities.compressional_velocities,
+        velocities.densities,
+        soils.coordination_numbers,
         pseudo.phase_velocities_by_frequency,
         pseudo.phase_velocities_by_wavelength,
     ]
     axes = [
-        velocity_grid.positions,
-        velocity_grid.elevations,
-        velocity_grid.ground_elevations,
-        velocity_grid.floor_elevations,
-        petro_grid.positions,
-        petro_grid.elevations,
-        petro_grid.water_table_elevations,
+        velocities.positions,
+        velocities.elevations,
+        velocities.ground_elevations,
+        velocities.floor_elevations,
+        soils.positions,
+        soils.elevations,
+        soils.water_table_elevations,
         pseudo.positions,
         pseudo.frequencies,
         pseudo.wavelengths,

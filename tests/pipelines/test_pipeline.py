@@ -1,6 +1,7 @@
 """A pipeline: its steps run in order, written and read as YAML through each step's name."""
 
 from pathlib import Path
+from typing import Literal, override
 
 import numpy as np
 import pytest
@@ -8,7 +9,8 @@ import pytest
 from sigpipe.algorithms.records.processing.detrending.linear import detrend_linear
 from sigpipe.algorithms.records.processing.filtering import filter_iir
 from sigpipe.objects.records.stream import Stream
-from sigpipe.pipelines.pipeline import Pipeline
+from sigpipe.pipelines.pipeline import Pipeline, SigpipeStep
+from sigpipe.pipelines.step import EachStep
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, StackLinear
 
@@ -84,3 +86,35 @@ def test_every_pipeline_has_a_json_schema() -> None:
     schema = Pipeline.model_json_schema()
     assert schema["properties"]["steps"]["type"] == "array"
     assert {"Mute", "ModeCurve", "PickLasso"} <= schema["$defs"].keys()
+
+
+class Gain(EachStep[Stream, Stream]):
+    """A program's own step: the amplitudes times `factor`."""
+
+    step: Literal["Gain"] = "Gain"
+    factor: float = 2.0
+
+    @override
+    def __call__(self, item: Stream) -> Stream:
+        return item.replace(amplitudes=item.amplitudes * self.factor)
+
+
+def test_a_programs_own_step_runs_in_its_pipelines_read_and_written(
+    stream: Stream, tmp_path: Path
+) -> None:
+    pipeline = Pipeline[SigpipeStep | Gain](steps=(Gain(factor=3.0), DetrendLinear()))
+    (out,) = pipeline.run([stream])
+    tripled = stream.replace(amplitudes=stream.amplitudes * 3.0)
+    np.testing.assert_array_equal(out.amplitudes, detrend_linear(tripled).amplitudes)
+    pipeline.save(tmp_path / "pipeline.yaml")
+    assert Pipeline[SigpipeStep | Gain].load(tmp_path / "pipeline.yaml") == pipeline
+    with pytest.raises(ValueError, match="unknown step 'Gain'"):
+        Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+def test_a_pipeline_of_some_of_sigpipes_steps_is_one_of_sigpipes() -> None:
+    # Its steps are covariant (a pipeline is frozen): the type checker accepts it where sigpipe's
+    # pipelines are taken, as it refuses one of a program's own steps there.
+    detrended = Pipeline(steps=(DetrendLinear(),))
+    pipelines: tuple[Pipeline, ...] = (detrended,)
+    assert pipelines[0].steps == (DetrendLinear(),)

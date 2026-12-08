@@ -1,3 +1,6 @@
+"""A window's dispersion images stacked into one: their energies weighted by how sharp each image's ridge is; call stack_images_ridge_entropy
+(stack_ridge_entropy: with each image's weight and entropy)."""
+
 import numpy as np
 
 from sigpipe.algorithms.dispersion.stacking.stacked import stack_reference, stacked_image

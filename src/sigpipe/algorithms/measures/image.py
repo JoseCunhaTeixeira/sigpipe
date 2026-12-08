@@ -10,7 +10,7 @@ from sigpipe.algorithms.dispersion.resolution import (
 )
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.measures.limits import ImageLimits
-from sigpipe.objects.measures.report import ImageReport, Measure, figure
+from sigpipe.objects.measures.report import ImageReport, Measure, number_text
 
 # How far from a column's peak (relative, in velocity) its background starts: past the ridge's
 # width on any window long enough to pick.
@@ -178,7 +178,7 @@ def measure_image(
             unit="",
             of="image",
             over=f"the image's {coherent.size} columns, "
-            f"{figure(frequencies.min())}-{figure(frequencies.max())} "
+            f"{number_text(frequencies.min())}-{number_text(frequencies.max())} "
             f"Hz: a peak {limits.coherent_level:.0%} of the way from the noise floor to 1",
         )
     ]
@@ -203,12 +203,12 @@ def measure_image(
                 unit="",
                 of="image",
                 over=f"the {coherent_count} coherent columns: a peak within "
-                f"{limits.edge_share:.0%} of {figure(edge)} m/s",
+                f"{limits.edge_share:.0%} of {number_text(edge)} m/s",
             )
         )
     rows = np.flatnonzero(coherent)
     ends = (
-        f"the coherent band, {figure(coherent_band[0])}-{figure(coherent_band[1])} Hz, "
+        f"the coherent band, {number_text(coherent_band[0])}-{number_text(coherent_band[1])} Hz, "
         "against the image's, "
     )
     for name, touches, end in (
@@ -224,7 +224,7 @@ def measure_image(
                 passed=not touches,
                 unit="",
                 of="image",
-                over=f"{ends}{figure(end)} Hz",
+                over=f"{ends}{number_text(end)} Hz",
             )
         )
     competing_columns = competing_ridges(
@@ -296,9 +296,9 @@ def measure_image(
                 passed=coherent_band_share >= limits.min_band_share,
                 unit="",
                 of="image",
-                over=f"the coherent band, {figure(coherent_band[0])}-{figure(coherent_band[1])} "
+                over=f"the coherent band, {number_text(coherent_band[0])}-{number_text(coherent_band[1])} "
                 "Hz, over the records' usable band within the image's, "
-                f"{figure(within[0])}-{figure(within[1])} Hz",
+                f"{number_text(within[0])}-{number_text(within[1])} Hz",
             )
         )
     return ImageReport(

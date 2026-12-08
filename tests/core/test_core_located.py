@@ -17,9 +17,7 @@ import sigpipe_core
 from data_folder import DATA
 from drawn_grounds import GRID
 
-from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import WaveType
-from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.inversion import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     FreeLayers,
@@ -46,19 +44,12 @@ def _following(
     ratio: float = COMPRESSIONAL_TO_SHEAR_RATIO,
 ) -> Model:
     """Layers of `thicknesses` (m) and `shear_velocities` (m/s), Vp following them by `ratio`
-    (the inversion's by default) and Gardner's density (kg/m³)."""
-    model = _model(thicknesses, shear_velocities, ratio)
+    (the inversion's by default), every layer's density the same, as the samplers take them."""
     return (
-        model.thicknesses,
-        model.compressional_velocities,
-        model.shear_velocities,
-        model.densities,
-    )
-
-
-def _model(thicknesses: np.ndarray, shear_velocities: np.ndarray, ratio: float) -> VelocityModel:
-    return VelocityModel.from_shear_velocities(
-        thicknesses, shear_velocities, ratio, position=Coordinate(x=0.0, y=0.0, z=0.0)
+        thicknesses,
+        ratio * shear_velocities,
+        shear_velocities,
+        np.full(thicknesses.size, sigpipe_core.EQUAL_DENSITY_KG_PER_M3),
     )
 
 
@@ -136,9 +127,9 @@ def test_the_samplers_curves_are_the_counts_where_modes_crowd(
 
 def test_the_inversions_forward_is_the_model_the_shortcut_is_checked_on() -> None:
     # predicted_velocities, the samplers' forward model (data.rs), is located_curves on Vp
-    # following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and Gardner's density, the model the tests above
-    # check the shortcut on: a change of it (Vp/Vs free by layer, say) is to be checked as they
-    # check this one.
+    # following Vs by COMPRESSIONAL_TO_SHEAR_RATIO and every layer's density the same, the model
+    # the tests above check the shortcut on: a change of it (Vp/Vs free by layer, say) is to be
+    # checked as they check this one.
     rng = np.random.default_rng(0)
     for _ in range(50):
         thickness, vs = _draw(rng)

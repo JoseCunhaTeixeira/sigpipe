@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from layered_grounds import ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.grounds.rock_physics import elastic_column
@@ -76,9 +77,7 @@ def test_a_soil_columns_curve_is_its_elastic_columns() -> None:
 
 
 def test_a_mode_found_nowhere_is_refused() -> None:
-    half_space = VelocityModel.from_shear_velocities(
-        np.array([1_000.0]), np.array([300.0]), 1.77, position=ORIGIN
-    )
+    half_space = ratio_column((1_000.0,), (300.0,), 1.77, position=ORIGIN)
     asked = ModeCurve(frequencies=FS, mode=1, wave_type="rayleigh", velocity_type="phase")
     with pytest.raises(ValueError, match="rayleigh_1 exists at none of the frequencies"):
         asked(half_space)
