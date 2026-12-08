@@ -113,7 +113,7 @@ The user's runs are converted once, in place.
   - PAC's petro page imports a site's own Silex model: sigpipe checks it, PAC copies it into its data and lists it beside the bundled ones.
 - Code:
   - `Model` is the one data class;
-  - names are in full (the spec's table), digits are grouped;
+  - names are in full (the spec's table), a quantity's ending with its SI unit (Task 5b3), digits are grouped;
   - sigpipe imports no other repo and names no workflow or agent; PACo never imports PAC;
   - pyright gives 0 errors and ruff is clean;
   - a `# pyright: ignore[rule]` comment goes only where pyright misses what the code does;
@@ -606,55 +606,206 @@ The rule this task applies:
 git commit -m "One way for anything: a section's, a ground's and a column's grids and smoothing algorithms; densities not known left empty (the objects hold their data, checks, files and answers about themselves); a program's own steps in its pipelines (Pipeline[SigpipeStep | Mine]); each module's docstring says what it holds, a package's what it is; the line a module per stage"
 ```
 
-### Task 5c: A line modelled by sigpipe (`model_line`); synthlines and PACo on it
+### Task 5b3: SI units everywhere, every quantity's name with its unit
 
-The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, using the same scheduling and stopping", writing "a profile folder that read_profile and run_line read directly"; "the recipes (default grounds and settings) stay each repo's own".
+The user, 2026-12-08: "all si units everywhere and write the units in the variables names everywhere". By survey: a unit at a name's end, a '/' written `_per_` and powers as digits (`shear_velocities_m_per_s`, `densities_kg_per_m3`, `frequencies_hz`, `depth_step_m`, `excitations_m_per_n`); degrees and dB the only units outside SI (`azimuth_degrees`, `snr_db`); coherent SI without prefixes (m, s, kg, Hz, Pa, N; no km, ms, GPa or g/cm³), the core's CPS internals too; every repo and name, the files' keys, the YAML step settings, PAC's API and front end; the user's runs renamed at Task 8.
+
+The rule this task applies:
+- A name holding a quantity ends with its unit: fields, parameters, constants (capitals: `FINE_VELOCITY_STEP_M_PER_S`), locals, files' keys and step settings. A step, a spread or a bound takes its quantity's (`depth_step_m`, `velocity_stds_m_per_s`, `min_frequency_hz`); the units: `_m`, `_s`, `_hz`, `_kg`, `_pa`, `_n`, `_m_per_s`, `_s_per_m`, `_kg_per_m3`, `_m_per_n`, `_rad_per_m`, `_rad_per_s`, `_degrees`, `_db`.
+- A dimensionless quantity takes none: ratios, fractions, factors, counts, indices, modes, types and kinds, a quality factor. A stored percentage becomes a fraction.
+- A name names what it holds where a unit alone would mislead: a window's `length` and `step`, counted in receivers, become `receiver_count` and `receiver_step`; a pressure head is metres of water (`pressure_heads_m`); a coordinate's `x`, `y`, `z` become `x_m`, `y_m`, `z_m`, its own name (`position`) none.
+- A record's amplitudes are in its instrument's units and an image's energies or a beam's powers relative: no unit. A library's names (matplotlib's `linewidth`, obspy's `sampling_rate`) are its own.
+
+**Files:**
+- The core computes in SI: CPS's km, km/s and g/cm³ go from its insides, with `SI_PER_CPS` and every conversion at its boundary; its constants named with their units (`DC_KM_S` → `VELOCITY_STEP_M_PER_S`, 5 m/s; `FINE_DC_KM_S` → `FINE_VELOCITY_STEP_M_PER_S`, 0.2 m/s); its Python functions' keywords with theirs (`sigpipe_core.pyi`).
+- sigpipe: every object's fields, every function's parameters, the constants and locals, the HDF5, JSON and YAML keys its writers write, the steps' settings.
+- A profile's positions files (`receiver_positions.yaml`, `source_positions.yaml`) are written with `x_m` and `z_m`: PAC's test profiles converted here, the user's profiles at Task 8 with their runs.
+- PAC (its API's models, its front end's types and uses, its presets), PACo (its workflow, its presets), synthlines (its configuration, its files, its web app), silex and upgrade-runs follow. upgrade-runs keeps reading old runs' keys as they were and writes sigpipe's.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_every_quantity_names_its_unit` (tests/test_homogeneity.py): in `src/sigpipe`, every field, parameter and module constant typed as a number (`float`, `int`, an array, a tuple of them, or None of them) whose name holds a quantity's word (velocity, frequency, period, time, duration, delay, lag, depth, thickness, elevation, position, distance, offset, spacing, wavelength, slowness, wavenumber, density, modulus, pressure, stress, excitation, azimuth, angle, snr) ends with a unit, unless its name ends as a dimensionless one does (`_ratio`, `_fraction`, `_factor`, `_count`, `_index`, `_type`, `_kind`, `_mode`, their plurals).
+  - `test_the_core_computes_in_si` (tests/core): core/src's Rust and the stub hold no `KM`, `_km`, `km/s`, `g/cm` or `SI_PER_CPS`.
+- [ ] **Step 2: Run them.** Expected: FAIL, listing the names without their units and the core's km.
+- [ ] **Step 3: The core in SI.** Its curves, eigenfunctions and kernels agree with the km version to 1e-12 relative on the disba reference's and the count's grounds; what is pinned on them moves by no more than the roots' tolerance, and is re-pinned with that evidence.
+- [ ] **Step 4: sigpipe's names, one quantity at a time** (velocities, frequencies, lengths, times, then densities, moduli, pressures, slownesses, wavenumbers, excitations, angles and dB), its tests with them. Expected: Step 1's tests PASS.
+- [ ] **Step 5: Every repo follows**, PAC's front end with its API.
+- [ ] **Step 6: Run the six suites.** Expected: PASS, with pyright 0 and ruff clean in each, PAC's front end built.
+- [ ] **Step 7: Commit** each repo.
+
+```bash
+git commit -m "SI units everywhere, every quantity's name with its unit: the core computing in SI (no km, km/s or g/cm³ inside), every field, parameter, constant, local, file key and step setting named with its unit (_m, _s, _hz, _m_per_s, _kg_per_m3, …; _degrees and _db the two others), a dimensionless one with none"
+```
+
+### Task 5b4: A profile's traces in any order of its receivers
+
+The user, 2026-12-08, by survey: sreg_active_p1's last box (channels 73 to 96) was wired backwards, channel 73 at 38.4 m down to channel 96 at 29.2 m; its `receiver_positions.yaml` (installed) lists each channel's place in the records' trace order. sigpipe refuses receivers not sorted by x. A profile's receivers stay sorted by x (its windows, offsets and sections count on it); each record's traces are put in that order as it is read, so nothing after the reading knows the file's order.
+
+**Files:**
+- sigpipe:
+  - `objects/acquisition/profile.py`: `Profile.trace_indices: tuple[int, ...]`, each receiver's trace (`receivers[i]` is trace `trace_indices[i]` of every record), refused unless a permutation of the traces;
+  - `io/profile_folder.py`: `receiver_positions.yaml` lists the receivers in the records' trace order, in any order of x (`test_unsorted_receivers_are_refused` goes); `read_profile` sorts them by x, ties in the file's order, into `receivers` and `trace_indices`; `read_stream(folder, profile, record, acquisition) -> Stream`, the record read by `read_streams`, its traces in its receivers' order;
+  - `applications/line/runner.py`, `measuring.py`: each record read by `read_stream`;
+  - the README's profile folder and the SDK design's: the positions file in the records' trace order.
+- PAC: `api/routers/gather.py`'s gather and spectrum read the record by `read_stream` on its profile (Task 6 then moves their views into sigpipe).
+- upgrade-runs: a run's profile without `trace_indices` gets 0 to n − 1, true of every older run (its receivers were sorted by x, each trace its receiver).
+
+**Interfaces:**
+- Consumes: Task 5b3's names.
+- Produces: `Profile.trace_indices`; `sigpipe.io.profile_folder.read_stream(folder: Path, profile: Profile, record: Record, acquisition: Acquisition) -> Stream`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_a_profile_reads_its_receivers_in_any_order` (tests/io/test_profile_folder.py): two 4-trace records, the positions file listing x 0, 1, 3, 2 m: `read_profile` gives receivers at 0, 1, 2, 3 m and `trace_indices == (0, 1, 3, 2)`;
+  - `test_a_record_is_read_in_its_receivers_order` (same file): each trace written holding its own index: `read_stream`'s traces hold 0, 1, 3, 2, on receivers at 0, 1, 2, 3 m;
+  - `test_trace_indices_are_a_permutation_of_the_traces` (tests/objects/acquisition/test_profile.py): three receivers with `trace_indices` (0, 0, 1) or (0, 1) raise ValidationError;
+  - `test_a_run_without_trace_indices_gets_its_traces_in_order` (upgrade-runs): a run.json whose profile has no `trace_indices` gets 0 to n − 1.
+- [ ] **Step 2: Run them.** Expected: FAIL (the positions file refused, "must be sorted by x"; `read_stream` not found; the profile's field missing).
+- [ ] **Step 3: The order kept at the reading;** the runner, the measures and PAC's gather on `read_stream`; upgrade-runs writing `trace_indices`.
+- [ ] **Step 4: sreg_active_p1 read** (a scratch script on a scratch copy, its positions files' keys in metres; nothing written in PAC's data). Expected: 96 receivers at 0.4 to 38.4 m by 0.4 m, `trace_indices` 0 to 71 then 95 down to 72, and shot 1001's (at 0.2 m) first breaks later along x over the last box as over the others.
+- [ ] **Step 5: Run sigpipe's, PAC's and upgrade-runs' suites.** Expected: PASS, pyright 0, ruff clean (upgrade-runs at its 88 columns).
+- [ ] **Step 6: Commit** (sigpipe, PAC; upgrade-runs is no repository)
+
+```bash
+git commit -m "A profile's traces in any order of its receivers: receiver_positions.yaml lists each trace's receiver in the records' order; the profile's receivers sorted by x, each one's trace kept (Profile.trace_indices), each record's traces put in that order as it is read (read_stream), by the line's runs and PAC's gather"
+```
+
+### Task 5b5: Only the physics the user chose: elastic grounds dry, the modal generator on grounds the same all along or varying smoothly, SPECFEM2D's runs exact
+
+The user, 2026-12-08: "You either model elastic models dry, or you model soil models with water table that are converted to elastic models through santiludo code thats all. Do not add any kind of physics that was not in the previous code before asking me explicitly"; "we only keep things physically validated not approximations (unless we explicitly want them like the vp over vs ratio for the dispersion curve inversion)". By survey, of the forward modelling's approximations they keep:
+- the modal shots' body waves and air wave, the modes' strengths and their fades at the cut-offs;
+- one Q in every layer, to first order in 1/Q;
+- the vehicles' Doppler by stationary phase;
+- the drawing's water table sloping at most 1 in 4, and its soil columns' shortcuts.
+
+The modal generator takes 1D grounds and smooth changes only. SPECFEM2D's runs are exact, with a new mesher (Task 5e). My call, stated to the user: the passive noise in the full Hankel form, as the shots'.
+
+**Files:**
+- sigpipe:
+  - `objects/grounds/velocity_model.py`, `ground.py`, `algorithms/forward/families.py`: the elastic water table goes (`VelocityModel.with_water_table`, `WATER_COMPRESSIONAL_VELOCITY_M_PER_S`, `LineGround.water_table_depth_m`, `draw_line_ground`'s). A soil model's water table (a PetroModel's, through the rock physics) stays.
+  - `algorithms/forward/waveform/modal/`:
+    - one check, before anything is computed, refusing a ground neither the same all along nor a `LineGround` varying smoothly (`LateralChange.VARYING`). That covers a fault, a channel, a grid or section whose columns differ, and an uneven surface: SPECFEM2D models those.
+    - the passive field's sources reach the receivers in the full Hankel form (`far_field` goes).
+  - `algorithms/forward/waveform/fullwave/shots.py`:
+    - a plane-strain record stays a line source's (`point_source` goes);
+    - an axisymmetric run is refused on a ground that changes along the line;
+    - records keep SPECFEM2D's own amplitude (the scaling to the modal shot's level goes);
+    - a shot's truth is the modal shot's where the modal generator takes the ground, else empty (None).
+  - Each kept approximation is named in its module's docs as the user's choice.
+  - `tests/data/references`: the `varying` and `clean` shots made again, dry; `fault` and `channel` go.
+
+**Interfaces:**
+- Consumes: Task 5b3's names.
+- Produces, for Task 5c (synthlines' and PACo's lines):
+  - line grounds without `water_table_depth_m`;
+  - the modal generator's refusal: a ValueError naming SPECFEM2D;
+  - a full-wave shot's truth that may be None.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_the_modal_generator_refuses_a_ground_that_changes_abruptly`: a fault, a channel, a varying grid and an uneven surface each raise ValueError naming SPECFEM2D, before any mode is computed;
+  - `test_an_axisymmetric_run_refuses_a_ground_that_changes`: a varying line ground in the axisymmetric geometry raises ValueError before any run;
+  - `test_a_line_ground_has_no_water_table`: `LineGround(..., water_table_depth_m=5.0)` raises ValidationError;
+  - `test_the_passive_field_is_the_full_green_s_function`: a source a quarter of a wavelength from a receiver; its wave there is the full Hankel form's, not the far field's.
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: The code** (a helper; my review). The tests that hold what goes go too, each named in the ledger. The references are re-pinned, each with its largest change.
+- [ ] **Step 4: Run sigpipe's suite.** Expected:
+  - PASS, pyright 0, ruff clean;
+  - `grep -rn "with_water_table\|WATER_COMPRESSIONAL\|point_source\|far_field" src tests` finds nothing.
+- [ ] **Step 5: Commit** (sigpipe)
+
+```bash
+git commit -m "Only the physics the user chose: elastic grounds dry (a water table a soil model's, through the rock physics); the modal generator on grounds the same all along or varying smoothly (faults, channels, grids that differ along x and uneven surfaces SPECFEM2D's); SPECFEM2D's records a line source's at its own amplitude, axisymmetric only on a ground the same all along; the passive field in the full Hankel form; each kept approximation named as the user's choice"
+```
+
+### Task 5c: A line modelled by sigpipe (`model_line`); synthlines computing nothing; synthlines and PACo on it
+
+The user, 2026-12-08: the line modelling "belongs in sigpipe next to run_line, using the same scheduling and stopping", writing "a profile folder that read_profile and run_line read directly"; "the recipes (default grounds and settings) stay each repo's own"; "every processing I do in a repo I need to be able to do it by code in sigpipe". (The first version's Tasks 5c and 5d, done as one.)
 
 **Files:**
 - Create in sigpipe:
-  - `applications/line/modelling.py`: a synthetic line's description (synthlines' `config.LineFile`: its sections, its checks and its YAML read with each error said where it is), without the defaults that say what the data are (the ground, the receivers, the shots, the record and the generator required; tuning defaults kept); the truth of a modelled line (`LineTruth`, `RunTruth`, `ShotFacts`);
-  - beside them, `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine` (synthlines' `lines.make_line` and its helpers, its shots on `running/scheduling.py`, stopped by `sigpipe.running.tasks.Stopped`), `write_line(line, folder) -> None` (synthlines' `dataio/run.write_run`: the profile folder `read_profile` reads, its truth in `truth/`) and `load_truth(folder) -> LineTruth`.
-- Move synthlines' `tests/test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/applications/line/test_modelling*.py`, their assertions kept.
-- synthlines: `config.py` becomes its recipes (the defaults its form and its files give sigpipe's description); its server and CLI call `model_line` and `write_line`; `lines.py` and `dataio/run.py` go.
-- PACo: `synthetic/` and its tests and scripts make their lines with `model_line` and read `load_truth`; PACo imports synthlines nowhere, and its `pyproject.toml` drops it.
+  - `applications/line/modelling.py`:
+    - a synthetic line's description (synthlines' `config.LineFile`: its sections, its checks, its YAML read with each error said where it is), without the defaults that say what the data are: the ground, receivers, shots, record and generator are required; tuning defaults are kept;
+    - a modelled line's truth (`LineTruth`, `RunTruth`, `ShotFacts`);
+    - `model_line(description, workers, on_progress=None, stop=None) -> ModeledLine`: synthlines' `lines.make_line`, its shots on `running/scheduling.py`, stopped by `sigpipe.running.tasks.Stopped`;
+    - `write_line(line, folder) -> None`: the profile folder `read_profile` reads, its truth in `truth/`;
+    - `load_truth(folder) -> LineTruth`.
+  - What computes, by its data:
+    - the shots' positions and times and the records heard → `algorithms/acquisition/`;
+    - the modal paths' lattice → beside `algorithms/forward/waveform/modal/paths.py`.
+  - synthlines' `app/shapes.py`:
+    - the drawn section (`Shapes`, its regions and curves) → `objects/grounds/drawing.py`;
+    - its painting onto a grid → `algorithms/grounds/drawing.py`;
+    - its water table is the soils' only: an elastic region is dry, and a water table with no soil region is refused.
+  - synthlines' `app/meshes.py`'s checks (`Check`, `shot_meshes`, `grid_check`, `mesh_checks`) → `algorithms/forward/waveform/fullwave/checks.py`.
+  - What synthlines' server computes for its pages (the drawn grid's picture, the wavelet's plot, the gather shown) → `figures/` by domain. The gather shown is one function for every program; PAC's gather route takes it at Task 6.
+- Move synthlines' tests:
+  - `test_config.py`, `test_lines.py`, `test_lines_fullwave.py` and `test_run.py` → `tests/applications/line/test_modelling*.py`;
+  - `tests/app/test_shapes.py` and `test_meshes.py` → beside the modules they test;
+  - their assertions kept.
+- synthlines:
+  - `config.py` becomes its recipes;
+  - its server and CLI call `model_line`, `write_line` and sigpipe's figures;
+  - `lines.py`, `dataio/` and what computes in `app/shapes.py` and `app/meshes.py` go;
+  - its sources import neither numpy, scipy, obspy nor PIL;
+  - its web app takes the API's names.
+- PACo:
+  - `synthetic/` and its tests and scripts make their lines with `model_line` and read `load_truth`;
+  - its modal library draws only grounds the modal generator takes (no faults or channels);
+  - PACo imports synthlines nowhere, and its `pyproject.toml` drops it.
 
 **Interfaces:**
-- Consumes: Task 5b's `sigpipe.applications.line` and `sigpipe.running`.
-- Produces: `sigpipe.applications.line.modelling.{LineDescription, LineTruth, model_line, write_line, load_truth}` (names settled in Step 3 from synthlines' own, a ruling each).
+- Consumes: Task 5b's `sigpipe.applications.line` and `sigpipe.running`; Task 5b5's forward modelling.
+- Produces:
+  - `sigpipe.applications.line.modelling.{LineDescription, LineTruth, model_line, write_line, load_truth}` (names settled from synthlines' own, a ruling each);
+  - `sigpipe.objects.grounds.drawing.Shapes`;
+  - `sigpipe.algorithms.grounds.drawing`;
+  - `sigpipe.algorithms.forward.waveform.fullwave.checks`.
 
-- [ ] **Step 1: Move the tests first** (onto `sigpipe.applications.line.modelling`'s imports) and add `test_a_modelled_line_is_a_profile_run_line_processes` (a two-shot modal line written by `write_line`, read by `read_profile`, run by `run_line` in active mode: one window imaged).
-- [ ] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`).
-- [ ] **Step 3: Move the code; synthlines and PACo onto it (helper for PACo's imports; my review)**
-- [ ] **Step 4: Run the six suites.** Expected: PASS; `grep -rn "synthlines" PACo/src PACo/tests PACo/scripts PACo/pyproject.toml` finds nothing.
+- [ ] **Step 1: Move the tests first** (onto sigpipe's imports), and add:
+  - `test_a_modelled_line_is_a_profile_run_line_processes`: a two-shot modal line written by `write_line`, read by `read_profile` and run by `run_line` in active mode; one window imaged;
+  - `test_synthlines_computes_nothing`: no module of `src/synthlines` imports numpy, scipy, obspy or PIL.
+- [ ] **Step 2: Run them.** Expected: FAIL (`ModuleNotFoundError`; synthlines importing numpy).
+- [ ] **Step 3: Move the code; synthlines and PACo onto it** (helpers; my review).
+- [ ] **Step 4: Run sigpipe's, synthlines' and PACo's suites, and synthlines' web build, lint and vitest.** Expected:
+  - PASS, with as many moved tests as before;
+  - `grep -rn "synthlines" PACo/src PACo/tests PACo/scripts PACo/pyproject.toml` finds nothing.
 - [ ] **Step 5: Commit** (sigpipe, synthlines, PACo)
 
 ```bash
-git commit -m "A line modelled by sigpipe (model_line, write_line, load_truth): its description and truth sigpipe's objects, its shots on the line runner's scheduling and stopping, its folder a profile run_line reads; synthlines keeps its GUI and recipes, PACo models its lines with sigpipe"
+git commit -m "A line modelled by sigpipe (model_line, write_line, load_truth): its description and truth sigpipe's objects, its shots on the line runner's scheduling and stopping, its folder a profile run_line reads; a drawn section painted, a shot's meshes checked and the pages' figures made by sigpipe; synthlines keeps its GUI and recipes, computing nothing; PACo models its lines with sigpipe"
 ```
 
-### Task 5d: synthlines computes nothing: a drawn section painted by sigpipe, the meshes checked by sigpipe
+### Task 5e: SPECFEM2D's mesh following every boundary (Gmsh)
 
-The user, 2026-12-08: "every processing I do in a repo I need to be able to do it by code in sigpipe".
+The user, 2026-12-08, by survey ("Exact, new mesher"): SPECFEM2D's runs are exact, their mesh following every boundary of the ground, faults and cliffs included. Today's mesher (`fullwave/mesh.py`) has three shortcuts:
+- a fault, or a boundary steeper than 45°, becomes a 45° ramp;
+- the surface is gentled to 45°;
+- a jump of Vp alone may lie inside an element.
 
 **Files:**
-- Move into sigpipe's core (a 2D section's, not a line's):
-  - synthlines' `app/shapes.py`: the drawn section (`Shapes`, its regions and curves) → `objects/grounds/drawing.py`; its painting onto a grid (`painted`, `cells_grid`, `shapes_grid`, `from_layers`, `blank` and their helpers) → `algorithms/grounds/drawing.py`, beside the ground families (Task 5b's `algorithms/grounds/families.py`);
-  - synthlines' `app/meshes.py`'s checks (`Check`, `grid_check`, `mesh_checks`, `shot_meshes`) → `algorithms/forward/waveform/fullwave/checks.py`.
-- Their tests (`tests/app/test_shapes.py`, `test_meshes.py`) move with them, assertions kept.
-- synthlines: its server shows what sigpipe paints and checks; `app/shapes.py` and `app/meshes.py` keep nothing that computes; its sources import neither numpy nor scipy (`test_synthlines_computes_nothing`).
+- sigpipe:
+  - `algorithms/forward/waveform/fullwave/mesh.py`:
+    - the ground's boundaries as curves: its layers' interfaces, faults, channels, a drawing's regions, the surface;
+    - a mesh of quadrilaterals on them by Gmsh (the `gmsh` package, in a `fullwave` extra), each element inside one region;
+    - each element's size set by the slowest S wave in it, at the points per wavelength the checks hold;
+    - written as SPECFEM2D's external mesh: elements, nodes, materials, free surface, absorbing edges and, axisymmetric, the axis;
+    - the shortcuts above go, and `section_mesh` and `side_mesh` keep their signatures.
+  - `fullwave/checks.py` (Task 5c): the checks on the new mesh (points per wavelength, the elements' shapes).
+  - `pyproject.toml`: the `fullwave` extra.
 
 **Interfaces:**
-- Consumes: Task 5c's description.
-- Produces: `sigpipe.objects.grounds.drawing.Shapes`, `sigpipe.algorithms.grounds.drawing`, `sigpipe.algorithms.forward.waveform.fullwave.checks`.
+- Consumes: Task 5b5's full-wave runs; Task 5c's checks.
+- Produces: `section_mesh` and `side_mesh`, their meshes Gmsh's.
 
-- [ ] **Step 1: Write the failing test** `test_synthlines_computes_nothing` (synthlines: no module of `src/synthlines` imports numpy, scipy or obspy), and move the tests.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Move the code; synthlines' server on it**
-- [ ] **Step 4: Run sigpipe's, synthlines' and PACo's suites, synthlines' web build and vitest.** Expected: PASS.
-- [ ] **Step 5: Commit** (sigpipe, synthlines)
+- [ ] **Step 1: Write the failing tests:**
+  - `test_every_element_lies_in_one_region`: on a fault, a channel, a drawing with a circle and a surface with a cliff, the ground at each element's GLL points is one region's;
+  - `test_the_mesh_s_top_is_the_ground_s_surface`: the free surface's nodes lie on the ground's surface, within 1e-6 m, a cliff included;
+  - `test_a_fault_shot_runs_on_the_new_mesh` (SPECFEM2D, where installed): no blow-up; on the fault's 1D side, mode 0's phase velocities from its image match the column's curve.
+- [ ] **Step 2: Run them.** Expected: FAIL (the 45° ramps).
+- [ ] **Step 3: The mesher.**
+- [ ] **Step 4: Run sigpipe's suite, with SPECFEM2D where installed.** Expected: PASS, pyright 0, ruff clean.
+- [ ] **Step 5: Commit** (sigpipe)
 
 ```bash
-git commit -m "A drawn section painted onto its grid and a shot's meshes checked by sigpipe (objects.grounds.drawing, algorithms.grounds.drawing, the full-wave checks); synthlines shows them, computing nothing"
+git commit -m "SPECFEM2D's mesh following every boundary of the ground (Gmsh, the fullwave extra): faults, channels, a drawing's regions and the surface as they are, each element in one region, written as SPECFEM2D's external mesh; the 45° ramps and the gentled surface gone"
 ```
 
 ### Task 6: PAC on sigpipe's objects, computing nothing
