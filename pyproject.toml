@@ -30,7 +30,13 @@ beamforming = ["torch"]
 silex = ["keras", "keras-nlp>=0.19.0", "torch>=2.13.0"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3"]
+dev = [
+    "pytest>=8",
+    "ruff==0.16.5",
+    "pyright>=1.1",
+    "pre-commit>=4",
+    "pytest-cov>=5",
+]
 
 [build-system]
 requires = ["setuptools>=61"]
@@ -52,7 +58,7 @@ sigpipe = [
 
 
 # -------------------------
-# sigpipe-core: its prebuilt-wheel index
+# Package indexes: sigpipe-core's prebuilt wheels, torch's CPU build
 # -------------------------
 # sigpipe-core's wheels, which .github/workflows/core-wheels.yml publishes from core/ on a tag
 # core-v<version>.
@@ -61,8 +67,17 @@ name = "sigpipe-core"
 url = "https://josecunhateixeira.github.io/sigpipe/simple/"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
 sigpipe-core = { index = "sigpipe-core" }
+# torch on the CPU, on Linux, where PyPI's is the CUDA build: sigpipe's petrophysical model runs
+# on the CPU (its default, KERAS_TORCH_DEVICE=cpu), and CUDA's 4 GB of libraries go unused.
+# Elsewhere PyPI's torch is the CPU build already.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 
 # -------------------------
@@ -72,7 +87,7 @@ sigpipe-core = { index = "sigpipe-core" }
 pythonVersion = "3.14"
 typeCheckingMode = "strict"
 
-include = ["src", "experiments"]
+include = ["src", "tests", "experiments", "run.py", "core/scripts"]
 
 exclude = [
     "**/__pycache__",
@@ -97,6 +112,8 @@ reportUnnecessaryIsInstance = false
 target-version = "py314"
 line-length = 100
 src = ["src"]
+# The plans and specs are records: their code blocks are sketches, not code.
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = [

@@ -50,27 +50,29 @@ run.py             # Runs experiments/example.py
 
 ## Installation
 
-Requires Python 3.14+. Dependencies are managed with [uv](https://docs.astral.sh/uv/):
+Requires Python 3.14, [uv](https://docs.astral.sh/uv/) and Git:
 
 ```bash
-uv sync
+git clone https://github.com/JoseCunhaTeixeira/sigpipe.git
+cd sigpipe
+uv sync --all-extras
 ```
 
-Optional extras, each pulled in only where needed (importing `sigpipe.algorithms`/`sigpipe.pipelines` doesn't require any of them):
+`uv sync` installs sigpipe and its dev tools (pytest, ruff, pyright, pre-commit) in `.venv`, where `uv run <command>` runs a command. The extras are optional, each pulled in only where needed (importing `sigpipe.algorithms`/`sigpipe.pipelines` doesn't require any of them). `uv sync` installs exactly the extras it is given: name every one you want at once (`uv sync --extra silex --extra fullwave`), or take them all (`--all-extras`).
 
-```bash
-uv sync --extra silex        # petrophysical inversion (InversionSilex(model_dir=…), a site's model)
-uv sync --extra fullwave     # SPECFEM2D's meshes (Gmsh: the mesh that follows every boundary of a ground)
-uv sync --extra beamforming  # beamforming (BeamformCross)
-```
+- `silex`: petrophysical inversion (`InversionSilex(model_dir=…)`, a site's model);
+- `fullwave`: SPECFEM2D's meshes (Gmsh: the mesh that follows every boundary of a ground);
+- `beamforming`: beamforming (`BeamformCross`).
+
+torch, which `silex` and `beamforming` need, comes from PyTorch's CPU index on Linux, where PyPI's is the CUDA build (`[tool.uv.sources]` in `pyproject.toml`): the Silex model runs on the CPU.
 
 SPECFEM2D, sigpipe's one waveform forward model, is built by sigpipe's command, its tested release v8.1.0 alone:
 
 ```bash
-python -m sigpipe.specfem2d install           # built into ~/.local/share/sigpipe/specfem2d/8.1.0
-python -m sigpipe.specfem2d install --docker  # or as an image built here, sigpipe-specfem2d:8.1.0
-python -m sigpipe.specfem2d install --cuda    # for this machine's NVIDIA GPU (with --docker too)
-python -m sigpipe.specfem2d check             # which SPECFEM2D sigpipe finds, where, CPU or GPU
+uv run python -m sigpipe.specfem2d install           # built into ~/.local/share/sigpipe/specfem2d/8.1.0
+uv run python -m sigpipe.specfem2d install --docker  # or as an image built here, sigpipe-specfem2d:8.1.0
+uv run python -m sigpipe.specfem2d install --cuda    # for this machine's NVIDIA GPU (with --docker too)
+uv run python -m sigpipe.specfem2d check             # which SPECFEM2D sigpipe finds, where, CPU or GPU
 ```
 
 The build needs git, make, gfortran and a C and a C++ compiler (and NVIDIA's CUDA toolkit for `--cuda`); it installs no system package and says how to get what it misses, on Linux, on macOS with Homebrew's gfortran and on Windows in WSL. On a GPU, SPECFEM2D v8.1.0 runs only plane-strain runs with Stacey's boundaries (`Specfem2D(absorbing_boundary="stacey")`); the others, the default C-PML's too, run on the CPU. sigpipe looks for SPECFEM2D in the folder `SIGPIPE_SPECFEM2D` names (a build of one's own, another release warned as untested), then the install command's folder, the PATH and the image. It keeps the runs in `~/.cache/sigpipe/specfem2d` (or `SIGPIPE_SPECFEM2D_CACHE`), each read again rather than run twice; the tests that need SPECFEM2D skip without it.
@@ -167,7 +169,9 @@ input_folder, output_folder = Path("data/input"), Path("data/output")
 
 if __name__ == "__main__":  # the run's worker processes need this guard
     # Process a profile by a line's processing written as YAML, in windows of its own.
-    processing = LineProcessing.load(Path("active.yaml")).replace(windowing=Windowing(receiver_count=24, receiver_step=12))
+    processing = LineProcessing.load(Path("active.yaml")).replace(
+        windowing=Windowing(receiver_count=24, receiver_step=12)
+    )
     folder = input_folder / "active_p1"
     profile = read_profile(folder)  # named by its folder
     runs = output_folder / profile.name
@@ -180,7 +184,9 @@ if __name__ == "__main__":  # the run's worker processes need this guard
         picked = pick_modes(image, Picking())  # the automatic picker: its modes' curves
         if picked is not None and picked.curves[0].mode == 0:  # from mode 0 up
             save_pick(run_folder / unit, image, picked.curves[0])  # in the run's layout
-            invert_window(run_folder / unit, FreeLayers(), Sampling(), modes=(0,))  # the form's defaults
+            invert_window(
+                run_folder / unit, FreeLayers(), Sampling(), modes=(0,)
+            )  # the form's defaults
 
     save_section(run_folder, units)  # the smooth median's Vs(x, z)
 ```
@@ -203,15 +209,18 @@ import path, its file's. The layers import one way, as `tests/test_homogeneity.p
 
 ## Development
 
+The installation above brings the dev tools (pytest, ruff, pyright, pre-commit):
+
 ```bash
-uv sync                     # the project and its dev tools (pytest, ruff, pre-commit)
-uv run pytest               # the tests
-uv run pre-commit install   # ruff and hygiene checks on every commit
+uv run pytest                                     # the tests
+uv run ruff check && uv run ruff format --check   # lint and format
+uv run pyright                                    # types: src, tests, experiments, run.py and core/scripts
+uv run pre-commit install                         # ruff, pyright and hygiene checks on every commit
 ```
 
-CI runs the lint, format and test checks on every push and pull request to `main` ([ci.yml](.github/workflows/ci.yml)), on this checkout's core, built there.
+CI runs the lint, format, types and test checks on every push and pull request ([ci.yml](.github/workflows/ci.yml)), on this checkout's core, built there.
 
-Working on the core takes Rust: `uv pip install ./core` puts this checkout's over the released one, and `uv run --no-sync pytest` keeps it (a plain `uv run` puts the released one back). Its wheels are built and published by [core-wheels.yml](.github/workflows/core-wheels.yml) on a tag `core-v<version>` ([core/README.md](core/README.md)).
+Working on the core takes Rust: `uv pip install ./core` puts this checkout's over the released one, and `uv run --no-sync pytest` keeps it (a plain `uv run`, the commit hook's pyright too, puts the released one back). Its wheels are built and published by [core-wheels.yml](.github/workflows/core-wheels.yml) on a tag `core-v<version>` ([core/README.md](core/README.md)).
 
 ## References
 

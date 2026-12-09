@@ -1,74 +1,54 @@
 name: CI
 
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+on: [push, pull_request]
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: actions/checkout@v7
+      # setup-uv publishes no major tag (v10) since v8: pin the release.
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
+          version: "0.10.9"
           enable-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.14
-
-      - name: Install dependencies
-        run: uv sync --locked
-
+      # The fullwave extra's Gmsh links libGLU, which the runner's image may not have.
+      - name: Libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglu1-mesa
+      - name: Install
+        run: uv sync --locked --all-extras
       # This checkout's core, built here (GitHub's runners have Rust), over the released wheel the
-      # lock names: what the tests take, `uv run --no-sync` keeping it.
+      # lock names: what the steps below take, `uv run --no-sync` keeping it.
       - name: Build the core
         run: uv pip install ./core
-
       - name: Lint the core
         run: |
           cargo fmt --manifest-path core/Cargo.toml --check
           PYO3_PYTHON="$(uv python find 3.14)" cargo clippy --manifest-path core/Cargo.toml -- -D warnings
-
-      - name: Lint with ruff
-        run: uv run --no-sync ruff check .
-
-      - name: Check formatting with ruff
-        run: uv run --no-sync ruff format --check .
-
-      - name: Run tests
+      - name: Lint
+        run: uv run --no-sync ruff check
+      - name: Format
+        run: uv run --no-sync ruff format --check
+      - name: Types
+        run: uv run --no-sync pyright
+      - name: Tests
         run: uv run --no-sync pytest
 
   # What Windows does its own way: the locks on files PAC and PACo share a run with.
   windows:
     runs-on: windows-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
+          version: "0.10.9"
           enable-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.14
-
-      - name: Install dependencies
+      - name: Install
         run: uv sync --locked
-
       - name: Build the core
         run: uv pip install ./core
-
       - name: Import the line runner
         run: uv run --no-sync python -c "import sigpipe.applications.line.runner"
-
       - name: Run the locks' and the staged writes' tests, and the core's
         run: >-
           uv run --no-sync pytest tests/running/test_locking.py tests/running/test_stopping.py
