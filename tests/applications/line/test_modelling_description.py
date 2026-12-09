@@ -540,6 +540,19 @@ def test_a_wavelets_file_is_read_beside_the_description(tmp_path: Path) -> None:
         missing.source.wavelet.sampled()
 
 
+def test_a_file_named_up_out_of_a_folder_not_made_yet_is_read_where_it_lies(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pulse.txt").write_text(pulse_rows(), encoding="utf-8")
+    named = changed(BASE, source__wavelet=FileWavelet(path=Path("../../pulse.txt")))
+
+    # A folder not made yet (a drawing's, before it is saved) names the file from where it will be.
+    wavelet = located_in(named, tmp_path / "drawings" / "new").source.wavelet
+
+    assert isinstance(wavelet, FileWavelet) and wavelet.path == (tmp_path / "pulse.txt").resolve()
+    assert wavelet.lead_time_s == pytest.approx(0.05)
+
+
 def test_a_wavelet_without_its_kind_is_refused() -> None:
     # The files written before the kinds took every wavelet for a band: they are made again.
     with pytest.raises(ValidationError, match="kind"):

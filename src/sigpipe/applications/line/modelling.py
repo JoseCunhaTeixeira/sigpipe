@@ -389,14 +389,17 @@ def read_description(path: Path) -> LineDescription:
 
 def located_in(description: LineDescription, folder: Path) -> LineDescription:
     """`description` with each file it names by a relative path, its ground's and its wavelet's,
-    read in `folder` (where its own file is); an absolute path kept."""
+    read in `folder` (where its own file is), resolved (a path up out of a folder not made yet
+    holds, as a drawing's background does: background_cells); an absolute path kept."""
     ground, source = description.ground, description.source
     if isinstance(ground, GridFile | SectionFile | DrawingFile) and not ground.path.is_absolute():
-        description = description.replace(ground=ground.replace(path=folder / ground.path))
+        description = description.replace(
+            ground=ground.replace(path=(folder / ground.path).resolve())
+        )
     wavelet = source.wavelet
     if isinstance(wavelet, FileWavelet) and not wavelet.path.is_absolute():
         description = description.replace(
-            source=source.replace(wavelet=wavelet.replace(path=folder / wavelet.path))
+            source=source.replace(wavelet=wavelet.replace(path=(folder / wavelet.path).resolve()))
         )
     return description
 
