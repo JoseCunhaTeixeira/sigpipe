@@ -23,6 +23,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     ABSORBING_VIEW,
     DENSITY_VIEW,
     GLL_POINT_COUNT,
+    MIN_ELEMENT_QUALITY,
     STABLE_FRACTION,
     VP_VIEW,
     VS_VIEW,
@@ -34,7 +35,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     side_mesh,
     write_msh,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.runs import run_places
+from sigpipe.algorithms.forward.waveform.fullwave.runs import mesh_files, run_places
 from sigpipe.algorithms.grounds.drawing import cells_grid, painted
 from sigpipe.algorithms.grounds.rasters import cell_properties
 from sigpipe.algorithms.grounds.regions import boundaries, region_indices, region_properties
@@ -49,8 +50,10 @@ from sigpipe.objects.grounds.drawing import (
     ModeledGround,
     SectionCurve,
     Shapes,
+    WaterTable,
 )
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.petro_model import Soil, SoilType
 from sigpipe.objects.grounds.velocity_model import (
     Elastic,
     VelocityGrid,
@@ -637,6 +640,61 @@ def test_the_elements_under_a_curved_surface_come_out_nearly_square(
     qualities = element_qualities(mesh)
     assert qualities.min() > 0.3
     assert np.median(qualities) > 0.9
+
+
+def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
+    """Sand 2 m thick over LAYER's rock, under a surface 0.5 m down and a water table 1 m down,
+    each line of one point; `line` (the sand's base, the surface or the water table) drawn
+    `smooth`."""
+    shapes = Shapes(
+        span_m=(-8.0, 8.0),
+        depth_m=6.0,
+        cell_m=(0.5, 0.25),
+        regions=(
+            Layer(
+                name="sand",
+                points_m=((0.0, 2.0),),
+                material=Soil(
+                    soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3
+                ),
+                smooth=smooth and line == "layer",
+            ),
+            Layer(
+                name="rock",
+                points_m=((0.0, 6.0),),
+                material=Elastic(
+                    shear_velocity_m_per_s=450.0,
+                    compressional_velocity_m_per_s=900.0,
+                    density_kg_per_m3=2_000.0,
+                ),
+            ),
+        ),
+        surface=SectionCurve(points_m=((0.0, 0.5),), smooth=smooth and line == "surface"),
+        water_table=WaterTable(points_m=((0.0, 1.0),), smooth=smooth and line == "water_table"),
+    )
+    return DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
+
+
+@pytest.mark.parametrize("line", ["layer", "surface", "water_table"])
+def test_a_line_of_one_point_drawn_smooth_is_meshed_as_drawn_straight(line: str) -> None:
+    # A line of one point is flat, smooth or not: the mesh follows it by its point, not by its
+    # samples (hundreds of points in a row, which Gmsh meets with elements a millimetre long and
+    # flat corners).
+    stations_m = np.array([-6.0, -3.0, 3.0, 6.0])
+    smooth, straight = (
+        section_mesh(
+            _one_point_lines(line, drawn_smooth),
+            0.0,
+            0.0,
+            stations_m,
+            np.zeros(stations_m.size),
+            MAX_FREQUENCY_HZ,
+            MIN_FREQUENCY_HZ,
+        )
+        for drawn_smooth in (True, False)
+    )
+    assert mesh_files(smooth) == mesh_files(straight)
+    assert element_qualities(smooth).min() >= MIN_ELEMENT_QUALITY
 
 
 @pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS])

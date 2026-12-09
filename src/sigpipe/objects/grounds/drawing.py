@@ -6,7 +6,7 @@ and sampled: sigpipe.algorithms.grounds.drawing.
 - x is along the line and depth down from the section's top (m), level.
 - A curve across the section (a layer's base, the surface, the water table) is the line through
   its points in order of x, straight or smooth (the monotone cubic through them, PCHIP, which
-  never passes beyond its points' depths), flat past its ends.
+  never passes beyond its points' depths), flat past its ends: of one point, flat, smooth or not.
 - A layer holds the ground from the section's top down to its base; a sample on its base is
   below it.
 - A body holds the inside of its outline: through its points in order and closed, straight or

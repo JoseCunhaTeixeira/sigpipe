@@ -18,13 +18,12 @@ drawn, which is the ground's own.
   down to it where it lies deeper. The water table lies under the surface and is no steeper than
   MAX_WATER_TABLE_SLOPE_RATIO anywhere (the rock physics takes each column hydrostatic, as a
   gently sloping table is).
-- A drawing as a ground a full-wave mesh follows (a DrawnGround): `boundaries` are its regions'
-  outlines (a layer's base across, a body's outline), its surface and its water table, each as
-  drawn, a layer's base, the surface and the table flat past the span; `region_indices` the first
-  region holding a point, else the painted grid's (the drawing's background, and what lies past
-  its span and under its depth); `region_properties` an elastic region's values, a soil's rock
-  physics at the point's depth under the surface (`soil_values`: each column's at its position
-  to a SOIL_COLUMNS_PER_CELL-th of a cell, as painted's are), the grid's cell."""
+- A drawing as a ground a full-wave mesh follows (a DrawnGround): `boundaries` its regions'
+  outlines, its surface and its water table; `region_indices` the first region holding a point,
+  else the painted grid's (the drawing's background, and what lies past its span and under its
+  depth); `region_properties` an elastic region's values, a soil's rock physics at the point's
+  depth under the surface (`soil_values`: each column's at its position to a
+  SOIL_COLUMNS_PER_CELL-th of a cell, as painted's are), the grid's cell."""
 
 import math
 from functools import lru_cache
@@ -64,7 +63,7 @@ MAX_WATER_TABLE_SLOPE_RATIO = 0.25
 # physics sampled every SOIL_DEPTH_STEP_M (m) down.
 SOIL_COLUMNS_PER_CELL = 4
 SOIL_DEPTH_STEP_M = 0.01
-# A smooth curve a mesh follows is a spline through this many of its samples at most.
+# A spline a mesh follows runs through this many of its curve's samples at most.
 MAX_SPLINE_POINT_COUNT = 400
 
 
@@ -296,8 +295,9 @@ def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:
     region's outline as drawn (a layer's base across the span, a body's outline closed), the water
     table across, and the surface (the line at elevation 0 where it has none); each line across
     flat past the drawing's span, and each smooth one a spline through its samples
-    (MAX_SPLINE_POINT_COUNT at most). A mesh follows what the drawing says; the ground below its
-    last region, and what no region holds, is its painted grid's."""
+    (MAX_SPLINE_POINT_COUNT at most) but a line of one point, straight. A mesh follows what the
+    drawing says; the ground below its last region, and what no region holds, is its painted
+    grid's."""
     shapes = ground.shapes
     curves = [
         _across(region, shapes, start_m, end_m)
@@ -374,11 +374,11 @@ def region_properties(
 def _across(line: Layer | SectionCurve, shapes: Shapes, start_m: float, end_m: float) -> Curve:
     """`line` (a layer's base, the surface, the water table) as a curve from `start_m` to `end_m`
     (m along the line), flat past its points."""
-    points_m = drawn_curve(line, shapes)
+    smooth = line.smooth and len(line.points_m) > 1
+    points_m = drawn_curve(line.replace(smooth=smooth), shapes)
     inside = (points_m[:, 0] > start_m) & (points_m[:, 0] < end_m)
     positions_m = np.concatenate(([start_m], points_m[inside, 0], [end_m]))
     depths_m = np.interp(positions_m, points_m[:, 0], points_m[:, 1])
-    smooth = line.smooth and len(line.points_m) > 1
     points_m = np.column_stack((positions_m, -depths_m))
     return Curve(points_m=_thinned(points_m, closed=False) if smooth else points_m, smooth=smooth)
 
@@ -480,6 +480,9 @@ def _soil_values_in_columns(
     owner = _owners(shapes, columns_m)
     surface_depths_m = _surface_depths_m(shapes, columns_m)
     water_table_depths_m = _base_depths_m(shapes.water_table, columns_m)
+    # The points by column, in their order: column i's from starts[i] to starts[i + 1].
+    by_column = np.argsort(column_of, kind="stable")
+    starts = np.searchsorted(column_of[by_column], np.arange(columns_m.size + 1))
     found = np.full((3, positions_m.size), np.nan)
     for i in range(columns_m.size):
         column = _soil_column(
@@ -488,7 +491,7 @@ def _soil_values_in_columns(
         if column is None:
             continue
         _, profile_depths_m, profile = column
-        these = column_of == i
+        these = by_column[starts[i] : starts[i + 1]]
         for k in range(3):
             found[k, these] = np.interp(
                 depths_m[these] - surface_depths_m[i], profile_depths_m, profile[k]

@@ -430,7 +430,9 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
             )
             carrier = _generate(gmsh, carrier, sizes_m, max_size_m=_NO_LIMIT_M, quads=False)
             shear_velocities_m_per_s = _least_shear_velocities(carrier, sizing)
-        best: tuple[tuple[float, float], _Elements] | None = None
+        # The best mesh yet: its score, its elements, their materials and its critical step (s;
+        # None: not needed).
+        best: tuple[tuple[float, float], _Elements, np.ndarray, float | None] | None = None
         fraction = _SIZE_FRACTION
         remakes = retries = 0
         while True:
@@ -448,14 +450,15 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
             flat_count = _flat_corner_count(elements.positions_m[elements.nodes])
             fits = bool(ratios.max() <= 1.0)
             # The meshes that fit are kept by what a run of them costs, once there is a choice.
-            cost = (
-                len(elements.nodes) / _critical_step_s(elements, found[1].max(axis=(1, 2)))
+            step_s = (
+                _critical_step_s(elements, found[1].max(axis=(1, 2)))
                 if fits and (flat_count or best is not None)
-                else 0.0
+                else None
             )
+            cost = 0.0 if step_s is None else len(elements.nodes) / step_s
             score = (max(float(ratios.max()), 1.0), cost)
             if best is None or score < best[0]:
-                best = (score, elements)
+                best = (score, elements, found, step_s)
             if fits:
                 # Gmsh leaves a corner flat by chance: the mesh made again a little finer.
                 if not flat_count or retries == _RETRY_COUNT:
@@ -483,7 +486,8 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
                 )
             carrier, shear_velocities_m_per_s = elements, made_velocities_m_per_s
         assert best is not None
-        return _finished(gmsh, best[1], sizing, layout)
+        _, elements, found, step_s = best
+        return _finished(gmsh, elements, found, step_s, sizing, layout)
 
 
 def _gmsh() -> ModuleType:
@@ -942,9 +946,18 @@ def _ratios(
     )
 
 
-def _finished(gmsh: ModuleType, elements: _Elements, sizing: _Sizing, layout: MeshLayout) -> Mesh:
+def _finished(
+    gmsh: ModuleType,
+    elements: _Elements,
+    found: np.ndarray,
+    critical_step_s: float | None,
+    sizing: _Sizing,
+    layout: MeshLayout,
+) -> Mesh:
     """The mesh `elements` as SPECFEM2D takes it: the axis made of whole edges, its materials,
-    its PML and its absorbing edges."""
+    its PML and its absorbing edges. `found` are its materials at its GLL points and
+    `critical_step_s` its critical time step (s; None: not found), as the meshing found them: an
+    axisymmetric mesh's are found again, its elements by the axis made anew."""
     positions_m, nodes, faces = elements.positions_m, elements.nodes, elements.faces
     if layout.axisymmetric:
         positions_m, nodes, faces = _axial(gmsh, elements)
@@ -952,18 +965,23 @@ def _finished(gmsh: ModuleType, elements: _Elements, sizing: _Sizing, layout: Me
     renumbered = np.full(len(positions_m), -1, dtype=np.int64)
     renumbered[used] = np.arange(len(used))
     positions_m, nodes = positions_m[used], renumbered[nodes]
-    ordered = _Elements(
-        positions_m=positions_m,
-        nodes=nodes,
-        faces=faces,
-        curve_edges=np.zeros((0, 3), dtype=np.int64),
-    )
     axial_edges = np.zeros((0, 3), dtype=np.int64)
+    on_axis = np.zeros(len(nodes), dtype=bool)
     if layout.axisymmetric:
         nodes, axial_edges = _on_the_axis(positions_m, nodes)
-        ordered = ordered.replace(nodes=nodes)
-    on_axis = np.isin(np.arange(len(nodes)), axial_edges[:, 0])
-    found, _ = _materials(ordered, sizing, on_axis)
+        on_axis = np.isin(np.arange(len(nodes)), axial_edges[:, 0])
+        ordered = _Elements(
+            positions_m=positions_m,
+            nodes=nodes,
+            faces=faces,
+            curve_edges=np.zeros((0, 3), dtype=np.int64),
+        )
+        found, _ = _materials(ordered, sizing, on_axis)
+        critical_step_s = None
+    if critical_step_s is None:
+        critical_step_s = critical_time_step_s(
+            positions_m, nodes, found[1].max(axis=(1, 2)), on_axis
+        )
     corners_m = positions_m[nodes]
     centres_m = corners_m.mean(axis=1)
     beyond = (centres_m[:, 0] < layout.left_pml_m) | (centres_m[:, 0] > layout.right_pml_m)
@@ -981,8 +999,7 @@ def _finished(gmsh: ModuleType, elements: _Elements, sizing: _Sizing, layout: Me
         ),
         absorbing_edges=_absorbing_edges(positions_m, nodes, layout),
         surface_points_m=_surface_points(positions_m, nodes),
-        max_time_step_s=STABLE_FRACTION
-        * critical_time_step_s(positions_m, nodes, found[1].max(axis=(1, 2)), on_axis),
+        max_time_step_s=STABLE_FRACTION * critical_step_s,
         axisymmetric=layout.axisymmetric,
     )
 
