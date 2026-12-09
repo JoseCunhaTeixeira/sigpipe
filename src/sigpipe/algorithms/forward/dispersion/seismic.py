@@ -14,13 +14,17 @@ periods GROUP_PERIOD_FRACTION of a period apart as disba's, are up to 1 % off wh
 and how strongly a vertical force excites each Rayleigh mode (`vertical_force_excitations`).
 
 The velocities are found by the core's root count (surf96's period equation, each root within its
-TOLERANCE), or on request by its thin-layer method: an independent method (the eigenvalues of a
-banded matrix, no root search) at its default accuracy (1e-4), which holds no mode at or above
-0.995 times the half-space's shear velocity, where the count continues its equation past the
-half-space, and may leave out the pair of roots the count gives where a mode's branch folds back
-(a root of negative group velocity). The eigenfunctions and the kernels are computed at the
-count's roots refined to the float: a kernel, the change of a velocity by as little as 2e-5 of it
-for a layer's change of 2.5 %, is no better than its roots.
+TOLERANCE), or on request by the samplers' search (`located`: each root located from the roots at
+the period before, the count's scan where that cannot vouch for every root wanted; the count's
+roots within TOLERANCE below the half-space's shear velocity, but for a pair of roots where a
+Rayleigh branch folds back, which a high Vp/Vs over a deep Vs drop may make it skip), or by its
+thin-layer method: an independent method (the eigenvalues of a banded matrix, no root search) at
+its default accuracy (1e-4), which holds no mode at or above 0.995 times the half-space's shear
+velocity, where the count continues its equation past the half-space, and may leave out the pair
+of roots the count gives where a mode's branch folds back (a root of negative group velocity). The
+eigenfunctions and the kernels are computed at the count's roots refined to the float: a kernel,
+the change of a velocity by as little as 2e-5 of it for a layer's change of 2.5 %, is no better
+than its roots.
 
 A column whose densities are not known (None) gives what depends on their ratios alone: its
 velocities, curves and ellipticities, and its kernels to its velocities and thicknesses, every
@@ -45,9 +49,10 @@ from sigpipe.objects.dispersion.dispersion import (
 )
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
-# How the velocities are found: the core's root count, or its thin-layer method.
-type Method = Literal["count", "thin_layers"]
-METHODS: tuple[Method, ...] = ("count", "thin_layers")
+# How the velocities are found: the core's root count, the samplers' located roots, or its
+# thin-layer method.
+type Method = Literal["count", "located", "thin_layers"]
+METHODS: tuple[Method, ...] = ("count", "located", "thin_layers")
 # What a sensitivity kernel is taken to: each layer's value of one of the model's columns.
 type KernelParameter = Literal[
     "shear_velocities_m_per_s",
@@ -111,6 +116,16 @@ def mode_velocities(
     if mode_count < 1:
         raise ValueError(f"mode_count must be 1 or more, got {mode_count}")
     periods_s = _periods(frequencies_hz)
+    if method == "located":  # each period's roots located from the period before: in order
+        by_period = np.argsort(periods_s)
+        rows = sigpipe_core.located_curves(
+            periods_s[by_period],
+            *_columns(model),
+            mode_count - 1,
+            wave_type=wave_type,
+            velocity_type=velocity_type,
+        )
+        return rows[:, np.argsort(by_period)]
     if method == "thin_layers":
         return sigpipe_core.thin_layer_curves(
             periods_s,

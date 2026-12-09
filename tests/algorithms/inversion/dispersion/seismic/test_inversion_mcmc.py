@@ -7,6 +7,7 @@ import warnings
 
 import numpy as np
 import pytest
+import sigpipe_core
 from data_folder import DATA
 from layered_grounds import ratio_column
 
@@ -15,6 +16,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.curves import (
     MAX_POINTS,
     NOISE_BOUNDS,
     Curve,
+    core_curves,
     curves_of,
 )
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import (
@@ -357,3 +359,25 @@ def test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before(
         written,
         rtol=1e-5,
     )
+
+
+def test_the_best_and_median_models_curves_are_the_samplers_own(
+    linear_acquisition: LinearAcquisition,
+) -> None:
+    # Two of the models kept, their curves found as the samplers found theirs (sigpipe-core's
+    # located roots), bit for bit: the misfit of each is the one its chain found.
+    result = _invert(linear_acquisition, FIXED, Sampling(iteration_count=3_000, chain_count=2))
+
+    (curve,) = curves_of(result.observed_curves, max_points=None)
+    for model, (predicted,) in (
+        (result.best, result.predicted_curves["best"]),
+        (result.median, result.predicted_curves["median"]),
+    ):
+        samplers = sigpipe_core.predicted_velocities(
+            core_curves([curve]),
+            model.thicknesses_m,
+            model.shear_velocities_m_per_s,
+            result.prior.compressional_to_shear_ratio,
+        )
+        assert samplers is not None
+        np.testing.assert_array_equal(predicted.velocities_m_per_s, samplers[0][curve.order])

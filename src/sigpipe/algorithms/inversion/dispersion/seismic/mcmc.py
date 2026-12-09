@@ -423,8 +423,9 @@ def _result(
 def _model_curves(
     model: VelocityModel, observed_curves: Sequence[DispersionCurve]
 ) -> tuple[DispersionCurve, ...]:
-    """`model`'s curves, of its own columns: each observed curve's mode, wave and velocity type
-    at its frequencies, where the mode exists; none for a mode it does not hold."""
+    """`model`'s curves, of its own columns, found as the samplers found theirs (their located
+    roots): each observed curve's mode, wave and velocity type at its frequencies, where the mode
+    exists; none for a mode it does not hold."""
     curves = (
         mode_curve(
             model,
@@ -432,6 +433,7 @@ def _model_curves(
             wave_type=observed.wave_type,
             velocity_type=observed.velocity_type,
             mode=observed.mode,
+            method="located",
         )
         for observed in observed_curves
     )

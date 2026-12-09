@@ -243,7 +243,7 @@ def test_the_thin_layer_method_finds_no_mode_above_the_half_space() -> None:
 
 def test_the_method_the_frequencies_and_the_modes_are_checked() -> None:
     rayleigh: dict[str, Any] = {"wave_type": "rayleigh", "velocity_type": "phase"}
-    with pytest.raises(ValueError, match="method must be one of count, thin_layers"):
+    with pytest.raises(ValueError, match="method must be one of count, located, thin_layers"):
         mode_velocities(SOIL, FREQUENCIES_HZ, **rayleigh, mode_count=1, method="tracked")  # pyright: ignore[reportArgumentType]
     for frequencies_hz in (np.array([5.0, 0.0]), np.array([5.0, np.inf]), np.array([-5.0])):
         with pytest.raises(ValueError, match="frequencies_hz must be positive and finite"):
