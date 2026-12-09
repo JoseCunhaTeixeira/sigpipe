@@ -12,7 +12,6 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from sigpipe.algorithms.forward.dispersion.seismic import Method, mode_curve
-from sigpipe.algorithms.forward.waveform.fullwave.domains import shot_domains
 from sigpipe.algorithms.forward.waveform.fullwave.runs import check_quality_factor
 from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
 from sigpipe.algorithms.forward.waveform.fullwave.wavefields import shot_wavefield
@@ -28,7 +27,7 @@ from sigpipe.algorithms.forward.waveform.noises import (
 from sigpipe.algorithms.grounds.surface import depth_below_surface
 from sigpipe.objects.acquisition.acquisition import Acquisition, LinearAcquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
-from sigpipe.objects.forward.mesh import MeshedRun, ShotDomain
+from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet
@@ -323,12 +322,6 @@ class FullWaveShots(Step):
             stop=stop,
         )
         return waves, record(traces, self.sampling_frequency_hz, data[shot_index])
-
-    def domains(self, data: Sequence[LinearAcquisition]) -> list[ShotDomain]:
-        """Where the mesh of each of `data`'s shots' runs lies along the line, its outline, its
-        absorbing layers' inner edges and its half-space's top, without a run
-        (algorithms.forward.waveform.fullwave.domains)."""
-        return shot_domains(self.ground, *self._places(data), self.wavelet, self.settings)
 
     def _places(
         self, data: Sequence[LinearAcquisition]

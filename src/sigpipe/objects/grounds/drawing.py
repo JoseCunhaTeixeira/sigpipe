@@ -219,17 +219,3 @@ def _along_the_line(points_m: Points, what: str) -> None:
         raise ValueError(f"{what} needs 1 point at least, got none")
     if any(b[0] <= a[0] for a, b in pairwise(points_m)):
         raise ValueError(f"{what}'s points must go along the line, x increasing, got {points_m}")
-
-
-class GridPicture(Model):
-    """A drawing's grid as a display draws it: its shear velocities (m/s) a PNG (`png`, a data
-    URL), a pixel a cell, the surface on top, grey from `min_shear_velocity_m_per_s` (black) to
-    `max_shear_velocity_m_per_s` (white) and transparent where a cell is empty (None: every one
-    is), over `start_m` to `end_m` (m along the line) and down to `depth_m` (m)."""
-
-    png: str
-    start_m: float
-    end_m: float
-    depth_m: float
-    min_shear_velocity_m_per_s: float | None
-    max_shear_velocity_m_per_s: float | None

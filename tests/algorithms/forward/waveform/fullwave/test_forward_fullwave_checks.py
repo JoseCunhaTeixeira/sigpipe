@@ -1,7 +1,6 @@
 """A shot's mesh, the one its run meshes, and the checks shown under it (fullwave.checks): what
 each found, and whether it holds what the validation held."""
 
-from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -10,13 +9,12 @@ from layered_grounds import layered
 from specfem2d_settings import PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave.checks import (
-    drawing_checks,
     grid_check,
     mesh_checks,
     shot_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
-from sigpipe.algorithms.grounds.drawing import cells_grid, painted
+from sigpipe.algorithms.grounds.drawing import painted
 from sigpipe.applications.line.modelling import (
     ChangingGround,
     ColumnGround,
@@ -29,7 +27,7 @@ from sigpipe.applications.line.modelling import (
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import DrawnGround, Layer, Shapes
+from sigpipe.objects.grounds.drawing import Layer, Shapes
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -202,56 +200,3 @@ def test_the_grid_check_counts_empty_cells() -> None:
 def test_a_check_is_a_name_what_it_found_and_whether_it_holds() -> None:
     check = Check(name="grid", found="every cell holds a region or the background", holds=True)
     assert check.model_dump() == {"name": "grid", "found": check.found, "holds": True}
-
-
-# A drawing's checks in one call: its grid's and, where it holds, its shot's mesh's.
-TOP = Layer(
-    name="top",
-    points_m=((0.0, 2.0),),
-    material=Elastic(
-        shear_velocity_m_per_s=150.0,
-        compressional_velocity_m_per_s=300.0,
-        density_kg_per_m3=1_800.0,
-    ),
-)
-BOTTOM = TOP.replace(name="bottom", points_m=((0.0, 30.0),))
-
-
-def drawing_checks_of(shapes: Shapes, folder: Path, shot: int = 0) -> list[Check]:
-    return drawing_checks(
-        shapes,
-        folder,
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        receiver_positions_m(LINE.receivers),
-        receiver_depths_m(LINE.receivers),
-        WAVELET,
-        PLANE_STRAIN,
-        shot,
-        1_000.0,
-        0.5,
-    )
-
-
-def test_a_drawings_checks_are_its_grids_and_its_shots_meshs(tmp_path: Path) -> None:
-    shapes = Shapes(span_m=(-10.0, 30.0), depth_m=30.0, cell_m=(0.5, 0.5), regions=(TOP, BOTTOM))
-    checks = drawing_checks_of(shapes, tmp_path, shot=1)
-    assert [check.name for check in checks] == ["grid", *NAMES]
-    assert all(check.holds for check in checks), checks
-    mesh = shot_mesh(
-        DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None))),
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        receiver_positions_m(LINE.receivers),
-        receiver_depths_m(LINE.receivers),
-        WAVELET,
-        PLANE_STRAIN,
-        1,
-    )
-    assert checks[1:] == list(mesh_checks(mesh, WAVELET, PLANE_STRAIN, 1_000.0, 0.5))
-
-
-def test_a_drawing_with_empty_cells_is_checked_by_its_grid_alone(tmp_path: Path) -> None:
-    shapes = Shapes(span_m=(-10.0, 30.0), depth_m=30.0, cell_m=(0.5, 0.5), regions=(TOP,))
-    (grid,) = drawing_checks_of(shapes, tmp_path)
-    assert grid.name == "grid" and not grid.holds and "cells hold no region" in grid.found

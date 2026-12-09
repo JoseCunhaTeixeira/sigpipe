@@ -2,8 +2,7 @@
 is, the files it names by a relative path read beside it (`located_in`); its records, SPECFEM2D's
 active shots (sigpipe's one waveform forward model) with what the description adds to them
 (`model_line`), a shot's waves over the section, frame by frame, with its record
-(`shot_wavefield`), and where each shot's mesh lies, without a run (`line_domains`); the profile
-sigpipe reads that holds them, with the description, the ground's and the wavelet's files where it
+(`shot_wavefield`); the profile sigpipe reads that holds them, with the description, the ground's and the wavelet's files where it
 has them, what the line drew and applied and its runs' meshes beside it (`write_line`,
 `read_line_files`): a folder that makes the line again wherever it is moved.
 
@@ -66,7 +65,7 @@ from sigpipe.figures.forward import plot_run_mesh
 from sigpipe.figures.style import save_figure
 from sigpipe.io.profile_folder import write_profile
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
-from sigpipe.objects.forward.mesh import MeshedRun, ShotDomain
+from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
@@ -556,16 +555,6 @@ def shot_wavefield(
     return _full_wave_shots(description, ground).wavefield(
         line_acquisitions(description, ground), shot_index, frame_count, stop
     )
-
-
-def line_domains(description: LineDescription) -> list[ShotDomain]:
-    """Where the mesh of each of the line's shots lies (its records' order), as the line's runs lay
-    it out before Gmsh makes it: its outline, its absorbing layers' inner edges and its
-    half-space's top, no run made (FullWaveShots.domains: an axisymmetric shot's, or one of a
-    ground the same all along, covering both its sides). ValueError where model_line's physics
-    refuses the line before its runs."""
-    ground = described_ground(description)
-    return _full_wave_shots(description, ground).domains(line_acquisitions(description, ground))
 
 
 def _full_wave_shots(description: LineDescription, ground: ModelledGround) -> FullWaveShots:

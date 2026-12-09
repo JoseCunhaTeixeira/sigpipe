@@ -1,5 +1,5 @@
 """A ground as a full-wave mesh follows it: its boundaries as curves over a span of a line
-(`boundaries`) and the top of its half-space there (`half_space_top`), the region each point of it
+(`boundaries`), the region each point of it
 lies in (`region_indices`), and the material a region holds at points (`region_properties`: shear
 and compressional velocities and density).
 
@@ -63,62 +63,6 @@ def boundaries(ground: ModelledGround, start_m: float, end_m: float) -> Boundari
             return _grid_boundaries(ground, start_m, end_m)
         case DrawnGround():
             return drawing.boundaries(ground, start_m, end_m)
-
-
-def half_space_top(bounds: Boundaries) -> np.ndarray:
-    """The top of the ground's half-space over the span of `bounds` (n, 2: x along the line,
-    increasing, and elevation; m): at each x the deepest of its open boundaries there (a closed one
-    encloses a body), the surface where none lies there; a step's two ends at one x (a fault's, a
-    section's columns'). Where the ground changes below every boundary its mesh follows (a grid's
-    cells, read by the point), the elevation below which it no longer changes across the span
-    (deepest_elevation_m)."""
-    surface_m = bounds.surface.points_m
-    followed_m = min(
-        float(curve.points_m[:, 1].min()) for curve in (bounds.surface, *bounds.curves)
-    )
-    if bounds.deepest_elevation_m < followed_m - VERTEX_TOLERANCE_M:
-        return np.array(
-            [
-                [surface_m[0, 0], bounds.deepest_elevation_m],
-                [surface_m[-1, 0], bounds.deepest_elevation_m],
-            ]
-        )
-    lines_m = [surface_m, *(curve.points_m for curve in bounds.curves if not curve.closed)]
-    breaks_m = np.unique(np.concatenate([line_m[:, 0] for line_m in lines_m]))
-    starts_m, ends_m = breaks_m[:-1], breaks_m[1:]
-    afters_m = np.full((len(lines_m), starts_m.size), np.inf)  # each line's just after a start
-    befores_m = np.full((len(lines_m), ends_m.size), np.inf)  # and just before an end
-    for row, line_m in enumerate(lines_m):
-        across = (line_m[0, 0] <= starts_m + VERTEX_TOLERANCE_M) & (
-            line_m[-1, 0] >= ends_m - VERTEX_TOLERANCE_M
-        )
-        afters_m[row, across] = _limits(line_m, starts_m[across], right=True)
-        befores_m[row, across] = _limits(line_m, ends_m[across], right=False)
-    held = np.isfinite(afters_m).any(axis=0)  # not past the surface's ends
-    points_m = np.stack(
-        (
-            np.column_stack((starts_m, afters_m.min(axis=0))),
-            np.column_stack((ends_m, befores_m.min(axis=0))),
-        ),
-        axis=1,
-    )[held].reshape(-1, 2)
-    kept = np.ones(len(points_m), dtype=bool)
-    kept[1:] = (np.diff(points_m, axis=0) != 0).any(axis=1)
-    return points_m[kept]
-
-
-def _limits(line_m: np.ndarray, positions_m: np.ndarray, *, right: bool) -> np.ndarray:
-    """The elevations (m) of the line through `line_m` (n, 2, x never decreasing) just after each
-    of `positions_m` (m along the line), or just before: where the line steps there, the step's
-    last end, or its first."""
-    x_m, z_m = line_m.T
-    at = (
-        np.searchsorted(x_m, positions_m + VERTEX_TOLERANCE_M, side="right") - 1
-        if right
-        else np.searchsorted(x_m, positions_m - VERTEX_TOLERANCE_M, side="left")
-    ).clip(0, len(x_m) - 1)
-    on = np.abs(x_m[at] - positions_m) <= VERTEX_TOLERANCE_M
-    return np.where(on, z_m[at], np.interp(positions_m, x_m, z_m))
 
 
 def region_indices(ground: ModelledGround, points_m: np.ndarray) -> np.ndarray:

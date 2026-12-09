@@ -74,24 +74,6 @@ class SampledWavelet(Model):
         )
 
 
-class WaveletPlot(Model):
-    """A wavelet as a display plots it: its `samples` at `times_s` (s from its time zero), from
-    its onset to where it last holds a hundredth of its peak, and its amplitude spectrum
-    (`amplitudes`, its peak 1) at `frequencies_hz` up to past its top; its band
-    (`min_frequency_hz` to `max_frequency_hz`), its lowest and highest frequencies (Hz), and its
-    `lead_time_s` (s) from its onset to its time zero."""
-
-    times_s: Array
-    samples: Array
-    frequencies_hz: Array
-    amplitudes: Array
-    min_frequency_hz: float
-    max_frequency_hz: float
-    lowest_frequency_hz: float
-    highest_frequency_hz: float
-    lead_time_s: float
-
-
 class Wavelet(Protocol):
     """A source's wavelet, read from its time zero: its band (Hz), where it is strong, and its
     lowest and highest frequencies, past which it holds nothing; how long it leads its time zero

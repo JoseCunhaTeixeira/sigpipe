@@ -1,6 +1,6 @@
 """A SPECFEM2D run's mesh (Mesh: the mesher's, algorithms.forward.waveform.fullwave.mesh), the
 mesh of a line's run placed along the line (MeshedRun: its source, its stations and the shots it
-makes), and where a shot's mesh lies along the line before it is made (ShotDomain)."""
+makes)."""
 
 from typing import Literal
 
@@ -49,26 +49,6 @@ class MeshedRun(Model):
     stations_m: Array
     shot_indices: tuple[int, ...]
     absorbing_boundary: Literal["c-pml", "stacey"]
-
-
-class ShotDomain(Model):
-    """Where the mesh of a shot's run lies along the line (x in m along it, elevations in m), as
-    its layout places it before Gmsh makes it: its outline, from `left_m` to `right_m`, the ground's
-    surface its top and `bottom_m` its bottom's elevation; where its absorbing layers begin, their
-    inner edges (`absorbing_left_m`, `absorbing_right_m`, and `absorbing_bottom_m`, the bottom
-    layer's top: C-PML's; under Stacey's condition the outline, whose edges absorb); and the top of
-    its half-space along it (`half_space_top_m`, n, 2: x increasing and elevation; the deepest
-    boundary its mesh follows, the surface where it follows none). An axisymmetric shot's, or one
-    of a ground the same all along (its run one side of it), covers both its sides, one the
-    other's mirror."""
-
-    left_m: float
-    right_m: float
-    bottom_m: float
-    absorbing_left_m: float
-    absorbing_right_m: float
-    absorbing_bottom_m: float
-    half_space_top_m: Array
 
 
 def centre_values(values: np.ndarray) -> np.ndarray:

@@ -17,18 +17,14 @@ from sigpipe.algorithms.grounds.drawing import (
     MAX_WATER_TABLE_SLOPE_RATIO,
     axes,
     background_cells,
-    blank,
     boundaries,
     cells_grid,
     check_water_table,
     drawn_curve,
     drawn_ground,
     empty_cells,
-    from_drawing,
-    from_layers,
     holds,
     holds_points,
-    over_ground,
     painted,
     region_indices,
     region_properties,
@@ -43,7 +39,6 @@ from sigpipe.objects.grounds.drawing import (
     AnyRegion,
     Body,
     Circle,
-    DrawingFile,
     DrawnGround,
     Ellipse,
     Layer,
@@ -246,72 +241,6 @@ def test_the_cells_above_the_surface_are_air_not_empty(tmp_path: Path) -> None:
     np.testing.assert_allclose(drawn_curve(HILL, shapes), [(0.0, 2.0), (5.0, 1.0), (10.0, 2.0)])
     deep = SECTION.replace(regions=(_layer("top", ((0.0, 3.0),), 150.0),), surface=HILL)
     assert "3 to 4.75" in str(empty_cells(deep, painted(deep, None)))  # under the surface only
-
-
-def test_a_blank_drawing_fills_every_cell(tmp_path: Path) -> None:
-    shot_positions_m = (-6.0, 5.0, 12.0, 29.0)
-    shapes = blank(RECEIVERS_M, 1.0, shot_positions_m)
-    grid = shapes_grid(shapes, tmp_path)
-    assert not np.isnan(grid.shear_velocities_m_per_s).any() and len(shapes.regions) == 1
-    start_m, end_m = shapes.span_m
-    assert start_m < min(shot_positions_m) and end_m > max(shot_positions_m)
-    assert shapes.cell_m == (0.5, 0.25) and shapes.depth_m == pytest.approx(11.5)
-
-
-def test_layers_drawn_give_their_columns(tmp_path: Path) -> None:
-    shapes = from_layers(LAYERS, RECEIVERS_M, 1.0, (-5.0, 28.0))
-    assert [region.name for region in shapes.regions] == ["layer 1", "layer 2", "half-space"]
-    positions_m, _ = axes(shapes)
-    grid = shapes_grid(shapes, tmp_path)
-    truth = ground_grid(LAYERS, positions_m, shapes.cell_m[1], shapes.depth_m)
-    for name in (
-        "elevations_m",
-        "shear_velocities_m_per_s",
-        "compressional_velocities_m_per_s",
-        "densities_kg_per_m3",
-    ):
-        np.testing.assert_array_equal(getattr(grid, name), getattr(truth, name))
-
-
-def test_layers_without_densities_are_not_drawn() -> None:
-    with pytest.raises(ValueError, match="no densities"):
-        from_layers(LAYERS.replace(densities_kg_per_m3=None), RECEIVERS_M, 1.0, (-5.0, 28.0))
-
-
-def test_a_drawing_over_a_ground_file_holds_its_span_and_depth(tmp_path: Path) -> None:
-    grid = ground_grid(LAYERS, np.arange(-10.0, 41.0), 0.25, 8.0)
-    grid.save(tmp_path / "ground.hdf5")
-    start = blank(RECEIVERS_M, 1.0, (-5.0, 28.0))
-
-    over = over_ground(start, GridFile(path=tmp_path / "ground.hdf5"), tmp_path)
-
-    assert over.background == GridFile(path=Path("ground.hdf5")) and over.regions == ()
-    assert over.span_m[0] <= -10.0 and over.span_m[1] >= 40.0 and over.depth_m >= 8.0
-    cells = painted(over, background_cells(over, tmp_path))
-    assert not np.isnan(cells).any()
-
-
-def test_a_drawing_begun_from_a_drawings_file_names_its_background_from_its_own_folder(
-    tmp_path: Path,
-) -> None:
-    # The drawing in a/ lies over a grid beside a/, the copy drawn in in/b/: its background named
-    # from in/b/, the rest as drawn; a drawing without a background as it is.
-    ground_grid(LAYERS, np.arange(-10.0, 41.0), 0.25, 8.0).save(tmp_path / "ground.hdf5")
-    (tmp_path / "a").mkdir()
-    start = blank(RECEIVERS_M, 1.0, (-5.0, 28.0))
-    drawing = over_ground(start, GridFile(path=tmp_path / "ground.hdf5"), tmp_path / "a")
-    drawing.save(tmp_path / "a" / "drawing.json")
-    folder = tmp_path / "in" / "b"
-    folder.mkdir(parents=True)
-
-    copied = from_drawing(DrawingFile(path=tmp_path / "a" / "drawing.json"), folder)
-
-    assert drawing.background == GridFile(path=Path("../ground.hdf5"))
-    assert copied.background == GridFile(path=Path("../../ground.hdf5"))
-    assert copied.replace(background=None) == drawing.replace(background=None)
-    assert not np.isnan(painted(copied, background_cells(copied, folder))).any()
-    start.save(tmp_path / "a" / "blank.json")
-    assert from_drawing(DrawingFile(path=tmp_path / "a" / "blank.json"), folder) == start
 
 
 # Soils, by sigpipe's rock physics of a soil column (rock_physics).

@@ -1,13 +1,13 @@
 # SPECFEM2D's shots
 
 A ground's active shots are made by SPECFEM2D, the spectral-element code (viscoelastic P-SV),
-sigpipe's one waveform forward model. The code is `algorithms.forward.waveform.fullwave`: `shots`
-(a line's shots), `mesh` (their meshes, by Gmsh), `runs` (SPECFEM2D's runs, kept), `wavefields` (a
-shot's waves over the section), `domains` (where each shot's mesh lies), `checks` (a drawing's mesh
-checked), `programs` and `installing` (SPECFEM2D found and built). The step is
-`pipelines.steps.forward.FullWaveShots`, the settings `objects.forward.modeling.Specfem2D` (a line
-description's `specfem2d` section), and each module's docstring says what it does. Installing
-SPECFEM2D, its GPU and its cache: the README's Installation.
+sigpipe's one waveform forward model. The code is `algorithms.forward.waveform.fullwave`: `shots` (a
+line's shots), `mesh` (their meshes, by Gmsh), `runs` (SPECFEM2D's runs, kept), `wavefields` (a
+shot's waves over the section), `checks` (a drawing's grid and a shot's mesh checked), `programs`
+and `installing` (SPECFEM2D found and built). The step is `pipelines.steps.forward.FullWaveShots`,
+the settings `objects.forward.modeling.Specfem2D` (a line description's `specfem2d` section), and
+each module's docstring says what it does. Installing SPECFEM2D, its GPU and its cache: the README's
+Installation.
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another
@@ -83,27 +83,24 @@ run's mesh in `meshes/`: a picture of its elements by their Vs, and Gmsh's file 
 meshes/<run>.msh` opens it).
 
 The time step is the mesh's stable one, 0.8 of its critical one (`STABLE_FRACTION`), or
-`time_step_s` (refused above it). The C-PML is damped for the ground's slowest S wave, vpmax/vs_min times less than
-SPECFEM2D's own (2 at least; or `pml_damping`): damped for its fastest P wave, it grows without
-bound where the S waves are far slower. A run that grows at its end (its last tenth twice as loud
-as each of the three before) is refused and never kept. Beside the axis, SPECFEM2D's own
-axisymmetric C-PML grows weakly where its bottom C-PML meets the axis, in a column of equal
-elements (about 4 % a period): the rows of an axisymmetric mesh's bottom C-PML are graded, from
-0.6 to 1.4 of their mean, which holds it at 4 and 5 C-PML elements (at 6 it still grows, 8 times
-over 1.5 s). A plane-strain run, with no axis, dies away there.
+`time_step_s` (refused above it). The C-PML is damped for the ground's slowest S wave, vpmax/vs_min
+times less than SPECFEM2D's own (2 at least; or `pml_damping`): damped for its fastest P wave, it
+grows without bound where the S waves are far slower. A run that grows at its end (its last tenth
+twice as loud as each of the three before) is refused and never kept. Beside the axis, SPECFEM2D's
+own axisymmetric C-PML grows weakly where its bottom C-PML meets the axis, in a column of equal
+elements (about 4 % a period): the rows of an axisymmetric mesh's bottom C-PML are graded, from 0.6
+to 1.4 of their mean, which holds it at 4 and 5 C-PML elements (at 6 it still grows, 8 times over
+1.5 s). A plane-strain run, with no axis, dies away there.
 
 A run costs about 3 µs per element and time step on one core (2.6 axisymmetric, 3.0 in plane
 strain, on the validation's layer): the checks' `ELEMENT_STEP_COST_S`.
 
-## Before and beside a line's runs
+## A shot's waves
 
-- Where each shot's mesh lies, before any run (`shot_domains`, a line's `line_domains`): its
-  outline, its absorbing layers' inner edges and its half-space's top, the deepest boundary its
-  mesh follows.
-- A shot's waves over the section (`shot_wavefield`): the run that makes its record, dumping its
-  wavefield `frame_count` times (SPECFEM2D's `output_wavefield_dumps`, of the record's quantity),
-  its points' motion read onto a regular grid, with the shot's record as the line's runs make it.
-  Such a run is the shot's own, never kept.
+`shot_wavefield` runs the run that makes a shot's record, dumping its wavefield `frame_count`
+times (SPECFEM2D's `output_wavefield_dumps`, of the record's quantity), its points' motion read
+onto a regular grid, with the shot's record as the line's runs make it. Such a run is the shot's
+own, never kept.
 
 ## Validation
 

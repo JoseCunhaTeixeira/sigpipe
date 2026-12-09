@@ -1,5 +1,5 @@
 """A drawn section (objects.grounds.drawing's Shapes) painted on a grid, and each region's curve as
-drawn, which is the ground's own; and the drawings a line begins from.
+drawn, which is the ground's own.
 
 - A curve is sampled every CURVE_SAMPLE_STEP_IN_CELLS of a cell's smaller side, through its
   points: a body holds what its sampled outline holds, so that the drawing is the ground. A body
@@ -27,7 +27,6 @@ drawn, which is the ground's own; and the drawings a line begins from.
   to a SOIL_COLUMNS_PER_CELL-th of a cell, as painted's are), the grid's cell."""
 
 import math
-from collections.abc import Sequence
 from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
@@ -44,7 +43,6 @@ from sigpipe.objects.grounds.drawing import (
     AnyRegion,
     Body,
     Circle,
-    DrawingFile,
     DrawnGround,
     Ellipse,
     Layer,
@@ -54,21 +52,14 @@ from sigpipe.objects.grounds.drawing import (
     Shapes,
     WaterTable,
 )
-from sigpipe.objects.grounds.ground import GridFile, SectionFile
 from sigpipe.objects.grounds.petro_model import PetroModel, Soil
-from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocityModel
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid
 
-# A blank drawing's ground.
-BLANK_GROUND = Elastic(
-    shear_velocity_m_per_s=400.0, compressional_velocity_m_per_s=800.0, density_kg_per_m3=2_000.0
-)
 # A curve's samples apart, at most, in cells (the smaller side of one).
 CURVE_SAMPLE_STEP_IN_CELLS = 0.1
 # The steepest a water table may slope (1 in 4): the rock physics takes each column hydrostatic,
 # as a gently sloping table (Dupuit's) is.
 MAX_WATER_TABLE_SLOPE_RATIO = 0.25
-# A drawing over a section is this many times as deep as its deepest interface.
-_SECTION_DEPTH_IN_INTERFACES = 1.5
 # A soil's columns are read this many to a cell across, at any point (soil_values), and the rock
 # physics sampled every SOIL_DEPTH_STEP_M (m) down.
 SOIL_COLUMNS_PER_CELL = 4
@@ -298,106 +289,6 @@ def drawn_ground(shapes: Shapes, folder: Path) -> DrawnGround:
     """The drawing as a ground: `shapes` and the grid they paint (shapes_grid: the background's
     file read in `folder`; its refusal)."""
     return DrawnGround(shapes=shapes, grid=shapes_grid(shapes, folder))
-
-
-def blank(
-    receiver_positions_m: Sequence[float],
-    receiver_spacing_m: float,
-    shot_positions_m: Sequence[float],
-) -> Shapes:
-    """A drawing around a line of one layer down to its bottom (BLANK_GROUND's values), over its
-    receivers and shots and a tenth of its length past them, half its length deep, on cells of
-    half a spacing across and a quarter down."""
-    first_m, last_m = float(receiver_positions_m[0]), float(receiver_positions_m[-1])
-    length_m = last_m - first_m
-    margin_m = length_m / 10
-    span_m = (
-        min(first_m, *shot_positions_m) - margin_m,
-        max(last_m, *shot_positions_m) + margin_m,
-    )
-    depth_m = length_m / 2
-    ground = Layer(name="ground", points_m=((span_m[0], depth_m),), material=BLANK_GROUND)
-    return Shapes(
-        span_m=span_m,
-        depth_m=depth_m,
-        cell_m=(receiver_spacing_m / 2, receiver_spacing_m / 4),
-        regions=(ground,),
-    )
-
-
-def from_layers(
-    column: VelocityModel,
-    receiver_positions_m: Sequence[float],
-    receiver_spacing_m: float,
-    shot_positions_m: Sequence[float],
-) -> Shapes:
-    """The drawing of `column`'s layers around a line, as blank's but deep enough for half again
-    its deepest interface: each layer a region, the top one first ("layer 1"), its base flat
-    across the span; the half-space ("half-space") down to the bottom. ValueError for a column
-    without densities: the regions' materials need them."""
-    if column.densities_kg_per_m3 is None:
-        raise ValueError("the column holds no densities, and the regions' materials need them")
-    shapes = blank(receiver_positions_m, receiver_spacing_m, shot_positions_m)
-    start_m, end_m = shapes.span_m
-    interfaces_m = np.cumsum(column.thicknesses_m[:-1]).tolist()
-    depth_m = max(shapes.depth_m, 1.5 * interfaces_m[-1])
-    bases_m = [((start_m, d_m), (end_m, d_m)) for d_m in interfaces_m] + [((start_m, depth_m),)]
-    names = [f"layer {i + 1}" for i in range(len(interfaces_m))] + ["half-space"]
-    materials = (
-        Elastic(
-            shear_velocity_m_per_s=shear_velocity_m_per_s,
-            compressional_velocity_m_per_s=compressional_velocity_m_per_s,
-            density_kg_per_m3=density_kg_per_m3,
-        )
-        for shear_velocity_m_per_s, compressional_velocity_m_per_s, density_kg_per_m3 in zip(
-            column.shear_velocities_m_per_s.tolist(),
-            column.compressional_velocities_m_per_s.tolist(),
-            column.densities_kg_per_m3.tolist(),
-            strict=True,
-        )
-    )
-    regions = tuple(
-        Layer(name=name, points_m=base_m, material=material)
-        for name, base_m, material in zip(names, bases_m, materials, strict=True)
-    )
-    return shapes.replace(depth_m=depth_m, regions=regions)
-
-
-def over_ground(shapes: Shapes, file: GridFile | SectionFile, folder: Path) -> Shapes:
-    """`shapes` (blank's, its regions dropped) over the ground of `file`, which becomes its
-    background (its path relative to `folder`): over the ground's span too, and as deep as its
-    grid, or _SECTION_DEPTH_IN_INTERFACES times a section's deepest interface."""
-    ground = file.read()
-    first_m, last_m = ground.span_m
-    if isinstance(ground, VelocityGrid):
-        elevations_m = ground.elevations_m
-        deep_m = float(elevations_m[0] - elevations_m[-1] + (elevations_m[0] - elevations_m[1]))
-    else:
-        interfaces_m = [model.depths_m[-2] for model in ground.models if model.layer_count > 1]
-        deep_m = _SECTION_DEPTH_IN_INTERFACES * max(interfaces_m, default=0.0)
-    start_m, end_m = shapes.span_m
-    return shapes.replace(
-        span_m=(min(start_m, first_m), max(end_m, last_m)),
-        depth_m=max(shapes.depth_m, deep_m),
-        background=file.replace(path=_relative(file.path, folder)),
-        regions=(),
-    )
-
-
-def from_drawing(file: DrawingFile, folder: Path) -> Shapes:
-    """The drawing `file` holds, for a drawing in `folder` begun from it: its background, named
-    relative to the folder of `file`, named relative to `folder`."""
-    shapes = file.read()
-    if (background := shapes.background) is None:
-        return shapes
-    return shapes.replace(
-        background=background.replace(path=_relative(file.path.parent / background.path, folder))
-    )
-
-
-def _relative(path: Path, folder: Path) -> Path:
-    """`path` named relative to `folder`, up out of it where it lies outside."""
-    return path.resolve().relative_to(folder.resolve(), walk_up=True)
 
 
 def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:

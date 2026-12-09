@@ -20,7 +20,6 @@ from specfem2d_settings import AXISYMMETRIC
 from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave import runs, shots, wavefields
-from sigpipe.algorithms.forward.waveform.fullwave.domains import shot_domains
 from sigpipe.applications.line.modelling import (
     ChangingGround,
     ColumnGround,
@@ -30,8 +29,6 @@ from sigpipe.applications.line.modelling import (
     Recording,
     Shots,
     ShotSource,
-    described_ground,
-    line_domains,
     model_line,
     read_line_files,
     shot_times_s,
@@ -315,27 +312,6 @@ def test_a_shots_waves_come_with_its_record_as_the_line_makes_it(
     _, shot_record = shot_wavefield(description, 1, 5)
 
     assert shot_record == list(modeled(description).records.values())[1]
-
-
-@pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
-def test_a_lines_domains_are_its_shots_as_its_runs_lay_them_out(
-    ground: ColumnGround | ChangingGround,
-) -> None:
-    # One a shot, in their order, without a run: the shots' domains of the line's places.
-    description = changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
-
-    domains = line_domains(description)
-
-    assert domains == shot_domains(
-        described_ground(description), [-2.0, 13.0], [0.0, 0.0], np.arange(12.0), np.zeros(12),
-        description.source.wavelet, description.specfem2d,
-    )  # fmt: skip
-    assert [
-        domain.left_m < shot_m < domain.right_m
-        for domain, shot_m in zip(domains, (-2.0, 13.0), strict=True)
-    ] == [True, True]
-    with pytest.raises(ValueError, match="run in plane strain"):
-        line_domains(changed(description, ground=FAULT, specfem2d=AXISYMMETRIC))
 
 
 def test_a_shots_wavefield_refuses_a_shot_the_line_does_not_hold() -> None:

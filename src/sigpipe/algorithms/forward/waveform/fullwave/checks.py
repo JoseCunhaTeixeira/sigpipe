@@ -1,11 +1,9 @@
 """A drawing's grid and a shot's mesh checked, what each found and whether it holds what
 SPECFEM2D's validation held (docs/specfem2d.md): the mesh of the run that makes a shot, as the
 runs mesh it (shots.shot_runs), and its points per wavelength, the shapes of its elements, what the
-run costs (its elements, its time step, its steps) and its absorbing layers; a drawing's checks in
-one call (drawing_checks)."""
+run costs (its elements, its time step, its steps) and its absorbing layers."""
 
 from collections.abc import Sequence
-from pathlib import Path
 
 import numpy as np
 
@@ -18,55 +16,16 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
 from sigpipe.algorithms.forward.waveform.fullwave.runs import pml_damping, steps_per_sample
 from sigpipe.algorithms.forward.waveform.fullwave.shots import run_mesh, shot_runs
 from sigpipe.algorithms.grounds.drawing import (
-    background_cells,
-    cells_grid,
     empty_cells,
-    painted,
 )
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import DrawnGround, ModelledGround, Shapes
+from sigpipe.objects.grounds.drawing import ModelledGround, Shapes
 
 # What a run costs on one core (s), an element and a time step (docs/specfem2d.md).
 ELEMENT_STEP_COST_S = 3e-6
-
-
-def drawing_checks(
-    shapes: Shapes,
-    folder: Path,
-    source_positions_m: Sequence[float],
-    source_depths_m: Sequence[float],
-    receiver_positions_m: Sequence[float],
-    receiver_depths_m: Sequence[float],
-    wavelet: Wavelet,
-    settings: Specfem2D,
-    shot_index: int,
-    sampling_frequency_hz: float,
-    duration_s: float,
-) -> list[Check]:
-    """The checks of the drawing `shapes` (its background's file read in `folder` where its path
-    is relative) as the ground of a line: the grid's (grid_check) and, where it holds, those of
-    the mesh of shot `shot_index` (from 0) of the shots at `source_positions_m` and
-    `source_depths_m` read at `receiver_positions_m` and `receiver_depths_m`, run by `settings`
-    for records `duration_s` (s) long at `sampling_frequency_hz` (shot_mesh, mesh_checks).
-    ValueError where the drawing's cells cannot be painted (drawing.painted, background_cells)."""
-    cells = painted(shapes, background_cells(shapes, folder))
-    grid = grid_check(shapes, cells)
-    if not grid.holds:
-        return [grid]
-    mesh = shot_mesh(
-        DrawnGround(shapes=shapes, grid=cells_grid(shapes, cells)),
-        source_positions_m,
-        source_depths_m,
-        receiver_positions_m,
-        receiver_depths_m,
-        wavelet,
-        settings,
-        shot_index,
-    )
-    return [grid, *mesh_checks(mesh, wavelet, settings, sampling_frequency_hz, duration_s)]
 
 
 def shot_mesh(

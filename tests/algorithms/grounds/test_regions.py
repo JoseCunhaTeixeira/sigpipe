@@ -14,13 +14,11 @@ from layered_grounds import layered
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
 from sigpipe.algorithms.grounds.regions import (
     boundaries,
-    half_space_top,
     region_indices,
     region_properties,
 )
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.boundaries import Boundaries, Curve
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import VelocitySection
 
@@ -155,56 +153,6 @@ def test_a_grid_is_a_raster_its_surface_the_only_boundary() -> None:
     assert found.curves == () and found.verticals_m.shape == (0, 2)
     np.testing.assert_array_equal(found.surface.points_m, [[0.0, 0.0], [20.0, 0.0]])
     assert found.deepest_elevation_m == pytest.approx(-2.0, abs=0.25)  # where its cells change
-
-
-def test_the_half_spaces_top_is_the_deepest_boundary_at_each_x() -> None:
-    # A column's deepest interface; each side of a fault its own, a step at the fault; a section's
-    # deepest under each column, a step between them; a grid's deepest change (no boundary inside
-    # it).
-    column = THREE.replace(position=Coordinate(x_m=0.0, y_m=0.0, z_m=1.5))
-    np.testing.assert_array_equal(
-        half_space_top(boundaries(column, -10.0, 30.0)), [[-10.0, -3.5], [30.0, -3.5]]
-    )
-    np.testing.assert_array_equal(
-        half_space_top(boundaries(_fault(), 0.0, 40.0)),
-        [[0.0, -2.0], [12.3, -2.0], [12.3, -5.0], [40.0, -5.0]],
-    )
-    section = VelocitySection(
-        models=tuple(
-            model.replace(position=Coordinate(x_m=x_m, y_m=0.0, z_m=z_m))
-            for model, x_m, z_m in ((THREE, 0.0, 0.0), (THIN, 20.0, 3.0))
-        )
-    )
-    np.testing.assert_array_equal(
-        half_space_top(boundaries(section, -5.0, 30.0)),
-        [[-5.0, -5.0], [10.0, -5.0], [10.0, 1.0], [30.0, 1.0]],
-    )
-    # A grid's cells, which its mesh reads by the point, change down to 2 m: its half-space's top
-    # is there, below which nothing changes.
-    grid = ground_grid(THIN, np.arange(0.0, 21.0), 0.25, 8.0)
-    np.testing.assert_array_equal(
-        half_space_top(boundaries(grid, 0.0, 20.0)), [[0.0, -2.0], [20.0, -2.0]]
-    )
-
-
-def test_a_closed_body_is_no_top_of_the_half_space_and_a_bent_boundary_is_followed() -> None:
-    # A body under a boundary bending down from -2 m to -4 m between x = 5 and 15 m, then a short
-    # one deeper from 15 to 20 m: the deepest open one at each x, the surface past them.
-    bounds = Boundaries(
-        surface=Curve(points_m=np.array([[0.0, 0.0], [25.0, 0.0]])),
-        curves=(
-            Curve(points_m=np.array([[0.0, -2.0], [5.0, -2.0], [15.0, -4.0], [20.0, -4.0]])),
-            Curve(points_m=np.array([[15.0, -6.0], [20.0, -6.0]])),
-            Curve(points_m=np.array([[8.0, -9.0], [9.0, -10.0], [8.0, -11.0]]), closed=True),
-        ),
-        verticals_m=np.zeros((0, 2)),
-        deepest_elevation_m=-11.0,
-    )
-    np.testing.assert_array_equal(
-        half_space_top(bounds),
-        [[0.0, -2.0], [5.0, -2.0], [15.0, -4.0], [15.0, -6.0], [20.0, -6.0], [20.0, 0.0],
-         [25.0, 0.0]],
-    )  # fmt: skip
 
 
 @pytest.mark.parametrize("ground", [NO_DENSITIES, _fault().replace(left=NO_DENSITIES)])
