@@ -31,8 +31,9 @@ from sigpipe.applications.line.modelling import (
 )
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Klauder, Ormsby, Ricker
+from sigpipe.objects.grounds.drawing import Circle, DrawingFile, DrawnGround, Layer, Shapes
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
-from sigpipe.objects.grounds.velocity_model import VelocitySection
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 from sigpipe.objects.model import save_yaml
 
 SOIL = layered((3.0, 10.0), (200.0, 500.0), (500.0, 1_200.0), (1_800.0, 2_000.0))
@@ -382,6 +383,35 @@ def test_the_grounds_files_are_read_beside_the_description(tmp_path: Path) -> No
         described_ground(section).positions_m.tolist() == [0.0, 10.0]  # pyright: ignore[reportAttributeAccessIssue]
     )
     assert described_ground(column.replace(ground=ColumnGround(column=layers))) == layers
+
+
+def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) -> None:
+    rock = Elastic(
+        shear_velocity_m_per_s=400.0,
+        compressional_velocity_m_per_s=900.0,
+        density_kg_per_m3=2_000.0,
+    )
+    shapes = Shapes(
+        span_m=(-5.0, 25.0),
+        depth_m=8.0,
+        cell_m=(0.5, 0.25),
+        regions=(
+            Circle(name="lens", center_m=(10.0, 3.0), radius_m=1.0, material=rock),
+            Layer(name="rock", points_m=((-5.0, 8.0),), material=rock),
+        ),
+    )
+    shapes.save(tmp_path / "drawing.json")
+
+    description = read_description(
+        written(tmp_path, {"ground": {"kind": "drawing", "path": "drawing.json"}})
+    )
+    ground = described_ground(description)
+
+    assert description.ground == DrawingFile(path=tmp_path / "drawing.json")
+    assert isinstance(ground, DrawnGround) and ground.shapes == shapes
+    assert ground.span_m == (-5.0, 25.0) and ground.slowest_shear_velocity_m_per_s == 400.0
+    with pytest.raises(ValueError, match=r"ground\.path"):  # a drawing without a file
+        read_description(written(tmp_path, {"ground": {"kind": "drawing"}}))
 
 
 def test_a_ground_that_changes_along_the_line_is_a_ground_of_its_own() -> None:

@@ -122,6 +122,21 @@ def test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_densi
     )
 
 
+def test_a_variations_factors_at_many_positions_are_those_at_each() -> None:
+    # Thickness factors for every layer (the half-space's 1), velocity factors the same, a column
+    # a position.
+    positions_m = np.array([-5.0, 0.0, 7.0, 12.5, 30.0, 41.0])
+    thickness_factors, velocity_factors = VARIATION.factors_at(positions_m)
+    assert thickness_factors.shape == (3, 6) and velocity_factors.shape == (3, 6)
+    np.testing.assert_array_equal(thickness_factors[2], 1.0)
+    for i, position_m in enumerate(positions_m):
+        thickness, velocity = VARIATION.factors(float(position_m))
+        np.testing.assert_allclose(thickness_factors[:, i], thickness, rtol=1e-12)
+        np.testing.assert_allclose(velocity_factors[:, i], velocity, rtol=1e-12)
+    np.testing.assert_array_equal(thickness_factors[:, 0], thickness_factors[:, 1])  # its ends
+    np.testing.assert_array_equal(velocity_factors[:, 4], velocity_factors[:, 5])
+
+
 def test_beyond_its_span_a_variation_is_its_ends() -> None:
     line = _line(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
 

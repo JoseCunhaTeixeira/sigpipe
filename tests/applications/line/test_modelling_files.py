@@ -35,8 +35,9 @@ from sigpipe.io.seismic_files import read_streams
 from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.objects.dispersion.dispersion import DispersionImage
+from sigpipe.objects.grounds.drawing import Circle, DrawingFile, DrawnGround, Layer, Shapes
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
-from sigpipe.objects.grounds.velocity_model import VelocitySection
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 from sigpipe.objects.model import save_yaml
 
 pytestmark = pytest.mark.usefixtures("specfem_runs")
@@ -231,6 +232,71 @@ def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
     assert again.drew == line.drew
     for name, stream in line.records.items():
         np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
+
+
+def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path) -> None:
+    # The drawing is copied in as drawing.json, its background beside it as background.hdf5, the
+    # drawing naming it so: the folder makes the line again where it is moved to.
+    here = tmp_path / "here"
+    here.mkdir()
+    ground_grid(SOFT, np.arange(-20.0, 41.0), 0.5, 20.0).save(here / "under.hdf5")
+    lens = Elastic(
+        shear_velocity_m_per_s=400.0,
+        compressional_velocity_m_per_s=900.0,
+        density_kg_per_m3=2_000.0,
+    )
+    Shapes(
+        span_m=(-20.0, 40.0),
+        depth_m=20.0,
+        cell_m=(0.5, 0.25),
+        background=GridFile(path=Path("under.hdf5")),
+        regions=(Circle(name="lens", center_m=(8.0, 4.0), radius_m=1.5, material=lens),),
+    ).save(here / "drawing.json")
+    save_yaml(changed(SMALL, ground=DrawingFile(path=Path("drawing.json"))), here / "line.yaml")
+    line = model_line(read_description(here / "line.yaml"), workers=1)
+
+    folder = written(line, tmp_path / "elsewhere" / "run")
+
+    assert (folder / "background.hdf5").read_bytes() == (here / "under.hdf5").read_bytes()
+    named = yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]
+    assert named == {"kind": "drawing", "path": "drawing.json"}
+    drawing = json.loads((folder / "drawing.json").read_text())
+    assert drawing["background"] == {"kind": "grid", "path": "background.hdf5"}
+    assert str(tmp_path) not in (folder / DESCRIPTION_FILE).read_text() + json.dumps(drawing)
+    before = described_ground(line.description)
+    moved = tmp_path / "moved" / "far" / "run"
+    moved.parent.mkdir(parents=True)
+    shutil.move(folder, moved)
+    shutil.rmtree(here)  # the line is made again from what the folder holds
+    read, _ = read_line_files(moved)
+    assert isinstance(read.ground, DrawingFile) and read.ground.path == moved / "drawing.json"
+    again = described_ground(read)
+    assert isinstance(again, DrawnGround) and isinstance(before, DrawnGround)
+    assert again.grid == before.grid and again.shapes.regions == before.shapes.regions
+    remade = model_line(read, workers=1)
+    assert remade.drew == line.drew
+    for name, stream in line.records.items():
+        np.testing.assert_array_equal(remade.records[name].amplitudes, stream.amplitudes)
+
+
+def test_a_line_on_a_drawing_without_a_background_copies_only_the_drawing(tmp_path: Path) -> None:
+    rock = Elastic(
+        shear_velocity_m_per_s=400.0,
+        compressional_velocity_m_per_s=900.0,
+        density_kg_per_m3=2_000.0,
+    )
+    Shapes(
+        span_m=(-20.0, 40.0),
+        depth_m=20.0,
+        cell_m=(0.5, 0.25),
+        regions=(Layer(name="rock", points_m=((-20.0, 20.0),), material=rock),),
+    ).save(tmp_path / "drawing.json")
+    line = model_line(changed(SMALL, ground=DrawingFile(path=tmp_path / "drawing.json")), workers=1)
+
+    folder = written(line, tmp_path / "run")
+
+    assert (folder / "drawing.json").is_file()
+    assert not [path for path in folder.iterdir() if path.name.startswith("background")]
 
 
 def test_a_line_on_a_column_copies_no_ground_file(tmp_path: Path) -> None:

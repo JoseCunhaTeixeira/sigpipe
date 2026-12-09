@@ -60,6 +60,7 @@ Optional extras, each pulled in only where needed (importing `sigpipe.algorithms
 
 ```bash
 uv sync --extra silex        # petrophysical inversion (InversionSilex(model_dir=…), a site's model)
+uv sync --extra fullwave     # SPECFEM2D's meshes (Gmsh: the mesh that follows every boundary of a ground)
 uv sync --extra beamforming  # beamforming (BeamformCross)
 ```
 

@@ -6,6 +6,7 @@ neither grows nor changes with a finer, deeper mesh, nor grows under a gentle hi
 dies away however long. SPECFEM2D is sigpipe's one waveform forward model, active shots only."""
 
 import itertools
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,9 +17,12 @@ from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
+from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Wavelet
-from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.grounds.drawing import DrawnGround, Layer, SectionCurve, Shapes
+from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("specfem2d_cache")]
 
@@ -40,6 +44,15 @@ CRUST = layered(
     densities_kg_per_m3=(1_850.0, 1_925.0, 2_070.0),
 )
 CRUST_WAVELET = BandWavelet(min_frequency_hz=6.6, max_frequency_hz=56.4)
+
+# A soft thick layer over a stiffer half-space: the ground right of the fault, a strong contrast
+# with LAYER's.
+SOFT = layered(
+    thicknesses_m=(12.0, 1_000.0),
+    shear_velocities_m_per_s=(110.0, 600.0),
+    compressional_velocities_m_per_s=(220.0, 1_200.0),
+    densities_kg_per_m3=(1_700.0, 2_100.0),
+)
 STACEY = PLANE_STRAIN.replace(absorbing_boundary="stacey")
 SETTINGS = pytest.mark.parametrize(
     "settings", [AXISYMMETRIC, PLANE_STRAIN, STACEY], ids=["axisymmetric", "plane_strain", "stacey"]
@@ -169,7 +182,8 @@ def test_a_layered_run_dies_away_however_long(
         station_positions_m = np.concatenate((-station_positions_m[::-1], station_positions_m))
     mesh_of = mesh.side_mesh if settings.geometry == "axisymmetric" else mesh.section_mesh
     run_mesh = mesh_of(
-        lambda _: column,
+        column,
+        0.0,
         station_positions_m,
         wavelet.highest_frequency_hz,
         wavelet.min_frequency_hz,
@@ -194,23 +208,54 @@ def test_a_layered_run_dies_away_however_long(
     assert rms_values[-1] < _bar(settings, 1e-3, 2e-3, 1.5e-2) * rms_values[0]
 
 
-def _hill(r: float) -> VelocityModel:
-    """LAYER under a hill 2 m high 20 m along r from the shot, 8 m wide (its slopes 0.21 at most):
-    each column's layers from its own surface."""
-    column = LAYER.column(r)
-    return column.replace(
-        position=column.position.replace(z_m=2.0 * np.exp(-(((r - 20.0) / 8.0) ** 2)))
+def _hill(folder: Path) -> DrawnGround:
+    """LAYER under a hill 2 m high 20 m along x from the shot at x = 0, 8 m wide (its slopes 0.21
+    at most), drawn (its background, none, read from `folder`): its surface a smooth curve, the
+    layer's base 5 m under it."""
+    x_m = np.arange(-120.0, 141.0, 2.0)
+    depths_m = 2.0 - 2.0 * np.exp(-(((x_m - 20.0) / 8.0) ** 2))  # below the section's top
+    layer, half_space = (
+        Elastic(
+            shear_velocity_m_per_s=LAYER.shear_velocities_m_per_s[i],
+            compressional_velocity_m_per_s=LAYER.compressional_velocities_m_per_s[i],
+            density_kg_per_m3=LAYER.densities_kg_per_m3[i],  # pyright: ignore[reportOptionalSubscript]
+        )
+        for i in range(2)
+    )
+    return drawn_ground(
+        Shapes(
+            span_m=(-120.0, 140.0),
+            depth_m=200.0,
+            cell_m=(1.0, 0.5),
+            regions=(
+                Layer(
+                    name="soft",
+                    points_m=tuple(zip(x_m.tolist(), (depths_m + 5.0).tolist(), strict=True)),
+                    material=layer,
+                    smooth=True,
+                ),
+                Layer(name="rock", points_m=((-120.0, 200.0),), material=half_space),
+            ),
+            surface=SectionCurve(
+                points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
+            ),
+        ),
+        folder,
     )
 
 
 @SETTINGS
-def test_a_run_under_a_gentle_hill_dies_away(settings: Specfem2D) -> None:
+def test_a_run_under_a_gentle_hill_dies_away(settings: Specfem2D, tmp_path: Path) -> None:
     station_positions_m = np.arange(5.0, 53.0)
     if settings.geometry == "plane_strain":  # its section's stations either way
         station_positions_m = np.concatenate((-station_positions_m[::-1], station_positions_m))
     mesh_of = mesh.side_mesh if settings.geometry == "axisymmetric" else mesh.section_mesh
     run_mesh = mesh_of(
-        _hill, station_positions_m, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        _hill(tmp_path),
+        0.0,
+        station_positions_m,
+        WAVELET.highest_frequency_hz,
+        WAVELET.min_frequency_hz,
     )
     (record,) = runs.simulate(
         [
@@ -230,3 +275,62 @@ def test_a_run_under_a_gentle_hill_dies_away(settings: Specfem2D) -> None:
     ]
     assert all(later < earlier for earlier, later in itertools.pairwise(rms_values[3:]))
     assert rms_values[-1] < _bar(settings, 1e-3, 2e-3, 1.5e-2) * rms_values[0]
+
+
+def test_a_fault_shot_runs_on_the_mesh_that_follows_it() -> None:
+    # LAYER left of a fault at x = 45 m, SOFT right of it (its interfaces 5 and 12 m down: a step
+    # of 7 m across it), the shot at x = -5 m, 48 receivers at x = 0 to 47 m. The mesh follows the
+    # fault and each side's interface: the run does not blow up, and the receivers 31 m and less
+    # from the shot, the fault 14 m from the last of them, image the left column's true mode 0 as
+    # a layer's run does (MODE_0_TOLERANCE of it at each frequency three wavelengths fit in their
+    # 31 m, at most 10 % of them missing: the fault's echo reaches them).
+    ground = LineGround(
+        change=LateralChange.FAULT,
+        left=LAYER.column(0.0),
+        right=SOFT.column(0.0),
+        change_start_m=45.0,
+        change_end_m=45.0,
+    )
+    receiver_positions_m = np.arange(48) * 1.0
+    (record,) = shots.synthesize_shots(
+        ground,
+        [-5.0],
+        receiver_positions_m,
+        SAMPLING_FREQUENCY_HZ,
+        1.0,
+        WAVELET,
+        None,
+        [0.0],
+        PLANE_STRAIN,
+        quantity="displacement",
+    )
+    assert np.isfinite(record).all()
+    rms_values = [
+        np.sqrt((part.astype(np.float64) ** 2).mean()) for part in np.array_split(record, 10, 1)
+    ]
+    # Not a blow-up: the waves slow in SOFT still ring, but die away from the third tenth on.
+    assert all(later < earlier for earlier, later in itertools.pairwise(rms_values[2:]))
+    assert rms_values[-1] < 0.25 * max(rms_values)
+    near = slice(0, 32)
+    frequencies_hz, phase_velocities_m_per_s, energies = phase_shift(
+        record[near],
+        SAMPLING_FREQUENCY_HZ,
+        receiver_positions_m[near] + 5.0,
+        min_frequency_hz=WAVELET.min_frequency_hz,
+        max_frequency_hz=WAVELET.max_frequency_hz,
+        min_velocity_m_per_s=80.0,
+        max_velocity_m_per_s=700.0,
+        velocity_count=400,
+    )
+    (true_velocities_m_per_s,) = mode_velocities(
+        LAYER, frequencies_hz, wave_type="rayleigh", velocity_type="phase", mode_count=1
+    )
+    fit = true_velocities_m_per_s / frequencies_hz <= 31.0 / 3
+    error = ridge_error(
+        np.asarray(energies),
+        np.asarray(phase_velocities_m_per_s),
+        32,
+        np.where(fit, true_velocities_m_per_s, np.nan),
+        MODE_0_TOLERANCE,
+    )
+    assert fit.sum() > 30 and error <= 0.1

@@ -24,6 +24,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# the full-wave forward model's mesher (algorithms.forward.waveform.fullwave.mesh)
+fullwave = ["gmsh>=4.15"]
 beamforming = ["torch"]
 silex = ["keras", "keras-nlp>=0.19.0", "torch>=2.13.0"]
 

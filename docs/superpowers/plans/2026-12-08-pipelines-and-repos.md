@@ -659,10 +659,10 @@ The user, 2026-12-08, by survey: sreg_active_p1's last box (channels 73 to 96) w
   - `test_trace_indices_are_a_permutation_of_the_traces` (tests/objects/acquisition/test_profile.py): three receivers with `trace_indices` (0, 0, 1) or (0, 1) raise ValidationError;
   - `test_a_run_without_trace_indices_gets_its_traces_in_order` (upgrade-runs): a run.json whose profile has no `trace_indices` gets 0 to n − 1.
 - [x] **Step 2: Run them.** Expected: FAIL (the positions file refused, "must be sorted by x"; `read_stream` not found; the profile's field missing).
-- [ ] **Step 3: The order kept at the reading;** the runner, the measures and PAC's gather on `read_stream`; upgrade-runs writing `trace_indices`.
+- [x] **Step 3: The order kept at the reading;** the runner, the measures and PAC's gather on `read_stream`; upgrade-runs writing `trace_indices`.
 - [x] **Step 4: sreg_active_p1 read** (a scratch script on a scratch copy, its positions files' keys in metres; nothing written in PAC's data). Expected: 96 receivers at 0.4 to 38.4 m by 0.4 m, `trace_indices` 0 to 71 then 95 down to 72, and shot 1001's (at 0.2 m) first breaks later along x over the last box as over the others.
-- [ ] **Step 5: Run sigpipe's, PAC's and upgrade-runs' suites.** Expected: PASS, pyright 0, ruff clean in the repos; upgrade-runs at its 100 columns, never ruff there.
-- [ ] **Step 6: Commit** (sigpipe, PAC; upgrade-runs is no repository)
+- [x] **Step 5: Run sigpipe's, PAC's and upgrade-runs' suites.** Expected: PASS, pyright 0, ruff clean in the repos; upgrade-runs at its 100 columns, never ruff there.
+- [x] **Step 6: Commit** (sigpipe, PAC; upgrade-runs is no repository)
 
 ```bash
 git commit -m "A profile's traces in any order of its receivers: receiver_positions.yaml lists each trace's receiver in the records' order; the profile's receivers sorted by x, each one's trace kept (Profile.trace_indices), each record's traces put in that order as it is read (read_stream), by the line's runs and PAC's gather"
@@ -781,14 +781,14 @@ The user, 2026-12-08, by survey ("Exact, new mesher"): SPECFEM2D's runs are exac
 - Consumes: Task 5b5's full-wave runs; Task 5c's checks.
 - Produces: `section_mesh` and `side_mesh`, their meshes Gmsh's.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `test_every_element_lies_in_one_region`: on a fault, a channel, a drawing with a circle and a surface with a cliff, the ground at each element's GLL points is one region's;
   - `test_the_mesh_s_top_is_the_ground_s_surface`: the free surface's nodes lie on the ground's surface, within 1e-6 m, a cliff included;
   - `test_a_fault_shot_runs_on_the_new_mesh` (SPECFEM2D, where installed): no blow-up; on the fault's 1D side, mode 0's phase velocities from its image match the column's curve.
-- [ ] **Step 2: Run them.** Expected: FAIL (the 45° ramps).
-- [ ] **Step 3: The mesher.**
-- [ ] **Step 4: Run sigpipe's suite, with SPECFEM2D where installed.** Expected: PASS, pyright 0, ruff clean.
-- [ ] **Step 5: Commit** (sigpipe)
+- [x] **Step 2: Run them.** Expected: FAIL (the 45° ramps).
+- [x] **Step 3: The mesher.**
+- [x] **Step 4: Run sigpipe's suite, with SPECFEM2D where installed.** Expected: PASS, pyright 0, ruff clean.
+- [x] **Step 5: Commit** (sigpipe)
 
 ```bash
 git commit -m "SPECFEM2D's mesh following every boundary of the ground (Gmsh, the fullwave extra): faults, channels, a drawing's regions and the surface as they are, each element in one region, written as SPECFEM2D's external mesh; the 45° ramps and the gentled surface gone"
@@ -810,7 +810,7 @@ git commit -m "SPECFEM2D's mesh following every boundary of the ground (Gmsh, th
 - `_labels` reads `min_frequency` from what was said, never a default of 0.
 - The front end: its types are sigpipe's objects' fields. The short locals (`nf`, `nv`, `t0`, `t1`) are named in full.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_the_image_answer_is_sigpipes_image(client, run_with_image):
@@ -824,10 +824,10 @@ def test_pac_neither_reads_records_nor_computes():
     assert not any(re.search(r"^\s*(import|from) (numpy|obspy|scipy)\b", s, re.M) for s in sources)
 ```
 
-- [ ] **Step 2: Run them to verify they fail.**
-- [ ] **Step 3: Move the computing into sigpipe; return its objects; follow in the front end (helper, then my review)**
-- [ ] **Step 4: Run PAC's tests, its build and vitest, and sigpipe's tests of the new properties and `gather_view`.** Expected: PASS.
-- [ ] **Step 5: Commit** (sigpipe, then PAC)
+- [x] **Step 2: Run them to verify they fail.**
+- [x] **Step 3: Move the computing into sigpipe; return its objects; follow in the front end (helper, then my review)**
+- [x] **Step 4: Run PAC's tests, its build and vitest, and sigpipe's tests of the new properties and `gather_view`.** Expected: PASS.
+- [x] **Step 5: Commit** (sigpipe, then PAC)
 
 ```bash
 git commit -m "PAC's API answers with sigpipe's objects (its Out copies gone) and computes nothing: records and spectra read through sigpipe, a gather viewed by sigpipe, a curve's wavelengths and a column's depths the objects' own; requests refuse unknown fields"
@@ -844,7 +844,7 @@ git commit -m "PAC's API answers with sigpipe's objects (its Out copies gone) an
   - `GET /petro/models` lists the bundled and the imported models, each with its card;
   - the petro page gets an "Import a model" button beside the model's choice. A run names the model it was inverted with.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_a_model_without_its_network_is_refused_saying_so(tmp_path, silex_model_folder):
@@ -859,10 +859,10 @@ def test_a_model_named_as_a_bundled_one_is_refused(
 ): ...  # 409
 ```
 
-- [ ] **Step 2: Run them to verify they fail.**
-- [ ] **Step 3: Implement the check, the folder-taking inversion, the two routes and the button**
-- [ ] **Step 4: Run PAC's and sigpipe's tests and PAC's build.** Expected: PASS.
-- [ ] **Step 5: Commit** (sigpipe, then PAC)
+- [x] **Step 2: Run them to verify they fail.**
+- [x] **Step 3: Implement the check, the folder-taking inversion, the two routes and the button**
+- [x] **Step 4: Run PAC's and sigpipe's tests and PAC's build.** Expected: PASS.
+- [x] **Step 5: Commit** (sigpipe, then PAC)
 
 ```bash
 git commit -m "A site's own Silex model imported on the petro page: sigpipe checks it (check_silex_model) and inverts on a model's folder; PAC copies it into its data and lists it beside the bundled ones"

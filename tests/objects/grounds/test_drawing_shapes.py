@@ -4,14 +4,19 @@ checks that refuse what draws none, and its file."""
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import yaml
+from layered_grounds import layered
 from pydantic import ValidationError
 
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.grounds import drawing, petro_model, velocity_model
 from sigpipe.objects.grounds.drawing import (
     Body,
     Circle,
+    DrawingFile,
+    DrawnGround,
     Ellipse,
     Layer,
     Rectangle,
@@ -36,6 +41,12 @@ VALUES: dict[str, Any] = {
     }
 }
 SECTION = Shapes(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25))
+LAYERS = layered(
+    thicknesses_m=(2.0, 1_000.0),
+    shear_velocities_m_per_s=(150.0, 450.0),
+    compressional_velocities_m_per_s=(300.0, 900.0),
+    densities_kg_per_m3=(1_800.0, 2_000.0),
+)
 SAND = Soil(soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3)
 SANDY = SECTION.replace(
     regions=(Layer(name="sand", points_m=((0.0, 5.0),), material=SAND),),
@@ -246,3 +257,27 @@ def test_a_background_is_a_grids_or_a_sections_file() -> None:
     assert shapes.background == GridFile(path=Path("under.hdf5"))
     with pytest.raises(ValidationError, match="background"):
         SECTION.replace(background={"kind": "column"})
+
+
+# A drawing as a ground.
+
+
+def test_a_drawings_file_reads_the_drawing_it_names(tmp_path: Path) -> None:
+    SANDY.save(tmp_path / "drawing.json")
+    file = DrawingFile(path=tmp_path / "drawing.json")
+    assert file.kind == "drawing" and file.read() == SANDY
+    assert DrawingFile.model_validate({"kind": "drawing", "path": "a/b.json"}).path == Path(
+        "a/b.json"
+    )
+    with pytest.raises(ValidationError, match="kind"):
+        DrawingFile.model_validate({"kind": "grid", "path": "drawing.json"})
+
+
+def test_a_drawn_ground_is_a_ground_by_its_painted_grid() -> None:
+    grid = ground_grid(LAYERS, np.arange(0.0, 11.0), 0.5, 5.0)
+    ground = DrawnGround(shapes=SECTION, grid=grid)
+    assert ground.span_m == grid.span_m == (0.0, 10.0)
+    assert ground.slowest_shear_velocity_m_per_s == grid.slowest_shear_velocity_m_per_s
+    assert ground.column(3.0) == grid.column(3.0)
+    with pytest.raises(ValidationError, match="frozen"):
+        ground.shapes = SANDY  # pyright: ignore[reportAttributeAccessIssue]

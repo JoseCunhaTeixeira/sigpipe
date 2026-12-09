@@ -17,7 +17,14 @@ drawn, which is the ground's own; and the drawings a line begins from.
   stress and saturation; the water table's depth under the surface there, the soils carried
   down to it where it lies deeper. The water table lies under the surface and is no steeper than
   MAX_WATER_TABLE_SLOPE_RATIO anywhere (the rock physics takes each column hydrostatic, as a
-  gently sloping table is)."""
+  gently sloping table is).
+- A drawing as a ground a full-wave mesh follows (a DrawnGround): `boundaries` are its regions'
+  outlines (a layer's base across, a body's outline), its surface and its water table, each as
+  drawn, a layer's base, the surface and the table flat past the span; `region_indices` the first
+  region holding a point, else the painted grid's (the drawing's background, and what lies past
+  its span and under its depth); `region_properties` an elastic region's values, a soil's rock
+  physics at the point's depth under the surface (`soil_values`: each column's at its position
+  to a SOIL_COLUMNS_PER_CELL-th of a cell, as painted's are), the grid's cell."""
 
 import math
 from collections.abc import Sequence
@@ -28,13 +35,16 @@ from pathlib import Path
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
+from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change
 from sigpipe.algorithms.grounds.rock_physics import rock_physics
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.grounds.boundaries import Boundaries, Curve
 from sigpipe.objects.grounds.drawing import (
     AnyRegion,
     Body,
     Circle,
+    DrawnGround,
     Ellipse,
     Layer,
     Point,
@@ -58,6 +68,12 @@ CURVE_SAMPLE_STEP_IN_CELLS = 0.1
 MAX_WATER_TABLE_SLOPE_RATIO = 0.25
 # A drawing over a section is this many times as deep as its deepest interface.
 _SECTION_DEPTH_IN_INTERFACES = 1.5
+# A soil's columns are read this many to a cell across, at any point (soil_values), and the rock
+# physics sampled every SOIL_DEPTH_STEP_M (m) down.
+SOIL_COLUMNS_PER_CELL = 4
+SOIL_DEPTH_STEP_M = 0.01
+# A smooth curve a mesh follows is a spline through this many of its samples at most.
+MAX_SPLINE_POINT_COUNT = 400
 
 
 def axes(shapes: Shapes) -> tuple[np.ndarray, np.ndarray]:
@@ -123,17 +139,39 @@ def holds(
     inside = np.zeros((positions_m.size, depths_m.size), dtype=bool)
     (left_m, top_m), (right_m, bottom_m) = outline_m.min(axis=0), outline_m.max(axis=0)
     across = (positions_m >= left_m) & (positions_m <= right_m)
-    x0_m, z0_m = outline_m.T
-    x1_m, z1_m = np.roll(outline_m, -1, axis=0).T
     for j in np.flatnonzero((depths_m >= top_m) & (depths_m <= bottom_m)):
-        crossed = (z0_m > depths_m[j]) != (z1_m > depths_m[j])  # the edges a row of samples crosses
-        at_m = (
-            x0_m[crossed]
-            + (depths_m[j] - z0_m[crossed]) * (x1_m - x0_m)[crossed] / (z1_m - z0_m)[crossed]
-        )
-        beyond = at_m.size - np.searchsorted(np.sort(at_m), positions_m[across], side="right")
+        at_m = np.sort(_crossings(outline_m, float(depths_m[j])))
+        beyond = at_m.size - np.searchsorted(at_m, positions_m[across], side="right")
         inside[across, j] = beyond % 2 == 1  # a ray along x from a sample crosses it so often
     return inside
+
+
+def holds_points(
+    region: AnyRegion, shapes: Shapes, positions_m: np.ndarray, depths_m: np.ndarray
+) -> np.ndarray:
+    """Whether `region`, drawn on `shapes`, holds each point at `positions_m` (m along the line)
+    and `depths_m` (m down), as `holds` has it: booleans (points)."""
+    if isinstance(region, Layer):
+        return depths_m < _base_depths_m(region, positions_m)
+    outline_m = drawn_curve(region, shapes)
+    return np.array(
+        [
+            (_crossings(outline_m, float(depth_m)) > position_m).sum() % 2 == 1
+            for position_m, depth_m in zip(positions_m.tolist(), depths_m.tolist(), strict=True)
+        ],
+        dtype=bool,
+    )
+
+
+def _crossings(outline_m: np.ndarray, depth_m: float) -> np.ndarray:
+    """Where (m along the line) the edges of the closed `outline_m` (points, 2: x and depth) cross
+    the depth `depth_m`: the edges one end of which lies deeper than it and the other not."""
+    x0_m, z0_m = outline_m.T
+    x1_m, z1_m = np.roll(outline_m, -1, axis=0).T
+    crossed = (z0_m > depth_m) != (z1_m > depth_m)
+    return (
+        x0_m[crossed] + (depth_m - z0_m[crossed]) * (x1_m - x0_m)[crossed] / (z1_m - z0_m)[crossed]
+    )
 
 
 def background_cells(shapes: Shapes, folder: Path) -> np.ndarray | None:
@@ -167,9 +205,7 @@ def painted(shapes: Shapes, under: np.ndarray | None) -> np.ndarray:
     cells = (
         np.full((3, positions_m.size, elevations_m.size), np.nan) if under is None else under.copy()
     )
-    owner = np.full((positions_m.size, elevations_m.size), -1)  # the region holding each sample
-    for k, region in reversed(list(enumerate(shapes.regions))):
-        owner[holds(region, shapes, positions_m, -elevations_m)] = k
+    owner = _owners(shapes, positions_m)
     soil = np.zeros(owner.shape, dtype=bool)
     for k, region in enumerate(shapes.regions):
         match region.material:
@@ -208,11 +244,7 @@ def check_water_table(shapes: Shapes) -> None:
             f"hydrostatic, as a gently sloping table is), got {slopes[steepest]:.2g} at "
             f"x = {positions_m[steepest]:g} m"
         )
-    surface_depths_m = (
-        np.zeros(positions_m.size)
-        if shapes.surface is None
-        else _base_depths_m(shapes.surface, positions_m)
-    )
+    surface_depths_m = _surface_depths_m(shapes, positions_m)
     if (above := np.flatnonzero(depths_m <= surface_depths_m)).size:
         raise ValueError(
             f"The water table must lie under the surface, got it at or above it at "
@@ -243,11 +275,7 @@ def cells_grid(shapes: Shapes, cells: np.ndarray) -> VelocityGrid:
         raise ValueError(empty)
     positions_m, elevations_m = axes(shapes)
     shear_velocities_m_per_s, compressional_velocities_m_per_s, densities_kg_per_m3 = cells
-    surface_depths_m = (
-        np.zeros(positions_m.size)
-        if shapes.surface is None
-        else _base_depths_m(shapes.surface, positions_m)
-    )
+    surface_depths_m = _surface_depths_m(shapes, positions_m)
     return VelocityGrid(
         positions_m=positions_m,
         elevations_m=elevations_m,
@@ -263,6 +291,12 @@ def cells_grid(shapes: Shapes, cells: np.ndarray) -> VelocityGrid:
 def shapes_grid(shapes: Shapes, folder: Path) -> VelocityGrid:
     """The drawing's grid, its background's file read in `folder` (cells_grid's refusal)."""
     return cells_grid(shapes, painted(shapes, background_cells(shapes, folder)))
+
+
+def drawn_ground(shapes: Shapes, folder: Path) -> DrawnGround:
+    """The drawing as a ground: `shapes` and the grid they paint (shapes_grid: the background's
+    file read in `folder`; its refusal)."""
+    return DrawnGround(shapes=shapes, grid=shapes_grid(shapes, folder))
 
 
 def blank(
@@ -351,6 +385,119 @@ def over_ground(shapes: Shapes, file: GridFile | SectionFile, folder: Path) -> S
     )
 
 
+def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:
+    """The boundaries of the drawn `ground` over `start_m` to `end_m` (m along the line): each
+    region's outline as drawn (a layer's base across the span, a body's outline closed), the water
+    table across, and the surface (the line at elevation 0 where it has none); each line across
+    flat past the drawing's span, and each smooth one a spline through its samples
+    (MAX_SPLINE_POINT_COUNT at most). A mesh follows what the drawing says; the ground below its
+    last region, and what no region holds, is its painted grid's."""
+    shapes = ground.shapes
+    curves = [
+        _across(region, shapes, start_m, end_m)
+        if isinstance(region, Layer)
+        else _outline(region, shapes)
+        for region in shapes.regions
+    ]
+    if shapes.water_table is not None:
+        curves.append(_across(shapes.water_table, shapes, start_m, end_m))
+    surface = (
+        Curve(points_m=np.array([[start_m, 0.0], [end_m, 0.0]]))
+        if shapes.surface is None
+        else _across(shapes.surface, shapes, start_m, end_m)
+    )
+    deepest_m = min(
+        deepest_change(ground.grid),
+        float(surface.points_m[:, 1].min()),
+        *(float(curve.points_m[:, 1].min()) for curve in curves),
+    )
+    return Boundaries(
+        surface=surface,
+        curves=tuple(curves),
+        verticals_m=np.zeros((0, 2)),
+        deepest_elevation_m=deepest_m,
+    )
+
+
+def region_indices(ground: DrawnGround, points_m: np.ndarray) -> np.ndarray:
+    """The region of the drawn `ground` each of `points_m` (n, 2: x along the line, elevation; m)
+    lies in: the first of the drawing's regions that holds it, else the painted grid's (the number
+    of regions)."""
+    shapes = ground.shapes
+    positions_m, depths_m = points_m[:, 0], -points_m[:, 1]
+    found = np.full(positions_m.size, len(shapes.regions))
+    for k, region in reversed(list(enumerate(shapes.regions))):
+        found[holds_points(region, shapes, positions_m, depths_m)] = k
+    return found
+
+
+def region_properties(
+    ground: DrawnGround, region: int, points_m: np.ndarray, centers_m: np.ndarray
+) -> np.ndarray:
+    """The shear and compressional velocities (m/s) and the density (kg/m³) of `region` of the
+    drawn `ground` at `points_m` (n, 2: x along the line, elevation; m): (3, n). An elastic
+    region's are its own, a soil's the rock physics' at the point (soil_values), read
+    SOIL_DEPTH_STEP_M toward its element's centre `centers_m` (n, 2): the rock physics jumps at the
+    water table and between soils from one of its samples to the next, and a point on one takes the
+    value on its element's side; where no soil lies near its columns, the painted grid's cell
+    there. The painted grid's are those of its cell there (region: the number of regions)."""
+    shapes = ground.shapes
+    if region == len(shapes.regions):
+        return cell_properties(ground.grid, points_m)
+    match shapes.regions[region].material:
+        case Elastic(
+            shear_velocity_m_per_s=shear_velocity_m_per_s,
+            compressional_velocity_m_per_s=compressional_velocity_m_per_s,
+            density_kg_per_m3=density_kg_per_m3,
+        ):
+            return np.tile(
+                np.array(
+                    [shear_velocity_m_per_s, compressional_velocity_m_per_s, density_kg_per_m3]
+                )[:, None],
+                (1, points_m.shape[0]),
+            )
+        case Soil():
+            depths_m = -points_m[:, 1]
+            inward_m = np.sign(-centers_m[:, 1] - depths_m) * SOIL_DEPTH_STEP_M
+            found = soil_values(shapes, points_m[:, 0], depths_m + inward_m)
+            none = np.isnan(found[0])  # no soil near the point's columns: the painted grid's cell
+            found[:, none] = cell_properties(ground.grid, points_m[none])
+            return found
+
+
+def _across(line: Layer | SectionCurve, shapes: Shapes, start_m: float, end_m: float) -> Curve:
+    """`line` (a layer's base, the surface, the water table) as a curve from `start_m` to `end_m`
+    (m along the line), flat past its points."""
+    points_m = drawn_curve(line, shapes)
+    inside = (points_m[:, 0] > start_m) & (points_m[:, 0] < end_m)
+    positions_m = np.concatenate(([start_m], points_m[inside, 0], [end_m]))
+    depths_m = np.interp(positions_m, points_m[:, 0], points_m[:, 1])
+    smooth = line.smooth and len(line.points_m) > 1
+    points_m = np.column_stack((positions_m, -depths_m))
+    return Curve(points_m=_thinned(points_m, closed=False) if smooth else points_m, smooth=smooth)
+
+
+def _outline(region: Body | Circle | Ellipse | Rectangle, shapes: Shapes) -> Curve:
+    """The closed curve of `region`'s outline as drawn."""
+    outline_m = drawn_curve(region, shapes)
+    smooth = isinstance(region, Circle | Ellipse) or (isinstance(region, Body) and region.smooth)
+    points_m = np.column_stack((outline_m[:, 0], -outline_m[:, 1]))
+    return Curve(
+        points_m=_thinned(points_m, closed=True) if smooth else points_m, smooth=smooth, closed=True
+    )
+
+
+def _thinned(points_m: np.ndarray, *, closed: bool) -> np.ndarray:
+    """`points_m` (n, 2) of a smooth line, at most MAX_SPLINE_POINT_COUNT of them evenly by index
+    (its ends kept if it is open)."""
+    if len(points_m) <= MAX_SPLINE_POINT_COUNT:
+        return points_m
+    kept = np.linspace(
+        0, len(points_m) - (0 if closed else 1), MAX_SPLINE_POINT_COUNT, endpoint=not closed
+    )
+    return points_m[np.unique(np.round(kept).astype(np.int64) % len(points_m))]
+
+
 def _base_depths_m(line: Layer | SectionCurve, positions_m: np.ndarray) -> np.ndarray:
     """The depth (m) of `line` (a layer's base, a curve) at `positions_m` (m): flat past its
     points."""
@@ -362,50 +509,130 @@ def _base_depths_m(line: Layer | SectionCurve, positions_m: np.ndarray) -> np.nd
     return np.where(positions_m >= given_m[-1, 0], given_m[-1, 1], smooth_m)  # its last point's
 
 
+def _owners(shapes: Shapes, positions_m: np.ndarray) -> np.ndarray:
+    """The region holding each sample of the columns at `positions_m` (m), down the drawing's
+    elevations (positions, elevations; -1: none)."""
+    _, elevations_m = axes(shapes)
+    owner = np.full((positions_m.size, elevations_m.size), -1)
+    for k, region in reversed(list(enumerate(shapes.regions))):
+        owner[holds(region, shapes, positions_m, -elevations_m)] = k
+    return owner
+
+
 def _soil_cells(shapes: Shapes, owner: np.ndarray, table: WaterTable) -> np.ndarray:
     """The soils' samples (3, positions, elevations: shear and compressional velocities,
     density; NaN where no soil holds one), each column's rock physics under `table` (the module
     says how); `owner`: the region holding each sample (-1 none)."""
     positions_m, elevations_m = axes(shapes)
     down_m = shapes.cell_m[1]
+    surface_depths_m = _surface_depths_m(shapes, positions_m)
+    water_table_depths_m = _base_depths_m(table, positions_m)
+    depths_m = -elevations_m
+    found = np.full((3, *owner.shape), np.nan)
+    for i in range(positions_m.size):
+        column = _soil_column(
+            shapes, owner[i], float(surface_depths_m[i]), float(water_table_depths_m[i])
+        )
+        if column is None:
+            continue
+        held, profile_depths_m, profile = column
+        middles_m = depths_m[held] + down_m / 2 - surface_depths_m[i]
+        for k in range(3):
+            found[k, i, held] = np.interp(middles_m, profile_depths_m, profile[k])
+    return found
+
+
+def soil_values(shapes: Shapes, positions_m: np.ndarray, depths_m: np.ndarray) -> np.ndarray:
+    """The soils' shear and compressional velocities (m/s) and densities (kg/m³) at the points
+    at `positions_m` (m along the line) and `depths_m` (m down): (3, points), each point's
+    column's rock physics at its depth under the surface, the columns read every
+    1 / SOIL_COLUMNS_PER_CELL of a cell across (as painted's, which they are at its cells'
+    positions). A point whose column holds no soil takes the nearest column's that does, within
+    two columns; NaN where none does. A drawing's soils need a water table."""
+    quantum_m = shapes.cell_m[0] / SOIL_COLUMNS_PER_CELL
+    found = np.full((3, positions_m.size), np.nan)
+    for shift in (0, 1, -1, 2, -2):
+        missing = np.flatnonzero(np.isnan(found[0]))
+        if not missing.size:
+            break
+        found[:, missing] = _soil_values_in_columns(
+            shapes, positions_m[missing] + shift * quantum_m, depths_m[missing]
+        )
+    return found
+
+
+def _soil_values_in_columns(
+    shapes: Shapes, positions_m: np.ndarray, depths_m: np.ndarray
+) -> np.ndarray:
+    """soil_values' at the columns nearest `positions_m` (a column every 1 / SOIL_COLUMNS_PER_CELL
+    of a cell from the span's start): NaN where a column holds no soil."""
+    assert shapes.water_table is not None  # a soil needs one (Shapes)
+    start_m, across_m = shapes.span_m[0], shapes.cell_m[0] / SOIL_COLUMNS_PER_CELL
+    columns_m, column_of = np.unique(
+        start_m + np.round((positions_m - start_m) / across_m) * across_m, return_inverse=True
+    )
+    owner = _owners(shapes, columns_m)
+    surface_depths_m = _surface_depths_m(shapes, columns_m)
+    water_table_depths_m = _base_depths_m(shapes.water_table, columns_m)
+    found = np.full((3, positions_m.size), np.nan)
+    for i in range(columns_m.size):
+        column = _soil_column(
+            shapes, owner[i], float(surface_depths_m[i]), float(water_table_depths_m[i])
+        )
+        if column is None:
+            continue
+        _, profile_depths_m, profile = column
+        these = column_of == i
+        for k in range(3):
+            found[k, these] = np.interp(
+                depths_m[these] - surface_depths_m[i], profile_depths_m, profile[k]
+            )
+    return found
+
+
+def _soil_column(
+    shapes: Shapes, owner: np.ndarray, surface_depth_m: float, water_table_depth_m: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """The rock physics of the soils down a column whose samples' regions are `owner` (the
+    drawing's elevations; -1 none), its surface `surface_depth_m` (m) and its water table
+    `water_table_depth_m` (m) down from elevation 0: the samples a soil holds (indices of the
+    drawing's elevations), the profile's depths (m under the surface) and its shear and
+    compressional velocities and density (3, depths); None where no soil holds one."""
+    down_m = shapes.cell_m[1]
     soils_of = {
         k: region.material
         for k, region in enumerate(shapes.regions)
         if isinstance(region.material, Soil)
     }
-    surface_depths_m = (
-        np.zeros(positions_m.size)
-        if shapes.surface is None
-        else _base_depths_m(shapes.surface, positions_m)
+    depths_m = -axes(shapes)[1]
+    # Under the surface, a sample on it too.
+    below_surface = np.flatnonzero(depths_m >= surface_depth_m)
+    column = owner[below_surface]
+    is_soil = np.isin(column, list(soils_of))
+    held = np.flatnonzero(is_soil)
+    if not held.size:
+        return None
+    above = np.maximum.accumulate(np.where(is_soil, np.arange(column.size), -1))
+    soils = column[np.where(above >= 0, above, held[0])][: held[-1] + 1]  # each its soil
+    kinds = [soils_of[k] for k in soils.tolist()]
+    starts = [j for j in range(len(kinds)) if j == 0 or kinds[j] != kinds[j - 1]]
+    thicknesses_m = (np.diff([*starts, len(kinds)]) * down_m).tolist()
+    # up to the surface
+    thicknesses_m[0] += float(depths_m[below_surface[0]] - surface_depth_m)
+    table_depth_m = water_table_depth_m - surface_depth_m
+    if table_depth_m > sum(thicknesses_m):  # carried down past the table
+        thicknesses_m[-1] += table_depth_m - sum(thicknesses_m) + down_m
+    profile_depths_m, profile = _profile(
+        tuple(kinds[j] for j in starts), tuple(thicknesses_m), table_depth_m
     )
-    water_table_depths_m = _base_depths_m(table, positions_m)
-    depths_m = -elevations_m
-    found = np.full((3, *owner.shape), np.nan)
-    for i in range(positions_m.size):
-        # Under the surface, a sample on it too.
-        below_surface = np.flatnonzero(depths_m >= surface_depths_m[i])
-        column = owner[i, below_surface]
-        is_soil = np.isin(column, list(soils_of))
-        held = np.flatnonzero(is_soil)
-        if not held.size:
-            continue
-        above = np.maximum.accumulate(np.where(is_soil, np.arange(column.size), -1))
-        soils = column[np.where(above >= 0, above, held[0])][: held[-1] + 1]  # each its soil
-        kinds = [soils_of[k] for k in soils.tolist()]
-        starts = [j for j in range(len(kinds)) if j == 0 or kinds[j] != kinds[j - 1]]
-        thicknesses_m = (np.diff([*starts, len(kinds)]) * down_m).tolist()
-        # up to the surface
-        thicknesses_m[0] += float(depths_m[below_surface[0]] - surface_depths_m[i])
-        water_table_depth_m = float(water_table_depths_m[i] - surface_depths_m[i])
-        if water_table_depth_m > sum(thicknesses_m):  # carried down past the table
-            thicknesses_m[-1] += water_table_depth_m - sum(thicknesses_m) + down_m
-        profile_depths_m, profile = _profile(
-            tuple(kinds[j] for j in starts), tuple(thicknesses_m), water_table_depth_m
-        )
-        middles_m = depths_m[below_surface[held]] + down_m / 2 - surface_depths_m[i]
-        for k in range(3):
-            found[k, i, below_surface[held]] = np.interp(middles_m, profile_depths_m, profile[k])
-    return found
+    return below_surface[held], profile_depths_m, profile
+
+
+def _surface_depths_m(shapes: Shapes, positions_m: np.ndarray) -> np.ndarray:
+    """The depth (m) of the drawing's surface at `positions_m` (m): 0 where it has none."""
+    if shapes.surface is None:
+        return np.zeros(positions_m.size)
+    return _base_depths_m(shapes.surface, positions_m)
 
 
 @lru_cache(maxsize=4_096)
@@ -424,7 +651,7 @@ def _profile(
         non_slipping_fractions=np.array([soil.non_slipping_fraction for soil in soils]),
         water_table_depth_m=water_table_depth_m,
     )
-    profile = rock_physics(column)
+    profile = rock_physics(column, depth_step_m=SOIL_DEPTH_STEP_M)
     return profile.depths_m, np.stack(
         (
             profile.shear_velocities_m_per_s,
@@ -438,9 +665,7 @@ def _air(shapes: Shapes) -> np.ndarray:
     """Whether each sample of the drawing's grid (positions, elevations) lies above its surface
     (a sample on it holds ground)."""
     positions_m, elevations_m = axes(shapes)
-    if shapes.surface is None:
-        return np.zeros((positions_m.size, elevations_m.size), dtype=bool)
-    return -elevations_m[None, :] < _base_depths_m(shapes.surface, positions_m)[:, None]
+    return -elevations_m[None, :] < _surface_depths_m(shapes, positions_m)[:, None]
 
 
 def _along(ends_m: np.ndarray, step_m: float) -> np.ndarray:

@@ -16,13 +16,14 @@ and sampled: sigpipe.algorithms.grounds.drawing.
   material is dry, whatever its depth: its values are those drawn."""
 
 from itertools import pairwise
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from sigpipe.objects.grounds.ground import GridFile, SectionFile
+from sigpipe.objects.grounds.ground import AnyGround, GridFile, SectionFile
 from sigpipe.objects.grounds.petro_model import Soil
-from sigpipe.objects.grounds.velocity_model import Elastic
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocityModel
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 # A point of a region: x along the line and depth (m).
@@ -171,6 +172,45 @@ class Shapes(Model):
                 "leave it out, or make a region a soil"
             )
         return self
+
+
+class DrawingFile(Model):
+    """A ground drawn by hand, its file (Shapes, saved as its JSON): `path`, relative to whatever
+    names the file (a line's description) or absolute."""
+
+    kind: Literal["drawing"] = "drawing"
+    path: Path
+
+    def read(self) -> Shapes:
+        """The drawing the file holds."""
+        return Shapes.load(self.path)
+
+
+class DrawnGround(Model):
+    """A drawing as a ground: its `shapes`, which a full-wave mesh follows (its regions, its
+    surface and its water table), and the `grid` they paint (sigpipe.algorithms.grounds.drawing's
+    cells_grid), which a column, the span and the slowest shear velocity are read from and a mesh
+    reads where no region holds."""
+
+    shapes: Shapes
+    grid: VelocityGrid
+
+    def column(self, position_m: float) -> VelocityModel:
+        """As a ground: the painted grid's column under `position_m` (m along the line)."""
+        return self.grid.column(position_m)
+
+    @property
+    def span_m(self) -> tuple[float, float]:
+        """As a ground, the painted grid's positions: beyond them, its end columns."""
+        return self.grid.span_m
+
+    @property
+    def slowest_shear_velocity_m_per_s(self) -> float:
+        return self.grid.slowest_shear_velocity_m_per_s
+
+
+# Any ground a forward model takes: a ground of one of AnyGround's kinds, or a drawing.
+type ModelledGround = AnyGround | DrawnGround
 
 
 def _along_the_line(points_m: Points, what: str) -> None:

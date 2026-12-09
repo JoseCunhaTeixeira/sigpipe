@@ -1,14 +1,21 @@
 """A drawing's grid and a shot's mesh checked, what each found and whether it holds what
 SPECFEM2D's validation held (docs/specfem2d.md): the mesh of the run that makes a shot, as the
-runs mesh it (shots.shot_runs), and its points per wavelength, its time step and its absorbing
-layers; a drawing's checks in one call (drawing_checks)."""
+runs mesh it (shots.shot_runs), and its points per wavelength, the shapes of its elements, what the
+run costs (its elements, its time step, its steps) and its absorbing layers; a drawing's checks in
+one call (drawing_checks)."""
 
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
-from sigpipe.algorithms.forward.waveform.fullwave.mesh import COURANT_NUMBER, GLL_POINT_COUNT, Mesh
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
+    GLL_POINT_COUNT,
+    MIN_ELEMENT_QUALITY,
+    STABLE_FRACTION,
+    Mesh,
+    element_qualities,
+)
 from sigpipe.algorithms.forward.waveform.fullwave.runs import pml_damping, steps_per_sample
 from sigpipe.algorithms.forward.waveform.fullwave.shots import run_mesh, shot_runs
 from sigpipe.algorithms.grounds.drawing import (
@@ -20,8 +27,7 @@ from sigpipe.algorithms.grounds.drawing import (
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import Shapes
-from sigpipe.objects.grounds.ground import AnyGround
+from sigpipe.objects.grounds.drawing import DrawnGround, ModelledGround, Shapes
 
 # What a run costs on one core (s), an element and a time step (docs/specfem2d.md).
 ELEMENT_STEP_COST_S = 3e-6
@@ -49,7 +55,7 @@ def drawing_checks(
     if not grid.holds:
         return [grid]
     mesh = shot_mesh(
-        cells_grid(shapes, cells),
+        DrawnGround(shapes=shapes, grid=cells_grid(shapes, cells)),
         source_positions_m,
         receiver_positions_m,
         wavelet,
@@ -60,7 +66,7 @@ def drawing_checks(
 
 
 def shot_mesh(
-    ground: AnyGround,
+    ground: ModelledGround,
     source_positions_m: Sequence[float],
     receiver_positions_m: Sequence[float],
     wavelet: Wavelet,
@@ -74,8 +80,8 @@ def shot_mesh(
     plans, run_rows = shot_runs(
         ground, source_positions_m, np.asarray(receiver_positions_m), settings
     )
-    column_at, run_stations_m = plans[run_rows[shot_index][0]]
-    return run_mesh(column_at, run_stations_m, wavelet, settings)
+    run_ground, shot_position_m, run_stations_m = plans[run_rows[shot_index][0]]
+    return run_mesh(run_ground, shot_position_m, run_stations_m, wavelet, settings)
 
 
 def grid_check(shapes: Shapes, cells: np.ndarray) -> Check:
@@ -92,15 +98,18 @@ def mesh_checks(
     settings: Specfem2D,
     sampling_frequency_hz: float,
     duration_s: float,
-) -> tuple[Check, Check, Check]:
+) -> tuple[Check, Check, Check, Check]:
     """The checks of a shot's `mesh` run by `settings` for records `duration_s` (s) long at
     `sampling_frequency_hz`:
 
     - the points per S wavelength at the wavelet's highest frequency, the least of the
-      elements', (GLL_POINT_COUNT - 1)·Vs/(highest_frequency·size), its size the most an edge of
-      it spans across or down: POINTS_PER_WAVELENGTH at least;
-    - the run's time step, at or under the mesh's stable one, with the steps the record takes
-      at most and what they cost (ELEMENT_STEP_COST_S an element and step);
+      elements', (GLL_POINT_COUNT - 1)·Vs/(highest_frequency·length), its length the longest
+      edge of the element: POINTS_PER_WAVELENGTH at least;
+    - the elements' shapes: none folded or degenerate, none with a corner of a quality under
+      MIN_ELEMENT_QUALITY (mesh.element_qualities), a sentence for each problem found;
+    - what the run costs, in one sentence: its elements, its time step (at or under the mesh's
+      stable one), the steps the record takes and what they cost (ELEMENT_STEP_COST_S an element
+      and step);
     - the absorbing layers, PML_ELEMENT_COUNT elements thick at least: their thickness beside and
       below, and how they are damped and stretched."""
     highest_frequency_hz = wavelet.highest_frequency_hz
@@ -111,19 +120,41 @@ def mesh_checks(
         f"least of the elements ({POINTS_PER_WAVELENGTH:g} validated)",
         holds=least >= POINTS_PER_WAVELENGTH * (1 - 1e-9),
     )
+    qualities = element_qualities(mesh)
+    folded, skewed = int((qualities <= 0).sum()), int((qualities < MIN_ELEMENT_QUALITY).sum())
+    problems = [
+        *([f"{folded} elements are folded or degenerate"] if folded else []),
+        *(
+            [f"{skewed - folded} elements have a corner of a quality under {MIN_ELEMENT_QUALITY:g}"]
+            if skewed > folded
+            else []
+        ),
+    ]
+    shapes = Check(
+        name="element shapes",
+        found=(
+            ". ".join(problems) + f", the least quality {qualities.min():.3g}"
+            if problems
+            else f"no element folded or skewed under {MIN_ELEMENT_QUALITY:g}, the least quality "
+            f"{qualities.min():.2g} and the median {np.median(qualities):.2g}"
+        ),
+        holds=not problems,
+    )
     try:
         steps_in_sample = steps_per_sample(mesh, sampling_frequency_hz, settings)
     except ValueError as error:
-        step = Check(name="time step", found=str(error), holds=False)
+        cost = Check(name="run cost", found=str(error), holds=False)
     else:
         sample_count = round(duration_s * sampling_frequency_hz)
-        cost_s = len(mesh.element_nodes) * steps_in_sample * sample_count * ELEMENT_STEP_COST_S
-        step = Check(
-            name="time step",
-            found=f"{1 / (sampling_frequency_hz * steps_in_sample):.3g} s, the mesh's stable one "
-            f"{mesh.max_time_step_s:.3g} s (Courant {COURANT_NUMBER:g}); "
-            f"{sample_count * steps_in_sample:_} steps at most, about {_duration_text(cost_s)} on "
-            "one core",
+        step_count = sample_count * steps_in_sample
+        cost_s = len(mesh.element_nodes) * step_count * ELEMENT_STEP_COST_S
+        cost = Check(
+            name="run cost",
+            found=f"{len(mesh.element_nodes):_} elements, a time step of "
+            f"{1 / (sampling_frequency_hz * steps_in_sample):.3g} s (the mesh's stable one "
+            f"{mesh.max_time_step_s:.3g} s, {STABLE_FRACTION:g} of the critical one), "
+            f"{step_count:_} steps over the record's {duration_s:.3g} s: about "
+            f"{_duration_text(cost_s)} on one core",
             holds=True,
         )
     beside_m, below_m = _pml_thickness_m(mesh)
@@ -135,16 +166,16 @@ def mesh_checks(
         f"SPECFEM2D damps it, stretched up to {settings.max_pml_stretching:g}",
         holds=settings.pml_element_count >= PML_ELEMENT_COUNT,
     )
-    return points, step, layers
+    return points, shapes, cost, layers
 
 
 def _points_per_wavelength(mesh: Mesh, frequency_hz: float) -> float:
     """The least points per S wavelength at `frequency_hz` of `mesh`'s elements (mesh_checks)."""
     corners_m = mesh.node_positions_m[mesh.element_nodes]
-    sizes_m = np.abs(corners_m - np.roll(corners_m, -1, axis=1)).max(axis=(1, 2))
+    longest_m = np.linalg.norm(corners_m - np.roll(corners_m, -1, axis=1), axis=2).max(axis=1)
     shear_velocities_m_per_s = mesh.shear_velocities_m_per_s.min(axis=(1, 2))
     return float(
-        ((GLL_POINT_COUNT - 1) * shear_velocities_m_per_s / (frequency_hz * sizes_m)).min()
+        ((GLL_POINT_COUNT - 1) * shear_velocities_m_per_s / (frequency_hz * longest_m)).min()
     )
 
 

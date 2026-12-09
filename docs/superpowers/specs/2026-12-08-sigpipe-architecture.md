@@ -101,6 +101,7 @@ sigpipe/
       beams/         beam.py                                                ← objects/beam.py
       grounds/       velocity_model.py, petro_model.py, rock_physics.py, ground.py   ← objects/
                      drawing.py (a drawn section: its regions, curves and materials)  ← synthlines' app/shapes.py
+                     boundaries.py (the curves a full-wave mesh follows)
                      sections.py (a line's section as drawn: AlongLine, SectionWindow,
                      LineSection, RockPhysicsGrid)                          ← objects/products.py
       forward/       modeling.py, wavelet.py                                ← objects/
@@ -125,6 +126,8 @@ sigpipe/
       beams/         beamforming.py                                         ← algorithms/imaging/beamforming.py
       grounds/       rock_physics.py                                        ← algorithms/forward/rock_physics.py
                      drawing.py (a drawn section painted, the drawings a line begins from)  ← synthlines' app/shapes.py
+                     regions.py (a ground's boundaries, the region of a point and its material)
+                     rasters.py (a grid read as a raster, by the point)
                      surface.py (a ground's surface at a position)          ← synthlines' lines.py
                      sections/ (velocity.py, petro.py, smoothing.py)        ← algorithms/sections/
       forward/       by what is modelled, then from which ground or by which method

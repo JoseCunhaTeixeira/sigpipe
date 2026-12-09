@@ -1,93 +1,138 @@
-"""The meshes of a shot's ground for SPECFEM2D, z (m) up from elevation 0: axisymmetric, of one
-side of the shot (side_mesh: r (m) from the shot along that side, the shot on the axis r = 0,
-the ground at r the side's there, taken as rings around the shot), or plane strain, of the
-section around it (section_mesh: x (m) from the shot either way, the shot a line across the
-section). Below, r stands for x too; a column's depths are from its own surface, at its
-position's z, and the mesh's from elevation 0.
+"""The meshes of a shot's ground for SPECFEM2D, z (m) the elevation: axisymmetric, of one side of
+the shot (side_mesh: r (m) from the shot along that side, the shot on the axis r = 0, the ground at
+r the side's there, taken as rings around the shot), or plane strain, of the section around it
+(section_mesh: x (m) from the shot either way, the shot a line across the section). Below, r
+stands for x too; the ground is read at the shot's position along the line plus r.
 
-The mesh, quads of 4 nodes, conforming:
-- Its top is the surface, no steeper than 45° (as a boundary is, below), level from the side
-  absorbing layers out (at the top's elevation where they begin): its top nodes, `surface_points`.
-- The boundaries it follows: its columns' jumps, those across which Vs or density changes by
-  more than MIN_JUMP_M (of the lesser side), each column's own where every column of the mesh has as
-  many; else, where every column has as many boundaries, each column's that is a jump in all of
-  them (a fault between layers alike but for a contrast); else the depths at which every column
-  has one (a lens; a grid or a section layered otherwise elsewhere). A layer it follows is, at
-  each r, the column's layers between them: the others (a jump of Vp alone; a graded column's
-  steps; a jump not everywhere one) lie inside its elements, held by their points' values.
-- Bands of elements down from the surface, each inside one layer it follows: a band's lines lie
-  at fixed fractions of the layer's thickness at each r, so the boundaries it follows are lines
-  of the mesh, and a band is thinner where its layer is. A step in the boundaries (a fault) is a
-  ramp of 45° centred on it, as wide as the largest step, every boundary ramped alike: a step
-  inside one column leaves elements too skewed to hold the waves; a boundary steeper than 45°
-  along its length is meshed at 45°, in the middle of the curves of 45° above and below it.
-- Each element resolves the slowest S wave of its layer anywhere along the side at the
-  wavelet's top frequency, GLL_POINT_COUNT - 1 GLL intervals for every `points_per_wavelength`
-  points per wavelength (POINTS_PER_WAVELENGTH by default): no element wider, and no side of it
-  higher, than (GLL_POINT_COUNT - 1) / points_per_wavelength · Vs / max_frequency_hz
-  (MAX_ELEMENT_SIZE_M·Vs / max_frequency_hz by default; along a sloping boundary its edges are
-  longer by the slope). A layer's elements are 3^L top columns wide, L the most that allows and no
-  more than any layer below allows (a softer layer below keeps the layers above as fine); a band of
-  3:1 transition cells joins two levels, at the top of the layer that coarsens, lower where its
-  layer is too thin for it, and lower still, a row at a time, where one of its cells would not be
-  convex (a cell's inner nodes lie between its own straight edges, so a bent boundary above it
-  rarely folds it).
-- No element touches the axis at a corner only (SPECFEM2D's axial elements need a whole edge on
-  it): the transition cell on the axis is cut into five elements, three of them along the axis.
-- The source's elements are no wider and no taller than the nearest station's distance: a
-  receiver inside one reads its field wrong. The columns from the shot (both ways across a
-  section) and the bands under the surface grow from there by SIZE_GROWTH up to their size.
-- The right and bottom are C-PML, and the left across a section, `pml_element_count`
-  (PML_ELEMENT_COUNT by default) of the coarsest elements thick, each side's past the farthest
-  station on it by a coarsest column at least; the bottom deep enough for a wave of the
-  half-space's Vs at the lowest frequency to fit DEPTH_IN_WAVELENGTHS times above it.
-- Its `densities_kg_per_m3`, `compressional_velocities_m_per_s` and `shear_velocities_m_per_s`: the
-  density, Vp and Vs at each element's GLL points (gll_points), each its column's there: its layer
-  holding the point among those its band's layer spans there, the nearest of them where the band
-  leaves them (a ramp, a slope meshed at 45°, the top above the surface where it is gentler, an edge
-  straight across a bent boundary).
-- max_time_step_s: the time step the mesh allows, COURANT_NUMBER times the least distance between
-  neighbouring GLL points of an element over its fastest point's Vp, the least over the
-  elements."""
+The mesh is quadrilaterals of 4 nodes, made by Gmsh (the `fullwave` extra) on the boundaries of
+the ground itself (sigpipe.algorithms.grounds.regions.boundaries):
+- It follows every boundary the ground declares, whatever the jump across it: its surface (a
+  cliff included), the interfaces of a column or of each side of a fault or a channel, the
+  fault's and the channel's sides, the steps between a section's columns, a drawing's regions,
+  surface and water table. Each boundary is a line of the mesh, its nodes on the boundary itself
+  (its elements' edges straight between them): no element lies across one, whatever its slope,
+  and nothing is ramped, levelled or gentled. A grid is a raster, read by the point: its surface
+  is its one boundary, no cell's edge.
+- Each element lies inside one region of the ground (the regions' module says what a region is)
+  and takes that region's material at its GLL points (gll_points): its layer's density, Vp and
+  Vs there, varied by the line's variation there; the grid's cell there; a soil's rock physics at
+  the point's depth. A ground graded inside a region varies inside its elements; a material is
+  never looked up by position among the regions.
+- Each element resolves the slowest S wave at its GLL points at the wavelet's top frequency,
+  GLL_POINT_COUNT - 1 GLL intervals for every `points_per_wavelength` points per wavelength
+  (POINTS_PER_WAVELENGTH by default): no edge of it longer than
+  (GLL_POINT_COUNT - 1) / points_per_wavelength · Vs / max_frequency_hz. The sizes come from the
+  ground's materials, the size map of each mesh that of the last (Gmsh's background mesh), graded by
+  SIZE_GROWTH from a fine place to a coarse one; a mesh that leaves an element too long is made
+  again finer there, and one that leaves a corner flat (obtuse, of a quality under
+  MIN_ELEMENT_QUALITY: Gmsh's recombination does it by chance along a boundary, and one such
+  element costs a time step several times shorter) a little finer, as often as _RETRY_COUNT
+  times, the mesh a run of which costs least (its elements over its time step) kept.
+- The source's elements are no longer than the nearest station's distance: a receiver inside one
+  reads its field wrong. They grow from there by SIZE_GROWTH.
+- The right and bottom are C-PML, and the left across a section, as thick as `pml_element_count`
+  (PML_ELEMENT_COUNT by default) of the longest elements the half-space's Vs allows, the sides
+  each one such element past the farthest station on them; the bottom deep enough for a wave of
+  the half-space's Vs at the lowest frequency to fit DEPTH_IN_WAVELENGTHS times above it, and for
+  the deepest boundary and two such elements. Where the PML begins is a straight line of the
+  mesh, vertical or horizontal: its elements lie wholly in it. The top is the ground's own
+  surface everywhere, the PML's too. The rows of an axisymmetric mesh's bottom PML grow outward
+  (_PML_ROW_GRADING): SPECFEM2D's C-PML grows in a column of equal elements beside the axis.
+- Beside the axis (a side's), an element touches it by a whole edge, never by a corner only
+  (SPECFEM2D's axial elements need one): where the mesh Gmsh makes leaves a corner, a layer of
+  elements is put along the axis, each by a whole edge of it, its nodes on the boundaries the
+  axis meets.
+- max_time_step_s: the time step the mesh allows, STABLE_FRACTION of its critical one: that at
+  which the explicit scheme on the mesh's GLL points turns unstable, 2 over the square root of
+  the largest eigenvalue of its wave operator (each element's P speed its fastest point's, the
+  mass lumped at the points). The distances between neighbouring GLL points give it for rectangles
+  and no more: a mesh with skewed elements, as one that follows every boundary has, has a critical
+  step as much as a few times less (a run at the step those distances allowed blew up).
+"""
 
 import math
-from collections.abc import Callable
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from itertools import pairwise
-from typing import Literal
+from types import ModuleType
 
 import numpy as np
+from scipy.sparse import coo_array, diags_array
+from scipy.sparse.csgraph import dijkstra
+from scipy.sparse.linalg import eigsh
+from scipy.spatial import KDTree
 from scipy.special import roots_jacobi
 
+from sigpipe.algorithms.grounds.regions import (
+    VERTEX_TOLERANCE_M,
+    boundaries,
+    region_indices,
+    region_properties,
+)
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
-from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.grounds.boundaries import Boundaries, Curve
+from sigpipe.objects.grounds.drawing import ModelledGround
 from sigpipe.objects.model import Array, Model
 
-# GLL points a direction, and the largest element over an S wavelength at the top frequency
-# (POINTS_PER_WAVELENGTH, the settings' default, the points it holds).
+# GLL points a direction.
 GLL_POINT_COUNT = 5
-MAX_ELEMENT_SIZE_M = (GLL_POINT_COUNT - 1) / POINTS_PER_WAVELENGTH
-# The graded sizes from the source grow by this factor; the Courant number of the time step; how
-# many of the longest waves the depth holds (the PML's thickness in coarsest elements is the
-# settings', PML_ELEMENT_COUNT by default).
+# The graded sizes from a fine place to a coarse one grow by this factor an element; the fraction
+# of the critical time step the mesh allows (runs held at 0.8 to 0.9 of it, and blew up at 1.04 and
+# more); how many of the longest waves the depth holds.
 SIZE_GROWTH = 1.5
-COURANT_NUMBER = 0.45
+# The quality an element's corners come under (element_qualities) for the checks to name it.
+MIN_ELEMENT_QUALITY = 0.1
+STABLE_FRACTION = 0.8
 DEPTH_IN_WAVELENGTHS = 1.0
-# The change of Vs or density across a boundary (over its lesser side) beyond which the mesh
-# follows it.
-MIN_JUMP_M = 0.1
-# The step (m) the side's ground is probed at to size the mesh and find its steps; a boundary
-# moving more than _STEEP_SLOPE over a probe's step is searched for a step, a step is one of more
-# than _MIN_STEP_M (m) over 2·_SEARCH_TOLERANCE_M (m); two depths this close (m) are one depth; the
-# tries at moving transitions down.
-PROBE_STEP_M = 0.25
-_STEEP_SLOPE = 2.0
-_MIN_STEP_M = 1e-4
-_SEARCH_TOLERANCE_M = 1e-7
-_SAME_DEPTH_TOLERANCE_M = 1e-6
-_TRY_COUNT = 200
 _GLL_NODES = np.array([-1.0, -math.sqrt(3 / 7), 0.0, math.sqrt(3 / 7), 1.0])
 # The GLJ nodes (alpha 0, beta 1) along r of an element on the axis, as SPECFEM2D places them.
 _GLJ_NODES = np.concatenate(([-1.0], roots_jacobi(GLL_POINT_COUNT - 2, 1.0, 2.0)[0], [1.0]))
+# The weights of the GLL quadrature, and how much closer an element on the axis has its first
+# points than another (the least interval between its GLJ nodes over the GLL's).
+_GLL_WEIGHTS = np.array([1 / 10, 49 / 90, 32 / 45, 49 / 90, 1 / 10])
+_AXIS_CLOSENESS = np.diff(_GLJ_NODES).min() / np.diff(_GLL_NODES).min()
+# How far (of its element's size) a map's Jacobian is shifted for the time step: a degenerate
+# element's is singular.
+_SINGULARITY = 1e-9
+# The size asked of Gmsh is this fraction of the size an element is allowed: its quadrilaterals
+# (a triangulation recombined, then each quadrilateral cut in four, so asked at twice their size)
+# come out up to 1.5 times as long as the size asked, a few of them.
+_SIZE_FRACTION = 0.7
+# The triangulations that refine the size map before the quadrilaterals, the times the
+# quadrilaterals are made again finer where an element is beyond its limit (as many as it takes,
+# at most), how much finer than the limit those elements are asked, and by how much all the sizes
+# asked shrink each time (the quadrilaterals' lengths vary by a third about the size asked, and a
+# few lengthen where the size map is not what keeps them short).
+_REFINEMENT_COUNT = 2
+_REMAKE_COUNT = 10
+_CORRECTION_FRACTION = 0.75
+_SHRINK_FRACTION = 0.93
+# A mesh that leaves a flat corner (obtuse, of a quality under MIN_ELEMENT_QUALITY) is made again
+# at this fraction of the sizes, as many times (at most) as the retries allow.
+_RETRY_FRACTION = 0.97
+_RETRY_COUNT = 2
+# The rows of an axisymmetric mesh's bottom PML differ from their mean height by up to this
+# fraction of it: from (1 - this) of it at the PML's top to (1 + this) at its bottom (_graded_rows).
+_PML_ROW_GRADING = 0.4
+# Beside the axis, the layer of elements takes this fraction of the edge it is made along at
+# first, then half of it again as often as it takes (at most this many times) for no element to
+# fold or fall under the quality given (or half the mesh's worst, if lower).
+_PILLOW_FRACTION = 0.5
+_PILLOW_ATTEMPTS = 8
+_PILLOW_QUALITY = 0.05
+# Gmsh's full-quad recombination: 2 simple, 3 blossom.
+_RECOMBINATION = 2
+# Elements a full turn of a curve holds at least, before the quadrilaterals are cut in four.
+_CURVATURE_ELEMENT_COUNT = 12
+# The ground is probed this many times along the stations for its half-space's velocity.
+_PROBE_COUNT = 33
+# Gmsh keeps one model, and its signal handlers are the main thread's: a mesh at a time.
+_GMSH_LOCK = threading.Lock()
+# A node this close (m) to a side of the mesh is on it; how much bigger (m) than any element a
+# size is when it is not one.
+_TOLERANCE_M = 1e-7
+_NO_LIMIT_M = 1e9
 
 
 class Mesh(Model):
@@ -97,9 +142,9 @@ class Mesh(Model):
     each element's GLL points, as gll_points gives them), `axial_edges` (a, 3: element and its two
     nodes on r = 0), `pml_regions` (p, 2: element and its region, 1 along r, 2 along z, 3 both),
     `absorbing_edges` (e, 4: element, its two nodes on the outer boundary, 1 the bottom, 2 the
-    right, 4 the left), its top nodes `surface_points_m` (t, 2: r, z in m, r increasing),
-    `max_time_step_s`, and whether it is `axisymmetric` (a side's; else a section's, with no
-    axis)."""
+    right, 4 the left), its top nodes `surface_points_m` (t, 2: r, z in m, r increasing along the
+    surface, a cliff's two ends at one r), `max_time_step_s`, and whether it is `axisymmetric` (a
+    side's; else a section's, with no axis)."""
 
     node_positions_m: Array
     element_nodes: Array
@@ -114,49 +159,45 @@ class Mesh(Model):
     axisymmetric: bool
 
 
-class _Band(Model):
-    """A band of elements between two lines of the mesh, in the span `span_index` (between two of
-    the side's surfaces), at fractions `top_fraction` and `bottom_fraction` of its thickness;
-    `level` the coarseness of its top (3^level top columns wide), `transition` whether it coarsens
-    by 3 to its bottom."""
-
-    span_index: int
-    top_fraction: float
-    bottom_fraction: float
-    level: int
-    transition: bool
-
-
-class _Following(Model):
-    """The boundaries the mesh follows (the module says which): each column's jumps (`jumps`),
-    each column's boundaries where `pattern` holds (`pattern`: one a boundary) or the depths at
-    which every column has a jump (`shared_depths_m`, m); `boundary_count` of them at every r."""
-
-    kind: Literal["jumps", "pattern", "shared"]
-    boundary_count: int
-    pattern: tuple[bool, ...] = ()
-    shared_depths_m: tuple[float, ...] = ()
-
-
 class _Layout(Model):
-    """Where the mesh's lines lie: whether it is axisymmetric, the boundaries it follows, the top
-    nodes' r (m), the PML's inner r on the left (-inf beside the axis) and on the right and its
-    inner depth (m), the bottom's depth (m), the bands, the steps' ramps (centre and half-width,
-    m)."""
+    """Where the mesh's PML lies (r and z in m): the inner side of the right PML, of the left
+    one (-inf beside the axis), and the top of the bottom one, the mesh's bottom, and whether the
+    mesh is axisymmetric."""
 
     axisymmetric: bool
-    following: _Following
-    top_positions_m: Array
-    left_pml_position_m: float
-    right_pml_position_m: float
-    pml_depth_m: float
-    bottom_depth_m: float
-    bands: tuple[_Band, ...]
-    ramps_m: tuple[tuple[float, float], ...]
+    left_pml_m: float
+    right_pml_m: float
+    pml_top_m: float
+    bottom_m: float
+
+
+class _Elements(Model):
+    """A mesh as Gmsh makes it: the `positions_m` (n, 2: r, z in m) of its nodes, its elements'
+    `nodes` (m, 3 or 4: counterclockwise), the `faces` (m) of the geometry each lies in, and the
+    `curve_edges` (e, 3: its two nodes, the curve of the geometry) that lie on a curve."""
+
+    positions_m: Array
+    nodes: Array
+    faces: Array
+    curve_edges: Array
+
+
+class _Sizing(Model):
+    """What limits the elements' sizes: the `ground` read at the shot's position plus r, the
+    region of each face of the geometry, the size per unit of Vs (`size_per_velocity_s`, m per
+    m/s), the source's position (r, z in m) and the nearest station's distance."""
+
+    ground: ModelledGround
+    shot_position_m: float
+    regions: dict[int, int]
+    size_per_velocity_s: float
+    source_m: Array
+    nearest_station_m: float
 
 
 def side_mesh(
-    column_at: Callable[[float], VelocityModel],
+    ground: ModelledGround,
+    shot_position_m: float,
     station_positions_m: np.ndarray,
     max_frequency_hz: float,
     min_frequency_hz: float,
@@ -164,10 +205,12 @@ def side_mesh(
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
 ) -> Mesh:
-    """The axisymmetric mesh of a side whose ground at distance r (m) is the column
-    `column_at(r)`, recorded at the distances `station_positions_m` (m, > 0), for waves up to
-    `max_frequency_hz` and down to `min_frequency_hz` (Hz), `points_per_wavelength` points for each
-    S wavelength at `max_frequency_hz`, its PML `pml_element_count` coarsest elements thick."""
+    """The axisymmetric mesh of the side of the shot at `shot_position_m` (m along the line)
+    whose ground at distance r (m) is `ground` at `shot_position_m` + r, recorded at the distances
+    `station_positions_m` (m, > 0), for waves up to `max_frequency_hz` and down to
+    `min_frequency_hz` (Hz), `points_per_wavelength` points for each S wavelength at
+    `max_frequency_hz`, its PML `pml_element_count` elements thick. ValueError where the ground
+    holds no density, or no material at some point; ImportError where Gmsh is not installed."""
     station_positions_m = np.asarray(station_positions_m)
     if not (
         station_positions_m.size
@@ -176,7 +219,8 @@ def side_mesh(
     ):
         raise ValueError(f"The stations must lie off the axis (r > 0), got {station_positions_m}")
     return _meshed(
-        column_at,
+        ground,
+        shot_position_m,
         station_positions_m,
         max_frequency_hz,
         min_frequency_hz,
@@ -187,7 +231,8 @@ def side_mesh(
 
 
 def section_mesh(
-    column_at: Callable[[float], VelocityModel],
+    ground: ModelledGround,
+    shot_position_m: float,
     station_positions_m: np.ndarray,
     max_frequency_hz: float,
     min_frequency_hz: float,
@@ -195,9 +240,9 @@ def section_mesh(
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
 ) -> Mesh:
-    """The plane-strain mesh of the section around a shot whose ground at x (m from the shot,
-    either way) is the column `column_at(x)`, recorded at `station_positions_m` (m from the shot,
-    either way, not at it), as side_mesh's."""
+    """The plane-strain mesh of the section around the shot at `shot_position_m` (m along the
+    line) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
+    recorded at `station_positions_m` (m from the shot, either way, not at it), as side_mesh's."""
     station_positions_m = np.asarray(station_positions_m)
     if not (
         station_positions_m.size
@@ -206,7 +251,8 @@ def section_mesh(
     ):
         raise ValueError(f"The stations must lie off the shot (x != 0), got {station_positions_m}")
     return _meshed(
-        column_at,
+        ground,
+        shot_position_m,
         station_positions_m,
         max_frequency_hz,
         min_frequency_hz,
@@ -217,7 +263,8 @@ def section_mesh(
 
 
 def _meshed(
-    column_at: Callable[[float], VelocityModel],
+    ground: ModelledGround,
+    shot_position_m: float,
     station_positions_m: np.ndarray,
     max_frequency_hz: float,
     min_frequency_hz: float,
@@ -235,638 +282,767 @@ def _meshed(
         raise ValueError(f"points_per_wavelength must be > 0, got {points_per_wavelength}")
     if pml_element_count < 1:
         raise ValueError(f"pml_element_count must be 1 at least, got {pml_element_count}")
-    element_size_m = (GLL_POINT_COUNT - 1) / points_per_wavelength
-    columns = _Columns(column_at)
-    start = 0.0 if axisymmetric else min(float(station_positions_m.min()), 0.0) - 100.0
-    end = max(float(station_positions_m.max()), 0.0) + 100.0
-    transition_delays: dict[int, int] = {}
-    for _ in range(_TRY_COUNT):
-        layout = _layout(
-            columns, station_positions_m, max_frequency_hz, min_frequency_hz, (start, end),
-            transition_delays, element_size_m, pml_element_count, axisymmetric,
-        )  # fmt: skip
-        if (
-            layout.top_positions_m[0] < start or layout.top_positions_m[-1] > end
-        ):  # probed short of it
-            start, end = (
-                min(start, 1.1 * float(layout.top_positions_m[0])),
-                max(end, 1.1 * float(layout.top_positions_m[-1])),
-            )
-            continue
-        mesh, folded_spans = _mesh(columns, layout)
-        if not folded_spans:
-            return mesh
-        for span in folded_spans:  # each such transition a row lower
-            transition_delays[span] = transition_delays.get(span, 0) + 1
-    raise AssertionError(f"No convex mesh after moving its transitions down {_TRY_COUNT} times")
-
-
-class _Columns:
-    """The side's ground, one column a distance, and the boundaries the mesh follows in it, kept
-    as they are asked for."""
-
-    def __init__(self, column_at: Callable[[float], VelocityModel]) -> None:
-        self._column_at = column_at
-        self._kept: dict[float, tuple[np.ndarray, np.ndarray]] = {}
-        self._tops: dict[float, float] = {}
-        self._followed: dict[tuple[float, _Following], tuple[np.ndarray, np.ndarray]] = {}
-
-    def at(self, r_m: float) -> tuple[np.ndarray, np.ndarray]:
-        """The column at r (m): its boundaries' depths (m, from its surface) and its layers'
-        properties (density, Vp, Vs)."""
-        if r_m not in self._kept:
-            column = self._column_at(r_m)
-            if column.densities_kg_per_m3 is None:
-                raise ValueError(
-                    f"the ground's column at {r_m:g} m holds no densities: a full-wave mesh needs "
-                    "them, its waves' amplitudes following the densities themselves"
-                )
-            depths_m = np.cumsum(column.thicknesses_m[:-1])
-            properties = np.column_stack(
-                (
-                    column.densities_kg_per_m3,
-                    column.compressional_velocities_m_per_s,
-                    column.shear_velocities_m_per_s,
-                )
-            )
-            self._kept[r_m] = (depths_m, properties)
-            self._tops[r_m] = 0.0 - column.position.z_m
-        return self._kept[r_m]
-
-    def top(self, r_m: float) -> float:
-        """The depth (m, from elevation 0) of the column's surface at r (m)."""
-        self.at(r_m)
-        return self._tops[r_m]
-
-    def boundaries(self, r_m: float, following: _Following) -> np.ndarray:
-        """The depths (m, from elevation 0) of the boundaries the mesh follows at r (m)."""
-        return self.followed(r_m, following)[0] + self.top(r_m)
-
-    def followed(self, r_m: float, following: _Following) -> tuple[np.ndarray, np.ndarray]:
-        """The depths (m) of the boundaries the mesh follows at r (m), and the first and last of
-        the column's layers each layer between them spans (layers, 2)."""
-        key = (r_m, following)
-        if key not in self._followed:
-            depths_m, properties = self.at(r_m)
-            if following.kind == "pattern" and depths_m.size != len(following.pattern):
-                raise _changes(r_m, depths_m.size, len(following.pattern))
-            if following.kind == "jumps":
-                followed_depths_m = depths_m[_jumps(properties)]
-            elif following.kind == "pattern":
-                followed_depths_m = depths_m[np.array(following.pattern, dtype=bool)]
-            else:
-                followed_depths_m = np.array(following.shared_depths_m)
-            if followed_depths_m.size != following.boundary_count:
-                raise _changes(r_m, followed_depths_m.size, following.boundary_count)
-            layer_tops = np.concatenate(([0.0], depths_m))
-            layer_bottoms = np.concatenate((depths_m, [np.inf]))
-            first_layers = np.searchsorted(
-                layer_bottoms,
-                np.concatenate(([0.0], followed_depths_m)) + _SAME_DEPTH_TOLERANCE_M,
-                "right",
-            )
-            last_layers = (
-                np.searchsorted(
-                    layer_tops,
-                    np.concatenate((followed_depths_m, [np.inf])) - _SAME_DEPTH_TOLERANCE_M,
-                )
-                - 1
-            )
-            self._followed[key] = (followed_depths_m, np.column_stack((first_layers, last_layers)))
-        return self._followed[key]
-
-    def point_properties(
-        self, r_m: float, depths_m: np.ndarray, layers: np.ndarray, following: _Following
-    ) -> np.ndarray:
-        """The density, Vp and Vs (points, 3) of points at r (m) at `depths_m` (m, from elevation
-        0) in the mesh's `layers`: of the column's layer holding each among those its layer
-        spans there (the nearest of them)."""
-        boundary_depths_m, properties = self.at(r_m)
-        first_layers, last_layers = self.followed(r_m, following)[1][layers].T
-        holding_layers = np.searchsorted(boundary_depths_m, depths_m - self.top(r_m))
-        return properties[np.clip(holding_layers, first_layers, last_layers)]
-
-
-def _changes(r_m: float, found_count: int, wanted_count: int) -> ValueError:
-    """The refusal of a side whose layering changes between the probes of its ground:
-    `found_count` boundaries (to follow) at r (m), not `wanted_count` as at the probes."""
-    return ValueError(
-        f"The side's layering changes between the probes of its ground, at r = {r_m:g} m: "
-        f"{found_count} boundaries there, not {wanted_count}"
+    gmsh = _gmsh()
+    size_per_velocity_s = (GLL_POINT_COUNT - 1) / (points_per_wavelength * max_frequency_hz)
+    reach_left_m = 0.0 if axisymmetric else max(-float(station_positions_m.min()), 0.0)
+    reach_right_m = max(float(station_positions_m.max()), 0.0)
+    margin_m = 0.25 * (reach_left_m + reach_right_m)
+    half_space_velocity_m_per_s = _half_space_velocity(
+        ground,
+        shot_position_m - reach_left_m - margin_m,
+        shot_position_m + reach_right_m + margin_m,
     )
-
-
-def _jumps(properties: np.ndarray) -> np.ndarray:
-    """Whether Vs or density changes by more than MIN_JUMP_M (of its lesser side) across each
-    boundary of a column whose layers' properties (density, Vp, Vs) are `properties`."""
-    densities_and_shear_velocities = properties[:, [0, 2]]
-    changes = np.abs(np.diff(densities_and_shear_velocities, axis=0)) / np.minimum(
-        densities_and_shear_velocities[:-1], densities_and_shear_velocities[1:]
+    pml_element_m = size_per_velocity_s * half_space_velocity_m_per_s
+    thickness_m = pml_element_count * pml_element_m
+    left_pml_m = -math.inf if axisymmetric else -(reach_left_m + pml_element_m)
+    right_pml_m = reach_right_m + pml_element_m
+    left_m = 0.0 if axisymmetric else left_pml_m - thickness_m
+    bounds = boundaries(
+        ground, shot_position_m + left_m, shot_position_m + right_pml_m + thickness_m
     )
-    return (changes > MIN_JUMP_M).any(axis=1)  # pyright: ignore[reportReturnType]
-
-
-def _following(probed_columns: list[tuple[np.ndarray, np.ndarray]]) -> _Following:
-    """The boundaries the mesh follows along a side whose columns (their boundaries' depths and
-    layers' properties) are `probed_columns` (the module says which)."""
-    jump_depths_m = [depths_m[_jumps(properties)] for depths_m, properties in probed_columns]
-    jump_counts = {found.size for found in jump_depths_m}
-    if len(jump_counts) == 1:
-        return _Following(kind="jumps", boundary_count=jump_counts.pop())
-    if len({depths_m.size for depths_m, _ in probed_columns}) == 1:
-        pattern = np.all([_jumps(properties) for _, properties in probed_columns], axis=0)
-        return _Following(
-            kind="pattern", boundary_count=int(pattern.sum()), pattern=tuple(pattern.tolist())
+    surface_elevations_m = bounds.surface.points_m[:, 1]
+    depth_m = max(
+        -bounds.deepest_elevation_m + 2 * pml_element_m,
+        DEPTH_IN_WAVELENGTHS * half_space_velocity_m_per_s / min_frequency_hz
+        - float(surface_elevations_m.min()),
+    )
+    layout = _Layout(
+        axisymmetric=axisymmetric,
+        left_pml_m=left_pml_m,
+        right_pml_m=right_pml_m,
+        pml_top_m=-depth_m,
+        bottom_m=-depth_m - thickness_m,
+    )
+    source_m = np.array([0.0, float(np.interp(shot_position_m, *_sorted(bounds.surface)))])
+    with _session(gmsh):
+        _geometry(gmsh, bounds, layout, shot_position_m)
+        start = _generate(gmsh, None, None, max_size_m=_NO_LIMIT_M, quads=False)
+        sizing = _Sizing(
+            ground=ground,
+            shot_position_m=shot_position_m,
+            regions=_face_regions(ground, shot_position_m, start),
+            size_per_velocity_s=size_per_velocity_s,
+            source_m=source_m,
+            nearest_station_m=float(np.abs(station_positions_m).min()),
         )
-    shared_depths_m = tuple(
-        float(depth_m)
-        for depth_m in jump_depths_m[0]
-        if all(
-            np.abs(found - depth_m).min(initial=np.inf) <= _SAME_DEPTH_TOLERANCE_M
-            for found in jump_depths_m
-        )
+        carrier, shear_velocities_m_per_s = start, _least_shear_velocities(start, sizing)
+        constraints = [(source_m, sizing.nearest_station_m)]
+        for _ in range(_REFINEMENT_COUNT):
+            sizes_m = _graded(
+                carrier, _node_limits(carrier, shear_velocities_m_per_s, sizing), constraints
+            )
+            carrier = _generate(gmsh, carrier, sizes_m, max_size_m=_NO_LIMIT_M, quads=False)
+            shear_velocities_m_per_s = _least_shear_velocities(carrier, sizing)
+        best: tuple[tuple[float, float], _Elements] | None = None
+        fraction = _SIZE_FRACTION
+        remakes = retries = 0
+        while True:
+            limits_m = _node_limits(carrier, shear_velocities_m_per_s, sizing)
+            sizes_m = _graded(carrier, limits_m, constraints)
+            elements = _graded_rows(
+                _generate(
+                    gmsh, carrier, 2 * fraction * sizes_m, max_size_m=_NO_LIMIT_M, quads=True
+                ),
+                layout,
+            )
+            found, _ = _materials(elements, sizing, None)
+            made_velocities_m_per_s = found[0].min(axis=(1, 2))
+            ratios = _ratios(elements, sizing, made_velocities_m_per_s)
+            flat_count = _flat_corner_count(elements.positions_m[elements.nodes])
+            fits = bool(ratios.max() <= 1.0)
+            # The meshes that fit are kept by what a run of them costs, once there is a choice.
+            cost = (
+                len(elements.nodes) / _critical_step_s(elements, found[1].max(axis=(1, 2)))
+                if fits and (flat_count or best is not None)
+                else 0.0
+            )
+            score = (max(float(ratios.max()), 1.0), cost)
+            if best is None or score < best[0]:
+                best = (score, elements)
+            if fits:
+                # Gmsh leaves a corner flat by chance: the mesh made again a little finer.
+                if not flat_count or retries == _RETRY_COUNT:
+                    break
+                retries += 1
+                fraction *= _RETRY_FRACTION
+                continue
+            if remakes == _REMAKE_COUNT:
+                break
+            remakes += 1
+            fraction *= _SHRINK_FRACTION
+            # Finer where it is too long: the size map there, by how much too long.
+            graded_m = _graded(
+                elements, _node_limits(elements, made_velocities_m_per_s, sizing), constraints
+            )
+            for element in np.flatnonzero(ratios > 1.0).tolist():
+                nodes = elements.nodes[element]
+                constraints.append(
+                    (
+                        elements.positions_m[nodes].mean(axis=0),
+                        _CORRECTION_FRACTION
+                        * float(graded_m[nodes].mean())
+                        / float(ratios[element]),
+                    )
+                )
+            carrier, shear_velocities_m_per_s = elements, made_velocities_m_per_s
+        assert best is not None
+        return _finished(gmsh, best[1], sizing, layout)
+
+
+def _gmsh() -> ModuleType:
+    """The gmsh module; ImportError, naming the extra, where it is not installed."""
+    try:
+        import gmsh
+    except ImportError as error:
+        raise ImportError(
+            "A full-wave mesh is made by Gmsh, which is not installed: install sigpipe's "
+            "`fullwave` extra (uv sync --extra fullwave, or pip install 'sigpipe[fullwave]')"
+        ) from error
+    return gmsh
+
+
+@contextmanager
+def _session(gmsh: ModuleType) -> Generator[None]:
+    """Gmsh initialised with an empty model, one mesh's, then finalised."""
+    with _GMSH_LOCK:
+        gmsh.initialize(interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.model.add("mesh")
+            yield
+        finally:
+            gmsh.finalize()
+
+
+def _half_space_velocity(ground: ModelledGround, start_m: float, end_m: float) -> float:
+    """The fastest Vs (m/s) of the half-spaces of the columns of `ground` probed from `start_m` to
+    `end_m` (m along the line)."""
+    return max(
+        float(ground.column(float(x_m)).shear_velocities_m_per_s[-1])
+        for x_m in np.linspace(start_m, end_m, _PROBE_COUNT)
     )
-    return _Following(
-        kind="shared", boundary_count=len(shared_depths_m), shared_depths_m=shared_depths_m
+
+
+def _sorted(curve: Curve) -> tuple[np.ndarray, np.ndarray]:
+    """The `curve`'s points' x and elevation, by increasing x."""
+    order = np.argsort(curve.points_m[:, 0], kind="stable")
+    return curve.points_m[order, 0], curve.points_m[order, 1]
+
+
+def _geometry(gmsh: ModuleType, bounds: Boundaries, layout: _Layout, shift_m: float) -> list[int]:
+    """Gmsh's model of the domain: the ground below its surface, its sides and bottom, cut by
+    every boundary, the lines of the PML included (r = x - `shift_m`); the faces (their tags)."""
+    occ = gmsh.model.occ
+
+    def curve_of(points_m: np.ndarray, smooth: bool, closed: bool) -> tuple[list[int], int, int]:
+        """A line through `points_m` (x, elevation), in the model: its curves, the first point and
+        the last (the same, closed)."""
+        points_m = _distinct(points_m, closed)
+        ids = [occ.addPoint(float(x_m - shift_m), float(z_m), 0.0) for x_m, z_m in points_m]
+        if smooth and len(ids) > (2 if not closed else 3):
+            return [occ.addSpline([*ids, ids[0]] if closed else ids)], ids[0], ids[-1]
+        links = [*pairwise(ids), *([(ids[-1], ids[0])] if closed else [])]
+        return [occ.addLine(a, b) for a, b in links], ids[0], ids[-1]
+
+    surface, left_top, right_top = curve_of(bounds.surface.points_m, bounds.surface.smooth, False)
+    left_m = bounds.surface.points_m[0, 0] - shift_m
+    right_m = bounds.surface.points_m[-1, 0] - shift_m
+    bottom_left = occ.addPoint(float(left_m), layout.bottom_m, 0.0)
+    bottom_right = occ.addPoint(float(right_m), layout.bottom_m, 0.0)
+    sides = [
+        occ.addLine(right_top, bottom_right),
+        occ.addLine(bottom_right, bottom_left),
+        occ.addLine(bottom_left, left_top),
+    ]
+    domain = occ.addPlaneSurface([occ.addCurveLoop([*surface, *sides])])
+    tools: list[tuple[int, int]] = []
+    for curve in bounds.curves:
+        tools += [(1, tag) for tag in curve_of(curve.points_m, curve.smooth, curve.closed)[0]]
+    for x_m, top_m in bounds.verticals_m.tolist():
+        tools.append((1, occ.addLine(
+            occ.addPoint(x_m - shift_m, top_m, 0.0), occ.addPoint(x_m - shift_m, layout.bottom_m, 0.0)
+        )))  # fmt: skip
+    above_m = float(bounds.surface.points_m[:, 1].max()) + 1.0
+    for pml_m in (layout.left_pml_m, layout.right_pml_m):
+        if math.isfinite(pml_m):
+            tools.append((1, occ.addLine(
+                occ.addPoint(pml_m, above_m, 0.0), occ.addPoint(pml_m, layout.bottom_m, 0.0)
+            )))  # fmt: skip
+    tools.append((1, occ.addLine(
+        occ.addPoint(float(left_m), layout.pml_top_m, 0.0),
+        occ.addPoint(float(right_m), layout.pml_top_m, 0.0),
+    )))  # fmt: skip
+    occ.fragment([(2, domain)], tools)
+    occ.synchronize()
+    faces = [tag for _, tag in gmsh.model.getEntities(2)]
+    bounding = {
+        tag
+        for face in faces
+        for _, tag in gmsh.model.getBoundary([(2, face)], combined=False, oriented=False)
+    }
+    dangling = [(1, tag) for _, tag in gmsh.model.getEntities(1) if tag not in bounding]
+    if dangling:  # what lies outside the domain, and what crosses it above the surface
+        occ.remove(dangling, recursive=True)
+        occ.synchronize()
+    return [tag for _, tag in gmsh.model.getEntities(2)]
+
+
+def _distinct(points_m: np.ndarray, closed: bool) -> np.ndarray:
+    """`points_m` (n, 2) of a line without the points within VERTEX_TOLERANCE_M of the one before
+    (of the first, the last of a `closed` line): the kernel that cuts the ground tells no two
+    apart that close, and makes no line between them."""
+    kept = [points_m[0]]
+    for point_m in points_m[1:]:
+        if np.hypot(*(point_m - kept[-1])) > VERTEX_TOLERANCE_M:
+            kept.append(point_m)
+    if closed and len(kept) > 1 and np.hypot(*(kept[-1] - kept[0])) <= VERTEX_TOLERANCE_M:
+        kept.pop()
+    return np.array(kept)
+
+
+def _generate(
+    gmsh: ModuleType,
+    carrier: _Elements | None,
+    sizes_m: np.ndarray | None,
+    *,
+    max_size_m: float,
+    quads: bool,
+) -> _Elements:
+    """The model meshed: by `quads` (all of them) or triangles; of the sizes `sizes_m` at the
+    nodes of the mesh `carrier` (Gmsh's background mesh), or as large as `max_size_m`."""
+    gmsh.model.mesh.clear()
+    field: int | None = None
+    view: int | None = None
+    if carrier is not None and sizes_m is not None:
+        corners_m = carrier.positions_m[carrier.nodes]
+        count, corner_count = carrier.nodes.shape
+        data = np.concatenate(
+            (
+                corners_m[..., 0],
+                corners_m[..., 1],
+                np.zeros((count, corner_count)),
+                sizes_m[carrier.nodes],
+            ),
+            axis=1,
+        )
+        view = gmsh.view.add("sizes")
+        gmsh.view.addListData(view, "ST" if corner_count == 3 else "SQ", count, data.ravel())
+        field = gmsh.model.mesh.field.add("PostView")
+        gmsh.model.mesh.field.setNumber(field, "ViewTag", view)
+        gmsh.model.mesh.field.setAsBackgroundMesh(field)
+    for name, value in {
+        "MeshSizeExtendFromBoundary": 0,
+        "MeshSizeFromPoints": 0,
+        "MeshSizeFromCurvature": _CURVATURE_ELEMENT_COUNT,
+        "MeshSizeMax": max_size_m,
+        "MinimumCurveNodes": 3,
+        "MinimumLineNodes": 3,
+        "Algorithm": 8 if quads else 6,
+        "RecombineAll": int(quads),
+        "RecombinationAlgorithm": 1,
+        "SubdivisionAlgorithm": int(quads),
+    }.items():
+        gmsh.option.setNumber(f"Mesh.{name}", value)
+    if quads:
+        # Blossom has the curves meshed with an even number of segments each, which the full-quad
+        # algorithms need of every face's boundary; the 2D mesh is then made by one of them.
+        gmsh.model.mesh.generate(1)
+        gmsh.option.setNumber("Mesh.RecombinationAlgorithm", _RECOMBINATION)
+    gmsh.model.mesh.generate(2)
+    elements = _read(gmsh)
+    if quads and _corner_qualities(elements.positions_m[elements.nodes]).min() <= 0.0:
+        gmsh.model.mesh.optimize("UntangleMeshGeometry")  # a quadrilateral folded on itself
+        elements = _read(gmsh)
+    if field is not None and view is not None:
+        gmsh.model.mesh.field.remove(field)
+        gmsh.view.remove(view)
+    return elements
+
+
+def _read(gmsh: ModuleType) -> _Elements:
+    """The mesh Gmsh has made of the model's faces, triangles or quadrilaterals alone,
+    counterclockwise."""
+    tags, coordinates, _ = gmsh.model.mesh.getNodes()
+    index = np.full(int(tags.max()) + 1, -1, dtype=np.int64)
+    index[tags] = np.arange(len(tags))
+    positions_m = coordinates.reshape(-1, 3)[:, :2].copy()
+    nodes: list[np.ndarray] = []
+    faces: list[np.ndarray] = []
+    for _, face in gmsh.model.getEntities(2):
+        types, _, node_tags = gmsh.model.mesh.getElements(2, face)
+        for element_type, tags_of_nodes in zip(types, node_tags, strict=True):
+            corner_count = {2: 3, 3: 4}[int(element_type)]
+            found = index[np.asarray(tags_of_nodes).reshape(-1, corner_count)]
+            nodes.append(found)
+            faces.append(np.full(len(found), face))
+    corner_counts = {found.shape[1] for found in nodes}
+    if len(corner_counts) != 1:
+        raise AssertionError(
+            f"Gmsh meshed the model with elements of {sorted(corner_counts)} nodes"
+        )
+    element_nodes = np.concatenate(nodes)
+    corners_m = positions_m[element_nodes]
+    area = _signed_areas(corners_m)
+    clockwise = area < 0
+    element_nodes[clockwise] = element_nodes[clockwise][:, ::-1]
+    curve_edges: list[np.ndarray] = []
+    for _, curve in gmsh.model.getEntities(1):
+        for line_nodes in gmsh.model.mesh.getElements(1, curve)[2]:
+            ends = index[np.asarray(line_nodes).reshape(-1, 2)]
+            curve_edges.append(
+                np.column_stack((ends.min(axis=1), ends.max(axis=1), np.full(len(ends), curve)))
+            )
+    return _Elements(
+        positions_m=positions_m,
+        nodes=element_nodes,
+        faces=np.concatenate(faces),
+        curve_edges=np.concatenate(curve_edges)
+        if curve_edges
+        else np.zeros((0, 3), dtype=np.int64),
     )
 
 
-def _steps(
-    columns: _Columns, following: _Following, probe_positions_m: np.ndarray, depths_m: np.ndarray
-) -> list[tuple[float, float]]:
-    """The steps in the boundaries the mesh follows (a fault's), each its r (m) and half the
-    largest of its boundaries' steps there (m), found between the probes where a boundary (its
-    `depths_m` there, m from elevation 0) moves steeply."""
-
-    def at(r_m: float) -> np.ndarray:
-        return columns.boundaries(r_m, following)
-
-    steps_m: list[tuple[float, float]] = []
-    moves_m = np.abs(np.diff(depths_m, axis=0)).max(axis=1) if depths_m.shape[1] else np.zeros(0)
-    for probe_index in np.flatnonzero(moves_m > _STEEP_SLOPE * PROBE_STEP_M).tolist():
-        low_m, high_m = (
-            float(probe_positions_m[probe_index]),
-            float(probe_positions_m[probe_index + 1]),
-        )
-        while high_m - low_m > 2 * _SEARCH_TOLERANCE_M:  # the half that moves more holds the step
-            middle_m = (low_m + high_m) / 2
-            left_move_m = np.abs(at(middle_m) - at(low_m)).max()
-            right_move_m = np.abs(at(high_m) - at(middle_m)).max()
-            low_m, high_m = (low_m, middle_m) if left_move_m >= right_move_m else (middle_m, high_m)
-        boundary_jumps_m = np.abs(at(high_m) - at(low_m))
-        if boundary_jumps_m.max() > _MIN_STEP_M:
-            steps_m.append(((low_m + high_m) / 2, float(boundary_jumps_m.max()) / 2))
-    return steps_m
+def _corners(corners_m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The qualities (m, 4) of the corners of each quadrilateral (m, 4, 2), and whether they are
+    obtuse (m, 4): twice the cross product of the two edges at the corner over the sum of their
+    squares, 1 for a square corner, 0 for one that is flat, negative for one that is folded."""
+    qualities = np.empty(corners_m.shape[:2])
+    obtuse = np.empty(corners_m.shape[:2], dtype=bool)
+    for i in range(4):
+        along_m = corners_m[:, (i + 1) % 4] - corners_m[:, i]
+        back_m = corners_m[:, i - 1] - corners_m[:, i]
+        cross_m2 = along_m[:, 0] * back_m[:, 1] - along_m[:, 1] * back_m[:, 0]
+        qualities[:, i] = 2 * cross_m2 / ((along_m**2).sum(axis=1) + (back_m**2).sum(axis=1))
+        obtuse[:, i] = (along_m * back_m).sum(axis=1) < 0
+    return qualities, obtuse
 
 
-def _layout(
-    columns: _Columns,
-    station_positions_m: np.ndarray,
-    max_frequency_hz: float,
-    min_frequency_hz: float,
-    extent_m: tuple[float, float],
-    transition_delays: dict[int, int],
-    element_size_m: float,
-    pml_element_count: int,
-    axisymmetric: bool,
-) -> _Layout:
-    """The mesh's lines, sized from its ground probed over `extent_m` (m), each span's transitions
-    `transition_delays` rows down, no element wider than `element_size_m` S wavelengths at
-    `max_frequency_hz`, the PML `pml_element_count` coarsest elements thick; beside the axis
-    (`axisymmetric`), or across a section."""
-    probe_positions_m = np.arange(extent_m[0], extent_m[1] + PROBE_STEP_M, PROBE_STEP_M)
-    probed_columns = [columns.at(float(r_m)) for r_m in probe_positions_m]
-    following = _following(probed_columns)
-    followed = [columns.followed(float(r_m), following) for r_m in probe_positions_m]
-    depths_m = np.array([found for found, _ in followed])  # (probes, boundaries it follows)
-    # from elevation 0, as below
-    surface_depths_m = np.array([columns.top(float(r_m)) for r_m in probe_positions_m])
-    boundary_depths_m = depths_m + surface_depths_m[:, None]
-    # (probes, layers it follows): the slowest Vs of the column's layers each spans
-    shear_velocities_m_per_s = np.array(
+def _corner_qualities(corners_m: np.ndarray) -> np.ndarray:
+    """The least over the corners of each quadrilateral (m, 4, 2) of twice the cross product of
+    its two edges over the sum of their squares: 1 for a square corner, 0 for one that is flat,
+    negative for one that is folded."""
+    return _corners(corners_m)[0].min(axis=1)
+
+
+def _graded_rows(elements: _Elements, layout: _Layout) -> _Elements:
+    """`elements` with the rows of an axisymmetric mesh's bottom PML grown outward: their heights,
+    all alike in the rectangle Gmsh meshes there, run from (1 - _PML_ROW_GRADING) of their mean at
+    the PML's top to (1 + _PML_ROW_GRADING) at its bottom, the elements staying rectangles.
+    SPECFEM2D's C-PML grows, at a grid scale, in a column of equal elements beside the axis (an
+    elastic run over a layer: test_a_layer_over_a_half_space_images_its_true_mode_0), and does not
+    where the rows differ. A mesh of plane strain has no axis: it comes back as it is."""
+    if not layout.axisymmetric:
+        return elements
+    positions_m = elements.positions_m.copy()
+    inside = positions_m[:, 1] < layout.pml_top_m - _TOLERANCE_M
+    thickness_m = layout.pml_top_m - layout.bottom_m
+    fractions = (positions_m[inside, 1] - layout.bottom_m) / thickness_m  # 0 at the bottom
+    positions_m[inside, 1] = layout.bottom_m + thickness_m * (
+        (1 + _PML_ROW_GRADING) * fractions - _PML_ROW_GRADING * fractions**2
+    )
+    return elements.model_copy(update={"positions_m": positions_m})
+
+
+def _critical_step_s(elements: _Elements, compressional_velocities_m_per_s: np.ndarray) -> float:
+    """The critical time step (s) of `elements` (m) with the given fastest P speeds, none of them
+    on the axis."""
+    used, nodes = np.unique(elements.nodes, return_inverse=True)
+    return critical_time_step_s(
+        elements.positions_m[used],
+        nodes.reshape(elements.nodes.shape),
+        compressional_velocities_m_per_s,
+        np.zeros(len(elements.nodes), dtype=bool),
+    )
+
+
+def _flat_corner_count(corners_m: np.ndarray) -> int:
+    """How many corners of the quadrilaterals (m, 4, 2) are flat: obtuse, of a quality under
+    MIN_ELEMENT_QUALITY."""
+    qualities, obtuse = _corners(corners_m)
+    return int(((qualities < MIN_ELEMENT_QUALITY) & obtuse).sum())
+
+
+def element_qualities(mesh: Mesh) -> np.ndarray:
+    """The quality (m,) of each of `mesh`'s elements: the least over its corners of twice the cross
+    product of its two edges over the sum of their squares, 1 for a square, 0 for an element with a
+    flat corner and negative for one folded on itself."""
+    return _corner_qualities(mesh.node_positions_m[mesh.element_nodes])
+
+
+def _signed_areas(corners_m: np.ndarray) -> np.ndarray:
+    """The areas (m²) of the polygons with `corners_m` (m, k, 2), negative where they run
+    clockwise."""
+    next_m = np.roll(corners_m, -1, axis=1)
+    return 0.5 * (corners_m[..., 0] * next_m[..., 1] - next_m[..., 0] * corners_m[..., 1]).sum(
+        axis=1
+    )
+
+
+def _face_regions(ground: ModelledGround, shift_m: float, elements: _Elements) -> dict[int, int]:
+    """The region of each face of the geometry, where a point of it lies: the middle of its
+    largest triangle."""
+    corners_m = elements.positions_m[elements.nodes]
+    areas = _signed_areas(corners_m)
+    regions: dict[int, int] = {}
+    faces = np.unique(elements.faces)
+    points_m = np.array(
         [
-            [properties[first : last + 1, 2].min() for first, last in spans.tolist()]
-            for (_, properties), (_, spans) in zip(probed_columns, followed, strict=True)
+            corners_m[
+                np.flatnonzero(elements.faces == face)[np.argmax(areas[elements.faces == face])]
+            ].mean(axis=0)
+            for face in faces
         ]
     )
-    boundary_count = depths_m.shape[1]  # boundaries; layers boundary_count + 1, the half-space last
-    element_sizes_m = element_size_m * shear_velocities_m_per_s.min(axis=0) / max_frequency_hz
-    finest_size_m = float(element_sizes_m.min())
-    levels = np.floor(np.log(element_sizes_m / finest_size_m) / math.log(3) + 1e-9).astype(np.int64)
-    for i in range(boundary_count - 1, -1, -1):  # no layer coarser than one below it
-        levels[i] = min(levels[i], levels[i + 1])
-    coarsest_level = int(levels[-1])
-    coarsest_column_count = 3**coarsest_level
-
-    # The top columns, out from the shot each way across a section: graded, then `finest_size_m`, to
-    # a coarsest column past the farthest station (a whole number of coarsest columns), then the
-    # PML's.
-    first_width_m = min(finest_size_m, float(np.abs(station_positions_m).min()))
-    pml_column_count = pml_element_count * coarsest_column_count
-
-    def outward(farthest_m: float) -> np.ndarray:
-        """The top nodes' distances (m) from the shot, out past `farthest_m` (m) and the PML."""
-        widths_m: list[float] = []
-        width_m = first_width_m
-        while width_m < finest_size_m * (1 - 1e-9):
-            widths_m.append(width_m)
-            width_m *= SIZE_GROWTH
-        while (
-            sum(widths_m) < farthest_m + coarsest_column_count * finest_size_m
-            or len(widths_m) % coarsest_column_count
-        ):
-            widths_m.append(finest_size_m)
-        return np.cumsum(widths_m + [finest_size_m] * pml_column_count)
-
-    right_positions_m = outward(max(float(station_positions_m.max()), 0.0))
-    left_positions_m = (
-        np.zeros(0) if axisymmetric else -outward(max(-float(station_positions_m.min()), 0.0))[::-1]
-    )
-    r_m = np.concatenate((left_positions_m, [0.0], right_positions_m))
-    left_pml_position_m = float(r_m[pml_column_count]) if left_positions_m.size else -math.inf
-    right_pml_position_m = float(r_m[-1 - pml_column_count])
-
-    # The layers' bands, then the depth: below the deepest interface, the transitions still to
-    # come and the rows held back above them, or the longest waves.
-    thicknesses_m = np.diff(np.column_stack((np.zeros(probe_positions_m.size), depths_m)), axis=1)
-    bands: list[_Band] = []
-    level = 0
-    for span, (thickness_m, target_level) in enumerate(
-        zip(thicknesses_m.max(axis=0), levels[:-1], strict=True)
+    for face, region in zip(
+        faces.tolist(),
+        region_indices(ground, points_m + np.array([shift_m, 0.0])).tolist(),
+        strict=True,
     ):
-        level = _bands(
-            bands,
-            span,
-            float(thickness_m),
-            int(target_level),
-            level,
-            finest_size_m,
-            first_width_m,
-            transition_delays,
+        regions[face] = region
+    return regions
+
+
+def _sample_points(elements: _Elements) -> np.ndarray:
+    """Points of each element of `elements` (m, k, 2: r, z in m) to sample its material at: a
+    quadrilateral's GLL points, a triangle's, its corners and the points a quarter of the way
+    between them."""
+    corners_m = elements.positions_m[elements.nodes]
+    if elements.nodes.shape[1] == 4:
+        return _points(corners_m, np.zeros(len(corners_m), dtype=bool)).reshape(
+            len(corners_m), -1, 2
         )
-    pending_depth_m = sum(
-        3 * finest_size_m * 3**coarser_level for coarser_level in range(level, coarsest_level)
+    weights = np.array(
+        [(1 - (i + j) / 4, i / 4, j / 4) for i in range(5) for j in range(5 - i)]
+    )  # (15, 3)
+    return np.einsum("kc,mcd->mkd", weights, corners_m)
+
+
+def _least_shear_velocities(elements: _Elements, sizing: _Sizing) -> np.ndarray:
+    """The least Vs (m/s) of the sample points of each element of `elements`, of its region."""
+    points_m = _sample_points(elements)
+    centers_m = elements.positions_m[elements.nodes].mean(axis=1)
+    regions = np.array([sizing.regions[face] for face in elements.faces.tolist()])
+    least = np.full(len(points_m), np.inf)
+    for region in np.unique(regions).tolist():
+        held = np.flatnonzero(regions == region)
+        found = _properties(sizing, region, points_m[held], centers_m[held])[0].reshape(
+            len(held), -1
+        )
+        least[held] = np.where(np.isfinite(found) & (found > 0), found, np.inf).min(axis=1)
+    return least
+
+
+def _node_limits(
+    elements: _Elements, shear_velocities_m_per_s: np.ndarray, sizing: _Sizing
+) -> np.ndarray:
+    """The longest element (m) the slowest S wave allows at each node of `elements`: that of the
+    slowest of the elements it belongs to, whose least Vs are `shear_velocities_m_per_s`."""
+    least = np.full(len(elements.positions_m), np.inf)
+    np.minimum.at(
+        least,
+        elements.nodes.ravel(),
+        np.repeat(shear_velocities_m_per_s, elements.nodes.shape[1]),
     )
-    pending_depth_m += transition_delays.get(boundary_count, 0) * finest_size_m * 3**level
-    lowest_surface_depth_m = float(surface_depths_m.max())  # the surface's lowest point
-    deepest_boundary_depth_m = max(
+    return np.minimum(sizing.size_per_velocity_s * least, _NO_LIMIT_M)
+
+
+def _graded(
+    elements: _Elements, limits_m: np.ndarray, constraints: list[tuple[np.ndarray, float]]
+) -> np.ndarray:
+    """The sizes (m) at the nodes of `elements`: the limits `limits_m`, the `constraints` (points
+    (r, z in m) and the size at each) and the source's, none grown from by more than SIZE_GROWTH
+    an element: the least of each size grown along the elements' edges (1 - 1 / SIZE_GROWTH of the
+    way for each metre)."""
+    count = len(limits_m)
+    slope = SIZE_GROWTH - 1.0
+    sizes_m = limits_m.copy()
+    if constraints:
+        points_m = np.array([point_m for point_m, _ in constraints])
+        values_m = np.array([value_m for _, value_m in constraints])
+        used = np.unique(elements.nodes)
+        distances_m, nearest = KDTree(elements.positions_m[used]).query(points_m)
+        np.minimum.at(sizes_m, used[nearest], values_m + slope * distances_m)
+    corner_count = elements.nodes.shape[1]
+    edges = np.concatenate(
+        [elements.nodes[:, [i, (i + 1) % corner_count]] for i in range(corner_count)]
+    )
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
+    lengths_m = np.linalg.norm(
+        elements.positions_m[edges[:, 0]] - elements.positions_m[edges[:, 1]], axis=1
+    )
+    nodes = np.arange(count)
+    graph = coo_array(
         (
-            float(column_depths_m[-1]) + surface_depth_m
-            for (column_depths_m, _), surface_depth_m in zip(
-                probed_columns, surface_depths_m.tolist(), strict=True
-            )
-            if column_depths_m.size
+            np.concatenate((slope * lengths_m, slope * lengths_m, sizes_m)),
+            (
+                np.concatenate((edges[:, 0], edges[:, 1], np.full(count, count))),
+                np.concatenate((edges[:, 1], edges[:, 0], nodes)),
+            ),
         ),
-        default=lowest_surface_depth_m,
+        shape=(count + 1, count + 1),
+    ).tocsr()
+    return dijkstra(graph, directed=True, indices=count)[:count]
+
+
+def _properties(
+    sizing: _Sizing, region: int, points_m: np.ndarray, centers_m: np.ndarray
+) -> np.ndarray:
+    """The shear and compressional velocities (m/s) and density (kg/m³) of `region` (of the
+    ground, along the line) at `points_m` (elements, ..., 2: r, z in m), each element's from the
+    side of its centre `centers_m` (elements, 2): (3, points)."""
+    shift_m = np.array([sizing.shot_position_m, 0.0])
+    per_element = points_m.reshape(len(points_m), -1, 2)
+    return region_properties(
+        sizing.ground,
+        region,
+        per_element.reshape(-1, 2) + shift_m,
+        np.repeat(centers_m + shift_m, per_element.shape[1], axis=0),
     )
-    longest_wave_depth_m = (
-        DEPTH_IN_WAVELENGTHS
-        * max(float(properties[-1, 2]) for _, properties in probed_columns)
-        / min_frequency_hz
+
+
+def _materials(
+    elements: _Elements, sizing: _Sizing, on_axis: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The shear and compressional velocities (m/s) and density (kg/m³) of each element of the
+    quadrilaterals `elements` at its GLL points (3, m, GLL_POINT_COUNT, GLL_POINT_COUNT), its
+    region's there (those `on_axis` (m) with GLJ along r), and the elements' regions (m).
+    ValueError where a point holds no material."""
+    count = len(elements.nodes)
+    points_m = _points(
+        elements.positions_m[elements.nodes],
+        np.zeros(count, dtype=bool) if on_axis is None else on_axis,
     )
-    pml_depth_m = max(
-        deepest_boundary_depth_m + pending_depth_m + 2 * finest_size_m * coarsest_column_count,
-        longest_wave_depth_m + lowest_surface_depth_m,
-    )
-    bottom_depth_m = pml_depth_m + pml_element_count * finest_size_m * coarsest_column_count
-    shallowest_depth_m = (
-        float(boundary_depths_m[:, -1].min()) if boundary_count else float(surface_depths_m.min())
-    )
-    for span, thickness_m in (
-        (boundary_count, pml_depth_m - shallowest_depth_m),
-        (boundary_count + 1, bottom_depth_m - pml_depth_m),
-    ):
-        level = _bands(
-            bands,
-            span,
-            thickness_m,
-            coarsest_level,
-            level,
-            finest_size_m,
-            first_width_m,
-            transition_delays,
+    centers_m = elements.positions_m[elements.nodes].mean(axis=1)
+    regions = np.array([sizing.regions[face] for face in elements.faces.tolist()])
+    found = np.empty((3, count, GLL_POINT_COUNT, GLL_POINT_COUNT))
+    for region in np.unique(regions).tolist():
+        held = np.flatnonzero(regions == region)
+        found[:, held] = _properties(sizing, region, points_m[held], centers_m[held]).reshape(
+            3, len(held), GLL_POINT_COUNT, GLL_POINT_COUNT
         )
-    if level != coarsest_level:  # the half-space always holds its transitions
-        raise AssertionError(f"The mesh ended at level {level}, not {coarsest_level}")
-    ramps = tuple(_steps(columns, following, probe_positions_m, boundary_depths_m))
-    return _Layout(
-        axisymmetric=axisymmetric, following=following, top_positions_m=r_m,
-        left_pml_position_m=left_pml_position_m, right_pml_position_m=right_pml_position_m,
-        pml_depth_m=pml_depth_m, bottom_depth_m=bottom_depth_m, bands=tuple(bands), ramps_m=ramps,
-    )  # fmt: skip
-
-
-def _bands(
-    bands: list[_Band],
-    span_index: int,
-    thickness_m: float,
-    target_level: int,
-    level: int,
-    finest_size_m: float,
-    first_size_m: float,
-    transition_delays: dict[int, int],
-) -> int:
-    """Add the bands of `span_index` (its thickest `thickness_m`, m) to `bands`, from `level`
-    towards `target_level` (its transitions `transition_delays` rows down, as many as it holds);
-    the level it ends at."""
-    rows: list[tuple[float, int, bool]] = []  # height, level, transition
-    used_thickness_m = 0.0
-    if span_index == 0:  # graded from the source
-        row_height_m = first_size_m
-        while (
-            row_height_m < finest_size_m * (1 - 1e-9)
-            and used_thickness_m + row_height_m <= thickness_m
-        ):
-            rows.append((row_height_m, 0, False))
-            used_thickness_m += row_height_m
-            row_height_m *= SIZE_GROWTH
-    if level < target_level:  # rows held back above a transition that would fold
-        for _ in range(transition_delays.get(span_index, 0)):
-            if used_thickness_m + finest_size_m * 3**level > thickness_m:
-                break
-            rows.append((finest_size_m * 3**level, level, False))
-            used_thickness_m += finest_size_m * 3**level
-    while level < target_level and used_thickness_m + 3 * finest_size_m * 3**level <= thickness_m:
-        rows.append((3 * finest_size_m * 3**level, level, True))
-        used_thickness_m += 3 * finest_size_m * 3**level
-        level += 1
-    left_thickness_m = thickness_m - used_thickness_m
-    if left_thickness_m > _SAME_DEPTH_TOLERANCE_M or not rows:
-        row_count = max(1, math.ceil(left_thickness_m / (finest_size_m * 3**level) - 1e-9))
-        rows += [(left_thickness_m / row_count, level, False)] * row_count
-    fractions = (
-        np.concatenate(([0.0], np.cumsum([row_height_m for row_height_m, _, _ in rows])))
-        / thickness_m
-    )
-    fractions[-1] = 1.0
-    for (_, row_level, transition), (top_fraction, bottom_fraction) in zip(
-        rows, pairwise(fractions), strict=True
-    ):
-        bands.append(
-            _Band(
-                span_index=span_index,
-                top_fraction=float(top_fraction),
-                bottom_fraction=float(bottom_fraction),
-                level=row_level,
-                transition=transition,
-            )
+    if not (np.isfinite(found).all() and (found > 0).all()):
+        bad = ~np.isfinite(found).all(axis=0) | (found <= 0).any(axis=0)
+        where_m = points_m[bad][0] + np.array([sizing.shot_position_m, 0.0])
+        raise ValueError(
+            f"The ground holds no material at x = {where_m[0]:g} m, elevation {where_m[1]:g} m"
         )
-    return level
+    return found, regions
 
 
-def _surfaces(columns: _Columns, layout: _Layout) -> np.ndarray:
-    """The depths (m, from elevation 0) of the side's surfaces at each top node (top nodes,
-    boundaries + 3): the top (gentled, level from the side PML out), the boundaries the mesh
-    follows (ramped over each step), the PML's top, the bottom."""
-    r_m = layout.top_positions_m
-
-    def at(x_m: float) -> np.ndarray:
-        return columns.boundaries(x_m, layout.following)
-
-    interface_depths_m = np.array([at(float(x_m)) for x_m in r_m])
-    for centre, half_width_m in layout.ramps_m:
-        start, end = max(centre - half_width_m, float(r_m[0])), centre + half_width_m
-        depths_before_m, depths_after_m = at(start), at(end)
-        inside = (r_m > start) & (r_m < end)
-        fractions = ((r_m[inside] - start) / (end - start))[:, None]
-        interface_depths_m[inside] = (1 - fractions) * depths_before_m + fractions * depths_after_m
-    for i in range(interface_depths_m.shape[1]):
-        interface_depths_m[:, i] = _gentle(r_m, interface_depths_m[:, i])
-    top_depths_m = _gentle(r_m, np.array([columns.top(float(x_m)) for x_m in r_m]))
-    inside_indices = np.flatnonzero(
-        (r_m >= layout.left_pml_position_m) & (r_m <= layout.right_pml_position_m)
-    )
-    top_depths_m[: inside_indices[0]], top_depths_m[inside_indices[-1] + 1 :] = (
-        top_depths_m[inside_indices[0]],
-        top_depths_m[inside_indices[-1]],
-    )
-    ones = np.full((r_m.size, 1), 1.0)
-    return np.hstack(
-        (
-            top_depths_m[:, None],
-            interface_depths_m,
-            layout.pml_depth_m * ones,
-            layout.bottom_depth_m * ones,
-        )
+def _ratios(
+    elements: _Elements, sizing: _Sizing, shear_velocities_m_per_s: np.ndarray
+) -> np.ndarray:
+    """How many times too long each quadrilateral of `elements` is, the least Vs of its points
+    `shear_velocities_m_per_s`: its longest edge over the least of what its slowest S wave allows
+    and what the source's neighbourhood allows."""
+    corners_m = elements.positions_m[elements.nodes]
+    longest_m = np.linalg.norm(corners_m - np.roll(corners_m, -1, axis=1), axis=2).max(axis=1)
+    near_m = np.linalg.norm(corners_m - sizing.source_m, axis=2).min(axis=1)
+    return longest_m / np.minimum(
+        sizing.size_per_velocity_s * shear_velocities_m_per_s,
+        sizing.nearest_station_m + (SIZE_GROWTH - 1.0) * near_m,
     )
 
 
-def _gentle(r_m: np.ndarray, depths_m: np.ndarray) -> np.ndarray:
-    """`depths_m` (m) at `r_m` (m, increasing) no steeper than 45°: the mean of the steepest-45°
-    curves above and below it, itself where it is no steeper."""
-    upper_m, lower_m = depths_m.copy(), depths_m.copy()
-    for order in (range(1, r_m.size), range(r_m.size - 2, -1, -1)):
-        for i in order:
-            j = i - 1 if order.step == 1 else i + 1
-            gap_m = abs(r_m[i] - r_m[j])
-            upper_m[i] = min(upper_m[i], upper_m[j] + gap_m)
-            lower_m[i] = max(lower_m[i], lower_m[j] - gap_m)
-    return (upper_m + lower_m) / 2
-
-
-def _mesh(columns: _Columns, layout: _Layout) -> tuple[Mesh, set[int]]:
-    """The mesh of `layout` over the side's ground, and the spans whose transition bands hold a
-    cell that is not convex (none: the mesh is good)."""
-    r_m = layout.top_positions_m
-    top_column_count = r_m.size - 1
-    surface_depths_m = _surfaces(columns, layout)
-    boundary_count = surface_depths_m.shape[1] - 3
-
-    def depth_at(span: int, fraction: float, x_m: float) -> float:
-        """The depth (m) at `x_m` (m) of the line at `fraction` of the span, straight between the
-        top nodes."""
-        top_depth_m = float(np.interp(x_m, r_m, surface_depths_m[:, span]))
-        bottom_depth_m = float(np.interp(x_m, r_m, surface_depths_m[:, span + 1]))
-        return top_depth_m + fraction * (bottom_depth_m - top_depth_m)
-
-    nodes: list[tuple[float, float]] = []
-    line_nodes: dict[tuple[int, int], int] = {}
-
-    def line_node(line: int, i: int) -> int:
-        key = (line, i)
-        if key not in line_nodes:
-            band = layout.bands[min(line, len(layout.bands) - 1)]
-            fraction = band.top_fraction if line < len(layout.bands) else band.bottom_fraction
-            z_m = 0.0 - depth_at(band.span_index, fraction, float(r_m[i]))
-            line_nodes[key] = len(nodes)
-            nodes.append((float(r_m[i]), z_m))
-        return line_nodes[key]
-
-    def inner_node(
-        x_m: float, top_edge: tuple[int, int], bottom_edge: tuple[int, int], fraction: float
-    ) -> int:
-        """A node at `x_m`, `fraction` of the way down from the cell's top edge (the straight one
-        between the nodes `top_edge`) to its bottom edge (between `bottom_edge`): a bent line's
-        own depth there could lie below the edge, and fold the cell."""
-        upper_z, lower_z = _on_edge(nodes, top_edge, x_m), _on_edge(nodes, bottom_edge, x_m)
-        nodes.append((x_m, upper_z + fraction * (lower_z - upper_z)))
-        return len(nodes) - 1
-
-    elements: list[tuple[int, int, int, int]] = []
-    element_bands: list[int] = []
-    axial_edges: list[tuple[int, int, int]] = []
-    absorbing_edges: list[tuple[int, int, int, int]] = []
-    last_band = len(layout.bands) - 1
-
-    def add(quad: tuple[int, int, int, int], band: int) -> int:
-        elements.append(quad)
-        element_bands.append(band)
-        return len(elements) - 1
-
-    for band_index, band in enumerate(layout.bands):
-        level_width_m = 3**band.level
-        if not band.transition:
-            for i0, i1 in pairwise(range(0, top_column_count + 1, level_width_m)):
-                quad = (line_node(band_index + 1, i0), line_node(band_index + 1, i1),
-                        line_node(band_index, i1), line_node(band_index, i0))  # fmt: skip
-                element = add(quad, band_index)
-                if i0 == 0:
-                    if layout.axisymmetric:
-                        axial_edges.append((element, quad[0], quad[3]))
-                    else:
-                        absorbing_edges.append((element, quad[0], quad[3], 4))
-                if i1 == top_column_count:
-                    absorbing_edges.append((element, quad[1], quad[2], 2))
-                if band_index == last_band:
-                    absorbing_edges.append((element, quad[0], quad[1], 1))
-            continue
-        for i0 in range(0, top_column_count, 3 * level_width_m):
-            top_nodes = [line_node(band_index, i0 + q * level_width_m) for q in range(4)]
-            bottom_left, bottom_right = (
-                line_node(band_index + 1, i0),
-                line_node(band_index + 1, i0 + 3 * level_width_m),
-            )
-            r1_m, r2_m = float(r_m[i0 + level_width_m]), float(r_m[i0 + 2 * level_width_m])
-            bottom_edge = (bottom_left, bottom_right)
-            if i0 == 0 and layout.axisymmetric:  # on the axis: five elements, three along it
-                axis_node_1 = inner_node(0.0, (top_nodes[0], top_nodes[0]), bottom_edge, 2 / 3)
-                axis_node_2 = inner_node(0.0, (top_nodes[0], top_nodes[0]), bottom_edge, 1 / 3)
-                centre_node = inner_node(
-                    (r1_m + r2_m) / 2, (top_nodes[1], top_nodes[2]), bottom_edge, 2 / 3
-                )
-                axis_side_node = inner_node(
-                    0.75 * r1_m, (top_nodes[0], top_nodes[1]), bottom_edge, 1 / 3
-                )
-                axis_element_1 = add(
-                    (bottom_left, bottom_right, centre_node, axis_node_1), band_index
-                )
-                axis_element_2 = add(
-                    (axis_node_1, centre_node, axis_side_node, axis_node_2), band_index
-                )
-                axis_element_3 = add(
-                    (axis_node_2, axis_side_node, top_nodes[1], top_nodes[0]), band_index
-                )
-                axial_edges += [
-                    (axis_element_1, bottom_left, axis_node_1),
-                    (axis_element_2, axis_node_1, axis_node_2),
-                    (axis_element_3, axis_node_2, top_nodes[0]),
-                ]
-                right_element = add(
-                    (centre_node, bottom_right, top_nodes[3], top_nodes[2]), band_index
-                )
-                add((centre_node, top_nodes[2], top_nodes[1], axis_side_node), band_index)
-            else:
-                inner_left = inner_node(r1_m, (top_nodes[1], top_nodes[1]), bottom_edge, 0.5)
-                inner_right = inner_node(r2_m, (top_nodes[2], top_nodes[2]), bottom_edge, 0.5)
-                add((bottom_left, bottom_right, inner_right, inner_left), band_index)
-                element = add((bottom_left, inner_left, top_nodes[1], top_nodes[0]), band_index)
-                if i0 == 0:  # a section's left
-                    absorbing_edges.append((element, bottom_left, top_nodes[0], 4))
-                add((inner_left, inner_right, top_nodes[2], top_nodes[1]), band_index)
-                right_element = add(
-                    (inner_right, bottom_right, top_nodes[3], top_nodes[2]), band_index
-                )
-            if i0 + 3 * level_width_m == top_column_count:
-                absorbing_edges.append((right_element, bottom_right, top_nodes[3], 2))
-
-    node_positions_m = np.array(nodes)
-    element_nodes = np.array(elements, dtype=np.int64)
-    corners_m = node_positions_m[element_nodes]
-    convex = np.ones(len(elements), dtype=bool)
-    for i in range(4):
-        previous_corners_m, these_corners_m, next_corners_m = (
-            corners_m[:, i - 1],
-            corners_m[:, i],
-            corners_m[:, (i + 1) % 4],
-        )
-        cross_products = (these_corners_m[:, 0] - previous_corners_m[:, 0]) * (
-            next_corners_m[:, 1] - these_corners_m[:, 1]
-        ) - (these_corners_m[:, 1] - previous_corners_m[:, 1]) * (
-            next_corners_m[:, 0] - these_corners_m[:, 0]
-        )
-        convex &= cross_products > 0
-    element_band_indices = np.array(element_bands)
-    folded_bands = {int(band_index) for band_index in element_band_indices[~convex]}
-    if any(not layout.bands[band_index].transition for band_index in folded_bands):
-        raise AssertionError("A band of upright elements is not convex: the layers cross")
-    if folded_bands:
-        return _empty(), {layout.bands[band_index].span_index for band_index in folded_bands}
-
-    element_spans = np.minimum(
-        np.array([layout.bands[band_index].span_index for band_index in element_bands]),
-        boundary_count,
+def _finished(gmsh: ModuleType, elements: _Elements, sizing: _Sizing, layout: _Layout) -> Mesh:
+    """The mesh `elements` as SPECFEM2D takes it: the axis made of whole edges, its materials,
+    its PML and its absorbing edges."""
+    positions_m, nodes, faces = elements.positions_m, elements.nodes, elements.faces
+    if layout.axisymmetric:
+        positions_m, nodes, faces = _axial(gmsh, elements)
+    used = np.unique(nodes)
+    renumbered = np.full(len(positions_m), -1, dtype=np.int64)
+    renumbered[used] = np.arange(len(used))
+    positions_m, nodes = positions_m[used], renumbered[nodes]
+    ordered = _Elements(
+        positions_m=positions_m,
+        nodes=nodes,
+        faces=faces,
+        curve_edges=np.zeros((0, 3), dtype=np.int64),
     )
-    on_axis = np.zeros(len(elements), dtype=bool)
-    on_axis[[element for element, _, _ in axial_edges]] = True
-    points = _points(corners_m, on_axis).reshape(-1, 2)
-    layers = np.repeat(element_spans, GLL_POINT_COUNT * GLL_POINT_COUNT)
-    point_properties = np.empty((points.shape[0], 3))
-    order = np.argsort(points[:, 0], kind="stable")
-    point_positions_m, starts = np.unique(points[order, 0], return_index=True)
-    for x_m, point_indices in zip(
-        point_positions_m.tolist(), np.split(order, starts[1:]), strict=True
-    ):
-        point_properties[point_indices] = columns.point_properties(
-            x_m, -points[point_indices, 1], layers[point_indices], layout.following
-        )
-    densities_kg_per_m3, compressional_velocities_m_per_s, shear_velocities_m_per_s = (
-        point_properties.T.reshape(3, len(elements), GLL_POINT_COUNT, GLL_POINT_COUNT)
-    )
+    axial_edges = np.zeros((0, 3), dtype=np.int64)
+    if layout.axisymmetric:
+        nodes, axial_edges = _on_the_axis(positions_m, nodes)
+        ordered = ordered.replace(nodes=nodes)
+    on_axis = np.isin(np.arange(len(nodes)), axial_edges[:, 0])
+    found, _ = _materials(ordered, sizing, on_axis)
+    corners_m = positions_m[nodes]
     centres_m = corners_m.mean(axis=1)
-    beyond = (centres_m[:, 0] < layout.left_pml_position_m) | (
-        centres_m[:, 0] > layout.right_pml_position_m
-    )
-    below = -centres_m[:, 1] > layout.pml_depth_m
+    beyond = (centres_m[:, 0] < layout.left_pml_m) | (centres_m[:, 0] > layout.right_pml_m)
+    below = centres_m[:, 1] < layout.pml_top_m
     regions = np.where(beyond & below, 3, np.where(below, 2, np.where(beyond, 1, 0)))
-    pml_regions = np.column_stack((np.flatnonzero(regions), regions[regions > 0]))
-    time_steps_s = (
-        COURANT_NUMBER
-        * _least_gll_distance(corners_m)
-        / compressional_velocities_m_per_s.max(axis=(1, 2))
-    )
-    mesh = Mesh(
-        node_positions_m=node_positions_m,
-        element_nodes=element_nodes,
-        densities_kg_per_m3=densities_kg_per_m3,
-        compressional_velocities_m_per_s=compressional_velocities_m_per_s,
-        shear_velocities_m_per_s=shear_velocities_m_per_s,
-        axial_edges=np.array(axial_edges, dtype=np.int64).reshape(-1, 3),
-        pml_regions=pml_regions.astype(np.int64),
-        absorbing_edges=np.array(absorbing_edges, dtype=np.int64),
-        surface_points_m=np.column_stack((r_m, 0.0 - surface_depths_m[:, 0])),
-        max_time_step_s=float(time_steps_s.min()),
+    return Mesh(
+        node_positions_m=positions_m,
+        element_nodes=nodes,
+        densities_kg_per_m3=found[2],
+        compressional_velocities_m_per_s=found[1],
+        shear_velocities_m_per_s=found[0],
+        axial_edges=axial_edges,
+        pml_regions=np.column_stack((np.flatnonzero(regions), regions[regions > 0])).astype(
+            np.int64
+        ),
+        absorbing_edges=_absorbing_edges(positions_m, nodes, layout),
+        surface_points_m=_surface_points(positions_m, nodes),
+        max_time_step_s=STABLE_FRACTION
+        * critical_time_step_s(positions_m, nodes, found[1].max(axis=(1, 2)), on_axis),
         axisymmetric=layout.axisymmetric,
     )
-    return mesh, set()
 
 
-def _on_edge(nodes_m: list[tuple[float, float]], edge: tuple[int, int], x_m: float) -> float:
-    """z (m) at `x_m` (m) on the straight edge between the nodes `edge`."""
-    (ra, za), (rb, zb) = nodes_m[edge[0]], nodes_m[edge[1]]
-    return za if rb == ra else za + (x_m - ra) / (rb - ra) * (zb - za)
+def _axial(gmsh: ModuleType, elements: _Elements) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The mesh with no element touching the axis at a corner only: itself where none does;
+    else a layer of elements along the axis, each by a whole edge of it. Each node on the axis gets
+    a node beside it, a fraction of the way along the edge from it that lies on a boundary the axis
+    meets (an interface, the surface, the PML's top) where one does, else along the edge that
+    leaves it the most across (half of it, and less where the elements that had the node would
+    fold, or come out worse than the mesh's worst); the elements that had it take that node
+    instead, and the new elements join each two beside the axis."""
+    positions_m, nodes, faces = elements.positions_m, elements.nodes, elements.faces
+    on_axis = np.abs(positions_m[:, 0]) <= _TOLERANCE_M
+    if not (on_axis[nodes].sum(axis=1) == 1).any():
+        return positions_m, nodes, faces
+    curve_of_edge = {(a, b): curve for a, b, curve in elements.curve_edges.tolist()}
+    axis = np.flatnonzero(on_axis)
+    axis = axis[np.argsort(positions_m[axis, 1])]
+    off_axis: dict[int, set[int]] = {int(a): set() for a in axis}
+    axis_faces: dict[tuple[int, int], int] = {}
+    for element in np.flatnonzero(on_axis[nodes].any(axis=1)).tolist():
+        cycle = nodes[element].tolist()
+        for i, a in enumerate(cycle):
+            for b in (cycle[i - 1], cycle[(i + 1) % 4]) if on_axis[a] else ():
+                if on_axis[b]:
+                    axis_faces[(min(a, b), max(a, b))] = int(faces[element])
+                else:
+                    off_axis[a].add(b)
+    chosen: list[tuple[int, int | None]] = []  # each axis node's neighbour, the curve between them
+    for a in axis.tolist():
+        candidates = sorted(off_axis[a])
+        on_curve = [b for b in candidates if (min(a, b), max(a, b)) in curve_of_edge]
+        edge_vectors_m = positions_m[candidates] - positions_m[a]
+        across = edge_vectors_m[:, 0] / np.linalg.norm(edge_vectors_m, axis=1)
+        b = max(on_curve or candidates, key=lambda node: across[candidates.index(node)])
+        chosen.append((b, curve_of_edge.get((min(a, b), max(a, b)))))
+    layer_faces = np.array([axis_faces[(min(a, b), max(a, b))] for a, b in pairwise(axis.tolist())])
+    worst_before = float(_corner_qualities(positions_m[nodes]).min())
+    bar = min(_PILLOW_QUALITY, worst_before) / 2
+
+    def placed(fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The mesh with each axis node's new node at its `fractions` of the way to its
+        neighbour."""
+        replacements = np.arange(len(positions_m))
+        beside: list[np.ndarray] = []
+        for k, (a, (b, curve)) in enumerate(zip(axis.tolist(), chosen, strict=True)):
+            point_m = positions_m[a] + fractions[k] * (positions_m[b] - positions_m[a])
+            if curve is not None:
+                point_m = np.array(gmsh.model.getClosestPoint(1, curve, [*point_m, 0.0])[0][:2])
+            replacements[a] = len(positions_m) + k
+            beside.append(point_m)
+        layer = np.array(
+            [[a, replacements[a], replacements[b], b] for a, b in pairwise(axis.tolist())]
+        )
+        return (
+            np.vstack((positions_m, beside)),
+            np.vstack((replacements[nodes], layer)),
+            np.concatenate((faces, layer_faces)),
+        )
+
+    fractions = np.full(len(axis), _PILLOW_FRACTION)
+    found = placed(fractions)
+    for _ in range(_PILLOW_ATTEMPTS - 1):
+        bad = np.flatnonzero(_corner_qualities(found[0][found[1]]) <= bar)
+        if not bad.size:
+            break
+        # the axis nodes whose new node a bad element has: a shorter step for those
+        new_nodes = found[1][bad].ravel() - len(positions_m)
+        fractions[np.unique(new_nodes[new_nodes >= 0])] /= 2
+        found = placed(fractions)
+    return found
 
 
-def _empty() -> Mesh:
-    """No mesh (a layout whose transitions fold)."""
-    empty = np.zeros((0, 2))
-    empty_point_properties = np.zeros((0, GLL_POINT_COUNT, GLL_POINT_COUNT))
-    return Mesh(
-        node_positions_m=empty, element_nodes=empty, densities_kg_per_m3=empty_point_properties,
-        compressional_velocities_m_per_s=empty_point_properties,
-        shear_velocities_m_per_s=empty_point_properties,
-        axial_edges=empty, pml_regions=empty, absorbing_edges=empty, surface_points_m=empty,
-        max_time_step_s=math.nan, axisymmetric=True,
-    )  # fmt: skip
+def _on_the_axis(positions_m: np.ndarray, nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """`nodes` with each element on the axis starting at its lower node on it (its first and
+    fourth the ones on the axis), and the axial edges (element, lower node, upper node)."""
+    on_axis = np.abs(positions_m[:, 0]) <= _TOLERANCE_M
+    flags = on_axis[nodes]
+    if not np.isin(flags.sum(axis=1), (0, 2)).all():
+        raise AssertionError("An element touches the axis at a corner only")
+    rotated = nodes.copy()
+    axial = np.flatnonzero(flags.sum(axis=1) == 2)
+    for element in axial.tolist():
+        cycle = nodes[element]
+        # counterclockwise, the axis edge runs down: from its upper node to its lower
+        k = next(
+            i
+            for i in range(4)
+            if flags[element, i]
+            and flags[element, (i + 1) % 4]
+            and positions_m[cycle[i], 1] > positions_m[cycle[(i + 1) % 4], 1]
+        )
+        rotated[element] = np.roll(cycle, -(k + 1))
+    return rotated, np.column_stack((axial, rotated[axial, 0], rotated[axial, 3]))
+
+
+def _sides(positions_m: np.ndarray, nodes: np.ndarray) -> np.ndarray:
+    """Whether each edge of the quadrilaterals `nodes` (4 for each element) lies on the mesh's
+    left (0), right (1), bottom (2) or elsewhere (3: the top, or inside): (4, m)."""
+    r_m, z_m = positions_m[:, 0], positions_m[:, 1]
+    found = np.full((4, len(nodes)), 3)
+    for i in range(4):
+        a, b = nodes[:, i], nodes[:, (i + 1) % 4]
+        for side, (coordinate_m, edge_m) in enumerate(
+            ((r_m, r_m.min()), (r_m, r_m.max()), (z_m, z_m.min()))
+        ):
+            on = (np.abs(coordinate_m[a] - edge_m) <= _TOLERANCE_M) & (
+                np.abs(coordinate_m[b] - edge_m) <= _TOLERANCE_M
+            )
+            found[i, on] = side
+    return found
+
+
+def _absorbing_edges(positions_m: np.ndarray, nodes: np.ndarray, layout: _Layout) -> np.ndarray:
+    """The absorbing edges of the mesh: the elements' edges on its bottom (1), right (2) and, across
+    a section, left (4), bottom to top or left to right."""
+    sides = _sides(positions_m, nodes)
+    rows: list[np.ndarray] = []
+    for side, code, coordinate in ((2, 1, 0), (1, 2, 1), (0, 4, 1)):
+        if side == 0 and layout.axisymmetric:
+            continue
+        for i in range(4):
+            elements = np.flatnonzero(sides[i] == side)
+            a, b = nodes[elements, i], nodes[elements, (i + 1) % 4]
+            swap = positions_m[a, coordinate] > positions_m[b, coordinate]
+            rows.append(
+                np.column_stack(
+                    (
+                        elements,
+                        np.where(swap, b, a),
+                        np.where(swap, a, b),
+                        np.full(len(elements), code),
+                    )
+                )
+            )
+    return np.concatenate(rows).astype(np.int64)
+
+
+def _surface_points(positions_m: np.ndarray, nodes: np.ndarray) -> np.ndarray:
+    """The nodes along the mesh's top from its left end to its right (r, z in m): the edges only
+    one element has that lie on none of its other sides, followed."""
+    sides = _sides(positions_m, nodes)
+    edges = np.concatenate([nodes[:, [i, (i + 1) % 4]] for i in range(4)])
+    edges = np.sort(edges, axis=1)
+    top = edges[sides.ravel() == 3]
+    unique, counts = np.unique(top, axis=0, return_counts=True)
+    neighbours: dict[int, list[int]] = {}
+    for a, b in unique[counts == 1].tolist():
+        neighbours.setdefault(a, []).append(b)
+        neighbours.setdefault(b, []).append(a)
+    start = min((a for a, around in neighbours.items() if len(around) == 1),
+                key=lambda a: positions_m[a, 0])  # fmt: skip
+    chain, previous = [start], -1
+    while followed := [a for a in neighbours[chain[-1]] if a != previous]:
+        previous = chain[-1]
+        chain.append(followed[0])
+    return positions_m[chain]
 
 
 def gll_points(mesh: Mesh) -> np.ndarray:
@@ -901,10 +1077,127 @@ def _mapped(corners_m: np.ndarray, xi_nodes: np.ndarray) -> np.ndarray:
     return np.einsum("ijc,mcd->mijd", shape_functions, corners_m)
 
 
-def _least_gll_distance(corners_m: np.ndarray) -> np.ndarray:
-    """Each element's least distance (m) between neighbouring GLL points, its corners (m, 4, 2)
-    counterclockwise from (-1, -1)."""
-    points = _mapped(corners_m, _GLL_NODES)
-    along = np.linalg.norm(np.diff(points, axis=1), axis=-1).min(axis=(1, 2))
-    across = np.linalg.norm(np.diff(points, axis=2), axis=-1).min(axis=(1, 2))
-    return np.minimum(along, across)
+def critical_time_step_s(
+    node_positions_m: np.ndarray,
+    element_nodes: np.ndarray,
+    max_compressional_velocities_m_per_s: np.ndarray,
+    on_axis: np.ndarray,
+) -> float:
+    """The critical time step (s) of the explicit scheme on quadrilaterals' GLL points: 2 over the
+    square root of the largest eigenvalue of the wave operator on them, the mass lumped at the
+    points, the P speed of each element `max_compressional_velocities_m_per_s` (m,) its fastest.
+    The elements have the corner `element_nodes` (m, 4) at `node_positions_m` (n, 2),
+    counterclockwise from (-1, -1) of their reference square; those `on_axis` (m,) have their
+    points GLJ's, a little closer along xi: their map's xi is taken shortened by that much."""
+    count = len(element_nodes)
+    xi, eta = np.meshgrid(_GLL_NODES, _GLL_NODES, indexing="ij")
+    d_xi = 0.25 * np.stack([-(1 - eta), 1 - eta, 1 + eta, -(1 + eta)], axis=-1)
+    d_eta = 0.25 * np.stack([-(1 - xi), -(1 + xi), 1 + xi, 1 - xi], axis=-1)
+    corners_m = node_positions_m[element_nodes]
+    shortened = np.where(on_axis, _AXIS_CLOSENESS, 1.0)[:, None, None, None]
+    jacobian = np.stack(
+        (
+            shortened * np.einsum("ijc,mcd->mijd", d_xi, corners_m),
+            np.einsum("ijc,mcd->mijd", d_eta, corners_m),
+        ),
+        axis=-1,
+    )  # (m, xi, eta, 2: r and z, 2: along xi and eta)
+    # An element with an area of zero at a point (the mesh's checks say so) has a step of next to
+    # nothing, not a singular map: each Jacobian is taken a billionth of its element's off.
+    jacobian = jacobian + _SINGULARITY * np.abs(jacobian).max(
+        axis=(1, 2, 3, 4), keepdims=True
+    ) * np.eye(2)
+    determinant = np.linalg.det(jacobian)
+    inverse = np.linalg.inv(jacobian)
+    metric = np.einsum("mijab,mijcb->mijac", inverse, inverse)  # the gradients' products
+    # The areas without their signs: an element folded on itself (the mesh's checks say so) has
+    # a step as any other, not an operator that is not one.
+    weights = (_GLL_WEIGHTS[:, None] * _GLL_WEIGHTS[None, :])[None] * np.abs(determinant)
+    stiffness_weights = (
+        weights * max_compressional_velocities_m_per_s[:, None, None] ** 2
+    ).reshape(count, -1)
+    # The derivatives along xi and along eta at each of the 25 points of an element, by the
+    # element's 25 values.
+    along_xi = np.kron(_derivative_matrix(_GLL_NODES), np.eye(GLL_POINT_COUNT))
+    along_eta = np.kron(np.eye(GLL_POINT_COUNT), _derivative_matrix(_GLL_NODES))
+    stiffness = np.zeros((count, GLL_POINT_COUNT**2, GLL_POINT_COUNT**2))
+    for left, right, term in (
+        (along_xi, along_xi, metric[..., 0, 0]),
+        (along_xi, along_eta, metric[..., 0, 1]),
+        (along_eta, along_xi, metric[..., 0, 1]),
+        (along_eta, along_eta, metric[..., 1, 1]),
+    ):
+        stiffness += np.einsum(
+            "pa,mp,pb->mab", left, stiffness_weights * term.reshape(count, -1), right
+        )
+    numbers = _point_numbers(element_nodes, len(node_positions_m)).reshape(count, -1)
+    size = int(numbers.max()) + 1
+    operator = coo_array(
+        (
+            stiffness.ravel(),
+            (
+                np.repeat(numbers, numbers.shape[1], axis=1).ravel(),
+                np.tile(numbers, (1, numbers.shape[1])).ravel(),
+            ),
+        ),
+        shape=(size, size),
+    ).tocsr()
+    lumped = np.bincount(numbers.ravel(), weights=weights.ravel(), minlength=size)
+    scaling = diags_array(1 / np.sqrt(lumped))
+    start = np.random.default_rng(0).standard_normal(size)  # the same mesh, the same step
+    largest = eigsh(
+        scaling @ operator @ scaling,
+        k=1,
+        which="LA",
+        tol=1e-3,  # pyright: ignore[reportArgumentType]
+        v0=start,
+    )[0][0]
+    return 2 / math.sqrt(float(largest))
+
+
+def _point_numbers(nodes: np.ndarray, node_count: int) -> np.ndarray:
+    """The number of each of the 5 by 5 GLL points [xi][eta] of the elements with the corner
+    `nodes` (m, 4), the points that elements share (their corners, those along an edge they
+    share) with one number: the corners their nodes' numbers, then three points along each edge
+    in its nodes' order, then nine inside each element."""
+    count, last = len(nodes), GLL_POINT_COUNT - 1
+    numbers = np.empty((count, GLL_POINT_COUNT, GLL_POINT_COUNT), dtype=np.int64)
+    numbers[:, 0, 0], numbers[:, last, 0], numbers[:, last, last], numbers[:, 0, last] = nodes.T
+    # Each edge by the corners its points run between and the indices of those points [xi][eta].
+    inside = slice(1, last)
+    edges_of = (
+        ((0, 1), (inside, 0)),
+        ((1, 2), (last, inside)),
+        ((3, 2), (inside, last)),
+        ((0, 3), (0, inside)),
+    )
+    edges, edge_of = np.unique(
+        np.concatenate([np.sort(nodes[:, run], axis=1) for run, _ in edges_of]),
+        axis=0,
+        return_inverse=True,
+    )
+    edge_of = edge_of.reshape(len(edges_of), count)
+    along_edge = np.arange(1, last)
+    for number, ((start, end), (xi_index, eta_index)) in enumerate(edges_of):
+        ascending = nodes[:, start] < nodes[:, end]
+        along = np.where(ascending[:, None], along_edge - 1, last - 1 - along_edge)
+        numbers[:, xi_index, eta_index] = node_count + (last - 1) * edge_of[number][:, None] + along
+    numbers[:, 1:last, 1:last] = (
+        node_count
+        + (last - 1) * len(edges)
+        + (last - 1) ** 2 * np.arange(count)[:, None, None]
+        + np.arange((last - 1) ** 2).reshape(last - 1, last - 1)
+    )
+    return numbers
+
+
+def _derivative_matrix(nodes: np.ndarray) -> np.ndarray:
+    """The matrix (n, n) of the derivatives at the `nodes` of the polynomials through their n points
+    (barycentric): row i holds the derivative at node i of each node's Lagrange polynomial."""
+    differences = nodes[:, None] - nodes[None, :]
+    np.fill_diagonal(differences, 1.0)
+    weights = 1 / differences.prod(axis=1)
+    matrix = (weights[None, :] / weights[:, None]) / differences
+    np.fill_diagonal(matrix, 0.0)
+    np.fill_diagonal(matrix, -matrix.sum(axis=1))
+    return matrix

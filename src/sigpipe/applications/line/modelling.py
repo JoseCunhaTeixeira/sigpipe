@@ -53,12 +53,14 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     check_par_file_entries,
     check_quality_factor,
 )
+from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.algorithms.grounds.surface import surface_coordinate
 from sigpipe.io.profile_folder import write_profile
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import AnyWavelet
-from sigpipe.objects.grounds.ground import AnyGround, GridFile, LineGround, SectionFile
+from sigpipe.objects.grounds.drawing import DrawingFile, ModelledGround
+from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive, load_yaml, save_yaml
 from sigpipe.objects.records.stream import Stream
@@ -78,7 +80,9 @@ from sigpipe.running.tasks import ProgressCallback
 DESCRIPTION_FILE = "line.yaml"
 DRAWN_FILE = "drawn.json"
 # A written line's copy of its ground's file, by the kind of file the description names.
-GROUND_FILES = {"grid": "ground.hdf5", "section": "ground.json"}
+GROUND_FILES = {"grid": "ground.hdf5", "section": "ground.json", "drawing": "drawing.json"}
+# A written line's copy of its drawing's background (the drawing's own file is renamed to hold it).
+BACKGROUND_FILE = "background"
 
 
 class ColumnGround(Model):
@@ -241,17 +245,18 @@ class LineNoise(Model):
 
 class LineDescription(Model):
     """A line's description, its sections each a model: the `ground` (a column, a changing
-    ground, a grid file or a section file, tagged by its `kind`) and its `quality_factor` (the
-    shear one of every layer, which SPECFEM2D's standard linear solids make at the runs'
-    Q_REFERENCE_FREQUENCY_HZ: a medium's property, not a source's; None: an elastic line, no
-    attenuation), the `receivers`, `shots`, `record` and `source`, what is added to the records
-    (`noise`: nothing unless it says), SPECFEM2D's settings (`specfem2d`: an axisymmetric run
-    takes only a ground the same all along, a ground that changes runs in plane strain; a bulk
-    quality factor is refused on an elastic line), and the `seed` every random part draws
+    ground, a grid file, a section file or a drawing file, tagged by its `kind`) and its
+    `quality_factor` (the shear one of every layer, which SPECFEM2D's standard linear solids make
+    at the runs' Q_REFERENCE_FREQUENCY_HZ: a medium's property, not a source's; None: an elastic
+    line, no attenuation), the `receivers`, `shots`, `record` and `source`, what is added to the
+    records (`noise`: nothing unless it says), SPECFEM2D's settings (`specfem2d`: an axisymmetric
+    run takes only a ground the same all along, a ground that changes runs in plane strain; a
+    bulk quality factor is refused on an elastic line), and the `seed` every random part draws
     from."""
 
     ground: Annotated[
-        ColumnGround | ChangingGround | GridFile | SectionFile, Field(discriminator="kind")
+        ColumnGround | ChangingGround | GridFile | SectionFile | DrawingFile,
+        Field(discriminator="kind"),
     ]
     quality_factor: Positive | None
     receivers: Receivers
@@ -337,14 +342,15 @@ def read_description(path: Path) -> LineDescription:
     relative (sigpipe's load_yaml's ValueError where it describes no line)."""
     description = load_yaml(path, LineDescription, "line description")
     ground = description.ground
-    if isinstance(ground, GridFile | SectionFile) and not ground.path.is_absolute():
+    if isinstance(ground, GridFile | SectionFile | DrawingFile) and not ground.path.is_absolute():
         return description.replace(ground=ground.replace(path=path.parent / ground.path))
     return description
 
 
-def described_ground(description: LineDescription) -> AnyGround:
-    """The ground `description` gives: its column, its changing ground, or its grid's or
-    section's file read."""
+def described_ground(description: LineDescription) -> ModelledGround:
+    """The ground `description` gives: its column, its changing ground, its grid's or section's
+    file read, or its drawing's file read and painted (its background read beside it where its
+    path is relative; ValueError where the drawing cannot be painted)."""
     match description.ground:
         case ColumnGround(column=column):
             return column
@@ -352,6 +358,8 @@ def described_ground(description: LineDescription) -> AnyGround:
             return ground
         case GridFile() | SectionFile() as file:
             return file.read()
+        case DrawingFile() as drawing:
+            return drawn_ground(drawing.read(), drawing.path.parent)
 
 
 def receiver_positions_m(receivers: Receivers) -> tuple[float, ...]:
@@ -514,15 +522,25 @@ def write_line(line: ModeledLine, folder: Path) -> None:
     a line is written into a new or empty folder): the profile its records make (sigpipe's
     write_profile: each record a MiniSEED file, the receivers' and the shots' places on the
     ground's surface), DESCRIPTION_FILE (the description, every key: it makes the line again) and
-    DRAWN_FILE (what the line drew and applied). A ground's file (a grid's or a section's) is
-    copied in, as GROUND_FILES names it, and the description names it by that: the folder holds
-    all that makes the line again, and no path outside it."""
+    DRAWN_FILE (what the line drew and applied). A ground's file (a grid's, a section's or a
+    drawing's) is copied in, as GROUND_FILES names it, and the description names it by that; a
+    drawing's background file is copied beside it, as BACKGROUND_FILE, the drawing naming it so: the
+    folder holds all that makes the line again, and no path outside it."""
     write_profile(folder, line.records)
     description = line.description
     ground = description.ground
     if isinstance(ground, GridFile | SectionFile):
         copied = Path(GROUND_FILES[ground.kind])
         shutil.copyfile(ground.path, folder / copied)
+        description = description.replace(ground=ground.replace(path=copied))
+    elif isinstance(ground, DrawingFile):
+        shapes = ground.read()
+        if (background := shapes.background) is not None:
+            copied_background = Path(f"{BACKGROUND_FILE}{background.path.suffix}")
+            shutil.copyfile(ground.path.parent / background.path, folder / copied_background)
+            shapes = shapes.replace(background=background.replace(path=copied_background))
+        copied = Path(GROUND_FILES[ground.kind])
+        shapes.save(folder / copied)
         description = description.replace(ground=ground.replace(path=copied))
     save_yaml(description, folder / DESCRIPTION_FILE)
     line.drew.save(folder / DRAWN_FILE)

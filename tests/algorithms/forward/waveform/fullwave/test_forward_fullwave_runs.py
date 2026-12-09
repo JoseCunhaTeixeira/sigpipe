@@ -23,9 +23,10 @@ from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs
 from sigpipe.algorithms.forward.waveform.fullwave.programs import ProgramsMissing
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet, wavelet_at
-from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.grounds.velocity_model import VelocityModel, VelocitySection
 from sigpipe.running.tasks import Stopped
 
 LAYER = layered(
@@ -76,7 +77,7 @@ def _solver(run: runs.Run, log: Path, byte: int = 0) -> str:
 
 def _side(ground: VelocityModel) -> mesh.Mesh:
     return mesh.side_mesh(
-        ground.column, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        ground, 0.0, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
     )
 
 
@@ -88,14 +89,19 @@ def _mesh() -> mesh.Mesh:
 @cache
 def _section() -> mesh.Mesh:
     return mesh.section_mesh(
-        LAYER.column, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        LAYER, 0.0, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
     )
 
 
-def _sloping(r: float) -> VelocityModel:
-    """LAYER under a surface sloping up from 1 m below 0 at the shot, a fifth along r."""
-    column = LAYER.column(r)
-    return column.replace(position=column.position.replace(z_m=0.2 * r - 1.0))
+def _hill() -> VelocitySection:
+    """LAYER under a surface sloping up from 1 m below 0 at the shot, a fifth along x: a column
+    every metre, a step of a fifth of a metre between each two."""
+    return VelocitySection(
+        models=tuple(
+            LAYER.replace(position=Coordinate(x_m=x_m, y_m=0.0, z_m=0.2 * x_m - 1.0))
+            for x_m in np.arange(-45.0, 46.0)
+        )
+    )
 
 
 def _run(on: mesh.Mesh | None = None, **changed: object) -> runs.Run:
@@ -404,7 +410,7 @@ def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> 
         (mesh.side_mesh, "axisymmetric") if side else (mesh.section_mesh, "plane_strain")
     )
     hill = mesh_of(
-        _sloping, station_positions_m, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        _hill(), 0.0, station_positions_m, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
     )
     run = _run(
         on=hill,

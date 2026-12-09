@@ -78,29 +78,36 @@ class Variation(Model):
     def factors(self, position_m: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
         """Each layer's thickness factor (the half-space's 1) and velocity factor at `position_m`
         (m)."""
+        thickness_factors, velocity_factors = self.factors_at(np.array([position_m]))
+        return tuple(thickness_factors[:, 0].tolist()), tuple(velocity_factors[:, 0].tolist())
+
+    def factors_at(self, positions_m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Each layer's thickness factors (the half-space's 1) and velocity factors at each of
+        `positions_m` (m): (layers, positions) each."""
         start, end = self.span_m
-        at = min(max(position_m, start), end)
+        at = np.clip(np.asarray(positions_m, dtype=float), start, end)
 
-        def factor(curve: Curve) -> float:
+        def factors_of(curve: Curve) -> np.ndarray:
             amplitude, terms = curve
-            wave = sum(
-                weight * math.sin(2 * math.pi * at / wavelength_m + phase)
-                for wavelength_m, phase, weight in terms
-            )
-            return math.exp(amplitude * wave)
+            wave = np.zeros_like(at)
+            for wavelength_m, phase, weight in terms:
+                wave += weight * np.sin(2 * np.pi * at / wavelength_m + phase)
+            return np.exp(amplitude * wave)
 
-        along = 2 * (at - start) / (end - start) - 1 if end > start else 0.0
-        tilt = math.exp(self.trend * along / 2)
+        along = 2 * (at - start) / (end - start) - 1 if end > start else np.zeros_like(at)
+        tilt = np.exp(self.trend * along / 2)
         deep = deeper_layers(len(self.thickness_curves) + 1)
         return (
-            (
-                *(
-                    factor(curve) * (tilt if i in deep else 1.0)
-                    for i, curve in enumerate(self.thickness_curves)
-                ),
-                1.0,
+            np.array(
+                [
+                    *(
+                        factors_of(curve) * (tilt if i in deep else 1.0)
+                        for i, curve in enumerate(self.thickness_curves)
+                    ),
+                    np.ones_like(at),
+                ]
             ),
-            tuple(factor(curve) for curve in self.velocity_curves),
+            np.array([factors_of(curve) for curve in self.velocity_curves]),
         )
 
     def within(self, half_space: float) -> Variation:

@@ -27,7 +27,7 @@ from sigpipe.applications.line.modelling import (
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import Layer, Shapes
+from sigpipe.objects.grounds.drawing import DrawnGround, Layer, Shapes
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -53,10 +53,10 @@ LINE = changed(
     source__wavelet=WAVELET,
     seed=3,
 )
-NAMES = ["points per wavelength", "time step", "absorbing layers"]
+NAMES = ["points per wavelength", "element shapes", "run cost", "absorbing layers"]
 
 
-def checks_of(settings: Specfem2D, shot: int = 1) -> tuple[Check, Check, Check]:
+def checks_of(settings: Specfem2D, shot: int = 1) -> tuple[Check, Check, Check, Check]:
     """The checks of LINE's shot `shot` run by `settings`."""
     mesh = shot_mesh(
         LAYER,
@@ -106,15 +106,19 @@ def test_a_layered_drawings_mesh_holds_its_checks() -> None:
     checks = checks_of(PLANE_STRAIN)
     assert [check.name for check in checks] == NAMES
     assert all(check.holds for check in checks), checks
-    points, step, layers = (check.found for check in checks)
+    points, shapes, cost, layers = (check.found for check in checks)
     assert float(points.split()[0]) >= 5.0 and "(5 validated)" in points
-    assert "stable" in step and "on one core" in step
+    assert shapes.startswith("no element folded or skewed under 0.1")
+    # The run's cost, in one sentence: its elements, its time step, its steps over the record.
+    assert ". " not in cost and cost.endswith("on one core")
+    assert " elements, a time step of " in cost and "stable" in cost
+    assert "steps over the record's 0.5 s" in cost
     assert "4 elements thick (4 validated)" in layers and "m below" in layers
 
 
 def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
     for settings, failing in (
-        (PLANE_STRAIN.replace(points_per_wavelength=4.0), "points per wavelength"),
+        (PLANE_STRAIN.replace(points_per_wavelength=2.0), "points per wavelength"),
         (PLANE_STRAIN.replace(pml_element_count=2), "absorbing layers"),
     ):
         checks = checks_of(settings)
@@ -129,8 +133,35 @@ def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
     )
     fast = PLANE_STRAIN.replace(time_step_s=2 * mesh.max_time_step_s)
     checks = checks_of(fast)
-    assert [check.name for check in checks if not check.holds] == ["time step"]
-    assert "above the mesh's stable time step" in checks[1].found
+    assert [check.name for check in checks if not check.holds] == ["run cost"]
+    assert "above the mesh's stable time step" in checks[2].found
+
+
+def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
+    mesh = shot_mesh(
+        LAYER,
+        shot_positions_m(LINE),
+        receiver_positions_m(LINE.receivers),
+        WAVELET,
+        PLANE_STRAIN,
+        1,
+    )
+    positions_m = mesh.node_positions_m.copy()
+    nodes = mesh.element_nodes[len(mesh.element_nodes) // 2]
+    centre_m = positions_m[nodes].mean(axis=0)
+    # past the corner across the element: a bow tie, its area under zero whatever its shape
+    positions_m[nodes[0]] = 3 * centre_m - 2 * positions_m[nodes[0]]
+
+    shapes = mesh_checks(
+        mesh.replace(node_positions_m=positions_m), WAVELET, PLANE_STRAIN, 1_000.0, 0.5
+    )[1]
+
+    assert shapes.name == "element shapes" and not shapes.holds
+    count, _, sentences = shapes.found.partition(" elements are folded or degenerate")
+    assert 1 <= int(count) <= 4  # the elements sharing the moved node
+    # a sentence for each problem, the least quality once at the end
+    assert shapes.found.count(", the least quality") == 1
+    assert len(sentences.split(". ")) <= 2 and shapes.found.rpartition(" ")[2].startswith("-")
 
 
 def test_the_grid_check_counts_empty_cells() -> None:
@@ -189,7 +220,7 @@ def test_a_drawings_checks_are_its_grids_and_its_shots_meshs(tmp_path: Path) -> 
     assert [check.name for check in checks] == ["grid", *NAMES]
     assert all(check.holds for check in checks), checks
     mesh = shot_mesh(
-        cells_grid(shapes, painted(shapes, None)),
+        DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None))),
         shot_positions_m(LINE),
         receiver_positions_m(LINE.receivers),
         WAVELET,

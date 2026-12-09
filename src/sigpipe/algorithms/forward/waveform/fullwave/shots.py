@@ -26,20 +26,16 @@ records alone. SPECFEM2D is sigpipe's one waveform forward model, active shots o
 
 import math
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
-    PROBE_STEP_M,
-    Mesh,
-    section_mesh,
-    side_mesh,
-)
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import Mesh, section_mesh, side_mesh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, simulate
 from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.ground import AnyGround, Ground
+from sigpipe.objects.grounds.drawing import ModelledGround
+from sigpipe.objects.grounds.ground import Ground
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.running.tasks import ProgressCallback
 
@@ -49,8 +45,12 @@ TAPER_FRACTION = 0.1
 MIN_TAPER_SAMPLE_COUNT = 64
 # Distances are rounded to this many decimals (m) to be read as one station.
 _DISTANCE_DECIMAL_COUNT = 9
+# The step (m) a ground is probed at to tell whether it is one column all along the line.
+_PROBE_STEP_M = 0.25
 
-type ColumnAt = Callable[[float], VelocityModel]
+# A run's ground (the one it meshes, read at its shot's position plus r), its shot's position (m
+# along that ground) and its stations (m from the shot).
+type _Plan = tuple[ModelledGround, float, np.ndarray]
 # A column's layers, what its waves depend on (not its position nor its spread): their thicknesses,
 # shear and compressional velocities and densities (None: not known), a value that tells columns
 # apart.
@@ -60,7 +60,7 @@ type _Layers = tuple[
 
 
 def synthesize_shots(
-    ground: AnyGround,
+    ground: ModelledGround,
     source_positions_m: Sequence[float],
     receiver_positions_m: np.ndarray,
     sampling_frequency_hz: float,
@@ -85,7 +85,7 @@ def synthesize_shots(
     taper_duration_s = _taper_duration(duration_s, sampling_frequency_hz)
     runs = [
         prepare(
-            run_mesh(column_at, run_stations_m, wavelet, settings),
+            run_mesh(run_ground, shot_position_m, run_stations_m, wavelet, settings),
             run_stations_m,
             wavelet,
             quality_factor,
@@ -93,7 +93,7 @@ def synthesize_shots(
             wavelet.lead_time_s + duration_s + taper_duration_s,
             settings,
         )
-        for column_at, run_stations_m in plans
+        for run_ground, shot_position_m, run_stations_m in plans
     ]
     seismograms = simulate(runs, workers, on_progress, stop)
 
@@ -119,15 +119,15 @@ def synthesize_shots(
 
 
 def shot_runs(
-    ground: AnyGround,
+    ground: ModelledGround,
     source_positions_m: Sequence[float],
     receiver_positions_m: np.ndarray,
     settings: Specfem2D,
-) -> tuple[list[tuple[ColumnAt, np.ndarray]], list[tuple[int, np.ndarray]]]:
+) -> tuple[list[_Plan], list[tuple[int, np.ndarray]]]:
     """The runs that make the shots at `source_positions_m` (m along `ground`) read at
-    `receiver_positions_m`: each run's ground (the column at r m from its shot; the same one for
-    every r where the ground is one column) and its stations (m), and for each shot the run it is
-    made by and the rows of that run's stations its receivers read. A ground that is one column
+    `receiver_positions_m`: each run's ground, its shot's position and its stations (m from the
+    shot), and for each shot the run it is made by and the rows of that run's stations its
+    receivers read. A ground that is one column
     all along the line is run once, its stations every distance the shots need; else, in plane
     strain, each shot is one run over the section around it. ValueError for an axisymmetric
     geometry on a ground that changes along the line: it is run in plane strain (the settings'
@@ -142,16 +142,15 @@ def shot_runs(
         )
     stations_m = [station_positions(float(x), receiver_positions_m) for x in source_positions_m]
     if same_all_along:  # one ground: one run, its stations every distance needed
-        column = ground.column(0.0)
         run_stations_m = np.unique(np.abs(np.concatenate(stations_m)))
-        plans: list[tuple[ColumnAt, np.ndarray]] = [(lambda _: column, run_stations_m)]
+        plans: list[_Plan] = [(ground.column(0.0), 0.0, run_stations_m)]
         run_rows = [
             (0, np.searchsorted(run_stations_m, np.abs(shot_stations_m)))
             for shot_stations_m in stations_m
         ]
     else:  # plane strain: one run over the section around each shot
         plans = [
-            (along(ground, float(x)), np.unique(shot_stations_m))
+            (ground, float(x), np.unique(shot_stations_m))
             for x, shot_stations_m in zip(source_positions_m, stations_m, strict=True)
         ]
         run_rows = [
@@ -175,34 +174,33 @@ def station_positions(source_position_m: float, receiver_positions_m: np.ndarray
     )
 
 
-def along(ground: AnyGround, x_m: float) -> ColumnAt:
-    """The column at r (m, signed) from `x_m` along `ground`."""
-    return lambda r: ground.column(x_m + r)
-
-
 def run_mesh(
-    column_at: ColumnAt, station_positions_m: np.ndarray, wavelet: Wavelet, settings: Specfem2D
+    ground: ModelledGround,
+    shot_position_m: float,
+    station_positions_m: np.ndarray,
+    wavelet: Wavelet,
+    settings: Specfem2D,
 ) -> Mesh:
-    """The mesh of a run whose ground at r (m from the shot along it) is `column_at(r)`, recording
-    at `station_positions_m` (m), for the `wavelet`'s band: the shot's ground spun round it
-    (mesh.side_mesh) in the settings' axisymmetric geometry, else its section (section_mesh)."""
+    """The mesh of a run of the shot at `shot_position_m` (m along `ground`) recording at
+    `station_positions_m` (m from the shot), for the `wavelet`'s band: the shot's ground spun round
+    it (mesh.side_mesh) in the settings' axisymmetric geometry, else its section (section_mesh)."""
     mesh_of = side_mesh if settings.geometry == "axisymmetric" else section_mesh
     return mesh_of(
-        column_at, station_positions_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
-        points_per_wavelength=settings.points_per_wavelength,
+        ground, shot_position_m, station_positions_m, wavelet.highest_frequency_hz,
+        wavelet.min_frequency_hz, points_per_wavelength=settings.points_per_wavelength,
         pml_element_count=settings.pml_element_count,
     )  # fmt: skip
 
 
 def unchanged(ground: Ground) -> bool:
     """Whether `ground` is one column all along the line, its layers and its surface's elevation:
-    everywhere (no span), or at every PROBE_STEP_M (m, as the mesh probes a ground) over the span
+    everywhere (no span), or at every _PROBE_STEP_M (m) over the span
     it changes within and a step past its ends."""
     span_m = ground.span_m
     if span_m is None:
         return True
     start_m, end_m = span_m
-    positions_m = np.arange(start_m - PROBE_STEP_M, end_m + 2 * PROBE_STEP_M, PROBE_STEP_M)
+    positions_m = np.arange(start_m - _PROBE_STEP_M, end_m + 2 * _PROBE_STEP_M, _PROBE_STEP_M)
 
     def column_key(position_m: float) -> tuple[_Layers, float]:
         column = ground.column(position_m)

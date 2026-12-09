@@ -27,7 +27,7 @@ from sigpipe.objects.acquisition.acquisition import Acquisition, LinearAcquisiti
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import AnyWavelet
-from sigpipe.objects.grounds.ground import AnyGround
+from sigpipe.objects.grounds.drawing import ModelledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Float64Array, Model, Positive
 from sigpipe.objects.records.stream import Stream
@@ -239,7 +239,7 @@ class FullWaveShots(Step):
     share their receivers, as a line's do."""
 
     step: Literal["FullWaveShots"] = "FullWaveShots"
-    ground: AnyGround
+    ground: ModelledGround
     sampling_frequency_hz: float
     duration_s: float
     wavelet: AnyWavelet
