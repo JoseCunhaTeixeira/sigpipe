@@ -7,7 +7,8 @@ Both samplers keep models as layers (sigpipe.objects.inversion.inversion.KeptMod
 - the median model, the kept model nearest the ensemble (least mean squared difference of the
   logarithm of Vs over the depths): a model the chains kept, which fits as they do, where the
   median of each layer's values would glue different models' layers together;
-- the best model, the least misfit of every model the chains visited;
+- the best model, the least chi-square (its squared residuals over the uncertainties, summed) of
+  every model the chains visited;
 - the smooth best and median, their layers' steps eased (smoothed_column);
 - each model's curves at the observed frequencies, and the spreads of the kept models' curves and
   shear velocities.
@@ -37,7 +38,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
 )
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
-from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M, VelocityModel
 from sigpipe.objects.inversion.inversion import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     MODEL_DEPTH_STEP_M,
@@ -54,7 +55,7 @@ from sigpipe.objects.model import Array, Model
 from sigpipe.running.workers import one_thread_each
 
 from . import dream, transdimensional
-from .curves import HALF_SPACE_M, CoreCurve, Curve, core_curves, curves_of
+from .curves import CoreCurve, Curve, core_curves, curves_of
 
 # The free layering's tempered copies of each chain, and the hottest one's temperature.
 TEMPERATURE_COUNT = 5
@@ -260,7 +261,7 @@ def _fixed(sampling: Sampling, problem: dream.Problem, sampled: dream.Sampled) -
                 [model_velocities_m_per_s for _, model_velocities_m_per_s in layered]
             ),
             noise_factors=np.concatenate([chain.noise_factors for chain in sampled.chains]),
-            misfits_m_per_s=np.concatenate([chain.rms_m_per_s for chain in sampled.chains]),
+            rms_m_per_s=np.concatenate([chain.rms_m_per_s for chain in sampled.chains]),
             chain_count=sampling.chain_count,
         ),
         best=(np.cumsum(best_thicknesses_m[:-1]), best_shear_velocities_m_per_s),
@@ -303,7 +304,7 @@ def _chain_settings(sampling: Sampling) -> transdimensional.Settings:
 def _free(sampling: Sampling, chains: Sequence[transdimensional.Chain]) -> _Run:
     """The layers chosen by the data: what its reversible-jump chains (one each, and its
     tempered copies) kept."""
-    best = min(chains, key=lambda chain: chain.best_misfit)
+    best = min(chains, key=lambda chain: chain.best_chi_square)
     return _Run(
         kept_models=KeptModels(
             interface_depths_m=np.concatenate([chain.depths_m for chain in chains]),
@@ -311,7 +312,7 @@ def _free(sampling: Sampling, chains: Sequence[transdimensional.Chain]) -> _Run:
                 [chain.shear_velocities_m_per_s for chain in chains]
             ),
             noise_factors=np.concatenate([chain.noise_factors for chain in chains]),
-            misfits_m_per_s=np.concatenate([chain.rms_m_per_s for chain in chains]),
+            rms_m_per_s=np.concatenate([chain.rms_m_per_s for chain in chains]),
             chain_count=sampling.chain_count,
         ),
         best=(best.best_depths_m, best.best_shear_velocities_m_per_s),
@@ -383,11 +384,11 @@ def _result(
     }
 
     # Each kept model's curves at the picks, by the samplers' forward model: their spread.
-    full = curves_of(picked, max_points=None)
+    full = curves_of(picked, max_point_count=None)
     core = core_curves(full)
     predictions = [
         _predicted(core, kept_models, index, compressional_to_shear_ratio)
-        for index in range(kept_models.misfits_m_per_s.size)
+        for index in range(kept_models.rms_m_per_s.size)
     ]
     dispersion_spreads = tuple(
         dispersion_spread(
@@ -479,10 +480,10 @@ def _predicted(
     compressional_to_shear_ratio: float,
 ) -> list[np.ndarray] | None:
     """Each curve's velocities (by increasing period) for kept model `index`, its half-space
-    drawn HALF_SPACE_M deep, by the samplers' forward model; None where a curve's mode or mode 0
-    does not exist over its periods."""
+    drawn HALF_SPACE_THICKNESS_M deep, by the samplers' forward model; None where a curve's mode or
+    mode 0 does not exist over its periods."""
     depths_m, shear_velocities_m_per_s = kept_models.model(index)
-    thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_M)
+    thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_THICKNESS_M)
     return sigpipe_core.predicted_velocities(
         curves, thicknesses_m, shear_velocities_m_per_s, compressional_to_shear_ratio
     )

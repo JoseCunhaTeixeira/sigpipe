@@ -13,21 +13,21 @@ from sigpipe.objects.measures.report import (
 )
 
 
-def _fit(model: str, misfits: tuple[float | None, ...], missing: int = 0) -> ModelFit:
+def _fit(model: str, normalized_rms: tuple[float | None, ...], missing: int = 0) -> ModelFit:
     """A fit by band, short wavelengths first (None: no point to weigh in that band)."""
     bands = tuple(
         BandFit(
             wavelength_band_m=(2.0 * i + 2, 2.0 * i + 4),
             point_count=5,
-            misfit=misfit,
-            residual=None if misfit is None else 0.01 * misfit,
+            normalized_rms=value,
+            residual=None if value is None else 0.01 * value,
         )
-        for i, misfit in enumerate(misfits)
+        for i, value in enumerate(normalized_rms)
     )
-    known = [misfit for misfit in misfits if misfit is not None]
+    known = [value for value in normalized_rms if value is not None]
     return ModelFit(
         model=model,
-        misfit=max(known) if known else None,
+        normalized_rms=max(known) if known else None,
         missing_point_count=missing,
         bands=bands,
         lowest_missing_frequency_hz=None,
@@ -68,13 +68,13 @@ def test_a_models_measures_say_what_they_describe() -> None:
     measures = {measure.name: measure for measure in report.measures}
 
     assert {name for name, one in measures.items() if one.of == "fit"} == {
-        "misfit_short",
-        "misfit_middle",
-        "misfit_long",
+        "normalized_rms_short",
+        "normalized_rms_middle",
+        "normalized_rms_long",
         "residual_short",
         "residual_middle",
         "residual_long",
-        "misfit_layered",
+        "normalized_rms_layered",
     }
     assert {name for name, one in measures.items() if one.of == "chains"} == {
         "rhat",
@@ -90,7 +90,9 @@ def test_a_models_measures_say_what_they_describe() -> None:
     }
     assert all(measure.over for measure in report.measures)
     # A band with no point to weigh is not measured: the others judge.
-    assert measures["misfit_middle"].value is None and measures["misfit_middle"].passed
+    assert (
+        measures["normalized_rms_middle"].value is None and measures["normalized_rms_middle"].passed
+    )
     # The chains are judged on the depths watched only.
     assert measures["rhat"].value == 1.05 and measures["ess"].value == 310.0
     assert not measures["at_bound"].passed
@@ -132,14 +134,14 @@ def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> 
     assert report.petro.model_dump_json() == petro.model_dump_json()
 
     assert [name for name, one in measures.items() if one.of == "fit"] == [
-        "misfit_short",
-        "misfit_middle",
-        "misfit_long",
+        "normalized_rms_short",
+        "normalized_rms_middle",
+        "normalized_rms_long",
         "residual_short",
         "residual_middle",
         "residual_long",
     ]
-    assert not measures["misfit_middle"].passed and measures["misfit_long"].passed
+    assert not measures["normalized_rms_middle"].passed and measures["normalized_rms_long"].passed
     water = measures["water_table_depth_m"]
     assert water.of == "soil" and water.value == 1.8 and water.unit == "m"
     assert water.threshold is None and water.passed

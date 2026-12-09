@@ -199,8 +199,8 @@ def measure_image(
         image, coherent, limits.edge_fraction, limits.min_velocity_floor_m_per_s
     )
     for name, count, edge in (
-        ("ridge_at_vmin", low_edge_column_count, velocities_m_per_s.min()),
-        ("ridge_at_vmax", high_edge_column_count, velocities_m_per_s.max()),
+        ("ridge_at_min_velocity_fraction", low_edge_column_count, velocities_m_per_s.min()),
+        ("ridge_at_max_velocity_fraction", high_edge_column_count, velocities_m_per_s.max()),
     ):
         measures.append(
             Measure(
@@ -222,8 +222,8 @@ def measure_image(
         "against the image's, "
     )
     for name, touches, end in (
-        ("band_at_fmin", rows[0] == 0, frequencies_hz.min()),
-        ("band_at_fmax", rows[-1] == frequencies_hz.size - 1, frequencies_hz.max()),
+        ("band_at_min_frequency", rows[0] == 0, frequencies_hz.min()),
+        ("band_at_max_frequency", rows[-1] == frequencies_hz.size - 1, frequencies_hz.max()),
     ):
         measures.append(
             Measure(
@@ -276,7 +276,7 @@ def measure_image(
                 of="image",
                 over=f"the {coherent_count} coherent columns: the median level farther than "
                 f"{BACKGROUND_SEPARATION:.0%} from each one's peak, over that peak, at "
-                "wavelengths_m of a receiver spacing or more",
+                "wavelengths of a receiver spacing or more",
             ),
             Measure(
                 name="stripes",

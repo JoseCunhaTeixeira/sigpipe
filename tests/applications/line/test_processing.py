@@ -22,10 +22,12 @@ from synthetic import (
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.applications.line.folder import (
+    ERROR_LOG_FILE,
     MANIFEST_FILE,
     RECORDS_FOLDER,
     SPECTRA_FILE,
     STREAM_FILE,
+    WINDOW_FIGURE_PREFIXES,
     WINDOW_FILE,
     RunError,
     find_run,
@@ -348,6 +350,7 @@ def test_every_mode_runs_into_pacs_layout(
         # Each final step's figure: the image, and the stacked correlations it is made of with
         # their spectra (and the spectra's data); a passive window's fk segment selection.
         figures = {path.name for path in (folder / window.folder).glob("*.png")}
+        assert all(name.startswith(WINDOW_FIGURE_PREFIXES) for name in figures)
         assert "DispersionImage_0000.png" in figures
         assert ("Stream_0000.png" in figures) == (mode != "active")
         assert ("TraceSpectra_0000.png" in figures) == (mode != "active")
@@ -395,7 +398,7 @@ def test_a_window_that_fails_says_why_and_the_run_goes_on(
     assert [window.status for window in manifest.windows] == ["failed"] * 3
     for window in manifest.windows:
         assert window.error is not None and "lower its threshold" in window.error
-        assert "lower its threshold" in (folder / window.folder / "error.log").read_text()
+        assert "lower its threshold" in (folder / window.folder / ERROR_LOG_FILE).read_text()
     assert [record.status for record in manifest.records] == ["succeeded"]
     assert load_manifest(manifest.run_id, processing_folder) == manifest
 
@@ -415,7 +418,7 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
     assert statuses == {"1.mseed": "succeeded", "2.mseed": "failed"}
     (failed,) = [record for record in manifest.records if record.status == "failed"]
     folder = find_run(manifest.run_id, tmp_path / "processing")
-    assert failed.error is not None and (folder / failed.folder / "error.log").exists()
+    assert failed.error is not None and (folder / failed.folder / ERROR_LOG_FILE).exists()
     # Every window shot from both ends: each fails with its record, saying which.
     assert [window.status for window in manifest.windows] == ["failed"] * 3
     for window in manifest.windows:

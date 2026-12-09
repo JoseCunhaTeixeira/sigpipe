@@ -44,9 +44,10 @@ import numpy as np
 import sigpipe_core
 from pydantic import PrivateAttr
 
+from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M
 from sigpipe.objects.model import Array, Model
 
-from .curves import HALF_SPACE_M, NOISE_BOUNDS, Curve, core_curves
+from .curves import NOISE_BOUNDS, Curve, core_curves
 
 
 class Placement(TypedDict):
@@ -88,7 +89,7 @@ class Problem(Model):
         )
         self._thicknesses_m = np.array(
             [self.fixed.get(f"thick{layer + 1}", np.nan) for layer in range(self.layer_count - 1)]
-            + [HALF_SPACE_M]
+            + [HALF_SPACE_THICKNESS_M]
         )
         indices = {name: index for index, name in enumerate(self.names)}
         shear_velocity_layer_indices = [

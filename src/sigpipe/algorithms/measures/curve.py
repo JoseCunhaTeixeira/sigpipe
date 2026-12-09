@@ -13,6 +13,11 @@ from sigpipe.algorithms.dispersion.resolution import (
 )
 from sigpipe.algorithms.measures.pick import measure_pick
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.dispersion.picking import (
+    JUMP_SLOPE,
+    ON_DATA_VELOCITY_FRACTION,
+    REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
+)
 from sigpipe.objects.measures.limits import CurveLimits
 from sigpipe.objects.measures.report import CurveReport, Measure, number_text
 from sigpipe.objects.model import Model
@@ -59,7 +64,7 @@ def measure_curve(
             over=f"{over}: each peak over its column, against a plane wave's",
         ),
         Measure(
-            name="on_data",
+            name="on_data_fraction",
             value=pick.on_data_fraction,
             threshold=pick_limits.min_on_data_fraction,
             bound="min",
@@ -67,7 +72,8 @@ def measure_curve(
             or pick.on_data_fraction >= pick_limits.min_on_data_fraction,
             unit="",
             of="curve",
-            over=f"{over}: on their column's brightest value, within 10 %",
+            over=f"{over}: on their column's brightest value, within "
+            f"{ON_DATA_VELOCITY_FRACTION:.0%}",
         ),
         Measure(
             name="constant_wavelength_fraction",
@@ -105,43 +111,36 @@ def measure_curve(
     point_count = int(velocities_m_per_s.size)
     points = f"the curve's {point_count} points"
     # The picker follows its ridge as far as it holds, at either end: its points under twice the
-    # spacing (the aliasing zone, where the ridge may be its alias) and over three window lengths
-    # (beyond the window's reach, where it resolves no velocity). A point on a limit is within it:
-    # resampled every metre, a curve can hold one at exactly twice a 1.5 m spacing, which
-    # rounding puts a hair under.
+    # spacing (the aliasing zone, where the ridge may be its alias) and over
+    # REACHED_WAVELENGTH_IN_WINDOW_LENGTHS window lengths (beyond the window's reach, where it
+    # resolves no velocity). A point on a limit is within it (LIMIT_MARGIN_FRACTION).
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
-    aliased_fraction = (
-        float(np.mean(_past(wavelengths_m, min_wavelength_m, below=True)))
-        if min_wavelength_m
-        else 0.0
-    )
+    aliased = _past(wavelengths_m, min_wavelength_m or None, below=True)
+    aliased_fraction = float(np.mean(aliased)) if point_count else 0.0
     max_wavelength_m = longest_reached_wavelength(image.acquisition)
-    beyond_reach_fraction = (
-        float(np.mean(_past(wavelengths_m, max_wavelength_m, below=False)))
-        if max_wavelength_m
-        else 0.0
-    )
+    beyond_reach = _past(wavelengths_m, max_wavelength_m or None, below=False)
+    beyond_reach_fraction = float(np.mean(beyond_reach)) if point_count else 0.0
     measures += [
         Measure(
-            name="aliased_points",
+            name="aliased_fraction",
             value=round(aliased_fraction, 3),
             threshold=0,
             bound="max",
-            passed=aliased_fraction == 0,
+            passed=not aliased.any(),
             unit="",
             of="curve",
             over=f"{points}: under twice the receiver spacing"
             + (f", {number_text(min_wavelength_m)} m" if min_wavelength_m else ""),
         ),
         Measure(
-            name="beyond_reach_points",
+            name="beyond_reach_fraction",
             value=round(beyond_reach_fraction, 3),
             threshold=0,
             bound="max",
-            passed=beyond_reach_fraction == 0,
+            passed=not beyond_reach.any(),
             unit="",
             of="curve",
-            over=f"{points}: over three window lengths"
+            over=f"{points}: over {REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} window lengths"
             + (f", {max_wavelength_m:.3g} m" if max_wavelength_m else ""),
         ),
         Measure(
@@ -282,15 +281,11 @@ def measure_curve(
     )
 
 
-# A step between neighbouring points is a jump only steeper than this |d ln v / d ln f|: across a
-# gap in the picks (a lasso's, around a streak), the ridge's own dispersion changes the velocity.
-JUMP_SLOPE = 2.0
-
-
 def jump_steps(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
     """The relative velocity step from each point to the next (`frequencies_hz` sorted), where it is
     steeper than JUMP_SLOPE, 0 elsewhere: a step onto another mode, not the ridge's dispersion
-    across a gap in the picks. Empty under 2 points."""
+    across a gap in the picks (a lasso's, around a streak), which changes the velocity less
+    steeply. Empty under 2 points."""
     log_frequencies = np.log(frequencies_hz)
     log_velocities = np.log(velocities_m_per_s)
     steps = np.abs(np.expm1(np.diff(log_velocities)))
@@ -343,13 +338,19 @@ def slide_of(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Slid
     return largest
 
 
+# A wavelength within this fraction of a limit is on it, so within it: resampled every metre, a
+# curve can hold a point at exactly twice a 1.5 m spacing, which rounding puts a hair under.
+LIMIT_MARGIN_FRACTION = 1e-5
+
+
 def _past(wavelengths_m: np.ndarray, limit_m: float | None, below: bool) -> np.ndarray:
-    """The points strictly past `limit_m` (under it with `below`, else over it): a point on the
-    limit, to rounding, is within it."""
+    """The points past `limit_m` (under it with `below`, else over it) by more than
+    LIMIT_MARGIN_FRACTION of it: a point on the limit, to rounding, is within it. None past no
+    limit."""
     if limit_m is None:
         return np.zeros(wavelengths_m.size, dtype=bool)
-    past = wavelengths_m < limit_m if below else wavelengths_m > limit_m
-    return past & ~np.isclose(wavelengths_m, limit_m)
+    margin_m = LIMIT_MARGIN_FRACTION * limit_m
+    return wavelengths_m < limit_m - margin_m if below else wavelengths_m > limit_m + margin_m
 
 
 def _spearman(x: np.ndarray, y: np.ndarray) -> float:

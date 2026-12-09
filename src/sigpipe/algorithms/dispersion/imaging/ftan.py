@@ -22,11 +22,15 @@ def dispersion_ftan(
     normalize: bool = False,
 ) -> list[DispersionImage]:
     """Frequency-Time Analysis (FTAN) for dispersion imaging: a group velocity image of the
-    `wave_type` waves `stream`'s records hold, a trace each (ftan)."""
+    `wave_type` waves `stream`'s records hold, a trace each (ftan) at its offset, under the
+    trace's own source and receiver."""
     if stream.acquisition.is_unknown:
         raise ValueError("dispersion has unknown acquisition")
+    acquisition = stream.acquisition
     images = []
-    for trace, offset_m in zip(stream.amplitudes, stream.acquisition.offsets_m, strict=False):
+    for trace, offset_m, receiver in zip(
+        stream.amplitudes, acquisition.offsets_m, acquisition.receivers, strict=True
+    ):
         frequencies_hz, velocities_m_per_s, energies = ftan(
             trace=trace,
             offset_m=offset_m,
@@ -47,7 +51,7 @@ def dispersion_ftan(
                 velocities_m_per_s=velocities_m_per_s,
                 wave_type=wave_type,
                 velocity_type="group",
-                acquisition=stream.acquisition,
+                acquisition=acquisition.replace(receivers=(receiver,)),
             )
         )
     return images
@@ -104,6 +108,8 @@ def ftan(
         np.log10(min_frequency_hz), np.log10(max_frequency_hz), frequency_count
     )
     velocities_m_per_s = np.linspace(min_velocity_m_per_s, max_velocity_m_per_s, velocity_count)
+    # Each velocity's arrival at the trace's offset: where each frequency's envelope is read.
+    arrivals_s = offset_m / velocities_m_per_s
     energies = np.zeros((frequency_count, velocity_count))
     for row, frequency_hz in enumerate(frequencies_hz):
         gaussian = np.exp(
@@ -112,10 +118,7 @@ def ftan(
         )
         filtered = np.array(ifft(spectrum * gaussian), dtype=np.complex64).real
         envelope = np.abs(np.array(hilbert(filtered), dtype=np.complex64))
-        for column, velocity_m_per_s in enumerate(velocities_m_per_s):
-            energies[row, column] = np.interp(
-                offset_m / velocity_m_per_s, times_s, envelope, left=0, right=0
-            )
+        energies[row] = np.interp(arrivals_s, times_s, envelope, left=0, right=0)
     if normalize:
         peaks = np.max(energies, axis=1, keepdims=True)
         energies = np.divide(energies, peaks, out=np.zeros_like(energies), where=peaks > 0)

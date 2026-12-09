@@ -43,6 +43,7 @@ from sigpipe.applications.line import petro
 from sigpipe.applications.line import products as line_products
 from sigpipe.applications.line.folder import (
     REPLACED_FOLDER,
+    RUN_FIGURE_PREFIXES,
     STAGE_FILES,
     Stage,
     find_run,
@@ -324,6 +325,7 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
         f"{COMPARISON_STEM}_rayleigh_0.png",
         f"{COMPARISON_STEM}_rayleigh_0_wavelength.png",
     }
+    assert all(path.name.startswith(RUN_FIGURE_PREFIXES) for path in elsewhere.iterdir())
     # Where the windows are, the line at a glance.
     save_section(run, section)
     assert (run / LINE_SUMMARY_FIGURE).exists()
@@ -433,6 +435,7 @@ def test_the_petro_figures_are_drawn_from_the_products_alone(
         f"{petro.COMPARISON_STEM}.png",
         f"{petro.COMPARISON_STEM}_wavelength.png",
     }
+    assert all(path.name.startswith(RUN_FIGURE_PREFIXES) for path in elsewhere.iterdir())
     # One soil column left: the figures from before removed, none drawn.
     run = _copy(petro_line, tmp_path)
     save_petro_figures(run, sections)

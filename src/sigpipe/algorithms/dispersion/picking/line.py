@@ -28,6 +28,7 @@ from sigpipe.algorithms.dispersion.picking.peaks import (
 )
 from sigpipe.algorithms.dispersion.resolution import (
     max_resolvable_wavelength,
+    noise_floor,
     receiver_spacings,
 )
 from sigpipe.objects.dispersion.dispersion import (
@@ -145,13 +146,13 @@ class WindowLabels(Model):
 
 
 def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:
-    """The ridges of `image`: each column's peaks, from its floor 1/√N (N its receivers) up,
+    """The ridges of `image`: each column's peaks, from its noise floor (noise_floor) up,
     from λmin (`min_wavelength_in_spacings` receiver spacings) up in wavelength (to
     `max_wavelength_in_window_lengths` window lengths when given) and above `min_velocity_m_per_s`,
     each linked to the ridge it continues across frequency."""
     frequencies_hz = image.frequencies_hz
     velocities_m_per_s = image.velocities_m_per_s
-    floor = 1 / math.sqrt(len(image.acquisition.receivers))
+    floor = noise_floor(image)
     heights = np.clip((np.asarray(image.energies, dtype=float) - floor) / (1 - floor), 0, 1)
     spacings_m = receiver_spacings(image.acquisition)
     aperture = max_resolvable_wavelength(image.acquisition)
@@ -235,7 +236,7 @@ def _linked(
                     float(peak_velocities_m_per_s[i]),
                     float(heights[row, cells[i]]),
                 )
-                best, distance_m = None, math.inf
+                best, best_step = None, math.inf
                 for ridge_index, ridge in enumerate(open_):
                     last_row, last_velocity_m_per_s, last_height = ridge[-1]
                     if ridge_index in taken or last_row == row:
@@ -256,8 +257,8 @@ def _linked(
                             rules.bridge * max(height, last_height),
                         )
                     )
-                    if (step <= reach or bridged) and step < distance_m:
-                        best, distance_m = ridge_index, step
+                    if (step <= reach or bridged) and step < best_step:
+                        best, best_step = ridge_index, step
                 if best is None:
                     open_.append([(row, velocity_m_per_s, height)])
                     taken.add(len(open_) - 1)

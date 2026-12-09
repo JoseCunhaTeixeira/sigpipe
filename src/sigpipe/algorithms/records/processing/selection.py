@@ -12,8 +12,16 @@ from scipy.fft import rfft, rfftfreq
 from scipy.fftpack import next_fast_len
 
 from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
+from sigpipe.algorithms.records.processing.stacking.stacked import (
+    OFFSET_MARGIN_IN_SPACINGS,
+    offset_margin_m,
+)
+from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.stream import Stream
+
+# The uneven spacings an f-k selection's refusal names, at most.
+LISTED_SPACING_COUNT = 3
 
 
 def fk_ratio(
@@ -32,7 +40,7 @@ def fk_ratios(
     stream: Stream, velocity_bands_m_per_s: Sequence[tuple[float | None, float | None]]
 ) -> list[float]:
     """fk_ratio in each of `velocity_bands_m_per_s` (min_velocity_m_per_s, max_velocity_m_per_s),
-    from one f-k spectrum."""
+    from one f-k spectrum, on receivers evenly spaced along the ground (even_spacing_m)."""
     if stream.trace_count < 2:
         raise ValueError(
             f"At least 2 receivers are required to define a wavenumber axis, got {stream.trace_count}"
@@ -44,11 +52,9 @@ def fk_ratios(
     spectra = np.asarray(rfft(stream.amplitudes, n=time_length, axis=1), dtype=np.complex64)
 
     # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies)
-    spacings_m = np.diff(stream.acquisition.offsets_m)
-    if not np.allclose(spacings_m, spacings_m[0]):
-        raise ValueError("Non-uniform receiver spacing")
+    spacing_m = even_spacing_m(stream.acquisition)
     space_length = next_fast_len(stream.trace_count)
-    wavenumbers_rad_per_m = 2 * np.pi * fftfreq(space_length, d=spacings_m[0])
+    wavenumbers_rad_per_m = 2 * np.pi * fftfreq(space_length, d=spacing_m)
     magnitudes = np.abs(fft(spectra, n=space_length, axis=0)).astype(np.float32)
 
     # Keep, per wavenumber row, only frequencies inside the velocity band, each bound when given:
@@ -81,6 +87,36 @@ def fk_ratios(
     return ratios
 
 
+def even_spacing_m(acquisition: Acquisition) -> float:
+    """The spacing of `acquisition`'s receivers along the ground, the f-k's (m: their offsets'
+    median step, negative where they decrease), each step within offset_margin_m of it
+    (OFFSET_MARGIN_IN_SPACINGS of a spacing: positions surveyed to the millimetre are even).
+    ValueError naming the steps that are not: an f-k reads its traces as evenly spaced."""
+    spacings_m = np.diff(acquisition.offsets_m)
+    spacing_m = float(np.median(spacings_m))
+    margin_m = offset_margin_m(acquisition)
+    uneven = np.flatnonzero(np.abs(spacings_m - spacing_m) > margin_m)
+    if uneven.size == 0:
+        return spacing_m
+    receivers = acquisition.receivers
+    listed = ", ".join(
+        f"{abs(spacings_m[index]):g} m between the receivers at x = {receivers[index].x_m:g} and "
+        f"{receivers[index + 1].x_m:g} m ({abs(spacings_m[index] - spacing_m):.3g} m off)"
+        for index in uneven[:LISTED_SPACING_COUNT]
+    )
+    more = (
+        f" and {uneven.size - LISTED_SPACING_COUNT} more"
+        if uneven.size > LISTED_SPACING_COUNT
+        else ""
+    )
+    raise ValueError(
+        f"the f-k selection needs evenly spaced receivers, within {margin_m:.3g} m "
+        f"({OFFSET_MARGIN_IN_SPACINGS:.0%} of a spacing) of their {abs(spacing_m):g} m: "
+        f"{listed}{more}. An excluded trace or relief spaces a window's receivers unevenly along "
+        "the ground: include the trace again, or select the segments otherwise (no SelectionFK)"
+    )
+
+
 def selection_fk(
     stream: Stream,
     threshold: float,
@@ -91,8 +127,11 @@ def selection_fk(
     """Keep `stream` only if its in-band f-k energy is asymmetric enough between positive and
     negative wavenumbers (|fk_ratio| > threshold). The band is between `min_velocity_m_per_s` and
     `max_velocity_m_per_s`, each when given. With `flip_negatives`, a stream whose waves run mostly
-    the negative way, toward smaller offsets (fk_ratio > 0), is space-flipped: every stream kept
-    then runs toward larger offsets."""
+    the negative way, toward smaller offsets (fk_ratio > 0), is space-flipped with its receivers:
+    its traces in reverse order, each on its own receiver, its first trace the one its waves leave
+    from, so that a correlation on its first trace runs toward larger offsets as an unflipped
+    stream's does. Its receivers evenly spaced (even_spacing_m), its correlations then lie where
+    the unflipped streams' do."""
     ratio = fk_ratio(stream, min_velocity_m_per_s, max_velocity_m_per_s)
     return select_by_ratio(stream, ratio, threshold, flip_negatives)
 
@@ -101,7 +140,8 @@ def select_by_ratio(
     stream: Stream, ratio: float, threshold: float, flip_negatives: bool = False
 ) -> Stream | None:
     """`selection_fk`'s decision on `stream`, its fk_ratio `ratio` measured: kept when
-    |ratio| > `threshold`, space-flipped when `flip_negatives` and `ratio` > 0."""
+    |ratio| > `threshold`, space-flipped with its receivers when `flip_negatives` and `ratio` >
+    0."""
     if not 0 <= threshold <= 1:
         raise ValueError(f"requires 0 <= threshold <= 1, got {threshold}")
 
@@ -109,7 +149,7 @@ def select_by_ratio(
         return None
 
     if flip_negatives and ratio > 0:
-        return flip(stream=stream, axis=FlipAxis.SPACE, flip_acquisition=False)
+        return flip(stream=stream, axis=FlipAxis.SPACE, flip_acquisition=True)
 
     return stream
 

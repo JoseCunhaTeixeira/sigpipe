@@ -41,10 +41,10 @@ def _refused(kind: type[Model], values: dict[str, Any]) -> list[tuple[int | str,
 
 
 def _inversion_measures() -> InversionMeasures:
-    band = BandFit(wavelength_band_m=(2.0, 4.0), point_count=5, misfit=0.8, residual=0.01)
+    band = BandFit(wavelength_band_m=(2.0, 4.0), point_count=5, normalized_rms=0.8, residual=0.01)
     fit = ModelFit(
         model="ensemble",
-        misfit=0.8,
+        normalized_rms=0.8,
         missing_point_count=0,
         bands=(band,),
         lowest_missing_frequency_hz=None,

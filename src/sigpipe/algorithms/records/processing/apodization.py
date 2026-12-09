@@ -3,7 +3,7 @@
 import numpy as np
 from scipy.signal.windows import hann
 
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, whole_sample_count
 
 
 def apodize_hanning(
@@ -13,7 +13,7 @@ def apodize_hanning(
 ) -> Stream:
     """`stream` with each trace's edges tapered by a Hanning window, over `taper_fraction` of
     its samples at each end (one at least)."""
-    taper_sample_count = max(1, int(taper_fraction * stream.sample_count))
+    taper_sample_count = max(1, whole_sample_count(taper_fraction * stream.sample_count))
     window = hann(2 * taper_sample_count)
     weights = np.ones(stream.sample_count)
     weights[:taper_sample_count] = window[:taper_sample_count]

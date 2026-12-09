@@ -146,7 +146,7 @@ class BandFit(Model):
 
     wavelength_band_m: tuple[float, float]  # m
     point_count: int
-    misfit: float | None  # RMS of (picked - modeled) / uncertainty; None: no mode there
+    normalized_rms: float | None  # RMS of (picked - modeled) / uncertainty; None: no mode there
     residual: float | None  # median (modeled - picked) / modeled: the residual, signed
 
 
@@ -154,7 +154,7 @@ class ModelFit(Model):
     """A model's forward-modeled mode 0 against the picked curve."""
 
     model: str  # one of MODELS
-    misfit: float | None  # over every point the model has a mode at; None: at none
+    normalized_rms: float | None  # over every point the model has a mode at; None: at none
     missing_point_count: int  # picked points at which the model has no mode 0
     bands: tuple[BandFit, ...]  # short wavelengths first
     lowest_missing_frequency_hz: float | None  # Hz, the lowest of those points'; None: none missing
@@ -172,12 +172,13 @@ class BoundFraction(Model):
 
 
 class ModeCheck(Model):
-    """A picked curve against the modes of the layered median: its misfit to each (rms in its
-    picks' uncertainties; None where the mode does not exist over half its points), and the mode
-    it fits best: a curve that fits another mode far better than its own may be that mode."""
+    """A picked curve against the modes of the layered median: its normalized RMS to each (its
+    residuals' RMS in its picks' uncertainties; None where the mode does not exist over half its
+    points), and the mode it fits best: a curve that fits another mode far better than its own
+    may be that mode."""
 
     mode: int
-    misfits: dict[int, float | None]
+    normalized_rms_by_mode: dict[int, float | None]
     best_mode: int | None
 
 

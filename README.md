@@ -91,6 +91,7 @@ A pipeline is a list of steps, each one function's settings, named as it in Came
 from pathlib import Path
 
 from sigpipe.io.seismic_files import read_streams
+from sigpipe.objects.dispersion.picking import Box
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
@@ -125,7 +126,7 @@ pipeline = Pipeline(
             min_velocity_m_per_s=1,
             max_velocity_m_per_s=7_000,
         ),
-        PickBox(modes=[0], min_frequencies_hz=[20_000], max_frequencies_hz=[200_000]),
+        PickBox(boxes=[Box(mode=0, min_frequency_hz=20_000, max_frequency_hz=200_000)]),
         Plot(),
         Save(),
     )

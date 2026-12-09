@@ -5,6 +5,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
+from sigpipe.algorithms.records.processing.stacking.stacked import offset_margin_m
 from sigpipe.objects.records.spectra import TraceSpectra
 from sigpipe.objects.records.stream import Stream
 
@@ -46,7 +47,9 @@ def stream_spectra(
     when the line runs along y), the band `min_frequency_hz` to `max_frequency_hz` (Hz) drawn over
     them."""
     positions_m = np.array([receiver.x_m for receiver in stream.acquisition.receivers])
-    if np.ptp(positions_m) == 0 and positions_m.size > 1:
+    # Receivers whose x lie within offset_margin_m of one another (a line along y, surveyed to the
+    # millimetre) are told apart by their offsets.
+    if positions_m.size > 1 and np.ptp(positions_m) <= offset_margin_m(stream.acquisition):
         positions_m = stream.acquisition.offsets_m
     frequencies_hz, amplitudes = trace_spectra(stream.amplitudes, stream.sampling_frequency_hz)
     return TraceSpectra(

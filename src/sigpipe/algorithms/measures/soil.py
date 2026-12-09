@@ -64,11 +64,11 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
 
     measures = [
         Measure(
-            name=f"misfit_{name}",
-            value=band.misfit,
-            threshold=limits.max_misfit,
+            name=f"normalized_rms_{name}",
+            value=band.normalized_rms,
+            threshold=limits.max_normalized_rms,
             bound="max",
-            passed=band.misfit is None or band.misfit <= limits.max_misfit,
+            passed=band.normalized_rms is None or band.normalized_rms <= limits.max_normalized_rms,
             unit="",
             of="fit",
             over=over(band.point_count, band.wavelength_band_m),

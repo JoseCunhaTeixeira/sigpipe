@@ -3,6 +3,7 @@ import json
 import numpy as np
 import pytest
 from data_folder import DATA
+from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.picking.box import pick_box
 from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
@@ -23,7 +24,7 @@ from sigpipe.objects.dispersion.dispersion import (
     DispersionImage,
     VelocityType,
 )
-from sigpipe.objects.dispersion.picking import Picking
+from sigpipe.objects.dispersion.picking import Box, Picking
 from sigpipe.objects.measures.limits import CurveLimits
 
 FREQUENCIES_HZ = np.linspace(5.0, 50.0, 46, dtype=np.float32)
@@ -68,13 +69,58 @@ def _around_the_ridge() -> list[tuple[float, float]]:
 
 
 def test_the_pickers_give_the_curves_they_pick(image: DispersionImage) -> None:
-    box = pick_box(image, max_frequencies_hz=[30.0, None], modes=[0, 1])
+    box = pick_box(image, [Box(mode=0, max_frequency_hz=30.0), Box(mode=1)])
     lasso = pick_lasso(image, _around_the_ridge(), 0)
 
     assert isinstance(box, DispersionCurves)
     assert [curve.mode for curve in box.curves] == [0, 1]
     assert float(box.curves[0].frequencies_hz.max()) == 30.0
     assert isinstance(lasso, DispersionCurve) and lasso.mode == 0
+
+
+def test_a_box_around_a_modeled_curve_picks_within_its_margin_and_band(
+    image: DispersionImage,
+) -> None:
+    # A model 5 % faster than the ridge from 10 to 30 Hz, 40 m/s each side: the ridge within it.
+    band = (FREQUENCIES_HZ >= 10.0) & (FREQUENCIES_HZ <= 30.0)
+    modeled = DispersionCurve(
+        frequencies_hz=FREQUENCIES_HZ[band],
+        velocities_m_per_s=1.05 * TRUE_VELOCITIES_M_PER_S[band],
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=image.acquisition,
+    )
+
+    picked = pick_box(
+        image, [Box(mode=0, modeled_curve=modeled, modeled_velocity_margin_m_per_s=40.0)]
+    )
+
+    (curve,) = _curves(picked)
+    assert curve.frequencies_hz.min() >= 10.0 and curve.frequencies_hz.max() <= 30.0
+    np.testing.assert_allclose(
+        curve.velocities_m_per_s,
+        np.interp(curve.frequencies_hz, FREQUENCIES_HZ, TRUE_VELOCITIES_M_PER_S),
+        atol=5.0,
+    )
+
+
+def test_a_box_holds_a_modeled_curve_and_its_margin_or_neither(image: DispersionImage) -> None:
+    modeled = DispersionCurve(
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=TRUE_VELOCITIES_M_PER_S,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=image.acquisition,
+    )
+
+    with pytest.raises(ValidationError, match="both or neither"):
+        Box(mode=0, modeled_curve=modeled)
+    with pytest.raises(ValidationError, match="both or neither"):
+        Box(mode=0, modeled_velocity_margin_m_per_s=40.0)
+    with pytest.raises(ValidationError, match="greater than 0"):
+        Box(mode=0, modeled_curve=modeled, modeled_velocity_margin_m_per_s=0.0)
 
 
 def test_a_pick_takes_its_images_wave_and_velocity_type(image: DispersionImage) -> None:
@@ -92,7 +138,7 @@ def test_picks_are_of_their_images_velocity_type_their_spread_a_phase_velocitys(
     # The Lorentzian uncertainty is a phase velocity's: none is known for a group velocity.
     on = image.replace(velocity_type=velocity_type)
 
-    box = pick_box(on, modes=[0])
+    box = pick_box(on, [Box(mode=0)])
     lasso = pick_lasso(on, _around_the_ridge(), 0)
     tracked = pick_modes(on)
 
@@ -105,7 +151,7 @@ def test_picks_are_of_their_images_velocity_type_their_spread_a_phase_velocitys(
 @pytest.mark.parametrize("point_count", [2, 3, 4, 5])
 def test_short_curves_are_picked(image: DispersionImage, point_count: int) -> None:
     picked = pick_box(
-        image, modes=[0], min_frequencies_hz=[5.0], max_frequencies_hz=[5.0 + point_count - 1]
+        image, [Box(mode=0, min_frequency_hz=5.0, max_frequency_hz=5.0 + point_count - 1)]
     )
     assert picked is not None
     (curve,) = picked.curves
@@ -116,7 +162,7 @@ def test_short_curves_are_picked(image: DispersionImage, point_count: int) -> No
 
 
 def test_the_curve_ends_are_not_flattened(image: DispersionImage) -> None:
-    picked = pick_box(image, modes=[0])
+    picked = pick_box(image, [Box(mode=0)])
     assert picked is not None
     (curve,) = picked.curves
     # Zero-padded, the median filter would take the two lowest frequencies for outliers.
@@ -262,10 +308,7 @@ def test_a_box_whose_bound_cuts_the_ridge_picks_nothing_there(steep: DispersionI
     frequencies_hz, velocities_m_per_s = _mode_0(
         pick_box(
             steep,
-            modes=[0],
-            min_frequencies_hz=[4.0],
-            max_frequencies_hz=[16.0],
-            max_velocities_m_per_s=[200.0],
+            [Box(mode=0, min_frequency_hz=4.0, max_frequency_hz=16.0, max_velocity_m_per_s=200.0)],
         )
     )
 
@@ -291,9 +334,7 @@ def test_a_resampled_box_makes_nothing_up_across_a_gap(steep: DispersionImage) -
     frequencies_hz, velocities_m_per_s = _mode_0(
         pick_box(
             image,
-            modes=[0],
-            min_frequencies_hz=[4.0],
-            max_frequencies_hz=[16.0],
+            [Box(mode=0, min_frequency_hz=4.0, max_frequency_hz=16.0)],
             resample_over_wavelength=True,
         )
     )
@@ -339,6 +380,35 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "turn_m_per_s",
+    # 13 m at 3.3 Hz a hair long, at 3.7 Hz a hair short: as float32 keeps 42.9 and 48.1 m/s.
+    [(3.3, float(np.float32(42.9))), (3.7, float(np.float32(48.1)))],
+    ids=["a hair long", "a hair short"],
+)
+def test_a_curve_turning_back_on_a_wavelength_to_float_noise_meets_it_once(
+    turn_m_per_s: tuple[float, float],
+) -> None:
+    # 12 m, 13 m to float noise, 12 m again: each wavelength met on its way, 13 m once at the turn.
+    turn_hz, turn_velocity_m_per_s = turn_m_per_s
+    frequencies_hz = np.array([3.0, turn_hz, turn_hz + 0.3])
+    curve = DispersionCurve(
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=np.array([36.0, turn_velocity_m_per_s, 12.0 * (turn_hz + 0.3)]),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=LinearAcquisition(
+            source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+            receivers=tuple(Coordinate(x_m=float(k), y_m=0.0, z_m=0.0) for k in range(1, 25)),
+        ),
+    )
+
+    resampled = resample_wavelength(curve, step_m=1.0, along=True)
+
+    np.testing.assert_allclose(resampled.wavelengths_m, [12.0, 13.0, 12.0], atol=1e-5)
+
+
 def test_resolvable_wavelengths_follow_the_ground() -> None:
     # Receivers 2 m apart, then 1 m, the last one 1 m higher: lengths along the ground.
     receivers = (
@@ -360,15 +430,33 @@ def test_resolvable_wavelengths_follow_the_ground() -> None:
 # The reports of the curves a person picks on the steep image, as every saved curve was measured
 # before the tracker's own picks went (plan 3): on its image's rows within its band.
 HAND_CURVE_REPORTS = DATA / "hand_curve_reports.json"
+# A report measured again is the saved one up to its numbers' rounding: a relative margin far under
+# any measure's precision.
+REPORT_MARGIN_FRACTION = 1e-9
+
+
+def _assert_same(found: object, saved: object, where: str) -> None:
+    """`found` (a report read back as JSON) is `saved`, each number within REPORT_MARGIN_FRACTION
+    of its own (a measure of none, NaN, as one)."""
+    if isinstance(saved, dict):
+        assert isinstance(found, dict) and found.keys() == saved.keys(), where
+        for key, value in saved.items():
+            _assert_same(found[key], value, f"{where}.{key}")
+    elif isinstance(saved, list):
+        assert isinstance(found, list) and len(found) == len(saved), where
+        for index, (one, other) in enumerate(zip(found, saved, strict=True)):
+            _assert_same(one, other, f"{where}[{index}]")
+    elif isinstance(saved, float):
+        assert found == pytest.approx(saved, rel=REPORT_MARGIN_FRACTION, nan_ok=True), where
+    else:
+        assert found == saved, where
 
 
 def test_a_hand_curve_is_measured_on_its_image_as_before(steep: DispersionImage) -> None:
     (box,) = _curves(
         pick_box(
             steep,
-            modes=[0],
-            min_frequencies_hz=[4.0],
-            max_frequencies_hz=[16.0],
+            [Box(mode=0, min_frequency_hz=4.0, max_frequency_hz=16.0)],
             resample_over_wavelength=True,
         )
     )
@@ -381,8 +469,7 @@ def test_a_hand_curve_is_measured_on_its_image_as_before(steep: DispersionImage)
 
     for name, curve in curves.items():
         report = measure_curve(steep, curve, CurveLimits(), nearest_offset_m=5.0)
-        # As JSON, a measure of none (NaN) reads as one.
-        assert json.dumps(json.loads(report.model_dump_json())) == json.dumps(saved[name]), name
+        _assert_same(json.loads(report.model_dump_json()), saved[name], name)
 
 
 def _curves(picked: DispersionCurves | None) -> tuple[DispersionCurve, ...]:

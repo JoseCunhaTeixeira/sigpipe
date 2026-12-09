@@ -273,8 +273,8 @@ def plot_density_curves(result: InversionResult) -> Figure:
     Fit: each curve `result` inverted, named by its mode, the kept models' percentile band of its
     curve, and the 5 named models' curves (MODEL_NAMES), each of its own columns at the observed
     frequencies.
-    Right: every kept model as a misfit-colored (greyscale) shear velocity step
-    profile, plus the 5 named models, plus the ensemble's std band.
+    Right: every kept model as a shear velocity step profile coloured by its residuals' RMS
+    (greyscale), plus the 5 named models, plus the ensemble's std band.
     """
     observed_curves = result.observed_curves
     models = {name: result.model(name) for name in MODEL_NAMES}
@@ -370,11 +370,11 @@ def plot_density_curves(result: InversionResult) -> Figure:
 
     colormap = plt.get_cmap("Greys_r")
     kept_models = result.kept_models
-    misfits_m_per_s = kept_models.misfits_m_per_s
+    rms_m_per_s = kept_models.rms_m_per_s
     normalization = colors.LogNorm(
-        vmin=max(float(np.min(misfits_m_per_s)), 1e-12), vmax=float(np.max(misfits_m_per_s))
+        vmin=max(float(np.min(rms_m_per_s)), 1e-12), vmax=float(np.max(rms_m_per_s))
     )
-    worst_first = np.argsort(misfits_m_per_s)[::-1]  # best (lowest misfit) drawn last, on top
+    worst_first = np.argsort(rms_m_per_s)[::-1]  # best (lowest RMS) drawn last, on top
     for model_index in worst_first:
         interfaces, shear_velocities_m_per_s = kept_models.model(int(model_index))
         bottom_depth_m = max(max_depth_m, float(interfaces[-1]) if interfaces.size else 0.0)
@@ -387,7 +387,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
             stepped_m_per_s,
             depths_m,
             where="pre",
-            color=colormap(normalization(misfits_m_per_s[model_index])),
+            color=colormap(normalization(rms_m_per_s[model_index])),
             linewidth=0.5,
         )
 
@@ -561,9 +561,9 @@ def plot_inversion_window(
         label="10-90 % of the models",
     )
     if explored is not None:
-        misfits_m_per_s = explored.misfits_m_per_s
+        rms_m_per_s = explored.rms_m_per_s
         lines = []
-        for index in range(misfits_m_per_s.size):
+        for index in range(rms_m_per_s.size):
             boundaries, shear_velocities_m_per_s = explored.model(index)
             edges = np.concatenate(([0.0], boundaries, [max(bottom_depth_m, *boundaries, 0.0)]))
             lines.append(
@@ -574,18 +574,16 @@ def plot_inversion_window(
                     )
                 )
             )
-        order = np.argsort(misfits_m_per_s)[::-1]  # the best drawn last, on top
+        order = np.argsort(rms_m_per_s)[::-1]  # the best drawn last, on top
         normalization = colors.LogNorm(
-            vmin=max(float(np.min(misfits_m_per_s)), 1e-12),
-            vmax=max(float(np.max(misfits_m_per_s)), float(np.min(misfits_m_per_s)) * 1.001, 1e-12),
+            vmin=max(float(np.min(rms_m_per_s)), 1e-12),
+            vmax=max(float(np.max(rms_m_per_s)), float(np.min(rms_m_per_s)) * 1.001, 1e-12),
         )
         colormap = plt.get_cmap("Greys_r")
         profile_axes.add_collection(
             LineCollection(
                 [lines[i] for i in order],
-                colors=[
-                    colormap(0.25 + 0.6 * float(normalization(misfits_m_per_s[i]))) for i in order
-                ],
+                colors=[colormap(0.25 + 0.6 * float(normalization(rms_m_per_s[i]))) for i in order],
                 linewidths=0.3,
                 zorder=0.8,  # over the grid, under the band and the median
             )
@@ -781,17 +779,18 @@ def line_summary_figure(
     positions_m: np.ndarray,
     informed_depths_m: np.ndarray,
     bottom_depths_m: np.ndarray,
-    misfits: np.ndarray,
+    normalized_rms: np.ndarray,
     rhats: np.ndarray,
     layer_counts: np.ndarray,
     *,
-    max_misfit: float,
+    max_normalized_rms: float,
     max_rhat: float,
 ) -> Figure:
     """The line's inversions at a glance, a value per window along the line (`positions_m`,
     increasing; NaN where a window has none): the depth the data inform (`informed_depths_m`, its
-    models' bottom, `bottom_depths_m`, beside it), the RMS misfit of the median of the ensemble
-    (`misfits`; `max_misfit` dashed), the largest split R-hat of Vs at the depths watched
+    models' bottom, `bottom_depths_m`, beside it), the normalized RMS of the median of the
+    ensemble (`normalized_rms`: its residuals' RMS in the picks' uncertainties;
+    `max_normalized_rms` dashed), the largest split R-hat of Vs at the depths watched
     (`rhats`; `max_rhat` dashed), and the layered median's number of layers (`layer_counts`); a
     value past its limit in red."""
     figure, panel_axes = plt.subplots(
@@ -802,7 +801,7 @@ def line_summary_figure(
         sharex=True,
         layout="constrained",
     )
-    depth_axes, misfit_axes, rhat_axes, layer_axes = panel_axes
+    depth_axes, fit_axes, rhat_axes, layer_axes = panel_axes
     depth_axes.step(
         positions_m,
         bottom_depths_m,
@@ -827,7 +826,7 @@ def line_summary_figure(
         fontsize=_SMALL - 1, frameon=False, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2
     )
     for axes, values, limit, label in (
-        (misfit_axes, misfits, max_misfit, "Misfit (RMS)"),
+        (fit_axes, normalized_rms, max_normalized_rms, "Normalized RMS"),
         (rhat_axes, rhats, max_rhat, "R-hat"),
     ):
         off = values > limit

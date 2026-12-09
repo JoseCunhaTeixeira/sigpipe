@@ -426,6 +426,23 @@ def test_the_search_stays_between_its_shortest_and_longest_wavelengths(spacings_
     assert wavelengths_m.max() <= WINDOW_LENGTH_M * (1 + 1e-6)
 
 
+def test_the_search_reaches_a_window_length_along_the_ground() -> None:
+    # On a 45° slope the window is 47 m long in x, 47√2 m along the ground: its length.
+    sloped = LinearAcquisition(
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(
+            Coordinate(x_m=2.0 + k * SPACING_M, y_m=0.0, z_m=2.0 + k * SPACING_M) for k in range(48)
+        ),
+    )
+    everywhere = np.ones(FINE_FREQUENCIES_HZ.size, dtype=bool)
+    image = _ridges((everywhere, mode_0(FINE_FREQUENCIES_HZ))).replace(acquisition=sloped)
+
+    (curve,) = _curves(image, Picking(max_wavelength_in_window_lengths=1.0))
+
+    wavelengths_m = curve.velocities_m_per_s / curve.frequencies_hz
+    assert WINDOW_LENGTH_M < wavelengths_m.max() <= WINDOW_LENGTH_M * math.sqrt(2) * (1 + 1e-6)
+
+
 RIDGE_FREQUENCIES_HZ = np.arange(5.0, 60.5, 0.5)  # Hz
 
 

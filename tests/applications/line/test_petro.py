@@ -245,7 +245,7 @@ def test_a_windows_inversion_is_measured(run: tuple[Path, list[str]]) -> None:
     measures = _measured(run_folder / units[0], (0.5, 1.0, 2.0, 100.0))
 
     assert measures.silex_model == GRAND_EST
-    assert measures.fit.misfit is not None and len(measures.fit.bands) == 3
+    assert measures.fit.normalized_rms is not None and len(measures.fit.bands) == 3
     assert measures.water_table_depth_m > 0
     # 100 m is below the soil column: left out.
     assert list(measures.depths_m) == [0.5, 1.0, 2.0]

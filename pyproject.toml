@@ -153,6 +153,7 @@ extend-immutable-calls = [
     "sigpipe.objects.inversion.inversion.Sampling",
     "sigpipe.objects.dispersion.picking.Picking",
     "sigpipe.objects.grounds.rock_physics.RockPhysics",
+    "sigpipe.objects.measures.limits.ModelLimits",
 ]
 
 [tool.ruff.format]

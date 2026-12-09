@@ -7,6 +7,7 @@ from pathlib import Path
 from sigpipe.io.seismic_files import read_streams
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.dispersion.picking import Box
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift, PickBox
 from sigpipe.pipelines.steps.files import Plot, Save
@@ -55,12 +56,16 @@ pipeline = Pipeline(
             max_velocity_m_per_s=7_000,
         ),
         PickBox(
-            modes=[0],
-            min_frequencies_hz=[20_000],
-            max_frequencies_hz=[200_000],
-            max_velocities_m_per_s=[2_500],
-            min_wavelengths_m=[0.0065],
-            max_wavelengths_m=[0.1],
+            boxes=[
+                Box(
+                    mode=0,
+                    min_frequency_hz=20_000,
+                    max_frequency_hz=200_000,
+                    max_velocity_m_per_s=2_500,
+                    min_wavelength_m=0.0065,
+                    max_wavelength_m=0.1,
+                )
+            ]
         ),
         Plot(),
         Save(),

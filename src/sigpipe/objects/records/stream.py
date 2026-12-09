@@ -1,6 +1,7 @@
 """A stream: a record's traces, its amplitudes by trace and sample at its times, with its
 acquisition and each trace's arrivals, written as HDF5 (`Model.save`)."""
 
+import math
 from typing import ClassVar, Self
 
 import numpy as np
@@ -10,6 +11,25 @@ from scipy.signal import hilbert
 
 from sigpipe.objects.acquisition.acquisition import AnyAcquisition
 from sigpipe.objects.model import Float32Array, Float64Array, Model
+
+TIME_MARGIN_IN_SAMPLES = 0.01
+"""How much two times of a record may differ and be the same, in sample periods: 1 % of a sample
+moves a wave at the Nyquist frequency by under 2° (1.8°), as a hundredth of a spacing does in
+space (OFFSET_MARGIN_IN_SPACINGS), so times summed or read back equal to float noise are one,
+and a time a sample later is another however late in a record."""
+
+
+def time_margin_s(sampling_frequency_hz: float) -> float:
+    """How far apart two times of a record sampled at `sampling_frequency_hz` may be and be the
+    same (s): TIME_MARGIN_IN_SAMPLES of its sample period."""
+    return TIME_MARGIN_IN_SAMPLES / sampling_frequency_hz
+
+
+def whole_sample_count(sample_count: float) -> int:
+    """The whole samples in `sample_count` (a duration times a sampling frequency, a fraction of a
+    record's samples): its floor, a count within TIME_MARGIN_IN_SAMPLES of a whole one being it
+    (0.29 s at 100 Hz: 29 samples, not the 28 its float product, 28.999999999999996, floors to)."""
+    return math.floor(sample_count + TIME_MARGIN_IN_SAMPLES)
 
 
 class Arrival(Model):

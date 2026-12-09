@@ -52,6 +52,7 @@ from sigpipe.objects.grounds.drawing import (
     WaterTable,
 )
 from sigpipe.objects.grounds.petro_model import PetroModel, Soil
+from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid
 
 # A curve's samples apart, at most, in cells (the smaller side of one).
@@ -62,7 +63,6 @@ MAX_WATER_TABLE_SLOPE_RATIO = 0.25
 # A soil's columns are read this many to a cell across, at any point (soil_values), and the rock
 # physics sampled every SOIL_DEPTH_STEP_M (m) down.
 SOIL_COLUMNS_PER_CELL = 4
-SOIL_DEPTH_STEP_M = 0.01
 # A spline a mesh follows runs through this many of its curve's samples at most.
 MAX_SPLINE_POINT_COUNT = 400
 

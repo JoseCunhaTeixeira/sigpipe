@@ -16,6 +16,12 @@ from pydantic import Field, field_validator, model_validator
 from sigpipe.objects.acquisition.acquisition import AnyAcquisition
 from sigpipe.objects.model import Float32Array, Float64Array, Model, Positive
 
+AXIS_MARGIN_IN_STEPS = 0.01
+"""How far apart two frequencies (or velocities) of an image's axis may be and be one, in the
+axis' step: 1 % of a step, so axes computed apart and a band's edge on a grid frequency to float
+noise (rfftfreq's 50.00000000000001 Hz) are one, while a value a part of a step off, between the
+grid's, is another."""
+
 # Which wave a curve or an image is of: Rayleigh waves, or Love waves.
 type WaveType = Literal["rayleigh", "love"]
 # Which velocities a curve or an image holds: the waves' phase velocities, or their group

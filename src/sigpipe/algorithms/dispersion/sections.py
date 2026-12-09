@@ -7,6 +7,7 @@ from typing import Literal
 
 import numpy as np
 
+from sigpipe.algorithms.records.processing.stacking.stacked import offset_margin_m
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, mode_name, of_one, of_one_kind
 from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSection, PseudoSection
 
@@ -101,8 +102,10 @@ def pseudo_section_comparison_grids(
         ),
     )
     positions_m = observed.positions_m
-    if positions_m.shape != predicted.positions_m.shape or not np.allclose(
-        positions_m, predicted.positions_m
+    # Positions within offset_margin_m (a hundredth of a spacing) are one.
+    if positions_m.shape != predicted.positions_m.shape or np.any(
+        np.abs(positions_m - predicted.positions_m)
+        > offset_margin_m(observed.curves[0].acquisition)
     ):
         raise ValueError("observed and predicted sections must cover the same positions")
 

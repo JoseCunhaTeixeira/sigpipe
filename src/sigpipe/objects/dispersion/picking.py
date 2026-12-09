@@ -1,28 +1,72 @@
-"""The pickers' settings: the ridge tracker's (Picking) and the line picker's (LineRules), in
-units of the image (its noise floor, its receivers' spacing and aperture) and of velocity ratios,
-the same on every line."""
+"""The pickers' settings: a box's bounds (Box), the ridge tracker's (Picking) and the line picker's
+(LineRules), in units of the image (its noise floor, its receivers' spacing and aperture) and of
+velocity ratios, the same on every line."""
 
 from typing import Self
 
 from pydantic import Field, model_validator
 
+from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 # The shortest wavelength the tracker searches, in receiver spacings: one, a clear ridge followed
 # into the aliasing zone under two (resolution.min_resolvable_wavelength), where its points are
 # flagged, not cut.
-PICKED_SPACINGS_M = 1.0
+PICKED_WAVELENGTH_IN_SPACINGS = 1.0
+# The longest wavelength the checks trust, in window lengths: three. The picker follows a ridge
+# past it (resolution.longest_reached_wavelength), where the checks flag its points.
+REACHED_WAVELENGTH_IN_WINDOW_LENGTHS = 3.0
+# m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), not a slower
+# wave: the pickers search above it and an image's measures count nothing under it.
+ARTEFACT_SPEED_M_PER_S = 30.0
+# A ridge rising with frequency at this log-log slope or more, nearly a constant wavelength (1), is
+# an artefact (an alias at one receiver spacing, a correlation's zero lag, the edge of what the
+# window resolves), never a mode: the pickers drop it, a pick's measures count its points.
+CONSTANT_WAVELENGTH_SLOPE_RATIO = 0.8
+# A step steeper than this |d ln v / d ln f| is a jump onto another ridge: a ridge turns less
+# steeply. The pickers link no steeper step, a curve's measures count it a mode jump.
+JUMP_SLOPE = 2.0
+# A point is on the data when its velocity is within this fraction of its column's brightest one:
+# the data, not the tracker's smoothing, drew it.
+ON_DATA_VELOCITY_FRACTION = 0.1
+
+
+class Box(Model):
+    """The bounds one mode is picked within, as a box tool draws them (pick_box): in frequency,
+    velocity and wavelength, None for none, and a band around a modeled curve, its margin both
+    ways, where the brightest ridge is another mode's (or noise) but the curve's rough shape is
+    known."""
+
+    mode: int = Field(ge=0)
+    min_frequency_hz: NonNegative | None = Field(default=None, description="Hz")
+    max_frequency_hz: Positive | None = Field(default=None, description="Hz")
+    min_velocity_m_per_s: NonNegative | None = Field(default=None, description="m/s")
+    max_velocity_m_per_s: Positive | None = Field(default=None, description="m/s")
+    min_wavelength_m: NonNegative | None = Field(default=None, description="m")
+    max_wavelength_m: Positive | None = Field(default=None, description="m")
+    modeled_curve: DispersionCurve | None = Field(
+        default=None,
+        description="The curve the band follows: outside its own frequencies nothing is picked.",
+    )
+    modeled_velocity_margin_m_per_s: Positive | None = Field(
+        default=None, description="m/s: the band's half-width around the modeled curve."
+    )
+
+    @model_validator(mode="after")
+    def _a_band_and_its_margin(self) -> Self:
+        if (self.modeled_curve is None) != (self.modeled_velocity_margin_m_per_s is None):
+            raise ValueError("a modeled curve and its velocity margin: both or neither")
+        return self
 
 
 class Picking(Model):
-    """The picker's knobs: malw-pipe's picker, adapted to Rayleigh waves."""
+    """The ridge tracker's knobs (sigpipe.algorithms.dispersion.picking.tracking)."""
 
     # The descriptions say what each value is, for whoever sets it.
     threshold: Positive = Field(
         default=0.35,
         le=1,
-        description="A bump is a ridge if it reaches this fraction of its column's maximum "
-        "(malw-pipe's value).",
+        description="A bump is a ridge if it reaches this fraction of its column's maximum.",
     )
     corridor: Positive = Field(
         default=0.2,
@@ -43,9 +87,10 @@ class Picking(Model):
     min_on_data_fraction: NonNegative = Field(
         default=0.6,
         le=1,
-        description="A mode whose kept points sit within 10 % of their column's brightest velocity "
-        "less often than this, or no mode, is searched again with the maxima fainter than a mode "
-        "skipped where a column holds a stronger one: noise or an alias under the ridge.",
+        description=f"A mode whose kept points sit within {ON_DATA_VELOCITY_FRACTION:.0%} of their "
+        "column's brightest velocity less often than this, or no mode, is searched again with "
+        "the maxima fainter than a mode skipped where a column holds a stronger one: noise or an "
+        "alias under the ridge.",
     )
     min_point_ratio: Positive = Field(
         default=1.0,
@@ -64,7 +109,7 @@ class Picking(Model):
         "limit.",
     )
     min_wavelength_in_spacings: Positive = Field(
-        default=PICKED_SPACINGS_M,
+        default=PICKED_WAVELENGTH_IN_SPACINGS,
         description="Shortest wavelength searched, as a multiple of the receiver spacing: 1 "
         "follows a ridge into the aliasing zone (under 2, where it may be its alias), 2 stops at "
         "the spatial Nyquist limit.",
@@ -88,8 +133,9 @@ class Picking(Model):
     )
     reach_slope: Positive = Field(
         default=2.0,
-        description="Beyond the window's reach (wavelengths over three window lengths), a step "
-        "steeper than this ends the run already: there the pick climbs the smear of a ridge the "
+        description="Beyond the window's reach (wavelengths over "
+        f"{REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} window lengths), a step steeper than this ends "
+        "the run already: there the pick climbs the smear of a ridge the "
         "window no longer resolves.",
     )
     max_low_fall: Positive | None = Field(
@@ -155,7 +201,9 @@ class LineRules(Model):
     min_fraction: Positive = Field(
         default=0.25, le=1, description="A peak's least height over its column's highest."
     )
-    min_velocity_m_per_s: NonNegative = Field(default=30.0, description="m/s: under it, artefacts.")
+    min_velocity_m_per_s: NonNegative = Field(
+        default=ARTEFACT_SPEED_M_PER_S, description="m/s: under it, artefacts."
+    )
     min_wavelength_in_spacings: Positive = Field(
         default=2.0,
         description="Shortest wavelength, in receiver spacings: λmin, under it the ridge may be its "
@@ -163,8 +211,8 @@ class LineRules(Model):
     )
     max_wavelength_in_window_lengths: Positive | None = Field(
         default=None,
-        description="Longest wavelength, in window lengths; null: no limit (the points past three "
-        "are beyond the window's reach).",
+        description="Longest wavelength, in window lengths; null: no limit (the points past "
+        f"{REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} are beyond the window's reach).",
     )
     split: NonNegative = Field(
         default=0.08, description="A peak within this |Δ ln v| of a stronger one: its lobe."
@@ -173,7 +221,7 @@ class LineRules(Model):
         default=0.04, description="Largest |Δ ln v| between a ridge's neighbouring points."
     )
     link_slope: Positive = Field(
-        default=2.0, description="... or |d ln v / d ln f| between them, if larger."
+        default=JUMP_SLOPE, description="... or |d ln v / d ln f| between them, if larger."
     )
     bridge: Positive = Field(
         default=0.5,
@@ -194,7 +242,8 @@ class LineRules(Model):
     )
     min_point_count: int = Field(default=5, ge=2, description="Fewest points of a segment.")
     constant_rise: Positive = Field(
-        default=0.8, description="A segment rising this steeply with f (log-log): artefact."
+        default=CONSTANT_WAVELENGTH_SLOPE_RATIO,
+        description="A segment rising this steeply with f (log-log): artefact.",
     )
     mode_count: int = Field(
         default=3, ge=1, description="Modes labelled: mode 0 up to mode <mode_count - 1>."

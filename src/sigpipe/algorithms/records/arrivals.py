@@ -5,7 +5,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.objects.records.stream import Arrival, Stream
+from sigpipe.objects.records.stream import Arrival, Stream, time_margin_s
 
 
 def pick_arrivals(
@@ -17,8 +17,9 @@ def pick_arrivals(
 ) -> Stream:
     """`stream` with one more arrival on each of `traces_to_pick` (every trace by default): the
     time of its envelope's maximum between `min_times_s` and `max_times_s` (s; the record's first
-    and last times by default), labelled `label`. ValueError for bounds of other lengths than the
-    traces, or for a window holding no sample."""
+    and last times by default; a bound within time_margin_s of a sample holds it), labelled
+    `label`. ValueError for bounds of other lengths than the traces, or for a window holding no
+    sample."""
     if traces_to_pick is None:
         traces_to_pick = range(stream.trace_count)
 
@@ -34,6 +35,7 @@ def pick_arrivals(
         raise ValueError("traces_to_pick, min_times_s and max_times_s must have the same length")
 
     arrivals = list(stream.arrivals or ((),) * stream.trace_count)
+    margin_s = time_margin_s(stream.sampling_frequency_hz)
 
     for trace_index, min_time_s, max_time_s in zip(
         traces_to_pick,
@@ -41,8 +43,8 @@ def pick_arrivals(
         max_times_s,
         strict=True,
     ):
-        first_sample = np.searchsorted(stream.times_s, min_time_s, side="left")
-        end_sample = np.searchsorted(stream.times_s, max_time_s, side="right")
+        first_sample = np.searchsorted(stream.times_s, min_time_s - margin_s, side="left")
+        end_sample = np.searchsorted(stream.times_s, max_time_s + margin_s, side="right")
 
         if first_sample >= end_sample:
             raise ValueError(

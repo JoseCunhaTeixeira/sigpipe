@@ -23,7 +23,10 @@ import numpy as np
 from scipy.stats import norm, rankdata
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
-from sigpipe.algorithms.inversion.dispersion.seismic.posterior import sampled_values
+from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
+    SPREAD_PERCENTILES,
+    sampled_values,
+)
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.grounds.velocity_model import VelocityModel, layers_at
 from sigpipe.objects.inversion.chains import depth_of
@@ -107,7 +110,8 @@ def fit_by_band(
 ) -> ModelFit:
     """`modeled`, the model's mode 0 at the picked frequencies where it exists (None: nowhere),
     against `picked`, over bands holding equal numbers of points, from the short wavelengths up.
-    A point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
+    A point without an uncertainty (NaN, or 0) is left out of the normalized RMS: nothing weighs
+    it."""
     frequencies_hz, velocities_m_per_s = picked.frequencies_hz, picked.velocities_m_per_s
     errors_m_per_s = (
         picked.velocity_stds_m_per_s
@@ -132,7 +136,9 @@ def fit_by_band(
     weighed = known & _weighable(errors_m_per_s)
     return ModelFit(
         model=model,
-        misfit=_rms(velocities_m_per_s[weighed], predicted[weighed], errors_m_per_s[weighed])
+        normalized_rms=_rms(
+            velocities_m_per_s[weighed], predicted[weighed], errors_m_per_s[weighed]
+        )
         if weighed.any()
         else None,
         missing_point_count=int((~known).sum()),
@@ -381,8 +387,8 @@ def mode_checks(
     model: VelocityModel, curves: Sequence[DispersionCurve], mode_count: int = 3
 ) -> tuple[ModeCheck, ...]:
     """Each of `curves` against `model`'s modes of its wave and velocity type, its first
-    `mode_count` (and the one past its own): its misfit to each, where the mode exists at half its
-    frequencies at least, and the one it fits best."""
+    `mode_count` (and the one past its own): its normalized RMS to each, where the mode exists at
+    half its frequencies at least, and the one it fits best."""
     checks: list[ModeCheck] = []
     for curve in curves:
         velocities_m_per_s = curve.velocities_m_per_s
@@ -391,7 +397,7 @@ def mode_checks(
             if curve.velocity_stds_m_per_s is not None
             else 0.1 * velocities_m_per_s
         )
-        misfits: dict[int, float | None] = {}
+        normalized_rms_by_mode: dict[int, float | None] = {}
         modes = mode_velocities(
             model,
             curve.frequencies_hz,
@@ -401,16 +407,16 @@ def mode_checks(
         )
         for mode, predicted in enumerate(modes):
             known = np.isfinite(predicted) & _weighable(velocity_stds_m_per_s)
-            misfits[mode] = (
+            normalized_rms_by_mode[mode] = (
                 _rms(velocities_m_per_s[known], predicted[known], velocity_stds_m_per_s[known])
                 if known.sum() * 2 >= curve.frequencies_hz.size and known.any()
                 else None
             )
-        found = {mode: value for mode, value in misfits.items() if value is not None}
+        found = {mode: value for mode, value in normalized_rms_by_mode.items() if value is not None}
         checks.append(
             ModeCheck(
                 mode=curve.mode,
-                misfits=misfits,
+                normalized_rms_by_mode=normalized_rms_by_mode,
                 best_mode=min(found, key=lambda mode: found[mode]) if found else None,
             )
         )
@@ -428,7 +434,7 @@ def _band(
             round(float(wavelengths_m.max()), 2),
         ),
         point_count=int(picked.size),
-        misfit=_rms(picked[weighed], predicted[weighed], errors[weighed])
+        normalized_rms=_rms(picked[weighed], predicted[weighed], errors[weighed])
         if weighed.any()
         else None,
         residual=(
@@ -461,13 +467,13 @@ def measure_model(
     )
     result = [
         Measure(
-            name=f"misfit_{name}",
-            value=band.misfit,
-            threshold=limits.max_misfit,
+            name=f"normalized_rms_{name}",
+            value=band.normalized_rms,
+            threshold=limits.max_normalized_rms,
             bound="max",
             # A band with no point to weigh (no mode, no uncertainty) is not measured: a picked
             # point without a mode is no_mode's to judge.
-            passed=band.misfit is None or band.misfit <= limits.max_misfit,
+            passed=band.normalized_rms is None or band.normalized_rms <= limits.max_normalized_rms,
             unit="",
             of="fit",
             over=_band_over(band.point_count, band.wavelength_band_m, monitored.model),
@@ -475,7 +481,7 @@ def measure_model(
         for name, band in zip(names, monitored.bands, strict=True)
     ]
     # The residual, (modeled - picked) / modeled, by band: reported, never judged (the
-    # misfit divides by the Lorentzian uncertainties).
+    # normalized RMS divides by the Lorentzian uncertainties).
     result += [
         Measure(
             name=f"residual_{name}",
@@ -490,11 +496,11 @@ def measure_model(
     ]
     result.append(
         Measure(
-            name="misfit_layered",
-            value=layered.misfit,
-            threshold=limits.max_misfit,
+            name="normalized_rms_layered",
+            value=layered.normalized_rms,
+            threshold=limits.max_normalized_rms,
             bound="max",
-            passed=fits_within(layered, limits.max_misfit),
+            passed=fits_within(layered, limits.max_normalized_rms),
             unit="",
             of="fit",
             over=f"the layered median's curve against every picked point, "
@@ -669,13 +675,16 @@ def least_contrast(shear_velocities_m_per_s: tuple[float, ...]) -> tuple[float, 
     return min(pairs) if pairs else None
 
 
-def fits_within(fit: ModelFit, max_misfit: float) -> bool:
-    """Whether a model fits every point within `max_misfit`: it has a mode at each, and no band
-    misfits beyond it."""
+def fits_within(fit: ModelFit, max_normalized_rms: float) -> bool:
+    """Whether a model fits every point within `max_normalized_rms`: it has a mode at each, and no
+    band's normalized RMS is beyond it."""
     return (
         fit.missing_point_count == 0
-        and fit.misfit is not None
-        and all(band.misfit is not None and band.misfit <= max_misfit for band in fit.bands)
+        and fit.normalized_rms is not None
+        and all(
+            band.normalized_rms is not None and band.normalized_rms <= max_normalized_rms
+            for band in fit.bands
+        )
     )
 
 
@@ -752,7 +761,7 @@ def measure_inversion(
     samples = sampled_values(kept_models, ran)
     series |= {name: values for name, values in samples.items() if name not in fixed}
     chains = {name: kept_models.per_chain(np.asarray(values)) for name, values in series.items()}
-    chain_sample_count = kept_models.misfits_m_per_s.size // kept_models.chain_count
+    chain_sample_count = kept_models.rms_m_per_s.size // kept_models.chain_count
     monitored, median = result.model(MODELS[0]), result.median
     return InversionMeasures(
         fits=fits,
@@ -795,8 +804,9 @@ def watched_series(mode_0: DispersionCurve, bottom_depth_m: float) -> tuple[str,
 
 
 def _percentiles(values: np.ndarray) -> tuple[float, float, float]:
-    """`values`' 10th, 50th and 90th percentiles, to 3 decimals."""
-    low, median, high = (round(float(one), 3) for one in np.percentile(values, [10, 50, 90]))
+    """`values`' SPREAD_PERCENTILES (the kept models' spread: low, median, high), to 3
+    decimals."""
+    low, median, high = (round(float(one), 3) for one in np.percentile(values, SPREAD_PERCENTILES))
     return low, median, high
 
 

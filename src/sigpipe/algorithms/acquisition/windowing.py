@@ -121,26 +121,22 @@ def apply_exclusions(
     kept = [index for index, name in enumerate(window.records) if name not in exclusions.records]
     records = [window.records[index] for index in kept]
     dropped = {trace for name in records for trace in exclusions.traces.get(name, ())}
-    positions_m = [
-        position
-        for position, receiver in enumerate(window.receiver_indices)
-        if receiver not in dropped
+    kept_slots = [
+        slot for slot, receiver in enumerate(window.receiver_indices) if receiver not in dropped
     ]
-    if not records or len(positions_m) < 3:
+    if not records or len(kept_slots) < 3:
         return None
     acquisitions = tuple(
         LinearAcquisition(
             source=window.acquisitions[index].source,
-            receivers=tuple(
-                window.acquisitions[index].receivers[position] for position in positions_m
-            ),
+            receivers=tuple(window.acquisitions[index].receivers[slot] for slot in kept_slots),
         )
         for index in kept
     )
     return Window(
         xmid_m=window.xmid_m,
         records=tuple(records),
-        receiver_indices=tuple(window.receiver_indices[position] for position in positions_m),
+        receiver_indices=tuple(window.receiver_indices[slot] for slot in kept_slots),
         acquisitions=acquisitions,
         min_distance_m=window.min_distance_m,
         max_distance_m=window.max_distance_m,
@@ -167,21 +163,19 @@ def _shared(window: Window, exclusions: Exclusions) -> Window | None:
         for name, acquisition in records
         if set(exclusions.traces.get(name, ())) & inside <= shared
     ]
-    positions_m = [
-        position
-        for position, receiver in enumerate(window.receiver_indices)
-        if receiver not in shared
+    kept_slots = [
+        slot for slot, receiver in enumerate(window.receiver_indices) if receiver not in shared
     ]
-    if not kept or len(positions_m) < 3:
+    if not kept or len(kept_slots) < 3:
         return None
     return Window(
         xmid_m=window.xmid_m,
         records=tuple(name for name, _ in kept),
-        receiver_indices=tuple(window.receiver_indices[position] for position in positions_m),
+        receiver_indices=tuple(window.receiver_indices[slot] for slot in kept_slots),
         acquisitions=tuple(
             LinearAcquisition(
                 source=acquisition.source,
-                receivers=tuple(acquisition.receivers[position] for position in positions_m),
+                receivers=tuple(acquisition.receivers[slot] for slot in kept_slots),
             )
             for _, acquisition in kept
         ),
@@ -210,19 +204,17 @@ def _per_record(window: Window, exclusions: Exclusions) -> Window | None:
     own: list[tuple[int, ...]] = []
     for name, acquisition in records:
         dropped = set(exclusions.traces.get(name, ())) | shared
-        positions_m = [
-            position
-            for position, receiver in enumerate(window.receiver_indices)
-            if receiver not in dropped
+        kept_slots = [
+            slot for slot, receiver in enumerate(window.receiver_indices) if receiver not in dropped
         ]
-        if len(positions_m) < 3:
+        if len(kept_slots) < 3:
             continue
         names.append(name)
-        own.append(tuple(window.receiver_indices[position] for position in positions_m))
+        own.append(tuple(window.receiver_indices[slot] for slot in kept_slots))
         acquisitions.append(
             LinearAcquisition(
                 source=acquisition.source,
-                receivers=tuple(acquisition.receivers[position] for position in positions_m),
+                receivers=tuple(acquisition.receivers[slot] for slot in kept_slots),
             )
         )
     if not names:

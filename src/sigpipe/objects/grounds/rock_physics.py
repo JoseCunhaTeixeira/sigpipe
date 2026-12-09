@@ -8,6 +8,9 @@ from pydantic import model_validator
 
 from sigpipe.objects.model import Float64Array, Model, Positive
 
+# The depth step (m) a soil column's rock physics is sampled at, 1 cm: its profiles, its elastic
+# columns and the sections of a line's soils.
+SOIL_DEPTH_STEP_M = 0.01
 # The effective pressure on a soil's frame (RockPhysics.effective_pressure).
 type EffectivePressure = Literal["constant", "overburden", "suction"]
 

@@ -15,7 +15,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from sigpipe.objects.grounds.petro_model import PetroModel, SoilProperties
-from sigpipe.objects.grounds.rock_physics import RockPhysics, RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysics, RockPhysicsProfile
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 # The effective pressure on the frame when it is held constant (Zyserman et al., 2017), Pa.
@@ -171,7 +171,10 @@ def biot_gassmann(
 
 
 def rock_physics(
-    model: PetroModel, *, depth_step_m: float = 0.01, constants: RockPhysics = RockPhysics()
+    model: PetroModel,
+    *,
+    depth_step_m: float = SOIL_DEPTH_STEP_M,
+    constants: RockPhysics = RockPhysics(),
 ) -> RockPhysicsProfile:
     """The rock physics of soil column `model`, each layer its soil's properties (its type's or
     its own), its coordination number and its non-slipping fraction, under its water table's
@@ -243,7 +246,10 @@ def rock_physics(
 
 
 def elastic_column(
-    model: PetroModel, *, depth_step_m: float = 0.01, constants: RockPhysics = RockPhysics()
+    model: PetroModel,
+    *,
+    depth_step_m: float = SOIL_DEPTH_STEP_M,
+    constants: RockPhysics = RockPhysics(),
 ) -> VelocityModel:
     """Soil column `model`'s elastic column under its position: its rock physics sampled every
     `depth_step_m` under `constants`, each sample's spacing (one fewer than the samples) a layer of

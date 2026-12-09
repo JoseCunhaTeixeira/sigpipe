@@ -1,13 +1,20 @@
-"""A window's dispersion images stacked into one: their energies weighted by how sharp each image's ridge is; call stack_images_ridge_entropy
-(stack_ridge_entropy: with each image's weight and entropy)."""
+"""A window's dispersion images stacked into one: their energies weighted by how sharp each
+image's ridge is; call stack_images_ridge_entropy (stack_ridge_entropy: with each image's weight
+and entropy)."""
 
 import numpy as np
 
 from sigpipe.algorithms.dispersion.stacking.stacked import stack_reference, stacked_image
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 
-_LOG_EPS = 1e-12  # inside log(p + eps), just avoids log(0) for an exactly-zero bin
-_REL_ENERGY_EPS = 1e-9  # column considered "empty" below this fraction of the image's own max
+# Added to a probability inside its log: log(0) avoided for an exactly-empty bin, no other moved.
+LOG_EPSILON = 1e-12
+# A column is empty under this fraction of its image's largest energy (outside the band its
+# acquisition excites): left out of the image's mean entropy.
+EMPTY_COLUMN_FRACTION = 1e-9
+# Ridge entropies closer than this are equal (float noise): the batch's spread (its median
+# absolute deviation) is floored by it before the entropies are standardized against it.
+ENTROPY_MARGIN = 1e-12
 
 
 def stack_ridge_entropy(
@@ -63,12 +70,12 @@ def stack_ridge_entropy(
        penalize an image for having a narrower excited band than another
        image in the same stack, which has nothing to do with the ridge
        quality this is meant to weight. "Empty" is judged relative to the
-       image's own peak amplitude (`_REL_ENERGY_EPS`), not an absolute
+       image's own peak amplitude (`EMPTY_COLUMN_FRACTION`), not an absolute
        threshold, since the `energies` scale isn't fixed across
        acquisitions.
 
     2. Weights are computed from H_ridge *standardized against the
-       batch being stacked* -- `z_i = (H_ridge_i - median) / (MAD + eps)`
+       batch being stacked* -- `z_i = (H_ridge_i - median) / (MAD + ENTROPY_MARGIN)`
        (median/MAD, not mean/std, for robustness to one unusually
        good-or-bad image skewing the reference scale) -- then
        `w_i = exp(-weight_sharpness * z_i)`, instead of `exp(-weight_sharpness * H_ridge_i)` on
@@ -84,8 +91,8 @@ def stack_ridge_entropy(
 
     Critical review -- biases and weaknesses of ridge entropy itself
     -----------------------------------------------------------------
-    - Multi-mode bias: a frequency where two guided-wave modes (e.g. S0
-      and A0) both carry real energy has its energy legitimately split
+    - Multi-mode bias: a frequency where two modes (e.g. Rayleigh modes 0
+      and 1) both carry real energy has its energy legitimately split
       across two velocities, which *raises* H(f) relative to a
       single-mode column -- even though the multi-mode image may be the
       more physically complete one. Ridge entropy alone can't distinguish
@@ -111,42 +118,43 @@ def stack_ridge_entropy(
     """
     reference = stack_reference(images)
 
-    n_v = reference.energies.shape[1]
-    maps = np.stack(
+    velocity_count = reference.energies.shape[1]
+    energies = np.stack(
         [np.clip(np.asarray(image.energies, dtype=float), 0, None) for image in images],
         axis=0,
-    )  # (K, Nf, Nv)
+    )  # (images, frequencies, velocities)
 
-    img_max = maps.max(axis=(1, 2), keepdims=True)  # (K, 1, 1)
-    col_sum = maps.sum(axis=2, keepdims=True)  # (K, Nf, 1)
-    valid = col_sum[..., 0] > (_REL_ENERGY_EPS * img_max[..., 0])  # (K, Nf)
+    image_maxima = energies.max(axis=(1, 2), keepdims=True)  # (images, 1, 1)
+    column_sums = energies.sum(axis=2, keepdims=True)  # (images, frequencies, 1)
+    filled = column_sums[..., 0] > (EMPTY_COLUMN_FRACTION * image_maxima[..., 0])
 
-    p = np.divide(maps, col_sum, out=np.zeros_like(maps), where=col_sum > 0)
-    h = -np.sum(p * np.log(p + _LOG_EPS), axis=2)  # (K, Nf)
-    h_norm = h / np.log(n_v)
+    probabilities = np.divide(
+        energies, column_sums, out=np.zeros_like(energies), where=column_sums > 0
+    )
+    column_entropies = -np.sum(probabilities * np.log(probabilities + LOG_EPSILON), axis=2)
+    normalized_entropies = column_entropies / np.log(velocity_count)  # (images, frequencies)
 
-    valid_counts = valid.sum(axis=1)  # (K,)
-    h_norm_masked = np.where(valid, h_norm, 0.0)
+    filled_counts = filled.sum(axis=1)  # (images,)
     ridge_entropies = np.divide(
-        h_norm_masked.sum(axis=1),
-        valid_counts,
+        np.where(filled, normalized_entropies, 0.0).sum(axis=1),
+        filled_counts,
         out=np.ones(len(images)),  # no energy anywhere: treat as maximally uncertain
-        where=valid_counts > 0,
+        where=filled_counts > 0,
     )
 
     median = np.median(ridge_entropies)
-    mad = np.median(np.abs(ridge_entropies - median))
-    z = (ridge_entropies - median) / (mad + _LOG_EPS)
-    raw_weights = np.exp(-weight_sharpness * z)
+    spread = np.median(np.abs(ridge_entropies - median))
+    standardized = (ridge_entropies - median) / (spread + ENTROPY_MARGIN)
+    raw_weights = np.exp(-weight_sharpness * standardized)
     weights = raw_weights / raw_weights.sum()
 
-    fv_stack = np.tensordot(
+    stacked_energies = np.tensordot(
         weights,
         np.stack([np.asarray(image.energies, dtype=float) for image in images], axis=0),
         axes=(0, 0),
     )
 
-    stacked = stacked_image(reference, fv_stack)
+    stacked = stacked_image(reference, stacked_energies)
     return stacked, weights, ridge_entropies
 
 

@@ -98,6 +98,36 @@ def test_records_stack_on_offsets_within_a_hundredth_of_a_spacing_their_trigger_
     assert RECORD_STACKS[method]([shot, stream]).trigger_time_s is None
 
 
+@pytest.mark.parametrize("method", sorted(RECORD_STACKS))
+def test_records_equal_to_float_noise_stack_as_one(stream: Stream, method: str) -> None:
+    # The sampling frequency read back from its sample interval, the times summed sample after
+    # sample, the triggers computed apart: equal to float noise, one record's.
+    times_s = np.cumsum(np.full(stream.sample_count, 1 / stream.sampling_frequency_hz))
+    times_s -= times_s[0]
+    shot = stream.replace(trigger_time_s=0.1)
+    read_back = shot.replace(
+        sampling_frequency_hz=1 / (1 / stream.sampling_frequency_hz) * (1 + 1e-15),
+        times_s=times_s,
+        trigger_time_s=0.3 - 0.2,  # 0.09999999999999998
+    )
+
+    stacked = RECORD_STACKS[method]([shot, read_back])
+
+    assert stacked.trigger_time_s == 0.1
+
+
+@pytest.mark.parametrize("method", sorted(RECORD_STACKS))
+def test_records_a_sample_apart_late_in_a_long_record_do_not_stack(
+    stream: Stream, method: str
+) -> None:
+    # An hour into a record, a sample late: equal to 1e-5 of the times, not to a sample.
+    late = stream.replace(times_s=stream.times_s + 3_600.0)
+    sample_late = late.replace(times_s=late.times_s + 1 / stream.sampling_frequency_hz)
+
+    with pytest.raises(ValueError, match=r"streams\[1\]'s times"):
+        RECORD_STACKS[method]([late, sample_late])
+
+
 def _near_and_far(receivers_xz_m: np.ndarray) -> list[Stream]:
     """A near and a far shot's correlations on receivers at `receivers_xz_m` ((x, z), m), as
     correlate_active_shot gives them: from the first receiver, and from the last, their traces
@@ -240,6 +270,39 @@ def test_images_under_the_same_receivers_in_another_order_stack_without_a_warnin
         stacked = stack_images_linear([near, far])
 
     np.testing.assert_allclose(stacked.energies, (near.energies + far.energies) / 2)
+
+
+def test_images_under_receivers_equal_to_float_noise_stack_without_a_warning() -> None:
+    # The far shot's receivers read back a hair off (float32's rounding of 2 to 5 m): the same.
+    near = _image("phase", 0)
+    receivers = tuple(
+        receiver.replace(x_m=receiver.x_m * (1 + 1e-7)) for receiver in near.acquisition.receivers
+    )
+    far = _image("phase", 1).replace(
+        acquisition=LinearAcquisition(source=receivers[-1], receivers=receivers[::-1])
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stack_images_linear([near, far])
+
+
+@pytest.mark.parametrize("method", sorted(IMAGE_STACKS))
+def test_images_on_axes_equal_to_float_noise_stack_those_a_twentieth_of_a_step_off_do_not(
+    method: str,
+) -> None:
+    # Axes computed apart, a hair off, are one; a frequency axis 5 % of a step off (1 mHz on a 20
+    # mHz step, near 1 kHz: under numpy's default 1e-5 of the values) is another.
+    image = _image("phase", 0).replace(frequencies_hz=np.linspace(999.94, 1_000.0, 4))
+    computed_apart = _image("phase", 1).replace(
+        frequencies_hz=image.frequencies_hz * (1 + 1e-12),
+        velocities_m_per_s=image.velocities_m_per_s * (1 - 1e-12),
+    )
+    shifted = _image("phase", 2).replace(frequencies_hz=image.frequencies_hz + 0.001)
+
+    IMAGE_STACKS[method]([image, computed_apart])
+    with pytest.raises(ValueError, match="frequency axes"):
+        IMAGE_STACKS[method]([image, shifted])
 
 
 @pytest.mark.parametrize("unit", [1e-10, 1e10])

@@ -1,16 +1,17 @@
 """How each unit is measured, and the limits its measures are judged against: sigpipe's settings,
-each with its default as measured on test lines; a report keeps the thresholds it was judged at
+each with its default; a report keeps the thresholds it was judged at
 (sigpipe.objects.measures.report). A signal's (SignalLimits), an image's (ImageLimits), a pick's on its
 image and a picked curve's (PickLimits, CurveLimits), an inverted model's (ModelLimits) and a soil
 column's (SoilLimits)."""
 
 from pydantic import Field
 
+from sigpipe.objects.dispersion.picking import ARTEFACT_SPEED_M_PER_S, ON_DATA_VELOCITY_FRACTION
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 
 class SignalLimits(Model):
-    """How a signal is measured, and its limits, measured on test lines."""
+    """How a signal is measured, and its limits."""
 
     min_group_velocity_m_per_s: Positive = Field(
         default=80.0, description="m/s, the slowest surface wave kept"
@@ -130,7 +131,7 @@ class SignalLimits(Model):
 
 
 class ImageLimits(Model):
-    """How a dispersion image is measured, and its limits, measured on test lines."""
+    """How a dispersion image is measured, and its limits."""
 
     coherent_level: Positive = Field(
         default=0.3,
@@ -163,7 +164,7 @@ class ImageLimits(Model):
         default=0.5, le=1, description="Coherent band over the usable band, at least."
     )
     min_velocity_floor_m_per_s: Positive = Field(
-        default=30.0,
+        default=ARTEFACT_SPEED_M_PER_S,
         description="m/s: energy peaking at a grid's lowest velocity below this is an artifact, "
         "not a slower wave.",
     )
@@ -194,7 +195,7 @@ class PickLimits(Model):
         default=0.6,
         le=1,
         description="Flag when a smaller fraction of the points sit on their column's brightest "
-        "value (within 10 %).",
+        f"value (within {ON_DATA_VELOCITY_FRACTION:.0%}).",
     )
     max_constant_wavelength_fraction: NonNegative = Field(
         default=0.4,
@@ -205,11 +206,11 @@ class PickLimits(Model):
 
 
 class CurveLimits(Model):
-    """How a picked curve is measured, and its limits, measured on test lines."""
+    """How a picked curve is measured, and its limits."""
 
     metrics: PickLimits = Field(
         default_factory=PickLimits,
-        description="Sharpness, prominence, on_data and constant wavelength.",
+        description="Sharpness, prominence, on the data and constant wavelength.",
     )
     max_jump: Positive = Field(
         default=0.3,
@@ -240,10 +241,10 @@ class CurveLimits(Model):
 
 
 class ModelLimits(Model):
-    """How an inverted model is measured, and its limits, measured on test lines."""
+    """How an inverted model is measured, and its limits."""
 
     # The limits older runs saved are read too.
-    max_misfit: Positive = Field(
+    max_normalized_rms: Positive = Field(
         default=2.0,
         description="RMS of the residuals over the curve's uncertainties, in any band, at most: "
         "about 1 is a fit within the errors.",
@@ -305,7 +306,7 @@ class ModelLimits(Model):
 class SoilLimits(Model):
     """How a soil column is measured, and its limits."""
 
-    max_misfit: Positive = Field(
+    max_normalized_rms: Positive = Field(
         default=2.0,
         description="RMS of the residuals over the curve's uncertainties, in any band, at most: "
         "about 1 is a fit within the errors.",

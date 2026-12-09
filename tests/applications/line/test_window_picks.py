@@ -27,6 +27,7 @@ from sigpipe.objects.dispersion.dispersion import (
     VelocityType,
     WaveType,
 )
+from sigpipe.objects.dispersion.picking import Box
 from sigpipe.objects.measures.limits import CurveLimits
 from sigpipe.objects.measures.report import CurveReport, report_path, reported
 from sigpipe.pipelines.steps.dispersion import PickBox, PickLasso, PickModes
@@ -182,7 +183,7 @@ def test_every_picker_runs_as_a_step(image: DispersionImage) -> None:
     ]
 
     steps: list[PickBox | PickLasso | PickModes] = [
-        PickBox(modes=[0], min_frequencies_hz=[10.0], max_frequencies_hz=[40.0]),
+        PickBox(boxes=[Box(mode=0, min_frequency_hz=10.0, max_frequency_hz=40.0)]),
         PickLasso(polygon=[*lower, *reversed(upper)], mode=0),
         PickModes(),
     ]

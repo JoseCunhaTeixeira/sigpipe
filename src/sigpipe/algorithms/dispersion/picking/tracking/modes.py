@@ -24,13 +24,20 @@ from sigpipe.algorithms.dispersion.picking.tracking.ridges import (
 )
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
+    max_resolvable_wavelength,
     min_resolvable_wavelength,
     noise_floor,
     plane_wave_columns,
     shortest_picked_wavelength,
 )
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionCurves, DispersionImage
-from sigpipe.objects.dispersion.picking import Picking
+from sigpipe.objects.dispersion.picking import (
+    ARTEFACT_SPEED_M_PER_S,
+    CONSTANT_WAVELENGTH_SLOPE_RATIO,
+    JUMP_SLOPE,
+    ON_DATA_VELOCITY_FRACTION,
+    Picking,
+)
 from sigpipe.objects.model import Array, Model
 
 
@@ -57,14 +64,13 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
         shortest_picked_wavelength(image.acquisition, picking.min_wavelength_in_spacings) or 0.0
     )
     start = np.searchsorted(velocities_m_per_s, shortest * frequencies_hz, side="left")
-    # Above the longest wavelength the window resolves, if limited, the search stops.
+    # Above the longest wavelength searched, if limited (in window lengths along the ground), the
+    # search stops.
     stop = np.full(frequencies_hz.size, velocity_count - 1)
-    if picking.max_wavelength_in_window_lengths is not None:
-        receivers = image.acquisition.receivers
-        longest = picking.max_wavelength_in_window_lengths * abs(
-            receivers[-1].x_m - receivers[0].x_m
-        )
-        stop = np.searchsorted(velocities_m_per_s, longest * frequencies_hz, side="right") - 1
+    window_length_m = max_resolvable_wavelength(image.acquisition)
+    if picking.max_wavelength_in_window_lengths is not None and window_length_m is not None:
+        longest_m = picking.max_wavelength_in_window_lengths * window_length_m
+        stop = np.searchsorted(velocities_m_per_s, longest_m * frequencies_hz, side="right") - 1
 
     # A band cut (the first fix for a mode jump): the columns outside are not searched.
     outside = np.zeros(frequencies_hz.size, dtype=bool)
@@ -193,15 +199,20 @@ def _mode(tracked: _Tracked, picking: Picking) -> _Tracked | None:
 
 
 def _on_data(values: np.ndarray, velocities_m_per_s: np.ndarray, tracked: _Tracked | None) -> float:
-    """The fraction of `tracked`'s kept points within 10 % of their column's brightest velocity (as
-    the curve's checks count it), over the whole column: a pick held where the search starts, on
-    the flank of an alias under it, lies off it; 0 without a mode."""
+    """The fraction of `tracked`'s kept points on the data (within ON_DATA_VELOCITY_FRACTION of
+    their column's brightest velocity, as the curve's checks count it), over the whole column: a
+    pick held where the search starts, on the flank of an alias under it, lies off it; 0 without
+    a mode."""
     if tracked is None:
         return 0.0
     rows = np.flatnonzero(tracked.kept)
     brightest_m_per_s = velocities_m_per_s[np.argmax(values[rows], axis=1)]
     picked_m_per_s = velocities_m_per_s[tracked.path[rows]]
-    return float(np.mean(np.abs(brightest_m_per_s - picked_m_per_s) / picked_m_per_s < 0.1))
+    return float(
+        np.mean(
+            np.abs(brightest_m_per_s - picked_m_per_s) / picked_m_per_s < ON_DATA_VELOCITY_FRACTION
+        )
+    )
 
 
 def _tracked(
@@ -267,13 +278,12 @@ def _tracked(
             ),
             bridged,
         )
-    # Where it slows down toward its lowest frequencies, at wavelengths longer than the window,
-    # its low end is dropped.
-    if picking.max_low_fall is not None:
-        receivers = image.acquisition.receivers
-        length_m = abs(receivers[-1].x_m - receivers[0].x_m)
+    # Where it slows down toward its lowest frequencies, at wavelengths longer than the window
+    # (its length along the ground), its low end is dropped.
+    window_length_m = max_resolvable_wavelength(image.acquisition)
+    if picking.max_low_fall is not None and window_length_m is not None:
         kept = _low_end(
-            frequencies_hz, velocities_m_per_s[path], kept, picking.max_low_fall, length_m
+            frequencies_hz, velocities_m_per_s[path], kept, picking.max_low_fall, window_length_m
         )
     return _Tracked(
         high=high, low=low, path=path, pinned=pinned, coherence=coherence, ratio=ratio, kept=kept
@@ -365,7 +375,8 @@ def _continuous_run(
         beyond = (
             longest_m is not None and max(wavelengths_m[before], wavelengths_m[after]) > longest_m
         )
-        if gap_hz > max_frequency_gap_hz + 1e-9 or slope > (reach_slope if beyond else break_slope):
+        too_wide = gap_hz > max_frequency_gap_hz + GAP_MARGIN_IN_COLUMNS * column_hz
+        if too_wide or slope > (reach_slope if beyond else break_slope):
             runs.append((start, before))
             start = after
     runs.append((start, int(indices[-1])))
@@ -416,7 +427,7 @@ def _continuous_run(
             float(np.median(velocities_m_per_s[run[0] : run[1] + 1][within]))
             < ARTEFACT_SPEED_M_PER_S
         )
-        if not higher and not slow and trend(run) < CONSTANT_RISE:
+        if not higher and not slow and trend(run) < CONSTANT_WAVELENGTH_SLOPE_RATIO:
             candidates.append(run)
             if substantial(run):
                 below = run
@@ -458,20 +469,14 @@ HIGHER_RISE = 0.3
 # A run whose velocity rises with frequency at this log-log slope or more is no mode's: a mode
 # slows down with frequency, or rises mildly over a bump.
 MODE_RISE = 0.5
-# A run rising with frequency at this log-log slope or more, nearly a constant wavelength (1), is
-# an artefact (an alias at one receiver spacing, a correlation's zero lag), never the pick.
-CONSTANT_RISE = 0.8
 # Runs at least this fraction as wide as the widest, in octaves, tie with it: the lowest is kept.
 TIE = 0.9
-# m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), as an image's
-# measures count it.
-ARTEFACT_SPEED_M_PER_S = 30.0
-# A step steeper than this |d ln v / d ln f| is a jump onto another ridge (a curve's mode jump,
-# sigpipe.algorithms.measures.curve.JUMP_SLOPE): a ridge turns less steeply.
-JUMP_SLOPE = 2.0
-# How much faster than the level the ridge climbs, at least, to be bridged: a higher mode's,
-# 50 to 70 % faster on active_p2's 21-receiver windows; a ridge's own wiggle in noise (33 % on
-# a 7-shot test line) stays.
+# A gap within this fraction of a column of the widest bridged is as wide: a gap is a whole number
+# of columns, to the frequencies' float noise.
+GAP_MARGIN_IN_COLUMNS = 0.01
+# How much faster than the level the ridge climbs, at least, to be bridged: a higher mode, where
+# it outshines mode 0, runs half again as fast or more, while a ridge's own wiggle in noise stays
+# within a third of its level.
 BRIDGED_RISE = 0.4
 # How close to the level it held a ridge comes back, as a fraction of it, to be on it again: at
 # most LEVEL_BAND faster (the fraction that also bounds the columns holding the level) and

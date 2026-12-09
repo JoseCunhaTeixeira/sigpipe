@@ -2,6 +2,8 @@
 bounds it is given (frequency, velocity, wavelength, or a band around a modeled curve), as a box
 tool picks them."""
 
+from collections.abc import Sequence
+
 import numpy as np
 
 from sigpipe.algorithms.dispersion.picking.peaks import (
@@ -16,136 +18,75 @@ from sigpipe.objects.dispersion.dispersion import (
     DispersionImage,
     mode_name,
 )
+from sigpipe.objects.dispersion.picking import Box
 
 
 def pick_box(
-    image: DispersionImage,
-    *,
-    modes: list[int],
-    min_frequencies_hz: list[float | None] | None = None,
-    max_frequencies_hz: list[float | None] | None = None,
-    min_velocities_m_per_s: list[float | None] | None = None,
-    max_velocities_m_per_s: list[float | None] | None = None,
-    min_wavelengths_m: list[float | None] | None = None,
-    max_wavelengths_m: list[float | None] | None = None,
-    modeled_curves: list[DispersionCurve | None] | None = None,
-    modeled_velocity_margins_m_per_s: list[float | None] | None = None,
-    resample_over_wavelength: bool = False,
+    image: DispersionImage, boxes: Sequence[Box], *, resample_over_wavelength: bool = False
 ) -> DispersionCurves | None:
-    """The curves of `modes` picked on `image`, each the per-frequency maximum of its energies
-    within whatever bounds that mode is given (Hz, m/s, m; None for none): the brightest peak of
-    each column within them (brightest_peaks), so that a column whose ridge a bound cuts gives no
-    pick; resampled over wavelength run by run when `resample_over_wavelength` (resample_runs).
+    """The curves of `boxes`' modes picked on `image`, each the per-frequency maximum of its
+    energies within its box's bounds (Box: Hz, m/s, m; None for none): the brightest peak of each
+    column within them (brightest_peaks), so that a column whose ridge a bound cuts gives no pick;
+    resampled over wavelength run by run when `resample_over_wavelength` (resample_runs).
 
-    `modeled_curves` and `modeled_velocity_margins_m_per_s` restrict a mode's search to a band
-    around a known reference curve: at each frequency, only velocities within the margin of the
-    modeled curve's own velocity there are eligible. Use it when the global maximum lands on the
-    wrong mode (or on noise) but the curve's rough shape is known in advance. Outside the modeled
-    curve's own frequency range there is no band to search, so nothing is picked there.
+    A box's modeled curve restricts its search to a band around it: at each frequency, only
+    velocities within its margin of the modeled curve's own velocity there are eligible. Use it
+    when the global maximum lands on the wrong mode (or on noise) but the curve's rough shape is
+    known in advance. Outside the modeled curve's own frequency range there is no band to search,
+    so nothing is picked there.
 
-    None when no mode is given. ValueError for bounds of other lengths than `modes`, or leaving
-    a mode fewer than 2 frequencies to pick.
+    None when no box is given. ValueError for a box leaving its mode fewer than 2 frequencies to
+    pick.
     """
-    count = len(modes)
-    min_frequencies_hz = [None for _ in modes] if min_frequencies_hz is None else min_frequencies_hz
-    max_frequencies_hz = [None for _ in modes] if max_frequencies_hz is None else max_frequencies_hz
-    min_velocities_m_per_s = (
-        [None for _ in modes] if min_velocities_m_per_s is None else min_velocities_m_per_s
-    )
-    max_velocities_m_per_s = (
-        [None for _ in modes] if max_velocities_m_per_s is None else max_velocities_m_per_s
-    )
-    min_wavelengths_m = [None for _ in modes] if min_wavelengths_m is None else min_wavelengths_m
-    max_wavelengths_m = [None for _ in modes] if max_wavelengths_m is None else max_wavelengths_m
-    modeled_curves = [None for _ in modes] if modeled_curves is None else modeled_curves
-    modeled_velocity_margins_m_per_s = (
-        [None for _ in modes]
-        if modeled_velocity_margins_m_per_s is None
-        else modeled_velocity_margins_m_per_s
-    )
-    bounds = (
-        min_frequencies_hz,
-        max_frequencies_hz,
-        min_velocities_m_per_s,
-        max_velocities_m_per_s,
-        min_wavelengths_m,
-        max_wavelengths_m,
-        modeled_curves,
-        modeled_velocity_margins_m_per_s,
-    )
-    if any(len(values) != count for values in bounds):
-        raise ValueError(
-            "requires the same length for min_frequencies_hz, max_frequencies_hz, "
-            "min_velocities_m_per_s, "
-            "max_velocities_m_per_s, min_wavelengths_m, max_wavelengths_m, modeled_curves, "
-            "modeled_velocity_margins_m_per_s and modes"
-        )
-
     frequencies_hz = image.frequencies_hz
     velocities_m_per_s = image.velocities_m_per_s
     grid_frequencies_hz, grid_velocities_m_per_s = np.meshgrid(
         frequencies_hz, velocities_m_per_s, indexing="ij"
     )
-    wavelengths_m = grid_velocities_m_per_s / (grid_frequencies_hz + 1e-12)
+    # 0 Hz has no wavelength: an infinite one, past any bound.
+    wavelengths_m = np.divide(
+        grid_velocities_m_per_s,
+        grid_frequencies_hz,
+        out=np.full(grid_velocities_m_per_s.shape, np.inf),
+        where=grid_frequencies_hz > 0,
+    )
     picked_curves: list[DispersionCurve] = []
-    for (
-        mode,
-        min_frequency_hz,
-        max_frequency_hz,
-        min_velocity_m_per_s,
-        max_velocity_m_per_s,
-        min_wavelength_m,
-        max_wavelength_m,
-        modeled_curve,
-        modeled_velocity_margin_m_per_s,
-    ) in zip(modes, *bounds, strict=True):
-        named = mode_name(image.wave_type, mode)
-        if (modeled_curve is None) != (modeled_velocity_margin_m_per_s is None):
-            raise ValueError(
-                "modeled_curves and modeled_velocity_margins_m_per_s must both be set or both be "
-                "None "
-                f"per mode, got modeled_curve={modeled_curve!r}, "
-                f"modeled_velocity_margin_m_per_s={modeled_velocity_margin_m_per_s!r} for {named}"
-            )
-        if modeled_velocity_margin_m_per_s is not None and modeled_velocity_margin_m_per_s <= 0:
-            raise ValueError(
-                f"modeled_velocity_margins_m_per_s must be > 0, got "
-                f"{modeled_velocity_margin_m_per_s} for {named}"
-            )
-
+    for box in boxes:
+        named = mode_name(image.wave_type, box.mode)
         within = np.isfinite(image.energies)
-        if min_wavelength_m is not None:
-            within &= wavelengths_m >= min_wavelength_m
-        if max_wavelength_m is not None:
-            within &= wavelengths_m <= max_wavelength_m
+        if box.min_wavelength_m is not None:
+            within &= wavelengths_m >= box.min_wavelength_m
+        if box.max_wavelength_m is not None:
+            within &= wavelengths_m <= box.max_wavelength_m
 
-        if modeled_curve is not None and modeled_velocity_margin_m_per_s is not None:
+        if box.modeled_curve is not None and box.modeled_velocity_margin_m_per_s is not None:
             # np.interp would clamp to the modeled curve's endpoint velocities outside its own
             # frequency range, turning "no model here" into a flat band at an arbitrary velocity:
             # those frequencies are masked out entirely instead, so nothing is picked where the
             # modeled curve says nothing.
             modeled_velocities_m_per_s = np.interp(
-                frequencies_hz, modeled_curve.frequencies_hz, modeled_curve.velocities_m_per_s
+                frequencies_hz,
+                box.modeled_curve.frequencies_hz,
+                box.modeled_curve.velocities_m_per_s,
             )
-            low_hz, high_hz = modeled_curve.frequency_band_hz
+            low_hz, high_hz = box.modeled_curve.frequency_band_hz
             in_modeled_range = (frequencies_hz >= low_hz) & (frequencies_hz <= high_hz)
-            lowest_m_per_s = (modeled_velocities_m_per_s - modeled_velocity_margin_m_per_s)[:, None]
-            highest_m_per_s = (modeled_velocities_m_per_s + modeled_velocity_margin_m_per_s)[
-                :, None
-            ]
+            margin_m_per_s = box.modeled_velocity_margin_m_per_s
+            lowest_m_per_s = (modeled_velocities_m_per_s - margin_m_per_s)[:, None]
+            highest_m_per_s = (modeled_velocities_m_per_s + margin_m_per_s)[:, None]
             within &= (lowest_m_per_s <= grid_velocities_m_per_s) & (
                 highest_m_per_s >= grid_velocities_m_per_s
             )
             within &= in_modeled_range[:, None]
 
-        if min_frequency_hz is not None:
-            within &= min_frequency_hz <= grid_frequencies_hz
-        if max_frequency_hz is not None:
-            within &= max_frequency_hz >= grid_frequencies_hz
-        if min_velocity_m_per_s is not None:
-            within &= min_velocity_m_per_s <= grid_velocities_m_per_s
-        if max_velocity_m_per_s is not None:
-            within &= max_velocity_m_per_s >= grid_velocities_m_per_s
+        if box.min_frequency_hz is not None:
+            within &= box.min_frequency_hz <= grid_frequencies_hz
+        if box.max_frequency_hz is not None:
+            within &= box.max_frequency_hz >= grid_frequencies_hz
+        if box.min_velocity_m_per_s is not None:
+            within &= box.min_velocity_m_per_s <= grid_velocities_m_per_s
+        if box.max_velocity_m_per_s is not None:
+            within &= box.max_velocity_m_per_s >= grid_velocities_m_per_s
 
         row_count = int(np.count_nonzero(within.any(axis=1)))
         if row_count < 2:
@@ -164,7 +105,7 @@ def pick_box(
             )
         picked_frequencies_hz = frequencies_hz[rows]
         picked_velocities_m_per_s = clean_picks(picked_frequencies_hz, peaks)
-        picked = curve_from_picks(image, picked_frequencies_hz, picked_velocities_m_per_s, mode)
+        picked = curve_from_picks(image, picked_frequencies_hz, picked_velocities_m_per_s, box.mode)
         picked_curves.append(resample_runs(picked, rows) if resample_over_wavelength else picked)
 
     return DispersionCurves(curves=tuple(picked_curves)) if picked_curves else None

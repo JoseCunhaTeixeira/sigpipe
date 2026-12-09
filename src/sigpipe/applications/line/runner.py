@@ -16,6 +16,7 @@ from pathlib import Path
 
 from sigpipe.algorithms.acquisition.windowing import Geometry, apply_exclusions, build_windows
 from sigpipe.applications.line.folder import (
+    ERROR_LOG_FILE,
     MANIFEST_FILE,
     RECORDS_FOLDER,
     STREAM_FILE,
@@ -93,7 +94,7 @@ def run_line(
 
     `processing` is checked first (check_line): nothing is written for one that does not fit. A
     record or a window that fails does not stop the run: its error goes to run.json and to its
-    folder's error.log, and a window whose record failed fails with it.
+    folder's ERROR_LOG_FILE, and a window whose record failed fails with it.
 
     `stop`, once set, stops the run at once (see stopping): a run stopped before any window
     succeeded is removed, and Stopped raised; otherwise the run keeps the windows that finished,
@@ -382,8 +383,8 @@ def process_windows(
 
 
 def _failed(window: Window, folder: Path, error: str) -> WindowOutcome:
-    """A window that failed before it ran, its error in its folder's error.log."""
-    (folder / "error.log").write_text(error + "\n", encoding="utf-8")
+    """A window that failed before it ran, its error in its folder's ERROR_LOG_FILE."""
+    (folder / ERROR_LOG_FILE).write_text(error + "\n", encoding="utf-8")
     return WindowOutcome(
         xmid_m=window.xmid_m,
         folder=folder.name,
@@ -395,11 +396,12 @@ def _failed(window: Window, folder: Path, error: str) -> WindowOutcome:
 
 
 def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | None]:
-    """A finished task's duration, or its error, whose traceback goes to <folder>/error.log."""
+    """A finished task's duration, or its error, whose traceback goes to its folder's
+    ERROR_LOG_FILE."""
     try:
         return future.result(), None
     except Exception as exc:
-        (folder / "error.log").write_text(
+        (folder / ERROR_LOG_FILE).write_text(
             "".join(traceback.format_exception(exc)), encoding="utf-8"
         )
         return None, f"{type(exc).__name__}: {exc}"

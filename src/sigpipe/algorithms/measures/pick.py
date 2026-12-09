@@ -7,10 +7,11 @@ one point on each of the image's frequencies within its band:
   an edge, not a ridge.
 - prominence: peak height above the floor over the column's median height above the floor,
   over the same ratio for the perfect plane wave: 1 is as prominent as the window allows.
-- on_data: fraction of points on their column's brightest value (within 10 %), so the data and not
-  the tracker's smoothing drew the curve.
-- constant_wavelength_fraction: fraction of points where velocity grows like frequency, the
-  signature of the edge of what the window resolves.
+- on_data_fraction: fraction of points on their column's brightest value (within
+  ON_DATA_VELOCITY_FRACTION), so the data and not the tracker's smoothing drew the curve.
+- constant_wavelength_fraction: fraction of points where velocity grows like frequency (a local
+  log-log slope over CONSTANT_WAVELENGTH_SLOPE_RATIO), the signature of the edge of what the window
+  resolves.
 """
 
 import numpy as np
@@ -18,12 +19,12 @@ import numpy as np
 from sigpipe.algorithms.dispersion.picking.peaks import prominences
 from sigpipe.algorithms.dispersion.resolution import noise_floor, plane_wave_columns
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, of_one_kind
+from sigpipe.objects.dispersion.picking import (
+    CONSTANT_WAVELENGTH_SLOPE_RATIO,
+    ON_DATA_VELOCITY_FRACTION,
+)
 from sigpipe.objects.measures.report import PickMeasures
 
-# A point is on the data when its velocity is within this fraction of its column's brightest one.
-_ON_DATA_TOLERANCE = 0.1
-# Velocity grows like frequency when the local log-log slope of the pick is above this.
-_CONSTANT_WAVELENGTH_SLOPE_RATIO = 0.7
 # The local slope is fitted over this many neighbouring points.
 _SLOPE_POINTS = 7
 # Prominence is counted up to this: beyond, any ridge stands out enough. A long array's perfect
@@ -73,7 +74,7 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
         on_data_fraction=float(
             np.mean(
                 np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s
-                < _ON_DATA_TOLERANCE
+                < ON_DATA_VELOCITY_FRACTION
             )
         ),
         constant_wavelength_fraction=_constant_wavelength_fraction(
@@ -128,7 +129,7 @@ def _constant_wavelength_fraction(
 ) -> float:
     """Fraction of points where the local log-log slope of the pick is close to 1."""
     return float(
-        np.mean(local_slopes(frequencies_hz, velocities_m_per_s) > _CONSTANT_WAVELENGTH_SLOPE_RATIO)
+        np.mean(local_slopes(frequencies_hz, velocities_m_per_s) > CONSTANT_WAVELENGTH_SLOPE_RATIO)
     )
 
 
@@ -139,7 +140,7 @@ def constant_wavelength_start(
     velocity grows like frequency (the edge of what the window resolves): where to cut it.
     None when the longest wavelengths do not follow it."""
     wavelengths_m = velocities_m_per_s / frequencies_hz
-    along = local_slopes(frequencies_hz, velocities_m_per_s) > _CONSTANT_WAVELENGTH_SLOPE_RATIO
+    along = local_slopes(frequencies_hz, velocities_m_per_s) > CONSTANT_WAVELENGTH_SLOPE_RATIO
     start: float | None = None
     for index in np.argsort(wavelengths_m)[::-1]:
         if not along[index]:

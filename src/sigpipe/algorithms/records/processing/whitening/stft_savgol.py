@@ -4,7 +4,7 @@ call whiten_stft_savgol."""
 import numpy as np
 from scipy.signal import istft, savgol_filter, stft
 
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, whole_sample_count
 
 
 def whiten_stft_savgol(
@@ -22,7 +22,7 @@ def whiten_stft_savgol(
     stays silent), the record's length kept."""
     if frame_duration_s <= 0:
         raise ValueError("frame_duration_s must be > 0")
-    frame_sample_count = int(frame_duration_s * stream.sampling_frequency_hz)
+    frame_sample_count = whole_sample_count(frame_duration_s * stream.sampling_frequency_hz)
     if frame_sample_count < 2:
         raise ValueError("FFT size too small; increase frame_duration_s or sampling_frequency_hz")
     _, _, spectra = stft(stream.amplitudes, nperseg=frame_sample_count)

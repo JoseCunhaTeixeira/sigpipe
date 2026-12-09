@@ -120,7 +120,7 @@ def _kept_models() -> KeptModels:
             ]
         ),
         noise_factors=np.array([1.0, 1.2, 0.9, 1.1]),
-        misfits_m_per_s=np.array([0.5, 0.4, 0.9, 0.6]),
+        rms_m_per_s=np.array([0.5, 0.4, 0.9, 0.6]),
         chain_count=2,
     )
 
@@ -143,9 +143,9 @@ def test_kept_models_by_depth_and_chain() -> None:
         ],
     )
     # As many from each chain, chain after chain.
-    np.testing.assert_array_equal(kept.per_chain(kept.misfits_m_per_s), [[0.5, 0.4], [0.9, 0.6]])
+    np.testing.assert_array_equal(kept.per_chain(kept.rms_m_per_s), [[0.5, 0.4], [0.9, 0.6]])
     with pytest.raises(ValidationError, match="one value per kept model"):
-        kept.replace(misfits_m_per_s=np.array([0.5, 0.4]))
+        kept.replace(rms_m_per_s=np.array([0.5, 0.4]))
     with pytest.raises(ValidationError, match="one interface fewer"):
         kept.replace(interface_depths_m=np.zeros((4, 3)))
 
@@ -222,7 +222,7 @@ def test_a_result_is_read_back_as_saved(tmp_path: Path) -> None:
     assert loaded.predicted_curves["best"] == ()
     arrays = (
         loaded.kept_models.interface_depths_m,
-        loaded.kept_models.misfits_m_per_s,
+        loaded.kept_models.rms_m_per_s,
         loaded.dispersion_spreads[1].high_velocities_m_per_s,
         loaded.shear_velocity_spread.depths_m,
         loaded.ensemble.shear_velocities_m_per_s,

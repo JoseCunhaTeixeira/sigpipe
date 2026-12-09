@@ -36,3 +36,20 @@ def test_a_segments_length_comes_from_the_sampling_frequency(stream: Stream) -> 
 
     # 1 s at 500 Hz: 501 samples, from its first to its last; 3 in the record's 3.998 s.
     assert [segment.sample_count for segment in segments] == [501, 501, 501]
+
+
+def test_a_record_cut_in_many_steps_keeps_the_segment_ending_at_its_end(stream: Stream) -> None:
+    # 500 s at 10 Hz cut into 0.1 s segments: the 5_000th ends at the record's end, however many
+    # steps of 0.1 s (no binary fraction) lead there.
+    sample_count = 5_001
+    record = Stream(
+        amplitudes=np.zeros((stream.trace_count, sample_count)),
+        times_s=np.arange(sample_count) / 10.0,
+        sampling_frequency_hz=10.0,
+        acquisition=stream.acquisition,
+    )
+
+    segments = slice_segments(record, segment_duration_s=0.1, segment_step_s=0.1)
+
+    assert len(segments) == 5_000
+    assert segments[-1].times_s[-1] == record.times_s[-1]

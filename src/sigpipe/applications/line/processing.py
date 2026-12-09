@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Self, override
 
 from sigpipe.algorithms.acquisition.windowing import build_windows
+from sigpipe.algorithms.records.processing.segmentation import segment_sample_count
 from sigpipe.io.profile_folder import read_stream
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.acquisition.profile import MODES, ProcessingMode, Profile, Record
@@ -308,11 +309,10 @@ def _whitening_rules(
     if slicing is None or low_hz >= high_hz:
         return []
     band_hz, taper_hz = high_hz - low_hz, whitening.taper_bandwidth_hz
-    # sigpipe's frequency step on a segment: sampling rate / samples, with
-    # round(duration * sampling rate) + 1 samples in a segment.
+    # The frequency step on a segment: sampling rate / its samples.
     duration_s = slicing.segment_duration_s
-    step_hz = profile.sampling_frequency_hz / (
-        round(duration_s * profile.sampling_frequency_hz) + 1
+    step_hz = profile.sampling_frequency_hz / segment_sample_count(
+        duration_s, profile.sampling_frequency_hz
     )
     problems: list[str] = []
     if band_hz <= taper_hz:

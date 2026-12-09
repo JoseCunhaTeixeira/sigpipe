@@ -19,7 +19,7 @@ def filter_iir(
         raise ValueError(
             "Require 0 <= min_frequency_hz < max_frequency_hz < sampling_frequency_hz/2"
         )
-    if min_frequency_hz == 0:
+    if min_frequency_hz <= 0:  # 0: no low edge
         sections = butter(order, max_frequency_hz / nyquist_hz, btype="low", output="sos")
     else:
         band = [min_frequency_hz / nyquist_hz, max_frequency_hz / nyquist_hz]

@@ -4,7 +4,7 @@ its own largest, at its receiver along the line, the band given drawn over them.
 import numpy as np
 
 from sigpipe.algorithms.records.spectra import stream_spectra
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
 
@@ -28,3 +28,25 @@ def test_a_streams_spectra_peak_at_each_traces_frequency_scaled_to_its_largest()
     assert peaks_hz.tolist() == [20.0, 50.0]
     assert spectra.amplitudes.max(axis=1).tolist() == [1.0, 1.0]
     assert (spectra.min_frequency_hz, spectra.max_frequency_hz) == (10.0, 60.0)
+
+
+def test_a_line_along_y_surveyed_to_the_millimetre_is_drawn_at_its_offsets() -> None:
+    # Receivers 2 m apart along y, their x a millimetre either side of the source's: no x to
+    # tell them apart, their distances from the source do.
+    line = PlanarAcquisition(
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(
+            Coordinate(x_m=0.001 * (-1) ** k, y_m=2.0 * k, z_m=0.0) for k in range(1, 5)
+        ),
+    )
+    times_s = np.arange(500) / 500.0
+    stream = Stream(
+        amplitudes=np.sin(2 * np.pi * 20.0 * times_s)[None, :].repeat(4, axis=0),
+        times_s=times_s,
+        sampling_frequency_hz=500.0,
+        acquisition=line,
+    )
+
+    spectra = stream_spectra(stream)
+
+    np.testing.assert_allclose(spectra.positions_m, line.offsets_m)

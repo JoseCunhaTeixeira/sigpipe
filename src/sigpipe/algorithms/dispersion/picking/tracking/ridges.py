@@ -1,10 +1,9 @@
-"""The three stages of malw-pipe's picker (../malw-pipe/docs/picking.md), adapted to Rayleigh waves.
+"""The three stages of the ridge tracker (sigpipe.algorithms.dispersion.picking.tracking).
 
-1. `lowest_ridge` finds which ridge to follow. malw-pipe scans down from a ceiling, because
-   nothing lies above the A0 Lamb mode; for Rayleigh waves the fundamental mode is the slowest and
-   higher modes lie above it, so the scan goes up from a floor. Once a pick is found,
-   `followed_ridge` follows its ridge past the pick's ends, so that where the ridge dims a dimmer
-   sidelobe or alias under it does not end the pick.
+1. `lowest_ridge` finds which ridge to follow: for Rayleigh waves the fundamental mode is the
+   slowest and higher modes lie above it, so each column is scanned up from a floor. Once a pick
+   is found, `followed_ridge` follows its ridge past the pick's ends, so that where the ridge dims
+   a dimmer sidelobe or alias under it does not end the pick.
 2. `corridor` fences the ridge in, so the tracking cannot wander onto another branch.
 3. `track` draws the best smooth curve inside the corridor, by dynamic programming.
 
@@ -28,8 +27,8 @@ def lowest_ridge(
     Scans each column up from `start` and stops at the first local maximum that reaches
     `threshold` times the column's maximum in that range and, when one does, `floor`: a faint
     maximum under a ridge that stands above the noise is noise or an alias, not the fundamental
-    mode. A column still rising where `stop` cuts it has its ridge above: `stop` is taken
-    (malw-pipe's ceiling rule). A column still falling where `start` cuts it has its ridge below:
+    mode. A column still rising where `stop` cuts it has its ridge above: `stop` is taken. A
+    column still falling where `start` cuts it has its ridge below:
     `start` is taken. Either way the pick will show as pinned. A column with no local maximum
     above the threshold falls back on its brightest value.
     """
@@ -79,17 +78,17 @@ def followed_ridge(
             if log_velocities[here] - log_velocities[previous] > reach:
                 low = int(start[i])
                 maxima = low + _peaks(image[i, low : int(stop[i]) + 1], floor)
-                distances_m = np.abs(log_velocities[maxima] - log_velocities[previous])
-                if not (distances_m <= reach).any():
+                log_velocity_gaps = np.abs(log_velocities[maxima] - log_velocities[previous])
+                if not (log_velocity_gaps <= reach).any():
                     break
-                here = int(maxima[np.argmin(distances_m)])
+                here = int(maxima[np.argmin(log_velocity_gaps)])
             elif log_velocities[previous] - log_velocities[here] > reach:
                 low = int(start[i])
                 maxima = low + _maxima(image[i, low : int(stop[i]) + 1], threshold, floor)
-                distances_m = np.abs(log_velocities[maxima] - log_velocities[previous])
-                if not (distances_m <= reach).any():
+                log_velocity_gaps = np.abs(log_velocities[maxima] - log_velocities[previous])
+                if not (log_velocity_gaps <= reach).any():
                     break
-                nearest = int(maxima[np.argmin(distances_m)])
+                nearest = int(maxima[np.argmin(log_velocity_gaps)])
                 if image[i, nearest] <= image[i, here]:
                     break
                 here = nearest

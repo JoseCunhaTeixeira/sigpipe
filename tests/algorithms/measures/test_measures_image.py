@@ -253,7 +253,7 @@ def test_an_images_measures_say_what_they_cover() -> None:
 
     assert report.coherent_band_hz == (5.0, 29.5) and report.usable_band_hz == (10.0, 60.0)
     assert not measures["coherent_columns"].passed
-    assert not measures["band_at_fmin"].passed and measures["band_at_fmax"].passed
+    assert not measures["band_at_min_frequency"].passed and measures["band_at_max_frequency"].passed
     assert measures["band_fraction_of_usable"].value == 0.49
     assert not measures["band_fraction_of_usable"].passed
     assert all(measure.of == "image" and measure.over for measure in report.measures)
@@ -302,7 +302,7 @@ def test_the_nearest_shot_is_reported() -> None:
     assert list(missing) == [
         "sharpness",
         "prominence",
-        "on_data",
+        "on_data_fraction",
         "constant_wavelength_fraction",
         "point_count",
     ]
@@ -383,7 +383,7 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     report = measure_curve(image, curve, CurveLimits())
 
     measures = {one.name: one for one in report.measures}
-    for name in ("aliased_points", "beyond_reach_points"):
+    for name in ("aliased_fraction", "beyond_reach_fraction"):
         assert measures[name].value == 0.167 and not measures[name].passed
         assert measures[name].of == "curve" and measures[name].over.startswith(
             "the curve's 6 points"

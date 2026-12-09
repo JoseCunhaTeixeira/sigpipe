@@ -106,3 +106,16 @@ def test_a_short_time_whitening_keeps_a_record_of_any_length(
     np.testing.assert_array_equal(
         step(frame_duration_s=0.1)(stream).amplitudes, whitened.amplitudes
     )
+
+
+@pytest.mark.parametrize("whitening", [whiten_stft_onebit, whiten_stft_savgol])
+def test_a_frame_a_whole_number_of_samples_to_float_noise_holds_them(
+    linear_acquisition: LinearAcquisition, whitening: Callable[..., Stream]
+) -> None:
+    # 0.29 s at 100 Hz: 29 samples (its float product 28.999999999999996), as a hair longer.
+    stream = _noise(linear_acquisition, 300, 100.0)
+
+    np.testing.assert_array_equal(
+        whitening(stream, frame_duration_s=0.29).amplitudes,
+        whitening(stream, frame_duration_s=0.290_000_1).amplitudes,
+    )

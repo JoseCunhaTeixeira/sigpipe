@@ -6,15 +6,21 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.objects.dispersion.dispersion import DispersionImage, of_one_kind
+from sigpipe.algorithms.records.processing.stacking.stacked import offset_margin_m
+from sigpipe.objects.acquisition.acquisition import Acquisition
+from sigpipe.objects.dispersion.dispersion import (
+    AXIS_MARGIN_IN_STEPS,
+    DispersionImage,
+    of_one_kind,
+)
 
 
 def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
     """The first of `images`, the one their stack is made on, each checked to stack
     with it: ValueError for none, or for an image of other energies' shape, frequencies,
-    velocities, wave or velocity type; a warning for one under other receivers (the stack being
-    under the first's), not for one under the same in another order (a far shot's, from the
-    last)."""
+    velocities (each within AXIS_MARGIN_IN_STEPS), wave or velocity type; a warning for one under
+    other receivers (the stack being under the first's), not for one under the same in another
+    order (a far shot's, from the last), each within offset_margin_m."""
     if not images:
         raise ValueError("list cannot be empty.")
     of_one_kind("A stack's images", images)
@@ -22,11 +28,11 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
     for image in images[1:]:
         if image.energies.shape != reference.energies.shape:
             raise ValueError("All images' energies must have the same shape.")
-        if not np.allclose(image.frequencies_hz, reference.frequencies_hz):
+        if not _same_axis(image.frequencies_hz, reference.frequencies_hz):
             raise ValueError("All frequency axes must match.")
-        if not np.allclose(image.velocities_m_per_s, reference.velocities_m_per_s):
+        if not _same_axis(image.velocities_m_per_s, reference.velocities_m_per_s):
             raise ValueError("All velocity axes must match.")
-        if set(image.acquisition.receivers) != set(reference.acquisition.receivers):
+        if not _same_receivers(image.acquisition, reference.acquisition):
             warnings.warn(
                 "Dispersion images have different acquisitions. "
                 "Resulting image will only include acquisition from the first image "
@@ -35,6 +41,26 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
                 stacklevel=3,
             )
     return reference
+
+
+def _same_axis(values: np.ndarray, reference: np.ndarray) -> bool:
+    """Whether `values` are `reference`'s, an axis, each within AXIS_MARGIN_IN_STEPS of its
+    smallest step."""
+    steps = np.abs(np.diff(reference))
+    margin = AXIS_MARGIN_IN_STEPS * float(steps.min()) if steps.size else 0.0
+    return values.shape == reference.shape and bool(np.all(np.abs(values - reference) <= margin))
+
+
+def _same_receivers(acquisition: Acquisition, reference: Acquisition) -> bool:
+    """Whether `acquisition`'s receivers are `reference`'s, in any order, each within
+    offset_margin_m of its own; where positions are unknown, the same acquisition."""
+    if acquisition.is_unknown or reference.is_unknown:
+        return acquisition == reference
+    if len(acquisition.receivers) != len(reference.receivers):
+        return False
+    points = np.array(sorted(receiver.to_tuple() for receiver in acquisition.receivers))
+    reference_points = np.array(sorted(receiver.to_tuple() for receiver in reference.receivers))
+    return bool(np.all(np.abs(points - reference_points) <= offset_margin_m(reference)))
 
 
 def stacked_image(reference: DispersionImage, energies: np.ndarray) -> DispersionImage:

@@ -86,9 +86,9 @@ class Chain(Model):
     accepted_fraction: float  # the fraction of every move accepted, of the first copy
     exchange_fraction: float  # the fraction of the exchanges accepted
     steps: dict[str, float]  # each move's step after the burn-in, of the first copy (log units)
-    best_depths_m: Array  # the best model visited (least misfit), at any temperature
+    best_depths_m: Array  # the best model visited (least chi-square), at any temperature
     best_shear_velocities_m_per_s: Array
-    best_misfit: float
+    best_chi_square: float  # its squared residuals over the uncertainties, summed
 
 
 def run_chain(space: Space, settings: Settings, seed: int) -> Chain:
@@ -134,5 +134,5 @@ def run_chain(space: Space, settings: Settings, seed: int) -> Chain:
         steps=dict(ran["steps"]),
         best_depths_m=ran["best_depths_m"],
         best_shear_velocities_m_per_s=ran["best_shear_velocities_m_per_s"],
-        best_misfit=ran["best_misfit"],
+        best_chi_square=ran["best_misfit"],
     )

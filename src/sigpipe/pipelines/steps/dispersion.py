@@ -20,52 +20,22 @@ from sigpipe.objects.dispersion.dispersion import (
     DispersionImage,
     WaveType,
 )
-from sigpipe.objects.dispersion.picking import Picking
+from sigpipe.objects.dispersion.picking import Box, Picking
 from sigpipe.objects.model import NonNegative, Positive
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.step import EachStep, Step
 
 
 class PickBox(Step):
-    """The curves of `modes` picked on each image within each mode's bounds (pick_box): the
-    brightest peak of each column within them."""
+    """The curves of its boxes' modes picked on each image, each within its box's bounds
+    (pick_box): the brightest peak of each column within them."""
 
     step: Literal["PickBox"] = "PickBox"
-    modes: list[int]
-    min_frequencies_hz: list[float | None] | None = Field(
-        default=None, description="Hz, a mode each"
-    )
-    max_frequencies_hz: list[float | None] | None = Field(
-        default=None, description="Hz, a mode each"
-    )
-    min_velocities_m_per_s: list[float | None] | None = Field(
-        default=None, description="m/s, a mode each"
-    )
-    max_velocities_m_per_s: list[float | None] | None = Field(
-        default=None, description="m/s, a mode each"
-    )
-    min_wavelengths_m: list[float | None] | None = Field(default=None, description="m, a mode each")
-    max_wavelengths_m: list[float | None] | None = Field(default=None, description="m, a mode each")
-    modeled_curves: list[DispersionCurve | None] | None = None
-    modeled_velocity_margins_m_per_s: list[float | None] | None = Field(
-        default=None, description="m/s, a mode each"
-    )
+    boxes: list[Box] = Field(min_length=1, description="A box a mode, its bounds (Box)")
     resample_over_wavelength: bool = False
 
     def __call__(self, item: DispersionImage) -> DispersionCurves | None:
-        return pick_box(
-            item,
-            modes=self.modes,
-            min_frequencies_hz=self.min_frequencies_hz,
-            max_frequencies_hz=self.max_frequencies_hz,
-            min_velocities_m_per_s=self.min_velocities_m_per_s,
-            max_velocities_m_per_s=self.max_velocities_m_per_s,
-            min_wavelengths_m=self.min_wavelengths_m,
-            max_wavelengths_m=self.max_wavelengths_m,
-            modeled_curves=self.modeled_curves,
-            modeled_velocity_margins_m_per_s=self.modeled_velocity_margins_m_per_s,
-            resample_over_wavelength=self.resample_over_wavelength,
-        )
+        return pick_box(item, self.boxes, resample_over_wavelength=self.resample_over_wavelength)
 
     @override
     def run(

@@ -1,10 +1,93 @@
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
+from sigpipe.algorithms.records.processing.correlation import correlate_cross
+from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
 from sigpipe.algorithms.records.processing.selection import fk_ratio, fk_ratios, selection_fk
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
+
+SAMPLING_FREQUENCY_HZ = 500.0
+TIMES_S = np.arange(1_000) / SAMPLING_FREQUENCY_HZ
+
+
+def _wave(positions_m: np.ndarray, velocity_m_per_s: float = 200.0) -> Stream:
+    """A 20 Hz wave running along receivers at `positions_m` (m) at `velocity_m_per_s`: toward
+    larger offsets when positive, smaller ones when negative."""
+    amplitudes = np.sin(
+        2 * np.pi * 20 * (TIMES_S[None, :] - positions_m[:, None] / velocity_m_per_s)
+    ).astype(np.float32)
+    return Stream(
+        amplitudes=amplitudes,
+        times_s=TIMES_S,
+        sampling_frequency_hz=SAMPLING_FREQUENCY_HZ,
+        acquisition=LinearAcquisition(
+            source=Coordinate(x_m=-1.0, y_m=0.0, z_m=0.0),
+            receivers=tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in positions_m),
+        ),
+    )
+
+
+def test_a_window_surveyed_to_the_millimetre_is_evenly_spaced() -> None:
+    # 24 receivers 1 m apart, each placed to the millimetre: spacings 0.998 to 1.002 m.
+    rng = np.random.default_rng(3)
+    positions_m = np.round(np.arange(24.0) + rng.uniform(-0.001, 0.001, 24), 3)
+
+    assert selection_fk(_wave(positions_m), threshold=0.5) is not None
+
+
+def test_a_window_with_an_excluded_trace_is_refused_by_the_fk_selection() -> None:
+    # The receiver at 10 m excluded: 2 m between those at 9 and 11 m, the others 1 m apart.
+    positions_m = np.delete(np.arange(24.0), 10)
+
+    with pytest.raises(
+        ValueError,
+        match=r"evenly spaced receivers.* 2 m between the receivers at x = 9 and 11 m \(1 m off\)"
+        r".*excluded trace or relief",
+    ):
+        fk_ratio(_wave(positions_m))
+
+
+def test_a_flipped_segment_keeps_each_trace_on_its_receiver() -> None:
+    # Running toward smaller offsets, the wave is flipped: its traces reversed with their receivers.
+    stream = _wave(np.arange(24.0), velocity_m_per_s=-200.0)
+
+    flipped = selection_fk(stream, threshold=0.5, flip_negatives=True)
+
+    assert flipped is not None
+    np.testing.assert_array_equal(flipped.amplitudes, stream.amplitudes[::-1])
+    assert flipped.acquisition.receivers == tuple(reversed(stream.acquisition.receivers))
+
+
+def test_on_an_even_window_a_flipped_segment_is_imaged_as_its_mirror_was() -> None:
+    # On receivers evenly spaced, the segment flipped with its receivers correlates into the
+    # gather its mirror did (its traces as if its waves ran the other way): the same image.
+    stream = _wave(np.arange(24.0), velocity_m_per_s=-200.0)
+    flipped = selection_fk(stream, threshold=0.5, flip_negatives=True)
+    assert flipped is not None
+
+    (with_receivers,) = correlate_cross(flipped, virtual_source_index=0, part="causal")
+    (as_mirror,) = correlate_cross(
+        flip(stream, FlipAxis.SPACE, flip_acquisition=False), virtual_source_index=0, part="causal"
+    )
+    images = [
+        dispersion_phase_shift(
+            gather,
+            wave_type="rayleigh",
+            min_frequency_hz=5.0,
+            max_frequency_hz=60.0,
+            min_velocity_m_per_s=50.0,
+            max_velocity_m_per_s=600.0,
+        )
+        for gather in (with_receivers, as_mirror)
+    ]
+
+    np.testing.assert_allclose(
+        with_receivers.acquisition.offsets_m, as_mirror.acquisition.offsets_m, atol=1e-9
+    )
+    np.testing.assert_allclose(images[0].energies, images[1].energies, atol=1e-6)
 
 
 def test_the_fk_band_takes_each_velocity_given() -> None:

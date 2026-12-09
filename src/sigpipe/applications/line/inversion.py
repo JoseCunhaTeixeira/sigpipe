@@ -78,6 +78,7 @@ from sigpipe.applications.line.folder import (
     product_inputs,
     set_aside,
     window_folders,
+    xmid_of,
 )
 from sigpipe.applications.line.manifest import InversionOutcome, window_length
 from sigpipe.applications.line.picking import load_curves, load_mode_0
@@ -287,7 +288,7 @@ def _window_figure(result: InversionResult) -> Figure:
         curve_spreads_m_per_s,
         result.ensemble,
         spread,
-        useful_depth(spread, kept_models, 0.25),
+        useful_depth(spread, kept_models, ModelLimits().useful_uncertainty),
         interface_fractions(kept_models, result.prior.bottom_depth_m),
         explored=kept_models,
     )
@@ -544,8 +545,7 @@ def save_section(run_folder: Path, product: InversionSection) -> None:
             figure = plot_line_section(section)
             save_figure(figure, run_folder / name)
             plt.close(figure)
-    limits = ModelLimits()
-    save_line_summary(run_folder, window_folders(run_folder), limits.max_misfit, limits.max_rhat)
+    save_line_summary(run_folder, window_folders(run_folder))
 
 
 def picked_curve(folder: Path, mode: int) -> DispersionCurve | None:
@@ -628,14 +628,14 @@ def save_comparisons(run_folder: Path, product: InversionComparisons) -> None:
 
 
 def save_line_summary(
-    run_folder: Path, units: Sequence[str], max_misfit: float = 2.0, max_rhat: float = 1.1
+    run_folder: Path, units: Sequence[str], limits: ModelLimits = ModelLimits()
 ) -> Path | None:
     """The figure of the line's inversions at a glance (LINE_SUMMARY_FIGURE, at run folder
     `run_folder`'s root), from the reports saved with the windows of `units`: per window, the
-    depth the data inform (its models' bottom beside it), the RMS misfit of the median of the
-    ensemble (`max_misfit` dashed), the largest split R-hat of Vs at the depths watched
-    (`max_rhat` dashed), and the layered median's number of layers; a value past its limit in
-    red. None with fewer than two windows measured."""
+    depth the data inform (its models' bottom beside it), the normalized RMS of the median of the
+    ensemble, the largest split R-hat of Vs at the depths watched (each with its limit in
+    `limits` dashed), and the layered median's number of layers; a value past its limit in red.
+    None with fewer than two windows measured."""
     rows: list[tuple[float, float | None, float, float | None, float | None, int]] = []
     for unit in units:
         measures = load_inversion_measures(run_folder / unit)
@@ -649,10 +649,10 @@ def save_line_summary(
         ]
         rows.append(
             (
-                float(unit.removeprefix("xmid_")),
+                xmid_of(unit),
                 informed_depth(measures),
                 measures.max_depth_m,
-                fit.misfit if fit is not None else None,
+                fit.normalized_rms if fit is not None else None,
                 max(agreement) if agreement else None,
                 len(measures.layered_shear_velocities_m_per_s),
             )
@@ -664,11 +664,11 @@ def save_line_summary(
         positions_m=np.array([row[0] for row in rows]),
         informed_depths_m=np.array([np.nan if row[1] is None else row[1] for row in rows]),
         bottom_depths_m=np.array([row[2] for row in rows]),
-        misfits=np.array([np.nan if row[3] is None else row[3] for row in rows]),
+        normalized_rms=np.array([np.nan if row[3] is None else row[3] for row in rows]),
         rhats=np.array([np.nan if row[4] is None else row[4] for row in rows]),
         layer_counts=np.array([row[5] for row in rows], dtype=float),
-        max_misfit=max_misfit,
-        max_rhat=max_rhat,
+        max_normalized_rms=limits.max_normalized_rms,
+        max_rhat=limits.max_rhat,
     )
     path = run_folder / LINE_SUMMARY_FIGURE
     save_figure(figure, path)

@@ -6,7 +6,7 @@ from pydantic import Field
 
 from sigpipe.algorithms.grounds.rock_physics import elastic_column
 from sigpipe.objects.grounds.petro_model import PetroModel
-from sigpipe.objects.grounds.rock_physics import RockPhysics
+from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysics
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Positive
 from sigpipe.pipelines.step import EachStep
@@ -17,7 +17,7 @@ class ElasticColumn(EachStep[PetroModel, VelocityModel]):
     `constants`, over its substratum (elastic_column)."""
 
     step: Literal["ElasticColumn"] = "ElasticColumn"
-    depth_step_m: Positive = Field(default=0.01, description="m")
+    depth_step_m: Positive = Field(default=SOIL_DEPTH_STEP_M, description="m")
     constants: RockPhysics = RockPhysics()
 
     @override

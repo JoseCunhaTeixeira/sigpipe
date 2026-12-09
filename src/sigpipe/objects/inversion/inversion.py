@@ -328,7 +328,7 @@ def one_curve_of_each_kind(curves: Sequence[DispersionCurve]) -> None:
         )
 
 
-# The models an inversion gives, by name: the best (the least misfit the chains visited), the
+# The models an inversion gives, by name: the best (the least chi-square the chains visited), the
 # median (the kept model nearest the ensemble), each smoothed, and the ensemble (each depth's
 # median of the kept models).
 type ModelName = Literal["best", "smooth_best", "median", "smooth_median", "ensemble"]
@@ -339,13 +339,13 @@ class KeptModels(Model):
     """The models the chains kept, chain after chain (as many from each), as layers: a row per
     model, its interfaces' depths (m) and its layers' shear velocities (m/s) top down, the
     half-space last, NaN beyond its layers; each one's noise factor (its picks' uncertainties
-    scaled by it) and misfit (the RMS of its curves' residuals, m/s). The one form of both
-    layerings' models."""
+    scaled by it) and its curves' residuals' RMS (m/s). The one form of both layerings'
+    models."""
 
     interface_depths_m: Float64Array  # (models, most layers - 1)
     shear_velocities_m_per_s: Float64Array  # (models, most layers)
     noise_factors: Float64Array  # (models,)
-    misfits_m_per_s: Float64Array  # (models,)
+    rms_m_per_s: Float64Array  # (models,)
     chain_count: int = Field(ge=1)
 
     @model_validator(mode="after")
@@ -357,11 +357,9 @@ class KeptModels(Model):
                 f"{self.interface_depths_m.shape}, shear_velocities_m_per_s "
                 f"{self.shear_velocities_m_per_s.shape}"
             )
-        if self.noise_factors.shape != (model_count,) or self.misfits_m_per_s.shape != (
-            model_count,
-        ):
+        if self.noise_factors.shape != (model_count,) or self.rms_m_per_s.shape != (model_count,):
             raise ValueError(
-                f"one value per kept model ({model_count}) in noise_factors and misfits_m_per_s"
+                f"one value per kept model ({model_count}) in noise_factors and rms_m_per_s"
             )
         return self
 

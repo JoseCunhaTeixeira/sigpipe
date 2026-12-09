@@ -14,12 +14,9 @@ from sigpipe.algorithms.grounds.sections.velocity import (
     rows_with_data,
 )
 from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
-from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysicsProfile
 from sigpipe.objects.grounds.sections import RockPhysicsGrid, RockPhysicsQuantity
 
-# The grid the rock physics' sections share (m): each window's profile, sampled at its Silex
-# model's step, interpolated onto it.
-PROFILE_DEPTH_STEP_M = 0.01
 # Smoothed along the line, a section's columns at least: a soil boundary deeper in a window than
 # in the next runs straight between them, not in a window's two columns (and the rock physics as
 # finely, beside it).
@@ -155,8 +152,8 @@ def rock_physics_grid(
 
     max_elevation_m = max(entry[1] for entry in entries)
     min_elevation_m = min(float(entry[2][-1]) for entry in entries)
-    elevation_count = int(np.floor((max_elevation_m - min_elevation_m) / PROFILE_DEPTH_STEP_M)) + 1
-    elevations_m = max_elevation_m - np.arange(elevation_count) * PROFILE_DEPTH_STEP_M
+    elevation_count = int(np.floor((max_elevation_m - min_elevation_m) / SOIL_DEPTH_STEP_M)) + 1
+    elevations_m = max_elevation_m - np.arange(elevation_count) * SOIL_DEPTH_STEP_M
     values = np.full((len(entries), elevation_count), np.nan, dtype=np.float32)
     for i, (_position_m, _ground, profile_elevations_m, profile_values) in enumerate(entries):
         # Saved deepest last; np.interp takes its points in ascending order.

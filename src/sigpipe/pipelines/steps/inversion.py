@@ -9,7 +9,13 @@ from pydantic import Field
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import inversion_mcmc
 from sigpipe.objects.dispersion.dispersion import DispersionCurves
 from sigpipe.objects.grounds.petro_model import PetroModel
-from sigpipe.objects.inversion.inversion import AnyPrior, FreeLayers, InversionResult, Sampling
+from sigpipe.objects.inversion.inversion import (
+    MODEL_DEPTH_STEP_M,
+    AnyPrior,
+    FreeLayers,
+    InversionResult,
+    Sampling,
+)
 from sigpipe.objects.model import Positive
 from sigpipe.pipelines.step import EachStep
 
@@ -21,7 +27,7 @@ class InversionMCMC(EachStep[DispersionCurves, InversionResult]):
     step: Literal["InversionMCMC"] = "InversionMCMC"
     prior: AnyPrior = FreeLayers()
     sampling: Sampling = Sampling()
-    depth_step_m: Positive = Field(default=0.01, description="m")
+    depth_step_m: Positive = Field(default=MODEL_DEPTH_STEP_M, description="m")
     chain_jobs: int = Field(default=1, ge=1, description="processes")
     seed: int | None = None
 

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, time_margin_s
 
 
 def _cosine_taper(sample_count: int) -> np.ndarray:
@@ -63,7 +63,9 @@ def mute(
     """Squared-window mute with an optional cosine taper over `taper_sample_count` samples: each
     bound given keeps what lies inside it (a time window; the arrivals between
     `max_velocity_m_per_s` and `min_velocity_m_per_s`, `pulse_duration_s` seconds kept after the
-    slowest, so that the window at the source keeps the shot's pulse)."""
+    slowest, so that the window at the source keeps the shot's pulse; a `min_velocity_m_per_s` of
+    0 mutes none, every arrival being faster). A bound within time_margin_s of a sample is on it:
+    a time typed or computed to float noise mutes as the sample's own."""
     if (
         min_time_s is None
         and max_time_s is None
@@ -89,30 +91,31 @@ def mute(
             f"min_velocity_m_per_s={min_velocity_m_per_s} and "
             f"max_velocity_m_per_s={max_velocity_m_per_s}"
         )
+    if max_velocity_m_per_s is not None and max_velocity_m_per_s <= 0:
+        raise ValueError(
+            f"Expected max_velocity_m_per_s > 0, got max_velocity_m_per_s={max_velocity_m_per_s}"
+        )
     if pulse_duration_s < 0:
         raise ValueError(f"Expected pulse_duration_s >= 0, got pulse_duration_s={pulse_duration_s}")
 
     amplitudes = stream.amplitudes.copy()
     times_s = stream.times_s
+    margin_s = time_margin_s(stream.sampling_frequency_hz)
     if min_time_s is not None:
-        sample = int(np.searchsorted(times_s, min_time_s))
+        sample = int(np.searchsorted(times_s, min_time_s - margin_s))
         for trace in amplitudes:
             _apply_lower_mute(trace, sample, taper_sample_count)
     if max_time_s is not None:
-        sample = int(np.searchsorted(times_s, max_time_s))
+        sample = int(np.searchsorted(times_s, max_time_s - margin_s))
         for trace in amplitudes:
             _apply_upper_mute(trace, sample, taper_sample_count)
-    if min_velocity_m_per_s is not None:
-        cut_times_s = (
-            stream.acquisition.offsets_m / (min_velocity_m_per_s + 1e-12) + pulse_duration_s
-        )
-        for trace, cut_time_s in enumerate(cut_times_s):
-            sample = int(np.searchsorted(times_s, cut_time_s))
-            _apply_upper_mute(amplitudes[trace], sample, taper_sample_count)
+    if min_velocity_m_per_s is not None and min_velocity_m_per_s > 0:  # 0: every arrival faster
+        cut_times_s = stream.acquisition.offsets_m / min_velocity_m_per_s + pulse_duration_s
+        for trace, sample in enumerate(np.searchsorted(times_s, cut_times_s - margin_s)):
+            _apply_upper_mute(amplitudes[trace], int(sample), taper_sample_count)
     if max_velocity_m_per_s is not None:
-        cut_times_s = stream.acquisition.offsets_m / (max_velocity_m_per_s + 1e-12)
-        for trace, cut_time_s in enumerate(cut_times_s):
-            sample = int(np.searchsorted(times_s, cut_time_s))
-            _apply_lower_mute(amplitudes[trace], sample, taper_sample_count)
+        cut_times_s = stream.acquisition.offsets_m / max_velocity_m_per_s
+        for trace, sample in enumerate(np.searchsorted(times_s, cut_times_s - margin_s)):
+            _apply_lower_mute(amplitudes[trace], int(sample), taper_sample_count)
 
     return stream.replace(amplitudes=amplitudes)

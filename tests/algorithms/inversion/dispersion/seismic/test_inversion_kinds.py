@@ -15,13 +15,12 @@ from data_folder import DATA
 from layered_grounds import ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
-from sigpipe.algorithms.inversion.dispersion.seismic.curves import HALF_SPACE_M
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import inversion_mcmc, inversion_parts
 from sigpipe.algorithms.measures.model import mode_checks
 from sigpipe.figures.inversion import plot_density_curves, plot_inversion_window
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType
-from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M, VelocityModel
 from sigpipe.objects.inversion.inversion import (
     MODEL_NAMES,
     FixedLayers,
@@ -102,9 +101,9 @@ def _invert(
 
 
 def _kept(result: InversionResult, index: int, acquisition: LinearAcquisition) -> VelocityModel:
-    """Kept model `index`, its half-space HALF_SPACE_M thick, as the samplers model it."""
+    """Kept model `index`, its half-space HALF_SPACE_THICKNESS_M thick, as the samplers model it."""
     depths_m, shear_velocities_m_per_s = result.kept_models.model(index)
-    thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_M)
+    thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_THICKNESS_M)
     return ratio_column(
         thicknesses_m, shear_velocities_m_per_s, 1.77, position=acquisition.mid_position_m
     )
@@ -136,7 +135,7 @@ def test_each_curve_is_inverted_as_its_own_wave(linear_acquisition: LinearAcquis
                     velocity_type="phase",
                     mode_count=1,
                 )[0]
-                for index in range(result.kept_models.misfits_m_per_s.size)
+                for index in range(result.kept_models.rms_m_per_s.size)
             ]
         )
         low, median, high = np.percentile(velocities_m_per_s, (10, 50, 90), axis=0)
@@ -284,11 +283,11 @@ def test_mode_checks_predict_each_curve_as_its_kind(
 
     for curve, check in zip(curves, checks, strict=True):
         assert check.mode == curve.mode
-        assert check.misfits[curve.mode] == 0.0
+        assert check.normalized_rms_by_mode[curve.mode] == 0.0
         assert check.best_mode == curve.mode
         assert all(
             value is None or value > 0
-            for number, value in check.misfits.items()
+            for number, value in check.normalized_rms_by_mode.items()
             if number != curve.mode
         )
 

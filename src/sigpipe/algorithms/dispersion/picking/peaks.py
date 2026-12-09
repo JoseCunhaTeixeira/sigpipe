@@ -9,47 +9,63 @@ from matplotlib.path import Path
 from scipy.interpolate import interp1d, make_smoothing_spline
 from scipy.ndimage import median_filter
 
+from sigpipe.algorithms.dispersion.resolution import max_resolvable_wavelength
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
 
-# The uncertainty a phase velocity is given, as a fraction of the velocity resolution of the
-# receivers that imaged it: the Lorentzian's 10^-a, a = 0.5.
+# The uncertainty a phase velocity is given, as a fraction of the velocities the receivers that
+# imaged it resolve around it: the Lorentzian's 10^-a, a = 0.5 (O'Neill's), at most
+# MAX_UNCERTAINTY_FRACTION of the velocity and at least MIN_UNCERTAINTY_M_PER_S (SWIP's bounds).
 UNCERTAINTY_FRACTION = 10**-0.5
+MAX_UNCERTAINTY_FRACTION = 0.4
+MIN_UNCERTAINTY_M_PER_S = 5.0
+# Neighbouring cells of a column within this fraction of its largest value are level: float noise
+# (an image's sums, near 1e-16 of it) makes no peak on a flat top or a plateau, nor shifts a flat
+# top's refined velocity, while any bump an image holds (float32 keeps 6e-8 of a value) stays one.
+FLAT_MARGIN_FRACTION = 1e-9
+# A wavelength within this fraction of the resampling step of a grid's is on it: a pick's float
+# noise (float32 velocities over frequencies, a micrometre on 13 m) neither drops a grid
+# wavelength at a curve's end nor counts it twice where the curve turns back on it.
+WAVELENGTH_MARGIN_IN_STEPS = 1e-3
 
 
 def lorentzian_uncertainty(
     frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray, acquisition: Acquisition
 ) -> np.ndarray | None:
-    """Per-point phase-velocity uncertainty from the receiver array's resolving power.
-
-    Lorentzian resolution formula: a tighter array (more receivers, smaller
-    spacing) resolves velocity more precisely, so its curve gets a smaller
-    uncertainty. Receiver count and spacing are taken from the curve's own
-    acquisition geometry (assumed uniform, from the first two receivers).
+    """Per-point phase-velocity uncertainty from the receiver array's resolving power: the
+    Lorentzian resolution of O'Neill (2003) over N dx with a = 0.5, where SWIP's lorentzerr.m
+    (Pasquet and Bodet, 2017) takes (N - 1) dx and a = 0.55. N receivers a mean spacing dx apart
+    along the ground (receiver_spacings) resolve slowness to 1 / (2 f N dx 10^(1 / sqrt(N dx)));
+    the uncertainty is UNCERTAINTY_FRACTION of the velocities within that slowness of the
+    pick's, capped and floored. Where the resolution reaches the pick's slowness (its longest
+    wavelengths), every faster velocity fits: the cap. A tighter array (more receivers, smaller
+    spacing) resolves velocity more precisely, so its curve gets a smaller uncertainty.
 
     Returns None when the acquisition's geometry isn't known (e.g. a stacked
     dispersion image whose shots don't share a single geometry) — there is
     no array to derive a resolving power from.
     """
-
-    if acquisition.is_unknown or len(acquisition.receivers) < 2:
+    window_length_m = max_resolvable_wavelength(acquisition)
+    if window_length_m is None:
         return None
-
-    receivers = acquisition.receivers
-    receiver_count = len(receivers)
-    spacing_m = abs(receivers[1].x_m - receivers[0].x_m)
+    receiver_count = len(acquisition.receivers)
+    spacing_m = window_length_m / (receiver_count - 1)
 
     factor = 10 ** (1 / np.sqrt(receiver_count * spacing_m))
-    slowness_resolution_s_per_m = 1 / (
-        2 * frequencies_hz * receiver_count * factor * spacing_m + 1e-12
+    with np.errstate(divide="ignore"):  # 0 Hz resolves no slowness
+        resolutions_s_per_m = 1 / (2 * frequencies_hz * receiver_count * factor * spacing_m)
+    slownesses_s_per_m = 1 / velocities_m_per_s
+    faster_m_per_s = np.divide(
+        1.0,
+        slownesses_s_per_m - resolutions_s_per_m,
+        out=np.full(slownesses_s_per_m.shape, np.inf),
+        where=slownesses_s_per_m > resolutions_s_per_m,
     )
-    faster_m_per_s = 1 / (1 / velocities_m_per_s + 1e-12 - slowness_resolution_s_per_m)
-    slower_m_per_s = 1 / (1 / velocities_m_per_s + 1e-12 + slowness_resolution_s_per_m)
-    resolution_m_per_s = np.abs(faster_m_per_s - slower_m_per_s)
+    slower_m_per_s = 1 / (slownesses_s_per_m + resolutions_s_per_m)
 
-    raw = UNCERTAINTY_FRACTION * resolution_m_per_s
-    uncertainty = np.where(raw > 0.4 * velocities_m_per_s, 0.4 * velocities_m_per_s, raw)
-    return np.where(raw < 5, 5, uncertainty)
+    raw = UNCERTAINTY_FRACTION * (faster_m_per_s - slower_m_per_s)
+    uncertainty = np.minimum(raw, MAX_UNCERTAINTY_FRACTION * velocities_m_per_s)
+    return np.where(raw < MIN_UNCERTAINTY_M_PER_S, MIN_UNCERTAINTY_M_PER_S, uncertainty)
 
 
 def curve_from_picks(
@@ -93,10 +109,11 @@ def resample_wavelength(
     velocities_m_per_s = curve.velocities_m_per_s
     wavelengths_m = velocities_m_per_s / frequencies_hz
 
-    min_resampled_wavelength_m = float(np.ceil(np.min(wavelengths_m) / step_m) * step_m)
-    max_resampled_wavelength_m = float(np.floor(np.max(wavelengths_m) / step_m) * step_m)
+    # The grid's steps within the curve's wavelengths, each end's to WAVELENGTH_MARGIN_IN_STEPS.
+    first_step = int(np.ceil(np.min(wavelengths_m) / step_m - WAVELENGTH_MARGIN_IN_STEPS))
+    last_step = int(np.floor(np.max(wavelengths_m) / step_m + WAVELENGTH_MARGIN_IN_STEPS))
 
-    if min_resampled_wavelength_m >= max_resampled_wavelength_m:
+    if first_step >= last_step:
         return curve.replace(
             frequencies_hz=frequencies_hz[:1],
             velocities_m_per_s=velocities_m_per_s[:1],
@@ -105,14 +122,13 @@ def resample_wavelength(
             else None,
         )
 
-    wavelength_count = round((max_resampled_wavelength_m - min_resampled_wavelength_m) / step_m) + 1
-    resampled_wavelengths_m = np.linspace(
-        min_resampled_wavelength_m, max_resampled_wavelength_m, wavelength_count
-    )
+    resampled_wavelengths_m = np.arange(first_step, last_step + 1) * step_m
+    margin_m = WAVELENGTH_MARGIN_IN_STEPS * step_m
 
     by_frequency = np.argsort(frequencies_hz, kind="stable")
-    turns = np.diff(np.sign(np.diff(wavelengths_m[by_frequency])))
-    if along and (np.any(turns != 0) or np.any(np.diff(wavelengths_m[by_frequency]) == 0)):
+    steps_m = np.diff(wavelengths_m[by_frequency])
+    one_way = bool(np.all(steps_m > margin_m) or np.all(steps_m < -margin_m))
+    if along and not one_way:
         resampled_wavelengths_m, resampled_velocities_m_per_s, resampled_velocity_stds_m_per_s = (
             _crossings(
                 wavelengths_m[by_frequency],
@@ -121,11 +137,14 @@ def resample_wavelength(
                 if curve.velocity_stds_m_per_s is not None
                 else None,
                 resampled_wavelengths_m,
+                margin_m,
             )
         )
     else:
+        # An end of the grid on the curve's to the margin is read at the curve's end.
+        within_m = np.clip(resampled_wavelengths_m, np.min(wavelengths_m), np.max(wavelengths_m))
         resampled_velocities_m_per_s = interp1d(wavelengths_m, velocities_m_per_s, kind="linear")(
-            resampled_wavelengths_m
+            within_m
         )
         resampled_velocity_stds_m_per_s = (
             interp1d(
@@ -133,7 +152,7 @@ def resample_wavelength(
                 curve.velocity_stds_m_per_s,
                 kind="linear",
                 fill_value="extrapolate",  # pyright: ignore[reportArgumentType] -- scipy's stub omits this valid literal
-            )(resampled_wavelengths_m)
+            )(within_m)
             if curve.velocity_stds_m_per_s is not None
             else None
         )
@@ -166,24 +185,27 @@ def _crossings(
     velocities_m_per_s: np.ndarray,
     velocity_stds_m_per_s: np.ndarray | None,
     grid_m: np.ndarray,
+    margin_m: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     """Where a curve, its points in frequency order at `wavelengths_m`, meets each wavelength of
     `grid_m`, every time: the wavelengths met, the velocities there (and uncertainties, if given),
     interpolated linearly in wavelength between the two points around. A wavelength met at a
-    point is taken once there."""
+    point (within `margin_m` of it) is taken once there; a stretch no longer than `margin_m` meets
+    none."""
     met_wavelengths_m: list[np.ndarray] = []
     met_velocities: list[np.ndarray] = []
     met_velocity_stds_m_per_s: list[np.ndarray] = []
     last = wavelengths_m.size - 2
     for i in range(wavelengths_m.size - 1):
         start_wavelength_m, end_wavelength_m = wavelengths_m[i], wavelengths_m[i + 1]
-        if start_wavelength_m == end_wavelength_m:
+        if abs(end_wavelength_m - start_wavelength_m) <= margin_m:
             continue
-        meets = (grid_m >= min(start_wavelength_m, end_wavelength_m)) & (
-            grid_m <= max(start_wavelength_m, end_wavelength_m)
+        meets = (grid_m >= min(start_wavelength_m, end_wavelength_m) - margin_m) & (
+            grid_m <= max(start_wavelength_m, end_wavelength_m) + margin_m
         )
         if i < last:
-            meets &= grid_m != end_wavelength_m  # the next stretch's, from its first point
+            # The next stretch's, from its first point.
+            meets &= np.abs(grid_m - end_wavelength_m) > margin_m
         stretch_wavelengths_m = grid_m[meets]
         fraction = (stretch_wavelengths_m - start_wavelength_m) / (
             end_wavelength_m - start_wavelength_m
@@ -285,14 +307,17 @@ def brightest_peaks(
 
 def column_peaks(values: np.ndarray) -> np.ndarray:
     """[frequency, velocity] mask: the cells each column of `values` rises into and falls after,
-    past any flat stretch (each cell of a flat top). A column that only rises, or only falls, has
-    none, whatever steps rounding leaves on its slope; nor has a flat one, nor its edges."""
-    steps = np.sign(np.diff(values, axis=1))  # step j: from cell j to j + 1
+    past any flat stretch (each cell of a flat top, level within FLAT_MARGIN_FRACTION). A column
+    that only rises, or only falls, has none, whatever steps rounding leaves on its slope; nor has
+    a flat one, nor its edges."""
+    differences = np.diff(values, axis=1)  # step j: from cell j to j + 1
+    margins = FLAT_MARGIN_FRACTION * np.abs(values).max(axis=1, keepdims=True)
+    steps = np.where(np.abs(differences) > margins, np.sign(differences), 0.0)
     step_count = steps.shape[1]
-    positions_m = np.arange(step_count)
+    step_indices = np.arange(step_count)
     # The last step that changes the value before each cell, and the first from it on.
-    before = np.maximum.accumulate(np.where(steps != 0, positions_m, -1), axis=1)
-    after = np.minimum.accumulate(np.where(steps != 0, positions_m, step_count)[:, ::-1], axis=1)[
+    before = np.maximum.accumulate(np.where(steps != 0, step_indices, -1), axis=1)
+    after = np.minimum.accumulate(np.where(steps != 0, step_indices, step_count)[:, ::-1], axis=1)[
         :, ::-1
     ]
     rises = np.take_along_axis(steps, np.clip(before, 0, None), axis=1) > 0
@@ -309,13 +334,15 @@ def refined_peaks(
     values: np.ndarray, velocities_m_per_s: np.ndarray, rows: np.ndarray, cells: np.ndarray
 ) -> np.ndarray:
     """The velocity of each peak (`rows`, `cells`: inner cells of `values`), between cells: the
-    vertex of the parabola through the peak and its two neighbours, at most half a cell away."""
+    vertex of the parabola through the peak and its two neighbours, at most half a cell away; the
+    peak's own where the three are level (within FLAT_MARGIN_FRACTION of its column's largest)."""
     if rows.size == 0:
         return np.empty(0)
-    left, peak, right = (values[rows, cells + offset_m] for offset_m in (-1, 0, 1))
+    left, peak, right = (values[rows, cells + neighbour] for neighbour in (-1, 0, 1))
     curvature = left - 2 * peak + right
+    margins = FLAT_MARGIN_FRACTION * np.abs(values[rows]).max(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        shift = np.where(curvature < 0, 0.5 * (left - right) / curvature, 0.0)
+        shift = np.where(curvature < -margins, 0.5 * (left - right) / curvature, 0.0)
     shift = np.clip(np.nan_to_num(shift), -0.5, 0.5)
     step_m_per_s = np.where(
         shift >= 0,

@@ -13,7 +13,7 @@ from layered_grounds import ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.curves import (
-    MAX_POINTS,
+    MAX_POINT_COUNT,
     NOISE_BOUNDS,
     Curve,
     core_curves,
@@ -125,9 +125,7 @@ def test_the_ratio_chosen_is_the_inversions_one_above_the_highest_checked_said_r
             linear_acquisition, FIXED.replace(compressional_to_shear_ratio=3.0), sampling
         )
 
-    assert not np.array_equal(
-        chosen.kept_models.misfits_m_per_s, checked.kept_models.misfits_m_per_s
-    )
+    assert not np.array_equal(chosen.kept_models.rms_m_per_s, checked.kept_models.rms_m_per_s)
     median = chosen.median
     assert np.allclose(
         median.compressional_velocities_m_per_s / median.shear_velocities_m_per_s, 3.0
@@ -153,7 +151,7 @@ def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> No
     kept = (8_000 - 2_000) // SAVE_EVERY
     assert kept_models.shear_velocities_m_per_s.shape == (3 * kept, 2)
     assert kept_models.interface_depths_m.shape == (3 * kept, 1)
-    assert kept_models.noise_factors.shape == kept_models.misfits_m_per_s.shape == (3 * kept,)
+    assert kept_models.noise_factors.shape == kept_models.rms_m_per_s.shape == (3 * kept,)
     assert isinstance(result.prior, FixedLayers)
 
 
@@ -300,14 +298,14 @@ def test_a_dense_curve_is_inverted_on_fewer_points(linear_acquisition: LinearAcq
     picked = _picked(linear_acquisition, point_count=90)
     (curve,) = curves_of([picked])
 
-    assert curve.velocities_m_per_s.size <= MAX_POINTS
+    assert curve.velocities_m_per_s.size <= MAX_POINT_COUNT
     assert np.all(np.diff(curve.periods_s) > 0)
     assert picked.velocity_stds_m_per_s is not None
     assert float(curve.velocity_stds_m_per_s.mean()) == pytest.approx(
         float(np.mean(picked.velocity_stds_m_per_s)), rel=0.1
     )
     # Every pick, in the picked order, when asked.
-    (whole,) = curves_of([picked], max_points=None)
+    (whole,) = curves_of([picked], max_point_count=None)
     assert np.allclose(whole.velocities_m_per_s[whole.order], picked.velocities_m_per_s)
 
 
@@ -365,10 +363,10 @@ def test_the_best_and_median_models_curves_are_the_samplers_own(
     linear_acquisition: LinearAcquisition,
 ) -> None:
     # Two of the models kept, their curves found as the samplers found theirs (sigpipe-core's
-    # located roots), bit for bit: the misfit of each is the one its chain found.
+    # located roots), bit for bit: the chi-square of each is the one its chain found.
     result = _invert(linear_acquisition, FIXED, Sampling(iteration_count=3_000, chain_count=2))
 
-    (curve,) = curves_of(result.observed_curves, max_points=None)
+    (curve,) = curves_of(result.observed_curves, max_point_count=None)
     for model, (predicted,) in (
         (result.best, result.predicted_curves["best"]),
         (result.median, result.predicted_curves["median"]),

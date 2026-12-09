@@ -5,7 +5,7 @@ import numpy as np
 from scipy.signal import istft, stft
 
 from sigpipe.algorithms.records.processing.whitening.onebit import onebit_bins
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, whole_sample_count
 
 
 def whiten_stft_onebit(
@@ -18,7 +18,7 @@ def whiten_stft_onebit(
     length kept."""
     if frame_duration_s <= 0:
         raise ValueError("frame_duration_s must be > 0")
-    frame_sample_count = int(frame_duration_s * stream.sampling_frequency_hz)
+    frame_sample_count = whole_sample_count(frame_duration_s * stream.sampling_frequency_hz)
     if frame_sample_count < 2:
         raise ValueError(
             f"a frame's {frame_sample_count} samples are too few. Increase frame_duration_s or "

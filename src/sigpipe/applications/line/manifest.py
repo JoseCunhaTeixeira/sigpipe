@@ -21,7 +21,7 @@ class RecordOutcome(Model):
     folder: str  # records/<stem>, inside the run folder: the processed stream and its figure
     status: Literal["succeeded", "failed"]
     duration_s: float | None = None  # s
-    error: str | None = None  # "<type>: <message>"; the traceback is in <folder>/error.log
+    error: str | None = None  # "<type>: <message>"; the traceback in its folder's ERROR_LOG_FILE
 
 
 class InputFile(Model):
@@ -40,7 +40,7 @@ class WindowOutcome(Model):
     folder: str  # xmid_<x>, inside the run folder
     status: Literal["succeeded", "failed"]
     duration_s: float | None = None  # s
-    error: str | None = None  # "<type>: <message>"; the traceback is in <folder>/error.log
+    error: str | None = None  # "<type>: <message>"; the traceback in its folder's ERROR_LOG_FILE
     # Its units taken from the cache (caching.py): made before, by the same code, from the same
     # records with the same steps.
     cached: bool = False

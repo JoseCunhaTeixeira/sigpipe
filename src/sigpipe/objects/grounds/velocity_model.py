@@ -15,8 +15,8 @@ from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, Posi
 # A depth this close to a column's boundary (m: its ground, a layer's bottom) is on it: the sums'
 # rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
 BOUNDARY_TOLERANCE_M = 1e-9
-# The thickness (m) a grid's column gives its half-space, which the modes ignore: the 1_000 m of
-# sigpipe's own forward model.
+# The thickness (m) a column gives its half-space, which the modes ignore: a grid's columns and the
+# samplers' models (the core's own HALF_SPACE_M, kept equal to it).
 HALF_SPACE_THICKNESS_M = 1_000.0
 # A grid's sample this close (m) to a column's ground or floor is on it.
 _CELL_TOLERANCE_M = 1e-3

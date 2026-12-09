@@ -9,9 +9,13 @@ from itertools import pairwise
 
 import numpy as np
 
+from sigpipe.algorithms.dispersion.imaging.phase_shift import summed_traces
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.dispersion.dispersion import DispersionImage
-from sigpipe.objects.dispersion.picking import PICKED_SPACINGS_M
+from sigpipe.objects.dispersion.picking import (
+    PICKED_WAVELENGTH_IN_SPACINGS,
+    REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
+)
 
 
 def receiver_spacings(acquisition: Acquisition) -> list[float] | None:
@@ -35,11 +39,11 @@ def min_resolvable_wavelength(acquisition: Acquisition) -> float | None:
 
 
 def shortest_picked_wavelength(
-    acquisition: Acquisition, wavelength_in_spacings: float = PICKED_SPACINGS_M
+    acquisition: Acquisition, wavelength_in_spacings: float = PICKED_WAVELENGTH_IN_SPACINGS
 ) -> float | None:
     """The shortest wavelength the picker searches: `wavelength_in_spacings` of the line's
     smallest receiver spacing (the picking's min_wavelength_in_spacings, one by default:
-    PICKED_SPACINGS_M), or None when the array geometry isn't known."""
+    PICKED_WAVELENGTH_IN_SPACINGS), or None when the array geometry isn't known."""
     spacings_m = receiver_spacings(acquisition)
     return wavelength_in_spacings * min(spacings_m) if spacings_m else None
 
@@ -52,13 +56,9 @@ def max_resolvable_wavelength(acquisition: Acquisition) -> float | None:
     return sum(spacings_m) if spacings_m else None
 
 
-# The longest wavelength the checks trust, in window lengths: three. The picker follows a ridge
-# beyond it, where its points are flagged, not cut.
-REACHED_LENGTHS = 3.0
-
-
 def longest_reached_wavelength(
-    acquisition: Acquisition, wavelength_in_window_lengths: float = REACHED_LENGTHS
+    acquisition: Acquisition,
+    wavelength_in_window_lengths: float = REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
 ) -> float | None:
     """The longest wavelength a window reaches: `wavelength_in_window_lengths` of its length
     along the ground, or None when the array geometry isn't known. Beyond it, a pick's points
@@ -76,22 +76,19 @@ def noise_floor(image: DispersionImage) -> float:
 def plane_wave_columns(
     image: DispersionImage, frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray
 ) -> np.ndarray:
-    """The phase-shift columns a perfect plane wave would give at each (frequency, velocity),
-    through `image`'s receivers and on its velocity grid, above its noise floor (noise_floor).
-    The shots' offsets add a phase common to every receiver, which the magnitude drops, so
-    every shot gives the same columns."""
-    positions_m = np.array([receiver.x_m for receiver in image.acquisition.receivers])
-    positions_m -= positions_m[0]
+    """The phase-shift columns a perfect plane wave from `image`'s source would give at each
+    (frequency, velocity): its phase-shift image through the distances the phase shift sums
+    (its acquisition's offsets along the ground, the traces off the source: summed_traces), on
+    `image`'s velocity grid, above its noise floor (noise_floor)."""
+    offsets_m = image.acquisition.offsets_m
+    offsets_m = offsets_m[summed_traces(offsets_m)]
     slowness_s_per_m = 1 / image.velocities_m_per_s
     columns = np.empty((frequencies_hz.size, slowness_s_per_m.size))
     for column_index, (frequency_hz, velocity_m_per_s) in enumerate(
         zip(frequencies_hz, velocities_m_per_s, strict=True)
     ):
         phases = (
-            2j
-            * np.pi
-            * frequency_hz
-            * np.outer(positions_m, slowness_s_per_m - 1 / velocity_m_per_s)
+            2j * np.pi * frequency_hz * np.outer(offsets_m, slowness_s_per_m - 1 / velocity_m_per_s)
         )
         columns[column_index] = np.abs(np.exp(phases).mean(axis=0))
     return np.clip(columns - noise_floor(image), 0, None)

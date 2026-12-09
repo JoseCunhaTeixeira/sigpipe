@@ -82,12 +82,32 @@ IMAGE_FILE = "DispersionImage_0000.hdf5"  # a window's image
 # A stream's spectra beside it (a record's, a window's stacked correlations'), and their figure.
 SPECTRA_FILE = "TraceSpectra_0000.hdf5"
 SPECTRA_FIGURE = "TraceSpectra_0000.png"
+# A unit's failure in its folder (a window's, a record's): its traceback, or why it did not run.
+ERROR_LOG_FILE = "error.log"
+# The figures a run saves, by their names' prefixes: at its root, the picks', the seismic and the
+# petrophysical inversions' (sections, comparisons); in a window's folder, its processing's in the
+# order its steps make them (the segments selected, the stacked correlations, their spectra, the
+# image), then its petrophysical inversion's.
+RUN_FIGURE_PREFIXES = ("DispersionPicking_", "SeismicInversion_", "PetroInversion_")
+WINDOW_FIGURE_PREFIXES = (
+    "Selection_",
+    "Stream_",
+    "TraceSpectra_",
+    "DispersionImage_",
+    "PetroInversion_",
+)
 
 # What each stage writes in a window's folder, each unit's report among them; the picking
 # redraws the image's figure.
 STAGE_FILES: dict[Stage, tuple[str, ...]] = {
     "preprocessing": (),  # per record, in records/<record>/: nothing in a window's folder
-    "phase_shift": ("DispersionImage_*", "Stream_*", "TraceSpectra_*", "Selection_*", "error.log"),
+    "phase_shift": (
+        "DispersionImage_*",
+        "Stream_*",
+        "TraceSpectra_*",
+        "Selection_*",
+        ERROR_LOG_FILE,
+    ),
     "picking": ("DispersionCurves_*",),
     "inversion": ("SeismicInversion_*", "inversion_error.log"),
     "petro_inversion": ("PetroInversion_*",),

@@ -27,12 +27,9 @@ NOISE_BOUNDS = (1 / 3, 1.0)
 # spreads each over its neighbours): a dense curve, taken point by point, would weigh far more
 # than it tells, and the chains crawl on so sharp a posterior. Each point averages the picks of
 # its wavelength band, with their mean uncertainty (errors that go together do not average out).
-MAX_POINTS = 30
+MAX_POINT_COUNT = 30
 # A pick without an uncertainty gets this fraction of its velocity, before the noise factor.
 FALLBACK_UNCERTAINTY = 0.1
-# The half-space's thickness given to the forward model, which treats the last layer as a
-# half-space whatever its thickness.
-HALF_SPACE_M = 1_000.0
 
 
 class Curve(Model):
@@ -55,11 +52,11 @@ type CoreCurve = tuple[WaveType, VelocityType, int, np.ndarray, np.ndarray, np.n
 
 
 def curves_of(
-    dispersion_curves: Sequence[DispersionCurve], max_points: int | None = MAX_POINTS
+    dispersion_curves: Sequence[DispersionCurve], max_point_count: int | None = MAX_POINT_COUNT
 ) -> tuple[Curve, ...]:
-    """The picked curves as the samplers take them, in their order: each on at most `max_points`
-    points (None: every pick), in the picked order when it is not resampled. One curve of each
-    wave, velocity type and mode: ValueError naming the kinds given twice."""
+    """The picked curves as the samplers take them, in their order: each on at most
+    `max_point_count` points (None: every pick), in the picked order when it is not resampled. One
+    curve of each wave, velocity type and mode: ValueError naming the kinds given twice."""
     one_curve_of_each_kind(dispersion_curves)
     curves: list[Curve] = []
     for curve in dispersion_curves:
@@ -70,9 +67,9 @@ def curves_of(
             if curve.velocity_stds_m_per_s is not None
             else FALLBACK_UNCERTAINTY * velocities_m_per_s
         )
-        if max_points is not None and frequencies_hz.size > max_points:
+        if max_point_count is not None and frequencies_hz.size > max_point_count:
             frequencies_hz, velocities_m_per_s, velocity_stds_m_per_s = _by_wavelength(
-                frequencies_hz, velocities_m_per_s, velocity_stds_m_per_s, max_points
+                frequencies_hz, velocities_m_per_s, velocity_stds_m_per_s, max_point_count
             )
         by_period = np.argsort(1 / frequencies_hz)
         curves.append(

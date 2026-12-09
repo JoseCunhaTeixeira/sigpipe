@@ -8,14 +8,19 @@ import numpy as np
 from scipy.spatial import KDTree
 
 from sigpipe.objects.acquisition.acquisition import Acquisition
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, time_margin_s
 
 OFFSET_MARGIN_IN_SPACINGS = 0.01
 """How much two records' traces may differ in their distances from their sources and the records
-be of one geometry, in their receivers' median spacing. At the shortest wavelength a window
-images without aliasing (two spacings), 1 % of a spacing moves a trace's phase by under 2° (a
-hundredth of half a wavelength: 1.8°), so float noise and positions surveyed to the millimetre
-count as even."""
+be of one geometry, in their receivers' median spacing (and a receiver's spacing from the others',
+the receivers evenly spaced: the f-k selection's). At the shortest wavelength a window images
+without aliasing (two spacings), 1 % of a spacing moves a trace's phase by under 2° (a hundredth
+of half a wavelength: 1.8°), so float noise and positions surveyed to the millimetre count as
+even."""
+SAMPLING_MARGIN_FRACTION = 1e-9
+"""How much two records' sampling frequencies may differ, as a fraction of the first's, and be
+the same: a million samples on, their samples then lie a thousandth of a sample apart, so a
+sampling read back from a sample interval, equal to float noise, is one."""
 
 
 def offset_margin_m(acquisition: Acquisition) -> float:
@@ -61,21 +66,28 @@ def stack_reference(streams: Sequence[Stream]) -> Stream:
     reference = streams[0]
     for index, stream in enumerate(streams[1:], start=1):
         name = f"streams[{index}]'s"
-        if stream.sampling_frequency_hz != reference.sampling_frequency_hz:
+        sampling_margin_hz = SAMPLING_MARGIN_FRACTION * reference.sampling_frequency_hz
+        if abs(stream.sampling_frequency_hz - reference.sampling_frequency_hz) > sampling_margin_hz:
             raise ValueError(
-                f"{name} sampling frequency ({stream.sampling_frequency_hz:g} Hz) is not "
-                f"streams[0]'s ({reference.sampling_frequency_hz:g} Hz)"
+                f"{name} sampling frequency ({stream.sampling_frequency_hz:.12g} Hz) is not "
+                f"streams[0]'s ({reference.sampling_frequency_hz:.12g} Hz)"
             )
-        if stream.sample_count != reference.sample_count or not np.allclose(
-            stream.times_s, reference.times_s
+        if stream.sample_count != reference.sample_count or not _same_times(
+            stream.times_s, reference.times_s, time_margin_s(reference.sampling_frequency_hz)
         ):
             raise ValueError(
-                f"{name} times ({stream.sample_count} samples from {stream.times_s[0]:g} s) are "
-                f"not streams[0]'s ({reference.sample_count} from {reference.times_s[0]:g} s)"
+                f"{name} times ({stream.sample_count} samples from {stream.times_s[0]:.12g} s) "
+                f"are not streams[0]'s ({reference.sample_count} from "
+                f"{reference.times_s[0]:.12g} s)"
             )
         if (unlike := _unlike(stream, reference)) is not None:
             raise ValueError(f"{name} {unlike}")
     return reference
+
+
+def _same_times(times_s: np.ndarray, reference_times_s: np.ndarray, margin_s: float) -> bool:
+    """Whether each of `times_s` is within `margin_s` of its own in `reference_times_s`."""
+    return bool(np.all(np.abs(times_s - reference_times_s) <= margin_s))
 
 
 def geometry_groups(streams: Sequence[Stream]) -> list[list[Stream]]:
@@ -95,14 +107,18 @@ def geometry_groups(streams: Sequence[Stream]) -> list[list[Stream]]:
 
 def stacked_stream(streams: Sequence[Stream], amplitudes: np.ndarray) -> Stream:
     """The stack of `streams` (stack_reference) whose amplitudes are `amplitudes`: on the first
-    one's times and acquisition, its trigger the one they share (None where they do not), no
-    arrivals (each record's own)."""
+    one's times and acquisition, its trigger the one they share (the first's, each within
+    time_margin_s of it; None where they do not), no arrivals (each record's own)."""
     reference = streams[0]
-    triggers_s = {stream.trigger_time_s for stream in streams}
+    first_s, margin_s = reference.trigger_time_s, time_margin_s(reference.sampling_frequency_hz)
+    shared = first_s is not None and all(
+        stream.trigger_time_s is not None and abs(stream.trigger_time_s - first_s) <= margin_s
+        for stream in streams
+    )
     return Stream(
         amplitudes=amplitudes,
         times_s=reference.times_s,
         sampling_frequency_hz=reference.sampling_frequency_hz,
         acquisition=reference.acquisition,
-        trigger_time_s=triggers_s.pop() if len(triggers_s) == 1 else None,
+        trigger_time_s=first_s if shared else None,
     )

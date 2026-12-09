@@ -40,7 +40,9 @@ def whiten_savgol(
     if spectra.size == 0:
         raise ValueError("FFT failed: empty result")
     magnitudes = np.abs(spectra)
-    if np.all(magnitudes == 0):
+    # A record without a sample off 0 (dead); any other, however small, is one of its unit (a
+    # correlation in m/N is near 1e-20), so no margin.
+    if not magnitudes.any():
         raise ValueError("Input signal has zero energy (FFT magnitude is all zeros)")
     smoothed = np.array(
         savgol_filter(

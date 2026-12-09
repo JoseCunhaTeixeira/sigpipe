@@ -43,13 +43,13 @@ def _useful(
 
 
 def _kept(interface_depths_m: np.ndarray, shear_velocities_m_per_s: np.ndarray) -> KeptModels:
-    """Models kept by one chain, their noise factors and misfits of no matter here."""
+    """Models kept by one chain, their noise factors and RMS of no matter here."""
     count = shear_velocities_m_per_s.shape[0]
     return KeptModels(
         interface_depths_m=interface_depths_m,
         shear_velocities_m_per_s=shear_velocities_m_per_s,
         noise_factors=np.ones(count),
-        misfits_m_per_s=np.ones(count),
+        rms_m_per_s=np.ones(count),
         chain_count=1,
     )
 
@@ -229,10 +229,10 @@ def test_the_fit_is_judged_by_band_of_wavelength() -> None:
 
     assert fit.missing_point_count == 0
     # Short wavelengths first: 3.67 and 4.5 m, then 5.75 and 8 m, then 13 and 30 m.
-    assert [band.misfit for band in fit.bands] == [2.0, 0.707, 0.0]
+    assert [band.normalized_rms for band in fit.bands] == [2.0, 0.707, 0.0]
     assert fit.bands[0].wavelength_band_m == (3.67, 4.5)
     assert fit.bands[0].residual == pytest.approx(0.0825, abs=0.001)  # 20/240 and 20/245
-    assert fit.misfit == pytest.approx(np.sqrt((4 + 4 + 1) / 6), abs=0.001)
+    assert fit.normalized_rms == pytest.approx(np.sqrt((4 + 4 + 1) / 6), abs=0.001)
 
 
 def test_points_without_a_mode_are_counted_not_fitted() -> None:
@@ -245,22 +245,26 @@ def test_points_without_a_mode_are_counted_not_fitted() -> None:
         _curve(np.array([300.0, 260.0, np.nan]), frequencies_hz),
     ):
         fit = fit_by_band("median", picked, predicted, 3)
-        assert (fit.missing_point_count, fit.misfit) == (1, 0.0)
-        assert fit.bands[0].misfit is None  # 240 m/s at 8 m, the shortest wavelength
+        assert (fit.missing_point_count, fit.normalized_rms) == (1, 0.0)
+        assert fit.bands[0].normalized_rms is None  # 240 m/s at 8 m, the shortest wavelength
         assert fit.lowest_missing_frequency_hz == 30.0
-    assert fit_by_band("median", picked, None, 3).misfit is None
+    assert fit_by_band("median", picked, None, 3).normalized_rms is None
 
 
 def test_points_without_an_uncertainty_weigh_nothing() -> None:
-    # A pick's end point can carry no uncertainty, which would make the whole band's misfit NaN.
+    # A pick's end point can carry no uncertainty, which would make the whole band's normalized
+    # RMS NaN.
     frequencies_hz = np.array([10.0, 20.0, 30.0])
     picked = _curve(np.array([300.0, 260.0, 240.0]), frequencies_hz, np.array([10.0, 10.0, np.nan]))
     predicted = _curve(np.array([310.0, 260.0, 250.0]), frequencies_hz)
 
     fit = fit_by_band("petro", picked, predicted, 3)
 
-    assert (fit.missing_point_count, fit.misfit) == (0, pytest.approx(np.sqrt(1 / 2), abs=0.001))
-    assert fit.bands[0].misfit is None and fit.bands[0].residual is not None
+    assert (fit.missing_point_count, fit.normalized_rms) == (
+        0,
+        pytest.approx(np.sqrt(1 / 2), abs=0.001),
+    )
+    assert fit.bands[0].normalized_rms is None and fit.bands[0].residual is not None
 
 
 def test_a_layered_model_is_read_at_depths() -> None:
@@ -382,4 +386,7 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
 
     assert [check.mode for check in checks] == [0, 1, 2]
     assert [check.best_mode for check in checks] == [0, 1, 1]
-    assert checks[2].misfits[1] is not None and checks[2].misfits[1] < 0.1
+    assert (
+        checks[2].normalized_rms_by_mode[1] is not None
+        and checks[2].normalized_rms_by_mode[1] < 0.1
+    )
