@@ -30,6 +30,7 @@ from sigpipe.applications.line.modelling import (
     DESCRIPTION_FILE,
     DRAWN_FILE,
     MESH_FOLDER,
+    MODEL_FOLDER,
     DrawnLine,
     ModeledLine,
     described_ground,
@@ -298,7 +299,8 @@ def _grounds_file(folder: Path, kind: str) -> tuple[Path, GridFile | SectionFile
 def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
     tmp_path: Path, kind: str, copied: str
 ) -> None:
-    # The folder holds all that makes the line again: the ground's file is copied in and the
+    # The folder holds all that makes the line again: the ground's file is copied into its
+    # MODEL_FOLDER, which a profile's reading leaves (its records the folder's files), and the
     # description names it by its relative name, no path of the machine it was written on.
     here = tmp_path / "here"
     here.mkdir()
@@ -308,9 +310,10 @@ def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
 
     folder = written(line, tmp_path / "elsewhere" / "run")
 
-    assert (folder / copied).read_bytes() == file.read_bytes()
+    assert {record.name for record in read_profile(folder).records} == set(line.records)
+    assert (folder / MODEL_FOLDER / copied).read_bytes() == file.read_bytes()
     named = yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]
-    assert named == {"kind": kind, "path": copied}
+    assert named == {"kind": kind, "path": f"{MODEL_FOLDER}/{copied}"}
     assert str(tmp_path) not in (folder / DESCRIPTION_FILE).read_text()
     before = described_ground(line.description)
     moved = tmp_path / "moved" / "far" / "run"
@@ -318,7 +321,7 @@ def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
     shutil.move(folder, moved)
     shutil.rmtree(here)  # the line is made again from what the folder holds
     read, _ = read_line_files(moved)
-    assert read.ground.path == moved / copied  # pyright: ignore[reportAttributeAccessIssue]
+    assert read.ground.path == moved / MODEL_FOLDER / copied  # pyright: ignore[reportAttributeAccessIssue]
     assert described_ground(read) == before
     assert read.replace(ground=ground) == line.description.replace(ground=ground)
     again = model_line(read, workers=1)
@@ -330,7 +333,8 @@ def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
 def test_a_written_line_holds_its_wavelets_file_and_is_read_where_it_is_moved(
     tmp_path: Path,
 ) -> None:
-    # The wavelet's file is copied in as wavelet<its suffix>, the description naming it so.
+    # The wavelet's file is copied into MODEL_FOLDER as wavelet<its suffix>, the description
+    # naming it so.
     here = tmp_path / "here"
     here.mkdir()
     (here / "pulse.csv").write_text(pulse_rows(), encoding="utf-8")
@@ -341,16 +345,17 @@ def test_a_written_line_holds_its_wavelets_file_and_is_read_where_it_is_moved(
 
     folder = written(line, tmp_path / "elsewhere" / "run")
 
-    assert (folder / "wavelet.csv").read_bytes() == (here / "pulse.csv").read_bytes()
+    assert {record.name for record in read_profile(folder).records} == set(line.records)
+    assert (folder / MODEL_FOLDER / "wavelet.csv").read_bytes() == (here / "pulse.csv").read_bytes()
     named = yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["source"]["wavelet"]
-    assert named == {"kind": "file", "path": "wavelet.csv"}
+    assert named == {"kind": "file", "path": f"{MODEL_FOLDER}/wavelet.csv"}
     assert str(tmp_path) not in (folder / DESCRIPTION_FILE).read_text()
     moved = tmp_path / "moved" / "far" / "run"
     moved.parent.mkdir(parents=True)
     shutil.move(folder, moved)
     shutil.rmtree(here)  # the line is made again from what the folder holds
     read, _ = read_line_files(moved)
-    assert read.source.wavelet == FileWavelet(path=moved / "wavelet.csv")
+    assert read.source.wavelet == FileWavelet(path=moved / MODEL_FOLDER / "wavelet.csv")
     again = model_line(read, workers=1)
     assert again.drew == line.drew
     for name, stream in line.records.items():
@@ -358,8 +363,9 @@ def test_a_written_line_holds_its_wavelets_file_and_is_read_where_it_is_moved(
 
 
 def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path) -> None:
-    # The drawing is copied in as drawing.json, its background beside it as background.hdf5, the
-    # drawing naming it so: the folder makes the line again where it is moved to.
+    # The drawing is copied into MODEL_FOLDER as drawing.json, its background beside it as
+    # background.hdf5, the drawing naming it so: the folder makes the line again where it is moved
+    # to.
     here = tmp_path / "here"
     here.mkdir()
     ground_grid(SOFT, np.arange(-20.0, 41.0), 0.5, 20.0).save(here / "under.hdf5")
@@ -380,10 +386,12 @@ def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path
 
     folder = written(line, tmp_path / "elsewhere" / "run")
 
-    assert (folder / "background.hdf5").read_bytes() == (here / "under.hdf5").read_bytes()
+    assert {record.name for record in read_profile(folder).records} == set(line.records)
+    model = folder / MODEL_FOLDER
+    assert (model / "background.hdf5").read_bytes() == (here / "under.hdf5").read_bytes()
     named = yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]
-    assert named == {"kind": "drawing", "path": "drawing.json"}
-    drawing = json.loads((folder / "drawing.json").read_text())
+    assert named == {"kind": "drawing", "path": f"{MODEL_FOLDER}/drawing.json"}
+    drawing = json.loads((model / "drawing.json").read_text())
     assert drawing["background"] == {"kind": "grid", "path": "background.hdf5"}
     assert str(tmp_path) not in (folder / DESCRIPTION_FILE).read_text() + json.dumps(drawing)
     before = described_ground(line.description)
@@ -392,7 +400,8 @@ def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path
     shutil.move(folder, moved)
     shutil.rmtree(here)  # the line is made again from what the folder holds
     read, _ = read_line_files(moved)
-    assert isinstance(read.ground, DrawingFile) and read.ground.path == moved / "drawing.json"
+    assert isinstance(read.ground, DrawingFile)
+    assert read.ground.path == moved / MODEL_FOLDER / "drawing.json"
     again = described_ground(read)
     assert isinstance(again, DrawnGround) and isinstance(before, DrawnGround)
     assert again.grid == before.grid and again.shapes.regions == before.shapes.regions
@@ -418,13 +427,12 @@ def test_a_line_on_a_drawing_without_a_background_copies_only_the_drawing(tmp_pa
 
     folder = written(line, tmp_path / "run")
 
-    assert (folder / "drawing.json").is_file()
-    assert not [path for path in folder.iterdir() if path.name.startswith("background")]
+    assert [path.name for path in (folder / MODEL_FOLDER).iterdir()] == ["drawing.json"]
 
 
 def test_a_line_on_a_column_copies_no_ground_file(tmp_path: Path) -> None:
     folder = written(modeled(SMALL), tmp_path / "run")
-    assert not [path for path in folder.iterdir() if path.name.startswith("ground.")]
+    assert not (folder / MODEL_FOLDER).exists()
     assert yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]["kind"] == "column"
 
 

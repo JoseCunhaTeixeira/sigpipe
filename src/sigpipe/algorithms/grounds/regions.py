@@ -68,12 +68,22 @@ def boundaries(ground: ModelledGround, start_m: float, end_m: float) -> Boundari
 def half_space_top(bounds: Boundaries) -> np.ndarray:
     """The top of the ground's half-space over the span of `bounds` (n, 2: x along the line,
     increasing, and elevation; m): at each x the deepest of its open boundaries there (a closed one
-    encloses a body), the surface where none lies there (a grid's everywhere); a step's two ends
-    at one x (a fault's, a section's columns')."""
-    lines_m = [
-        bounds.surface.points_m,
-        *(curve.points_m for curve in bounds.curves if not curve.closed),
-    ]
+    encloses a body), the surface where none lies there; a step's two ends at one x (a fault's, a
+    section's columns'). Where the ground changes below every boundary its mesh follows (a grid's
+    cells, read by the point), the elevation below which it no longer changes across the span
+    (deepest_elevation_m)."""
+    surface_m = bounds.surface.points_m
+    followed_m = min(
+        float(curve.points_m[:, 1].min()) for curve in (bounds.surface, *bounds.curves)
+    )
+    if bounds.deepest_elevation_m < followed_m - VERTEX_TOLERANCE_M:
+        return np.array(
+            [
+                [surface_m[0, 0], bounds.deepest_elevation_m],
+                [surface_m[-1, 0], bounds.deepest_elevation_m],
+            ]
+        )
+    lines_m = [surface_m, *(curve.points_m for curve in bounds.curves if not curve.closed)]
     breaks_m = np.unique(np.concatenate([line_m[:, 0] for line_m in lines_m]))
     starts_m, ends_m = breaks_m[:-1], breaks_m[1:]
     afters_m = np.full((len(lines_m), starts_m.size), np.inf)  # each line's just after a start

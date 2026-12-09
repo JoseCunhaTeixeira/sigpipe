@@ -44,6 +44,7 @@ from sigpipe.objects.grounds.drawing import (
     AnyRegion,
     Body,
     Circle,
+    DrawingFile,
     DrawnGround,
     Ellipse,
     Layer,
@@ -378,11 +379,25 @@ def over_ground(shapes: Shapes, file: GridFile | SectionFile, folder: Path) -> S
     return shapes.replace(
         span_m=(min(start_m, first_m), max(end_m, last_m)),
         depth_m=max(shapes.depth_m, deep_m),
-        background=file.replace(
-            path=file.path.resolve().relative_to(folder.resolve(), walk_up=True)
-        ),
+        background=file.replace(path=_relative(file.path, folder)),
         regions=(),
     )
+
+
+def from_drawing(file: DrawingFile, folder: Path) -> Shapes:
+    """The drawing `file` holds, for a drawing in `folder` begun from it: its background, named
+    relative to the folder of `file`, named relative to `folder`."""
+    shapes = file.read()
+    if (background := shapes.background) is None:
+        return shapes
+    return shapes.replace(
+        background=background.replace(path=_relative(file.path.parent / background.path, folder))
+    )
+
+
+def _relative(path: Path, folder: Path) -> Path:
+    """`path` named relative to `folder`, up out of it where it lies outside."""
+    return path.resolve().relative_to(folder.resolve(), walk_up=True)
 
 
 def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:

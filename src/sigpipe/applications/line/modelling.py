@@ -98,6 +98,8 @@ BACKGROUND_FILE = "background"
 WAVELET_FILE = "wavelet"
 # The folder of a line's runs' meshes, each a picture and Gmsh's file (write_line).
 MESH_FOLDER = "meshes"
+# The folder of the files a line's description names, copied in (write_line).
+MODEL_FOLDER = "model"
 
 
 class ColumnGround(Model):
@@ -646,11 +648,13 @@ def write_line(line: ModeledLine, folder: Path) -> None:
     mesh, a picture of it (.png, plot_run_mesh) and Gmsh's file of it (.msh, write_msh: `gmsh
     <file>` opens it), named for the shot it makes (shot<n>, n from 1 zero-padded to the shot
     count's width, as the records are), all_shots for a run that makes every shot (a ground the
-    same all along), shots_<depth>_m_down for one that makes those at one depth. A ground's file (a
-    grid's, a section's or a drawing's) is copied in, as GROUND_FILES names it, and the description
-    names it by that; a drawing's background file is copied beside it, as BACKGROUND_FILE, the
-    drawing naming it so; a wavelet's file, as WAVELET_FILE, the description naming it so: the
-    folder holds all that makes the line again, and no path outside it."""
+    same all along), shots_<depth>_m_down for one that makes those at one depth. The files the
+    description names are copied into MODEL_FOLDER, which a profile's reading leaves as it leaves
+    MESH_FOLDER (its records are the folder's own files): a ground's file (a grid's, a section's
+    or a drawing's) as GROUND_FILES names it, the description naming it there; a drawing's
+    background file beside it, as BACKGROUND_FILE, the drawing naming it so; a wavelet's file, as
+    WAVELET_FILE, the description naming it so. The folder holds all that makes the line again,
+    and no path outside it."""
     write_profile(folder, line.records)
     (folder / MESH_FOLDER).mkdir()
     for run in line.meshes:
@@ -662,27 +666,35 @@ def write_line(line: ModeledLine, folder: Path) -> None:
     description = line.description
     source = description.source
     if isinstance(wavelet := source.wavelet, FileWavelet):
-        copied_wavelet = Path(f"{WAVELET_FILE}{wavelet.path.suffix}")
+        copied_wavelet = _in_model(folder, f"{WAVELET_FILE}{wavelet.path.suffix}")
         shutil.copyfile(wavelet.path, folder / copied_wavelet)
         description = description.replace(
             source=source.replace(wavelet=wavelet.replace(path=copied_wavelet))
         )
     ground = description.ground
     if isinstance(ground, GridFile | SectionFile):
-        copied = Path(GROUND_FILES[ground.kind])
+        copied = _in_model(folder, GROUND_FILES[ground.kind])
         shutil.copyfile(ground.path, folder / copied)
         description = description.replace(ground=ground.replace(path=copied))
     elif isinstance(ground, DrawingFile):
         shapes = ground.read()
         if (background := shapes.background) is not None:
-            copied_background = Path(f"{BACKGROUND_FILE}{background.path.suffix}")
+            copied_background = _in_model(folder, f"{BACKGROUND_FILE}{background.path.suffix}")
             shutil.copyfile(ground.path.parent / background.path, folder / copied_background)
-            shapes = shapes.replace(background=background.replace(path=copied_background))
-        copied = Path(GROUND_FILES[ground.kind])
+            shapes = shapes.replace(  # beside the drawing
+                background=background.replace(path=Path(copied_background.name))
+            )
+        copied = _in_model(folder, GROUND_FILES[ground.kind])
         shapes.save(folder / copied)
         description = description.replace(ground=ground.replace(path=copied))
     save_yaml(description, folder / DESCRIPTION_FILE)
     line.drew.save(folder / DRAWN_FILE)
+
+
+def _in_model(folder: Path, name: str) -> Path:
+    """Where `name` lies in `folder`'s MODEL_FOLDER (made where missing), relative to `folder`."""
+    (folder / MODEL_FOLDER).mkdir(exist_ok=True)
+    return Path(MODEL_FOLDER, name)
 
 
 def _run_name(run: MeshedRun, description: LineDescription) -> str:

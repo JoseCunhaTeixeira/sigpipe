@@ -1,5 +1,5 @@
 """A source's wavelet as a display plots it (wavelet_plot): in time and its amplitude spectrum; a
-shot's waves as a display plays them (wavefield_view): thinned, scaled to their loudest; a line's
+shot's waves as a display plays them (wavefield_view): thinned, scaled to a percentile; a line's
 SPECFEM2D run's mesh along the line (plot_run_mesh)."""
 
 import math
@@ -27,6 +27,9 @@ FREQUENCY_RESOLUTION_HZ = 0.1
 # A wavefield's view holds at most this many grid points and frames.
 VIEW_POINT_COUNT = 20_000
 VIEW_FRAME_COUNT = 60
+# ...scaled to this percentile of its motion's size, its louder points beyond 1 (a point source's
+# near field), as Madagascar's grey clips by default (pclip=99).
+VIEW_CLIP_PERCENTILE = 99.0
 # A run's mesh is drawn as wide as a page; its height the mesh's at equal scales, from these
 # fractions of its width (the colour bar's and the labels' room added).
 MESH_HEIGHT_FRACTIONS = (0.25, 1.5)
@@ -72,9 +75,9 @@ def wavefield_view(
 ) -> Wavefield:
     """`wavefield` as a display plays it: thinned to at most `max_point_count` grid points (every
     k-th row and column, the same k along and down: its spacing kept equal) and `max_frame_count`
-    frames (every j-th, from the first), its amplitudes divided by the movie's largest, either
-    motion's in any frame (1 then; none where it is still), NaN above the surface kept. ValueError
-    for a count under 1."""
+    frames (every j-th, from the first), its amplitudes divided by the VIEW_CLIP_PERCENTILE-th
+    percentile of either motion's size over what it shows (1 then, its louder points beyond it;
+    none where it is still), NaN above the surface kept. ValueError for a count under 1."""
     if max_point_count < 1 or max_frame_count < 1:
         raise ValueError(
             "max_point_count and max_frame_count must be 1 at least, got "
@@ -89,8 +92,8 @@ def wavefield_view(
         amplitudes[::frame_stride, ::stride, ::stride]
         for amplitudes in (wavefield.vertical_amplitudes, wavefield.horizontal_amplitudes)
     )
-    largest = float(max(np.nanmax(np.abs(vertical)), np.nanmax(np.abs(horizontal))))
-    scale = 1 / largest if largest > 0 else 1.0
+    level = float(np.nanpercentile(np.abs((vertical, horizontal)), VIEW_CLIP_PERCENTILE))
+    scale = 1 / level if level > 0 else 1.0
     return Wavefield(
         positions_m=wavefield.positions_m[::stride],
         elevations_m=wavefield.elevations_m[::stride],

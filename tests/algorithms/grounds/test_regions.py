@@ -159,7 +159,8 @@ def test_a_grid_is_a_raster_its_surface_the_only_boundary() -> None:
 
 def test_the_half_spaces_top_is_the_deepest_boundary_at_each_x() -> None:
     # A column's deepest interface; each side of a fault its own, a step at the fault; a section's
-    # deepest under each column, a step between them; a grid's surface (no boundary inside it).
+    # deepest under each column, a step between them; a grid's deepest change (no boundary inside
+    # it).
     column = THREE.replace(position=Coordinate(x_m=0.0, y_m=0.0, z_m=1.5))
     np.testing.assert_array_equal(
         half_space_top(boundaries(column, -10.0, 30.0)), [[-10.0, -3.5], [30.0, -3.5]]
@@ -178,9 +179,11 @@ def test_the_half_spaces_top_is_the_deepest_boundary_at_each_x() -> None:
         half_space_top(boundaries(section, -5.0, 30.0)),
         [[-5.0, -5.0], [10.0, -5.0], [10.0, 1.0], [30.0, 1.0]],
     )
+    # A grid's cells, which its mesh reads by the point, change down to 2 m: its half-space's top
+    # is there, below which nothing changes.
     grid = ground_grid(THIN, np.arange(0.0, 21.0), 0.25, 8.0)
     np.testing.assert_array_equal(
-        half_space_top(boundaries(grid, 0.0, 20.0)), [[0.0, 0.0], [20.0, 0.0]]
+        half_space_top(boundaries(grid, 0.0, 20.0)), [[0.0, -2.0], [20.0, -2.0]]
     )
 
 

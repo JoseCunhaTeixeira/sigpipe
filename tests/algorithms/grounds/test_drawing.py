@@ -24,6 +24,7 @@ from sigpipe.algorithms.grounds.drawing import (
     drawn_curve,
     drawn_ground,
     empty_cells,
+    from_drawing,
     from_layers,
     holds,
     holds_points,
@@ -42,6 +43,7 @@ from sigpipe.objects.grounds.drawing import (
     AnyRegion,
     Body,
     Circle,
+    DrawingFile,
     DrawnGround,
     Ellipse,
     Layer,
@@ -287,6 +289,29 @@ def test_a_drawing_over_a_ground_file_holds_its_span_and_depth(tmp_path: Path) -
     assert over.span_m[0] <= -10.0 and over.span_m[1] >= 40.0 and over.depth_m >= 8.0
     cells = painted(over, background_cells(over, tmp_path))
     assert not np.isnan(cells).any()
+
+
+def test_a_drawing_begun_from_a_drawings_file_names_its_background_from_its_own_folder(
+    tmp_path: Path,
+) -> None:
+    # The drawing in a/ lies over a grid beside a/, the copy drawn in in/b/: its background named
+    # from in/b/, the rest as drawn; a drawing without a background as it is.
+    ground_grid(LAYERS, np.arange(-10.0, 41.0), 0.25, 8.0).save(tmp_path / "ground.hdf5")
+    (tmp_path / "a").mkdir()
+    start = blank(RECEIVERS_M, 1.0, (-5.0, 28.0))
+    drawing = over_ground(start, GridFile(path=tmp_path / "ground.hdf5"), tmp_path / "a")
+    drawing.save(tmp_path / "a" / "drawing.json")
+    folder = tmp_path / "in" / "b"
+    folder.mkdir(parents=True)
+
+    copied = from_drawing(DrawingFile(path=tmp_path / "a" / "drawing.json"), folder)
+
+    assert drawing.background == GridFile(path=Path("../ground.hdf5"))
+    assert copied.background == GridFile(path=Path("../../ground.hdf5"))
+    assert copied.replace(background=None) == drawing.replace(background=None)
+    assert not np.isnan(painted(copied, background_cells(copied, folder))).any()
+    start.save(tmp_path / "a" / "blank.json")
+    assert from_drawing(DrawingFile(path=tmp_path / "a" / "blank.json"), folder) == start
 
 
 # Soils, by sigpipe's rock physics of a soil column (rock_physics).

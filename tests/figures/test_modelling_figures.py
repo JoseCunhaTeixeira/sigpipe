@@ -17,6 +17,7 @@ from sigpipe.algorithms.grounds.drawing import axes, painted
 from sigpipe.figures.forward import (
     FADED_LEVEL,
     PLOT_POINT_COUNT,
+    VIEW_CLIP_PERCENTILE,
     plot_run_mesh,
     wavefield_view,
     wavelet_plot,
@@ -239,10 +240,11 @@ def test_a_runs_mesh_is_drawn_along_the_line_and_saved_as_a_png(
     assert np.asarray(stations.get_xydata()).tolist() == [[11.0, 0.0], [12.0, -1.0]]
 
 
-def test_a_wavefields_view_is_thinned_and_scaled_to_the_movies_loudest() -> None:
+def test_a_wavefields_view_is_thinned_and_scaled_to_the_percentile_of_what_it_shows() -> None:
     # 7 frames of 30 rows by 50 columns, the air above row 2 NaN, its loudest -4 in the last
-    # frame's horizontal motion: at most 200 points (every third row and column: 10 by 17) and
-    # 3 frames (every third), divided by 4.
+    # frame's horizontal motion (a source's near field): at most 200 points (every third row and
+    # column: 10 by 17) and 3 frames (every third), divided by VIEW_CLIP_PERCENTILE's percentile
+    # of their motion's size, the loudest then beyond 1.
     generator = np.random.default_rng(5)
     vertical, horizontal = generator.uniform(-1.0, 1.0, (2, 7, 30, 50)).astype(np.float32)
     vertical[:, :2] = np.nan
@@ -262,12 +264,16 @@ def test_a_wavefields_view_is_thinned_and_scaled_to_the_movies_loudest() -> None
     np.testing.assert_array_equal(view.elevations_m, -np.arange(0.0, 30.0, 3.0) / 2)
     np.testing.assert_array_equal(view.times_s, [0.0, 0.3, 0.6])
     assert view.vertical_amplitudes.shape == (3, 10, 17)
-    np.testing.assert_array_equal(view.vertical_amplitudes, vertical[::3, ::3, ::3] / 4)
-    np.testing.assert_array_equal(view.horizontal_amplitudes, horizontal[::3, ::3, ::3] / 4)
-    assert np.nanmin(view.horizontal_amplitudes) == -1.0
+    shown = (vertical[::3, ::3, ::3], horizontal[::3, ::3, ::3])
+    level = float(np.nanpercentile(np.abs(shown), VIEW_CLIP_PERCENTILE))
+    assert 0.9 < level < 1.0  # the uniform motion's, not the loudest point's
+    np.testing.assert_allclose(view.vertical_amplitudes, shown[0] / level, rtol=1e-6)
+    np.testing.assert_allclose(view.horizontal_amplitudes, shown[1] / level, rtol=1e-6)
+    assert np.nanmin(view.horizontal_amplitudes) == pytest.approx(-4.0 / level)
     assert np.isnan(view.vertical_amplitudes[:, 0]).all()  # the air kept
-    assert wavefield_view(wavefield) == wavefield.replace(
-        vertical_amplitudes=vertical / 4, horizontal_amplitudes=horizontal / 4
-    )  # within the counts: scaled alone
+    whole = wavefield_view(wavefield)  # within the counts: scaled alone
+    level = float(np.nanpercentile(np.abs((vertical, horizontal)), VIEW_CLIP_PERCENTILE))
+    assert whole.times_s.size == 7 and whole.positions_m.size == 50
+    np.testing.assert_allclose(whole.vertical_amplitudes, vertical / level, rtol=1e-6)
     with pytest.raises(ValueError, match="1 at least"):
         wavefield_view(wavefield, max_frame_count=0)
