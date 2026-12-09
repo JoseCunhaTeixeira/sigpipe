@@ -6,8 +6,9 @@ line's shots), `mesh` (their meshes, by Gmsh), `runs` (SPECFEM2D's runs, kept), 
 shot's waves over the section), `checks` (a drawing's grid and a shot's mesh checked), `programs`
 and `installing` (SPECFEM2D found and built). The step is `pipelines.steps.forward.FullWaveShots`,
 the settings `objects.forward.modeling.Specfem2D` (a line description's `specfem2d` section), and
-each module's docstring says what it does. Installing SPECFEM2D, its GPU and its cache: the README's
-Installation.
+each module's docstring says what it does. Installing SPECFEM2D (the tested release or another;
+into the install command's folder, one's own or an image; for the CPU or a generation of NVIDIA's
+GPUs), what its GPU runs and its cache: the README's Installation.
 
 ## A line from its file
 

@@ -66,14 +66,18 @@ uv sync --all-extras
 
 torch, which `silex` and `beamforming` need, comes from PyTorch's CPU index on Linux, where PyPI's is the CUDA build (`[tool.uv.sources]` in `pyproject.toml`): the Silex model runs on the CPU.
 
-SPECFEM2D, sigpipe's one waveform forward model, is built by sigpipe's command, its tested release v8.1.0 alone:
+SPECFEM2D, sigpipe's one waveform forward model, is built by sigpipe's command, its tested release v8.1.0 by default:
 
 ```bash
-uv run python -m sigpipe.specfem2d install           # built into ~/.local/share/sigpipe/specfem2d/8.1.0
-uv run python -m sigpipe.specfem2d install --docker  # or as an image built here, sigpipe-specfem2d:8.1.0
-uv run python -m sigpipe.specfem2d install --cuda    # for this machine's NVIDIA GPU (with --docker too)
-uv run python -m sigpipe.specfem2d check             # which SPECFEM2D sigpipe finds, where, CPU or GPU
+uv run python -m sigpipe.specfem2d install                      # built into ~/.local/share/sigpipe/specfem2d/8.1.0
+uv run python -m sigpipe.specfem2d install --docker             # or as an image built here, sigpipe-specfem2d:8.1.0
+uv run python -m sigpipe.specfem2d install --cuda               # for this machine's NVIDIA GPU (with --docker too)
+uv run python -m sigpipe.specfem2d install --cuda cuda12        # for that generation of GPUs, asking for none (as a Docker build)
+uv run python -m sigpipe.specfem2d install --folder ~/specfem2d  # into a folder of one's own (not with --docker)
+uv run python -m sigpipe.specfem2d check                        # which SPECFEM2D sigpipe finds, where, CPU or GPU
 ```
+
+sigpipe finds a folder of one's own where `SIGPIPE_SPECFEM2D` names its `bin` (`~/specfem2d/bin`), as the command says. Another release, untested, goes only into a folder of one's own (the install command's folder and images are v8.1.0's): `--version <tag or branch> --commit <its commit> --folder <folder>`, the build checking the release is at the commit.
 
 The build needs git, make, gfortran and a C and a C++ compiler (and NVIDIA's CUDA toolkit for `--cuda`); it installs no system package and says how to get what it misses, on Linux, on macOS with Homebrew's gfortran and on Windows in WSL. On a GPU, SPECFEM2D v8.1.0 runs only plane-strain runs with Stacey's boundaries (`Specfem2D(absorbing_boundary="stacey")`); the others, the default C-PML's too, run on the CPU. sigpipe looks for SPECFEM2D in the folder `SIGPIPE_SPECFEM2D` names (a build of one's own, another release warned as untested), then the install command's folder, the PATH and the image. It keeps the runs in `~/.cache/sigpipe/specfem2d` (or `SIGPIPE_SPECFEM2D_CACHE`), each read again rather than run twice; the tests that need SPECFEM2D skip without it.
 

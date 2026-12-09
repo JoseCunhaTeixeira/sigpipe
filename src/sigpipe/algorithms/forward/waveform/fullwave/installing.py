@@ -1,15 +1,18 @@
-"""SPECFEM2D built for sigpipe's runs by `python -m sigpipe.specfem2d install` (programs.py's
-release, SPECFEM2D_VERSION at SPECFEM2D_COMMIT): on this system into INSTALL_FOLDER by build.sh,
-which needs git, make, gfortran, a C and a C++ compiler (and NVIDIA's nvcc for CUDA), installs no
-system package and says how to get what it misses; or with Docker (`docker`) as the image IMAGE
-(CUDA_IMAGE for CUDA) by the Dockerfile beside it, which runs the same script. On Linux, macOS
-(Homebrew's gfortran) and Windows in WSL; CUDA for NVIDIA's GPUs only, built for the generation
-of this machine's GPU (nvidia-smi says it), on which SPECFEM2D runs only plane-strain runs with
-Stacey's boundaries: the others, the default C-PML's too, run on the CPU."""
+"""SPECFEM2D built for sigpipe's runs by `python -m sigpipe.specfem2d install`: programs.py's
+release (SPECFEM2D_VERSION at SPECFEM2D_COMMIT), or another, warned as untested and built only
+into a folder of one's own; on this system into INSTALL_FOLDER, or a folder of one's own (found
+where SIGPIPE_SPECFEM2D names its bin), by build.sh, which needs git, make, gfortran, a C and a
+C++ compiler (and NVIDIA's nvcc for CUDA), installs no system package and says how to get what
+it misses; or with Docker (`docker`) as the image IMAGE (CUDA_IMAGE for CUDA) by the Dockerfile
+beside it, which runs the same script. On Linux, macOS (Homebrew's gfortran) and Windows in WSL;
+CUDA for NVIDIA's GPUs only, built for the generation named (as in a Docker build, which has no
+GPU), else for this machine's GPU's (nvidia-smi says it), on which SPECFEM2D runs only
+plane-strain runs with Stacey's boundaries: the others, the default C-PML's too, run on the CPU."""
 
 import os
 import shutil
 import subprocess
+import warnings
 from pathlib import Path
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs
@@ -42,19 +45,62 @@ _GENERATIONS = (
 )
 
 
-def install(docker: bool = False, cuda: bool = False) -> Programs:
-    """SPECFEM2D built (the module says how), the build's progress on the terminal: the programs
-    built. RuntimeError where a tool is missing (build.sh says which, and how to get it), where
-    `cuda` finds no NVIDIA GPU, or where the build fails."""
-    generation = cuda_generation(_gpu_capability()) if cuda else None
+def install(
+    version: str = SPECFEM2D_VERSION,
+    commit: str = SPECFEM2D_COMMIT,
+    folder: Path | None = None,
+    docker: bool = False,
+    cuda: bool | str = False,
+) -> Programs:
+    """SPECFEM2D's `version` (a tag or a branch) built at `commit`, which build.sh checks it is at,
+    the build's progress on the terminal: the programs built. Into `folder` (INSTALL_FOLDER by
+    default; one elsewhere, their source "variable", is found where SIGPIPE_SPECFEM2D names its
+    bin), or with `docker` as its image; for NVIDIA's GPUs where `cuda` is True (this machine's
+    GPU's generation) or names the generation (cuda12, built without asking for a GPU). Another
+    release than SPECFEM2D_VERSION at SPECFEM2D_COMMIT is warned as untested and built only into
+    a folder of one's own: INSTALL_FOLDER and the images are the tested release's. ValueError,
+    before anything is built, for a folder given with `docker`, a generation SPECFEM2D has not,
+    or another release without a folder of one's own; RuntimeError where a tool is missing
+    (build.sh says which, and how to get it), where `cuda` finds no NVIDIA GPU, or where the
+    build fails."""
+    generations = [name for _, name in _GENERATIONS]
+    if docker and folder is not None:
+        raise ValueError(
+            "SPECFEM2D's image holds its own folder: a folder is given to a build on this system "
+            "only, without docker"
+        )
+    if isinstance(cuda, str) and cuda not in generations:
+        raise ValueError(
+            f"SPECFEM2D has no CUDA generation {cuda!r}: its generations are "
+            f"{', '.join(generations)}"
+        )
+    # A folder of one's own, absolute (build.sh installs from inside its clone); None for the
+    # install command's.
+    own_folder = None if folder is None else folder.expanduser().resolve()
+    if own_folder == programs.INSTALL_FOLDER.resolve():
+        own_folder = None
+    untested = programs.untested_warning(version, commit)
+    if untested is not None and own_folder is None:
+        raise ValueError(
+            f"{untested}. Another release is built only into a folder of one's own (--folder, not "
+            f"with --docker), found where {programs.VARIABLE} names its bin: the install "
+            "command's folder and images are the tested release's"
+        )
+    if untested is not None:
+        warnings.warn(untested, stacklevel=2)
+    if isinstance(cuda, str):
+        generation = cuda
+    else:
+        generation = cuda_generation(_gpu_capability()) if cuda else None
     if docker:
         image = _build_image(generation)
         built = programs.programs_in_image(image)
         where = f"the image {image}"
     else:
-        _build_here(generation)
-        built = programs.programs_in_install_folder()
-        where = str(programs.INSTALL_FOLDER / "bin")
+        folder = programs.INSTALL_FOLDER if own_folder is None else own_folder
+        _build_here(version, commit, generation, folder)
+        built = programs.programs_in_folder(folder)
+        where = str(folder / "bin")
     if built is None:
         raise RuntimeError(f"SPECFEM2D's build ended without its programs in {where}")
     return built
@@ -92,13 +138,14 @@ def _gpu_capability() -> str:
     return min(capabilities, key=float)
 
 
-def _build_here(generation: str | None) -> None:
-    """build.sh run into INSTALL_FOLDER, for CUDA's `generation` if given."""
+def _build_here(version: str, commit: str, generation: str | None, folder: Path) -> None:
+    """build.sh run for `version` at `commit` into `folder` (absolute: build.sh moves into its
+    clone), for CUDA's `generation` if given."""
     if shutil.which("bash") is None:
         raise RuntimeError("build.sh needs bash: on Windows, install and run sigpipe in WSL")
     command = [
-        "bash", str(BUILD_SCRIPT), "--prefix", str(programs.INSTALL_FOLDER),
-        "--version", SPECFEM2D_VERSION, "--commit", SPECFEM2D_COMMIT,
+        "bash", str(BUILD_SCRIPT), "--prefix", str(folder),
+        "--version", version, "--commit", commit,
         "--jobs", str(os.process_cpu_count() or 1),
         *(["--cuda", generation] if generation else []),
     ]  # fmt: skip

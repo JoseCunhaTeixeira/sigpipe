@@ -86,8 +86,7 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$version" \
   || failed "cloning SPECFEM2D $version"
 found="$(git -C "$work/specfem2d" rev-parse HEAD)"
 if [ "$found" != "$commit" ]; then
-  echo "build.sh: SPECFEM2D's $version is at $found, not at $commit, the commit sigpipe's runs" \
-    "are written for" >&2
+  echo "build.sh: SPECFEM2D's $version is at $found, not at the commit given ($commit)" >&2
   exit 1
 fi
 cd "$work/specfem2d"

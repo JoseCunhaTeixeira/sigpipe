@@ -1,13 +1,15 @@
 """SPECFEM2D's programs (algorithms.forward.waveform.fullwave.programs and installing): found in
-their order, their release checked, said by check, installed by the install command, and run in a
-folder or in the image; build.sh saying how to get what it misses. Programs, Docker and bash are
-stand-ins on the PATH: SPECFEM2D itself is not needed."""
+their order, their release checked, said by check, installed by the install command (the tested
+release or another, into its folder or one's own, as an image, for CUDA's generation named or
+found), and run in a folder or in the image; build.sh saying how to get what it misses. Programs,
+Docker and bash are stand-ins on the PATH: SPECFEM2D itself is not needed."""
 
 import os
 import re
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -23,8 +25,18 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     ProgramsMissing,
     check,
     find_programs,
+    programs_in_folder,
+    untested_warning,
 )
 from sigpipe.specfem2d import main
+
+# Another release than the tested one, as the install command's record says it, and as it is
+# said untested.
+OTHER = {"version": "v8.0.0", "commit": "0123456789abcdef", "cuda": False}
+UNTESTED = (
+    "SPECFEM2D v8.0.0 (0123456) is untested: sigpipe's runs are written for SPECFEM2D v8.1.0 "
+    "(dc4b653)"
+)
 
 
 def test_programs_are_found_in_their_order(nowhere: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -110,6 +122,28 @@ def test_a_variable_naming_a_folder_without_the_programs_is_refused(
         find_programs()
 
 
+def test_a_folder_is_read_as_the_install_commands_or_as_ones_own(nowhere: Path) -> None:
+    assert programs_in_folder(programs.INSTALL_FOLDER) is None  # nothing built
+    fake_programs(programs.INSTALL_FOLDER / "bin", TESTED)
+    own = fake_programs(nowhere / "own" / "bin", OTHER)
+
+    installed = programs_in_folder(programs.INSTALL_FOLDER)
+    elsewhere = programs_in_folder(nowhere / "own")
+
+    assert installed is not None and elsewhere is not None
+    assert (installed.source, installed.folder, installed.version) == (
+        "installed",
+        programs.INSTALL_FOLDER / "bin",
+        SPECFEM2D_VERSION,
+    )
+    assert (elsewhere.source, elsewhere.folder, elsewhere.version, elsewhere.commit) == (
+        "variable",
+        own,
+        "v8.0.0",
+        "0123456789abcdef",
+    )
+
+
 def test_another_version_is_warned_as_untested(
     nowhere: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -122,9 +156,19 @@ def test_another_version_is_warned_as_untested(
     (nowhere / "specfem2d" / "Makefile").write_text("CUDA = no\n")
     monkeypatch.setenv(programs.VARIABLE, str(built))
 
-    with pytest.warns(UserWarning, match=r"SPECFEM2D v8\.0\.0 \(0123456\) .* is untested"):
+    with pytest.warns(UserWarning, match=re.escape(UNTESTED)):
         found = find_programs()
     assert (found.version, found.commit, found.cuda) == ("v8.0.0", "0123456789abcdef", False)
+
+
+def test_a_release_is_said_untested_unless_it_is_the_tested_one() -> None:
+    assert untested_warning(SPECFEM2D_VERSION, SPECFEM2D_COMMIT) is None
+    assert untested_warning(SPECFEM2D_VERSION, None) is None  # its commit unknown
+    assert untested_warning("v8.0.0", "0123456789abcdef") == UNTESTED
+    assert untested_warning(None, None) == (
+        "SPECFEM2D of an unknown release is untested: sigpipe's runs are written for "
+        "SPECFEM2D v8.1.0 (dc4b653)"
+    )
 
 
 def test_check_says_where_which_version_and_gpu(nowhere: Path) -> None:
@@ -206,42 +250,152 @@ def test_build_script_says_how_to_get_a_compiler(tmp_path: Path) -> None:
     assert not (tmp_path / "out").exists()
 
 
-def test_install_builds_on_this_system_into_its_folder(nowhere: Path) -> None:
-    folder = programs.INSTALL_FOLDER
-    bash = nowhere / "empty" / "bash"  # it logs its arguments
+def test_build_script_says_the_clone_is_not_at_the_commit_given(tmp_path: Path) -> None:
+    for tool in ("gcc", "g++", "make", "gfortran"):
+        executable(tmp_path / "tools" / tool, "exit 0")
+    executable(  # a clone of SPECFEM2D's release at another commit
+        tmp_path / "tools" / "git",
+        'case "$*" in\n'
+        '  *" clone "*) for last; do :; done; mkdir -p "$last" ;;\n'
+        "  *rev-parse*) echo 0123456789abcdef ;;\n"
+        "esac",
+    )
+
+    built = subprocess.run(
+        ["/bin/bash", str(installing.BUILD_SCRIPT), "--prefix", str(tmp_path / "out"),
+         "--version", SPECFEM2D_VERSION, "--commit", SPECFEM2D_COMMIT],
+        env={"PATH": f"{tmp_path / 'tools'}{os.pathsep}/usr/bin{os.pathsep}/bin",
+             "HOME": str(tmp_path), "TMPDIR": str(tmp_path)},
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+
+    assert built.returncode == 1
+    assert (
+        f"SPECFEM2D's {SPECFEM2D_VERSION} is at 0123456789abcdef, not at the commit given "
+        f"({SPECFEM2D_COMMIT})"
+    ) in built.stderr
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.fixture
+def build_log(nowhere: Path) -> Path:
+    """The file a bash on the PATH writes the arguments it is given into, one a line: build.sh's,
+    which it does not run."""
+    log = nowhere / "build.log"
+    bash = nowhere / "empty" / "bash"
     bash.write_text(
         f"#!{sys.executable}\n"
         "import sys\n"
         "from pathlib import Path\n"
-        f"Path({str(nowhere / 'bash.log')!r}).write_text(' '.join(sys.argv[1:]))\n"
+        f"Path({str(log)!r}).write_text('\\n'.join(sys.argv[1:]))\n"
     )
     bash.chmod(0o755)
+    return log
+
+
+def test_install_builds_on_this_system_into_its_folder(build_log: Path) -> None:
+    folder = programs.INSTALL_FOLDER
     fake_programs(folder / "bin", TESTED)  # as if it built them
 
-    installed = installing.install()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the tested release, not warned
+        installed = installing.install()
 
     assert (installed.source, installed.folder) == ("installed", folder / "bin")
-    asked = (nowhere / "bash.log").read_text().split()
+    asked = build_log.read_text().splitlines()
     assert asked[0] == str(installing.BUILD_SCRIPT)
     assert asked[1:7] == ["--prefix", str(folder), "--version", SPECFEM2D_VERSION, "--commit",
                           SPECFEM2D_COMMIT]  # fmt: skip
     assert "--cuda" not in asked
 
 
+def test_another_release_is_built_into_a_folder_of_ones_own_warned_as_untested(
+    nowhere: Path, build_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = fake_programs(nowhere / "own" / "bin", OTHER)
+
+    with pytest.warns(UserWarning, match=re.escape(UNTESTED)):
+        installed = installing.install(
+            version="v8.0.0", commit="0123456789abcdef", folder=nowhere / "own"
+        )
+
+    assert (installed.source, installed.folder, installed.version) == ("variable", own, "v8.0.0")
+    assert build_log.read_text().splitlines()[1:7] == [
+        "--prefix", str(nowhere / "own"), "--version", "v8.0.0", "--commit", "0123456789abcdef",
+    ]  # fmt: skip
+    monkeypatch.setenv(programs.VARIABLE, str(own))
+    with pytest.warns(UserWarning, match=re.escape(UNTESTED)):
+        assert find_programs().folder == own
+
+
+def test_another_release_is_refused_the_tested_ones_folder_and_images(
+    nowhere: Path, build_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker = fake_docker(nowhere / "docker", {IMAGE: LABELS, CUDA_IMAGE: LABELS})
+    monkeypatch.setenv("PATH", f"{nowhere / 'empty'}{os.pathsep}{docker}")
+    (nowhere / "link").symlink_to(programs.INSTALL_FOLDER)  # a folder resolving to it
+    refused = r"is untested: .*\. Another release is built only into a folder of one's own"
+
+    with pytest.raises(ValueError, match=refused):
+        installing.install(version="v8.0.0", commit="0123456789abcdef")
+    with pytest.raises(ValueError, match=refused):
+        installing.install(version="v8.0.0", commit="0123456789abcdef", folder=nowhere / "link")
+    with pytest.raises(ValueError, match=refused):
+        installing.install(version="v8.0.0", commit="0123456789abcdef", docker=True)
+    with pytest.raises(ValueError, match=refused):
+        installing.install(version="v8.0.0", commit="0123456789abcdef", docker=True, cuda="cuda12")
+
+    assert not build_log.exists() and not (docker / "docker.log").exists()  # nothing built
+
+
+def test_a_folder_elsewhere_is_found_through_the_variable_the_command_says(
+    nowhere: Path,
+    build_log: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    own = fake_programs(nowhere / "own" / "bin", TESTED)
+    monkeypatch.chdir(nowhere)
+
+    installed = installing.install(folder=Path("own"))
+
+    assert (installed.source, installed.folder) == ("variable", own)
+    # Made absolute: build.sh installs from inside its clone.
+    assert build_log.read_text().splitlines()[1:3] == ["--prefix", str(nowhere / "own")]
+    assert main(["install", "--folder", "own"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"SPECFEM2D v8.1.0 (dc4b653) in {own} (SIGPIPE_SPECFEM2D), for the CPU",
+        f"Set SIGPIPE_SPECFEM2D to {own} for sigpipe's runs to find it",
+    ]
+    monkeypatch.setenv(programs.VARIABLE, str(own))
+    assert find_programs().folder == own
+
+
 def test_install_with_docker_builds_its_image(
     nowhere: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    docker = fake_docker(nowhere / "docker", {IMAGE: LABELS})
+    docker = fake_docker(nowhere / "docker", {IMAGE: LABELS, CUDA_IMAGE: LABELS})
     monkeypatch.setenv("PATH", str(docker))
+
+    def built() -> list[str]:
+        """The arguments of the last image Docker was asked to build."""
+        log = (docker / "docker.log").read_text().splitlines()
+        return [line for line in log if line.startswith("build ")][-1].split()
 
     installed = installing.install(docker=True)
 
     assert installed.image == IMAGE
-    built = (docker / "docker.log").read_text().splitlines()[0].split()
-    assert built[:3] == ["build", "--tag", IMAGE]
-    assert f"SPECFEM2D_VERSION={SPECFEM2D_VERSION}" in built
-    assert f"SPECFEM2D_COMMIT={SPECFEM2D_COMMIT}" in built
-    assert built[-1] == str(installing.DOCKERFILE.parent)
+    assert built()[:3] == ["build", "--tag", IMAGE]
+    assert f"SPECFEM2D_VERSION={SPECFEM2D_VERSION}" in built()
+    assert f"SPECFEM2D_COMMIT={SPECFEM2D_COMMIT}" in built()
+    assert built()[-1] == str(installing.DOCKERFILE.parent)
+    installing.install(docker=True, cuda="cuda12")  # no nvidia-smi here
+    assert built()[:3] == ["build", "--tag", CUDA_IMAGE]
+    assert {
+        f"SPECFEM2D_VERSION={SPECFEM2D_VERSION}", f"SPECFEM2D_COMMIT={SPECFEM2D_COMMIT}",
+        "SPECFEM2D_CUDA=cuda12", f"BUILD_BASE={installing.CUDA_BUILD_BASE}",
+        f"RUN_BASE={installing.CUDA_RUN_BASE}",
+    } <= set(built())  # fmt: skip
 
 
 def test_a_cuda_build_is_made_for_the_gpus_generation(
@@ -259,6 +413,31 @@ def test_a_cuda_build_is_made_for_the_gpus_generation(
     assert built[:3] == ["build", "--tag", CUDA_IMAGE]
     assert "SPECFEM2D_CUDA=cuda11" in built
     assert any(argument.startswith("BUILD_BASE=nvidia/cuda:") for argument in built)
+
+
+def test_a_cuda_build_for_the_generation_named_asks_for_no_gpu(build_log: Path) -> None:
+    fake_programs(programs.INSTALL_FOLDER / "bin", TESTED | {"cuda": True})
+
+    installed = installing.install(cuda="cuda12")  # no nvidia-smi here, as in a Docker build
+
+    assert installed.cuda
+    assert build_log.read_text().splitlines()[-2:] == ["--cuda", "cuda12"]
+
+
+def test_the_command_line_refuses_what_install_refuses(
+    build_log: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["install", "--docker", "--folder", "own"]) == 1
+    assert "a folder is given to a build on this system only" in capsys.readouterr().err
+    assert main(["install", "--cuda", "cuda13"]) == 1
+    assert "no CUDA generation 'cuda13': its generations are cuda12, cuda11," in (
+        capsys.readouterr().err
+    )
+    assert main(["install", "--cuda"]) == 1  # this machine's GPU, which nvidia-smi does not find
+    assert "nvidia-smi" in capsys.readouterr().err
+    assert main(["install", "--version", "v8.0.0", "--commit", "0123456789abcdef"]) == 1
+    assert "a folder of one's own (--folder, not with --docker)" in capsys.readouterr().err
+    assert not build_log.exists()
 
 
 @pytest.mark.parametrize(

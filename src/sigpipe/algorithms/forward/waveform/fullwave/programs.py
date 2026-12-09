@@ -3,8 +3,8 @@
 (SPECFEM2D_VERSION, at SPECFEM2D_COMMIT), and where the programs are found (find_programs), in this
 order:
 
-1. the folder SIGPIPE_SPECFEM2D names (a build of one's own: another release is warned as
-   untested);
+1. the folder SIGPIPE_SPECFEM2D names (a build of one's own, the install command's into a
+   folder elsewhere too: another release is warned as untested);
 2. the install command's folder, INSTALL_FOLDER's bin (`python -m sigpipe.specfem2d install`,
    algorithms.forward.waveform.fullwave.installing: built on this system);
 3. the PATH;
@@ -119,7 +119,7 @@ def find_programs() -> Programs:
                 f"to the folder holding them, or unset it to use `{INSTALL_COMMAND}`'s"
             )
         return _warned(_in_folder("variable", folder))
-    installed = programs_in_install_folder()
+    installed = programs_in_folder(INSTALL_FOLDER)
     if installed is not None:
         return _warned(installed)
     found = [shutil.which(program) for program in PROGRAMS]
@@ -145,10 +145,6 @@ def check() -> str:
 
 def describe(programs: Programs) -> str:
     """`programs` in a line: their release and commit, where, and for the CPU or the GPU."""
-    release = (
-        f"SPECFEM2D {programs.version}" if programs.version else "SPECFEM2D of an unknown release"
-    )
-    commit = f" ({programs.commit[:7]})" if programs.commit else ""
     where = {
         "variable": f"in {programs.folder} ({VARIABLE})",
         "installed": f"in {programs.folder} (the install command's)",
@@ -162,14 +158,30 @@ def describe(programs: Programs) -> str:
         if programs.cuda
         else "for the CPU"
     )
-    return f"{release}{commit} {where}, {device}"
+    return f"{_release(programs.version, programs.commit)} {where}, {device}"
 
 
-def programs_in_install_folder() -> Programs | None:
-    """The programs in the install command's folder (INSTALL_FOLDER's bin), None where they are
-    not there."""
-    folder = INSTALL_FOLDER / "bin"
-    return _in_folder("installed", folder) if _holds_programs(folder) else None
+def untested_warning(version: str | None, commit: str | None) -> str | None:
+    """That a build of SPECFEM2D `version` at `commit` (None where unknown) is untested, in a
+    sentence; None where it is the release the runs are written for (SPECFEM2D_VERSION at
+    SPECFEM2D_COMMIT, or at a commit unknown)."""
+    if version == SPECFEM2D_VERSION and commit in (None, SPECFEM2D_COMMIT):
+        return None
+    return (
+        f"{_release(version, commit)} is untested: sigpipe's runs are written for "
+        f"{_release(SPECFEM2D_VERSION, SPECFEM2D_COMMIT)}"
+    )
+
+
+def programs_in_folder(folder: Path) -> Programs | None:
+    """The programs installed into `folder` (its bin, the install command's record or a source
+    build's files beside it), None where they are not there: in INSTALL_FOLDER the install
+    command's (their source "installed"), elsewhere a build of one's own, found where
+    SIGPIPE_SPECFEM2D names its bin ("variable")."""
+    bin_folder = folder / "bin"
+    if not _holds_programs(bin_folder):
+        return None
+    return _in_folder("installed" if folder == INSTALL_FOLDER else "variable", bin_folder)
 
 
 def programs_in_image(image: str) -> Programs | None:
@@ -264,14 +276,16 @@ def _quoted(text: str, name: str) -> str | None:
     return found.group(1) if found and found.group(1) != "unknown" else None
 
 
+def _release(version: str | None, commit: str | None) -> str:
+    """A build's release and commit in words (SPECFEM2D v8.1.0 (dc4b653)), either None where
+    unknown."""
+    release = f"SPECFEM2D {version}" if version else "SPECFEM2D of an unknown release"
+    return f"{release} ({commit[:7]})" if commit else release
+
+
 def _warned(programs: Programs) -> Programs:
-    """`programs`, warned as untested where they are not of SPECFEM2D_VERSION at
-    SPECFEM2D_COMMIT (or their release is unknown)."""
-    tested = programs.version == SPECFEM2D_VERSION and programs.commit in (None, SPECFEM2D_COMMIT)
-    if not tested:
-        warnings.warn(
-            f"{describe(programs)} is untested: sigpipe's runs are written for SPECFEM2D "
-            f"{SPECFEM2D_VERSION} ({SPECFEM2D_COMMIT[:7]})",
-            stacklevel=3,
-        )
+    """`programs`, warned where they are untested (untested_warning)."""
+    said = untested_warning(programs.version, programs.commit)
+    if said is not None:
+        warnings.warn(said, stacklevel=3)
     return programs
