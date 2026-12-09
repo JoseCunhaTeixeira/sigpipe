@@ -1,5 +1,6 @@
 """The steps: a function's settings each, calling one its function; a value the data give left
-to None, and computed when the step runs."""
+to None, and computed when the step runs; a step that keeps each trace on its times keeps its
+arrivals and its record's trigger."""
 
 import importlib
 import inspect
@@ -15,21 +16,36 @@ from pydantic_core import PydanticUndefined
 
 from sigpipe.algorithms.records.processing.filtering import filter_iir
 from sigpipe.algorithms.records.processing.muting import mute
+from sigpipe.algorithms.records.processing.shifting import shift
+from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whiten_onebit_apodized
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.selection import Selection
-from sigpipe.objects.records.stream import Stream
-from sigpipe.pipelines.pipeline import SigpipeStep
-from sigpipe.pipelines.step import Step
+from sigpipe.objects.records.stream import Arrival, Stream
+from sigpipe.pipelines.pipeline import Pipeline, SigpipeStep
+from sigpipe.pipelines.step import EachStep, Step
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.pipelines.steps.records import (
+    ApodizeHanning,
     CorrelateActiveShot,
+    DetrendConstant,
+    DetrendLinear,
     FilterIIR,
     Mute,
+    NormalizeOnebit,
+    Pad,
+    PickArrivals,
     SelectionFK,
     Shift,
+    StackLinear,
+    StackPhaseWeighted,
+    StackRoot,
+    WhitenOnebit,
     WhitenOnebitApodized,
+    WhitenSavgol,
+    WhitenSTFTOnebit,
+    WhitenSTFTSavgol,
 )
 
 # The acronyms a step's name writes in capitals.
@@ -135,9 +151,58 @@ def test_a_value_left_to_none_is_computed_when_the_step_runs(stream: Stream) -> 
     )
 
 
-def test_a_shift_left_to_the_records_own_trigger_needs_it(stream: Stream) -> None:
-    with pytest.raises(ValueError, match="trigger_time_s"):
-        Shift()(stream)
+def test_a_shift_left_to_none_takes_the_streams_own_trigger(stream: Stream) -> None:
+    # The stream samples at 100 Hz: its shot 2 samples after its first.
+    triggered = stream.replace(trigger_time_s=0.02)
+    _same(Shift()(triggered), shift(triggered, trigger_time_s=0.02))
+    # A trigger time given wins; a stream whose trigger is not known is left as recorded.
+    _same(Shift(trigger_time_s=0.03)(triggered), shift(triggered, trigger_time_s=0.03))
+    assert Shift()(stream) is stream
+
+
+# The steps that keep each trace on its times, whatever they do to its samples.
+ON_THEIR_TIMES: list[EachStep[Stream, Stream]] = [
+    ApodizeHanning(),
+    DetrendConstant(),
+    DetrendLinear(),
+    FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0),
+    Mute(min_velocity_m_per_s=100.0),
+    NormalizeOnebit(),
+    Pad(sample_count=10),
+    WhitenOnebit(),
+    WhitenOnebitApodized(max_frequency_hz=40.0),
+    WhitenSavgol(),
+    WhitenSTFTOnebit(frame_duration_s=0.2),
+    WhitenSTFTSavgol(frame_duration_s=0.2),
+]
+
+
+@pytest.mark.parametrize("step", ON_THEIR_TIMES, ids=lambda step: step.step)
+def test_a_step_that_keeps_the_traces_on_their_times_keeps_their_arrivals(
+    stream: Stream, step: EachStep[Stream, Stream]
+) -> None:
+    arrivals = tuple(
+        (Arrival(label="P", time_s=0.1 + 0.01 * trace, amplitude=1.0, residual_phase=0.5),)
+        for trace in range(stream.trace_count)
+    )
+    picked = stream.replace(arrivals=arrivals, trigger_time_s=0.02)
+
+    out = step(picked)
+
+    assert out.arrivals == arrivals and out.trigger_time_s == 0.02
+    np.testing.assert_array_equal(out.times_s[: stream.sample_count], stream.times_s)
+
+
+def test_picking_adds_an_arrival_to_those_a_trace_has(stream: Stream) -> None:
+    first = Arrival(label="P", time_s=0.1, amplitude=1.0)
+    picked = stream.replace(arrivals=((first,),) * stream.trace_count, trigger_time_s=0.02)
+
+    out = PickArrivals(label="S")(picked)
+
+    assert out.arrivals is not None and out.trigger_time_s == 0.02
+    for trace, (kept, new) in enumerate(out.arrivals):
+        assert kept == first and new.label == "S"
+        assert new.time_s == stream.times_s[np.argmax(stream.envelopes[trace])]
 
 
 RAYLEIGH = {"wave_type": "rayleigh", "min_velocity_m_per_s": 50.0, "max_velocity_m_per_s": 600.0}
@@ -201,16 +266,95 @@ def _shot(stream: Stream, source_x: float) -> Stream:
     return stream.replace(acquisition=acquisition)
 
 
-@pytest.mark.parametrize(("source_x", "zero_lag_trace"), [(0.0, 0), (5.0, -1)])
-def test_an_active_shot_is_seen_from_its_first_receiver(
-    stream: Stream, source_x: float, zero_lag_trace: int
+@pytest.mark.parametrize(("source_x", "virtual_source"), [(0.0, 0), (5.0, -1)])
+def test_an_active_shot_is_correlated_on_the_receiver_nearest_it(
+    stream: Stream, source_x: float, virtual_source: int
 ) -> None:
     (out,) = CorrelateActiveShot().run([_shot(stream, source_x)])
-    assert out.acquisition.source == stream.acquisition.receivers[0]
+    receivers = stream.acquisition.receivers
+    assert out.acquisition.source == receivers[virtual_source]
+    assert out.acquisition.receivers == (receivers if virtual_source == 0 else receivers[::-1])
     np.testing.assert_allclose(out.acquisition.offsets_m, [0.0, 1.0, 2.0, 3.0])
     # The virtual source's own trace, first: its autocorrelation at zero lag.
-    energy = float(np.sum(stream.amplitudes[zero_lag_trace].astype(np.float64) ** 2))
+    energy = float(np.sum(stream.amplitudes[virtual_source].astype(np.float64) ** 2))
     np.testing.assert_allclose(out.amplitudes[0, 0], energy, rtol=1e-4)
+
+
+def test_a_shot_past_the_far_end_of_even_receivers_is_imaged_as_from_the_first(
+    stream: Stream,
+) -> None:
+    # Receivers 1 m apart: its traces' distances from the last receiver those from the first, so
+    # its image is the one of its correlation flipped and seen from the first receiver.
+    (out,) = CorrelateActiveShot().run([_shot(stream, 5.0)])
+    receivers = stream.acquisition.receivers
+    from_first = out.replace(
+        acquisition=LinearAcquisition(source=receivers[0], receivers=receivers)
+    )
+    imaging = DispersionPhaseShift(
+        wave_type="rayleigh",
+        min_frequency_hz=1.0,
+        max_frequency_hz=40.0,
+        min_velocity_m_per_s=50.0,
+        max_velocity_m_per_s=600.0,
+        velocity_count=100,
+    )
+
+    np.testing.assert_array_equal(imaging(out).energies, imaging(from_first).energies)
+
+
+# The steps stacking records, each a geometry at a time.
+RECORD_STACKINGS = [StackLinear(), StackRoot(), StackPhaseWeighted()]
+
+
+@pytest.mark.parametrize("stacking", RECORD_STACKINGS, ids=lambda step: step.step)
+def test_a_window_of_even_receivers_is_one_stack_imaged_as_from_its_first_receiver(
+    stream: Stream, stacking: Step
+) -> None:
+    # Receivers 1 m apart: the far shots' traces as far from the last receiver as the near
+    # ones' from the first, so one stack, imaged as their correlations all seen from the first.
+    shots = [_shot(stream, 0.0), _shot(stream, 5.0), _shot(stream, -1.0), _shot(stream, 6.0)]
+    imaging = DispersionPhaseShift(
+        wave_type="rayleigh",
+        min_frequency_hz=1.0,
+        max_frequency_hz=40.0,
+        min_velocity_m_per_s=50.0,
+        max_velocity_m_per_s=600.0,
+        velocity_count=100,
+    )
+    receivers = stream.acquisition.receivers
+    from_first = LinearAcquisition(source=receivers[0], receivers=receivers)
+    correlations = CorrelateActiveShot().run(shots)
+
+    (image,) = Pipeline(steps=(CorrelateActiveShot(), stacking, imaging)).run(shots)
+
+    (seen_from_first,) = stacking.run([one.replace(acquisition=from_first) for one in correlations])
+    np.testing.assert_array_equal(image.energies, imaging(seen_from_first).energies)
+
+
+@pytest.mark.parametrize("stacking", RECORD_STACKINGS, ids=lambda step: step.step)
+def test_a_window_of_uneven_receivers_is_stacked_a_geometry_at_a_time(
+    stream: Stream, stacking: Step
+) -> None:
+    # Receivers at 1, 2, 3 and 5 m: the far shots' traces 0, 2, 3 and 4 m from the last, the
+    # near ones' 0, 1, 2 and 4 m from the first.
+    *receivers, last = stream.acquisition.receivers
+    uneven = stream.replace(
+        acquisition=stream.acquisition.replace(receivers=(*receivers, last.replace(x_m=5.0)))
+    )
+    shots = [_shot(uneven, 0.0), _shot(uneven, 6.0), _shot(uneven, -1.0), _shot(uneven, 7.0)]
+    near_0, far_0, near_1, far_1 = CorrelateActiveShot().run(shots)
+
+    near, far = stacking.run([near_0, far_0, near_1, far_1])
+
+    # A stack a geometry, in the order they first appear; together they are refused.
+    assert near == stacking.run([near_0, near_1])[0] and far == stacking.run([far_0, far_1])[0]
+    assert (near.acquisition.source.x_m, far.acquisition.source.x_m) == (1.0, 5.0)
+    with pytest.raises(
+        ValueError,
+        match=r"streams\[1\]'s offsets, from its source at x = 5 m, are up to 1 m off "
+        r"streams\[0\]'s, from its source at x = 1 m",
+    ):
+        stack_linear([near_0, far_0])
 
 
 def test_a_shot_inside_the_line_gives_no_correlation(stream: Stream) -> None:

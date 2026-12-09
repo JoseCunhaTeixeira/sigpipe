@@ -24,9 +24,4 @@ def filter_iir(
     else:
         band = [min_frequency_hz / nyquist_hz, max_frequency_hz / nyquist_hz]
         sections = butter(order, band, btype="band", output="sos")
-    return Stream(
-        amplitudes=sosfiltfilt(sections, stream.amplitudes, axis=-1),
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    return stream.replace(amplitudes=sosfiltfilt(sections, stream.amplitudes, axis=-1))

@@ -1,5 +1,5 @@
 """A line's seismic inversion: every window's chains sharing the workers, each window's files
-replacing its older ones only once its inversion succeeded."""
+replacing its older ones only once its inversion succeeded, of the curves it holds then."""
 
 import threading
 from pathlib import Path
@@ -10,10 +10,14 @@ import pytest
 from sigpipe.applications.line.folder import REPLACED_FOLDER
 from sigpipe.applications.line.inversion import RESULT_FILE, invert_line, load_result
 from sigpipe.applications.line.manifest import InversionOutcome
-from sigpipe.applications.line.picking import save_pick
+from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.dispersion.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+)
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.running.stopping import STAGING
 from sigpipe.running.tasks import Stopped
@@ -143,3 +147,40 @@ def test_invert_line_stopped_keeps_the_windows_done(tmp_path: Path) -> None:
     assert result is not None and not (tmp_path / done.unit / STAGING).exists()
     # The others not finished: as they were.
     assert all(_as_it_was(tmp_path / unit) for unit in units if unit != done.unit)
+
+
+def _faster(folder: Path) -> None:
+    """Window folder `folder`'s curves picked again, 5 m/s faster."""
+    curves = tuple(
+        curve.replace(velocities_m_per_s=curve.velocities_m_per_s + 5.0)
+        for curve in load_curves(folder)
+    )
+    DispersionCurves(curves=curves).save(folder / CURVES_FILE)
+
+
+def test_a_window_whose_curves_changed_while_it_was_inverted_keeps_what_it_had(
+    tmp_path: Path,
+) -> None:
+    units = [_window(tmp_path, x) for x in (6.0, 8.0)]
+    repicked: list[str] = []
+
+    def repick(_done: int, _total: int, outcome: InversionOutcome) -> None:
+        # As the first window ends, the other's curve picked again (as a page that lets a pick
+        # in while the line is inverted).
+        if not repicked:
+            (other,) = set(units) - {outcome.unit}
+            _faster(tmp_path / other)
+            repicked.append(other)
+
+    outcomes = invert_line(tmp_path, units, PRIOR, SAMPLING, (0,), workers=1, on_window=repick)
+
+    (changed,) = repicked
+    by_unit = {outcome.unit: outcome for outcome in outcomes}
+    refused = by_unit.pop(changed)
+    assert refused.error_type == "CurvesChanged"
+    assert refused.message == "its curves changed while it was inverted"
+    assert refused.duration_s is None and refused.aside is None
+    assert _as_it_was(tmp_path / changed)
+    # The other, its curves as they were, inverted.
+    ((unit, done),) = by_unit.items()
+    assert done.error_type is None and load_result(tmp_path / unit) is not None

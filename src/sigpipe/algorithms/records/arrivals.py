@@ -62,10 +62,4 @@ def pick_arrivals(
             ),
         )
 
-    return Stream(
-        amplitudes=stream.amplitudes,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-        arrivals=tuple(arrivals),
-    )
+    return stream.replace(arrivals=tuple(arrivals))

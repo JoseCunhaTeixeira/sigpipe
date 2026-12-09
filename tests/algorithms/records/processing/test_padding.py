@@ -49,3 +49,14 @@ def test_pad_taper_tapers_trailing_samples(linear_acquisition: LinearAcquisition
     # First sample of the taper window is ~unattenuated, last is ~fully attenuated.
     assert out.amplitudes[0, -10] == pytest.approx(1.0, abs=1e-3)
     assert out.amplitudes[0, -1] == pytest.approx(0.0, abs=1e-3)
+
+
+def test_pad_keeps_its_times_exact_an_hour_in(stream: Stream) -> None:
+    # Times an hour in at 100 Hz: in float32 their steps would be 9.8 or 10 ms, not 10.
+    late = stream.replace(times_s=stream.times_s + 3_600.0)
+
+    out = pad(late, sample_count=10)
+
+    assert out.times_s.dtype == np.float64
+    np.testing.assert_allclose(np.diff(out.times_s), 0.01, rtol=1e-9)
+    np.testing.assert_array_equal(out.times_s[: stream.sample_count], late.times_s)

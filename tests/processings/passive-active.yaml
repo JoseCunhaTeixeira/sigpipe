@@ -19,11 +19,12 @@ windows:
   steps:
   - step: ApodizeHanning
     taper_fraction: 0.1
-  # Seen from the window's first receiver: a shot past its far end correlated with its last
-  # receiver, then flipped.
+  # On its true geometry: a shot past the window's far end correlated with its last receiver,
+  # the gather flipped with its receivers.
   - step: CorrelateActiveShot
   # Phase-weighted: each sample weighted by how well its phase agrees across what is stacked, so
-  # what the shots share outweighs what one holds alone.
+  # what the shots share outweighs what one holds alone. A stack a geometry: a window whose
+  # traces are as far from its last receiver as from its first, one.
   - step: StackPhaseWeighted
     coherence_power: 2
   - step: Save
@@ -35,6 +36,8 @@ windows:
     min_velocity_m_per_s: 1.0
     max_velocity_m_per_s: 1000.0
     velocity_count: 1000
+  # A window's stacks' images stacked: one image (a window of one geometry, its image as it is).
+  - step: StackImagesLinear
   - step: Plot
     normalize: true
   - step: Save

@@ -8,8 +8,9 @@ chains, for a caller that runs them itself (window_parts, then finish_window).
 
 A line's: every window's chains share the workers, each on whichever is free, the costliest first
 (scheduling.py), then the window's files and report in a worker too, into a staging folder whose
-files replace the window's only once they are all written; a window that fails kept to itself (the
-line's products: products.py). Stoppable: see stopping.py.
+files replace the window's only once they are all written, and only while its curves are those it
+inverted (check_curves); a window that fails kept to itself (the line's products: products.py).
+Stoppable: see stopping.py.
 
 The line's velocity section and pseudo-section comparison, from its windows' inversions: its
 views and files. Each inverted window folder holds its inversion's result, its five models
@@ -338,11 +339,29 @@ def load_chains(folder: Path) -> Chains | None:
 
 
 def _curves(folder: Path, modes: Collection[int]) -> DispersionCurves:
-    chosen = tuple(curve for curve in load_curves(folder) if curve.mode in modes)
+    chosen = _picked(folder, modes)
     if not chosen:
         names = " or ".join(f"mode {mode}" for mode in sorted(modes))
         raise ValueError(f"No curve of {names} in {folder.name}.")
     return DispersionCurves(curves=chosen)
+
+
+def _picked(folder: Path, modes: Collection[int]) -> tuple[DispersionCurve, ...]:
+    """The curves of `modes` picked in window folder `folder`, in their modes' order."""
+    return tuple(curve for curve in load_curves(folder) if curve.mode in modes)
+
+
+class CurvesChanged(Exception):
+    """A window's curves changed while it was inverted: its inversion, of the curves before, is
+    not kept."""
+
+
+def check_curves(folder: Path, modes: Collection[int], inverted: Sequence[DispersionCurve]) -> None:
+    """CurvesChanged unless the curves of `modes` picked in window folder `folder` are `inverted`,
+    those its inversion read: checked right before a line's window is committed, as a page may
+    let a pick in while the line is inverted."""
+    if _picked(folder, modes) != tuple(inverted):
+        raise CurvesChanged("its curves changed while it was inverted")
 
 
 # Called with (windows done, windows to invert, the outcome of the one just done).
@@ -362,7 +381,9 @@ def invert_line(
     """Each window folder of `units` inverted, its curves of `modes` with `prior` and `sampling`,
     in up to `workers` processes; the outcomes in the order given. A window refused before its
     chains run (no curve of `modes`) fails alone, at once; a window's files are replaced only
-    once its inversion succeeded, those it replaces set aside: one that fails keeps those it had.
+    once its inversion succeeded, of the curves it holds then (check_curves: one whose curves
+    changed fails, CurvesChanged), those it replaces set aside: one that fails keeps those it
+    had.
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
     Stopped is raised with the outcomes of those that finished."""
@@ -400,6 +421,7 @@ def invert_line(
                 unit = futures.pop(future)
                 try:
                     duration_s = future.result()
+                    check_curves(run_folder / unit, modes, windows[unit].curves.curves)
                     aside = set_aside(run_folder / unit, "inversion")
                     commit(run_folder / unit, replacing=STAGE_FILES["inversion"])
                     outcome = InversionOutcome(unit=unit, duration_s=duration_s, aside=aside)

@@ -1,6 +1,12 @@
-"""Stacks: the phase-weighted stack the same, whether it measures its streams' phases or is given
-them; a stack of dispersion images of the velocity type they share, images of two velocity types
-stacked by none."""
+"""Stacks: records stacked only with records of their sampling, times, traces and offsets (within
+a hundredth of their receivers' spacing), whatever the method, a trigger they share kept; records
+grouped by geometry, float noise and positions surveyed to the millimetre one, an excluded trace
+two; the phase-weighted stack the same, whether it measures its streams' phases or is given them;
+a stack of dispersion images of the velocity type they share, images of two velocity types
+stacked by none, one image stacked as it is."""
+
+import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -8,15 +14,20 @@ import pytest
 from sigpipe.algorithms.dispersion.stacking.entropy import stack_images_ridge_entropy
 from sigpipe.algorithms.dispersion.stacking.linear import stack_images_linear
 from sigpipe.algorithms.dispersion.stacking.root import stack_images_root
+from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.stacking.phase_weighted import (
     instantaneous_phase,
     stack_phase_weighted,
     stack_phase_weighted_given,
 )
+from sigpipe.algorithms.records.processing.stacking.root import root_stack, stack_root
+from sigpipe.algorithms.records.processing.stacking.stacked import geometry_groups
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionImage, VelocityType, WaveType
 from sigpipe.objects.records.stream import Stream
+from sigpipe.pipelines.steps.dispersion import StackImagesLinear
+from sigpipe.pipelines.steps.records import StackRoot
 
 # The dispersion images' stacks, by name.
 IMAGE_STACKS = {
@@ -24,6 +35,129 @@ IMAGE_STACKS = {
     "root": stack_images_root,
     "ridge_entropy": stack_images_ridge_entropy,
 }
+# The records' stacks, by name.
+RECORD_STACKS: dict[str, Callable[[list[Stream]], Stream]] = {
+    "linear": stack_linear,
+    "root": stack_root,
+    "phase_weighted": stack_phase_weighted,
+    "phase_weighted_given": lambda streams: stack_phase_weighted_given(
+        streams, [instantaneous_phase(one.amplitudes) for one in streams]
+    ),
+}
+
+
+def _moved(stream: Stream, last_x_m: float) -> Stream:
+    """`stream` with its last receiver at `last_x_m`."""
+    *receivers, last = stream.acquisition.receivers
+    acquisition = stream.acquisition.replace(receivers=(*receivers, last.replace(x_m=last_x_m)))
+    return stream.replace(acquisition=acquisition)
+
+
+def _others(stream: Stream) -> dict[str, Stream]:
+    """Records that do not stack with `stream`, by what they do not share."""
+    return {
+        "sampling frequency": stream.replace(sampling_frequency_hz=50.0),
+        "times": stream.replace(times_s=stream.times_s + 0.5),
+        "samples": stream.replace(
+            amplitudes=stream.amplitudes[:, :-1], times_s=stream.times_s[:-1]
+        ),
+        "traces": stream.replace(
+            amplitudes=stream.amplitudes[:-1],
+            acquisition=stream.acquisition.replace(receivers=stream.acquisition.receivers[:-1]),
+        ),
+        "offsets": _moved(stream, 4.05),  # 5 % of a spacing off
+    }
+
+
+@pytest.mark.parametrize("method", sorted(RECORD_STACKS))
+@pytest.mark.parametrize("unlike", ["sampling frequency", "times", "samples", "traces", "offsets"])
+def test_records_of_other_geometries_or_sampling_do_not_stack(
+    stream: Stream, method: str, unlike: str
+) -> None:
+    other = _others(stream)[unlike]
+    said = {"samples": "times"}.get(unlike, unlike)
+
+    with pytest.raises(ValueError, match=rf"streams\[1\]'s {said}"):
+        RECORD_STACKS[method]([stream, other])
+
+
+@pytest.mark.parametrize("method", sorted(RECORD_STACKS))
+def test_records_stack_on_offsets_within_a_hundredth_of_a_spacing_their_trigger_kept(
+    stream: Stream, method: str
+) -> None:
+    # Receivers 1 m apart: the last one 5 mm off, half a hundredth of a spacing, is where it was.
+    shot = stream.replace(trigger_time_s=0.1)
+    streams = [shot, _moved(shot, 4.005), shot]
+
+    stacked = RECORD_STACKS[method](streams)
+
+    assert stacked.acquisition == shot.acquisition
+    np.testing.assert_array_equal(stacked.times_s, shot.times_s)
+    assert stacked.trigger_time_s == 0.1 and stacked.arrivals is None
+    # Shots of other triggers: the stack's, not known.
+    assert RECORD_STACKS[method]([shot, stream]).trigger_time_s is None
+
+
+def _near_and_far(receivers_xz_m: np.ndarray) -> list[Stream]:
+    """A near and a far shot's correlations on receivers at `receivers_xz_m` ((x, z), m), as
+    correlate_active_shot gives them: from the first receiver, and from the last, their traces
+    reversed with their receivers."""
+    receivers = tuple(Coordinate(x_m=x_m, y_m=0.0, z_m=z_m) for x_m, z_m in receivers_xz_m)
+    return [
+        Stream(
+            amplitudes=np.zeros((len(receivers), 8)),
+            times_s=np.arange(8) / 100.0,
+            sampling_frequency_hz=100.0,
+            acquisition=LinearAcquisition(source=source, receivers=ordered),
+        )
+        for source, ordered in ((receivers[0], receivers), (receivers[-1], receivers[::-1]))
+    ]
+
+
+SURVEYED_X_M = np.round(np.arange(12) * 1.2345, 3)  # 1.2345 m apart, given to the millimetre
+
+
+@pytest.mark.parametrize(
+    "receivers_xz_m",
+    [
+        np.column_stack((np.cumsum(np.full(12, 0.1)) - 0.1, np.zeros(12))),
+        np.column_stack((SURVEYED_X_M, np.zeros(12))),
+        np.column_stack((SURVEYED_X_M, np.round(0.2 * SURVEYED_X_M, 3))),
+    ],
+    ids=["float noise", "surveyed to the mm", "on a slope, surveyed to the mm"],
+)
+def test_an_even_line_is_one_geometry_whatever_its_positions_precision(
+    receivers_xz_m: np.ndarray,
+) -> None:
+    # Its near and far shots' traces up to 1e-16 m, 1.0 mm and 1.2 mm apart: one geometry.
+    near, far = _near_and_far(receivers_xz_m)
+
+    assert geometry_groups([near, far, near]) == [[near, far, near]]
+
+
+def test_an_excluded_trace_makes_a_near_and_a_far_shot_two_geometries() -> None:
+    receivers_x_m = np.array([1.5 * index for index in range(12) if index != 4])
+    near, far = _near_and_far(np.column_stack((receivers_x_m, np.zeros(receivers_x_m.size))))
+
+    # In the order they first appear.
+    assert geometry_groups([far, near, far, near]) == [[far, far], [near, near]]
+
+
+@pytest.mark.parametrize("method", sorted(RECORD_STACKS))
+def test_no_record_stacks_into_nothing(method: str) -> None:
+    with pytest.raises(ValueError, match="one record at least"):
+        RECORD_STACKS[method]([])
+
+
+def test_the_root_stack_averages_each_samples_signed_root(stream: Stream) -> None:
+    # Of 4 and 1, square roots 2 and 1: their mean 1.5, squared 2.25 (their mean, 2.5); of -9
+    # and -1, -3 and -1: -2, squared with its sign, -4.
+    np.testing.assert_allclose(root_stack(np.array([[4.0, -9.0], [1.0, -1.0]])), [2.25, -4.0])
+    # The StackRoot step: one record, each trace stacked so at the order it holds.
+    records = [stream.replace(amplitudes=stream.amplitudes * scale) for scale in (1.0, 8.0, -1.0)]
+    (stacked,) = StackRoot(root_order=3).run(records)
+    np.testing.assert_array_equal(stacked.amplitudes, stack_root(records, root_order=3).amplitudes)
+    np.testing.assert_allclose(stacked.amplitudes, stream.amplitudes * (2 / 3) ** 3, rtol=1e-5)
 
 
 def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
@@ -85,6 +219,27 @@ def test_images_of_two_waves_are_not_stacked(method: str) -> None:
 
     with pytest.raises(ValueError, match="rayleigh and love"):
         stack([_image("phase", 0), _image("phase", 1, "love")])
+
+
+def test_a_stack_of_one_image_is_that_image() -> None:
+    image = _image("phase", 0)  # its shot at 0 m, before its first receiver at 2 m
+
+    assert StackImagesLinear().run([image]) == [image]
+
+
+def test_images_under_the_same_receivers_in_another_order_stack_without_a_warning() -> None:
+    # A near and a far shot's images: their receivers the same, the far one's from the last.
+    near = _image("phase", 0)
+    receivers = near.acquisition.receivers
+    far = _image("phase", 1).replace(
+        acquisition=LinearAcquisition(source=receivers[-1], receivers=receivers[::-1])
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stacked = stack_images_linear([near, far])
+
+    np.testing.assert_allclose(stacked.energies, (near.energies + far.energies) / 2)
 
 
 @pytest.mark.parametrize("unit", [1e-10, 1e10])

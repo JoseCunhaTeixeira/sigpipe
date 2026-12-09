@@ -12,7 +12,7 @@ def pad(
     taper_sample_count: int = 0,
 ) -> Stream:
     """`stream` with `sample_count` zeros after each trace, its last `taper_sample_count` samples
-    tapered to them by a half cosine."""
+    tapered to them by a half cosine, its times going on at its sampling frequency."""
     if sample_count < 0:
         raise ValueError(f"sample_count ({sample_count}) must be non-negative")
 
@@ -28,13 +28,6 @@ def pad(
         amplitudes[:, -taper_sample_count:] *= window
 
     amplitudes = np.pad(amplitudes, ((0, 0), (0, sample_count)), mode="constant")
-    times_s = np.arange(amplitudes.shape[1], dtype=np.float32) / stream.sampling_frequency_hz
-    if stream.times_s.size:
-        times_s += stream.times_s[0]
-
-    return Stream(
-        amplitudes=amplitudes,
-        times_s=times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    first_s = float(stream.times_s[0]) if stream.sample_count else 0.0
+    times_s = first_s + np.arange(amplitudes.shape[1]) / stream.sampling_frequency_hz
+    return stream.replace(amplitudes=amplitudes, times_s=times_s)

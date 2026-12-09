@@ -48,6 +48,8 @@ windows:
     min_velocity_m_per_s: 1.0
     max_velocity_m_per_s: 1000.0
     velocity_count: 1000
+  # A window's stacks' images stacked: one image (a window of one geometry, its image as it is).
+  - step: StackImagesLinear
   - step: Plot
     normalize: true
   - step: Save

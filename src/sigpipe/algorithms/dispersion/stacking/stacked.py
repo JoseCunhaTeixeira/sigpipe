@@ -13,7 +13,8 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
     """The first of `images`, the one their stack is made on, each checked to stack
     with it: ValueError for none, or for an image of other energies' shape, frequencies,
     velocities, wave or velocity type; a warning for one under other receivers (the stack being
-    under the first's)."""
+    under the first's), not for one under the same in another order (a far shot's, from the
+    last)."""
     if not images:
         raise ValueError("list cannot be empty.")
     of_one_kind("A stack's images", images)
@@ -25,7 +26,7 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
             raise ValueError("All frequency axes must match.")
         if not np.allclose(image.velocities_m_per_s, reference.velocities_m_per_s):
             raise ValueError("All velocity axes must match.")
-        if image.acquisition.receivers != reference.acquisition.receivers:
+        if set(image.acquisition.receivers) != set(reference.acquisition.receivers):
             warnings.warn(
                 "Dispersion images have different acquisitions. "
                 "Resulting image will only include acquisition from the first image "

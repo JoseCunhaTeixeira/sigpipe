@@ -417,6 +417,21 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
     )
 
 
+def stack_measures(stack_count: int) -> tuple[Measure, ...]:
+    """A window's correlations stacked in `stack_count` stacks, one a geometry (StackStep), said
+    when they are more than one, with why: their traces at other distances from their sources,
+    an excluded trace or relief between a window's near and far shots; nothing for one stack."""
+    if stack_count < 2:
+        return ()
+    over = (
+        f"the window's correlations in {stack_count} stacks, their traces at other distances "
+        "from their sources (an excluded trace or relief): a stack a geometry"
+    )
+    return (
+        Measure(name="stack_count", value=stack_count, passed=True, unit="", of="stack", over=over),
+    )
+
+
 def decay_outliers(
     stream: Stream,
     limits: SignalLimits,

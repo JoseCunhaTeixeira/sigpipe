@@ -115,9 +115,4 @@ def mute(
             sample = int(np.searchsorted(times_s, cut_time_s))
             _apply_lower_mute(amplitudes[trace], sample, taper_sample_count)
 
-    return Stream(
-        amplitudes=amplitudes,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    return stream.replace(amplitudes=amplitudes)

@@ -4,6 +4,7 @@ whiten_stft_onebit."""
 import numpy as np
 from scipy.signal import istft, stft
 
+from sigpipe.algorithms.records.processing.whitening.onebit import onebit_bins
 from sigpipe.objects.records.stream import Stream
 
 
@@ -13,7 +14,8 @@ def whiten_stft_onebit(
     frame_duration_s: float,
 ) -> Stream:
     """Short-time Fourier transform-based one-bit spectral whitening, over frames of
-    `frame_duration_s` seconds."""
+    `frame_duration_s` seconds: each frame's bins to their phases (onebit_bins), the record's
+    length kept."""
     if frame_duration_s <= 0:
         raise ValueError("frame_duration_s must be > 0")
     frame_sample_count = int(frame_duration_s * stream.sampling_frequency_hz)
@@ -30,13 +32,9 @@ def whiten_stft_onebit(
     _, _, spectra = stft(stream.amplitudes, nperseg=frame_sample_count)
     if spectra.size == 0:
         raise ValueError("STFT returned empty result. Check input signal and parameters")
-    _, amplitudes = istft(np.exp(1j * np.angle(spectra)), nperseg=frame_sample_count)
-    amplitudes = np.array(amplitudes, dtype=np.complex64).real
+    # The frames padded to fit the record: their inverse cut back to its samples.
+    _, amplitudes = istft(onebit_bins(spectra), nperseg=frame_sample_count)
+    amplitudes = np.array(amplitudes, dtype=np.complex64).real[:, : stream.sample_count]
     if amplitudes.size == 0:
         raise ValueError("ISTFT failed or returned empty output")
-    return Stream(
-        amplitudes=amplitudes,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    return stream.replace(amplitudes=amplitudes)

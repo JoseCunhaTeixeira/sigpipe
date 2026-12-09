@@ -19,3 +19,20 @@ def test_segments_stack_when_the_step_is_no_whole_number_of_samples(stream: Stre
     np.testing.assert_allclose(
         starts, [0.0, 0.105, 0.21], atol=0.5 / stream.sampling_frequency_hz + 1e-6
     )
+
+
+def test_a_segments_length_comes_from_the_sampling_frequency(stream: Stream) -> None:
+    # Times an hour in, as float32 kept them: their steps 1.95 to 2.20 ms at 500 Hz, not 2.
+    sample_count = 2_000
+    times_s = (3_600.0 + np.arange(sample_count) / 500.0).astype(np.float32).astype(np.float64)
+    late = Stream(
+        amplitudes=np.zeros((stream.trace_count, sample_count)),
+        times_s=times_s,
+        sampling_frequency_hz=500.0,
+        acquisition=stream.acquisition,
+    )
+
+    segments = slice_segments(late, segment_duration_s=1.0, segment_step_s=1.0)
+
+    # 1 s at 500 Hz: 501 samples, from its first to its last; 3 in the record's 3.998 s.
+    assert [segment.sample_count for segment in segments] == [501, 501, 501]

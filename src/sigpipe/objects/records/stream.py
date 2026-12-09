@@ -25,7 +25,9 @@ class Arrival(Model):
 class Stream(Model):
     """A record's traces: `amplitudes` by trace and sample, at `times_s` (s), sampled at
     `sampling_frequency_hz` (Hz), its `acquisition` a receiver a trace (any count where its
-    positions are unknown), and `arrivals`, where known, a tuple a trace."""
+    positions are unknown), `arrivals`, where known, a tuple a trace, and `trigger_time_s`, its
+    shot's time after its first sample (s; None: not known, as for a passive record or a file
+    that does not say it)."""
 
     HDF5: ClassVar[bool] = True
 
@@ -34,6 +36,7 @@ class Stream(Model):
     sampling_frequency_hz: float
     acquisition: AnyAcquisition
     arrivals: tuple[tuple[Arrival, ...], ...] | None = None
+    trigger_time_s: float | None = None
 
     @model_validator(mode="after")
     def _one_a_trace_and_a_sample(self) -> Self:

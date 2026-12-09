@@ -1,16 +1,24 @@
 """A line's units measured as they are made, each one's report beside it: its records' (their
 measures, their usable band, each trace's SNR before its muting, the line's reach) and their
-spectra, its windows' images and correlations; a run from before measured again."""
+spectra, its windows' images and correlations, how many geometries they were stacked in; a run
+from before measured again."""
 
+import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from synthetic import N_RECEIVERS, SPACING_M, line_processing, run_synthetic_line, with_records
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.image import measure_image
-from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
+from sigpipe.algorithms.measures.signal import (
+    line_reach,
+    measure_signal,
+    selection_measures,
+    stack_measures,
+)
 from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.applications.line.folder import (
     IMAGE_FILE,
@@ -254,6 +262,40 @@ def test_a_passive_windows_correlations_report_holds_its_selection(
             one.model_dump_json() for one in measures
         ]
         assert reported(folder / IMAGE_FILE)
+
+
+def test_a_window_of_two_geometries_holds_a_stack_each_and_says_why(
+    records_folder: Path, tmp_path: Path, processing_folder: Path
+) -> None:
+    # The shots' line, its last receiver 0.5 m further: the last window's (6 to 11.5 m) traces
+    # at other distances from its last receiver, where the shot past it is correlated, than from
+    # its first, where the shot before it is.
+    root = tmp_path / "records"
+    shutil.copytree(records_folder / "shots", root / "uneven")
+    positions = root / "uneven" / "receiver_positions.yaml"
+    receivers = yaml.safe_load(positions.read_text(encoding="utf-8"))
+    receivers[-1]["x_m"] += 0.5
+    positions.write_text(yaml.safe_dump(receivers), encoding="utf-8")
+
+    manifest = run_synthetic_line(
+        root, processing_folder, "uneven", line_processing("passive-active")
+    )
+
+    assert [outcome.status for outcome in manifest.windows] == ["succeeded"] * 3
+    run_folder = find_run(manifest.run_id, processing_folder)
+    *even, uneven = (run_folder / outcome.folder for outcome in manifest.windows)
+    # Its stacks saved in the order their geometries first appear, the shot before it first.
+    near, far = (Stream.load(uneven / f"Stream_000{index}.hdf5") for index in (0, 1))
+    assert (near.acquisition.source.x_m, far.acquisition.source.x_m) == (6.0, 11.5)
+    report = SignalReport.load(report_path(uneven / STREAM_FILE))
+    said = [one for one in report.measures if one.name == "stack_count"]
+    assert said == list(stack_measures(2)) and said[0].value == 2
+    # Its image the mean of its stacks' (StackImagesLinear), one image as the even windows have.
+    assert sorted(path.name for path in uneven.glob("DispersionImage_*.hdf5")) == [IMAGE_FILE]
+    for folder in even:
+        assert [path.name for path in folder.glob("Stream_*.hdf5")] == [STREAM_FILE]
+        measures = SignalReport.load(report_path(folder / STREAM_FILE)).measures
+        assert "stack_count" not in {one.name for one in measures}
 
 
 def _reports(run_folder: Path) -> dict[Path, str]:

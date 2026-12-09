@@ -48,16 +48,23 @@ def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) 
         trace.stats.sampling_rate = 1_000.0
         trace.stats.seg2 = AttribDict({"DELAY": "-0.020"})
     monkeypatch.setattr(seismic_files, "read_obspy", lambda *_, **__: ObspyStream(traces))  # pyright: ignore[reportUnknownLambdaType]
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(3))
+    acquisition = LinearAcquisition(
+        source=Coordinate(x_m=-2.0, y_m=0.0, z_m=0.0), receivers=receivers
+    )
 
     header = read_seismic_header(Path("1.dat"))
+    (stream,) = read_streams([Path("1.dat")], [acquisition])
 
     assert (header.trace_count, header.sample_count, header.trigger_time_s) == (
         3,
         100,
         pytest.approx(0.02),
     )
+    assert stream.trigger_time_s == header.trigger_time_s  # the stream's, as its header says
     traces[1].stats.seg2 = AttribDict({"DELAY": "0.000"})  # traces that disagree: none
     assert read_seismic_header(Path("1.dat")).trigger_time_s is None
+    assert read_streams([Path("1.dat")], [acquisition])[0].trigger_time_s is None
 
 
 def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(records_folder: Path) -> None:

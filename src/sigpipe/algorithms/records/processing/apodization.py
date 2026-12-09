@@ -18,9 +18,4 @@ def apodize_hanning(
     weights = np.ones(stream.sample_count)
     weights[:taper_sample_count] = window[:taper_sample_count]
     weights[-taper_sample_count:] = window[taper_sample_count:]
-    return Stream(
-        amplitudes=stream.amplitudes * weights,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    return stream.replace(amplitudes=stream.amplitudes * weights)

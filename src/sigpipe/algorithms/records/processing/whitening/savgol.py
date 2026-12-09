@@ -53,9 +53,4 @@ def whiten_savgol(
     amplitudes = np.array(ifft(whitened, axis=-1), dtype=np.complex64).real
     if amplitudes.size == 0:
         raise ValueError("IFFT failed: empty result")
-    return Stream(
-        amplitudes=amplitudes,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    return stream.replace(amplitudes=amplitudes)

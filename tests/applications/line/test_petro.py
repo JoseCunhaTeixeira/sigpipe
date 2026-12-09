@@ -1,5 +1,6 @@
 """The petrophysical inversion of a line's windows and its sections, on three windows whose
-picked fundamental mode lies in the bundled Silex model's range. Needs the silex extra."""
+picked fundamental mode lies in the bundled Silex model's range, each window kept only of the
+curve it holds then. Needs the silex extra."""
 
 import importlib.util
 from collections.abc import Sequence
@@ -22,6 +23,7 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
 )
 from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
+from sigpipe.applications.line.manifest import PetroOutcome
 from sigpipe.applications.line.petro import (
     COMPARISON_STEM,
     MODEL_FILE,
@@ -42,10 +44,15 @@ from sigpipe.applications.line.petro import (
     save_petro_figures,
     save_soil_report,
 )
-from sigpipe.applications.line.picking import load_mode_0, save_pick
+from sigpipe.applications.line.picking import CURVES_FILE, load_mode_0, save_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, VelocityType
+from sigpipe.objects.dispersion.dispersion import (
+    DispersionCurve,
+    DispersionCurves,
+    DispersionImage,
+    VelocityType,
+)
 from sigpipe.objects.measures.limits import SoilLimits
 from sigpipe.objects.measures.report import PetroMeasures, SoilReport, report_path, reported
 
@@ -357,6 +364,35 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
         f"{COMPARISON_STEM}_wavelength.png",
     } <= {path.name for path in tmp_path.iterdir()}
     assert comparison.coverage == {units[0]: (), units[1]: (), units[2]: ("ends_early",)}
+
+
+def test_a_window_whose_curve_changed_while_it_was_inverted_keeps_what_it_had(
+    tmp_path: Path,
+) -> None:
+    units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
+    repicked: list[str] = []
+
+    def repick(_done: int, _total: int, outcome: PetroOutcome) -> None:
+        # As the first window ends, the other's curve picked again, 5 m/s faster (as a page
+        # that lets a pick in while the line is inverted).
+        if not repicked:
+            (other,) = set(units) - {outcome.unit}
+            curve = load_mode_0(tmp_path / other)
+            faster = curve.replace(velocities_m_per_s=curve.velocities_m_per_s + 5.0)
+            DispersionCurves(curves=(faster,)).save(tmp_path / other / CURVES_FILE)
+            repicked.append(other)
+
+    outcomes = invert_line_petro(tmp_path, units, MODEL_DIR, workers=1, on_window=repick)
+
+    (changed,) = repicked
+    by_unit = {outcome.unit: outcome for outcome in outcomes}
+    refused = by_unit.pop(changed)
+    assert refused.error_type == "CurvesChanged" and refused.model is None
+    assert refused.message == "its curves changed while it was inverted"
+    assert load_petro_model(tmp_path / changed) is None
+    # The other, its curve as it was, inverted.
+    ((unit, done),) = by_unit.items()
+    assert done.model is not None and load_petro_model(tmp_path / unit) is not None
 
 
 def _measured(folder: Path, depths_m: Sequence[float] = ()) -> PetroMeasures:

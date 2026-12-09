@@ -1,7 +1,8 @@
 """The steps of sigpipe.algorithms.records.processing: a record's streams processed. Each step is its
-function's settings, named as its function in CamelCase; one over every stream at once (a
-stack, the f-k selection) gives what its function gives of them all."""
+function's settings, named as its function in CamelCase; one over every stream at once (the f-k
+selection) gives what its function gives of them all, a stack one stack a geometry (StackStep)."""
 
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, override
@@ -31,6 +32,7 @@ from sigpipe.algorithms.records.processing.shifting import shift
 from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.stacking.phase_weighted import stack_phase_weighted
 from sigpipe.algorithms.records.processing.stacking.root import stack_root
+from sigpipe.algorithms.records.processing.stacking.stacked import geometry_groups
 from sigpipe.algorithms.records.processing.whitening.onebit import whiten_onebit
 from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whiten_onebit_apodized
 from sigpipe.algorithms.records.processing.whitening.savgol import whiten_savgol
@@ -93,7 +95,7 @@ class CorrelateCross(Step):
     virtual_source_index: int
     part: Literal["causal", "acausal", "both"] = "both"
 
-    def __call__(self, item: Stream) -> tuple[Stream] | tuple[Stream, Stream]:
+    def __call__(self, item: Stream) -> list[Stream]:
         return correlate_cross(item, virtual_source_index=self.virtual_source_index, part=self.part)
 
     @override
@@ -102,8 +104,8 @@ class CorrelateCross(Step):
 
 
 class CorrelateActiveShot(Step):
-    """Each shot's gather correlated on its receiver nearest the shot, seen from its first
-    receiver (correlate_active_shot); a shot inside the line gives none."""
+    """Each shot's gather correlated on its receiver nearest the shot, on its true geometry
+    (correlate_active_shot); a shot inside the line gives none."""
 
     step: Literal["CorrelateActiveShot"] = "CorrelateActiveShot"
 
@@ -163,11 +165,14 @@ class FilterIIR(EachStep[Stream, Stream]):
 
 
 class Flip(EachStep[Stream, Stream]):
-    """Each stream flipped in space or in time (flip)."""
+    """Each stream flipped in space or in time (flip): in space, its receivers reversed with its
+    traces or left in place, as `flip_acquisition` says."""
 
     step: Literal["Flip"] = "Flip"
     axis: FlipAxis = FlipAxis.SPACE
-    flip_acquisition: bool = False
+    flip_acquisition: bool = Field(
+        description="in space, whether the receivers are reversed with their traces"
+    )
 
     @override
     def __call__(self, item: Stream) -> Stream:
@@ -320,63 +325,69 @@ class SelectionFK(Step):
 
 class Shift(EachStep[Stream, Stream]):
     """Each stream's time origin moved to its trigger (shift). `trigger_time_s` left to None: each
-    record's own, from its file, which a line's runner gives each record's pipeline."""
+    stream's own (Stream.trigger_time_s, as its file says it), a stream whose trigger is not
+    known left as recorded."""
 
     step: Literal["Shift"] = "Shift"
     trigger_time_s: NonNegative | None = Field(
-        default=None, description="s; None: each record's own, from its file"
+        default=None, description="s; None: each stream's own, as its file says it"
     )
 
     @override
     def __call__(self, item: Stream) -> Stream:
-        if self.trigger_time_s is None:
-            raise ValueError(
-                "Shift's trigger_time_s left to None is each record's own trigger, which a line's "
-                "runner gives: give a trigger_time_s to shift a stream alone"
-            )
-        return shift(item, trigger_time_s=self.trigger_time_s)
+        given_s = self.trigger_time_s
+        trigger_time_s = given_s if given_s is not None else item.trigger_time_s
+        return item if trigger_time_s is None else shift(item, trigger_time_s=trigger_time_s)
 
 
-class StackLinear(Step):
+class StackStep(Step, ABC):
+    """A step whose function stacks streams of one geometry into one, refusing others. In a
+    pipeline, it stacks a geometry at a time: a stack each group of streams whose traces lie at
+    the same distances from their sources (geometry_groups), in the order the groups first
+    appear. A window whose traces are as far from its last receiver as from its first gives one;
+    a passive-active window holding an excluded trace or relief, its near shots' and its far
+    shots' (a window's report says so: stack_measures)."""
+
+    @abstractmethod
+    def __call__(self, items: Sequence[Stream]) -> Stream:
+        """Its function on `items`."""
+
+    @override
+    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
+        return [self(group) for group in geometry_groups(items)]
+
+
+class StackLinear(StackStep):
     """The streams stacked into one, linearly (stack_linear)."""
 
     step: Literal["StackLinear"] = "StackLinear"
 
+    @override
     def __call__(self, items: Sequence[Stream]) -> Stream:
         return stack_linear(list(items))
 
-    @override
-    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
-        return [self(items)]
 
-
-class StackRoot(Step):
+class StackRoot(StackStep):
     """The streams stacked into one by their nth root (stack_root)."""
 
     step: Literal["StackRoot"] = "StackRoot"
     root_order: int = Field(default=2, ge=1)
 
+    @override
     def __call__(self, items: Sequence[Stream]) -> Stream:
         return stack_root(list(items), root_order=self.root_order)
 
-    @override
-    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
-        return [self(items)]
 
-
-class StackPhaseWeighted(Step):
+class StackPhaseWeighted(StackStep):
     """The streams stacked into one, each sample weighted by how well its phase agrees across
     them (stack_phase_weighted)."""
 
     step: Literal["StackPhaseWeighted"] = "StackPhaseWeighted"
     coherence_power: int = Field(default=2, ge=0)
 
+    @override
     def __call__(self, items: Sequence[Stream]) -> Stream:
         return stack_phase_weighted(list(items), coherence_power=self.coherence_power)
-
-    @override
-    def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
-        return [self(items)]
 
 
 class WhitenOnebit(EachStep[Stream, Stream]):

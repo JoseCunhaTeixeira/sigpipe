@@ -51,7 +51,11 @@ from sigpipe.applications.line.folder import (
     set_aside,
     window_folders,
 )
-from sigpipe.applications.line.inversion import WAVELENGTH_SUFFIX, save_comparison_figures
+from sigpipe.applications.line.inversion import (
+    WAVELENGTH_SUFFIX,
+    check_curves,
+    save_comparison_figures,
+)
 from sigpipe.applications.line.manifest import PetroOutcome, window_length
 from sigpipe.applications.line.picking import load_mode_0
 from sigpipe.figures.grounds import plot_petro_grid, plot_rock_physics_grids
@@ -209,7 +213,8 @@ def invert_line_petro(
 ) -> tuple[PetroOutcome, ...]:
     """Each window folder of `units` inverted with the Silex model in folder `model_dir`
     (invert_window_petro), in up to `workers` processes, in the order given. A window's files are
-    replaced only once its inversion succeeded: one that fails keeps those it had. ValueError,
+    replaced only once its inversion succeeded, of the curve it holds then (check_curves: one
+    whose curve changed fails, CurvesChanged): one that fails keeps those it had. ValueError,
     before any window works, when the Silex model is refused (check_silex_model).
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
@@ -222,7 +227,7 @@ def invert_line_petro(
         initializer=start_worker,
         initargs=(run_folder,),
     ) as executor:
-        futures: dict[Future[tuple[PetroModel, float]], str] = {
+        futures: dict[Future[tuple[PetroModel, DispersionCurve, float]], str] = {
             executor.submit(
                 _invert_timed, run_folder / unit, model_dir, staging(run_folder / unit)
             ): unit
@@ -232,7 +237,8 @@ def invert_line_petro(
             for future in finished(executor, futures, stop):
                 unit = futures.pop(future)
                 try:
-                    model, duration_s = future.result()
+                    model, inverted, duration_s = future.result()
+                    check_curves(run_folder / unit, (0,), (inverted,))
                     # Its new results replace all its old ones, set aside.
                     aside = set_aside(run_folder / unit, "petro_inversion")
                     commit(run_folder / unit, replacing=STAGE_FILES["petro_inversion"])
@@ -258,12 +264,15 @@ def invert_line_petro(
     return tuple(outcomes[unit] for unit in units)
 
 
-def _invert_timed(folder: Path, model_dir: Path, staging_folder: Path) -> tuple[PetroModel, float]:
-    """Runs in a worker: one window's inversion into `staging_folder`, and its duration in
-    seconds."""
+def _invert_timed(
+    folder: Path, model_dir: Path, staging_folder: Path
+) -> tuple[PetroModel, DispersionCurve, float]:
+    """Runs in a worker: one window's inversion into `staging_folder`, the curve it inverted (read
+    as it starts) and its duration in seconds."""
     start = time.perf_counter()
+    inverted = load_mode_0(folder)
     model = invert_window_petro(folder, model_dir, staging_folder)
-    return model, time.perf_counter() - start
+    return model, inverted, time.perf_counter() - start
 
 
 class PetroSections(LineProduct):

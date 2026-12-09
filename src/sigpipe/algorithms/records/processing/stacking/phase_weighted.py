@@ -7,6 +7,7 @@ import numpy as np
 from scipy.fft import next_fast_len
 from scipy.signal import hilbert
 
+from sigpipe.algorithms.records.processing.stacking.stacked import stack_reference, stacked_stream
 from sigpipe.objects.records.stream import Stream
 
 
@@ -15,7 +16,8 @@ def stack_phase_weighted(
     *,
     coherence_power: int = 2,
 ) -> Stream:
-    """The streams' phase-weighted stack, receiver by receiver (phase_weighted_stack)."""
+    """The streams' phase-weighted stack, receiver by receiver (phase_weighted_stack): records
+    that stack (stack_reference)."""
     return stack_phase_weighted_given(streams, None, coherence_power=coherence_power)
 
 
@@ -28,12 +30,7 @@ def stack_phase_weighted_given(
     """stack_phase_weighted with each stream's instantaneous phase given (instantaneous_phase of
     its amplitudes), when made before, as for stacks of the same streams kept in several ways;
     None: each measured. Not a stacking method: the stages' parameters are its signature's."""
-    reference = streams[0]
-    if any(
-        one.trace_count != reference.trace_count or one.sample_count != reference.sample_count
-        for one in streams
-    ):
-        raise ValueError("Inconsistent Stream dimensions")
+    reference = stack_reference(streams)
     if phases is not None and len(phases) != len(streams):
         raise ValueError(f"requires one phase a stream, got {len(phases)} for {len(streams)}")
     cube = np.stack([one.amplitudes for one in streams], axis=0)
@@ -45,12 +42,7 @@ def stack_phase_weighted_given(
             coherence_power=coherence_power,
             phase=phase_cube[:, trace, :] if phase_cube is not None else None,
         )
-    return Stream(
-        amplitudes=stacked,
-        times_s=reference.times_s,
-        sampling_frequency_hz=reference.sampling_frequency_hz,
-        acquisition=reference.acquisition,
-    )
+    return stacked_stream(streams, stacked)
 
 
 def instantaneous_phase(amplitudes: np.ndarray) -> np.ndarray:

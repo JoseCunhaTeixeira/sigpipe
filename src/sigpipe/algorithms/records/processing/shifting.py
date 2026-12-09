@@ -12,7 +12,8 @@ def shift(
 ) -> Stream:
     """Move the time origin to `trigger_time_s` seconds, keeping the record's length: a trigger
     late drops the first `trigger_time_s` seconds and pads zeros at the end, an early one
-    (`trigger_time_s` < 0) pads zeros at the start. Arrival times follow."""
+    (`trigger_time_s` < 0) pads zeros at the start. Arrival times and the stream's own trigger
+    (where known) follow."""
     samples = round(trigger_time_s * stream.sampling_frequency_hz)
     if samples == 0:
         return stream
@@ -28,20 +29,16 @@ def shift(
     else:
         amplitudes[:, -samples:] = stream.amplitudes[:, : stream.sample_count + samples]
 
+    shift_s = samples / stream.sampling_frequency_hz
     arrivals = None
     if stream.arrivals is not None:
         arrivals = tuple(
-            tuple(
-                arrival.replace(time_s=arrival.time_s - samples / stream.sampling_frequency_hz)
-                for arrival in trace
-            )
+            tuple(arrival.replace(time_s=arrival.time_s - shift_s) for arrival in trace)
             for trace in stream.arrivals
         )
-
-    return Stream(
+    own_s = stream.trigger_time_s
+    return stream.replace(
         amplitudes=amplitudes,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
         arrivals=arrivals,
+        trigger_time_s=None if own_s is None else own_s - shift_s,
     )

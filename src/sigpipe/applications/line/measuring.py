@@ -2,10 +2,10 @@
 preprocess_records ends (SignalReport: their measures, usable band, each trace's SNR before its
 muting, the line's reach; and their spectra), its windows as each is imaged (the image's
 ImageReport; a passive or passive-active window's stacked correlations' SignalReport, and their
-spectra). Their picks, inversions and soil columns are measured by their writers (save_curves,
-finish_window, invert_window_petro); a run from before its reports, all of them again
-(measure_run), what holds none said by unmeasured; and the line's products not saved, saved
-(products.py)."""
+spectra; how many stacks they make, a geometry each, when more than one). Their picks,
+inversions and soil columns are measured by their writers (save_curves, finish_window,
+invert_window_petro); a run from before its reports, all of them again (measure_run), what holds
+none said by unmeasured; and the line's products not saved, saved (products.py)."""
 
 import logging
 from collections.abc import Sequence
@@ -16,7 +16,12 @@ import numpy as np
 
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import check_silex_model
 from sigpipe.algorithms.measures.image import measure_image
-from sigpipe.algorithms.measures.signal import line_reach, measure_signal, selection_measures
+from sigpipe.algorithms.measures.signal import (
+    line_reach,
+    measure_signal,
+    selection_measures,
+    stack_measures,
+)
 from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.algorithms.records.spectra import common_band, stream_spectra
 from sigpipe.applications.line.folder import (
@@ -216,10 +221,11 @@ def measure_window(
 ) -> None:
     """Window `window`, imaged into `folder` from the records of `records_folder`, measured
     beside its units: its image, with the band every record of it keeps usable (records_band);
-    a passive or passive-active window's stacked correlations from their virtual source, with
-    their spectra and its f-k selection's measures, a muted line's noise on its correlations
-    made again from its records before their muting, their files in `profile_folder` (not
-    measured without them)."""
+    a passive or passive-active window's stacked correlations from their virtual source (the
+    first geometry's, STREAM_FILE, where its records make more than one), with their spectra,
+    its f-k selection's measures and how many stacks it holds, a muted line's noise on its
+    correlations made again from its records before their muting, their files in
+    `profile_folder` (not measured without them)."""
     image_report = measure_image(
         load_image(folder), ImageLimits(), records_band(window, records_folder)
     )
@@ -242,7 +248,9 @@ def measure_window(
     )
     selection = load_selection(folder)
     chosen = selection_measures(selection, limits) if selection is not None else ()
-    report.model_copy(update={"measures": (*report.measures, *chosen)}).save(report_path(stacked))
+    stacks = stack_measures(len(list(folder.glob(f"{Stream.__name__}_*.hdf5"))))
+    measures = (*report.measures, *chosen, *stacks)
+    report.model_copy(update={"measures": measures}).save(report_path(stacked))
     try:
         _save_spectra(correlations, folder, None)
     except Exception:  # a figure must not lose the report
@@ -301,7 +309,8 @@ def _correlations_before_muting(
     processing: LineProcessing, profile: Profile, profile_folder: Path, window: Window
 ) -> Stream | None:
     """A muted passive-active window's stacked correlations made again from its records before
-    their muting, by its steps before its image; None on another line, or without them all."""
+    their muting, by its steps before its image, the first geometry's as STREAM_FILE holds them;
+    None on another line, or without them all."""
     if processing.mode != ProcessingMode.PASSIVE_ACTIVE or not muted(processing):
         return None
     by_name = {record.name: record for record in profile.records}
@@ -321,7 +330,7 @@ def _correlations_before_muting(
     )
     correlating = _in_memory(processing.windows.replace(steps=steps[:imaged]))
     try:
-        (correlations,) = correlating.run(window_records(window, streams))
+        correlations = correlating.run(window_records(window, streams))[0]
     except Exception:  # a measure must not lose the window
         logger.exception("Could not correlate the records of %s before their muting", window.xmid_m)
         return None

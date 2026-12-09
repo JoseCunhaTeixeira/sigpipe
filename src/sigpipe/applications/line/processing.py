@@ -1,5 +1,6 @@
 """A line's processing: its mode, its windows, each record's steps and each window's, written as
-YAML; the rules it must meet on a profile (`check_line`), and what a record's own steps are."""
+YAML; the rules it must meet on a profile (`check_line`), and a record and a window's records as
+the line reads them (`read_record`, `window_records`)."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -88,21 +89,6 @@ def count_positions(profile: Profile, windowing: Windowing) -> int:
     )
 
 
-def record_pipeline(processing: LineProcessing, record: Record) -> Pipeline:
-    """`record`'s own steps: the records', a Shift whose trigger_time_s is left to None given the
-    record's own trigger, from its file (0 when it says none)."""
-    own_s = record.trigger_time_s or 0.0
-    steps = processing.records.steps
-    return processing.records.replace(
-        steps=tuple(
-            step.replace(trigger_time_s=own_s)
-            if isinstance(step, Shift) and step.trigger_time_s is None
-            else step
-            for step in steps
-        )
-    )
-
-
 def muted(processing: LineProcessing) -> bool:
     """Whether `processing` mutes its records: a Shift or a Mute among their steps (a passive
     line has neither)."""
@@ -131,11 +117,13 @@ def shot_time(processing: LineProcessing, record: Record) -> float:
 def read_record(folder: Path, profile: Profile, record: Record) -> Stream:
     """`record` of `profile` read from profile folder `folder` as the line reads it (read_stream):
     its traces in the order of the profile's receivers, which are all its acquisition's, its shot
-    the source (a passive record has none: the first receiver stands in, as in build_windows)."""
+    the source (a passive record has none: the first receiver stands in, as in build_windows),
+    its trigger time the profile's (None: not known), which a Shift left to None takes."""
     source = record.source if record.source is not None else profile.receivers[0]
-    return read_stream(
+    stream = read_stream(
         folder, profile, record, LinearAcquisition(source=source, receivers=profile.receivers)
     )
+    return stream.replace(trigger_time_s=record.trigger_time_s)
 
 
 def window_records(window: Window, streams: Mapping[str, Stream]) -> list[Stream]:

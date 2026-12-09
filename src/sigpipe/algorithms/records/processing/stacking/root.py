@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from sigpipe.algorithms.records.processing.stacking.stacked import stack_reference, stacked_stream
 from sigpipe.objects.records.stream import Stream
 
 
@@ -10,23 +11,14 @@ def stack_root(
     *,
     root_order: int = 2,
 ) -> Stream:
-    """The `root_order`th-root stack of `streams`, trace by trace (root_stack)."""
-    reference = streams[0]
-    if any(
-        one.trace_count != reference.trace_count or one.sample_count != reference.sample_count
-        for one in streams
-    ):
-        raise ValueError("Inconsistent Stream dimensions")
+    """The `root_order`th-root stack of `streams`, trace by trace (root_stack): records that
+    stack (stack_reference)."""
+    reference = stack_reference(streams)
     cube = np.stack([one.amplitudes for one in streams], axis=0)
     stacked = np.zeros((reference.trace_count, reference.sample_count))
     for trace in range(reference.trace_count):
         stacked[trace, :] = root_stack(amplitudes=cube[:, trace, :], root_order=root_order)
-    return Stream(
-        amplitudes=stacked,
-        times_s=reference.times_s,
-        sampling_frequency_hz=reference.sampling_frequency_hz,
-        acquisition=reference.acquisition,
-    )
+    return stacked_stream(streams, stacked)
 
 
 def root_stack(

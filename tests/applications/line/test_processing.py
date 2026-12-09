@@ -57,7 +57,6 @@ from sigpipe.applications.line.processing import (
     LineProcessing,
     check_line,
     read_record,
-    record_pipeline,
     shot_time,
     trigger_shift,
     window_records,
@@ -425,18 +424,22 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
 
 
 def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Path) -> None:
-    record = (
-        read_profile(records_folder / "shots").records[0].replace(trigger_time_s=0.02)
-    )  # its file's
+    folder = records_folder / "shots"
+    profile = read_profile(folder)
+    record = profile.records[0].replace(trigger_time_s=0.02)  # as its file would say
     muting = with_records(ACTIVE, Shift(), Mute(max_velocity_m_per_s=1_500.0))
 
-    assert record_pipeline(muting, record).steps[0] == Shift(trigger_time_s=0.02)
+    # Read as the line reads it: its trigger the profile's (its MiniSEED file says none).
+    raw = read_record(folder, profile, record)
+    assert raw.trigger_time_s == 0.02
+    assert read_record(folder, profile, profile.records[0]).trigger_time_s is None
+    (own,) = muting.records.without(Save, Plot).run([raw])
+    given_own = with_step(muting, Shift, trigger_time_s=0.02).records.without(Save, Plot)
+    np.testing.assert_array_equal(own.amplitudes, given_own.run([raw])[0].amplitudes)
     assert trigger_shift(muting, record) == pytest.approx(0.02)
     # A trigger time given wins; without a Shift, the record as recorded.
     given = with_step(muting, Shift, trigger_time_s=0.005)
-    assert record_pipeline(given, record).steps[0] == Shift(trigger_time_s=0.005)
     assert trigger_shift(given, record) == pytest.approx(0.005)
-    assert record_pipeline(ACTIVE, record) == ACTIVE.records
     assert trigger_shift(ACTIVE, record) == 0.0
 
 

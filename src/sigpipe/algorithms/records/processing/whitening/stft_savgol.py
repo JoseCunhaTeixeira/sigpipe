@@ -19,7 +19,7 @@ def whiten_stft_savgol(
     frame (`frame_duration_s` s) of each trace over its magnitude smoothed over
     `smoothing_bin_count` bins by a polynomial of `smoothing_order`, `water_level` of its largest
     added under it (the records' unit leaves the whitened records as they are; a silent frame
-    stays silent)."""
+    stays silent), the record's length kept."""
     if frame_duration_s <= 0:
         raise ValueError("frame_duration_s must be > 0")
     frame_sample_count = int(frame_duration_s * stream.sampling_frequency_hz)
@@ -52,10 +52,8 @@ def whiten_stft_savgol(
         np.divide(
             spectra[:, :, frame], smoothed + floor, out=whitened[:, :, frame], where=floor > 0
         )
+    # The frames padded to fit the record: their inverse cut back to its samples.
     _, amplitudes = istft(whitened, nperseg=frame_sample_count)
-    return Stream(
-        amplitudes=np.array(amplitudes, dtype=np.complex64).real,
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
+    return stream.replace(
+        amplitudes=np.array(amplitudes, dtype=np.complex64).real[:, : stream.sample_count]
     )

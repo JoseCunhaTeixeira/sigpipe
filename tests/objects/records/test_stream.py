@@ -51,7 +51,24 @@ def test_a_streams_file_holds_its_arrays_as_datasets_and_the_rest_as_json(tmp_pa
     _stream().save(tmp_path / "stream.hdf5")
     with h5py.File(tmp_path / "stream.hdf5") as file:
         assert set(file) == {"amplitudes", "times_s"}
-        assert set(file.attrs) == {"sampling_frequency_hz", "acquisition", "arrivals"}
+        assert set(file.attrs) == {
+            "sampling_frequency_hz",
+            "acquisition",
+            "arrivals",
+            "trigger_time_s",
+        }
+
+
+def test_a_streams_trigger_is_read_back_and_not_known_in_a_file_without_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "stream.hdf5"
+    _stream(trigger_time_s=0.02).save(path)
+    assert Stream.load(path).trigger_time_s == 0.02
+    # A stream written before streams held their trigger: not known.
+    with h5py.File(path, "a") as file:
+        del file.attrs["trigger_time_s"]
+    assert Stream.load(path).trigger_time_s is None
 
 
 def test_a_stream_of_unknown_positions_is_read_back_as_it_was(tmp_path: Path) -> None:

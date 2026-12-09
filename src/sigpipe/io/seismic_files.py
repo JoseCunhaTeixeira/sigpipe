@@ -46,19 +46,23 @@ def read_seismic_header(path: Path) -> SeismicHeader:
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", module=r"obspy\.io\.seg2\.seg2")
         traces = read_obspy(path, headonly=True)
-    delays_s = {getattr(trace.stats, "seg2", {}).get("DELAY") for trace in traces}
-    trigger_time_s: float | None = None
-    if len(delays_s) == 1 and (delay_s := delays_s.pop()) is not None:
-        try:
-            trigger_time_s = -float(delay_s)
-        except ValueError:
-            trigger_time_s = None
     return SeismicHeader(
         trace_count=len(traces),
         sampling_frequency_hz=float(traces[0].stats.sampling_rate),
         sample_count=int(traces[0].stats.npts),
-        trigger_time_s=trigger_time_s,
+        trigger_time_s=_trigger_time_s(traces),
     )
+
+
+def _trigger_time_s(traces: ObspyStream) -> float | None:
+    """A record's trigger time as its traces' headers say it (SeismicHeader.trigger_time_s)."""
+    delays_s = {getattr(trace.stats, "seg2", {}).get("DELAY") for trace in traces}
+    if len(delays_s) != 1 or (delay_s := delays_s.pop()) is None:
+        return None
+    try:
+        return -float(delay_s)
+    except ValueError:
+        return None
 
 
 def read_streams(
@@ -66,8 +70,8 @@ def read_streams(
     acquisitions: Sequence[Acquisition],  # one acquisition per file
     by_offset: bool = False,
 ) -> list[Stream]:
-    """The records at `file_paths` (obspy's formats), each on its acquisition and, if `by_offset`,
-    ordered by offset."""
+    """The records at `file_paths` (obspy's formats), each on its acquisition with its trigger
+    time as its header says it (read_seismic_header's) and, if `by_offset`, ordered by offset."""
     if not isinstance(acquisitions, Sequence) or isinstance(acquisitions, (str, bytes)):
         raise TypeError(f"Expected Sequence for acquisitions, got {type(acquisitions).__name__}")
     if len(file_paths) != len(acquisitions):
@@ -86,7 +90,12 @@ def read_streams(
         amplitudes = np.zeros((len(traces), traces[0].stats.npts), dtype=np.float32)
         for index, trace in enumerate(traces):
             amplitudes[index, :] = trace.data
-        stream = _record(amplitudes, float(traces[0].stats.sampling_rate), acquisition)
+        stream = _record(
+            amplitudes,
+            float(traces[0].stats.sampling_rate),
+            acquisition,
+            trigger_time_s=_trigger_time_s(traces),
+        )
         streams.append(_by_offset(stream) if by_offset else stream)
     return streams
 
@@ -199,15 +208,21 @@ def _sample_times(sample_count: int, sampling_frequency_hz: float) -> np.ndarray
 
 
 def _record(
-    amplitudes: np.ndarray, sampling_frequency_hz: float, acquisition: Acquisition
+    amplitudes: np.ndarray,
+    sampling_frequency_hz: float,
+    acquisition: Acquisition,
+    *,
+    trigger_time_s: float | None = None,
 ) -> Stream:
-    """A record's stream: its `amplitudes` (by trace and sample) from 0 s, one receiver a trace."""
+    """A record's stream: its `amplitudes` (by trace and sample) from 0 s, one receiver a trace,
+    its shot `trigger_time_s` after its first sample (None: not known)."""
     _one_receiver_a_trace(amplitudes.shape[0], acquisition)
     return Stream(
         amplitudes=amplitudes,
         times_s=_sample_times(amplitudes.shape[1], sampling_frequency_hz),
         sampling_frequency_hz=sampling_frequency_hz,
         acquisition=acquisition,
+        trigger_time_s=trigger_time_s,
     )
 
 

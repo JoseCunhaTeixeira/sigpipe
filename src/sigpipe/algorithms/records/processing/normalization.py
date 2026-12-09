@@ -6,9 +6,5 @@ from sigpipe.objects.records.stream import Stream
 
 
 def normalize_onebit(stream: Stream) -> Stream:
-    return Stream(
-        amplitudes=np.sign(stream.amplitudes),
-        times_s=stream.times_s,
-        sampling_frequency_hz=stream.sampling_frequency_hz,
-        acquisition=stream.acquisition,
-    )
+    """`stream` with each sample to its sign: -1, 0 or 1."""
+    return stream.replace(amplitudes=np.sign(stream.amplitudes))

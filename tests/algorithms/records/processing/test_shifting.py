@@ -36,6 +36,14 @@ def test_arrival_times_follow_the_origin(stream: Stream) -> None:
     np.testing.assert_allclose(times_s, [0.05, 0.15, 0.25, 0.35])
 
 
+def test_the_trigger_follows_the_origin(stream: Stream) -> None:
+    triggered = stream.replace(trigger_time_s=0.05)
+    # Shifted by its own trigger, its shot at its first sample; by another, where it falls.
+    assert shift(triggered, trigger_time_s=0.05).trigger_time_s == pytest.approx(0.0)
+    assert shift(triggered, trigger_time_s=0.03).trigger_time_s == pytest.approx(0.02)
+    assert shift(stream, trigger_time_s=0.03).trigger_time_s is None  # not known: not made up
+
+
 def test_a_shift_as_long_as_the_record_raises(stream: Stream) -> None:
     with pytest.raises(ValueError, match="shorter than the record"):
         shift(stream, trigger_time_s=0.5)

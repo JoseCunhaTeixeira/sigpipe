@@ -31,7 +31,6 @@ from sigpipe.applications.line.processing import (
     check_line,
     count_positions,
     read_record,
-    record_pipeline,
     window_records,
 )
 from sigpipe.io.profile_folder import RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE
@@ -221,9 +220,9 @@ def preprocess_records(
     workers: int,
     stop: threading.Event | None = None,
 ) -> tuple[RecordOutcome, ...]:
-    """Every record of `profile` (its file in `profile_folder`) run through its own steps once
-    (record_pipeline), into <run_folder>/records/<record>/, and measured there
-    (measure_records: its report and its spectra).
+    """Every record of `profile` (its file in `profile_folder`, read as the line reads it:
+    read_record) run through the records' steps once, into <run_folder>/records/<record>/, and
+    measured there (measure_records: its report and its spectra).
 
     `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
     those that finished."""
@@ -413,11 +412,10 @@ def _process_record(
     profile_folder: Path,
     folder: Path,
 ) -> float:
-    """Runs in a worker: the record read from its file and run through its own steps into
+    """Runs in a worker: the record read from its file and run through the records' steps into
     `folder`, returning their duration in seconds."""
     start = time.perf_counter()
-    raw = read_record(profile_folder, profile, record)
-    record_pipeline(processing, record).run([raw], folder)
+    processing.records.run([read_record(profile_folder, profile, record)], folder)
     return time.perf_counter() - start
 
 
