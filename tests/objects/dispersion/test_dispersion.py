@@ -252,3 +252,13 @@ def test_a_curves_wavelengths_are_its_velocities_over_its_frequencies() -> None:
         curve.replace(velocities_m_per_s=np.array([200.0, 300.0, 600.0])).wavelengths_m,
         [20.0, 15.0, 20.0],
     )
+
+
+def test_a_curves_bands_are_the_extent_of_its_frequencies_and_of_its_wavelengths() -> None:
+    curve = _curve(velocity_m_per_s=300.0).replace(
+        velocities_m_per_s=np.array([200.0, 300.0, 600.0])
+    )
+
+    assert curve.frequency_band_hz == (10.0, 30.0)
+    # Its wavelengths 20, 15 and 20 m: the band is their extent, not its ends'.
+    assert curve.wavelength_band_m == (15.0, 20.0)

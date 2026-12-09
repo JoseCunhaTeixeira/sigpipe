@@ -95,6 +95,17 @@ class DispersionCurve(Model):
         """Each point's wavelength (m), its velocity over its frequency."""
         return self.velocities_m_per_s / self.frequencies_hz
 
+    @property
+    def frequency_band_hz(self) -> tuple[float, float]:
+        """Its lowest and its highest frequency (Hz)."""
+        return float(self.frequencies_hz.min()), float(self.frequencies_hz.max())
+
+    @property
+    def wavelength_band_m(self) -> tuple[float, float]:
+        """Its shortest and its longest wavelength (m)."""
+        wavelengths_m = self.wavelengths_m
+        return float(wavelengths_m.min()), float(wavelengths_m.max())
+
 
 class Eigenfunctions(Model):
     """Mode `mode` (0 the fundamental mode) of `wave_type` waves at `frequency_hz` (Hz), where it

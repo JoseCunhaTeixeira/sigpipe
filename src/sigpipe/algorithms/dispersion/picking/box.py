@@ -127,9 +127,8 @@ def pick_box(
             modeled_velocities_m_per_s = np.interp(
                 frequencies_hz, modeled_curve.frequencies_hz, modeled_curve.velocities_m_per_s
             )
-            in_modeled_range = (frequencies_hz >= modeled_curve.frequencies_hz.min()) & (
-                frequencies_hz <= modeled_curve.frequencies_hz.max()
-            )
+            low_hz, high_hz = modeled_curve.frequency_band_hz
+            in_modeled_range = (frequencies_hz >= low_hz) & (frequencies_hz <= high_hz)
             lowest_m_per_s = (modeled_velocities_m_per_s - modeled_velocity_margin_m_per_s)[:, None]
             highest_m_per_s = (modeled_velocities_m_per_s + modeled_velocity_margin_m_per_s)[
                 :, None

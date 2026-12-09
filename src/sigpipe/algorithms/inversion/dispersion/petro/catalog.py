@@ -124,9 +124,10 @@ def range_gaps(card: SilexCard, curve: DispersionCurve) -> tuple[RangeGap, ...]:
     extrapolated over a missing band has velocities of no meaning."""
     gaps: list[RangeGap] = []
     latest_start_hz, earliest_end_hz = card.band_needed_hz
-    if float(np.nanmin(curve.frequencies_hz)) > latest_start_hz:
+    start_hz, end_hz = curve.frequency_band_hz
+    if start_hz > latest_start_hz:
         gaps.append("starts_late")
-    if float(np.nanmax(curve.frequencies_hz)) < earliest_end_hz:
+    if end_hz < earliest_end_hz:
         gaps.append("ends_early")
     if gaps:
         return tuple(gaps)
@@ -146,8 +147,8 @@ def resampled_velocities(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     gaps = range_gaps(card, curve)
     if "starts_late" in gaps or "ends_early" in gaps:
         raise ValueError(
-            f"dispersion_curve frequency range [{float(np.nanmin(curve.frequencies_hz)):g}, "
-            f"{float(np.nanmax(curve.frequencies_hz)):g}] Hz does not cover Silex model "
+            f"dispersion_curve frequency range [{curve.frequency_band_hz[0]:g}, "
+            f"{curve.frequency_band_hz[1]:g}] Hz does not cover Silex model "
             f"{card.name}'s "
             f"trained range [{card.min_frequency_hz:g}, {card.max_frequency_hz:g}] Hz within a "
             f"{RANGE_MARGIN_FRACTION:.0%} margin"

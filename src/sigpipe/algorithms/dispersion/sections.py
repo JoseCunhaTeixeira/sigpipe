@@ -37,8 +37,8 @@ def pseudo_section(
             "frequency"
         )
     frequencies_hz = np.linspace(
-        min(float(curve.frequencies_hz.min()) for curve in picked),
-        max(float(curve.frequencies_hz.max()) for curve in picked),
+        min(curve.frequency_band_hz[0] for curve in picked),
+        max(curve.frequency_band_hz[1] for curve in picked),
         points,
     )
     phase_velocities_by_frequency_m_per_s = np.full(
@@ -46,8 +46,8 @@ def pseudo_section(
     )
     curve_wavelengths_m = [None if curve is None else curve.wavelengths_m for curve in curves]
     wavelengths_m = np.linspace(
-        min(float(one.min()) for one in curve_wavelengths_m if one is not None),
-        max(float(one.max()) for one in curve_wavelengths_m if one is not None),
+        min(curve.wavelength_band_m[0] for curve in picked),
+        max(curve.wavelength_band_m[1] for curve in picked),
         points,
     )
     phase_velocities_by_wavelength_m_per_s = np.full(
@@ -56,9 +56,8 @@ def pseudo_section(
     for i, (curve, curve_wavelength_m) in enumerate(zip(curves, curve_wavelengths_m, strict=True)):
         if curve is None or curve_wavelength_m is None:
             continue
-        within = (frequencies_hz >= curve.frequencies_hz.min()) & (
-            frequencies_hz <= curve.frequencies_hz.max()
-        )
+        low_hz, high_hz = curve.frequency_band_hz
+        within = (frequencies_hz >= low_hz) & (frequencies_hz <= high_hz)
         phase_velocities_by_frequency_m_per_s[i, within] = np.interp(
             frequencies_hz[within], curve.frequencies_hz, curve.velocities_m_per_s
         )
@@ -107,14 +106,9 @@ def pseudo_section_comparison_grids(
     ):
         raise ValueError("observed and predicted sections must cover the same positions")
 
-    min_frequency_hz = min(
-        min(float(curve.frequencies_hz.min()) for curve in observed.curves),
-        min(float(curve.frequencies_hz.min()) for curve in predicted.curves),
-    )
-    max_frequency_hz = max(
-        max(float(curve.frequencies_hz.max()) for curve in observed.curves),
-        max(float(curve.frequencies_hz.max()) for curve in predicted.curves),
-    )
+    bands_hz = [curve.frequency_band_hz for curve in (*observed.curves, *predicted.curves)]
+    min_frequency_hz = min(low_hz for low_hz, _ in bands_hz)
+    max_frequency_hz = max(high_hz for _, high_hz in bands_hz)
     # The axis has as many values along wavelengths as along frequencies.
     frequency_count = round(max_frequency_hz - min_frequency_hz) + 1
 
