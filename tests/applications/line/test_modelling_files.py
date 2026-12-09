@@ -362,13 +362,11 @@ def test_a_written_line_holds_its_wavelets_file_and_is_read_where_it_is_moved(
         np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
 
 
-def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path) -> None:
-    # The drawing is copied into MODEL_FOLDER as drawing.json, its background beside it as
-    # background.hdf5, the drawing naming it so: the folder makes the line again where it is moved
-    # to.
-    here = tmp_path / "here"
-    here.mkdir()
-    ground_grid(SOFT, np.arange(-20.0, 41.0), 0.5, 20.0).save(here / "under.hdf5")
+def _drawing_file(folder: Path) -> DrawingFile:
+    """A drawing in `folder` (drawing.json: a lens over its background, under.hdf5, a grid of
+    SOFT) and the description's ground naming it, as a description beside it would: by its
+    relative name."""
+    ground_grid(SOFT, np.arange(-20.0, 41.0), 0.5, 20.0).save(folder / "under.hdf5")
     lens = Elastic(
         shear_velocity_m_per_s=400.0,
         compressional_velocity_m_per_s=900.0,
@@ -380,8 +378,17 @@ def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path
         cell_m=(0.5, 0.25),
         background=GridFile(path=Path("under.hdf5")),
         regions=(Circle(name="lens", center_m=(8.0, 4.0), radius_m=1.5, material=lens),),
-    ).save(here / "drawing.json")
-    save_yaml(changed(SMALL, ground=DrawingFile(path=Path("drawing.json"))), here / "line.yaml")
+    ).save(folder / "drawing.json")
+    return DrawingFile(path=Path("drawing.json"))
+
+
+def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path) -> None:
+    # The drawing is copied into MODEL_FOLDER as drawing.json, its background beside it as
+    # background.hdf5, the drawing naming it so: the folder makes the line again where it is moved
+    # to.
+    here = tmp_path / "here"
+    here.mkdir()
+    save_yaml(changed(SMALL, ground=_drawing_file(here)), here / "line.yaml")
     line = model_line(read_description(here / "line.yaml"), workers=1)
 
     folder = written(line, tmp_path / "elsewhere" / "run")
@@ -434,6 +441,49 @@ def test_a_line_on_a_column_copies_no_ground_file(tmp_path: Path) -> None:
     folder = written(modeled(SMALL), tmp_path / "run")
     assert not (folder / MODEL_FOLDER).exists()
     assert yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["ground"]["kind"] == "column"
+
+
+@pytest.mark.parametrize(
+    ("kind", "copied"),
+    [("grid", "ground.hdf5"), ("section", "ground.json"), ("drawing", "background.hdf5")],
+)
+def test_a_line_is_written_with_its_files_as_model_line_read_them(
+    tmp_path: Path, kind: str, copied: str
+) -> None:
+    # The files its description names changed or removed once the line is made (a drawing saved
+    # again while its line is made, say): the line written holds them as model_line read them,
+    # and makes the same line again.
+    here = tmp_path / "here"
+    here.mkdir()
+    if kind == "drawing":
+        ground, file = _drawing_file(here), here / "under.hdf5"  # the file: its background
+    else:
+        file, ground = _grounds_file(here, kind)
+    (here / "pulse.csv").write_text(pulse_rows(), encoding="utf-8")
+    wavelet = FileWavelet(path=Path("pulse.csv"))
+    save_yaml(changed(SMALL, ground=ground, source__wavelet=wavelet), here / "line.yaml")
+    line = model_line(read_description(here / "line.yaml"), workers=1)
+    read = {path.name: path.read_bytes() for path in here.iterdir()}
+    assert {path.name: data for path, data in line.files.items()} == {
+        name: data for name, data in read.items() if name != "line.yaml"
+    }
+    (here / "pulse.csv").write_text("0 1\n", encoding="utf-8")  # another wavelet's
+    if kind == "drawing":
+        (here / "drawing.json").write_text("{}", encoding="utf-8")  # another drawing's
+    file.unlink()
+
+    folder = written(line, tmp_path / "run")
+
+    model = folder / MODEL_FOLDER
+    assert (model / "wavelet.csv").read_bytes() == read["pulse.csv"]
+    assert (model / copied).read_bytes() == read[file.name]
+    if kind == "drawing":
+        drawing = Shapes.model_validate_json(read["drawing.json"])
+        assert Shapes.load(model / "drawing.json").regions == drawing.regions
+    again = model_line(read_line_files(folder)[0], workers=1)
+    assert again.drew == line.drew
+    for name, stream in line.records.items():
+        np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
 
 
 # A modelled line is a profile sigpipe's runner processes.

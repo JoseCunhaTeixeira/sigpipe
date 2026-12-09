@@ -2,9 +2,10 @@
 is, the files it names by a relative path read beside it (`located_in`); its records, SPECFEM2D's
 active shots (sigpipe's one waveform forward model) with what the description adds to them
 (`model_line`), a shot's waves over the section, frame by frame, with its record
-(`shot_wavefield`); the profile sigpipe reads that holds them, with the description, the ground's and the wavelet's files where it
-has them, what the line drew and applied and its runs' meshes beside it (`write_line`,
-`read_line_files`): a folder that makes the line again wherever it is moved.
+(`shot_wavefield`); the profile sigpipe reads that holds them, with the description, the
+ground's and the wavelet's files where it has them (as `model_line` read them: named_files), what
+the line drew and applied and its runs' meshes beside it (`write_line`, `read_line_files`): a
+folder that makes the line again wherever it is moved.
 
 The description, every key but the noise (adding nothing unless it says) and the seed required:
 
@@ -39,7 +40,6 @@ last bit, and one option's draws never move another's.
 What the line drew and applied is stated (DrawnLine), never computed: the line's truth, what the
 records' waves are made of, is its user's."""
 
-import shutil
 import threading
 from itertools import pairwise
 from pathlib import Path
@@ -69,7 +69,7 @@ from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
-from sigpipe.objects.grounds.drawing import DrawingFile, ModelledGround
+from sigpipe.objects.grounds.drawing import DrawingFile, ModelledGround, Shapes
 from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive, load_yaml, save_yaml
@@ -97,7 +97,7 @@ BACKGROUND_FILE = "background"
 WAVELET_FILE = "wavelet"
 # The folder of a line's runs' meshes, each a picture and Gmsh's file (write_line).
 MESH_FOLDER = "meshes"
-# The folder of the files a line's description names, copied in (write_line).
+# The folder of the files a line's description names, as model_line read them (write_line).
 MODEL_FOLDER = "model"
 
 
@@ -372,13 +372,16 @@ class DrawnLine(Model):
 
 class ModeledLine(Model):
     """A line modelled: its `description`, its `records` by file name (a Stream each, float32,
-    from time 0, on its shot's acquisition), what it `drew`, and the `meshes` of the SPECFEM2D runs
-    that made its shots, each placed along the line with the shots it makes."""
+    from time 0, on its shot's acquisition), what it `drew`, the `meshes` of the SPECFEM2D runs
+    that made its shots, each placed along the line with the shots it makes, and the `files` its
+    description names as model_line read them (named_files: each one's bytes by its path), which
+    write_line writes, reading none."""
 
     description: LineDescription
     records: dict[str, Stream]
     drew: DrawnLine
     meshes: tuple[MeshedRun, ...]
+    files: dict[Path, bytes]
 
 
 def read_description(path: Path) -> LineDescription:
@@ -417,6 +420,26 @@ def described_ground(description: LineDescription) -> ModelledGround:
             return file.read()
         case DrawingFile() as drawing:
             return drawn_ground(drawing.read(), drawing.path.parent)
+
+
+def named_files(description: LineDescription) -> dict[Path, bytes]:
+    """The files `description` names, read now, each one's bytes by its path as named: its
+    ground's (a grid's, a section's or a drawing's file), a drawing's background (its path read
+    in the drawing's folder) and its wavelet's; none for a column, a changing ground or a wavelet
+    of no file. OSError where one cannot be read, and Shapes' ValidationError where the drawing's
+    file holds no drawing."""
+    files: dict[Path, bytes] = {}
+    ground, wavelet = description.ground, description.source.wavelet
+    if isinstance(ground, GridFile | SectionFile | DrawingFile):
+        files[ground.path] = ground.path.read_bytes()
+    if isinstance(ground, DrawingFile):
+        background = Shapes.model_validate_json(files[ground.path]).background
+        if background is not None:
+            background_path = ground.path.parent / background.path
+            files[background_path] = background_path.read_bytes()
+    if isinstance(wavelet, FileWavelet):
+        files[wavelet.path] = wavelet.path.read_bytes()
+    return files
 
 
 def receiver_positions_m(receivers: Receivers) -> tuple[float, ...]:
@@ -507,9 +530,12 @@ def model_line(
 ) -> ModeledLine:
     """The line `description` describes (the module says how): each shot SPECFEM2D's, `workers`
     runs at once, `on_progress(done, total)` told first and as each is made; `stop`, once set,
-    stops it (sigpipe.running.tasks.Stopped). ValueError where the physics refuses it (a ground
-    that changes under an axisymmetric geometry, a wavelet SPECFEM2D's mesh cannot hold, a noise
-    band holding no frequency of the records)."""
+    stops it (sigpipe.running.tasks.Stopped). The files the description names are read at its
+    start (named_files), before the line is made from them, and held as read (`files`):
+    write_line writes them so, whatever becomes of the files since. ValueError where the physics
+    refuses it (a ground that changes under an axisymmetric geometry, a wavelet SPECFEM2D's mesh
+    cannot hold, a noise band holding no frequency of the records); named_files' errors."""
+    files = named_files(description)
     ground = described_ground(description)
     record = description.record
     positions_m = shot_positions_m(description)
@@ -538,6 +564,7 @@ def model_line(
             bad_traces=bad_traces,
         ),
         meshes=tuple(meshes),
+        files=files,
     )
 
 
@@ -642,12 +669,13 @@ def write_line(line: ModeledLine, folder: Path) -> None:
     <file>` opens it), named for the shot it makes (shot<n>, n from 1 zero-padded to the shot
     count's width, as the records are), all_shots for a run that makes every shot (a ground the
     same all along), shots_<depth>_m_down for one that makes those at one depth. The files the
-    description names are copied into MODEL_FOLDER, which a profile's reading leaves as it leaves
-    MESH_FOLDER (its records are the folder's own files): a ground's file (a grid's, a section's
-    or a drawing's) as GROUND_FILES names it, the description naming it there; a drawing's
-    background file beside it, as BACKGROUND_FILE, the drawing naming it so; a wavelet's file, as
-    WAVELET_FILE, the description naming it so. The folder holds all that makes the line again,
-    and no path outside it."""
+    description names are written into MODEL_FOLDER as model_line read them (the line's `files`:
+    write_line reads no file), which a profile's reading leaves as it leaves MESH_FOLDER (its
+    records are the folder's own files): a ground's file (a grid's, a section's or a drawing's)
+    as GROUND_FILES names it, the description naming it there; a drawing's background file beside
+    it, as BACKGROUND_FILE, the drawing naming it so; a wavelet's file, as WAVELET_FILE, the
+    description naming it so. The folder holds all that makes the line again, and no path outside
+    it."""
     write_profile(folder, line.records)
     (folder / MESH_FOLDER).mkdir()
     for run in line.meshes:
@@ -656,24 +684,24 @@ def write_line(line: ModeledLine, folder: Path) -> None:
         save_figure(figure, folder / MESH_FOLDER / f"{name}.png")
         plt.close(figure)
         write_msh(run, folder / MESH_FOLDER / f"{name}.msh")
-    description = line.description
+    description, files = line.description, line.files
     source = description.source
     if isinstance(wavelet := source.wavelet, FileWavelet):
         copied_wavelet = _in_model(folder, f"{WAVELET_FILE}{wavelet.path.suffix}")
-        shutil.copyfile(wavelet.path, folder / copied_wavelet)
+        (folder / copied_wavelet).write_bytes(files[wavelet.path])
         description = description.replace(
             source=source.replace(wavelet=wavelet.replace(path=copied_wavelet))
         )
     ground = description.ground
     if isinstance(ground, GridFile | SectionFile):
         copied = _in_model(folder, GROUND_FILES[ground.kind])
-        shutil.copyfile(ground.path, folder / copied)
+        (folder / copied).write_bytes(files[ground.path])
         description = description.replace(ground=ground.replace(path=copied))
     elif isinstance(ground, DrawingFile):
-        shapes = ground.read()
+        shapes = Shapes.model_validate_json(files[ground.path])
         if (background := shapes.background) is not None:
             copied_background = _in_model(folder, f"{BACKGROUND_FILE}{background.path.suffix}")
-            shutil.copyfile(ground.path.parent / background.path, folder / copied_background)
+            (folder / copied_background).write_bytes(files[ground.path.parent / background.path])
             shapes = shapes.replace(  # beside the drawing
                 background=background.replace(path=Path(copied_background.name))
             )
