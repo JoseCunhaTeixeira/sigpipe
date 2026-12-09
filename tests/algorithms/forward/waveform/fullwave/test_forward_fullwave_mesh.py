@@ -46,7 +46,7 @@ from sigpipe.objects.grounds.drawing import (
     Circle,
     DrawnGround,
     Layer,
-    ModelledGround,
+    ModeledGround,
     SectionCurve,
     Shapes,
 )
@@ -213,7 +213,7 @@ class Case(Model):
     """A ground meshed around a shot at `shot_position_m` (m along it), its `mesh`."""
 
     mesh: Mesh
-    ground: ModelledGround
+    ground: ModeledGround
     shot_position_m: float
 
 
@@ -243,7 +243,7 @@ SECTIONS = ["section", "section_fault", "cliff"]  # plane strain, around a shot 
 
 @cache
 def cases() -> dict[str, Case]:
-    grounds: dict[str, tuple[ModelledGround, float]] = {
+    grounds: dict[str, tuple[ModeledGround, float]] = {
         "layer": (LAYER, 0.0),
         "inversion": (INVERSION, 0.0),
         "fault": (_fault(), SHOT_POSITION_M),

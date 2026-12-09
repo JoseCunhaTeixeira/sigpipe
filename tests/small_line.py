@@ -1,4 +1,4 @@
-"""A small line shared by the modelling step's and the noises' tests: its layered ground, its two
+"""A small line shared by the modeling step's and the noises' tests: its layered ground, its two
 end shots' acquisitions and their SPECFEM2D shots (FullWaveShots, its runs the stub's: conftest's
 specfem_runs)."""
 

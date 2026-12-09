@@ -29,7 +29,7 @@ import numpy as np
 from sigpipe.algorithms.grounds import drawing
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
 from sigpipe.objects.grounds.boundaries import Boundaries, Curve
-from sigpipe.objects.grounds.drawing import DrawnGround, ModelledGround
+from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import (
     BOUNDARY_TOLERANCE_M,
@@ -49,7 +49,7 @@ MAX_SAMPLE_COUNT = 4_000
 VERTEX_TOLERANCE_M = 1e-6
 
 
-def boundaries(ground: ModelledGround, start_m: float, end_m: float) -> Boundaries:
+def boundaries(ground: ModeledGround, start_m: float, end_m: float) -> Boundaries:
     """The boundaries of `ground` over `start_m` to `end_m` (m along the line); ValueError where
     a layer holds no density."""
     match ground:
@@ -65,7 +65,7 @@ def boundaries(ground: ModelledGround, start_m: float, end_m: float) -> Boundari
             return drawing.boundaries(ground, start_m, end_m)
 
 
-def region_indices(ground: ModelledGround, points_m: np.ndarray) -> np.ndarray:
+def region_indices(ground: ModeledGround, points_m: np.ndarray) -> np.ndarray:
     """The region each of `points_m` (n, 2: x along the line, elevation; m) lies in (n,)."""
     x_m, z_m = points_m.T
     match ground:
@@ -102,7 +102,7 @@ def region_indices(ground: ModelledGround, points_m: np.ndarray) -> np.ndarray:
 
 
 def region_properties(
-    ground: ModelledGround, region: int, points_m: np.ndarray, centers_m: np.ndarray
+    ground: ModeledGround, region: int, points_m: np.ndarray, centers_m: np.ndarray
 ) -> np.ndarray:
     """The shear velocities, compressional velocities (m/s) and densities (kg/m³) of `region` at
     `points_m` (n, 2: x along the line, elevation; m): (3, n), each point read from the side of

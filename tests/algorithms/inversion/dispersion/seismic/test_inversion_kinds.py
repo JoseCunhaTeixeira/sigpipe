@@ -313,8 +313,8 @@ def test_a_phase_and_a_group_curve_of_one_mode_are_kept_apart(
         phase.median_velocities_m_per_s, group.median_velocities_m_per_s, rtol=0.01
     )
     for name in MODEL_NAMES:
-        modelled = result.predicted_curves[name]
-        assert [curve.velocity_type for curve in modelled] == ["phase", "group"]
+        modeled = result.predicted_curves[name]
+        assert [curve.velocity_type for curve in modeled] == ["phase", "group"]
 
 
 def test_the_fit_figure_has_a_panel_per_wave_and_velocity_type(

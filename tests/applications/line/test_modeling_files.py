@@ -1,4 +1,4 @@
-"""A line written (applications.line.modelling.write_line): its records and positions as a profile
+"""A line written (applications.line.modeling.write_line): its records and positions as a profile
 sigpipe reads, its description and what it drew beside them, read back (read_line_files); and the
 line sigpipe's own runner processes."""
 
@@ -26,7 +26,7 @@ from obspy import read as read_obspy
 from sigpipe.algorithms.forward.waveform.fullwave import runs
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.applications.line.folder import find_run
-from sigpipe.applications.line.modelling import (
+from sigpipe.applications.line.modeling import (
     DESCRIPTION_FILE,
     DRAWN_FILE,
     MESH_FOLDER,
@@ -71,9 +71,9 @@ def written(line: ModeledLine, folder: Path) -> Path:
 
 def test_a_written_line_is_a_profile_sigpipe_reads(tmp_path: Path) -> None:
     line = modeled(TWELVE)
-    input_folder = tmp_path / "input"
-    written(line, input_folder / "syn")
-    profile = read_profile(input_folder / "syn")
+    records_folder = tmp_path / "records"
+    written(line, records_folder / "syn")
+    profile = read_profile(records_folder / "syn")
 
     assert profile.kind is ProfileKind.ACTIVE
     assert [(r.x_m, r.z_m) for r in profile.receivers] == [
@@ -486,27 +486,27 @@ def test_a_line_is_written_with_its_files_as_model_line_read_them(
         np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
 
 
-# A modelled line is a profile sigpipe's runner processes.
+# A modeled line is a profile sigpipe's runner processes.
 
 
-def test_a_modelled_line_is_a_profile_run_line_processes(tmp_path: Path) -> None:
-    # Two shots, one past each end of eight receivers, modelled on the stub (a wave of 200 m/s),
+def test_a_modeled_line_is_a_profile_run_line_processes(tmp_path: Path) -> None:
+    # Two shots, one past each end of eight receivers, modeled on the stub (a wave of 200 m/s),
     # written, read as a profile and run in active mode: one window, imaged.
     line = model_line(changed(QUIET, receivers__count=8, receivers__spacing_m=1.0), workers=1)
     assert len(line.records) == 2
-    input_folder = tmp_path / "input"
-    write_line(line, input_folder / "modelled")
+    records_folder = tmp_path / "records"
+    write_line(line, records_folder / "modeled")
     processing = LineProcessing.load(PROCESSINGS / "active.yaml").replace(
         windowing=Windowing(receiver_count=8, receiver_step=8)
     )
-    profile = read_profile(input_folder / "modelled")
+    profile = read_profile(records_folder / "modeled")
     stop = threading.Event()
 
     manifest = run_line(
         processing,
         profile,
-        input_folder / "modelled",
-        tmp_path / "output" / "modelled",
+        records_folder / "modeled",
+        tmp_path / "processing" / "modeled",
         workers=1,
         stop=stop,
     )
@@ -515,7 +515,7 @@ def test_a_modelled_line_is_a_profile_run_line_processes(tmp_path: Path) -> None
     assert [record.status for record in manifest.records] == ["succeeded"] * 2
     (window,) = manifest.windows
     assert window.status == "succeeded"
-    folder = find_run(manifest.run_id, tmp_path / "output")
+    folder = find_run(manifest.run_id, tmp_path / "processing")
     image = DispersionImage.load(folder / window.folder / "DispersionImage_0000.hdf5")
     energies = image.energies
     frequencies_hz = image.frequencies_hz

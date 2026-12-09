@@ -20,7 +20,7 @@ from specfem2d_settings import AXISYMMETRIC
 from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave import runs, shots, wavefields
-from sigpipe.applications.line.modelling import (
+from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
     LineDescription,

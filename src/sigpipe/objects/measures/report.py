@@ -146,12 +146,12 @@ class BandFit(Model):
 
     wavelength_band_m: tuple[float, float]  # m
     point_count: int
-    misfit: float | None  # RMS of (picked - modelled) / uncertainty; None: no mode there
-    residual: float | None  # median (modelled - picked) / modelled: the residual, signed
+    misfit: float | None  # RMS of (picked - modeled) / uncertainty; None: no mode there
+    residual: float | None  # median (modeled - picked) / modeled: the residual, signed
 
 
 class ModelFit(Model):
-    """A model's forward-modelled mode 0 against the picked curve."""
+    """A model's forward-modeled mode 0 against the picked curve."""
 
     model: str  # one of MODELS
     misfit: float | None  # over every point the model has a mode at; None: at none

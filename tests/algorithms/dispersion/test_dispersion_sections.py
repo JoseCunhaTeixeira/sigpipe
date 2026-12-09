@@ -89,11 +89,11 @@ def test_a_pseudo_section_says_its_wave_and_mode_and_mixes_none() -> None:
 
 @pytest.mark.parametrize("along", ["frequency", "wavelength"])
 def test_a_model_10_percent_faster_shows_the_same_residual_along_either_axis(along: str) -> None:
-    picked, modelled = _section(300.0), _section(330.0)
+    picked, modeled = _section(300.0), _section(330.0)
 
     positions_m, ys, observed, predicted, residual_fractions = pseudo_section_comparison_grids(
         picked,
-        modelled,
+        modeled,
         along=along,  # pyright: ignore[reportArgumentType]
     )
 

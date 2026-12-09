@@ -1,4 +1,4 @@
-"""A line modelled: its description (LineDescription), read from YAML with each error said where it
+"""A line modeled: its description (LineDescription), read from YAML with each error said where it
 is, the files it names by a relative path read beside it (`located_in`); its records, SPECFEM2D's
 active shots (sigpipe's one waveform forward model) with what the description adds to them
 (`model_line`), a shot's waves over the section, frame by frame, with its record
@@ -69,7 +69,7 @@ from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
-from sigpipe.objects.grounds.drawing import DrawingFile, ModelledGround, Shapes
+from sigpipe.objects.grounds.drawing import DrawingFile, ModeledGround, Shapes
 from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive, load_yaml, save_yaml
@@ -371,7 +371,7 @@ class DrawnLine(Model):
 
 
 class ModeledLine(Model):
-    """A line modelled: its `description`, its `records` by file name (a Stream each, float32,
+    """A line modeled: its `description`, its `records` by file name (a Stream each, float32,
     from time 0, on its shot's acquisition), what it `drew`, the `meshes` of the SPECFEM2D runs
     that made its shots, each placed along the line with the shots it makes, and the `files` its
     description names as model_line read them (named_files: each one's bytes by its path), which
@@ -407,7 +407,7 @@ def located_in(description: LineDescription, folder: Path) -> LineDescription:
     return description
 
 
-def described_ground(description: LineDescription) -> ModelledGround:
+def described_ground(description: LineDescription) -> ModeledGround:
     """The ground `description` gives: its column, its changing ground, its grid's or section's
     file read, or its drawing's file read and painted (its background read beside it where its
     path is relative; ValueError where the drawing cannot be painted)."""
@@ -587,7 +587,7 @@ def shot_wavefield(
     )
 
 
-def _full_wave_shots(description: LineDescription, ground: ModelledGround) -> FullWaveShots:
+def _full_wave_shots(description: LineDescription, ground: ModeledGround) -> FullWaveShots:
     """The step that makes the line's shots over `ground` (the description's)."""
     record = description.record
     return FullWaveShots(
@@ -603,7 +603,7 @@ def _full_wave_shots(description: LineDescription, ground: ModelledGround) -> Fu
 
 
 def line_acquisitions(
-    description: LineDescription, ground: ModelledGround
+    description: LineDescription, ground: ModeledGround
 ) -> list[LinearAcquisition]:
     """Each shot's acquisition over `ground` (the description's: described_ground), in the order
     of the shots' positions: its source and the receivers, each at its place along the line and

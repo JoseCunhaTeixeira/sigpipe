@@ -15,7 +15,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.checks import (
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
 from sigpipe.algorithms.grounds.drawing import painted
-from sigpipe.applications.line.modelling import (
+from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
     model_line,

@@ -1,4 +1,4 @@
-"""A soil column's dispersion curves: its elastic column's (rock_physics), modelled by
+"""A soil column's dispersion curves: its elastic column's (rock_physics), modeled by
 the seismic forward (seismic.py)."""
 
 import numpy as np

@@ -99,9 +99,9 @@ class PetroOutcome(Model):
     aside: str | None = None
 
 
-def load_manifest(run_id: str, output_folder: Path) -> RunManifest:
-    """The manifest of run `run_id`, in `output_folder`."""
-    return RunManifest.load(find_run(run_id, output_folder) / MANIFEST_FILE)
+def load_manifest(run_id: str, processing_folder: Path) -> RunManifest:
+    """The manifest of run `run_id`, in `processing_folder`."""
+    return RunManifest.load(find_run(run_id, processing_folder) / MANIFEST_FILE)
 
 
 def window_length(run_folder: Path) -> float | None:

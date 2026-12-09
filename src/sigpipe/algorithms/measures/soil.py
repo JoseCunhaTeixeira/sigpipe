@@ -18,17 +18,17 @@ from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport, 
 def measure_petro(
     column: PetroModel,
     picked: DispersionCurve,
-    modelled: DispersionCurve | None,
+    modeled: DispersionCurve | None,
     rock_physics: RockPhysicsProfile | None,
     silex_model: str,
     limits: SoilLimits,
     depths_m: Sequence[float] = (),
 ) -> PetroMeasures:
     """Soil column `column`, made by Silex model `silex_model` of the picked mode 0 `picked`,
-    measured: the fit of the curve it gives back (`modelled`; None when it gives none) in
+    measured: the fit of the curve it gives back (`modeled`; None when it gives none) in
     `limits.band_count` bands of the pick's points, its water table, and the Vs of its rock
     physics (`rock_physics`; None when it has none) at `depths_m`, those within the column."""
-    fit = fit_by_band("petro", picked, modelled, limits.band_count)
+    fit = fit_by_band("petro", picked, modeled, limits.band_count)
     reported_depths_m: tuple[float, ...] = ()
     shear_velocities_m_per_s: tuple[float, ...] = ()
     if rock_physics is not None:
@@ -83,7 +83,7 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
             unit="",
             of="fit",
             over=over(band.point_count, band.wavelength_band_m)
-            + ": (modelled - picked) / modelled, median",
+            + ": (modeled - picked) / modeled, median",
         )
         for name, band in zip(names, fit.bands, strict=True)
     ]

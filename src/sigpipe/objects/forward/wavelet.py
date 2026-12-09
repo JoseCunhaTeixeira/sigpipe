@@ -4,7 +4,7 @@ its arrivals lie.
 
 - A band's wavelet is causal, its time zero its onset (see BandWavelet): nothing of an arrival
   comes before its time.
-- A zero-phase wavelet's time zero is its peak, as a modelling code's and an interpreter's are:
+- A zero-phase wavelet's time zero is its peak, as a modeling code's and an interpreter's are:
   its arrivals lie on their peaks, what leads them before. It is its pulse (an Ormsby's and a
   Klauder's `pulse_duration_s` long under a Hann window, a sinusoid's its cycles long under one,
   its fraction of the pulse's area taken out: their pulses ring for seconds, an Ormsby's over 1e-5
@@ -427,7 +427,7 @@ class FileWavelet(Model):
         return self._content
 
 
-# Any of the kinds of wavelet, as a model's field holds one (a line file's source, a modeller's).
+# Any of the kinds of wavelet, as a model's field holds one (a line file's source, a modeler's).
 type AnyWavelet = Annotated[
     BandWavelet | Ricker | Ormsby | Klauder | Sinusoid | FileWavelet, Field(discriminator="kind")
 ]

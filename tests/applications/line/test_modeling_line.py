@@ -1,4 +1,4 @@
-"""A line modelled (applications.line.modelling.model_line): its geometry, its records with their
+"""A line modeled (applications.line.modeling.model_line): its geometry, its records with their
 noise and bad traces, what it drew, each option of the description reaching it, and a clean line;
 SPECFEM2D's runs the stub's (conftest's specfem_runs)."""
 
@@ -34,7 +34,7 @@ from sigpipe.algorithms.acquisition.receivers import row_positions_m
 from sigpipe.algorithms.acquisition.shots import shot_positions_m as drawn_shot_positions_m
 from sigpipe.algorithms.forward.waveform.noises import add_white_noise
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.applications.line.modelling import (
+from sigpipe.applications.line.modeling import (
     ColumnGround,
     LineNoise,
     ModeledLine,
@@ -479,13 +479,13 @@ def test_a_description_and_its_seed_give_the_same_records_bit_for_bit() -> None:
     assert not np.array_equal(other.records["1.mseed"].amplitudes, a.records["1.mseed"].amplitudes)
 
 
-# A line modelled in a process of its own: its records' digest.
+# A line modeled in a process of its own: its records' digest.
 _DIGEST_SCRIPT = """
 import hashlib, sys
 sys.path.insert(0, sys.argv[2])
 from conftest import stub_seismograms
 from sigpipe.algorithms.forward.waveform.fullwave import shots
-from sigpipe.applications.line.modelling import LineDescription, model_line
+from sigpipe.applications.line.modeling import LineDescription, model_line
 from sigpipe.running.tasks import threaded
 
 shots.simulate = lambda runs, workers=1, on_progress=None, stop=None: threaded(

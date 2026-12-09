@@ -103,9 +103,9 @@ def convergence_depths(
 
 
 def fit_by_band(
-    model: str, picked: DispersionCurve, modelled: DispersionCurve | None, band_count: int
+    model: str, picked: DispersionCurve, modeled: DispersionCurve | None, band_count: int
 ) -> ModelFit:
-    """`modelled`, the model's mode 0 at the picked frequencies where it exists (None: nowhere),
+    """`modeled`, the model's mode 0 at the picked frequencies where it exists (None: nowhere),
     against `picked`, over bands holding equal numbers of points, from the short wavelengths up.
     A point without an uncertainty (NaN, or 0) is left out of the misfits: nothing weighs it."""
     frequencies_hz, velocities_m_per_s = picked.frequencies_hz, picked.velocities_m_per_s
@@ -115,10 +115,8 @@ def fit_by_band(
         else velocities_m_per_s
     )
     found = (
-        dict(
-            zip(modelled.frequencies_hz.tolist(), modelled.velocities_m_per_s.tolist(), strict=True)
-        )
-        if modelled is not None
+        dict(zip(modeled.frequencies_hz.tolist(), modeled.velocities_m_per_s.tolist(), strict=True))
+        if modeled is not None
         else {}
     )
     predicted = np.array(
@@ -476,7 +474,7 @@ def measure_model(
         )
         for name, band in zip(names, monitored.bands, strict=True)
     ]
-    # The residual, (modelled - picked) / modelled, by band: reported, never judged (the
+    # The residual, (modeled - picked) / modeled, by band: reported, never judged (the
     # misfit divides by the Lorentzian uncertainties).
     result += [
         Measure(
@@ -486,7 +484,7 @@ def measure_model(
             unit="",
             of="fit",
             over=_band_over(band.point_count, band.wavelength_band_m, monitored.model)
-            + ": (modelled - picked) / modelled, median",
+            + ": (modeled - picked) / modeled, median",
         )
         for name, band in zip(names, monitored.bands, strict=True)
     ]

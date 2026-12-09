@@ -1,4 +1,4 @@
-"""The modelling step (pipelines.steps.forward.FullWaveShots): a line's acquisitions to SPECFEM2D's
+"""The modeling step (pipelines.steps.forward.FullWaveShots): a line's acquisitions to SPECFEM2D's
 records as Streams, its runs the stub's (conftest's specfem_runs), the shots made a few at once."""
 
 import numpy as np

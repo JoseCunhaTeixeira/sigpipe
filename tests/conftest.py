@@ -50,18 +50,18 @@ def site_model(tmp_path: Path) -> Path:
     return folder
 
 
-# An input folder holding the synthetic profiles (synthetic.py), written once.
+# A records folder holding the synthetic profiles (synthetic.py), written once.
 @pytest.fixture(scope="session")
-def input_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    root = tmp_path_factory.mktemp("input")
+def records_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("records")
     write_profiles(root)
     return root
 
 
-# The output folder of a test's runs: one folder a profile, each holding its runs.
+# The processing folder of a test's runs: one folder a profile, each holding its runs.
 @pytest.fixture
-def output_dir(tmp_path: Path) -> Path:
-    return tmp_path / "output"
+def processing_folder(tmp_path: Path) -> Path:
+    return tmp_path / "processing"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

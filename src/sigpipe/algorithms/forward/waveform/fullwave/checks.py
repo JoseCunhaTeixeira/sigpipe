@@ -22,14 +22,14 @@ from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import ModelledGround, Shapes
+from sigpipe.objects.grounds.drawing import ModeledGround, Shapes
 
 # What a run costs on one core (s), an element and a time step (docs/specfem2d.md).
 ELEMENT_STEP_COST_S = 3e-6
 
 
 def shot_mesh(
-    ground: ModelledGround,
+    ground: ModeledGround,
     source_positions_m: Sequence[float],
     source_depths_m: Sequence[float],
     receiver_positions_m: Sequence[float],

@@ -212,7 +212,7 @@ def plot_line_section(section: LineSection) -> Figure:
 # The window figure's colours: the picks, the curve a model gives back, the water table.
 _PICKED = "#2a78d6"
 
-_MODELLED = "#d63c3c"
+_MODELED = "#d63c3c"
 
 
 _SMALL = 7

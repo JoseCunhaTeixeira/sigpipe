@@ -1,9 +1,9 @@
-"""A profile read from its folder (read_profile): its records, named by their files, and its
-receivers, listed in the records' trace order and read sorted by x, each with its trace; a record
-read in that order (read_stream); a profile whose records differ, or whose files are missing or
-malformed, refused, saying which; the profiles of an input folder by their folders' names
-(profile_names), and a profile's folder found by its name there (profile_folder), any other name
-refused."""
+"""A profile read from its folder (read_profile), named by it or as its caller names it: its
+records, named by their files, and its receivers, listed in the records' trace order and read
+sorted by x, each with its trace; a record read in that order (read_stream); a profile whose
+records differ, or whose files are missing or malformed, refused, saying which; the profiles of a
+records folder by their folders' names (profile_names), and a profile's folder found by its name
+there (profile_folder), any other name refused."""
 
 import shutil
 from pathlib import Path
@@ -32,44 +32,64 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
 
 
-def test_a_profile_folder_is_read_by_its_folder(input_dir: Path) -> None:
-    assert read_profile(input_dir / "shots").name == "shots"
-    assert profile_names(input_dir) == ["noise", "shots"]
+def test_a_profile_folder_is_read_by_its_folder(records_folder: Path) -> None:
+    assert read_profile(records_folder / "shots").name == "shots"
+    assert profile_names(records_folder) == ["noise", "shots"]
 
 
-def test_a_profile_is_found_by_its_name_in_the_input_folder(input_dir: Path) -> None:
-    assert profile_folder(input_dir, "shots") == input_dir / "shots"
+def test_a_profile_is_found_by_its_name_in_the_records_folder(records_folder: Path) -> None:
+    assert profile_folder(records_folder, "shots") == records_folder / "shots"
 
 
-# A name of no folder of the input folder's, or one reaching out of it: no profile.
-@pytest.mark.parametrize("name", ["nope", "../input", "shots/..", "/tmp", ""])
-def test_a_name_of_no_profile_in_the_input_folder_is_refused(input_dir: Path, name: str) -> None:
+# A name of no folder of the records folder's, or one reaching out of it: no profile.
+@pytest.mark.parametrize("name", ["nope", "../records", "shots/..", "/tmp", ""])
+def test_a_name_of_no_profile_in_the_records_folder_is_refused(
+    records_folder: Path, name: str
+) -> None:
     with pytest.raises(
         ProfileError, match=r"^Unknown profile '.*'\. Available profiles: noise, shots\.$"
     ):
-        profile_folder(input_dir, name)
+        profile_folder(records_folder, name)
 
 
-def test_read_profile_names_each_record_by_its_file(input_dir: Path) -> None:
-    profile = read_profile(input_dir / "shots")
+def test_read_profile_names_each_record_by_its_file(records_folder: Path) -> None:
+    profile = read_profile(records_folder / "shots")
     assert [record.name for record in profile.records] == ["1.mseed", "2.mseed"]
     saved = profile.model_dump_json()
-    assert str(input_dir) not in saved and "/" not in saved
+    assert str(records_folder) not in saved and "/" not in saved
 
 
-def test_profiles_are_read_from_their_folders(input_dir: Path) -> None:
-    assert profile_names(input_dir) == ["noise", "shots"]
-    shots = read_profile(input_dir / "shots")
+def test_profiles_are_read_from_their_folders(records_folder: Path) -> None:
+    assert profile_names(records_folder) == ["noise", "shots"]
+    shots = read_profile(records_folder / "shots")
     assert shots.kind == ProfileKind.ACTIVE
     assert [record.name for record in shots.records] == sorted(SOURCES)
     assert len(shots.receivers) == N_RECEIVERS
     assert shots.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ
-    assert read_profile(input_dir / "noise").kind == ProfileKind.PASSIVE
+    assert read_profile(records_folder / "noise").kind == ProfileKind.PASSIVE
     with pytest.raises(ProfileError, match="Unknown profile 'nope'"):
-        read_profile(input_dir / "nope")
+        read_profile(records_folder / "nope")
 
 
-def test_a_profile_whose_records_differ_is_refused(input_dir: Path, tmp_path: Path) -> None:
+def test_a_profile_is_named_as_its_caller_names_it(records_folder: Path, tmp_path: Path) -> None:
+    # A profile in a folder named otherwise (a drawing's records, say): named as asked, and so in
+    # what refuses it.
+    folder = shutil.copytree(records_folder / "shots", tmp_path / "records")
+
+    assert read_profile(folder, "made").name == "made"
+    assert read_profile(folder).name == "records"
+    (folder / RECEIVER_POSITIONS_FILE).unlink()
+    with pytest.raises(ProfileError, match=f"^Profile 'made' has no {RECEIVER_POSITIONS_FILE}"):
+        read_profile(folder, "made")
+    # Its folder gone: refused by its folder, the folder beside it no records folder to list.
+    gone = tmp_path / "gone"
+    with pytest.raises(
+        ProfileError, match=f"^Profile 'made' has no folder: {gone} does not exist\\.$"
+    ):
+        read_profile(gone, "made")
+
+
+def test_a_profile_whose_records_differ_is_refused(records_folder: Path, tmp_path: Path) -> None:
     # A line's records share their sampling rate and its receivers: one at another rate, or with
     # a trace fewer than the receivers, and the profile is refused, saying which.
     def record(path: Path, trace_count: int, sampling: float) -> None:
@@ -82,12 +102,12 @@ def test_a_profile_whose_records_differ_is_refused(input_dir: Path, tmp_path: Pa
         ]
         ObspyStream(traces).write(str(path), format="MSEED")
 
-    root = tmp_path / "input"
+    root = tmp_path / "records"
     for name, (trace_count, sampling) in {
         "rates": (N_RECEIVERS, SAMPLING_FREQUENCY_HZ / 2),
         "traces": (N_RECEIVERS - 1, SAMPLING_FREQUENCY_HZ),
     }.items():
-        shutil.copytree(input_dir / "shots", root / name)
+        shutil.copytree(records_folder / "shots", root / name)
         record(root / name / "2.mseed", trace_count, sampling)
 
     with pytest.raises(ProfileError, match="share one sampling frequency, found 500 Hz, 1000 Hz"):
@@ -104,8 +124,8 @@ def test_profile_names_skip_files_and_hidden_folders(tmp_path: Path) -> None:
     assert profile_names(tmp_path) == ["p1"]
 
 
-def test_the_active_profile_says_its_rate_nyquist_spacing_and_modes(input_dir: Path) -> None:
-    profile = read_profile(input_dir / "shots")
+def test_the_active_profile_says_its_rate_nyquist_spacing_and_modes(records_folder: Path) -> None:
+    profile = read_profile(records_folder / "shots")
 
     assert profile.kind == ProfileKind.ACTIVE
     assert (len(profile.records), len(profile.receivers)) == (len(SOURCES), N_RECEIVERS)
@@ -117,8 +137,8 @@ def test_the_active_profile_says_its_rate_nyquist_spacing_and_modes(input_dir: P
     assert profile.modes == (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE)
 
 
-def test_the_passive_profile_says_its_rate_nyquist_and_modes(input_dir: Path) -> None:
-    profile = read_profile(input_dir / "noise")
+def test_the_passive_profile_says_its_rate_nyquist_and_modes(records_folder: Path) -> None:
+    profile = read_profile(records_folder / "noise")
 
     assert profile.kind == ProfileKind.PASSIVE
     assert (len(profile.records), len(profile.receivers)) == (1, N_RECEIVERS)
@@ -132,8 +152,8 @@ def test_the_passive_profile_says_its_rate_nyquist_and_modes(input_dir: Path) ->
     assert profile.modes == (ProcessingMode.PASSIVE,)
 
 
-def test_a_profile_has_sigpipe_coordinates(input_dir: Path) -> None:
-    profile = read_profile(input_dir / "shots")
+def test_a_profile_has_sigpipe_coordinates(records_folder: Path) -> None:
+    profile = read_profile(records_folder / "shots")
 
     assert all(isinstance(receiver, Coordinate) for receiver in profile.receivers)
     assert all(receiver.y_m == 0.0 for receiver in profile.receivers)
@@ -148,8 +168,8 @@ def test_a_profile_has_sigpipe_coordinates(input_dir: Path) -> None:
 
 # A copy of the active profile, to be broken by a test.
 @pytest.fixture
-def broken(input_dir: Path, tmp_path: Path) -> Path:
-    return shutil.copytree(input_dir / "shots", tmp_path / "p1")
+def broken(records_folder: Path, tmp_path: Path) -> Path:
+    return shutil.copytree(records_folder / "shots", tmp_path / "p1")
 
 
 def test_a_profile_without_source_file_is_passive(broken: Path) -> None:

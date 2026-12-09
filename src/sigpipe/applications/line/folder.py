@@ -143,16 +143,16 @@ def new_run_folder(runs_folder: Path) -> tuple[str, Path]:
         return run_id, folder
 
 
-def find_run(run_id: str, output_folder: Path) -> Path:
-    """The folder of run `run_id`, in `<output_folder>/<profile>/<run_id>/`."""
+def find_run(run_id: str, processing_folder: Path) -> Path:
+    """The folder of run `run_id`, in `<processing_folder>/<profile>/<run_id>/`."""
     matches = (
-        sorted(output_folder.glob(f"*/{run_id}/{MANIFEST_FILE}"))
+        sorted(processing_folder.glob(f"*/{run_id}/{MANIFEST_FILE}"))
         if _RUN_ID.fullmatch(run_id)
         else []
     )
     if not matches:
         latest = sorted(
-            output_folder.glob(f"*/*/{MANIFEST_FILE}"), key=lambda path: path.parent.name
+            processing_folder.glob(f"*/*/{MANIFEST_FILE}"), key=lambda path: path.parent.name
         )
         listed = ", ".join(
             f"{path.parent.name} ({path.parent.parent.name})"
@@ -162,9 +162,9 @@ def find_run(run_id: str, output_folder: Path) -> Path:
     return matches[0].parent
 
 
-def list_runs(output_folder: Path) -> list[str]:
-    """Every run of the output folder, as <profile>/<run_id>, the newest first."""
-    manifests = output_folder.glob(f"*/*/{MANIFEST_FILE}")
+def list_runs(processing_folder: Path) -> list[str]:
+    """Every run of `processing_folder`, as <profile>/<run_id>, the newest first."""
+    manifests = processing_folder.glob(f"*/*/{MANIFEST_FILE}")
     runs = [path.parent for path in manifests if _RUN_ID.fullmatch(path.parent.name)]
     runs.sort(key=lambda run: run.name, reverse=True)
     return [f"{run.parent.name}/{run.name}" for run in runs]

@@ -121,8 +121,8 @@ def with_step(processing: LineProcessing, kind: type[Step], **changes: object) -
 
 
 def run_synthetic_line(
-    input_folder: Path,
-    output_folder: Path,
+    records_folder: Path,
+    processing_folder: Path,
     name: str,
     processing: LineProcessing,
     *,
@@ -130,13 +130,13 @@ def run_synthetic_line(
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
 ) -> RunManifest:
-    """`processing` run on profile `name` of `input_folder` into `output_folder`, on `workers`
+    """`processing` run on profile `name` of `records_folder` into `processing_folder`, on `workers`
     processes, as PAC runs a line."""
     return run_line(
         processing,
-        read_profile(input_folder / name),
-        input_folder / name,
-        output_folder / name,
+        read_profile(records_folder / name),
+        records_folder / name,
+        processing_folder / name,
         workers=workers,
         on_progress=on_progress,
         stop=stop,

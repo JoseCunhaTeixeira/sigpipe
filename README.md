@@ -39,7 +39,7 @@ src/sigpipe/
 ├── running/       # The way to run: a stop between tasks, threads and worker processes, staged
 │                  # writes committed or undone, a cache, file locks
 ├── applications/  # The core's steps applied to one use, by code: line/, a line's runs and its
-│                  # modelling
+│                  # modeling
 └── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
 
 core/              # sigpipe-core, the compiled core (Rust): the inversion's forward model and
@@ -169,18 +169,18 @@ from sigpipe.applications.line.picking import save_pick
 from sigpipe.applications.line.processing import LineProcessing
 from sigpipe.applications.line.runner import run_line
 
-input_folder, output_folder = Path("data/input"), Path("data/output")
+records_folder, processing_folder = Path("data/records"), Path("data/processing")
 
 if __name__ == "__main__":  # the run's worker processes need this guard
     # Process a profile by a line's processing written as YAML, in windows of its own.
     processing = LineProcessing.load(Path("active.yaml")).replace(
         windowing=Windowing(receiver_count=24, receiver_step=12)
     )
-    folder = input_folder / "active_p1"
+    folder = records_folder / "active_p1"
     profile = read_profile(folder)  # named by its folder
-    runs = output_folder / profile.name
+    runs = processing_folder / profile.name
     manifest = run_line(processing, profile, folder, runs, workers=4)
-    run_folder = find_run(manifest.run_id, output_folder)
+    run_folder = find_run(manifest.run_id, processing_folder)
 
     units = [window.folder for window in manifest.windows if window.status == "succeeded"]
     for unit in units:

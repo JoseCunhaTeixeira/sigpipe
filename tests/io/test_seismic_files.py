@@ -60,8 +60,8 @@ def test_a_records_trigger_comes_from_its_file(monkeypatch: pytest.MonkeyPatch) 
     assert read_seismic_header(Path("1.dat")).trigger_time_s is None
 
 
-def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(input_dir: Path) -> None:
-    path = input_dir / "shots" / "1.mseed"
+def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(records_folder: Path) -> None:
+    path = records_folder / "shots" / "1.mseed"
     receivers = tuple(
         Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in reversed(range(N_RECEIVERS))
     )

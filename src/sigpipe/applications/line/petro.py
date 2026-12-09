@@ -102,17 +102,17 @@ def load_modeled_curve(folder: Path) -> DispersionCurve | None:
 
 
 def invert_window_petro(
-    folder: Path, model_dir: Path, output_folder: Path | None = None
+    folder: Path, model_dir: Path, staging_folder: Path | None = None
 ) -> PetroModel:
     """Invert the fundamental mode picked in window folder `folder` with the Silex model in folder
     `model_dir` (a site's own, or a bundled one's: bundled_silex_model_dir), and write its files
-    beside it, or in `output_folder` (a staging folder: see sigpipe.running.stopping): the model
+    beside it, or in `staging_folder` (see sigpipe.running.stopping): the model
     (over the elastic column the Silex model was trained on), the curve it gives back and its rock
     physics (both as the model's training computed its curves), and its report
     (save_soil_report). Raises ValueError when the Silex model is refused (check_silex_model),
     when the curve falls outside the range the model was trained on, or the column it predicts
     carries no fundamental mode at the picked frequencies."""
-    out = output_folder or folder
+    out = staging_folder or folder
     card = check_silex_model(model_dir)
     observed = load_mode_0(folder)
     # Silex's optional libraries (keras) imported when it runs.
@@ -144,17 +144,17 @@ def invert_window_petro(
     rock_physics(
         result, depth_step_m=generation.depth_step_m, constants=generation.rock_physics
     ).save(out / ROCK_PHYSICS_FILE)
-    save_soil_report(folder, card.name, output_folder)
-    draw_petro_figure(folder, output_folder)
+    save_soil_report(folder, card.name, staging_folder)
+    draw_petro_figure(folder, staging_folder)
     return result
 
 
-def draw_petro_figure(folder: Path, output_folder: Path | None = None) -> None:
+def draw_petro_figure(folder: Path, staging_folder: Path | None = None) -> None:
     """Draw the figure of the petrophysical inversion saved in window folder `folder` (or in
-    `output_folder`, a staging folder, the picks staying in `folder`) from its files alone: the
+    `staging_folder`, the picks staying in `folder`) from its files alone: the
     picked curve against the one the soil column gives back, and the column (WINDOW_FIGURE). A
     figure that fails is logged and left out: it must not lose the inversion."""
-    out = output_folder or folder
+    out = staging_folder or folder
     figure = None
     try:
         model = load_petro_model(out)
@@ -169,11 +169,11 @@ def draw_petro_figure(folder: Path, output_folder: Path | None = None) -> None:
             plt.close(figure)
 
 
-def save_soil_report(folder: Path, silex_model: str, output_folder: Path | None = None) -> None:
+def save_soil_report(folder: Path, silex_model: str, staging_folder: Path | None = None) -> None:
     """The soil column Silex model `silex_model` made of window folder `folder`'s pick (saved
-    there, or in `output_folder`, a staging folder) measured at sigpipe's limits: its report
+    there, or in `staging_folder`) measured at sigpipe's limits: its report
     beside it. One that cannot be measured has none, logged."""
-    out = output_folder or folder
+    out = staging_folder or folder
     limits = SoilLimits()
     try:
         petro = _measure(folder, out, silex_model, limits)
@@ -191,8 +191,8 @@ def _measure(folder: Path, out: Path, silex_model: str, limits: SoilLimits) -> P
     column = load_petro_model(out)
     if column is None:
         raise ValueError(f"{folder.name} holds no petrophysical model")
-    modelled, rock_physics = load_modeled_curve(out), load_rock_physics(out)
-    return measure_petro(column, load_mode_0(folder), modelled, rock_physics, silex_model, limits)
+    modeled, rock_physics = load_modeled_curve(out), load_rock_physics(out)
+    return measure_petro(column, load_mode_0(folder), modeled, rock_physics, silex_model, limits)
 
 
 # Called with (windows done, windows to invert, the outcome of the one just done).
@@ -258,11 +258,11 @@ def invert_line_petro(
     return tuple(outcomes[unit] for unit in units)
 
 
-def _invert_timed(folder: Path, model_dir: Path, output_folder: Path) -> tuple[PetroModel, float]:
-    """Runs in a worker: one window's inversion into `output_folder`, and its duration in
+def _invert_timed(folder: Path, model_dir: Path, staging_folder: Path) -> tuple[PetroModel, float]:
+    """Runs in a worker: one window's inversion into `staging_folder`, and its duration in
     seconds."""
     start = time.perf_counter()
-    model = invert_window_petro(folder, model_dir, output_folder)
+    model = invert_window_petro(folder, model_dir, staging_folder)
     return model, time.perf_counter() - start
 
 

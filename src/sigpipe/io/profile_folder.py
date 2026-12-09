@@ -1,12 +1,13 @@
-"""A profile read from its folder: a folder of the input folder holding seismic records, a
+"""A profile read from its folder: a folder of the records folder holding seismic records, a
 receiver_positions.yaml and, for active profiles only, a source_positions.yaml. Every file that is
 not .yaml or .json is a record, read by sigpipe's readers (sigpipe.io.seismic_files), so any
 format obspy can read is accepted; positions become Coordinates. The positions file lists each
 trace's receiver in the records' trace order, in any order of x: the profile's receivers are
 sorted by x, each with its trace (`Profile.trace_indices`), and a record is read with its traces
 in that order (`read_stream`), so nothing after the reading knows the file's order. The profile
-is named by its folder and its records by their files: no path in it. A profile's folder is
-found by its name in the input folder (profile_folder), which refuses any other name."""
+is named by its folder, or as its caller names it, and its records by their files: no path in it.
+A profile's folder is found by its name in the records folder (profile_folder), which refuses any
+other name."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -34,31 +35,34 @@ class ProfileError(ValueError):
     """A profile is unknown or malformed. Messages say what to fix, for whoever asked."""
 
 
-def profile_names(input_folder: Path) -> list[str]:
-    """Names of the profile folders in `input_folder`, sorted."""
+def profile_names(records_folder: Path) -> list[str]:
+    """Names of the profile folders in `records_folder`, sorted."""
     return sorted(
         path.name
-        for path in input_folder.iterdir()
+        for path in records_folder.iterdir()
         if path.is_dir() and not path.name.startswith(".")
     )
 
 
-def profile_folder(input_folder: Path, name: str) -> Path:
-    """The folder of profile `name` in `input_folder`. Raises ProfileError for a name no profile
+def profile_folder(records_folder: Path, name: str) -> Path:
+    """The folder of profile `name` in `records_folder`. Raises ProfileError for a name no profile
     there has (one reaching out of it, as "../x", included: only its own folders are
     profiles)."""
-    if not input_folder.is_dir() or name not in profile_names(input_folder):
-        raise _unknown(name, input_folder)
-    return input_folder / name
+    if not records_folder.is_dir() or name not in profile_names(records_folder):
+        raise _unknown(name, records_folder)
+    return records_folder / name
 
 
-def read_profile(folder: Path) -> Profile:
-    """The profile in `folder`, a folder of the input folder: named by it, each record by its
-    file. Raises ProfileError where the folder does not exist, or its files do not make a
-    profile."""
-    name = folder.name
+def read_profile(folder: Path, name: str | None = None) -> Profile:
+    """The profile in `folder`, named `name` (the folder's name where None: a folder of the
+    records folder), each record by its file. Raises ProfileError, naming the profile so, where
+    the folder does not exist (listing the records folder's profiles where `name` is None), or
+    its files do not make a profile."""
     if not folder.is_dir():
-        raise _unknown(name, folder.parent)
+        if name is None:
+            raise _unknown(folder.name, folder.parent)
+        raise ProfileError(f"Profile '{name}' has no folder: {folder} does not exist.")
+    name = folder.name if name is None else name
 
     record_paths = sorted(
         path
@@ -146,8 +150,8 @@ def _place(coordinate: Coordinate) -> dict[str, float]:
     return {"x_m": coordinate.x_m, "z_m": coordinate.z_m}
 
 
-def _unknown(name: str, input_folder: Path) -> ProfileError:
-    available = profile_names(input_folder) if input_folder.is_dir() else []
+def _unknown(name: str, records_folder: Path) -> ProfileError:
+    available = profile_names(records_folder) if records_folder.is_dir() else []
     return ProfileError(
         f"Unknown profile '{name}'. Available profiles: {', '.join(available) or 'none'}."
     )

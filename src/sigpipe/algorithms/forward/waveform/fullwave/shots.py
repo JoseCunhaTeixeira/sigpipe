@@ -48,7 +48,7 @@ from sigpipe.algorithms.grounds.regions import VERTEX_TOLERANCE_M, boundaries
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import DrawnGround, ModelledGround
+from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Array, Model
 from sigpipe.running.tasks import ProgressCallback
@@ -78,7 +78,7 @@ class RunPlan(Model):
     and whether it is `folded`: its receivers read by their distance from the shot, the shot's
     other side the mirror of its stations' (a ground the same all along)."""
 
-    ground: ModelledGround
+    ground: ModeledGround
     shot_position_m: float
     source_depth_m: float
     station_positions_m: Array
@@ -87,7 +87,7 @@ class RunPlan(Model):
 
 
 def synthesize_shots(
-    ground: ModelledGround,
+    ground: ModeledGround,
     source_positions_m: Sequence[float],
     source_depths_m: Sequence[float],
     receiver_positions_m: np.ndarray,
@@ -192,7 +192,7 @@ def shot_record(
 
 
 def shot_runs(
-    ground: ModelledGround,
+    ground: ModeledGround,
     source_positions_m: Sequence[float],
     source_depths_m: Sequence[float],
     receiver_positions_m: np.ndarray,
@@ -246,7 +246,7 @@ def shot_runs(
 
 
 def _plan(
-    ground: ModelledGround,
+    ground: ModeledGround,
     shot_position_m: float,
     source_depth_m: float,
     stations_m: np.ndarray,
@@ -339,7 +339,7 @@ def run_duration(wavelet: Wavelet, duration_s: float, sampling_frequency_hz: flo
     return wavelet.lead_time_s + duration_s + _taper_duration(duration_s, sampling_frequency_hz)
 
 
-def unchanged(ground: ModelledGround) -> bool:
+def unchanged(ground: ModeledGround) -> bool:
     """Whether `ground` is one column all along the line: everywhere (no span), or over the span
     it changes within and a step past its ends, its layers and its surface's elevation the same at
     every _PROBE_STEP_M (m) and every boundary a mesh of it follows level (none closed, none
@@ -365,7 +365,7 @@ def unchanged(ground: ModelledGround) -> bool:
     return all(column_key(float(position_m)) == first for position_m in positions_m[1:])
 
 
-def _one_column(ground: ModelledGround) -> ModelledGround:
+def _one_column(ground: ModeledGround) -> ModeledGround:
     """What the run of `ground`, one column all along the line (unchanged), meshes: its column,
     whose layers the mesh follows, or a drawing itself, its column being its painted cells."""
     return ground if isinstance(ground, DrawnGround) else ground.column(0.0)

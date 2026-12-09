@@ -79,7 +79,7 @@ from sigpipe.algorithms.grounds.regions import (
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, centre_values
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
 from sigpipe.objects.grounds.boundaries import Boundaries, Curve
-from sigpipe.objects.grounds.drawing import ModelledGround
+from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.model import Array, Model
 
 # GLL points a direction.
@@ -189,7 +189,7 @@ class _Sizing(Model):
     region of each face of the geometry, the size per unit of Vs (`size_per_velocity_s`, m per
     m/s), the source's position (r, z in m) and the nearest station's distance."""
 
-    ground: ModelledGround
+    ground: ModeledGround
     shot_position_m: float
     regions: dict[int, int]
     size_per_velocity_s: float
@@ -198,7 +198,7 @@ class _Sizing(Model):
 
 
 def side_mesh(
-    ground: ModelledGround,
+    ground: ModeledGround,
     shot_position_m: float,
     source_depth_m: float,
     station_positions_m: np.ndarray,
@@ -236,7 +236,7 @@ def side_mesh(
 
 
 def section_mesh(
-    ground: ModelledGround,
+    ground: ModeledGround,
     shot_position_m: float,
     source_depth_m: float,
     station_positions_m: np.ndarray,
@@ -313,7 +313,7 @@ def write_msh(run: MeshedRun, path: Path) -> None:
 
 
 def mesh_layout(
-    ground: ModelledGround,
+    ground: ModeledGround,
     shot_position_m: float,
     source_depth_m: float,
     station_positions_m: np.ndarray,
@@ -408,7 +408,7 @@ def mesh_layout(
     )
 
 
-def _meshed(ground: ModelledGround, shot_position_m: float, layout: MeshLayout) -> Mesh:
+def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -> Mesh:
     """The mesh of side_mesh or section_mesh, where `layout` says it lies."""
     gmsh = _gmsh()
     with _session(gmsh):
@@ -511,7 +511,7 @@ def _session(gmsh: ModuleType) -> Generator[None]:
             gmsh.finalize()
 
 
-def _half_space_velocity(ground: ModelledGround, start_m: float, end_m: float) -> float:
+def _half_space_velocity(ground: ModeledGround, start_m: float, end_m: float) -> float:
     """The fastest Vs (m/s) of the half-spaces of the columns of `ground` probed from `start_m` to
     `end_m` (m along the line)."""
     return max(
@@ -776,7 +776,7 @@ def _signed_areas(corners_m: np.ndarray) -> np.ndarray:
     )
 
 
-def _face_regions(ground: ModelledGround, shift_m: float, elements: _Elements) -> dict[int, int]:
+def _face_regions(ground: ModeledGround, shift_m: float, elements: _Elements) -> dict[int, int]:
     """The region of each face of the geometry, where a point of it lies: the middle of its
     largest triangle."""
     corners_m = elements.positions_m[elements.nodes]

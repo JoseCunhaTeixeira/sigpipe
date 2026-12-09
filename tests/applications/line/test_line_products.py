@@ -129,11 +129,13 @@ SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
 
 
 @pytest.fixture(scope="module")
-def line(input_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+def line(records_folder: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The shots' line: mode 0 picked in its three windows, the first two inverted."""
-    output_folder = tmp_path_factory.mktemp("line") / "output"
-    manifest = run_synthetic_line(input_dir, output_folder, "shots", line_processing("active"))
-    run_folder = find_run(manifest.run_id, output_folder)
+    processing_folder = tmp_path_factory.mktemp("line") / "processing"
+    manifest = run_synthetic_line(
+        records_folder, processing_folder, "shots", line_processing("active")
+    )
+    run_folder = find_run(manifest.run_id, processing_folder)
     for window in manifest.windows:
         image = load_image(run_folder / window.folder)
         picked = pick_modes(image, Picking())
@@ -200,13 +202,13 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
         median.compressional_velocities_m_per_s / median.shear_velocities_m_per_s, 2.0
     )
     (picked,) = load_curves(folder)
-    (modelled,) = result.predicted_curves["median"]
+    (modeled,) = result.predicted_curves["median"]
     expected = mode_curve(
         median, picked.frequencies_hz, wave_type="rayleigh", velocity_type="phase", mode=0
     )
     assert expected is not None
-    np.testing.assert_array_equal(modelled.frequencies_hz, expected.frequencies_hz)
-    assert modelled.velocities_m_per_s == pytest.approx(expected.velocities_m_per_s)
+    np.testing.assert_array_equal(modeled.frequencies_hz, expected.frequencies_hz)
+    assert modeled.velocities_m_per_s == pytest.approx(expected.velocities_m_per_s)
     assert reported(folder / RESULT_FILE)
     report = ModelReport.load(report_path(folder / RESULT_FILE))
     assert report.inversion.mode_checks == mode_checks(median, (picked,))
@@ -248,11 +250,11 @@ def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line
     assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
 
 
-def test_the_comparisons_hold_each_mode_picked_and_modelled_in_two_windows(
+def test_the_comparisons_hold_each_mode_picked_and_modeled_in_two_windows(
     line: Path, tmp_path: Path
 ) -> None:
     run = _copy(line, tmp_path)
-    # Picked in the two windows inverted, but not inverted: nothing modelled to compare it with.
+    # Picked in the two windows inverted, but not inverted: nothing modeled to compare it with.
     for unit in window_folders(run)[:2]:
         _picked_as(run / unit, MODE_1)
 
@@ -552,7 +554,7 @@ def test_a_line_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(
 
 
 def test_a_run_from_before_is_measured_into_its_products(
-    petro_line: Path, input_dir: Path, tmp_path: Path
+    petro_line: Path, records_folder: Path, tmp_path: Path
 ) -> None:
     run = _copy(petro_line, tmp_path)
     save_line(run, MODEL_DIR)
@@ -561,7 +563,7 @@ def test_a_run_from_before_is_measured_into_its_products(
         (run / kind.FILE).unlink()
     assert unsaved(run) == PRODUCTS
 
-    measure_run(run, input_dir / "shots", MODEL_DIR)
+    measure_run(run, records_folder / "shots", MODEL_DIR)
 
     assert unsaved(run) == ()
     assert all(_same(load_product(run, kind), saved[kind]) for kind in PRODUCTS)
@@ -683,7 +685,7 @@ def test_a_windows_chains_saved_in_a_form_this_sigpipe_cannot_read_are_measured_
 
 
 def test_an_inversion_from_before_its_chains_is_measured_into_them(
-    line: Path, input_dir: Path, tmp_path: Path
+    line: Path, records_folder: Path, tmp_path: Path
 ) -> None:
     run = _copy(line, tmp_path)
     inverted = [run / unit for unit in window_folders(run)[:2]]
@@ -693,7 +695,7 @@ def test_an_inversion_from_before_its_chains_is_measured_into_them(
         (folder / CHAINS_FILE).unlink()
 
     assert unmeasured(run) == tuple(folder / RESULT_FILE for folder in inverted)
-    measure_run(run, input_dir / "shots")
+    measure_run(run, records_folder / "shots")
 
     assert [load_chains(folder) for folder in inverted] == saved
     assert unmeasured(run) == ()

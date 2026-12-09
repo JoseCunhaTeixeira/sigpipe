@@ -63,12 +63,12 @@ SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 
 
 def test_an_active_lines_records_hold_their_reports_as_they_are_made(
-    input_dir: Path, tmp_path: Path
+    records_folder: Path, tmp_path: Path
 ) -> None:
-    profile = read_profile(input_dir / "shots")
+    profile = read_profile(records_folder / "shots")
     run_folder = tmp_path / "run"
 
-    records = preprocess_records(ACTIVE, profile, input_dir / "shots", run_folder, 2)
+    records = preprocess_records(ACTIVE, profile, records_folder / "shots", run_folder, 2)
     reports = record_reports(run_folder, records)
 
     assert set(reports) == {"1.mseed", "2.mseed"}
@@ -126,13 +126,13 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
 
 
 def test_a_record_gone_from_its_profile_is_left_without_a_report(
-    input_dir: Path, tmp_path: Path
+    records_folder: Path, tmp_path: Path
 ) -> None:
     # A run measured again once its profile lost one of its records: the others measured, that
     # one left without a report (its shot is the profile's to say).
-    profile = read_profile(input_dir / "shots")
+    profile = read_profile(records_folder / "shots")
     run_folder = tmp_path / "run"
-    folder = input_dir / "shots"
+    folder = records_folder / "shots"
     records = preprocess_records(ACTIVE, profile, folder, run_folder, 2)
     for record in records:
         report_path(run_folder / record.folder / STREAM_FILE).unlink()
@@ -145,11 +145,11 @@ def test_a_record_gone_from_its_profile_is_left_without_a_report(
 
 
 def test_a_muted_records_noise_is_measured_before_its_muting(
-    input_dir: Path, tmp_path: Path
+    records_folder: Path, tmp_path: Path
 ) -> None:
-    profile = read_profile(input_dir / "shots")
+    profile = read_profile(records_folder / "shots")
     run_folder = tmp_path / "run"
-    folder = input_dir / "shots"
+    folder = records_folder / "shots"
 
     records = preprocess_records(MUTED, profile, folder, run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
@@ -174,13 +174,13 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
 
 
 def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
-    input_dir: Path, tmp_path: Path
+    records_folder: Path, tmp_path: Path
 ) -> None:
-    profile = read_profile(input_dir / "noise")
+    profile = read_profile(records_folder / "noise")
     run_folder = tmp_path / "run"
     passive = line_processing("passive")
 
-    records = preprocess_records(passive, profile, input_dir / "noise", run_folder, 2)
+    records = preprocess_records(passive, profile, records_folder / "noise", run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
 
     assert report.reach_m is None
@@ -201,9 +201,11 @@ def test_the_lines_reach_is_where_its_traces_snr_falls_under_its_limit() -> None
     assert line_reach([near], LIMITS, 0.0) is None  # a line of one receiver
 
 
-def test_a_lines_windows_hold_their_images_reports(input_dir: Path, output_dir: Path) -> None:
-    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
-    run_folder = find_run(manifest.run_id, output_dir)
+def test_a_lines_windows_hold_their_images_reports(
+    records_folder: Path, processing_folder: Path
+) -> None:
+    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    run_folder = find_run(manifest.run_id, processing_folder)
     records = record_reports(run_folder, manifest.records)
 
     assert manifest.windows
@@ -221,10 +223,12 @@ def test_a_lines_windows_hold_their_images_reports(input_dir: Path, output_dir: 
 
 
 def test_a_passive_windows_correlations_report_holds_its_selection(
-    input_dir: Path, output_dir: Path
+    records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(input_dir, output_dir, "noise", line_processing("passive"))
-    run_folder = find_run(manifest.run_id, output_dir)
+    manifest = run_synthetic_line(
+        records_folder, processing_folder, "noise", line_processing("passive")
+    )
+    run_folder = find_run(manifest.run_id, processing_folder)
     dispersion = manifest.processing.windows.first(DispersionPhaseShift)
     assert dispersion is not None
 
@@ -261,10 +265,10 @@ def _reports(run_folder: Path) -> dict[Path, str]:
 
 
 def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
-    input_dir: Path, output_dir: Path, caplog: pytest.LogCaptureFixture
+    records_folder: Path, processing_folder: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    manifest = run_synthetic_line(input_dir, output_dir, "shots", ACTIVE)
-    run_folder = find_run(manifest.run_id, output_dir)
+    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    run_folder = find_run(manifest.run_id, processing_folder)
     folder = run_folder / manifest.windows[0].folder
     image = load_image(folder)
     picked = pick_modes(image, Picking())
@@ -284,7 +288,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     # Each unit without its report, as measure_run measures them.
     assert {report_path(unit) for unit in unmeasured(run_folder)} == set(made)
 
-    measure_run(run_folder, input_dir / "shots")
+    measure_run(run_folder, records_folder / "shots")
 
     assert _reports(run_folder) == made and unmeasured(run_folder) == ()
     # A window whose mode 0 is gone keeps its inversion, without a report: nothing to measure it
@@ -299,10 +303,12 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
 
 
 def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
-    input_dir: Path, output_dir: Path
+    records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(input_dir, output_dir, "noise", line_processing("passive"))
-    run_folder = find_run(manifest.run_id, output_dir)
+    manifest = run_synthetic_line(
+        records_folder, processing_folder, "noise", line_processing("passive")
+    )
+    run_folder = find_run(manifest.run_id, processing_folder)
     made = _reports(run_folder)
     assert {path.name for path in made} == {
         "Stream_Report_0000.json",
@@ -312,7 +318,7 @@ def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
         path.unlink()
     assert {report_path(unit) for unit in unmeasured(run_folder)} == set(made)
 
-    measure_run(run_folder, input_dir / "noise")
+    measure_run(run_folder, records_folder / "noise")
 
     assert _reports(run_folder) == made and unmeasured(run_folder) == ()
     # A unit written again since its report: its report stands for it no more.

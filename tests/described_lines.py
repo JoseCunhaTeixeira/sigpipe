@@ -1,5 +1,5 @@
-"""A small line described (BASE) and modelled on the stub (conftest's specfem_runs), for the tests
-of the line's modelling: a description changed by `section__key` (`changed`), a line modelled once
+"""A small line described (BASE) and modeled on the stub (conftest's specfem_runs), for the tests
+of the line's modeling: a description changed by `section__key` (`changed`), a line modeled once
 (`modeled`), its records and what it drew read as numbers, and a wavelet's file (`pulse_rows`)."""
 
 from typing import Any
@@ -8,7 +8,7 @@ import numpy as np
 from layered_grounds import SOFT, STIFF
 from specfem2d_settings import PLANE_STRAIN
 
-from sigpipe.applications.line.modelling import (
+from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
     LineDescription,
@@ -84,7 +84,7 @@ _MODELED: dict[str, ModeledLine] = {}
 
 
 def modeled(description: LineDescription) -> ModeledLine:
-    """The line of `description`, modelled once on the stub (a line is read-only, and a
+    """The line of `description`, modeled once on the stub (a line is read-only, and a
     description a value: its JSON its key, a column's arrays not hashing). The caller asks for the
     stub (conftest's specfem_runs)."""
     key = description.model_dump_json()

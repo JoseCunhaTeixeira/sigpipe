@@ -364,6 +364,6 @@ def _measured(folder: Path, depths_m: Sequence[float] = ()) -> PetroMeasures:
     it, the Vs of its rock physics at `depths_m`."""
     column = load_petro_model(folder)
     assert column is not None
-    modelled, rock_physics = load_modeled_curve(folder), load_rock_physics(folder)
+    modeled, rock_physics = load_modeled_curve(folder), load_rock_physics(folder)
     picked = load_mode_0(folder)
-    return measure_petro(column, picked, modelled, rock_physics, GRAND_EST, SoilLimits(), depths_m)
+    return measure_petro(column, picked, modeled, rock_physics, GRAND_EST, SoilLimits(), depths_m)

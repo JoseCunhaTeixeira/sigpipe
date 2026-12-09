@@ -1,1 +1,1 @@
-"""Dispersion modelled, by the ground it is modelled from."""
+"""Dispersion modeled, by the ground it is modeled from."""

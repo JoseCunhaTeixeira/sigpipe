@@ -13,13 +13,13 @@ GPUs), what its GPU runs and its cache: the README's Installation.
 ## A line from its file
 
 A line's file (YAML, a `LineDescription`: its ground, receivers, shots, record, source, noise and
-SPECFEM2D's settings, every key given) is made into a profile by three calls, as PAC's Modelling
+SPECFEM2D's settings, every key given) is made into a profile by three calls, as PAC's Modeling
 page makes its lines:
 
 ```python
 from pathlib import Path
 
-from sigpipe.applications.line.modelling import model_line, read_description, write_line
+from sigpipe.applications.line.modeling import model_line, read_description, write_line
 
 description = read_description(Path("line.yaml"))  # the files it names read beside it
 line = model_line(description, workers=4)  # each shot SPECFEM2D's, 4 runs at once
@@ -127,7 +127,7 @@ own, never kept.
 
 `tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_physics.py` (slow), the wavelet
 5 to 50 Hz, Q 30, the three runs (axisymmetric, plane strain under C-PML and under Stacey's
-condition), and `tests/applications/line/test_modelling_fullwave.py` (a small line's image,
+condition), and `tests/applications/line/test_modeling_fullwave.py` (a small line's image,
 axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column. Measured on
 2026-12-09, on Gmsh's meshes:
 

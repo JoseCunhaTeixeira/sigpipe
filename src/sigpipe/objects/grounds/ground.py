@@ -201,7 +201,7 @@ class LineGround(Model):
         )
 
 
-# Any of the kinds of ground, as a model's field holds one (a modeller's, a line's truth).
+# Any of the kinds of ground, as a model's field holds one (a modeler's, a line's truth).
 type AnyGround = VelocityModel | VelocitySection | VelocityGrid | LineGround
 
 

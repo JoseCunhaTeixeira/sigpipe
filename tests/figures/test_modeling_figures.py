@@ -1,4 +1,4 @@
-"""What a display draws of a line's modelling: a run's mesh along the line (plot_run_mesh)."""
+"""What a display draws of a line's modeling: a run's mesh along the line (plot_run_mesh)."""
 
 from pathlib import Path
 from typing import Literal

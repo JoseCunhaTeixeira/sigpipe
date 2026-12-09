@@ -124,7 +124,7 @@ def test_a_pseudo_section_and_a_comparison_are_drawn_by_frequency_then_by_wavele
         *plot_comparison_grids(grids_of(picked, _section(330.0))),
     ]
 
-    # A panel for the pseudo-section, three for the comparison (picked, modelled, residual).
+    # A panel for the pseudo-section, three for the comparison (picked, modeled, residual).
     assert [len(figure.axes) // 2 for figure in figures] == [1, 1, 3, 3]
     for figure, label in zip(figures, ["Frequency [Hz]", "Wavelength [m]"] * 2, strict=True):
         axes = figure.axes[0]

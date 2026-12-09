@@ -17,7 +17,7 @@ views and files. Each inverted window folder holds its inversion's result, its f
 ensemble (DEFAULT_MODEL). Builders take a run folder and the inversions of window folders of it
 (inverted_windows: by unit, named xmid_<x>), each read once. What the line shows of them, the
 run's products (sigpipe.applications.line.products): its section (InversionSection) and its picked curves
-against those modelled (InversionComparisons), each figure drawn from them; the grids' math is
+against those modeled (InversionComparisons), each figure drawn from them; the grids' math is
 sigpipe.algorithms.grounds.sections's. The line's inversions at a glance (save_line_summary): per window
 along the line, how deep its data inform it, how well its median of the ensemble fits the picks,
 whether its chains agree and how many layers its layered median has.
@@ -158,15 +158,15 @@ def invert_window(
     sampling: Sampling,
     modes: Collection[int],
     chain_jobs: int = 1,
-    output_folder: Path | None = None,
+    staging_folder: Path | None = None,
     seed: int | None = None,
 ) -> InversionResult:
     """Invert the curves of `modes` saved in window folder `folder` with `prior` and `sampling`,
     the chains in `chain_jobs` processes seeded with `seed` (None: unseeded, two runs draw other
-    models), and write its files next to them, or in `output_folder` (a staging folder: see
+    models), and write its files next to them, or in `staging_folder` (see
     sigpipe.running.stopping)."""
     window = window_parts(folder, prior, sampling, modes, seed)
-    return finish_window(window, run_parts(window.inversion.parts, chain_jobs), output_folder)
+    return finish_window(window, run_parts(window.inversion.parts, chain_jobs), staging_folder)
 
 
 def window_parts(
@@ -192,30 +192,29 @@ def window_parts(
 
 
 def finish_window(
-    window: WindowParts, ran: Sequence[Ran], output_folder: Path | None = None
+    window: WindowParts, ran: Sequence[Ran], staging_folder: Path | None = None
 ) -> InversionResult:
     """The window's inversion made of its parts' outputs (in its parts' order), its result saved
-    next to its curves, or in `output_folder` (a staging folder: see
-    sigpipe.running.stopping), then its report (save_model_report), its chains
-    (save_chains) and its figures (draw_figures) made from it."""
+    next to its curves, or in `staging_folder` (see sigpipe.running.stopping), then its report
+    (save_model_report), its chains (save_chains) and its figures (draw_figures) made from it."""
     folder = window.folder
-    out = output_folder or folder
+    out = staging_folder or folder
     result = inversion_result(window.inversion, ran)
     out.mkdir(parents=True, exist_ok=True)
     result.save(out / RESULT_FILE)
-    save_model_report(folder, result, output_folder)
-    save_chains(folder, result, output_folder)
-    draw_figures(folder, result, output_folder)
+    save_model_report(folder, result, staging_folder)
+    save_chains(folder, result, staging_folder)
+    draw_figures(folder, result, staging_folder)
     return result
 
 
 def save_model_report(
-    folder: Path, result: InversionResult, output_folder: Path | None = None
+    folder: Path, result: InversionResult, staging_folder: Path | None = None
 ) -> None:
     """`result`, the inversion of window folder `folder`, measured as it ran, at sigpipe's limits:
-    its report beside it (or in `output_folder`, a staging folder). One that cannot be measured
+    its report beside it (or in `staging_folder`). One that cannot be measured
     (no mode 0 picked in `folder` to measure it against) has none, logged."""
-    out = output_folder or folder
+    out = staging_folder or folder
     limits = ModelLimits()
     try:
         measures = measure_inversion(result, load_curves(folder), limits)
@@ -228,13 +227,13 @@ def save_model_report(
     report.save(report_path(out / RESULT_FILE))
 
 
-def draw_figures(folder: Path, result: InversionResult, output_folder: Path | None = None) -> None:
+def draw_figures(folder: Path, result: InversionResult, staging_folder: Path | None = None) -> None:
     """Draw the figures of `result`, the inversion of window folder `folder`, beside it, or in
-    `output_folder` (a staging folder, the image staying in `folder`): the dispersion image with
+    `staging_folder` (the image staying in `folder`): the dispersion image with
     the median of the ensemble's curves (IMAGE_FIGURE), the window (WINDOW_FIGURE), the kept
     models' marginals (MARGINALS_FIGURE) and the chains as they ran (CHAINS_FIGURE). A figure
     that fails is logged and left out: it must not lose the inversion."""
-    out = output_folder or folder
+    out = staging_folder or folder
     drawers = {
         IMAGE_FIGURE: lambda: _image_figure(folder, result),
         WINDOW_FIGURE: lambda: _window_figure(result),
@@ -305,12 +304,12 @@ def _chains_figure(folder: Path, result: InversionResult) -> Figure:
     )
 
 
-def save_chains(folder: Path, result: InversionResult, output_folder: Path | None = None) -> None:
+def save_chains(folder: Path, result: InversionResult, staging_folder: Path | None = None) -> None:
     """The chains of `result`, the inversion of window folder `folder`, saved beside it (or in
-    `output_folder`) (inversion_chains, Vs watched at the depths of the mode 0 picked in
+    `staging_folder`) (inversion_chains, Vs watched at the depths of the mode 0 picked in
     `folder`), whole or not at all; ones that cannot be made (no mode 0 picked) not, logged, as
     its report (save_model_report)."""
-    out = output_folder or folder
+    out = staging_folder or folder
     try:
         chains = inversion_chains(
             result, watched_series(load_mode_0(folder), result.prior.bottom_depth_m)
@@ -434,13 +433,13 @@ def _timed(part: Callable[[], Ran]) -> tuple[Ran, float]:
 
 
 def _finish_timed(
-    window: WindowParts, output_folder: Path, ran: Sequence[tuple[Ran, float]]
+    window: WindowParts, staging_folder: Path, ran: Sequence[tuple[Ran, float]]
 ) -> float:
     """Runs in a worker: the window's inversion made of its chains' outputs, its files and report
-    in `output_folder` (its staging folder). The time the window took in the workers, its
+    in `staging_folder`. The time the window took in the workers, its
     chains' and this, in seconds."""
     start = time.perf_counter()
-    finish_window(window, [chain for chain, _ in ran], output_folder)
+    finish_window(window, [chain for chain, _ in ran], staging_folder)
     return sum(seconds for _, seconds in ran) + time.perf_counter() - start
 
 
@@ -461,7 +460,7 @@ class InversionSection(LineProduct):
 class InversionComparisons(LineProduct):
     """Each mode's picked curves against those the default model gives back (`comparison_grids`
     of sigpipe.applications.line.inversion), under its name (mode_name), all of one wave:
-    the modes picked and modelled in two windows or more."""
+    the modes picked and modeled in two windows or more."""
 
     FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"

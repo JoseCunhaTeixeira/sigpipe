@@ -33,7 +33,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import (
 from sigpipe.objects.forward.modeling import MotionQuantity, SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import ModelledGround
+from sigpipe.objects.grounds.drawing import ModeledGround
 
 # How far (m) above the surface a point of the grid may lie and still be read: SPECFEM2D writes
 # its points in single precision.
@@ -41,7 +41,7 @@ _SURFACE_TOLERANCE_M = 1e-4
 
 
 def shot_wavefield(
-    ground: ModelledGround,
+    ground: ModeledGround,
     source_positions_m: Sequence[float],
     source_depths_m: Sequence[float],
     receiver_positions_m: np.ndarray,

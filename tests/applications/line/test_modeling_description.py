@@ -1,4 +1,4 @@
-"""A line's description (applications.line.modelling): its sections, the checks that refuse what
+"""A line's description (applications.line.modeling): its sections, the checks that refuse what
 makes no line, and reading it from YAML, its errors explained."""
 
 import math
@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.applications.line.modelling import (
+from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
     LineDescription,

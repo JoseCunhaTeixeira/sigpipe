@@ -38,10 +38,10 @@ from sigpipe.objects.inversion.inversion import (
 
 
 def plot_petro_window(
-    observed: DispersionCurve, modelled: DispersionCurve | None, model: PetroModel
+    observed: DispersionCurve, modeled: DispersionCurve | None, model: PetroModel
 ) -> Figure:
     """Left, the picked fundamental mode with its uncertainties and the curve the soil column
-    `model` gives back (`modelled`, none when it gave none back); right, the column to scale:
+    `model` gives back (`modeled`, none when it gave none back); right, the column to scale:
     each layer in its soil's colour with its N value, the water table dashed."""
     figure = plt.figure(figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.10 * INCHES_PER_M), dpi=DISP_DPI)
     grid = figure.add_gridspec(1, 2, width_ratios=(1.5, 0.7), wspace=0.3)
@@ -62,19 +62,19 @@ def plot_petro_window(
         capsize=0,
         label="picked, ± its uncertainty",
     )
-    if modelled is not None:
-        order = np.argsort(modelled.frequencies_hz)
+    if modeled is not None:
+        order = np.argsort(modeled.frequencies_hz)
         fit_axes.plot(
-            np.asarray(modelled.frequencies_hz)[order],
-            np.asarray(modelled.velocities_m_per_s)[order],
-            color=_MODELLED,
+            np.asarray(modeled.frequencies_hz)[order],
+            np.asarray(modeled.velocities_m_per_s)[order],
+            color=_MODELED,
             linestyle="--",
             linewidth=1.0,
             label="given back by the soil column",
         )
     fit_axes.set_xlabel("Frequency [Hz]", fontsize=_SMALL)
     fit_axes.set_ylabel("Phase velocity [m/s]", fontsize=_SMALL)
-    fit_axes.set_title("Picked and modelled curve", fontsize=_SMALL + 1, loc="left")
+    fit_axes.set_title("Picked and modeled curve", fontsize=_SMALL + 1, loc="left")
     fit_axes.legend(
         loc="upper center", bbox_to_anchor=(0.5, -0.16), fontsize=_SMALL - 1, frameon=False, ncol=2
     )
@@ -436,8 +436,8 @@ def plot_density_curves(result: InversionResult) -> Figure:
 
 # The window figure's colours.
 _PICKED = "#2a78d6"
-_MODELLED = "#d63c3c"
-_MODELLED_SOFT = (214 / 255, 60 / 255, 60 / 255, 0.2)
+_MODELED = "#d63c3c"
+_MODELED_SOFT = (214 / 255, 60 / 255, 60 / 255, 0.2)
 _PROFILE = "#2a78d6"
 _PROFILE_SOFT = (42 / 255, 120 / 255, 214 / 255, 0.18)
 _UNCERTAINTY = "#b23200"  # afmhot_r at 0.65, as U's section
@@ -466,7 +466,7 @@ _SMALL = 7
 
 def plot_inversion_window(
     observed_curves: Sequence[DispersionCurve],
-    modelled_curves: Sequence[DispersionCurve],
+    modeled_curves: Sequence[DispersionCurve],
     curve_spreads_m_per_s: dict[int, tuple[np.ndarray, np.ndarray]],
     ensemble: VelocityModel,
     spread: ShearVelocitySpread,
@@ -478,7 +478,7 @@ def plot_inversion_window(
     """One window's inversion, the median of the ensemble alone.
 
     Left: the picked curves with their uncertainties, the median of the ensemble's curves
-    (`modelled_curves`) and the kept models' 10-90 % at the picked frequencies
+    (`modeled_curves`) and the kept models' 10-90 % at the picked frequencies
     (`curve_spreads_m_per_s`, their 10th and 90th percentiles by mode number). Middle: the median of
     the ensemble's shear velocities with the kept models' 10-90 % (`spread`'s, and their relative
     uncertainty U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models
@@ -516,7 +516,7 @@ def plot_inversion_window(
                 frequencies_hz,
                 band[0][order],
                 band[1][order],
-                color=_MODELLED_SOFT,
+                color=_MODELED_SOFT,
                 linewidth=0,
                 label="10-90 % of the models" if i == 0 else "_nolegend_",
                 zorder=1,
@@ -535,12 +535,12 @@ def plot_inversion_window(
             label="picked, ± its uncertainty" if i == 0 else "_nolegend_",
             zorder=2,
         )
-    for i, modelled in enumerate(modelled_curves):
-        order = np.argsort(modelled.frequencies_hz)
+    for i, modeled in enumerate(modeled_curves):
+        order = np.argsort(modeled.frequencies_hz)
         fit_axes.plot(
-            np.asarray(modelled.frequencies_hz)[order],
-            np.asarray(modelled.velocities_m_per_s)[order],
-            color=_MODELLED,
+            np.asarray(modeled.frequencies_hz)[order],
+            np.asarray(modeled.velocities_m_per_s)[order],
+            color=_MODELED,
             linestyle="--",
             linewidth=1.0,
             label="median of the ensemble" if i == 0 else "_nolegend_",
@@ -549,7 +549,7 @@ def plot_inversion_window(
     fit_axes.set_xlabel("Frequency [Hz]", fontsize=small)
     velocity_type = observed_curves[0].velocity_type if observed_curves else "phase"
     fit_axes.set_ylabel(VELOCITY_LABELS[velocity_type], fontsize=small)  # a window's, of one kind
-    fit_axes.set_title("Picked and modelled curve", fontsize=small + 1, loc="left")
+    fit_axes.set_title("Picked and modeled curve", fontsize=small + 1, loc="left")
 
     # The profile: the band, the median of the ensemble, what the data inform.
     profile_axes.fill_betweenx(

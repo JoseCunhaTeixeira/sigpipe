@@ -31,7 +31,7 @@ from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet
-from sigpipe.objects.grounds.drawing import ModelledGround
+from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Float64Array, Model, Positive
 from sigpipe.objects.records.stream import Stream
@@ -245,7 +245,7 @@ class FullWaveShots(Step):
     for a place above it)."""
 
     step: Literal["FullWaveShots"] = "FullWaveShots"
-    ground: ModelledGround
+    ground: ModeledGround
     sampling_frequency_hz: float
     duration_s: float
     wavelet: AnyWavelet

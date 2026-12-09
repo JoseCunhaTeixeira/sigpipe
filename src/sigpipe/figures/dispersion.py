@@ -1,4 +1,4 @@
-"""Dispersion: an image by frequency and velocity with the curves picked and modelled over it, curves
+"""Dispersion: an image by frequency and velocity with the curves picked and modeled over it, curves
 alone, and a line's curves as a pseudo-section."""
 
 from collections.abc import Sequence
@@ -174,7 +174,7 @@ def draw_dispersion_image(
             ms=0.5,
             linewidth=1.0,
             elinewidth=0.5,
-            label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modelled",
+            label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modeled",
             zorder=3,
         )
 
@@ -248,7 +248,7 @@ def plot_dispersion_curves(
             modeled_curve.velocities_m_per_s,
             color="red",
             linewidth=0.5,
-            label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modelled",
+            label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modeled",
             zorder=3,
         )
     axes.set_xlabel(x_label)
@@ -298,7 +298,7 @@ def plot_pseudo_section(section: PseudoSection) -> tuple[Figure, Figure]:
 
 
 def plot_comparison_grids(grids: ComparisonGrids) -> tuple[Figure, Figure]:
-    """`grids` drawn as pseudo-sections (picked and modelled on one cividis scale, the residual on
+    """`grids` drawn as pseudo-sections (picked and modeled on one cividis scale, the residual on
     bwr around 0), by frequency and by wavelength increasing downward."""
     views = (
         (
@@ -342,7 +342,7 @@ def plot_comparison_grids(grids: ComparisonGrids) -> tuple[Figure, Figure]:
                 positions_m=grids.positions_m,
                 y_values=y_values,
                 values=predicted,
-                label="Modelled phase velocity [m/s]",
+                label="Modeled phase velocity [m/s]",
                 colormap="cividis",
                 normalization=shared,
             ),

@@ -210,7 +210,7 @@ class DrawnGround(Model):
 
 
 # Any ground a forward model takes: a ground of one of AnyGround's kinds, or a drawing.
-type ModelledGround = AnyGround | DrawnGround
+type ModeledGround = AnyGround | DrawnGround
 
 
 def _along_the_line(points_m: Points, what: str) -> None:
