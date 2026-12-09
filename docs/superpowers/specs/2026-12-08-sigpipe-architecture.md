@@ -136,7 +136,7 @@ sigpipe/
                      dispersion/ seismic.py (curves, eigenfunctions, kernels)  ← algorithms/forward/dispersion.py
                                  petro.py (a soil column's, through its elastic one)  ← soil_dispersion from rock_physics.py
                      waveform/   fullwave/ (SPECFEM2D's shots, their meshes and the checks of them,
-                                 a shot's wavefield, the shots' domains)
+                                 a shot's wavefield)
                                  noises.py                                  ← algorithms/processing/noises.py
       inversion/     by what is inverted, then into which ground: forward's mirror
                      dispersion/ seismic/ (mcmc, dream, transdimensional, curves, chains,

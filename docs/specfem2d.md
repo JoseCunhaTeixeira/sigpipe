@@ -107,14 +107,15 @@ own, never kept.
 `tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_physics.py` (slow), the wavelet
 5 to 50 Hz, Q 30, the three runs (axisymmetric, plane strain under C-PML and under Stacey's
 condition), and `tests/applications/line/test_modelling_fullwave.py` (a small line's image,
-axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column.
+axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column. Measured on
+2026-12-09, on Gmsh's meshes:
 
 | | axisymmetric | plane strain | Stacey |
 |---|---|---|---|
 | **Layer** (5 m of Vs 150 over Vs 450), elastic, 48 receivers from 5 m: frequencies of 55 (14 to 50 Hz, three wavelengths fit) where the image's ridge is more than 2 % off the column's mode 0 | 0 | 2 | 2 |
-| the largest such deviation | 0.7 % | 21 % | 21 % |
-| the largest deviation, attenuated (Q 30), from mode 0 with Q's effect (Kjartansson's constant Q) | 1.9 % | 2.0 % | 1.9 % |
-| a mesh of 8 points a wavelength, twice as deep, attenuated: change of a trace (median) | 2.1 % | 4.5 % | 15 % |
+| the largest deviation | 0.6 % | 21 % | 21 % |
+| the largest deviation, attenuated (Q 30), from mode 0 with Q's effect (Kjartansson's constant Q) | 0.7 % | 0.8 % | 0.8 % |
+| a mesh of 8 points a wavelength, twice as deep, attenuated: change of a trace (median) | 1.4 % | 4.5 % | 15 % |
 
 The two frequencies plane strain misses (39.3 and 40 Hz; elsewhere it is within 1 %) are where a
 sidelobe of the image, which weighs a plane-strain record's far traces as its near ones, clears

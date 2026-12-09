@@ -53,7 +53,7 @@ Replaced on 2026-12-08 by `2026-12-08-sigpipe-architecture.md`, which the user a
 What the sections below say of `line/`'s three layers, `pipelines/figures/` and the flat `objects/` is superseded by that document's tree.
 
 - Every folder sorted as `forward/` is (the user, 2026-12-07: "the way you sorted forward, do the same for inversion and the rest"): by what it computes, then by method, a folder for a method of several files (`waveform/modal/`, `waveform/fullwave/`; `inversion/seismic/` and `inversion/petro/` by their methods so too), a file per method otherwise, holding its functions; each folder's `__init__.py` says in its docstring which files it holds and what to call in each. There are no package exports: a function has one import path (the user, 2026-12-07, by survey, on "it is not clear where to find the endpoints"; `sigpipe.algorithms` kept as the second level, not the domains right under `sigpipe`).
-- The records' methods apart, each with its shots and its passive records (the user, 2026-12-07: "isnt the passive also modal ? because late we could do passive specfem records"). The full-wave folder is named for its method, not for its modeler (the user: "maybe do not call the folder specfem2d but fullwave if some day i chose to change to another modeler"); a step names its method (`ModalShots`, `ModalPassiveRecords`, `FullWaveShots`), and what is SPECFEM2D's own keeps its name (its settings `Specfem2D`, its install command, its programs, its saved runs).
+- The records' methods apart, each with its shots and its passive records (the user, 2026-12-07: "isnt the passive also modal ? because late we could do passive specfem records"). The full-wave folder is named for its method, not for its modeler (the user: "maybe do not call the folder specfem2d but fullwave if some day i chose to change to another modeler"); a step names its method (`FullWaveShots`; `ModalShots` and `ModalPassiveRecords` went with their generators, 2026-12-08), and what is SPECFEM2D's own keeps its name (its settings `Specfem2D`, its install command, its programs, its saved runs).
 - Today the forward models sit in `inversion/rayleigh/{seismic,petro}/forward.py` and are registered with the inversions; a forward model is not an inversion, and the MCMC and the measures call it as anyone does.
 - Today what the pickers share lives in one picker's module (`picking/dispersion/curve.py`, the box picker), which the other pickers, the measures and the inversion import, and the measures read the tracker's internals; the shared part becomes its own module, each picker one module, a measure reads curves and images.
 - The two places measuring an inversion (`inversion/measuring.py`, `quality/model.py`) become one, `measures/model.py`.
@@ -80,18 +80,18 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | | `DispersionCurve` | frequencies, velocities and their spread (picked phase velocities: their Lorentzian uncertainty; group velocities: none until a function computes one, the user: "The lorentzian error is true only for phase velocities"), its wave and velocity type, its mode (a number), acquisition: one class for both (the user, 2026-12-06: "a single DispersionCurve for both would be better since nothing is different between both except the parameters names"), as disba's and evodcinv's curves | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
 | | `DispersionCurves` | a window's modes, of one wave and one velocity type | `DispersionCurvesImage` |
 | | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
-| seismic ground | `Elastic` | shear_velocity, compressional_velocity, density | synthlines' `Elastic` |
-| | `VelocityModel` | thicknesses, shear_velocities, compressional_velocities, densities (and shear_velocity_stds when inverted), a layer each, the top layer first, the last the half-space; position | `vs_s`, `vs_p`, `rhos`, `thicknesses`; `UnderLayer`; GPDC text; synthlines' `Layers` and columns |
+| seismic ground | `Elastic` | shear_velocity_m_per_s, compressional_velocity_m_per_s, density_kg_per_m3 | synthlines' `Elastic` |
+| | `VelocityModel` | thicknesses_m, shear_velocities_m_per_s, compressional_velocities_m_per_s, densities_kg_per_m3 (and shear_velocity_stds_m_per_s when inverted), a layer each, the top layer first, the last the half-space; position | `vs_s`, `vs_p`, `rhos`, `thicknesses`; `UnderLayer`; GPDC text; synthlines' `Layers` and columns |
 | | `VelocitySection`, `VelocityGrid` | models along a line; on a grid (also a drawn or gridded ground for modeling) | `VelocityModels(Section)` |
 | petro ground | `SoilType`, `SoilProperties`, `Soil` | a soil type or its own properties, its N, its fraction of contacts that do not slip | synthlines' `Soil` |
-| | `PetroModel` | thicknesses, soils, coordination_numbers, non_slipping_fractions, a layer each, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
+| | `PetroModel` | thicknesses_m, soils, coordination_numbers, non_slipping_fractions, a layer each, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
 | | `PetroSection`, `PetroGrid` | models along a line; on a grid | `PetroModels(Section)` |
 | | `RockPhysics`, `RockPhysicsProfile` | the constants; the profile with depth, fields named for what they hold | `GrainProperties`, `FluidProperties`, `RockPhysicsResult`'s abbreviations; silex's `RockPhysicsConstants` |
-| modeling | `Modal`, `Specfem2D`, `PassiveField`, the noises | each generator's settings | synthlines' |
+| modeling | `Specfem2D`, the noises | SPECFEM2D's settings, the noises' (the modal and passive generators gone, the user, 2026-12-08: "keep only specfem active / No modal / And the passive active gens also go away") | synthlines' |
 | seismic inversion | `FreeLayers`, `FixedLayers` (of `LayerPrior`) | the prior: layers the data choose, or given | `VsLayer` with `ThicknessLayer`, `InversionParameters`, `SavedInversionParameters` |
 | | `Sampling` | iterations, burn-in, chains | |
 | | `InversionResult` | its models (best, median, ensemble, smoothed), the kept models, misfits, predicted curves, the chains' diagnostics | |
-| petro inversion | `GenerationConfig`, `SilexCard`, `Vocab`, `SilexModel` | how the training data were made (its under layers a `VelocityModel`, its `RockPhysics`); the card; the vocabulary; the trained network | silex's `GenerationConfig`, `RockPhysicsConstants`, vocab classes; the card's GPDC text |
+| petro inversion | `Generation`, `SilexCard`, `Vocab`, `SilexModel` | how the training data were made (its under layers a `VelocityModel`, its `RockPhysics`); the card; the vocabulary; the trained network | silex's `GenerationConfig`, `RockPhysicsConstants`, vocab classes; the card's GPDC text |
 | picking | `Picking`, `LineRules` | the picker's settings; a line's | `PickingParameters`; `PickedMode` (a `DispersionCurve` and its measures) |
 | measures | `Report`: `SignalReport`, `ImageReport`, `CurveReport`, `ModelReport` (with its `InversionMeasures`), `SoilReport` (with its `PetroMeasures`) | a unit's measures, each with its verdict at the limits used, and the numbers they were made of | |
 
@@ -103,23 +103,23 @@ Defaults (the user, 2026-12-06: "Required. And look for other defaults that shou
 
 ## Names
 
-The rule (Goals): every name in full, an array in the plural with its quantity, a single value in the singular, a spread `<quantity>_stds`, a bound `min_<quantity>` and `max_<quantity>`, a count `<thing>_count`. An acronym the field writes as one stays one (`snr`, `rms`, `ess`, `rhat`, `fk`); a quantity's abbreviation does not. Kept: `xmid`, the user's word and the run folders' (`xmid_5.00`); a coordinate's `x`, `y`, `z`; `i`, `j` and `_` as loop indices.
+The rule (Goals): every name in full, an array in the plural with its quantity, a single value in the singular, a spread `<quantity>_stds`, a bound `min_<quantity>` and `max_<quantity>`, a count `<thing>_count`, each ending with its unit where it has one: SI, written with `_per_` (the user, 2026-12-08: "all si units everywhere and write the units in the variables names everywhere"; `frequencies_hz`, `velocity_stds_m_per_s`, `max_depth_m`, `densities_kg_per_m3`, `shear_modulus_pa`), degrees and decibels the two exceptions (`angle_degrees`, `snr_db`), a part of a whole a `_fraction` from 0 to 1 (`clay_fraction`), which a display shows as a percentage. An acronym the field writes as one stays one (`snr`, `rms`, `ess`, `rhat`, `fk`); a quantity's abbreviation does not. Kept: `xmid`, the user's word (`xmid_m` with its unit) and the run folders' (`xmid_5.00`); a coordinate's `x`, `y`, `z`; `i`, `j` and `_` as loop indices.
 
 | old | new |
 |---|---|
-| `fs`, `freqs`, `f0s`; `f` | `frequencies`; `frequency` |
-| a curve's or an image's `vs`, `vs_err`, `type` | `velocities`, `velocity_stds`, `velocity_type` ("phase" or "group") |
-| a ground's `vs`, `vp`, `rho`, `thickness`; `vs_std` | `shear_velocities`, `compressional_velocities`, `densities`, `thicknesses`; `shear_velocity_stds` |
-| `Elastic`'s `vs`, `vp`, `rho` | `shear_velocity`, `compressional_velocity`, `density` |
+| `fs`, `freqs`, `f0s`; `f` | `frequencies_hz`; `frequency_hz` |
+| a curve's or an image's `vs`, `vs_err`, `type` | `velocities_m_per_s`, `velocity_stds_m_per_s`, `velocity_type` ("phase" or "group") |
+| a ground's `vs`, `vp`, `rho`, `thickness`; `vs_std` | `shear_velocities_m_per_s`, `compressional_velocities_m_per_s`, `densities_kg_per_m3`, `thicknesses_m`; `shear_velocity_stds_m_per_s` |
+| `Elastic`'s `vs`, `vp`, `rho` | `shear_velocity_m_per_s`, `compressional_velocity_m_per_s`, `density_kg_per_m3` |
 | `vp_vs` | `compressional_to_shear_ratio` |
-| a soil's `n`, `frac`, `vg_alpha`, `vg_n`; a column's `soil` | `coordination_number(s)`, `non_slipping_fraction(s)`, `van_genuchten_alpha`, `van_genuchten_n`; `soils` |
+| a soil's `n`, `frac`, `vg_alpha`, `vg_n`; a column's `soil` | `coordination_number(s)`, `non_slipping_fraction(s)`, `van_genuchten_alpha_per_m`, `van_genuchten_n`; `soils` |
 | `fv_map`; a beam's `xy_map` | `energies`; `powers` |
-| `xt`, `ts`, `t`, `sampling_freq`, `dt` | `amplitudes`, `times`, `time`, `sampling_frequency`, `time_step` |
+| `xt`, `ts`, `t`, `sampling_freq`, `dt` | `amplitudes`, `times_s`, `time_s`, `sampling_frequency_hz`, `time_step_s` |
 | `nt`, `nx`, `nf`, `n_freqs`, `nv`, `nz` | `sample_count`, `trace_count`, `frequency_count`, `frequency_count`, `velocity_count`, `depth_count` |
-| `xs`, `ys`, `zs` | `positions` (`x_positions`, `y_positions` on a plane), `depths` or `elevations` |
-| `dz`, `dx` | `depth_step`, `receiver_spacing` |
-| `fmin`, `fmax`, `vmin`, `vmax`, `vs_min`, `depth_max`, `distance_min`… | `min_frequency`, `max_frequency`, `min_velocity`, `max_velocity`, `min_shear_velocity`, `max_depth`, `min_distance`… |
-| `lambdas`, `lam`, `wl`; `k`; `omega` | `wavelengths`; `wavenumbers`; `angular_frequencies` |
+| `xs`, `ys`, `zs` | `positions_m` (`x_positions_m`, `y_positions_m` on a plane), `depths_m` or `elevations_m` |
+| `dz`, `dx` | `depth_step_m`, `receiver_spacing_m` |
+| `fmin`, `fmax`, `vmin`, `vmax`, `vs_min`, `depth_max`, `distance_min`… | `min_frequency_hz`, `max_frequency_hz`, `min_velocity_m_per_s`, `max_velocity_m_per_s`, `min_shear_velocity_m_per_s`, `max_depth_m`, `min_distance_m`… |
+| `lambdas`, `lam`, `wl`; `k`; `omega` | `wavelengths_m`; `wavenumbers_rad_per_m`; `angular_frequencies_rad_per_s` |
 | `dc`, `disp`, `img`, `obs`, `pred`, `corr`, `seg`, `src`, `rec`, `dist`, `amp`, `pos`, `idx` | `curve`, `image`, `observed`, `predicted`, `correlation`, `segment`, `source`, `receiver`, `distance`, `amplitude`, `position`, `index` |
 | `params`, `cfg`, `arr`, `val`, `tmp`, `res`, `info` | `parameters`, `config`, or a name for what it holds |
 | `fig`, `ax` | `figure`, `axes` |
@@ -139,9 +139,7 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
     - checked against disba's numbers, saved once as reference values (disba is no dependency);
     - sigpipe-core's root count (no mode skipped where modes crowd) and its thin-layer method stay the two ways to the roots;
   - `PetroModel` → `VelocityModel`: the rock physics, `elastic`; a soil column's dispersion is that conversion, then the one dispersion function (no forward of its own);
-  - elastic ground, acquisition and wavelet → `Stream`: modal summation;
-  - the same → `Stream`: SPECFEM2D, an outside program (below), needed only when called;
-  - passive records: the modal model's (a noise field, a passing vehicle), SPECFEM2D's later, the field described once (`PassiveField`).
+  - elastic ground, acquisition and wavelet → `Stream`: SPECFEM2D's active shots, an outside program (below), needed only when called, the one waveform forward model (the user, 2026-12-08: "keep only specfem active / No modal / And the passive active gens also go away").
 - **Inversions**:
   - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free, on curves of either wave and either velocity type, each predicted as its own kind (the user, 2026-12-06: "Add also the possibility to invert them all so everything is general"); a picked curve's wave and velocity type its image's. PAC deals with Rayleigh waves only, its users knowing it (the user, 2026-12-06: "pac will only deal with rayleigh, we suppose users know it"): a person picks a mode by its number, and nothing asks for a wave;
   - `DispersionCurve` → `PetroModel`: the Silex network, with the optional `silex` extra.
@@ -223,9 +221,9 @@ The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Do
   - drawing a ground (its shapes become a `VelocityGrid` or `PetroGrid` through sigpipe) and a survey;
   - running sigpipe's line modelling (`model_line`) and viewing the records;
   - its recipes (default grounds and settings) are its own; a line it saves is sigpipe's description, which runs without the GUI.
-  - Its generators, grounds, wavelets, noises, meshes and SPECFEM2D runs move to sigpipe, and with them, by the 2026-12-08 rule, whatever it still computes: a line's modelling and its folder (`make_line`, `write_run`), a drawn section painted onto its grid (`Shapes`), the meshes' checks. The ground families of the evaluation library go to PACo (my call: only the library uses them).
+  - Its generators, grounds, wavelets, noises, meshes and SPECFEM2D runs move to sigpipe, and with them, by the 2026-12-08 rule, whatever it still computes: a line's modelling and its folder (`model_line`, `write_line`), a drawn section painted onto its grid (`Shapes`), the meshes' checks. The ground families of the evaluation library go to PACo (my call: only the library uses them).
 - **silex, the training tool**:
-  - the dataset from sigpipe's `GenerationConfig`, rock physics and forward;
+  - the dataset from sigpipe's `Generation`, rock physics and forward;
   - the network, its training and evaluation;
   - the card it writes is sigpipe's `SilexCard`.
 - **PACo, the agent**:
