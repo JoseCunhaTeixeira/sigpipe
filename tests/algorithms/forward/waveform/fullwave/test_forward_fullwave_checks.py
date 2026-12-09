@@ -1,6 +1,7 @@
 """A shot's mesh, the one its run meshes, and the checks shown under it (fullwave.checks): what
 each found, and whether it holds what the validation held."""
 
+import re
 from typing import Literal
 
 import pytest
@@ -123,8 +124,19 @@ def test_a_layered_drawings_mesh_holds_its_checks() -> None:
     # The run's cost, in one sentence: its elements, its time step, its steps over the record.
     assert ". " not in cost and cost.endswith("on one core")
     assert " elements, a time step of " in cost and "stable" in cost
-    assert "steps over the record's 0.5 s" in cost
+    assert "steps over the run's " in cost and "(the record's 0.5 s, the wavelet's lead" in cost
     assert "4 elements thick (4 validated)" in layers and "m below" in layers
+
+
+def test_the_run_cost_counts_the_steps_its_run_takes(specfem_runs: list[Run]) -> None:
+    # A run lasts from the wavelet's onset to the taper's end past the record (run_duration): the
+    # cost counts the steps SPECFEM2D is asked for, not the record's alone.
+    model_line(LINE.replace(specfem2d=PLANE_STRAIN), workers=1)
+    assert len(specfem_runs) == 1  # the ground the same all along: one run for every shot
+    asked = re.search(r"^NSTEP\s*=\s*(\d+)$", specfem_runs[0].files["DATA/Par_file"].decode(), re.M)
+    assert asked is not None
+    _, _, cost, _ = checks_of(PLANE_STRAIN)
+    assert f"{int(asked.group(1)):_} steps over the run's " in cost.found
 
 
 def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:

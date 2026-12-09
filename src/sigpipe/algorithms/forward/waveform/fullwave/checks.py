@@ -14,7 +14,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     element_qualities,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import pml_damping, steps_per_sample
-from sigpipe.algorithms.forward.waveform.fullwave.shots import run_mesh, shot_runs
+from sigpipe.algorithms.forward.waveform.fullwave.shots import run_duration, run_mesh, shot_runs
 from sigpipe.algorithms.grounds.drawing import (
     empty_cells,
 )
@@ -78,8 +78,8 @@ def mesh_checks(
     - the elements' shapes: none folded or degenerate, none with a corner of a quality under
       MIN_ELEMENT_QUALITY (mesh.element_qualities), a sentence for each problem found;
     - what the run costs, in one sentence: its elements, its time step (at or under the mesh's
-      stable one), the steps the record takes and what they cost (ELEMENT_STEP_COST_S an element
-      and step);
+      stable one), the steps the run takes (run_duration: the wavelet's lead, the record and the
+      taper) and what they cost (ELEMENT_STEP_COST_S an element and step);
     - the absorbing layers, PML_ELEMENT_COUNT elements thick at least: their thickness beside and
       below, and how they are damped and stretched."""
     highest_frequency_hz = wavelet.highest_frequency_hz
@@ -115,16 +115,16 @@ def mesh_checks(
     except ValueError as error:
         cost = Check(name="run cost", found=str(error), holds=False)
     else:
-        sample_count = round(duration_s * sampling_frequency_hz)
-        step_count = sample_count * steps_in_sample
+        run_s = run_duration(wavelet, duration_s, sampling_frequency_hz)
+        step_count = round(run_s * sampling_frequency_hz) * steps_in_sample
         cost_s = len(mesh.element_nodes) * step_count * ELEMENT_STEP_COST_S
         cost = Check(
             name="run cost",
             found=f"{len(mesh.element_nodes):_} elements, a time step of "
             f"{1 / (sampling_frequency_hz * steps_in_sample):.3g} s (the mesh's stable one "
             f"{mesh.max_time_step_s:.3g} s, {STABLE_FRACTION:g} of the critical one), "
-            f"{step_count:_} steps over the record's {duration_s:.3g} s: about "
-            f"{_duration_text(cost_s)} on one core",
+            f"{step_count:_} steps over the run's {run_s:.3g} s (the record's {duration_s:.3g} s, "
+            f"the wavelet's lead and the taper): about {_duration_text(cost_s)} on one core",
             holds=True,
         )
     beside_m, below_m = _pml_thickness_m(mesh)
