@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 import yaml
-from described_lines import BASE, FAULT, changed
+from described_lines import BASE, FAULT, changed, pulse_rows
 from layered_grounds import layered
 from pydantic import ValidationError
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
@@ -24,13 +24,23 @@ from sigpipe.applications.line.modelling import (
     Shots,
     ShotSource,
     described_ground,
+    located_in,
     read_description,
+    receiver_depths_m,
     receiver_positions_m,
     receiver_spacing_m,
     shot_count,
+    shot_depths_m,
 )
 from sigpipe.objects.forward.modeling import Specfem2D
-from sigpipe.objects.forward.wavelet import BandWavelet, Klauder, Ormsby, Ricker
+from sigpipe.objects.forward.wavelet import (
+    BandWavelet,
+    FileWavelet,
+    Klauder,
+    Ormsby,
+    Ricker,
+    Sinusoid,
+)
 from sigpipe.objects.grounds.drawing import Circle, DrawingFile, DrawnGround, Layer, Shapes
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
@@ -338,6 +348,53 @@ def test_placed_receivers_refuse_what_places_none(given: dict[str, Any], said: s
         Receivers(**given)
 
 
+def test_receivers_and_shots_stand_at_their_depths(tmp_path: Path) -> None:
+    # Each at its depth below the surface where it stands; none given, each on the surface.
+    buried = changed(
+        BASE,
+        receivers__depths_m=(0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5),
+        shots__positions_m=(-2.0, 13.0),
+        shots__depths_m=(1.0, 0.0),
+    )
+    assert receiver_depths_m(buried.receivers) == buried.receivers.depths_m
+    assert shot_depths_m(buried) == (1.0, 0.0)
+    assert receiver_depths_m(BASE.receivers) == (0.0,) * 12 and shot_depths_m(BASE) == (0.0, 0.0)
+    save_yaml(buried, tmp_path / "line.yaml")
+    written_yaml = yaml.safe_load((tmp_path / "line.yaml").read_text())
+    assert written_yaml["shots"]["depths_m"] == [1.0, 0.0]
+    assert written_yaml["receivers"]["depths_m"][:3] == [0.0, 0.5, 1.0]
+    assert read_description(tmp_path / "line.yaml") == buried
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        pytest.param(
+            {"receivers__depths_m": (1.0,) * 11},
+            "depths_m must give each of the 12 receivers its depth, got 11",
+            id="a depth short",
+        ),
+        pytest.param(
+            {"receivers__depths_m": (-1.0,) + (0.0,) * 11}, "depths_m", id="above the surface"
+        ),
+        pytest.param({"receivers__depths_m": (math.nan,) * 12}, "depths_m", id="a NaN depth"),
+        pytest.param(
+            {"shots__depths_m": (1.0, 1.0)},
+            "depths_m needs the shots' positions_m",
+            id="the shots a rule draws",
+        ),
+        pytest.param(
+            {"shots__positions_m": (-2.0, 13.0), "shots__depths_m": (1.0,)},
+            "depths_m must give each of the 2 shots its depth, got 1",
+            id="a shot's depth short",
+        ),
+    ],
+)
+def test_depths_refuse_what_places_no_receiver_or_shot(changes: dict[str, Any], said: str) -> None:
+    with pytest.raises(ValidationError, match=said):
+        changed(BASE, **changes)
+
+
 def test_given_shots_take_their_times_one_each() -> None:
     given = changed(BASE, shots__positions_m=(-4.0, 10.0, 50.0), shots__times_s=(0.0, 0.01, 0.0))
     assert given.shots.positions_m == (-4.0, 10.0, 50.0) and given.shots.times_s == (0.0, 0.01, 0.0)
@@ -438,13 +495,49 @@ def test_a_ground_that_changes_along_the_line_is_a_ground_of_its_own() -> None:
             "end_frequency_hz": 70.0,
             "sweep_duration_s": 6.0,
         },
+        {"kind": "sinusoid", "frequency_hz": 25.0, "cycle_count": 4.0},
     ],
-    ids=["band", "ricker", "ormsby", "klauder"],
+    ids=["band", "ricker", "ormsby", "klauder", "sinusoid"],
 )
 def test_a_description_reads_each_kind_of_wavelet(tmp_path: Path, wavelet: dict[str, Any]) -> None:
     path = written(tmp_path, {"source": {"wavelet": wavelet}})
-    kind = {"band": BandWavelet, "ricker": Ricker, "ormsby": Ormsby, "klauder": Klauder}
+    kind = {
+        "band": BandWavelet,
+        "ricker": Ricker,
+        "ormsby": Ormsby,
+        "klauder": Klauder,
+        "sinusoid": Sinusoid,
+    }
     assert read_description(path).source.wavelet == kind[wavelet["kind"]].model_validate(wavelet)
+
+
+def test_a_wavelets_file_is_read_beside_the_description(tmp_path: Path) -> None:
+    here = tmp_path / "here"
+    here.mkdir()
+    (here / "pulse.txt").write_text(pulse_rows(), encoding="utf-8")
+
+    description = read_description(
+        written(here, {"source": {"wavelet": {"kind": "file", "path": "pulse.txt"}}})
+    )
+
+    wavelet = description.source.wavelet
+    assert wavelet == FileWavelet(path=here / "pulse.txt")
+    assert wavelet.lead_time_s == pytest.approx(0.05) and wavelet.min_frequency_hz > 0.0
+    # An absolute path is kept; located_in reads a relative one beside any folder.
+    absolute = {"kind": "file", "path": str(here / "pulse.txt")}
+    kept = read_description(written(tmp_path, {"source": {"wavelet": absolute}}))
+    assert kept.source.wavelet == wavelet
+    named = changed(BASE, source__wavelet=FileWavelet(path=Path("pulse.txt")))
+    assert located_in(named, here).source.wavelet == wavelet
+    assert located_in(named.replace(ground=GridFile(path=Path("grid.hdf5"))), here).ground == (
+        GridFile(path=here / "grid.hdf5")
+    )
+    # The file is read where it is used: a missing one is said then, in a sentence.
+    missing = read_description(
+        written(here, {"source": {"wavelet": {"kind": "file", "path": "gone.txt"}}})
+    )
+    with pytest.raises(ValueError, match=r"gone\.txt does not exist"):
+        missing.source.wavelet.sampled()
 
 
 def test_a_wavelet_without_its_kind_is_refused() -> None:

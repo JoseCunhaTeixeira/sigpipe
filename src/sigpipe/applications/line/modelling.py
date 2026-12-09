@@ -1,8 +1,11 @@
 """A line modelled: its description (LineDescription), read from YAML with each error said where it
-is; its records, SPECFEM2D's active shots (sigpipe's one waveform forward model) with what the
-description adds to them (`model_line`); the profile sigpipe reads that holds them, with the
-description, the ground's file where it has one and what the line drew and applied beside it
-(`write_line`, `read_line_files`): a folder that makes the line again wherever it is moved.
+is, the files it names by a relative path read beside it (`located_in`); its records, SPECFEM2D's
+active shots (sigpipe's one waveform forward model) with what the description adds to them
+(`model_line`), a shot's waves over the section, frame by frame (`shot_wavefield`), and where each
+shot's mesh lies, without a run (`line_domains`); the profile sigpipe reads that holds them, with
+the description, the ground's and the wavelet's files where it has them, what the line drew and
+applied and its runs' meshes beside it (`write_line`, `read_line_files`): a folder that makes the
+line again wherever it is moved.
 
 The description, every key but the noise (adding nothing unless it says) and the seed required:
 
@@ -16,14 +19,16 @@ The description, every key but the noise (adding nothing unless it says) and the
     specfem2d: {geometry: plane_strain, source_type: vertical}
     seed: 3
 
-A line's geometry (x in m along a straight line, z the ground's surface):
+A line's geometry (x in m along a straight line, z the elevation; line_acquisitions):
 - The receivers stand at the positions given, or at 0, spacing, 2·spacing, ...; each on the
-  ground's surface.
+  ground's surface, or at its depth below it where the receivers' depths_m give one each.
 - The shots are the shots of the active line: one past each end of the receivers, 1 to 10
   spacings out (drawn from the seed), the interior ones at each receiver `every` (or, `between`,
-  between receivers), or at the positions given. Each is a record, `<n>.mseed` (n from 1 in the
-  order of the shots' positions, zero-padded to the count's width so that the names sort as the
-  shots do), at its time in its record: its trigger error, drawn from the seed or given.
+  between receivers), or at the positions given, each on the surface or at its depth below it
+  (the shots' depths_m, given with their positions: a rule's shots are drawn). Each is a record,
+  `<n>.mseed` (n from 1 in the order of the shots' positions, zero-padded to the count's width so
+  that the names sort as the shots do), at its time in its record: its trigger error, drawn from
+  the seed or given.
 
 What the description adds to the records, in this order: white noise (where it gives a
 signal-to-noise ratio), bursts, spikes, the bad traces, each relative to the records' level (the
@@ -41,6 +46,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
+import matplotlib.pyplot as plt
 from pydantic import Field, field_validator, model_validator
 
 from sigpipe.algorithms.acquisition.receivers import median_spacing_m, row_positions_m
@@ -49,16 +55,21 @@ from sigpipe.algorithms.acquisition.shots import (
     trigger_errors_s,
 )
 from sigpipe.algorithms.acquisition.shots import shot_positions_m as drawn_shot_positions_m
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import write_msh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     check_par_file_entries,
     check_quality_factor,
 )
 from sigpipe.algorithms.grounds.drawing import drawn_ground
-from sigpipe.algorithms.grounds.surface import surface_coordinate
+from sigpipe.algorithms.grounds.surface import coordinate_at_depth
+from sigpipe.figures.forward import plot_run_mesh
+from sigpipe.figures.style import save_figure
 from sigpipe.io.profile_folder import write_profile
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.forward.mesh import MeshedRun, ShotDomain
 from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
-from sigpipe.objects.forward.wavelet import AnyWavelet
+from sigpipe.objects.forward.wavefield import Wavefield
+from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
 from sigpipe.objects.grounds.drawing import DrawingFile, ModelledGround
 from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
 from sigpipe.objects.grounds.velocity_model import VelocityModel
@@ -81,8 +92,12 @@ DESCRIPTION_FILE = "line.yaml"
 DRAWN_FILE = "drawn.json"
 # A written line's copy of its ground's file, by the kind of file the description names.
 GROUND_FILES = {"grid": "ground.hdf5", "section": "ground.json", "drawing": "drawing.json"}
-# A written line's copy of its drawing's background (the drawing's own file is renamed to hold it).
+# A written line's copy of its drawing's background (the drawing's own file is renamed to hold it),
+# and of its wavelet's file, each with its file's suffix.
 BACKGROUND_FILE = "background"
+WAVELET_FILE = "wavelet"
+# The folder of a line's runs' meshes, each a picture and Gmsh's file (write_line).
+MESH_FOLDER = "meshes"
 
 
 class ColumnGround(Model):
@@ -106,11 +121,13 @@ class Receivers(Model):
     """The receivers along the line: at the `positions_m` given (m, increasing, two at least), or
     `count` of them `spacing_m` apart from x = 0. Placed, their count is theirs (None, or the
     positions' count) and their spacing the median of their gaps unless given: the unit the end
-    shots stand out by (Shots)."""
+    shots stand out by (Shots). Each at its depth below the ground's surface where it stands,
+    `depths_m` (m, one a receiver; None: each on the surface)."""
 
     positions_m: tuple[Finite, ...] | None = None
     count: int | None = Field(default=None, ge=2)
     spacing_m: Positive | None = None
+    depths_m: tuple[NonNegative, ...] | None = None
 
     @model_validator(mode="after")
     def _placed_or_in_a_row(self) -> Self:
@@ -120,7 +137,7 @@ class Receivers(Model):
                 raise ValueError(
                     "receivers need positions_m, or count and spacing_m for a row from x = 0"
                 )
-            return self
+            return self._at_depths(self.count)
         if len(placed_m) < 2:
             raise ValueError(f"positions_m must place two receivers at least, got {placed_m}")
         if any(b <= a for a, b in pairwise(placed_m)):
@@ -132,6 +149,15 @@ class Receivers(Model):
                 f"count is the receivers positions_m places ({len(placed_m)}), got {self.count}: "
                 "leave it out"
             )
+        return self._at_depths(len(placed_m))
+
+    def _at_depths(self, count: int) -> Self:
+        """Itself, its depths one for each of its `count` receivers (ValueError where not)."""
+        if self.depths_m is not None and len(self.depths_m) != count:
+            raise ValueError(
+                f"depths_m must give each of the {count} receivers its depth, got "
+                f"{len(self.depths_m)}"
+            )
         return self
 
 
@@ -142,12 +168,15 @@ class Shots(Model):
     ones half-way through the gap before each such receiver); or at the `positions_m` given (m
     along the line, in order). Each shot at its time in its record, `times_s` (s, one a shot;
     None: its trigger error, drawn from noise.min_trigger_error_s to
-    noise.max_trigger_error_s)."""
+    noise.max_trigger_error_s). Each at its depth below the ground's surface where it stands,
+    `depths_m` (m, one a shot; None: each on the surface): given with the shots' positions_m, since
+    a rule's shots are drawn."""
 
     every: int | None = Field(default=None, ge=1)
     between: bool = False
     positions_m: tuple[Finite, ...] | None = None
     times_s: tuple[NonNegative, ...] | None = None
+    depths_m: tuple[NonNegative, ...] | None = None
 
     @model_validator(mode="after")
     def _placed(self) -> Self:
@@ -160,6 +189,17 @@ class Shots(Model):
                 )
             if self.every is not None:
                 raise ValueError("every and positions_m place the shots: give one or the other")
+        if self.depths_m is not None:
+            if self.positions_m is None:
+                raise ValueError(
+                    "depths_m needs the shots' positions_m: the shots a rule places (every, "
+                    "between) are drawn, not known in advance"
+                )
+            if len(self.depths_m) != len(self.positions_m):
+                raise ValueError(
+                    f"depths_m must give each of the {len(self.positions_m)} shots its depth, "
+                    f"got {len(self.depths_m)}"
+                )
         return self
 
 
@@ -183,7 +223,8 @@ class Recording(Model):
 
 class ShotSource(Model):
     """Each shot's source: its `wavelet`, of any kind (sigpipe's objects.forward.wavelet: a
-    band's, a Ricker, an Ormsby or a Klauder)."""
+    band's, a Ricker, an Ormsby, a Klauder, a sinusoid or a file's, its path relative to the
+    description's file or absolute)."""
 
     wavelet: AnyWavelet
 
@@ -330,20 +371,32 @@ class DrawnLine(Model):
 
 class ModeledLine(Model):
     """A line modelled: its `description`, its `records` by file name (a Stream each, float32,
-    from time 0, on its shot's acquisition) and what it `drew`."""
+    from time 0, on its shot's acquisition), what it `drew`, and the `meshes` of the SPECFEM2D runs
+    that made its shots, each placed along the line with the shots it makes."""
 
     description: LineDescription
     records: dict[str, Stream]
     drew: DrawnLine
+    meshes: tuple[MeshedRun, ...]
 
 
 def read_description(path: Path) -> LineDescription:
-    """The line described in `path` (YAML), its ground's file beside it where its path is
-    relative (sigpipe's load_yaml's ValueError where it describes no line)."""
-    description = load_yaml(path, LineDescription, "line description")
-    ground = description.ground
+    """The line described in `path` (YAML), the files it names by a relative path beside it
+    (located_in; sigpipe's load_yaml's ValueError where it describes no line)."""
+    return located_in(load_yaml(path, LineDescription, "line description"), path.parent)
+
+
+def located_in(description: LineDescription, folder: Path) -> LineDescription:
+    """`description` with each file it names by a relative path, its ground's and its wavelet's,
+    read in `folder` (where its own file is); an absolute path kept."""
+    ground, source = description.ground, description.source
     if isinstance(ground, GridFile | SectionFile | DrawingFile) and not ground.path.is_absolute():
-        return description.replace(ground=ground.replace(path=path.parent / ground.path))
+        description = description.replace(ground=ground.replace(path=folder / ground.path))
+    wavelet = source.wavelet
+    if isinstance(wavelet, FileWavelet) and not wavelet.path.is_absolute():
+        description = description.replace(
+            source=source.replace(wavelet=wavelet.replace(path=folder / wavelet.path))
+        )
     return description
 
 
@@ -370,6 +423,14 @@ def receiver_positions_m(receivers: Receivers) -> tuple[float, ...]:
     return row_positions_m(receivers.count, receivers.spacing_m)
 
 
+def receiver_depths_m(receivers: Receivers) -> tuple[float, ...]:
+    """The receivers' depths (m below the ground's surface where each stands), in order: those
+    given, or 0 each (on the surface)."""
+    if receivers.depths_m is not None:
+        return receivers.depths_m
+    return (0.0,) * len(receiver_positions_m(receivers))
+
+
 def receiver_spacing_m(receivers: Receivers) -> float:
     """The receivers' spacing (m): that given, or the median gap between those placed."""
     if receivers.spacing_m is not None:
@@ -390,6 +451,14 @@ def shot_positions_m(description: LineDescription) -> tuple[float, ...]:
         shots.between,
         generator(description.seed, Draw.SHOTS),
     )
+
+
+def shot_depths_m(description: LineDescription) -> tuple[float, ...]:
+    """The shots' depths (m below the ground's surface where each stands), in the order of their
+    positions: those given, or 0 each (on the surface)."""
+    if description.shots.depths_m is not None:
+        return description.shots.depths_m
+    return (0.0,) * shot_count(description)
 
 
 def shot_count(description: LineDescription) -> int:
@@ -438,28 +507,12 @@ def model_line(
     that changes under an axisymmetric geometry, a wavelet SPECFEM2D's mesh cannot hold, a noise
     band holding no frequency of the records)."""
     ground = described_ground(description)
-    record, source = description.record, description.source
-    stations = tuple(
-        surface_coordinate(ground, position_m)
-        for position_m in receiver_positions_m(description.receivers)
-    )
+    record = description.record
     positions_m = shot_positions_m(description)
     times_s = shot_times_s(description)
-    shots = FullWaveShots(
-        ground=ground,
-        sampling_frequency_hz=record.sampling_frequency_hz,
-        duration_s=record.duration_s,
-        wavelet=source.wavelet,
-        quality_factor=description.quality_factor,
-        settings=description.specfem2d,
-        shot_times_s=times_s,
-        quantity=record.quantity,
+    streams, meshes = _full_wave_shots(description, ground).shots(
+        line_acquisitions(description, ground), workers, on_progress, stop
     )
-    acquisitions = [
-        LinearAcquisition(source=surface_coordinate(ground, position_m), receivers=stations)
-        for position_m in positions_m
-    ]
-    streams = shots.shots(acquisitions, workers, on_progress, stop)
     width = len(str(len(positions_m)))  # the names sort as the shots do
     names = [f"{number + 1:0{width}d}.mseed" for number in range(len(positions_m))]
     noise = description.noise
@@ -480,7 +533,74 @@ def model_line(
             ),
             bad_traces=bad_traces,
         ),
+        meshes=tuple(meshes),
     )
+
+
+def shot_wavefield(
+    description: LineDescription,
+    shot_index: int,
+    frame_count: int,
+    stop: threading.Event | None = None,
+) -> Wavefield:
+    """The waves of the line's shot `shot_index` (from 0, its records' order) over the section,
+    `frame_count` frames of its records' quantity at their times in its record (the shot at its
+    time there: its trigger error): the run that makes its record, dumping its wavefield
+    (FullWaveShots.wavefield: an axisymmetric shot's side, or one of a ground the same all along,
+    joined to its mirror). `stop`, once set, stops it (sigpipe.running.tasks.Stopped). ValueError
+    for a shot the line does not hold, and model_line's."""
+    ground = described_ground(description)
+    return _full_wave_shots(description, ground).wavefield(
+        line_acquisitions(description, ground), shot_index, frame_count, stop
+    )
+
+
+def line_domains(description: LineDescription) -> list[ShotDomain]:
+    """Where the mesh of each of the line's shots lies (its records' order), as the line's runs lay
+    it out before Gmsh makes it: its outline, its absorbing layers' inner edges and its
+    half-space's top, no run made (FullWaveShots.domains: an axisymmetric shot's, or one of a
+    ground the same all along, covering both its sides). ValueError where model_line's physics
+    refuses the line before its runs."""
+    ground = described_ground(description)
+    return _full_wave_shots(description, ground).domains(line_acquisitions(description, ground))
+
+
+def _full_wave_shots(description: LineDescription, ground: ModelledGround) -> FullWaveShots:
+    """The step that makes the line's shots over `ground` (the description's)."""
+    record = description.record
+    return FullWaveShots(
+        ground=ground,
+        sampling_frequency_hz=record.sampling_frequency_hz,
+        duration_s=record.duration_s,
+        wavelet=description.source.wavelet,
+        quality_factor=description.quality_factor,
+        settings=description.specfem2d,
+        shot_times_s=shot_times_s(description),
+        quantity=record.quantity,
+    )
+
+
+def line_acquisitions(
+    description: LineDescription, ground: ModelledGround
+) -> list[LinearAcquisition]:
+    """Each shot's acquisition over `ground` (the description's: described_ground), in the order
+    of the shots' positions: its source and the receivers, each at its place along the line and
+    its elevation, its depth below the ground's surface there (coordinate_at_depth)."""
+    receivers = description.receivers
+    stations = tuple(
+        coordinate_at_depth(ground, position_m, depth_m)
+        for position_m, depth_m in zip(
+            receiver_positions_m(receivers), receiver_depths_m(receivers), strict=True
+        )
+    )
+    return [
+        LinearAcquisition(
+            source=coordinate_at_depth(ground, position_m, depth_m), receivers=stations
+        )
+        for position_m, depth_m in zip(
+            shot_positions_m(description), shot_depths_m(description), strict=True
+        )
+    ]
 
 
 def _noises(description: LineDescription) -> Pipeline:
@@ -520,14 +640,33 @@ def _noises(description: LineDescription) -> Pipeline:
 def write_line(line: ModeledLine, folder: Path) -> None:
     """`line` written into `folder` (made where missing; FileExistsError where it holds anything:
     a line is written into a new or empty folder): the profile its records make (sigpipe's
-    write_profile: each record a MiniSEED file, the receivers' and the shots' places on the
-    ground's surface), DESCRIPTION_FILE (the description, every key: it makes the line again) and
-    DRAWN_FILE (what the line drew and applied). A ground's file (a grid's, a section's or a
-    drawing's) is copied in, as GROUND_FILES names it, and the description names it by that; a
-    drawing's background file is copied beside it, as BACKGROUND_FILE, the drawing naming it so: the
+    write_profile: each record a MiniSEED file, the receivers' and the shots' places, their z the
+    elevation, the surface's less their depth), DESCRIPTION_FILE (the description, every key: it
+    makes the line again), DRAWN_FILE (what the line drew and applied) and MESH_FOLDER: each run's
+    mesh, a picture of it (.png, plot_run_mesh) and Gmsh's file of it (.msh, write_msh: `gmsh
+    <file>` opens it), named for the shot it makes (shot<n>, n from 1 zero-padded to the shot
+    count's width, as the records are), all_shots for a run that makes every shot (a ground the
+    same all along), shots_<depth>_m_down for one that makes those at one depth. A ground's file (a
+    grid's, a section's or a drawing's) is copied in, as GROUND_FILES names it, and the description
+    names it by that; a drawing's background file is copied beside it, as BACKGROUND_FILE, the
+    drawing naming it so; a wavelet's file, as WAVELET_FILE, the description naming it so: the
     folder holds all that makes the line again, and no path outside it."""
     write_profile(folder, line.records)
+    (folder / MESH_FOLDER).mkdir()
+    for run in line.meshes:
+        name = _run_name(run, line.description)
+        figure = plot_run_mesh(run)
+        save_figure(figure, folder / MESH_FOLDER / f"{name}.png")
+        plt.close(figure)
+        write_msh(run, folder / MESH_FOLDER / f"{name}.msh")
     description = line.description
+    source = description.source
+    if isinstance(wavelet := source.wavelet, FileWavelet):
+        copied_wavelet = Path(f"{WAVELET_FILE}{wavelet.path.suffix}")
+        shutil.copyfile(wavelet.path, folder / copied_wavelet)
+        description = description.replace(
+            source=source.replace(wavelet=wavelet.replace(path=copied_wavelet))
+        )
     ground = description.ground
     if isinstance(ground, GridFile | SectionFile):
         copied = Path(GROUND_FILES[ground.kind])
@@ -544,6 +683,16 @@ def write_line(line: ModeledLine, folder: Path) -> None:
         description = description.replace(ground=ground.replace(path=copied))
     save_yaml(description, folder / DESCRIPTION_FILE)
     line.drew.save(folder / DRAWN_FILE)
+
+
+def _run_name(run: MeshedRun, description: LineDescription) -> str:
+    """The name of `run`'s files in MESH_FOLDER (write_line says how)."""
+    count = shot_count(description)
+    if len(run.shot_indices) == 1:
+        return f"shot{run.shot_indices[0] + 1:0{len(str(count))}d}"
+    if len(run.shot_indices) == count:
+        return "all_shots"
+    return f"shots_{shot_depths_m(description)[run.shot_indices[0]]:g}_m_down"
 
 
 def read_line_files(folder: Path) -> tuple[LineDescription, DrawnLine]:

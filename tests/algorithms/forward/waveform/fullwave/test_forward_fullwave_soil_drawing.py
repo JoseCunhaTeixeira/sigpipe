@@ -10,6 +10,7 @@ from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 from sigpipe.algorithms.forward.waveform.fullwave import mesh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, simulate
 from sigpipe.algorithms.grounds.drawing import cells_grid, painted
+from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.objects.grounds.drawing import DrawnGround, Layer, Shapes, WaterTable
@@ -48,11 +49,19 @@ RUN_SOILS = SOILS.replace(water_table=WaterTable(points_m=((0.0, 1.0), (20.0, 6.
 
 def _meshed(
     geometry: str, stations_m: np.ndarray, shapes: Shapes = SOILS, wavelet: BandWavelet = WAVELET
-) -> mesh.Mesh:
+) -> Mesh:
     """The mesh of `shapes` in `geometry` around a shot at x = 20 m, recorded at `stations_m`."""
     ground = DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
     meshed = mesh.side_mesh if geometry == "axisymmetric" else mesh.section_mesh
-    return meshed(ground, 20.0, stations_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz)
+    return meshed(
+        ground,
+        20.0,
+        0.0,
+        stations_m,
+        np.zeros(stations_m.size),
+        wavelet.highest_frequency_hz,
+        wavelet.min_frequency_hz,
+    )
 
 
 @pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
@@ -109,7 +118,21 @@ def test_a_soil_drawing_under_a_water_table_runs_and_dies_away(
     if settings.geometry == "plane_strain":
         stations_m = np.concatenate((-stations_m[::-1], stations_m))
     run_mesh = _meshed(settings.geometry, stations_m, RUN_SOILS, RUN_WAVELET)
-    (record,) = simulate([prepare(run_mesh, stations_m, RUN_WAVELET, 30.0, 1_000.0, 1.0, settings)])
+    (record,) = simulate(
+        [
+            prepare(
+                run_mesh,
+                0.0,
+                stations_m,
+                np.zeros(stations_m.size),
+                RUN_WAVELET,
+                30.0,
+                1_000.0,
+                1.0,
+                settings,
+            )
+        ]
+    )
     rms = [np.sqrt((part.astype(np.float64) ** 2).mean()) for part in np.array_split(record, 10, 1)]
     # The sand's slow waves ring a little (a tenth may rise a tenth above the one before): from
     # the third tenth on the field stays under its level, and ends far under the first's.

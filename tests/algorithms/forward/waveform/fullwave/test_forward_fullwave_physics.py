@@ -19,7 +19,7 @@ from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
 from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
-from sigpipe.objects.forward.wavelet import BandWavelet, Wavelet
+from sigpipe.objects.forward.wavelet import BandWavelet, Sinusoid, Wavelet
 from sigpipe.objects.grounds.drawing import DrawnGround, Layer, SectionCurve, Shapes
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel
@@ -88,10 +88,12 @@ def _record(
 ) -> np.ndarray:
     """The full-wave record (receivers, samples) of a shot at `source_position_m` over `ground`,
     its waves damped by `quality_factor` (None: elastic)."""
-    (record,) = shots.synthesize_shots(
+    (record,), _ = shots.synthesize_shots(
         ground,
         [source_position_m],
+        [0.0],
         receiver_positions_m,
+        np.zeros(len(receiver_positions_m)),
         SAMPLING_FREQUENCY_HZ,
         duration_s,
         WAVELET,
@@ -184,7 +186,9 @@ def test_a_layered_run_dies_away_however_long(
     run_mesh = mesh_of(
         column,
         0.0,
+        0.0,
         station_positions_m,
+        np.zeros(len(station_positions_m)),
         wavelet.highest_frequency_hz,
         wavelet.min_frequency_hz,
     )
@@ -192,7 +196,9 @@ def test_a_layered_run_dies_away_however_long(
         [
             runs.prepare(
                 run_mesh,
+                0.0,
                 station_positions_m,
+                np.zeros(station_positions_m.size),
                 wavelet,
                 QUALITY_FACTOR,
                 SAMPLING_FREQUENCY_HZ,
@@ -206,6 +212,59 @@ def test_a_layered_run_dies_away_however_long(
     ]
     assert all(later < earlier for earlier, later in itertools.pairwise(rms_values[3:]))
     assert rms_values[-1] < _bar(settings, 1e-3, 2e-3, 1.5e-2) * rms_values[0]
+
+
+def test_a_sinusoids_run_holds_and_dies_away() -> None:
+    # A sinusoid of 20 Hz, 3 cycles: its band (13 to 27 Hz) in LAYER's surface waves, its run
+    # neither growing nor ringing on.
+    sinusoid = Sinusoid(frequency_hz=20.0, cycle_count=3.0)
+    (record,), _ = shots.synthesize_shots(
+        LAYER,
+        [-5.0],
+        [0.0],
+        np.arange(48) * 1.0,
+        np.zeros(48),
+        SAMPLING_FREQUENCY_HZ,
+        1.5,
+        sinusoid,
+        QUALITY_FACTOR,
+        [0.0],
+        AXISYMMETRIC,
+        quantity="displacement",
+    )
+    assert np.isfinite(record).all()
+    rms_values = [
+        np.sqrt((part.astype(np.float64) ** 2).mean()) for part in np.array_split(record, 10, 1)
+    ]
+    assert all(later < earlier for earlier, later in itertools.pairwise(rms_values[3:]))
+    assert rms_values[-1] < 1e-3 * max(rms_values)
+    frequencies_hz = np.fft.rfftfreq(record.shape[1], 1 / SAMPLING_FREQUENCY_HZ)
+    spectrum = np.abs(np.fft.rfft(record, axis=1)).sum(axis=0)
+    assert sinusoid.min_frequency_hz < frequencies_hz[np.argmax(spectrum)] < 25.0
+
+
+@pytest.mark.parametrize("settings", [AXISYMMETRIC, PLANE_STRAIN], ids=["axisymmetric", "plane"])
+def test_a_buried_shot_recorded_in_a_borehole_runs_and_holds(settings: Specfem2D) -> None:
+    # A shot 2 m down, 5 m before a line on the surface, one of its receivers (at 12 m) 8 m down in
+    # a borehole, 3 m into the half-space; a band of 10 to 30 Hz, the layer's surface waves 5 to
+    # 20 m long: the run falls away without ringing on, and the borehole reads its waves far
+    # weaker than its neighbours on the surface.
+    receiver_positions_m = np.arange(24) * 1.0
+    receiver_depths_m = np.zeros(24)
+    receiver_depths_m[12] = 8.0
+    (record,), _ = shots.synthesize_shots(
+        LAYER, [-5.0], [2.0], receiver_positions_m, receiver_depths_m, SAMPLING_FREQUENCY_HZ, 1.0,
+        BandWavelet(min_frequency_hz=10.0, max_frequency_hz=30.0), QUALITY_FACTOR, [0.0],
+        settings, quantity="displacement",
+    )  # fmt: skip
+    assert np.isfinite(record).all()
+    rms_values = [
+        np.sqrt((part.astype(np.float64) ** 2).mean()) for part in np.array_split(record, 10, 1)
+    ]
+    assert all(later < earlier for earlier, later in itertools.pairwise(rms_values[3:]))
+    assert rms_values[-1] < 2e-2 * max(rms_values)
+    peaks = np.abs(record).max(axis=1)
+    assert peaks[12] < 0.25 * min(peaks[11], peaks[13])
 
 
 def _hill(folder: Path) -> DrawnGround:
@@ -253,7 +312,9 @@ def test_a_run_under_a_gentle_hill_dies_away(settings: Specfem2D, tmp_path: Path
     run_mesh = mesh_of(
         _hill(tmp_path),
         0.0,
+        0.0,
         station_positions_m,
+        np.zeros(len(station_positions_m)),
         WAVELET.highest_frequency_hz,
         WAVELET.min_frequency_hz,
     )
@@ -261,7 +322,9 @@ def test_a_run_under_a_gentle_hill_dies_away(settings: Specfem2D, tmp_path: Path
         [
             runs.prepare(
                 run_mesh,
+                0.0,
                 station_positions_m,
+                np.zeros(station_positions_m.size),
                 WAVELET,
                 QUALITY_FACTOR,
                 SAMPLING_FREQUENCY_HZ,
@@ -292,10 +355,12 @@ def test_a_fault_shot_runs_on_the_mesh_that_follows_it() -> None:
         change_end_m=45.0,
     )
     receiver_positions_m = np.arange(48) * 1.0
-    (record,) = shots.synthesize_shots(
+    (record,), _ = shots.synthesize_shots(
         ground,
         [-5.0],
+        [0.0],
         receiver_positions_m,
+        np.zeros(len(receiver_positions_m)),
         SAMPLING_FREQUENCY_HZ,
         1.0,
         WAVELET,

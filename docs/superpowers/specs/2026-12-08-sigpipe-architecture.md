@@ -105,6 +105,8 @@ sigpipe/
                      sections.py (a line's section as drawn: AlongLine, SectionWindow,
                      LineSection, RockPhysicsGrid)                          ← objects/products.py
       forward/       modeling.py, wavelet.py                                ← objects/
+                     mesh.py (a run's mesh, placed along the line; a shot's domain)
+                     wavefield.py (a shot's waves over the section, frame by frame)
                      checks.py (what a check of a mesh or a grid found)      ← synthlines' app/meshes.py
       inversion/     inversion.py, chains.py, silex.py                      ← objects/
       measures/      report.py, limits.py                                   ← objects/
@@ -128,12 +130,13 @@ sigpipe/
                      drawing.py (a drawn section painted, the drawings a line begins from)  ← synthlines' app/shapes.py
                      regions.py (a ground's boundaries, the region of a point and its material)
                      rasters.py (a grid read as a raster, by the point)
-                     surface.py (a ground's surface at a position)          ← synthlines' lines.py
+                     surface.py (a ground's surface at a position, a place's depth below it)  ← synthlines' lines.py
                      sections/ (velocity.py, petro.py, smoothing.py)        ← algorithms/sections/
       forward/       by what is modelled, then from which ground or by which method
                      dispersion/ seismic.py (curves, eigenfunctions, kernels)  ← algorithms/forward/dispersion.py
                                  petro.py (a soil column's, through its elastic one)  ← soil_dispersion from rock_physics.py
-                     waveform/   fullwave/ (SPECFEM2D's shots, their meshes and the checks of them)
+                     waveform/   fullwave/ (SPECFEM2D's shots, their meshes and the checks of them,
+                                 a shot's wavefield, the shots' domains)
                                  noises.py                                  ← algorithms/processing/noises.py
       inversion/     by what is inverted, then into which ground: forward's mirror
                      dispersion/ seismic/ (mcmc, dream, transdimensional, curves, chains,

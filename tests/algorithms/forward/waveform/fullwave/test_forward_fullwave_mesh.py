@@ -9,6 +9,8 @@ import json
 import sys
 from collections import Counter
 from functools import cache
+from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -18,20 +20,27 @@ from layered_grounds import layered
 from scipy.spatial import KDTree
 
 from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
+    ABSORBING_VIEW,
+    DENSITY_VIEW,
     GLL_POINT_COUNT,
     STABLE_FRACTION,
-    Mesh,
+    VP_VIEW,
+    VS_VIEW,
     critical_time_step_s,
     element_qualities,
     gll_points,
+    mesh_layout,
     section_mesh,
     side_mesh,
+    write_msh,
 )
+from sigpipe.algorithms.forward.waveform.fullwave.runs import run_places
 from sigpipe.algorithms.grounds.drawing import cells_grid, painted
 from sigpipe.algorithms.grounds.rasters import cell_properties
 from sigpipe.algorithms.grounds.regions import boundaries, region_indices, region_properties
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 from sigpipe.objects.forward.modeling import POINTS_PER_WAVELENGTH
 from sigpipe.objects.grounds.drawing import (
     Circle,
@@ -248,7 +257,15 @@ def cases() -> dict[str, Case]:
     }
     found = {
         name: Case(
-            mesh=side_mesh(ground, shot_m, STATION_POSITIONS_M, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ),
+            mesh=side_mesh(
+                ground,
+                shot_m,
+                0.0,
+                STATION_POSITIONS_M,
+                np.zeros(len(STATION_POSITIONS_M)),
+                MAX_FREQUENCY_HZ,
+                MIN_FREQUENCY_HZ,
+            ),
             ground=ground,
             shot_position_m=shot_m,
         )
@@ -263,7 +280,9 @@ def cases() -> dict[str, Case]:
             mesh=section_mesh(
                 section_ground,
                 0.0,
+                0.0,
                 SECTION_STATION_POSITIONS_M,
+                np.zeros(len(SECTION_STATION_POSITIONS_M)),
                 MAX_FREQUENCY_HZ,
                 MIN_FREQUENCY_HZ,
             ),
@@ -606,7 +625,14 @@ def test_the_elements_under_a_curved_surface_come_out_nearly_square(
     stations_m = np.arange(5.0, 53.0)
     stations_m = np.concatenate((-stations_m[::-1], stations_m))
     mesh = section_mesh(
-        _hill(), 0.0, stations_m, 90.0, MIN_FREQUENCY_HZ, pml_element_count=pml_element_count
+        _hill(),
+        0.0,
+        0.0,
+        stations_m,
+        np.zeros(len(stations_m)),
+        90.0,
+        MIN_FREQUENCY_HZ,
+        pml_element_count=pml_element_count,
     )
     qualities = element_qualities(mesh)
     assert qualities.min() > 0.3
@@ -636,7 +662,15 @@ def test_no_element_touches_the_axis_at_a_corner_only(name: str) -> None:
 
 def test_the_source_element_is_no_wider_than_the_nearest_station() -> None:
     near_positions_m = np.array([0.25, 0.5, 1.0, 3.0])
-    mesh = side_mesh(LAYER, 0.0, near_positions_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
+    mesh = side_mesh(
+        LAYER,
+        0.0,
+        0.0,
+        near_positions_m,
+        np.zeros(len(near_positions_m)),
+        MAX_FREQUENCY_HZ,
+        MIN_FREQUENCY_HZ,
+    )
     corners = _corners(mesh)
     source_elements = np.flatnonzero(
         ((corners[:, :, 0] == 0) & (corners[:, :, 1] == 0)).any(axis=1)
@@ -648,11 +682,64 @@ def test_the_source_element_is_no_wider_than_the_nearest_station() -> None:
     assert sides_m.max() <= 0.25 * (1 + 1e-9)
 
 
+def test_a_buried_sources_elements_are_no_wider_than_the_nearest_stations_distance() -> None:
+    # The source 3 m down, the nearest station 0.5 m from it (at r = 0.3 m, 3.4 m down), the
+    # others on the surface: the elements around the source are as small as near the surface.
+    stations_m, depths_m = np.array([0.3, 1.0, 3.0, 6.0]), np.array([3.4, 0.0, 0.0, 0.0])
+    mesh = side_mesh(LAYER, 0.0, 3.0, stations_m, depths_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
+    corners = _corners(mesh)
+    holding = _holding(mesh, (0.0, -3.0))
+    assert holding.size >= 1
+    sides_m = np.linalg.norm(corners[holding] - np.roll(corners[holding], -1, axis=1), axis=2)
+    assert sides_m.max() <= 0.5 * (1 + 1e-9)
+    # A source deeper than a wavelength needs: the PML begins two of its elements under it (the
+    # half-space's Vs 450 m/s), where the layout says.
+    layout = mesh_layout(
+        LAYER, 0.0, 120.0, stations_m, depths_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ,
+        axisymmetric=True,
+    )  # fmt: skip
+    assert layout.pml_top_m == pytest.approx(-120.0 - 2 * layout.size_per_velocity_s * 450.0)
+    assert layout.source_m.tolist() == [0.0, -120.0]
+    assert layout.nearest_station_m == pytest.approx(np.hypot(0.3, 120.0 - 3.4))
+    deep = side_mesh(LAYER, 0.0, 120.0, stations_m, depths_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
+    deep_corners, codes = _corners(deep), _pml_codes(deep)
+    assert deep_corners[np.isin(codes, (2, 3)), :, 1].max() == pytest.approx(layout.pml_top_m)
+
+
+@pytest.mark.parametrize(
+    ("source_depth_m", "station_depths_m", "said"),
+    [
+        (0.0, np.array([0.0, -0.5, 0.0, 0.0]), "stations' depths"),
+        (0.0, np.array([0.0, 0.0, 0.0]), "stations' depths"),
+        (0.0, np.array([0.0, np.nan, 0.0, 0.0]), "stations' depths"),
+        (-1.0, np.zeros(4), "source's depth"),
+        (np.inf, np.zeros(4), "source's depth"),
+    ],
+    ids=["above the surface", "one short", "NaN", "the source above", "the source nowhere"],
+)
+def test_a_mesh_refuses_depths_that_place_no_source_or_station(
+    source_depth_m: float, station_depths_m: np.ndarray, said: str
+) -> None:
+    with pytest.raises(ValueError, match=said):
+        mesh_layout(
+            LAYER,
+            0.0,
+            source_depth_m,
+            np.array([0.5, 1.0, 3.0, 6.0]),
+            station_depths_m,
+            MAX_FREQUENCY_HZ,
+            MIN_FREQUENCY_HZ,
+            axisymmetric=True,
+        )
+
+
 def test_more_points_per_wavelength_make_smaller_elements() -> None:
     mesh = side_mesh(
         LAYER,
         0.0,
+        0.0,
         STATION_POSITIONS_M,
+        np.zeros(len(STATION_POSITIONS_M)),
         MAX_FREQUENCY_HZ,
         MIN_FREQUENCY_HZ,
         points_per_wavelength=10.0,
@@ -774,7 +861,9 @@ def test_the_pml_is_as_many_elements_thick_as_asked_at_least(pml_element_count: 
     mesh = side_mesh(
         LAYER,
         0.0,
+        0.0,
         STATION_POSITIONS_M,
+        np.zeros(len(STATION_POSITIONS_M)),
         MAX_FREQUENCY_HZ,
         MIN_FREQUENCY_HZ,
         pml_element_count=pml_element_count,
@@ -961,10 +1050,84 @@ def test_a_mesh_needs_its_grounds_densities() -> None:
         side_mesh(
             LAYER.replace(densities_kg_per_m3=None),
             0.0,
+            0.0,
             STATION_POSITIONS_M,
+            np.zeros(len(STATION_POSITIONS_M)),
             MAX_FREQUENCY_HZ,
             MIN_FREQUENCY_HZ,
         )
+
+
+@pytest.mark.parametrize(
+    ("name", "absorbing_boundary"), [("fault", "c-pml"), ("section_fault", "stacey")]
+)
+def test_a_runs_mesh_file_reopens_in_gmsh_with_its_nodes_elements_and_views(
+    name: str, absorbing_boundary: Literal["c-pml", "stacey"], tmp_path: Path
+) -> None:
+    # Gmsh's own file: the nodes in the line's coordinates (the shot's position added; y the
+    # elevation), the quadrilaterals as the mesh's, each element's values at its centre GLL point.
+    case = cases()[name]
+    mesh = case.mesh
+    source_m, stations_m = run_places(
+        mesh, 0.0, STATION_POSITIONS_M, np.zeros(len(STATION_POSITIONS_M))
+    )
+    run = MeshedRun(
+        mesh=mesh, shot_position_m=case.shot_position_m, source_m=source_m, stations_m=stations_m,
+        shot_indices=(0,), absorbing_boundary=absorbing_boundary,
+    )  # fmt: skip
+    path = tmp_path / "run.msh"
+
+    write_msh(run, path)
+
+    assert path.read_text().startswith("$MeshFormat\n4.1 ")
+    absorbing_layers = np.zeros(len(mesh.element_nodes))
+    if absorbing_boundary == "c-pml":  # Stacey's condition's layers are plain elements
+        absorbing_layers[mesh.pml_regions[:, 0]] = mesh.pml_regions[:, 1]
+        assert set(absorbing_layers) == {0.0, 1.0, 2.0, 3.0}
+    expected = {
+        VS_VIEW: mesh.shear_velocities_m_per_s[:, 2, 2],
+        VP_VIEW: mesh.compressional_velocities_m_per_s[:, 2, 2],
+        DENSITY_VIEW: mesh.densities_kg_per_m3[:, 2, 2],
+        ABSORBING_VIEW: absorbing_layers,
+    }
+    import gmsh  # the fullwave extra's
+
+    gmsh.initialize(interruptible=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.open(str(path))
+        node_tags, coordinates, _ = gmsh.model.mesh.getNodes()
+        element_types, element_tags, element_node_tags = gmsh.model.mesh.getElements(2)
+        views = {
+            gmsh.option.getString(f"View[{gmsh.view.getIndex(tag)}].Name"): tag
+            for tag in gmsh.view.getTags()
+        }
+        read = {name: gmsh.view.getHomogeneousModelData(tag, 0) for name, tag in views.items()}
+    finally:
+        gmsh.finalize()
+    order = np.argsort(node_tags)
+    np.testing.assert_allclose(
+        np.asarray(coordinates).reshape(-1, 3)[order],
+        np.column_stack(
+            (
+                mesh.node_positions_m[:, 0] + case.shot_position_m,
+                mesh.node_positions_m[:, 1],
+                np.zeros(len(mesh.node_positions_m)),
+            )
+        ),
+        rtol=0,
+        atol=1e-9,
+    )
+    assert list(element_types) == [3] and len(element_tags[0]) == len(mesh.element_nodes)
+    np.testing.assert_array_equal(
+        np.asarray(element_node_tags[0]).reshape(-1, 4)[np.argsort(element_tags[0])],
+        mesh.element_nodes + 1,
+    )
+    assert set(read) == set(expected)
+    for name, values in expected.items():
+        data_type, tags, data, _, component_count = read[name]
+        assert data_type == "ElementData" and component_count == 1
+        np.testing.assert_allclose(np.asarray(data)[np.argsort(tags)], values, rtol=1e-12)
 
 
 def test_without_gmsh_the_mesh_names_the_extra_that_brings_it(
@@ -972,4 +1135,12 @@ def test_without_gmsh_the_mesh_names_the_extra_that_brings_it(
 ) -> None:
     monkeypatch.setitem(sys.modules, "gmsh", None)  # an import of it fails
     with pytest.raises(ImportError, match="fullwave"):
-        side_mesh(LAYER, 0.0, STATION_POSITIONS_M, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
+        side_mesh(
+            LAYER,
+            0.0,
+            0.0,
+            STATION_POSITIONS_M,
+            np.zeros(len(STATION_POSITIONS_M)),
+            MAX_FREQUENCY_HZ,
+            MIN_FREQUENCY_HZ,
+        )

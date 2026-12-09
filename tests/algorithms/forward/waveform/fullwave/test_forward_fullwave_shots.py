@@ -67,10 +67,12 @@ def _fault() -> LineGround:
 def _shot(
     ground: AnyGround, x: float, shot_time_s: float, settings: Specfem2D = AXISYMMETRIC
 ) -> np.ndarray:
-    (made,) = shots.synthesize_shots(
+    (made,), _ = shots.synthesize_shots(
         ground,
         [x],
+        [0.0],
         RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
         SAMPLING_FREQUENCY_HZ,
         0.5,
         WAVELET,
@@ -129,10 +131,12 @@ def test_an_unchanged_ground_is_run_once_for_all_its_shots(
     specfem_runs: list[runs.Run], ground: Callable[[], AnyGround], settings: Specfem2D
 ) -> None:
     source_positions_m = [-2.0, 4.0, 13.0]
-    made = shots.synthesize_shots(
+    made, _ = shots.synthesize_shots(
         ground(),
         source_positions_m,
+        [0.0] * len(source_positions_m),
         RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
         SAMPLING_FREQUENCY_HZ,
         0.5,
         WAVELET,
@@ -184,10 +188,12 @@ def test_a_ground_whose_surface_moves_runs_shot_by_shot(specfem_runs: list[runs.
         densities_kg_per_m3=by_depth(1_800.0, 2_000.0),
         ground_elevations_m=surface_elevations_m,
     )
-    made = shots.synthesize_shots(
+    made, _ = shots.synthesize_shots(
         moving,
         [3.0, 8.0],
+        [0.0, 0.0],
         RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
         SAMPLING_FREQUENCY_HZ,
         0.5,
         WAVELET,
@@ -203,10 +209,12 @@ def test_a_plane_strain_shot_is_one_run_over_the_section(
     specfem_runs: list[runs.Run],
 ) -> None:
     source_positions_m = [-2.0, 4.0, 13.0]
-    made = shots.synthesize_shots(
+    made, _ = shots.synthesize_shots(
         _fault(),
         source_positions_m,
+        [0.0] * len(source_positions_m),
         RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
         SAMPLING_FREQUENCY_HZ,
         0.5,
         WAVELET,
@@ -261,7 +269,9 @@ def test_a_run_lasts_the_record_and_its_taper_whatever_the_ground(
         shots.synthesize_shots(
             ground,
             [4.0],
+            [0.0],
             RECEIVER_POSITIONS_M,
+            np.zeros(len(RECEIVER_POSITIONS_M)),
             SAMPLING_FREQUENCY_HZ,
             duration_s,
             WAVELET,
@@ -286,9 +296,10 @@ def test_a_records_velocity_is_its_displacements_derivative_to_its_end(
     # derivative of its displacement there too, that of a record long enough for them to pass
     # (within 0.1 % of its peak).
     def shot(duration_s: float, quantity: MotionQuantity) -> np.ndarray:
-        (record,) = shots.synthesize_shots(
-            _flat(), [-2.0], RECEIVER_POSITIONS_M, SAMPLING_FREQUENCY_HZ, duration_s, WAVELET,
-            QUALITY_FACTOR, [0.0], settings, quantity=quantity,
+        (record,), _ = shots.synthesize_shots(
+            _flat(), [-2.0], [0.0], RECEIVER_POSITIONS_M, np.zeros(RECEIVER_POSITIONS_M.size),
+            SAMPLING_FREQUENCY_HZ, duration_s, WAVELET, QUALITY_FACTOR, [0.0], settings,
+            quantity=quantity,
         )  # fmt: skip
         return record
 
@@ -306,10 +317,12 @@ def test_a_zero_phase_wavelet_s_run_starts_at_its_onset_and_its_record_at_its_ti
     ricker = Ricker(peak_frequency_hz=25.0)
 
     def peaks(wavelet: Wavelet) -> np.ndarray:
-        (record,) = shots.synthesize_shots(
+        (record,), _ = shots.synthesize_shots(
             _flat(),
             [-2.0],
+            [0.0],
             RECEIVER_POSITIONS_M,
+            np.zeros(len(RECEIVER_POSITIONS_M)),
             SAMPLING_FREQUENCY_HZ,
             0.5,
             wavelet,

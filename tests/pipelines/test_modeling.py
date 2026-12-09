@@ -22,10 +22,11 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
 
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
-    made = SHOTS.shots(ACQUISITIONS)
-    expected = synthesize_shots(
-        SOIL, [-4.0, 26.0], RECEIVERS, SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR,
-        [0.0, 0.004], PLANE_STRAIN, quantity="displacement",
+    made, meshed = SHOTS.shots(ACQUISITIONS)
+    expected, expected_meshed = synthesize_shots(
+        SOIL, [-4.0, 26.0], [0.0, 0.0], RECEIVERS, np.zeros(RECEIVERS.size),
+        SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR, [0.0, 0.004], PLANE_STRAIN,
+        quantity="displacement",
     )  # fmt: skip
 
     for stream, traces, given in zip(made, expected, ACQUISITIONS, strict=True):
@@ -35,6 +36,7 @@ def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
         )
         assert stream.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ and stream.acquisition == given
         assert stream.arrivals is None
+    assert meshed == expected_meshed and [run.shot_indices for run in meshed] == [(0, 1)]
     assert [stream.amplitudes.tolist() for stream in SHOTS.run(ACQUISITIONS)] == [
         stream.amplitudes.tolist() for stream in made
     ]
@@ -43,13 +45,47 @@ def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
         SHOTS.shots([ACQUISITIONS[0], elsewhere])
 
 
+def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
+    specfem_runs: list[Run],
+) -> None:
+    # The first shot 2 m down, the fourth receiver 1.5 m down (SOIL's surface at 0): a run each
+    # depth of shot, its SOURCE and STATIONS at them, the records the algorithm's at those depths.
+    receivers = tuple(
+        place.replace(z_m=-1.5) if place.x_m == RECEIVERS[3] else place
+        for place in ACQUISITIONS[0].receivers
+    )
+    buried = [
+        ACQUISITIONS[0].replace(
+            source=ACQUISITIONS[0].source.replace(z_m=-2.0), receivers=receivers
+        ),
+        ACQUISITIONS[1].replace(receivers=receivers),
+    ]
+    made, _ = SHOTS.shots(buried)
+
+    depths_m = np.zeros(RECEIVERS.size)
+    depths_m[3] = 1.5
+    expected, _ = synthesize_shots(
+        SOIL, [-4.0, 26.0], [2.0, 0.0], RECEIVERS, depths_m, SAMPLING_FREQUENCY_HZ, DURATION_S,
+        WAVELET, QUALITY_FACTOR, [0.0, 0.004], PLANE_STRAIN, quantity="displacement",
+    )  # fmt: skip
+    for stream, traces in zip(made, expected, strict=True):
+        np.testing.assert_array_equal(stream.amplitudes, traces.astype(np.float32))
+    source_rows = specfem_runs[0].files["DATA/SOURCE"].decode().splitlines()
+    assert "zs = -2.0" in source_rows
+    stations = [row.split() for row in specfem_runs[0].files["DATA/STATIONS"].decode().splitlines()]
+    assert {float(row[3]) for row in stations} == {0.0, -1.5}
+    above = buried[1].replace(source=buried[1].source.replace(z_m=0.5))
+    with pytest.raises(ValueError, match=r"0\.5 m above the ground's surface"):
+        SHOTS.shots([buried[0], above])
+
+
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_record_their_quantity() -> None:
     made = SHOTS.replace(quantity="acceleration", shot_times_s=(0.0,)).run(ACQUISITIONS[:1])[0]
 
-    (traces,) = synthesize_shots(
-        SOIL, [-4.0], RECEIVERS, SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR, [0.0],
-        PLANE_STRAIN, quantity="acceleration",
+    (traces,), _ = synthesize_shots(
+        SOIL, [-4.0], [0.0], RECEIVERS, np.zeros(RECEIVERS.size), SAMPLING_FREQUENCY_HZ,
+        DURATION_S, WAVELET, QUALITY_FACTOR, [0.0], PLANE_STRAIN, quantity="acceleration",
     )  # fmt: skip
     np.testing.assert_array_equal(made.amplitudes, traces.astype(np.float32))
 
@@ -86,10 +122,10 @@ def test_specfem2d_shots_made_a_few_at_once_are_those_made_one_by_one_their_prog
     told: list[tuple[int, int]] = []
     fault = SHOTS.replace(ground=ABRUPT_GROUNDS["a fault"])  # a run each: two to wait for
 
-    together = fault.shots(
+    together, _ = fault.shots(
         ACQUISITIONS, workers=2, on_progress=lambda done, total: told.append((done, total))
     )
 
-    for stream, alone in zip(together, fault.shots(ACQUISITIONS), strict=True):
+    for stream, alone in zip(together, fault.shots(ACQUISITIONS)[0], strict=True):
         np.testing.assert_array_equal(stream.amplitudes, alone.amplitudes)
     assert told == [(0, 2), (1, 2), (2, 2)]

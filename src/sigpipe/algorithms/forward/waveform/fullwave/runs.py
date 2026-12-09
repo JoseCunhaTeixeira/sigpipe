@@ -6,11 +6,13 @@ active shots only.
 
 A run is a shot's ground spun round it, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV
 mode, the source on the axis), or the section around it (section_mesh: P-SV in plane strain, the
-source a line across it). Its source is at the shot on the surface, the settings': a vertical force
-(on the axis 1 N, AXISYMMETRIC_FORCE_FACTOR; across a section 1 N a metre, so that its record is a
-line source's), or across a section a horizontal one or an explosion (the moment tensor Mxx = Mzz =
-1; on the axis a horizontal force is not the same all round, and SPECFEM2D runs forces only); its
-record the vertical displacement at the stations on the surface, downward positive (seismotype 1's
+source a line across it). Its source is at the shot, its depth below the mesh's surface there (0:
+on it), the settings': a vertical force (on the axis 1 N, AXISYMMETRIC_FORCE_FACTOR; across a
+section 1 N a metre, so that its record is a line source's), or across a section a horizontal one
+or an explosion (the moment tensor Mxx = Mzz = 1; on the axis a horizontal force is not the same all
+round, and SPECFEM2D runs forces only); its record the vertical displacement at the stations, each
+at its depth below the mesh's surface where it is (SPECFEM2D places both by their x and z),
+downward positive (seismotype 1's
 Uz negated: SPECFEM2D's z points up, and its vertical force at anglesource 0 pushes down, -z, since
 its sign fix of May 2018; the displacement along the force, its runs kept as SPECFEM2D wrote them).
 A record's velocity and acceleration are its derivatives, shots': SPECFEM2D writes its own a sample
@@ -36,6 +38,12 @@ source's time function is the wavelet's causal half-integral (W·(i2πf)^-1/2) f
 the run starts (a zero-phase wavelet's lead_time_s before its time zero): a half-space's surface
 waves then keep the wavelet's band, turned by a quarter period.
 
+A run can dump its wavefield `frame_count` times (Frames): SPECFEM2D's binary wavefield dumps
+(output_wavefield_dumps) every step count over frame_count steps (NTSTEP_BETWEEN_OUTPUT_IMAGES),
+of the record's quantity (imagetype_wavefield_dumps: its displacement, velocity or acceleration,
+SPECFEM2D's own at each dump); a run without frames writes its files as before them. A run with
+frames is a shot's own: run in a scratch folder of its own and read (simulate_frames), never kept.
+
 A run's key is the digest of every file it reads and of RUN_VERSION. It is run in a scratch
 folder of its own and kept under the cache (cache_folder), in the folder of the build that ran it
 (Programs.build_name: its release and commit where both are known) and of the device it ran on
@@ -55,20 +63,21 @@ import subprocess
 import tempfile
 import threading
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
+from pydantic import Field
 from scipy.signal import fftconvolve
 
-from sigpipe.algorithms.forward.waveform.fullwave.mesh import Mesh
 from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     PROGRAMS,
     SPECFEM2D_VERSION,
     Programs,
     find_programs,
 )
-from sigpipe.objects.forward.modeling import ParFileEntry, Specfem2D
+from sigpipe.objects.forward.mesh import Mesh
+from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, ParFileEntry, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
 from sigpipe.objects.model import Model
 from sigpipe.running.tasks import POLL_INTERVAL_S, ProgressCallback, Stopped, check, threaded
@@ -109,6 +118,10 @@ _LOG_LINE_COUNT = 20
 _TERMINATION_TIMEOUT_S = 5.0
 # The seismograms' file: the vertical displacement (seismotype 1).
 _SEISMOGRAMS_FILE = "OUTPUT_FILES/Uz_file_single_d.bin"
+# The points of a run's wavefield dumps (x and z, float32 each, a point after the other), and its
+# dump at a step (from 1; its points' motion along x and z, float32 each, SIMULATION_TYPE 1's).
+_DUMP_POINTS_FILE = "OUTPUT_FILES/wavefield_grid_for_dumps.bin"
+_DUMP_FILE = "OUTPUT_FILES/wavefield{step:07d}_01.bin"
 
 _PAR_FILE = """\
 title = sigpipe
@@ -229,9 +242,9 @@ BROADCAST_SAME_MESH_AND_MODEL = .true.
 GPU_MODE = .false.
 """
 
-# A vertical force at the shot (x = 0) on the mesh's surface (zs written from it), a point force
-# on the axis or a line force across a section, its time function the file's; the other sources,
-# its entries written over it.
+# A vertical force at the shot (x = 0), its depth below the mesh's surface (zs written from it), a
+# point force on the axis or a line force across a section, its time function the file's; the other
+# sources, its entries written over it.
 _SOURCE = f"""\
 source_surf = .false.
 xs = 0.0
@@ -294,6 +307,10 @@ _OWN_ENTRIES = {
         "anglerec",
     ),
     "the programs found (a CUDA build's GPU, where the run can go there)": ("GPU_MODE",),
+    "the frames (Frames: a shot's wavefield)": (
+        "output_wavefield_dumps", "use_binary_for_wavefield_dumps", "imagetype_wavefield_dumps",
+        "NTSTEP_BETWEEN_OUTPUT_IMAGES",
+    ),
 }  # fmt: skip
 # The Par_file's entries: the names before its `=`.
 _PAR_FILE_ENTRIES = frozenset(
@@ -322,16 +339,29 @@ def check_quality_factor(quality_factor: float | None, settings: Specfem2D) -> N
         )
 
 
+class Frames(Model):
+    """A run's wavefield dumped `frame_count` times (1 at least), every step count over
+    frame_count steps, its points' `quantity`: the record's displacement, velocity or
+    acceleration."""
+
+    frame_count: int = Field(ge=1)
+    quantity: MotionQuantity
+
+
 class Run(Model):
     """One SPECFEM2D run: the files it reads (path in its folder: contents), the shape of its
-    seismograms, `station_count` by `sample_count` at the record's rate, and whether a CUDA
-    build runs it on its GPU (`gpu_capable`: plane strain with Stacey's condition, the only runs
-    SPECFEM2D runs there)."""
+    seismograms, `station_count` by `sample_count` at the record's rate, whether a CUDA build runs
+    it on its GPU (`gpu_capable`: plane strain with Stacey's condition, the only runs SPECFEM2D
+    runs there), its `time_step_s` (s) and the steps it dumps its wavefield at (`frame_steps`, from
+    1: none without Frames), each at the time (step - 1) times the time step from the run's start,
+    as its seismograms' samples."""
 
     files: dict[str, bytes]
     station_count: int
     sample_count: int
     gpu_capable: bool
+    time_step_s: float
+    frame_steps: tuple[int, ...] = ()
 
     @property
     def key(self) -> str:
@@ -352,27 +382,32 @@ def cache_folder() -> Path:
 
 def prepare(
     mesh: Mesh,
+    source_depth_m: float,
     station_positions_m: np.ndarray,
+    station_depths_m: np.ndarray,
     wavelet: Wavelet,
     quality_factor: float | None,
     sampling_frequency_hz: float,
     duration_s: float,
     settings: Specfem2D,
+    frames: Frames | None = None,
 ) -> Run:
     """The run of `mesh` (a side of a shot, or its section) recording the vertical displacement
-    at `station_positions_m` (m from the shot, on the mesh's surface) for `duration_s` at
-    `sampling_frequency_hz` from the `wavelet`'s onset, its source the wavelet's causal
-    half-integral at the shot on the surface, and its quality factor `quality_factor` (None:
-    elastic), by the `settings` (the module says how). ValueError where the settings' time step is
-    above the mesh's stable one, where their Par_file entries are refused (check_par_file_entries)
-    or where they hold a bulk quality factor for an elastic run (check_quality_factor)."""
+    at `station_positions_m` (m from the shot), `station_depths_m` (m) below the mesh's surface
+    there, for `duration_s` at `sampling_frequency_hz` from the `wavelet`'s onset, its source the
+    wavelet's causal half-integral at the shot, `source_depth_m` (m) below the surface, and its
+    quality factor `quality_factor` (None: elastic), by the `settings`, dumping its wavefield as
+    `frames` say (None: never; the module says how). ValueError where the settings' time step is
+    above the mesh's stable one, where their Par_file entries are refused (check_par_file_entries),
+    where they hold a bulk quality factor for an elastic run (check_quality_factor), or for more
+    frames than the run's steps."""
     check_par_file_entries(settings.par_file_entries)
     check_quality_factor(quality_factor, settings)
     station_positions_m = np.asarray(station_positions_m)
-    r, z = mesh.surface_points_m.T
-    heights = np.interp(station_positions_m, r, z).tolist()
+    source_m, stations_m = run_places(mesh, source_depth_m, station_positions_m, station_depths_m)
+    heights = stations_m[:, 1].tolist()
     source_entries = (
-        ("zs", float(np.interp(0.0, r, z))),
+        ("zs", float(source_m[1])),
         *_SOURCE_TYPE_ENTRIES[settings.source_type],
         ("factor", AXISYMMETRIC_FORCE_FACTOR if mesh.axisymmetric else 1.0),
     )
@@ -415,6 +450,20 @@ def prepare(
         ("nbmodels", f"1\n{material}"),  # its material's row after it
         ("NTSTEP_BETWEEN_OUTPUT_INFO", step_count),
     )
+    frame_steps: tuple[int, ...] = ()
+    if frames is not None:
+        steps_between = step_count // frames.frame_count
+        if steps_between < 1:
+            raise ValueError(
+                f"frames: at most the run's {step_count} steps, got {frames.frame_count}"
+            )
+        frame_steps = tuple(steps_between * k for k in range(1, frames.frame_count + 1))
+        entries += (
+            ("output_wavefield_dumps", True),
+            ("use_binary_for_wavefield_dumps", True),
+            ("imagetype_wavefield_dumps", ORDER[frames.quantity] + 1),
+            ("NTSTEP_BETWEEN_OUTPUT_IMAGES", steps_between),
+        )
     texts = {
         "DATA/Par_file": _written(_written(_PAR_FILE, entries), settings.par_file_entries),
         "DATA/SOURCE": _written(_SOURCE, source_entries),
@@ -442,6 +491,8 @@ def prepare(
         station_count=station_positions_m.size,
         sample_count=sample_count,
         gpu_capable=settings.geometry == "plane_strain" and settings.absorbing_boundary == "stacey",
+        time_step_s=time_step_s,
+        frame_steps=frame_steps,
     )
 
 
@@ -508,6 +559,27 @@ def half_integral(wavelet: Wavelet, time_step_s: float, sample_count: int) -> np
     return total * time_step_s**0.5 / math.gamma(2.5)
 
 
+def run_places(
+    mesh: Mesh,
+    source_depth_m: float,
+    station_positions_m: np.ndarray,
+    station_depths_m: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where a run of `mesh` places its source and its stations (prepare): the source (2: r or x,
+    and z in m) on the axis or at the shot, `source_depth_m` below the mesh's surface there, and
+    each station (n, 2) at its position in `station_positions_m` (m from the shot),
+    `station_depths_m` below the surface there."""
+    r, z = mesh.surface_points_m.T
+    station_positions_m = np.asarray(station_positions_m, dtype=float)
+    station_elevations_m = np.interp(station_positions_m, r, z) - np.asarray(
+        station_depths_m, dtype=float
+    )
+    return (
+        np.array([0.0, float(np.interp(0.0, r, z)) - source_depth_m]),
+        np.column_stack((station_positions_m, station_elevations_m)),
+    )
+
+
 def simulate(
     runs: Sequence[Run],
     workers: int = 1,
@@ -552,6 +624,29 @@ def simulate(
     return [-np.load(kept_paths[run.key]) for run in runs]
 
 
+def simulate_frames(run: Run, stop: threading.Event | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """The wavefield `run` dumps (prepared with Frames): SPECFEM2D's points (n, 2: r or x, and z
+    in m) and their motion at each of its frame_steps (frames, n, 2: along r or x, and along z,
+    up; float32), by SPECFEM2D's programs found (find_programs; ProgramsMissing where none are),
+    on a CUDA build's GPU where the run can go there. A run with frames is a shot's own: run in a
+    scratch folder of its own and read, never kept, its seismograms checked as any run's (its
+    growth refused). `stop`, once set, ends it: Stopped. ValueError for a run without frames."""
+    if not run.frame_steps:
+        raise ValueError("The run dumps no frames: prepare it with Frames")
+
+    def dumps(folder: Path, _: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
+        frames = np.stack(
+            [
+                np.fromfile(folder / _DUMP_FILE.format(step=step), dtype="<f4").reshape(-1, 2)
+                for step in run.frame_steps
+            ]
+        )
+        return points_m.astype(np.float64), frames.astype(np.float32)
+
+    return _in_scratch(run, find_programs(), stop, dumps)
+
+
 def _on_gpu(run: Run, programs: Programs) -> bool:
     """Whether `programs` run `run` on a GPU: a CUDA build's, where the run can go there."""
     return programs.cuda and run.gpu_capable
@@ -565,9 +660,27 @@ def _kept_path(run: Run, programs: Programs) -> Path:
 
 
 def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event | None) -> None:
-    """Run `run` with `programs` in a scratch folder of its own and keep its seismograms at
-    `kept_path`; a folder SPECFEM2D failed in is left for its logs, one a stop ended it in
-    removed."""
+    """Run `run` with `programs` (_in_scratch) and keep its seismograms at `kept_path`."""
+
+    def kept(folder: Path, seismograms: np.ndarray) -> None:
+        kept_path.parent.mkdir(parents=True, exist_ok=True)
+        partial_path = kept_path.with_name(f"{folder.name}.tmp")
+        with partial_path.open("wb") as out:
+            np.save(out, np.asarray(seismograms, dtype=np.float32))
+        partial_path.replace(kept_path)  # whole or not at all
+
+    _in_scratch(run, programs, stop, kept)
+
+
+def _in_scratch[R](
+    run: Run,
+    programs: Programs,
+    stop: threading.Event | None,
+    read: Callable[[Path, np.ndarray], R],
+) -> R:
+    """What `read` reads of `run` (its folder, its seismograms) once `programs` have run it in a
+    scratch folder of its own, the folder then removed; a folder SPECFEM2D failed in is left for
+    its logs, one a stop ended it in removed."""
     scratch_folder = cache_folder() / "scratch"
     scratch_folder.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"{run.key[:16]}.", dir=scratch_folder))
@@ -576,7 +689,7 @@ def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event |
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     try:
-        record = np.asarray(_execute(folder, run, programs, stop), dtype=np.float32)
+        result = read(folder, _execute(folder, run, programs, stop))
     except Stopped:
         shutil.rmtree(folder)
         raise
@@ -584,12 +697,8 @@ def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event |
         if not any(folder.glob("*.log")):
             shutil.rmtree(folder)
         raise
-    kept_path.parent.mkdir(parents=True, exist_ok=True)
-    partial_path = kept_path.with_name(f"{folder.name}.tmp")
-    with partial_path.open("wb") as out:
-        np.save(out, record)
-    partial_path.replace(kept_path)  # whole or not at all
     shutil.rmtree(folder)
+    return result
 
 
 def _execute(

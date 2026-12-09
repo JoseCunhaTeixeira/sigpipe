@@ -1,25 +1,31 @@
-"""A source's wavelet: a band's (a sharp blow through a geophone), a Ricker, an Ormsby and a Klauder
-(a vibroseis sweep's correlation), each read from its time zero, where its arrivals lie.
+"""A source's wavelet: a band's (a sharp blow through a geophone), a Ricker, an Ormsby, a Klauder (a
+vibroseis sweep's correlation), a sinusoid and a user's file, each read from its time zero, where
+its arrivals lie.
 
 - A band's wavelet is causal, its time zero its onset (see BandWavelet): nothing of an arrival
   comes before its time.
 - A zero-phase wavelet's time zero is its peak, as a modelling code's and an interpreter's are:
   its arrivals lie on their peaks, what leads them before. It is its pulse (an Ormsby's and a
-  Klauder's `pulse_duration_s` long under a Hann window, its fraction of the pulse's area taken out:
-  their pulses ring for seconds, an Ormsby's over 1e-5 of its peak 5 s out and a Klauder's over
-  its whole sweep, and a force of net area moves the ground for good, SPECFEM2D's half-integral of
-  it growing), cut where it falls under TAIL_LEVEL of its peak before and after: it leads its time
-  zero by its lead time from its onset. A SPECFEM2D run starts at its onset.
+  Klauder's `pulse_duration_s` long under a Hann window, a sinusoid's its cycles long under one,
+  its fraction of the pulse's area taken out: their pulses ring for seconds, an Ormsby's over 1e-5
+  of its peak 5 s out and a Klauder's over its whole sweep, and a force of net area moves the
+  ground for good, SPECFEM2D's half-integral of it growing), cut where it falls under TAIL_LEVEL of
+  its peak before and after: it leads its time zero by its lead time from its onset. A SPECFEM2D
+  run starts at its onset.
+- A user's file is its samples as given (FileWavelet), its time zero its t = 0.
 - Its band (min_frequency_hz, max_frequency_hz) is where it is strong: a band's own edges, a
-  zero-phase one's spectrum's half-amplitude points; it holds nothing below its lowest frequency and
-  above its highest (a band's Gaussian edges' e^-8 points, a zero-phase one's spectrum's)."""
+  zero-phase one's and a file's spectrum's half-amplitude points; it holds nothing below its lowest
+  frequency and above its highest (a band's Gaussian edges' e^-8 points, a zero-phase one's and a
+  file's spectrum's)."""
 
+import hashlib
 import math
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal, Protocol, Self
 
 import numpy as np
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from sigpipe.objects.model import Array, Model, NonNegative, Positive
 
@@ -40,6 +46,9 @@ _TABLE_PERIOD_COUNT = 40.0
 # its edges are read off it.
 _ZERO_PHASE_SAMPLING_FREQUENCY_HZ = 20_000.0
 _FREQUENCY_RESOLUTION_HZ = 0.04
+# A file's times are evenly sampled where each lies within this fraction of its interval of its
+# place, its first time plus its index's intervals.
+EVEN_SAMPLING_TOLERANCE = 0.01
 
 
 class SampledWavelet(Model):
@@ -352,8 +361,94 @@ class Klauder(_ZeroPhase):
         )
 
 
+class Sinusoid(_ZeroPhase):
+    """A sinusoid: a cosine of `cycle_count` periods at `frequency_hz` (Hz) under a Hann window as
+    long, its middle its time zero. Its spectrum is its window's about its frequency, narrower with
+    more cycles: half of it frequency_hz/cycle_count either side (two cycles and more)."""
+
+    kind: Literal["sinusoid"] = "sinusoid"
+    frequency_hz: Positive = 30.0
+    cycle_count: Positive = 3.0
+
+    def pulse(self, sampling_frequency_hz: float) -> np.ndarray:
+        half = round(self.cycle_count / self.frequency_hz / 2 * sampling_frequency_hz)
+        times_s = np.arange(-half, half + 1) / sampling_frequency_hz
+        return _windowed(np.cos(2 * np.pi * self.frequency_hz * times_s))
+
+
+class _FileContent(Model):
+    """What a wavelet's file holds: the digest of its bytes, its samples and its spectrum's edges
+    (min, max, lowest and highest frequencies, Hz)."""
+
+    digest: str
+    sampled: SampledWavelet
+    edges: tuple[float, float, float, float]
+
+
+class FileWavelet(Model):
+    """A wavelet a person gives in a file (`path`, relative to whatever names the file, a line's
+    description, or absolute): a text of two columns, a sample a line, its time (s), increasing and
+    evenly sampled (EVEN_SAMPLING_TOLERANCE), and its amplitude, apart by spaces or a comma, what
+    follows a # a comment. Its time zero is t = 0: the samples before it lead it, and a file
+    starting after it is padded with zeros up to its start. Its samples are read once, scaled to a
+    peak of 1 (their unit not known) and cut where they last fall under TAIL_LEVEL of it; it equals
+    another, and hashes, by its path and its file's content, so that whatever is keyed on it follows
+    the file. Its band, lowest and highest frequencies are its spectrum's, as a zero-phase
+    wavelet's. ValueError, in a sentence, where the file is missing, does not hold two columns of
+    numbers, its times do not increase evenly, it holds no signal, or its spectrum holds no band
+    above 0 Hz and below its Nyquist frequency (too few samples hold none)."""
+
+    kind: Literal["file"] = "file"
+    path: Path
+    _content: _FileContent | None = PrivateAttr(default=None)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, FileWavelet):
+            return NotImplemented
+        return self.path == other.path and self._read().digest == other._read().digest
+
+    def __hash__(self) -> int:
+        return hash((self.path, self._read().digest))
+
+    @property
+    def min_frequency_hz(self) -> float:
+        return self._read().edges[0]
+
+    @property
+    def max_frequency_hz(self) -> float:
+        return self._read().edges[1]
+
+    @property
+    def lowest_frequency_hz(self) -> float:
+        return self._read().edges[2]
+
+    @property
+    def highest_frequency_hz(self) -> float:
+        return self._read().edges[3]
+
+    @property
+    def lead_time_s(self) -> float:
+        return self._read().sampled.lead_time_s
+
+    @property
+    def duration_s(self) -> float:
+        return self._read().sampled.duration_s
+
+    def sampled(self) -> SampledWavelet:
+        """Its samples."""
+        return self._read().sampled
+
+    def _read(self) -> _FileContent:
+        """What its file holds, read the first time it is asked."""
+        if self._content is None:
+            self._content = _file_content(self.path)
+        return self._content
+
+
 # Any of the kinds of wavelet, as a model's field holds one (a line file's source, a modeller's).
-type AnyWavelet = Annotated[BandWavelet | Ricker | Ormsby | Klauder, Field(discriminator="kind")]
+type AnyWavelet = Annotated[
+    BandWavelet | Ricker | Ormsby | Klauder | Sinusoid | FileWavelet, Field(discriminator="kind")
+]
 
 
 def wavelet_at(wavelet: Wavelet, times_s: np.ndarray) -> np.ndarray:
@@ -378,12 +473,18 @@ def _sampled(wavelet: Wavelet) -> SampledWavelet:
 
 @lru_cache(maxsize=32)
 def _edges(wavelet: Wavelet) -> tuple[float, float, float, float]:
-    """`wavelet`'s min, max, lowest and highest frequencies: where its spectrum's amplitude first
-    rises to half its peak and last falls under it, and the same at e^-8 of it, read
-    _FREQUENCY_RESOLUTION_HZ apart."""
-    sampled = _sampled(wavelet)
+    """`wavelet`'s spectrum's edges (_spectrum_edges), made once."""
+    return _spectrum_edges(_sampled(wavelet))
+
+
+def _spectrum_edges(sampled: SampledWavelet) -> tuple[float, float, float, float]:
+    """The min, max, lowest and highest frequencies of the wavelet `sampled`: where its spectrum's
+    amplitude first rises to half its peak and last falls under it, and the same at e^-8 of it,
+    read _FREQUENCY_RESOLUTION_HZ apart (finer where its samples last longer)."""
     sample_count = 2 ** math.ceil(
-        math.log2(sampled.sampling_frequency_hz / _FREQUENCY_RESOLUTION_HZ)
+        math.log2(
+            max(sampled.sampling_frequency_hz / _FREQUENCY_RESOLUTION_HZ, sampled.amplitudes.size)
+        )
     )
     frequencies_hz = np.fft.rfftfreq(sample_count, 1 / sampled.sampling_frequency_hz)
     amplitude = np.abs(np.fft.rfft(sampled.amplitudes, sample_count))
@@ -392,6 +493,86 @@ def _edges(wavelet: Wavelet) -> tuple[float, float, float, float]:
         *_crossings(frequencies_hz, amplitude, 0.5),
         *_crossings(frequencies_hz, amplitude, math.exp(-8.0)),
     )
+
+
+def _file_content(path: Path) -> _FileContent:
+    """What the wavelet's file `path` holds (FileWavelet says how), each refusal a sentence."""
+    if not path.is_file():
+        raise ValueError(f"The wavelet's file {path} does not exist")
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(
+            f"The wavelet's file {path} is not text: it must hold two columns, time (s) and "
+            "amplitude"
+        ) from None
+    rows: list[tuple[float, float]] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        fields = line.split("#", 1)[0].replace(",", " ").split()
+        if not fields:
+            continue
+        if len(fields) != 2:
+            raise ValueError(
+                f"The wavelet's file {path} must hold two columns, time (s) and amplitude, got "
+                f"{len(fields)} on its line {number}"
+            )
+        try:
+            rows.append((float(fields[0]), float(fields[1])))
+        except ValueError:
+            raise ValueError(
+                f"The wavelet's file {path} must hold numbers, got {line.strip()!r} on its line "
+                f"{number} (a comment follows a #)"
+            ) from None
+    samples = np.array(rows, dtype=float).reshape(-1, 2)
+    times_s, amplitudes = samples[:, 0], samples[:, 1]
+    if not np.isfinite(samples).all():
+        raise ValueError(f"The wavelet's file {path} must hold finite numbers, got NaN or infinity")
+    if times_s.size < 2:
+        raise ValueError(
+            f"The wavelet's file {path} has too few samples to hold a band: it holds {times_s.size}"
+        )
+    if (steps_s := np.diff(times_s)).min() <= 0:
+        index = int(np.argmax(steps_s <= 0))
+        raise ValueError(
+            f"The wavelet's file {path} must have its times increase, got {times_s[index]:g} s "
+            f"then {times_s[index + 1]:g} s"
+        )
+    interval_s = float(times_s[-1] - times_s[0]) / (times_s.size - 1)
+    places_s = times_s[0] + np.arange(times_s.size) * interval_s
+    if (uneven := np.abs(times_s - places_s) > EVEN_SAMPLING_TOLERANCE * interval_s).any():
+        index = int(np.argmax(uneven))
+        raise ValueError(
+            f"The wavelet's file {path} must be evenly sampled, every {interval_s:g} s, got "
+            f"{times_s[index]:g} s for {places_s[index]:g} s"
+        )
+    padding_count, lead_time_s = 0, -float(times_s[0])
+    if lead_time_s <= 0:  # from t = 0 or after: zeros up to its start
+        padding_count = math.ceil(-lead_time_s / interval_s - EVEN_SAMPLING_TOLERANCE)
+        lead_time_s += padding_count * interval_s
+        if abs(lead_time_s) <= EVEN_SAMPLING_TOLERANCE * interval_s:
+            lead_time_s = 0.0
+    peak = float(np.abs(amplitudes).max())
+    if peak == 0:
+        raise ValueError(f"The wavelet's file {path} holds no signal: its amplitudes are all 0")
+    padded = np.concatenate((np.zeros(padding_count), amplitudes / peak))
+    last = int(np.flatnonzero(np.abs(padded) >= TAIL_LEVEL)[-1])
+    sampled = SampledWavelet(
+        sampling_frequency_hz=1 / interval_s, amplitudes=padded[: last + 1], lead_time_s=lead_time_s
+    )
+    edges = _spectrum_edges(sampled)
+    nyquist_hz = sampled.sampling_frequency_hz / 2
+    if not edges[1] < nyquist_hz:
+        raise ValueError(
+            f"The wavelet's file {path} has too few samples to hold a band: its spectrum must fall "
+            f"under half its peak below its Nyquist frequency ({nyquist_hz:g} Hz)"
+        )
+    if not edges[0] > 0:
+        raise ValueError(
+            f"The wavelet's file {path} holds no band above 0 Hz: its spectrum must rise to half "
+            "its peak above 0 Hz, as a force of no net area's does"
+        )
+    return _FileContent(digest=hashlib.sha256(data).hexdigest(), sampled=sampled, edges=edges)
 
 
 def _crossings(

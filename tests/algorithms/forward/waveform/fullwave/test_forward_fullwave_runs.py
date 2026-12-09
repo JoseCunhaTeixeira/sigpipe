@@ -24,7 +24,8 @@ from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs
 from sigpipe.algorithms.forward.waveform.fullwave.programs import ProgramsMissing
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.modeling import Specfem2D
+from sigpipe.objects.forward.mesh import Mesh
+from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet, wavelet_at
 from sigpipe.objects.grounds.velocity_model import VelocityModel, VelocitySection
 from sigpipe.running.tasks import Stopped
@@ -75,21 +76,55 @@ def _solver(run: runs.Run, log: Path, byte: int = 0) -> str:
     )
 
 
-def _side(ground: VelocityModel) -> mesh.Mesh:
+def _side(ground: VelocityModel) -> Mesh:
     return mesh.side_mesh(
-        ground, 0.0, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        ground,
+        0.0,
+        0.0,
+        STATION_POSITIONS_M,
+        np.zeros(STATION_POSITIONS_M.size),
+        WAVELET.highest_frequency_hz,
+        WAVELET.min_frequency_hz,
     )
 
 
 @cache
-def _mesh() -> mesh.Mesh:
+def _mesh() -> Mesh:
     return _side(LAYER)
 
 
 @cache
-def _section() -> mesh.Mesh:
+def _section() -> Mesh:
     return mesh.section_mesh(
-        LAYER, 0.0, STATION_POSITIONS_M, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        LAYER,
+        0.0,
+        0.0,
+        STATION_POSITIONS_M,
+        np.zeros(STATION_POSITIONS_M.size),
+        WAVELET.highest_frequency_hz,
+        WAVELET.min_frequency_hz,
+    )
+
+
+def _square(axisymmetric: bool) -> Mesh:
+    """A mesh made by hand, two elements under a surface falling from 0.5 m to 0 (r or x from -2
+    or 0 to 2 m), of one material: what a run writes of a mesh, without Gmsh."""
+    shape = (2, mesh.GLL_POINT_COUNT, mesh.GLL_POINT_COUNT)
+    left_m = 0.0 if axisymmetric else -2.0
+    return Mesh(
+        node_positions_m=np.array(
+            [[left_m, -2.0], [0.0, -2.0], [2.0, -2.0], [left_m, 0.5], [0.0, 0.25], [2.0, 0.0]]
+        ),
+        element_nodes=np.array([[0, 1, 4, 3], [1, 2, 5, 4]]),
+        densities_kg_per_m3=np.full(shape, 1_800.0),
+        compressional_velocities_m_per_s=np.full(shape, 600.0),
+        shear_velocities_m_per_s=np.full(shape, 250.0),
+        axial_edges=np.array([[0, 0, 3]]) if axisymmetric else np.zeros((0, 3), dtype=np.int64),
+        pml_regions=np.array([[1, 1]]),
+        absorbing_edges=np.array([[1, 1, 2, 1], [1, 2, 5, 2]]),
+        surface_points_m=np.array([[left_m, 0.5], [0.0, 0.25], [2.0, 0.0]]),
+        max_time_step_s=1e-4,
+        axisymmetric=axisymmetric,
     )
 
 
@@ -104,8 +139,9 @@ def _hill() -> VelocitySection:
     )
 
 
-def _run(on: mesh.Mesh | None = None, **changed: object) -> runs.Run:
+def _run(on: Mesh | None = None, **changed: object) -> runs.Run:
     given: dict[str, object] = {
+        "source_depth_m": 0.0,
         "station_positions_m": STATION_POSITIONS_M,
         "wavelet": WAVELET,
         "quality_factor": 30.0,
@@ -114,6 +150,7 @@ def _run(on: mesh.Mesh | None = None, **changed: object) -> runs.Run:
         "settings": AXISYMMETRIC,  # the side's
     }
     given.update(changed)
+    given.setdefault("station_depths_m", np.zeros(len(given["station_positions_m"])))  # pyright: ignore[reportArgumentType]
     return runs.prepare(on or _mesh(), **given)  # pyright: ignore[reportArgumentType]
 
 
@@ -174,7 +211,9 @@ def test_the_pml_is_damped_for_the_grounds_slowest_s_wave() -> None:
         side = _side(ground)
         run = runs.prepare(
             side,
+            0.0,
             STATION_POSITIONS_M,
+            np.zeros(STATION_POSITIONS_M.size),
             WAVELET,
             30.0,
             SAMPLING_FREQUENCY_HZ,
@@ -410,7 +449,13 @@ def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> 
         (mesh.side_mesh, "axisymmetric") if side else (mesh.section_mesh, "plane_strain")
     )
     hill = mesh_of(
-        _hill(), 0.0, station_positions_m, WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz
+        _hill(),
+        0.0,
+        0.0,
+        station_positions_m,
+        np.zeros(station_positions_m.size),
+        WAVELET.highest_frequency_hz,
+        WAVELET.min_frequency_hz,
     )
     run = _run(
         on=hill,
@@ -432,6 +477,110 @@ def test_the_stations_and_the_source_stand_on_the_meshs_surface(meshed: str) -> 
         row.split()[3] == "0.0" for row in level.files["DATA/STATIONS"].decode().splitlines()
     )
     assert _entries(level, "DATA/SOURCE")["zs"] == "0.0"
+
+
+@pytest.mark.parametrize("meshed", ["side", "section"])
+def test_a_buried_shot_and_its_stations_stand_at_their_depths_below_the_meshs_surface(
+    meshed: str,
+) -> None:
+    # SPECFEM2D places a source and a station by their x and z (no burial of a station: its z),
+    # each its depth under the mesh's surface where it stands.
+    side = meshed == "side"
+    station_positions_m = (
+        STATION_POSITIONS_M if side else np.concatenate((-STATION_POSITIONS_M, STATION_POSITIONS_M))
+    )
+    station_depths_m = np.linspace(0.0, 3.0, station_positions_m.size)  # the first on the surface
+    mesh_of, geometry = (
+        (mesh.side_mesh, "axisymmetric") if side else (mesh.section_mesh, "plane_strain")
+    )
+    hill = mesh_of(
+        _hill(),
+        0.0,
+        1.5,
+        station_positions_m,
+        station_depths_m,
+        WAVELET.highest_frequency_hz,
+        WAVELET.min_frequency_hz,
+    )
+    run = _run(
+        on=hill,
+        source_depth_m=1.5,
+        station_positions_m=station_positions_m,
+        station_depths_m=station_depths_m,
+        settings=Specfem2D(geometry=geometry, source_type="vertical"),
+    )
+    rows = [row.split() for row in run.files["DATA/STATIONS"].decode().splitlines()]
+    r, z = hill.surface_points_m.T
+    assert [float(row[2]) for row in rows] == station_positions_m.tolist()
+    np.testing.assert_allclose(
+        [float(row[3]) for row in rows], np.interp(station_positions_m, r, z) - station_depths_m
+    )
+    assert all(row[4:] == ["0.0", "0.0"] for row in rows)
+    source_entries = _entries(run, "DATA/SOURCE")
+    assert source_entries["source_surf"] == ".false." and float(source_entries["xs"]) == 0.0
+    assert float(source_entries["zs"]) == pytest.approx(float(np.interp(0.0, r, z)) - 1.5)
+
+
+def test_a_run_at_the_surface_without_frames_writes_its_files_as_before() -> None:
+    # Their keys, the digests of every file they read, as the code before the depths and the
+    # frames wrote them (2026-12-09, commit c42ce6a): their runs kept are read again.
+    side = runs.prepare(
+        _square(True),
+        0.0,
+        np.array([0.5, 1.0, 1.75]),
+        np.zeros(3),
+        BandWavelet(min_frequency_hz=10.0, max_frequency_hz=40.0),
+        30.0,
+        1_000.0,
+        0.05,
+        AXISYMMETRIC,
+    )
+    section = runs.prepare(
+        _square(False),
+        0.0,
+        np.array([-1.5, 0.5, 1.75]),
+        np.zeros(3),
+        Ricker(peak_frequency_hz=25.0),
+        None,
+        500.0,
+        0.04,
+        PLANE_STRAIN.replace(absorbing_boundary="stacey", source_type="horizontal"),
+    )
+    assert side.key == "4dd143239441439e15abe7594e7ebbc02af769af4afe37d75cec24536071b2ad"
+    assert section.key == "9d0ea57cbd4dbd3b8f0afcd06739e1a6c08500818582fe07cee168c00564ed96"
+
+
+@pytest.mark.parametrize(
+    ("quantity", "image_type"), [("displacement", 1), ("velocity", 2), ("acceleration", 3)]
+)
+def test_a_run_with_frames_dumps_its_wavefield_every_step_count_over_frame_count_steps(
+    quantity: MotionQuantity, image_type: int
+) -> None:
+    # SPECFEM2D's dumps, binary, the record's quantity; the run's files otherwise as without them.
+    plain = _run()
+    framed = _run(frames=runs.Frames(frame_count=7, quantity=quantity))
+    entries, plain_entries = _par_file_entries(framed), _par_file_entries(plain)
+    step_count = int(entries["NSTEP"])
+    dumps = {
+        "output_wavefield_dumps": ".true.",
+        "use_binary_for_wavefield_dumps": ".true.",
+        "imagetype_wavefield_dumps": str(image_type),
+        "NTSTEP_BETWEEN_OUTPUT_IMAGES": str(step_count // 7),
+    }
+    assert entries == plain_entries | dumps
+    assert {name for name in framed.files if framed.files[name] != plain.files[name]} == {
+        "DATA/Par_file"
+    }
+    assert framed.frame_steps == tuple(step_count // 7 * k for k in range(1, 8))
+    assert plain.frame_steps == () and framed.time_step_s == float(entries["DT"])
+    assert framed.key != plain.key
+    with pytest.raises(ValidationError, match="frame_count"):
+        runs.Frames(frame_count=0, quantity=quantity)
+    with pytest.raises(ValueError, match="frames: at most"):
+        _run(frames=runs.Frames(frame_count=step_count + 1, quantity=quantity))
+    for entry in ("output_wavefield_dumps", "NTSTEP_BETWEEN_OUTPUT_IMAGES"):
+        with pytest.raises(ValueError, match=f"{entry} is written from the frames"):
+            runs.check_par_file_entries([(entry, 1)])
 
 
 @pytest.mark.parametrize(
@@ -698,6 +847,47 @@ values = [math.exp(-i / 50) + GROWS * math.exp((i - sample_count) / 20)
 with open("OUTPUT_FILES/Uz_file_single_d.bin", "wb") as out:
     array.array("f", values * station_count).tofile(out)
 """
+
+
+# A solver standing for SPECFEM2D's dumping its wavefield: its seismograms dying away, its four
+# points' motion at a step s (from 1) s + i along r for the point i and -s along z, dumped where
+# SPECFEM2D dumps it (each NTSTEP_BETWEEN_OUTPUT_IMAGES steps, at the fifth and at the last).
+_DUMPS = """#!/usr/bin/env python3
+import array, re
+par_file = open("DATA/Par_file").read()
+def entry(name):
+    return int(re.search(rf"^{name} = (\\d+)", par_file, re.M).group(1))
+step_count, steps_between = entry("NSTEP"), entry("NTSTEP_BETWEEN_OUTPUT_IMAGES")
+station_count = len(open("DATA/STATIONS").readlines())
+sample_count = step_count // entry("NTSTEP_BETWEEN_OUTPUT_SAMPLE")
+with open("OUTPUT_FILES/Uz_file_single_d.bin", "wb") as out:
+    array.array("f", [0.5 ** i for i in range(sample_count)] * station_count).tofile(out)
+with open("OUTPUT_FILES/wavefield_grid_for_dumps.bin", "wb") as out:
+    array.array("f", [0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 1.0, -1.0]).tofile(out)
+for step in range(1, step_count + 1):
+    if step % steps_between == 0 or step in (5, step_count):
+        with open(f"OUTPUT_FILES/wavefield{step:07d}_01.bin", "wb") as out:
+            array.array("f", [v for i in range(4) for v in (step + i, -step)]).tofile(out)
+"""
+
+
+def test_a_runs_frames_are_read_from_its_dumps_and_never_kept(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D").write_text(_DUMPS)
+    run = _run(frames=runs.Frames(frame_count=4, quantity="velocity"))
+
+    points_m, frames = runs.simulate_frames(run)
+
+    np.testing.assert_array_equal(points_m, [[0.0, 0.0], [1.0, 0.0], [0.0, -1.0], [1.0, -1.0]])
+    steps = np.array(run.frame_steps)[:, None]
+    assert frames.dtype == np.float32 and frames.shape == (4, 4, 2)
+    np.testing.assert_array_equal(frames[:, :, 0], steps + np.arange(4))
+    np.testing.assert_array_equal(frames[:, :, 1], np.repeat(-steps, 4, axis=1))
+    assert not (cache_folder / "runs").exists()  # a shot's own: never kept
+    assert not any((cache_folder / "scratch").iterdir())
+    with pytest.raises(ValueError, match="dumps no frames"):
+        runs.simulate_frames(_run())
 
 
 def test_a_run_that_grows_at_its_end_is_refused(

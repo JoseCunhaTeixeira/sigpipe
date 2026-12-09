@@ -10,19 +10,30 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from described_lines import QUIET, SAMPLING_FREQUENCY_HZ, changed, modeled
+from described_lines import (
+    BASE,
+    FAULT,
+    QUIET,
+    SAMPLING_FREQUENCY_HZ,
+    changed,
+    modeled,
+    pulse_rows,
+)
 from layered_grounds import SOFT, STIFF, layered, layers_of
 from obspy import UTCDateTime
 from obspy import read as read_obspy
 
+from sigpipe.algorithms.forward.waveform.fullwave import runs
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.applications.line.folder import find_run
 from sigpipe.applications.line.modelling import (
     DESCRIPTION_FILE,
     DRAWN_FILE,
+    MESH_FOLDER,
     DrawnLine,
     ModeledLine,
     described_ground,
+    line_acquisitions,
     model_line,
     read_description,
     read_line_files,
@@ -35,6 +46,7 @@ from sigpipe.io.seismic_files import read_streams
 from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.objects.dispersion.dispersion import DispersionImage
+from sigpipe.objects.forward.wavelet import FileWavelet
 from sigpipe.objects.grounds.drawing import Circle, DrawingFile, DrawnGround, Layer, Shapes
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
@@ -93,7 +105,41 @@ def test_the_positions_are_written_as_a_list_and_a_map_of_x_and_z(tmp_path: Path
         "source_positions.yaml",
         DESCRIPTION_FILE,
         DRAWN_FILE,
+        MESH_FOLDER,
     }
+
+
+@pytest.mark.parametrize(
+    ("changes", "names"),
+    [
+        ({"ground": FAULT}, ["shot1", "shot2"]),  # a run a shot: the ground changes
+        ({}, ["all_shots"]),  # one run: a ground the same all along
+        ({"shots__depths_m": (1.0, 0.0)}, ["shot1", "shot2"]),  # a run a depth
+        (
+            {"shots__positions_m": (-2.0, 4.0, 13.0), "shots__depths_m": (1.0, 0.0, 1.0)},
+            ["shots_1_m_down", "shot2"],
+        ),
+    ],
+    ids=["changing", "same_all_along", "two_depths", "shots_at_a_depth"],
+)
+def test_each_runs_mesh_is_written_as_a_picture_and_gmshs_file_named_for_its_shots(
+    changes: dict[str, object], names: list[str], tmp_path: Path
+) -> None:
+    description = changed(
+        BASE, **{"shots__every": None, "shots__positions_m": (-2.0, 13.0), **changes}
+    )
+    line = modeled(description)
+
+    folder = written(line, tmp_path / "run")
+
+    assert {path.name for path in (folder / MESH_FOLDER).iterdir()} == {
+        f"{name}{suffix}" for name in names for suffix in (".png", ".msh")
+    }
+    assert len(line.meshes) == len(names)
+    for name in names:
+        assert (folder / MESH_FOLDER / f"{name}.png").read_bytes()[:4] == b"\x89PNG"
+        assert (folder / MESH_FOLDER / f"{name}.msh").read_text().startswith("$MeshFormat\n4.1 ")
+    assert read_profile(folder).records  # the meshes' folder is no record
 
 
 def test_the_positions_stand_on_the_grounds_surface(tmp_path: Path) -> None:
@@ -120,6 +166,53 @@ def test_the_positions_stand_on_the_grounds_surface(tmp_path: Path) -> None:
         shot.record: {"x_m": shot.position_m, "z_m": pytest.approx(-1.0 - 0.05 * shot.position_m)}
         for shot in line.drew.shots
     }
+
+
+def test_the_positions_stand_at_their_depths_below_the_grounds_surface(
+    tmp_path: Path, specfem_runs: list[runs.Run]
+) -> None:
+    # The sloping ground of the test before, its receivers deeper by 0.25 m each, its shots at -2
+    # and 13 m, 1 m down and on the surface: each place's z its elevation, the surface's less its
+    # depth, as the runs place them.
+    positions_m = np.arange(-20.0, 41.0)
+    grid = ground_grid(SOFT, positions_m, 0.25, 20.0)
+    surface_m = -1.0 - 0.05 * positions_m
+    shear_velocities_m_per_s = np.where(
+        grid.elevations_m[None, :] > surface_m[:, None], np.nan, grid.shear_velocities_m_per_s
+    )
+    grid.replace(
+        shear_velocities_m_per_s=shear_velocities_m_per_s, ground_elevations_m=surface_m
+    ).save(tmp_path / "grid.hdf5")
+    depths_m = tuple(0.25 * i for i in range(12))
+    description = changed(
+        SMALL,
+        ground=GridFile(path=tmp_path / "grid.hdf5"),
+        receivers__depths_m=depths_m,
+        shots__every=None,
+        shots__positions_m=(-2.0, 13.0),
+        shots__depths_m=(1.0, 0.0),
+    )
+    line = modeled(description)
+
+    folder = written(line, tmp_path / "run")
+
+    receivers = yaml.safe_load((folder / "receiver_positions.yaml").read_text())
+    assert receivers == [
+        {"x_m": float(x), "z_m": pytest.approx(-1.0 - 0.05 * x - depth_m)}
+        for x, depth_m in zip(range(12), depths_m, strict=True)
+    ]
+    sources = yaml.safe_load((folder / "source_positions.yaml").read_text())
+    assert sources == {
+        "1.mseed": {"x_m": -2.0, "z_m": pytest.approx(-1.0 + 0.1 - 1.0)},
+        "2.mseed": {"x_m": 13.0, "z_m": pytest.approx(-1.0 - 0.65)},
+    }
+    acquisitions = line_acquisitions(description, described_ground(description))
+    assert [stream.acquisition for stream in line.records.values()] == acquisitions
+    assert read_line_files(folder)[0].shots.depths_m == (1.0, 0.0)
+    first = specfem_runs[0]  # the shot 1 m down at -2 m: its source 1 m under the mesh's surface
+    assert float(dict(
+        row.split(" = ") for row in first.files["DATA/SOURCE"].decode().splitlines()
+    )["zs"]) == pytest.approx(-1.0 + 0.1 - 1.0, abs=1e-6)  # fmt: skip
 
 
 def test_the_records_read_back_as_made(tmp_path: Path) -> None:
@@ -228,6 +321,36 @@ def test_a_written_line_holds_its_grounds_file_and_is_read_where_it_is_moved(
     assert read.ground.path == moved / copied  # pyright: ignore[reportAttributeAccessIssue]
     assert described_ground(read) == before
     assert read.replace(ground=ground) == line.description.replace(ground=ground)
+    again = model_line(read, workers=1)
+    assert again.drew == line.drew
+    for name, stream in line.records.items():
+        np.testing.assert_array_equal(again.records[name].amplitudes, stream.amplitudes)
+
+
+def test_a_written_line_holds_its_wavelets_file_and_is_read_where_it_is_moved(
+    tmp_path: Path,
+) -> None:
+    # The wavelet's file is copied in as wavelet<its suffix>, the description naming it so.
+    here = tmp_path / "here"
+    here.mkdir()
+    (here / "pulse.csv").write_text(pulse_rows(), encoding="utf-8")
+    save_yaml(
+        changed(SMALL, source__wavelet=FileWavelet(path=Path("pulse.csv"))), here / "line.yaml"
+    )
+    line = model_line(read_description(here / "line.yaml"), workers=1)
+
+    folder = written(line, tmp_path / "elsewhere" / "run")
+
+    assert (folder / "wavelet.csv").read_bytes() == (here / "pulse.csv").read_bytes()
+    named = yaml.safe_load((folder / DESCRIPTION_FILE).read_text())["source"]["wavelet"]
+    assert named == {"kind": "file", "path": "wavelet.csv"}
+    assert str(tmp_path) not in (folder / DESCRIPTION_FILE).read_text()
+    moved = tmp_path / "moved" / "far" / "run"
+    moved.parent.mkdir(parents=True)
+    shutil.move(folder, moved)
+    shutil.rmtree(here)  # the line is made again from what the folder holds
+    read, _ = read_line_files(moved)
+    assert read.source.wavelet == FileWavelet(path=moved / "wavelet.csv")
     again = model_line(read, workers=1)
     assert again.drew == line.drew
     for name, stream in line.records.items():

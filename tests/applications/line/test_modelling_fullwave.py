@@ -3,6 +3,7 @@ what of the description reaches the runs, a line written and read back; the stub
 SPECFEM2D's seismograms (conftest's specfem_runs) and, by SPECFEM2D itself (slow), the same line
 from its cache and run again, and a small elastic line imaging its column's mode 0."""
 
+import io
 import shutil
 import threading
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Literal
 
 import numpy as np
 import pytest
+from conftest import stub_seismograms
 from described_lines import BASE, FAULT, QUIET, SOFT, changed, clean_twin, modeled
 from layered_grounds import layered
 from ridges import MODE_0_TOLERANCE, ridge_error
@@ -17,8 +19,10 @@ from specfem2d_settings import AXISYMMETRIC
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
-from sigpipe.algorithms.forward.waveform.fullwave import runs
+from sigpipe.algorithms.forward.waveform.fullwave import runs, shots, wavefields
+from sigpipe.algorithms.forward.waveform.fullwave.domains import shot_domains
 from sigpipe.applications.line.modelling import (
+    ChangingGround,
     ColumnGround,
     LineDescription,
     LineNoise,
@@ -26,13 +30,17 @@ from sigpipe.applications.line.modelling import (
     Recording,
     Shots,
     ShotSource,
+    described_ground,
+    line_domains,
     model_line,
     read_line_files,
+    shot_times_s,
+    shot_wavefield,
     write_line,
 )
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker
-from sigpipe.running.tasks import Stopped
+from sigpipe.running.tasks import ProgressCallback, Stopped, threaded
 
 stubbed = pytest.mark.usefixtures("specfem_runs")
 
@@ -209,20 +217,110 @@ def test_a_stop_set_before_stops_the_line() -> None:
         model_line(FIVE, workers=2, stop=stop)
 
 
-@stubbed
-def test_a_stop_set_midway_stops_the_line_before_its_last_runs() -> None:
+def test_a_stop_set_midway_stops_the_line_before_its_last_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The stub's second run, where it begins before the stop is heard, ends once the first one's
+    # progress has set it (a run is quicker than the thread that hears it): none begins after it.
     stop = threading.Event()
     seen: list[int] = []
+    began: list[runs.Run] = []
 
     def progress(done: int, total: int) -> None:  # noqa: ARG001
         seen.append(done)
         if done == 1:
             stop.set()
 
+    def held(run: runs.Run) -> np.ndarray:
+        began.append(run)
+        if len(began) > 1:
+            stop.wait(10.0)
+        return stub_seismograms(run)
+
+    def simulate(
+        given: list[runs.Run],
+        workers: int = 1,
+        on_progress: ProgressCallback | None = None,
+        stop: threading.Event | None = None,
+    ) -> list[np.ndarray]:
+        return threaded(held, given, workers, on_progress, stop)
+
+    monkeypatch.setattr(shots, "simulate", simulate)
     with pytest.raises(Stopped):
         model_line(FIVE, workers=1, on_progress=progress, stop=stop)
 
-    assert max(seen) < 5
+    assert len(began) <= 2 and max(seen) <= 2
+
+
+def _stub_frames(
+    run: runs.Run, _stop: threading.Event | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """A stand-in for a run's dumps: its mesh's nodes, and at each of its frames a ring of upward
+    motion 2 m wide leaving the source at 50 m/s, at the frame's time from the run's start."""
+    points_m = np.loadtxt(io.StringIO(run.files["DATA/nodes_coords_file"].decode()), skiprows=1)
+    source = dict(row.split(" = ") for row in run.files["DATA/SOURCE"].decode().splitlines())
+    distances_m = np.hypot(points_m[:, 0], points_m[:, 1] - float(source["zs"]))
+    times_s = (np.array(run.frame_steps) - 1) * run.time_step_s
+    rings = np.exp(-(((distances_m[None, :] - 50.0 * times_s[:, None]) / 2.0) ** 2))
+    return points_m, np.stack((np.zeros_like(rings), rings), axis=-1).astype(np.float32)
+
+
+@pytest.mark.parametrize(
+    ("ground", "folded"), [(BASE.ground, True), (FAULT, False)], ids=["same_all_along", "changing"]
+)
+def test_a_shots_wavefield_is_its_runs_dumps_over_the_section_at_its_times_in_its_record(
+    ground: ColumnGround | ChangingGround, folded: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The second of two shots, at 13 m, its trigger error its time in its record: a ground the
+    # same all along runs one side of it, joined to its mirror; one that changes, its section.
+    monkeypatch.setattr(wavefields, "simulate_frames", _stub_frames)
+    description = changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
+
+    wavefield = shot_wavefield(description, 1, 5)
+
+    positions_m = wavefield.positions_m
+    assert positions_m[0] < 0.0 and positions_m[-1] > 11.0 + 2.0  # past the receivers
+    assert np.allclose(positions_m - 13.0, 13.0 - positions_m[::-1]) == folded
+    assert wavefield.elevations_m[0] == pytest.approx(0.0, abs=1e-9)  # the surface, then down
+    times_s = wavefield.times_s
+    assert times_s.size == 5 and np.all(np.diff(times_s) > 0)
+    steps_apart_s = np.diff(times_s)
+    np.testing.assert_allclose(steps_apart_s, steps_apart_s[0])  # the run's steps over the count
+    first_s = times_s[0] - shot_times_s(description)[1]  # a band's lead is 0: from the shot
+    assert 0 < steps_apart_s[0] - first_s < 0.01 * steps_apart_s[0]  # a time step before
+    surface = wavefield.vertical_amplitudes[:3, 0, :]  # its ring inside the mesh
+    assert np.isfinite(surface).all()
+    np.testing.assert_allclose(
+        np.abs(positions_m - 13.0)[np.argmax(-surface, axis=1)],
+        50.0 * (times_s[:3] - shot_times_s(description)[1]),
+        atol=2.0,
+    )  # the ring, downward positive
+
+
+@pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
+def test_a_lines_domains_are_its_shots_as_its_runs_lay_them_out(
+    ground: ColumnGround | ChangingGround,
+) -> None:
+    # One a shot, in their order, without a run: the shots' domains of the line's places.
+    description = changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
+
+    domains = line_domains(description)
+
+    assert domains == shot_domains(
+        described_ground(description), [-2.0, 13.0], [0.0, 0.0], np.arange(12.0), np.zeros(12),
+        description.source.wavelet, description.specfem2d,
+    )  # fmt: skip
+    assert [
+        domain.left_m < shot_m < domain.right_m
+        for domain, shot_m in zip(domains, (-2.0, 13.0), strict=True)
+    ] == [True, True]
+    with pytest.raises(ValueError, match="run in plane strain"):
+        line_domains(changed(description, ground=FAULT, specfem2d=AXISYMMETRIC))
+
+
+def test_a_shots_wavefield_refuses_a_shot_the_line_does_not_hold() -> None:
+    with pytest.raises(ValueError, match="one of the 2 shots'"):
+        shot_wavefield(changed(QUIET, shots__every=None, shots__positions_m=(-2.0, 13.0)), 2, 5)
 
 
 # By SPECFEM2D itself (slow; skipped without it).
@@ -296,3 +394,41 @@ def test_a_small_elastic_line_images_its_columns_mode_0() -> None:
         MODE_0_TOLERANCE,
     )
     assert fit.sum() == 55 and error == 0.0
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("specfem2d_cache")
+@pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
+def test_a_small_lines_wavefield_leaves_its_shot(
+    geometry: Literal["axisymmetric", "plane_strain"],
+) -> None:
+    # LAYER's waves from a shot 2 m before 12 receivers, 20 frames of the run (a frame every
+    # 28 ms): in the first, none past where its fastest wave could be (the half-space's P, 900 m/s,
+    # 25 m from the shot); then they reach farther from frame to frame.
+    description = LineDescription(
+        ground=ColumnGround(column=LAYER),
+        quality_factor=30.0,
+        receivers=Receivers(count=12, spacing_m=1.0),
+        shots=Shots(positions_m=(-2.0,)),
+        record=Recording(duration_s=0.5, sampling_frequency_hz=1_000.0, quantity="velocity"),
+        source=ShotSource(wavelet=BandWavelet(min_frequency_hz=10.0, max_frequency_hz=30.0)),
+        noise=LineNoise(clean=True),
+        specfem2d=Specfem2D(geometry=geometry, source_type="vertical"),
+    )
+
+    wavefield = shot_wavefield(description, 0, 20)
+
+    motions = np.nan_to_num(
+        np.hypot(wavefield.vertical_amplitudes, wavefield.horizontal_amplitudes)
+    )
+    distances_m = np.abs(wavefield.positions_m + 2.0)
+    assert wavefield.times_s[0] < 0.03 and distances_m.max() > 40.0
+    first = motions[0]
+    near, far = (
+        np.sqrt((first[:, held] ** 2).mean()) for held in (distances_m <= 5.0, distances_m >= 30.0)
+    )
+    assert far < 1e-5 * near
+    reaches_m = [
+        distances_m[(motion >= 1e-4 * motions.max()).any(axis=0)].max() for motion in motions[:5]
+    ]
+    assert reaches_m[0] < reaches_m[1] < reaches_m[2] <= reaches_m[3] <= reaches_m[4]

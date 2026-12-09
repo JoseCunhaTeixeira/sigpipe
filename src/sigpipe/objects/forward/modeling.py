@@ -11,6 +11,8 @@ from sigpipe.objects.model import Finite, Model, Positive
 # What a record holds: the ground's displacement, or its first or second derivative in time.
 type MotionQuantity = Literal["displacement", "velocity", "acceleration"]
 ORDER: dict[MotionQuantity, int] = {"displacement": 0, "velocity": 1, "acceleration": 2}
+# A shot's source: a vertical force, a horizontal one (along the line) or an explosion.
+type SourceType = Literal["vertical", "horizontal", "explosion"]
 
 
 # SPECFEM2D's settings' defaults: the standard linear solids of a viscoelastic run, the points per
@@ -58,7 +60,7 @@ class Specfem2D(Model):
     these, the default C-PML's too, run on the CPU (the runs warn of them)."""
 
     geometry: Literal["plane_strain", "axisymmetric"]
-    source_type: Literal["vertical", "horizontal", "explosion"]
+    source_type: SourceType
     absorbing_boundary: Literal["c-pml", "stacey"] = "c-pml"
     bulk_quality_factor: Positive | None = None
     standard_linear_solid_count: int = Field(default=STANDARD_LINEAR_SOLID_COUNT, ge=1, le=5)

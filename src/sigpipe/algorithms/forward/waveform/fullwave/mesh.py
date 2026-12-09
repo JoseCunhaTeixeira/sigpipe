@@ -2,7 +2,10 @@
 the shot (side_mesh: r (m) from the shot along that side, the shot on the axis r = 0, the ground at
 r the side's there, taken as rings around the shot), or plane strain, of the section around it
 (section_mesh: x (m) from the shot either way, the shot a line across the section). Below, r
-stands for x too; the ground is read at the shot's position along the line plus r.
+stands for x too; the ground is read at the shot's position along the line plus r. The source and
+each station stand at their depths below the ground's surface where they are (0: on it). Where a
+mesh lies is known before Gmsh makes it (mesh_layout). A line's run's mesh, placed along the line,
+is written as Gmsh's file (write_msh).
 
 The mesh is quadrilaterals of 4 nodes, made by Gmsh (the `fullwave` extra) on the boundaries of
 the ground itself (sigpipe.algorithms.grounds.regions.boundaries):
@@ -28,13 +31,15 @@ the ground itself (sigpipe.algorithms.grounds.regions.boundaries):
   MIN_ELEMENT_QUALITY: Gmsh's recombination does it by chance along a boundary, and one such
   element costs a time step several times shorter) a little finer, as often as _RETRY_COUNT
   times, the mesh a run of which costs least (its elements over its time step) kept.
-- The source's elements are no longer than the nearest station's distance: a receiver inside one
-  reads its field wrong. They grow from there by SIZE_GROWTH.
+- The source's elements are no longer than the nearest station's distance (by its offset and its
+  depth from the source's), wherever the source is: a receiver inside one reads its field wrong.
+  They grow from there by SIZE_GROWTH.
 - The right and bottom are C-PML, and the left across a section, as thick as `pml_element_count`
   (PML_ELEMENT_COUNT by default) of the longest elements the half-space's Vs allows, the sides
   each one such element past the farthest station on them; the bottom deep enough for a wave of
   the half-space's Vs at the lowest frequency to fit DEPTH_IN_WAVELENGTHS times above it, and for
-  the deepest boundary and two such elements. Where the PML begins is a straight line of the
+  two such elements under the deepest boundary, source and station. Where the PML begins is a
+  straight line of the
   mesh, vertical or horizontal: its elements lie wholly in it. The top is the ground's own
   surface everywhere, the PML's too. The rows of an axisymmetric mesh's bottom PML grow outward
   (_PML_ROW_GRADING): SPECFEM2D's C-PML grows in a column of equal elements beside the axis.
@@ -55,6 +60,7 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from itertools import pairwise
+from pathlib import Path
 from types import ModuleType
 
 import numpy as np
@@ -70,6 +76,7 @@ from sigpipe.algorithms.grounds.regions import (
     region_indices,
     region_properties,
 )
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun, centre_values
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
 from sigpipe.objects.grounds.boundaries import Boundaries, Curve
 from sigpipe.objects.grounds.drawing import ModelledGround
@@ -129,46 +136,41 @@ _CURVATURE_ELEMENT_COUNT = 12
 _PROBE_COUNT = 33
 # Gmsh keeps one model, and its signal handlers are the main thread's: a mesh at a time.
 _GMSH_LOCK = threading.Lock()
+# A run's mesh file (write_msh): Gmsh's format, the views of its elements' values (each at its
+# centre GLL point), Gmsh's type of a quadrilateral of 4 nodes.
+MSH_VERSION = 4.1
+VS_VIEW = "Vs (m/s)"
+VP_VIEW = "Vp (m/s)"
+DENSITY_VIEW = "density (kg/m3)"
+ABSORBING_VIEW = "absorbing layer (0 none, 1 along x, 2 along z, 3 both)"
+_QUADRANGLE = 3
 # A node this close (m) to a side of the mesh is on it; how much bigger (m) than any element a
 # size is when it is not one.
 _TOLERANCE_M = 1e-7
 _NO_LIMIT_M = 1e9
 
 
-class Mesh(Model):
-    """A side's mesh: `node_positions_m` (n, 2: r, z in m), `element_nodes` (m, 4: nodes,
-    counterclockwise), `densities_kg_per_m3`, `compressional_velocities_m_per_s` and
-    `shear_velocities_m_per_s` (each m, GLL_POINT_COUNT, GLL_POINT_COUNT: the density, Vp and Vs at
-    each element's GLL points, as gll_points gives them), `axial_edges` (a, 3: element and its two
-    nodes on r = 0), `pml_regions` (p, 2: element and its region, 1 along r, 2 along z, 3 both),
-    `absorbing_edges` (e, 4: element, its two nodes on the outer boundary, 1 the bottom, 2 the
-    right, 4 the left), its top nodes `surface_points_m` (t, 2: r, z in m, r increasing along the
-    surface, a cliff's two ends at one r), `max_time_step_s`, and whether it is `axisymmetric` (a
-    side's; else a section's, with no axis)."""
-
-    node_positions_m: Array
-    element_nodes: Array
-    densities_kg_per_m3: Array
-    compressional_velocities_m_per_s: Array
-    shear_velocities_m_per_s: Array
-    axial_edges: Array
-    pml_regions: Array
-    absorbing_edges: Array
-    surface_points_m: Array
-    max_time_step_s: float
-    axisymmetric: bool
-
-
-class _Layout(Model):
-    """Where the mesh's PML lies (r and z in m): the inner side of the right PML, of the left
-    one (-inf beside the axis), and the top of the bottom one, the mesh's bottom, and whether the
-    mesh is axisymmetric."""
+class MeshLayout(Model):
+    """Where a shot's mesh lies before Gmsh makes it, r (m) from the shot (x either way across a
+    section) and z the elevation (m): whether it is `axisymmetric` (a side's; else a section's),
+    its ends `left_m` (0 on the axis) and `right_m`, the inner sides of its PML beside it
+    (`left_pml_m`, -inf beside the axis, and `right_pml_m`) and the top of the bottom one
+    (`pml_top_m`), its `bottom_m`; the ground's `boundaries` over it (m along the line); the
+    `source_m` (r, z), the distance from it of the nearest station (`nearest_station_m`, by its
+    offset and its depth) and an element's longest edge for each m/s of the slowest S wave at its
+    points (`size_per_velocity_s`, s)."""
 
     axisymmetric: bool
+    left_m: float
+    right_m: float
     left_pml_m: float
     right_pml_m: float
     pml_top_m: float
     bottom_m: float
+    boundaries: Boundaries
+    source_m: Array
+    nearest_station_m: float
+    size_per_velocity_s: float
 
 
 class _Elements(Model):
@@ -198,42 +200,47 @@ class _Sizing(Model):
 def side_mesh(
     ground: ModelledGround,
     shot_position_m: float,
+    source_depth_m: float,
     station_positions_m: np.ndarray,
+    station_depths_m: np.ndarray,
     max_frequency_hz: float,
     min_frequency_hz: float,
     *,
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
 ) -> Mesh:
-    """The axisymmetric mesh of the side of the shot at `shot_position_m` (m along the line)
-    whose ground at distance r (m) is `ground` at `shot_position_m` + r, recorded at the distances
-    `station_positions_m` (m, > 0), for waves up to `max_frequency_hz` and down to
+    """The axisymmetric mesh of the side of the shot at `shot_position_m` (m along the line),
+    `source_depth_m` (m) below the surface there, whose ground at distance r (m) is `ground` at
+    `shot_position_m` + r, recorded at the distances `station_positions_m` (m, > 0) and
+    `station_depths_m` (m below the surface there), for waves up to `max_frequency_hz` and down to
     `min_frequency_hz` (Hz), `points_per_wavelength` points for each S wavelength at
     `max_frequency_hz`, its PML `pml_element_count` elements thick. ValueError where the ground
-    holds no density, or no material at some point; ImportError where Gmsh is not installed."""
-    station_positions_m = np.asarray(station_positions_m)
-    if not (
-        station_positions_m.size
-        and np.isfinite(station_positions_m).all()
-        and (station_positions_m > 0).all()
-    ):
-        raise ValueError(f"The stations must lie off the axis (r > 0), got {station_positions_m}")
+    holds no density, or no material at some point, and mesh_layout's; ImportError where Gmsh is
+    not installed."""
     return _meshed(
         ground,
         shot_position_m,
-        station_positions_m,
-        max_frequency_hz,
-        min_frequency_hz,
-        points_per_wavelength,
-        pml_element_count,
-        True,
+        mesh_layout(
+            ground,
+            shot_position_m,
+            source_depth_m,
+            station_positions_m,
+            station_depths_m,
+            max_frequency_hz,
+            min_frequency_hz,
+            axisymmetric=True,
+            points_per_wavelength=points_per_wavelength,
+            pml_element_count=pml_element_count,
+        ),
     )
 
 
 def section_mesh(
     ground: ModelledGround,
     shot_position_m: float,
+    source_depth_m: float,
     station_positions_m: np.ndarray,
+    station_depths_m: np.ndarray,
     max_frequency_hz: float,
     min_frequency_hz: float,
     *,
@@ -243,36 +250,105 @@ def section_mesh(
     """The plane-strain mesh of the section around the shot at `shot_position_m` (m along the
     line) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
     recorded at `station_positions_m` (m from the shot, either way, not at it), as side_mesh's."""
-    station_positions_m = np.asarray(station_positions_m)
-    if not (
-        station_positions_m.size
-        and np.isfinite(station_positions_m).all()
-        and (station_positions_m != 0).all()
-    ):
-        raise ValueError(f"The stations must lie off the shot (x != 0), got {station_positions_m}")
     return _meshed(
         ground,
         shot_position_m,
-        station_positions_m,
-        max_frequency_hz,
-        min_frequency_hz,
-        points_per_wavelength,
-        pml_element_count,
-        False,
+        mesh_layout(
+            ground,
+            shot_position_m,
+            source_depth_m,
+            station_positions_m,
+            station_depths_m,
+            max_frequency_hz,
+            min_frequency_hz,
+            axisymmetric=False,
+            points_per_wavelength=points_per_wavelength,
+            pml_element_count=pml_element_count,
+        ),
     )
 
 
-def _meshed(
+def write_msh(run: MeshedRun, path: Path) -> None:
+    """`run`'s mesh written at `path` as Gmsh's .msh (format MSH_VERSION, by Gmsh's own writer:
+    `gmsh <path>` opens it): its nodes in the line's coordinates (x along the line, the mesh's r or
+    x plus its shot's position; y the elevation), its quadrilaterals, and views of each element's
+    value at its centre GLL point (centre_values): its Vs, Vp and density (VS_VIEW, VP_VIEW,
+    DENSITY_VIEW) and the absorbing layer it lies in (ABSORBING_VIEW: 0 none, 1 along x, 2 along
+    z, 3 both; none under Stacey's condition, its layers plain elements, its edges absorbing)."""
+    gmsh = _gmsh()
+    mesh = run.mesh
+    node_count, element_count = len(mesh.node_positions_m), len(mesh.element_nodes)
+    coordinates_m = np.column_stack(
+        (
+            mesh.node_positions_m[:, 0] + run.shot_position_m,
+            mesh.node_positions_m[:, 1],
+            np.zeros(node_count),
+        )
+    )
+    absorbing_layers = np.zeros(element_count)
+    if run.absorbing_boundary == "c-pml":
+        absorbing_layers[mesh.pml_regions[:, 0]] = mesh.pml_regions[:, 1]
+    views = {
+        VS_VIEW: centre_values(mesh.shear_velocities_m_per_s),
+        VP_VIEW: centre_values(mesh.compressional_velocities_m_per_s),
+        DENSITY_VIEW: centre_values(mesh.densities_kg_per_m3),
+        ABSORBING_VIEW: absorbing_layers,
+    }
+    element_tags = np.arange(1, element_count + 1)
+    with _session(gmsh):
+        face = gmsh.model.addDiscreteEntity(2)
+        gmsh.model.mesh.addNodes(2, face, np.arange(1, node_count + 1), coordinates_m.ravel())
+        gmsh.model.mesh.addElementsByType(
+            face, _QUADRANGLE, element_tags, (mesh.element_nodes + 1).ravel()
+        )
+        gmsh.option.setNumber("Mesh.MshFileVersion", MSH_VERSION)
+        gmsh.write(str(path))
+        gmsh.option.setNumber("PostProcessing.SaveMesh", 0)  # each view's data alone after it
+        for name, values in views.items():
+            view = gmsh.view.add(name)
+            gmsh.view.addHomogeneousModelData(
+                view, 0, gmsh.model.getCurrent(), "ElementData", element_tags, values
+            )
+            gmsh.view.write(view, str(path), append=True)
+
+
+def mesh_layout(
     ground: ModelledGround,
     shot_position_m: float,
+    source_depth_m: float,
     station_positions_m: np.ndarray,
+    station_depths_m: np.ndarray,
     max_frequency_hz: float,
     min_frequency_hz: float,
-    points_per_wavelength: float,
-    pml_element_count: int,
+    *,
     axisymmetric: bool,
-) -> Mesh:
-    """The mesh of side_mesh (`axisymmetric`) or section_mesh."""
+    points_per_wavelength: float = POINTS_PER_WAVELENGTH,
+    pml_element_count: int = PML_ELEMENT_COUNT,
+) -> MeshLayout:
+    """Where the mesh of side_mesh (`axisymmetric`) or of section_mesh lies, from the same
+    arguments, without Gmsh (the module says how). ValueError for stations on the axis (on the
+    shot across a section), a depth below 0 or not one a station, a band that is not
+    0 < min_frequency_hz < max_frequency_hz, points_per_wavelength not above 0 or
+    pml_element_count under 1."""
+    station_positions_m = np.asarray(station_positions_m, dtype=float)
+    station_depths_m = np.asarray(station_depths_m, dtype=float)
+    off = station_positions_m > 0 if axisymmetric else station_positions_m != 0
+    if not (station_positions_m.size and np.isfinite(station_positions_m).all() and off.all()):
+        where = "off the axis (r > 0)" if axisymmetric else "off the shot (x != 0)"
+        raise ValueError(f"The stations must lie {where}, got {station_positions_m}")
+    if not (
+        station_depths_m.shape == station_positions_m.shape
+        and np.isfinite(station_depths_m).all()
+        and (station_depths_m >= 0).all()
+    ):
+        raise ValueError(
+            "The stations' depths must give each station its depth, 0 or more (m below the "
+            f"surface), got {station_depths_m} for {station_positions_m.size} stations"
+        )
+    if not (math.isfinite(source_depth_m) and source_depth_m >= 0):
+        raise ValueError(
+            f"The source's depth must be 0 or more (m below the surface), got {source_depth_m}"
+        )
     if not 0 < min_frequency_hz < max_frequency_hz:
         raise ValueError(
             "The band must be 0 < min_frequency_hz < max_frequency_hz, got "
@@ -282,7 +358,6 @@ def _meshed(
         raise ValueError(f"points_per_wavelength must be > 0, got {points_per_wavelength}")
     if pml_element_count < 1:
         raise ValueError(f"pml_element_count must be 1 at least, got {pml_element_count}")
-    gmsh = _gmsh()
     size_per_velocity_s = (GLL_POINT_COUNT - 1) / (points_per_wavelength * max_frequency_hz)
     reach_left_m = 0.0 if axisymmetric else max(-float(station_positions_m.min()), 0.0)
     reach_right_m = max(float(station_positions_m.max()), 0.0)
@@ -297,36 +372,58 @@ def _meshed(
     left_pml_m = -math.inf if axisymmetric else -(reach_left_m + pml_element_m)
     right_pml_m = reach_right_m + pml_element_m
     left_m = 0.0 if axisymmetric else left_pml_m - thickness_m
-    bounds = boundaries(
-        ground, shot_position_m + left_m, shot_position_m + right_pml_m + thickness_m
+    right_m = right_pml_m + thickness_m
+    bounds = boundaries(ground, shot_position_m + left_m, shot_position_m + right_m)
+    surface_positions_m, surface_elevations_m = _sorted(bounds.surface)
+    source_elevation_m = (
+        float(np.interp(shot_position_m, surface_positions_m, surface_elevations_m))
+        - source_depth_m
     )
-    surface_elevations_m = bounds.surface.points_m[:, 1]
+    station_elevations_m = (
+        np.interp(shot_position_m + station_positions_m, surface_positions_m, surface_elevations_m)
+        - station_depths_m
+    )
+    deepest_m = min(
+        bounds.deepest_elevation_m, source_elevation_m, float(station_elevations_m.min())
+    )
     depth_m = max(
-        -bounds.deepest_elevation_m + 2 * pml_element_m,
+        -deepest_m + 2 * pml_element_m,
         DEPTH_IN_WAVELENGTHS * half_space_velocity_m_per_s / min_frequency_hz
         - float(surface_elevations_m.min()),
     )
-    layout = _Layout(
+    return MeshLayout(
         axisymmetric=axisymmetric,
+        left_m=left_m,
+        right_m=right_m,
         left_pml_m=left_pml_m,
         right_pml_m=right_pml_m,
         pml_top_m=-depth_m,
         bottom_m=-depth_m - thickness_m,
+        boundaries=bounds,
+        source_m=np.array([0.0, source_elevation_m]),
+        nearest_station_m=float(
+            np.hypot(station_positions_m, station_depths_m - source_depth_m).min()
+        ),
+        size_per_velocity_s=size_per_velocity_s,
     )
-    source_m = np.array([0.0, float(np.interp(shot_position_m, *_sorted(bounds.surface)))])
+
+
+def _meshed(ground: ModelledGround, shot_position_m: float, layout: MeshLayout) -> Mesh:
+    """The mesh of side_mesh or section_mesh, where `layout` says it lies."""
+    gmsh = _gmsh()
     with _session(gmsh):
-        _geometry(gmsh, bounds, layout, shot_position_m)
+        _geometry(gmsh, layout, shot_position_m)
         start = _generate(gmsh, None, None, max_size_m=_NO_LIMIT_M, quads=False)
         sizing = _Sizing(
             ground=ground,
             shot_position_m=shot_position_m,
             regions=_face_regions(ground, shot_position_m, start),
-            size_per_velocity_s=size_per_velocity_s,
-            source_m=source_m,
-            nearest_station_m=float(np.abs(station_positions_m).min()),
+            size_per_velocity_s=layout.size_per_velocity_s,
+            source_m=layout.source_m,
+            nearest_station_m=layout.nearest_station_m,
         )
         carrier, shear_velocities_m_per_s = start, _least_shear_velocities(start, sizing)
-        constraints = [(source_m, sizing.nearest_station_m)]
+        constraints = [(layout.source_m, sizing.nearest_station_m)]
         for _ in range(_REFINEMENT_COUNT):
             sizes_m = _graded(
                 carrier, _node_limits(carrier, shear_velocities_m_per_s, sizing), constraints
@@ -429,10 +526,11 @@ def _sorted(curve: Curve) -> tuple[np.ndarray, np.ndarray]:
     return curve.points_m[order, 0], curve.points_m[order, 1]
 
 
-def _geometry(gmsh: ModuleType, bounds: Boundaries, layout: _Layout, shift_m: float) -> list[int]:
+def _geometry(gmsh: ModuleType, layout: MeshLayout, shift_m: float) -> list[int]:
     """Gmsh's model of the domain: the ground below its surface, its sides and bottom, cut by
     every boundary, the lines of the PML included (r = x - `shift_m`); the faces (their tags)."""
     occ = gmsh.model.occ
+    bounds = layout.boundaries
 
     def curve_of(points_m: np.ndarray, smooth: bool, closed: bool) -> tuple[list[int], int, int]:
         """A line through `points_m` (x, elevation), in the model: its curves, the first point and
@@ -624,7 +722,7 @@ def _corner_qualities(corners_m: np.ndarray) -> np.ndarray:
     return _corners(corners_m)[0].min(axis=1)
 
 
-def _graded_rows(elements: _Elements, layout: _Layout) -> _Elements:
+def _graded_rows(elements: _Elements, layout: MeshLayout) -> _Elements:
     """`elements` with the rows of an axisymmetric mesh's bottom PML grown outward: their heights,
     all alike in the rectangle Gmsh meshes there, run from (1 - _PML_ROW_GRADING) of their mean at
     the PML's top to (1 + _PML_ROW_GRADING) at its bottom, the elements staying rectangles.
@@ -844,7 +942,7 @@ def _ratios(
     )
 
 
-def _finished(gmsh: ModuleType, elements: _Elements, sizing: _Sizing, layout: _Layout) -> Mesh:
+def _finished(gmsh: ModuleType, elements: _Elements, sizing: _Sizing, layout: MeshLayout) -> Mesh:
     """The mesh `elements` as SPECFEM2D takes it: the axis made of whole edges, its materials,
     its PML and its absorbing edges."""
     positions_m, nodes, faces = elements.positions_m, elements.nodes, elements.faces
@@ -999,7 +1097,7 @@ def _sides(positions_m: np.ndarray, nodes: np.ndarray) -> np.ndarray:
     return found
 
 
-def _absorbing_edges(positions_m: np.ndarray, nodes: np.ndarray, layout: _Layout) -> np.ndarray:
+def _absorbing_edges(positions_m: np.ndarray, nodes: np.ndarray, layout: MeshLayout) -> np.ndarray:
     """The absorbing edges of the mesh: the elements' edges on its bottom (1), right (2) and, across
     a section, left (4), bottom to top or left to right."""
     sides = _sides(positions_m, nodes)

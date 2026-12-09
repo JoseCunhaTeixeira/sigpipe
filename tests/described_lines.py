@@ -1,6 +1,6 @@
 """A small line described (BASE) and modelled on the stub (conftest's specfem_runs), for the tests
 of the line's modelling: a description changed by `section__key` (`changed`), a line modelled once
-(`modeled`), its records and what it drew read as numbers."""
+(`modeled`), its records and what it drew read as numbers, and a wavelet's file (`pulse_rows`)."""
 
 from typing import Any
 
@@ -51,6 +51,17 @@ FAULT = ChangingGround(
         change=LateralChange.FAULT, left=SOFT, right=STIFF, change_start_m=6.0, change_end_m=6.0
     )
 )
+
+
+def pulse_rows() -> str:
+    """A wavelet's file, its two columns: a Ricker of 25 Hz at 1 kHz, from 50 ms before its time
+    zero."""
+    times_s = np.arange(-50, 251) / 1_000.0
+    amplitudes = (1 - 2 * (np.pi * 25.0 * times_s) ** 2) * np.exp(-((np.pi * 25.0 * times_s) ** 2))
+    return "".join(
+        f"{time_s!r} {amplitude!r}\n"
+        for time_s, amplitude in zip(times_s.tolist(), amplitudes.tolist(), strict=True)
+    )
 
 
 def changed(description: LineDescription, **changes: Any) -> LineDescription:  # noqa: ANN401

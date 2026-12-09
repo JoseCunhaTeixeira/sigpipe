@@ -1,8 +1,11 @@
-"""The full-wave shots: SPECFEM2D's (runs) for a line's shots, made together, their runs at once, the
-records alone. SPECFEM2D is sigpipe's one waveform forward model, active shots only.
+"""The full-wave shots: SPECFEM2D's (runs) for a line's shots, made together, their runs at once: the
+records, and each run's mesh placed along the line with the shots it makes (meshed_runs: each
+meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots only.
 
-- A receiver reads the station at its offset from the shot, floored at half a spacing (a receiver
-  at the shot: half a spacing on its right).
+- A shot and each receiver stand at their depths below the ground's surface where they are (0: on
+  it). A receiver reads the station at its offset from the shot and at its depth, the offset
+  floored at half a spacing (a receiver at the shot's position, whatever its depth: half a spacing
+  on its right).
 - Axisymmetric (the settings' geometry), a shot is a point source on the axis of one mesh
   (mesh.side_mesh), its ground spun round it: the line's, which must be the same all along
   (`unchanged`). A ground that changes along the line is refused before any run: it is run in
@@ -11,10 +14,11 @@ records alone. SPECFEM2D is sigpipe's one waveform forward model, active shots o
   force per metre across the section: its record is a line source's, and its waves spread less
   than a point source's (body waves as 1/√r, not 1/r; surface waves not at all, not as 1/√r: they
   fall by attenuation alone).
-- A ground that is one column all along the line is run once: one run holds every distance the
-  line's shots need.
+- A ground that is one column all along the line is run once for the shots at each depth: one run
+  holds every distance and depth those shots' receivers need (a run `folded`: a receiver read by
+  its distance from the shot, either side).
 - A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
-  lasts the record's length from the time zero. Then TAPER_FRACTION of that more
+  lasts the record's length from the time zero (run_duration). Then TAPER_FRACTION of that more
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
   before they are differentiated and delayed, whether the record ends after them or not. A line's
   clean twin, its other noise draws and its other quantities read the same runs.
@@ -30,13 +34,20 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.algorithms.forward.waveform.fullwave.mesh import Mesh, section_mesh, side_mesh
-from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, simulate
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
+    MeshLayout,
+    mesh_layout,
+    section_mesh,
+    side_mesh,
+)
+from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import ModelledGround
 from sigpipe.objects.grounds.ground import Ground
 from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.model import Array, Model
 from sigpipe.running.tasks import ProgressCallback
 
 # A run is tapered out over TAPER_FRACTION of the record's length after it, MIN_TAPER_SAMPLE_COUNT
@@ -48,9 +59,6 @@ _DISTANCE_DECIMAL_COUNT = 9
 # The step (m) a ground is probed at to tell whether it is one column all along the line.
 _PROBE_STEP_M = 0.25
 
-# A run's ground (the one it meshes, read at its shot's position plus r), its shot's position (m
-# along that ground) and its stations (m from the shot).
-type _Plan = tuple[ModelledGround, float, np.ndarray]
 # A column's layers, what its waves depend on (not its position nor its spread): their thicknesses,
 # shear and compressional velocities and densities (None: not known), a value that tells columns
 # apart.
@@ -59,10 +67,28 @@ type _Layers = tuple[
 ]
 
 
+class RunPlan(Model):
+    """A run that makes shots: its `ground` (the one it meshes, read at its shot's position plus
+    r), its shot's position (`shot_position_m`, m along that ground) and depth (`source_depth_m`,
+    m below the surface there), its stations (`station_positions_m`, m from the shot, signed
+    across a section) and their depths (`station_depths_m`, m below the surface where each is),
+    and whether it is `folded`: its receivers read by their distance from the shot, the shot's
+    other side the mirror of its stations' (a ground the same all along)."""
+
+    ground: ModelledGround
+    shot_position_m: float
+    source_depth_m: float
+    station_positions_m: Array
+    station_depths_m: Array
+    folded: bool
+
+
 def synthesize_shots(
     ground: ModelledGround,
     source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
     receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
     sampling_frequency_hz: float,
     duration_s: float,
     wavelet: Wavelet,
@@ -74,26 +100,38 @@ def synthesize_shots(
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
-) -> list[np.ndarray]:
+) -> tuple[list[np.ndarray], list[MeshedRun]]:
     """The records (receivers, samples; float64) of the shots at `source_positions_m` (m along
-    `ground`) at their `shot_times_s` (s), each `duration_s` (s) long at `sampling_frequency_hz`,
-    their waves SPECFEM2D's by the `settings` (the module says how) and damped by `quality_factor`
-    (None: elastic; runs.prepare), their runs made `workers` at once, their progress told and a
-    stop heard (runs.simulate). ValueError before any run for an axisymmetric geometry on a ground that
-    changes along the line."""
-    plans, run_rows = shot_runs(ground, source_positions_m, receiver_positions_m, settings)
+    `ground`) and `source_depths_m` (m below its surface there) at their `shot_times_s` (s), read
+    by the receivers at `receiver_positions_m` and `receiver_depths_m`, each `duration_s` (s) long
+    at `sampling_frequency_hz`, their waves SPECFEM2D's by the `settings` (the module says how) and
+    damped by `quality_factor` (None: elastic; runs.prepare), their runs made `workers` at once,
+    their progress told and a stop heard (runs.simulate); and their runs' meshes, each meshed once
+    (meshed_runs). ValueError before any run for an axisymmetric geometry on a ground that changes
+    along the line."""
+    plans, run_rows = shot_runs(
+        ground,
+        source_positions_m,
+        source_depths_m,
+        receiver_positions_m,
+        receiver_depths_m,
+        settings,
+    )
+    meshed = meshed_runs(plans, run_rows, wavelet, settings)
     taper_duration_s = _taper_duration(duration_s, sampling_frequency_hz)
     runs = [
         prepare(
-            run_mesh(run_ground, shot_position_m, run_stations_m, wavelet, settings),
-            run_stations_m,
+            run.mesh,
+            plan.source_depth_m,
+            plan.station_positions_m,
+            plan.station_depths_m,
             wavelet,
             quality_factor,
             sampling_frequency_hz,
-            wavelet.lead_time_s + duration_s + taper_duration_s,
+            run_duration(wavelet, duration_s, sampling_frequency_hz),
             settings,
         )
-        for run_ground, shot_position_m, run_stations_m in plans
+        for plan, run in zip(plans, meshed, strict=True)
     ]
     seismograms = simulate(runs, workers, on_progress, stop)
 
@@ -115,24 +153,27 @@ def synthesize_shots(
                 sampling_frequency_hz,
             )
         )
-    return records
+    return records, meshed
 
 
 def shot_runs(
     ground: ModelledGround,
     source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
     receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
     settings: Specfem2D,
-) -> tuple[list[_Plan], list[tuple[int, np.ndarray]]]:
-    """The runs that make the shots at `source_positions_m` (m along `ground`) read at
-    `receiver_positions_m`: each run's ground, its shot's position and its stations (m from the
-    shot), and for each shot the run it is made by and the rows of that run's stations its
-    receivers read. A ground that is one column
-    all along the line is run once, its stations every distance the shots need; else, in plane
-    strain, each shot is one run over the section around it. ValueError for an axisymmetric
-    geometry on a ground that changes along the line: it is run in plane strain (the settings'
-    geometry)."""
+) -> tuple[list[RunPlan], list[tuple[int, np.ndarray]]]:
+    """The runs that make the shots at `source_positions_m` (m along `ground`) and
+    `source_depths_m` (m below its surface there) read at `receiver_positions_m` and
+    `receiver_depths_m`, and for each shot the run it is made by and the rows of that run's
+    stations its receivers read. A ground that is one column all along the line is run once for
+    the shots at each depth, its stations every distance and depth those shots need (folded);
+    else, in plane strain, each shot is one run over the section around it. ValueError for an
+    axisymmetric geometry on a ground that changes along the line: it is run in plane strain (the
+    settings' geometry)."""
     receiver_positions_m = np.asarray(receiver_positions_m)
+    receiver_depths_m = np.asarray(receiver_depths_m, dtype=float)
     same_all_along = unchanged(ground)
     if settings.geometry == "axisymmetric" and not same_all_along:
         raise ValueError(
@@ -140,24 +181,53 @@ def shot_runs(
             "all along the line: a ground that changes is run in plane strain (the settings' "
             "geometry)"
         )
-    stations_m = [station_positions(float(x), receiver_positions_m) for x in source_positions_m]
-    if same_all_along:  # one ground: one run, its stations every distance needed
-        run_stations_m = np.unique(np.abs(np.concatenate(stations_m)))
-        plans: list[_Plan] = [(ground.column(0.0), 0.0, run_stations_m)]
-        run_rows = [
-            (0, np.searchsorted(run_stations_m, np.abs(shot_stations_m)))
-            for shot_stations_m in stations_m
+    stations_m = [
+        np.column_stack((station_positions(float(x), receiver_positions_m), receiver_depths_m))
+        for x in source_positions_m
+    ]
+    if not same_all_along:  # plane strain: one run over the section around each shot
+        plans: list[RunPlan] = []
+        run_rows: list[tuple[int, np.ndarray]] = []
+        for x, depth_m, shot_stations_m in zip(
+            source_positions_m, source_depths_m, stations_m, strict=True
+        ):
+            needed_m, rows = np.unique(shot_stations_m, axis=0, return_inverse=True)
+            run_rows.append((len(plans), rows.ravel()))
+            plans.append(_plan(ground, float(x), float(depth_m), needed_m, folded=False))
+        return plans, run_rows
+    # one ground: a run for the shots at each depth, its stations every distance and depth needed
+    depths_m = list(dict.fromkeys(float(depth_m) for depth_m in source_depths_m))
+    plans, rows_by_shot = [], dict[int, tuple[int, np.ndarray]]()
+    for depth_m in depths_m:
+        shots = [i for i, d_m in enumerate(source_depths_m) if float(d_m) == depth_m]
+        folded_m = [
+            np.column_stack((np.abs(stations_m[i][:, 0]), receiver_depths_m)) for i in shots
         ]
-    else:  # plane strain: one run over the section around each shot
-        plans = [
-            (ground, float(x), np.unique(shot_stations_m))
-            for x, shot_stations_m in zip(source_positions_m, stations_m, strict=True)
-        ]
-        run_rows = [
-            (run_index, np.searchsorted(np.unique(shot_stations_m), shot_stations_m))
-            for run_index, shot_stations_m in enumerate(stations_m)
-        ]
-    return plans, run_rows
+        needed_m, rows = np.unique(np.concatenate(folded_m), axis=0, return_inverse=True)
+        for i, shot_rows in zip(shots, np.split(rows.ravel(), len(shots)), strict=True):
+            rows_by_shot[i] = (len(plans), shot_rows)
+        plans.append(_plan(ground.column(0.0), 0.0, depth_m, needed_m, folded=True))
+    return plans, [rows_by_shot[i] for i in range(len(stations_m))]
+
+
+def _plan(
+    ground: ModelledGround,
+    shot_position_m: float,
+    source_depth_m: float,
+    stations_m: np.ndarray,
+    *,
+    folded: bool,
+) -> RunPlan:
+    """The run of the shot at `shot_position_m` and `source_depth_m` over `ground`, recording at
+    `stations_m` (n, 2: m from the shot and below the surface)."""
+    return RunPlan(
+        ground=ground,
+        shot_position_m=shot_position_m,
+        source_depth_m=source_depth_m,
+        station_positions_m=stations_m[:, 0],
+        station_depths_m=stations_m[:, 1],
+        folded=folded,
+    )
 
 
 def station_positions(source_position_m: float, receiver_positions_m: np.ndarray) -> np.ndarray:
@@ -174,22 +244,64 @@ def station_positions(source_position_m: float, receiver_positions_m: np.ndarray
     )
 
 
-def run_mesh(
-    ground: ModelledGround,
-    shot_position_m: float,
-    station_positions_m: np.ndarray,
-    wavelet: Wavelet,
-    settings: Specfem2D,
-) -> Mesh:
-    """The mesh of a run of the shot at `shot_position_m` (m along `ground`) recording at
-    `station_positions_m` (m from the shot), for the `wavelet`'s band: the shot's ground spun round
-    it (mesh.side_mesh) in the settings' axisymmetric geometry, else its section (section_mesh)."""
+def run_mesh(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> Mesh:
+    """The mesh of the run `plan` for the `wavelet`'s band: the shot's ground spun round it
+    (mesh.side_mesh) in the settings' axisymmetric geometry, else its section (section_mesh)."""
     mesh_of = side_mesh if settings.geometry == "axisymmetric" else section_mesh
     return mesh_of(
-        ground, shot_position_m, station_positions_m, wavelet.highest_frequency_hz,
-        wavelet.min_frequency_hz, points_per_wavelength=settings.points_per_wavelength,
+        plan.ground, plan.shot_position_m, plan.source_depth_m, plan.station_positions_m,
+        plan.station_depths_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
+        points_per_wavelength=settings.points_per_wavelength,
         pml_element_count=settings.pml_element_count,
     )  # fmt: skip
+
+
+def meshed_runs(
+    plans: Sequence[RunPlan],
+    run_rows: Sequence[tuple[int, np.ndarray]],
+    wavelet: Wavelet,
+    settings: Specfem2D,
+) -> list[MeshedRun]:
+    """Each run of `plans` meshed (run_mesh) and placed along the line: its shot's position, its
+    source and stations where the run places them (runs.run_places), the shots it makes (those
+    `run_rows`, shot_runs' for each shot, give it) and the settings' absorbing boundary."""
+    meshed: list[MeshedRun] = []
+    for index, plan in enumerate(plans):
+        mesh = run_mesh(plan, wavelet, settings)
+        source_m, stations_m = run_places(
+            mesh, plan.source_depth_m, plan.station_positions_m, plan.station_depths_m
+        )
+        meshed.append(
+            MeshedRun(
+                mesh=mesh,
+                shot_position_m=plan.shot_position_m,
+                source_m=source_m,
+                stations_m=stations_m,
+                shot_indices=tuple(
+                    shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index
+                ),
+                absorbing_boundary=settings.absorbing_boundary,
+            )
+        )
+    return meshed
+
+
+def run_layout(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> MeshLayout:
+    """Where run_mesh's mesh of `plan` lies, without Gmsh (mesh.mesh_layout)."""
+    return mesh_layout(
+        plan.ground, plan.shot_position_m, plan.source_depth_m, plan.station_positions_m,
+        plan.station_depths_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
+        axisymmetric=settings.geometry == "axisymmetric",
+        points_per_wavelength=settings.points_per_wavelength,
+        pml_element_count=settings.pml_element_count,
+    )  # fmt: skip
+
+
+def run_duration(wavelet: Wavelet, duration_s: float, sampling_frequency_hz: float) -> float:
+    """How long (s) the run of a record `duration_s` (s) long at `sampling_frequency_hz` lasts:
+    from the `wavelet`'s onset (lead_time_s before its time zero), the record's length from the
+    time zero and the taper's after it (the module says how)."""
+    return wavelet.lead_time_s + duration_s + _taper_duration(duration_s, sampling_frequency_hz)
 
 
 def unchanged(ground: Ground) -> bool:

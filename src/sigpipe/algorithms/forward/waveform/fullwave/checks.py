@@ -13,7 +13,6 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     GLL_POINT_COUNT,
     MIN_ELEMENT_QUALITY,
     STABLE_FRACTION,
-    Mesh,
     element_qualities,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import pml_damping, steps_per_sample
@@ -25,6 +24,7 @@ from sigpipe.algorithms.grounds.drawing import (
     painted,
 )
 from sigpipe.objects.forward.checks import Check
+from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import DrawnGround, ModelledGround, Shapes
@@ -37,7 +37,9 @@ def drawing_checks(
     shapes: Shapes,
     folder: Path,
     source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
     receiver_positions_m: Sequence[float],
+    receiver_depths_m: Sequence[float],
     wavelet: Wavelet,
     settings: Specfem2D,
     shot_index: int,
@@ -46,10 +48,10 @@ def drawing_checks(
 ) -> list[Check]:
     """The checks of the drawing `shapes` (its background's file read in `folder` where its path
     is relative) as the ground of a line: the grid's (grid_check) and, where it holds, those of
-    the mesh of shot `shot_index` (from 0) of the shots at `source_positions_m` read at
-    `receiver_positions_m`, run by `settings` for records `duration_s` (s) long at
-    `sampling_frequency_hz` (shot_mesh, mesh_checks). ValueError where the drawing's cells cannot
-    be painted (drawing.painted, background_cells)."""
+    the mesh of shot `shot_index` (from 0) of the shots at `source_positions_m` and
+    `source_depths_m` read at `receiver_positions_m` and `receiver_depths_m`, run by `settings`
+    for records `duration_s` (s) long at `sampling_frequency_hz` (shot_mesh, mesh_checks).
+    ValueError where the drawing's cells cannot be painted (drawing.painted, background_cells)."""
     cells = painted(shapes, background_cells(shapes, folder))
     grid = grid_check(shapes, cells)
     if not grid.holds:
@@ -57,7 +59,9 @@ def drawing_checks(
     mesh = shot_mesh(
         DrawnGround(shapes=shapes, grid=cells_grid(shapes, cells)),
         source_positions_m,
+        source_depths_m,
         receiver_positions_m,
+        receiver_depths_m,
         wavelet,
         settings,
         shot_index,
@@ -68,20 +72,27 @@ def drawing_checks(
 def shot_mesh(
     ground: ModelledGround,
     source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
     receiver_positions_m: Sequence[float],
+    receiver_depths_m: Sequence[float],
     wavelet: Wavelet,
     settings: Specfem2D,
     shot_index: int,
 ) -> Mesh:
     """The mesh of the run that makes shot `shot_index` (from 0) of the shots at
-    `source_positions_m` (m along `ground`) read at `receiver_positions_m`, as the runs mesh it
-    (shots.shot_runs: on a ground that is one column, one mesh serves all the shots, as far as the
+    `source_positions_m` (m along `ground`) and `source_depths_m` (m below its surface there) read
+    at `receiver_positions_m` and `receiver_depths_m`, as the runs mesh it (shots.shot_runs: on a
+    ground that is one column, one mesh serves all the shots at a depth, as far as the
     farthest)."""
     plans, run_rows = shot_runs(
-        ground, source_positions_m, np.asarray(receiver_positions_m), settings
+        ground,
+        source_positions_m,
+        source_depths_m,
+        np.asarray(receiver_positions_m),
+        np.asarray(receiver_depths_m),
+        settings,
     )
-    run_ground, shot_position_m, run_stations_m = plans[run_rows[shot_index][0]]
-    return run_mesh(run_ground, shot_position_m, run_stations_m, wavelet, settings)
+    return run_mesh(plans[run_rows[shot_index][0]], wavelet, settings)
 
 
 def grid_check(shapes: Shapes, cells: np.ndarray) -> Check:

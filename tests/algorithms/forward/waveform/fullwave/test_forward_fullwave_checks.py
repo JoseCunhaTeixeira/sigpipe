@@ -21,7 +21,9 @@ from sigpipe.applications.line.modelling import (
     ChangingGround,
     ColumnGround,
     model_line,
+    receiver_depths_m,
     receiver_positions_m,
+    shot_depths_m,
     shot_positions_m,
 )
 from sigpipe.objects.forward.checks import Check
@@ -61,7 +63,9 @@ def checks_of(settings: Specfem2D, shot: int = 1) -> tuple[Check, Check, Check, 
     mesh = shot_mesh(
         LAYER,
         shot_positions_m(LINE),
+        shot_depths_m(LINE),
         receiver_positions_m(LINE.receivers),
+        receiver_depths_m(LINE.receivers),
         WAVELET,
         settings,
         shot,
@@ -92,7 +96,16 @@ def test_a_shots_mesh_is_the_one_its_run_meshes(
     positions_m = shot_positions_m(line)
     stations_m = receiver_positions_m(line.receivers)
     meshes = [
-        shot_mesh(ground, positions_m, stations_m, WAVELET, line.specfem2d, shot)
+        shot_mesh(
+            ground,
+            positions_m,
+            shot_depths_m(line),
+            stations_m,
+            receiver_depths_m(line.receivers),
+            WAVELET,
+            line.specfem2d,
+            shot,
+        )
         for shot in range(len(positions_m))
     ]
     assert len(positions_m) == 3 and len(specfem_runs) == (1 if geometry == "axisymmetric" else 3)
@@ -126,7 +139,9 @@ def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
     mesh = shot_mesh(
         LAYER,
         shot_positions_m(LINE),
+        shot_depths_m(LINE),
         receiver_positions_m(LINE.receivers),
+        receiver_depths_m(LINE.receivers),
         WAVELET,
         PLANE_STRAIN,
         1,
@@ -141,7 +156,9 @@ def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
     mesh = shot_mesh(
         LAYER,
         shot_positions_m(LINE),
+        shot_depths_m(LINE),
         receiver_positions_m(LINE.receivers),
+        receiver_depths_m(LINE.receivers),
         WAVELET,
         PLANE_STRAIN,
         1,
@@ -205,7 +222,9 @@ def drawing_checks_of(shapes: Shapes, folder: Path, shot: int = 0) -> list[Check
         shapes,
         folder,
         shot_positions_m(LINE),
+        shot_depths_m(LINE),
         receiver_positions_m(LINE.receivers),
+        receiver_depths_m(LINE.receivers),
         WAVELET,
         PLANE_STRAIN,
         shot,
@@ -222,7 +241,9 @@ def test_a_drawings_checks_are_its_grids_and_its_shots_meshs(tmp_path: Path) -> 
     mesh = shot_mesh(
         DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None))),
         shot_positions_m(LINE),
+        shot_depths_m(LINE),
         receiver_positions_m(LINE.receivers),
+        receiver_depths_m(LINE.receivers),
         WAVELET,
         PLANE_STRAIN,
         1,
