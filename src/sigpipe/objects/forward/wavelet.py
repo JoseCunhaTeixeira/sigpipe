@@ -439,14 +439,6 @@ def wavelet_at(wavelet: Wavelet, times_s: np.ndarray) -> np.ndarray:
     return _sampled(wavelet).at(np.asarray(times_s))
 
 
-def gaussian_band(
-    frequencies_hz: np.ndarray, min_frequency_hz: float, max_frequency_hz: float
-) -> np.ndarray:
-    """1 between `min_frequency_hz` and `max_frequency_hz` (Hz), Gaussian edges a fifth of each edge
-    wide outside them: a band wavelet's, a mode's excitation."""
-    return _rise(frequencies_hz, min_frequency_hz) * _fall(frequencies_hz, max_frequency_hz)
-
-
 @lru_cache(maxsize=32)
 def _sampled(wavelet: Wavelet) -> SampledWavelet:
     """`wavelet.sampled()`, made once."""
