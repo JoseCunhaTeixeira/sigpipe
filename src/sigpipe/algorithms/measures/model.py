@@ -599,13 +599,13 @@ def measure_model(
         ),
     ]
     # When the data choose the layers, the deepest allowed is the curve's reach whatever the data
-    # inform: reported, the model's depth is not shrunk.
+    # inform: reported with no limit, the model's depth is not shrunk.
     result.append(
         Measure(
             name="depth_informed_m",
             value=useful_m,
-            threshold=round(limits.min_useful_fraction * depth_m, 2),
-            bound="min",
+            threshold=None if free else round(limits.min_useful_fraction * depth_m, 2),
+            bound=None if free else "min",
             passed=informed or free,
             unit="m",
             of="model",

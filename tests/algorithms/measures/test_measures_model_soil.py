@@ -110,9 +110,11 @@ def test_when_the_data_choose_the_layers_the_acceptance_is_judged_in_its_band() 
         ("min", 0.2, True),
         ("max", 0.3, True),
     ]
-    # The deepest allowed is the curve's reach: the depth informed reported, not judged.
+    # The deepest allowed is the curve's reach: the depth informed reported, not judged, so with
+    # no limit to read beside it.
     (depth_m,) = [one for one in report.measures if one.name == "depth_informed_m"]
     assert depth_m.passed and not report.informed
+    assert depth_m.threshold is None and depth_m.bound is None
 
 
 def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> None:
