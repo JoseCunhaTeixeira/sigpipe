@@ -1,11 +1,11 @@
 """A line modelled: its description (LineDescription), read from YAML with each error said where it
 is, the files it names by a relative path read beside it (`located_in`); its records, SPECFEM2D's
 active shots (sigpipe's one waveform forward model) with what the description adds to them
-(`model_line`), a shot's waves over the section, frame by frame (`shot_wavefield`), and where each
-shot's mesh lies, without a run (`line_domains`); the profile sigpipe reads that holds them, with
-the description, the ground's and the wavelet's files where it has them, what the line drew and
-applied and its runs' meshes beside it (`write_line`, `read_line_files`): a folder that makes the
-line again wherever it is moved.
+(`model_line`), a shot's waves over the section, frame by frame, with its record
+(`shot_wavefield`), and where each shot's mesh lies, without a run (`line_domains`); the profile
+sigpipe reads that holds them, with the description, the ground's and the wavelet's files where it
+has them, what the line drew and applied and its runs' meshes beside it (`write_line`,
+`read_line_files`): a folder that makes the line again wherever it is moved.
 
 The description, every key but the noise (adding nothing unless it says) and the seed required:
 
@@ -544,10 +544,11 @@ def shot_wavefield(
     shot_index: int,
     frame_count: int,
     stop: threading.Event | None = None,
-) -> Wavefield:
+) -> tuple[Wavefield, Stream]:
     """The waves of the line's shot `shot_index` (from 0, its records' order) over the section,
     `frame_count` frames of its records' quantity at their times in its record (the shot at its
-    time there: its trigger error): the run that makes its record, dumping its wavefield
+    time there: its trigger error), and its record as the line's runs make it, before what the line
+    adds to it (its noises and bad traces): the run that makes its record, dumping its wavefield
     (FullWaveShots.wavefield: an axisymmetric shot's side, or one of a ground the same all along,
     joined to its mirror). `stop`, once set, stops it (sigpipe.running.tasks.Stopped). ValueError
     for a shot the line does not hold, and model_line's."""

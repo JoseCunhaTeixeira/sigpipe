@@ -121,7 +121,6 @@ def synthesize_shots(
         settings,
     )
     meshed = meshed_runs(plans, run_rows, wavelet, settings)
-    taper_duration_s = _taper_duration(duration_s, sampling_frequency_hz)
     runs = [
         prepare(
             run.mesh,
@@ -137,33 +136,59 @@ def synthesize_shots(
         for plan, run in zip(plans, meshed, strict=True)
     ]
     seismograms = simulate(runs, workers, on_progress, stop)
-
-    sample_count = round(duration_s * sampling_frequency_hz)
-    vertical_sign, _ = mirror_signs(settings.source_type)
-    records: list[np.ndarray] = []
-    for x, shot_time_s, (run_index, rows) in zip(
-        source_positions_m, shot_times_s, run_rows, strict=True
-    ):
-        traces = seismograms[run_index][rows].astype(np.float64)
-        if plans[run_index].folded:  # the receivers across the shot read their mirror's motion
-            traces[station_positions(float(x), np.asarray(receiver_positions_m)) < 0] *= (
-                vertical_sign
-            )
-        traces *= _taper(
-            traces.shape[1],
-            (wavelet.lead_time_s + duration_s) * sampling_frequency_hz,
-            taper_duration_s * sampling_frequency_hz,
+    records = [
+        shot_record(
+            seismograms[run_index][rows],
+            plans[run_index].folded,
+            float(x),
+            np.asarray(receiver_positions_m),
+            float(shot_time_s),
+            sampling_frequency_hz,
+            duration_s,
+            wavelet,
+            settings.source_type,
+            quantity,
         )
-        traces = derivative(traces, ORDER[quantity], sampling_frequency_hz)
-        records.append(
-            _delayed(
-                traces,
-                float(shot_time_s) - wavelet.lead_time_s,
-                sample_count,
-                sampling_frequency_hz,
-            )
+        for x, shot_time_s, (run_index, rows) in zip(
+            source_positions_m, shot_times_s, run_rows, strict=True
         )
+    ]
     return records, meshed
+
+
+def shot_record(
+    seismograms: np.ndarray,
+    folded: bool,
+    source_position_m: float,
+    receiver_positions_m: np.ndarray,
+    shot_time_s: float,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: Wavelet,
+    source_type: SourceType,
+    quantity: MotionQuantity,
+) -> np.ndarray:
+    """The record (receivers, samples; float64) of the shot at `source_position_m` (m along the
+    line) at `shot_time_s` (s) in it, `duration_s` (s) long at `sampling_frequency_hz`, of its
+    run's `seismograms` at its receivers (at `receiver_positions_m`, in their order; runs.simulate's,
+    of `wavelet`'s force): those across the shot their mirror's motion as `source_type`'s waves
+    mirror it where the run is `folded` (mirror_signs), the run's end tapered out, the ground's
+    `quantity`, delayed to the shot's time."""
+    traces = seismograms.astype(np.float64)
+    if folded:  # the receivers across the shot read their mirror's motion
+        vertical_sign, _ = mirror_signs(source_type)
+        traces[station_positions(source_position_m, receiver_positions_m) < 0] *= vertical_sign
+    traces *= _taper(
+        traces.shape[1],
+        (wavelet.lead_time_s + duration_s) * sampling_frequency_hz,
+        _taper_duration(duration_s, sampling_frequency_hz) * sampling_frequency_hz,
+    )
+    return _delayed(
+        derivative(traces, ORDER[quantity], sampling_frequency_hz),
+        shot_time_s - wavelet.lead_time_s,
+        round(duration_s * sampling_frequency_hz),
+        sampling_frequency_hz,
+    )
 
 
 def shot_runs(

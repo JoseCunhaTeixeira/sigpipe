@@ -624,17 +624,20 @@ def simulate(
     return [-np.load(kept_paths[run.key]) for run in runs]
 
 
-def simulate_frames(run: Run, stop: threading.Event | None = None) -> tuple[np.ndarray, np.ndarray]:
+def simulate_frames(
+    run: Run, stop: threading.Event | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The wavefield `run` dumps (prepared with Frames): SPECFEM2D's points (n, 2: r or x, and z
     in m) and their motion at each of its frame_steps (frames, n, 2: along r or x, and along z,
-    up; float32), by SPECFEM2D's programs found (find_programs; ProgramsMissing where none are),
-    on a CUDA build's GPU where the run can go there. A run with frames is a shot's own: run in a
-    scratch folder of its own and read, never kept, its seismograms checked as any run's (its
+    up; float32); and its seismograms, as simulate gives a run's (stations, samples; float32,
+    downward positive). By SPECFEM2D's programs found (find_programs; ProgramsMissing where none
+    are), on a CUDA build's GPU where the run can go there. A run with frames is a shot's own: run
+    in a scratch folder of its own and read, never kept, its seismograms checked as any run's (its
     growth refused). `stop`, once set, ends it: Stopped. ValueError for a run without frames."""
     if not run.frame_steps:
         raise ValueError("The run dumps no frames: prepare it with Frames")
 
-    def dumps(folder: Path, _: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def dumps(folder: Path, seismograms: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
         frames = np.stack(
             [
@@ -642,7 +645,7 @@ def simulate_frames(run: Run, stop: threading.Event | None = None) -> tuple[np.n
                 for step in run.frame_steps
             ]
         )
-        return points_m.astype(np.float64), frames.astype(np.float32)
+        return points_m.astype(np.float64), frames.astype(np.float32), -seismograms
 
     return _in_scratch(run, find_programs(), stop, dumps)
 

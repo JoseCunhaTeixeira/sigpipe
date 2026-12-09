@@ -871,15 +871,20 @@ for step in range(1, step_count + 1):
 """
 
 
-def test_a_runs_frames_are_read_from_its_dumps_and_never_kept(
+def test_a_runs_frames_and_seismograms_are_read_from_its_files_and_never_kept(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D").write_text(_DUMPS)
     run = _run(frames=runs.Frames(frame_count=4, quantity="velocity"))
 
-    points_m, frames = runs.simulate_frames(run)
+    points_m, frames, seismograms = runs.simulate_frames(run)
 
     np.testing.assert_array_equal(points_m, [[0.0, 0.0], [1.0, 0.0], [0.0, -1.0], [1.0, -1.0]])
+    uz = (0.5 ** np.arange(run.sample_count)).astype(np.float32)
+    assert seismograms.dtype == np.float32
+    np.testing.assert_array_equal(
+        seismograms, np.tile(-uz, (run.station_count, 1))
+    )  # as simulate's
     steps = np.array(run.frame_steps)[:, None]
     assert frames.dtype == np.float32 and frames.shape == (4, 4, 2)
     np.testing.assert_array_equal(frames[:, :, 0], steps + np.arange(4))

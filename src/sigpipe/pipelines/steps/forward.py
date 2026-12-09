@@ -302,12 +302,13 @@ class FullWaveShots(Step):
         shot_index: int,
         frame_count: int,
         stop: threading.Event | None = None,
-    ) -> Wavefield:
+    ) -> tuple[Wavefield, Stream]:
         """The waves of the shot of `data`'s acquisition `shot_index` (from 0) over the section,
-        `frame_count` frames of the records' quantity at their times in its record: the run that
-        makes its record, dumping its wavefield (algorithms.forward.waveform.fullwave.wavefields).
-        `stop`, once set, ends it (sigpipe.running.tasks.Stopped)."""
-        return shot_wavefield(
+        `frame_count` frames of the records' quantity at their times in its record, and its stream,
+        as `shots` makes it: the run that makes its record, dumping its wavefield
+        (algorithms.forward.waveform.fullwave.wavefields). `stop`, once set, ends it
+        (sigpipe.running.tasks.Stopped)."""
+        waves, traces = shot_wavefield(
             self.ground,
             *self._places(data),
             self.sampling_frequency_hz,
@@ -321,6 +322,7 @@ class FullWaveShots(Step):
             frame_count=frame_count,
             stop=stop,
         )
+        return waves, record(traces, self.sampling_frequency_hz, data[shot_index])
 
     def domains(self, data: Sequence[LinearAcquisition]) -> list[ShotDomain]:
         """Where the mesh of each of `data`'s shots' runs lies along the line, its outline, its

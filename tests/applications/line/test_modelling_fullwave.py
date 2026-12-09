@@ -254,15 +254,17 @@ def test_a_stop_set_midway_stops_the_line_before_its_last_runs(
 
 def _stub_frames(
     run: runs.Run, _stop: threading.Event | None = None
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A stand-in for a run's dumps: its mesh's nodes, and at each of its frames a ring of upward
-    motion 2 m wide leaving the source at 50 m/s, at the frame's time from the run's start."""
+    motion 2 m wide leaving the source at 50 m/s, at the frame's time from the run's start; and its
+    seismograms, the stub's (conftest's stub_seismograms)."""
     points_m = np.loadtxt(io.StringIO(run.files["DATA/nodes_coords_file"].decode()), skiprows=1)
     source = dict(row.split(" = ") for row in run.files["DATA/SOURCE"].decode().splitlines())
     distances_m = np.hypot(points_m[:, 0], points_m[:, 1] - float(source["zs"]))
     times_s = (np.array(run.frame_steps) - 1) * run.time_step_s
     rings = np.exp(-(((distances_m[None, :] - 50.0 * times_s[:, None]) / 2.0) ** 2))
-    return points_m, np.stack((np.zeros_like(rings), rings), axis=-1).astype(np.float32)
+    frames = np.stack((np.zeros_like(rings), rings), axis=-1).astype(np.float32)
+    return points_m, frames, stub_seismograms(run)
 
 
 @pytest.mark.parametrize(
@@ -276,7 +278,7 @@ def test_a_shots_wavefield_is_its_runs_dumps_over_the_section_at_its_times_in_it
     monkeypatch.setattr(wavefields, "simulate_frames", _stub_frames)
     description = changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
 
-    wavefield = shot_wavefield(description, 1, 5)
+    wavefield, _ = shot_wavefield(description, 1, 5)
 
     positions_m = wavefield.positions_m
     assert positions_m[0] < 0.0 and positions_m[-1] > 11.0 + 2.0  # past the receivers
@@ -295,6 +297,24 @@ def test_a_shots_wavefield_is_its_runs_dumps_over_the_section_at_its_times_in_it
         50.0 * (times_s[:3] - shot_times_s(description)[1]),
         atol=2.0,
     )  # the ring, downward positive
+
+
+@stubbed
+@pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
+def test_a_shots_waves_come_with_its_record_as_the_line_makes_it(
+    ground: ColumnGround | ChangingGround, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The second of two shots, on a clean line: the run that dumps its waves records it as the
+    # line's runs do (a ground the same all along, its receivers across the shot reading their
+    # mirror's motion).
+    monkeypatch.setattr(wavefields, "simulate_frames", _stub_frames)
+    description = clean_twin(
+        changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
+    )
+
+    _, shot_record = shot_wavefield(description, 1, 5)
+
+    assert shot_record == list(modeled(description).records.values())[1]
 
 
 @pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
@@ -404,7 +424,7 @@ def test_a_small_lines_wavefield_leaves_its_shot(
 ) -> None:
     # LAYER's waves from a shot 2 m before 12 receivers, 20 frames of the run (a frame every
     # 28 ms): in the first, none past where its fastest wave could be (the half-space's P, 900 m/s,
-    # 25 m from the shot); then they reach farther from frame to frame.
+    # 25 m from the shot); then they reach farther from frame to frame. Its record is the line's.
     description = LineDescription(
         ground=ColumnGround(column=LAYER),
         quality_factor=30.0,
@@ -416,8 +436,11 @@ def test_a_small_lines_wavefield_leaves_its_shot(
         specfem2d=Specfem2D(geometry=geometry, source_type="vertical"),
     )
 
-    wavefield = shot_wavefield(description, 0, 20)
+    wavefield, shot_record = shot_wavefield(description, 0, 20)
 
+    (line_record,) = model_line(description, workers=1).records.values()
+    peak = float(np.abs(line_record.amplitudes).max())
+    np.testing.assert_allclose(shot_record.amplitudes, line_record.amplitudes, atol=1e-6 * peak)
     motions = np.nan_to_num(
         np.hypot(wavefield.vertical_amplitudes, wavefield.horizontal_amplitudes)
     )
