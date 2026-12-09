@@ -29,7 +29,7 @@ My stopped move (5b, uncommitted) gave the line objects and algorithms of its ow
      - its stages in order.
 
      It computes nothing, draws nothing and reads no format itself. A function that does is the core's, even when one application alone calls it.
-   - **The repos** are the programs people use: PAC and synthlines (GUIs), PACo (the agent), silex (training). They hold:
+   - **The repos** are the programs people use: PAC (the GUI, modelling's included), PACo (the agent), silex (training). They hold:
      - the choices: presets, defaults, recipes;
      - the bookkeeping of people: who picked what, the run's lock between programs.
 
@@ -232,9 +232,8 @@ Some code moves into the core because it computes or draws:
 
 ## What each repo keeps
 
-This section is unchanged from the SDK design:
-- **PAC:** the GUI of MASW, its forms' presets, its bookkeeping (history, the curves' origin, changes, the run's lock), its jobs, the chat.
-- **synthlines:** the GUI of modelling and its recipes. It calls `applications/line/modelling.py`.
+This section is the SDK design's, synthlines folded into PAC's Modelling page (the user, 2026-12-09):
+- **PAC:** the GUI of MASW and of modelling (its Modelling page, which calls `applications/line/modelling.py`), its forms' presets and a new line's recipe, its bookkeeping (history, the curves' origin, changes, the run's lock), its jobs, the chat.
 - **PACo:** the workflow and the agent, its starting presets, its evaluation library. It decides from sigpipe's reports.
 - **silex:** the training. It writes sigpipe's `SilexCard`.
 

@@ -34,8 +34,8 @@ too), `inversion/dispersion/seismic/`'s `mcmc.py`, `transdimensional.py` and `dr
 
 Prebuilt wheels, built on Python's stable ABI: one per platform for CPython 3.10 and later, on
 Linux (x86_64, aarch64), Windows (x64) and macOS (Apple Silicon, Intel). They are published on
-sigpipe's index, which sigpipe's `pyproject.toml` names; uv reads it from there when PAC, PACo,
-synthlines or silex install sigpipe from git, so no Rust toolchain is needed. Elsewhere pip and uv
+sigpipe's index, which sigpipe's `pyproject.toml` names; uv reads it from there when PAC, PACo or
+silex install sigpipe from git, so no Rust toolchain is needed. Elsewhere pip and uv
 build the source distribution, which needs Rust (rustup.rs).
 
 ## Releasing

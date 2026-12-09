@@ -5,8 +5,7 @@ name: Core wheels
 # aarch64: PAC's Docker image on either), Windows (x64) and macOS (Apple Silicon, Intel), with its
 # source distribution for any other platform (built there with Rust). They go to a GitHub Release
 # and to the PEP 503 index on sigpipe's GitHub Pages, which sigpipe's pyproject.toml names: uv
-# takes them from there when PAC, PACo, synthlines or silex install sigpipe, no Rust toolchain
-# needed.
+# takes them from there when PAC, PACo or silex install sigpipe, no Rust toolchain needed.
 #
 # A release, its version that of core/Cargo.toml and core/pyproject.toml:
 #   git tag core-v0.1.0 && git push origin core-v0.1.0

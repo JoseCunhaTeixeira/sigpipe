@@ -9,6 +9,26 @@ the settings `objects.forward.modeling.Specfem2D` (a line description's `specfem
 each module's docstring says what it does. Installing SPECFEM2D, its GPU and its cache: the README's
 Installation.
 
+## A line from its file
+
+A line's file (YAML, a `LineDescription`: its ground, receivers, shots, record, source, noise and
+SPECFEM2D's settings, every key given) is made into a profile by three calls, as PAC's Modelling
+page makes its lines:
+
+```python
+from pathlib import Path
+
+from sigpipe.applications.line.modelling import model_line, read_description, write_line
+
+description = read_description(Path("line.yaml"))  # the files it names read beside it
+line = model_line(description, workers=4)  # each shot SPECFEM2D's, 4 runs at once
+write_line(line, Path("lines/my_line"))  # a new or empty folder
+```
+
+The folder holds the profile its records make (`read_profile` reads it), the description, a copy
+of each file it names and each run's mesh (`meshes/`): all that makes the line again. `model_line`
+takes `on_progress` (told the runs done of their total) and `stop` (an event that stops it).
+
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another
 release, another commit or the GPU runs them again; two builds of one release share them, so

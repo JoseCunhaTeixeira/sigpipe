@@ -19,7 +19,7 @@ dependencies = [
     "pydantic>=2.13.5",
     # sigpipe's compiled core (core/): dispersion curves, the inversion's samplers, the phase
     # shift. Prebuilt wheels from its index (below), which uv reads from here when PAC, PACo or
-    # synthlines install sigpipe from git.
+    # silex install sigpipe from git.
     "sigpipe-core==0.3.0",
 ]
 
