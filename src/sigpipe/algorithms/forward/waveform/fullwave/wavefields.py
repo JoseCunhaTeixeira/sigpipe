@@ -7,9 +7,9 @@ gridded).
   along and down, its rows from the surface's top to the mesh's bottom; its values linear in the
   points' Delaunay triangles (exact at each point), NaN above the surface.
 - A folded run (shots: a ground the same all along, one run for its shots, its stations on one
-  side) holds the shot's one side, the other its mirror: the vertical motion as it is and the
-  horizontal one turned, as a vertical force's or an explosion's waves mirror; a horizontal
-  force's turn over, its vertical motion turned and its horizontal one as it is.
+  side) holds the shot's one side, the other its mirror, its motion turned as the source's waves
+  mirror (shots.mirror_signs: a vertical force's or an explosion's horizontal motion turned over,
+  a horizontal force's vertical one).
 - The vertical motion is downward positive, as the records' (SPECFEM2D's z points up); the
   horizontal one along the line, toward its increasing positions.
 - A frame's time in the record is its time from the run's start ((its step - 1) time steps), plus
@@ -22,7 +22,12 @@ import numpy as np
 from scipy.spatial import Delaunay
 
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Frames, prepare, simulate_frames
-from sigpipe.algorithms.forward.waveform.fullwave.shots import run_duration, run_mesh, shot_runs
+from sigpipe.algorithms.forward.waveform.fullwave.shots import (
+    mirror_signs,
+    run_duration,
+    run_mesh,
+    shot_runs,
+)
 from sigpipe.objects.forward.modeling import MotionQuantity, SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import Wavelet
@@ -125,9 +130,10 @@ def run_wavefield(
     )
     vertical, horizontal = -motions[..., 1], motions[..., 0]
     if folded:
-        turned = source_type == "horizontal"
+        vertical_sign, horizontal_sign = mirror_signs(source_type)
         mirrored = across_m < 0
-        (vertical if turned else horizontal)[..., mirrored] *= -1.0
+        vertical[..., mirrored] *= vertical_sign
+        horizontal[..., mirrored] *= horizontal_sign
     return Wavefield(
         positions_m=shot_position_m + across_m,
         elevations_m=elevations_m,

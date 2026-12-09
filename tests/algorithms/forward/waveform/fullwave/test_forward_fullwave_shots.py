@@ -4,6 +4,7 @@ record SPECFEM2D's own, delayed by its time; a stub standing for SPECFEM2D's sei
 
 import io
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,12 +12,14 @@ from layered_grounds import ABRUPT_GROUNDS, layered, varying
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
+from sigpipe.algorithms.grounds.drawing import blank, drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
+from sigpipe.objects.forward.modeling import MotionQuantity, SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
+from sigpipe.objects.grounds.drawing import AnyRegion, DrawnGround, Layer, Rectangle
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
-from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocitySection
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 
 LAYER = layered(
     thicknesses_m=(5.0, 1_000.0),
@@ -366,6 +369,79 @@ def test_a_ground_varying_smoothly_is_not_unchanged() -> None:
 @pytest.mark.parametrize("name", list(ABRUPT_GROUNDS))
 def test_a_ground_that_changes_abruptly_is_not_unchanged(name: str) -> None:
     assert not shots.unchanged(ABRUPT_GROUNDS[name])
+
+
+SLOW = Elastic(
+    shear_velocity_m_per_s=150.0, compressional_velocity_m_per_s=300.0, density_kg_per_m3=1_800.0
+)
+FAST = Elastic(
+    shear_velocity_m_per_s=450.0, compressional_velocity_m_per_s=900.0, density_kg_per_m3=2_000.0
+)
+SHOT_POSITIONS_M = (0.0, 6.0, 11.0)
+# A drawing around the receivers and the shots, its cells half a metre across and 0.25 m down.
+BLANK = blank(tuple(RECEIVER_POSITIONS_M.tolist()), 1.0, SHOT_POSITIONS_M)
+START_M, END_M = BLANK.span_m
+
+
+def _drawing(*regions: AnyRegion) -> DrawnGround:
+    """BLANK's drawing of `regions` over a half-space."""
+    half_space = Layer(name="half-space", points_m=((START_M, BLANK.depth_m),), material=FAST)
+    return drawn_ground(BLANK.replace(regions=(*regions, half_space)), Path())
+
+
+def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
+    # Its line at 2.1 m is painted at 2.25 m on its 0.25 m cells: its one run meshes the drawing,
+    # not its painted column.
+    ground = _drawing(Layer(name="top", points_m=((START_M, 2.1),), material=SLOW))
+
+    plans, _ = shots.shot_runs(
+        ground,
+        SHOT_POSITIONS_M,
+        [0.0] * len(SHOT_POSITIONS_M),
+        RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
+        PLANE_STRAIN,
+    )
+
+    assert shots.unchanged(ground)
+    assert len(plans) == 1 and plans[0].ground == ground
+
+
+@pytest.mark.parametrize(
+    "regions",
+    [
+        (Layer(name="top", points_m=((START_M, 2.05), (END_M, 2.2)), material=SLOW),),
+        (
+            Rectangle(name="small", center_m=(5.1, 1.1), size_m=(0.05, 0.05), material=FAST),
+            Layer(name="top", points_m=((START_M, 2.1),), material=SLOW),
+        ),
+    ],
+    ids=["a line off level by less than a cell", "a body smaller than a cell"],
+)
+def test_a_drawing_that_changes_within_its_cells_is_not_unchanged(
+    regions: tuple[AnyRegion, ...],
+) -> None:
+    # Its painted columns are the same all along: what it draws is not.
+    ground = _drawing(*regions)
+
+    assert len({tuple(ground.column(x).thicknesses_m) for x in (START_M, 5.1, END_M)}) == 1
+    assert not shots.unchanged(ground)
+
+
+@pytest.mark.parametrize(
+    ("source_type", "sign"), [("vertical", 1.0), ("explosion", 1.0), ("horizontal", -1.0)]
+)
+def test_across_the_shot_a_receiver_reads_its_twins_motion_as_the_source_mirrors_it(
+    specfem_runs: list[runs.Run], source_type: SourceType, sign: float
+) -> None:
+    # A ground the same all along is run once, the receivers either side of the shot reading the
+    # stations at their distances: a vertical force's or an explosion's vertical motion is the same
+    # 3 m left and right of the shot, a horizontal force's turned over.
+    record = _shot(LAYER, 5.0, 0.0, PLANE_STRAIN.replace(source_type=source_type))
+
+    assert len(specfem_runs) == 1
+    np.testing.assert_array_equal(record[2], sign * record[8])
+    assert np.abs(record[8]).max() > 0
 
 
 def test_a_derivative_is_the_spectrum_times_i2pi_f_to_the_order() -> None:

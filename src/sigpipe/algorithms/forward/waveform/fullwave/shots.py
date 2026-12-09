@@ -14,9 +14,12 @@ meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots on
   force per metre across the section: its record is a line source's, and its waves spread less
   than a point source's (body waves as 1/√r, not 1/r; surface waves not at all, not as 1/√r: they
   fall by attenuation alone).
-- A ground that is one column all along the line is run once for the shots at each depth: one run
-  holds every distance and depth those shots' receivers need (a run `folded`: a receiver read by
-  its distance from the shot, either side).
+- A ground that is one column all along the line (`unchanged`: its columns the same and every
+  boundary its mesh follows level, which a drawing's painted columns, rounded to its cells, cannot
+  tell) is run once for the shots at each depth, on its column (a drawing on itself, its lines
+  where they are drawn): one run holds every distance and depth those shots' receivers need (a run
+  `folded`: a receiver read by its distance from the shot, either side, the motion across the shot
+  its mirror's, as the source's waves mirror: mirror_signs).
 - A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
   lasts the record's length from the time zero (run_duration). Then TAPER_FRACTION of that more
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
@@ -41,11 +44,11 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     side_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
+from sigpipe.algorithms.grounds.regions import VERTEX_TOLERANCE_M, boundaries
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
-from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, Specfem2D
+from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import ModelledGround
-from sigpipe.objects.grounds.ground import Ground
+from sigpipe.objects.grounds.drawing import DrawnGround, ModelledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Array, Model
 from sigpipe.running.tasks import ProgressCallback
@@ -136,9 +139,16 @@ def synthesize_shots(
     seismograms = simulate(runs, workers, on_progress, stop)
 
     sample_count = round(duration_s * sampling_frequency_hz)
+    vertical_sign, _ = mirror_signs(settings.source_type)
     records: list[np.ndarray] = []
-    for shot_time_s, (run_index, rows) in zip(shot_times_s, run_rows, strict=True):
+    for x, shot_time_s, (run_index, rows) in zip(
+        source_positions_m, shot_times_s, run_rows, strict=True
+    ):
         traces = seismograms[run_index][rows].astype(np.float64)
+        if plans[run_index].folded:  # the receivers across the shot read their mirror's motion
+            traces[station_positions(float(x), np.asarray(receiver_positions_m)) < 0] *= (
+                vertical_sign
+            )
         traces *= _taper(
             traces.shape[1],
             (wavelet.lead_time_s + duration_s) * sampling_frequency_hz,
@@ -206,7 +216,7 @@ def shot_runs(
         needed_m, rows = np.unique(np.concatenate(folded_m), axis=0, return_inverse=True)
         for i, shot_rows in zip(shots, np.split(rows.ravel(), len(shots)), strict=True):
             rows_by_shot[i] = (len(plans), shot_rows)
-        plans.append(_plan(ground.column(0.0), 0.0, depth_m, needed_m, folded=True))
+        plans.append(_plan(_one_column(ground), 0.0, depth_m, needed_m, folded=True))
     return plans, [rows_by_shot[i] for i in range(len(stations_m))]
 
 
@@ -304,14 +314,22 @@ def run_duration(wavelet: Wavelet, duration_s: float, sampling_frequency_hz: flo
     return wavelet.lead_time_s + duration_s + _taper_duration(duration_s, sampling_frequency_hz)
 
 
-def unchanged(ground: Ground) -> bool:
-    """Whether `ground` is one column all along the line, its layers and its surface's elevation:
-    everywhere (no span), or at every _PROBE_STEP_M (m) over the span
-    it changes within and a step past its ends."""
+def unchanged(ground: ModelledGround) -> bool:
+    """Whether `ground` is one column all along the line: everywhere (no span), or over the span
+    it changes within and a step past its ends, its layers and its surface's elevation the same at
+    every _PROBE_STEP_M (m) and every boundary a mesh of it follows level (none closed, none
+    vertical): a drawing's painted columns, rounded to its cells, cannot tell a line off level by
+    less than a cell, nor a body smaller than one."""
     span_m = ground.span_m
     if span_m is None:
         return True
     start_m, end_m = span_m
+    bounds = boundaries(ground, start_m - _PROBE_STEP_M, end_m + _PROBE_STEP_M)
+    if bounds.verticals_m.size or not all(
+        not curve.closed and np.ptp(curve.points_m[:, 1]) <= VERTEX_TOLERANCE_M
+        for curve in (bounds.surface, *bounds.curves)
+    ):
+        return False
     positions_m = np.arange(start_m - _PROBE_STEP_M, end_m + 2 * _PROBE_STEP_M, _PROBE_STEP_M)
 
     def column_key(position_m: float) -> tuple[_Layers, float]:
@@ -320,6 +338,20 @@ def unchanged(ground: Ground) -> bool:
 
     first = column_key(float(positions_m[0]))
     return all(column_key(float(position_m)) == first for position_m in positions_m[1:])
+
+
+def _one_column(ground: ModelledGround) -> ModelledGround:
+    """What the run of `ground`, one column all along the line (unchanged), meshes: its column,
+    whose layers the mesh follows, or a drawing itself, its column being its painted cells."""
+    return ground if isinstance(ground, DrawnGround) else ground.column(0.0)
+
+
+def mirror_signs(source_type: SourceType) -> tuple[float, float]:
+    """The signs (vertical, horizontal) of the motion across a shot of `source_type` from its
+    mirror's, on a ground the same all along: a vertical force's or an explosion's waves keep their
+    vertical motion and turn their horizontal one over; a horizontal force's turn their vertical
+    motion over and keep their horizontal one."""
+    return (-1.0, 1.0) if source_type == "horizontal" else (1.0, -1.0)
 
 
 def _layers(column: VelocityModel) -> _Layers:
