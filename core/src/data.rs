@@ -1,4 +1,4 @@
-//! What both samplers share (sigpipe's data.py): the picked curves, the forward model on a
+//! What both samplers share (sigpipe's curves.py): the picked curves, the forward model on a
 //! layered model in m and m/s, and the likelihood with its noise factor.
 
 use crate::eigen::velocities_of;

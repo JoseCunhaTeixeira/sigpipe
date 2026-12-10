@@ -48,7 +48,7 @@ pub struct Space {
     pub max_layer_count: usize,        // the half-space included
     pub min_shear_velocity_ratio: f64, // a layer's Vs over the one above it, at least (0: any)
     pub compressional_to_shear_ratio: f64,
-    pub min_noise_factor: f64, // the noise factor's prior (data.py's NOISE_BOUNDS)
+    pub min_noise_factor: f64, // the noise factor's prior (curves.py's NOISE_BOUNDS)
     pub max_noise_factor: f64,
     pub min_thickness_ratio: f64, // a layer's thickness over its top's depth, at least
 }

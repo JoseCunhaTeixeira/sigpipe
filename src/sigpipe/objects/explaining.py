@@ -99,9 +99,9 @@ def keys(model: type[BaseModel]) -> list[str]:
 def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type[BaseModel] | None]:
     """The path as its writer wrote it, and the model its last key belongs to.
 
-    pydantic's locations include the tag of a field with a choice of kinds (`filtering.iir.fmaxx`,
-    the method iir); the writer never wrote that part, so it is left out of the path. An item of
-    a list is written `layers[0]`.
+    pydantic's locations include the tag of a field with a choice of kinds
+    (`steps.0.FilterIIR.max_frequency_hzz`, the step FilterIIR); the writer never wrote that part,
+    so it is left out of the path. An item of a list is written `steps[0]`.
     """
     names: list[str] = []
     owner: type[BaseModel] | None = root

@@ -28,7 +28,7 @@ pub struct Problem {
     pub thickness_layer_indices: Vec<usize>,
     pub min_shear_velocity_ratio: f64,
     pub compressional_to_shear_ratio: f64,
-    pub min_noise_factor: f64, // the noise factor's prior (data.py's NOISE_BOUNDS)
+    pub min_noise_factor: f64, // the noise factor's prior (curves.py's NOISE_BOUNDS)
     pub max_noise_factor: f64,
 }
 

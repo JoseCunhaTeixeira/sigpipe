@@ -1,6 +1,6 @@
 """What both samplers of the seismic inversion share: the picked curves, one of each wave,
 velocity type and mode, each predicted as its own kind by the forward model (surf96's root search
-on a layered model, in sigpipe-core: its predicted_velocities_m_per_s), and the likelihood's noise
+on a layered model, in sigpipe-core: its predicted_velocities), and the likelihood's noise
 factor. The samplers, in sigpipe-core, compute the forward model and the likelihood.
 
 The picks' uncertainties are scaled by a noise factor sampled with the model (hierarchical

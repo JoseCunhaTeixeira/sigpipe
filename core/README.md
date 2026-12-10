@@ -11,10 +11,13 @@ sigpipe's compiled core, in Rust:
   those at the period before instead: the same below the half-space's shear velocity but
   where a Rayleigh mode's branch folds back, which took a high Vp/Vs with a deep drop of the
   shear velocity (the seismic inversion's Vp follows Vs by 1.77), and a higher mode may differ at
-  or above a slower half-space's shear velocity. A group velocity is surf96's, from the phase
-  velocities at two periods about its own;
+  or above a slower half-space's shear velocity. A group velocity is exact, from the mode's
+  energy integrals at its root (Aki and Richards §7.4), for solid layers, none where the mode is
+  not below the half-space's shear velocity;
 - each mode's eigenfunctions at a period, as CPS's sregn96 and slegn96 compute them
-  (`eigenfunctions`): its displacements and stresses at each layer's top, for solid layers;
+  (`eigenfunctions`): its displacements and stresses at each layer's top, for solid layers; and
+  its energy integrals (`energy_integrals`), each layer the motion reaches integrated by
+  Gauss-Legendre's points, the half-space in closed form;
 - the same curves by the thin-layer method (Kausel's matrices, every mode at once by the inertia
   of a banded symmetric matrix, `thin_layer_curves`): a check of that count, blind as any count of
   the modes below a velocity to a pair of roots where a mode's branch folds back;

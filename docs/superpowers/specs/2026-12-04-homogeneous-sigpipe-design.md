@@ -2,6 +2,8 @@
 
 2026-12-04. Design, approved by the user the same day; two plans follow it.
 
+Done, and superseded: the SDK design (2026-12-05) and the architecture (2026-12-08) say what sigpipe is now. Kept as the record of its day: synthlines, named below, was folded into PAC's Modeling page on 2026-12-09.
+
 ## Why
 
 The user wants every repo built on sigpipe, the SDK, and their code "simple and homogeneous across all repos". They asked for two things:

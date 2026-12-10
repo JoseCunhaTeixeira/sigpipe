@@ -15,7 +15,7 @@ The values are sampled as their logarithms: a layer thicker and faster fits as o
 slower (their travel time), a curved trade-off that turns nearly straight, along which the
 differences propose; the priors stay uniform in the values (a Jacobian term). Every value moves
 within its prior's bounds, reflected at them, so that the proposals stay symmetric. The data,
-the forward model, the noise factor and the Vs-drop limit are data.py's.
+the forward model, the noise factor and the Vs-drop limit are curves.py's.
 
 The chains run in sigpipe-core (Rust, core/src/dream.rs), which holds DREAM(ZS)'s settings
 (Vrugt 2016): up to 3 pairs of past states summed in a proposal, a jump every 5 iterations, a

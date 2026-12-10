@@ -147,9 +147,9 @@ def measure_signal(
     outliers = np.zeros(trace_count, dtype=bool)
     if source == "shot":
         # Reported, not left out: a trace off the decay in this record alone (the one nearest
-        # the shot, where the fitted decay overshoots; a burst of noise) is no bad geophone.
-        # The line judges each receiver over every record (judge_receivers). The record's own
-        # measures leave them out.
+        # the shot, where the fitted decay overshoots; a burst of noise) is no bad geophone,
+        # which only every record of the line together tells. The record's own measures leave
+        # them out.
         rms = np.sqrt(np.mean(finite**2, axis=1))
         outliers, fitted = _off_decay(
             rms, offsets_m, ~(dead | clipped | nan), within, left_out, limits

@@ -2,7 +2,7 @@
 (Green 1995; for surface waves, Bodin et al. 2012), with parallel tempering.
 
 The model: k layers (1 to `max_layer_count`, the half-space included), their interfaces' depths
-and each layer's Vs, and the noise factor of the picks' uncertainties (data.py). The priors:
+and each layer's Vs, and the noise factor of the picks' uncertainties (curves.py). The priors:
 
 - k uniform, the models breaking a constraint below then left out: the constraints remove a
   growing fraction of the models as layers are added, a parsimony on top of the data's own (made
@@ -13,7 +13,7 @@ and each layer's Vs, and the noise factor of the picks' uncertainties (data.py).
   them; a layer at least `MIN_THICKNESS_RATIO` of its top's depth thick;
 - each Vs uniform in its logarithm between `min_shear_velocity_m_per_s` and
   `max_shear_velocity_m_per_s`, each at least `min_shear_velocity_ratio` of the one above it;
-- the noise factor uniform in its logarithm (data.NOISE_BOUNDS).
+- the noise factor uniform in its logarithm (curves.NOISE_BOUNDS).
 
 A chain moves by births (an interface anywhere, the new layer's Vs near the one it splits from)
 and deaths (the reverse), an interface's or a layer's own move, an interface drawn anew between

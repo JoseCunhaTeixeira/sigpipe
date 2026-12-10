@@ -19,8 +19,8 @@ BACKGROUND_SEPARATION = 0.25
 
 
 def coherent_columns(image: DispersionImage, level: float) -> np.ndarray:
-    """The frequencies (rows of fv_map) whose peak lies `level` of the way from the noise floor
-    to 1."""
+    """The frequencies (the rows of the image's energies) whose peak lies `level` of the way from
+    the noise floor to 1."""
     floor = noise_floor(image)
     return image.energies.max(axis=1) > floor + level * (1 - floor)
 

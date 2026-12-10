@@ -1,5 +1,5 @@
 """disba's values the core is checked against (plan 2a's Decision 9), written to
-disba_reference.json beside this file, in m, m/s, kg/m³ and Pa: five layered models' phase and
+tests/data/disba_reference.json, in m, m/s, kg/m³ and Pa: five layered models' phase and
 group velocities (modes 0 to 2 of Rayleigh and Love waves at twelve periods), Rayleigh waves'
 ellipticities (modes 0 and 1) and eigenfunctions (modes 0 and 1 at 0.02, 0.05 and 0.1 s, at each
 layer's top), and mode 0's sensitivity kernels (both waves, both velocity types, to each layer's
@@ -24,7 +24,7 @@ the half-space's top without displacement beside a stress, and the rows above it
 are checked against the layered ground's own solution instead.
 
 disba is no dependency of sigpipe: this was run 2026-12-07, in a scratch venv holding disba
-0.7.0 (numba 0.68.1), `python tests/algorithms/disba_reference.py`, at disba's own root step
+0.7.0 (numba 0.68.1), `python tests/disba_reference.py`, at disba's own root step
 (dc, 5 m/s): its phase velocities are those of surf96_reference.json, which it replaced, to 1e-9,
 but for one root that step misses, 0.92 m/s below four layers' half-space at 0.065 s (Love mode
 1). Its group velocities and their kernels were made again 2026-12-09, as dω/dk (disba 0.7.0,

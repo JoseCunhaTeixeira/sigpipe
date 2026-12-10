@@ -12,9 +12,81 @@ GPUs), what its GPU runs and its cache: the README's Installation.
 
 ## A line from its file
 
-A line's file (YAML, a `LineDescription`: its ground, receivers, shots, record, source, noise and
-SPECFEM2D's settings, every key given) is made into a profile by three calls, as PAC's Modeling
-page makes its lines:
+A line's file is YAML, a `LineDescription` (`applications.line.modeling`): every section but
+`noise` and `seed` is required, and in a section the keys the comments say; the others take the
+values written here. This one, a column of three layers under 24 receivers, gives every key:
+
+```yaml
+ground:                       # one of five kinds, by its kind
+  kind: column                # one column under every position
+  column:                     # a VelocityModel, the top layer first, the half-space last (its
+                              # thickness ignored): m, m/s and kg/m³
+    thicknesses_m: [2.0, 3.5, 0.0]
+    shear_velocities_m_per_s: [150.0, 250.0, 450.0]
+    compressional_velocities_m_per_s: [300.0, 500.0, 900.0]
+    densities_kg_per_m3: [1_800.0, 1_900.0, 2_000.0]
+    position: {x_m: 0.0, y_m: 0.0, z_m: 0.0}
+  # kind: changing, a ground that changes along the line: its `ground`, a LineGround (its two
+  #   columns, left and right, the change between them, none, varying, fault or channel, from
+  #   change_start_m to change_end_m, and its smooth variation)
+  # kind: grid (a VelocityGrid's HDF5 file), section (a VelocitySection's JSON) or drawing (a
+  #   Drawing's JSON: its regions, surface and water table, meshed as drawn): its `path`,
+  #   relative to this file or absolute
+quality_factor: 30.0          # required: the shear Q of every layer, which SPECFEM2D's standard
+                              # linear solids make at 10 Hz; null: an elastic line
+receivers:                    # positions_m, or count and spacing_m
+  positions_m: null           # each receiver's x (m), increasing
+  count: 24                   # or this many, spacing_m apart from x = 0
+  spacing_m: 2.0              # (m) placed: their gaps' median unless given (the end shots' unit)
+  depths_m: null              # each one's depth below the surface where it stands (m); null: on it
+shots:                        # the two end shots, 1 to 10 spacings out (drawn), always
+  every: null                 # and a shot each `every` receivers inside the line
+  between: false              # or every shot between receivers, half-way through their gap
+  positions_m: null           # or each shot's x (m), in order
+  times_s: null               # each shot's time in its record (s); null: its trigger error
+  depths_m: null              # with positions_m, each shot's depth below the surface (m); null:
+                              # each on it
+record:                       # every key required
+  duration_s: 1.5             # (s), from time 0
+  sampling_frequency_hz: 1_000.0
+  quantity: displacement      # the ground's vertical displacement, velocity or acceleration
+source:
+  wavelet: {kind: band, min_frequency_hz: 4.0, max_frequency_hz: 80.0}
+  # a blow's band (Hz), its arrivals at its onset; or zero phase, its arrivals at its peak:
+  # {kind: ricker, peak_frequency_hz: 30.0}
+  # {kind: ormsby, rise_start_frequency_hz: 4.0, rise_end_frequency_hz: 8.0,
+  #  fall_start_frequency_hz: 60.0, fall_end_frequency_hz: 80.0, pulse_duration_s: 0.4}
+  # {kind: klauder, start_frequency_hz: 4.0, end_frequency_hz: 80.0, sweep_duration_s: 8.0,
+  #  taper_duration_s: 0.25, pulse_duration_s: 0.4}, a sweep's correlation
+  # {kind: sinusoid, frequency_hz: 30.0, cycle_count: 3.0}, under a Hann window
+  # {kind: file, path: wavelet.txt}, two columns, time (s) and amplitude, its time zero t = 0
+noise:                        # nothing unless it says
+  snr_db: 20.0                # white noise this far under each record's level (dB); null: none
+  min_frequency_hz: null      # or in this band (Hz): both or neither, with snr_db
+  max_frequency_hz: null
+  burst_count: 0              # in each record
+  spike_count: 0
+  bad_traces: []              # [kind, receiver from 0] each: ringing, reversed, clipped or dead
+  min_trigger_error_s: 0.0    # the range each shot's trigger error is drawn in (s)
+  max_trigger_error_s: 0.0
+  clean: false                # true: none of these, every shot at time 0 (the line's clean twin)
+  draw: 0                     # another number draws the noise, bursts and spikes anew
+specfem2d:                    # SPECFEM2D's settings (Specfem2D: the geometries, the other settings)
+  geometry: plane_strain      # required: plane_strain or axisymmetric
+  source_type: vertical       # required: vertical, or in plane strain horizontal or explosion
+  absorbing_boundary: c-pml   # or stacey, in plane strain
+  bulk_quality_factor: null   # Qκ; null: the line's Q
+  standard_linear_solid_count: 3
+  points_per_wavelength: 5.0
+  time_step_s: null           # (s) null: the mesh's stable one
+  pml_element_count: 4
+  max_pml_stretching: 5.0
+  pml_damping: null           # null: vpmax/vs_min times less than SPECFEM2D's, 2 at least
+  par_file_entries: []        # any other Par_file entry, [name, value] each
+seed: 0                       # every random part draws from it
+```
+
+It is made into a profile by three calls, as PAC's Modeling page makes its lines:
 
 ```python
 from pathlib import Path
@@ -26,8 +98,10 @@ line = model_line(description, workers=4)  # each shot SPECFEM2D's, 4 runs at on
 write_line(line, Path("lines/my_line"))  # a new or empty folder
 ```
 
-The folder holds the profile its records make (`read_profile` reads it), the description, a copy
-of each file it names and each run's mesh (`meshes/`): all that makes the line again. `model_line`
+The folder holds the profile its records make (`read_profile` reads it), the description
+(`line.yaml`), what the line drew (`drawn.json`: each shot's record, place, time and receivers left
+out, each bad trace), a copy of each file the description names (`model/`) and each run's mesh
+(`meshes/`): all that makes the line again. `model_line`
 takes `on_progress` (told the runs done of their total) and `stop` (an event that stops it).
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
@@ -68,7 +142,12 @@ drawing the same all along is run on itself, its lines where they are drawn.
   tensor Mxx = Mzz = 1).
 - The places: each shot and receiver on the surface or at its depth below it (a line's
   `depths_m`): SPECFEM2D's source at its elevation (`source_surf = .false.`, `zs`), its stations at
-  theirs, the source's elements no longer than its nearest station's distance.
+  theirs, the source's elements no longer than its nearest station's distance. A receiver at a
+  shot's point (its place and depth, each within `POSITION_MARGIN_M`: `mesh.at_source_point`),
+  where the waves are singular, is left out of that shot's record: its trace there zeros, the
+  drawn shot saying so (`DrawnShot.left_out_receiver_indices`). One straight above or below a
+  buried shot records in plane strain; the axisymmetric mesh refuses it, its axis holding no
+  station.
 - The record's quantity: SPECFEM2D records the vertical displacement, and a velocity or
   acceleration record is its derivative, taken on the run's record (its spectrum times (i2πf)^n):
   one run serves every quantity. SPECFEM2D's own velocity and acceleration are written a sample
@@ -140,9 +219,9 @@ axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic c
 
 The two frequencies plane strain misses (39.3 and 40 Hz; elsewhere it is within 1 %) are where a
 sidelobe of the image, which weighs a plane-strain record's far traces as its near ones, clears
-the picker's floor. The test holds the ridge to the share of frequencies `ridge_error` allows, one
-bar for every geometry (5 %: 0, 2 and 2 of the 55 measured, 3.6 % at most) and the mesh change to
-3 %, 5 % and 15 %.
+the picker's floor. The test holds the fraction of the frequencies whose ridge is off
+(`tests/ridges.py`'s `ridge_error`) to 5 %, one bar for every geometry (0, 2 and 2 of the 55
+measured, 3.6 % at most), and the mesh change to 3 %, 5 % and 15 %.
 
 Every run must die away however long it lasts: the layer and a thin stiff crust over a soft layer
 to 2 s and 3 s, and the layer under a gentle hill (2 m high, 8 m wide), each tenth of the run's

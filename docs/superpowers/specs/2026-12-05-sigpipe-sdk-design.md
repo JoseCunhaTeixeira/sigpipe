@@ -2,6 +2,8 @@
 
 Replaces `2026-12-05-everything-on-sigpipe-design.md` and its plan 3, which moved the repos' own shapes into sigpipe and kept their files' forms alive with adapters.
 
+Done by plans 0 to 4 and kept to the code (2026-12-10). Its "Layout" is replaced by `2026-12-08-sigpipe-architecture.md`, and its "Around sigpipe" by that document's "What each repo keeps"; "Checks" and "Order" are the plans' record. The user's words quoted stay as they were said: synthlines, named in them, was folded into PAC's Modeling page on 2026-12-09.
+
 ## Why
 
 The user, 2026-12-05 (typos fixed):
@@ -15,15 +17,14 @@ Earlier and still binding: petro and seismic separate and symmetric, a soil colu
 
 ## Goals
 
-- sigpipe is three layers and nothing else:
+- sigpipe is three layers and nothing else (the architecture adds the world's formats, the figures, the way to run and the applications around them):
   1. **objects**: every object seismic processing, signals, inversion, petrophysics and modeling use, one class per concept;
   2. **algorithms**: the physics that turns objects into other objects;
   3. **pipelines**: one typed step per algorithm, chained in pipelines (the user's "transformers to write easy pipelines").
 - Each object is clear: plainly named fields in SI units (s, Hz, m, m/s, kg/m³, Pa), numbers in read-only numpy arrays, and one way to save and load it.
 - Every name in full (the user, 2026-12-06): an array in the plural with its quantity (frequencies, wavelengths, velocities, shear_velocities, energies, depths, thicknesses…), a single value in the singular, a spread `<quantity>_stds`; no abbreviation (fs, vs, vs_err, fv_map, lambdas, rho). "Etc for everything, so things become clear and explicit." The fields, the functions' parameters and the variables alike, in every repo, PAC's API and its frontend: "find and do the rest of variables that should be more explicit too" (the user, 2026-12-06, on `VelocityModel.vs`). The names, below.
 - The repos only use sigpipe:
-  - PAC, the GUI of MASW;
-  - synthlines, the GUI of modeling;
+  - PAC, the GUI of MASW and of modeling (its Modeling page);
   - silex, the training tool of the petrophysical network;
   - PACo, the agent, also used inside PAC.
 - Every result stays the same number.
@@ -47,10 +48,10 @@ Replaced on 2026-12-08 by `2026-12-08-sigpipe-architecture.md`, which the user a
 - `applications/line/` applies the core's steps to a line, by code. It computes nothing and draws nothing.
 - The repos are the programs people use. They hold the choices and the bookkeeping of people.
 - Every layer is sorted by the same domains, the data a part works on: acquisition, records, dispersion, beams, grounds, forward, inversion, measures. Inside each, parts go by what they compute, then a file per method.
-- Forward and inversion mirror each other: first what is modelled or inverted, then the ground (seismic, petro) or the method.
+- Forward and inversion mirror each other: first what is modeled or inverted, then the ground (seismic, petro) or the method.
 - Imports go one way, and a test checks them.
 
-What the sections below say of `line/`'s three layers, `pipelines/figures/` and the flat `objects/` is superseded by that document's tree.
+What the sections below say of `line/`'s three layers, `pipelines/figures/` and the flat `objects/` is superseded by that document's tree. The bullets below are the 2026-12-05 layout's, done or replaced so.
 
 - Every folder sorted as `forward/` is (the user, 2026-12-07: "the way you sorted forward, do the same for inversion and the rest"): by what it computes, then by method, a folder for a method of several files (`waveform/modal/`, `waveform/fullwave/`; `inversion/seismic/` and `inversion/petro/` by their methods so too), a file per method otherwise, holding its functions; each folder's `__init__.py` says in its docstring which files it holds and what to call in each. There are no package exports: a function has one import path (the user, 2026-12-07, by survey, on "it is not clear where to find the endpoints"; `sigpipe.algorithms` kept as the second level, not the domains right under `sigpipe`).
 - The records' methods apart, each with its shots and its passive records (the user, 2026-12-07: "isnt the passive also modal ? because late we could do passive specfem records"). The full-wave folder is named for its method, not for its modeler (the user: "maybe do not call the folder specfem2d but fullwave if some day i chose to change to another modeler"); a step names its method (`FullWaveShots`; `ModalShots` and `ModalPassiveRecords` went with their generators, 2026-12-08), and what is SPECFEM2D's own keeps its name (its settings `Specfem2D`, its install command, its programs, its saved runs).
@@ -67,17 +68,17 @@ Field names are mine unless they exist today and read well. Each plan settles it
 |---|---|---|---|
 | geometry | `Coordinate` | x, y, z | |
 | | `LinearAcquisition`, `PlanarAcquisition` | a source and the receivers, along a line or over a plane | |
-| signals | `Stream` | traces (receiver × time), time, sampling rate, acquisition, each trace's arrivals | `xt`, `ts`, `sampling_freq`, `TraceArrivals` |
+| signals | `Stream` | traces (receiver × time), time, sampling rate, acquisition, the motion it records, each trace's arrivals, its trigger time | `xt`, `ts`, `sampling_freq`, `TraceArrivals` |
 | | `Arrival` | label, time, amplitude, residual phase | |
 | | `Record`, `Profile` | a line's records (name, source, trigger, duration, rate) and receivers, sorted by x, each with its trace | `ProfileSummary` (its numbers become the profile's properties) |
 | | `Beam` | a beamforming map | |
-| | `Wavelet` (`Ricker`, `Ormsby`, `Klauder`, band, sinusoid, a file's) | a source's time function | synthlines' wavelets |
+| | `Wavelet` (`BandWavelet`, `Ricker`, `Ormsby`, `Klauder`, `Sinusoid`, `FileWavelet`) | a source's time function | synthlines' wavelets |
 | windows | `Windowing` | length, step, offset range | `MASWParameters` |
 | | `Window` | its middle, its receivers, the records it uses and the receivers each gives | `MASWWindow` (no file paths) |
 | | `Exclusions` | records and traces left out | |
-| dispersion | `DispersionImage` | energies by frequency and velocity, its wave and its velocity type (phase, or group: FTAN's), acquisition | `fv_map`, `fs`, `vs`; its curves field |
+| dispersion | `DispersionImage` | energies by frequency and velocity, its wave and its velocity type (phase, or group: FTAN's), acquisition, position | `fv_map`, `fs`, `vs`; its curves field |
 | | `WaveType`, `VelocityType` | which wave an image or a curve holds (`"rayleigh"`, `"love"`) and which of its velocities (`"phase"`, `"group"`), named in full as disba names them: whoever makes one says it (the user, 2026-12-06: "people should give the good type of wave to their dispersion curve and images, like phase and group"); a wave sigpipe models later (Lamb, Scholte) one more name. A mode is a number, 0 the fundamental mode (the user: "not let people give a letter for the modes… only a number then the curve type give the other half of the info"), named with its wave by `mode_name`: rayleigh_0, love_1 (the user: "why not f"{wave_type}_{mode}" ? M does not make sense anymore") | `Mode` and its labels (M0, R0, L0) |
-| | `DispersionCurve` | frequencies, velocities and their spread (picked phase velocities: their Lorentzian uncertainty; group velocities: none until a function computes one, the user: "The lorentzian error is true only for phase velocities"), its wave and velocity type, its mode (a number), acquisition: one class for both (the user, 2026-12-06: "a single DispersionCurve for both would be better since nothing is different between both except the parameters names"), as disba's and evodcinv's curves | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
+| | `DispersionCurve` | frequencies, velocities and their spread (picked phase velocities: their Lorentzian uncertainty, capped where the array no longer resolves it; group velocities: none until a function computes one, the user: "The lorentzian error is true only for phase velocities"; the inversion refuses a curve without them), its wave and velocity type, its mode (a number), acquisition, position: one class for both (the user, 2026-12-06: "a single DispersionCurve for both would be better since nothing is different between both except the parameters names"), as disba's and evodcinv's curves | `fs`, `vs`, `vs_err`; the inversion's `Curve` |
 | | `DispersionCurves` | a window's modes, of one wave and one velocity type | `DispersionCurvesImage` |
 | | `DispersionSection`, `PseudoSection` | a mode's curves along a line; on grids by frequency and by wavelength | `DispersionCurvesSection` |
 | seismic ground | `Elastic` | shear_velocity_m_per_s, compressional_velocity_m_per_s, density_kg_per_m3 | synthlines' `Elastic` |
@@ -87,12 +88,12 @@ Field names are mine unless they exist today and read well. Each plan settles it
 | | `PetroModel` | thicknesses_m, soils, coordination_numbers, non_slipping_fractions, a layer each, the top layer first; water table; the elastic column under it; position | `soils`, `thicknesses`, `Ns` |
 | | `PetroSection`, `PetroGrid` | models along a line; on a grid | `PetroModels(Section)` |
 | | `RockPhysics`, `RockPhysicsProfile` | the constants; the profile with depth, fields named for what they hold | `GrainProperties`, `FluidProperties`, `RockPhysicsResult`'s abbreviations; silex's `RockPhysicsConstants` |
-| modeling | `Specfem2D`, the noises | SPECFEM2D's settings, the noises' (the modal and passive generators gone, the user, 2026-12-08: "keep only specfem active / No modal / And the passive active gens also go away") | synthlines' |
+| modeling | `Specfem2D`, `Defect`, `Wavefield`, `MeshedRun` | SPECFEM2D's settings, a bad trace, a shot's waves over the section, a run's mesh along the line; a line's description is the line application's `LineDescription` (the modal and passive generators gone, the user, 2026-12-08: "keep only specfem active / No modal / And the passive active gens also go away") | synthlines' |
 | seismic inversion | `FreeLayers`, `FixedLayers` (of `LayerPrior`) | the prior: layers the data choose, or given | `VsLayer` with `ThicknessLayer`, `InversionParameters`, `SavedInversionParameters` |
 | | `Sampling` | iterations, burn-in, chains | |
 | | `InversionResult` | its models (best, median, ensemble, smoothed), the kept models, misfits, predicted curves, the chains' diagnostics | |
-| petro inversion | `Generation`, `SilexCard`, `Vocab`, `SilexModel` | how the training data were made (its under layers a `VelocityModel`, its `RockPhysics`); the card; the vocabulary; the trained network | silex's `GenerationConfig`, `RockPhysicsConstants`, vocab classes; the card's GPDC text |
-| picking | `Picking`, `LineRules` | the picker's settings; a line's | `PickingParameters`; `PickedMode` (a `DispersionCurve` and its measures) |
+| petro inversion | `Generation`, `SilexCard`, `Vocabulary`; `SilexModel` (in `algorithms.inversion.dispersion.petro.silex`) | how the training data were made (its under layers a `VelocityModel`, its `RockPhysics`); the card; the vocabulary, with what a network takes and writes (a soil column's sentence, a curve's velocities scaled); the trained network | silex's `GenerationConfig`, `RockPhysicsConstants`, vocab classes; the card's GPDC text |
+| picking | `Picking`, `Box`, `LineRules` | the picker's settings; a box a mode; a line's | `PickingParameters`; `PickedMode` (a `DispersionCurve` and its measures) |
 | measures | `Report`: `SignalReport`, `ImageReport`, `CurveReport`, `ModelReport` (with its `InversionMeasures`), `SoilReport` (with its `PetroMeasures`) | a unit's measures, each with its verdict at the limits used, and the numbers they were made of | |
 
 The two grounds are symmetric (a material and a column each, built alike). A soil column becomes an elastic one by the rock physics, and every forward and modeling algorithm takes elastic grounds only. A new way to describe a ground adds its conversion to an elastic one.
@@ -128,45 +129,45 @@ Each plan names its domain in full as it moves it: the fields of its objects, th
 
 ## The algorithms
 
-- **Processing**, `Stream` → `Stream`: detrend, filter, whiten, normalize, pad, mute, shift, slice, flip, apodize, stack, correlate, select; the noises (white, bursts, traffic, bad traces).
+- **Processing**, `Stream` → `Stream`: detrend, filter, whiten, normalize, pad, mute, shift, slice, flip, apodize, stack, correlate, select. The noises a synthetic line adds (white, bursts and spikes, bad traces) are the forward's (`forward/waveform/noises.py`).
 - **Imaging**: `Stream` → `DispersionImage` of phase velocities (phase shift), of group velocities a trace each (FTAN); `Stream` → `Beam`.
-- **Picking**: `DispersionImage` → `DispersionCurves` (the tracker, the lasso); a line's images → its sections.
+- **Picking**: `DispersionImage` → `DispersionCurves` (the tracker, the box, the lasso); a line's images → its sections.
 - **Windowing**: `Profile` → `Window`s.
 - **Forward models**:
   - `VelocityModel` → dispersion, generalist as disba is (the user, 2026-12-06: "Do the forward models able us to model phase and group velocities as disba would, and Rayleigh and Love waves? Make them generalist"):
-    - one function, `dispersion(model, frequencies, wave_type, velocity_type, mode_count)`: Rayleigh or Love waves, phase or group velocities (`DispersionCurve`, its velocity type saying which), every mode; a group velocity differentiated at its own frequency, from the phase velocities at f(1 ± h), as surf96 and disba do, not along the frequency grid;
+    - one function, `dispersion(model, frequencies_hz, wave_type=, velocity_type=, mode_count=)`: Rayleigh or Love waves, phase or group velocities (`DispersionCurve`, its velocity type saying which), every mode; a group velocity exact, from the mode's energy integrals at its root (Aki and Richards §7.4: surf96's and disba's difference of the phase velocities at f(1 ± h) is up to 15 % off where a curve bends);
     - Rayleigh waves' ellipticity (H/V); each mode's eigenfunctions (displacement and stress with depth), in sigpipe-core as CPS computes them (sregn96, slegn96); the sensitivity kernels of phase and group velocities to each layer's shear and compressional velocities, density and thickness;
     - checked against disba's numbers, saved once as reference values (disba is no dependency);
-    - sigpipe-core's root count (no mode skipped where modes crowd) and its thin-layer method stay the two ways to the roots;
+    - sigpipe-core's root count (no mode skipped where modes crowd), its thin-layer method and the samplers' search (each root located from the period before) are the three ways to the roots;
   - `PetroModel` → `VelocityModel`: the rock physics, `elastic`; a soil column's dispersion is that conversion, then the one dispersion function (no forward of its own);
   - elastic ground, acquisition and wavelet → `Stream`: SPECFEM2D's active shots, an outside program (below), needed only when called, the one waveform forward model (the user, 2026-12-08: "keep only specfem active / No modal / And the passive active gens also go away").
 - **Inversions**:
-  - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free, on curves of either wave and either velocity type, each predicted as its own kind (the user, 2026-12-06: "Add also the possibility to invert them all so everything is general"); a picked curve's wave and velocity type its image's. PAC deals with Rayleigh waves only, its users knowing it (the user, 2026-12-06: "pac will only deal with rayleigh, we suppose users know it"): a person picks a mode by its number, and nothing asks for a wave;
+  - `DispersionCurves` → `InversionResult`: the MCMC, layers fixed or free, on curves of either wave and either velocity type, each with its uncertainties, each predicted as its own kind (the user, 2026-12-06: "Add also the possibility to invert them all so everything is general"); a picked curve's wave and velocity type its image's. PAC deals with Rayleigh waves only, its users knowing it (the user, 2026-12-06: "pac will only deal with rayleigh, we suppose users know it"): a person picks a mode by its number, and nothing asks for a wave;
   - `DispersionCurve` → `PetroModel`: the Silex network, with the optional `silex` extra.
 - **Sections**: models → section → grid.
 - **Measures**: `Stream` → `SignalReport`, `DispersionImage` → `ImageReport`, `DispersionCurve` → `CurveReport`, `InversionResult` → `InversionMeasures`.
 
 ## The pipelines (the transformers, renamed)
 
-The user, 2026-12-05, asked whether the transformers make sigpipe easier or more complicated, and for a more professional way. Today one filter is written four times: the function (`filter_iir(stream, *, fmin, fmax, order)`), a registry of names (`{"iir": filter_iir}`), a transformer taking a method's name and a dict of params checked by reading the function's signature (`Filter(method="iir", params={...})`), and the presets (models generated from the signatures, stages, resolving). The registries and presets sit in `algorithms/` and serve the transformers; the composites in `transformers/` hold processing.
+The user, 2026-12-05, asked whether the transformers make sigpipe easier or more complicated, and for a more professional way. Then, one filter was written four times: the function (`filter_iir(stream, *, fmin, fmax, order)`), a registry of names (`{"iir": filter_iir}`), a transformer taking a method's name and a dict of params checked by reading the function's signature (`Filter(method="iir", params={...})`), and the presets (models generated from the signatures, stages, resolving). The registries and presets sit in `algorithms/` and serve the transformers; the composites in `transformers/` hold processing.
 
-- **The functions are the API**, called alone in a notebook or a script: `bandpass(stream, fmin=5, fmax=50)`, `phase_shift(stream, ...)`, `dispersion(model, fs)`.
-- **A step is a small typed model**: its fields are its function's parameters, and calling it applies the function (`Bandpass(fmin=5, fmax=50)(stream)`).
+- **The functions are the API**, called alone in a notebook or a script: `filter_iir(stream, min_frequency_hz=5, max_frequency_hz=50)`, `phase_shift(...)`, `dispersion(model, frequencies_hz, ...)`.
+- **A step is a small typed model**: its fields are its function's parameters, and calling it applies the function (`FilterIIR(min_frequency_hz=5, max_frequency_hz=50)(stream)`).
   - pydantic checks it, an editor completes it, and its JSON schema is a GUI's form.
   - There are no registries, method names, dicts of params, signature reading or "none" methods.
   - A family with several methods has a step per method.
 - **`Pipeline` is a list of steps**, run in order and written and read as YAML through each step's name (a union tagged by it).
   - A preset is a saved pipeline (active, passive, passive-active), so the presets' machinery goes. The presets are each repo's own (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc"): PAC keeps its forms' defaults, PACo its workflow's starting point, copies that may drift; sigpipe keeps the line's processing (`LineProcessing`), its YAML file and its checks, and its tests write their own.
   - A value that comes from the data (a band up to the Nyquist) is the step's own default, computed when it runs.
-- **The figures:** each object's figure is a function, and a `Plot` step draws it.
-- **The line runner** (`line/pipelines/`): a pipeline over a profile's windows into a folder: the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed or picked what, changes by hand, the run's lock for several programs, jobs) is PAC's: sigpipe is code, with no UI, and records none of it (the user, 2026-12-08), not even which curves its own picker made. The line runner is a utility, holding no app choice: its caller passes the pipelines, the prior and the rules (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc").
-- **A line modelled** (`line/pipelines/modeling.py`): a synthetic line's description (sigpipe's object: its ground, receivers, shots, records, generator and noises, what synthlines' line file holds today) modelled into a profile folder that `read_profile` and `run_line` read, its truth beside it, on the line runner's scheduling and stopping. synthlines' GUI and PACo call it, their recipes (default grounds and settings) their own (the user, 2026-12-08).
-- **The utilities:** what the repos build their own tools on, beside the objects' files: the workers' threads (`workers.py`), text a person writes (`text.py`), a file locked against other processes (`locking.py`: PAC's run lock is built on it, in PAC (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc")).
+- **The figures:** each object's figure is a function; a `Plot` step draws a record's, its spectra's, an f-k selection's, a beam's, an image's, curves', a column's and an inversion's.
+- **The line runner** (`applications/line/`): a pipeline over a profile's windows into a folder: the windows in parallel, cached and stoppable, each result in its object's file. A GUI's bookkeeping on top (who changed or picked what, changes by hand, its writes' hold on a run, jobs) is PAC's: sigpipe is code, with no UI, and records none of it (the user, 2026-12-08), not even which curves its own picker made; the lock of a run being computed is the line runner's (`RUN_LOCK`, `being_computed`). The line runner is a utility, holding no app choice: its caller passes the pipelines, the prior and the rules (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc").
+- **A line modeled** (`applications/line/modeling.py`): a synthetic line's description (`LineDescription`: its ground and quality factor, receivers, shots, record, source, noise, SPECFEM2D's settings and seed; `docs/specfem2d.md` gives every key) modeled into a profile folder that `read_profile` and `run_line` read, what it drew beside it, on the line runner's scheduling and stopping. PAC's Modeling page and PACo call it, their recipes (default grounds and settings) their own (the user, 2026-12-08).
+- **The utilities:** what the repos build their own tools on, beside the objects' files: the workers' threads (`running/workers.py`), text a person writes (`io/text.py`), a file locked against other processes (`running/locking.py`: the line runner's lock of a run being computed and PAC's hold on a run are built on it (the user, 2026-12-08, by survey, on "Sigpipe has all general atomic code and utilities, the other repos build their own specific pipelines, tools etc")).
 - **The name:** the package is `sigpipe.pipelines` (the steps and `Pipeline`). "Transformer" names silex's network in these repos, and the layer exists for pipelines.
 
 ## Files
 
-- `save(obj, path)` and `load(path)` save and load every object.
+- Every object saves and loads itself (`model.save(path)`, `Kind.load(path)`).
   - Settings and small objects are written as their JSON; a pipeline as YAML, since people write it.
   - Objects of large arrays (`Stream`, `DispersionImage`, grids, `InversionResult`) are written as HDF5: the arrays as datasets, the rest as the object's JSON.
 - Raw seismic files (SEG-2, SEG-Y, MiniSEED…) are read into `Stream`s.
@@ -188,15 +189,15 @@ The user, 2026-12-05: "all checks should be saved, Visualisation should do 0 com
 
 The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Docker images: "No wheel (sigpipe-specfem2d), no published Docker images, no AMD/HIP: only NVIDIA CUDA for the GPU that is already supported."
 
-- **One version:** SPECFEM2D's tested release, v8.1.0 (commit dc4b653; serial, gfortran, no MPI: the build synthlines was validated on), written once in sigpipe and built by both ways below, never the latest.
-  - Another version is one's own build, pointed to by `SIGPIPE_SPECFEM2D` and warned as untested.
+- **One version:** SPECFEM2D's tested release, v8.1.0 (commit dc4b653; serial, gfortran, no MPI: the build validated, `docs/specfem2d.md`), written once in sigpipe and built by both ways below, never the latest.
+  - Another version is one's own build, pointed to by `SIGPIPE_SPECFEM2D`, or built by the command into a folder of one's own (`--version`, `--commit`, `--folder`), and warned as untested.
   - A newer version comes only when the user asks, after it is validated again.
-- **One command, two ways to install it:** `python -m sigpipe.specfem2d install [--docker] [--cuda]`. Each user takes what suits their OS, and one recipe builds both (the Dockerfile runs the script):
+- **One command, two ways to install it:** `python -m sigpipe.specfem2d install [--docker] [--cuda [generation]] [--folder]`. Each user takes what suits their OS, and one recipe builds both (the Dockerfile runs the script):
   - **a local build:** a script compiles SPECFEM2D on one's own system into a fixed folder (`~/.local/share/sigpipe/specfem2d/8.1.0`, my call). It works on Linux, on macOS with Homebrew's gfortran, and on Windows through WSL. It checks the compiler (gfortran; nvcc with `--cuda`) and says how to get one, installing no system package.
   - **an image built locally** (`--docker`): `sigpipe-specfem2d:8.1.0` from sigpipe's Dockerfile, CPU, or CUDA with `--cuda`. It is never pulled or published.
   - **GPU:** NVIDIA CUDA alone, as SPECFEM2D supports it. No HIP.
 - **The check:** `python -m sigpipe.specfem2d check` says which SPECFEM2D sigpipe found, where, its version, and whether it runs on CPU or GPU.
-- **Finding it**, in sigpipe alone (PAC, PACo and synthlines never look for it):
+- **Finding it**, in sigpipe alone (PAC and PACo never look for it):
   1. `SIGPIPE_SPECFEM2D`: a folder of one's own build, a CUDA one say;
   2. else the script's folder;
   3. else the PATH;
@@ -205,31 +206,11 @@ The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Do
   Failing all four, sigpipe errors and says how to install it.
 - **Its license:** GPL-3.0, as SPECFEM2D's. sigpipe (MIT) builds and runs the programs and exchanges files with them. It holds none of SPECFEM2D's source, so it stays MIT. sigpipe-core keeps no GPL part.
 - **Tests:** sigpipe's skip without SPECFEM2D. Records from two builds (another gfortran, the image, a GPU) may differ in the last bits, so they are compared by value.
-- **synthlines:** its docker compose serves its GUI with sigpipe and SPECFEM2D inside, compiled by sigpipe's script (CPU by default, CUDA by an option).
-  - Without its image: install synthlines (sigpipe comes with it), then SPECFEM2D by sigpipe's command. Its README and its page say so.
-  - Modal lines need no SPECFEM2D.
-- **PAC:** nothing about SPECFEM2D, which it does not use.
+- **PAC:** its backend's image holds SPECFEM2D, built by sigpipe's command (the tested release or the builder's own; CPU, or CUDA by an option), and PAC publishes it (2026-12-09); without the image, SPECFEM2D is installed by sigpipe's command. Its README and its Modeling page say so.
 
 ## Around sigpipe
 
-- **PAC, the GUI of MASW**:
-  - its API answers with sigpipe's objects (its `*Out` copies go);
-  - its runs are the line runner's folders, with its bookkeeping;
-  - it computes nothing: its views read saved results, its previews call sigpipe (records read through sigpipe, not obspy; a gather decimated and scaled by sigpipe; a curve's wavelengths the curve's own, not `vs / fs` written in each repo);
-  - the chat stays.
-- **synthlines, the GUI of modeling**:
-  - drawing a ground (its shapes become a `VelocityGrid` or `PetroGrid` through sigpipe) and a survey;
-  - running sigpipe's line modelling (`model_line`) and viewing the records;
-  - its recipes (default grounds and settings) are its own; a line it saves is sigpipe's description, which runs without the GUI.
-  - Its generators, grounds, wavelets, noises, meshes and SPECFEM2D runs move to sigpipe, and with them, by the 2026-12-08 rule, whatever it still computes: a line's modelling and its folder (`model_line`, `write_line`), a drawn section painted onto its grid (`Shapes`), the meshes' checks. The ground families of the evaluation library go to PACo (my call: only the library uses them).
-- **silex, the training tool**:
-  - the dataset from sigpipe's `Generation`, rock physics and forward;
-  - the network, its training and evaluation;
-  - the card it writes is sigpipe's `SilexCard`.
-- **PACo, the agent**:
-  - the workflow and the agent on sigpipe, used inside PAC by PAC, computing only what a decision needs, on sigpipe's reports;
-  - its evaluation library and the choices its yardstick scores; its measures against a line's truth (`scoring`) are sigpipe's, moved at the workflow step, and its synthetic lines are sigpipe's `model_line`'s, not synthlines';
-  - The old workflow and agent (`qc`, `autonomous`, `evaluation`, `inversion`, `choices`, the old server; PAC's quality views) are deleted, not ported. The chat and its model settings stay.
+Replaced by the architecture's "What each repo keeps" (2026-12-08), which says what PAC, PACo and silex hold: synthlines, the GUI of modeling here, was folded into PAC's Modeling page (2026-12-09), and PACo's scoring and yardstick stay PACo's, what only tunes PACo.
 
 ## Checks
 
@@ -240,6 +221,8 @@ The user, 2026-12-07, in place of a wheel (`sigpipe-specfem2d`) and published Do
 - Inversions, sections and lines within 5 % of their time today, timed on those steps.
 
 ## Order, a plan each, sigpipe first and its users moved in the same plan
+
+Done (2026-12-10): the plans are in `docs/superpowers/plans/`.
 
 0. The old workflow and agent deleted.
    - 0b. Checks saved: every unit's report written by its writer; PAC's views and PACo read them.

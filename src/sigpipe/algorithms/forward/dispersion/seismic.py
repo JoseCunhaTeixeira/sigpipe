@@ -1,8 +1,8 @@
-"""The dispersion of a layered ground's surface waves, a VelocityModel's of its own columns, as
-disba computes it, by sigpipe-core: every mode's phase or group velocities of Rayleigh or Love
-waves (`mode_velocities_m_per_s`, `dispersion`), Rayleigh waves' ellipticities, each mode's
-eigenfunctions, its energy integrals and its sensitivity kernels, and how strongly a vertical force
-excites each mode of Rayleigh waves (`vertical_force_excitations`).
+"""The dispersion of a layered ground's surface waves, a VelocityModel's of its own columns, by
+sigpipe-core (surf96's period equations, as disba solves them): every mode's phase or group
+velocities of Rayleigh or Love waves (`mode_velocities`, `dispersion`), Rayleigh waves'
+ellipticities, each mode's eigenfunctions, its energy integrals and its sensitivity kernels, and
+how strongly a vertical force excites each mode of Rayleigh waves (`vertical_force_excitations`).
 
 A mode's energy integrals are the core's: each layer the motion reaches split into sub-layers at
 most a tenth of the mode's shortest wavelength there thick (its own, or its S wave's in depth
@@ -156,8 +156,8 @@ def dispersion(
     method: Method = "count",
     thread_count: int = 1,
 ) -> DispersionCurves | None:
-    """`mode_velocities_m_per_s`' modes as curves: each mode's at the frequencies where it exists,
-    in their order, at `model`'s position under no receivers, a mode found nowhere left out; None
+    """`mode_velocities`' modes as curves: each mode's at the frequencies where it exists, in
+    their order, at `model`'s position under no receivers, a mode found nowhere left out; None
     where none is found."""
     frequencies_hz = np.asarray(frequencies_hz, dtype=float)
     rows = mode_velocities(

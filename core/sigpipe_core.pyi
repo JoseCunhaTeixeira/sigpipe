@@ -1,9 +1,9 @@
 """sigpipe's compiled core (Rust): Rayleigh- and Love-wave dispersion curves of layered models,
-their phase and group velocities, each mode's eigenfunctions and energy integrals, the seismic inversion's
-samplers and their forward model, and the phase-shift transform's sum. Its dispersion takes and
-gives m, m/s and kg/m³, periods in s, and any float array. sigpipe's modules call it
-(dispersion.py, mcmc.py, transdimensional.py, dream.py, phase_shift.py), which say what
-each computes."""
+their phase and group velocities, each mode's eigenfunctions and energy integrals, the seismic
+inversion's samplers and their forward model, and the phase-shift transform's sum. Its dispersion
+takes and gives m, m/s and kg/m³, periods in s, and any float array. sigpipe's modules call it
+(forward/dispersion/seismic.py; inversion/dispersion/seismic/'s mcmc.py, transdimensional.py and
+dream.py; dispersion/imaging/phase_shift.py), which say what each computes."""
 
 from typing import Literal, TypedDict
 

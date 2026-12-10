@@ -4,7 +4,7 @@
 
 **Goal:** every repo installs one way and checks itself the same way, before a commit and on GitHub.
 
-**Architecture:** one set of checks (ruff, ruff format, pyright over everything it should see, pytest) run by the same hooks before a commit and by the same CI job on GitHub in sigpipe, PAC, PACo and silex (synthlines ported into PAC's Modelling page, the user, 2026-12-09); one dev group; each README's install as a person runs it. Releasing sigpipe-core 0.3.0, the merges and the locks wait for the user's go after Fable's review.
+**Architecture:** one set of checks (ruff, ruff format, pyright over everything it should see, pytest) run by the same hooks before a commit and by the same CI job on GitHub in sigpipe, PAC, PACo and silex (synthlines ported into PAC's Modeling page, the user, 2026-12-09); one dev group; each README's install as a person runs it. Releasing sigpipe-core 0.3.0, the merges and the locks wait for the user's go after Fable's review.
 
 **Tech Stack:** uv 0.10.9, GitHub Actions (actions/checkout v7, astral-sh/setup-uv v10.2.0, actions/setup-node v4 on Node 22), pre-commit (pre-commit-hooks v6.0.0, ruff-pre-commit v0.16.5), pyright, Rust for sigpipe's core.
 
@@ -52,14 +52,19 @@
 
 **Files:** the install section of each README (sigpipe, PAC, PACo, silex).
 
-**Decisions:** one way, uv: clone, `uv sync` with the extras the repo needs, sigpipe from GitHub with it; SPECFEM2D by sigpipe's command where full waves are modelled (PAC, PACo), linking sigpipe's `docs/specfem2d.md`; PAC's torch on the CPU said once; a developer's hooks (`uv run pre-commit install`). Every command checked against the repo's pyproject.
+**Decisions:** one way, uv: clone, `uv sync` with the extras the repo needs, sigpipe from GitHub with it; SPECFEM2D by sigpipe's command where full waves are modeled (PAC, PACo), linking sigpipe's `docs/specfem2d.md`; PAC's torch on the CPU said once; a developer's hooks (`uv run pre-commit install`). Every command checked against the repo's pyproject.
 
 - [ ] **Step 1:** write the sections.
 - [ ] **Step 2:** check each command's flags and extras against its pyproject, and each link. Expected: every extra named exists, every path exists.
 - [ ] **Step 3:** commit with Task 1's.
 
-### Task 3: At the user's go, after Fable's review
+### Task 3: At the user's go, after Fable's review, in the order the locks depend on
 
-- [ ] **Step 1:** push sigpipe's `agent/workflow` and merge it into `main`; tag `core-v0.3.0`, which `core-wheels.yml` builds and publishes to sigpipe's index.
-- [ ] **Step 2:** `uv lock` in each repo (sigpipe on core 0.3.0, the others on sigpipe's `main`); restore the local venvs' editable installs where a sync replaced them.
-- [ ] **Step 3:** push and merge PAC, PACo and silex. Expected: every CI green.
+Each lock is made on what is already merged: sigpipe's on sigpipe-core 0.3.0's published wheels, PACo's and silex's on sigpipe's merged `main`, PAC's on sigpipe's and PACo's merged `main`s (its `main` publishes `pac-backend:latest` from its lock). A git dependency's commit stays as locked until it is upgraded, hence `--upgrade-package`.
+
+- [ ] **Step 1: sigpipe-core 0.3.0.** Push sigpipe's `agent/workflow`, tag its commit `core-v0.3.0` and push the tag; wait until `core-wheels.yml` has finished and sigpipe's index serves 0.3.0 (https://josecunhateixeira.github.io/sigpipe/simple/sigpipe-core/). Expected: the workflow green, 0.3.0's wheels and sdist listed; CI red on this push at `uv sync --locked` (the lock still on 0.2.0) until Step 2's lock, `main` untouched until then.
+- [ ] **Step 2: sigpipe.** Copy the bundled Silex model in from a silex checkout (`uv run --no-sync python -m sigpipe.silex bundle ../silex`: sigpipe's git holds no copy, and its tests read it); `uv lock` (sigpipe-core 0.3.0 from the index); its checks as CI runs them; commit the lock, push, merge `agent/workflow` into `main`. Expected: CI green on `main`.
+- [ ] **Step 3: PACo and silex,** each on sigpipe's merged `main`: `uv lock --upgrade-package sigpipe`, its checks, commit, push, merge. Expected: each lock's sigpipe source is `…/sigpipe#<sigpipe's main>`; CI green on each `main`.
+- [ ] **Step 4: PAC, last,** on sigpipe's and PACo's merged `main`s: `uv lock --upgrade-package sigpipe --upgrade-package paco`, its checks, commit, push, merge. Expected: its lock's sigpipe and PACo sources are the two merged `main`s; CI green; the image published from that pair.
+- [ ] **Step 5: the check.** In each repo's `uv.lock`, the commit after `#` in sigpipe's source (`grep -A2 '^name = "sigpipe"$' uv.lock`), and in PAC's in PACo's (`^name = "paco"$`), is the merged `main`'s (`git ls-remote https://github.com/JoseCunhaTeixeira/<repo> refs/heads/main`). Then restore the local venvs' editable installs where a sync replaced them.
+- [ ] **Open, the user's word first:** a git install of sigpipe holds no bundled Silex model (its folder is untracked): PAC's image and the venvs of PAC, PACo and silex would need the same copy after installing sigpipe.

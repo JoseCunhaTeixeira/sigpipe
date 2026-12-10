@@ -1,7 +1,7 @@
 """Every kind of curve inverted, one of each (wave, velocity type, mode): Rayleigh and Love waves,
 phase and group velocities, each predicted as its own kind by the samplers' forward model
-(sigpipe-core's predicted_velocities_m_per_s), each checked against its own kind's modes, its spread
-kept by its kind; and the chains on Rayleigh waves' phase velocities the bits they were before the
+(sigpipe-core's predicted_velocities), each checked against its own kind's modes, its spread kept
+by its kind; and the chains on Rayleigh waves' phase velocities the bits they were before the
 curves had kinds."""
 
 import json

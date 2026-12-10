@@ -92,16 +92,17 @@ RUN_VERSION = f"specfem2d {SPECFEM2D_VERSION}, files 3"
 # The variable naming where the runs are kept (default ~/.cache/sigpipe/specfem2d).
 CACHE_VARIABLE = "SIGPIPE_SPECFEM2D_CACHE"
 # The frequency (Hz) a viscoelastic run's velocities are those at, the source's f0: the standard
-# linear solids' band is centerd about it.
+# linear solids' band is centered about it.
 Q_REFERENCE_FREQUENCY_HZ = 10.0
 # SPECFEM2D's axisymmetric equations are the 3D ones divided by 2π (per radian), so its source takes
 # the factor 1/(2π) for a force of 1 N (a section's, 1: a force of 1 N a metre across it). Measured
-# on 2026-12-08, against the surface waves of a vertical point force (mode 0 in the Hankel form,
-# Q 30: sigpipe's modal generator, removed that day), inside their windows and 20 m or more from
-# the shot: without the factor an axisymmetric record was 2π times it; with it, on a half-space
-# (Vs 200 m/s, 5 to 50 Hz) 0.98 times (0.96 to 0.99 in RMS), -1.7° in phase (3.3° at most) and
-# 0.989 at least in the correlation of the analytic signals; on a layer (Vs 150 m/s, 5 m) over a
-# half-space (450 m/s), at 12 to 25 Hz, 1.01 times (1.00 to 1.01), -1.5° (2.6° at most), 0.995.
+# on 2026-12-08, against the surface waves of a vertical point force (mode 0's far field in the
+# Hankel form, its amplitude `vertical_force_excitations`', Q 30), inside their windows and 20 m or
+# more from the shot: without the factor an axisymmetric record was 2π times it; with it, on a
+# half-space (Vs 200 m/s, 5 to 50 Hz) 0.98 times (0.96 to 0.99 in RMS), -1.7° in phase (3.3° at
+# most) and 0.989 at least in the correlation of the analytic signals; on a layer (Vs 150 m/s,
+# 5 m) over a half-space (450 m/s), at 12 to 25 Hz, 1.01 times (1.00 to 1.01), -1.5° (2.6° at
+# most), 0.995.
 AXISYMMETRIC_FORCE_FACTOR = 1 / (2 * math.pi)
 # SPECFEM2D's Q of none: a material's Q of NO_ATTENUATION_QUALITY_FACTOR or more does not
 # attenuate.
