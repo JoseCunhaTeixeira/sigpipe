@@ -89,6 +89,16 @@ def test_a_line_grounds_column_stands_at_its_position_with_no_spread() -> None:
     assert column.shear_velocity_stds_m_per_s is None
 
 
+def test_a_line_grounds_column_keeps_its_grounds_elevation_as_every_ground_does() -> None:
+    raised = SOFT.replace(position=SOFT.position.replace(z_m=3.0))
+    line = _line(LateralChange.FAULT, raised, STIFF.replace(position=raised.position), 10.0, 10.0)
+    grid = _grid().replace(ground_elevations_m=np.full(2, 3.0))
+
+    columns = [ground.column(12.0) for ground in (raised, line, grid)]
+
+    assert [column.position.z_m for column in columns] == [3.0, 3.0, 3.0]
+
+
 def test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_density() -> None:
     line = _line(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
     position = 7.0

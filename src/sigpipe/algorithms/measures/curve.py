@@ -42,10 +42,11 @@ def measure_curve(
         if pick.band_hz is not None
         else f"the pick's {pick.point_count} points"
     )
-    pick_limits = limits.metrics
+    pick_limits = limits.pick_limits
     measures = [
         Measure(
             name="sharpness",
+            kind="number",
             value=pick.sharpness,
             threshold=pick_limits.min_sharpness,
             bound="min",
@@ -56,6 +57,7 @@ def measure_curve(
         ),
         Measure(
             name="prominence",
+            kind="number",
             value=pick.prominence,
             threshold=pick_limits.min_prominence,
             bound="min",
@@ -66,6 +68,7 @@ def measure_curve(
         ),
         Measure(
             name="on_data_fraction",
+            kind="fraction",
             value=pick.on_data_fraction,
             threshold=pick_limits.min_on_data_fraction,
             bound="min",
@@ -78,6 +81,7 @@ def measure_curve(
         ),
         Measure(
             name="constant_wavelength_fraction",
+            kind="fraction",
             value=pick.constant_wavelength_fraction,
             threshold=pick_limits.max_constant_wavelength_fraction,
             bound="max",
@@ -89,6 +93,7 @@ def measure_curve(
         ),
         Measure(
             name="point_count",
+            kind="number",
             value=pick.point_count,
             threshold=2,
             bound="min",
@@ -124,6 +129,7 @@ def measure_curve(
     measures += [
         Measure(
             name="aliased_fraction",
+            kind="fraction",
             value=_rounded(aliased_fraction, 3),
             threshold=0,
             bound="max",
@@ -135,6 +141,7 @@ def measure_curve(
         ),
         Measure(
             name="beyond_reach_fraction",
+            kind="fraction",
             value=_rounded(beyond_reach_fraction, 3),
             threshold=0,
             bound="max",
@@ -146,6 +153,7 @@ def measure_curve(
         ),
         Measure(
             name="curve_points",
+            kind="number",
             value=point_count,
             threshold=limits.min_point_count,
             bound="min",
@@ -199,6 +207,7 @@ def measure_curve(
         # A value not measured (too few points) is not judged: curve_points judges them.
         Measure(
             name="wavelength_ratio",
+            kind="number",
             value=_rounded(wavelength_ratio, 2),
             threshold=limits.min_wavelength_ratio,
             bound="min",
@@ -209,6 +218,7 @@ def measure_curve(
         ),
         Measure(
             name="max_jump",
+            kind="fraction",
             value=_rounded(largest_jump, 3),
             threshold=limits.max_jump,
             bound="max",
@@ -219,6 +229,7 @@ def measure_curve(
         ),
         Measure(
             name="air_wave_fraction",
+            kind="fraction",
             value=_rounded(air_wave_fraction, 3),
             threshold=limits.max_air_wave_fraction,
             bound="max",
@@ -229,6 +240,7 @@ def measure_curve(
         ),
         Measure(
             name="trend",
+            kind="number",
             value=_rounded(wavelength_trend_ratio, 3),
             threshold=0,
             bound="min",
@@ -241,6 +253,7 @@ def measure_curve(
         # fail, and the model's depth informed shows what a loose curve does to it.
         Measure(
             name="uncertainty",
+            kind="fraction",
             value=(
                 None
                 if median_relative_uncertainty is None
@@ -258,6 +271,7 @@ def measure_curve(
         measures.append(
             Measure(
                 name="near_offset_m",
+                kind="number",
                 value=round(nearest_offset_m, 2),
                 passed=True,
                 unit="m",

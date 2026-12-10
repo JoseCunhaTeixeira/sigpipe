@@ -25,7 +25,7 @@ SAMPLING_FREQUENCY_HZ = 1_000.0  # Hz
 N_RECEIVERS = 12
 SPACING_M = 1.0  # m
 VELOCITY_M_PER_S = 200.0  # m/s, the surface wave of the shots
-FREQUENCY_HZ = 20.0  # Hz, the wavelet's centre
+FREQUENCY_HZ = 20.0  # Hz, the wavelet's center
 SOURCES = {"1.mseed": -2.0, "2.mseed": 13.0}  # m, before the line and past it
 
 

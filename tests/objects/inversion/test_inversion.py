@@ -135,7 +135,7 @@ def test_kept_models_by_depth_and_chain() -> None:
     kept = _kept_models()
 
     np.testing.assert_array_equal(kept.layer_counts, [2, 3, 1, 2])
-    depths_m, shear_velocities_m_per_s = kept.model(1)
+    depths_m, shear_velocities_m_per_s = kept.layers(1)
     np.testing.assert_array_equal(depths_m, [1.5, 4.0])
     np.testing.assert_array_equal(shear_velocities_m_per_s, [140.0, 220.0, 400.0])
     # A depth on an interface belongs to the layer below; below the deepest, the half-space.
@@ -166,6 +166,7 @@ def _curve(
         velocity_type=velocity_type,
         mode=mode,
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
         velocity_stds_m_per_s=0.1 * np.array(velocities_m_per_s),
     )
 
@@ -196,11 +197,7 @@ def _result() -> InversionResult:
         observed_curves=observed,
         prior=FixedLayers(),
         sampling=Sampling(iteration_count=2_000, chain_count=2),
-        best=model,
-        smooth_best=model,
-        median=model,
-        smooth_median=model,
-        ensemble=model,
+        models=dict.fromkeys(MODEL_NAMES, model),
         predicted_curves={name: () if name == "best" else predicted for name in MODEL_NAMES},
         kept_models=_kept_models(),
         dispersion_spreads=tuple(_spread(curve) for curve in observed),
@@ -213,7 +210,7 @@ def _result() -> InversionResult:
         acceptance_fractions=(0.235, 0.25),
         move_acceptance_fractions={},
         exchange_fraction=None,
-        steps={"shear_velocity_m_per_s_of_layer_1": 12.5, "thickness_m_of_layer_1": 0.4},
+        step_sizes={"shear_velocity_m_per_s_of_layer_1": 12.5, "thickness_m_of_layer_1": 0.4},
     )
 
 
@@ -231,7 +228,7 @@ def test_a_result_is_read_back_as_saved(tmp_path: Path) -> None:
         loaded.kept_models.rms_m_per_s,
         loaded.dispersion_spreads[1].high_velocities_m_per_s,
         loaded.shear_velocity_spread.depths_m,
-        loaded.ensemble.shear_velocities_m_per_s,
+        loaded.models["ensemble"].shear_velocities_m_per_s,
         loaded.observed_curves[1].velocities_m_per_s,
     )
     assert all(not array.flags.writeable for array in arrays)

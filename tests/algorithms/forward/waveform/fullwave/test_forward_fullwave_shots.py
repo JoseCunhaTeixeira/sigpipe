@@ -15,11 +15,12 @@ from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
 from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.modeling import MotionQuantity, SourceType, Specfem2D
+from sigpipe.objects.forward.modeling import SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
-from sigpipe.objects.grounds.drawing import AnyRegion, DrawnGround, Layer, Rectangle, Shapes
+from sigpipe.objects.grounds.drawing import AnyRegion, Drawing, DrawnGround, Layer, Rectangle
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
+from sigpipe.objects.records.stream import MotionQuantity
 
 LAYER = layered(
     thicknesses_m=(5.0, 1_000.0),
@@ -380,7 +381,7 @@ FAST = Elastic(
 SHOT_POSITIONS_M = (0.0, 6.0, 11.0)
 # A drawing around the receivers and the shots and a tenth of their length past them, half of
 # it deep, its cells half a metre across and 0.25 m down.
-BLANK = Shapes(span_m=(-1.1, 12.1), depth_m=5.5, cell_m=(0.5, 0.25))
+BLANK = Drawing(span_m=(-1.1, 12.1), depth_m=5.5, cell_m=(0.5, 0.25))
 START_M, END_M = BLANK.span_m
 
 

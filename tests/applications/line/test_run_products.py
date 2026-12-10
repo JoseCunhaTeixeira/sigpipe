@@ -197,11 +197,11 @@ def test_a_section_of_old_names_reads_as_not_saved(
     )
     section = LineSection(
         grid=grid,
-        windows=[
+        windows=(
             SectionWindow(
                 position_m=1.0, ground_elevation_m=0.0, max_depth_m=1.0, informed_depth_m=None
-            )
-        ],
+            ),
+        ),
         informed_elevations_m=np.full(2, np.nan),
         interface_fractions=np.full((2, 2), np.nan),
         shear_velocity_uncertainties=np.full((2, 2), np.nan),

@@ -172,6 +172,7 @@ def rock_physics_grid(
         positions_m=np.array([entry[0] for entry in entries]),
         elevations_m=elevations_m[::stride],
         values=values[:, ::stride],
+        quantity=quantity,
     )
     if not lateral_smoothing:
         return plain
@@ -190,8 +191,6 @@ def rock_physics_grid(
     )
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
     rows = rows_with_data(values)
-    return RockPhysicsGrid(
-        positions_m=frame.positions_m,
-        elevations_m=plain.elevations_m[rows],
-        values=values[:, rows],
+    return plain.replace(
+        positions_m=frame.positions_m, elevations_m=plain.elevations_m[rows], values=values[:, rows]
     )

@@ -62,6 +62,8 @@ def _other_kinds(path: Path) -> list[str]:
                 found.append(f"{node.lineno} {node.name}, a dataclass")
             if bases & {"NamedTuple", "typing.NamedTuple"}:
                 found.append(f"{node.lineno} {node.name}, a NamedTuple")
+            if bases & {"TypedDict", "typing.TypedDict"}:
+                found.append(f"{node.lineno} {node.name}, a TypedDict")
             if bases & {"BaseModel", "pydantic.BaseModel"} and path != MODEL:
                 found.append(f"{node.lineno} {node.name}, a BaseModel")
     return [f"{path.relative_to(SOURCE)}:{one}" for one in found]
@@ -147,18 +149,44 @@ def test_names_are_in_full() -> None:
     assert found == []
 
 
+def _local_names(path: Path) -> list[tuple[int, str]]:
+    """The names `path` gives in its functions: every parameter (private functions' and lambdas'
+    too), and every name assigned or looped over."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            arguments = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+            found += [(one.lineno, one.arg) for one in arguments]
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            found.append((node.lineno, node.id))
+    return found
+
+
+def test_local_names_are_in_full() -> None:
+    # A local name is a name as a field's is: none of the table's old column.
+    found = [
+        f"{path.relative_to(SOURCE)}:{line} {name}"
+        for path in sorted(SOURCE.rglob("*.py"))
+        for line, name in _local_names(path)
+        if name in SHORT or ABBREVIATED.search(name)
+    ]
+    assert found == []
+
+
 # A quantity's name ends with its SI unit, '/' written _per_ (the user, 2026-12-08); a dimensionless
 # one with none.
 QUANTITY = re.compile(
     r"^(velocit|frequenc|period|time|duration|delay|lags?$|depth|thickness|elevation|position|"
     r"distance|offset|spacing|wavelength|slowness|wavenumber|densit|modul|pressure|stress|"
-    r"excitation|azimuth|angle|snr)"
+    r"excitation|azimuth|angle|snr|phase|energ)"
 )
 UNIT = re.compile(
-    r"_(m|s|hz|kg|pa|n|m_per_s|s_per_m|kg_per_m3|m_per_n|rad_per_m|rad_per_s|degrees|db)$"
+    r"_(m|s|hz|kg|pa|n|rad|m_per_s|s_per_m|kg_per_m3|kg_per_m2|m_per_n|n_per_m|n_per_m2|n_per_m3|"
+    r"rad_per_m|rad_per_s|degrees|db)$"
 )
+# An image's energies are normalized, of no unit.
 DIMENSIONLESS = re.compile(
-    r"_(ratio|fraction|factor|count|index|indice|type|kind|mode|number)s?$|_indices$"
+    r"_(ratio|fraction|factor|count|index|indice|type|kind|mode|number)s?$|_indices$|^energies$"
     r"|_in_[a-z_]+s$|^(\w+_)?(points|samples|cells|receivers|elements|nodes)_per_\w+$"
 )
 NUMBERS = frozenset(

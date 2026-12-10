@@ -17,7 +17,7 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Any, ClassVar, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 import h5py
 import numpy as np
@@ -67,13 +67,26 @@ def _read_only_float64(array: np.ndarray) -> np.ndarray:
     return converted
 
 
-# A numpy array as a field holds it: given a list, an array; written to JSON as a list, as its
-# schema says (a list of lists for an array of more than one dimension).
+def array_schema(
+    dimension_count: int = 1, item_type: Literal["number", "boolean", "string"] = "number"
+) -> WithJsonSchema:
+    """The JSON schema of an array field holding `item_type`s by `dimension_count` dimensions: a
+    list of them, nested once a dimension (a grid's a list of lists), so that a client generated
+    from the schema types it. An array field's own (Array, Float32Array, Float64Array) is
+    numbers by one dimension; another said beside it (`Annotated[Float32Array, array_schema(2)]`)."""
+    schema: dict[str, Any] = {"type": item_type}
+    for _ in range(dimension_count):
+        schema = {"type": "array", "items": schema}
+    return WithJsonSchema(schema)
+
+
+# A numpy array as a field holds it: given a list, an array; written to JSON as a list (a list of
+# lists for an array of more than one dimension), as its schema says (array_schema).
 _NumpyArray = Annotated[
     np.ndarray,
     BeforeValidator(_as_array),
     PlainSerializer(_as_list, when_used="json"),
-    WithJsonSchema({"type": "array"}),
+    array_schema(),
 ]
 # A numpy array field, its floats float64, anything else as given.
 Array = Annotated[_NumpyArray, AfterValidator(_floats_as_float64)]

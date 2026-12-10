@@ -8,18 +8,11 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.algorithms.dispersion.picking.line import (
-    Segment,
-    Verdict,
-    WindowSegments,
-    label_line,
-    mode_points,
-    segments_of,
-)
+from sigpipe.algorithms.dispersion.picking.line import label_line, mode_points, segments_of
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionImage
-from sigpipe.objects.dispersion.picking import LineRules
+from sigpipe.objects.dispersion.picking import LineRules, Segment, Verdict, WindowSegments
 
 SPACING_M = 1.0  # m
 N = 24  # receivers: the floor 1/sqrt(24)
@@ -74,6 +67,7 @@ def image(ridges: Sequence[Ridge]) -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -125,6 +119,7 @@ def wide_image(
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 

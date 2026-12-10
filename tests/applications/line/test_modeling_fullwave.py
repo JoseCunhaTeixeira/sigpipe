@@ -35,6 +35,7 @@ from sigpipe.applications.line.modeling import (
     shot_wavefield,
     write_line,
 )
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker
 from sigpipe.running.tasks import ProgressCallback, Stopped, threaded
@@ -89,7 +90,9 @@ def test_a_line_on_uneven_receivers_hears_each_at_its_distance() -> None:
     )
     for shot in line.drew.shots:
         stream = line.records[shot.record]
-        assert [receiver.x_m for receiver in stream.acquisition.receivers] == list(placed_m)
+        assert [
+            receiver.x_m for receiver in known_acquisition(stream.acquisition).receivers
+        ] == list(placed_m)
         peaks_s = stream.times_s[np.argmax(np.abs(stream.amplitudes), axis=1)]
         np.testing.assert_allclose(
             peaks_s, 0.06 + np.abs(np.array(placed_m) - shot.position_m) / 200.0, atol=1.5e-3

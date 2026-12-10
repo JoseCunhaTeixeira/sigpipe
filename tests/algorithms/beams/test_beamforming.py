@@ -27,7 +27,7 @@ def _beam(amplitudes: np.ndarray) -> np.ndarray:
     )
     return beamform_cross(
         stream,
-        medium_velocity=300.0,
+        medium_velocity_m_per_s=300.0,
         min_x_m=0.0,
         max_x_m=20.0,
         min_y_m=0.0,

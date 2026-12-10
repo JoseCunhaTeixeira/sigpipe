@@ -37,14 +37,14 @@ def offset_margin_m(acquisition: Acquisition) -> float:
 def _unlike(stream: Stream, reference: Stream) -> str | None:
     """How the traces of `stream` are not where those of `reference` (streams[0] of a stack) are:
     as many, each as far from its source within offset_margin_m (without positions, on the same
-    acquisition), as stack_reference says it after `stream`'s name; None when they are."""
+    acquisition or none known), as stack_reference says it after `stream`'s name; None when they are."""
     if stream.trace_count != reference.trace_count:
         return (
             f"traces ({stream.trace_count}) are not as many as streams[0]'s "
             f"({reference.trace_count})"
         )
     acquisition, first = stream.acquisition, reference.acquisition
-    if "any" in (acquisition.kind, first.kind):
+    if acquisition is None or first is None or "any" in (acquisition.kind, first.kind):
         unknown = "offsets are not known: its receivers not streams[0]'s"
         return None if acquisition == first else unknown
     difference_m = float(np.max(np.abs(acquisition.offsets_m - first.offsets_m), initial=0.0))
@@ -107,8 +107,9 @@ def geometry_groups(streams: Sequence[Stream]) -> list[list[Stream]]:
 
 def stacked_stream(streams: Sequence[Stream], amplitudes: np.ndarray) -> Stream:
     """The stack of `streams` (stack_reference) whose amplitudes are `amplitudes`: on the first
-    one's times and acquisition, its trigger the one they share (the first's, each within
-    time_margin_s of it; None where they do not), no arrivals (each record's own)."""
+    one's times and acquisition, its trigger and its motion those they share (the first's, each
+    trigger within time_margin_s of it; None where they do not), no arrivals (each record's
+    own)."""
     reference = streams[0]
     first_s, margin_s = reference.trigger_time_s, time_margin_s(reference.sampling_frequency_hz)
     shared = first_s is not None and all(
@@ -120,5 +121,8 @@ def stacked_stream(streams: Sequence[Stream], amplitudes: np.ndarray) -> Stream:
         times_s=reference.times_s,
         sampling_frequency_hz=reference.sampling_frequency_hz,
         acquisition=reference.acquisition,
+        quantity=reference.quantity
+        if all(stream.quantity == reference.quantity for stream in streams)
+        else None,
         trigger_time_s=first_s if shared else None,
     )

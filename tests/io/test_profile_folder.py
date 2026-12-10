@@ -26,7 +26,7 @@ from sigpipe.io.profile_folder import (
     read_stream,
     write_profile,
 )
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.acquisition.profile import ProcessingMode, ProfileKind
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
@@ -262,7 +262,12 @@ def test_a_record_is_read_in_its_receivers_order(tmp_path: Path) -> None:
     stream = read_stream(folder, profile, record, acquisition)
 
     assert stream.amplitudes[:, 0].tolist() == [0.0, 1.0, 3.0, 2.0]
-    assert [receiver.x_m for receiver in stream.acquisition.receivers] == [0.0, 1.0, 2.0, 3.0]
+    assert [receiver.x_m for receiver in known_acquisition(stream.acquisition).receivers] == [
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+    ]
 
 
 def test_a_source_file_not_matching_the_records_is_refused(broken: Path) -> None:
@@ -333,10 +338,10 @@ def test_a_written_profile_is_read_back_as_written(tmp_path: Path) -> None:
     assert [record.name for record in profile.records] == list(shots)
     first = next(iter(shots.values()))
     assert [(r.x_m, r.z_m) for r in profile.receivers] == [
-        (r.x_m, r.z_m) for r in first.acquisition.receivers
+        (r.x_m, r.z_m) for r in known_acquisition(first.acquisition).receivers
     ]
     for record, stream in zip(profile.records, shots.values(), strict=True):
-        assert record.source == stream.acquisition.source
+        assert record.source == known_acquisition(stream.acquisition).source
         assert record.trace_count == 4 and record.sampling_frequency_hz == 250.0
     assert sorted(path.name for path in (tmp_path / "a" / "b" / "profile").iterdir()) == sorted(
         [*shots, RECEIVER_POSITIONS_FILE, SOURCE_POSITIONS_FILE]
@@ -365,6 +370,7 @@ def test_a_profile_of_nothing_or_of_records_that_differ_is_not_written(tmp_path:
     with pytest.raises(ValueError, match="one record at least"):
         write_profile(tmp_path / "none", {})
     moved = shots["02.mseed"].acquisition
+    assert moved is not None
     shifted = tuple(r.replace(x_m=r.x_m + 1.0) for r in moved.receivers)
     other = {
         **shots,
@@ -372,7 +378,7 @@ def test_a_profile_of_nothing_or_of_records_that_differ_is_not_written(tmp_path:
     }
     with pytest.raises(ValueError, match="share their receivers"):
         write_profile(tmp_path / "other", other)
-    unplaced = shots["01.mseed"].replace(acquisition=UNKNOWN_ACQUISITION)
+    unplaced = shots["01.mseed"].replace(acquisition=None)
     with pytest.raises(ValueError, match="needs the place of its shot"):
         write_profile(tmp_path / "unplaced", {"01.mseed": unplaced})
     assert not any((tmp_path / name).exists() for name in ("none", "other", "unplaced"))

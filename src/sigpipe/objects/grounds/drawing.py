@@ -1,4 +1,4 @@
-"""A section drawn by hand along a line (Shapes): its regions, each of one material (elastic: its
+"""A section drawn by hand along a line (Drawing): its regions, each of one material (elastic: its
 shear and compressional velocities and density; or a soil, of a type or of its own properties),
 over a background ground, under its surface and its water table. How they are painted on a grid
 and sampled: sigpipe.algorithms.grounds.drawing.
@@ -15,15 +15,22 @@ and sampled: sigpipe.algorithms.grounds.drawing.
 - The water table is the soils' only: it lies under the surface, and a soil needs one. An elastic
   material is dry, whatever its depth: its values are those drawn."""
 
+import math
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from sigpipe.objects.grounds.ground import AnyGround, GridFile, SectionFile
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
+from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
 from sigpipe.objects.grounds.petro_model import Soil
-from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocityModel
+from sigpipe.objects.grounds.velocity_model import (
+    Elastic,
+    VelocityGrid,
+    VelocityModel,
+    VelocitySection,
+)
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 # A point of a region: x along the line and depth (m).
@@ -84,7 +91,10 @@ class Body(Region):
     def _an_outline(self) -> Self:
         if len(self.points_m) < 3:
             raise ValueError(f"A body needs 3 points at least, got {len(self.points_m)}")
-        if any(a == b for a, b in pairwise((*self.points_m, self.points_m[0]))):
+        if any(
+            math.dist(point, following) <= POSITION_MARGIN_M
+            for point, following in pairwise((*self.points_m, self.points_m[0]))
+        ):
             raise ValueError(
                 f"A body's outline must not pass a point twice in a row: {self.points_m}"
             )
@@ -122,7 +132,7 @@ class Rectangle(Region):
 type AnyRegion = Annotated[Layer | Body | Circle | Ellipse | Rectangle, Field(discriminator="kind")]
 
 
-class Shapes(Model):
+class Drawing(Model):
     """A drawn section: over `span_m` (m along the line, its start and end) and `depth_m` deep,
     on a grid of `cell_m` (m across and down); its `regions`, the first on top, over its
     `background` (a grid's or a section's file, its path relative to the drawing's folder; None:
@@ -175,24 +185,25 @@ class Shapes(Model):
 
 
 class DrawingFile(Model):
-    """A ground drawn by hand, its file (Shapes, saved as its JSON): `path`, relative to whatever
+    """A ground drawn by hand, its file (Drawing, saved as its JSON): `path`, relative to whatever
     names the file (a line's description) or absolute."""
 
     kind: Literal["drawing"] = "drawing"
     path: Path
 
-    def read(self) -> Shapes:
+    def read(self) -> Drawing:
         """The drawing the file holds."""
-        return Shapes.load(self.path)
+        return Drawing.load(self.path)
 
 
 class DrawnGround(Model):
-    """A drawing as a ground: its `shapes`, which a full-wave mesh follows (its regions, its
+    """A drawing as a ground: its `drawing`, which a full-wave mesh follows (its regions, its
     surface and its water table), and the `grid` they paint (sigpipe.algorithms.grounds.drawing's
     cells_grid), which a column, the span and the slowest shear velocity are read from and a mesh
     reads where no region holds."""
 
-    shapes: Shapes
+    kind: Literal["drawn"] = "drawn"
+    drawing: Drawing
     grid: VelocityGrid
 
     def column(self, position_m: float) -> VelocityModel:
@@ -209,8 +220,12 @@ class DrawnGround(Model):
         return self.grid.slowest_shear_velocity_m_per_s
 
 
-# Any ground a forward model takes: a ground of one of AnyGround's kinds, or a drawing.
-type ModeledGround = AnyGround | DrawnGround
+# Any ground a forward model takes: a ground of one of AnyGround's kinds, or a drawing, read back
+# as its kind.
+type ModeledGround = Annotated[
+    VelocityModel | VelocitySection | VelocityGrid | LineGround | DrawnGround,
+    Field(discriminator="kind"),
+]
 
 
 def _along_the_line(points_m: Points, what: str) -> None:

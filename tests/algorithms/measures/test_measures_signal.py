@@ -20,7 +20,7 @@ from sigpipe.algorithms.measures.traces import (
     trigger_shift,
     usable_band,
 )
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.measures.limits import SignalLimits
 from sigpipe.objects.measures.report import Measure
@@ -37,7 +37,7 @@ SAMPLING_FREQUENCY_HZ = 1_000.0
 N_TRACES = 24
 SPACING_M = 1.0
 VELOCITY_M_PER_S = 200.0  # m/s, the surface wave
-FREQUENCY_HZ = 20.0  # Hz, the wavelet's centre
+FREQUENCY_HZ = 20.0  # Hz, the wavelet's center
 # The signal measures' surface-wave window: from 1500 to 80 m/s, 50 ms on both sides.
 MIN_VELOCITY_M_PER_S, MAX_VELOCITY_M_PER_S, PADDING_S = 80.0, 1_500.0, 0.05
 
@@ -79,7 +79,7 @@ def _with_trace(stream: Stream, index: int, trace: np.ndarray) -> Stream:
 
 def _windows(stream: Stream) -> Windows:
     windows = signal_windows(
-        np.asarray(stream.acquisition.offsets_m),
+        np.asarray(known_acquisition(stream.acquisition).offsets_m),
         np.asarray(stream.times_s),
         MIN_VELOCITY_M_PER_S,
         MAX_VELOCITY_M_PER_S,
@@ -105,11 +105,11 @@ def test_the_windows_follow_the_moveout_and_the_noise_comes_after_the_slowest_ar
     times_s = np.asarray(stream.times_s)
     assert times_s[near][-1] < times_s[far][-1]
     for i in (0, -1):
-        arrival_s = stream.acquisition.offsets_m[i] / VELOCITY_M_PER_S
+        arrival_s = known_acquisition(stream.acquisition).offsets_m[i] / VELOCITY_M_PER_S
         assert windows.signal[i][int(arrival_s * SAMPLING_FREQUENCY_HZ)]
     assert not (windows.signal & windows.noise).any()
     # A record that ends before the slowest arrival has no noise window.
-    offsets_m = np.asarray(stream.acquisition.offsets_m)
+    offsets_m = np.asarray(known_acquisition(stream.acquisition).offsets_m)
     assert (
         signal_windows(
             offsets_m,
@@ -142,7 +142,10 @@ def test_an_amplitude_off_the_decay_is_an_outlier() -> None:
     rms = np.sqrt(np.mean(stream.amplitudes.astype(float) ** 2, axis=1))
 
     outliers = rms_decay_outliers(
-        rms, np.asarray(stream.acquisition.offsets_m), np.ones(N_TRACES, bool), 3.0
+        rms,
+        np.asarray(known_acquisition(stream.acquisition).offsets_m),
+        np.ones(N_TRACES, bool),
+        3.0,
     )
 
     assert list(np.flatnonzero(outliers)) == [10]
@@ -197,7 +200,7 @@ def test_the_first_breaks_give_the_trigger_and_the_velocity() -> None:
         breaks = first_breaks(
             stream.amplitudes.astype(float), np.asarray(stream.times_s), _windows(stream), ratio=5.0
         )
-        fit = trigger_shift(breaks, np.asarray(stream.acquisition.offsets_m))
+        fit = trigger_shift(breaks, np.asarray(known_acquisition(stream.acquisition).offsets_m))
 
         assert fit is not None
         assert fit.trigger_error_s == pytest.approx(t0, abs=0.01)
@@ -249,7 +252,7 @@ def test_each_traces_snr_falls_where_its_wave_ends() -> None:
 
     assert measured is not None
     offsets_m, snrs_db = measured
-    np.testing.assert_allclose(offsets_m, shot.acquisition.offsets_m)
+    np.testing.assert_allclose(offsets_m, known_acquisition(shot.acquisition).offsets_m)
     assert snrs_db[:8].min() > 10 > snrs_db[8:].max()
 
 
@@ -288,6 +291,10 @@ def test_one_definition_measures_a_shot_and_says_what_each_measure_covers() -> N
     # (only a record too short for them all takes the reach's).
     assert _over(snr).endswith("; noise after the slowest arrival, 0.36 s on")
     assert measures["usable_band_hz"].of == "spectrum"
+    # Each says its kind: a page reads it, never a list of the measures by name.
+    assert {name: one.kind for name, one in measures.items() if one.kind != "number"} == {
+        "trigger_error_s": "two_sided"
+    }
     assert (
         report.usable_band_hz is not None
         and report.usable_band_hz[0] < FREQUENCY_HZ < report.usable_band_hz[1]
@@ -426,7 +433,7 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     # Stacked correlations: their source a receiver, its own trace aside, each lag scaled for
     # the samples it sums; no trigger or pulse to measure; one SNR limit for every signal.
     shot = _shot()
-    receivers = shot.acquisition.receivers
+    receivers = known_acquisition(shot.acquisition).receivers
     virtual = shot.replace(acquisition=LinearAcquisition(source=receivers[0], receivers=receivers))
 
     report = measure_signal(virtual, SignalLimits(), source="virtual", shot_time_s=0.0)

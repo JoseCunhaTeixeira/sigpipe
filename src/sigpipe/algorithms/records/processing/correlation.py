@@ -7,8 +7,9 @@ import numpy as np
 from scipy.fft import irfft, rfft
 from scipy.fftpack import next_fast_len
 
-from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
-from sigpipe.objects.records.stream import Stream
+from sigpipe.algorithms.records.processing.flipping import flip
+from sigpipe.objects.acquisition.acquisition import known_acquisition
+from sigpipe.objects.records.stream import FlipAxis, Stream
 
 
 def correlate_cross(
@@ -39,10 +40,11 @@ def correlate_cross(
     causal = full[:, :sample_count]
     acausal = np.concatenate((full[:, :1], full[:, : fft_length - sample_count : -1]), axis=1)
 
-    acquisition = type(stream.acquisition)(
-        source=stream.acquisition.receivers[virtual_source_index],
-        receivers=stream.acquisition.receivers,
-    )
+    acquisition = stream.acquisition
+    if acquisition is not None:
+        acquisition = type(acquisition)(
+            source=acquisition.receivers[virtual_source_index], receivers=acquisition.receivers
+        )
     times_s = np.arange(sample_count) / stream.sampling_frequency_hz
     lags = {"causal": (causal,), "acausal": (acausal,), "both": (causal, acausal)}[part]
     return [
@@ -62,7 +64,8 @@ def correlate_active_shot(stream: Stream) -> Stream | None:
     its own receiver (a shot right of the line correlated on its last receiver, the gather then
     flipped in space with its receivers), so each trace's offset is its distance from the virtual
     source along the ground. A shot inside the line gives None."""
-    source, receivers = stream.acquisition.source, stream.acquisition.receivers
+    acquisition = known_acquisition(stream.acquisition)
+    source, receivers = acquisition.source, acquisition.receivers
     if source.x_m <= receivers[0].x_m:
         return correlate_cross(stream, virtual_source_index=0, part="causal")[0]
     if source.x_m >= receivers[-1].x_m:

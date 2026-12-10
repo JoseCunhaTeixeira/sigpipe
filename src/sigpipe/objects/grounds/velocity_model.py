@@ -4,13 +4,13 @@ in m, m/s and kg/m³. Each of the three is a ground the forward models read (obj
 Ground): its column under any position along a line."""
 
 import math
-from typing import ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
 from pydantic import field_validator, model_validator
 
-from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, Positive
+from sigpipe.objects.coordinate import Coordinate, position_order
+from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, Positive, array_schema
 
 # A depth this close to a boundary (m: a column's ground, a layer's bottom, a step's of a grid) is
 # on it: the sums' rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
@@ -73,6 +73,7 @@ class VelocityModel(Model):
     its thickness is how deep it is drawn, 0 when it is not (as GPDC writes it); every other
     layer's is above 0."""
 
+    kind: Literal["column"] = "column"
     thicknesses_m: Float64Array
     shear_velocities_m_per_s: Float64Array
     compressional_velocities_m_per_s: Float64Array
@@ -186,14 +187,15 @@ class VelocityGrid(Model):
 
     HDF5: ClassVar[bool] = True
 
+    kind: Literal["grid"] = "grid"
     positions_m: Array
     elevations_m: Array
-    shear_velocities_m_per_s: Float32Array  # (positions, elevations)
+    shear_velocities_m_per_s: Annotated[Float32Array, array_schema(2)]  # (positions, elevations)
     ground_elevations_m: Array  # per column
     floor_elevations_m: Array  # per column
-    shear_velocity_stds_m_per_s: Float32Array | None = None
-    compressional_velocities_m_per_s: Float32Array | None = None
-    densities_kg_per_m3: Float32Array | None = None
+    shear_velocity_stds_m_per_s: Annotated[Float32Array, array_schema(2)] | None = None
+    compressional_velocities_m_per_s: Annotated[Float32Array, array_schema(2)] | None = None
+    densities_kg_per_m3: Annotated[Float32Array, array_schema(2)] | None = None
 
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""
@@ -218,7 +220,7 @@ class VelocityGrid(Model):
         elevation_steps_m = -np.diff(self.elevations_m)
         if (
             self.elevations_m.size < 2
-            or not np.allclose(elevation_steps_m, elevation_steps_m[0])
+            or np.any(np.abs(elevation_steps_m - elevation_steps_m[0]) > CELL_TOLERANCE_M)
             or not elevation_steps_m[0] > 0
         ):
             raise ValueError("The grid's elevations must fall by one step from its top down")
@@ -238,7 +240,9 @@ class VelocityGrid(Model):
         if cells.shape[1] == 0:
             raise ValueError(f"The grid's column at {float(self.positions_m[i]):g} m holds no cell")
         depth_step_m = float(self.elevations_m[0] - self.elevations_m[1])
-        starts = np.flatnonzero(np.r_[True, (np.diff(cells, axis=1) != 0).any(axis=0)])
+        # Neighbours within PROPERTY_MARGIN_FRACTION of each other are one material.
+        unlike = ~np.isclose(cells[:, 1:], cells[:, :-1], rtol=PROPERTY_MARGIN_FRACTION, atol=0.0)
+        starts = np.flatnonzero(np.r_[True, unlike.any(axis=0)])
         runs = np.diff(np.r_[starts, cells.shape[1]])
         layers = cells[:, starts]
         thicknesses_m = (runs * depth_step_m).tolist()
@@ -276,6 +280,7 @@ class VelocitySection(Model):
     """Columns along a line (VelocityModel), one at least, sorted by their position's x, each x
     once."""
 
+    kind: Literal["section"] = "section"
     models: tuple[VelocityModel, ...]
 
     @field_validator("models", mode="after")
@@ -284,9 +289,7 @@ class VelocitySection(Model):
         if not models:
             raise ValueError("a section holds one model at least")
         positions_m = [model.position.x_m for model in models]
-        if len(set(positions_m)) != len(positions_m):
-            raise ValueError(f"a section holds one model a position, got positions x {positions_m}")
-        return tuple(sorted(models, key=lambda model: model.position.x_m))
+        return tuple(models[index] for index in position_order(positions_m, "A section's models"))
 
     @property
     def positions_m(self) -> np.ndarray:

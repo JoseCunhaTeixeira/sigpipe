@@ -113,7 +113,10 @@ def convergence_depths(
 
 
 def fit_by_band(
-    model: str, picked: DispersionCurve, modeled: DispersionCurve | None, band_count: int
+    model: ModelName | Literal["petro"],
+    picked: DispersionCurve,
+    modeled: DispersionCurve | None,
+    band_count: int,
 ) -> ModelFit:
     """`modeled`, the model's mode 0 at the picked frequencies where it exists (None: nowhere),
     against `picked`, over bands holding equal numbers of points, from the short wavelengths up.
@@ -174,11 +177,11 @@ def effective_sample_size(chains: np.ndarray) -> float | None:
     chain_count, sample_count = parts.shape
     ranks = rankdata(parts, method="average").reshape(chain_count, sample_count)
     z = norm.ppf((ranks - 0.375) / (chain_count * sample_count + 0.25))
-    centred = z - z.mean(axis=1, keepdims=True)
+    centerd = z - z.mean(axis=1, keepdims=True)
     # Each half's autocovariance by FFT, biased (divided by the sample count), lags 0 to the
     # sample count - 1.
     size = 1 << (2 * sample_count - 1).bit_length()
-    spectrum = np.fft.rfft(centred, size, axis=1)
+    spectrum = np.fft.rfft(centerd, size, axis=1)
     autocovariances = (
         np.fft.irfft(spectrum * np.conj(spectrum), size, axis=1)[:, :sample_count] / sample_count
     )
@@ -210,9 +213,9 @@ def lag1_autocorrelation(chains: np.ndarray) -> float | None:
     than 3 samples a chain or a chain that never moved (flat)."""
     if chains.shape[1] < 3 or any(flat(chain) for chain in chains):
         return None
-    centred = chains - chains.mean(axis=1, keepdims=True)
-    variance = (centred**2).sum(axis=1)
-    lagged = (centred[:, 1:] * centred[:, :-1]).sum(axis=1)
+    centerd = chains - chains.mean(axis=1, keepdims=True)
+    variance = (centerd**2).sum(axis=1)
+    lagged = (centerd[:, 1:] * centerd[:, :-1]).sum(axis=1)
     return round(float(np.mean(lagged / variance)), 3)
 
 
@@ -479,6 +482,7 @@ def measure_model(
     result.append(
         Measure(
             name="normalized_rms_layered",
+            kind="number",
             value=layered.normalized_rms,
             threshold=limits.max_normalized_rms,
             bound="max",
@@ -527,6 +531,7 @@ def measure_model(
     result += [
         Measure(
             name="rhat",
+            kind="number",
             value=worst_rhat,
             threshold=limits.max_rhat,
             bound="max",
@@ -537,6 +542,7 @@ def measure_model(
         ),
         Measure(
             name="ess",
+            kind="number",
             value=min_ess,
             threshold=limits.min_ess,
             bound="min",
@@ -547,6 +553,7 @@ def measure_model(
         ),
         Measure(
             name="autocorrelation",
+            kind="number",
             value=max(correlations) if correlations else None,
             passed=True,
             unit="",
@@ -560,6 +567,7 @@ def measure_model(
         ),
         Measure(
             name="sample_count_per_chain",
+            kind="number",
             value=measures.chain_sample_count,
             threshold=limits.min_chain_sample_count,
             bound="min",
@@ -570,6 +578,7 @@ def measure_model(
         ),
         Measure(
             name="at_bound",
+            kind="fraction",
             value=most_at_bound.fraction if most_at_bound else None,
             threshold=limits.max_bound_fraction,
             bound="max",
@@ -589,6 +598,7 @@ def measure_model(
     result.append(
         Measure(
             name="depth_informed_m",
+            kind="whole_model",
             value=useful_m,
             threshold=None if free else round(limits.min_useful_fraction * depth_m, 2),
             bound=None if free else "min",
@@ -604,6 +614,7 @@ def measure_model(
     result.append(
         Measure(
             name="contrast",
+            kind="fraction",
             value=None if contrast is None else round(contrast[0], 3),
             threshold=round(limits.min_contrast, 3),
             bound="min",
@@ -684,6 +695,7 @@ def band_measures(fit: ModelFit, max_normalized_rms: float, curve: str) -> list[
     return [
         Measure(
             name=f"normalized_rms_{name}",
+            kind="number",
             value=band.normalized_rms,
             threshold=max_normalized_rms,
             bound="max",
@@ -696,6 +708,7 @@ def band_measures(fit: ModelFit, max_normalized_rms: float, curve: str) -> list[
     ] + [
         Measure(
             name=f"residual_{name}",
+            kind="fraction",
             value=band.residual,
             passed=True,
             unit="",
@@ -714,12 +727,21 @@ def _acceptance(
     over = f"the {chain_count} chains' moves accepted, median"
     if band is None:
         return (
-            Measure(name="acceptance", value=value, passed=True, unit="", of="chains", over=over),
+            Measure(
+                name="acceptance",
+                kind="fraction",
+                value=value,
+                passed=True,
+                unit="",
+                of="chains",
+                over=over,
+            ),
         )
     low, high = band
     return (
         Measure(
             name="acceptance",
+            kind="fraction",
             value=value,
             threshold=low,
             bound="min",
@@ -730,6 +752,7 @@ def _acceptance(
         ),
         Measure(
             name="acceptance",
+            kind="fraction",
             value=value,
             threshold=high,
             bound="max",
@@ -772,7 +795,7 @@ def measure_inversion(
     series |= {name: values for name, values in samples.items() if name not in fixed}
     chains = {name: kept_models.per_chain(np.asarray(values)) for name, values in series.items()}
     chain_sample_count = kept_models.rms_m_per_s.size // kept_models.chain_count
-    monitored, median = result.model(MODELS[0]), result.median
+    monitored, median = result.models[MODELS[0]], result.models["median"]
     return InversionMeasures(
         fits=fits,
         rhats={name: split_rhat(values) for name, values in chains.items()},

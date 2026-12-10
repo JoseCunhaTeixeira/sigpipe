@@ -4,7 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.objects.coordinate import (
-    UNKNOWN_COORDINATE,
     Coordinate,
     coordinates_to_tuples,
     tuples_to_coordinates,
@@ -59,10 +58,11 @@ def test_distance_to() -> None:
     assert a.distance_to(b) == pytest.approx(5.0)
 
 
-def test_is_unknown() -> None:
-    assert UNKNOWN_COORDINATE.is_unknown
-    assert not Coordinate(x_m=0.0, y_m=0.0, z_m=0.0).is_unknown
-    assert Coordinate(x_m=math.nan, y_m=0.0, z_m=0.0).is_unknown
+@pytest.mark.parametrize("value", [math.nan, math.inf])
+def test_a_point_not_known_is_no_point(value: float) -> None:
+    """Not known is None, never a NaN point."""
+    with pytest.raises(ValidationError):
+        Coordinate(x_m=value, y_m=0.0, z_m=0.0)
 
 
 def test_str() -> None:

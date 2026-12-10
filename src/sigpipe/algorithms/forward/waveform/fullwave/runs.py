@@ -20,7 +20,7 @@ every few time steps, unfiltered, and the steps' content past the record's Nyqui
 back into it. It is viscoelastic where the line has a quality factor (the settings'
 standard_linear_solid_count standard linear solids; Qμ the quality factor, Qκ it or the settings'
 bulk_quality_factor; the velocities those at Q_REFERENCE_FREQUENCY_HZ, the source's f0, about
-which the solids' band is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none),
+which the solids' band is centerd; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none),
 or elastic where it has none (no attenuation: every Q NO_ATTENUATION_QUALITY_FACTOR, and a bulk
 quality factor refused). Its ground is SPECFEM2D's model by the point
 (MODEL = gll): the mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the
@@ -73,13 +73,18 @@ from scipy.signal import fftconvolve
 from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     PROGRAMS,
     SPECFEM2D_VERSION,
-    Programs,
     find_programs,
 )
 from sigpipe.objects.forward.mesh import Mesh
-from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, ParFileEntry, Specfem2D
+from sigpipe.objects.forward.modeling import (
+    TIME_DERIVATIVE_ORDERS,
+    ParFileEntry,
+    Programs,
+    Specfem2D,
+)
 from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
 from sigpipe.objects.model import Model
+from sigpipe.objects.records.stream import MotionQuantity
 from sigpipe.running.tasks import POLL_INTERVAL_S, ProgressCallback, Stopped, check, threaded
 
 # The release the files are written for, and their own version: a change to either is a new key.
@@ -87,7 +92,7 @@ RUN_VERSION = f"specfem2d {SPECFEM2D_VERSION}, files 3"
 # The variable naming where the runs are kept (default ~/.cache/sigpipe/specfem2d).
 CACHE_VARIABLE = "SIGPIPE_SPECFEM2D_CACHE"
 # The frequency (Hz) a viscoelastic run's velocities are those at, the source's f0: the standard
-# linear solids' band is centred about it.
+# linear solids' band is centerd about it.
 Q_REFERENCE_FREQUENCY_HZ = 10.0
 # SPECFEM2D's axisymmetric equations are the 3D ones divided by 2π (per radian), so its source takes
 # the factor 1/(2π) for a force of 1 N (a section's, 1: a force of 1 N a metre across it). Measured
@@ -457,11 +462,11 @@ def prepare(
             raise ValueError(
                 f"frames: at most the run's {step_count} steps, got {frames.frame_count}"
             )
-        frame_steps = tuple(steps_between * k for k in range(1, frames.frame_count + 1))
+        frame_steps = tuple(steps_between * frame for frame in range(1, frames.frame_count + 1))
         entries += (
             ("output_wavefield_dumps", True),
             ("use_binary_for_wavefield_dumps", True),
-            ("imagetype_wavefield_dumps", ORDER[frames.quantity] + 1),
+            ("imagetype_wavefield_dumps", TIME_DERIVATIVE_ORDERS[frames.quantity] + 1),
             ("NTSTEP_BETWEEN_OUTPUT_IMAGES", steps_between),
         )
     texts = {

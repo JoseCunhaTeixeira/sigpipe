@@ -44,6 +44,7 @@ from sigpipe.applications.line.modeling import (
     shot_positions_m,
     shot_times_s,
 )
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.objects.grounds.ground import GridFile
 from sigpipe.pipelines.seeds import Draw, generator
@@ -58,7 +59,10 @@ LENGTH_M = (RECEIVER_COUNT - 1) * SPACING_M
 
 def sources_m(line: ModeledLine) -> dict[str, float]:
     """Each record's shot's position (m), as its acquisition has it."""
-    return {name: stream.acquisition.source.x_m for name, stream in line.records.items()}
+    return {
+        name: known_acquisition(stream.acquisition).source.x_m
+        for name, stream in line.records.items()
+    }
 
 
 # The geometry.
@@ -137,7 +141,7 @@ def test_the_receivers_stand_one_spacing_apart_from_zero() -> None:
             round(DURATION_S * SAMPLING_FREQUENCY_HZ),
         )
         assert stream.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ and stream.times_s[0] == 0.0
-        assert [r.x_m for r in stream.acquisition.receivers] == list(
+        assert [r.x_m for r in known_acquisition(stream.acquisition).receivers] == list(
             receiver_positions_m(BASE.receivers)
         )
 
@@ -155,7 +159,7 @@ def test_a_line_on_uneven_receivers_has_each_receivers_trace_of_the_even_line() 
     made, reference = modeled(uneven), modeled(even)
     rows = [round(x / 0.5) for x in uneven_m]
     for name, stream in made.records.items():
-        assert [r.x_m for r in stream.acquisition.receivers] == list(uneven_m)
+        assert [r.x_m for r in known_acquisition(stream.acquisition).receivers] == list(uneven_m)
         expected = reference.records[name].amplitudes[rows]
         np.testing.assert_allclose(
             stream.amplitudes, expected, rtol=0, atol=1e-6 * np.abs(expected).max()
@@ -176,11 +180,11 @@ def test_a_line_on_a_surface_stands_its_receivers_and_shots_on_it(tmp_path: Path
     line = modeled(changed(QUIET, ground=GridFile(path=tmp_path / "grid.hdf5")))
 
     for name, stream in line.records.items():
-        source = stream.acquisition.source
+        source = known_acquisition(stream.acquisition).source
         assert (source.x_m, source.z_m) == pytest.approx(
             (sources_m(line)[name], -1.0 - 0.05 * source.x_m)
         )
-        heights_m = [receiver.z_m for receiver in stream.acquisition.receivers]
+        heights_m = [receiver.z_m for receiver in known_acquisition(stream.acquisition).receivers]
         np.testing.assert_allclose(
             heights_m, -1.0 - 0.05 * np.array(receiver_positions_m(QUIET.receivers))
         )
@@ -626,7 +630,7 @@ _PLACES: dict[str, tuple[dict[str, Any], dict[str, Any], Reached]] = {
     "spacing": (
         {},
         {"receivers__spacing_m": 1.5},
-        lambda _, b: b.records["1.mseed"].acquisition.receivers[1].x_m == 1.5,
+        lambda _, b: known_acquisition(b.records["1.mseed"].acquisition).receivers[1].x_m == 1.5,
     ),
     "sampling_frequency": (
         {},

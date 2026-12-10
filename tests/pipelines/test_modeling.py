@@ -88,6 +88,7 @@ def test_specfem2d_shots_record_their_quantity() -> None:
         DURATION_S, WAVELET, QUALITY_FACTOR, [0.0], PLANE_STRAIN, quantity="acceleration",
     )  # fmt: skip
     np.testing.assert_array_equal(made.amplitudes, traces.astype(np.float32))
+    assert made.quantity == "acceleration"
 
 
 def test_specfem2d_shots_damp_their_waves_by_the_quality_factor(specfem_runs: list[Run]) -> None:

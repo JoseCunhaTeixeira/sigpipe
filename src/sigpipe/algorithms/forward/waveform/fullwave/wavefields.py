@@ -30,10 +30,11 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import (
     shot_record,
     shot_runs,
 )
-from sigpipe.objects.forward.modeling import MotionQuantity, SourceType, Specfem2D
+from sigpipe.objects.forward.modeling import SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import ModeledGround
+from sigpipe.objects.records.stream import MotionQuantity
 
 # How far (m) above the surface a point of the grid may lie and still be read: SPECFEM2D writes
 # its points in single precision.
@@ -107,6 +108,7 @@ def shot_wavefield(
         shot_position_m,
         folded=plan.folded,
         source_type=settings.source_type,
+        quantity=quantity,
     )
     return waves, shot_record(
         seismograms[rows],
@@ -131,12 +133,14 @@ def run_wavefield(
     *,
     folded: bool,
     source_type: SourceType,
+    quantity: MotionQuantity,
 ) -> Wavefield:
     """A run's dumps, its `points_m` (n, 2: r or x from the shot, and z; m) and their motion
     `frames` (frames, n, 2: along r or x, and along z, up), on a regular grid over its section
     placed at `shot_position_m` along the line, its frames at `times_s` in the record, the mesh's
-    surface `surface_points_m` (r or x increasing, and z): a `folded` run's side joined to its
-    mirror, as `source_type`'s waves mirror (the module says how)."""
+    surface `surface_points_m` (r or x increasing, and z), of the motion `quantity` its dumps
+    hold: a `folded` run's side joined to its mirror, as `source_type`'s waves mirror (the module
+    says how)."""
     left_m, right_m = float(points_m[:, 0].min()), float(points_m[:, 0].max())
     bottom_m, top_m = float(points_m[:, 1].min()), float(points_m[:, 1].max())
     spacing_m = float(np.sqrt((right_m - left_m) * (top_m - bottom_m) / len(points_m)))
@@ -160,6 +164,7 @@ def run_wavefield(
         times_s=times_s,
         vertical_amplitudes=vertical,
         horizontal_amplitudes=horizontal,
+        quantity=quantity,
     )
 
 

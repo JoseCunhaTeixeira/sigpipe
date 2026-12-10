@@ -58,6 +58,7 @@ def test_a_plane_waves_columns_are_its_phase_shift_image(acquisition: LinearAcqu
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
     (columns,) = plane_wave_columns(image, np.array([FREQUENCY_HZ]), np.array([WAVE_M_PER_S]))

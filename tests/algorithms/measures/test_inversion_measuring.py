@@ -20,7 +20,6 @@ from sigpipe.algorithms.measures.model import (
     split_rhat,
     useful_depth,
 )
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.inversion.inversion import FixedLayers, KeptModels, LayerPrior
@@ -79,7 +78,8 @@ def _curve(
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
-        acquisition=UNKNOWN_ACQUISITION,
+        acquisition=None,
+        position=None,
         velocity_stds_m_per_s=errors,
     )
 
@@ -472,16 +472,16 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     curves = [
         DispersionCurve(
             frequencies_hz=frequencies_hz, velocities_m_per_s=mode_0, wave_type="rayleigh",
-            velocity_type="phase", mode=0, acquisition=line, velocity_stds_m_per_s=0.03 * mode_0,
+            velocity_type="phase", mode=0, acquisition=line, position=line.mid_position_m, velocity_stds_m_per_s=0.03 * mode_0,
         ),
         DispersionCurve(
             frequencies_hz=frequencies_hz[known], velocities_m_per_s=mode_1[known],
-            wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line,
+            wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line, position=line.mid_position_m,
             velocity_stds_m_per_s=0.03 * mode_1[known],
         ),
         DispersionCurve(
             frequencies_hz=frequencies_hz[known], velocities_m_per_s=mode_1[known],
-            wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line,
+            wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line, position=line.mid_position_m,
             velocity_stds_m_per_s=0.03 * mode_1[known],
         ),
     ]  # fmt: skip

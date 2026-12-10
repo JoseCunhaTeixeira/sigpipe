@@ -11,17 +11,18 @@ from layered_grounds import layered
 from pydantic import ValidationError
 
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.objects.grounds import drawing, petro_model, velocity_model
+from sigpipe.objects.grounds import drawing as drawing_objects
+from sigpipe.objects.grounds import petro_model, velocity_model
 from sigpipe.objects.grounds.drawing import (
     Body,
     Circle,
+    Drawing,
     DrawingFile,
     DrawnGround,
     Ellipse,
     Layer,
     Rectangle,
     SectionCurve,
-    Shapes,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import GridFile
@@ -40,7 +41,7 @@ VALUES: dict[str, Any] = {
         "density_kg_per_m3": 1_700.0,
     }
 }
-SECTION = Shapes(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25))
+SECTION = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25))
 LAYERS = layered(
     thicknesses_m=(2.0, 1_000.0),
     shear_velocities_m_per_s=(150.0, 450.0),
@@ -170,17 +171,18 @@ def test_a_drawing_reads_its_regions_by_their_kind_straight_unless_smooth() -> N
             },
         ],
     }
-    shapes = Shapes.model_validate(saved)
-    assert isinstance(shapes.regions[0], Body) and isinstance(shapes.regions[1], Layer)
-    assert not shapes.regions[0].smooth and not shapes.regions[1].smooth
+    drawing = Drawing.model_validate(saved)
+    assert isinstance(drawing.regions[0], Body) and isinstance(drawing.regions[1], Layer)
+    assert not drawing.regions[0].smooth and not drawing.regions[1].smooth
 
 
 def test_a_drawings_materials_are_sigpipes() -> None:
-    assert drawing.Elastic is velocity_model.Elastic and drawing.Soil is petro_model.Soil
+    assert drawing_objects.Elastic is velocity_model.Elastic
+    assert drawing_objects.Soil is petro_model.Soil
 
 
 def test_a_drawings_materials_name_their_velocities_in_full(tmp_path: Path) -> None:
-    shapes = SECTION.replace(
+    drawing = SECTION.replace(
         regions=(
             Layer(
                 name="top",
@@ -202,10 +204,10 @@ def test_a_drawings_materials_name_their_velocities_in_full(tmp_path: Path) -> N
         water_table=WaterTable(points_m=((0.0, 3.0),)),
     )
 
-    save_yaml(shapes, tmp_path / "shapes.yaml")
+    save_yaml(drawing, tmp_path / "shapes.yaml")
     saved = yaml.safe_load((tmp_path / "shapes.yaml").read_text(encoding="utf-8"))
 
-    assert load_yaml(tmp_path / "shapes.yaml", Shapes, "drawing") == shapes
+    assert load_yaml(tmp_path / "shapes.yaml", Drawing, "drawing") == drawing
     elastic, soil = (region["material"] for region in saved["regions"])
     assert set(elastic) == {
         "kind",
@@ -253,8 +255,8 @@ def test_soils_need_a_water_table_and_a_water_table_needs_soils() -> None:
 
 
 def test_a_background_is_a_grids_or_a_sections_file() -> None:
-    shapes = SECTION.replace(background=GridFile(path=Path("under.hdf5")))
-    assert shapes.background == GridFile(path=Path("under.hdf5"))
+    drawing = SECTION.replace(background=GridFile(path=Path("under.hdf5")))
+    assert drawing.background == GridFile(path=Path("under.hdf5"))
     with pytest.raises(ValidationError, match="background"):
         SECTION.replace(background={"kind": "column"})
 
@@ -275,9 +277,9 @@ def test_a_drawings_file_reads_the_drawing_it_names(tmp_path: Path) -> None:
 
 def test_a_drawn_ground_is_a_ground_by_its_painted_grid() -> None:
     grid = ground_grid(LAYERS, np.arange(0.0, 11.0), 0.5, 5.0)
-    ground = DrawnGround(shapes=SECTION, grid=grid)
+    ground = DrawnGround(drawing=SECTION, grid=grid)
     assert ground.span_m == grid.span_m == (0.0, 10.0)
     assert ground.slowest_shear_velocity_m_per_s == grid.slowest_shear_velocity_m_per_s
     assert ground.column(3.0) == grid.column(3.0)
     with pytest.raises(ValidationError, match="frozen"):
-        ground.shapes = SANDY  # pyright: ignore[reportAttributeAccessIssue]
+        ground.drawing = SANDY  # pyright: ignore[reportAttributeAccessIssue]

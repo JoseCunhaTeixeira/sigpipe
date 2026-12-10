@@ -36,7 +36,7 @@ OLDER = "an older inversion's models"
 
 
 def _window(run_folder: Path, x: float, mode: int = 0) -> str:
-    """A window centred on `x` whose image holds one ridge, picked as mode `mode`, an older
+    """A window centerd on `x` whose image holds one ridge, picked as mode `mode`, an older
     inversion's result beside it."""
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=x - 6.0, y_m=0.0, z_m=0.0),
@@ -52,6 +52,7 @@ def _window(run_folder: Path, x: float, mode: int = 0) -> str:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
     curve = DispersionCurve(
         frequencies_hz=FREQUENCIES_HZ,
@@ -60,6 +61,7 @@ def _window(run_folder: Path, x: float, mode: int = 0) -> str:
         velocity_type="phase",
         mode=mode,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
         velocity_stds_m_per_s=np.full(FREQUENCIES_HZ.size, 10.0, dtype=np.float32),
     )
     folder = run_folder / f"xmid_{x:.2f}"

@@ -1,15 +1,17 @@
 """An acquisition: a source and its receivers, of a kind that says how its offsets and middle
 are measured (any: neither; planar: over a plane; linear: along a profiled line), its JSON
-keeping its kind (`AnyAcquisition`, read back of its class)."""
+keeping its kind (`AnyAcquisition`, read back of its class). Two acquisitions are equal when they
+are of one kind on the same points."""
 
 import math
+from collections.abc import Sequence
 from itertools import pairwise
 from typing import Annotated, Literal, Self
 
 import numpy as np
 from pydantic import Field, model_validator
 
-from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.model import Model
 
 
@@ -25,20 +27,6 @@ class Acquisition(Model):
     kind: Literal["any"] = "any"
     source: Coordinate
     receivers: tuple[Coordinate, ...]
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Acquisition):
-            return NotImplemented
-
-        return self.source == other.source and self.receivers == other.receivers
-
-    def __hash__(self) -> int:
-        """By its points, as it compares: an acquisition of another kind on them is equal."""
-        return hash((self.source, self.receivers))
-
-    @property
-    def is_unknown(self) -> bool:
-        return self.source.is_unknown or any(r.is_unknown for r in self.receivers)
 
     @property
     def offsets_m(self) -> np.ndarray:
@@ -84,26 +72,19 @@ class PlanarAcquisition(Acquisition):
 
     @model_validator(mode="after")
     def _flat(self) -> Self:
-        # Source must be known too, not just receivers: offsets and
-        # mid_position_m both fold the source into their math, so an unknown
-        # (NaN) source would silently poison every result instead of
-        # failing where the bad input actually is.
-        if any(p.is_unknown for p in (self.source, *self.receivers)):
-            raise ValueError(
-                "PlanarAcquisition requires the source and all receivers to have known positions"
-            )
-
-        zs = [p.z_m for p in (self.source, *self.receivers)]
-        if not np.allclose(zs, zs[0]):
+        elevations_m = [point.z_m for point in (self.source, *self.receivers)]
+        if any(
+            abs(elevation_m - elevations_m[0]) > POSITION_MARGIN_M for elevation_m in elevations_m
+        ):
             raise ValueError(
                 "PlanarAcquisition requires all z coordinates to be equal "
-                f"(no topography), got {sorted(set(zs))}"
+                f"(no topography), got {sorted(set(elevations_m))}"
             )
         return self
 
     @property
     def offsets_m(self) -> np.ndarray:
-        return np.array([self.source.distance_to(r) for r in self.receivers])
+        return np.array([self.source.distance_to(receiver) for receiver in self.receivers])
 
     @property
     def mid_position_m(self) -> Coordinate:
@@ -116,9 +97,9 @@ class PlanarAcquisition(Acquisition):
         """
         coordinates = [self.source, *self.receivers]
         return Coordinate(
-            x_m=float(np.mean([r.x_m for r in coordinates])),
-            y_m=float(np.mean([r.y_m for r in coordinates])),
-            z_m=float(np.mean([r.z_m for r in coordinates])),
+            x_m=float(np.mean([point.x_m for point in coordinates])),
+            y_m=float(np.mean([point.y_m for point in coordinates])),
+            z_m=float(np.mean([point.z_m for point in coordinates])),
         )
 
 
@@ -135,20 +116,11 @@ class LinearAcquisition(Acquisition):
 
     @model_validator(mode="after")
     def _on_a_line(self) -> Self:
-        # Source must be known too, not just receivers: the arc-length walk
-        # below includes the source, so an unknown (NaN) source would
-        # silently poison every offset/mid_position_m result instead of
-        # failing where the bad input actually is.
-        if any(p.is_unknown for p in (self.source, *self.receivers)):
-            raise ValueError(
-                "LinearAcquisition requires the source and all receivers to have known positions"
-            )
-
-        ys = [p.y_m for p in (self.source, *self.receivers)]
-        if not np.allclose(ys, ys[0]):
+        y_positions_m = [point.y_m for point in (self.source, *self.receivers)]
+        if any(abs(y_m - y_positions_m[0]) > POSITION_MARGIN_M for y_m in y_positions_m):
             raise ValueError(
                 "LinearAcquisition requires all y coordinates to be equal "
-                f"(needs x and z as topography), got {sorted(set(ys))}"
+                f"(needs x and z as topography), got {sorted(set(y_positions_m))}"
             )
         return self
 
@@ -160,21 +132,10 @@ class LinearAcquisition(Acquisition):
         surface wave on irregular topography.
         """
         points = (self.source, *self.receivers)
-        order = sorted(range(len(points)), key=lambda i: points[i].x_m)
-        ordered = [points[i] for i in order]
-
-        cumulative = [0.0]
-        for a, b in pairwise(ordered):
-            cumulative.append(cumulative[-1] + math.hypot(b.x_m - a.x_m, b.z_m - a.z_m))
-
-        arc_length = [0.0] * len(points)
-        for sorted_pos, original_idx in enumerate(order):
-            arc_length[original_idx] = cumulative[sorted_pos]
-
-        source_arc = arc_length[0]
-        receiver_arcs = np.array(arc_length[1:])
-        result: np.ndarray = np.abs(receiver_arcs - source_arc)
-        return result
+        order, distances_m = _along_the_profile(points)
+        arc_lengths_m = np.empty(len(points))
+        arc_lengths_m[order] = distances_m
+        return np.abs(arc_lengths_m[1:] - arc_lengths_m[0])
 
     @property
     def mid_position_m(self) -> Coordinate:
@@ -193,35 +154,43 @@ class LinearAcquisition(Acquisition):
         line by construction, so folding it in here would pull the
         midpoint off the line instead of finding its actual middle.
         """
-        receivers = self.receivers
-        if len(receivers) == 1:
-            return receivers[0]
-
-        cumulative = [0.0]
-        for a, b in pairwise(receivers):
-            cumulative.append(cumulative[-1] + math.hypot(b.x_m - a.x_m, b.z_m - a.z_m))
-
-        half = cumulative[-1] / 2
-        for i in range(1, len(cumulative)):
-            if cumulative[i] >= half:
-                segment = cumulative[i] - cumulative[i - 1]
-                t = (half - cumulative[i - 1]) / segment if segment > 0 else 0.0
-                a, b = receivers[i - 1], receivers[i]
-                return Coordinate(
-                    x_m=a.x_m + t * (b.x_m - a.x_m),
-                    y_m=a.y_m + t * (b.y_m - a.y_m),
-                    z_m=a.z_m + t * (b.z_m - a.z_m),
-                )
-
+        if len(self.receivers) == 1:
+            return self.receivers[0]
+        order, distances_m = _along_the_profile(self.receivers)
+        receivers = [self.receivers[index] for index in order]
+        half_m = float(distances_m[-1]) / 2
+        for index in range(1, len(distances_m)):
+            if distances_m[index] >= half_m:
+                before_m, after_m = float(distances_m[index - 1]), float(distances_m[index])
+                segment_m = after_m - before_m
+                fraction = (half_m - before_m) / segment_m if segment_m > 0 else 0.0
+                before, after = receivers[index - 1], receivers[index]
+                return before + (after - before) * fraction
         return receivers[-1]
 
 
-UNKNOWN_ACQUISITION = Acquisition(
-    source=UNKNOWN_COORDINATE,
-    receivers=(UNKNOWN_COORDINATE,),
-)
+def _along_the_profile(points: Sequence[Coordinate]) -> tuple[list[int], np.ndarray]:
+    """The order of `points` by x (stable), and the distance (m) of each, in that order, from the
+    first along the (x, z) profile through them: the ground's path between them, whatever the
+    order they are given in."""
+    order = sorted(range(len(points)), key=lambda index: points[index].x_m)
+    ordered = [points[index] for index in order]
+    steps_m = [
+        math.hypot(after.x_m - before.x_m, after.z_m - before.z_m)
+        for before, after in pairwise(ordered)
+    ]
+    return order, np.concatenate(([0.0], np.cumsum(steps_m)))
+
 
 # An acquisition of any kind, read back of its kind's class.
 AnyAcquisition = Annotated[
     Acquisition | PlanarAcquisition | LinearAcquisition, Field(discriminator="kind")
 ]
+
+
+def known_acquisition[A: Acquisition](acquisition: A | None) -> A:
+    """`acquisition` (a record's, an image's), where it is known; ValueError where it is not
+    (None): what needs its source and receivers cannot run without them."""
+    if acquisition is None:
+        raise ValueError("The source and receivers are not known (None): they are needed here")
+    return acquisition

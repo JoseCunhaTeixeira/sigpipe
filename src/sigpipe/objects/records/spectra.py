@@ -1,11 +1,11 @@
 """A stream's spectra: each trace's amplitude spectrum at its receiver along the line, and the band
 drawn over them, written as HDF5 (`Model.save`)."""
 
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import model_validator
 
-from sigpipe.objects.model import Float32Array, Float64Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model, array_schema
 
 
 class TraceSpectra(Model):
@@ -18,7 +18,7 @@ class TraceSpectra(Model):
 
     positions_m: Float64Array
     frequencies_hz: Float64Array
-    amplitudes: Float32Array
+    amplitudes: Annotated[Float32Array, array_schema(2)]
     min_frequency_hz: float | None = None
     max_frequency_hz: float | None = None
 

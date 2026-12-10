@@ -22,7 +22,7 @@ from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
-from sigpipe.objects.grounds.drawing import ModeledGround, Shapes
+from sigpipe.objects.grounds.drawing import Drawing, ModeledGround
 
 # What a run costs on one core (s), an element and a time step (docs/specfem2d.md).
 ELEMENT_STEP_COST_S = 3e-6
@@ -54,10 +54,10 @@ def shot_mesh(
     return run_mesh(plans[run_rows[shot_index][0]], wavelet, settings)
 
 
-def grid_check(shapes: Shapes, cells: np.ndarray) -> Check:
+def grid_check(drawing: Drawing, cells: np.ndarray) -> Check:
     """Whether every cell of the drawing's grid (`cells`, drawing.painted's) holds a region or
     the background."""
-    empty = empty_cells(shapes, cells)
+    empty = empty_cells(drawing, cells)
     found = "every cell holds a region or the background" if empty is None else empty
     return Check(name="grid", found=found, holds=empty is None)
 
@@ -100,7 +100,7 @@ def mesh_checks(
             else []
         ),
     ]
-    shapes = Check(
+    drawing = Check(
         name="element shapes",
         found=(
             ". ".join(problems) + f", the least quality {qualities.min():.3g}"
@@ -136,7 +136,7 @@ def mesh_checks(
         f"SPECFEM2D damps it, stretched up to {settings.max_pml_stretching:g}",
         holds=settings.pml_element_count >= PML_ELEMENT_COUNT,
     )
-    return points, shapes, cost, layers
+    return points, drawing, cost, layers
 
 
 def _points_per_wavelength(mesh: Mesh, frequency_hz: float) -> float:

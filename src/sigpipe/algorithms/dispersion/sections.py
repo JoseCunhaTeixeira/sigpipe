@@ -7,7 +7,7 @@ from typing import Literal
 
 import numpy as np
 
-from sigpipe.algorithms.records.processing.stacking.stacked import offset_margin_m
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, mode_name, of_one, of_one_kind
 from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSection, PseudoSection
 
@@ -102,10 +102,9 @@ def pseudo_section_comparison_grids(
         ),
     )
     positions_m = observed.positions_m
-    # Positions within offset_margin_m (a hundredth of a spacing) are one.
+    # Positions within POSITION_MARGIN_M (a micrometre) are one.
     if positions_m.shape != predicted.positions_m.shape or np.any(
-        np.abs(positions_m - predicted.positions_m)
-        > offset_margin_m(observed.curves[0].acquisition)
+        np.abs(positions_m - predicted.positions_m) > POSITION_MARGIN_M
     ):
         raise ValueError("observed and predicted sections must cover the same positions")
 
@@ -128,18 +127,18 @@ def pseudo_section_comparison_grids(
         frequency_count,
     )
 
-    predicted_by_position = {float(curve.acquisition.xmid_m): curve for curve in predicted.curves}
-
     observed_grid = np.full((len(positions_m), frequency_count), np.nan, dtype=np.float32)
     predicted_grid = np.full((len(positions_m), frequency_count), np.nan, dtype=np.float32)
-    for i, observed_curve in enumerate(observed.curves):
+    # Both sections' curves in the order of their positions, which are one: each predicted curve
+    # beside its observed one.
+    for i, (observed_curve, predicted_curve) in enumerate(
+        zip(observed.curves, predicted.curves, strict=True)
+    ):
         abscissae, velocities_m_per_s = along_axis(observed_curve)
         inside = (axis >= abscissae.min()) & (axis <= abscissae.max())
         observed_grid[i, inside] = np.interp(axis[inside], abscissae, velocities_m_per_s)
 
-        abscissae, velocities_m_per_s = along_axis(
-            predicted_by_position[float(observed_curve.acquisition.xmid_m)]
-        )
+        abscissae, velocities_m_per_s = along_axis(predicted_curve)
         inside = (axis >= abscissae.min()) & (axis <= abscissae.max())
         predicted_grid[i, inside] = np.interp(axis[inside], abscissae, velocities_m_per_s)
 
@@ -153,7 +152,13 @@ def pseudo_section_comparison_grids(
 
 def grids_of(observed: DispersionSection, predicted: DispersionSection) -> ComparisonGrids:
     """`observed` against `predicted` on both grids; ValueError for sections of two kinds
-    (pseudo_section_comparison_grids)."""
+    (pseudo_section_comparison_grids) or of group velocities (a grid's wavelength is a phase
+    velocity over its frequency, as a pseudo-section's)."""
+    if observed.velocity_type != "phase":
+        raise ValueError(
+            "A comparison's grids are of phase velocities: a wavelength is a phase velocity over "
+            "its frequency"
+        )
     (
         positions_m,
         frequencies_hz,

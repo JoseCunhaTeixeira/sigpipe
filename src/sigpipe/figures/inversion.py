@@ -1,7 +1,6 @@
 """An inversion: the fit and the kept models of its result, one window's figure of it, its chains
 and the kept models' marginals; the line's inversions at a glance."""
 
-from collections.abc import Sequence
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -16,7 +15,7 @@ from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
 
 from sigpipe.figures.style import (
-    DISP_DPI,
+    DISPLAY_DPI,
     DOUBLE_COLUMN_M,
     INCHES_PER_M,
     VELOCITY_LABELS,
@@ -26,22 +25,20 @@ from sigpipe.figures.style import (
 )
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.grounds.petro_model import PetroModel, SoilType, soil_name
-from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.chains import (
     DEPTH_SERIES_PREFIX,
     LAYER_COUNT,
     LAYER_SHEAR_VELOCITY_PREFIX,
     LAYER_THICKNESS_PREFIX,
     NOISE_FACTOR,
+    Chains,
     depth_of,
 )
 from sigpipe.objects.inversion.inversion import (
-    MODEL_NAMES,
     InversionResult,
-    KeptModels,
     ModelName,
-    ShearVelocitySpread,
 )
+from sigpipe.objects.measures.report import InversionMeasures
 
 
 def plot_petro_window(
@@ -49,8 +46,10 @@ def plot_petro_window(
 ) -> Figure:
     """Left, the picked fundamental mode with its uncertainties and the curve the soil column
     `model` gives back (`modeled`, none when it gave none back); right, the column to scale:
-    each layer in its soil's colour with its N value, the water table dashed."""
-    figure = plt.figure(figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.10 * INCHES_PER_M), dpi=DISP_DPI)
+    each layer in its soil's color with its N value, the water table dashed."""
+    figure = plt.figure(
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.10 * INCHES_PER_M), dpi=DISPLAY_DPI
+    )
     grid = figure.add_gridspec(1, 2, width_ratios=(1.5, 0.7), wspace=0.3)
     fit_axes = figure.add_subplot(grid[0])
     column_axes = figure.add_subplot(grid[1])
@@ -89,7 +88,7 @@ def plot_petro_window(
     thicknesses_m, top_depths_m = model.thicknesses_m, model.top_depths_m
     total_m = float(thicknesses_m.sum())
     names = [soil_name(soil) for soil in model.soils]
-    colours = soil_colors(names)
+    colors_by_soil = soil_colors(names)
     for top_depth_m, thickness_m, soil, name, coordination_number in zip(
         top_depths_m, thicknesses_m, model.soils, names, model.coordination_numbers, strict=True
     ):
@@ -98,7 +97,7 @@ def plot_petro_window(
                 (0.0, top_depth_m),
                 1.0,
                 thickness_m,
-                facecolor=colours[name],
+                facecolor=colors_by_soil[name],
                 edgecolor="white",
                 linewidth=1,
             )
@@ -208,7 +207,7 @@ def plot_posterior_marginals(
         name_count,
         name_count,
         figsize=(0.032 * INCHES_PER_M * name_count, 0.03 * INCHES_PER_M * name_count),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         squeeze=False,
     )
 
@@ -280,11 +279,11 @@ def plot_density_curves(result: InversionResult) -> Figure:
     Fit: each curve `result` inverted, named by its mode, the kept models' percentile band of its
     curve, and the 5 named models' curves (MODEL_NAMES), each of its own columns at the observed
     frequencies.
-    Right: every kept model as a shear velocity step profile coloured by its residuals' RMS
+    Right: every kept model as a shear velocity step profile colored by its residuals' RMS
     (greyscale), plus the 5 named models, plus the ensemble's std band.
     """
     observed_curves = result.observed_curves
-    models = {name: result.model(name) for name in MODEL_NAMES}
+    models = result.models
     max_depth_m = max(float(np.sum(model.thicknesses_m)) for model in models.values())
     kinds: list[tuple[WaveType, VelocityType]] = list(
         dict.fromkeys((curve.wave_type, curve.velocity_type) for curve in observed_curves)
@@ -294,7 +293,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
         1,
         len(kinds) + 1,
         figsize=(DOUBLE_COLUMN_M * INCHES_PER_M * (len(kinds) + 1) / 2, 0.12 * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         squeeze=False,
     )
     *kind_axes, profile_axes = panel_axes[0]
@@ -383,7 +382,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
     )
     worst_first = np.argsort(rms_m_per_s)[::-1]  # best (lowest RMS) drawn last, on top
     for model_index in worst_first:
-        interfaces, shear_velocities_m_per_s = kept_models.model(int(model_index))
+        interfaces, shear_velocities_m_per_s = kept_models.layers(int(model_index))
         bottom_depth_m = max(max_depth_m, float(interfaces[-1]) if interfaces.size else 0.0)
         depths_m = np.concatenate(([0.0], interfaces, [bottom_depth_m]))
         stepped_m_per_s = np.append(shear_velocities_m_per_s, shear_velocities_m_per_s[-1])
@@ -441,7 +440,7 @@ def plot_density_curves(result: InversionResult) -> Figure:
     return figure
 
 
-# The window figure's colours.
+# The window figure's colors.
 _PICKED = "#2a78d6"
 _MODELED = "#d63c3c"
 _MODELED_SOFT = (214 / 255, 60 / 255, 60 / 255, 0.2)
@@ -453,8 +452,8 @@ _INFORMED = "#d98a04"
 _VEIL = (0.06, 0.06, 0.08, 0.06)
 # Every kept model under the profile, in the saved figure only: grey, darker the better it fits.
 _EXPLORED = "#8a8a8a"
-# The chains' colours, in their order, and the prior bounds' grey.
-_CHAIN_COLOURS = (
+# The chains' colors, in their order, and the prior bounds' grey.
+_CHAIN_COLORS = (
     "#2a78d6",
     "#eb6834",
     "#1baf7a",
@@ -465,35 +464,39 @@ _CHAIN_COLOURS = (
     "#e34948",
 )
 _LIMIT = "#898781"
-# The line summary's colours: the values, those past their limit; its limits' grey is _LIMIT.
+# The line summary's colors: the values, those past their limit; its limits' grey is _LIMIT.
 _VALUE = "#2a78d6"
 _OFF = "#d63c3c"
 _SMALL = 7
 
 
 def plot_inversion_window(
-    observed_curves: Sequence[DispersionCurve],
-    modeled_curves: Sequence[DispersionCurve],
-    curve_spreads_m_per_s: dict[int, tuple[np.ndarray, np.ndarray]],
-    ensemble: VelocityModel,
-    spread: ShearVelocitySpread,
-    informed_depth_m: float | None,
-    interfaces: tuple[float, ...] = (),
-    interface_depth_step_m: float = 0.5,
-    explored: KeptModels | None = None,
+    result: InversionResult, measures: InversionMeasures, interface_depth_step_m: float = 0.5
 ) -> Figure:
-    """One window's inversion, the median of the ensemble alone.
+    """One window's inversion, `result`, as `measures` measure it, the median of the ensemble
+    alone.
 
-    Left: the picked curves with their uncertainties, the median of the ensemble's curves
-    (`modeled_curves`) and the kept models' 10-90 % at the picked frequencies
-    (`curve_spreads_m_per_s`, their 10th and 90th percentiles by mode number). Middle: the median of
-    the ensemble's shear velocities with the kept models' 10-90 % (`spread`'s, and their relative
-    uncertainty U = (P90 - P10) / (2 P50)); right, U on the same depths, then where the kept models
-    place interfaces (`interfaces`: the fraction of them per `interface_depth_step_m` m from the
-    surface down). Below the depth informed (`informed_depth_m`, m; None: all of it), veiled.
-    Every kept model (`explored`) under the profile, thin, grey, darker the better it fits, the
-    best on top; the Vs axis framed on their 10-90 %.
+    Left: the picked curves with their uncertainties, the median of the ensemble's curves and the
+    kept models' 10-90 % at the picked frequencies (their dispersion spreads, by mode number).
+    Middle: the median of the ensemble's shear velocities with the kept models' 10-90 % (their
+    shear velocity spread, and their relative uncertainty U = (P90 - P10) / (2 P50)); right, U on
+    the same depths, then where the kept models place interfaces (the measures' interface
+    fractions: the fraction of them per `interface_depth_step_m` m from the surface down). Below
+    the depth informed (the measures' useful depth, m; None: all of it), veiled. Every kept model
+    under the profile, thin, grey, darker the better it fits, the best on top; the Vs axis framed
+    on their 10-90 %.
     """
+    observed_curves, modeled_curves = result.observed_curves, result.predicted_curves["ensemble"]
+    curve_spreads_m_per_s = {
+        band.mode: (band.low_velocities_m_per_s, band.high_velocities_m_per_s)
+        for band in result.dispersion_spreads
+    }
+    ensemble, spread, explored = (
+        result.models["ensemble"],
+        result.shear_velocity_spread,
+        result.kept_models,
+    )
+    informed_depth_m, interfaces = measures.useful_depth_m, measures.interface_fractions
     depths_m, uncertainties = spread.depths_m, spread.uncertainties()
     low_shear_velocities_m_per_s = spread.low_shear_velocities_m_per_s
     high_shear_velocities_m_per_s = spread.high_shear_velocities_m_per_s
@@ -501,7 +504,7 @@ def plot_inversion_window(
         float(depths_m[-1] + (depths_m[1] - depths_m[0]) / 2) if depths_m.size > 1 else 1.0
     )
     figure = plt.figure(
-        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.115 * INCHES_PER_M), dpi=DISP_DPI
+        figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.115 * INCHES_PER_M), dpi=DISPLAY_DPI
     )
     # The curve, then the profile with U and the interfaces on its depths: room between the two
     # for the profile's depth axis.
@@ -567,11 +570,11 @@ def plot_inversion_window(
         linewidth=0,
         label="10-90 % of the models",
     )
-    if explored is not None:
+    if explored.rms_m_per_s.size:
         rms_m_per_s = explored.rms_m_per_s
         lines = []
         for index in range(rms_m_per_s.size):
-            boundaries, shear_velocities_m_per_s = explored.model(index)
+            boundaries, shear_velocities_m_per_s = explored.layers(index)
             edges = np.concatenate(([0.0], boundaries, [max(bottom_depth_m, *boundaries, 0.0)]))
             lines.append(
                 np.column_stack(
@@ -675,7 +678,7 @@ def plot_inversion_window(
         axes.grid(color="#ecebe6", linewidth=0.5)
         axes.set_axisbelow(True)
     figure.subplots_adjust(left=0.08, right=0.98, top=0.93, bottom=0.3)
-    # Each legend centred under its plots: the curve's; the profile's, a column each: the profile,
+    # Each legend centerd under its plots: the curve's; the profile's, a column each: the profile,
     # its uncertainty and interfaces, the other medians, the best models.
     under = fit_axes.get_position().y0 - 0.12
     fit_axes.legend(
@@ -721,11 +724,15 @@ def series_label(name: str) -> str:
     return {LAYER_COUNT: "Layers", NOISE_FACTOR: "Noise factor"}.get(name, name)
 
 
-def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, float]]) -> Figure:
-    """Each chain's saved samples of each parameter along the run: a panel a parameter
-    (`traces`, by its label: chains x samples), each chain in its colour (chains that agree
-    overlap, a stuck chain stays flat), its prior's bounds dashed where in view (`priors`, by
-    label)."""
+def plot_chains(chains: Chains) -> Figure:
+    """Each chain's saved samples of each parameter along the run (`chains`' traces): a panel a
+    parameter (by its label, series_label: chains x samples), each chain in its color (chains that
+    agree overlap, a stuck chain stays flat), its prior's bounds dashed where in view (its
+    marginal's)."""
+    traces = {series_label(trace.parameter): np.array(trace.values) for trace in chains.traces}
+    priors = {
+        series_label(one.parameter): (one.min_value, one.max_value) for one in chains.marginals
+    }
     labels = list(traces)
     columns = 2 if len(labels) > 1 else 1
     rows = max(1, -(-len(labels) // columns))
@@ -733,21 +740,21 @@ def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, fl
         rows,
         columns,
         figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, (0.034 * rows + 0.014) * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         squeeze=False,
     )
     small = 7
-    chain_count = max((chains.shape[0] for chains in traces.values()), default=0)
+    chain_count = max((values.shape[0] for values in traces.values()), default=0)
     for panel_axes, label in zip(axes.flat, labels, strict=False):
-        chains = np.asarray(traces[label])
-        samples = np.arange(chains.shape[1])
-        for chain_index, chain in enumerate(chains):
-            colour = _CHAIN_COLOURS[chain_index % len(_CHAIN_COLOURS)]
-            panel_axes.plot(samples, chain, color=colour, linewidth=0.5, alpha=0.85)
-        low, high = float(np.nanmin(chains)), float(np.nanmax(chains))
+        values = np.asarray(traces[label])
+        samples = np.arange(values.shape[1])
+        for chain_index, chain in enumerate(values):
+            color = _CHAIN_COLORS[chain_index % len(_CHAIN_COLORS)]
+            panel_axes.plot(samples, chain, color=color, linewidth=0.5, alpha=0.85)
+        low, high = float(np.nanmin(values)), float(np.nanmax(values))
         pad = (high - low) * 0.06 or abs(high) * 0.05 or 1.0
         panel_axes.set_ylim(low - pad, high + pad)
-        panel_axes.set_xlim(0, max(1, chains.shape[1] - 1))
+        panel_axes.set_xlim(0, max(1, values.shape[1] - 1))
         for bound in priors.get(label, ()):
             panel_axes.axhline(bound, color=_LIMIT, linestyle=(0, (4, 3)), linewidth=0.8)
         panel_axes.set_title(label, fontsize=small, loc="left")
@@ -766,7 +773,7 @@ def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, fl
         Line2D(
             [],
             [],
-            color=_CHAIN_COLOURS[chain_index % len(_CHAIN_COLOURS)],
+            color=_CHAIN_COLORS[chain_index % len(_CHAIN_COLORS)],
             label=f"chain {chain_index + 1}",
         )
         for chain_index in range(chain_count)
@@ -782,7 +789,7 @@ def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, fl
     return figure
 
 
-def line_summary_figure(
+def plot_line_summary(
     positions_m: np.ndarray,
     informed_depths_m: np.ndarray,
     bottom_depths_m: np.ndarray,
@@ -804,7 +811,7 @@ def line_summary_figure(
         4,
         1,
         figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.16 * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         sharex=True,
         layout="constrained",
     )

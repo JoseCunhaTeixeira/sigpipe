@@ -51,6 +51,7 @@ def _curve(
         velocity_type=velocity_type,
         mode=mode,
         acquisition=_acquisition(xmid_m),
+        position=_acquisition(xmid_m).mid_position_m,
     )
 
 
@@ -64,6 +65,7 @@ def _image(
         wave_type=wave_type,
         velocity_type=velocity_type,
         acquisition=_acquisition(10.0),
+        position=_acquisition(10.0).mid_position_m,
     )
 
 
@@ -190,6 +192,7 @@ def test_a_curves_spread_is_as_long_as_its_frequencies() -> None:
             velocity_type="phase",
             mode=0,
             acquisition=_acquisition(10.0),
+            position=_acquisition(10.0).mid_position_m,
         )
 
 
@@ -215,10 +218,10 @@ def test_a_modes_energy_integrals_are_one_a_frequency_and_give_its_group_velocit
     frequencies_hz = np.array([10.0, 20.0])
     phase_velocities_m_per_s = np.array([200.0, 190.0])
     columns = {
-        "kinetic_energies": np.array([2.0, 1.0]),
-        "horizontal_strain_energies": np.array([7.0e4, 3.0e4]),
-        "mixed_strain_energies": np.array([-1.0e4, -2.0e3]),
-        "vertical_strain_energies": np.array([5.0e3, 1.0e4]),
+        "kinetic_energies_kg_per_m2": np.array([2.0, 1.0]),
+        "horizontal_strain_energies_n_per_m": np.array([7.0e4, 3.0e4]),
+        "mixed_strain_energies_n_per_m2": np.array([-1.0e4, -2.0e3]),
+        "vertical_strain_energies_n_per_m3": np.array([5.0e3, 1.0e4]),
     }
     integrals = EnergyIntegrals(
         frequencies_hz=frequencies_hz,
@@ -232,10 +235,10 @@ def test_a_modes_energy_integrals_are_one_a_frequency_and_give_its_group_velocit
     np.testing.assert_allclose(
         integrals.group_velocities_m_per_s,
         (
-            columns["horizontal_strain_energies"]
-            + columns["mixed_strain_energies"] / (2 * wavenumbers_rad_per_m)
+            columns["horizontal_strain_energies_n_per_m"]
+            + columns["mixed_strain_energies_n_per_m2"] / (2 * wavenumbers_rad_per_m)
         )
-        / (phase_velocities_m_per_s * columns["kinetic_energies"]),
+        / (phase_velocities_m_per_s * columns["kinetic_energies_kg_per_m2"]),
         rtol=1e-15,
     )
     for name in ("phase_velocities_m_per_s", *columns):
@@ -262,3 +265,21 @@ def test_a_curves_bands_are_the_extent_of_its_frequencies_and_of_its_wavelengths
     assert curve.frequency_band_hz == (10.0, 30.0)
     # Its wavelengths 20, 15 and 20 m: the band is their extent, not its ends'.
     assert curve.wavelength_band_m == (15.0, 20.0)
+
+
+def test_a_section_refuses_a_curve_whose_position_is_not_known() -> None:
+    with pytest.raises(ValidationError, match="position"):
+        DispersionSection(curves=(_curve(), _curve(xmid_m=5.0).replace(position=None)))
+
+
+def test_an_image_or_a_curve_whose_receivers_are_not_known_is_saved_without_them(
+    tmp_path: Path,
+) -> None:
+    image = _image().replace(acquisition=None, position=None)
+    curve = _curve().replace(acquisition=None)
+
+    image.save(tmp_path / "image.hdf5")
+    DispersionCurves(curves=(curve,)).save(tmp_path / "curves.json")
+
+    assert DispersionImage.load(tmp_path / "image.hdf5") == image
+    assert DispersionCurves.load(tmp_path / "curves.json").curves == (curve,)

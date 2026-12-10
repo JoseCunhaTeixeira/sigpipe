@@ -1,4 +1,4 @@
-"""What the figures share: their sizes and resolution, the colours of the soils, the labels of the
+"""What the figures share: their sizes and resolution, the colors of the soils, the labels of the
 velocity axes, and `save_figure`, how every figure of sigpipe is saved."""
 
 from collections.abc import Iterable
@@ -15,7 +15,7 @@ INCHES_PER_M = 39.37008  # matplotlib sizes a figure in inches
 SINGLE_COLUMN_M = 0.09
 DOUBLE_COLUMN_M = 0.18
 HEIGHT_M = 0.09
-DISP_DPI = 300
+DISPLAY_DPI = 300
 SAVING_DPI = 300
 
 
@@ -61,7 +61,7 @@ OWN_SOIL_COLORS = ("#4C78A8", "#72B7B2", "#B279A2", "#54A24B", "#E45756", "#7970
 
 def soil_colors(names: Iterable[str]) -> dict[str, str]:
     """Each soil among `names` (soils' names, soil_name: a column's, a grid's cells) with its
-    colour, NO_SOIL left out: the types' first, in SOIL_TYPE_COLORS' order, then those of their
+    color, NO_SOIL left out: the types' first, in SOIL_TYPE_COLORS' order, then those of their
     own properties by name, each one of OWN_SOIL_COLORS in turn; those a figure's legend lists."""
     found = set(names) - {NO_SOIL}
     types = [soil.value for soil in SOIL_TYPE_COLORS if soil in found]
@@ -72,7 +72,7 @@ def soil_colors(names: Iterable[str]) -> dict[str, str]:
 
 
 # Shared "no data" color for section plots (soil and N alike): cells above a
-# position's local topography, rendered as a colormap's bad colour on NaN rather
+# position's local topography, rendered as a colormap's bad color on NaN rather
 # than as a labeled class, so it never shows up as a colorbar/legend entry.
 NO_DATA_COLOR = "#FFFFFF"
 WATER_TABLE_COLOR = "darkblue"  # the water table, dashed, on a column or a section

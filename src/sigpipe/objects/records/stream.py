@@ -1,8 +1,10 @@
 """A stream: a record's traces, its amplitudes by trace and sample at its times, with its
-acquisition and each trace's arrivals, written as HDF5 (`Model.save`)."""
+acquisition, the motion it holds (MotionQuantity) and each trace's arrivals, written as HDF5
+(`Model.save`)."""
 
 import math
-from typing import ClassVar, Self
+from enum import StrEnum
+from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
 from pydantic import model_validator
@@ -10,7 +12,10 @@ from scipy.fft import next_fast_len
 from scipy.signal import hilbert
 
 from sigpipe.objects.acquisition.acquisition import AnyAcquisition
-from sigpipe.objects.model import Float32Array, Float64Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model, array_schema
+
+# What a record holds: the ground's displacement, or its first or second derivative in time.
+type MotionQuantity = Literal["displacement", "velocity", "acceleration"]
 
 TIME_MARGIN_IN_SAMPLES = 0.01
 """How much two times of a record may differ and be the same, in sample periods: 1 % of a sample
@@ -39,22 +44,25 @@ class Arrival(Model):
     label: str
     time_s: float
     amplitude: float
-    residual_phase: float | None = None
+    residual_phase_rad: float | None = None
 
 
 class Stream(Model):
     """A record's traces: `amplitudes` by trace and sample, at `times_s` (s, a sample period apart
     on average), sampled at `sampling_frequency_hz` (Hz), its `acquisition` a receiver a trace
-    (any count where its positions are unknown), `arrivals`, where known, a tuple a trace, and
-    `trigger_time_s`, its shot's time after its first sample (s; None: not known, as for a
-    passive record or a file that does not say it)."""
+    (None: its source and receivers not known), the ground's motion it holds, `quantity` (a
+    displacement in m, a velocity in m/s or an acceleration in m/s²; None: not known, as for a
+    field record), `arrivals`, where known, a tuple a trace, and `trigger_time_s`, its shot's
+    time after its first sample (s; None: not known, as for a passive record or a file that does
+    not say it)."""
 
     HDF5: ClassVar[bool] = True
 
-    amplitudes: Float32Array
+    amplitudes: Annotated[Float32Array, array_schema(2)]
     times_s: Float64Array
     sampling_frequency_hz: float
-    acquisition: AnyAcquisition
+    acquisition: AnyAcquisition | None
+    quantity: MotionQuantity | None = None
     arrivals: tuple[tuple[Arrival, ...], ...] | None = None
     trigger_time_s: float | None = None
 
@@ -86,11 +94,10 @@ class Stream(Model):
                     f"sampling_frequency_hz ({period_s:g} s at {self.sampling_frequency_hz:g} Hz, "
                     f"within {TIME_MARGIN_IN_SAMPLES:g} of it): got {step_s:g} s"
                 )
-        receiver_count = len(self.acquisition.receivers)
-        if receiver_count != self.trace_count and not self.acquisition.is_unknown:
+        if self.acquisition is not None and len(self.acquisition.receivers) != self.trace_count:
             raise ValueError(
                 f"A stream's receivers are one a trace: {self.trace_count} traces, "
-                f"{receiver_count} receivers"
+                f"{len(self.acquisition.receivers)} receivers"
             )
         if self.arrivals is not None and len(self.arrivals) != self.trace_count:
             raise ValueError(
@@ -120,6 +127,13 @@ class Stream(Model):
         return np.asarray(np.abs(self.analytic_signals), dtype=np.float32)
 
     @property
-    def instantaneous_phases(self) -> np.ndarray:
+    def instantaneous_phases_rad(self) -> np.ndarray:
         """Each trace's instantaneous phase in rad, its analytic signal's angle (float32)."""
         return np.asarray(np.angle(self.analytic_signals), dtype=np.float32)
+
+
+class FlipAxis(StrEnum):
+    """What a flip reverses: a record's traces (space) or each trace's samples (time)."""
+
+    SPACE = "space"
+    TIME = "time"

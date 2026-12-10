@@ -76,12 +76,16 @@ from sigpipe.applications.line.folder import (
 )
 from sigpipe.applications.line.manifest import InversionOutcome, window_length
 from sigpipe.applications.line.picking import load_curves, load_mode_0
-from sigpipe.figures.dispersion import plot_comparison_grids, plot_dispersion_image
+from sigpipe.figures.dispersion import (
+    plot_comparison_grids,
+    plot_comparison_grids_by_wavelength,
+    plot_dispersion_image,
+)
 from sigpipe.figures.grounds import plot_line_section
 from sigpipe.figures.inversion import (
-    line_summary_figure,
     plot_chains,
     plot_inversion_window,
+    plot_line_summary,
     plot_posterior_marginals,
     series_label,
 )
@@ -89,6 +93,7 @@ from sigpipe.figures.style import save_figure
 from sigpipe.objects.dispersion.dispersion import (
     DispersionCurve,
     DispersionCurves,
+    known_position,
     mode_name,
     under_mode_names,
 )
@@ -186,7 +191,7 @@ def window_parts(
     curves = _curves(folder, modes)
     inversion = inversion_parts(
         curves.curves,
-        curves.curves[0].acquisition.mid_position_m,
+        known_position(curves.curves[0]),
         prior=prior,
         sampling=sampling,
         seed=seed,
@@ -254,9 +259,9 @@ def draw_figures(
         ),
     }
     if measures is not None:
-        drawers[WINDOW_FIGURE] = lambda: _window_figure(result, measures)
+        drawers[WINDOW_FIGURE] = lambda: plot_inversion_window(result, measures)
     if chains is not None:
-        drawers[CHAINS_FIGURE] = lambda: _chains_figure(chains)
+        drawers[CHAINS_FIGURE] = lambda: plot_chains(chains)
     for name, draw in drawers.items():
         figure = None
         try:
@@ -272,46 +277,17 @@ def draw_figures(
 def _image_figure(folder: Path, result: InversionResult) -> Figure:
     """The dispersion image with the curves inverted and the median of the ensemble's."""
     image = load_image(folder)
+    modeled = result.predicted_curves["ensemble"]
     return plot_dispersion_image(
         image,
-        picked_curves=result.observed_curves,
-        modeled_curves=result.predicted_curves["ensemble"],
+        picked_curves=DispersionCurves(curves=result.observed_curves),
+        modeled_curves=DispersionCurves(curves=modeled) if modeled else None,
         # Where the checks' flags start: under min_wavelength_m the aliasing zone, over
         # max_wavelength_m beyond the window's reach.
         min_wavelength_m=min_resolvable_wavelength(image.acquisition),
         max_wavelength_m=longest_reached_wavelength(image.acquisition),
         normalize=True,
         show_errorbars=True,
-    )
-
-
-def _window_figure(result: InversionResult, measures: InversionMeasures) -> Figure:
-    """The window: the curves inverted with the median of the ensemble's curves and the kept
-    models' 10-90 %; the median of the ensemble's shear velocities with the models' band, their
-    uncertainty U, the depth informed and where the models place interfaces, as its `measures`
-    say."""
-    curve_spreads_m_per_s = {
-        band.mode: (band.low_velocities_m_per_s, band.high_velocities_m_per_s)
-        for band in result.dispersion_spreads
-    }
-    return plot_inversion_window(
-        result.observed_curves,
-        result.predicted_curves["ensemble"],
-        curve_spreads_m_per_s,
-        result.ensemble,
-        result.shear_velocity_spread,
-        measures.useful_depth_m,
-        measures.interface_fractions,
-        explored=result.kept_models,
-    )
-
-
-def _chains_figure(chains: Chains) -> Figure:
-    """Each chain's saved trace of what it sampled (`chains`: Vs at the depths the chains'
-    agreement is measured at included), its prior's bounds dashed where it spans."""
-    return plot_chains(
-        {series_label(trace.parameter): np.array(trace.values) for trace in chains.traces},
-        {series_label(one.parameter): (one.min_value, one.max_value) for one in chains.marginals},
     )
 
 
@@ -603,10 +579,13 @@ def comparison_sections(
 
 
 def save_comparison_figures(grids: ComparisonGrids, stem: Path) -> Path:
-    """`grids`' figures (plot_comparison_grids), by frequency (`stem`.png) and by wavelength
-    (`stem`_wavelength.png); the first's path."""
+    """`grids`' figures, by frequency (plot_comparison_grids, `stem`.png) and by wavelength
+    (plot_comparison_grids_by_wavelength, `stem`_wavelength.png); the first's path."""
     paths = [stem.with_name(f"{stem.name}{suffix}.png") for suffix in ("", WAVELENGTH_SUFFIX)]
-    for figure, path in zip(plot_comparison_grids(grids), paths, strict=True):
+    for plot, path in zip(
+        (plot_comparison_grids, plot_comparison_grids_by_wavelength), paths, strict=True
+    ):
+        figure = plot(grids)
         save_figure(figure, path)
         plt.close(figure)
     return paths[0]
@@ -679,7 +658,7 @@ def save_line_summary(
     if len(rows) < 2:
         return None
     rows.sort()
-    figure = line_summary_figure(
+    figure = plot_line_summary(
         positions_m=np.array([row[0] for row in rows]),
         informed_depths_m=np.array([np.nan if row[1] is None else row[1] for row in rows]),
         bottom_depths_m=np.array([row[2] for row in rows]),

@@ -1,8 +1,11 @@
 """The measures of an inverted model and of a soil column: what each describes (the fit, the
 chains, the model, the soil column), what it covers, and the limits it is judged against."""
 
+from typing import Literal
+
 from sigpipe.algorithms.measures.model import measure_model
 from sigpipe.algorithms.measures.soil import measure_soil
+from sigpipe.objects.inversion.inversion import ModelName
 from sigpipe.objects.measures.limits import ModelLimits, SoilLimits
 from sigpipe.objects.measures.report import (
     BandFit,
@@ -13,7 +16,9 @@ from sigpipe.objects.measures.report import (
 )
 
 
-def _fit(model: str, normalized_rms: tuple[float | None, ...], missing: int = 0) -> ModelFit:
+def _fit(
+    model: ModelName | Literal["petro"], normalized_rms: tuple[float | None, ...], missing: int = 0
+) -> ModelFit:
     """A fit by band, short wavelengths first (None: no point to weigh in that band)."""
     bands = tuple(
         BandFit(
@@ -106,6 +111,16 @@ def test_a_models_measures_say_what_they_describe() -> None:
         "contrast",
     }
     assert all(measure.over for measure in report.measures)
+    # Each says its kind: a page reads it, never a list of the measures by name.
+    assert {name: one.kind for name, one in measures.items() if one.kind != "number"} == {
+        "residual_short": "fraction",
+        "residual_middle": "fraction",
+        "residual_long": "fraction",
+        "acceptance": "fraction",
+        "at_bound": "fraction",
+        "depth_informed_m": "whole_model",
+        "contrast": "fraction",
+    }
     # A band with no point to weigh is not measured: the others judge.
     assert (
         measures["normalized_rms_middle"].value is None and measures["normalized_rms_middle"].passed
@@ -139,7 +154,7 @@ def test_when_the_data_choose_the_layers_the_acceptance_is_judged_in_its_band() 
 def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> None:
     petro = PetroMeasures(
         silex_model="silex",
-        fit=_fit("soil", (0.5, 2.5, None)),
+        fit=_fit("petro", (0.5, 2.5, None)),
         water_table_depth_m=1.8,
         depths_m=(),
         shear_velocities_m_per_s=(),

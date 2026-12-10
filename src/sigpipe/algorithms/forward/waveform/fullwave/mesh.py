@@ -62,6 +62,7 @@ from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
+from typing import Annotated
 
 import numpy as np
 from scipy.sparse import coo_array, diags_array
@@ -76,11 +77,11 @@ from sigpipe.algorithms.grounds.regions import (
     region_indices,
     region_properties,
 )
-from sigpipe.objects.forward.mesh import Mesh, MeshedRun, centre_values
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, center_values
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
-from sigpipe.objects.grounds.boundaries import Boundaries, Curve
+from sigpipe.objects.grounds.boundaries import BoundaryCurve
 from sigpipe.objects.grounds.drawing import ModeledGround
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Model, array_schema
 
 # GLL points a direction.
 GLL_POINT_COUNT = 5
@@ -137,7 +138,7 @@ _PROBE_COUNT = 33
 # Gmsh keeps one model, and its signal handlers are the main thread's: a mesh at a time.
 _GMSH_LOCK = threading.Lock()
 # A run's mesh file (write_msh): Gmsh's format, the views of its elements' values (each at its
-# centre GLL point), Gmsh's type of a quadrilateral of 4 nodes.
+# center GLL point), Gmsh's type of a quadrilateral of 4 nodes.
 MSH_VERSION = 4.1
 VS_VIEW = "Vs (m/s)"
 VP_VIEW = "Vp (m/s)"
@@ -150,38 +151,15 @@ _TOLERANCE_M = 1e-7
 _NO_LIMIT_M = 1e9
 
 
-class MeshLayout(Model):
-    """Where a shot's mesh lies before Gmsh makes it, r (m) from the shot (x either way across a
-    section) and z the elevation (m): whether it is `axisymmetric` (a side's; else a section's),
-    its ends `left_m` (0 on the axis) and `right_m`, the inner sides of its PML beside it
-    (`left_pml_m`, -inf beside the axis, and `right_pml_m`) and the top of the bottom one
-    (`pml_top_m`), its `bottom_m`; the ground's `boundaries` over it (m along the line); the
-    `source_m` (r, z), the distance from it of the nearest station (`nearest_station_m`, by its
-    offset and its depth) and an element's longest edge for each m/s of the slowest S wave at its
-    points (`size_per_velocity_s`, s)."""
-
-    axisymmetric: bool
-    left_m: float
-    right_m: float
-    left_pml_m: float
-    right_pml_m: float
-    pml_top_m: float
-    bottom_m: float
-    boundaries: Boundaries
-    source_m: Array
-    nearest_station_m: float
-    size_per_velocity_s: float
-
-
 class _Elements(Model):
     """A mesh as Gmsh makes it: the `positions_m` (n, 2: r, z in m) of its nodes, its elements'
     `nodes` (m, 3 or 4: counterclockwise), the `faces` (m) of the geometry each lies in, and the
     `curve_edges` (e, 3: its two nodes, the curve of the geometry) that lie on a curve."""
 
-    positions_m: Array
-    nodes: Array
+    positions_m: Annotated[Array, array_schema(2)]
+    nodes: Annotated[Array, array_schema(2)]
     faces: Array
-    curve_edges: Array
+    curve_edges: Annotated[Array, array_schema(2)]
 
 
 class _Sizing(Model):
@@ -193,7 +171,7 @@ class _Sizing(Model):
     shot_position_m: float
     regions: dict[int, int]
     size_per_velocity_s: float
-    source_m: Array
+    source_position_m: Array
     nearest_station_m: float
 
 
@@ -272,7 +250,7 @@ def write_msh(run: MeshedRun, path: Path) -> None:
     """`run`'s mesh written at `path` as Gmsh's .msh (format MSH_VERSION, by Gmsh's own writer:
     `gmsh <path>` opens it): its nodes in the line's coordinates (x along the line, the mesh's r or
     x plus its shot's position; y the elevation), its quadrilaterals, and views of each element's
-    value at its centre GLL point (centre_values): its Vs, Vp and density (VS_VIEW, VP_VIEW,
+    value at its center GLL point (center_values): its Vs, Vp and density (VS_VIEW, VP_VIEW,
     DENSITY_VIEW) and the absorbing layer it lies in (ABSORBING_VIEW: 0 none, 1 along x, 2 along
     z, 3 both; none under Stacey's condition, its layers plain elements, its edges absorbing)."""
     gmsh = _gmsh()
@@ -289,9 +267,9 @@ def write_msh(run: MeshedRun, path: Path) -> None:
     if run.absorbing_boundary == "c-pml":
         absorbing_layers[mesh.pml_regions[:, 0]] = mesh.pml_regions[:, 1]
     views = {
-        VS_VIEW: centre_values(mesh.shear_velocities_m_per_s),
-        VP_VIEW: centre_values(mesh.compressional_velocities_m_per_s),
-        DENSITY_VIEW: centre_values(mesh.densities_kg_per_m3),
+        VS_VIEW: center_values(mesh.shear_velocities_m_per_s),
+        VP_VIEW: center_values(mesh.compressional_velocities_m_per_s),
+        DENSITY_VIEW: center_values(mesh.densities_kg_per_m3),
         ABSORBING_VIEW: absorbing_layers,
     }
     element_tags = np.arange(1, element_count + 1)
@@ -400,7 +378,7 @@ def mesh_layout(
         pml_top_m=-depth_m,
         bottom_m=-depth_m - thickness_m,
         boundaries=bounds,
-        source_m=np.array([0.0, source_elevation_m]),
+        source_position_m=np.array([0.0, source_elevation_m]),
         nearest_station_m=float(
             np.hypot(station_positions_m, station_depths_m - source_depth_m).min()
         ),
@@ -419,11 +397,11 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
             shot_position_m=shot_position_m,
             regions=_face_regions(ground, shot_position_m, start),
             size_per_velocity_s=layout.size_per_velocity_s,
-            source_m=layout.source_m,
+            source_position_m=layout.source_position_m,
             nearest_station_m=layout.nearest_station_m,
         )
         carrier, shear_velocities_m_per_s = start, _least_shear_velocities(start, sizing)
-        constraints = [(layout.source_m, sizing.nearest_station_m)]
+        constraints = [(layout.source_position_m, sizing.nearest_station_m)]
         for _ in range(_REFINEMENT_COUNT):
             sizes_m = _graded(
                 carrier, _node_limits(carrier, shear_velocities_m_per_s, sizing), constraints
@@ -524,7 +502,7 @@ def _half_space_velocity(ground: ModeledGround, start_m: float, end_m: float) ->
     )
 
 
-def _sorted(curve: Curve) -> tuple[np.ndarray, np.ndarray]:
+def _sorted(curve: BoundaryCurve) -> tuple[np.ndarray, np.ndarray]:
     """The `curve`'s points' x and elevation, by increasing x."""
     order = np.argsort(curve.points_m[:, 0], kind="stable")
     return curve.points_m[order, 0], curve.points_m[order, 1]
@@ -891,7 +869,7 @@ def _properties(
 ) -> np.ndarray:
     """The shear and compressional velocities (m/s) and density (kg/m³) of `region` (of the
     ground, along the line) at `points_m` (elements, ..., 2: r, z in m), each element's from the
-    side of its centre `centers_m` (elements, 2): (3, points)."""
+    side of its center `centers_m` (elements, 2): (3, points)."""
     shift_m = np.array([sizing.shot_position_m, 0.0])
     per_element = points_m.reshape(len(points_m), -1, 2)
     return region_properties(
@@ -939,7 +917,7 @@ def _ratios(
     and what the source's neighbourhood allows."""
     corners_m = elements.positions_m[elements.nodes]
     longest_m = np.linalg.norm(corners_m - np.roll(corners_m, -1, axis=1), axis=2).max(axis=1)
-    near_m = np.linalg.norm(corners_m - sizing.source_m, axis=2).min(axis=1)
+    near_m = np.linalg.norm(corners_m - sizing.source_position_m, axis=2).min(axis=1)
     return longest_m / np.minimum(
         sizing.size_per_velocity_s * shear_velocities_m_per_s,
         sizing.nearest_station_m + (SIZE_GROWTH - 1.0) * near_m,
@@ -983,9 +961,9 @@ def _finished(
             positions_m, nodes, found[1].max(axis=(1, 2)), on_axis
         )
     corners_m = positions_m[nodes]
-    centres_m = corners_m.mean(axis=1)
-    beyond = (centres_m[:, 0] < layout.left_pml_m) | (centres_m[:, 0] > layout.right_pml_m)
-    below = centres_m[:, 1] < layout.pml_top_m
+    centers_m = corners_m.mean(axis=1)
+    beyond = (centers_m[:, 0] < layout.left_pml_m) | (centers_m[:, 0] > layout.right_pml_m)
+    below = centers_m[:, 1] < layout.pml_top_m
     regions = np.where(beyond & below, 3, np.where(below, 2, np.where(beyond, 1, 0)))
     return Mesh(
         node_positions_m=positions_m,
@@ -1046,11 +1024,11 @@ def _axial(gmsh: ModuleType, elements: _Elements) -> tuple[np.ndarray, np.ndarra
         neighbour."""
         replacements = np.arange(len(positions_m))
         beside: list[np.ndarray] = []
-        for k, (a, (b, curve)) in enumerate(zip(axis.tolist(), chosen, strict=True)):
-            point_m = positions_m[a] + fractions[k] * (positions_m[b] - positions_m[a])
+        for index, (a, (b, curve)) in enumerate(zip(axis.tolist(), chosen, strict=True)):
+            point_m = positions_m[a] + fractions[index] * (positions_m[b] - positions_m[a])
             if curve is not None:
                 point_m = np.array(gmsh.model.getClosestPoint(1, curve, [*point_m, 0.0])[0][:2])
-            replacements[a] = len(positions_m) + k
+            replacements[a] = len(positions_m) + index
             beside.append(point_m)
         layer = np.array(
             [[a, replacements[a], replacements[b], b] for a, b in pairwise(axis.tolist())]
@@ -1086,14 +1064,14 @@ def _on_the_axis(positions_m: np.ndarray, nodes: np.ndarray) -> tuple[np.ndarray
     for element in axial.tolist():
         cycle = nodes[element]
         # counterclockwise, the axis edge runs down: from its upper node to its lower
-        k = next(
+        edge = next(
             i
             for i in range(4)
             if flags[element, i]
             and flags[element, (i + 1) % 4]
             and positions_m[cycle[i], 1] > positions_m[cycle[(i + 1) % 4], 1]
         )
-        rotated[element] = np.roll(cycle, -(k + 1))
+        rotated[element] = np.roll(cycle, -(edge + 1))
     return rotated, np.column_stack((axial, rotated[axial, 0], rotated[axial, 3]))
 
 

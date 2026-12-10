@@ -7,21 +7,20 @@ import numpy as np
 import pytest
 
 from sigpipe.objects.acquisition.acquisition import (
-    UNKNOWN_ACQUISITION,
     Acquisition,
     AnyAcquisition,
     LinearAcquisition,
     PlanarAcquisition,
 )
 from sigpipe.objects.acquisition.window import Window
-from sigpipe.objects.coordinate import UNKNOWN_COORDINATE, Coordinate
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Model
 
 
 def test_base_offsets_and_mid_position_not_implemented() -> None:
     acquisition = Acquisition(
-        source=UNKNOWN_COORDINATE,
-        receivers=(UNKNOWN_COORDINATE,),
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=(Coordinate(x_m=1.0, y_m=0.0, z_m=0.0),),
     )
     with pytest.raises(NotImplementedError):
         _ = acquisition.offsets_m
@@ -46,14 +45,6 @@ def test_planar_mid_position_is_centroid() -> None:
     assert mid_m.x_m == pytest.approx(1.0)
 
 
-def test_planar_requires_known_positions() -> None:
-    with pytest.raises(ValueError, match="known positions"):
-        PlanarAcquisition(
-            source=UNKNOWN_COORDINATE,
-            receivers=(Coordinate(x_m=1.0, y_m=0.0, z_m=0.0),),
-        )
-
-
 def test_planar_requires_equal_z() -> None:
     with pytest.raises(ValueError, match="z coordinates"):
         PlanarAcquisition(
@@ -76,14 +67,6 @@ def test_linear_offsets_follow_topographic_profile() -> None:
         receivers=(Coordinate(x_m=3.0, y_m=0.0, z_m=4.0),),
     )
     np.testing.assert_allclose(acquisition.offsets_m, [5.0])
-
-
-def test_linear_requires_known_positions() -> None:
-    with pytest.raises(ValueError, match="known positions"):
-        LinearAcquisition(
-            source=UNKNOWN_COORDINATE,
-            receivers=(Coordinate(x_m=1.0, y_m=0.0, z_m=0.0),),
-        )
 
 
 def test_linear_requires_equal_y() -> None:
@@ -123,17 +106,6 @@ def test_xmid_matches_mid_position_x() -> None:
     assert acquisition.xmid_m == pytest.approx(acquisition.mid_position_m.x_m)
 
 
-def test_is_unknown() -> None:
-    known = LinearAcquisition(
-        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
-        receivers=(Coordinate(x_m=1.0, y_m=0.0, z_m=0.0),),
-    )
-    assert not known.is_unknown
-
-    unknown = Acquisition(source=UNKNOWN_COORDINATE, receivers=(UNKNOWN_COORDINATE,))
-    assert unknown.is_unknown
-
-
 def test_equality_compares_source_and_receivers() -> None:
     a = LinearAcquisition(
         source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
@@ -164,16 +136,17 @@ PLANE = PlanarAcquisition(
     source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
     receivers=(Coordinate(x_m=1.0, y_m=2.0, z_m=0.0),),
 )
+ANY = Acquisition(source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), receivers=LINE.receivers)
 
 
-@pytest.mark.parametrize("acquisition", [LINE, PLANE, UNKNOWN_ACQUISITION])
+@pytest.mark.parametrize("acquisition", [LINE, PLANE, ANY])
 def test_an_acquisition_is_read_back_of_its_class(acquisition: Acquisition) -> None:
     text = Holding(acquisition=acquisition).model_dump_json()
 
     read = Holding.model_validate_json(text)
 
     assert type(read.acquisition) is type(acquisition)
-    assert read.model_dump_json() == text  # its positions, the unknown ones (NaN) too
+    assert read.model_dump_json() == text
 
 
 def test_a_window_from_before_reads_its_acquisitions_as_linear() -> None:
@@ -195,3 +168,27 @@ def test_a_window_from_before_reads_its_acquisitions_as_linear() -> None:
 
     assert type(window.acquisitions[0]) is LinearAcquisition
     assert json.loads(window.model_dump_json())["acquisitions"][0]["kind"] == "linear"
+
+
+def _points(*xs_m: float) -> tuple[Coordinate, ...]:
+    return tuple(Coordinate(x_m=x_m, y_m=0.0, z_m=0.0) for x_m in xs_m)
+
+
+def test_an_acquisition_equals_one_of_its_own_kind_on_the_same_points_only() -> None:
+    source, receivers = Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), _points(1.0, 2.0)
+    linear = LinearAcquisition(source=source, receivers=receivers)
+
+    assert linear == LinearAcquisition(source=source, receivers=receivers)
+    assert hash(linear) == hash(LinearAcquisition(source=source, receivers=receivers))
+    assert linear != PlanarAcquisition(source=source, receivers=receivers)
+    assert linear != Acquisition(source=source, receivers=receivers)
+
+
+def test_a_lines_middle_is_its_receivers_whatever_the_order_they_are_given_in() -> None:
+    """Receivers by offset, as read_streams(by_offset=True) gives a shot inside the line."""
+    source = Coordinate(x_m=2.5, y_m=0.0, z_m=0.0)
+    by_x = LinearAcquisition(source=source, receivers=_points(0.0, 1.0, 2.0, 3.0, 4.0, 5.0))
+    by_offset = LinearAcquisition(source=source, receivers=_points(3.0, 2.0, 1.0, 4.0, 0.0, 5.0))
+
+    assert by_offset.xmid_m == pytest.approx(by_x.xmid_m)
+    assert by_offset.xmid_m == pytest.approx(2.5)

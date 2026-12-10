@@ -15,9 +15,13 @@ from obspy import Stream as ObspyStream
 from obspy import Trace, UTCDateTime
 from obspy import read as read_obspy
 
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, Acquisition
+from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.model import Model
 from sigpipe.objects.records.stream import Stream
+
+# A file's sampling frequency and the one given, apart by less than this fraction of it, are one:
+# float32's rounding of the file's attribute (6e-8 of it), never two rates.
+SAMPLING_FREQUENCY_MARGIN_FRACTION = 1e-6
 
 
 def dataset(group: h5py.Group, key: str) -> h5py.Dataset:
@@ -67,11 +71,13 @@ def _trigger_time_s(traces: ObspyStream) -> float | None:
 
 def read_streams(
     file_paths: Sequence[Path],
-    acquisitions: Sequence[Acquisition],  # one acquisition per file
+    acquisitions: Sequence[Acquisition | None],  # one acquisition per file
+    *,
     by_offset: bool = False,
 ) -> list[Stream]:
-    """The records at `file_paths` (obspy's formats), each on its acquisition with its trigger
-    time as its header says it (read_seismic_header's) and, if `by_offset`, ordered by offset."""
+    """The records at `file_paths` (obspy's formats), each on its acquisition (None: its source
+    and receivers not known) with its trigger time as its header says it (read_seismic_header's)
+    and, if `by_offset`, ordered by offset."""
     if not isinstance(acquisitions, Sequence) or isinstance(acquisitions, (str, bytes)):
         raise TypeError(f"Expected Sequence for acquisitions, got {type(acquisitions).__name__}")
     if len(file_paths) != len(acquisitions):
@@ -79,8 +85,10 @@ def read_streams(
             "requires one acquisition per file, got "
             f"{len(acquisitions)} for {len(file_paths)} files"
         )
-    if not all(isinstance(acquisition, Acquisition) for acquisition in acquisitions):
-        raise TypeError("All elements in acquisitions must be Acquisition")
+    if not all(
+        acquisition is None or isinstance(acquisition, Acquisition) for acquisition in acquisitions
+    ):
+        raise TypeError("All elements in acquisitions must be Acquisition or None")
 
     streams: list[Stream] = []
     for path, acquisition in zip(file_paths, acquisitions, strict=True):
@@ -116,14 +124,15 @@ def read_gero_passive(
     *,
     key: str = "signal",
     sampling_frequency_hz: float | None = None,
-    acquisition: Acquisition = UNKNOWN_ACQUISITION,  # one unique acquisition for all files
+    acquisition: Acquisition | None,  # one acquisition for all files
     by_offset: bool = False,
     receivers_to_load: Sequence[int] | None = None,
 ) -> list[Stream]:
     """Passive records in gero's HDF5 files: each file's dataset `key` (by receiver and sample,
     or 1 by receiver by sample) at its sampling frequency (its attribute fs, or
-    `sampling_frequency_hz`: equal where both say), on `acquisition`, cut to `receivers_to_load`
-    and, if `by_offset`, ordered by offset."""
+    `sampling_frequency_hz`: equal where both say), on `acquisition` (None: its receivers not
+    known), cut to `receivers_to_load` and, if `by_offset`, ordered by offset (as they are where
+    the receivers are not known)."""
     streams: list[Stream] = []
     for path in file_paths:
         if not path.exists():
@@ -210,13 +219,15 @@ def _sample_times(sample_count: int, sampling_frequency_hz: float) -> np.ndarray
 def _record(
     amplitudes: np.ndarray,
     sampling_frequency_hz: float,
-    acquisition: Acquisition,
+    acquisition: Acquisition | None,
     *,
     trigger_time_s: float | None = None,
 ) -> Stream:
-    """A record's stream: its `amplitudes` (by trace and sample) from 0 s, one receiver a trace,
-    its shot `trigger_time_s` after its first sample (None: not known)."""
-    _one_receiver_a_trace(amplitudes.shape[0], acquisition)
+    """A record's stream: its `amplitudes` (by trace and sample) from 0 s, one receiver a trace
+    (where its receivers are known), its shot `trigger_time_s` after its first sample (None: not
+    known)."""
+    if acquisition is not None:
+        _one_receiver_a_trace(amplitudes.shape[0], acquisition)
     return Stream(
         amplitudes=amplitudes,
         times_s=_sample_times(amplitudes.shape[1], sampling_frequency_hz),
@@ -244,9 +255,9 @@ def _traces(stream: Stream, indices: Sequence[int], acquisition: Acquisition) ->
 
 
 def _by_offset(stream: Stream) -> Stream:
-    """`stream`'s traces ordered by offset; as they are where its positions are unknown."""
+    """`stream`'s traces ordered by offset; as they are where its receivers are not known."""
     acquisition = stream.acquisition
-    if acquisition.is_unknown:
+    if acquisition is None:
         return stream
     order = [int(index) for index in np.argsort(acquisition.offsets_m)]
     return _traces(
@@ -265,7 +276,10 @@ def _gero_sampling_frequency(amplitudes: h5py.Dataset, given_hz: float | None) -
                 "One may give sampling_frequency_hz"
             )
         return given_hz
-    if given_hz is not None and not np.isclose(float(said), given_hz):
+    if (
+        given_hz is not None
+        and abs(float(said) - given_hz) > SAMPLING_FREQUENCY_MARGIN_FRACTION * given_hz
+    ):
         raise ValueError(f"Sampling frequency mismatch ({given_hz} != {float(said)})")
     return given_hz if given_hz is not None else float(said)
 

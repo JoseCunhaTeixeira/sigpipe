@@ -57,6 +57,7 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
     measures.append(
         Measure(
             name="water_table_depth_m",
+            kind="number",
             value=petro.water_table_depth_m,
             passed=True,
             unit="m",

@@ -15,11 +15,13 @@ from synthetic import N_RECEIVERS
 from sigpipe.io import seismic_files
 from sigpipe.io.seismic_files import (
     dataset,
+    read_gero_active,
+    read_gero_passive,
     read_seismic_header,
     read_streams,
     write_stream,
 )
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
 
@@ -80,7 +82,7 @@ def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(records_fo
     (ordered,) = read_streams([path], [acquisition], by_offset=True)
 
     assert as_recorded.acquisition == acquisition
-    assert ordered.acquisition.receivers == receivers[::-1]
+    assert known_acquisition(ordered.acquisition).receivers == receivers[::-1]
     np.testing.assert_array_equal(ordered.amplitudes, as_recorded.amplitudes[::-1])
     with pytest.raises(ValueError, match="one receiver a trace"):
         read_streams([path], [acquisition.replace(receivers=receivers[:2])])
@@ -113,3 +115,45 @@ def test_a_stream_is_written_as_a_miniseed_record_one_trace_a_receiver(tmp_path:
     np.testing.assert_array_equal(read.amplitudes, amplitudes)
     np.testing.assert_array_equal(read.times_s, stream.times_s)
     assert read.sampling_frequency_hz == 500.0
+
+
+def _gero_file(path: Path, amplitudes: np.ndarray, sampling_frequency_hz: float = 100.0) -> Path:
+    with h5py.File(path, "w") as file:
+        file.create_dataset("signal", data=amplitudes).attrs["fs"] = sampling_frequency_hz
+    return path
+
+
+def test_a_gero_passive_record_whose_receivers_are_not_known_is_read_without_them(
+    tmp_path: Path,
+) -> None:
+    path = _gero_file(tmp_path / "passive.hdf5", np.ones((4, 50), dtype=np.float32))
+
+    (stream,) = read_gero_passive([path], acquisition=None)
+
+    assert (stream.trace_count, stream.sample_count, stream.acquisition) == (4, 50, None)
+
+
+def test_a_gero_passive_record_is_on_the_acquisition_its_caller_says() -> None:
+    with pytest.raises(TypeError, match="acquisition"):
+        read_gero_passive([Path("passive.hdf5")])  # pyright: ignore[reportCallIssue]
+
+
+def test_gero_active_shots_are_each_on_its_acquisition_cut_and_ordered_by_offset(
+    tmp_path: Path,
+) -> None:
+    amplitudes = np.arange(3 * 4 * 10, dtype=np.float32).reshape(3, 4, 10)
+    path = _gero_file(tmp_path / "active.hdf5", amplitudes)
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(4))
+    acquisitions = [
+        LinearAcquisition(source=Coordinate(x_m=x_m, y_m=0.0, z_m=0.0), receivers=receivers)
+        for x_m in (-1.0, 4.0)
+    ]
+
+    near, far = read_gero_active(
+        [path], acquisitions_per_file=[acquisitions], sources_to_load=[0, 2], by_offset=True
+    )
+
+    np.testing.assert_array_equal(near.amplitudes, amplitudes[0])
+    np.testing.assert_array_equal(far.amplitudes, amplitudes[2][::-1])
+    assert far.acquisition is not None
+    assert [receiver.x_m for receiver in far.acquisition.receivers] == [3.0, 2.0, 1.0, 0.0]

@@ -20,6 +20,7 @@ def _wavefield() -> Wavefield:
         times_s=np.array([0.01, 0.02, 0.03]),
         vertical_amplitudes=vertical,
         horizontal_amplitudes=-vertical,
+        quantity="velocity",
     )
 
 
@@ -42,3 +43,11 @@ def test_amplitudes_off_their_grid_are_refused(name: str) -> None:
         ValidationError, match=rf"{name} must be \(frames, rows, columns\), \(3, 2, 4\)"
     ):
         _wavefield().replace(**{name: np.zeros((3, 4, 2), dtype=np.float32)})
+
+
+def test_a_wavefield_says_the_motion_it_holds() -> None:
+    wavefield = _wavefield()
+
+    assert wavefield.quantity == "velocity"
+    with pytest.raises(ValidationError, match="quantity"):
+        Wavefield.model_validate(wavefield.model_dump(exclude={"quantity"}))

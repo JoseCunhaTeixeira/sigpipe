@@ -28,7 +28,7 @@ import numpy as np
 
 from sigpipe.algorithms.grounds import drawing
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
-from sigpipe.objects.grounds.boundaries import Boundaries, Curve
+from sigpipe.objects.grounds.boundaries import Boundaries, BoundaryCurve
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import (
@@ -107,7 +107,7 @@ def region_properties(
 ) -> np.ndarray:
     """The shear velocities, compressional velocities (m/s) and densities (kg/m³) of `region` at
     `points_m` (n, 2: x along the line, elevation; m): (3, n), each point read from the side of
-    its element's centre `centers_m` (n, 2): where the ground jumps inside a region (a soil's
+    its element's center `centers_m` (n, 2): where the ground jumps inside a region (a soil's
     water table or interface), a point on the jump takes the value on its element's side."""
     x_m = points_m[:, 0]
     match ground:
@@ -154,7 +154,7 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
     }[ground.change]
     cuts_m = sorted({x_m for x_m in changes_m if start_m < x_m < end_m})
     edges_m = [start_m, *cuts_m, end_m]
-    curves: list[Curve] = []
+    curves: list[BoundaryCurve] = []
     for left_m, right_m in pairwise(edges_m):
         side = int(_sides(ground, np.array([(left_m + right_m) / 2]))[0])
         model = ground.right if side else ground.left
@@ -177,7 +177,7 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
         thicknesses_m = model.thicknesses_m[:, None] * ground.variation.factors_at(positions_m)[0]
         bottoms_m = np.cumsum(thicknesses_m, axis=0)[: layer_count - 1]
         curves += [
-            Curve(points_m=np.column_stack((positions_m, -bottoms_m[layer])), smooth=True)
+            BoundaryCurve(points_m=np.column_stack((positions_m, -bottoms_m[layer])), smooth=True)
             for layer in range(layer_count - 1)
         ]
     deepest_m = min((float(curve.points_m[:, 1].min()) for curve in curves), default=0.0)
@@ -202,7 +202,7 @@ def _section_boundaries(section: VelocitySection, start_m: float, end_m: float) 
     edges_m = np.array([start_m, *middles_m[kept].tolist(), end_m])
     columns = _nearest_columns(section, (edges_m[:-1] + edges_m[1:]) / 2)
     points: list[tuple[float, float]] = []
-    curves: list[Curve] = []
+    curves: list[BoundaryCurve] = []
     for column, left_m, right_m in zip(columns.tolist(), edges_m[:-1], edges_m[1:], strict=True):
         top_m = float(elevations_m[column])
         points += [(float(left_m), top_m), (float(right_m), top_m)]
@@ -216,7 +216,7 @@ def _section_boundaries(section: VelocitySection, start_m: float, end_m: float) 
     tops_m = np.where(steps, np.minimum(elevations_m[:-1], elevations_m[1:]), elevations_m[:-1])
     deepest_m = min((float(curve.points_m[:, 1].min()) for curve in curves), default=0.0)
     return Boundaries(
-        surface=Curve(points_m=_simplified(np.array(points))),
+        surface=BoundaryCurve(points_m=_simplified(np.array(points))),
         curves=tuple(curves),
         verticals_m=np.column_stack((middles_m[kept], tops_m[kept])),
         deepest_elevation_m=min(deepest_m, float(elevations_m.min())),
@@ -254,16 +254,18 @@ def _grid_boundaries(grid: VelocityGrid, start_m: float, end_m: float) -> Bounda
     surface_positions_m = np.concatenate(([start_m], positions_m[inside], [end_m]))
     surface_m = np.interp(surface_positions_m, positions_m, ground_m)
     return Boundaries(
-        surface=Curve(points_m=_simplified(np.column_stack((surface_positions_m, surface_m)))),
+        surface=BoundaryCurve(
+            points_m=_simplified(np.column_stack((surface_positions_m, surface_m)))
+        ),
         curves=(),
         verticals_m=np.zeros((0, 2)),
         deepest_elevation_m=deepest_change(grid),
     )
 
 
-def _straight(start_m: float, end_m: float, elevation_m: float) -> Curve:
+def _straight(start_m: float, end_m: float, elevation_m: float) -> BoundaryCurve:
     """The horizontal line at `elevation_m` from `start_m` to `end_m`."""
-    return Curve(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
+    return BoundaryCurve(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
 
 
 def _simplified(points_m: np.ndarray) -> np.ndarray:

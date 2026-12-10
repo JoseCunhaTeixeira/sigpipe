@@ -57,6 +57,7 @@ def test_a_rock_physics_grid_is_in_si_units_by_its_quantity() -> None:
     velocities = rock_physics_grid(columns, profiles, "shear_velocity_m_per_s")
 
     assert moduli is not None and velocities is not None
+    assert (moduli.quantity, velocities.quantity) == ("shear_modulus_pa", "shear_velocity_m_per_s")
     # As the profiles hold them, Pa and m/s: no scale to the section's units (GPa).
     assert np.nanmedian(moduli.values[0]) == pytest.approx(
         np.median(profiles[0].frame_shear_moduli_pa), rel=0.01

@@ -23,10 +23,10 @@ def test_a_waves_residual_phase_at_any_arrival_is_its_phase_at_time_zero(stream:
     out = ArrivalResidualPhase(frequency_hz=frequency_hz)(picked)
 
     assert out.arrivals is not None
-    residuals_rad = np.array([arrival.residual_phase for (arrival,) in out.arrivals])
+    residuals_rad = np.array([arrival.residual_phase_rad for (arrival,) in out.arrivals])
     # The same angles, whole turns apart.
     np.testing.assert_allclose(np.angle(np.exp(1j * (residuals_rad - phases_rad))), 0.0, atol=1e-3)
-    assert [arrival.replace(residual_phase=None) for (arrival,) in out.arrivals] == [
+    assert [arrival.replace(residual_phase_rad=None) for (arrival,) in out.arrivals] == [
         arrival for (arrival,) in arrivals
     ]
 

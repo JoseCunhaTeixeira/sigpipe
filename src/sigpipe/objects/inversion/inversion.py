@@ -6,7 +6,7 @@ their curves (DispersionSpread) and shear velocities (ShearVelocitySpread). The 
 what each value is, for whoever sets it."""
 
 from collections.abc import Sequence
-from typing import Annotated, ClassVar, Literal, Self, cast, get_args
+from typing import Annotated, ClassVar, Literal, Self, get_args
 
 import numpy as np
 from pydantic import Field, model_validator
@@ -14,7 +14,7 @@ from pydantic import Field, model_validator
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.inversion.chains import layer_shear_velocity_series, layer_thickness_series
-from sigpipe.objects.model import Finite, Float64Array, Model, NonNegative, Positive
+from sigpipe.objects.model import Finite, Float64Array, Model, NonNegative, Positive, array_schema
 
 # The depths a run's smooth and ensemble models are sampled at, so many metres apart.
 MODEL_DEPTH_STEP_M = 0.01
@@ -120,7 +120,7 @@ class FreeLayers(Prior):
     """The layers the data choose: their number, and each one's Vs and interface, within these
     bounds; each bound left out is found from the curves (resolved)."""
 
-    layering: Literal["free"] = "free"
+    kind: Literal["free"] = "free"
     min_shear_velocity_m_per_s: Positive | None = Field(
         default=None, description="m/s, every layer's least Vs. Left out: half the slowest pick."
     )
@@ -208,7 +208,7 @@ class FixedLayers(Prior):
     """The layers given, top down, the half-space last: each one's Vs and thickness sampled
     within its bounds, or fixed."""
 
-    layering: Literal["fixed"] = "fixed"
+    kind: Literal["fixed"] = "fixed"
     layers: tuple[LayerPrior, ...] = Field(
         default=(
             LayerPrior(),
@@ -279,8 +279,8 @@ class FixedLayers(Prior):
         }
 
 
-# A prior of either layering, read back as its kind by its layering.
-AnyPrior = Annotated[FreeLayers | FixedLayers, Field(discriminator="layering")]
+# A prior of either layering, read back as its kind.
+AnyPrior = Annotated[FreeLayers | FixedLayers, Field(discriminator="kind")]
 
 
 class Sampling(Model):
@@ -355,8 +355,8 @@ class KeptModels(Model):
     scaled by it) and its curves' residuals' RMS (m/s). The one form of both layerings'
     models."""
 
-    interface_depths_m: Float64Array  # (models, most layers - 1)
-    shear_velocities_m_per_s: Float64Array  # (models, most layers)
+    interface_depths_m: Annotated[Float64Array, array_schema(2)]  # (models, most layers - 1)
+    shear_velocities_m_per_s: Annotated[Float64Array, array_schema(2)]  # (models, most layers)
     noise_factors: Float64Array  # (models,)
     rms_m_per_s: Float64Array  # (models,)
     chain_count: int = Field(ge=1)
@@ -381,7 +381,7 @@ class KeptModels(Model):
         """Each model's layers, the half-space included."""
         return np.sum(~np.isnan(self.shear_velocities_m_per_s), axis=1)
 
-    def model(self, index: int) -> tuple[np.ndarray, np.ndarray]:
+    def layers(self, index: int) -> tuple[np.ndarray, np.ndarray]:
         """Model `index`'s interfaces' depths and layers' shear velocities."""
         depths_m, shear_velocities_m_per_s = (
             self.interface_depths_m[index],
@@ -452,7 +452,7 @@ class ShearVelocitySpread(Model):
 class InversionResult(Model):
     """A seismic inversion: the curves it inverted (`observed_curves`, as given, one of each
     kind), its prior and sampling as its chains ran them (the free layering's bounds found from
-    the curves), the models it gives (MODEL_NAMES) and each one's curves at the observed
+    the curves), the models it gives (`models`, each of MODEL_NAMES) and each one's curves at the observed
     frequencies (`predicted_curves`, none where none of its modes exists), the models the chains
     kept and the spreads of their curves (one per observed curve; none in an inversion saved
     before they were) and of their shear velocities, and how the chains ran: each chain's
@@ -469,11 +469,7 @@ class InversionResult(Model):
     observed_curves: tuple[DispersionCurve, ...] = Field(min_length=1)
     prior: AnyPrior
     sampling: Sampling
-    best: VelocityModel
-    smooth_best: VelocityModel
-    median: VelocityModel
-    smooth_median: VelocityModel
-    ensemble: VelocityModel
+    models: dict[ModelName, VelocityModel]
     predicted_curves: dict[ModelName, tuple[DispersionCurve, ...]]
     kept_models: KeptModels
     dispersion_spreads: tuple[DispersionSpread, ...]
@@ -481,11 +477,13 @@ class InversionResult(Model):
     acceptance_fractions: tuple[float, ...]
     move_acceptance_fractions: dict[str, float]
     exchange_fraction: float | None
-    steps: dict[str, float]
+    step_sizes: dict[str, float]
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         one_curve_of_each_kind(self.observed_curves)
+        if missing := [name for name in MODEL_NAMES if name not in self.models]:
+            raise ValueError(f"models holds each model: {', '.join(missing)} missing")
         if missing := [name for name in MODEL_NAMES if name not in self.predicted_curves]:
             raise ValueError(
                 f"predicted_curves holds each model's curves: {', '.join(missing)} missing"
@@ -497,7 +495,3 @@ class InversionResult(Model):
                 "dispersion_spreads holds one spread per observed curve, in their order"
             )
         return self
-
-    def model(self, name: ModelName) -> VelocityModel:
-        """The model named `name`."""
-        return cast(VelocityModel, getattr(self, name))

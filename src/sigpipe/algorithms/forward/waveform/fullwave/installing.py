@@ -17,12 +17,10 @@ from pathlib import Path
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs
 from sigpipe.algorithms.forward.waveform.fullwave.programs import (
-    CUDA_IMAGE,
-    IMAGE,
     SPECFEM2D_COMMIT,
     SPECFEM2D_VERSION,
-    Programs,
 )
+from sigpipe.objects.forward.modeling import CUDA_IMAGE, IMAGE, Programs
 
 BUILD_SCRIPT = Path(__file__).with_name("build.sh")
 DOCKERFILE = Path(__file__).with_name("Dockerfile")

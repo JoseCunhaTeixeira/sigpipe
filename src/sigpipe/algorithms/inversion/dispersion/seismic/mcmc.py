@@ -53,6 +53,7 @@ from sigpipe.objects.inversion.inversion import (
     FreeLayers,
     InversionResult,
     KeptModels,
+    ModelName,
     Sampling,
 )
 from sigpipe.objects.model import Array, Model
@@ -74,7 +75,7 @@ class _Run(Model):
     kept_models: KeptModels
     best: tuple[Array, Array]  # interfaces' depths, layers' Vs
     acceptance_fractions: tuple[float, ...]
-    steps: dict[str, float]
+    step_sizes: dict[str, float]
     # The layers chosen by the data: each move's acceptance and the exchanges between tempered
     # copies, the medians of the chains.
     move_acceptance_fractions: dict[str, float] = Field(default_factory=dict)
@@ -265,7 +266,7 @@ def _fixed(sampling: Sampling, problem: dream.Problem, sampled: dream.Sampled) -
         acceptance_fractions=tuple(
             round(chain.accepted / max(chain.proposed, 1), 4) for chain in sampled.chains
         ),
-        steps={name: _step(step) for name, step in zip(problem.names, steps, strict=True)},
+        step_sizes={name: _step(step) for name, step in zip(problem.names, steps, strict=True)},
     )
 
 
@@ -315,7 +316,7 @@ def _free(sampling: Sampling, chains: Sequence[transdimensional.Chain]) -> _Run:
         best=(best.best_depths_m, best.best_shear_velocities_m_per_s),
         acceptance_fractions=tuple(chain.accepted_fraction for chain in chains),
         # Each move's step as it ran after the burn-in (in the logarithm of the values moved).
-        steps={
+        step_sizes={
             move: _step(float(np.median([chain.steps[move] for chain in chains])))
             for move in chains[0].steps
         },
@@ -362,7 +363,7 @@ def _result(
         )
     )
     median = _layered(
-        *kept_models.model(nearest),
+        *kept_models.layers(nearest),
         kept_models,
         spread_m_per_s,
         grid_m,
@@ -379,7 +380,7 @@ def _result(
         compressional_to_shear_ratio,
         position,
     )
-    models = {
+    models: dict[ModelName, VelocityModel] = {
         "best": best,
         "smooth_best": smoothed_column(best, depth_step_m, bottom_depth_m),
         "median": median,
@@ -413,7 +414,7 @@ def _result(
         observed_curves=tuple(picked),
         prior=prior,
         sampling=sampling,
-        **models,
+        models=models,
         predicted_curves={name: _model_curves(models[name], picked) for name in MODEL_NAMES},
         kept_models=kept_models,
         dispersion_spreads=dispersion_spreads,
@@ -421,7 +422,7 @@ def _result(
         acceptance_fractions=run.acceptance_fractions,
         move_acceptance_fractions=run.move_acceptance_fractions,
         exchange_fraction=run.exchange_fraction,
-        steps=run.steps,
+        step_sizes=run.step_sizes,
     )
 
 
@@ -490,7 +491,7 @@ def _predicted(
     """Each curve's velocities (by increasing period) for kept model `index`, its half-space
     drawn HALF_SPACE_THICKNESS_M deep, by the samplers' forward model; None where a curve's mode or
     mode 0 does not exist over its periods."""
-    depths_m, shear_velocities_m_per_s = kept_models.model(index)
+    depths_m, shear_velocities_m_per_s = kept_models.layers(index)
     thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_THICKNESS_M)
     return sigpipe_core.predicted_velocities(
         curves, thicknesses_m, shear_velocities_m_per_s, compressional_to_shear_ratio

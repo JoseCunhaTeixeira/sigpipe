@@ -79,6 +79,7 @@ def _picked(
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
         velocity_stds_m_per_s=0.25 * noisy,  # as wide as an array's resolving power makes them
     )
 
@@ -150,7 +151,7 @@ def test_the_ratio_chosen_is_the_inversions_one_above_the_highest_checked_said_r
         )
 
     assert not np.array_equal(chosen.kept_models.rms_m_per_s, checked.kept_models.rms_m_per_s)
-    median = chosen.median
+    median = chosen.models["median"]
     assert np.allclose(
         median.compressional_velocities_m_per_s / median.shear_velocities_m_per_s, 3.0
     )
@@ -175,7 +176,7 @@ def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> No
         "noise_factor",
     }
     assert NOISE_BOUNDS[0] <= float(np.median(samples["noise_factor"])) < 0.4
-    assert len(result.acceptance_fractions) == 3 and set(result.steps) == {
+    assert len(result.acceptance_fractions) == 3 and set(result.step_sizes) == {
         "shear_velocity_m_per_s_of_layer_1",
         "shear_velocity_m_per_s_of_layer_2",
         "thickness_m_of_layer_1",
@@ -194,11 +195,11 @@ def test_an_inversions_columns_hold_no_densities(linear_acquisition: LinearAcqui
     result = _invert(linear_acquisition, FIXED, Sampling(iteration_count=3_000, chain_count=2))
 
     columns = (
-        result.best,
-        result.smooth_best,
-        result.median,
-        result.smooth_median,
-        result.ensemble,
+        result.models["best"],
+        result.models["smooth_best"],
+        result.models["median"],
+        result.models["smooth_median"],
+        result.models["ensemble"],
     )
     assert all(column.densities_kg_per_m3 is None for column in columns)
 
@@ -229,8 +230,8 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     assert len(result.acceptance_fractions) == 2
     # How the chains moved: each move's step after the burn-in and its acceptance, and the
     # exchanges between tempered copies (the chains' medians).
-    assert set(result.steps) == {"interface", "vs", "noise", "shift", "stretch"}
-    assert all(step > 0 for step in result.steps.values())
+    assert set(result.step_sizes) == {"interface", "vs", "noise", "shift", "stretch"}
+    assert all(step > 0 for step in result.step_sizes.values())
     assert {"birth", "death", "vs", "noise"} <= set(result.move_acceptance_fractions)
     assert all(0 <= fraction <= 1 for fraction in result.move_acceptance_fractions.values())
     assert result.exchange_fraction is not None and 0 < result.exchange_fraction <= 1
@@ -283,7 +284,7 @@ def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> 
         np.ptp(samples["shear_velocity_m_per_s_of_layer_1"]) > 0
         and np.ptp(samples["thickness_m_of_layer_1"]) > 0
     )
-    assert set(result.steps) == {"shear_velocity_m_per_s_of_layer_1", "thickness_m_of_layer_1"}
+    assert set(result.step_sizes) == {"shear_velocity_m_per_s_of_layer_1", "thickness_m_of_layer_1"}
 
 
 def test_a_layer_thinner_than_the_spreads_grid_takes_the_models_spread_at_its_middle() -> None:
@@ -301,7 +302,7 @@ def test_a_layer_thinner_than_the_spreads_grid_takes_the_models_spread_at_its_mi
     spread_m_per_s = np.std(kept_models.at(grid_m), axis=0)
 
     model = _layered(
-        *kept_models.model(0),
+        *kept_models.layers(0),
         kept_models,
         spread_m_per_s,
         grid_m,
@@ -436,8 +437,8 @@ def test_the_best_and_median_models_curves_are_the_samplers_own(
 
     (curve,) = curves_of(result.observed_curves, max_point_count=None)
     for model, (predicted,) in (
-        (result.best, result.predicted_curves["best"]),
-        (result.median, result.predicted_curves["median"]),
+        (result.models["best"], result.predicted_curves["best"]),
+        (result.models["median"], result.predicted_curves["median"]),
     ):
         samplers = sigpipe_core.predicted_velocities(
             core_curves([curve]),

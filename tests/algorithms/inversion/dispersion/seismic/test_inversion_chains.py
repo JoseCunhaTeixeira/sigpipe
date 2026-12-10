@@ -28,6 +28,7 @@ def _inverted(acquisition: LinearAcquisition, prior: AnyPrior) -> InversionResul
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
         velocity_stds_m_per_s=0.25 * velocities_m_per_s,
     )
     sampling = Sampling(iteration_count=1_000, chain_count=2)

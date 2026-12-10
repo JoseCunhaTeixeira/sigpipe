@@ -64,6 +64,7 @@ from sigpipe.figures.style import save_figure
 from sigpipe.objects.dispersion.dispersion import (
     DispersionCurve,
     DispersionCurves,
+    known_position,
     mode_name,
 )
 from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSection
@@ -106,10 +107,10 @@ def load_modeled_curve(folder: Path) -> DispersionCurve | None:
 
 
 def invert_window_petro(
-    folder: Path, model_dir: Path, staging_folder: Path | None = None
+    folder: Path, model_folder: Path, staging_folder: Path | None = None
 ) -> PetroModel:
     """Invert the fundamental mode picked in window folder `folder` with the Silex model in folder
-    `model_dir` (a site's own, or a bundled one's: bundled_silex_model_dir), and write its files
+    `model_folder` (a site's own, or a bundled one's: bundled_silex_model_folder), and write its files
     beside it, or in `staging_folder` (see sigpipe.running.stopping): the model
     (over the elastic column the Silex model was trained on), the curve it gives back and its rock
     physics (both as the model's training computed its curves), and its report
@@ -117,15 +118,15 @@ def invert_window_petro(
     when the curve falls outside the range the model was trained on, or the column it predicts
     carries no fundamental mode at the picked frequencies."""
     out = staging_folder or folder
-    card = check_silex_model(model_dir)
+    card = check_silex_model(model_folder)
     observed = load_mode_0(folder)
     # Silex's optional libraries (keras) imported when it runs.
     from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 
     result = inversion_silex(
         dispersion_curves=(observed,),
-        position=observed.acquisition.mid_position_m,
-        model_dir=model_dir,
+        position=known_position(observed),
+        model_folder=model_folder,
     )
     out.mkdir(parents=True, exist_ok=True)
     result.save(out / MODEL_FILE)
@@ -206,12 +207,12 @@ type OnWindow = Callable[[int, int, PetroOutcome], None]
 def invert_line_petro(
     run_folder: Path,
     units: Sequence[str],
-    model_dir: Path,
+    model_folder: Path,
     workers: int,
     on_window: OnWindow | None = None,
     stop: threading.Event | None = None,
 ) -> tuple[PetroOutcome, ...]:
-    """Each window folder of `units` inverted with the Silex model in folder `model_dir`
+    """Each window folder of `units` inverted with the Silex model in folder `model_folder`
     (invert_window_petro), in up to `workers` processes, in the order given. A window's files are
     replaced only once its inversion succeeded, of the curve it holds then (check_curves: one
     whose curve changed fails, CurvesChanged): one that fails keeps those it had. ValueError,
@@ -219,7 +220,7 @@ def invert_line_petro(
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
     Stopped is raised with the outcomes of those that finished."""
-    check_silex_model(model_dir)
+    check_silex_model(model_folder)
     outcomes: dict[str, PetroOutcome] = {}
     one_thread_each()  # the workers are the cores the line takes (TensorFlow's pools among them)
     with ProcessPoolExecutor(
@@ -229,7 +230,7 @@ def invert_line_petro(
     ) as executor:
         futures: dict[Future[tuple[PetroModel, DispersionCurve, float]], str] = {
             executor.submit(
-                _invert_timed, run_folder / unit, model_dir, staging(run_folder / unit)
+                _invert_timed, run_folder / unit, model_folder, staging(run_folder / unit)
             ): unit
             for unit in units
         }
@@ -265,13 +266,13 @@ def invert_line_petro(
 
 
 def _invert_timed(
-    folder: Path, model_dir: Path, staging_folder: Path
+    folder: Path, model_folder: Path, staging_folder: Path
 ) -> tuple[PetroModel, DispersionCurve, float]:
     """Runs in a worker: one window's inversion into `staging_folder`, the curve it inverted (read
     as it starts) and its duration in seconds."""
     start = time.perf_counter()
     inverted = load_mode_0(folder)
-    model = invert_window_petro(folder, model_dir, staging_folder)
+    model = invert_window_petro(folder, model_folder, staging_folder)
     return model, inverted, time.perf_counter() - start
 
 
@@ -399,8 +400,8 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
         if modeled is None:
             continue
         observed.append(picked)
-        # The forward model knows no position: the pick's, so that both sort alike.
-        predicted.append(modeled.replace(acquisition=picked.acquisition))
+        # The forward model's curve stands where the pick does, under its receivers.
+        predicted.append(modeled.replace(acquisition=picked.acquisition, position=picked.position))
     if len(observed) < 2:
         return None
     return grids_of(

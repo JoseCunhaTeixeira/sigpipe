@@ -72,7 +72,7 @@ def _inversion_measures() -> InversionMeasures:
 
 
 def test_a_measure_leaves_what_it_describes_and_covers_unsaid_when_not_said() -> None:
-    measure = Measure(name="snr_db", value=12.0, passed=True, unit="dB")
+    measure = Measure(name="snr_db", kind="number", value=12.0, passed=True, unit="dB")
 
     assert (measure.of, measure.over) == (None, None)
     assert Measure.model_validate_json(measure.model_dump_json()) == measure
@@ -80,7 +80,14 @@ def test_a_measure_leaves_what_it_describes_and_covers_unsaid_when_not_said() ->
 
 def test_a_report_from_before_is_refused_by_name() -> None:
     snr = Measure(
-        name="snr_db", value=21.5, threshold=6.0, bound="min", passed=True, of="signal", unit="dB"
+        name="snr_db",
+        kind="number",
+        value=21.5,
+        threshold=6.0,
+        bound="min",
+        passed=True,
+        of="signal",
+        unit="dB",
     )
     signal = SignalReport(measures=(snr,), usable_band_hz=(5.0, 42.0)).model_dump(mode="json")
     signal["band"] = signal.pop("usable_band_hz")
@@ -93,7 +100,14 @@ def test_a_report_from_before_is_refused_by_name() -> None:
 
 def _report() -> SignalReport:
     snr = Measure(
-        name="snr_db", value=21.5, threshold=6.0, bound="min", passed=True, of="signal", unit="dB"
+        name="snr_db",
+        kind="number",
+        value=21.5,
+        threshold=6.0,
+        bound="min",
+        passed=True,
+        of="signal",
+        unit="dB",
     )
     return SignalReport(
         measures=(snr,),

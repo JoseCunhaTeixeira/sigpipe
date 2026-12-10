@@ -43,7 +43,9 @@ def predicted_curve(
     )
     if predicted is None:
         return None
-    return predicted.replace(acquisition=observed.acquisition, velocity_stds_m_per_s=None)
+    return predicted.replace(
+        acquisition=observed.acquisition, position=observed.position, velocity_stds_m_per_s=None
+    )
 
 
 # The kept models' spread, at each depth (ShearVelocitySpread) and along the picked curves: their

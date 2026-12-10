@@ -250,3 +250,41 @@ def test_a_band_keeps_the_frequency_on_its_edge_to_float_noise(
     )
 
     assert np.isclose(frequencies_hz, edge_hz, rtol=0, atol=1e-9).any()
+
+
+def test_an_image_stands_at_its_receivers_middle_under_them(stream: Stream) -> None:
+    image = dispersion_phase_shift(
+        stream,
+        wave_type="rayleigh",
+        min_frequency_hz=5.0,
+        max_frequency_hz=40.0,
+        min_velocity_m_per_s=100.0,
+        max_velocity_m_per_s=600.0,
+    )
+    (ftan_image, *_) = dispersion_ftan(
+        stream,
+        wave_type="rayleigh",
+        min_frequency_hz=5.0,
+        max_frequency_hz=40.0,
+        min_velocity_m_per_s=100.0,
+        max_velocity_m_per_s=600.0,
+    )
+
+    assert stream.acquisition is not None
+    assert (image.acquisition, image.position) == (
+        stream.acquisition,
+        stream.acquisition.mid_position_m,
+    )
+    assert ftan_image.position is not None
+
+
+def test_an_image_needs_the_receivers_of_its_record(stream: Stream) -> None:
+    with pytest.raises(ValueError, match="receivers"):
+        dispersion_phase_shift(
+            stream.replace(acquisition=None),
+            wave_type="rayleigh",
+            min_frequency_hz=5.0,
+            max_frequency_hz=40.0,
+            min_velocity_m_per_s=100.0,
+            max_velocity_m_per_s=600.0,
+        )

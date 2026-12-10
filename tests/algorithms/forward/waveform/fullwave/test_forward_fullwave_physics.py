@@ -20,7 +20,7 @@ from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
 from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Sinusoid, Wavelet
-from sigpipe.objects.grounds.drawing import DrawnGround, Layer, SectionCurve, Shapes
+from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Layer, SectionCurve
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel
 
@@ -282,7 +282,7 @@ def _hill(folder: Path) -> DrawnGround:
         for i in range(2)
     )
     return drawn_ground(
-        Shapes(
+        Drawing(
             span_m=(-120.0, 140.0),
             depth_m=200.0,
             cell_m=(1.0, 0.5),

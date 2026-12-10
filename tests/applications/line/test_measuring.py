@@ -45,6 +45,7 @@ from sigpipe.applications.line.measuring import (
 from sigpipe.applications.line.picking import save_curves, save_pick
 from sigpipe.applications.line.runner import preprocess_records
 from sigpipe.io.profile_folder import read_profile
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
@@ -256,6 +257,12 @@ def test_a_passive_windows_correlations_report_holds_its_selection(
         selection = load_selection(folder)
         assert selection is not None
         measures = (*expected.measures, *selection_measures(selection, LIMITS))
+        # The share of the segments kept says it is a fraction.
+        assert {one.name: one.kind for one in selection_measures(selection, LIMITS)} == {
+            "fk_segments": "number",
+            "fk_kept": "fraction",
+            "fk_flipped": "number",
+        }
         assert reported(path)
         report = SignalReport.load(report_path(path))
         assert [one.model_dump_json() for one in report.measures] == [
@@ -286,7 +293,10 @@ def test_a_window_of_two_geometries_holds_a_stack_each_and_says_why(
     *even, uneven = (run_folder / outcome.folder for outcome in manifest.windows)
     # Its stacks saved in the order their geometries first appear, the shot before it first.
     near, far = (Stream.load(uneven / f"Stream_000{index}.hdf5") for index in (0, 1))
-    assert (near.acquisition.source.x_m, far.acquisition.source.x_m) == (6.0, 11.5)
+    assert (
+        known_acquisition(near.acquisition).source.x_m,
+        known_acquisition(far.acquisition).source.x_m,
+    ) == (6.0, 11.5)
     report = SignalReport.load(report_path(uneven / STREAM_FILE))
     said = [one for one in report.measures if one.name == "stack_count"]
     assert said == list(stack_measures(2)) and said[0].value == 2

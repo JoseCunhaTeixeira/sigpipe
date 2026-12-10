@@ -11,7 +11,7 @@ from matplotlib import pyplot as plt
 from matplotlib.figure import Figure
 from pydantic import Field
 
-from sigpipe.figures.beams import plot_beamforming
+from sigpipe.figures.beams import plot_beam
 from sigpipe.figures.dispersion import plot_dispersion_curves, plot_dispersion_image
 from sigpipe.figures.grounds import plot_petro_models, plot_velocity_models
 from sigpipe.figures.inversion import plot_density_curves
@@ -39,7 +39,7 @@ def figure(item: object, **options: Any) -> Figure:  # noqa: ANN401, ARG001
 figure.register(Stream, plot_stream)
 figure.register(TraceSpectra, plot_trace_spectra)
 figure.register(Selection, plot_selection)
-figure.register(Beam, plot_beamforming)
+figure.register(Beam, plot_beam)
 figure.register(DispersionImage, plot_dispersion_image)
 figure.register(DispersionCurves, plot_dispersion_curves)
 figure.register(VelocityModel, plot_velocity_models)

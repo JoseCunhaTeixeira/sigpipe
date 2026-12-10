@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.records.stream import Stream, time_margin_s
 
 
@@ -110,11 +111,13 @@ def mute(
         for trace in amplitudes:
             _apply_upper_mute(trace, sample, taper_sample_count)
     if min_velocity_m_per_s is not None and min_velocity_m_per_s > 0:  # 0: every arrival faster
-        cut_times_s = stream.acquisition.offsets_m / min_velocity_m_per_s + pulse_duration_s
+        offsets_m = known_acquisition(stream.acquisition).offsets_m
+        cut_times_s = offsets_m / min_velocity_m_per_s + pulse_duration_s
         for trace, sample in enumerate(np.searchsorted(times_s, cut_times_s - margin_s)):
             _apply_upper_mute(amplitudes[trace], int(sample), taper_sample_count)
     if max_velocity_m_per_s is not None:
-        cut_times_s = stream.acquisition.offsets_m / max_velocity_m_per_s
+        offsets_m = known_acquisition(stream.acquisition).offsets_m
+        cut_times_s = offsets_m / max_velocity_m_per_s
         for trace, sample in enumerate(np.searchsorted(times_s, cut_times_s - margin_s)):
             _apply_lower_mute(amplitudes[trace], int(sample), taper_sample_count)
 

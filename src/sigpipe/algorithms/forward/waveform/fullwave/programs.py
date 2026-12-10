@@ -25,11 +25,10 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import warnings
 from pathlib import Path
-from typing import Literal
 
+from sigpipe.objects.forward.modeling import CUDA_IMAGE, IMAGE, Programs, ProgramsSource
 from sigpipe.objects.model import Model
 
 # The release the runs' files are written for, and its commit.
@@ -39,10 +38,9 @@ SPECFEM2D_COMMIT = "dc4b65367c46b957b3a82609944ef10159f58f93"
 PROGRAMS = ("xmeshfem2D", "xspecfem2D")
 # The variable naming a folder of SPECFEM2D's programs, a build of one's own.
 VARIABLE = "SIGPIPE_SPECFEM2D"
-# Where the install command builds them (its bin) and its images.
+# Where the install command builds them (its bin; its images, IMAGE and CUDA_IMAGE, are named with
+# Programs).
 INSTALL_FOLDER = Path.home() / ".local" / "share" / "sigpipe" / "specfem2d" / "8.1.0"
-IMAGE = "sigpipe-specfem2d:8.1.0"
-CUDA_IMAGE = f"{IMAGE}-cuda"
 INSTALL_COMMAND = "python -m sigpipe.specfem2d install"
 # The install command's record of a build, beside its bin: its release, commit and CUDA.
 BUILD_RECORD = "sigpipe-specfem2d.json"
@@ -52,49 +50,9 @@ COMMIT_LABEL = "sigpipe.specfem2d.commit"
 # How long Docker is waited for to say whether it holds an image (s).
 _DOCKER_TIMEOUT_S = 60.0
 
-type ProgramsSource = Literal["variable", "installed", "path", "image"]
-
 
 class ProgramsMissing(RuntimeError):
     """SPECFEM2D's programs are found nowhere: the message says how to install them."""
-
-
-class Programs(Model):
-    """SPECFEM2D's programs as found (find_programs): where (`source`: the folder SIGPIPE_SPECFEM2D
-    names, the install command's, the PATH's, or the image), their `folder` (None in the image),
-    the release (`version`, as v8.1.0) and the `commit` they were built from (None where
-    unknown), whether they are built for NVIDIA's GPUs (`cuda`), and the build's name, under
-    which the runs keep what it makes (`build_name`: its release and commit, as
-    v8.1.0-dc4b653…, where both are known, so that a rebuild of a release keeps its runs; else
-    sha256- and its programs' checksum or its image's ID)."""
-
-    source: ProgramsSource
-    folder: Path | None
-    version: str | None
-    commit: str | None
-    cuda: bool
-    build_name: str
-
-    @property
-    def image(self) -> str | None:
-        """The image the programs are in (None in a folder)."""
-        if self.source != "image":
-            return None
-        return CUDA_IMAGE if self.cuda else IMAGE
-
-    def command(self, program: str, run_folder: Path) -> list[str]:
-        """The command running `program` (one of PROGRAMS) on the run in `run_folder`, from
-        there: the folder's program; or the image's, in a container that holds `run_folder` at
-        /run, runs as the person running it (the files it writes theirs) on one thread, with the
-        GPUs for a CUDA image, and passes a stop's SIGTERM on to the program."""
-        if self.folder is not None:
-            return [str(self.folder / program)]
-        user = [] if sys.platform == "win32" else ["--user", f"{os.getuid()}:{os.getgid()}"]
-        gpus = ["--gpus", "all"] if self.cuda else []
-        return [
-            "docker", "run", "--rm", "--init", *user, "--env", "OMP_NUM_THREADS=1",
-            "--volume", f"{run_folder}:/run", "--workdir", "/run", *gpus, str(self.image), program,
-        ]  # fmt: skip
 
 
 class _BuildRecord(Model):

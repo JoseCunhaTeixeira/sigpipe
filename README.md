@@ -60,7 +60,7 @@ uv sync --all-extras
 
 `uv sync` installs sigpipe and its dev tools (pytest, ruff, pyright, pre-commit) in `.venv`, where `uv run <command>` runs a command. The extras are optional, each pulled in only where needed (importing `sigpipe.algorithms`/`sigpipe.pipelines` doesn't require any of them). `uv sync` installs exactly the extras it is given: name every one you want at once (`uv sync --extra silex --extra fullwave`), or take them all (`--all-extras`).
 
-- `silex`: petrophysical inversion (`InversionSilex(model_dir=…)`, a site's model);
+- `silex`: petrophysical inversion (`InversionSilex(model_folder=…)`, a site's model);
 - `fullwave`: SPECFEM2D's meshes (Gmsh: the mesh that follows every boundary of a ground);
 - `beamforming`: beamforming (`BeamformCross`).
 
@@ -133,8 +133,8 @@ pipeline = Pipeline(
 )
 
 streams = read_streams(file_paths, [acquisition] * len(file_paths), by_offset=True)
-pipeline.run(streams, saving_dir)  # Plot and Save write into saving_dir
-pipeline.save(saving_dir / "pipeline.yaml")  # read back by Pipeline.load
+pipeline.run(streams, saving_folder)  # Plot and Save write into saving_folder
+pipeline.save(saving_folder / "pipeline.yaml")  # read back by Pipeline.load
 ```
 
 See [experiments/example.py](experiments/example.py) for a complete worked example.

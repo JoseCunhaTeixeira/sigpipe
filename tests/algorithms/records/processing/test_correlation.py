@@ -10,7 +10,7 @@ from sigpipe.algorithms.records.processing.correlation import (
     correlate_active_shot,
     correlate_cross,
 )
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
 
@@ -92,9 +92,9 @@ def test_a_shot_past_the_far_end_keeps_each_traces_true_distance(
     # Correlated on the last receiver, its traces from it outwards, each on its own receiver: its
     # distance along the ground from the virtual source.
     assert correlated is not None
-    receivers = far.acquisition.receivers
-    assert correlated.acquisition.source == receivers[-1]
-    assert correlated.acquisition.receivers == receivers[::-1]
-    np.testing.assert_allclose(correlated.acquisition.offsets_m, distances_m)
+    receivers = known_acquisition(far.acquisition).receivers
+    assert known_acquisition(correlated.acquisition).source == receivers[-1]
+    assert known_acquisition(correlated.acquisition).receivers == receivers[::-1]
+    np.testing.assert_allclose(known_acquisition(correlated.acquisition).offsets_m, distances_m)
     (on_last,) = correlate_cross(far, -1, part="causal")
     np.testing.assert_array_equal(correlated.amplitudes, on_last.amplitudes[::-1])

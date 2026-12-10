@@ -21,14 +21,7 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 from pydantic import Field, field_validator
 
-from sigpipe.algorithms.dispersion.picking.line import (
-    AnchorCurves,
-    Verdict,
-    WindowLabels,
-    WindowSegments,
-    label_line,
-    segments_of,
-)
+from sigpipe.algorithms.dispersion.picking.line import label_line, segments_of
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
@@ -46,7 +39,11 @@ from sigpipe.applications.line.folder import (
     xmid_of,
 )
 from sigpipe.applications.line.manifest import RunManifest
-from sigpipe.figures.dispersion import plot_dispersion_image, plot_pseudo_section
+from sigpipe.figures.dispersion import (
+    plot_dispersion_image,
+    plot_pseudo_section,
+    plot_pseudo_section_by_wavelength,
+)
 from sigpipe.figures.style import save_figure
 from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Window
@@ -58,7 +55,13 @@ from sigpipe.objects.dispersion.dispersion import (
     of_one_kind,
     under_mode_names,
 )
-from sigpipe.objects.dispersion.picking import LineRules
+from sigpipe.objects.dispersion.picking import (
+    AnchorCurves,
+    LineRules,
+    Verdict,
+    WindowLabels,
+    WindowSegments,
+)
 from sigpipe.objects.dispersion.sections import PseudoSection
 from sigpipe.objects.measures.limits import CurveLimits
 from sigpipe.objects.measures.report import report_path
@@ -90,14 +93,15 @@ def save_curves(folder: Path, image: DispersionImage, curves: Sequence[Dispersio
     than the image's."""
     of_one_kind("A window's image and its curves", (image, *curves))
     path = folder / CURVES_FILE
-    if curves:
-        DispersionCurves(curves=tuple(curves)).save(path)
+    picked = DispersionCurves(curves=tuple(curves)) if curves else None
+    if picked is not None:
+        picked.save(path)
     else:
         path.unlink(missing_ok=True)
     save_curve_report(folder, image, curves)
     figure = plot_dispersion_image(
         image,
-        picked_curves=curves,
+        picked_curves=picked,
         # Where the checks' flags start: under min_wavelength_m the aliasing zone, over
         # max_wavelength_m beyond the window's reach.
         min_wavelength_m=min_resolvable_wavelength(image.acquisition),
@@ -240,14 +244,18 @@ def pseudo_sections(run_folder: Path) -> PseudoSections:
 
 
 def save_picks_figures(run_folder: Path, product: PseudoSections) -> tuple[Path, ...]:
-    """The figures of `product`'s pseudo-sections (plot_pseudo_section), by frequency and by
-    wavelength, at run folder `run_folder`'s root (PICKS_FIGURE_STEM), those from before removed.
-    Their paths."""
+    """The figures of `product`'s pseudo-sections, by frequency (plot_pseudo_section) and by
+    wavelength (plot_pseudo_section_by_wavelength), at run folder `run_folder`'s root
+    (PICKS_FIGURE_STEM), those from before removed. Their paths."""
     for path in run_folder.glob(f"{PICKS_FIGURE_STEM}_*.png"):
         path.unlink(missing_ok=True)
     saved: list[Path] = []
     for name, section in product.sections.items():
-        for figure, suffix in zip(plot_pseudo_section(section), ("", "_wavelength"), strict=True):
+        for plot, suffix in (
+            (plot_pseudo_section, ""),
+            (plot_pseudo_section_by_wavelength, "_wavelength"),
+        ):
+            figure = plot(section)
             path = run_folder / f"{PICKS_FIGURE_STEM}_{name}{suffix}.png"
             save_figure(figure, path)
             plt.close(figure)

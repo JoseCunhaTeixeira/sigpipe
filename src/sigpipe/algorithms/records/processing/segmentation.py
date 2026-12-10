@@ -55,6 +55,7 @@ def slice_segments(
                 times_s=stream.times_s[start : start + length + 1],
                 sampling_frequency_hz=stream.sampling_frequency_hz,
                 acquisition=stream.acquisition,
+                quantity=stream.quantity,
             )
         )
         index += 1

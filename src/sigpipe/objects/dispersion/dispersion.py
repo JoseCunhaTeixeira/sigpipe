@@ -8,13 +8,14 @@ mode's motion and stress with depth at a frequency (`Eigenfunctions`) and its en
 (`of_one`)."""
 
 from collections.abc import Iterable, Mapping
-from typing import ClassVar, Literal, Protocol, Self
+from typing import Annotated, ClassVar, Literal, Protocol, Self
 
 import numpy as np
 from pydantic import Field, field_validator, model_validator
 
 from sigpipe.objects.acquisition.acquisition import AnyAcquisition
-from sigpipe.objects.model import Float32Array, Float64Array, Model, Positive
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.model import Float32Array, Float64Array, Model, Positive, array_schema
 
 AXIS_MARGIN_IN_STEPS = 0.01
 """How far apart two frequencies (or velocities) of an image's axis may be and be one, in the
@@ -44,19 +45,21 @@ def of_one(subject: str, kind: str, values: Iterable[str]) -> None:
 
 
 class DispersionImage(Model):
-    """The energies (normalized, no unit) of `wave_type` waves recorded under `acquisition`, by
-    frequency (Hz) and velocity (m/s), phase velocity or group velocity as `velocity_type` says
-    (FTAN's by group velocity, a trace each): `energies[i, j]` at `frequencies[i]` and
-    `velocities[j]`. Its file is HDF5."""
+    """The energies (normalized, no unit) of `wave_type` waves recorded under `acquisition` (None:
+    its source and receivers not known), by frequency (Hz) and velocity (m/s), phase velocity or
+    group velocity as `velocity_type` says (FTAN's by group velocity, a trace each):
+    `energies[i, j]` at `frequencies[i]` and `velocities[j]`; the place it describes, `position`
+    (its receivers' middle; None: not known). Its file is HDF5."""
 
     HDF5: ClassVar[bool] = True
 
-    energies: Float32Array
+    energies: Annotated[Float32Array, array_schema(2)]
     frequencies_hz: Float64Array
     velocities_m_per_s: Float64Array
     wave_type: WaveType
     velocity_type: VelocityType
-    acquisition: AnyAcquisition
+    acquisition: AnyAcquisition | None
+    position: Coordinate | None
 
     @model_validator(mode="after")
     def _a_row_a_frequency(self) -> Self:
@@ -72,7 +75,9 @@ class DispersionImage(Model):
 class DispersionCurve(Model):
     """The velocities (m/s) of mode `mode` (0 the fundamental mode) of `wave_type` waves at its
     frequencies (Hz), phase velocities or group velocities as `velocity_type` says, and their
-    spread when known (m/s, one a frequency), under `acquisition`."""
+    spread when known (m/s, one a frequency), under `acquisition` (None: picked under no known
+    receivers, or modeled), at `position`, the place it describes (its image's, its column's;
+    None: not known)."""
 
     frequencies_hz: Float64Array
     velocities_m_per_s: Float64Array
@@ -80,18 +85,22 @@ class DispersionCurve(Model):
     wave_type: WaveType
     velocity_type: VelocityType
     mode: int = Field(ge=0)
-    acquisition: AnyAcquisition
+    acquisition: AnyAcquisition | None
+    position: Coordinate | None
 
     @model_validator(mode="after")
     def _a_value_a_frequency(self) -> Self:
-        n = len(self.frequencies_hz)
-        if len(self.velocities_m_per_s) != n:
+        frequency_count = len(self.frequencies_hz)
+        if len(self.velocities_m_per_s) != frequency_count:
             raise ValueError(
-                f"velocities_m_per_s has {len(self.velocities_m_per_s)} values for {n} frequencies"
+                f"velocities_m_per_s has {len(self.velocities_m_per_s)} values for {frequency_count} frequencies"
             )
-        if self.velocity_stds_m_per_s is not None and len(self.velocity_stds_m_per_s) != n:
+        if (
+            self.velocity_stds_m_per_s is not None
+            and len(self.velocity_stds_m_per_s) != frequency_count
+        ):
             raise ValueError(
-                f"velocity_stds_m_per_s has {len(self.velocity_stds_m_per_s)} values for {n} "
+                f"velocity_stds_m_per_s has {len(self.velocity_stds_m_per_s)} values for {frequency_count} "
                 "frequencies"
             )
         return self
@@ -116,15 +125,15 @@ class DispersionCurve(Model):
 class Eigenfunctions(Model):
     """Mode `mode` (0 the fundamental mode) of `wave_type` waves at `frequency_hz` (Hz), where it
     travels at `phase_velocity_m_per_s` (m/s): its displacements and stresses (Pa) at each layer's
-    top, `depths_m` (m) under the ground, as CPS normalizes them, the surface's displacement 1 (the
-    vertical one for Rayleigh waves). Rayleigh waves' horizontal and vertical; Love waves'
+    top, `top_depths_m` (m) under the ground, as CPS normalizes them, the surface's displacement 1
+    (the vertical one for Rayleigh waves). Rayleigh waves' horizontal and vertical; Love waves'
     horizontal alone (None the vertical ones)."""
 
     frequency_hz: Positive
     wave_type: WaveType
     mode: int = Field(ge=0)
     phase_velocity_m_per_s: Positive
-    depths_m: Float64Array
+    top_depths_m: Float64Array
     horizontal_displacements: Float64Array
     horizontal_stresses_pa: Float64Array
     vertical_displacements: Float64Array | None = None
@@ -147,9 +156,9 @@ class Eigenfunctions(Model):
             "vertical_stresses_pa": self.vertical_stresses_pa,
         }
         sizes = {name: len(values) for name, values in columns.items() if values is not None}
-        if any(size != len(self.depths_m) for size in sizes.values()):
+        if any(size != len(self.top_depths_m) for size in sizes.values()):
             raise ValueError(
-                f"one value a depth in each column, got {len(self.depths_m)} depths and {sizes}"
+                f"one value a depth in each column, got {len(self.top_depths_m)} depths and {sizes}"
             )
         return self
 
@@ -161,10 +170,10 @@ class EnergyIntegrals(Model):
     Rayleigh's principle ties at the mode's root, w²·I0 = k²·I1 + k·I2 + I3. For Rayleigh waves,
     r1 and r2 the horizontal and vertical displacements (Aki and Richards' signs, z down) and r'
     their derivatives in depth:
-    - `kinetic_energies`, I0 = ½∫rho(r1² + r2²)dz (kg/m²);
-    - `horizontal_strain_energies`, I1 = ½∫[(λ + 2μ)r1² + μr2²]dz (N/m), the strain's part in k²;
-    - `mixed_strain_energies`, I2 = ∫[λr1r2' - μr2r1']dz (N/m²), its part in k;
-    - `vertical_strain_energies`, I3 = ½∫[(λ + 2μ)r2'² + μr1'²]dz (N/m³).
+    - `kinetic_energies_kg_per_m2`, I0 = ½∫rho(r1² + r2²)dz (kg/m²);
+    - `horizontal_strain_energies_n_per_m`, I1 = ½∫[(λ + 2μ)r1² + μr2²]dz (N/m), the strain's part in k²;
+    - `mixed_strain_energies_n_per_m2`, I2 = ∫[λr1r2' - μr2r1']dz (N/m²), its part in k;
+    - `vertical_strain_energies_n_per_m3`, I3 = ½∫[(λ + 2μ)r2'² + μr1'²]dz (N/m³).
     For Love waves, l1 the displacement: I0 = ½∫rho·l1²dz, I1 = ½∫μl1²dz, I2 = 0, I3 =
     ½∫μl1'²dz."""
 
@@ -172,24 +181,24 @@ class EnergyIntegrals(Model):
     wave_type: WaveType
     mode: int = Field(ge=0)
     phase_velocities_m_per_s: Float64Array
-    kinetic_energies: Float64Array
-    horizontal_strain_energies: Float64Array
-    mixed_strain_energies: Float64Array
-    vertical_strain_energies: Float64Array
+    kinetic_energies_kg_per_m2: Float64Array
+    horizontal_strain_energies_n_per_m: Float64Array
+    mixed_strain_energies_n_per_m2: Float64Array
+    vertical_strain_energies_n_per_m3: Float64Array
 
     @model_validator(mode="after")
     def _a_value_a_frequency(self) -> Self:
-        n = len(self.frequencies_hz)
+        frequency_count = len(self.frequencies_hz)
         for name in (
             "phase_velocities_m_per_s",
-            "kinetic_energies",
-            "horizontal_strain_energies",
-            "mixed_strain_energies",
-            "vertical_strain_energies",
+            "kinetic_energies_kg_per_m2",
+            "horizontal_strain_energies_n_per_m",
+            "mixed_strain_energies_n_per_m2",
+            "vertical_strain_energies_n_per_m3",
         ):
-            if len(getattr(self, name)) != n:
+            if len(getattr(self, name)) != frequency_count:
                 raise ValueError(
-                    f"{name} has {len(getattr(self, name))} values for {n} frequencies"
+                    f"{name} has {len(getattr(self, name))} values for {frequency_count} frequencies"
                 )
         return self
 
@@ -203,9 +212,9 @@ class EnergyIntegrals(Model):
         """U = (I1 + I2 / 2k) / (c·I0) (m/s), one a frequency: exact at the mode's root, as
         mode_velocities' group velocities, which the core computes so."""
         return (
-            self.horizontal_strain_energies
-            + self.mixed_strain_energies / (2 * self.wavenumbers_rad_per_m)
-        ) / (self.phase_velocities_m_per_s * self.kinetic_energies)
+            self.horizontal_strain_energies_n_per_m
+            + self.mixed_strain_energies_n_per_m2 / (2 * self.wavenumbers_rad_per_m)
+        ) / (self.phase_velocities_m_per_s * self.kinetic_energies_kg_per_m2)
 
 
 class OfAKind(Protocol):
@@ -224,6 +233,14 @@ def of_one_kind(subject: str, objects: Iterable[OfAKind]) -> None:
     given = list(objects)
     of_one(subject, "wave", (one.wave_type for one in given))
     of_one(subject, "velocity type", (one.velocity_type for one in given))
+
+
+def known_position(curve: DispersionCurve) -> Coordinate:
+    """The place `curve` describes, where it is known; ValueError where it is not (None): what
+    stands at a place (an inversion's column) cannot stand without it."""
+    if curve.position is None:
+        raise ValueError("The curve's position is not known: it is needed here")
+    return curve.position
 
 
 class DispersionCurves(Model):

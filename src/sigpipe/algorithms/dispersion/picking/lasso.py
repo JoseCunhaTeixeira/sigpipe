@@ -11,18 +11,18 @@ from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionIma
 
 
 def pick_lasso(
-    image: DispersionImage, polygon: Sequence[tuple[float, float]], mode: int
+    image: DispersionImage, lasso_vertices: Sequence[tuple[float, float]], mode: int
 ) -> DispersionCurve:
-    """The curve of `mode` picked on `image` inside `polygon`, its (frequency, velocity)
+    """The curve of `mode` picked on `image` inside `lasso_vertices`, its (frequency, velocity)
     vertices, closed as drawn: at each frequency, the velocity of the brightest peak of the
     image's column inside it (brightest_peaks), none where the lasso's edge cuts a ridge still
     rising there; the curve cleaned (outliers replaced, then smoothed: clean_picks) and
     resampled over wavelength run by run (resample_runs: nothing made up across a gap in the
     picks), its points kept inside the lasso."""
-    if len(polygon) < 3:
-        raise ValueError("polygon must have at least 3 points")
+    if len(lasso_vertices) < 3:
+        raise ValueError("lasso_vertices must have at least 3 points")
 
-    inside = lasso_cells(image, polygon)
+    inside = lasso_cells(image, lasso_vertices)
     if np.count_nonzero(inside.any(axis=1)) < 2:
         raise ValueError("lasso selection is too small to pick a curve")
 
@@ -32,7 +32,7 @@ def pick_lasso(
             "the image peaks inside the lasso at fewer than 2 frequencies, too few to pick a "
             "curve: draw it around a ridge"
         )
-    new_curve = lasso_curve(image, rows, velocities_m_per_s, polygon, mode)
+    new_curve = lasso_curve(image, rows, velocities_m_per_s, lasso_vertices, mode)
     if new_curve is None:
         raise ValueError("too few of the curve's points stay inside the lasso to pick a curve")
     return new_curve

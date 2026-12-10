@@ -39,6 +39,7 @@ def _curve(xmid_m: float = 10.0) -> DispersionCurve:
         velocity_type="phase",
         mode=0,
         acquisition=_acquisition(xmid_m),
+        position=_acquisition(xmid_m).mid_position_m,
     )
 
 
@@ -50,6 +51,7 @@ def _image() -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=_acquisition(),
+        position=_acquisition().mid_position_m,
     )
 
 

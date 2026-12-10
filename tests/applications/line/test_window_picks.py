@@ -53,6 +53,7 @@ def image() -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -69,6 +70,7 @@ def _curve(
         velocity_type=velocity_type,
         mode=mode,
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -151,6 +153,7 @@ def test_the_lassos_curve_stays_inside_it() -> None:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
     polygon = [(10.0, 230.0), (10.0, 420.0), (40.0, 400.0), (40.0, 230.0)]
 
@@ -183,13 +186,16 @@ def test_every_picker_runs_as_a_step(image: DispersionImage) -> None:
     ]
 
     steps: list[PickBox | PickLasso | PickModes] = [
-        PickBox(boxes=[Box(mode=0, min_frequency_hz=10.0, max_frequency_hz=40.0)]),
-        PickLasso(polygon=[*lower, *reversed(upper)], mode=0),
+        PickBox(boxes=(Box(mode=0, min_frequency_hz=10.0, max_frequency_hz=40.0),)),
+        PickLasso(lasso_vertices=(*lower, *reversed(upper)), mode=0),
         PickModes(),
     ]
     for step in steps:
+        # A step is a value: it hashes, and called on an image it gives what its run gives.
+        assert hash(step) == hash(step.model_copy())
         (picked,) = step.run([image])
         assert isinstance(picked, DispersionCurves), step.step
+        assert step(image) == picked, step.step
         (curve,) = [one for one in picked.curves if one.mode == 0]
         expected_m_per_s = np.interp(curve.frequencies_hz, FREQUENCIES_HZ, TRUE_VELOCITIES_M_PER_S)
         np.testing.assert_allclose(

@@ -1,12 +1,12 @@
 """A beam: a beamforming map, its powers at each position of a grid over its planar
 acquisition's array, written as HDF5 (`Model.save`)."""
 
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import model_validator
 
 from sigpipe.objects.acquisition.acquisition import PlanarAcquisition
-from sigpipe.objects.model import Float32Array, Float64Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model, array_schema
 
 
 class Beam(Model):
@@ -15,7 +15,7 @@ class Beam(Model):
 
     HDF5: ClassVar[bool] = True
 
-    powers: Float32Array
+    powers: Annotated[Float32Array, array_schema(2)]
     x_positions_m: Float64Array
     y_positions_m: Float64Array
     acquisition: PlanarAcquisition

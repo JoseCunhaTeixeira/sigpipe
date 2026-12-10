@@ -44,11 +44,12 @@ from sigpipe.applications.line.processing import LineProcessing
 from sigpipe.applications.line.runner import run_line
 from sigpipe.io.profile_folder import read_profile
 from sigpipe.io.seismic_files import read_streams
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.forward.wavelet import FileWavelet
-from sigpipe.objects.grounds.drawing import Circle, DrawingFile, DrawnGround, Layer, Shapes
+from sigpipe.objects.grounds.drawing import Circle, Drawing, DrawingFile, DrawnGround, Layer
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 from sigpipe.objects.model import save_yaml
@@ -77,7 +78,7 @@ def test_a_written_line_is_a_profile_sigpipe_reads(tmp_path: Path) -> None:
 
     assert profile.kind is ProfileKind.ACTIVE
     assert [(r.x_m, r.z_m) for r in profile.receivers] == [
-        (r.x_m, 0.0) for r in line.records["01.mseed"].acquisition.receivers
+        (r.x_m, 0.0) for r in known_acquisition(line.records["01.mseed"].acquisition).receivers
     ]
     names = [f"{i:02d}.mseed" for i in range(1, 13)]
     assert [record.name for record in profile.records] == names == list(line.records)
@@ -372,7 +373,7 @@ def _drawing_file(folder: Path) -> DrawingFile:
         compressional_velocity_m_per_s=900.0,
         density_kg_per_m3=2_000.0,
     )
-    Shapes(
+    Drawing(
         span_m=(-20.0, 40.0),
         depth_m=20.0,
         cell_m=(0.5, 0.25),
@@ -411,7 +412,7 @@ def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path
     assert read.ground.path == moved / MODEL_FOLDER / "drawing.json"
     again = described_ground(read)
     assert isinstance(again, DrawnGround) and isinstance(before, DrawnGround)
-    assert again.grid == before.grid and again.shapes.regions == before.shapes.regions
+    assert again.grid == before.grid and again.drawing.regions == before.drawing.regions
     remade = model_line(read, workers=1)
     assert remade.drew == line.drew
     for name, stream in line.records.items():
@@ -424,7 +425,7 @@ def test_a_line_on_a_drawing_without_a_background_copies_only_the_drawing(tmp_pa
         compressional_velocity_m_per_s=900.0,
         density_kg_per_m3=2_000.0,
     )
-    Shapes(
+    Drawing(
         span_m=(-20.0, 40.0),
         depth_m=20.0,
         cell_m=(0.5, 0.25),
@@ -478,8 +479,8 @@ def test_a_line_is_written_with_its_files_as_model_line_read_them(
     assert (model / "wavelet.csv").read_bytes() == read["pulse.csv"]
     assert (model / copied).read_bytes() == read[file.name]
     if kind == "drawing":
-        drawing = Shapes.model_validate_json(read["drawing.json"])
-        assert Shapes.load(model / "drawing.json").regions == drawing.regions
+        drawing = Drawing.model_validate_json(read["drawing.json"])
+        assert Drawing.load(model / "drawing.json").regions == drawing.regions
     again = model_line(read_line_files(folder)[0], workers=1)
     assert again.drew == line.drew
     for name, stream in line.records.items():

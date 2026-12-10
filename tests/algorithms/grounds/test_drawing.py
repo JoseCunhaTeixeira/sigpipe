@@ -20,6 +20,7 @@ from sigpipe.algorithms.grounds.drawing import (
     boundaries,
     cells_grid,
     check_water_table,
+    drawing_grid,
     drawn_curve,
     drawn_ground,
     empty_cells,
@@ -28,7 +29,6 @@ from sigpipe.algorithms.grounds.drawing import (
     painted,
     region_indices,
     region_properties,
-    shapes_grid,
     soil_values,
 )
 from sigpipe.algorithms.grounds.rasters import cell_properties
@@ -39,12 +39,12 @@ from sigpipe.objects.grounds.drawing import (
     AnyRegion,
     Body,
     Circle,
+    Drawing,
     DrawnGround,
     Ellipse,
     Layer,
     Rectangle,
     SectionCurve,
-    Shapes,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import GridFile
@@ -85,7 +85,7 @@ def _layer(
 
 
 SQUARE = Body(name="lens", points_m=((2.0, 1.0), (6.0, 1.0), (6.0, 3.0), (2.0, 3.0)), **VALUES)
-SECTION = Shapes(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25))
+SECTION = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25))
 
 
 def _held(region: AnyRegion, x_m: float, depth_m: float) -> bool:
@@ -187,18 +187,18 @@ def test_the_first_region_is_on_top() -> None:
 def test_regions_cover_the_background(tmp_path: Path) -> None:
     positions_m, elevations_m = axes(SECTION)
     ground_grid(LAYERS, positions_m[::2], 0.25, 5.0).save(tmp_path / "under.hdf5")
-    shapes = SECTION.replace(background=GridFile(path=Path("under.hdf5")), regions=(SQUARE,))
-    under = background_cells(shapes, tmp_path)
+    drawing = SECTION.replace(background=GridFile(path=Path("under.hdf5")), regions=(SQUARE,))
+    under = background_cells(drawing, tmp_path)
     assert under is not None
-    cells = painted(shapes, under)
-    inside = holds(SQUARE, shapes, positions_m, -elevations_m)
+    cells = painted(drawing, under)
+    inside = holds(SQUARE, drawing, positions_m, -elevations_m)
     held = cells[:, inside]
     np.testing.assert_array_equal(held, np.broadcast_to([[100.0], [200.0], [1_700.0]], held.shape))
     np.testing.assert_array_equal(cells[:, ~inside], under[:, ~inside])
     np.testing.assert_array_equal(
         under[0, 0], LAYERS.column(0.0).sample_shear_velocities(elevations_m)
     )
-    assert not np.isnan(shapes_grid(shapes, tmp_path).shear_velocities_m_per_s).any()
+    assert not np.isnan(drawing_grid(drawing, tmp_path).shear_velocities_m_per_s).any()
 
 
 def test_a_background_without_densities_is_refused(tmp_path: Path) -> None:
@@ -206,10 +206,10 @@ def test_a_background_without_densities_is_refused(tmp_path: Path) -> None:
     ground_grid(LAYERS.replace(densities_kg_per_m3=None), positions_m[::2], 0.25, 5.0).save(
         tmp_path / "under.hdf5"
     )
-    shapes = SECTION.replace(background=GridFile(path=Path("under.hdf5")), regions=(SQUARE,))
+    drawing = SECTION.replace(background=GridFile(path=Path("under.hdf5")), regions=(SQUARE,))
 
     with pytest.raises(ValueError, match="no densities"):
-        background_cells(shapes, tmp_path)
+        background_cells(drawing, tmp_path)
 
 
 def test_an_empty_cell_is_refused_by_the_grid(tmp_path: Path) -> None:
@@ -218,7 +218,7 @@ def test_an_empty_cell_is_refused_by_the_grid(tmp_path: Path) -> None:
     with pytest.raises(
         ValueError, match=r"252 cells hold no region \(x 0 to 10 m, depth 2 to 4\.75"
     ):
-        shapes_grid(shallow, tmp_path)
+        drawing_grid(shallow, tmp_path)
 
 
 # A hill: its feet 2 m down the section's top, its top 1 m down, straight between.
@@ -226,19 +226,19 @@ HILL = SectionCurve(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
 
 
 def test_the_cells_above_the_surface_are_air_not_empty(tmp_path: Path) -> None:
-    shapes = SECTION.replace(surface=HILL, regions=(_layer("ground", ((0.0, 5.0),), 150.0),))
-    positions_m, elevations_m = axes(shapes)
+    drawing = SECTION.replace(surface=HILL, regions=(_layer("ground", ((0.0, 5.0),), 150.0),))
+    positions_m, elevations_m = axes(drawing)
     surface_m = np.interp(positions_m, [0.0, 5.0, 10.0], [2.0, 1.0, 2.0])
     air = -elevations_m[None, :] < surface_m[:, None]  # a sample on the surface holds ground
-    cells = painted(shapes, None)
+    cells = painted(drawing, None)
     assert np.isnan(cells[:, air]).all() and not np.isnan(cells[:, ~air]).any()
-    assert empty_cells(shapes, cells) is None
-    grid = shapes_grid(shapes, tmp_path)
+    assert empty_cells(drawing, cells) is None
+    grid = drawing_grid(drawing, tmp_path)
     np.testing.assert_allclose(
         grid.ground_elevations_m, -surface_m
     )  # each column's ground its elevation
     assert grid.column(5.0).position.z_m == pytest.approx(-1.0)
-    np.testing.assert_allclose(drawn_curve(HILL, shapes), [(0.0, 2.0), (5.0, 1.0), (10.0, 2.0)])
+    np.testing.assert_allclose(drawn_curve(HILL, drawing), [(0.0, 2.0), (5.0, 1.0), (10.0, 2.0)])
     deep = SECTION.replace(regions=(_layer("top", ((0.0, 3.0),), 150.0),), surface=HILL)
     assert "3 to 4.75" in str(empty_cells(deep, painted(deep, None)))  # under the surface only
 
@@ -286,12 +286,12 @@ def _at(depths_m: np.ndarray, profile: np.ndarray, under_m: np.ndarray) -> np.nd
 
 def test_a_soil_takes_its_rock_physics_profile_under_the_water_table() -> None:
     _, elevations_m = axes(SANDY)
-    centres_m = -elevations_m + SANDY.cell_m[1] / 2  # each cell's middle
+    centers_m = -elevations_m + SANDY.cell_m[1] / 2  # each cell's middle
     cells = painted(SANDY, None)
 
-    expected = _at(*_profile(5.0, 2.0), centres_m)
+    expected = _at(*_profile(5.0, 2.0), centers_m)
     np.testing.assert_allclose(cells, np.broadcast_to(expected[:, None, :], cells.shape))
-    wet = centres_m > 2.0
+    wet = centers_m > 2.0
     assert (cells[1][:, wet] > 1_400.0).all() and (cells[1][:, ~wet] < 700.0).all()
     assert empty_cells(SANDY, cells) is None
 
@@ -305,7 +305,7 @@ def test_a_soil_is_painted_as_the_rock_physics_gives_its_properties(
     soil: SoilProperties, coordination_number: int, non_slipping_fraction: float
 ) -> None:
     kind = next((name for name, preset in SOILS.items() if preset == soil), soil)
-    shapes = SANDY.replace(
+    drawing = SANDY.replace(
         regions=(
             Layer(
                 name="sand",
@@ -318,11 +318,11 @@ def test_a_soil_is_painted_as_the_rock_physics_gives_its_properties(
             ),
         )
     )
-    _, elevations_m = axes(shapes)
-    cells = painted(shapes, None)
+    _, elevations_m = axes(drawing)
+    cells = painted(drawing, None)
     expected = _at(
         *_profile(5.0, 2.0, soil, coordination_number, non_slipping_fraction),
-        -elevations_m + shapes.cell_m[1] / 2,
+        -elevations_m + drawing.cell_m[1] / 2,
     )
     np.testing.assert_allclose(cells, np.broadcast_to(expected[:, None, :], cells.shape))
     assert not np.allclose(cells, painted(SANDY, None))  # not sigpipe's sand
@@ -341,15 +341,15 @@ def test_a_soil_of_its_types_own_properties_is_the_type() -> None:
 
 
 def test_each_soil_column_stands_under_its_own_surface_and_water_table() -> None:
-    shapes = SANDY.replace(surface=SectionCurve(points_m=((0.0, 0.5), (10.0, 1.0))),
+    drawing = SANDY.replace(surface=SectionCurve(points_m=((0.0, 0.5), (10.0, 1.0))),
                            water_table=WaterTable(points_m=((0.0, 1.5), (10.0, 2.5))))  # fmt: skip
-    positions_m, elevations_m = axes(shapes)
-    cells = painted(shapes, None)
+    positions_m, elevations_m = axes(drawing)
+    cells = painted(drawing, None)
     for i in (0, positions_m.size // 2, positions_m.size - 1):
         top_m = float(np.interp(positions_m[i], [0.0, 10.0], [0.5, 1.0]))
         table_m = float(np.interp(positions_m[i], [0.0, 10.0], [1.5, 2.5]))
         ground = -elevations_m >= top_m
-        under_m = -elevations_m[ground] + shapes.cell_m[1] / 2 - top_m
+        under_m = -elevations_m[ground] + drawing.cell_m[1] / 2 - top_m
         expected = _at(*_profile(5.0 - top_m, table_m - top_m), under_m)
         np.testing.assert_allclose(cells[:, i, ground], expected)
 
@@ -364,12 +364,12 @@ def test_a_water_table_under_the_soils_leaves_them_dry_down_to_their_bottom() ->
             density_kg_per_m3=2_100.0,
         ),
     )
-    shapes = SANDY.replace(regions=(Layer(name="sand", points_m=((0.0, 3.0),), material=SAND), rock),
+    drawing = SANDY.replace(regions=(Layer(name="sand", points_m=((0.0, 3.0),), material=SAND), rock),
                            water_table=WaterTable(points_m=((0.0, 4.0),)))  # fmt: skip
-    _, elevations_m = axes(shapes)
-    cells = painted(shapes, None)
+    _, elevations_m = axes(drawing)
+    cells = painted(drawing, None)
     sand = -elevations_m < 3.0
-    expected = _at(*_profile(5.0, 4.0), -elevations_m[sand] + shapes.cell_m[1] / 2)
+    expected = _at(*_profile(5.0, 4.0), -elevations_m[sand] + drawing.cell_m[1] / 2)
     np.testing.assert_allclose(
         cells[:, :, sand], np.broadcast_to(expected[:, None, :], cells[:, :, sand].shape)
     )
@@ -417,31 +417,31 @@ def test_an_elastic_body_in_a_soil_keeps_its_values_and_the_soil_round_it_its_ow
     ],
 )  # fmt: skip
 def test_a_water_table_that_is_not_physical_is_refused(changes: dict[str, Any], said: str) -> None:
-    shapes = SANDY.replace(**changes)
+    drawing = SANDY.replace(**changes)
 
     with pytest.raises(ValueError, match=said):
-        check_water_table(shapes)
+        check_water_table(drawing)
     with pytest.raises(ValueError, match=said):
-        painted(shapes, None)
+        painted(drawing, None)
 
 
 def test_a_water_table_of_1_in_4_is_drawn() -> None:
     assert MAX_WATER_TABLE_SLOPE_RATIO == 0.25
-    shapes = SANDY.replace(water_table=WaterTable(points_m=((0.0, 1.0), (4.0, 2.0))))
-    check_water_table(shapes)
-    assert not np.isnan(painted(shapes, None)).any()
+    drawing = SANDY.replace(water_table=WaterTable(points_m=((0.0, 1.0), (4.0, 2.0))))
+    check_water_table(drawing)
+    assert not np.isnan(painted(drawing, None)).any()
     check_water_table(SECTION)  # none, nothing to check
 
 
 def test_a_hundred_soil_columns_are_painted_in_under_two_seconds() -> None:
-    shapes = Shapes(span_m=(0.0, 50.0), depth_m=20.0, cell_m=(0.5, 0.25),
+    drawing = Drawing(span_m=(0.0, 50.0), depth_m=20.0, cell_m=(0.5, 0.25),
                     regions=(Layer(name="sand", points_m=((0.0, 4.0), (50.0, 6.0)), material=SAND),
                              Layer(name="clay", points_m=((0.0, 20.0),),
                                    material=Soil(soil=SoilType.CLAY, coordination_number=8,
                                                  non_slipping_fraction=0.3))),
                     water_table=WaterTable(points_m=((0.0, 2.0), (50.0, 5.0))))  # fmt: skip
     start = time.perf_counter()
-    cells = painted(shapes, None)
+    cells = painted(drawing, None)
     assert time.perf_counter() - start < 2.0 and not np.isnan(cells).any()
 
 
@@ -475,8 +475,8 @@ DRAWN_LAYERS = SECTION.replace(
 )
 
 
-def _ground(shapes: Shapes) -> DrawnGround:
-    return DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
+def _ground(drawing: Drawing) -> DrawnGround:
+    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
 
 
 def test_a_point_is_held_as_the_samples_of_a_region_are() -> None:
@@ -556,12 +556,12 @@ def test_a_soil_reads_each_element_from_the_side_of_the_water_table_it_lies_on()
     # wet one under an element below it.
     ground = _ground(SANDY)
     on_the_table = np.array([(5.0, -2.0), (5.0, -2.0)])
-    centres = np.array([(5.0, -1.0), (5.0, -3.0)])
-    found = region_properties(ground, 0, on_the_table, centres)
+    centers = np.array([(5.0, -1.0), (5.0, -3.0)])
+    found = region_properties(ground, 0, on_the_table, centers)
     assert found[1, 0] < 700.0 and found[1, 1] > 1_400.0
     # far from the table, either side's the profile's value there
     deep = np.array([(5.0, -4.0), (5.0, -4.0)])
-    both = region_properties(ground, 0, deep, centres)
+    both = region_properties(ground, 0, deep, centers)
     np.testing.assert_allclose(both[:, 0], both[:, 1], rtol=1e-2)
 
 
@@ -574,7 +574,7 @@ def test_a_drawings_grid_and_its_columns_have_no_spread(tmp_path: Path) -> None:
 
 def test_a_drawing_is_a_ground_by_its_painted_grid(tmp_path: Path) -> None:
     ground = drawn_ground(DRAWN_LAYERS, tmp_path)
-    assert ground.shapes == DRAWN_LAYERS
+    assert ground.drawing == DRAWN_LAYERS
     assert ground.grid.positions_m.size > 0 and ground.span_m[0] <= 0.0
     assert ground.column(5.0).position.z_m == pytest.approx(0.0, abs=0.5)  # under the bump
     assert ground.slowest_shear_velocity_m_per_s == pytest.approx(100.0)

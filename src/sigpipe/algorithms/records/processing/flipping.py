@@ -1,15 +1,6 @@
 """Records flipped in space or time; call flip."""
 
-from enum import StrEnum
-
-from sigpipe.objects.records.stream import Stream
-
-
-class FlipAxis(StrEnum):
-    """What a flip reverses: a record's traces (space) or each trace's samples (time)."""
-
-    SPACE = "space"
-    TIME = "time"
+from sigpipe.objects.records.stream import FlipAxis, Stream
 
 
 def flip(
@@ -28,7 +19,7 @@ def flip(
     axis = FlipAxis(axis)
     if axis is FlipAxis.SPACE:
         acquisition = stream.acquisition
-        if flip_acquisition:
+        if flip_acquisition and acquisition is not None:
             acquisition = acquisition.replace(receivers=tuple(reversed(acquisition.receivers)))
         arrivals = None if stream.arrivals is None else tuple(reversed(stream.arrivals))
         return stream.replace(
@@ -45,7 +36,7 @@ def flip(
     if stream.arrivals is not None:
         arrivals = tuple(
             tuple(
-                arrival.replace(time_s=first_s + last_s - arrival.time_s, residual_phase=None)
+                arrival.replace(time_s=first_s + last_s - arrival.time_s, residual_phase_rad=None)
                 for arrival in trace
             )
             for trace in stream.arrivals

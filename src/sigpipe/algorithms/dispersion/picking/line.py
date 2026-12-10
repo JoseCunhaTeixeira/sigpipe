@@ -18,7 +18,6 @@ from collections.abc import Mapping, Sequence
 from itertools import pairwise
 
 import numpy as np
-from pydantic import Field
 
 from sigpipe.algorithms.dispersion.picking.peaks import (
     column_peaks,
@@ -37,8 +36,17 @@ from sigpipe.objects.dispersion.dispersion import (
     WaveType,
     mode_name,
 )
-from sigpipe.objects.dispersion.picking import LineRules
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.dispersion.picking import (
+    AnchorCurves,
+    LabelsSaid,
+    LineRules,
+    ModeSaid,
+    Segment,
+    Verdict,
+    WindowLabels,
+    WindowSegments,
+)
+from sigpipe.objects.model import Model
 
 
 def mode_curves(
@@ -93,76 +101,6 @@ def mode_curves(
         if resampled.frequencies_hz.size >= 2:
             curves.append(resampled)
     return curves
-
-
-# Curves the labelling is given, its anchors: each one's frequencies (Hz) and velocities (m/s),
-# by mode number.
-type AnchorCurves = Mapping[int, tuple[np.ndarray, np.ndarray]]
-
-
-class Segment(Model):
-    """A ridge of one image: a peak followed across frequency, its height at each point."""
-
-    frequencies_hz: Array  # Hz, increasing
-    velocities_m_per_s: Array  # m/s
-    strengths: Array  # each point's, from the floor (0) to a plane wave's (1)
-
-    @property
-    def energy(self) -> float:
-        return float(self.strengths.sum())
-
-    @property
-    def velocity_m_per_s(self) -> float:
-        return float(np.median(self.velocities_m_per_s))
-
-
-class WindowSegments(Model):
-    """A window's segments, along the line at `xmid_m`, its anchors, and the verdicts a review
-    gave on its pieces."""
-
-    xmid_m: float
-    segments: tuple[Segment, ...]
-    anchors: AnchorCurves = Field(default_factory=dict)
-    verdicts: tuple[Verdict, ...] = ()
-
-
-class Verdict(Model):
-    """What a review said of one piece of a window (a segment: its band, Hz, and its median
-    velocity, m/s): the labels it may take, -1 none (not a ridge, or no mode)."""
-
-    min_frequency_hz: float
-    max_frequency_hz: float
-    velocity_m_per_s: float
-    labels: frozenset[int]
-
-
-class WindowLabels(Model):
-    """A window's labels: each automatic segment's mode number or None, and its margin (None:
-    no labelling kept gives it another label); the segments on its anchors' ridges left out."""
-
-    xmid_m: float
-    segments: tuple[Segment, ...]
-    labels: tuple[int | None, ...]
-    margins: tuple[float | None, ...]
-    anchors: AnchorCurves = Field(default_factory=dict)
-
-
-class ModeSaid(Model):
-    """What a window's labels say of one mode: the band its pieces span (Hz), and their least
-    margin (how much worse the best labelling giving one of them another mode is; None: no
-    labelling kept gives one another)."""
-
-    min_frequency_hz: float
-    max_frequency_hz: float
-    margin: float | None = None
-
-
-class LabelsSaid(Model):
-    """What a window's labels say, as a record of its pick keeps them (labels_said): each mode's,
-    by mode name, and its anchors' modes, by name."""
-
-    modes: dict[str, ModeSaid]
-    anchors: tuple[str, ...]
 
 
 def labels_said(labels: WindowLabels, *, wave_type: WaveType) -> LabelsSaid:

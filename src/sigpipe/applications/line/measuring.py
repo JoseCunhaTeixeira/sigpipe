@@ -140,16 +140,16 @@ def measure_records(
 
 
 def measure_run(
-    run_folder: Path, profile_folder: Path, silex_model_dir: Path | None = None
+    run_folder: Path, profile_folder: Path, silex_model_folder: Path | None = None
 ) -> None:
     """Every unit of run `run_folder` (its profile as the run read it, its records' files in
     `profile_folder`) measured again from its files, each one's report saved beside it as its
     writer saves it (a run from before its reports): its records, its windows' images and
-    correlations, their picks, their inversions (and their chains) and, with `silex_model_dir`,
+    correlations, their picks, their inversions (and their chains) and, with `silex_model_folder`,
     their soil columns of the Silex model in that folder (ValueError, nothing measured, when it
     is refused: check_silex_model); then the line's products not saved since, saved with their
     figures (save_line)."""
-    card = None if silex_model_dir is None else check_silex_model(silex_model_dir)
+    card = None if silex_model_folder is None else check_silex_model(silex_model_folder)
     manifest = RunManifest.load(run_folder / MANIFEST_FILE)
     processing, profile = manifest.processing, manifest.profile
     measure_records(run_folder, processing, profile, profile_folder, manifest.records)
@@ -166,7 +166,7 @@ def measure_run(
             save_chains(folder, result)
         if card is not None and (folder / MODEL_FILE).exists():
             save_soil_report(folder, card.name)
-    save_line_figures(run_folder, save_line(run_folder, silex_model_dir))
+    save_line_figures(run_folder, save_line(run_folder, silex_model_folder))
 
 
 def unmeasured(run_folder: Path) -> tuple[Path, ...]:

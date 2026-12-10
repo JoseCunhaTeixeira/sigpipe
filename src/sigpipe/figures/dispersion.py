@@ -1,7 +1,6 @@
 """Dispersion: an image by frequency and velocity with the curves picked and modeled over it, curves
 alone, and a line's curves as a pseudo-section."""
 
-from collections.abc import Sequence
 from enum import StrEnum
 
 import matplotlib.pyplot as plt
@@ -13,7 +12,7 @@ from matplotlib.figure import Figure
 
 from sigpipe.figures.sections import SectionPanel, plot_sections
 from sigpipe.figures.style import (
-    DISP_DPI,
+    DISPLAY_DPI,
     HEIGHT_M,
     INCHES_PER_M,
     SINGLE_COLUMN_M,
@@ -39,9 +38,9 @@ class FrequencyUnit(StrEnum):
 def plot_dispersion_image(
     dispersion_image: DispersionImage,
     *,
-    picked_curves: Sequence[DispersionCurve] = (),
-    modeled_curves: Sequence[DispersionCurve] = (),
-    full_modeled_curves: Sequence[DispersionCurve] = (),
+    picked_curves: DispersionCurves | None = None,
+    modeled_curves: DispersionCurves | None = None,
+    full_modeled_curves: DispersionCurves | None = None,
     thickness_m: float | None = None,
     min_wavelength_m: float | None = None,
     max_wavelength_m: float | None = None,
@@ -57,7 +56,7 @@ def plot_dispersion_image(
     """
     figure, axes = plt.subplots(
         figsize=(SINGLE_COLUMN_M * INCHES_PER_M, HEIGHT_M * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
     )
     mesh = draw_dispersion_image(
         axes,
@@ -83,9 +82,9 @@ def draw_dispersion_image(
     axes: Axes,
     dispersion_image: DispersionImage,
     *,
-    picked_curves: Sequence[DispersionCurve] = (),
-    modeled_curves: Sequence[DispersionCurve] = (),
-    full_modeled_curves: Sequence[DispersionCurve] = (),
+    picked_curves: DispersionCurves | None = None,
+    modeled_curves: DispersionCurves | None = None,
+    full_modeled_curves: DispersionCurves | None = None,
     thickness_m: float | None = None,
     min_wavelength_m: float | None = None,
     max_wavelength_m: float | None = None,
@@ -104,7 +103,7 @@ def draw_dispersion_image(
     for forward-modeled curves spanning the image's full frequency axis
     across every mode the model supports (drawn as a plain line, no markers)
     — e.g. to show all superior modes a model predicts, not just the picked
-    ones.
+    ones. None: no such curves.
     """
     _validate_bounds(min_wavelength_m, max_wavelength_m)
     velocities_m_per_s = dispersion_image.velocities_m_per_s
@@ -141,7 +140,7 @@ def draw_dispersion_image(
     # Observed/picked curves always render behind modeled/full_modeled ones,
     # regardless of draw order, so they're never hidden by a curve drawn on
     # top of them.
-    for picked_curve in picked_curves:
+    for picked_curve in _curves(picked_curves):
         picked_frequencies_hz, _ = _scale_frequency(
             frequencies_hz=picked_curve.frequencies_hz,
             thickness_m=thickness_m,
@@ -160,7 +159,7 @@ def draw_dispersion_image(
             label=f"{mode_name(picked_curve.wave_type, picked_curve.mode)} picked",
             zorder=2,
         )
-    for modeled_curve in modeled_curves:
+    for modeled_curve in _curves(modeled_curves):
         modeled_frequencies_hz, _ = _scale_frequency(
             frequencies_hz=modeled_curve.frequencies_hz,
             thickness_m=thickness_m,
@@ -178,7 +177,7 @@ def draw_dispersion_image(
             zorder=3,
         )
 
-    for full_modeled_curve in full_modeled_curves:
+    for full_modeled_curve in _curves(full_modeled_curves):
         full_modeled_frequencies_hz, _ = _scale_frequency(
             frequencies_hz=full_modeled_curve.frequencies_hz,
             thickness_m=thickness_m,
@@ -213,11 +212,10 @@ def plot_dispersion_curves(
     """
     figure, axes = plt.subplots(
         figsize=(SINGLE_COLUMN_M * INCHES_PER_M, HEIGHT_M * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
     )
     x_label = "Frequency [kHz]"
-    picked = picked_curves.curves if picked_curves is not None else ()
-    modeled = modeled_curves.curves if modeled_curves is not None else ()
+    picked, modeled = _curves(picked_curves), _curves(modeled_curves)
     colormap = plt.colormaps["viridis"]
     for i, picked_curve in enumerate(picked):
         picked_frequencies_hz, x_label = _scale_frequency(
@@ -261,103 +259,124 @@ def plot_dispersion_curves(
     return figure
 
 
-def plot_pseudo_section(section: PseudoSection) -> tuple[Figure, Figure]:
-    """`section`'s phase velocities (cividis), by frequency and by wavelength increasing
-    downward."""
-    views = (
-        (
-            "Frequency [Hz]",
-            False,
-            section.frequencies_hz,
-            section.phase_velocities_by_frequency_m_per_s,
-        ),
-        (
-            "Wavelength [m]",
-            True,
-            section.wavelengths_m,
-            section.phase_velocities_by_wavelength_m_per_s,
-        ),
+def plot_pseudo_section(section: PseudoSection) -> Figure:
+    """`section`'s phase velocities (cividis) by frequency."""
+    return _pseudo_section(
+        section,
+        "Frequency [Hz]",
+        False,
+        section.frequencies_hz,
+        section.phase_velocities_by_frequency_m_per_s,
     )
-    by_frequency, by_wavelength = (
-        plot_sections(
-            [
-                SectionPanel(
-                    positions_m=section.positions_m,
-                    y_values=y_values,
-                    values=values,
-                    label="Phase velocity [m/s]",
-                    colormap="cividis",
-                )
-            ],
-            axis,
-            downward,
-        )
-        for axis, downward, y_values, values in views
-    )
-    return by_frequency, by_wavelength
 
 
-def plot_comparison_grids(grids: ComparisonGrids) -> tuple[Figure, Figure]:
-    """`grids` drawn as pseudo-sections (picked and modeled on one cividis scale, the residual on
-    bwr around 0), by frequency and by wavelength increasing downward."""
-    views = (
+def plot_pseudo_section_by_wavelength(section: PseudoSection) -> Figure:
+    """`section`'s phase velocities (cividis) by wavelength, increasing downward."""
+    return _pseudo_section(
+        section,
+        "Wavelength [m]",
+        True,
+        section.wavelengths_m,
+        section.phase_velocities_by_wavelength_m_per_s,
+    )
+
+
+def _pseudo_section(
+    section: PseudoSection, label: str, downward: bool, y_values: np.ndarray, values: np.ndarray
+) -> Figure:
+    """`section`'s `values` (cividis) over `y_values` (`label`), increasing downward when
+    `downward`."""
+    panel = SectionPanel(
+        positions_m=section.positions_m,
+        y_values=y_values,
+        values=values,
+        label="Phase velocity [m/s]",
+        colormap="cividis",
+    )
+    return plot_sections([panel], label, downward)
+
+
+def plot_comparison_grids(grids: ComparisonGrids) -> Figure:
+    """`grids` drawn as pseudo-sections by frequency: picked and modeled on one cividis scale,
+    the residual on bwr around 0."""
+    return _comparison(
+        grids,
+        "Frequency [Hz]",
+        False,
+        grids.frequencies_hz,
         (
-            "Frequency [Hz]",
-            False,
-            grids.frequencies_hz,
             grids.observed_phase_velocities_by_frequency_m_per_s,
             grids.predicted_phase_velocities_by_frequency_m_per_s,
             grids.phase_velocity_residual_fractions_by_frequency,
         ),
+    )
+
+
+def plot_comparison_grids_by_wavelength(grids: ComparisonGrids) -> Figure:
+    """`grids` drawn as pseudo-sections by wavelength, increasing downward, as
+    plot_comparison_grids draws them by frequency."""
+    return _comparison(
+        grids,
+        "Wavelength [m]",
+        True,
+        grids.wavelengths_m,
         (
-            "Wavelength [m]",
-            True,
-            grids.wavelengths_m,
             grids.observed_phase_velocities_by_wavelength_m_per_s,
             grids.predicted_phase_velocities_by_wavelength_m_per_s,
             grids.phase_velocity_residual_fractions_by_wavelength,
         ),
     )
-    figures: list[Figure] = []
-    for label, downward, y_values, observed, predicted, residual_fractions in views:
-        low = float(np.nanmin([np.nanmin(observed), np.nanmin(predicted)]))
-        high = float(np.nanmax([np.nanmax(observed), np.nanmax(predicted)]))
-        shared = colors.Normalize(vmin=low, vmax=max(high, low + 1.0))
-        residual_percents = 100 * residual_fractions
-        bound = (
-            float(np.nanmax(np.abs(residual_percents)))
-            if np.isfinite(residual_percents).any()
-            else 1.0
-        )
-        panels = [
-            SectionPanel(
-                positions_m=grids.positions_m,
-                y_values=y_values,
-                values=observed,
-                label="Picked phase velocity [m/s]",
-                colormap="cividis",
-                normalization=shared,
-            ),
-            SectionPanel(
-                positions_m=grids.positions_m,
-                y_values=y_values,
-                values=predicted,
-                label="Modeled phase velocity [m/s]",
-                colormap="cividis",
-                normalization=shared,
-            ),
-            SectionPanel(
-                positions_m=grids.positions_m,
-                y_values=y_values,
-                values=residual_percents,
-                label="Residual [%]",
-                colormap="bwr",
-                normalization=colors.Normalize(vmin=-max(bound, 0.1), vmax=max(bound, 0.1)),
-            ),
-        ]
-        figures.append(plot_sections(panels, label, downward))
-    by_frequency, by_wavelength = figures
-    return by_frequency, by_wavelength
+
+
+def _comparison(
+    grids: ComparisonGrids,
+    label: str,
+    downward: bool,
+    y_values: np.ndarray,
+    grid_values: tuple[np.ndarray, np.ndarray, np.ndarray],
+) -> Figure:
+    """`grid_values`, the picked and modeled phase velocities and the residual fractions over
+    `y_values` (`label`), as three pseudo-sections, increasing downward when `downward`."""
+    observed, predicted, residual_fractions = grid_values
+    low = float(np.nanmin([np.nanmin(observed), np.nanmin(predicted)]))
+    high = float(np.nanmax([np.nanmax(observed), np.nanmax(predicted)]))
+    shared = colors.Normalize(vmin=low, vmax=max(high, low + 1.0))
+    residual_percents = 100 * residual_fractions
+    bound = (
+        float(np.nanmax(np.abs(residual_percents))) if np.isfinite(residual_percents).any() else 1.0
+    )
+    panels = [
+        SectionPanel(
+            positions_m=grids.positions_m,
+            y_values=y_values,
+            values=observed,
+            label="Picked phase velocity [m/s]",
+            colormap="cividis",
+            normalization=shared,
+        ),
+        SectionPanel(
+            positions_m=grids.positions_m,
+            y_values=y_values,
+            values=predicted,
+            label="Modeled phase velocity [m/s]",
+            colormap="cividis",
+            normalization=shared,
+        ),
+        SectionPanel(
+            positions_m=grids.positions_m,
+            y_values=y_values,
+            values=residual_percents,
+            label="Residual [%]",
+            colormap="bwr",
+            normalization=colors.Normalize(vmin=-max(bound, 0.1), vmax=max(bound, 0.1)),
+        ),
+    ]
+    return plot_sections(panels, label, downward)
+
+
+def _curves(curves: DispersionCurves | None) -> tuple[DispersionCurve, ...]:
+    """`curves`' curves, none when None."""
+    return curves.curves if curves is not None else ()
 
 
 def _normalize_rows(array: np.ndarray) -> np.ndarray:

@@ -297,7 +297,7 @@ def test_eigenfunctions_hold_their_columns_by_wave() -> None:
         phase_velocity_m_per_s, rows = core
         assert (found.frequency_hz, found.wave_type, found.mode) == (20.0, wave_type, 0)
         assert found.phase_velocity_m_per_s == phase_velocity_m_per_s
-        np.testing.assert_array_equal(found.depths_m, [0.0, 2.5, 8.5])
+        np.testing.assert_array_equal(found.top_depths_m, [0.0, 2.5, 8.5])
         np.testing.assert_array_equal(found.horizontal_displacements, rows[:, 0])
         if wave_type == "rayleigh":
             assert found.vertical_displacements is not None
@@ -316,7 +316,7 @@ def test_eigenfunctions_are_of_one_wave() -> None:
         "frequency_hz": 20.0,
         "mode": 0,
         "phase_velocity_m_per_s": 300.0,
-        "depths_m": np.array([0.0, 2.0]),
+        "top_depths_m": np.array([0.0, 2.0]),
         "horizontal_displacements": np.array([1.0, 0.5]),
         "horizontal_stresses_pa": np.array([0.0, 10.0]),
     }
@@ -471,11 +471,11 @@ def test_the_energy_integrals_hold_rayleighs_principle_and_give_the_group_veloci
         np.testing.assert_array_equal(integrals.frequencies_hz, existing)
         wavenumbers_rad_per_m = integrals.wavenumbers_rad_per_m
         strain = (
-            wavenumbers_rad_per_m**2 * integrals.horizontal_strain_energies
-            + wavenumbers_rad_per_m * integrals.mixed_strain_energies
-            + integrals.vertical_strain_energies
+            wavenumbers_rad_per_m**2 * integrals.horizontal_strain_energies_n_per_m
+            + wavenumbers_rad_per_m * integrals.mixed_strain_energies_n_per_m2
+            + integrals.vertical_strain_energies_n_per_m3
         )
-        kinetic = (2 * np.pi * integrals.frequencies_hz) ** 2 * integrals.kinetic_energies
+        kinetic = (2 * np.pi * integrals.frequencies_hz) ** 2 * integrals.kinetic_energies_kg_per_m2
         np.testing.assert_allclose(strain, kinetic, rtol=1e-9)
         expected = [
             _group_velocity(model, frequency_hz, wave_type, mode)
@@ -483,7 +483,7 @@ def test_the_energy_integrals_hold_rayleighs_principle_and_give_the_group_veloci
         ]
         np.testing.assert_allclose(integrals.group_velocities_m_per_s, expected, rtol=1e-6)
         if wave_type == "love":
-            np.testing.assert_array_equal(integrals.mixed_strain_energies, 0.0)
+            np.testing.assert_array_equal(integrals.mixed_strain_energies_n_per_m2, 0.0)
         checked += integrals.frequencies_hz.size
     assert checked >= 9
 
@@ -553,10 +553,10 @@ def test_the_energy_integrals_are_the_same_on_a_layer_split_in_two() -> None:
     parts = energy_integrals(split, frequencies_hz, wave_type="rayleigh", mode=0)
     for name in (
         "phase_velocities_m_per_s",
-        "kinetic_energies",
-        "horizontal_strain_energies",
-        "mixed_strain_energies",
-        "vertical_strain_energies",
+        "kinetic_energies_kg_per_m2",
+        "horizontal_strain_energies_n_per_m",
+        "mixed_strain_energies_n_per_m2",
+        "vertical_strain_energies_n_per_m3",
     ):
         np.testing.assert_allclose(getattr(parts, name), getattr(whole, name), rtol=1e-9)
 
@@ -701,3 +701,16 @@ def test_what_depends_on_the_densities_themselves_needs_them() -> None:
     for call in calls:
         with pytest.raises(ValueError, match="no densities"):
             call()
+
+
+def test_a_columns_curves_stand_at_its_position_under_no_receivers() -> None:
+    model = _named("two layers").replace(position=Coordinate(x_m=12.0, y_m=0.0, z_m=3.0))
+
+    curves = dispersion(
+        model, np.arange(4.0, 40.5, 0.5), wave_type="rayleigh", velocity_type="phase", mode_count=2
+    )
+
+    assert curves is not None
+    assert {(curve.position, curve.acquisition) for curve in curves.curves} == {
+        (model.position, None)
+    }

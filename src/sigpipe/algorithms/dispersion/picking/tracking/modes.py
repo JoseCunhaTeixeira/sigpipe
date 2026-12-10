@@ -2,6 +2,7 @@
 one."""
 
 import math
+from typing import Annotated
 
 import numpy as np
 from scipy.ndimage import median_filter
@@ -38,7 +39,7 @@ from sigpipe.objects.dispersion.picking import (
     ON_DATA_VELOCITY_FRACTION,
     Picking,
 )
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Model, array_schema
 
 
 def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> DispersionCurves | None:
@@ -149,10 +150,10 @@ class _Tracked(Model):
     high: Array  # the corridor's top: the next mode is searched above it
     low: Array  # the corridor's bottom
     path: Array  # velocity index of the pick at each frequency
-    pinned: Array
+    pinned: Annotated[Array, array_schema(1, "boolean")]
     coherence: Array
     ratio: Array  # the coherence over the noise floor
-    kept: Array
+    kept: Annotated[Array, array_schema(1, "boolean")]
 
 
 def _searched(
@@ -298,10 +299,10 @@ def _guided_ridge(
     stop: np.ndarray,
 ) -> np.ndarray:
     """The guide's velocity at each frequency (interpolated, held flat beyond its ends), as
-    indices on the velocity grid within the search bounds: where the corridor is centred."""
+    indices on the velocity grid within the search bounds: where the corridor is centerd."""
     points = np.array(sorted(guide), dtype=float)
-    centre = np.interp(frequencies_hz, points[:, 0], points[:, 1])
-    ridge = np.searchsorted(velocities_m_per_s, centre, side="left")
+    center = np.interp(frequencies_hz, points[:, 0], points[:, 1])
+    ridge = np.searchsorted(velocities_m_per_s, center, side="left")
     return np.clip(ridge, start, stop)
 
 
@@ -693,11 +694,11 @@ def _lassoed(
     a ridge still rising there; its curve resampled every wavelength_step_m metres of wavelength
     (None when under 2 of its points stay inside). With where the next mode is searched from,
     above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
-    polygon = picking.lasso_vertices or ()
+    lasso_vertices = picking.lasso_vertices or ()
     grid_m_per_s = image.velocities_m_per_s
     cells = np.arange(grid_m_per_s.size)
     inside = (
-        lasso_cells(image, polygon)
+        lasso_cells(image, lasso_vertices)
         & (cells[None, :] >= start[:, None])
         & (cells[None, :] <= stop[:, None])
     )
@@ -710,7 +711,7 @@ def _lassoed(
     last = grid_m_per_s.size - 1 - np.argmax(within[:, ::-1], axis=1)
     above = np.full_like(start, grid_m_per_s.size)
     above[span] = np.where(within.any(axis=1), last + 1, grid_m_per_s.size)
-    curve = lasso_curve(image, rows, picked, polygon, 0, picking.wavelength_step_m)
+    curve = lasso_curve(image, rows, picked, lasso_vertices, 0, picking.wavelength_step_m)
     return curve, above
 
 

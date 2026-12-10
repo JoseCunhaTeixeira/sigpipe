@@ -4,22 +4,22 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-from sigpipe.figures.style import DISP_DPI, HEIGHT_M, INCHES_PER_M, SINGLE_COLUMN_M
+from sigpipe.figures.style import DISPLAY_DPI, HEIGHT_M, INCHES_PER_M, SINGLE_COLUMN_M
 from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import coordinates_to_tuples
 
 
-def plot_beamforming(
+def plot_beam(
     beam: Beam,
     show_colorbar: bool = False,
 ) -> Figure:
-    """`beam`'s powers over its plane, the stations that formed it as triangles; a colour bar
+    """`beam`'s powers over its plane, the stations that formed it as triangles; a color bar
     when `show_colorbar`."""
     stations = np.array(coordinates_to_tuples(beam.acquisition.receivers))
 
     figure, axes = plt.subplots(
         figsize=(SINGLE_COLUMN_M * INCHES_PER_M, HEIGHT_M * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
     )
     mesh = axes.pcolormesh(
         beam.x_positions_m, beam.y_positions_m, beam.powers.T, cmap="PuOr", vmin=-1, vmax=1

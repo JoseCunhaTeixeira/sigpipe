@@ -12,13 +12,12 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     CARD_FILE,
     NETWORK_FILE,
     VOCABULARY_FILE,
-    bundled_silex_model_dir,
+    bundled_silex_model_folder,
     check_silex_model,
     list_bundled_silex_models,
     range_gaps,
     resampled_velocities,
 )
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.inversion.silex import SilexCard
 
@@ -33,12 +32,13 @@ def _curve(f_start: float, f_end: float, v_high: float, v_low: float) -> Dispers
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
-        acquisition=UNKNOWN_ACQUISITION,
+        acquisition=None,
+        position=None,
     )
 
 
 def _card() -> SilexCard:
-    return SilexCard.load(bundled_silex_model_dir(GRAND_EST) / CARD_FILE)
+    return SilexCard.load(bundled_silex_model_folder(GRAND_EST) / CARD_FILE)
 
 
 def test_each_bundled_model_is_named_by_its_card() -> None:
@@ -46,9 +46,9 @@ def test_each_bundled_model_is_named_by_its_card() -> None:
 
     assert GRAND_EST in names
     for name in names:
-        assert SilexCard.load(bundled_silex_model_dir(name) / CARD_FILE).name == name
+        assert SilexCard.load(bundled_silex_model_folder(name) / CARD_FILE).name == name
     with pytest.raises(ValueError, match="Unknown bundled Silex model 'nowhere'"):
-        bundled_silex_model_dir("nowhere")
+        bundled_silex_model_folder("nowhere")
 
 
 def test_a_curve_is_checked_against_the_trained_range() -> None:
@@ -84,7 +84,7 @@ def _rewritten(file: Path, change: dict[str, object]) -> None:
 
 
 def test_a_models_folder_is_checked_and_its_card_given() -> None:
-    folder = bundled_silex_model_dir(GRAND_EST)
+    folder = bundled_silex_model_folder(GRAND_EST)
 
     assert check_silex_model(folder) == SilexCard.load(folder / CARD_FILE)
 

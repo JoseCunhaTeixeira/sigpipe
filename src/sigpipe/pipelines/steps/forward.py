@@ -26,15 +26,16 @@ from sigpipe.algorithms.forward.waveform.noises import (
 )
 from sigpipe.algorithms.grounds.surface import depth_below_surface
 from sigpipe.objects.acquisition.acquisition import Acquisition, LinearAcquisition
+from sigpipe.objects.coordinate import same_points
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
+from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet
 from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Float64Array, Model, Positive
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import MotionQuantity, Stream
 from sigpipe.pipelines.seeds import Draw, generator
 from sigpipe.pipelines.step import EachStep, Step
 from sigpipe.running.tasks import ProgressCallback
@@ -299,7 +300,7 @@ class FullWaveShots(Step):
             stop=stop,
         )
         return [
-            record(traces, self.sampling_frequency_hz, acquisition)
+            record(traces, self.sampling_frequency_hz, acquisition, self.quantity)
             for traces, acquisition in zip(made, data, strict=True)
         ], meshed
 
@@ -329,14 +330,14 @@ class FullWaveShots(Step):
             frame_count=frame_count,
             stop=stop,
         )
-        return waves, record(traces, self.sampling_frequency_hz, data[shot_index])
+        return waves, record(traces, self.sampling_frequency_hz, data[shot_index], self.quantity)
 
     def _places(
         self, data: Sequence[LinearAcquisition]
     ) -> tuple[list[float], list[float], np.ndarray, np.ndarray]:
         """The shots' positions and depths, and their receivers' (the class says how)."""
         receivers = data[0].receivers if data else ()
-        if any(acquisition.receivers != receivers for acquisition in data):
+        if any(not same_points(acquisition.receivers, receivers) for acquisition in data):
             raise ValueError("SPECFEM2D's shots of a line share their receivers: these do not")
         return (
             [acquisition.source.x_m for acquisition in data],
@@ -346,13 +347,19 @@ class FullWaveShots(Step):
         )
 
 
-def record(traces: np.ndarray, sampling_frequency_hz: float, acquisition: Acquisition) -> Stream:
-    """`traces` (receivers, samples) as a Stream from time 0."""
+def record(
+    traces: np.ndarray,
+    sampling_frequency_hz: float,
+    acquisition: Acquisition,
+    quantity: MotionQuantity,
+) -> Stream:
+    """`traces` (receivers, samples) of the motion `quantity` as a Stream from time 0."""
     return Stream(
         amplitudes=traces,
         times_s=np.arange(traces.shape[1]) / sampling_frequency_hz,
         sampling_frequency_hz=sampling_frequency_hz,
         acquisition=acquisition,
+        quantity=quantity,
     )
 
 

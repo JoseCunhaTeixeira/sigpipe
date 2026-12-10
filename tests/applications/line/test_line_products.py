@@ -29,7 +29,7 @@ from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
 from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, line_section
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     NETWORK_FILE,
-    bundled_silex_model_dir,
+    bundled_silex_model_folder,
     check_silex_model,
     range_gaps,
 )
@@ -127,7 +127,7 @@ SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 MODE_0 = 0
 MODE_1 = 1
 GRAND_EST = "grand_est_15-50hz_193-415mps"
-MODEL_DIR = bundled_silex_model_dir(GRAND_EST)
+MODEL_DIR = bundled_silex_model_folder(GRAND_EST)
 CARD = check_silex_model(MODEL_DIR)
 # Found, not imported: keras needs the backend silex.py sets before its import.
 SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
@@ -202,7 +202,7 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     result = load_result(folder)
     assert result is not None and result.prior.compressional_to_shear_ratio == 2.0
     # The median's curve saved with it, and its modes checked against the picks, at 2.0.
-    median = result.median
+    median = result.models["median"]
     assert np.allclose(
         median.compressional_velocities_m_per_s / median.shear_velocities_m_per_s, 2.0
     )
@@ -365,7 +365,7 @@ def test_the_line_at_a_glance_reads_each_windows_report(
         drawn.update(values)
         return Figure()
 
-    monkeypatch.setattr(line_inversion, "line_summary_figure", summary_figure)
+    monkeypatch.setattr(line_inversion, "plot_line_summary", summary_figure)
 
     save_line_summary(run, units, limits)
 

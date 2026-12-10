@@ -3,11 +3,11 @@ import pytest
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
 from sigpipe.algorithms.records.processing.correlation import correlate_cross
-from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
+from sigpipe.algorithms.records.processing.flipping import flip
 from sigpipe.algorithms.records.processing.selection import fk_ratio, fk_ratios, selection_fk
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import FlipAxis, Stream
 
 SAMPLING_FREQUENCY_HZ = 500.0
 TIMES_S = np.arange(1_000) / SAMPLING_FREQUENCY_HZ
@@ -58,7 +58,9 @@ def test_a_flipped_segment_keeps_each_trace_on_its_receiver() -> None:
 
     assert flipped is not None
     np.testing.assert_array_equal(flipped.amplitudes, stream.amplitudes[::-1])
-    assert flipped.acquisition.receivers == tuple(reversed(stream.acquisition.receivers))
+    assert known_acquisition(flipped.acquisition).receivers == tuple(
+        reversed(known_acquisition(stream.acquisition).receivers)
+    )
 
 
 def test_on_an_even_window_a_flipped_segment_is_imaged_as_its_mirror_was() -> None:
@@ -85,7 +87,9 @@ def test_on_an_even_window_a_flipped_segment_is_imaged_as_its_mirror_was() -> No
     ]
 
     np.testing.assert_allclose(
-        with_receivers.acquisition.offsets_m, as_mirror.acquisition.offsets_m, atol=1e-9
+        known_acquisition(with_receivers.acquisition).offsets_m,
+        known_acquisition(as_mirror.acquisition).offsets_m,
+        atol=1e-9,
     )
     np.testing.assert_allclose(images[0].energies, images[1].energies, atol=1e-6)
 

@@ -33,9 +33,9 @@ FLOOR = 1 / math.sqrt(24)
 
 
 def _ridge(velocities_m_per_s: np.ndarray, height: float = 0.8) -> np.ndarray:
-    centres_m_per_s = velocities_m_per_s[:, None]
+    centers_m_per_s = velocities_m_per_s[:, None]
     return height * np.exp(
-        -0.5 * ((VELOCITIES_M_PER_S - centres_m_per_s) / (0.05 * centres_m_per_s)) ** 2
+        -0.5 * ((VELOCITIES_M_PER_S - centers_m_per_s) / (0.05 * centers_m_per_s)) ** 2
     )
 
 
@@ -47,6 +47,7 @@ def _image(fv_map: np.ndarray) -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -171,6 +172,16 @@ def test_the_background_off_the_ridge_and_its_stripes() -> None:
         return {one.name: one.value for one in measure_image(image, ImageLimits()).measures}
 
     quiet, loud, banded = measured(clean), measured(noisy), measured(striped)
+    # Each says its kind: a page reads it, never a list of the measures by name.
+    kinds = {one.name: one.kind for one in measure_image(clean, ImageLimits()).measures}
+    assert {name: kind for name, kind in kinds.items() if kind != "number"} == {
+        "coherent_columns": "fraction",
+        "ridge_at_min_velocity_fraction": "fraction",
+        "ridge_at_max_velocity_fraction": "fraction",
+        "band_at_min_frequency": "boolean",
+        "band_at_max_frequency": "boolean",
+        "competing_ridges": "fraction",
+    }
     assert quiet["background"] is not None and loud["background"] is not None
     assert quiet["background"] < loud["background"]
     assert quiet["stripes"] is not None and banded["stripes"] is not None
@@ -307,6 +318,16 @@ def test_the_nearest_shot_is_reported() -> None:
     assert near["near_offset_m"].threshold is None and near["near_offset_m"].passed
     # The uncertainty is reported: no limit.
     assert near["uncertainty"].threshold is None and near["uncertainty"].passed
+    # Each says its kind: a page reads it, never a list of the measures by name.
+    assert {name: one.kind for name, one in near.items() if one.kind != "number"} == {
+        "on_data_fraction": "fraction",
+        "constant_wavelength_fraction": "fraction",
+        "aliased_fraction": "fraction",
+        "beyond_reach_fraction": "fraction",
+        "max_jump": "fraction",
+        "air_wave_fraction": "fraction",
+        "uncertainty": "fraction",
+    }
     # No pick: the pick's measures only, none of its points.
     missing = {one.name: one for one in measure_curve(image, None, CurveLimits()).measures}
     assert list(missing) == [
@@ -359,6 +380,7 @@ def _curve(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Disper
         velocity_type="phase",
         mode=0,
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -370,6 +392,7 @@ def _jump(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:
         velocity_type="phase",
         mode=0,
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
     image = _image(_ridge(MODE_0))
     measures = measure_curve(image, curve, CurveLimits()).measures
@@ -422,6 +445,7 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
     frequencies_hz, velocities_m_per_s = np.arange(1.0, 101.0), np.arange(50.0, 301.0)
     image = DispersionImage(
@@ -431,6 +455,7 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
     report = measure_curve(image, curve, CurveLimits())
@@ -453,6 +478,7 @@ def test_a_curve_is_measured_only_on_an_image_of_its_kind() -> None:
         velocity_type="phase",
         mode=0,
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
     assert measure_pick(image, curve).point_count == frequencies_hz.size
 

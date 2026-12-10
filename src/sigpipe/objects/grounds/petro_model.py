@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import Coordinate, position_order
 from sigpipe.objects.grounds.velocity_model import BOUNDARY_TOLERANCE_M, VelocityModel, layers_at
 from sigpipe.objects.model import (
     Array,
@@ -29,6 +29,7 @@ from sigpipe.objects.model import (
     Model,
     NonNegative,
     Positive,
+    array_schema,
 )
 
 
@@ -83,9 +84,9 @@ class SoilProperties(Model):
 # Each type's properties (Carsel and Parrish, 1988; Solazzi et al., 2021).
 SOILS: dict[SoilType, SoilProperties] = {
     soil: SoilProperties(sand_fraction=sand, clay_fraction=clay, porosity=porosity,
-                         van_genuchten_alpha_per_m=alpha, van_genuchten_n=n,
+                         van_genuchten_alpha_per_m=alpha_per_m, van_genuchten_n=exponent,
                          residual_water_content=residual)
-    for soil, (sand, clay, porosity, alpha, n, residual) in {
+    for soil, (sand, clay, porosity, alpha_per_m, exponent, residual) in {
         SoilType.CLAY: (0.149, 0.552, 0.38, 0.8, 1.09, 0.068),
         SoilType.SILT: (0.058, 0.095, 0.46, 1.6, 1.37, 0.034),
         SoilType.CLAY_LOAM: (0.298, 0.326, 0.41, 1.9, 1.31, 0.095),
@@ -252,8 +253,8 @@ class PetroGrid(Model):
 
     positions_m: Array
     elevations_m: Array
-    soil_names: Array  # (positions, elevations)
-    coordination_numbers: Float32Array  # (positions, elevations)
+    soil_names: Annotated[Array, array_schema(2, "string")]  # (positions, elevations)
+    coordination_numbers: Annotated[Float32Array, array_schema(2)]  # (positions, elevations)
     water_table_elevations_m: Array  # per column
 
     @field_validator("soil_names", mode="after")
@@ -276,9 +277,7 @@ class PetroSection(Model):
         if not models:
             raise ValueError("a section holds one model at least")
         positions_m = [model.position.x_m for model in models]
-        if len(set(positions_m)) != len(positions_m):
-            raise ValueError(f"a section holds one model a position, got positions x {positions_m}")
-        return tuple(sorted(models, key=lambda model: model.position.x_m))
+        return tuple(models[index] for index in position_order(positions_m, "A section's models"))
 
     @property
     def positions_m(self) -> np.ndarray:

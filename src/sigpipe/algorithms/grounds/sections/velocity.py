@@ -269,7 +269,7 @@ def section_window(
 ) -> SectionWindow:
     """The column of `result`'s model `model`: what its inversion saved, nothing measured but
     what `measures` (its report's; None where it holds none) say."""
-    one = result.model(model)
+    one = result.models[model]
     # How deep its models were built (a layered model's own file ends half way into the
     # half-space); the model's own depth without measures.
     max_depth_m = round(
@@ -304,9 +304,9 @@ def line_section(
     if len(results) < 2:
         return None
     ordered = sorted(
-        zip(results, measures, strict=True), key=lambda pair: pair[0].model(model).position.x_m
+        zip(results, measures, strict=True), key=lambda pair: pair[0].models[model].position.x_m
     )
-    section = VelocitySection(models=tuple(result.model(model) for result, _ in ordered))
+    section = VelocitySection(models=tuple(result.models[model] for result, _ in ordered))
     windows = [section_window(result, found, model) for result, found in ordered]
     grid = velocity_grid(
         section,
@@ -330,7 +330,7 @@ def line_section(
     ]
     return LineSection(
         grid=grid,
-        windows=windows,
+        windows=tuple(windows),
         informed_elevations_m=informed_elevations(
             grid, informed, lateral_smoothing, window_length_m
         ),

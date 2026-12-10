@@ -19,7 +19,7 @@ from sigpipe.io.seismic_files import read_seismic_header, read_streams, write_st
 from sigpipe.io.text import read_hand_written
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import Coordinate, same_points
 from sigpipe.objects.records.stream import Stream
 
 RECEIVER_POSITIONS_FILE = "receiver_positions.yaml"
@@ -119,12 +119,13 @@ def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     that do not share their receivers, or a record without its shot's place."""
     if not records:
         raise ValueError("a profile holds one record at least")
-    streams = list(records.values())
-    receivers = streams[0].acquisition.receivers
-    if any(stream.acquisition.receivers != receivers for stream in streams):
-        raise ValueError("a profile's records share their receivers: these do not")
-    if any(stream.acquisition.source.is_unknown for stream in streams):
+    acquisitions = [stream.acquisition for stream in records.values()]
+    if any(acquisition is None for acquisition in acquisitions):
         raise ValueError("a profile of shots: each record needs the place of its shot")
+    known = [acquisition for acquisition in acquisitions if acquisition is not None]
+    receivers = known[0].receivers
+    if any(not same_points(acquisition.receivers, receivers) for acquisition in known):
+        raise ValueError("a profile's records share their receivers: these do not")
     check_empty(folder)
     folder.mkdir(parents=True, exist_ok=True)
     for name, stream in records.items():
@@ -132,7 +133,9 @@ def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     (folder / RECEIVER_POSITIONS_FILE).write_text(
         yaml.safe_dump([_place(receiver) for receiver in receivers]), encoding="utf-8"
     )
-    sources = {name: _place(stream.acquisition.source) for name, stream in records.items()}
+    sources = {
+        name: _place(acquisition.source) for name, acquisition in zip(records, known, strict=True)
+    }
     (folder / SOURCE_POSITIONS_FILE).write_text(yaml.safe_dump(sources), encoding="utf-8")
 
 

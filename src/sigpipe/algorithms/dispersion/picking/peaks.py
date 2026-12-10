@@ -30,7 +30,7 @@ WAVELENGTH_MARGIN_IN_STEPS = 1e-3
 
 
 def lorentzian_uncertainty(
-    frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray, acquisition: Acquisition
+    frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray, acquisition: Acquisition | None
 ) -> np.ndarray | None:
     """Per-point phase-velocity uncertainty from the receiver array's resolving power: the
     Lorentzian resolution of O'Neill (2003) over N dx with a = 0.5, where SWIP's lorentzerr.m
@@ -46,7 +46,7 @@ def lorentzian_uncertainty(
     no array to derive a resolving power from.
     """
     window_length_m = max_resolvable_wavelength(acquisition)
-    if window_length_m is None:
+    if window_length_m is None or acquisition is None:
         return None
     receiver_count = len(acquisition.receivers)
     spacing_m = window_length_m / (receiver_count - 1)
@@ -72,7 +72,7 @@ def curve_from_picks(
     image: DispersionImage, frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray, mode: int
 ) -> DispersionCurve:
     """Mode `mode`'s picks on `image` as a curve of the image's wave and velocity type, under
-    its acquisition: phase velocities with their Lorentzian uncertainties
+    its acquisition, at its position: phase velocities with their Lorentzian uncertainties
     (lorentzian_uncertainty), group velocities with none, no spread being known for them yet."""
     return DispersionCurve(
         frequencies_hz=frequencies_hz,
@@ -86,6 +86,7 @@ def curve_from_picks(
         velocity_type=image.velocity_type,
         mode=mode,
         acquisition=image.acquisition,
+        position=image.position,
     )
 
 
@@ -400,10 +401,12 @@ def prominences(columns: np.ndarray, peaks: np.ndarray) -> np.ndarray:
     return heights / np.maximum(np.median(columns, axis=1), 1e-3)
 
 
-def lasso_cells(image: DispersionImage, polygon: Sequence[tuple[float, float]]) -> np.ndarray:
-    """[frequency, velocity] mask: the cells of `image` inside `polygon`, its (frequency, velocity)
+def lasso_cells(
+    image: DispersionImage, lasso_vertices: Sequence[tuple[float, float]]
+) -> np.ndarray:
+    """[frequency, velocity] mask: the cells of `image` inside `lasso_vertices`, its (frequency, velocity)
     vertices closed as drawn."""
-    lasso = Path(polygon)
+    lasso = Path(lasso_vertices)
     grid_frequencies_hz, grid_velocities_m_per_s = np.meshgrid(
         image.frequencies_hz, image.velocities_m_per_s, indexing="ij"
     )
@@ -434,12 +437,12 @@ def lasso_curve(
     image: DispersionImage,
     rows: np.ndarray,
     velocities_m_per_s: np.ndarray,
-    polygon: Sequence[tuple[float, float]],
+    lasso_vertices: Sequence[tuple[float, float]],
     mode: int,
     step_m: float = 1.0,
 ) -> DispersionCurve | None:
     """The picks at `rows` as `mode`'s curve (curve_from_picks), resampled over
-    wavelength every `step_m` metres run by run (resample_runs), its points kept inside `polygon`;
+    wavelength every `step_m` metres run by run (resample_runs), its points kept inside `lasso_vertices`;
     None under 2.
 
     Between two picks the resampling may step out of a lasso drawn close to the ridge, and the
@@ -449,7 +452,7 @@ def lasso_curve(
         rows,
         step_m=step_m,
     )
-    lasso = Path(polygon)
+    lasso = Path(lasso_vertices)
     kept = lasso.contains_points(
         np.column_stack([resampled.frequencies_hz, resampled.velocities_m_per_s])
     )

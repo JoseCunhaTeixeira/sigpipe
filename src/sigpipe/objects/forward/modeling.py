@@ -1,16 +1,25 @@
 """What SPECFEM2D's full-wave shots are given: the ground's motion a record holds (MotionQuantity)
-and SPECFEM2D's settings (Specfem2D). SPECFEM2D is sigpipe's one waveform forward model, active
-shots only."""
+and SPECFEM2D's settings (Specfem2D), and its programs as found (Programs: by
+algorithms.forward.waveform.fullwave.programs' find_programs). SPECFEM2D is sigpipe's one waveform
+forward model, active shots only."""
 
+import os
+import sys
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
 from sigpipe.objects.model import Finite, Model, Positive
+from sigpipe.objects.records.stream import MotionQuantity
 
-# What a record holds: the ground's displacement, or its first or second derivative in time.
-type MotionQuantity = Literal["displacement", "velocity", "acceleration"]
-ORDER: dict[MotionQuantity, int] = {"displacement": 0, "velocity": 1, "acceleration": 2}
+# Each motion a record holds (MotionQuantity), its order of derivative in time of the ground's
+# displacement.
+TIME_DERIVATIVE_ORDERS: dict[MotionQuantity, int] = {
+    "displacement": 0,
+    "velocity": 1,
+    "acceleration": 2,
+}
 # A shot's source: a vertical force, a horizontal one (along the line) or an explosion.
 type SourceType = Literal["vertical", "horizontal", "explosion"]
 
@@ -89,3 +98,52 @@ class Specfem2D(Model):
             if names.count(name) > 1:
                 raise ValueError(f"par_file_entries: {name} is given twice")
         return self
+
+
+# The images the install command builds SPECFEM2D's programs in: CUDA_IMAGE built for NVIDIA's
+# GPUs, else IMAGE.
+IMAGE = "sigpipe-specfem2d:8.1.0"
+
+
+CUDA_IMAGE = f"{IMAGE}-cuda"
+
+
+type ProgramsSource = Literal["variable", "installed", "path", "image"]
+
+
+class Programs(Model):
+    """SPECFEM2D's programs as found (find_programs): where (`source`: the folder SIGPIPE_SPECFEM2D
+    names, the install command's, the PATH's, or the image), their `folder` (None in the image),
+    the release (`version`, as v8.1.0) and the `commit` they were built from (None where
+    unknown), whether they are built for NVIDIA's GPUs (`cuda`), and the build's name, under
+    which the runs keep what it makes (`build_name`: its release and commit, as
+    v8.1.0-dc4b653…, where both are known, so that a rebuild of a release keeps its runs; else
+    sha256- and its programs' checksum or its image's ID)."""
+
+    source: ProgramsSource
+    folder: Path | None
+    version: str | None
+    commit: str | None
+    cuda: bool
+    build_name: str
+
+    @property
+    def image(self) -> str | None:
+        """The image the programs are in (None in a folder)."""
+        if self.source != "image":
+            return None
+        return CUDA_IMAGE if self.cuda else IMAGE
+
+    def command(self, program: str, run_folder: Path) -> list[str]:
+        """The command running `program` (one of PROGRAMS) on the run in `run_folder`, from
+        there: the folder's program; or the image's, in a container that holds `run_folder` at
+        /run, runs as the person running it (the files it writes theirs) on one thread, with the
+        GPUs for a CUDA image, and passes a stop's SIGTERM on to the program."""
+        if self.folder is not None:
+            return [str(self.folder / program)]
+        user = [] if sys.platform == "win32" else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        gpus = ["--gpus", "all"] if self.cuda else []
+        return [
+            "docker", "run", "--rm", "--init", *user, "--env", "OMP_NUM_THREADS=1",
+            "--volume", f"{run_folder}:/run", "--workdir", "/run", *gpus, str(self.image), program,
+        ]  # fmt: skip

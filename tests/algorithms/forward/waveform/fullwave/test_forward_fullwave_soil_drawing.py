@@ -13,7 +13,7 @@ from sigpipe.algorithms.grounds.drawing import cells_grid, painted
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import DrawnGround, Layer, Shapes, WaterTable
+from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Layer, WaterTable
 from sigpipe.objects.grounds.petro_model import Soil, SoilType
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -25,7 +25,7 @@ RUN_WAVELET = BandWavelet(min_frequency_hz=3.0, max_frequency_hz=20.0)
 # Of 9 contacts a grain, 30 % of them non-slipping.
 SAND = Soil(soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3)
 CLAY = Soil(soil=SoilType.CLAY, coordination_number=9.0, non_slipping_fraction=0.3)
-SOILS = Shapes(
+SOILS = Drawing(
     span_m=(-20.0, 80.0),
     depth_m=30.0,
     cell_m=(0.5, 0.25),
@@ -48,10 +48,10 @@ RUN_SOILS = SOILS.replace(water_table=WaterTable(points_m=((0.0, 1.0), (20.0, 6.
 
 
 def _meshed(
-    geometry: str, stations_m: np.ndarray, shapes: Shapes = SOILS, wavelet: BandWavelet = WAVELET
+    geometry: str, stations_m: np.ndarray, drawing: Drawing = SOILS, wavelet: BandWavelet = WAVELET
 ) -> Mesh:
     """The mesh of `shapes` in `geometry` around a shot at x = 20 m, recorded at `stations_m`."""
-    ground = DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
+    ground = DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
     meshed = mesh.side_mesh if geometry == "axisymmetric" else mesh.section_mesh
     return meshed(
         ground,

@@ -7,6 +7,7 @@ import numpy as np
 import sigpipe_core
 from scipy.fft import rfft, rfftfreq
 
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.dispersion.dispersion import AXIS_MARGIN_IN_STEPS, DispersionImage, WaveType
 from sigpipe.objects.records.stream import Stream
 
@@ -34,13 +35,13 @@ def dispersion_phase_shift(
     velocity_count: int = 1_000,
 ) -> DispersionImage:
     """The phase velocity image of `stream`'s records, of the `wave_type` waves they hold
-    (phase_shift)."""
-    if stream.acquisition.is_unknown:
-        raise ValueError("dispersion has unknown acquisition")
+    (phase_shift), under its acquisition, at its receivers' middle. ValueError where its receivers
+    are not known."""
+    acquisition = known_acquisition(stream.acquisition)
     frequencies_hz, velocities_m_per_s, energies = phase_shift(
         amplitudes=stream.amplitudes,
         sampling_frequency_hz=stream.sampling_frequency_hz,
-        offsets_m=stream.acquisition.offsets_m,
+        offsets_m=acquisition.offsets_m,
         min_frequency_hz=min_frequency_hz,
         max_frequency_hz=max_frequency_hz,
         min_velocity_m_per_s=min_velocity_m_per_s,
@@ -53,7 +54,8 @@ def dispersion_phase_shift(
         velocities_m_per_s=velocities_m_per_s,
         wave_type=wave_type,
         velocity_type="phase",
-        acquisition=stream.acquisition,
+        acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
 

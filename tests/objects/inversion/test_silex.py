@@ -11,14 +11,14 @@ from layered_grounds import SUBSTRATUM
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     CARD_FILE,
     VOCABULARY_FILE,
-    bundled_silex_model_dir,
+    bundled_silex_model_folder,
 )
 from sigpipe.objects.grounds.petro_model import SoilType
 from sigpipe.objects.grounds.rock_physics import RockPhysics
 from sigpipe.objects.inversion.silex import END, Generation, SilexCard, Vocabulary
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
-FOLDER = bundled_silex_model_dir(GRAND_EST)
+FOLDER = bundled_silex_model_folder(GRAND_EST)
 # What a site gives for its training columns: its grains and its whole ground.
 SITE: dict[str, object] = {
     "model_count": 10,

@@ -1,4 +1,4 @@
-"""The petrophysical figures name the soils they hold and no others, in their colours' order (the
+"""The petrophysical figures name the soils they hold and no others, in their colors' order (the
 types', then those of their own properties): a window's columns (plot_petro_models) and its
 figure (plot_petro_window) and the line's section (plot_petro_grid)."""
 
@@ -52,7 +52,7 @@ NAMES = {str(soil) for soil in SOILS} | {soil_name(OWN)}
 
 
 def _ticks(figure: Figure) -> list[str]:
-    """The soils named on `figure`'s colour bars."""
+    """The soils named on `figure`'s color bars."""
     found = [label.get_text() for ax in figure.axes for label in ax.get_yticklabels()]
     return [name for name in found if name in NAMES]
 
@@ -64,12 +64,12 @@ def _legend(figure: Figure) -> list[str]:
     return [text.get_text() for text in legend.get_texts()]
 
 
-def test_the_soils_held_come_in_their_colours_order_those_of_their_own_properties_last() -> None:
-    colours = soil_colors(["sand", soil_name(OWN), SoilType.CLAY, "", "sand"])
+def test_the_soils_held_come_in_their_colors_order_those_of_their_own_properties_last() -> None:
+    colors_by_soil = soil_colors(["sand", soil_name(OWN), SoilType.CLAY, "", "sand"])
 
-    assert list(colours) == ["clay", "sand", soil_name(OWN)]
-    assert colours["clay"] == SOIL_TYPE_COLORS[SoilType.CLAY]
-    assert colours[soil_name(OWN)] not in SOIL_TYPE_COLORS.values()
+    assert list(colors_by_soil) == ["clay", "sand", soil_name(OWN)]
+    assert colors_by_soil["clay"] == SOIL_TYPE_COLORS[SoilType.CLAY]
+    assert colors_by_soil[soil_name(OWN)] not in SOIL_TYPE_COLORS.values()
 
 
 def test_a_windows_columns_name_the_soils_they_hold() -> None:
@@ -99,6 +99,7 @@ def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
         velocity_type="phase",
         mode=0,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
     figure = plot_petro_window(curve, None, MIXED.models[0])
@@ -112,6 +113,7 @@ def test_the_rock_physics_section_draws_the_shear_modulus_in_gpa_from_its_grid_i
         positions_m=np.array([0.0, 10.0]),
         elevations_m=np.array([0.0, -1.0]),
         values=np.array([[2e9, 4e9], [2e9, 4e9]], dtype=np.float32),
+        quantity="shear_modulus_pa",
     )
 
     figure = plot_rock_physics_grids({"shear_modulus_pa": grid})

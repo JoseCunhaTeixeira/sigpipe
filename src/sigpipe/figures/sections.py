@@ -1,8 +1,9 @@
 """A line's sections, for the figures a run saves: panels over
 position and elevation (or a pseudo-section's frequency or wavelength), stacked, each with its
-colour bar; the depth the data inform, veiled below its dashed line; the water table."""
+color bar; the depth the data inform, veiled below its dashed line; the water table."""
 
 from collections.abc import Sequence
+from typing import Annotated
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,8 +13,8 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.figures.style import DISP_DPI, DOUBLE_COLUMN_M, INCHES_PER_M, WATER_TABLE_COLOR
-from sigpipe.objects.model import Array, Float32Array, Model
+from sigpipe.figures.style import DISPLAY_DPI, DOUBLE_COLUMN_M, INCHES_PER_M, WATER_TABLE_COLOR
+from sigpipe.objects.model import Array, Float32Array, Model, array_schema
 
 # The depth informed (light theme): its line, the veil below it; the water table.
 _INFORMED = "#d98a04"
@@ -23,18 +24,18 @@ _SMALL = 7
 
 class SectionPanel(Model):
     """One section: `values` (positions x y_values, NaN: empty) at `positions_m` and `y_values`
-    (elevations, or a pseudo-section's frequencies or wavelengths), coloured by `colormap` over
+    (elevations, or a pseudo-section's frequencies or wavelengths), colored by `colormap` over
     `normalization`; with, per position, the elevation down to which the data inform it
     (`informed_elevations_m`, NaN: not known) above the lowest one drawn (`floor_elevations_m`), and
     the water table's elevation (`water_table_elevations_m`)."""
 
     positions_m: Array
     y_values: Array
-    values: Float32Array
-    label: str  # its colour bar's
+    values: Annotated[Float32Array, array_schema(2)]
+    label: str  # its color bar's
     colormap: str | colors.Colormap
     normalization: colors.Normalize | None = None
-    # Categories (soils, N): the colour bar's ticks, a value's name.
+    # Categories (soils, N): the color bar's ticks, a value's name.
     ticks: dict[float, str] | None = None
     informed_elevations_m: Array | None = None
     floor_elevations_m: Array | None = None
@@ -51,7 +52,7 @@ def plot_sections(
         len(panels),
         1,
         figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, (0.044 * len(panels) + 0.016) * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         sharex=True,
         squeeze=False,
         layout="constrained",
@@ -133,10 +134,10 @@ def plot_sections(
 
 
 def categories(
-    names: Sequence[str], colours: Sequence[str]
+    names: Sequence[str], category_colors: Sequence[str]
 ) -> tuple[colors.ListedColormap, colors.BoundaryNorm, dict[float, str]]:
-    """The colour map, normalization and ticks of categories `names` (each its colour of
-    `colours`), the values their indices."""
-    colormap = colors.ListedColormap(list(colours))
+    """The color map, normalization and ticks of categories `names` (each its color of
+    `colors`), the values their indices."""
+    colormap = colors.ListedColormap(list(category_colors))
     normalization = colors.BoundaryNorm(np.arange(len(names) + 1) - 0.5, len(names))
     return colormap, normalization, {float(i): name for i, name in enumerate(names)}

@@ -7,7 +7,7 @@ from typing import Literal, override
 from pydantic import Field
 
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import inversion_mcmc
-from sigpipe.objects.dispersion.dispersion import DispersionCurves
+from sigpipe.objects.dispersion.dispersion import DispersionCurves, known_position
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.inversion.inversion import (
     MODEL_DEPTH_STEP_M,
@@ -35,7 +35,7 @@ class InversionMCMC(EachStep[DispersionCurves, InversionResult]):
     def __call__(self, item: DispersionCurves) -> InversionResult:
         return inversion_mcmc(
             item.curves,
-            item.curves[0].acquisition.mid_position_m,
+            known_position(item.curves[0]),
             prior=self.prior,
             sampling=self.sampling,
             depth_step_m=self.depth_step_m,
@@ -46,15 +46,15 @@ class InversionMCMC(EachStep[DispersionCurves, InversionResult]):
 
 class InversionSilex(EachStep[DispersionCurves, PetroModel]):
     """Each place's soil column, predicted from its rayleigh_0 curve by the Silex model in
-    `model_dir` (inversion_silex; keras, which it runs on, imported when it runs)."""
+    `model_folder` (inversion_silex; keras, which it runs on, imported when it runs)."""
 
     step: Literal["InversionSilex"] = "InversionSilex"
-    model_dir: Path = Field(description="the Silex model's folder")
+    model_folder: Path = Field(description="the Silex model's folder")
 
     @override
     def __call__(self, item: DispersionCurves) -> PetroModel:
         from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 
         return inversion_silex(
-            item.curves, item.curves[0].acquisition.mid_position_m, model_dir=self.model_dir
+            item.curves, known_position(item.curves[0]), model_folder=self.model_folder
         )

@@ -10,7 +10,7 @@ from itertools import pairwise
 import numpy as np
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import summed_traces
-from sigpipe.objects.acquisition.acquisition import Acquisition
+from sigpipe.objects.acquisition.acquisition import Acquisition, known_acquisition
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.dispersion.picking import (
     PICKED_WAVELENGTH_IN_SPACINGS,
@@ -18,18 +18,21 @@ from sigpipe.objects.dispersion.picking import (
 )
 
 
-def receiver_spacings(acquisition: Acquisition) -> list[float] | None:
+def receiver_spacings(acquisition: Acquisition | None) -> list[float] | None:
     """Distances between consecutive receivers of a line (ordered by x),
     along the ground (x, z), or None when the array geometry isn't known.
     """
-    if acquisition.is_unknown or len(acquisition.receivers) < 2:
+    if acquisition is None or len(acquisition.receivers) < 2:
         return None
 
     receivers = sorted(acquisition.receivers, key=lambda receiver: receiver.x_m)
-    return [math.hypot(b.x_m - a.x_m, b.z_m - a.z_m) for a, b in pairwise(receivers)]
+    return [
+        math.hypot(after.x_m - before.x_m, after.z_m - before.z_m)
+        for before, after in pairwise(receivers)
+    ]
 
 
-def min_resolvable_wavelength(acquisition: Acquisition) -> float | None:
+def min_resolvable_wavelength(acquisition: Acquisition | None) -> float | None:
     """Smallest wavelength a receiver line can reliably resolve: twice its
     smallest spacing (the spatial Nyquist limit), or None when the array
     geometry isn't known. Below it, picks are spatially aliased.
@@ -39,7 +42,7 @@ def min_resolvable_wavelength(acquisition: Acquisition) -> float | None:
 
 
 def shortest_picked_wavelength(
-    acquisition: Acquisition, wavelength_in_spacings: float = PICKED_WAVELENGTH_IN_SPACINGS
+    acquisition: Acquisition | None, wavelength_in_spacings: float = PICKED_WAVELENGTH_IN_SPACINGS
 ) -> float | None:
     """The shortest wavelength the picker searches: `wavelength_in_spacings` of the line's
     smallest receiver spacing (the picking's min_wavelength_in_spacings, one by default:
@@ -48,7 +51,7 @@ def shortest_picked_wavelength(
     return wavelength_in_spacings * min(spacings_m) if spacings_m else None
 
 
-def max_resolvable_wavelength(acquisition: Acquisition) -> float | None:
+def max_resolvable_wavelength(acquisition: Acquisition | None) -> float | None:
     """Longest wavelength a receiver line resolves: its length along the
     ground (the aperture), or None when the array geometry isn't known.
     """
@@ -57,7 +60,7 @@ def max_resolvable_wavelength(acquisition: Acquisition) -> float | None:
 
 
 def longest_reached_wavelength(
-    acquisition: Acquisition,
+    acquisition: Acquisition | None,
     wavelength_in_window_lengths: float = REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
 ) -> float | None:
     """The longest wavelength a window reaches: `wavelength_in_window_lengths` of its length
@@ -69,8 +72,9 @@ def longest_reached_wavelength(
 
 def noise_floor(image: DispersionImage) -> float:
     """The level random phases sum to on a phase-shift image of `image`'s receivers, about
-    1 / sqrt(N): the picker's floor, under which a maximum is noise."""
-    return 1 / math.sqrt(len(image.acquisition.receivers))
+    1 / sqrt(N): the picker's floor, under which a maximum is noise. ValueError where its
+    receivers are not known."""
+    return 1 / math.sqrt(len(known_acquisition(image.acquisition).receivers))
 
 
 def plane_wave_columns(
@@ -79,8 +83,9 @@ def plane_wave_columns(
     """The phase-shift columns a perfect plane wave from `image`'s source would give at each
     (frequency, velocity): its phase-shift image through the distances the phase shift sums
     (its acquisition's offsets along the ground, the traces off the source: summed_traces), on
-    `image`'s velocity grid, above its noise floor (noise_floor)."""
-    offsets_m = image.acquisition.offsets_m
+    `image`'s velocity grid, above its noise floor (noise_floor). ValueError where its receivers
+    are not known."""
+    offsets_m = known_acquisition(image.acquisition).offsets_m
     offsets_m = offsets_m[summed_traces(offsets_m)]
     slowness_s_per_m = 1 / image.velocities_m_per_s
     columns = np.empty((frequencies_hz.size, slowness_s_per_m.size))

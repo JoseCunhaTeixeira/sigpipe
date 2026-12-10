@@ -16,13 +16,13 @@ from sigpipe.algorithms.dispersion.stacking.linear import stack_images_linear
 from sigpipe.algorithms.dispersion.stacking.root import stack_images_root
 from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.stacking.phase_weighted import (
-    instantaneous_phase,
+    instantaneous_phasors,
     stack_phase_weighted,
     stack_phase_weighted_given,
 )
 from sigpipe.algorithms.records.processing.stacking.root import root_stack, stack_root
 from sigpipe.algorithms.records.processing.stacking.stacked import geometry_groups
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionImage, VelocityType, WaveType
 from sigpipe.objects.records.stream import Stream
@@ -41,15 +41,17 @@ RECORD_STACKS: dict[str, Callable[[list[Stream]], Stream]] = {
     "root": stack_root,
     "phase_weighted": stack_phase_weighted,
     "phase_weighted_given": lambda streams: stack_phase_weighted_given(
-        streams, [instantaneous_phase(one.amplitudes) for one in streams]
+        streams, [instantaneous_phasors(one.amplitudes) for one in streams]
     ),
 }
 
 
 def _moved(stream: Stream, last_x_m: float) -> Stream:
     """`stream` with its last receiver at `last_x_m`."""
-    *receivers, last = stream.acquisition.receivers
-    acquisition = stream.acquisition.replace(receivers=(*receivers, last.replace(x_m=last_x_m)))
+    *receivers, last = known_acquisition(stream.acquisition).receivers
+    acquisition = known_acquisition(stream.acquisition).replace(
+        receivers=(*receivers, last.replace(x_m=last_x_m))
+    )
     return stream.replace(acquisition=acquisition)
 
 
@@ -65,7 +67,9 @@ def _others(stream: Stream) -> dict[str, Stream]:
         ),
         "traces": stream.replace(
             amplitudes=stream.amplitudes[:-1],
-            acquisition=stream.acquisition.replace(receivers=stream.acquisition.receivers[:-1]),
+            acquisition=known_acquisition(stream.acquisition).replace(
+                receivers=known_acquisition(stream.acquisition).receivers[:-1]
+            ),
         ),
         "offsets": _moved(stream, 4.05),  # 5 % of a spacing off
     }
@@ -206,7 +210,7 @@ def test_the_stack_given_its_phases_is_the_one_it_makes(stream: Stream) -> None:
 
     made = stack_phase_weighted(streams, coherence_power=3)
     given = stack_phase_weighted_given(
-        streams, [instantaneous_phase(one.amplitudes) for one in streams], coherence_power=3
+        streams, [instantaneous_phasors(one.amplitudes) for one in streams], coherence_power=3
     )
 
     np.testing.assert_array_equal(given.amplitudes, made.amplitudes)
@@ -225,6 +229,7 @@ def _image(
             source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
             receivers=tuple(Coordinate(x_m=2.0 + i, y_m=0.0, z_m=0.0) for i in range(4)),
         ),
+        position=None,
     )
 
 
@@ -262,7 +267,7 @@ def test_a_stack_of_one_image_is_that_image() -> None:
 def test_images_under_the_same_receivers_in_another_order_stack_without_a_warning() -> None:
     # A near and a far shot's images: their receivers the same, the far one's from the last.
     near = _image("phase", 0)
-    receivers = near.acquisition.receivers
+    receivers = known_acquisition(near.acquisition).receivers
     far = _image("phase", 1).replace(
         acquisition=LinearAcquisition(source=receivers[-1], receivers=receivers[::-1])
     )
@@ -278,7 +283,8 @@ def test_images_under_receivers_equal_to_float_noise_stack_without_a_warning() -
     # The far shot's receivers read back a hair off (float32's rounding of 2 to 5 m): the same.
     near = _image("phase", 0)
     receivers = tuple(
-        receiver.replace(x_m=receiver.x_m * (1 + 1e-7)) for receiver in near.acquisition.receivers
+        receiver.replace(x_m=receiver.x_m * (1 + 1e-7))
+        for receiver in known_acquisition(near.acquisition).receivers
     )
     far = _image("phase", 1).replace(
         acquisition=LinearAcquisition(source=receivers[-1], receivers=receivers[::-1])
@@ -315,6 +321,6 @@ def test_the_instantaneous_phase_is_the_same_whatever_the_records_unit(
     # weigh a stack as records in any unit; a dead row weighs nothing.
     amplitudes = stream.amplitudes.copy()
     amplitudes[2] = 0.0
-    phases = [instantaneous_phase(one) for one in (amplitudes, amplitudes * unit)]
-    assert np.isfinite(phases[1]).all() and not phases[1][2].any()
-    np.testing.assert_allclose(phases[1], phases[0], rtol=1e-5, atol=1e-6)
+    phasors = [instantaneous_phasors(one) for one in (amplitudes, amplitudes * unit)]
+    assert np.isfinite(phasors[1]).all() and not phasors[1][2].any()
+    np.testing.assert_allclose(phasors[1], phasors[0], rtol=1e-5, atol=1e-6)

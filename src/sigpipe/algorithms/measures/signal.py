@@ -11,7 +11,7 @@ signal's usable band (the frequencies where its surface waves stand over its noi
 the arrivals on the record before its muting."""
 
 from collections.abc import Callable, Collection, Sequence
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
@@ -30,9 +30,10 @@ from sigpipe.algorithms.measures.traces import (
     trigger_shift,
     usable_band,
 )
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.measures.limits import SignalLimits
 from sigpipe.objects.measures.report import Measure, SignalReport, number_text
-from sigpipe.objects.model import Float32Array, Float64Array, Model
+from sigpipe.objects.model import Float32Array, Float64Array, Model, array_schema
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.stream import Stream
 
@@ -83,6 +84,7 @@ def measure_signal(
     measures = [
         Measure(
             name=name,
+            kind="number",
             value=int(mask.sum()),
             threshold=0,
             bound="max",
@@ -108,6 +110,7 @@ def measure_signal(
         measures.append(
             Measure(
                 name="spectral_outliers",
+                kind="number",
                 value=int(off.sum()),
                 passed=True,
                 unit="",
@@ -120,7 +123,7 @@ def measure_signal(
 
     if source == "none":
         return SignalReport(measures=tuple(measures), reach_m=reach_m)
-    offsets_m = stream.acquisition.offsets_m
+    offsets_m = known_acquisition(stream.acquisition).offsets_m
     within = _within(offsets_m, reach_m)
     if source == "virtual":
         within &= offsets_m > 0  # the virtual source's own trace: its autocorrelation
@@ -154,6 +157,7 @@ def measure_signal(
         measures.append(
             Measure(
                 name="rms_outliers",
+                kind="number",
                 value=int(outliers.sum()),
                 passed=True,
                 unit="",
@@ -207,6 +211,7 @@ def measure_signal(
     measures.append(
         Measure(
             name="snr_db",
+            kind="number",
             value=None if zeroed else _finite(median_snr_db),
             threshold=limits.min_snr_db,
             bound="min",
@@ -219,6 +224,7 @@ def measure_signal(
     measures.append(
         Measure(
             name="usable_band_hz",
+            kind="number",
             value=None if found is None else _finite(found[1] - found[0]),
             threshold=limits.min_bandwidth_hz,
             bound="min",
@@ -253,6 +259,7 @@ def measure_signal(
     measures.append(
         Measure(
             name="lateral_coherence",
+            kind="number",
             value=_finite(median_coherence),
             threshold=limits.min_coherence,
             bound="min",
@@ -304,6 +311,7 @@ def measure_signal(
         measures.append(
             Measure(
                 name="pulse_s",
+                kind="number",
                 value=pulse_duration_s,
                 passed=True,
                 unit="s",
@@ -336,6 +344,7 @@ def measure_signal(
     measures += [
         Measure(
             name="trigger_error_s",
+            kind="two_sided",
             value=_finite(trigger_error_s),
             threshold=limits.max_trigger_error_s if muted else None,
             bound="max" if muted else None,
@@ -348,6 +357,7 @@ def measure_signal(
         ),
         Measure(
             name="trigger_scatter_s",
+            kind="number",
             value=_finite(first_break_scatter_s),
             threshold=limits.max_trigger_scatter_s,
             bound="max",
@@ -391,6 +401,7 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
     return (
         Measure(
             name="fk_segments",
+            kind="number",
             value=selection.segment_count,
             passed=True,
             unit="",
@@ -399,6 +410,7 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
         ),
         Measure(
             name="fk_kept",
+            kind="fraction",
             value=None if kept_fraction is None else round(kept_fraction, 4),
             threshold=limits.min_fk_kept_fraction,
             bound="min",
@@ -410,6 +422,7 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
         ),
         Measure(
             name="fk_flipped",
+            kind="number",
             value=selection.flipped_count,
             passed=True,
             unit="",
@@ -430,7 +443,15 @@ def stack_measures(stack_count: int) -> tuple[Measure, ...]:
         "from their sources (an excluded trace or relief): a stack a geometry"
     )
     return (
-        Measure(name="stack_count", value=stack_count, passed=True, unit="", of="stack", over=over),
+        Measure(
+            name="stack_count",
+            kind="number",
+            value=stack_count,
+            passed=True,
+            unit="",
+            of="stack",
+            over=over,
+        ),
     )
 
 
@@ -445,7 +466,7 @@ def decay_outliers(
     amplitudes = stream.amplitudes
     left_out = _left_out(amplitudes.shape[0], excluded)
     dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_fraction)
-    offsets_m = stream.acquisition.offsets_m
+    offsets_m = known_acquisition(stream.acquisition).offsets_m
     rms = np.sqrt(np.mean(np.nan_to_num(amplitudes) ** 2, axis=1))
     return _off_decay(
         rms, offsets_m, ~(dead | clipped | nan), _within(offsets_m, reach_m), left_out, limits
@@ -467,7 +488,7 @@ def spectral_outliers(
     dead, clipped, nan = dead_clipped_nan(amplitudes, limits.dead_ratio, limits.clip_fraction)
     usable = ~(dead | clipped | nan | _left_out(amplitudes.shape[0], excluded))
     if shots:
-        offsets_m = stream.acquisition.offsets_m
+        offsets_m = known_acquisition(stream.acquisition).offsets_m
         aside = limits.spectra_near_trace_count if near_trace_count is None else near_trace_count
         usable[np.argsort(offsets_m)[:aside]] = False
     band_hz = (
@@ -500,7 +521,7 @@ class _Unmuted(Model):
     """The traces a signal's noise, usable band and arrivals are measured on: its own, or, when
     muted, the record's before its muting (its times from its shot)."""
 
-    amplitudes: Float32Array
+    amplitudes: Annotated[Float32Array, array_schema(2)]
     times_s: Float64Array
     windows: Windows
     muted: bool  # the record before its muting's

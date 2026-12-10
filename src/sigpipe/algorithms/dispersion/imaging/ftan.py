@@ -4,6 +4,7 @@ import numpy as np
 from scipy.fft import fft, fftfreq, ifft
 from scipy.signal import hilbert
 
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.dispersion.dispersion import DispersionImage, WaveType
 from sigpipe.objects.records.stream import Stream
 
@@ -23,10 +24,9 @@ def dispersion_ftan(
 ) -> list[DispersionImage]:
     """Frequency-Time Analysis (FTAN) for dispersion imaging: a group velocity image of the
     `wave_type` waves `stream`'s records hold, a trace each (ftan) at its offset, under the
-    trace's own source and receiver."""
-    if stream.acquisition.is_unknown:
-        raise ValueError("dispersion has unknown acquisition")
-    acquisition = stream.acquisition
+    trace's own source and receiver, at their acquisition's middle. ValueError where its
+    receivers are not known."""
+    acquisition = known_acquisition(stream.acquisition)
     images = []
     for trace, offset_m, receiver in zip(
         stream.amplitudes, acquisition.offsets_m, acquisition.receivers, strict=True
@@ -44,6 +44,7 @@ def dispersion_ftan(
             filter_sharpness=filter_sharpness,
             normalize=normalize,
         )
+        traced = acquisition.replace(receivers=(receiver,))
         images.append(
             DispersionImage(
                 energies=energies,
@@ -51,7 +52,8 @@ def dispersion_ftan(
                 velocities_m_per_s=velocities_m_per_s,
                 wave_type=wave_type,
                 velocity_type="group",
-                acquisition=acquisition.replace(receivers=(receiver,)),
+                acquisition=traced,
+                position=traced.mid_position_m,
             )
         )
     return images

@@ -51,11 +51,11 @@ def _same_axis(values: np.ndarray, reference: np.ndarray) -> bool:
     return values.shape == reference.shape and bool(np.all(np.abs(values - reference) <= margin))
 
 
-def _same_receivers(acquisition: Acquisition, reference: Acquisition) -> bool:
+def _same_receivers(acquisition: Acquisition | None, reference: Acquisition | None) -> bool:
     """Whether `acquisition`'s receivers are `reference`'s, in any order, each within
-    offset_margin_m of its own; where positions are unknown, the same acquisition."""
-    if acquisition.is_unknown or reference.is_unknown:
-        return acquisition == reference
+    offset_margin_m of its own; where either is not known, whether neither is."""
+    if acquisition is None or reference is None:
+        return acquisition is reference
     if len(acquisition.receivers) != len(reference.receivers):
         return False
     points = np.array(sorted(receiver.to_tuple() for receiver in acquisition.receivers))
@@ -65,8 +65,10 @@ def _same_receivers(acquisition: Acquisition, reference: Acquisition) -> bool:
 
 def stacked_image(reference: DispersionImage, energies: np.ndarray) -> DispersionImage:
     """The stack whose energies are `energies` of images like `reference` (stack_reference):
-    on its axes, of its wave and velocity type, under its receivers, the first one as the
-    source."""
-    receivers = reference.acquisition.receivers
-    acquisition = type(reference.acquisition)(source=receivers[0], receivers=receivers)
+    on its axes, of its wave and velocity type, at its position, under its receivers, the first
+    one as the source (none where its receivers are not known)."""
+    acquisition = reference.acquisition
+    if acquisition is not None:
+        receivers = acquisition.receivers
+        acquisition = type(acquisition)(source=receivers[0], receivers=receivers)
     return reference.replace(energies=energies, acquisition=acquisition)

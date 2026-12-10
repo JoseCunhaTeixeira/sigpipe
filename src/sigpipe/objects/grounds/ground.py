@@ -7,12 +7,11 @@ or a section may be a file (GridFile, SectionFile)."""
 import math
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, Protocol, Self
+from typing import Annotated, Literal, Protocol, Self
 
 import numpy as np
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
-from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocityModel, VelocitySection
 from sigpipe.objects.model import Model
 
@@ -47,7 +46,7 @@ class LateralChange(StrEnum):
 # One term of a factor's curve: its wavelength (m), phase and weight; a curve is its amplitude
 # (ln of the factor at most) and its terms, their weights summing to 1.
 type Term = tuple[float, float, float]
-type Curve = tuple[float, tuple[Term, ...]]
+type FactorCurve = tuple[float, tuple[Term, ...]]
 
 
 def deeper_layers(layer_count: int) -> range:
@@ -70,8 +69,8 @@ class Variation(Model):
     none)."""
 
     span_m: tuple[float, float]
-    thickness_curves: tuple[Curve, ...]
-    velocity_curves: tuple[Curve, ...]
+    thickness_curves: tuple[FactorCurve, ...]
+    velocity_curves: tuple[FactorCurve, ...]
     strength: float = 0.0
     trend: float = 0.0
 
@@ -87,7 +86,7 @@ class Variation(Model):
         start, end = self.span_m
         at = np.clip(np.asarray(positions_m, dtype=float), start, end)
 
-        def factors_of(curve: Curve) -> np.ndarray:
+        def factors_of(curve: FactorCurve) -> np.ndarray:
             amplitude, terms = curve
             wave = np.zeros_like(at)
             for wavelength_m, phase, weight in terms:
@@ -124,6 +123,7 @@ class LineGround(Model):
     `right`, the grounds the change is between: the column under a position is the variation's
     there."""
 
+    kind: Literal["line"] = "line"
     change: LateralChange
     left: VelocityModel
     right: VelocityModel
@@ -150,8 +150,9 @@ class LineGround(Model):
     def column(self, position_m: float) -> VelocityModel:
         """The column under `position_m` (m along the line): `left` before the change and `right`
         after it, a channel's `right` over its span only; varied there (Variation), each layer's
-        density its own (no relation ties it to the velocities). It stands at (position, 0, 0),
-        with no spread (None: a truth has none)."""
+        density its own (no relation ties it to the velocities). It stands at `position_m` on
+        that ground's elevation, as every ground's column does, with no spread (None: a truth has
+        none)."""
         base = self.base(position_m)
         thicknesses_m = base.thicknesses_m
         shear_velocities_m_per_s = base.shear_velocities_m_per_s
@@ -167,7 +168,7 @@ class LineGround(Model):
             shear_velocities_m_per_s=shear_velocities_m_per_s,
             compressional_velocities_m_per_s=compressional_velocities_m_per_s,
             densities_kg_per_m3=densities_kg_per_m3,
-            position=Coordinate(x_m=position_m, y_m=0.0, z_m=0.0),
+            position=base.position.replace(x_m=position_m),
         )
 
     def base(self, position_m: float) -> VelocityModel:
@@ -200,8 +201,11 @@ class LineGround(Model):
         )
 
 
-# Any of the kinds of ground, as a model's field holds one (a modeler's, a line's truth).
-type AnyGround = VelocityModel | VelocitySection | VelocityGrid | LineGround
+# Any of the kinds of ground, as a model's field holds one (a modeler's, a line's truth), read
+# back as its kind.
+type AnyGround = Annotated[
+    VelocityModel | VelocitySection | VelocityGrid | LineGround, Field(discriminator="kind")
+]
 
 
 class GridFile(Model):

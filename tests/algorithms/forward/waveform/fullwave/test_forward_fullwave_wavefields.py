@@ -75,8 +75,11 @@ def test_a_folded_runs_side_is_joined_to_its_mirror(source_type: SourceType, tur
     # horizontal force's with their vertical one; the mirror on the left of the shot at 10 m. The
     # grid as many points as the dumps over the box they span, as far apart along as down.
     wavefield = run_wavefield(
-        POINTS_M, _frames(POINTS_M), SURFACE_M, TIMES_S, 10.0, folded=True, source_type=source_type
-    )
+        POINTS_M, _frames(POINTS_M), SURFACE_M, TIMES_S, 10.0, folded=True,
+        source_type=source_type, quantity="velocity",
+    )  # fmt: skip
+
+    assert wavefield.quantity == "velocity"
 
     positions_m, elevations_m = wavefield.positions_m, wavefield.elevations_m
     _evenly_spaced(positions_m, 6.0, 14.0)
@@ -106,7 +109,7 @@ def test_a_sections_run_is_gridded_as_it_lies_along_the_line() -> None:
 
     wavefield = run_wavefield(
         points_m, _frames(points_m), SURFACE_M - [2.0, 0.0], TIMES_S, 10.0, folded=False,
-        source_type="vertical",
+        source_type="vertical", quantity="displacement",
     )  # fmt: skip
 
     _evenly_spaced(wavefield.positions_m, 8.0, 12.0)

@@ -5,7 +5,6 @@ makes them. A default only tunes a computation, is a universal constant, or is N
 known"; a one-valued Literal is its class's tag (a line processing's mode, a soil's kind). The
 one default the user chose: the inversion's Vp/Vs ratio, a setting, 1.77 unless chosen."""
 
-import dataclasses
 import importlib
 import inspect
 import pkgutil
@@ -19,6 +18,8 @@ import sigpipe
 # The names whoever calls or makes says; a count of modes is named so (mode_count).
 SAID_BY_THE_CALLER = frozenset(
     {
+        "acquisition",
+        "acquisitions",
         "wave_type",
         "velocity_type",
         "mode",
@@ -34,6 +35,7 @@ SAID_BY_THE_CALLER = frozenset(
         "coordination_number",
         "coordination_numbers",
         "non_slipping_fraction",
+        "quantity",
         "unit",
     }
 )
@@ -60,13 +62,6 @@ def _fields(cls: type) -> Iterator[tuple[str, Any]]:
                 default = field.get_default(call_default_factory=True)
                 if default is not None:
                     yield name, default
-    elif dataclasses.is_dataclass(cls):
-        for field in dataclasses.fields(cls):
-            if field.name in SAID_BY_THE_CALLER:
-                if field.default is not dataclasses.MISSING and field.default is not None:
-                    yield field.name, field.default
-                elif field.default_factory is not dataclasses.MISSING:
-                    yield field.name, field.default_factory()
 
 
 def _parameters(function: Any) -> Iterator[tuple[str, Any]]:  # noqa: ANN401

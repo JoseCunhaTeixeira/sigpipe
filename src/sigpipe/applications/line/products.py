@@ -84,13 +84,13 @@ def saved_product[P: LineProduct](run_folder: Path, kind: type[P]) -> P | None:
 
 
 def save_line(
-    run_folder: Path, silex_model_dir: Path | None = None
+    run_folder: Path, silex_model_folder: Path | None = None
 ) -> tuple[type[LineProduct], ...]:
     """Each product of run `run_folder` whose windows changed since it was saved, or never saved,
-    made again and saved; the Silex model's comparison with the model in folder `silex_model_dir`
+    made again and saved; the Silex model's comparison with the model in folder `silex_model_folder`
     (ValueError, nothing saved, when it is refused: check_silex_model), else the one it was saved
     with, made again for another model too, and not saved without one. The kinds saved."""
-    card = None if silex_model_dir is None else check_silex_model(silex_model_dir)
+    card = None if silex_model_folder is None else check_silex_model(silex_model_folder)
     with _SAVING:
         return _save_line(run_folder, card)
 

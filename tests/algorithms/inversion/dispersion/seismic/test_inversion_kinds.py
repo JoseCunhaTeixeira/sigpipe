@@ -16,7 +16,7 @@ from layered_grounds import ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import inversion_mcmc, inversion_parts
-from sigpipe.algorithms.measures.model import mode_checks
+from sigpipe.algorithms.measures.model import measure_inversion, mode_checks
 from sigpipe.figures.inversion import plot_density_curves, plot_inversion_window
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType
@@ -27,8 +27,8 @@ from sigpipe.objects.inversion.inversion import (
     InversionResult,
     LayerPrior,
     Sampling,
-    ShearVelocitySpread,
 )
+from sigpipe.objects.measures.limits import ModelLimits
 
 # The chains sigpipe-core runs on Rayleigh waves' phase velocities, pinned before the curves had
 # kinds (sigpipe 150c280) and again once the samplers' columns held no densities (plan 4, Task
@@ -86,6 +86,7 @@ def _picked(
         velocity_type=velocity_type,
         mode=mode,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
         velocity_stds_m_per_s=0.05 * velocities_m_per_s,
     )
 
@@ -100,7 +101,7 @@ def _invert(
 
 def _kept(result: InversionResult, index: int, acquisition: LinearAcquisition) -> VelocityModel:
     """Kept model `index`, its half-space HALF_SPACE_THICKNESS_M thick, as the samplers model it."""
-    depths_m, shear_velocities_m_per_s = result.kept_models.model(index)
+    depths_m, shear_velocities_m_per_s = result.kept_models.layers(index)
     thicknesses_m = np.append(np.diff(np.concatenate(([0.0], depths_m))), HALF_SPACE_THICKNESS_M)
     return ratio_column(
         thicknesses_m, shear_velocities_m_per_s, 1.77, position=acquisition.mid_position_m
@@ -349,20 +350,12 @@ def test_the_fit_figure_has_a_panel_per_wave_and_velocity_type(
 def test_a_windows_figure_says_its_curves_velocity_type(
     linear_acquisition: LinearAcquisition,
 ) -> None:
-    # A window of group velocities: its curve's axis says so.
+    # A window of group velocities: its curve's axis says so. The figure takes the inversion and
+    # its measures, as they are saved.
     curve = _picked(linear_acquisition, "rayleigh", "group", noise=0.0)
-    depths_m = np.arange(0.25, 20.0, 0.5)
-    shear_velocities_m_per_s = _ground(linear_acquisition).shear_velocities_m_per_s[
-        np.searchsorted(np.cumsum(THICKNESSES_M), depths_m)
-    ]
-    spread = ShearVelocitySpread(
-        depths_m=depths_m,
-        low_shear_velocities_m_per_s=0.9 * shear_velocities_m_per_s,
-        median_shear_velocities_m_per_s=shear_velocities_m_per_s,
-        high_shear_velocities_m_per_s=1.1 * shear_velocities_m_per_s,
-    )
+    result = _invert(linear_acquisition, [curve], Sampling(iteration_count=1_000, chain_count=2))
 
-    figure = plot_inversion_window([curve], [curve], {}, _ground(linear_acquisition), spread, None)
+    figure = plot_inversion_window(result, measure_inversion(result, [curve], ModelLimits()))
 
     assert figure.axes[0].get_ylabel() == "Group velocity [m/s]"
     plt.close(figure)

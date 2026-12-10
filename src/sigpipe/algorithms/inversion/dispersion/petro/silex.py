@@ -163,16 +163,16 @@ class SilexModel(Model):
 
 
 @lru_cache(maxsize=4)
-def _load_silex_model(model_dir: Path) -> SilexModel:
-    return SilexModel.load(model_dir)
+def _load_silex_model(model_folder: Path) -> SilexModel:
+    return SilexModel.load(model_folder)
 
 
 def inversion_silex(
-    dispersion_curves: Sequence[DispersionCurve], position: Coordinate, model_dir: Path
+    dispersion_curves: Sequence[DispersionCurve], position: Coordinate, model_folder: Path
 ) -> PetroModel:
     """Predict a PetroModel from the phase velocities of Rayleigh waves' fundamental mode
     (rayleigh_0) among `dispersion_curves`, those its models were trained on (the others not
-    used), using the Silex model in folder `model_dir` (loaded once and cached): one trained for
+    used), using the Silex model in folder `model_folder` (loaded once and cached): one trained for
     the curves' site, a model being one site's (SilexModel). ValueError when no such curve is
     given."""
     curve = next(
@@ -190,5 +190,5 @@ def inversion_silex(
             "given"
         )
 
-    model = _load_silex_model(model_dir)
+    model = _load_silex_model(model_folder)
     return model.predict(curve, position)

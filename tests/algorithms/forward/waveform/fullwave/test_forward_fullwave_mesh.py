@@ -45,11 +45,11 @@ from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 from sigpipe.objects.forward.modeling import POINTS_PER_WAVELENGTH
 from sigpipe.objects.grounds.drawing import (
     Circle,
+    Drawing,
     DrawnGround,
     Layer,
     ModeledGround,
     SectionCurve,
-    Shapes,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
@@ -198,7 +198,7 @@ def _drawing() -> DrawnGround:
         compressional_velocity_m_per_s=900.0,
         density_kg_per_m3=2_000.0,
     )
-    shapes = Shapes(
+    drawing = Drawing(
         span_m=(-10.0, 50.0),
         depth_m=30.0,
         cell_m=(0.5, 0.25),
@@ -209,7 +209,7 @@ def _drawing() -> DrawnGround:
         ),
         surface=SectionCurve(points_m=((-10.0, 1.5), (10.0, 0.0), (20.0, 1.5), (50.0, 1.5))),
     )
-    return DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
+    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
 
 
 class Case(Model):
@@ -411,8 +411,8 @@ def test_each_element_takes_its_regions_material_at_its_points(name: str) -> Non
     case = cases()[name]
     mesh = case.mesh
     points_m = gll_points(mesh)
-    centres_m = _inside(mesh, (0.5,))[:, 0]
-    regions = region_indices(case.ground, centres_m + np.array([case.shot_position_m, 0.0]))
+    centers_m = _inside(mesh, (0.5,))[:, 0]
+    regions = region_indices(case.ground, centers_m + np.array([case.shot_position_m, 0.0]))
     found = np.stack(
         (
             mesh.shear_velocities_m_per_s,
@@ -426,7 +426,7 @@ def test_each_element_takes_its_regions_material_at_its_points(name: str) -> Non
             case.ground,
             region,
             points_m[held].reshape(-1, 2) + np.array([case.shot_position_m, 0.0]),
-            np.repeat(centres_m[held] + np.array([case.shot_position_m, 0.0]), 25, axis=0),
+            np.repeat(centers_m[held] + np.array([case.shot_position_m, 0.0]), 25, axis=0),
         )
         np.testing.assert_allclose(
             found[:, held].reshape(3, -1), wanted, rtol=1e-9, err_msg=f"region {region}"
@@ -523,7 +523,7 @@ def test_the_mesh_s_top_is_the_ground_s_surface(name: str) -> None:
     r, z = mesh.surface_points_m.T
     x_m = r + case.shot_position_m
     if isinstance(case.ground, DrawnGround):
-        surface = case.ground.shapes.surface
+        surface = case.ground.drawing.surface
         assert surface is not None
         xs, depths = np.array(surface.points_m).T
 
@@ -585,7 +585,7 @@ def _hill() -> DrawnGround:
     slopes 0.21 at most): its surface a smooth curve, the soft layer's base 5 m under it."""
     x_m = np.arange(-120.0, 141.0, 2.0)
     depths_m = 2.0 - 2.0 * np.exp(-(((x_m - 20.0) / 8.0) ** 2))
-    shapes = Shapes(
+    drawing = Drawing(
         span_m=(-120.0, 140.0),
         depth_m=200.0,
         cell_m=(1.0, 0.5),
@@ -614,7 +614,7 @@ def _hill() -> DrawnGround:
             points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
         ),
     )
-    return DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
+    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
 
 
 @pytest.mark.parametrize("pml_element_count", [3, 4, 5, 6])
@@ -646,7 +646,7 @@ def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
     """Sand 2 m thick over LAYER's rock, under a surface 0.5 m down and a water table 1 m down,
     each line of one point; `line` (the sand's base, the surface or the water table) drawn
     `smooth`."""
-    shapes = Shapes(
+    drawing = Drawing(
         span_m=(-8.0, 8.0),
         depth_m=6.0,
         cell_m=(0.5, 0.25),
@@ -672,7 +672,7 @@ def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
         surface=SectionCurve(points_m=((0.0, 0.5),), smooth=smooth and line == "surface"),
         water_table=WaterTable(points_m=((0.0, 1.0),), smooth=smooth and line == "water_table"),
     )
-    return DrawnGround(shapes=shapes, grid=cells_grid(shapes, painted(shapes, None)))
+    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
 
 
 @pytest.mark.parametrize("line", ["layer", "surface", "water_table"])
@@ -757,7 +757,7 @@ def test_a_buried_sources_elements_are_no_wider_than_the_nearest_stations_distan
         axisymmetric=True,
     )  # fmt: skip
     assert layout.pml_top_m == pytest.approx(-120.0 - 2 * layout.size_per_velocity_s * 450.0)
-    assert layout.source_m.tolist() == [0.0, -120.0]
+    assert layout.source_position_m.tolist() == [0.0, -120.0]
     assert layout.nearest_station_m == pytest.approx(np.hypot(0.3, 120.0 - 3.4))
     deep = side_mesh(LAYER, 0.0, 120.0, stations_m, depths_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
     deep_corners, codes = _corners(deep), _pml_codes(deep)
@@ -858,19 +858,19 @@ def test_the_section_mesh_absorbs_on_three_sides() -> None:
     mesh = cases()["section"].mesh
     assert not mesh.axisymmetric and mesh.axial_edges.size == 0
     corners = _corners(mesh)
-    centres = corners.mean(axis=1)
+    centers = corners.mean(axis=1)
     codes = _pml_codes(mesh)
     across = np.isin(codes, (1, 3))
-    left, right = across & (centres[:, 0] < 0), across & (centres[:, 0] > 0)
-    inner_left, inner_right = centres[left, 0].max(), centres[right, 0].min()
-    inner_z = centres[np.isin(codes, (2, 3)), 1].max()
+    left, right = across & (centers[:, 0] < 0), across & (centers[:, 0] > 0)
+    inner_left, inner_right = centers[left, 0].max(), centers[right, 0].min()
+    inner_z = centers[np.isin(codes, (2, 3)), 1].max()
     assert (
         inner_left < SECTION_STATION_POSITIONS_M.min()
         and inner_right > SECTION_STATION_POSITIONS_M.max()
     )
     assert inner_z < -5.0
-    beyond = (centres[:, 0] <= inner_left) | (centres[:, 0] >= inner_right)
-    below = centres[:, 1] <= inner_z
+    beyond = (centers[:, 0] <= inner_left) | (centers[:, 0] >= inner_right)
+    below = centers[:, 1] <= inner_z
     expected = np.where(beyond & below, 3, np.where(below, 2, np.where(beyond, 1, 0)))
     np.testing.assert_array_equal(codes, expected)
     min_x_m, max_x_m = mesh.node_positions_m[:, 0].min(), mesh.node_positions_m[:, 0].max()
@@ -1123,14 +1123,14 @@ def test_a_runs_mesh_file_reopens_in_gmsh_with_its_nodes_elements_and_views(
     name: str, absorbing_boundary: Literal["c-pml", "stacey"], tmp_path: Path
 ) -> None:
     # Gmsh's own file: the nodes in the line's coordinates (the shot's position added; y the
-    # elevation), the quadrilaterals as the mesh's, each element's values at its centre GLL point.
+    # elevation), the quadrilaterals as the mesh's, each element's values at its center GLL point.
     case = cases()[name]
     mesh = case.mesh
     source_m, stations_m = run_places(
         mesh, 0.0, STATION_POSITIONS_M, np.zeros(len(STATION_POSITIONS_M))
     )
     run = MeshedRun(
-        mesh=mesh, shot_position_m=case.shot_position_m, source_m=source_m, stations_m=stations_m,
+        mesh=mesh, shot_position_m=case.shot_position_m, source_position_m=source_m, station_positions_m=stations_m,
         shot_indices=(0,), absorbing_boundary=absorbing_boundary,
     )  # fmt: skip
     path = tmp_path / "run.msh"

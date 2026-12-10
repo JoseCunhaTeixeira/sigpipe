@@ -10,9 +10,10 @@ models: InversionMeasures) and a soil column's (SoilReport, PetroMeasures); the 
 by sigpipe.algorithms.measures."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.inversion.inversion import ModelName
+from sigpipe.objects.model import Array, Model, array_schema
 
 # The depth bins the kept models' interfaces are counted in (m).
 INTERFACE_DEPTH_STEP_M = 0.5
@@ -37,13 +38,21 @@ def number_text(value: float) -> str:
     return f"{round(float(value), 2):g}"
 
 
+# What a measure's value is, as it is read: a number in its unit; a fraction, a part of a whole or
+# a difference relative to a value (0.25: 25 %); a boolean (1 yes, 0 no); a number judged by its
+# size whichever its sign (two_sided: within ±its threshold); a depth into the model whose None
+# says the whole of it (whole_model: informed to its bottom), not that it could not be measured.
+type MeasureKind = Literal["number", "fraction", "boolean", "two_sided", "whole_model"]
+
+
 class Measure(Model):
     """One measurement against its limit: the value must stay above it (min) or below it (max);
-    without one, reported only. `unit`: its value's ("" for none: a count, a fraction, a ratio);
-    `of`: the object it describes (signal, spectrum, ...); `over`: what it covers ("52 of 96
-    traces, within 63.35 m of the shot")."""
+    without one, reported only. `kind`: what its value is (MeasureKind); `unit`: its value's (""
+    for none: a count, a fraction, a ratio); `of`: the object it describes (signal, spectrum,
+    ...); `over`: what it covers ("52 of 96 traces, within 63.35 m of the shot")."""
 
     name: str
+    kind: MeasureKind
     value: float | None  # None: could not be measured
     threshold: float | None = None
     bound: Literal["min", "max"] | None = None
@@ -94,13 +103,17 @@ class SignalReport(Report):
 class ImageReport(Report):
     """A dispersion image's measures, and what its checks act on."""
 
-    coherent_columns: Array  # bool, by column (frequency): its peak over the level
+    coherent_columns: Annotated[
+        Array, array_schema(1, "boolean")
+    ]  # bool, by column (frequency): its peak over the level
     coherent_band_hz: tuple[float, float] | None = None  # Hz, the coherent columns' span
     # Coherent columns peaking at the grid's lowest velocity, and at its highest (among those the
     # window resolves); None: no coherent column.
     low_edge_column_count: int | None = None
     high_edge_column_count: int | None = None
-    competing_columns: Array | None = None  # bool, by column: a second ridge
+    competing_columns: Annotated[Array, array_schema(1, "boolean")] | None = (
+        None  # bool, by column: a second ridge
+    )
     coherent_band_fraction: float | None = None  # the coherent band over the usable band within it
     usable_band_hz: tuple[float, float] | None = (
         None  # Hz, the records' usable band within the image
@@ -152,7 +165,7 @@ class BandFit(Model):
 class ModelFit(Model):
     """A model's forward-modeled mode 0 against the picked curve."""
 
-    model: str  # one of MODELS
+    model: ModelName | Literal["petro"]  # one of the measures' MODELS, or the soil column's
     normalized_rms: float | None  # over every point the model has a mode at; None: at none
     missing_point_count: int  # picked points at which the model has no mode 0
     bands: tuple[BandFit, ...]  # short wavelengths first
@@ -201,7 +214,8 @@ class InversionMeasures(Model):
     percentiles: dict[str, tuple[float, float, float]]
     chain_sample_count: int  # the samples each chain kept
     bound_fractions: tuple[BoundFraction, ...]  # the most piled first
-    # Where the kept models' uncertainty of Vs gets too high (useful_depth_m), m; None: nowhere.
+    # Where the kept models' uncertainty of Vs gets too high (useful_depth_m), m; None: it never
+    # does, all of the column informed.
     useful_depth_m: float | None
     max_depth_m: float  # m, the bottom of the models sigpipe builds
     depths_m: tuple[float, ...]  # m, where the monitored model's Vs is reported
@@ -213,7 +227,7 @@ class InversionMeasures(Model):
     interface_fractions: tuple[float, ...]
     mode_checks: tuple[ModeCheck, ...]  # each picked curve against the layered median's modes
 
-    def fit(self, model: str) -> ModelFit:
+    def fit(self, model: ModelName) -> ModelFit:
         return next(fit for fit in self.fits if fit.model == model)
 
 

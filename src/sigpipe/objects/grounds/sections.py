@@ -2,11 +2,11 @@
 (AlongLine), its shear velocities on a grid with what the data inform (LineSection),
 and a rock-physics quantity on a grid (RockPhysicsGrid)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from sigpipe.objects.grounds.velocity_model import VelocityGrid
 from sigpipe.objects.inversion.inversion import ShearVelocitySpread
-from sigpipe.objects.model import Array, Float32Array, Model
+from sigpipe.objects.model import Array, Float32Array, Model, array_schema
 
 # A rock-physics quantity of a soil section, named with its SI unit.
 type RockPhysicsQuantity = Literal["shear_modulus_pa", "shear_velocity_m_per_s"]
@@ -20,7 +20,7 @@ class AlongLine(Model):
     positions_m: Array
     ground_elevations_m: Array
     floor_elevations_m: Array
-    empty: Array  # (positions, elevations)
+    empty: Annotated[Array, array_schema(2, "boolean")]  # (positions, elevations)
     window_length_m: float
 
 
@@ -42,21 +42,22 @@ class SectionWindow(Model):
 
 class LineSection(Model):
     grid: VelocityGrid
-    windows: list[SectionWindow]  # by position
+    windows: tuple[SectionWindow, ...]  # by position
     # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
     # smoothed across positions as the grid is.
     informed_elevations_m: Array
     # On the grid, the fraction of the kept models with an interface (NaN: not known).
-    interface_fractions: Float32Array
+    interface_fractions: Annotated[Float32Array, array_schema(2)]
     # On the grid, the kept models' relative uncertainty of their shear velocities,
     # U(z) = (P90 - P10) / (2 P50) (NaN: not known): what the depth informed is read from.
-    shear_velocity_uncertainties: Float32Array
+    shear_velocity_uncertainties: Annotated[Float32Array, array_schema(2)]
 
 
 class RockPhysicsGrid(Model):
-    """A rock-physics quantity along the line, in its SI unit (Pa, m/s): one column per inverted
-    window, at most VIEW_ELEVATION_COUNT elevations."""
+    """A rock-physics `quantity` along the line, in its SI unit (Pa, m/s, as its name says): one
+    column per inverted window, at most VIEW_ELEVATION_COUNT elevations."""
 
     positions_m: Array
     elevations_m: Array
-    values: Float32Array
+    values: Annotated[Float32Array, array_schema(2)]
+    quantity: RockPhysicsQuantity

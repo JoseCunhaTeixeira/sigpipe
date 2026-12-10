@@ -12,7 +12,7 @@ from matplotlib.patches import Patch
 
 from sigpipe.figures.sections import SectionPanel, categories, plot_sections
 from sigpipe.figures.style import (
-    DISP_DPI,
+    DISPLAY_DPI,
     HEIGHT_M,
     INCHES_PER_M,
     SINGLE_COLUMN_M,
@@ -28,10 +28,10 @@ from sigpipe.objects.model import Float64Array, Model
 
 class SectionQuantity(Model):
     """A rock-physics quantity as the line's section draws it: its scale from its grid's SI unit
-    to the drawn one, its colour bar's label and its colour map."""
+    to the drawn one, its color bar's label and its color map."""
 
     scale: float  # from SI units to the drawn ones
-    label: str  # the section's colour bar
+    label: str  # the section's color bar
     colormap: str
 
 
@@ -92,20 +92,20 @@ def _thinned(point_count: int, max_point_count: int) -> np.ndarray:
 
 
 def plot_petro_grid(grid: PetroGrid) -> Figure:
-    """The soils over the coordination numbers (the soils' own colours, N's categorical ones),
+    """The soils over the coordination numbers (the soils' own colors, N's categorical ones),
     the water table on both."""
-    soil_colours = soil_colors(grid.soil_names.ravel().tolist())
-    kinds = list(soil_colours)
+    colors_by_soil = soil_colors(grid.soil_names.ravel().tolist())
+    kinds = list(colors_by_soil)
     soils = np.array(
         [
             [kinds.index(soil) if soil else np.nan for soil in column]
             for column in grid.soil_names.tolist()
         ]
     )
-    soil_map, soil_norm, soil_ticks = categories(kinds, list(soil_colours.values()))
+    soil_map, soil_norm, soil_ticks = categories(kinds, list(colors_by_soil.values()))
     rounded = np.round(grid.coordination_numbers)
     found = sorted({int(number) for number in rounded[np.isfinite(rounded)]})
-    number_colours = coordination_number_colors(found)
+    colors_by_number = coordination_number_colors(found)
     index = {number: i for i, number in enumerate(found)}
     # Each cell's category; float, empty cells NaN (vectorize would take the first cell's type).
     number_codes = np.vectorize(
@@ -113,7 +113,7 @@ def plot_petro_grid(grid: PetroGrid) -> Figure:
         otypes=[float],
     )(rounded)
     number_map, number_norm, number_ticks = categories(
-        [f"{number}" for number in found], [number_colours[number] for number in found]
+        [f"{number}" for number in found], [colors_by_number[number] for number in found]
     )
     water_table_elevations_m = grid.water_table_elevations_m
     return plot_sections(
@@ -144,7 +144,7 @@ def plot_petro_grid(grid: PetroGrid) -> Figure:
 
 def plot_rock_physics_grids(grids: Mapping[RockPhysicsQuantity, RockPhysicsGrid]) -> Figure:
     """`grids` stacked, each quantity drawn at its scale (the shear modulus in GPa) with its label
-    and colours."""
+    and colors."""
     return plot_sections(
         [
             SectionPanel(
@@ -209,7 +209,7 @@ def plot_line_section(section: LineSection) -> Figure:
     return plot_sections(panels)
 
 
-# The window figure's colours: the picks, the curve a model gives back, the water table.
+# The window figure's colors: the picks, the curve a model gives back, the water table.
 _PICKED = "#2a78d6"
 
 _MODELED = "#d63c3c"
@@ -264,8 +264,8 @@ def plot_petro_models(
         for number in petro_model.coordination_numbers
     ]
     number_colors = coordination_number_colors(coordination_numbers)
-    # Each soil the same colour in every column, those of their own properties too.
-    colours = soil_colors(
+    # Each soil the same color in every column, those of their own properties too.
+    colors_by_soil = soil_colors(
         soil_name(soil) for petro_model in petro_models.values() for soil in petro_model.soils
     )
 
@@ -273,7 +273,7 @@ def plot_petro_models(
         2,
         len(petro_models),
         figsize=(SINGLE_COLUMN_M * INCHES_PER_M * len(petro_models), HEIGHT_M * INCHES_PER_M * 1.6),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         sharey="row",
         squeeze=False,
     )
@@ -285,7 +285,7 @@ def plot_petro_models(
         soil_row, number_row, petro_models.items(), strict=True
     ):
         _bar_column(
-            soil_axes, petro_model, [colours[soil_name(soil)] for soil in petro_model.soils]
+            soil_axes, petro_model, [colors_by_soil[soil_name(soil)] for soil in petro_model.soils]
         )
         soil_axes.set_title(label)
 
@@ -308,7 +308,8 @@ def plot_petro_models(
     # fig-level legends) so tight_layout accounts for them and they can't
     # overlap the plot or each other.
     soil_handles: list[Patch | Line2D] = [
-        Patch(facecolor=colour, edgecolor="black", label=soil) for soil, colour in colours.items()
+        Patch(facecolor=color, edgecolor="black", label=soil)
+        for soil, color in colors_by_soil.items()
     ]
     soil_handles.append(Line2D([0], [0], color="royalblue", linestyle="--", label="Water table"))
     soil_row[-1].legend(
@@ -353,7 +354,7 @@ def plot_velocity_models(
 
     figure, axes = plt.subplots(
         figsize=(SINGLE_COLUMN_M * INCHES_PER_M, HEIGHT_M * INCHES_PER_M),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
     )
 
     max_depth_m = 0.0

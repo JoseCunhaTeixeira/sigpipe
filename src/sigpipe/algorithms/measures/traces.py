@@ -6,14 +6,16 @@ trace's spectrum against its neighbours' (a noise record's too)."""
 
 import math
 from collections.abc import Sequence
+from typing import Annotated
 
 import numpy as np
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import correlate, hilbert, welch
 from scipy.stats import theilslopes
 
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.measures.report import DirectWave
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Model, array_schema
 from sigpipe.objects.records.stream import Stream
 
 # A sample within this fraction of its trace's peak is at it: a clipped trace's flat top (the
@@ -24,8 +26,8 @@ CLIP_MARGIN_FRACTION = 1e-3
 class Windows(Model):
     """The samples of each trace in the surface-wave window and in the noise window."""
 
-    signal: Array  # bool, by trace and sample
-    noise: Array  # bool, by trace and sample
+    signal: Annotated[Array, array_schema(2, "boolean")]  # bool, by trace and sample
+    noise: Annotated[Array, array_schema(2, "boolean")]  # bool, by trace and sample
     where: str  # which noise window was used
 
 
@@ -119,7 +121,7 @@ def trace_snrs(
     window, see signal_windows), its times from the shot at `shot_time_s` (a record whose time
     origin was left where its file puts the trigger); None when the record leaves no room for a
     noise window."""
-    offsets_m = stream.acquisition.offsets_m
+    offsets_m = known_acquisition(stream.acquisition).offsets_m
     times_s = stream.times_s - shot_time_s
     windows = signal_windows(
         offsets_m, times_s, min_velocity_m_per_s, max_velocity_m_per_s, padding_s
@@ -134,7 +136,7 @@ def snr_reach(
 ) -> float | None:
     """How far from the shot the traces still carry the wave: over every record's traces
     `measured` (offsets, SNR), binned every `bin_width_m` m from the shot, the distance where the
-    bins' median SNR first falls below `min_snr_db`, between the centres of the last bin above and
+    bins' median SNR first falls below `min_snr_db`, between the centers of the last bin above and
     the first below; None when no bin falls below."""
     if not measured or bin_width_m <= 0:
         return None
@@ -146,13 +148,13 @@ def snr_reach(
         values = snrs_db[bins == index]
         if values.size == 0:
             continue
-        centre, median = (index + 0.5) * bin_width_m, float(np.median(values))
+        center, median = (index + 0.5) * bin_width_m, float(np.median(values))
         if median < min_snr_db:
             if previous is None:
-                return round(centre, 2)
+                return round(center, 2)
             before, above = previous
-            return round(before + (above - min_snr_db) / (above - median) * (centre - before), 2)
-        previous = (centre, median)
+            return round(before + (above - min_snr_db) / (above - median) * (center - before), 2)
+        previous = (center, median)
     return None
 
 
@@ -208,8 +210,8 @@ def lateral_coherence(
         if norm <= 0:  # a trace silent there: nothing to correlate
             continue
         full = correlate(trace, next_trace, mode="full") / norm
-        centre = trace.size - 1
-        window = full[max(0, centre - max_lag_sample_count) : centre + max_lag_sample_count + 1]
+        center = trace.size - 1
+        window = full[max(0, center - max_lag_sample_count) : center + max_lag_sample_count + 1]
         peaks[i] = window[np.argmax(np.abs(window))]
     return np.abs(peaks), np.sign(peaks)
 

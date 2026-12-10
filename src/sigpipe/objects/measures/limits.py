@@ -208,7 +208,7 @@ class PickLimits(Model):
 class CurveLimits(Model):
     """How a picked curve is measured, and its limits."""
 
-    metrics: PickLimits = Field(
+    pick_limits: PickLimits = Field(
         default_factory=PickLimits,
         description="Sharpness, prominence, on the data and constant wavelength.",
     )

@@ -66,14 +66,14 @@ from sigpipe.figures.style import save_figure
 from sigpipe.io.profile_folder import write_profile
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import MotionQuantity, Specfem2D
+from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
-from sigpipe.objects.grounds.drawing import DrawingFile, ModeledGround, Shapes
+from sigpipe.objects.grounds.drawing import Drawing, DrawingFile, ModeledGround
 from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive, load_yaml, save_yaml
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import MotionQuantity, Stream
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.seeds import Draw, generator
 from sigpipe.pipelines.steps.forward import (
@@ -426,14 +426,14 @@ def named_files(description: LineDescription) -> dict[Path, bytes]:
     """The files `description` names, read now, each one's bytes by its path as named: its
     ground's (a grid's, a section's or a drawing's file), a drawing's background (its path read
     in the drawing's folder) and its wavelet's; none for a column, a changing ground or a wavelet
-    of no file. OSError where one cannot be read, and Shapes' ValidationError where the drawing's
+    of no file. OSError where one cannot be read, and Drawing's ValidationError where the drawing's
     file holds no drawing."""
     files: dict[Path, bytes] = {}
     ground, wavelet = description.ground, description.source.wavelet
     if isinstance(ground, GridFile | SectionFile | DrawingFile):
         files[ground.path] = ground.path.read_bytes()
     if isinstance(ground, DrawingFile):
-        background = Shapes.model_validate_json(files[ground.path]).background
+        background = Drawing.model_validate_json(files[ground.path]).background
         if background is not None:
             background_path = ground.path.parent / background.path
             files[background_path] = background_path.read_bytes()
@@ -698,15 +698,15 @@ def write_line(line: ModeledLine, folder: Path) -> None:
         (folder / copied).write_bytes(files[ground.path])
         description = description.replace(ground=ground.replace(path=copied))
     elif isinstance(ground, DrawingFile):
-        shapes = Shapes.model_validate_json(files[ground.path])
-        if (background := shapes.background) is not None:
+        drawing = Drawing.model_validate_json(files[ground.path])
+        if (background := drawing.background) is not None:
             copied_background = _in_model(folder, f"{BACKGROUND_FILE}{background.path.suffix}")
             (folder / copied_background).write_bytes(files[ground.path.parent / background.path])
-            shapes = shapes.replace(  # beside the drawing
+            drawing = drawing.replace(  # beside the drawing
                 background=background.replace(path=Path(copied_background.name))
             )
         copied = _in_model(folder, GROUND_FILES[ground.kind])
-        shapes.save(folder / copied)
+        drawing.save(folder / copied)
         description = description.replace(ground=ground.replace(path=copied))
     save_yaml(description, folder / DESCRIPTION_FILE)
     line.drew.save(folder / DRAWN_FILE)

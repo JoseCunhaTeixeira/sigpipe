@@ -19,7 +19,7 @@ from sigpipe.algorithms.records.processing.muting import mute
 from sigpipe.algorithms.records.processing.shifting import shift
 from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whiten_onebit_apodized
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.stream import Arrival, Stream
@@ -182,7 +182,7 @@ def test_a_step_that_keeps_the_traces_on_their_times_keeps_their_arrivals(
     stream: Stream, step: EachStep[Stream, Stream]
 ) -> None:
     arrivals = tuple(
-        (Arrival(label="P", time_s=0.1 + 0.01 * trace, amplitude=1.0, residual_phase=0.5),)
+        (Arrival(label="P", time_s=0.1 + 0.01 * trace, amplitude=1.0, residual_phase_rad=0.5),)
         for trace in range(stream.trace_count)
     )
     picked = stream.replace(arrivals=arrivals, trigger_time_s=0.02)
@@ -262,7 +262,9 @@ def test_a_step_refuses_settings_upside_down_or_out_of_bounds(
 
 def _shot(stream: Stream, source_x: float) -> Stream:
     source = Coordinate(x_m=source_x, y_m=0.0, z_m=0.0)
-    acquisition = LinearAcquisition(source=source, receivers=stream.acquisition.receivers)
+    acquisition = LinearAcquisition(
+        source=source, receivers=known_acquisition(stream.acquisition).receivers
+    )
     return stream.replace(acquisition=acquisition)
 
 
@@ -271,10 +273,12 @@ def test_an_active_shot_is_correlated_on_the_receiver_nearest_it(
     stream: Stream, source_x: float, virtual_source: int
 ) -> None:
     (out,) = CorrelateActiveShot().run([_shot(stream, source_x)])
-    receivers = stream.acquisition.receivers
-    assert out.acquisition.source == receivers[virtual_source]
-    assert out.acquisition.receivers == (receivers if virtual_source == 0 else receivers[::-1])
-    np.testing.assert_allclose(out.acquisition.offsets_m, [0.0, 1.0, 2.0, 3.0])
+    receivers = known_acquisition(stream.acquisition).receivers
+    assert known_acquisition(out.acquisition).source == receivers[virtual_source]
+    assert known_acquisition(out.acquisition).receivers == (
+        receivers if virtual_source == 0 else receivers[::-1]
+    )
+    np.testing.assert_allclose(known_acquisition(out.acquisition).offsets_m, [0.0, 1.0, 2.0, 3.0])
     # The virtual source's own trace, first: its autocorrelation at zero lag.
     energy = float(np.sum(stream.amplitudes[virtual_source].astype(np.float64) ** 2))
     np.testing.assert_allclose(out.amplitudes[0, 0], energy, rtol=1e-4)
@@ -286,7 +290,7 @@ def test_a_shot_past_the_far_end_of_even_receivers_is_imaged_as_from_the_first(
     # Receivers 1 m apart: its traces' distances from the last receiver those from the first, so
     # its image is the one of its correlation flipped and seen from the first receiver.
     (out,) = CorrelateActiveShot().run([_shot(stream, 5.0)])
-    receivers = stream.acquisition.receivers
+    receivers = known_acquisition(stream.acquisition).receivers
     from_first = out.replace(
         acquisition=LinearAcquisition(source=receivers[0], receivers=receivers)
     )
@@ -321,7 +325,7 @@ def test_a_window_of_even_receivers_is_one_stack_imaged_as_from_its_first_receiv
         max_velocity_m_per_s=600.0,
         velocity_count=100,
     )
-    receivers = stream.acquisition.receivers
+    receivers = known_acquisition(stream.acquisition).receivers
     from_first = LinearAcquisition(source=receivers[0], receivers=receivers)
     correlations = CorrelateActiveShot().run(shots)
 
@@ -337,9 +341,11 @@ def test_a_window_of_uneven_receivers_is_stacked_a_geometry_at_a_time(
 ) -> None:
     # Receivers at 1, 2, 3 and 5 m: the far shots' traces 0, 2, 3 and 4 m from the last, the
     # near ones' 0, 1, 2 and 4 m from the first.
-    *receivers, last = stream.acquisition.receivers
+    *receivers, last = known_acquisition(stream.acquisition).receivers
     uneven = stream.replace(
-        acquisition=stream.acquisition.replace(receivers=(*receivers, last.replace(x_m=5.0)))
+        acquisition=known_acquisition(stream.acquisition).replace(
+            receivers=(*receivers, last.replace(x_m=5.0))
+        )
     )
     shots = [_shot(uneven, 0.0), _shot(uneven, 6.0), _shot(uneven, -1.0), _shot(uneven, 7.0)]
     near_0, far_0, near_1, far_1 = CorrelateActiveShot().run(shots)

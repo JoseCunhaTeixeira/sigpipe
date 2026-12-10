@@ -28,7 +28,7 @@ from sigpipe.applications.line.modeling import (
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import Layer, Shapes
+from sigpipe.objects.grounds.drawing import Drawing, Layer
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -118,9 +118,9 @@ def test_a_layered_drawings_mesh_holds_its_checks() -> None:
     checks = checks_of(PLANE_STRAIN)
     assert [check.name for check in checks] == NAMES
     assert all(check.holds for check in checks), checks
-    points, shapes, cost, layers = (check.found for check in checks)
+    points, drawing, cost, layers = (check.found for check in checks)
     assert float(points.split()[0]) >= 5.0 and "(5 validated)" in points
-    assert shapes.startswith("no element folded or skewed under 0.1")
+    assert drawing.startswith("no element folded or skewed under 0.1")
     # The run's cost, in one sentence: its elements, its time step, its steps over the record.
     assert ". " not in cost and cost.endswith("on one core")
     assert " elements, a time step of " in cost and "stable" in cost
@@ -175,20 +175,20 @@ def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
     )
     positions_m = mesh.node_positions_m.copy()
     nodes = mesh.element_nodes[len(mesh.element_nodes) // 2]
-    centre_m = positions_m[nodes].mean(axis=0)
+    center_m = positions_m[nodes].mean(axis=0)
     # past the corner across the element: a bow tie, its area under zero whatever its shape
-    positions_m[nodes[0]] = 3 * centre_m - 2 * positions_m[nodes[0]]
+    positions_m[nodes[0]] = 3 * center_m - 2 * positions_m[nodes[0]]
 
-    shapes = mesh_checks(
+    drawing = mesh_checks(
         mesh.replace(node_positions_m=positions_m), WAVELET, PLANE_STRAIN, 1_000.0, 0.5
     )[1]
 
-    assert shapes.name == "element shapes" and not shapes.holds
-    count, _, sentences = shapes.found.partition(" elements are folded or degenerate")
+    assert drawing.name == "element shapes" and not drawing.holds
+    count, _, sentences = drawing.found.partition(" elements are folded or degenerate")
     assert 1 <= int(count) <= 4  # the elements sharing the moved node
     # a sentence for each problem, the least quality once at the end
-    assert shapes.found.count(", the least quality") == 1
-    assert len(sentences.split(". ")) <= 2 and shapes.found.rpartition(" ")[2].startswith("-")
+    assert drawing.found.count(", the least quality") == 1
+    assert len(sentences.split(". ")) <= 2 and drawing.found.rpartition(" ")[2].startswith("-")
 
 
 def test_the_grid_check_counts_empty_cells() -> None:
@@ -201,11 +201,11 @@ def test_the_grid_check_counts_empty_cells() -> None:
             density_kg_per_m3=1_800.0,
         ),
     )
-    shapes = Shapes(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25), regions=(top,))
-    empty = grid_check(shapes, painted(shapes, None))
+    drawing = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25), regions=(top,))
+    empty = grid_check(drawing, painted(drawing, None))
     assert empty.name == "grid" and not empty.holds
     assert empty.found.startswith("252 cells hold no region")
-    full = shapes.replace(regions=(top, top.replace(name="bottom", points_m=((0.0, 5.0),))))
+    full = drawing.replace(regions=(top, top.replace(name="bottom", points_m=((0.0, 5.0),))))
     assert grid_check(full, painted(full, None)).holds
 
 

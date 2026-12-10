@@ -5,9 +5,9 @@ arrivals' times and its trigger mirrored."""
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
-from sigpipe.objects.records.stream import Arrival, Stream
+from sigpipe.algorithms.records.processing.flipping import flip
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
+from sigpipe.objects.records.stream import Arrival, FlipAxis, Stream
 
 
 def test_flip_space_reverses_receiver_order(stream: Stream) -> None:
@@ -22,8 +22,10 @@ def test_flip_space_keeps_acquisition_when_asked(stream: Stream) -> None:
 
 def test_flip_space_reverses_acquisition_when_requested(stream: Stream) -> None:
     out = flip(stream, axis=FlipAxis.SPACE, flip_acquisition=True)
-    assert out.acquisition.receivers == tuple(reversed(stream.acquisition.receivers))
-    assert out.acquisition.source == stream.acquisition.source
+    assert known_acquisition(out.acquisition).receivers == tuple(
+        reversed(known_acquisition(stream.acquisition).receivers)
+    )
+    assert known_acquisition(out.acquisition).source == known_acquisition(stream.acquisition).source
 
 
 def test_whether_the_receivers_follow_their_traces_is_always_said(stream: Stream) -> None:
@@ -50,7 +52,7 @@ def _picked(linear_acquisition: LinearAcquisition) -> Stream:
     """Ten samples at 1 Hz, trace i's arrival at i + 1 s, measured, its shot 2 s in."""
     receiver_count = len(linear_acquisition.receivers)
     arrivals = tuple(
-        (Arrival(label="P", time_s=float(i + 1), amplitude=1.0, residual_phase=0.5),)
+        (Arrival(label="P", time_s=float(i + 1), amplitude=1.0, residual_phase_rad=0.5),)
         for i in range(receiver_count)
     )
     return Stream(
@@ -87,7 +89,7 @@ def test_flip_time_mirrors_the_arrivals_on_their_traces(
     for trace, (arrival,) in enumerate(out.arrivals):
         assert out.amplitudes[trace, round(arrival.time_s)] == trace * 10 + trace + 1
         # Its residual phase, measured on the record as it was, not known on its mirror.
-        assert arrival.amplitude == 1.0 and arrival.residual_phase is None
+        assert arrival.amplitude == 1.0 and arrival.residual_phase_rad is None
     assert out.trigger_time_s == pytest.approx(7.0)
 
 

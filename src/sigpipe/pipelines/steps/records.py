@@ -16,7 +16,7 @@ from sigpipe.algorithms.records.processing.correlation import correlate_active_s
 from sigpipe.algorithms.records.processing.detrending.constant import detrend_constant
 from sigpipe.algorithms.records.processing.detrending.linear import detrend_linear
 from sigpipe.algorithms.records.processing.filtering import filter_iir
-from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
+from sigpipe.algorithms.records.processing.flipping import flip
 from sigpipe.algorithms.records.processing.muting import mute
 from sigpipe.algorithms.records.processing.normalization import normalize_onebit
 from sigpipe.algorithms.records.processing.padding import pad
@@ -41,7 +41,7 @@ from sigpipe.algorithms.records.processing.whitening.stft_savgol import whiten_s
 from sigpipe.figures.records import plot_selection
 from sigpipe.figures.style import save_figure
 from sigpipe.objects.model import NonNegative, Positive
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import FlipAxis, Stream
 from sigpipe.pipelines.step import EachStep, Step
 
 
@@ -51,9 +51,9 @@ class PickArrivals(EachStep[Stream, Stream]):
 
     step: Literal["PickArrivals"] = "PickArrivals"
     label: str = ""
-    traces_to_pick: list[int] | None = Field(default=None, description="None: every trace")
-    min_times_s: list[float] | None = Field(default=None, description="s, a trace each")
-    max_times_s: list[float] | None = Field(default=None, description="s, a trace each")
+    traces_to_pick: tuple[int, ...] | None = Field(default=None, description="None: every trace")
+    min_times_s: tuple[float, ...] | None = Field(default=None, description="s, a trace each")
+    max_times_s: tuple[float, ...] | None = Field(default=None, description="s, a trace each")
 
     @override
     def __call__(self, item: Stream) -> Stream:

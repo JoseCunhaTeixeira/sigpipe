@@ -8,7 +8,7 @@ import pytest
 from scipy.signal import hilbert
 
 from sigpipe.algorithms.dispersion.imaging.ftan import dispersion_ftan, ftan
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.records.stream import Stream
@@ -110,7 +110,7 @@ def test_each_traces_image_is_under_its_own_source_and_receiver() -> None:
         velocity_count=20,
     )
 
-    acquisition = stream.acquisition
+    acquisition = known_acquisition(stream.acquisition)
     assert [image.acquisition for image in images] == [
         acquisition.replace(receivers=(receiver,)) for receiver in acquisition.receivers
     ]

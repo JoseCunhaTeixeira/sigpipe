@@ -2,9 +2,12 @@
 their pseudo-section on grids (PseudoSection), and the picked curves against those a
 model gives back (ComparisonGrids)."""
 
+from typing import Annotated
+
 import numpy as np
 from pydantic import Field, field_validator
 
+from sigpipe.objects.coordinate import position_order
 from sigpipe.objects.dispersion.dispersion import (
     DispersionCurve,
     VelocityType,
@@ -13,30 +16,30 @@ from sigpipe.objects.dispersion.dispersion import (
     of_one,
     of_one_kind,
 )
-from sigpipe.objects.model import Array, Float32Array, Model
+from sigpipe.objects.model import Array, Float32Array, Model, array_schema
 
 
 class ComparisonGrids(Model):
-    """The pseudo-section comparison of mode `mode` of `wave_type` waves on grids: picked,
-    predicted and their residual (%, of the predicted), by position and frequency, and by
-    position and wavelength (as a pseudo-section's)."""
+    """The pseudo-section comparison of mode `mode` of `wave_type` waves' phase velocities on
+    grids: observed (picked), predicted and their residual (a fraction of the predicted), by
+    position and frequency, and by position and wavelength (as a pseudo-section's)."""
 
     wave_type: WaveType
     mode: int = Field(ge=0)
     positions_m: Array
     frequencies_hz: Array
     wavelengths_m: Array
-    observed_phase_velocities_by_frequency_m_per_s: Float32Array
-    predicted_phase_velocities_by_frequency_m_per_s: Float32Array
-    phase_velocity_residual_fractions_by_frequency: Float32Array
-    observed_phase_velocities_by_wavelength_m_per_s: Float32Array
-    predicted_phase_velocities_by_wavelength_m_per_s: Float32Array
-    phase_velocity_residual_fractions_by_wavelength: Float32Array
+    observed_phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2)]
+    predicted_phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2)]
+    phase_velocity_residual_fractions_by_frequency: Annotated[Float32Array, array_schema(2)]
+    observed_phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2)]
+    predicted_phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2)]
+    phase_velocity_residual_fractions_by_wavelength: Annotated[Float32Array, array_schema(2)]
 
 
 class DispersionSection(Model):
-    """A mode's curves along a line, of one wave and one velocity type, one a position (its
-    acquisition's middle), in the positions' order."""
+    """A mode's curves along a line, of one wave and one velocity type, one a position (each
+    curve's own, known; position_order's), in the positions' order."""
 
     curves: tuple[DispersionCurve, ...] = Field(min_length=1)
 
@@ -51,10 +54,12 @@ class DispersionSection(Model):
             "mode",
             (mode_name(curve.wave_type, curve.mode) for curve in curves),
         )
-        positions_m = [curve.acquisition.xmid_m for curve in curves]
-        if len(positions_m) != len(set(positions_m)):
-            raise ValueError("A section holds one curve a position")
-        return tuple(sorted(curves, key=lambda curve: curve.acquisition.xmid_m))
+        positions_m: list[float] = []
+        for curve in curves:
+            if curve.position is None:
+                raise ValueError("A section's curves each stand at a position: one is not known")
+            positions_m.append(curve.position.x_m)
+        return tuple(curves[index] for index in position_order(positions_m, "A section's curves"))
 
     @property
     def wave_type(self) -> WaveType:
@@ -71,7 +76,7 @@ class DispersionSection(Model):
     @property
     def positions_m(self) -> np.ndarray:
         """Its curves' positions (m), in order."""
-        return np.array([curve.acquisition.xmid_m for curve in self.curves])
+        return np.array([curve.position.x_m for curve in self.curves if curve.position is not None])
 
 
 class PseudoSection(Model):
@@ -83,6 +88,6 @@ class PseudoSection(Model):
     mode: int = Field(ge=0)
     positions_m: Array
     frequencies_hz: Array
-    phase_velocities_by_frequency_m_per_s: Float32Array
+    phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2)]
     wavelengths_m: Array
-    phase_velocities_by_wavelength_m_per_s: Float32Array
+    phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2)]

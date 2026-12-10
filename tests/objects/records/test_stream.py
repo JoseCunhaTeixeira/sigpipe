@@ -1,7 +1,6 @@
 """A stream: its amplitudes (by trace and sample), times, sampling frequency, acquisition and each
 trace's arrivals, written as HDF5 by Model and read back as it was."""
 
-import math
 from pathlib import Path
 
 import h5py
@@ -9,7 +8,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION, LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Arrival, Stream
 
@@ -54,6 +53,7 @@ def test_a_streams_file_holds_its_arrays_as_datasets_and_the_rest_as_json(tmp_pa
         assert set(file.attrs) == {
             "sampling_frequency_hz",
             "acquisition",
+            "quantity",
             "arrivals",
             "trigger_time_s",
         }
@@ -72,14 +72,12 @@ def test_a_streams_trigger_is_read_back_and_not_known_in_a_file_without_it(
 
 
 def test_a_stream_of_unknown_positions_is_read_back_as_it_was(tmp_path: Path) -> None:
-    # A record whose receivers' positions are not known: one unknown receiver for its traces.
-    stream = _stream(trace_count=3, acquisition=UNKNOWN_ACQUISITION)
+    # A record whose source and receivers are not known: none.
+    stream = _stream(trace_count=3, acquisition=None)
     stream.save(tmp_path / "stream.hdf5")
     loaded = Stream.load(tmp_path / "stream.hdf5")
-    assert loaded.acquisition.kind == "any"
-    assert loaded.acquisition.is_unknown
-    coordinates = (loaded.acquisition.source, *loaded.acquisition.receivers)
-    assert all(math.isnan(value) for point in coordinates for value in point.to_tuple())
+    assert loaded.acquisition is None
+    assert loaded == stream
 
 
 def test_a_streams_arrays_are_read_only_float32_amplitudes_at_float64_times() -> None:
@@ -140,7 +138,16 @@ def test_a_streams_envelopes_and_phases_are_its_analytic_signals() -> None:
     )
     assert stream.analytic_signals.dtype == np.complex64
     assert stream.envelopes.dtype == np.float32
-    assert stream.instantaneous_phases.dtype == np.float32
+    assert stream.instantaneous_phases_rad.dtype == np.float32
     np.testing.assert_allclose(stream.envelopes, 1.0, atol=1e-2)
-    turned = np.exp(1j * (stream.instantaneous_phases - 2 * np.pi * frequency_hz * times_s))
+    turned = np.exp(1j * (stream.instantaneous_phases_rad - 2 * np.pi * frequency_hz * times_s))
     np.testing.assert_allclose(turned, 1.0, atol=1e-2)
+
+
+def test_a_streams_motion_is_said_where_known_and_none_for_a_field_record(tmp_path: Path) -> None:
+    field = _stream()
+    modeled = _stream(quantity="velocity")
+
+    modeled.save(tmp_path / "stream.hdf5")
+
+    assert (field.quantity, Stream.load(tmp_path / "stream.hdf5").quantity) == (None, "velocity")

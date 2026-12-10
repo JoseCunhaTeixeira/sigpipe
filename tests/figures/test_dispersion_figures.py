@@ -10,8 +10,10 @@ from sigpipe.algorithms.dispersion.sections import grids_of, pseudo_section
 from sigpipe.figures.dispersion import (
     draw_dispersion_image,
     plot_comparison_grids,
+    plot_comparison_grids_by_wavelength,
     plot_dispersion_image,
     plot_pseudo_section,
+    plot_pseudo_section_by_wavelength,
 )
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
@@ -38,6 +40,7 @@ def test_an_image_drawn_on_given_axes_as_on_its_own_figure() -> None:
             source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
             receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(5)),
         ),
+        position=None,
     )
     figure, (panel, other) = plt.subplots(1, 2)
     own = plot_dispersion_image(image, normalize=True, min_wavelength_m=2.0, max_wavelength_m=12.0)
@@ -82,6 +85,7 @@ def test_an_image_is_drawn_the_same_whatever_its_unit(unit: float) -> None:
                 source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
                 receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(5)),
             ),
+            position=None,
         )
         mesh = draw_dispersion_image(
             axes, image, normalize=True, min_wavelength_m=2.0, max_wavelength_m=12.0
@@ -108,6 +112,7 @@ def _section(velocity_m_per_s: float) -> DispersionSection:
                 velocity_type="phase",
                 mode=0,
                 acquisition=acquisition,
+                position=acquisition.mid_position_m,
             )
         )
     return DispersionSection(curves=tuple(curves))
@@ -119,9 +124,13 @@ def test_a_pseudo_section_and_a_comparison_are_drawn_by_frequency_then_by_wavele
     picked = _section(300.0)
     section = pseudo_section(picked.positions_m.tolist(), picked.curves)
 
+    grids = grids_of(picked, _section(330.0))
+    # One figure a function: each can be what Plot draws of its object.
     figures = [
-        *plot_pseudo_section(section),
-        *plot_comparison_grids(grids_of(picked, _section(330.0))),
+        plot_pseudo_section(section),
+        plot_pseudo_section_by_wavelength(section),
+        plot_comparison_grids(grids),
+        plot_comparison_grids_by_wavelength(grids),
     ]
 
     # A panel for the pseudo-section, three for the comparison (picked, modeled, residual).

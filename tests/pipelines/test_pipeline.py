@@ -1,7 +1,10 @@
 """A pipeline: its steps run in order, written and read as YAML through each step's name."""
 
+import importlib
+import pkgutil
+from inspect import isabstract
 from pathlib import Path
-from typing import Literal, override
+from typing import Literal, get_args, override
 
 import numpy as np
 import pytest
@@ -9,8 +12,9 @@ import pytest
 from sigpipe.algorithms.records.processing.detrending.linear import detrend_linear
 from sigpipe.algorithms.records.processing.filtering import filter_iir
 from sigpipe.objects.records.stream import Stream
+from sigpipe.pipelines import steps
 from sigpipe.pipelines.pipeline import Pipeline, SigpipeStep
-from sigpipe.pipelines.step import EachStep
+from sigpipe.pipelines.step import EachStep, Step
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, StackLinear
 
@@ -122,3 +126,26 @@ def test_a_pipeline_of_some_of_sigpipes_steps_is_one_of_sigpipes() -> None:
     detrended = Pipeline(steps=(DetrendLinear(),))
     pipelines: tuple[Pipeline, ...] = (detrended,)
     assert pipelines[0].steps == (DetrendLinear(),)
+
+
+def test_every_step_of_sigpipes_steps_is_in_its_union_by_its_class_name() -> None:
+    # A step defined in pipelines/steps is one of SigpipeStep, its `step` its class's name: one
+    # left out of the union would silently not be sigpipe's.
+    defined: set[type[Step]] = set()
+    for found in pkgutil.iter_modules(steps.__path__, f"{steps.__name__}."):
+        module = importlib.import_module(found.name)
+        defined |= {
+            one
+            for one in vars(module).values()
+            if isinstance(one, type)
+            and issubclass(one, Step)
+            and one.__module__ == module.__name__
+            and not isabstract(one)
+            and "step" in one.model_fields
+        }
+    in_union = set(get_args(SigpipeStep))
+
+    assert sorted(one.__name__ for one in defined - in_union) == []
+    assert [
+        one.__name__ for one in in_union if one.model_fields["step"].default != one.__name__
+    ] == []

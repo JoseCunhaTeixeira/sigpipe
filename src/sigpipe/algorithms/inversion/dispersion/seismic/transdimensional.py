@@ -40,9 +40,11 @@ References:
   https://doi.org/10.1039/B509983H
 """
 
+from typing import Annotated
+
 import sigpipe_core
 
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Model, array_schema
 
 from .curves import NOISE_BOUNDS, Curve, core_curves
 
@@ -75,11 +77,13 @@ class Chain(Model):
     """One chain's kept models (padded with NaN beyond their layers) and how it ran."""
 
     layer_counts: Array  # (kept,) the half-space included
-    depths_m: Array  # (kept, max_layer_count - 1) m, the interfaces' depths
-    shear_velocities_m_per_s: Array  # (kept, max_layer_count) m/s
+    depths_m: Annotated[
+        Array, array_schema(2)
+    ]  # (kept, max_layer_count - 1) m, the interfaces' depths
+    shear_velocities_m_per_s: Annotated[Array, array_schema(2)]  # (kept, max_layer_count) m/s
     noise_factors: Array  # (kept,)
     predicted_velocities_m_per_s: tuple[
-        Array, ...
+        Annotated[Array, array_schema(2)], ...
     ]  # per curve: (kept, points), in the picked order
     rms_m_per_s: Array  # (kept,)
     move_acceptance_fractions: dict[str, float]  # the fraction each move is accepted, first copy

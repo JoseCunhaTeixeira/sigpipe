@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sigpipe.algorithms.dispersion.picking.line import LabelsSaid, labels_said, mode_curves
+from sigpipe.algorithms.dispersion.picking.line import labels_said, mode_curves
 from sigpipe.applications.line.folder import load_image
 from sigpipe.applications.line.picking import (
     anchor_curves,
@@ -19,7 +19,7 @@ from sigpipe.applications.line.picking import (
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
-from sigpipe.objects.dispersion.picking import LineRules
+from sigpipe.objects.dispersion.picking import LabelsSaid, LineRules
 from sigpipe.pipelines.steps.files import Save
 
 MODE_0, MODE_1 = 0, 1
@@ -66,7 +66,7 @@ def _image(mode_0_to: float = 60.0) -> DispersionImage:
     return DispersionImage(
         energies=floor + (1 - floor) * values, frequencies_hz=FREQUENCIES_HZ,
         velocities_m_per_s=VELOCITIES_M_PER_S, wave_type="rayleigh", velocity_type="phase",
-        acquisition=acquisition,
+        acquisition=acquisition, position=acquisition.mid_position_m,
     )  # fmt: skip
 
 
@@ -129,6 +129,7 @@ def test_a_curve_given_as_an_anchor_stays_as_it_is(tmp_path: Path) -> None:
         velocity_type="phase",
         mode=MODE_1,
         acquisition=image.acquisition,
+        position=image.position,
     )
     save_curves(folders[2], image, (anchor,))
 

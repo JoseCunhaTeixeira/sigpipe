@@ -79,14 +79,14 @@ def competing_ridges(
     searched = _searched(image, min_velocity_floor_m_per_s)[rows]
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
-    centre_m_per_s = velocities_m_per_s[best][:, None]
+    center_m_per_s = velocities_m_per_s[best][:, None]
     # The maxima of the whole column (the picker's: a flat top's every cell): where the search
     # starts, an alias's flank is no peak.
     others = (
         column_peaks(values)
         & (values >= ratio * above[np.arange(rows.size), best][:, None])
         & searched
-        & (np.abs(velocities_m_per_s - centre_m_per_s) >= separation * centre_m_per_s)
+        & (np.abs(velocities_m_per_s - center_m_per_s) >= separation * center_m_per_s)
     )
     result = np.zeros(image.energies.shape[0], dtype=bool)
     result[rows] = others.any(axis=1)
@@ -111,8 +111,8 @@ def background(
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
     peak = above[np.arange(rows.size), best]
-    centre_m_per_s = velocities_m_per_s[best][:, None]
-    away = searched & (np.abs(velocities_m_per_s - centre_m_per_s) > separation * centre_m_per_s)
+    center_m_per_s = velocities_m_per_s[best][:, None]
+    away = searched & (np.abs(velocities_m_per_s - center_m_per_s) > separation * center_m_per_s)
     kept = (peak > 0) & away.any(axis=1)
     levels = np.full(image.energies.shape[0], np.nan)
     levels[rows[kept]] = _medians(np.where(away, values, np.nan)[kept]) / peak[kept]
@@ -159,6 +159,7 @@ def measure_image(
     measures = [
         Measure(
             name="coherent_columns",
+            kind="fraction",
             value=round(fraction, 3),
             threshold=limits.min_coherent_column_fraction,
             bound="min",
@@ -187,6 +188,7 @@ def measure_image(
         measures.append(
             Measure(
                 name=name,
+                kind="fraction",
                 value=round(count / coherent_count, 3),
                 threshold=limits.max_edge_column_fraction,
                 bound="max",
@@ -210,6 +212,7 @@ def measure_image(
         measures.append(
             Measure(
                 name=name,
+                kind="boolean",
                 value=float(touches),
                 threshold=0,
                 bound="max",
@@ -230,6 +233,7 @@ def measure_image(
     measures.append(
         Measure(
             name="competing_ridges",
+            kind="fraction",
             value=round(competing_fraction, 3),
             threshold=limits.max_competing_column_fraction,
             bound="max",
@@ -252,6 +256,7 @@ def measure_image(
         measures += [
             Measure(
                 name="background",
+                kind="number",
                 value=round(float(np.median(known)), 3),
                 passed=True,
                 unit="",
@@ -262,6 +267,7 @@ def measure_image(
             ),
             Measure(
                 name="stripes",
+                kind="number",
                 value=round(float(np.median(jumps)), 4) if jumps.size else 0.0,
                 passed=True,
                 unit="",
@@ -286,6 +292,7 @@ def measure_image(
         measures.append(
             Measure(
                 name="band_fraction_of_usable",
+                kind="fraction",
                 value=round(coherent_band_fraction, 3),
                 threshold=limits.min_band_fraction,
                 bound="min",

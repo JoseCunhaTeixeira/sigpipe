@@ -24,9 +24,9 @@ from sigpipe.pipelines.steps.records import (
     WhitenOnebitApodized,
 )
 
-data_dir = Path("/path/to/data/dir/")
-file_paths = [data_dir / f"file{number}.data" for number in range(1, 5)]
-saving_dir = Path("/path/to/saving/dir/")
+data_folder = Path("/path/to/data/dir/")
+file_paths = [data_folder / f"file{number}.data" for number in range(1, 5)]
+saving_folder = Path("/path/to/saving/dir/")
 
 # The line's 7 receivers, 1 m apart; a passive record's source stands at the first.
 receivers = tuple(Coordinate(x_m=x, y_m=0, z_m=0) for x in range(7))
@@ -56,7 +56,7 @@ pipeline = Pipeline(
             max_velocity_m_per_s=7_000,
         ),
         PickBox(
-            boxes=[
+            boxes=(
                 Box(
                     mode=0,
                     min_frequency_hz=20_000,
@@ -64,8 +64,8 @@ pipeline = Pipeline(
                     max_velocity_m_per_s=2_500,
                     min_wavelength_m=0.0065,
                     max_wavelength_m=0.1,
-                )
-            ]
+                ),
+            )
         ),
         Plot(),
         Save(),
@@ -75,5 +75,5 @@ pipeline = Pipeline(
 
 def run() -> None:
     streams = read_streams(file_paths, [acquisition] * len(file_paths), by_offset=True)
-    pipeline.run(streams, saving_dir)
-    pipeline.save(saving_dir / "pipeline.yaml")  # read back by Pipeline.load
+    pipeline.run(streams, saving_folder)
+    pipeline.save(saving_folder / "pipeline.yaml")  # read back by Pipeline.load

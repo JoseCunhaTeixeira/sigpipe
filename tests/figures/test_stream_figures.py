@@ -50,3 +50,13 @@ def test_a_gather_is_drawn_the_same_whatever_its_unit(stream: Stream, unit: floa
         plt.close(figure)
     assert np.isfinite(drawn[1]).all()
     np.testing.assert_allclose(drawn[1], drawn[0], rtol=1e-6, atol=1e-9)
+
+
+def test_a_gather_whose_receivers_are_not_known_is_drawn_trace_by_trace(stream: Stream) -> None:
+    unplaced = stream.replace(acquisition=None)
+
+    figure = plot_stream(unplaced)
+
+    axes = figure.axes[0]
+    assert axes.get_xlabel() == "Trace"
+    plt.close(figure)

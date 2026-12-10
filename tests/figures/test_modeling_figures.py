@@ -39,8 +39,8 @@ def _run_mesh(absorbing_boundary: Literal["c-pml", "stacey"]) -> MeshedRun:
             axisymmetric=False,
         ),
         shot_position_m=10.0,
-        source_m=np.array([0.0, 0.0]),
-        stations_m=np.array([[1.0, 0.0], [2.0, -1.0]]),
+        source_position_m=np.array([0.0, 0.0]),
+        station_positions_m=np.array([[1.0, 0.0], [2.0, -1.0]]),
         shot_indices=(0,),
         absorbing_boundary=absorbing_boundary,
     )

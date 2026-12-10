@@ -17,17 +17,15 @@ from specfem2d_fakes import LABELS, TESTED, executable, fake_docker, fake_progra
 
 from sigpipe.algorithms.forward.waveform.fullwave import installing, programs
 from sigpipe.algorithms.forward.waveform.fullwave.programs import (
-    CUDA_IMAGE,
-    IMAGE,
     SPECFEM2D_COMMIT,
     SPECFEM2D_VERSION,
-    Programs,
     ProgramsMissing,
     check,
     find_programs,
     programs_in_folder,
     untested_warning,
 )
+from sigpipe.objects.forward.modeling import CUDA_IMAGE, IMAGE, Programs
 from sigpipe.specfem2d import main
 
 # Another release than the tested one, as the install command's record says it, and as it is

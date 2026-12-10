@@ -38,7 +38,7 @@ References:
 
 import math
 from collections.abc import Mapping
-from typing import TypedDict
+from typing import Annotated
 
 import numpy as np
 import sigpipe_core
@@ -46,22 +46,22 @@ from pydantic import PrivateAttr
 
 from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M
 from sigpipe.objects.inversion.chains import layer_shear_velocity_series, layer_thickness_series
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.model import Array, Model, array_schema
 
 from .curves import NOISE_BOUNDS, Curve, core_curves
 
 
-class Placement(TypedDict):
-    """Where each value goes, as sigpipe-core takes it: the layers' Vs and thicknesses with the
-    fixed ones in place (NaN where sampled), then the sampled Vs' places in the values and in the
-    layers, and the sampled thicknesses'."""
+class Placement(Model):
+    """Where each value goes, as sigpipe-core takes it (its fields, by name): the layers' Vs and
+    thicknesses with the fixed ones in place (NaN where sampled), then the sampled Vs' places in
+    the values and in the layers, and the sampled thicknesses'."""
 
-    shear_velocities_m_per_s: list[float]
-    thicknesses_m: list[float]
-    shear_velocity_indices: list[int]
-    shear_velocity_layer_indices: list[int]
-    thickness_indices: list[int]
-    thickness_layer_indices: list[int]
+    shear_velocities_m_per_s: tuple[float, ...]
+    thicknesses_m: tuple[float, ...]
+    shear_velocity_indices: tuple[int, ...]
+    shear_velocity_layer_indices: tuple[int, ...]
+    thickness_indices: tuple[int, ...]
+    thickness_layer_indices: tuple[int, ...]
 
 
 class Problem(Model):
@@ -126,12 +126,12 @@ class Problem(Model):
 
     def placement(self) -> Placement:
         return Placement(
-            shear_velocities_m_per_s=self._shear_velocities_m_per_s.tolist(),
-            thicknesses_m=self._thicknesses_m.tolist(),
-            shear_velocity_indices=self._shear_velocity_indices.tolist(),
-            shear_velocity_layer_indices=self._shear_velocity_layer_indices.tolist(),
-            thickness_indices=self._thickness_indices.tolist(),
-            thickness_layer_indices=self._thickness_layer_indices.tolist(),
+            shear_velocities_m_per_s=tuple(self._shear_velocities_m_per_s.tolist()),
+            thicknesses_m=tuple(self._thicknesses_m.tolist()),
+            shear_velocity_indices=tuple(self._shear_velocity_indices.tolist()),
+            shear_velocity_layer_indices=tuple(self._shear_velocity_layer_indices.tolist()),
+            thickness_indices=tuple(self._thickness_indices.tolist()),
+            thickness_layer_indices=tuple(self._thickness_layer_indices.tolist()),
         )
 
 
@@ -145,10 +145,10 @@ class Settings(Model):
 class ChainResult(Model):
     """One chain's kept models, their noise factors and predicted curves, and how it ran."""
 
-    values: Array  # (kept, parameters)
+    values: Annotated[Array, array_schema(2)]  # (kept, parameters)
     noise_factors: Array  # (kept,)
     predicted_velocities_m_per_s: tuple[
-        Array, ...
+        Annotated[Array, array_schema(2)], ...
     ]  # per curve: (kept, points), by increasing period
     rms_m_per_s: Array  # (kept,)
     accepted: int  # moves accepted, the burn-in included
@@ -175,7 +175,7 @@ def sample(problem: Problem, settings: Settings, seed: int) -> Sampled:
         core_curves(problem.curves),
         min_values=problem.min_values.tolist(),
         max_values=problem.max_values.tolist(),
-        **problem.placement(),
+        **dict(problem.placement()),
         min_shear_velocity_ratio=problem.min_shear_velocity_ratio,
         compressional_to_shear_ratio=problem.compressional_to_shear_ratio,
         min_noise_factor=NOISE_BOUNDS[0],

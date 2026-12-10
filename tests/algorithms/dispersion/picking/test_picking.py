@@ -48,6 +48,7 @@ def image() -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
 
@@ -90,6 +91,7 @@ def test_a_box_around_a_modeled_curve_picks_within_its_margin_and_band(
         velocity_type="phase",
         mode=0,
         acquisition=image.acquisition,
+        position=image.position,
     )
 
     picked = pick_box(
@@ -113,6 +115,7 @@ def test_a_box_holds_a_modeled_curve_and_its_margin_or_neither(image: Dispersion
         velocity_type="phase",
         mode=0,
         acquisition=image.acquisition,
+        position=image.position,
     )
 
     with pytest.raises(ValidationError, match="both or neither"):
@@ -181,9 +184,9 @@ def knee(frequencies_hz: np.ndarray | float | np.floating) -> np.ndarray:
 
 @pytest.fixture
 def steep() -> DispersionImage:
-    centre = knee(KNEE_FREQUENCIES_HZ)[:, None]
+    center = knee(KNEE_FREQUENCIES_HZ)[:, None]
     fv_map = 0.05 + 0.9 * np.exp(
-        -0.5 * ((KNEE_VELOCITIES_M_PER_S[None, :] - centre) / (0.15 * centre)) ** 2
+        -0.5 * ((KNEE_VELOCITIES_M_PER_S[None, :] - center) / (0.15 * center)) ** 2
     )
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
@@ -196,6 +199,7 @@ def steep() -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
 
@@ -224,10 +228,10 @@ def test_a_lasso_follows_a_steep_branch_and_its_knee_wherever_it_starts(
     steep: DispersionImage, start: int
 ) -> None:
     # Drawn from any of its points: the lasso is closed as drawn, never moved.
-    polygon = _band(0.8, 1.25, 4.8, 16.0)
-    polygon = polygon[start:] + polygon[:start]
+    lasso_vertices = _band(0.8, 1.25, 4.8, 16.0)
+    lasso_vertices = lasso_vertices[start:] + lasso_vertices[:start]
 
-    frequencies_hz, velocities_m_per_s = _mode_0(pick_lasso(steep, polygon, 0))
+    frequencies_hz, velocities_m_per_s = _mode_0(pick_lasso(steep, lasso_vertices, 0))
 
     # From where the lasso holds the ridge's peak, along its steepest stretch and its knee, to
     # its last whole metre of wavelength (6 m, 13.7 Hz).
@@ -276,11 +280,11 @@ def test_the_trackers_lasso_picks_as_the_lasso_picker_none_where_its_edge_cuts_t
     # Given to the tracker (as a caller gives one), the lasso picks the curve the lasso picker
     # picks, so that the checks judge it and a replay makes it again; where its edge cuts the
     # ridge, the edge decided: no point there.
-    polygon = _cut_lasso()
+    lasso_vertices = _cut_lasso()
 
-    picked = pick_modes(steep, Picking(lasso_vertices=tuple(polygon)))
-    finer = pick_modes(steep, Picking(lasso_vertices=tuple(polygon), wavelength_step_m=0.5))
-    frequencies_hz, velocities_m_per_s = _mode_0(pick_lasso(steep, polygon, 0))
+    picked = pick_modes(steep, Picking(lasso_vertices=tuple(lasso_vertices)))
+    finer = pick_modes(steep, Picking(lasso_vertices=tuple(lasso_vertices), wavelength_step_m=0.5))
+    frequencies_hz, velocities_m_per_s = _mode_0(pick_lasso(steep, lasso_vertices, 0))
 
     assert picked is not None and finer is not None
     (curve,), (finer_curve,) = picked.curves, finer.curves
@@ -329,6 +333,7 @@ def test_a_resampled_box_makes_nothing_up_across_a_gap(steep: DispersionImage) -
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=steep.acquisition,
+        position=steep.position,
     )
 
     frequencies_hz, velocities_m_per_s = _mode_0(
@@ -361,6 +366,7 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
             source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
             receivers=tuple(Coordinate(x_m=float(k), y_m=0.0, z_m=0.0) for k in range(1, 25)),
         ),
+        position=None,
     )
 
     resampled = resample_wavelength(curve, step_m=0.5, along=True)
@@ -402,6 +408,7 @@ def test_a_curve_turning_back_on_a_wavelength_to_float_noise_meets_it_once(
             source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
             receivers=tuple(Coordinate(x_m=float(k), y_m=0.0, z_m=0.0) for k in range(1, 25)),
         ),
+        position=None,
     )
 
     resampled = resample_wavelength(curve, step_m=1.0, along=True)
@@ -475,3 +482,17 @@ def test_a_hand_curve_is_measured_on_its_image_as_before(steep: DispersionImage)
 def _curves(picked: DispersionCurves | None) -> tuple[DispersionCurve, ...]:
     assert picked is not None
     return picked.curves
+
+
+def test_a_pick_stands_where_its_image_does_under_its_receivers(image: DispersionImage) -> None:
+    placed = image.replace(position=Coordinate(x_m=12.5, y_m=0.0, z_m=3.0))
+    unplaced = image.replace(acquisition=None, position=None)
+
+    for picked in (pick_box(placed, [Box(mode=0)]), pick_modes(placed, Picking())):
+        assert picked is not None
+        assert {(curve.position, curve.acquisition) for curve in picked.curves} == {
+            (placed.position, placed.acquisition)
+        }
+    picked = pick_box(unplaced, [Box(mode=0)])
+    assert picked is not None
+    assert (picked.curves[0].position, picked.curves[0].acquisition) == (None, None)

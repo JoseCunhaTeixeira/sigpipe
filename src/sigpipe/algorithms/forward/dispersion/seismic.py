@@ -41,7 +41,6 @@ import numpy as np
 import sigpipe_core
 from numpy.typing import ArrayLike
 
-from sigpipe.objects.acquisition.acquisition import UNKNOWN_ACQUISITION
 from sigpipe.objects.dispersion.dispersion import (
     DispersionCurve,
     DispersionCurves,
@@ -158,7 +157,8 @@ def dispersion(
     thread_count: int = 1,
 ) -> DispersionCurves | None:
     """`mode_velocities_m_per_s`' modes as curves: each mode's at the frequencies where it exists,
-    in their order, a mode found nowhere left out; None where none is found."""
+    in their order, at `model`'s position under no receivers, a mode found nowhere left out; None
+    where none is found."""
     frequencies_hz = np.asarray(frequencies_hz, dtype=float)
     rows = mode_velocities(
         model,
@@ -176,7 +176,8 @@ def dispersion(
             wave_type=wave_type,
             velocity_type=velocity_type,
             mode=mode,
-            acquisition=UNKNOWN_ACQUISITION,
+            acquisition=None,
+            position=model.position,
         )
         for mode, row in enumerate(rows)
         if (found := np.isfinite(row)).any()
@@ -230,7 +231,7 @@ def eigenfunctions(
         wave_type=wave_type,
         mode=mode,
         phase_velocity_m_per_s=phase_velocity_m_per_s,
-        depths_m=model.top_depths_m,
+        top_depths_m=model.top_depths_m,
         horizontal_displacements=rows[:, 0],
         horizontal_stresses_pa=rows[:, -1],
         **vertical,
@@ -257,10 +258,10 @@ def energy_integrals(
         wave_type=wave_type,
         mode=mode,
         phase_velocities_m_per_s=rows[0, exists],
-        kinetic_energies=rows[1, exists],
-        horizontal_strain_energies=rows[2, exists],
-        mixed_strain_energies=rows[3, exists],
-        vertical_strain_energies=rows[4, exists],
+        kinetic_energies_kg_per_m2=rows[1, exists],
+        horizontal_strain_energies_n_per_m=rows[2, exists],
+        mixed_strain_energies_n_per_m2=rows[3, exists],
+        vertical_strain_energies_n_per_m3=rows[4, exists],
     )
 
 

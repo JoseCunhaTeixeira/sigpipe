@@ -9,7 +9,10 @@ import pytest
 from synthetic import write_profiles
 
 from sigpipe.algorithms.forward.waveform.fullwave import programs, runs, shots
-from sigpipe.algorithms.inversion.dispersion.petro.catalog import CARD_FILE, bundled_silex_model_dir
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
+    CARD_FILE,
+    bundled_silex_model_folder,
+)
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
@@ -44,7 +47,7 @@ def site_model(tmp_path: Path) -> Path:
     """A site's own Silex model, to change: the bundled Grand Est model's folder copied, its card
     named `own_model` as its folder is."""
     folder = tmp_path / "own_model"
-    shutil.copytree(bundled_silex_model_dir("grand_est_15-50hz_193-415mps"), folder)
+    shutil.copytree(bundled_silex_model_folder("grand_est_15-50hz_193-415mps"), folder)
     card = json.loads((folder / CARD_FILE).read_text())
     (folder / CARD_FILE).write_text(json.dumps({**card, "name": folder.name}))
     return folder

@@ -11,14 +11,14 @@ from numpy.fft import fft, fftfreq
 from scipy.fft import rfft, rfftfreq
 from scipy.fftpack import next_fast_len
 
-from sigpipe.algorithms.records.processing.flipping import FlipAxis, flip
+from sigpipe.algorithms.records.processing.flipping import flip
 from sigpipe.algorithms.records.processing.stacking.stacked import (
     OFFSET_MARGIN_IN_SPACINGS,
     offset_margin_m,
 )
-from sigpipe.objects.acquisition.acquisition import Acquisition
+from sigpipe.objects.acquisition.acquisition import Acquisition, known_acquisition
 from sigpipe.objects.records.selection import Selection
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import FlipAxis, Stream
 
 # The uneven spacings an f-k selection's refusal names, at most.
 LISTED_SPACING_COUNT = 3
@@ -52,7 +52,7 @@ def fk_ratios(
     spectra = np.asarray(rfft(stream.amplitudes, n=time_length, axis=1), dtype=np.complex64)
 
     # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies)
-    spacing_m = even_spacing_m(stream.acquisition)
+    spacing_m = even_spacing_m(known_acquisition(stream.acquisition))
     space_length = next_fast_len(stream.trace_count)
     wavenumbers_rad_per_m = 2 * np.pi * fftfreq(space_length, d=spacing_m)
     magnitudes = np.abs(fft(spectra, n=space_length, axis=0)).astype(np.float32)

@@ -86,7 +86,7 @@ def test_a_column_saves_its_layers_by_their_full_names(tmp_path: Path) -> None:
     )
     model.save(tmp_path / "model.json")
     saved = json.loads((tmp_path / "model.json").read_text(encoding="utf-8"))
-    assert set(saved) == {*LAYERS, "shear_velocity_stds_m_per_s", "position"}
+    assert set(saved) == {"kind", *LAYERS, "shear_velocity_stds_m_per_s", "position"}
     assert model.layer_count == 2
     with pytest.raises(ValidationError):
         VelocityModel.model_validate(

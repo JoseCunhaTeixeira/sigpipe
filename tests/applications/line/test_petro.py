@@ -18,7 +18,7 @@ from sigpipe.algorithms.grounds.sections.petro import ROCK_PHYSICS_FIELDS, petro
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     NETWORK_FILE,
-    bundled_silex_model_dir,
+    bundled_silex_model_folder,
     check_silex_model,
 )
 from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
@@ -57,7 +57,7 @@ from sigpipe.objects.measures.limits import SoilLimits
 from sigpipe.objects.measures.report import PetroMeasures, SoilReport, report_path, reported
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
-MODEL_DIR = bundled_silex_model_dir(GRAND_EST)
+MODEL_DIR = bundled_silex_model_folder(GRAND_EST)
 FREQUENCIES_HZ = np.arange(10.0, 52.0, 1.0, dtype=np.float32)
 VELOCITIES_M_PER_S = np.arange(100.0, 601.0, 2.0, dtype=np.float32)
 
@@ -69,7 +69,7 @@ def _window(
     frequencies_hz: np.ndarray = FREQUENCIES_HZ,
     velocity_type: VelocityType = "phase",
 ) -> str:
-    """A window centred on `x` whose image, over `frequencies_hz` and of `velocity_type`, holds one
+    """A window centerd on `x` whose image, over `frequencies_hz` and of `velocity_type`, holds one
     ridge, picked as mode 0."""
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=x - 6.0, y_m=0.0, z_m=0.0),
@@ -85,6 +85,7 @@ def _window(
         wave_type="rayleigh",
         velocity_type=velocity_type,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
     curve = DispersionCurve(
         frequencies_hz=frequencies_hz,
@@ -92,6 +93,7 @@ def _window(
         wave_type="rayleigh",
         mode=0,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
         velocity_stds_m_per_s=np.full(frequencies_hz.size, 10.0, dtype=np.float32)
         if velocity_type == "phase"
         else None,
@@ -126,6 +128,7 @@ def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> N
         velocity_type="phase",
         mode=1,
         acquisition=LinearAcquisition(source=here, receivers=(here,)),
+        position=here,
     )
 
     for curve in (
@@ -147,9 +150,10 @@ def test_no_silex_model_is_assumed() -> None:
         velocity_type="phase",
         mode=0,
         acquisition=LinearAcquisition(source=here, receivers=(here,)),
+        position=here,
     )
 
-    with pytest.raises(TypeError, match="model_dir"):
+    with pytest.raises(TypeError, match="model_folder"):
         inversion_silex([curve], here)  # pyright: ignore[reportCallIssue]
 
 

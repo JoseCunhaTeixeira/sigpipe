@@ -54,6 +54,7 @@ def _curve() -> DispersionCurve:
         velocity_type="phase",
         mode=0,
         acquisition=LINE,
+        position=LINE.mid_position_m,
         velocity_stds_m_per_s=0.05 * velocities_m_per_s,
     )
 
@@ -68,6 +69,7 @@ def _image() -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=LINE,
+        position=LINE.mid_position_m,
     )
 
 

@@ -16,7 +16,7 @@ class BeamformCross(EachStep[Stream, Beam]):
     it runs on, imported when it runs)."""
 
     step: Literal["BeamformCross"] = "BeamformCross"
-    medium_velocity: float | DispersionCurve = Field(
+    medium_velocity_m_per_s: float | DispersionCurve = Field(
         description="m/s, or a dispersion curve's velocities"
     )
     min_x_m: float = Field(description="m")
@@ -33,7 +33,7 @@ class BeamformCross(EachStep[Stream, Beam]):
 
         return beamform_cross(
             item,
-            medium_velocity=self.medium_velocity,
+            medium_velocity_m_per_s=self.medium_velocity_m_per_s,
             min_x_m=self.min_x_m,
             max_x_m=self.max_x_m,
             min_y_m=self.min_y_m,

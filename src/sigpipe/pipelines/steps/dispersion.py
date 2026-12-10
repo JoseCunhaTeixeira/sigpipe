@@ -15,7 +15,6 @@ from sigpipe.algorithms.dispersion.stacking.entropy import stack_images_ridge_en
 from sigpipe.algorithms.dispersion.stacking.linear import stack_images_linear
 from sigpipe.algorithms.dispersion.stacking.root import stack_images_root
 from sigpipe.objects.dispersion.dispersion import (
-    DispersionCurve,
     DispersionCurves,
     DispersionImage,
     WaveType,
@@ -31,7 +30,7 @@ class PickBox(Step):
     (pick_box): the brightest peak of each column within them."""
 
     step: Literal["PickBox"] = "PickBox"
-    boxes: list[Box] = Field(min_length=1, description="A box a mode, its bounds (Box)")
+    boxes: tuple[Box, ...] = Field(min_length=1, description="A box a mode, its bounds (Box)")
     resample_over_wavelength: bool = False
 
     def __call__(self, item: DispersionImage) -> DispersionCurves | None:
@@ -44,22 +43,21 @@ class PickBox(Step):
         return [curves for item in items if (curves := self(item)) is not None]
 
 
-class PickLasso(Step):
-    """The curve of `mode` picked on each image inside `polygon`, its (frequency, velocity)
-    vertices (pick_lasso); in a pipeline, each image's curve as its DispersionCurves."""
+class PickLasso(EachStep[DispersionImage, DispersionCurves]):
+    """Each image's curve of `mode` picked inside `lasso_vertices`, its (frequency, velocity)
+    vertices (pick_lasso), as its DispersionCurves."""
 
     step: Literal["PickLasso"] = "PickLasso"
-    polygon: list[tuple[float, float]] = Field(description="(Hz, m/s) vertices")
+    lasso_vertices: tuple[tuple[float, float], ...] = Field(
+        min_length=3, description="(Hz, m/s) vertices"
+    )
     mode: int = Field(ge=0)
 
-    def __call__(self, item: DispersionImage) -> DispersionCurve:
-        return pick_lasso(item, polygon=self.polygon, mode=self.mode)
-
     @override
-    def run(
-        self, items: Sequence[DispersionImage], folder: Path | None = None
-    ) -> list[DispersionCurves]:
-        return [DispersionCurves(curves=(self(item),)) for item in items]
+    def __call__(self, item: DispersionImage) -> DispersionCurves:
+        return DispersionCurves(
+            curves=(pick_lasso(item, lasso_vertices=self.lasso_vertices, mode=self.mode),)
+        )
 
 
 class PickModes(Step):

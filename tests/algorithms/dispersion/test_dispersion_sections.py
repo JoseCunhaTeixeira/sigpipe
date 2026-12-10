@@ -36,6 +36,7 @@ def _section(
                 velocity_type="phase",
                 mode=mode,
                 acquisition=acquisition,
+                position=acquisition.mid_position_m,
             )
         )
     return DispersionSection(curves=tuple(curves))
@@ -60,6 +61,7 @@ def _curve(
         velocity_type=velocity_type,
         mode=mode,
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
 
@@ -117,3 +119,13 @@ def test_a_comparison_is_of_one_kind() -> None:
         grids_of(_section(300.0), _section(330.0, "love"))
     with pytest.raises(ValueError, match=r"rayleigh_0.*rayleigh_1"):
         grids_of(_section(300.0), _section(330.0, mode=1))
+
+
+def test_a_comparison_is_of_phase_velocities_as_its_grids_say() -> None:
+    def group(section: DispersionSection) -> DispersionSection:
+        return section.replace(
+            curves=tuple(curve.replace(velocity_type="group") for curve in section.curves)
+        )
+
+    with pytest.raises(ValueError, match="phase velocities"):
+        grids_of(group(_section(300.0)), group(_section(310.0)))

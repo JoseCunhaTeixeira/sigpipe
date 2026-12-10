@@ -41,7 +41,7 @@ from sigpipe.objects.forward.wavelet import (
     Ricker,
     Sinusoid,
 )
-from sigpipe.objects.grounds.drawing import Circle, DrawingFile, DrawnGround, Layer, Shapes
+from sigpipe.objects.grounds.drawing import Circle, Drawing, DrawingFile, DrawnGround, Layer
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 from sigpipe.objects.model import save_yaml
@@ -448,7 +448,7 @@ def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) ->
         compressional_velocity_m_per_s=900.0,
         density_kg_per_m3=2_000.0,
     )
-    shapes = Shapes(
+    drawing = Drawing(
         span_m=(-5.0, 25.0),
         depth_m=8.0,
         cell_m=(0.5, 0.25),
@@ -457,7 +457,7 @@ def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) ->
             Layer(name="rock", points_m=((-5.0, 8.0),), material=rock),
         ),
     )
-    shapes.save(tmp_path / "drawing.json")
+    drawing.save(tmp_path / "drawing.json")
 
     description = read_description(
         written(tmp_path, {"ground": {"kind": "drawing", "path": "drawing.json"}})
@@ -465,7 +465,7 @@ def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) ->
     ground = described_ground(description)
 
     assert description.ground == DrawingFile(path=tmp_path / "drawing.json")
-    assert isinstance(ground, DrawnGround) and ground.shapes == shapes
+    assert isinstance(ground, DrawnGround) and ground.drawing == drawing
     assert ground.span_m == (-5.0, 25.0) and ground.slowest_shear_velocity_m_per_s == 400.0
     with pytest.raises(ValueError, match=r"ground\.path"):  # a drawing without a file
         read_description(written(tmp_path, {"ground": {"kind": "drawing"}}))

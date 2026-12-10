@@ -126,9 +126,9 @@ def corridor(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Index bounds, both included, of `ridge` +/- `half_width` times its velocity, kept between
     `start` and `stop`. Always at least two cells wide, so the tracking has a choice."""
-    centre_m_per_s = velocities_m_per_s[ridge]
-    low = np.searchsorted(velocities_m_per_s, centre_m_per_s * (1 - half_width), side="left")
-    high = np.searchsorted(velocities_m_per_s, centre_m_per_s * (1 + half_width), side="right") - 1
+    center_m_per_s = velocities_m_per_s[ridge]
+    low = np.searchsorted(velocities_m_per_s, center_m_per_s * (1 - half_width), side="left")
+    high = np.searchsorted(velocities_m_per_s, center_m_per_s * (1 + half_width), side="right") - 1
     low = np.minimum(np.maximum(low, start), stop - 1)
     high = np.maximum(np.minimum(high, stop), low + 1)
     return low, high

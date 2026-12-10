@@ -11,16 +11,16 @@ def arrival_residual_phase(stream: Stream, *, frequency_hz: float) -> Stream:
     if stream.arrivals is None:
         raise ValueError("the record has no arrivals: pick them first (PickArrivals)")
 
-    phases = stream.instantaneous_phases
+    phases = stream.instantaneous_phases_rad
     arrivals = []
     for trace, trace_arrivals in enumerate(stream.arrivals):
         measured = []
         for arrival in trace_arrivals:
             sample = np.argmin(np.abs(stream.times_s - arrival.time_s))
-            residual_phase = (
+            residual_phase_rad = (
                 phases[trace, sample] - 2 * np.pi * float(frequency_hz) * arrival.time_s
             )
-            measured.append(arrival.replace(residual_phase=float(residual_phase)))
+            measured.append(arrival.replace(residual_phase_rad=float(residual_phase_rad)))
         arrivals.append(tuple(measured))
 
     return stream.replace(arrivals=tuple(arrivals))

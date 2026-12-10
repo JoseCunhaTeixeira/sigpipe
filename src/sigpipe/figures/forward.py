@@ -7,11 +7,11 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.figures.style import DISP_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
-from sigpipe.objects.forward.mesh import MeshedRun, centre_values
+from sigpipe.figures.style import DISPLAY_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
+from sigpipe.objects.forward.mesh import MeshedRun, center_values
 
 # A run's mesh is drawn as wide as a page; its height the mesh's at equal scales, from these
-# fractions of its width (the colour bar's and the labels' room added).
+# fractions of its width (the color bar's and the labels' room added).
 MESH_HEIGHT_FRACTIONS = (0.25, 1.5)
 _SMALL = 7
 _EDGE_COLOR = (0.0, 0.0, 0.0, 0.35)
@@ -21,7 +21,7 @@ _MARKED = "#d63c3c"
 
 def plot_run_mesh(run: MeshedRun) -> Figure:
     """`run`'s mesh along the line, x along it and the elevation upward at equal scales: its
-    elements thinly outlined, each filled by its Vs at its centre GLL point (viridis, its colour
+    elements thinly outlined, each filled by its Vs at its center GLL point (viridis, its color
     bar in m/s), its absorbing layers veiled in white (C-PML) or its absorbing edges drawn
     (Stacey's condition), its source a star and its stations triangles (drawn whole on the
     surface)."""
@@ -34,12 +34,12 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     height_fraction = min(max((top_m - bottom_m) / (right_m - left_m), low), high)
     figure, axes = plt.subplots(
         figsize=(width_in, width_in * height_fraction + 0.8),
-        dpi=DISP_DPI,
+        dpi=DISPLAY_DPI,
         layout="constrained",
     )
     elements = PolyCollection(
         list(quadrilaterals_m),
-        array=centre_values(mesh.shear_velocities_m_per_s),
+        array=center_values(mesh.shear_velocities_m_per_s),
         cmap="viridis",
         edgecolors=_EDGE_COLOR,
         linewidths=0.1,
@@ -57,8 +57,8 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
         axes.add_collection(LineCollection(edges_m, colors=_MARKED, linewidths=1.2))
         absorbing = Line2D([], [], color=_MARKED, linewidth=1.2, label="Absorbing edges")
     shift_m = np.array([run.shot_position_m, 0.0])
-    source_x_m, source_z_m = run.source_m + shift_m
-    stations_m = run.stations_m + shift_m
+    source_x_m, source_z_m = run.source_position_m + shift_m
+    stations_m = run.station_positions_m + shift_m
     axes.plot(
         source_x_m, source_z_m, "*", color=_MARKED, markersize=7, clip_on=False, label="Source"
     )

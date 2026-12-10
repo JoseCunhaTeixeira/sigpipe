@@ -1,5 +1,5 @@
-"""sigpipe's first objects (acquisitions, coordinates, streams) on Model: built by keyword, acquisitions compared across their kinds, numbers and arrays converted as before, and a check's
-error saying why."""
+"""sigpipe's first objects (acquisitions, coordinates, streams) on Model: built by keyword,
+numbers and arrays converted as before, and a check's error saying why."""
 
 import re
 
@@ -7,17 +7,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
-
-
-def test_acquisitions_compare_and_hash_by_their_points() -> None:
-    source = Coordinate(x_m=0.0, y_m=0.0, z_m=0.0)
-    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(1, 5))
-    planar = PlanarAcquisition(source=source, receivers=receivers)
-    linear = LinearAcquisition(source=source, receivers=receivers)
-    assert planar == linear and hash(planar) == hash(linear)
 
 
 def test_coordinate_takes_numpy_scalars() -> None:

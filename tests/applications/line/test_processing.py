@@ -66,6 +66,7 @@ from sigpipe.applications.line.processing import (
 )
 from sigpipe.applications.line.runner import preprocess_records, run_line
 from sigpipe.io.profile_folder import read_profile, read_stream
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
@@ -481,10 +482,12 @@ def test_a_record_is_read_as_the_line_reads_it(records_folder: Path) -> None:
 
     # Every receiver of the profile, its shot the record's; a passive record's the first
     # receiver, standing in.
-    assert shot.acquisition.receivers == shots.receivers
-    assert shot.acquisition.source == shots.records[0].source
-    assert ambient.acquisition.source == noise.receivers[0]
-    expected = read_stream(records_folder / "shots", shots, shots.records[0], shot.acquisition)
+    assert known_acquisition(shot.acquisition).receivers == shots.receivers
+    assert known_acquisition(shot.acquisition).source == shots.records[0].source
+    assert known_acquisition(ambient.acquisition).source == noise.receivers[0]
+    expected = read_stream(
+        records_folder / "shots", shots, shots.records[0], known_acquisition(shot.acquisition)
+    )
     assert shot.model_dump_json() == expected.model_dump_json()
 
 
@@ -637,7 +640,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         result = invert_window(
             folder / unit, prior, Sampling(iteration_count=1_000, chain_count=2), (0,)
         )
-        assert 100 <= result.median.shear_velocities_m_per_s[0] <= 400
+        assert 100 <= result.models["median"].shear_velocities_m_per_s[0] <= 400
         # One file the inversion, its report, its chains and its figures beside it: no other.
         assert _inversion_files(folder / unit) == INVERSION_FILES
         saved = load_result(folder / unit)
@@ -645,7 +648,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         # What the chains ran with, beside the models: each chain's acceptance, each value's
         # typical move.
         assert isinstance(saved.prior, FixedLayers) and len(saved.acceptance_fractions) == 2
-        assert set(saved.steps) == {
+        assert set(saved.step_sizes) == {
             "shear_velocity_m_per_s_of_layer_1",
             "shear_velocity_m_per_s_of_layer_2",
             "thickness_m_of_layer_1",
@@ -690,7 +693,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     ran = saved.prior
     assert isinstance(ran, FreeLayers) and ran.max_depth_m is not None
     # How its chains moved, saved with it: each move's step and acceptance, the exchanges.
-    assert {"vs", "noise"} <= set(saved.steps)
+    assert {"vs", "noise"} <= set(saved.step_sizes)
     assert {"birth", "death"} <= set(saved.move_acceptance_fractions)
     assert saved.exchange_fraction is not None
     assert reported(folder / units[0] / RESULT_FILE)

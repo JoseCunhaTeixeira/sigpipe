@@ -73,6 +73,7 @@ def _shot(
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -225,9 +226,9 @@ def _ridges(*ridges: tuple[np.ndarray, np.ndarray]) -> DispersionImage:
     """An image of Gaussian ridges, 10 % wide, at 0.9 over a 0.05 background: each its band
     (a mask over FINE_FREQUENCIES_HZ) and its velocities there."""
     fv_map = np.full((FINE_FREQUENCIES_HZ.size, FINE_VELOCITIES_M_PER_S.size), 0.05)
-    for band, centre in ridges:
+    for band, center in ridges:
         ridge = 0.9 * np.exp(
-            -0.5 * ((FINE_VELOCITIES_M_PER_S - centre[:, None]) / (0.1 * centre[:, None])) ** 2
+            -0.5 * ((FINE_VELOCITIES_M_PER_S - center[:, None]) / (0.1 * center[:, None])) ** 2
         )
         fv_map[band] = np.maximum(fv_map[band], 0.05 + ridge)
     return DispersionImage(
@@ -237,6 +238,7 @@ def _ridges(*ridges: tuple[np.ndarray, np.ndarray]) -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -463,6 +465,7 @@ def _ridge_image(heights: float | np.ndarray) -> DispersionImage:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -501,6 +504,7 @@ def _two_ridges(lower: tuple[float, float], upper: tuple[float, float]) -> Dispe
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
 
@@ -586,6 +590,7 @@ def test_0_hz_is_never_kept(zero_hz_row: str) -> None:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
     (curve,) = _curves(image)
@@ -646,6 +651,7 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
     (curve,) = _curves(image)
@@ -674,15 +680,16 @@ def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     def climb(frequencies_hz: np.ndarray) -> np.ndarray:
         return np.where(frequencies_hz >= 10, 300.0, 300.0 * (frequencies_hz / 10) ** -3)
 
-    centre = climb(grid_frequencies_hz)[:, None]
+    center = climb(grid_frequencies_hz)[:, None]
     image = DispersionImage(
         energies=0.05
-        + 0.9 * np.exp(-0.5 * ((grid_velocities_m_per_s - centre) / (0.1 * centre)) ** 2),
+        + 0.9 * np.exp(-0.5 * ((grid_velocities_m_per_s - center) / (0.1 * center)) ** 2),
         frequencies_hz=grid_frequencies_hz,
         velocities_m_per_s=grid_velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
 
     (curve,) = _curves(image)
@@ -741,9 +748,9 @@ def test_a_maximum_under_the_noise_floor_does_not_pull_the_pick() -> None:
     )
     grid_frequencies_hz = np.round(np.arange(10.0, 30.01, 1 / 3), 2)  # 3 s records
     grid_velocities_m_per_s = np.arange(10.0, 601.0, 1.0)
-    centre = mode_0(grid_frequencies_hz)[:, None]
+    center = mode_0(grid_frequencies_hz)[:, None]
     fv_map = 0.05 + 0.85 * np.exp(
-        -0.5 * ((grid_velocities_m_per_s[None, :] - centre) / (0.15 * centre)) ** 2
+        -0.5 * ((grid_velocities_m_per_s[None, :] - center) / (0.15 * center)) ** 2
     )
     bump = np.isin(grid_frequencies_hz, [11.33, 11.67, 13.0, 13.33, 15.0])
     fv_map[bump] += 0.27 * np.exp(-0.5 * ((grid_velocities_m_per_s[None, :] - 40.0) / 2.0) ** 2)
@@ -756,6 +763,7 @@ def test_a_maximum_under_the_noise_floor_does_not_pull_the_pick() -> None:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=acquisition,
+        position=acquisition.mid_position_m,
     )
 
     (curve,) = _curves(image)
@@ -879,19 +887,19 @@ def test_followed_ridge(height: float, expected: list[int]) -> None:
     assert ridge.tolist() == expected
 
 
-def test_a_guide_centres_the_corridor_on_the_curve_given() -> None:
+def test_a_guide_centers_the_corridor_on_the_curve_given() -> None:
     """Two ridges of the same height; the lowest is mode 0 by default, the guide picks the one it
     follows (G4's re-pick on the neighbouring windows' median curve)."""
     grid_velocities_m_per_s = np.arange(1.0, 1_001.0)
     noise_floor = 1 / math.sqrt(len(ACQUISITION.receivers))
 
     def ridge(velocities_m_per_s: np.ndarray) -> np.ndarray:
-        centres_m_per_s = velocities_m_per_s[:, None]
+        centers_m_per_s = velocities_m_per_s[:, None]
         return (
             2.0
             * noise_floor
             * np.exp(
-                -0.5 * ((grid_velocities_m_per_s - centres_m_per_s) / (0.1 * centres_m_per_s)) ** 2
+                -0.5 * ((grid_velocities_m_per_s - centers_m_per_s) / (0.1 * centers_m_per_s)) ** 2
             )
         )
 
@@ -903,6 +911,7 @@ def test_a_guide_centres_the_corridor_on_the_curve_given() -> None:
         wave_type="rayleigh",
         velocity_type="phase",
         acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
     )
     guide = tuple(
         (float(curve_frequencies_hz), float(curve_velocities_m_per_s))

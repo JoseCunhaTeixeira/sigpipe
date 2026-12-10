@@ -1,12 +1,15 @@
 """A SPECFEM2D run's mesh (Mesh: the mesher's, algorithms.forward.waveform.fullwave.mesh), the
 mesh of a line's run placed along the line (MeshedRun: its source, its stations and the shots it
-makes)."""
+makes), a run's plan (RunPlan: what it meshes, where its shot and stations are) and where its
+mesh lies before it is made (MeshLayout)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.grounds.boundaries import Boundaries
+from sigpipe.objects.grounds.drawing import ModeledGround
+from sigpipe.objects.model import Array, Model, array_schema
 
 
 class Mesh(Model):
@@ -20,15 +23,15 @@ class Mesh(Model):
     surface, a cliff's two ends at one r), `max_time_step_s`, and whether it is `axisymmetric` (a
     side's; else a section's, with no axis). GLL_POINT_COUNT and gll_points are the mesher's."""
 
-    node_positions_m: Array
-    element_nodes: Array
-    densities_kg_per_m3: Array
-    compressional_velocities_m_per_s: Array
-    shear_velocities_m_per_s: Array
-    axial_edges: Array
-    pml_regions: Array
-    absorbing_edges: Array
-    surface_points_m: Array
+    node_positions_m: Annotated[Array, array_schema(2)]
+    element_nodes: Annotated[Array, array_schema(2)]
+    densities_kg_per_m3: Annotated[Array, array_schema(3)]
+    compressional_velocities_m_per_s: Annotated[Array, array_schema(3)]
+    shear_velocities_m_per_s: Annotated[Array, array_schema(3)]
+    axial_edges: Annotated[Array, array_schema(2)]
+    pml_regions: Annotated[Array, array_schema(2)]
+    absorbing_edges: Annotated[Array, array_schema(2)]
+    surface_points_m: Annotated[Array, array_schema(2)]
     max_time_step_s: float
     axisymmetric: bool
 
@@ -37,21 +40,61 @@ class MeshedRun(Model):
     """The `mesh` of a line's SPECFEM2D run, placed along the line: its r or x from the shot at
     `shot_position_m` (m along the line; 0 for a run of a ground the same all along, which makes
     each of its shots at their receivers' distances from it: the run's own frame), its z the
-    elevation; its source and stations (`source_m`, 2, and `stations_m`, n, 2: r or x, and z in
-    m, as the run places them), the line's shots it makes (`shot_indices`, from 0 in their order:
+    elevation; its source and stations (`source_position_m`, 2, and `station_positions_m`, n,
+    2: r or x, and z in m, as the run places them), the line's shots it makes (`shot_indices`,
+    from 0 in their order:
     one, or every shot at one depth of a ground the same all along) and its
     `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its absorbing_edges
     under Stacey's condition (its layers then plain elements)."""
 
     mesh: Mesh
     shot_position_m: float
-    source_m: Array
-    stations_m: Array
+    source_position_m: Array
+    station_positions_m: Annotated[Array, array_schema(2)]
     shot_indices: tuple[int, ...]
     absorbing_boundary: Literal["c-pml", "stacey"]
 
 
-def centre_values(values: np.ndarray) -> np.ndarray:
-    """Each element's value at its centre GLL point, of `values` at its GLL points (as a Mesh's
+def center_values(values: np.ndarray) -> np.ndarray:
+    """Each element's value at its center GLL point, of `values` at its GLL points (as a Mesh's
     densities and velocities are: elements, GLL points along r, along z)."""
     return values[:, values.shape[1] // 2, values.shape[2] // 2]
+
+
+class MeshLayout(Model):
+    """Where a shot's mesh lies before Gmsh makes it, r (m) from the shot (x either way across a
+    section) and z the elevation (m): whether it is `axisymmetric` (a side's; else a section's),
+    its ends `left_m` (0 on the axis) and `right_m`, the inner sides of its PML beside it
+    (`left_pml_m`, -inf beside the axis, and `right_pml_m`) and the top of the bottom one
+    (`pml_top_m`), its `bottom_m`; the ground's `boundaries` over it (m along the line); the
+    `source_position_m` (r, z), the distance from it of the nearest station (`nearest_station_m`, by its
+    offset and its depth) and an element's longest edge for each m/s of the slowest S wave at its
+    points (`size_per_velocity_s`, s)."""
+
+    axisymmetric: bool
+    left_m: float
+    right_m: float
+    left_pml_m: float
+    right_pml_m: float
+    pml_top_m: float
+    bottom_m: float
+    boundaries: Boundaries
+    source_position_m: Array
+    nearest_station_m: float
+    size_per_velocity_s: float
+
+
+class RunPlan(Model):
+    """A run that makes shots: its `ground` (the one it meshes, read at its shot's position plus
+    r), its shot's position (`shot_position_m`, m along that ground) and depth (`source_depth_m`,
+    m below the surface there), its stations (`station_positions_m`, m from the shot, signed
+    across a section) and their depths (`station_depths_m`, m below the surface where each is),
+    and whether it is `folded`: its receivers read by their distance from the shot, the shot's
+    other side the mirror of its stations' (a ground the same all along)."""
+
+    ground: ModeledGround
+    shot_position_m: float
+    source_depth_m: float
+    station_positions_m: Array
+    station_depths_m: Array
+    folded: bool

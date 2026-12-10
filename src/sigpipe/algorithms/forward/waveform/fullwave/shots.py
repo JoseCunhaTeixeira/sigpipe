@@ -37,20 +37,15 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
-    MeshLayout,
-    mesh_layout,
-    section_mesh,
-    side_mesh,
-)
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout, section_mesh, side_mesh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
 from sigpipe.algorithms.grounds.regions import VERTEX_TOLERANCE_M, boundaries
-from sigpipe.objects.forward.mesh import Mesh, MeshedRun
-from sigpipe.objects.forward.modeling import ORDER, MotionQuantity, SourceType, Specfem2D
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, RunPlan
+from sigpipe.objects.forward.modeling import TIME_DERIVATIVE_ORDERS, SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.model import Array, Model
+from sigpipe.objects.records.stream import MotionQuantity
 from sigpipe.running.tasks import ProgressCallback
 
 # A run is tapered out over TAPER_FRACTION of the record's length after it, MIN_TAPER_SAMPLE_COUNT
@@ -68,22 +63,6 @@ _PROBE_STEP_M = 0.25
 type _Layers = tuple[
     tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...] | None
 ]
-
-
-class RunPlan(Model):
-    """A run that makes shots: its `ground` (the one it meshes, read at its shot's position plus
-    r), its shot's position (`shot_position_m`, m along that ground) and depth (`source_depth_m`,
-    m below the surface there), its stations (`station_positions_m`, m from the shot, signed
-    across a section) and their depths (`station_depths_m`, m below the surface where each is),
-    and whether it is `folded`: its receivers read by their distance from the shot, the shot's
-    other side the mirror of its stations' (a ground the same all along)."""
-
-    ground: ModeledGround
-    shot_position_m: float
-    source_depth_m: float
-    station_positions_m: Array
-    station_depths_m: Array
-    folded: bool
 
 
 def synthesize_shots(
@@ -184,7 +163,7 @@ def shot_record(
         _taper_duration(duration_s, sampling_frequency_hz) * sampling_frequency_hz,
     )
     return _delayed(
-        derivative(traces, ORDER[quantity], sampling_frequency_hz),
+        derivative(traces, TIME_DERIVATIVE_ORDERS[quantity], sampling_frequency_hz),
         shot_time_s - wavelet.lead_time_s,
         round(duration_s * sampling_frequency_hz),
         sampling_frequency_hz,
@@ -310,8 +289,8 @@ def meshed_runs(
             MeshedRun(
                 mesh=mesh,
                 shot_position_m=plan.shot_position_m,
-                source_m=source_m,
-                stations_m=stations_m,
+                source_position_m=source_m,
+                station_positions_m=stations_m,
                 shot_indices=tuple(
                     shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index
                 ),

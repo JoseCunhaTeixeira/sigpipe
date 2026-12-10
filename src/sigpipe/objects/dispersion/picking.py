@@ -1,13 +1,16 @@
 """The pickers' settings: a box's bounds (Box), the ridge tracker's (Picking) and the line picker's
 (LineRules), in units of the image (its noise floor, its receivers' spacing and aperture) and of
-velocity ratios, the same on every line."""
+velocity ratios, the same on every line; and what the line picker gives: a window's ridges
+(WindowSegments) and their labels (WindowLabels), and what these say (LabelsSaid)."""
 
+from collections.abc import Mapping
 from typing import Self
 
+import numpy as np
 from pydantic import Field, model_validator
 
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
-from sigpipe.objects.model import Finite, Model, NonNegative, Positive
+from sigpipe.objects.model import Array, Finite, Model, NonNegative, Positive
 
 # The shortest wavelength the tracker searches, in receiver spacings: one, a clear ridge followed
 # into the aliasing zone under two (resolution.min_resolvable_wavelength), where its points are
@@ -171,7 +174,7 @@ class Picking(Model):
     )
     guide_points: tuple[tuple[float, float], ...] | None = Field(
         default=None,
-        description="Points (frequency in Hz, velocity in m/s) the mode 0 corridor is centred on, "
+        description="Points (frequency in Hz, velocity in m/s) the mode 0 corridor is centerd on, "
         "instead of the lowest ridge, within their band: e.g. the neighbouring windows' median "
         "curve.",
     )
@@ -293,3 +296,73 @@ class LineRules(Model):
         description="Two segments of a window overlap (two modes) when they share this fraction of "
         "the shorter's points; less, they may be pieces of one.",
     )
+
+
+# Curves the labelling is given, its anchors: each one's frequencies (Hz) and velocities (m/s),
+# by mode number.
+type AnchorCurves = Mapping[int, tuple[Array, Array]]
+
+
+class Segment(Model):
+    """A ridge of one image: a peak followed across frequency, its height at each point."""
+
+    frequencies_hz: Array  # Hz, increasing
+    velocities_m_per_s: Array  # m/s
+    strengths: Array  # each point's, from the floor (0) to a plane wave's (1)
+
+    @property
+    def energy(self) -> float:
+        return float(self.strengths.sum())
+
+    @property
+    def velocity_m_per_s(self) -> float:
+        return float(np.median(self.velocities_m_per_s))
+
+
+class WindowSegments(Model):
+    """A window's segments, along the line at `xmid_m`, its anchors, and the verdicts a review
+    gave on its pieces."""
+
+    xmid_m: float
+    segments: tuple[Segment, ...]
+    anchors: AnchorCurves = Field(default_factory=dict)
+    verdicts: tuple[Verdict, ...] = ()
+
+
+class Verdict(Model):
+    """What a review said of one piece of a window (a segment: its band, Hz, and its median
+    velocity, m/s): the labels it may take, -1 none (not a ridge, or no mode)."""
+
+    min_frequency_hz: float
+    max_frequency_hz: float
+    velocity_m_per_s: float
+    labels: frozenset[int]
+
+
+class WindowLabels(Model):
+    """A window's labels: each automatic segment's mode number or None, and its margin (None:
+    no labelling kept gives it another label); the segments on its anchors' ridges left out."""
+
+    xmid_m: float
+    segments: tuple[Segment, ...]
+    labels: tuple[int | None, ...]
+    margins: tuple[float | None, ...]
+    anchors: AnchorCurves = Field(default_factory=dict)
+
+
+class ModeSaid(Model):
+    """What a window's labels say of one mode: the band its pieces span (Hz), and their least
+    margin (how much worse the best labelling giving one of them another mode is; None: no
+    labelling kept gives one another)."""
+
+    min_frequency_hz: float
+    max_frequency_hz: float
+    margin: float | None = None
+
+
+class LabelsSaid(Model):
+    """What a window's labels say, as a record of its pick keeps them (labels_said): each mode's,
+    by mode name, and its anchors' modes, by name."""
+
+    modes: dict[str, ModeSaid]
+    anchors: tuple[str, ...]

@@ -46,14 +46,14 @@ def list_bundled_silex_models() -> list[str]:
     )
 
 
-def bundled_silex_model_dir(name: str) -> Path:
+def bundled_silex_model_folder(name: str) -> Path:
     """The folder of bundled Silex model `name` (see `list_bundled_silex_models`)."""
-    model_dir = BUNDLED_MODELS_ROOT / name
-    if not all((model_dir / file).is_file() for file in MODEL_FILES):
+    model_folder = BUNDLED_MODELS_ROOT / name
+    if not all((model_folder / file).is_file() for file in MODEL_FILES):
         raise ValueError(
             f"Unknown bundled Silex model {name!r}. Available: {list_bundled_silex_models()}"
         )
-    return model_dir
+    return model_folder
 
 
 def check_silex_model(folder: Path) -> SilexCard:
