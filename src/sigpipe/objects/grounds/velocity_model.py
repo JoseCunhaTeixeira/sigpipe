@@ -10,7 +10,14 @@ import numpy as np
 from pydantic import field_validator, model_validator
 
 from sigpipe.objects.coordinate import Coordinate, position_order
-from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, Positive, array_schema
+from sigpipe.objects.model import (
+    Float32Array,
+    Float64Array,
+    Model,
+    Positive,
+    array_schema,
+    check_shapes,
+)
 
 # A depth this close to a boundary (m: a column's ground, a layer's bottom, a step's of a grid) is
 # on it: the sums' rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
@@ -176,6 +183,26 @@ class VelocityModel(Model):
         return self._sample(elevations_m, self.shear_velocity_stds_m_per_s)
 
 
+def cells_outside(
+    elevations_m: np.ndarray, ground_elevations_m: np.ndarray, floor_elevations_m: np.ndarray
+) -> np.ndarray:
+    """By column (one a ground and floor elevation) and elevation, the cells above the column's
+    ground or below its floor."""
+    elevations_m = elevations_m[None, :]
+    return (elevations_m > ground_elevations_m[:, None] + CELL_TOLERANCE_M) | (
+        elevations_m < floor_elevations_m[:, None] - CELL_TOLERANCE_M
+    )
+
+
+# A velocity grid's arrays by position and elevation.
+CELL_FIELDS = (
+    "shear_velocities_m_per_s",
+    "shear_velocity_stds_m_per_s",
+    "compressional_velocities_m_per_s",
+    "densities_kg_per_m3",
+)
+
+
 class VelocityGrid(Model):
     """A velocity section on a grid: shear velocities (and their spread, the compressional
     velocities and densities, when sampled) by position and elevation, and each column's ground
@@ -184,12 +211,12 @@ class VelocityGrid(Model):
     HDF5: ClassVar[bool] = True
 
     kind: Literal["grid"] = "grid"
-    positions_m: Array
-    elevations_m: Array
+    positions_m: Float64Array
+    elevations_m: Float64Array
     # (positions, elevations), NaN outside its columns, as the three below
     shear_velocities_m_per_s: Annotated[Float32Array, array_schema(2, nullable=True)]
-    ground_elevations_m: Array  # per column
-    floor_elevations_m: Array  # per column
+    ground_elevations_m: Float64Array  # per column
+    floor_elevations_m: Float64Array  # per column
     shear_velocity_stds_m_per_s: Annotated[Float32Array, array_schema(2, nullable=True)] | None = (
         None
     )
@@ -198,12 +225,16 @@ class VelocityGrid(Model):
     ) = None
     densities_kg_per_m3: Annotated[Float32Array, array_schema(2, nullable=True)] | None = None
 
+    @model_validator(mode="after")
+    def _on_its_axes(self) -> Self:
+        cells = (self.positions_m.size, self.elevations_m.size)
+        check_shapes(self, cells, CELL_FIELDS, "positions and elevations")
+        check_shapes(self, cells[:1], ("ground_elevations_m", "floor_elevations_m"), "positions")
+        return self
+
     def outside(self) -> np.ndarray:
-        """The cells above a column's ground or below its floor."""
-        elevations_m = self.elevations_m[None, :]
-        return (elevations_m > self.ground_elevations_m[:, None] + CELL_TOLERANCE_M) | (
-            elevations_m < self.floor_elevations_m[:, None] - CELL_TOLERANCE_M
-        )
+        """The cells above a column's ground or below its floor (cells_outside)."""
+        return cells_outside(self.elevations_m, self.ground_elevations_m, self.floor_elevations_m)
 
     def column(self, position_m: float) -> VelocityModel:
         """As a ground: under `position_m` (m along the line), a column standing on the grid's

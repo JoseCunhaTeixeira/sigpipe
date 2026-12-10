@@ -1,4 +1,5 @@
-"""Shear velocity models: profiles with depth, and a line's section of any of its quantities."""
+"""Grounds: velocity models and soil columns as profiles with depth, a line's section of any of
+its quantities, and its soil and rock physics grids."""
 
 from collections.abc import Mapping
 
@@ -12,10 +13,12 @@ from matplotlib.patches import Patch
 
 from sigpipe.figures.sections import SectionPanel, categories, plot_sections
 from sigpipe.figures.style import (
+    DASHES,
     DISPLAY_DPI,
     HEIGHT_M,
     INCHES_PER_M,
     SINGLE_COLUMN_M,
+    WATER_TABLE_COLOR,
     coordination_number_colors,
     soil_colors,
 )
@@ -179,7 +182,9 @@ def _bar_column(axes: Axes, petro_model: PetroModel, colors: list[str]) -> None:
             edgecolor="black",
             linewidth=0.5,
         )
-    axes.axhline(-petro_model.water_table_depth_m, color="royalblue", linestyle="--", linewidth=1.5)
+    axes.axhline(
+        -petro_model.water_table_depth_m, color=WATER_TABLE_COLOR, linestyle=DASHES, linewidth=1.5
+    )
     axes.set_xlim(0, 1)
     axes.set_xticks([])
 
@@ -255,7 +260,9 @@ def plot_petro_models(
         Patch(facecolor=color, edgecolor="black", label=soil)
         for soil, color in colors_by_soil.items()
     ]
-    soil_handles.append(Line2D([0], [0], color="royalblue", linestyle="--", label="Water table"))
+    soil_handles.append(
+        Line2D([0], [0], color=WATER_TABLE_COLOR, linestyle=DASHES, label="Water table")
+    )
     soil_row[-1].legend(
         handles=soil_handles,
         loc="upper left",

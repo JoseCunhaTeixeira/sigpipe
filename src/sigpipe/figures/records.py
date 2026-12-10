@@ -1,4 +1,5 @@
-"""A stream as a gather: each trace's wiggle at its receiver's position, time down."""
+"""Records: a stream as a gather (each trace's wiggle at its receiver's position, time down), an
+FK selection, and the traces' spectra."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -7,20 +8,31 @@ from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.figure import Figure
 from scipy.signal import resample_poly
 
-from sigpipe.figures.style import DISPLAY_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
+from sigpipe.figures.style import (
+    BLUE,
+    DASHES,
+    DISPLAY_DPI,
+    DOUBLE_COLUMN_M,
+    INCHES_PER_M,
+    INK_COLOR,
+    LIMIT_COLOR,
+    ORANGE,
+    RED,
+    SMALL_TEXT_SIZE_PT,
+    TEXT_SIZE_PT,
+    TITLE_SIZE_PT,
+)
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.spectra import TraceSpectra
 from sigpipe.objects.records.stream import Stream
 
 # The colors: a segment kept (flipped when its ratio is positive), one left out.
-_KEPT = "#2a78d6"
+_KEPT = BLUE
 
-_FLIPPED = "#eb6834"
+_FLIPPED = ORANGE
 
 _REJECTED = "#a9abb2"
-
-_LIMIT = "#898781"
 
 
 def plot_selection(selection: Selection) -> Figure:
@@ -39,8 +51,8 @@ def plot_selection(selection: Selection) -> Figure:
     )
     axes.axhspan(-threshold, threshold, color=(0.5, 0.5, 0.55, 0.08), linewidth=0)
     for bound in (-threshold, threshold):
-        axes.axhline(bound, color=_LIMIT, linestyle=(0, (4, 3)), linewidth=0.8)
-    axes.axhline(0.0, color=_LIMIT, linewidth=0.5)
+        axes.axhline(bound, color=LIMIT_COLOR, linestyle=DASHES, linewidth=0.8)
+    axes.axhline(0.0, color=LIMIT_COLOR, linewidth=0.5)
     size = 10 if ratios.size <= 300 else 4
     axes.scatter(
         segments[~kept],
@@ -67,22 +79,26 @@ def plot_selection(selection: Selection) -> Figure:
     )
     axes.set_ylim(-1.05, 1.05)
     axes.set_xlim(0, ratios.size + 1)
-    axes.set_xlabel("Segment", fontsize=7)
-    axes.set_ylabel("F-k ratio", fontsize=7)
+    axes.set_xlabel("Segment", fontsize=TEXT_SIZE_PT)
+    axes.set_ylabel("F-k ratio", fontsize=TEXT_SIZE_PT)
     axes.set_title(
         f"{int(kept.sum())} of {ratios.size} segments kept (|ratio| > {threshold:g})",
-        fontsize=8,
+        fontsize=TITLE_SIZE_PT,
         loc="left",
     )
-    axes.tick_params(labelsize=6)
-    axes.legend(fontsize=6, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3)
+    axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+    axes.legend(
+        fontsize=SMALL_TEXT_SIZE_PT,
+        frameon=False,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.18),
+        ncol=3,
+    )
     return figure
 
 
 # The band drawn over the spectra: a pass green.
 _BAND = "#1a9e4b"
-
-_SMALL = 7
 
 
 def plot_trace_spectra(spectra: TraceSpectra) -> Figure:
@@ -105,8 +121,8 @@ def plot_trace_spectra(spectra: TraceSpectra) -> Figure:
         vmax=1.0,
     )
     colorbar = figure.colorbar(mesh, ax=axes, pad=0.01, fraction=0.035)
-    colorbar.set_label("Amplitude [normalized per trace]", fontsize=_SMALL)
-    colorbar.ax.tick_params(labelsize=_SMALL - 1)
+    colorbar.set_label("Amplitude [normalized per trace]", fontsize=TEXT_SIZE_PT)
+    colorbar.ax.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
     low_hz, high_hz = spectra.min_frequency_hz, spectra.max_frequency_hz
     if low_hz is not None and high_hz is not None:
         for frequency_hz in (low_hz, high_hz):
@@ -118,18 +134,17 @@ def plot_trace_spectra(spectra: TraceSpectra) -> Figure:
             linestyle=(0, (5, 4)),
             label=f"usable band, {low_hz:.0f}-{high_hz:.0f} Hz",
         )
-        axes.legend(fontsize=_SMALL - 1, frameon=True, loc="upper right")
-    axes.set_xlabel("Position [m]", fontsize=_SMALL)
-    axes.set_ylabel("Frequency [Hz]", fontsize=_SMALL)
-    axes.tick_params(labelsize=_SMALL - 1)
+        axes.legend(fontsize=SMALL_TEXT_SIZE_PT, frameon=True, loc="upper right")
+    axes.set_xlabel("Position [m]", fontsize=TEXT_SIZE_PT)
+    axes.set_ylabel("Frequency [Hz]", fontsize=TEXT_SIZE_PT)
+    axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
     return figure
 
 
 # The samples a trace keeps in a gather's figure: what it shows, far faster.
 _DRAWN_SAMPLE_COUNT = 1_200
-# A gather's colors: the traces' ink, the shot's star.
-_INK = "#1a1a1a"
-_SOURCE = "#2a78d6"
+# A gather's shot's star.
+_SOURCE = BLUE
 
 
 def _drawn(stream: Stream, per_trace: bool) -> Stream:
@@ -199,8 +214,10 @@ def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
         )
         for x, trace in zip(places, amplitudes, strict=True)
     ]
-    axes.add_collection(PolyCollection(lobes, facecolors=_INK, edgecolors="none", linewidths=0))
-    axes.add_collection(LineCollection(wiggles, colors=_INK, linewidths=0.35))
+    axes.add_collection(
+        PolyCollection(lobes, facecolors=INK_COLOR, edgecolors="none", linewidths=0)
+    )
+    axes.add_collection(LineCollection(wiggles, colors=INK_COLOR, linewidths=0.35))
     source_m = None if acquisition is None else acquisition.source.x_m
     shot = source_m is not None and not bool(np.any(np.abs(places - source_m) <= POSITION_MARGIN_M))
     if shot and source_m is not None:
@@ -208,13 +225,13 @@ def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
     if stream.arrivals is not None:
         for arrivals, x in zip(stream.arrivals, places, strict=False):
             for arrival in arrivals:
-                axes.plot([x], [arrival.time_s], marker="+", color="red", markersize=5)
+                axes.plot([x], [arrival.time_s], marker="+", color=RED, markersize=5)
     low = float(places.min())
     high = float(places.max())
     if shot and source_m is not None:
         low, high = min(low, source_m), max(high, source_m)
     axes.set_xlim(low - gap, high + gap)
     axes.set_ylim(float(times_s[-1]), float(times_s[0]))
-    axes.set_xlabel("Trace" if acquisition is None else "Position [m]", fontsize=7)
-    axes.set_ylabel("Time [s]", fontsize=7)
-    axes.tick_params(labelsize=6)
+    axes.set_xlabel("Trace" if acquisition is None else "Position [m]", fontsize=TEXT_SIZE_PT)
+    axes.set_ylabel("Time [s]", fontsize=TEXT_SIZE_PT)
+    axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)

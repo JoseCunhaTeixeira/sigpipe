@@ -37,8 +37,10 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
     """The measures of `curve`, mode 0's, on `image`, sampled as a pick is: one point on each of
     the image's frequencies within its band (frequency 0 left out: it has no wavelength). A
     curve resampled over wavelength crowds its points into the long wavelengths, where the ridge
-    is broadest: measured on them, it would read less on the data. ValueError for a curve of
-    another wave or velocity type than the image's."""
+    is broadest: measured on them, it would read less on the data. On an image of group
+    velocities (FTAN's: no phase-shift noise floor nor plane wave's peaks), its sharpness and
+    prominence not measured (None). ValueError for a curve of another wave or velocity type than
+    the image's."""
     if curve is None:
         return PickMeasures(point_count=0)
     of_one_kind("A curve and the image it is measured on", (image, curve))
@@ -62,15 +64,21 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
     )
 
     grid_velocities_m_per_s = image.velocities_m_per_s
-    peaks = _peak_rows(grid_velocities_m_per_s, velocities_m_per_s)
-    above = np.clip(image.energies[rows].astype(float) - noise_floor(image), 0, None)
-    perfect = plane_wave_columns(image, frequencies_hz, velocities_m_per_s)
-    brightest_m_per_s = grid_velocities_m_per_s[np.argmax(above, axis=1)]
+    columns = image.energies[rows].astype(float)
+    sharpness = prominence = None
+    if image.velocity_type == "phase":
+        # A phase-shift image's: its columns above its noise floor, against a plane wave's.
+        columns = np.clip(columns - noise_floor(image), 0, None)
+        peaks = _peak_rows(grid_velocities_m_per_s, velocities_m_per_s)
+        perfect = plane_wave_columns(image, frequencies_hz, velocities_m_per_s)
+        sharpness = _sharpness(columns, perfect, peaks, grid_velocities_m_per_s)
+        prominence = _prominence(columns, perfect, peaks)
+    brightest_m_per_s = grid_velocities_m_per_s[np.argmax(columns, axis=1)]
     return PickMeasures(
         point_count=int(frequencies_hz.size),
         band_hz=(float(frequencies_hz.min()), float(frequencies_hz.max())),
-        sharpness=_sharpness(above, perfect, peaks, grid_velocities_m_per_s),
-        prominence=_prominence(above, perfect, peaks),
+        sharpness=sharpness,
+        prominence=prominence,
         on_data_fraction=float(
             np.mean(
                 np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s

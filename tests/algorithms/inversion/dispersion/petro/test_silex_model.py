@@ -108,3 +108,22 @@ def test_importing_silex_chooses_no_device_and_keeps_an_installed_tensorflow(
 
     # The device is the program's to choose (PAC: the CPU; silex: a GPU torch finds).
     assert _imported(tmp_path) == ["None", "True"]
+
+
+def test_keras_is_prepared_by_one_function_its_backend_torch_and_tensorflow_stood_in_for() -> None:
+    # What sigpipe's Silex and silex both call before keras's first import (prepare_keras), in an
+    # interpreter of its own with no TensorFlow: a stub of the names keras and keras-hub reach.
+    script = (
+        "import os, sys\n"
+        "from sigpipe.algorithms.inversion.dispersion.petro.keras_backend import prepare_keras\n"
+        "prepare_keras()\n"
+        "print(os.environ['KERAS_BACKEND'])\n"
+        "stub = sys.modules['tensorflow']\n"
+        "print(all(hasattr(stub, name) for name in ('TensorShape', 'DType', 'TypeSpec', 'dtypes')))\n"
+    )
+    environment = {name: value for name, value in os.environ.items() if name != "KERAS_BACKEND"}
+    ran = subprocess.run(
+        [sys.executable, "-c", script], env=environment, capture_output=True, text=True, check=True
+    )
+
+    assert ran.stdout.split() == ["torch", "True"]

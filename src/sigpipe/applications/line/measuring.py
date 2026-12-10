@@ -8,7 +8,7 @@ invert_window_petro); a run from before its reports, all of them again (measure_
 none said by unmeasured; and the line's products not saved, saved (products.py)."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -26,7 +26,6 @@ from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.algorithms.records.spectra import common_band, stream_spectra
 from sigpipe.applications.line.folder import (
     IMAGE_FILE,
-    MANIFEST_FILE,
     RECORDS_FOLDER,
     STREAM_FILE,
     UNMUTED_FILE,
@@ -45,12 +44,13 @@ from sigpipe.applications.line.inversion import (
     save_chains,
     save_model_report,
 )
-from sigpipe.applications.line.manifest import RecordOutcome, RunManifest
+from sigpipe.applications.line.manifest import MANIFEST_FILE, RecordOutcome, RunManifest
 from sigpipe.applications.line.petro import MODEL_FILE, save_soil_report
 from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_curve_report
 from sigpipe.applications.line.processing import (
     DISPERSIONS,
     LineProcessing,
+    ProcessingMode,
     muted,
     read_record,
     shot_time,
@@ -61,8 +61,9 @@ from sigpipe.applications.line.products import save_line, save_line_figures
 from sigpipe.figures.records import plot_trace_spectra
 from sigpipe.figures.style import save_figure
 from sigpipe.objects.acquisition.acquisition import known_acquisition
-from sigpipe.objects.acquisition.profile import ProcessingMode, Profile, ProfileKind, Record
+from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Window
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.measures.limits import ImageLimits, SignalLimits
 from sigpipe.objects.measures.report import SignalReport, report_path, reported
 from sigpipe.objects.records.stream import Stream
@@ -221,6 +222,23 @@ def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[s
     return {
         name: SignalReport.load(report_path(unit)) for name, unit in units.items() if reported(unit)
     }
+
+
+def measured_reach_m(reports: Mapping[str, SignalReport]) -> float | None:
+    """The line's reach its records were measured within, as their `reports` say (measure_records
+    finds it once, from every record, and each report holds it); None where none was measured (a
+    passive line, no report). ValueError for reports measured within different reaches (measured
+    apart: measure the run's records again)."""
+    reaches_m = [report.reach_m for report in reports.values()]
+    known_m = [reach_m for reach_m in reaches_m if reach_m is not None]
+    if not known_m:
+        return None
+    if len(known_m) < len(reaches_m) or max(known_m) - min(known_m) > POSITION_MARGIN_M:
+        raise ValueError(
+            "the records' reports were measured within different reaches: measure the run's "
+            "records again"
+        )
+    return known_m[0]
 
 
 def measure_window(

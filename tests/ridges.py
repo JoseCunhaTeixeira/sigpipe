@@ -3,12 +3,9 @@
 import numpy as np
 
 # How far (a fraction of its velocity) an elastic run's image may put its ridge off the column's
-# mode 0 by sigpipe's dispersion forward, exact there (Q's effect is PACo's). Measured on the 55
-# frequencies three wavelengths of a 48-receiver spread fit (14 to 50 Hz), over a layer of 150 m/s
-# over a half-space of 450 m/s: axisymmetric at most 0.69 % off (the median 0.33 %); plane strain,
-# C-PML and Stacey's, at most 1 % off but at 39.3 and 40 Hz, where the slowest peak above the
-# picker's floor (0.289 of the row's peak) is a sidelobe of 0.29 to 0.30 at 111 m/s, not the ridge
-# (0.93 at 141 m/s).
+# mode 0 by sigpipe's dispersion forward, exact there (Q's effect is PACo's): what each geometry
+# reaches, measured, in docs/specfem2d.md's Validation (axisymmetric within 1 %; plane strain
+# within 1 % but at the two frequencies where a sidelobe clears the picker's floor).
 MODE_0_TOLERANCE = 0.02
 
 

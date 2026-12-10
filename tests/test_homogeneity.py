@@ -188,9 +188,11 @@ UNIT = re.compile(
     r"_(m|s|hz|kg|pa|n|rad|m_per_s|s_per_m|kg_per_m3|kg_per_m2|m_per_n|n_per_m|n_per_m2|n_per_m3|"
     r"rad_per_m|rad_per_s|degrees|db)$"
 )
-# An image's energies are normalized, of no unit.
+# An image's energies are normalized, of no unit; a divisor divides a quantity as a factor
+# multiplies it.
 DIMENSIONLESS = re.compile(
-    r"_(ratio|fraction|factor|count|index|indice|type|kind|mode|number)s?$|_indices$|^energies$"
+    r"_(ratio|fraction|factor|divisor|count|index|indice|type|kind|mode|number)s?$|_indices$"
+    r"|^energies$"
     r"|_in_[a-z_]+s$|^(\w+_)?(points|samples|cells|receivers|elements|nodes)_per_\w+$"
 )
 NUMBERS = frozenset(

@@ -4,19 +4,21 @@ import importlib
 import pkgutil
 from inspect import isabstract
 from pathlib import Path
-from typing import Literal, get_args, override
+from typing import ClassVar, Literal, get_args, override
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from sigpipe.algorithms.records.processing.detrending.linear import detrend_linear
 from sigpipe.algorithms.records.processing.filtering import filter_iir
+from sigpipe.objects.model import Float64Array, Model
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines import steps
 from sigpipe.pipelines.pipeline import Pipeline, SigpipeStep
 from sigpipe.pipelines.step import EachStep, Step
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
-from sigpipe.pipelines.steps.files import Plot, Save
+from sigpipe.pipelines.steps.files import Plot, Save, figure
 from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, SelectionFK, StackLinear
 
 
@@ -85,6 +87,20 @@ def test_a_misspelled_field_is_refused_with_its_step(tmp_path: Path) -> None:
     with pytest.raises(
         ValueError,
         match=r"steps\[0\]\.min_frequncy: unknown parameter.*Did you mean min_frequency_hz\?",
+    ):
+        Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+def test_a_misspelled_choice_is_refused_with_the_choices(tmp_path: Path) -> None:
+    text = (
+        "steps:\n- step: DispersionPhaseShift\n  wave_type: raleigh\n  min_frequency_hz: 5.0\n"
+        "  max_frequency_hz: 50.0\n  min_velocity_m_per_s: 50.0\n  max_velocity_m_per_s: 900.0\n"
+    )
+    (tmp_path / "pipeline.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(
+        ValueError,
+        match=r"steps\[0\]\.wave_type: must be one of rayleigh, love \(got 'raleigh'\)\. "
+        r"Did you mean rayleigh\?",
     ):
         Pipeline.load(tmp_path / "pipeline.yaml")
 
@@ -172,6 +188,34 @@ def test_a_programs_own_step_runs_in_its_pipelines_read_and_written(
     assert Pipeline[SigpipeStep | Gain].load(tmp_path / "pipeline.yaml") == pipeline
     with pytest.raises(ValueError, match="unknown step 'Gain'"):
         Pipeline.load(tmp_path / "pipeline.yaml")
+
+
+class Spectrum(Model):
+    """A program's own object of large arrays: written as HDF5."""
+
+    HDF5: ClassVar[bool] = True
+
+    frequencies_hz: Float64Array
+    amplitudes: Float64Array
+
+
+def _plot_spectrum(spectrum: Spectrum) -> Figure:
+    drawn = Figure()
+    drawn.add_subplot().plot(spectrum.frequencies_hz, spectrum.amplitudes)
+    return drawn
+
+
+def test_a_programs_own_object_is_saved_and_drawn_by_a_pipeline(tmp_path: Path) -> None:
+    figure.register(Spectrum, _plot_spectrum)
+    spectrum = Spectrum(frequencies_hz=np.arange(3.0), amplitudes=np.ones(3))
+
+    Pipeline(steps=(Save(), Plot())).run([spectrum], tmp_path)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "Spectrum_0000.hdf5",
+        "Spectrum_0000.png",
+    ]
+    assert Spectrum.load(tmp_path / "Spectrum_0000.hdf5") == spectrum
 
 
 def test_a_pipeline_of_some_of_sigpipes_steps_is_one_of_sigpipes() -> None:

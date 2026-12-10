@@ -3,6 +3,7 @@ YAML; the rules it must meet on a profile (`check_line`), and a record and a win
 the line reads them (`read_record`, `window_records`)."""
 
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
 from pathlib import Path
 from typing import Self, override
 
@@ -10,7 +11,7 @@ from sigpipe.algorithms.acquisition.windowing import build_windows
 from sigpipe.algorithms.records.processing.segmentation import segment_sample_count
 from sigpipe.io.profile_folder import read_stream
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
-from sigpipe.objects.acquisition.profile import MODES, ProcessingMode, Profile, Record
+from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Window, Windowing
 from sigpipe.objects.model import Model, load_yaml, save_yaml
 from sigpipe.objects.records.stream import Stream
@@ -26,13 +27,26 @@ from sigpipe.pipelines.steps.records import (
     WhitenOnebitApodized,
 )
 
+
+class ProcessingMode(StrEnum):
+    """How a profile is processed: an active profile as shots (active) or by interferometry on
+    its shots (passive-active: each shot's gather cross-correlated with the receiver nearest the
+    shot, the correlations stacked); a passive profile as ambient noise."""
+
+    ACTIVE = "active"
+    PASSIVE = "passive"
+    PASSIVE_ACTIVE = "passive-active"
+
+
+# The modes each kind of profile can be processed in, its own first.
+MODES: dict[ProfileKind, tuple[ProcessingMode, ...]] = {
+    ProfileKind.ACTIVE: (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE),
+    ProfileKind.PASSIVE: (ProcessingMode.PASSIVE,),
+}
+
+
 # The steps that image a window's records.
 DISPERSIONS = (DispersionPhaseShift, DispersionFTAN)
-
-
-class LineError(ValueError):
-    """A line's processing that does not fit its profile: a line a problem, each saying what to
-    change."""
 
 
 class LineProcessing(Model):
@@ -59,13 +73,13 @@ class LineProcessing(Model):
 
 
 def check_line(processing: LineProcessing, profile: Profile) -> None:
-    """`processing` checked against `profile` before any work: LineError with every problem
+    """`processing` checked against `profile` before any work: ValueError with every problem
     found, a line each. The rules its steps check in every window that depend on the profile,
     and those without which a step would leave nothing (a window past the records' data, an
     image outside the band kept). Each max_<x> above its min_<x> is the steps' own check."""
     if processing.mode not in MODES[profile.kind]:
         modes = " or ".join(f"'{mode}'" for mode in MODES[profile.kind])
-        raise LineError(
+        raise ValueError(
             f"The '{processing.mode}' processing does not fit {profile.kind} profile "
             f"'{profile.name}': use {modes}."
         )
@@ -77,7 +91,7 @@ def check_line(processing: LineProcessing, profile: Profile) -> None:
         *_slicing_rules(processing, profile),
     ]
     if problems:
-        raise LineError(
+        raise ValueError(
             f"The '{processing.mode}' processing does not fit profile '{profile.name}':\n"
             + "\n".join(f"- {problem}" for problem in problems)
         )

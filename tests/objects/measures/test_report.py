@@ -60,7 +60,7 @@ def _inversion_measures() -> InversionMeasures:
         percentiles={"shear_velocity_m_per_s_at_1_m": (140.0, 150.0, 160.0)},
         chain_sample_count=250,
         bound_fractions=(),
-        useful_depth_m=6.0,
+        informed_depth_m=6.0,
         max_depth_m=12.0,
         depths_m=(1.0,),
         shear_velocities_m_per_s=(150.0,),
@@ -149,9 +149,9 @@ def test_a_model_report_reads_the_measures_it_holds() -> None:
         most_at_bound=None,
     )
 
-    assert report.useful_depth_m == measures.useful_depth_m == 6.0
-    assert _refused(ModelReport, report.model_dump() | {"useful_depth_m": 6.0}) == [
-        ("useful_depth_m",)
+    assert report.informed_depth_m == measures.informed_depth_m == 6.0
+    assert _refused(ModelReport, report.model_dump() | {"informed_depth_m": 6.0}) == [
+        ("informed_depth_m",)
     ]
     assert "step_sizes" not in InversionMeasures.model_fields
 

@@ -1,5 +1,6 @@
-"""What the figures share: their sizes and resolution, the colors of the soils, the labels of the
-velocity axes, and `save_figure`, how every figure of sigpipe is saved."""
+"""What the figures share: their sizes and resolution, their text's sizes, their colors (the
+soils' among them), the labels of the velocity axes, and `save_figure`, how every figure of
+sigpipe is saved."""
 
 from collections.abc import Iterable
 from pathlib import Path
@@ -17,6 +18,23 @@ DOUBLE_COLUMN_M = 0.18
 HEIGHT_M = 0.09
 DISPLAY_DPI = 300
 SAVING_DPI = 300
+# The figures' text, in points as matplotlib sizes it: an axis's label; a tick's, a legend's or
+# a note's; a panel's title.
+TEXT_SIZE_PT = 7
+SMALL_TEXT_SIZE_PT = 6
+TITLE_SIZE_PT = 8
+
+# The figures' colors, each written once. Two hues mark what a figure is about, each figure
+# saying what (a picked curve and its model, a value and one off its limits); the others mark
+# one thing on every figure.
+BLUE = "#2a78d6"
+RED = "#d63c3c"
+ORANGE = "#eb6834"
+LIMIT_COLOR = "#898781"  # a limit: a threshold, a bound
+INFORMED_COLOR = "#d98a04"  # the depth the data inform
+INK_COLOR = "#1a1a1a"  # a gather's traces, a figure's notes
+GRID_COLOR = "#ecebe6"
+DASHES = (0, (4, 3))  # a limit's line, the water table's
 
 
 def save_figure(figure: Figure, path: Path) -> None:
@@ -75,7 +93,7 @@ def soil_colors(names: Iterable[str]) -> dict[str, str]:
 # position's local topography, rendered as a colormap's bad color on NaN rather
 # than as a labeled class, so it never shows up as a colorbar/legend entry.
 NO_DATA_COLOR = "#FFFFFF"
-WATER_TABLE_COLOR = "darkblue"  # the water table, dashed, on a column or a section
+WATER_TABLE_COLOR = "darkblue"  # the water table, in DASHES, on a column or a section
 
 
 def coordination_number_colors(values: Iterable[int]) -> dict[int, str]:

@@ -58,7 +58,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import (
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import predicted_curve
 from sigpipe.algorithms.measures.model import (
     MODELS,
-    informed_depth,
+    informed_depth_or_bottom,
     measure_inversion,
     measure_model,
     model_depth,
@@ -671,7 +671,7 @@ def save_line_summary(
         rows.append(
             (
                 xmid_of(unit),
-                informed_depth(measures),
+                informed_depth_or_bottom(measures),
                 measures.max_depth_m,
                 fit.normalized_rms if fit is not None else None,
                 report.worst_rhat,

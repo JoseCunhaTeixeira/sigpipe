@@ -1,17 +1,17 @@
 """What a run records: its manifest (run.json), each record's and each window's outcome; what a
-window's seismic and petrophysical inversions gave; and the manifest read, by the run's ID or from
-its folder."""
+window's seismic and petrophysical inversions gave; and a window's length read from it."""
 
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from sigpipe.applications.line.folder import MANIFEST_FILE, find_run
 from sigpipe.applications.line.processing import LineProcessing
 from sigpipe.objects.acquisition.profile import Profile
 from sigpipe.objects.acquisition.window import Exclusions
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.model import Model
+
+MANIFEST_FILE = "run.json"  # in a run's folder
 
 
 class RecordOutcome(Model):
@@ -106,11 +106,6 @@ class PetroOutcome(Model):
     traceback: str | None = None
     # Where the soil column it replaced was set aside, in the window's folder; None: it had none.
     aside: str | None = None
-
-
-def load_manifest(run_id: str, processing_folder: Path) -> RunManifest:
-    """The manifest of run `run_id`, in `processing_folder`."""
-    return RunManifest.load(find_run(run_id, processing_folder) / MANIFEST_FILE)
 
 
 def window_length(run_folder: Path) -> float | None:

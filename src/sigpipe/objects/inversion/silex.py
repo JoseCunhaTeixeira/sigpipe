@@ -2,8 +2,9 @@
 how its training columns were drawn and their curves computed (Generation), what it was trained
 on (SilexCard) and the words it writes (Vocabulary); and what its network takes and writes, once
 for its training (silex) and its prediction: a generation's vocabulary (generation_vocabulary), a
-soil column's sentence and the column a sentence says (column_sentence, sentence_column), a
-curve's velocities scaled as the network takes them (scaled_velocities)."""
+soil column's sentence or a training set's at once (column_sentence, column_sentences), the column
+a sentence says (sentence_column), a curve's velocities scaled as the network takes them
+(scaled_velocities)."""
 
 from collections.abc import Sequence
 from typing import Literal, Self
@@ -312,44 +313,95 @@ def generation_vocabulary(generation: Generation) -> Vocabulary:
 
 
 def column_sentence(column: PetroModel, vocabulary: Vocabulary) -> tuple[int, ...]:
-    """Soil column `column`'s sentence, its words' indices in `vocabulary`: START, WATER_TABLE and
-    its depth, each layer's [SOILi] and soil, [THICKNESSi] and thickness (m), [Ni] and
-    coordination number, END, then PAD to the network's sequence and START
-    (vocabulary.sequence_length + 1). ValueError naming a word the vocabulary does not write
-    where it stands (a soil, a thickness or a depth off its grids), or the column's layers past
-    its most."""
-    words = [WATER_TABLE, _number_word(column.water_table_depth_m)]
-    for layer, (soil, thickness_m, number) in enumerate(
-        zip(
-            column.soils,
-            column.thicknesses_m.tolist(),
-            column.coordination_numbers.tolist(),
-            strict=True,
-        ),
-        start=1,
-    ):
-        soil_keyword, thickness_keyword, number_keyword = _keywords(layer)
-        words += [soil_keyword, soil_name(soil), thickness_keyword, _number_word(thickness_m)]
-        words += [number_keyword, _number_word(number)]
-    words.append(END)
-    steps = vocabulary.forbidden_indices
-    if len(words) > len(steps):
+    """Soil column `column`'s sentence, its words' indices in `vocabulary`, as column_sentences
+    writes it. ValueError as there (the column, column 0)."""
+    sentences = column_sentences(
+        np.array([column.water_table_depth_m]),
+        np.array([[soil_name(soil) for soil in column.soils]]),
+        column.thicknesses_m[np.newaxis],
+        column.coordination_numbers[np.newaxis],
+        vocabulary,
+    )
+    return tuple(sentences[0].tolist())
+
+
+def column_sentences(
+    water_table_depths_m: np.ndarray,
+    soil_names: np.ndarray,
+    thicknesses_m: np.ndarray,
+    coordination_numbers: np.ndarray,
+    vocabulary: Vocabulary,
+) -> np.ndarray:
+    """Soil columns' sentences, a row each, their words' indices in `vocabulary`: START,
+    WATER_TABLE and its depth, each layer's [SOILi] and soil, [THICKNESSi] and thickness (m), [Ni]
+    and coordination number, END, then PAD to the network's sequence and START
+    (vocabulary.sequence_length + 1). The columns as their water tables' depths (m; columns) and
+    their layers' soils' names (soil_name's), thicknesses (m) and coordination numbers (columns,
+    layers), a column's layers past its last NaN thick (their soils and numbers not read): a
+    training set's at once, or one column (column_sentence). ValueError naming the first column
+    the vocabulary cannot write: a word it does not write where it stands (a soil, a thickness or
+    a depth off its grids; named), more layers than its most, or a layer after one NaN thick."""
+    held = ~np.isnan(thicknesses_m)
+    if (gapped := np.flatnonzero((held[:, 1:] & ~held[:, :-1]).any(axis=1))).size:
         raise ValueError(
-            f"a column of {column.layer_count} layers: the vocabulary writes "
-            f"{(len(steps) - 3) // LAYER_WORD_COUNT} at most"
+            f"column {gapped[0]}'s layers: one after a layer past its last (NaN thick)"
         )
+    layer_counts = held.sum(axis=1)
+    steps = vocabulary.forbidden_indices
+    most = (len(steps) - 3) // LAYER_WORD_COUNT
+    if (deep := np.flatnonzero(layer_counts > most)).size:
+        raise ValueError(
+            f"column {deep[0]}, of {layer_counts[deep[0]]} layers: the vocabulary writes {most} "
+            "at most"
+        )
+    # Each word said, by its index among the vocabulary's words, then those it does not write.
+    words = list(vocabulary.words)
     indices = vocabulary.indices
-    sentence: list[int] = []
-    for step, word in enumerate(words):
-        index = indices.get(word)
-        if index is None or index in steps[step]:
-            raise ValueError(
-                f"{word}, word {step + 1} of the column's sentence, is none the vocabulary "
-                f"writes there: {' '.join(words)}"
-            )
-        sentence.append(index)
-    padding = [indices[PAD]] * (vocabulary.sequence_length - len(sentence))
-    return (indices[START], *sentence, *padding)
+
+    def word_indices(said: np.ndarray) -> np.ndarray:
+        unique, inverse = np.unique(said, return_inverse=True)
+        for word in unique.tolist():
+            if word not in indices:
+                indices[word] = len(words)
+                words.append(word)
+        return np.array([indices[word] for word in unique.tolist()], dtype=np.int32)[inverse]
+
+    def number_indices(values: np.ndarray) -> np.ndarray:
+        unique, inverse = np.unique(values, return_inverse=True)
+        return word_indices(np.array([_number_word(value) for value in unique.tolist()]))[inverse]
+
+    rows = np.full((layer_counts.size, len(steps) + 1), indices[PAD], dtype=np.int32)
+    rows[:, 0] = indices[WATER_TABLE]
+    rows[:, 1] = number_indices(water_table_depths_m)
+    for layer in range(int(layer_counts.max(initial=0))):
+        here = held[:, layer]
+        first = 2 + LAYER_WORD_COUNT * layer
+        soil_keyword, thickness_keyword, number_keyword = word_indices(
+            np.array(_keywords(layer + 1))
+        )
+        rows[here, first] = soil_keyword
+        rows[here, first + 1] = word_indices(soil_names[here, layer])
+        rows[here, first + 2] = thickness_keyword
+        rows[here, first + 3] = number_indices(thicknesses_m[here, layer])
+        rows[here, first + 4] = number_keyword
+        rows[here, first + 5] = number_indices(coordination_numbers[here, layer])
+    ends = 2 + LAYER_WORD_COUNT * layer_counts
+    rows[np.arange(layer_counts.size), ends] = indices[END]
+    # The grammar: each step's words, a word the vocabulary does not write at none.
+    allowed = np.zeros((len(steps), len(words)), dtype=bool)
+    allowed[:, : len(vocabulary.words)] = True
+    for step, forbidden in enumerate(steps):
+        allowed[step, list(forbidden)] = False
+    said = np.arange(len(steps)) <= ends[:, np.newaxis]
+    wrong = said & ~allowed[np.arange(len(steps)), rows[:, : len(steps)]]
+    if wrong.any():
+        column, step = np.argwhere(wrong)[0]
+        sentence = " ".join(words[index] for index in rows[column, : ends[column] + 1])
+        raise ValueError(
+            f"{words[rows[column, step]]}, word {step + 1} of column {column}'s sentence, is none "
+            f"the vocabulary writes there: {sentence}"
+        )
+    return np.concatenate([np.full((layer_counts.size, 1), indices[START], np.int32), rows], 1)
 
 
 def sentence_column(

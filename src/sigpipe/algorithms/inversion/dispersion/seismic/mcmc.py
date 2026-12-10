@@ -32,6 +32,7 @@ from pydantic import Field
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_curve
 from sigpipe.algorithms.grounds.columns.smoothing import smoothed_column
+from sigpipe.algorithms.inversion.dispersion.seismic.free_layers import resolve_free_layers
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
     dispersion_spread,
     shear_velocity_spread,
@@ -164,7 +165,8 @@ def inversion_parts(
         parts = (partial(dream.sample, problem, _dream_settings(sampling), seeds[0]),)
         copies = sampling.chain_count
     else:
-        prior = prior.resolved(
+        prior = resolve_free_layers(
+            prior,
             np.concatenate([curve.frequencies_hz for curve in picked]),
             np.concatenate([curve.velocities_m_per_s for curve in picked]),
         )

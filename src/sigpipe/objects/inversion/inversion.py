@@ -116,26 +116,41 @@ class Prior(Model):
         return 1.0 - self.max_shear_velocity_drop_fraction
 
 
+# A free layering's bounds left out, found from the picks (resolve_free_layers): every layer's Vs
+# from this fraction of the slowest pick to this many times the fastest; its interfaces from the
+# shortest picked wavelength over this divisor (thinner is not resolved) to the longest over this
+# one. Its models are built this many times as deep as its deepest interface.
+SLOWEST_PICK_FRACTION = 0.5
+FASTEST_PICK_FACTOR = 3.0
+SHORTEST_WAVELENGTH_DIVISOR = 3
+LONGEST_WAVELENGTH_DIVISOR = 2
+BOTTOM_DEPTH_FACTOR = 1.25
+
+
 class FreeLayers(Prior):
     """The layers the data choose: their number, and each one's Vs and interface, within these
-    bounds; each bound left out is found from the curves (resolved)."""
+    bounds; each bound left out is found from the curves (resolve_free_layers)."""
 
     kind: Literal["free"] = "free"
     min_shear_velocity_m_per_s: Positive | None = Field(
-        default=None, description="m/s, every layer's least Vs. Left out: half the slowest pick."
+        default=None,
+        description=f"m/s, every layer's least Vs. Left out: {SLOWEST_PICK_FRACTION:g} times the "
+        "slowest pick.",
     )
     max_shear_velocity_m_per_s: Positive | None = Field(
         default=None,
-        description="m/s, every layer's greatest Vs. Left out: three times the fastest pick.",
+        description=f"m/s, every layer's greatest Vs. Left out: {FASTEST_PICK_FACTOR:g} times the "
+        "fastest pick.",
     )
     min_depth_m: Positive | None = Field(
         default=None,
-        description="m, the shallowest interface. Left out: a third of the shortest picked "
-        "wavelength (thinner is not resolved).",
+        description="m, the shallowest interface. Left out: the shortest picked wavelength over "
+        f"{SHORTEST_WAVELENGTH_DIVISOR} (thinner is not resolved).",
     )
     max_depth_m: Positive | None = Field(
         default=None,
-        description="m, the deepest interface. Left out: half the longest picked wavelength.",
+        description="m, the deepest interface. Left out: the longest picked wavelength over "
+        f"{LONGEST_WAVELENGTH_DIVISOR}.",
     )
     max_layer_count: int = Field(
         default=8, ge=1, le=20, description="Layers at most, the half-space included."
@@ -159,45 +174,16 @@ class FreeLayers(Prior):
             raise ValueError("max_depth_m must be greater than min_depth_m")
         return self
 
-    def resolved(self, frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Self:
-        """Each bound left out, from the picks of every curve (frequencies Hz, velocities m/s)."""
-        wavelengths_m = velocities_m_per_s / frequencies_hz
-        min_shear_velocity_m_per_s = (
-            self.min_shear_velocity_m_per_s
-            if self.min_shear_velocity_m_per_s is not None
-            else round(0.5 * float(np.min(velocities_m_per_s)))
-        )
-        max_shear_velocity_m_per_s = (
-            self.max_shear_velocity_m_per_s
-            if self.max_shear_velocity_m_per_s is not None
-            else round(3.0 * float(np.max(velocities_m_per_s)))
-        )
-        min_depth_m = (
-            self.min_depth_m
-            if self.min_depth_m is not None
-            else round(float(np.min(wavelengths_m)) / 3, 2)
-        )
-        max_depth_m = (
-            self.max_depth_m
-            if self.max_depth_m is not None
-            else round(float(np.max(wavelengths_m)) / 2, 2)
-        )
-        return self.replace(
-            min_shear_velocity_m_per_s=max(1.0, min_shear_velocity_m_per_s),
-            max_shear_velocity_m_per_s=max(
-                max_shear_velocity_m_per_s, min_shear_velocity_m_per_s + 1.0
-            ),
-            min_depth_m=min_depth_m,
-            max_depth_m=max(max_depth_m, 1.5 * min_depth_m),
-        )
-
     @property
     def bottom_depth_m(self) -> float:
-        """The bottom of the models built (m): a quarter below the deepest interface (its bounds
-        resolved)."""
+        """The bottom of the models built (m): BOTTOM_DEPTH_FACTOR times the deepest interface (its
+        bounds resolved)."""
         if self.max_depth_m is None:
-            raise ValueError("the free layering's depth is found from the curves: resolve it")
-        return round(1.25 * self.max_depth_m, 2)
+            raise ValueError(
+                "the free layering's depth is found from the curves: resolve it "
+                "(resolve_free_layers)"
+            )
+        return round(BOTTOM_DEPTH_FACTOR * self.max_depth_m, 2)
 
     def fixed_values(self) -> dict[str, float]:
         """The values fixed: none, the data choose the layers."""

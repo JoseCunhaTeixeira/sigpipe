@@ -84,3 +84,14 @@ def test_the_nearest_offset_is_from_the_nearest_shot_to_the_nearest_receiver() -
     # 3 m before the first receiver, 1.5 m past the last.
     assert _window().nearest_offset_m == 1.5
     assert _window(records=(), acquisitions=()).nearest_offset_m is None
+
+
+def test_a_windows_nearest_offset_is_measured_along_the_ground_as_its_offsets() -> None:
+    # A cliff between the shot and the first receiver: straight across, the second receiver is
+    # nearer; along the ground, the first.
+    receivers = (Coordinate(x_m=1.0, y_m=0.0, z_m=10.0), Coordinate(x_m=2.0, y_m=0.0, z_m=0.0))
+    shot = LinearAcquisition(source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), receivers=receivers)
+    window = _window(receiver_indices=(0, 1), records=("a.dat",), acquisitions=(shot,), xmid_m=1.5)
+
+    assert window.nearest_offset_m == pytest.approx(float(shot.offsets_m.min()))
+    assert window.nearest_offset_m == pytest.approx(101**0.5)

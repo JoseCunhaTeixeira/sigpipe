@@ -3,13 +3,13 @@ mesh of a line's run placed along the line (MeshedRun: its source, its stations 
 makes), a run's plan (RunPlan: what it meshes, where its shot and stations are) and where its
 mesh lies before it is made (MeshLayout)."""
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 
 from sigpipe.objects.grounds.boundaries import Boundaries
 from sigpipe.objects.grounds.drawing import ModeledGround
-from sigpipe.objects.model import Array, Model, array_schema
+from sigpipe.objects.model import Array, Float64Array, Model, array_schema
 
 
 class Mesh(Model):
@@ -23,7 +23,9 @@ class Mesh(Model):
     surface, a cliff's two ends at one r), `max_time_step_s`, and whether it is `axisymmetric` (a
     side's; else a section's, with no axis). GLL_POINT_COUNT and gll_points are the mesher's."""
 
-    node_positions_m: Annotated[Array, array_schema(2)]
+    HDF5: ClassVar[bool] = True
+
+    node_positions_m: Annotated[Float64Array, array_schema(2)]
     element_nodes: Annotated[Array, array_schema(2)]
     densities_kg_per_m3: Annotated[Array, array_schema(3)]
     compressional_velocities_m_per_s: Annotated[Array, array_schema(3)]
@@ -31,7 +33,7 @@ class Mesh(Model):
     axial_edges: Annotated[Array, array_schema(2)]
     pml_regions: Annotated[Array, array_schema(2)]
     absorbing_edges: Annotated[Array, array_schema(2)]
-    surface_points_m: Annotated[Array, array_schema(2)]
+    surface_points_m: Annotated[Float64Array, array_schema(2)]
     max_time_step_s: float
     axisymmetric: bool
 
@@ -47,10 +49,12 @@ class MeshedRun(Model):
     `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its absorbing_edges
     under Stacey's condition (its layers then plain elements)."""
 
+    HDF5: ClassVar[bool] = True
+
     mesh: Mesh
     shot_position_m: float
-    source_position_m: Array
-    station_positions_m: Annotated[Array, array_schema(2)]
+    source_position_m: Float64Array
+    station_positions_m: Annotated[Float64Array, array_schema(2)]
     shot_indices: tuple[int, ...]
     absorbing_boundary: Literal["c-pml", "stacey"]
 

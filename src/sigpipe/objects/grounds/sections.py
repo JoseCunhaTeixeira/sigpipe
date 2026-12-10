@@ -2,11 +2,20 @@
 (AlongLine), its shear velocities on a grid with what the data inform (LineSection),
 and a rock-physics quantity on a grid (RockPhysicsGrid)."""
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal, Self
+
+from pydantic import model_validator
 
 from sigpipe.objects.grounds.velocity_model import VelocityGrid
 from sigpipe.objects.inversion.inversion import ShearVelocitySpread
-from sigpipe.objects.model import Array, Float32Array, Model, array_schema
+from sigpipe.objects.model import (
+    Array,
+    Float32Array,
+    Float64Array,
+    Model,
+    array_schema,
+    check_shapes,
+)
 
 # A rock-physics quantity of a soil section, named with its SI unit.
 type RockPhysicsQuantity = Literal["shear_modulus_pa", "shear_velocity_m_per_s"]
@@ -17,9 +26,11 @@ class AlongLine(Model):
     `along_line`): their positions, ground and floor elevations, the cells outside them, and the
     smoothing's window length."""
 
-    positions_m: Array
-    ground_elevations_m: Array
-    floor_elevations_m: Array
+    HDF5: ClassVar[bool] = True
+
+    positions_m: Float64Array
+    ground_elevations_m: Float64Array
+    floor_elevations_m: Float64Array
     empty: Annotated[Array, array_schema(2, "boolean")]  # (positions, elevations)
     window_length_m: float
 
@@ -41,6 +52,12 @@ class SectionWindow(Model):
 
 
 class LineSection(Model):
+    """A line's shear velocities on a grid (`grid`, smoothed along the line), its `windows`' columns,
+    and what the data inform on it: down to where in each column, the fraction of the kept models
+    with an interface, their relative uncertainty."""
+
+    HDF5: ClassVar[bool] = True
+
     grid: VelocityGrid
     windows: tuple[SectionWindow, ...]  # by position
     # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
@@ -52,12 +69,28 @@ class LineSection(Model):
     # U(z) = (P90 - P10) / (2 P50) (NaN: not known): what the depth informed is read from.
     shear_velocity_uncertainties: Annotated[Float32Array, array_schema(2, nullable=True)]
 
+    @model_validator(mode="after")
+    def _on_its_grid(self) -> Self:
+        cells = self.grid.shear_velocities_m_per_s.shape
+        names = ("interface_fractions", "shear_velocity_uncertainties")
+        check_shapes(self, cells, names, "grid's positions and elevations")
+        check_shapes(self, cells[:1], ("informed_elevations_m",), "grid's positions")
+        return self
+
 
 class RockPhysicsGrid(Model):
     """A rock-physics `quantity` along the line, in its SI unit (Pa, m/s, as its name says): one
     column per inverted window, on the elevations its maker chose."""
 
-    positions_m: Array
-    elevations_m: Array
+    HDF5: ClassVar[bool] = True
+
+    positions_m: Float64Array
+    elevations_m: Float64Array
     values: Annotated[Float32Array, array_schema(2, nullable=True)]  # NaN outside its columns
     quantity: RockPhysicsQuantity
+
+    @model_validator(mode="after")
+    def _on_its_axes(self) -> Self:
+        cells = (self.positions_m.size, self.elevations_m.size)
+        check_shapes(self, cells, ("values",), "positions and elevations")
+        return self

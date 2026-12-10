@@ -62,8 +62,8 @@ def _name(item: Model, index: int, suffix: str) -> str:
 
 
 class Save(Step):
-    """Each object as its own file: `<Kind>_<i>.hdf5` for an object of large arrays, `.json` for
-    any other."""
+    """Each object as its own file: `<Kind>_<i>.hdf5` (i of four digits: `Stream_0000.hdf5`) for an
+    object of large arrays, `.json` for any other."""
 
     TAKES = Model
 
@@ -85,10 +85,11 @@ class Save(Step):
 
 
 class Plot(Step):
-    """Each object's figure, `<Kind>_<i>.png`, drawn by `figure` according to its kind.
-    `normalize`: each frequency's row of an image from its least energy to its largest, each
-    trace of a gather to its own largest; None, each kind's own (a gather's traces, an image as it
-    is). A kind whose figure does not normalize (a curve, a model) is drawn as it is."""
+    """Each object's figure, `<Kind>_<i>.png` (as Save names its file), drawn by `figure` according
+    to its kind. `normalize`: each frequency's row of an image from its least energy to its
+    largest, each trace of a gather to its own largest; None, each kind's own (a gather's traces,
+    an image as it is). A kind whose figure does not normalize (a curve, a model) is drawn as it
+    is."""
 
     TAKES = Model
 

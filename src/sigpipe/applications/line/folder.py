@@ -18,6 +18,7 @@ from typing import ClassVar, Literal, TextIO
 
 from pydantic import Field
 
+from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.model import Model
 from sigpipe.objects.records.selection import Selection
@@ -76,7 +77,6 @@ class LineProduct(Model):
     made_of: dict[str, int] = Field(default_factory=dict)
 
 
-MANIFEST_FILE = "run.json"
 # A run's lock between programs, in its folder: the line runner holds it exclusively while it
 # computes the run (computing), naming itself in it (RUNNER) for the takers it keeps out; those
 # that write a run beside each other (an application's pages and its own tasks) hold it shared.
@@ -132,7 +132,7 @@ STAGE_FILES: dict[Stage, tuple[str, ...]] = {
         ERROR_LOG_FILE,
     ),
     "picking": ("DispersionCurves_*",),
-    "inversion": ("SeismicInversion_*", "inversion_error.log"),
+    "inversion": ("SeismicInversion_*",),  # a failure: its InversionOutcome's
     "petro_inversion": ("PetroInversion_*",),
 }
 
@@ -157,25 +157,40 @@ def record_folder(records_folder: Path, name: str) -> Path:
 XMID_MARGIN_M = 0.005
 
 
+WINDOW_PREFIX = "xmid_"  # a window's folder: xmid_<x> (window_folder)
+
+
 def window_folder(xmid_m: float) -> str:
     """The folder of the window at `xmid_m` (m) inside a run's folder: xmid_<x>, to the
     centimetre."""
-    return f"xmid_{xmid_m:.2f}"
+    return f"{WINDOW_PREFIX}{xmid_m:.2f}"
 
 
 def window_folders(run_folder: Path) -> list[str]:
-    """The window folders of a run, named xmid_<x>, sorted by position."""
+    """The window folders of run `run_folder`, sorted by position: those its manifest lists, the
+    line runner listing each as it finishes (one it is computing, or one a run whose process was
+    killed left unfinished, not); a folder without a manifest (windows a program made its own
+    way), those it holds (held_windows)."""
+    path = run_folder / MANIFEST_FILE
+    if not path.exists():
+        return held_windows(run_folder)
+    return [window.folder for window in RunManifest.load(path).windows]
+
+
+def held_windows(folder: Path) -> list[str]:
+    """The window folders (xmid_<x>) `folder` holds, sorted by position, whatever its manifest
+    says."""
     names = [
         path.name
-        for path in run_folder.iterdir()
-        if path.is_dir() and path.name.startswith("xmid_")
+        for path in folder.iterdir()
+        if path.is_dir() and path.name.startswith(WINDOW_PREFIX)
     ]
     return sorted(names, key=xmid_of)
 
 
 def xmid_of(folder: str) -> float:
     """The position of window folder `folder` (xmid_<x>)."""
-    return float(folder.removeprefix("xmid_"))
+    return float(folder.removeprefix(WINDOW_PREFIX))
 
 
 def new_run_folder(runs_folder: Path) -> tuple[str, Path]:
@@ -247,6 +262,11 @@ def find_run(run_id: str, processing_folder: Path) -> Path:
         )
         raise RunError(f"Unknown run '{run_id}'. Latest runs: {listed or 'none'}.")
     return matches[0].parent
+
+
+def load_manifest(run_id: str, processing_folder: Path) -> RunManifest:
+    """The manifest of run `run_id`, in `processing_folder`."""
+    return RunManifest.load(find_run(run_id, processing_folder) / MANIFEST_FILE)
 
 
 def list_runs(processing_folder: Path) -> list[str]:

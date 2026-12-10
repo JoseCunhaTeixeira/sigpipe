@@ -39,6 +39,7 @@ from sigpipe.applications.line.inversion import (
 from sigpipe.applications.line.measuring import (
     measure_records,
     measure_run,
+    measured_reach_m,
     record_before_muting,
     record_reports,
     unmeasured,
@@ -133,6 +134,17 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     # A failed record has none.
     failed = (records[0].replace(status="failed"), *records[1:])
     assert records[0].name not in record_reports(run_folder, failed)
+
+
+def test_the_lines_reach_is_the_one_its_records_were_measured_within() -> None:
+    within = {name: SignalReport(measures=(), reach_m=42.5) for name in ("1.mseed", "2.mseed")}
+    apart = {**within, "3.mseed": SignalReport(measures=(), reach_m=30.0)}
+
+    assert measured_reach_m(within) == 42.5
+    assert measured_reach_m({"1.mseed": SignalReport(measures=())}) is None  # passive
+    assert measured_reach_m({}) is None
+    with pytest.raises(ValueError, match="measured within different reaches"):
+        measured_reach_m(apart)
 
 
 def test_a_record_gone_from_its_profile_is_left_without_a_report(

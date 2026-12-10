@@ -19,7 +19,8 @@ from sigpipe.io.seismic_files import read_seismic_header, read_streams, write_st
 from sigpipe.io.text import read_hand_written
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
-from sigpipe.objects.coordinate import Coordinate, same_points
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate, same_points
+from sigpipe.objects.model import replacing
 from sigpipe.objects.records.stream import Stream
 
 RECEIVER_POSITIONS_FILE = "receiver_positions.yaml"
@@ -29,10 +30,6 @@ SOURCE_POSITIONS_FILE = "source_positions.yaml"
 _NON_RECORD_SUFFIXES = {".yaml", ".json"}
 
 _MAX_LISTED = 5
-
-
-class ProfileError(ValueError):
-    """A profile is unknown or malformed. Messages say what to fix, for whoever asked."""
 
 
 def profile_names(records_folder: Path) -> list[str]:
@@ -45,7 +42,7 @@ def profile_names(records_folder: Path) -> list[str]:
 
 
 def profile_folder(records_folder: Path, name: str) -> Path:
-    """The folder of profile `name` in `records_folder`. Raises ProfileError for a name no profile
+    """The folder of profile `name` in `records_folder`. Raises ValueError for a name no profile
     there has (one reaching out of it, as "../x", included: only its own folders are
     profiles)."""
     if not records_folder.is_dir() or name not in profile_names(records_folder):
@@ -55,13 +52,13 @@ def profile_folder(records_folder: Path, name: str) -> Path:
 
 def read_profile(folder: Path, name: str | None = None) -> Profile:
     """The profile in `folder`, named `name` (the folder's name where None: a folder of the
-    records folder), each record by its file. Raises ProfileError, naming the profile so, where
+    records folder), each record by its file. Raises ValueError, naming the profile so, where
     the folder does not exist (listing the records folder's profiles where `name` is None), or
     its files do not make a profile."""
     if not folder.is_dir():
         if name is None:
             raise _unknown(folder.name, folder.parent)
-        raise ProfileError(f"Profile '{name}' has no folder: {folder} does not exist.")
+        raise ValueError(f"Profile '{name}' has no folder: {folder} does not exist.")
     name = folder.name if name is None else name
 
     record_paths = sorted(
@@ -72,7 +69,7 @@ def read_profile(folder: Path, name: str | None = None) -> Profile:
         and path.suffix not in _NON_RECORD_SUFFIXES
     )
     if not record_paths:
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{name}' has no record files (any file that is not .yaml or .json)."
         )
 
@@ -86,7 +83,7 @@ def read_profile(folder: Path, name: str | None = None) -> Profile:
 
     sampling_frequencies_hz = sorted({record.sampling_frequency_hz for record in records})
     if len(sampling_frequencies_hz) > 1:
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{name}': all records must share one sampling frequency, found "
             f"{', '.join(f'{frequency_hz:g} Hz' for frequency_hz in sampling_frequencies_hz)}."
         )
@@ -112,11 +109,12 @@ def read_stream(folder: Path, profile: Profile, record: Record, acquisition: Acq
 
 def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     """The profile of `records` (a file name each, and its shot's stream) written into `folder`,
-    made where missing, as read_profile reads it: each record a MiniSEED file (write_stream),
-    RECEIVER_POSITIONS_FILE (the receivers, which every record shares, in the order of the
-    traces) and SOURCE_POSITIONS_FILE (each record's shot). FileExistsError where `folder` holds
-    anything: a profile is written into a new or empty folder; ValueError for no record, records
-    that do not share their receivers, or a record without its shot's place."""
+    made where missing, whole or not at all (replacing), as read_profile reads it: each record a
+    MiniSEED file (write_stream), RECEIVER_POSITIONS_FILE (the receivers, which every record
+    shares, in the order of the traces) and SOURCE_POSITIONS_FILE (each record's shot).
+    FileExistsError where `folder` holds anything: a profile is written into a new or empty
+    folder; ValueError for no record, records that do not share their receivers, a record without
+    its shot's place, or a point off the line (its files hold x_m and z_m: y_m 0)."""
     if not records:
         raise ValueError("a profile holds one record at least")
     acquisitions = [stream.acquisition for stream in records.values()]
@@ -126,17 +124,30 @@ def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     receivers = known[0].receivers
     if any(not same_points(acquisition.receivers, receivers) for acquisition in known):
         raise ValueError("a profile's records share their receivers: these do not")
+    shots = [
+        (f"{name}'s shot", acquisition.source)
+        for name, acquisition in zip(records, known, strict=True)
+    ]
+    points = [*shots, *((f"receiver {index}", one) for index, one in enumerate(receivers))]
+    off = [
+        f"{where} at y_m {point.y_m:g}"
+        for where, point in points
+        if abs(point.y_m) > POSITION_MARGIN_M
+    ]
+    if off:
+        raise ValueError(f"a profile is a line, its files holding x_m and z_m: {_short_list(off)}")
     check_empty(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, stream in records.items():
-        write_stream(stream, folder / name)
-    (folder / RECEIVER_POSITIONS_FILE).write_text(
-        yaml.safe_dump([_place(receiver) for receiver in receivers]), encoding="utf-8"
-    )
-    sources = {
-        name: _place(acquisition.source) for name, acquisition in zip(records, known, strict=True)
-    }
-    (folder / SOURCE_POSITIONS_FILE).write_text(yaml.safe_dump(sources), encoding="utf-8")
+    with replacing(folder) as partial:
+        partial.mkdir(parents=True)
+        for name, stream in records.items():
+            write_stream(stream, partial / name)
+        (partial / RECEIVER_POSITIONS_FILE).write_text(
+            yaml.safe_dump([_place(receiver) for receiver in receivers]), encoding="utf-8"
+        )
+        sources = {name: _place(source) for name, (_, source) in zip(records, shots, strict=True)}
+        (partial / SOURCE_POSITIONS_FILE).write_text(yaml.safe_dump(sources), encoding="utf-8")
+        if folder.exists():
+            folder.rmdir()  # empty (check_empty): the profile takes its place
 
 
 def check_empty(folder: Path) -> None:
@@ -153,9 +164,9 @@ def _place(coordinate: Coordinate) -> dict[str, float]:
     return {"x_m": coordinate.x_m, "z_m": coordinate.z_m}
 
 
-def _unknown(name: str, records_folder: Path) -> ProfileError:
+def _unknown(name: str, records_folder: Path) -> ValueError:
     available = profile_names(records_folder) if records_folder.is_dir() else []
-    return ProfileError(
+    return ValueError(
         f"Unknown profile '{name}'. Available profiles: {', '.join(available) or 'none'}."
     )
 
@@ -170,12 +181,12 @@ def _read_record(
     try:
         header = read_seismic_header(path)
     except Exception as error:
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': sigpipe cannot load record {path.name} ({error}). "
             f"{RECEIVER_POSITIONS_FILE} lists {len(receivers)} receivers."
         ) from error
     if header.trace_count != len(receivers):
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': sigpipe cannot load record {path.name} (it has "
             f"{header.trace_count} traces). {RECEIVER_POSITIONS_FILE} lists {len(receivers)} "
             "receivers."
@@ -193,11 +204,11 @@ def _read_record(
 
 def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
     if not path.exists():
-        raise ProfileError(f"Profile '{profile_name}' has no {RECEIVER_POSITIONS_FILE}.")
+        raise ValueError(f"Profile '{profile_name}' has no {RECEIVER_POSITIONS_FILE}.")
 
     raw = _load_yaml(path, profile_name)
     if not isinstance(raw, list):
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} must be a list of {{x_m, z_m}} "
             "entries."
         )
@@ -207,7 +218,7 @@ def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
     )
 
     if len(receivers) < 2:
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers, "
             f"found {len(receivers)}."
         )
@@ -223,7 +234,7 @@ def _read_sources(
 
     raw = _load_yaml(path, profile_name)
     if not isinstance(raw, dict):
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': {SOURCE_POSITIONS_FILE} must map each record file name "
             "to its {x_m, z_m} source position."
         )
@@ -236,7 +247,7 @@ def _read_sources(
             problems.append(f"no source position for {_short_list(missing)}")
         if unknown := sorted(listed_names - record_names):
             problems.append(f"positions for unknown records {_short_list(unknown)}")
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': {SOURCE_POSITIONS_FILE} does not match the record files: "
             f"{'; '.join(problems)}."
         )
@@ -251,7 +262,7 @@ def _load_yaml(path: Path, profile_name: str) -> Any:  # noqa: ANN401
     try:
         return yaml.safe_load(read_hand_written(path))
     except yaml.YAMLError as error:
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': {path.name} is not valid YAML ({error})."
         ) from error
 
@@ -259,9 +270,9 @@ def _load_yaml(path: Path, profile_name: str) -> Any:  # noqa: ANN401
 def _parse_coordinate(entry: object, where: str, profile_name: str) -> Coordinate:
     # Profiles are 2D lines in (x_m, z_m), metres: y is ignored and set to 0.
     try:
-        return Coordinate(x_m=float(entry["x_m"]), y_m=0.0, z_m=float(entry["z_m"]))  # type: ignore[index]
+        return Coordinate(x_m=float(entry["x_m"]), y_m=0.0, z_m=float(entry["z_m"]))  # pyright: ignore[reportIndexIssue]
     except (KeyError, TypeError, ValueError) as error:
-        raise ProfileError(
+        raise ValueError(
             f"Profile '{profile_name}': {where} needs numeric 'x_m' and 'z_m', got {entry!r}."
         ) from error
 

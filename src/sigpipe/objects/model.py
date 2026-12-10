@@ -13,6 +13,7 @@ import functools
 import json
 import math
 import os
+import shutil
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -38,8 +39,16 @@ from sigpipe.objects.explaining import explain_errors
 
 
 def _as_array(value: object) -> object:
-    """A numpy array as it is (its dtype kept); anything else read as one (a list, a tuple)."""
-    return value if isinstance(value, np.ndarray) else np.asarray(value)
+    """A numpy array as it is (its dtype kept); anything else read as one (a list, a tuple), a
+    null among numbers NaN (as an API's JSON writes NaN: array_schema's nullable)."""
+    if isinstance(value, np.ndarray):
+        return value
+    array = np.asarray(value)
+    if array.dtype == object and all(
+        item is None or isinstance(item, int | float) for item in array.flat
+    ):
+        return array.astype(np.float64)
+    return array
 
 
 def _as_list(array: np.ndarray) -> object:
@@ -108,14 +117,18 @@ NonNegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 @contextmanager
 def replacing(path: Path) -> Generator[Path]:
-    """A temporary path beside `path`, to write, renamed over it once written: a crash leaves the
-    old file or the new one, never half of one."""
+    """A temporary path beside `path`, to write a file or a folder to, renamed over it once
+    written: a crash leaves the old one or the new one, never half of one (a folder replaces a
+    missing or empty one)."""
     partial = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.partial")
     try:
         yield partial
         partial.replace(path)
     finally:
-        partial.unlink(missing_ok=True)
+        if partial.is_dir():
+            shutil.rmtree(partial)
+        else:
+            partial.unlink(missing_ok=True)
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -196,6 +209,20 @@ class Model(BaseModel):
             except (LookupError, TypeError) as error:
                 raise ValueError(f"{path} holds no {cls.__name__}: {error!r}") from error
         return cls.model_validate(values)
+
+
+def check_shapes(model: Model, shape: tuple[int, ...], names: tuple[str, ...], axes: str) -> None:
+    """ValueError naming each of `model`'s array fields among `names` (one None skipped) not of
+    `shape`, its `axes`' (said: "positions and elevations")."""
+    wrong = [
+        f"{name} of shape {values.shape}"
+        for name in names
+        if (values := getattr(model, name)) is not None and values.shape != shape
+    ]
+    if wrong:
+        raise ValueError(
+            f"{type(model).__name__}: {', '.join(wrong)}, where its {axes} make {shape}"
+        )
 
 
 def save_yaml(item: Model, path: Path) -> None:

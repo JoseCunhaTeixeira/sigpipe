@@ -69,7 +69,7 @@ def _measures(**changes: object) -> InversionMeasures:
                 fraction=0.15,
             ),
         ),
-        useful_depth_m=6.0,
+        informed_depth_m=6.0,
         max_depth_m=12.0,
         depths_m=(1.0, 3.0),
         shear_velocities_m_per_s=(150.0, 220.0),
@@ -107,7 +107,7 @@ def test_a_models_measures_say_what_they_describe() -> None:
         "at_bound",
     }
     assert {name for name, one in measures.items() if one.of == "model"} == {
-        "depth_informed_m",
+        "informed_depth_m",
         "contrast",
     }
     assert all(measure.over for measure in report.measures)
@@ -118,7 +118,7 @@ def test_a_models_measures_say_what_they_describe() -> None:
         "residual_long": "fraction",
         "acceptance": "fraction",
         "at_bound": "fraction",
-        "depth_informed_m": "whole_model",
+        "informed_depth_m": "whole_model",
         "contrast": "fraction",
     }
     # A band with no point to weigh is not measured: the others judge.
@@ -130,7 +130,7 @@ def test_a_models_measures_say_what_they_describe() -> None:
     assert not measures["at_bound"].passed
     # The layers given: the acceptance reported, the depth informed judged (6 m of 8).
     assert measures["acceptance"].threshold is None
-    assert not measures["depth_informed_m"].passed and not report.informed
+    assert not measures["informed_depth_m"].passed and not report.informed
     # 150 and 155 m/s are 3.3 % apart: under 5 %, one layer.
     assert measures["contrast"].value == 0.033 and not measures["contrast"].passed
 
@@ -146,7 +146,7 @@ def test_when_the_data_choose_the_layers_the_acceptance_is_judged_in_its_band() 
     ]
     # The deepest allowed is the curve's reach: the depth informed reported, not judged, so with
     # no limit to read beside it.
-    (depth_m,) = [one for one in report.measures if one.name == "depth_informed_m"]
+    (depth_m,) = [one for one in report.measures if one.name == "informed_depth_m"]
     assert depth_m.passed and not report.informed
     assert depth_m.threshold is None and depth_m.bound is None
 

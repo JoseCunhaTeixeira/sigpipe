@@ -21,6 +21,7 @@ from sigpipe.objects.grounds.velocity_model import (
     CELL_TOLERANCE_M,
     VelocityGrid,
     VelocitySection,
+    cells_outside,
     steps_at,
 )
 from sigpipe.objects.inversion.inversion import (
@@ -102,15 +103,8 @@ def velocity_grid(
         positions_m,
         width_m,
     )[:, 0]
-    grid = VelocityGrid(
-        positions_m=positions_m,
-        elevations_m=elevations_m,
-        shear_velocities_m_per_s=shear_velocities_m_per_s,
-        shear_velocity_stds_m_per_s=shear_velocity_stds_m_per_s,
-        ground_elevations_m=column_ground_elevations_m,
-        floor_elevations_m=column_ground_elevations_m - column_max_depths_m,
-    )
-    empty = grid.outside()
+    column_floor_elevations_m = column_ground_elevations_m - column_max_depths_m
+    empty = cells_outside(elevations_m, column_ground_elevations_m, column_floor_elevations_m)
     smoothed_shear_velocities_m_per_s = smoothed(
         shear_velocities_m_per_s, window_positions_m, positions_m, width_m, empty
     )
@@ -124,8 +118,8 @@ def velocity_grid(
         elevations_m=elevations_m[with_data],
         shear_velocities_m_per_s=smoothed_shear_velocities_m_per_s[:, with_data],
         shear_velocity_stds_m_per_s=smoothed_stds[:, with_data],
-        ground_elevations_m=grid.ground_elevations_m,
-        floor_elevations_m=grid.floor_elevations_m,
+        ground_elevations_m=column_ground_elevations_m,
+        floor_elevations_m=column_floor_elevations_m,
     )
 
 
@@ -283,7 +277,7 @@ def section_window(
     informed = None
     if measures is not None:
         # All of it: the model's own depth, the bottom the section draws.
-        informed = max_depth_m if measures.useful_depth_m is None else measures.useful_depth_m
+        informed = max_depth_m if measures.informed_depth_m is None else measures.informed_depth_m
     return SectionWindow(
         position_m=float(one.position.x_m),
         ground_elevation_m=float(one.position.z_m),

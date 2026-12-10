@@ -1,4 +1,5 @@
-"""The steps of sigpipe.algorithms.dispersion.imaging: streams imaged, images stacked, a beam formed."""
+"""The dispersion steps: streams imaged (phase shift, FTAN), images stacked, curves picked
+(sigpipe.algorithms.dispersion's imaging, stacking and picking)."""
 
 from collections.abc import Sequence
 from pathlib import Path

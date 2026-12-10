@@ -4,9 +4,15 @@ each with its default; a report keeps the thresholds it was judged at
 image and a picked curve's (PickLimits, CurveLimits), an inverted model's (ModelLimits) and a soil
 column's (SoilLimits)."""
 
+from fractions import Fraction
+
 from pydantic import Field
 
 from sigpipe.objects.dispersion.picking import ARTEFACT_SPEED_M_PER_S, ON_DATA_VELOCITY_FRACTION
+from sigpipe.objects.inversion.inversion import (
+    LONGEST_WAVELENGTH_DIVISOR,
+    SHORTEST_WAVELENGTH_DIVISOR,
+)
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 
@@ -235,8 +241,10 @@ class CurveLimits(Model):
         default=1.34,
         gt=1,
         description="The curve's longest wavelength over its shortest, at least: the inversion "
-        "needs over 4/3 for its 3 layers, each at least a third of the shortest wavelength, "
-        "down to half the longest. More points on a narrow span do not help.",
+        f"needs over {Fraction(2 * LONGEST_WAVELENGTH_DIVISOR, SHORTEST_WAVELENGTH_DIVISOR)} for "
+        "its 3 layers, each at least the shortest wavelength over "
+        f"{SHORTEST_WAVELENGTH_DIVISOR}, down to the longest over {LONGEST_WAVELENGTH_DIVISOR}. "
+        "More points on a narrow span do not help.",
     )
 
 
@@ -283,13 +291,13 @@ class ModelLimits(Model):
         description="Fraction of a parameter's samples within the edge of a bound, at most: 5 "
         "times what a flat posterior puts there.",
     )
-    useful_uncertainty: Positive = Field(
+    max_informed_uncertainty: Positive = Field(
         default=0.25,
         description="The depth informed ends where the kept models' relative uncertainty of Vs, "
-        "U(z) = (P90 - P10) / (2 P50), gets above this, from the surface down (sigpipe's "
-        "useful_depth_m).",
+        "U(z) = (P90 - P10) / (2 P50), gets above this, from the surface down (InversionMeasures' "
+        "informed_depth_m).",
     )
-    min_useful_fraction: Positive = Field(
+    min_informed_fraction: Positive = Field(
         default=0.8,
         le=1,
         description="The depth informed, at least this fraction of the depth the half-space's top "

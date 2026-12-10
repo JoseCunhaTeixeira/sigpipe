@@ -18,9 +18,9 @@ from layered_grounds import layered
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run
-from sigpipe.applications.line.folder import MANIFEST_FILE, list_runs
+from sigpipe.applications.line.folder import list_runs
 from sigpipe.applications.line.inversion import RESULT_FILE, SECTION_FIGURE
-from sigpipe.applications.line.manifest import RunManifest
+from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.applications.line.modeling import (
     ColumnGround,
     LineDescription,
@@ -108,9 +108,9 @@ def _shot(source_position_m: float, rng: np.random.Generator) -> Stream:
     )
 
 
-# The pipeline's block images up to 2 MHz, as the worked example does: above these records'
-# Nyquist frequency, where the phase shift stops, saying so.
-@pytest.mark.filterwarnings("ignore:max_frequency_hz .* exceeds Nyquist:UserWarning")
+# The pipeline's block images up to 2 MHz, as the worked example does: above these records' top
+# frequency, where the phase shift stops, saying so.
+@pytest.mark.filterwarnings("ignore:max_frequency_hz .* is past the records' top:UserWarning")
 def test_the_readmes_python_blocks_run_as_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

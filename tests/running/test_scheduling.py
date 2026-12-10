@@ -3,6 +3,8 @@ the costliest first, each work's last step as soon as its parts are in, a part's
 work's alone, and a stop that kills the workers at once."""
 
 import os
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import Future
@@ -156,3 +158,19 @@ def test_a_stop_kills_the_workers_at_once_and_keeps_the_work_finished(tmp_path: 
     assert kept == [quick] and quick.result() == "quick"  # pyright: ignore[reportPossiblyUnboundVariable]
     assert slow.cancelled()  # pyright: ignore[reportPossiblyUnboundVariable]
     assert time.monotonic() - start < 60  # not the 600 s the slow part sleeps
+
+
+def test_the_running_layer_imports_no_figure_library() -> None:
+    # It stands on the objects' base alone; a worker sets matplotlib's backend when it starts.
+    imported = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, sigpipe.running.scheduling; print(sorted(sys.modules))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert "'matplotlib'" not in imported

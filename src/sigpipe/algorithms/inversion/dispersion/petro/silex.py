@@ -4,10 +4,6 @@ model's network (keras: the silex extra)."""
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
-import os
-import sys
 import tempfile
 from collections.abc import Sequence
 from functools import lru_cache
@@ -16,52 +12,7 @@ from typing import Any, Self, cast
 
 import numpy as np
 
-# keras's backend, unless the program names another: torch, keras reading it at its first
-# import (here: this module is imported when Silex runs). The device keras runs on is the
-# program's to choose (KERAS_TORCH_DEVICE, before this import): keras takes a GPU torch finds,
-# else the CPU.
-os.environ.setdefault("KERAS_BACKEND", "torch")
-
-if "tensorflow" not in sys.modules and importlib.util.find_spec("tensorflow") is None:
-    # Only where no TensorFlow is installed: a program's own is never stood in for.
-    # keras-hub >=0.31 (what `keras-nlp` now re-exports) unconditionally imports
-    # TF-only multimodal model converters from its top-level __init__, even
-    # though we only need its 4 core NLP layers below and never touch those
-    # converters. Separately, keras's own (backend-agnostic) save/load code
-    # lazily probes `tf.TensorShape`/`tf.DType`/`tf.TypeSpec`/`tf.dtypes` to
-    # special-case real TensorFlow tensors -- harmless to stub out, since a
-    # torch-backend model never produces real instances of those. TensorFlow
-    # has no Python 3.14 wheels yet, so without this stub `import keras_nlp`
-    # (and keras's own model loading) is simply impossible on this project's
-    # Python version. Remove once keras-hub lazy-imports those converters or
-    # TensorFlow ships 3.14 wheels.
-    class _StubTensorShape:
-        pass
-
-    class _StubDType:
-        pass
-
-    class _StubTypeSpec:
-        pass
-
-    _tf_stub_spec = importlib.machinery.ModuleSpec("tensorflow", loader=None)
-    _tf_stub = importlib.util.module_from_spec(_tf_stub_spec)
-    setattr(_tf_stub, "TensorShape", _StubTensorShape)  # noqa: B010
-    setattr(_tf_stub, "DType", _StubDType)  # noqa: B010
-    setattr(_tf_stub, "TypeSpec", _StubTypeSpec)  # noqa: B010
-    setattr(_tf_stub, "dtypes", object())  # noqa: B010
-    sys.modules["tensorflow"] = _tf_stub
-
-try:
-    import keras
-    import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
-except ModuleNotFoundError as error:
-    raise ModuleNotFoundError(
-        f"Silex needs {error.name}, not installed: install sigpipe's silex extra "
-        "(pip install 'sigpipe[silex]', or uv sync --extra silex)",
-        name=error.name,
-    ) from error
-
+from sigpipe.algorithms.inversion.dispersion.petro.keras_backend import prepare_keras
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, mode_name
 from sigpipe.objects.grounds.petro_model import PetroModel
@@ -83,6 +34,18 @@ from .catalog import (
     check_silex_model,
     resampled_velocities,
 )
+
+prepare_keras()  # before keras's first import: its backend, TensorFlow stood in for
+
+try:
+    import keras
+    import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
+except ModuleNotFoundError as error:
+    raise ModuleNotFoundError(
+        f"Silex needs {error.name}, not installed: install sigpipe's silex extra "
+        "(pip install 'sigpipe[silex]', or uv sync --extra silex)",
+        name=error.name,
+    ) from error
 
 
 class SilexModel(Model):

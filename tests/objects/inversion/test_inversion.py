@@ -9,6 +9,7 @@ import pytest
 from layered_grounds import ratio_column
 from pydantic import TypeAdapter, ValidationError
 
+from sigpipe.algorithms.inversion.dispersion.seismic.free_layers import resolve_free_layers
 from sigpipe.applications.line.inversion import RESULT_FILE
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
@@ -77,7 +78,7 @@ def test_a_prior_is_read_back_as_its_kind() -> None:
 
 
 def test_free_layers_found_from_the_picks() -> None:
-    found = FreeLayers().resolved(np.array([10.0, 40.0]), np.array([400.0, 200.0]))
+    found = resolve_free_layers(FreeLayers(), np.array([10.0, 40.0]), np.array([400.0, 200.0]))
 
     assert (found.min_shear_velocity_m_per_s, found.max_shear_velocity_m_per_s) == (100.0, 1_200.0)
     assert (found.min_depth_m, found.max_depth_m) == (1.67, 20.0)

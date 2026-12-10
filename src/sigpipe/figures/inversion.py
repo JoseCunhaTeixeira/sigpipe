@@ -15,9 +15,20 @@ from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
 
 from sigpipe.figures.style import (
+    BLUE,
+    DASHES,
     DISPLAY_DPI,
     DOUBLE_COLUMN_M,
+    GRID_COLOR,
     INCHES_PER_M,
+    INFORMED_COLOR,
+    INK_COLOR,
+    LIMIT_COLOR,
+    ORANGE,
+    RED,
+    SMALL_TEXT_SIZE_PT,
+    TEXT_SIZE_PT,
+    TITLE_SIZE_PT,
     VELOCITY_LABELS,
     WATER_TABLE_COLOR,
     kind_title,
@@ -38,7 +49,7 @@ from sigpipe.objects.inversion.inversion import (
     InversionResult,
     ModelName,
 )
-from sigpipe.objects.measures.report import InversionMeasures
+from sigpipe.objects.measures.report import INTERFACE_DEPTH_STEP_M, InversionMeasures
 
 
 def plot_petro_window(
@@ -78,11 +89,15 @@ def plot_petro_window(
             linewidth=1.0,
             label="given back by the soil column",
         )
-    fit_axes.set_xlabel("Frequency [Hz]", fontsize=_SMALL)
-    fit_axes.set_ylabel("Phase velocity [m/s]", fontsize=_SMALL)
-    fit_axes.set_title("Picked and modeled curve", fontsize=_SMALL + 1, loc="left")
+    fit_axes.set_xlabel("Frequency [Hz]", fontsize=TEXT_SIZE_PT)
+    fit_axes.set_ylabel("Phase velocity [m/s]", fontsize=TEXT_SIZE_PT)
+    fit_axes.set_title("Picked and modeled curve", fontsize=TITLE_SIZE_PT, loc="left")
     fit_axes.legend(
-        loc="upper center", bbox_to_anchor=(0.5, -0.16), fontsize=_SMALL - 1, frameon=False, ncol=2
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.16),
+        fontsize=SMALL_TEXT_SIZE_PT,
+        frameon=False,
+        ncol=2,
     )
 
     thicknesses_m, top_depths_m = model.thicknesses_m, model.top_depths_m
@@ -110,11 +125,11 @@ def plot_petro_window(
                 f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · N {coordination_number:g}",
                 ha="center",
                 va="center",
-                fontsize=_SMALL - 1,
-                color="#1a1a1a",
+                fontsize=SMALL_TEXT_SIZE_PT,
+                color=INK_COLOR,
             )
     column_axes.axhline(
-        model.water_table_depth_m, color=WATER_TABLE_COLOR, linestyle=(0, (4, 3)), linewidth=1.0
+        model.water_table_depth_m, color=WATER_TABLE_COLOR, linestyle=DASHES, linewidth=1.0
     )
     column_axes.text(
         0.98,
@@ -122,18 +137,18 @@ def plot_petro_window(
         f"water table {model.water_table_depth_m:.1f} m",
         ha="right",
         va="bottom",
-        fontsize=_SMALL - 1,
+        fontsize=SMALL_TEXT_SIZE_PT,
         color=WATER_TABLE_COLOR,
         bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
     )
     column_axes.set_xlim(0.0, 1.0)
     column_axes.set_ylim(total_m, 0.0)
     column_axes.set_xticks([])
-    column_axes.set_ylabel("Depth [m]", fontsize=_SMALL)
-    column_axes.set_title("Soil column", fontsize=_SMALL + 1, loc="left")
+    column_axes.set_ylabel("Depth [m]", fontsize=TEXT_SIZE_PT)
+    column_axes.set_title("Soil column", fontsize=TITLE_SIZE_PT, loc="left")
     for axes in (fit_axes, column_axes):
-        axes.tick_params(labelsize=_SMALL - 1)
-    fit_axes.grid(color="#ecebe6", linewidth=0.5)
+        axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+    fit_axes.grid(color=GRID_COLOR, linewidth=0.5)
     fit_axes.set_axisbelow(True)
     figure.subplots_adjust(left=0.08, right=0.98, top=0.92, bottom=0.24)
     return figure
@@ -441,21 +456,20 @@ def plot_density_curves(result: InversionResult) -> Figure:
 
 
 # The window figure's colors.
-_PICKED = "#2a78d6"
-_MODELED = "#d63c3c"
-_MODELED_SOFT = (214 / 255, 60 / 255, 60 / 255, 0.2)
-_PROFILE = "#2a78d6"
-_PROFILE_SOFT = (42 / 255, 120 / 255, 214 / 255, 0.18)
+_PICKED = BLUE
+_MODELED = RED
+_MODELED_SOFT = colors.to_rgba(RED, 0.2)
+_PROFILE = BLUE
+_PROFILE_SOFT = colors.to_rgba(BLUE, 0.18)
 _UNCERTAINTY = "#b23200"  # afmhot_r at 0.65, as U's section
 _INTERFACES = "#653e9b"  # Purples at 0.8, as the interfaces' section
-_INFORMED = "#d98a04"
 _VEIL = (0.06, 0.06, 0.08, 0.06)
 # Every kept model under the profile, in the saved figure only: grey, darker the better it fits.
 _EXPLORED = "#8a8a8a"
 # The chains' colors, in their order, and the prior bounds' grey.
 _CHAIN_COLORS = (
-    "#2a78d6",
-    "#eb6834",
+    BLUE,
+    ORANGE,
     "#1baf7a",
     "#eda100",
     "#e87ba4",
@@ -463,15 +477,15 @@ _CHAIN_COLORS = (
     "#4a3aa7",
     "#e34948",
 )
-_LIMIT = "#898781"
-# The line summary's colors: the values, those past their limit; its limits' grey is _LIMIT.
-_VALUE = "#2a78d6"
-_OFF = "#d63c3c"
-_SMALL = 7
+# The line summary's colors: the values, those past their limit (its limits': LIMIT_COLOR).
+_VALUE = BLUE
+_OFF = RED
 
 
 def plot_inversion_window(
-    result: InversionResult, measures: InversionMeasures, interface_depth_step_m: float = 0.5
+    result: InversionResult,
+    measures: InversionMeasures,
+    interface_depth_step_m: float = INTERFACE_DEPTH_STEP_M,
 ) -> Figure:
     """One window's inversion, `result`, as `measures` measure it, the median of the ensemble
     alone.
@@ -482,7 +496,7 @@ def plot_inversion_window(
     shear velocity spread, and their relative uncertainty U = (P90 - P10) / (2 P50)); right, U on
     the same depths, then where the kept models place interfaces (the measures' interface
     fractions: the fraction of them per `interface_depth_step_m` m from the surface down). Below
-    the depth informed (the measures' useful depth, m; None: all of it), veiled. Every kept model
+    the depth informed (the measures' informed_depth_m; None: all of it), veiled. Every kept model
     under the profile, thin, grey, darker the better it fits, the best on top; the Vs axis framed
     on their 10-90 %.
     """
@@ -496,7 +510,7 @@ def plot_inversion_window(
         result.shear_velocity_spread,
         result.kept_models,
     )
-    informed_depth_m, interfaces = measures.useful_depth_m, measures.interface_fractions
+    informed_depth_m, interfaces = measures.informed_depth_m, measures.interface_fractions
     depths_m, uncertainties = spread.depths_m, spread.uncertainties()
     low_shear_velocities_m_per_s = spread.low_shear_velocities_m_per_s
     high_shear_velocities_m_per_s = spread.high_shear_velocities_m_per_s
@@ -514,7 +528,6 @@ def plot_inversion_window(
     profile_axes = figure.add_subplot(grid[0])
     uncertainty_axes = figure.add_subplot(grid[1], sharey=profile_axes)
     interface_axes = figure.add_subplot(grid[2], sharey=profile_axes)
-    small = 7
 
     # The curves: the models' band, the median of the ensemble's, the picks over them.
     for i, observed in enumerate(observed_curves):
@@ -556,10 +569,12 @@ def plot_inversion_window(
             label="median of the ensemble" if i == 0 else "_nolegend_",
             zorder=3,
         )
-    fit_axes.set_xlabel("Frequency [Hz]", fontsize=small)
+    fit_axes.set_xlabel("Frequency [Hz]", fontsize=TEXT_SIZE_PT)
     velocity_type = observed_curves[0].velocity_type if observed_curves else "phase"
-    fit_axes.set_ylabel(VELOCITY_LABELS[velocity_type], fontsize=small)  # a window's, of one kind
-    fit_axes.set_title("Picked and modeled curve", fontsize=small + 1, loc="left")
+    fit_axes.set_ylabel(
+        VELOCITY_LABELS[velocity_type], fontsize=TEXT_SIZE_PT
+    )  # a window's, of one kind
+    fit_axes.set_title("Picked and modeled curve", fontsize=TITLE_SIZE_PT, loc="left")
 
     # The profile: the band, the median of the ensemble, what the data inform.
     profile_axes.fill_betweenx(
@@ -635,7 +650,9 @@ def plot_inversion_window(
     if informed_depth_m is not None and informed_depth_m < bottom_depth_m:
         for axes in (profile_axes, uncertainty_axes, interface_axes):
             axes.axhspan(informed_depth_m, bottom_depth_m, color=_VEIL, linewidth=0, zorder=0)
-            axes.axhline(informed_depth_m, color=_INFORMED, linestyle="--", linewidth=0.8, zorder=4)
+            axes.axhline(
+                informed_depth_m, color=INFORMED_COLOR, linestyle="--", linewidth=0.8, zorder=4
+            )
         profile_axes.text(
             0.98,
             informed_depth_m,
@@ -643,8 +660,8 @@ def plot_inversion_window(
             transform=profile_axes.get_yaxis_transform(),
             ha="right",
             va="bottom",
-            fontsize=small - 1,
-            color=_INFORMED,
+            fontsize=SMALL_TEXT_SIZE_PT,
+            color=INFORMED_COLOR,
             bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
             zorder=4,
         )
@@ -657,25 +674,25 @@ def plot_inversion_window(
             transform=profile_axes.get_yaxis_transform(),
             ha="right",
             va="bottom",
-            fontsize=small - 1,
-            color=_INFORMED,
+            fontsize=SMALL_TEXT_SIZE_PT,
+            color=INFORMED_COLOR,
             bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 1.0},
             zorder=4,
         )
     profile_axes.set_ylim(bottom_depth_m, 0)
-    profile_axes.set_xlabel("Vs [m/s]", fontsize=small)
-    profile_axes.set_ylabel("Depth [m]", fontsize=small)
-    profile_axes.set_title("Vs profile", fontsize=small + 1, loc="left")
-    uncertainty_axes.set_xlabel("Uncertainty [%]", fontsize=small)
+    profile_axes.set_xlabel("Vs [m/s]", fontsize=TEXT_SIZE_PT)
+    profile_axes.set_ylabel("Depth [m]", fontsize=TEXT_SIZE_PT)
+    profile_axes.set_title("Vs profile", fontsize=TITLE_SIZE_PT, loc="left")
+    uncertainty_axes.set_xlabel("Uncertainty [%]", fontsize=TEXT_SIZE_PT)
     uncertainty_axes.set_xlim(0, max(10.0, float(np.nanmax(100 * uncertainties)) * 1.08))
     uncertainty_axes.tick_params(labelleft=False)
-    interface_axes.set_xlabel("Interfaces [%]", fontsize=small)
+    interface_axes.set_xlabel("Interfaces [%]", fontsize=TEXT_SIZE_PT)
     interface_axes.set_xlim(0, max(10.0, 100 * max(interfaces, default=0.0)) * 1.08)
     interface_axes.tick_params(labelleft=False)
 
     for axes in (fit_axes, profile_axes, uncertainty_axes, interface_axes):
-        axes.tick_params(labelsize=small - 1)
-        axes.grid(color="#ecebe6", linewidth=0.5)
+        axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+        axes.grid(color=GRID_COLOR, linewidth=0.5)
         axes.set_axisbelow(True)
     figure.subplots_adjust(left=0.08, right=0.98, top=0.93, bottom=0.3)
     # Each legend centerd under its plots: the curve's; the profile's, a column each: the profile,
@@ -685,7 +702,7 @@ def plot_inversion_window(
         loc="upper center",
         bbox_to_anchor=(fit_axes.get_position().x0 + fit_axes.get_position().width / 2, under),
         bbox_transform=figure.transFigure,
-        fontsize=small - 1,
+        fontsize=SMALL_TEXT_SIZE_PT,
         frameon=False,
         ncol=2,
     )
@@ -704,7 +721,7 @@ def plot_inversion_window(
             (profile_axes.get_position().x0 + interface_axes.get_position().x1) / 2,
             under,
         ),
-        fontsize=small - 1,
+        fontsize=SMALL_TEXT_SIZE_PT,
         frameon=False,
         ncol=3 if len(shown) > 5 else 2,
         columnspacing=1.2,
@@ -743,7 +760,6 @@ def plot_chains(chains: Chains) -> Figure:
         dpi=DISPLAY_DPI,
         squeeze=False,
     )
-    small = 7
     chain_count = max((values.shape[0] for values in traces.values()), default=0)
     for panel_axes, label in zip(axes.flat, labels, strict=False):
         values = np.asarray(traces[label])
@@ -756,11 +772,11 @@ def plot_chains(chains: Chains) -> Figure:
         panel_axes.set_ylim(low - pad, high + pad)
         panel_axes.set_xlim(0, max(1, values.shape[1] - 1))
         for bound in priors.get(label, ()):
-            panel_axes.axhline(bound, color=_LIMIT, linestyle=(0, (4, 3)), linewidth=0.8)
-        panel_axes.set_title(label, fontsize=small, loc="left")
+            panel_axes.axhline(bound, color=LIMIT_COLOR, linestyle=DASHES, linewidth=0.8)
+        panel_axes.set_title(label, fontsize=TEXT_SIZE_PT, loc="left")
         panel_axes.yaxis.set_major_locator(MaxNLocator(3))
-        panel_axes.tick_params(labelsize=small - 1)
-        panel_axes.grid(color="#ecebe6", linewidth=0.5)
+        panel_axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+        panel_axes.grid(color=GRID_COLOR, linewidth=0.5)
         panel_axes.set_axisbelow(True)
     for panel_axes in axes.flat[len(labels) :]:
         panel_axes.set_visible(False)
@@ -768,7 +784,7 @@ def plot_chains(chains: Chains) -> Figure:
     for column in range(columns):
         drawn = [axes[row, column] for row in range(rows) if axes[row, column].get_visible()]
         if drawn:
-            drawn[-1].set_xlabel("Saved sample", fontsize=small)
+            drawn[-1].set_xlabel("Saved sample", fontsize=TEXT_SIZE_PT)
     handles = [
         Line2D(
             [],
@@ -782,7 +798,7 @@ def plot_chains(chains: Chains) -> Figure:
         handles=handles,
         loc="lower center",
         ncol=max(1, chain_count),
-        fontsize=small - 1,
+        fontsize=SMALL_TEXT_SIZE_PT,
         frameon=False,
     )
     figure.tight_layout(rect=(0, 0.009 * INCHES_PER_M / figure.get_figheight(), 1, 1), h_pad=0.8)
@@ -820,9 +836,9 @@ def plot_line_summary(
         positions_m,
         bottom_depths_m,
         where="mid",
-        color=_LIMIT,
+        color=LIMIT_COLOR,
         linewidth=0.8,
-        linestyle=(0, (4, 3)),
+        linestyle=DASHES,
         label="the models' bottom",
     )
     depth_axes.plot(
@@ -835,9 +851,13 @@ def plot_line_summary(
         label="informed to",
     )
     depth_axes.set_ylim(float(np.nanmax(bottom_depths_m)) * 1.05, 0.0)
-    depth_axes.set_ylabel("Depth informed [m]", fontsize=_SMALL)
+    depth_axes.set_ylabel("Depth informed [m]", fontsize=TEXT_SIZE_PT)
     depth_axes.legend(
-        fontsize=_SMALL - 1, frameon=False, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2
+        fontsize=SMALL_TEXT_SIZE_PT,
+        frameon=False,
+        loc="lower right",
+        bbox_to_anchor=(1.0, 1.0),
+        ncol=2,
     )
     for axes, values, limit, label in (
         (fit_axes, normalized_rms, max_normalized_rms, "Normalized RMS"),
@@ -847,15 +867,15 @@ def plot_line_summary(
         axes.plot(positions_m, values, "-", color=_VALUE, linewidth=0.8)
         axes.plot(positions_m[~off], values[~off], "o", color=_VALUE, markersize=2.5)
         axes.plot(positions_m[off], values[off], "o", color=_OFF, markersize=3)
-        axes.axhline(limit, color=_LIMIT, linestyle=(0, (4, 3)), linewidth=0.8)
-        axes.set_ylabel(label, fontsize=_SMALL)
+        axes.axhline(limit, color=LIMIT_COLOR, linestyle=DASHES, linewidth=0.8)
+        axes.set_ylabel(label, fontsize=TEXT_SIZE_PT)
     layer_axes.step(positions_m, layer_counts, where="mid", color=_VALUE, linewidth=0.9)
     layer_axes.plot(positions_m, layer_counts, "o", color=_VALUE, markersize=2.5)
-    layer_axes.set_ylabel("Layers", fontsize=_SMALL)
+    layer_axes.set_ylabel("Layers", fontsize=TEXT_SIZE_PT)
     layer_axes.yaxis.get_major_locator().set_params(integer=True)
-    layer_axes.set_xlabel("Position [m]", fontsize=_SMALL)
+    layer_axes.set_xlabel("Position [m]", fontsize=TEXT_SIZE_PT)
     for axes in panel_axes:
-        axes.tick_params(labelsize=_SMALL - 1)
-        axes.grid(color="#ecebe6", linewidth=0.5)
+        axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+        axes.grid(color=GRID_COLOR, linewidth=0.5)
         axes.set_axisbelow(True)
     return figure

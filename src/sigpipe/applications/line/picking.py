@@ -29,7 +29,6 @@ from sigpipe.algorithms.dispersion.resolution import (
 from sigpipe.algorithms.dispersion.sections import pseudo_section
 from sigpipe.algorithms.measures.curve import measure_curve
 from sigpipe.applications.line.folder import (
-    MANIFEST_FILE,
     WINDOW_FILE,
     LineProduct,
     Stage,
@@ -38,7 +37,7 @@ from sigpipe.applications.line.folder import (
     window_folders,
     xmid_of,
 )
-from sigpipe.applications.line.manifest import RunManifest
+from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.figures.dispersion import (
     plot_dispersion_image,
     plot_pseudo_section,

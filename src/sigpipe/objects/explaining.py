@@ -1,11 +1,14 @@
 """Validation errors rewritten for whoever wrote the values: one line per problem, saying what to
 write instead. A field with a choice of kinds (a union of models tagged by one of their keys: a
 method, a mode, a kind, a pipeline's step), or a list of such choices, is explained by its tag's
-key, its tag left out of the path."""
+key, its tag left out of the path; a value off a field's choices (a literal's, an enum's) with
+them."""
 
 import difflib
 import json
+import types
 import typing
+from enum import Enum
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ValidationError
@@ -74,6 +77,11 @@ def explain_error(details: ErrorDetails, root: type[BaseModel], prefix: str = ""
         return (
             f"{path}.{tag_key}: unknown {tag_key} '{tag}'. Allowed: {', '.join(choices)}."
             f"{did_you_mean(tag, list(choices))}"
+        )
+    if kind in ("literal_error", "enum") and (allowed := _allowed(field, item)):
+        return (
+            f"{said}must be one of {', '.join(allowed)} (got {got})."
+            f"{did_you_mean(str(details['input']), allowed)}"
         )
     if kind in _BOUNDS:
         sign, bound = _BOUNDS[kind]
@@ -173,6 +181,31 @@ def _tagged(annotation: Any, discriminator: object) -> tuple[str, dict[str, type
         if _is_model(member) and key in member.model_fields
     }
     return (key, choices) if choices else ("", {})
+
+
+def _allowed(field: FieldInfo | None, item: bool) -> list[str]:
+    """The values `field` allows (its items', for a list or tuple of one kind) where they are a
+    literal's or an enum's; none for any other field."""
+    annotation = field.annotation if field is not None else None
+    if item:
+        members = {one for one in typing.get_args(annotation) if one is not Ellipsis}
+        annotation = members.pop() if len(members) == 1 else None
+    return _values(annotation)
+
+
+def _values(annotation: Any) -> list[str]:  # noqa: ANN401
+    """The values of a literal or an enum, of an alias of one or of a union with one (None
+    aside)."""
+    if isinstance(annotation, typing.TypeAliasType):
+        return _values(annotation.__value__)
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        return [str(member.value) for member in annotation]
+    origin = typing.get_origin(annotation)
+    if origin is Literal:
+        return [str(value) for value in typing.get_args(annotation)]
+    if origin in (typing.Union, types.UnionType):
+        return [value for member in typing.get_args(annotation) for value in _values(member)]
+    return []
 
 
 def _items(annotation: Any) -> type[BaseModel] | None:  # noqa: ANN401

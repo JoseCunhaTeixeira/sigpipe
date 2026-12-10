@@ -2,7 +2,6 @@
 range in m), a window (its receivers and the records it stacks, by name, with their
 acquisitions) and what a run leaves out (`Exclusions`)."""
 
-import math
 from typing import Self
 
 from pydantic import Field, model_validator
@@ -90,12 +89,8 @@ class Window(Model):
 
     @property
     def nearest_offset_m(self) -> float | None:
-        """The distance from the window's nearest shot to its nearest receiver, over its
-        records (m); None when it has none: a curve's longest wavelengths are read against it
-        (the near field)."""
-        distances_m = [
-            math.dist(acquisition.source.to_tuple(), receiver.to_tuple())
-            for acquisition in self.acquisitions
-            for receiver in acquisition.receivers
-        ]
-        return round(min(distances_m), 3) if distances_m else None
+        """The distance along the ground from the window's nearest shot to its nearest receiver,
+        over its records (m, their offsets_m); None when it has none: a curve's longest
+        wavelengths are read against it (the near field)."""
+        offsets_m = [float(acquisition.offsets_m.min()) for acquisition in self.acquisitions]
+        return min(offsets_m) if offsets_m else None

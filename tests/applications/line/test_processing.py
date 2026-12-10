@@ -30,7 +30,6 @@ from sigpipe.algorithms.measures.model import measure_inversion, measure_model, 
 from sigpipe.applications.line.folder import (
     ERROR_LOG_FILE,
     IMAGE_FILE,
-    MANIFEST_FILE,
     RECORDS_FOLDER,
     RUN_LOCK,
     RUNNER,
@@ -43,6 +42,7 @@ from sigpipe.applications.line.folder import (
     find_run,
     list_runs,
     load_image,
+    load_manifest,
     load_selection,
     record_folder,
     window_folder,
@@ -63,12 +63,13 @@ from sigpipe.applications.line.inversion import (
     save_line_summary,
     window_parts,
 )
-from sigpipe.applications.line.manifest import RunManifest, load_manifest
+from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.applications.line.measuring import record_before_muting, save_before_muting
 from sigpipe.applications.line.picking import load_curves, save_pick
 from sigpipe.applications.line.processing import (
-    LineError,
+    MODES,
     LineProcessing,
+    ProcessingMode,
     check_line,
     read_record,
     shot_time,
@@ -78,6 +79,7 @@ from sigpipe.applications.line.processing import (
 from sigpipe.applications.line.runner import preprocess_records, process_windows, run_line
 from sigpipe.io.profile_folder import read_profile, read_stream
 from sigpipe.objects.acquisition.acquisition import known_acquisition
+from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
@@ -304,14 +306,14 @@ REFUSED = [
 def test_a_processing_that_would_leave_nothing_is_refused(
     records_folder: Path, profile: str, processing: LineProcessing, said: str
 ) -> None:
-    with pytest.raises(LineError, match=said):
+    with pytest.raises(ValueError, match=said):
         check_line(processing, read_profile(records_folder / profile))
 
 
 def test_every_problem_is_said_a_line_each(records_folder: Path) -> None:
     longer = ACTIVE.replace(windowing=WINDOWING.replace(receiver_count=13))
 
-    with pytest.raises(LineError) as refused:
+    with pytest.raises(ValueError) as refused:
         check_line(
             with_records(longer, FilterIIR(max_frequency_hz=600.0)),
             read_profile(records_folder / "shots"),
@@ -325,7 +327,7 @@ def test_every_problem_is_said_a_line_each(records_folder: Path) -> None:
 
 
 def test_a_processing_refused_writes_nothing(records_folder: Path, processing_folder: Path) -> None:
-    with pytest.raises(LineError):
+    with pytest.raises(ValueError):
         run_synthetic_line(records_folder, processing_folder, "noise", ACTIVE)
 
     assert not processing_folder.exists()
@@ -1001,3 +1003,8 @@ def test_windows_given_a_relative_run_folder_are_processed_as_given_an_absolute_
     )
 
     assert outcomes and all(one.status == "succeeded" for one in outcomes)
+
+
+def test_a_profile_is_processed_in_its_kinds_modes_its_own_first() -> None:
+    assert MODES[ProfileKind.ACTIVE] == (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE)
+    assert MODES[ProfileKind.PASSIVE] == (ProcessingMode.PASSIVE,)

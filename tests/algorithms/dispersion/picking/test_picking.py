@@ -143,10 +143,9 @@ def test_picks_are_of_their_images_velocity_type_their_spread_a_phase_velocitys(
 
     box = pick_box(on, [Box(mode=0)])
     lasso = pick_lasso(on, _around_the_ridge(), 0)
-    tracked = pick_modes(on)
 
-    assert box is not None and lasso is not None and tracked is not None
-    for curve in (*box.curves, lasso, *tracked.curves):
+    assert box is not None and lasso is not None
+    for curve in (*box.curves, lasso):
         assert curve.velocity_type == velocity_type
         assert (curve.velocity_stds_m_per_s is not None) == (velocity_type == "phase")
 

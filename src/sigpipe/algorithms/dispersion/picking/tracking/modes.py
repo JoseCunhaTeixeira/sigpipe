@@ -24,6 +24,7 @@ from sigpipe.algorithms.dispersion.picking.tracking.ridges import (
     track,
 )
 from sigpipe.algorithms.dispersion.resolution import (
+    check_phase_image,
     longest_reached_wavelength,
     max_resolvable_wavelength,
     min_resolvable_wavelength,
@@ -52,8 +53,10 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
     stops at the first mode with fewer than `min_point_count` kept points, or whose kept points
     have a median coherence under `min_mode_ratio` times the noise floor. With a lasso
     (`lasso_vertices`), mode 0 is picked inside it as pick_lasso picks (none when it holds fewer
-    than 2 peaks), each higher mode searched above it.
+    than 2 peaks), each higher mode searched above it. ValueError for an image of group
+    velocities (check_phase_image).
     """
+    check_phase_image(image)
     frequencies_hz = image.frequencies_hz
     velocities_m_per_s = image.velocities_m_per_s
     values = image.energies.astype(float)

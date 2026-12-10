@@ -6,10 +6,14 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
+from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.resolution import noise_floor, plane_wave_columns
+from sigpipe.algorithms.measures.image import measure_image
+from sigpipe.algorithms.measures.pick import measure_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.dispersion.dispersion import DispersionImage
+from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
+from sigpipe.objects.measures.limits import ImageLimits
 
 SAMPLE_COUNT = 1_001  # at 500 Hz: no Nyquist bin
 FREQUENCY_HZ = 40 * 500.0 / SAMPLE_COUNT  # a bin of the records' spectra, near 20 Hz
@@ -66,3 +70,44 @@ def test_a_plane_waves_columns_are_its_phase_shift_image(acquisition: LinearAcqu
     (row,) = np.flatnonzero(np.isclose(image_frequencies_hz, FREQUENCY_HZ))
     imaged = np.clip(energies[row] - noise_floor(image), 0, None)
     np.testing.assert_allclose(columns, imaged, atol=1e-5)
+
+
+def test_a_group_velocity_image_is_neither_picked_nor_measured_as_a_phase_shift_one() -> None:
+    # FTAN's image, a trace's: no 1/sqrt(N) floor, no plane wave's peaks, which the tracking
+    # picker and the image's measures read.
+    acquisition = _line(-4.5)
+    image = DispersionImage(
+        energies=np.ones((4, 5), dtype=np.float32),
+        frequencies_hz=np.linspace(5.0, 20.0, 4),
+        velocities_m_per_s=np.linspace(100.0, 500.0, 5),
+        wave_type="rayleigh",
+        velocity_type="group",
+        acquisition=acquisition.replace(receivers=acquisition.receivers[:1]),
+        position=acquisition.mid_position_m,
+    )
+
+    for refused in (
+        lambda: noise_floor(image),
+        lambda: pick_modes(image),
+        lambda: measure_image(image, ImageLimits()),
+    ):
+        with pytest.raises(ValueError, match="of group velocities"):
+            refused()
+
+    # A curve picked on it by box or lasso: measured with what holds for any image (its points on
+    # their column's brightest, its wavelengths), none of a plane wave's.
+    energies = np.zeros((4, 5), dtype=np.float32)
+    energies[np.arange(4), [1, 2, 3, 3]] = 1.0
+    curve = DispersionCurve(
+        frequencies_hz=image.frequencies_hz,
+        velocities_m_per_s=image.velocities_m_per_s[[1, 2, 3, 3]],
+        wave_type="rayleigh",
+        mode=0,
+        velocity_type="group",
+        acquisition=image.acquisition,
+        position=image.position,
+    )
+    measures = measure_pick(image.replace(energies=energies), curve)
+    assert (measures.point_count, measures.sharpness, measures.prominence) == (4, None, None)
+    assert measures.on_data_fraction == 1.0
+    assert measures.constant_wavelength_fraction is not None

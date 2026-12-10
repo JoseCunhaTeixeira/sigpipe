@@ -26,6 +26,7 @@ from sigpipe.objects.inversion.silex import (
     SilexCard,
     Vocabulary,
     column_sentence,
+    column_sentences,
     generation_vocabulary,
     scaled_velocities,
     sentence_column,
@@ -196,6 +197,55 @@ def test_a_column_the_vocabulary_cannot_write_is_refused_naming_its_word() -> No
         column_sentence(unknown, vocabulary)
     with pytest.raises(ValueError, match="6 layers"):
         column_sentence(deep, vocabulary)
+
+
+def _at_once(columns: list[PetroModel]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """`columns` as column_sentences takes them: their water tables' depths, and their layers'
+    soils' names, thicknesses and coordination numbers padded to the most layers, NaN thick past a
+    column's last (its soil's name and its number there not read)."""
+    most = max(column.layer_count for column in columns)
+
+    def padded(values: np.ndarray) -> np.ndarray:
+        return np.pad(values, (0, most - values.size), constant_values=np.nan)
+
+    return (
+        np.array([column.water_table_depth_m for column in columns]),
+        np.array(
+            [
+                [*(soil_name(soil) for soil in column.soils), *[""] * (most - column.layer_count)]
+                for column in columns
+            ]
+        ),
+        np.array([padded(column.thicknesses_m) for column in columns]),
+        np.array(
+            [padded(np.array(column.coordination_numbers, dtype=float)) for column in columns]
+        ),
+    )
+
+
+def test_columns_are_written_at_once_as_each_is_written() -> None:
+    vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
+
+    sentences = column_sentences(*_at_once(list(COLUMNS)), vocabulary)
+
+    assert sentences.tolist() == [list(column_sentence(column, vocabulary)) for column in COLUMNS]
+
+
+def test_columns_the_vocabulary_cannot_write_are_refused_naming_the_first_and_its_word() -> None:
+    vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
+    thin = _column((SoilType.CLAY, SoilType.SAND), [0.5, 19.5], [6.0, 7.0], 2.0)
+    deep = _column((SoilType.CLAY, SoilType.SAND) * 3, [2.0] * 5 + [10.0], [6.0] * 6, 2.0)
+    depths_m, soil_names, thicknesses_m, coordination_numbers = _at_once([COLUMNS[0], thin])
+    # A layer past a column's last (NaN thick) before one of its own: no column's layers.
+    gapped = thicknesses_m.copy()
+    gapped[0, :] = [np.nan, 5.0]
+
+    with pytest.raises(ValueError, match=r"^0\.50, word 6 of column 1's sentence"):
+        column_sentences(depths_m, soil_names, thicknesses_m, coordination_numbers, vocabulary)
+    with pytest.raises(ValueError, match="column 1, of 6 layers"):
+        column_sentences(*_at_once([COLUMNS[0], deep]), vocabulary)
+    with pytest.raises(ValueError, match="column 0's layers"):
+        column_sentences(depths_m, soil_names, gapped, coordination_numbers, vocabulary)
 
 
 def test_a_sentence_out_of_its_order_is_refused() -> None:

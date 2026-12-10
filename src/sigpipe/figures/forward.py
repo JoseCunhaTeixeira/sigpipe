@@ -7,16 +7,22 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.figures.style import DISPLAY_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
+from sigpipe.figures.style import (
+    DISPLAY_DPI,
+    DOUBLE_COLUMN_M,
+    INCHES_PER_M,
+    RED,
+    SMALL_TEXT_SIZE_PT,
+    TEXT_SIZE_PT,
+)
 from sigpipe.objects.forward.mesh import MeshedRun, center_values
 
 # A run's mesh is drawn as wide as a page; its height the mesh's at equal scales, from these
 # fractions of its width (the color bar's and the labels' room added).
 MESH_HEIGHT_FRACTIONS = (0.25, 1.5)
-_SMALL = 7
 _EDGE_COLOR = (0.0, 0.0, 0.0, 0.35)
 _LAYER_COLOR = (1.0, 1.0, 1.0, 0.45)
-_MARKED = "#d63c3c"
+_MARKED = RED
 
 
 def plot_run_mesh(run: MeshedRun) -> Figure:
@@ -46,8 +52,8 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     )
     axes.add_collection(elements)
     colorbar = figure.colorbar(elements, ax=axes, pad=0.01, fraction=0.035)
-    colorbar.set_label("Vs [m/s]", fontsize=_SMALL)
-    colorbar.ax.tick_params(labelsize=_SMALL - 1)
+    colorbar.set_label("Vs [m/s]", fontsize=TEXT_SIZE_PT)
+    colorbar.ax.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
     if run.absorbing_boundary == "c-pml":
         layers = list(quadrilaterals_m[mesh.pml_regions[:, 0]])
         axes.add_collection(PolyCollection(layers, facecolors=_LAYER_COLOR, edgecolors="none"))
@@ -69,11 +75,14 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     axes.set_xlim(left_m, right_m)
     axes.set_ylim(bottom_m, top_m)
     axes.set_aspect("equal")
-    axes.set_xlabel("Position [m]", fontsize=_SMALL)
-    axes.set_ylabel("Elevation [m]", fontsize=_SMALL)
-    axes.tick_params(labelsize=_SMALL - 1)
+    axes.set_xlabel("Position [m]", fontsize=TEXT_SIZE_PT)
+    axes.set_ylabel("Elevation [m]", fontsize=TEXT_SIZE_PT)
+    axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
     handles, _ = axes.get_legend_handles_labels()
     axes.legend(
-        handles=[absorbing, *handles], fontsize=_SMALL - 1, loc="lower right", framealpha=0.8
+        handles=[absorbing, *handles],
+        fontsize=SMALL_TEXT_SIZE_PT,
+        loc="lower right",
+        framealpha=0.8,
     )
     return figure

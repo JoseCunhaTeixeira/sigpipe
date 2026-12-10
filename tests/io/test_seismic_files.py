@@ -157,3 +157,47 @@ def test_gero_active_shots_are_each_on_its_acquisition_cut_and_ordered_by_offset
     np.testing.assert_array_equal(far.amplitudes, amplitudes[2][::-1])
     assert far.acquisition is not None
     assert [receiver.x_m for receiver in far.acquisition.receivers] == [3.0, 2.0, 1.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("lengths", "starts_s", "rates_hz", "said"),
+    [
+        ((50, 40), (0.0, 0.0), (500.0, 500.0), "hold 50 and 40 samples"),
+        ((50, 50), (0.0, 1.0), (500.0, 500.0), "start 1 s apart"),
+        ((50, 50), (0.0, 0.0), (500.0, 250.0), "are sampled at 500 Hz and 250 Hz"),
+    ],
+    ids=["lengths", "starts", "rates"],
+)
+def test_a_record_whose_traces_are_not_aligned_is_refused_naming_its_file(
+    tmp_path: Path,
+    lengths: tuple[int, int],
+    starts_s: tuple[float, float],
+    rates_hz: tuple[float, float],
+    said: str,
+) -> None:
+    # A record split by a gap (one receiver's trace in two), cut unevenly or mixed.
+    traces = [
+        Trace(
+            np.zeros(length, dtype=np.float32),
+            header={"sampling_rate": rate_hz, "starttime": UTCDateTime(start_s)},
+        )
+        for length, start_s, rate_hz in zip(lengths, starts_s, rates_hz, strict=True)
+    ]
+    ObspyStream(traces).write(str(tmp_path / "1.mseed"), format="MSEED")
+
+    with pytest.raises(ValueError, match=rf"^1\.mseed: its traces {said}"):
+        read_streams([tmp_path / "1.mseed"], [None])
+
+
+def test_a_stream_not_starting_at_0_s_is_not_written(tmp_path: Path) -> None:
+    # A correlation's lags start before 0 s; a record's file starts at its first sample, 0 s.
+    stream = Stream(
+        amplitudes=np.zeros((2, 10), dtype=np.float32),
+        times_s=(np.arange(10) - 5) / 500.0,
+        sampling_frequency_hz=500.0,
+        acquisition=None,
+    )
+
+    with pytest.raises(ValueError, match=r"starts at -0\.01 s"):
+        write_stream(stream, tmp_path / "1.mseed")
+    assert list(tmp_path.iterdir()) == []

@@ -13,13 +13,20 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from sigpipe.figures.style import DISPLAY_DPI, DOUBLE_COLUMN_M, INCHES_PER_M, WATER_TABLE_COLOR
+from sigpipe.figures.style import (
+    DASHES,
+    DISPLAY_DPI,
+    DOUBLE_COLUMN_M,
+    INCHES_PER_M,
+    INFORMED_COLOR,
+    SMALL_TEXT_SIZE_PT,
+    TEXT_SIZE_PT,
+    WATER_TABLE_COLOR,
+)
 from sigpipe.objects.model import Array, Float32Array, Model, array_schema
 
-# The depth informed (light theme): its line, the veil below it; the water table.
-_INFORMED = "#d98a04"
+# The veil below the depth informed (light theme).
 _VEIL = (1.0, 1.0, 1.0, 0.62)
-_SMALL = 7
 
 
 class SectionPanel(Model):
@@ -68,10 +75,10 @@ def plot_sections(
             norm=panel.normalization,
         )
         colorbar = figure.colorbar(mesh, ax=axes, pad=0.01, fraction=0.035)
-        colorbar.set_label(panel.label, fontsize=_SMALL)
+        colorbar.set_label(panel.label, fontsize=TEXT_SIZE_PT)
         if panel.ticks:
             colorbar.set_ticks(list(panel.ticks), labels=list(panel.ticks.values()))
-        colorbar.ax.tick_params(labelsize=_SMALL - 1)
+        colorbar.ax.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
         if panel.informed_elevations_m is not None:
             floor_elevations_m = (
                 panel.floor_elevations_m
@@ -99,11 +106,11 @@ def plot_sections(
                 panel.positions_m,
                 panel.informed_elevations_m,
                 where="mid",
-                color=_INFORMED,
+                color=INFORMED_COLOR,
                 linewidth=1.0,
                 linestyle=(0, (5, 4)),
             )
-            legend["depth informed"] = Line2D([], [], color=_INFORMED, linestyle=(0, (5, 4)))
+            legend["depth informed"] = Line2D([], [], color=INFORMED_COLOR, linestyle=(0, (5, 4)))
             legend["not informed by the data"] = Patch(facecolor="#d9d9d9", edgecolor="none")
         if panel.water_table_elevations_m is not None:
             axes.step(
@@ -112,22 +119,22 @@ def plot_sections(
                 where="mid",
                 color=WATER_TABLE_COLOR,
                 linewidth=1.0,
-                linestyle=(0, (4, 3)),
+                linestyle=DASHES,
             )
-            legend["water table"] = Line2D([], [], color=WATER_TABLE_COLOR, linestyle=(0, (4, 3)))
+            legend["water table"] = Line2D([], [], color=WATER_TABLE_COLOR, linestyle=DASHES)
         axes.set_xlim(float(panel.positions_m[0]), float(panel.positions_m[-1]))
         low, high = float(np.nanmin(panel.y_values)), float(np.nanmax(panel.y_values))
         axes.set_ylim((high, low) if downward else (low, high))
-        axes.set_ylabel(y_label, fontsize=_SMALL)
-        axes.tick_params(labelsize=_SMALL - 1)
-    panel_axes[-1, 0].set_xlabel("Position [m]", fontsize=_SMALL)
+        axes.set_ylabel(y_label, fontsize=TEXT_SIZE_PT)
+        axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+    panel_axes[-1, 0].set_xlabel("Position [m]", fontsize=TEXT_SIZE_PT)
     if legend:
         figure.legend(
             list(legend.values()),
             list(legend),
             loc="outside lower center",
             ncol=len(legend),
-            fontsize=_SMALL - 1,
+            fontsize=SMALL_TEXT_SIZE_PT,
             frameon=False,
         )
     return figure

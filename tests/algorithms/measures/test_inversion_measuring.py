@@ -12,13 +12,13 @@ from sigpipe.algorithms.measures.model import (
     bound_fractions,
     effective_sample_size,
     fit_by_band,
+    informed_depth,
     interface_fractions,
     lag1_autocorrelation,
     mode_checks,
     report_depths,
     shear_velocities_at,
     split_rhat,
-    useful_depth,
 )
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
@@ -34,12 +34,12 @@ PRIOR = FixedLayers(
 )
 
 
-def _useful(
+def _informed(
     samples: dict[str, np.ndarray], max_uncertainty: float = 0.25, prior: FixedLayers = PRIOR
 ) -> float | None:
     """The depth informed of two-layer samples, read from their relative uncertainty U(z)."""
     profiles = _profiles(samples)
-    return useful_depth(
+    return informed_depth(
         shear_velocity_spread(profiles, prior.bottom_depth_m), profiles, max_uncertainty
     )
 
@@ -149,7 +149,7 @@ def test_a_posterior_piled_at_a_bound_is_found_first() -> None:
     assert first.fraction > 0.5
 
 
-def test_the_useful_depth_ends_where_the_data_stop_informing_vs() -> None:
+def test_the_informed_depth_ends_where_the_data_stop_informing_vs() -> None:
     # A well-resolved layer of 3 m over a half-space the data say nothing about.
     samples = {
         "shear_velocity_m_per_s_of_layer_1": RNG.normal(250.0, 5.0, 3_000),
@@ -157,11 +157,11 @@ def test_the_useful_depth_ends_where_the_data_stop_informing_vs() -> None:
         "shear_velocity_m_per_s_of_layer_2": RNG.uniform(100.0, 500.0, 3_000),
     }
 
-    depth_m = _useful(samples)
+    depth_m = _informed(samples)
     assert depth_m is not None and 2.8 <= depth_m <= 3.1
 
 
-def test_a_thin_top_layer_the_data_cannot_resolve_does_not_end_the_useful_depth() -> None:
+def test_a_thin_top_layer_the_data_cannot_resolve_does_not_end_the_informed_depth() -> None:
     # The top 0.5 to 1 m spans the prior; the layer below it is well resolved down to 3 m.
     samples = {
         "shear_velocity_m_per_s_of_layer_1": RNG.uniform(100.0, 500.0, 3_000),
@@ -172,20 +172,20 @@ def test_a_thin_top_layer_the_data_cannot_resolve_does_not_end_the_useful_depth(
     prior = PRIOR.replace(layers=(layer.replace(max_thickness_m=1.05), half_space))
 
     # Informed below the top layer, to the models' bottom.
-    assert _useful(samples, prior=prior) is None
+    assert _informed(samples, prior=prior) is None
     # Nothing informed at all: 0.
     samples["shear_velocity_m_per_s_of_layer_2"] = RNG.uniform(100.0, 500.0, 3_000)
-    assert _useful(samples, prior=prior) == 0.0
+    assert _informed(samples, prior=prior) == 0.0
 
 
-def test_a_model_informed_to_its_bottom_has_no_useful_depth() -> None:
+def test_a_model_informed_to_its_bottom_has_none_for_its_informed_depth() -> None:
     samples = {
         "shear_velocity_m_per_s_of_layer_1": RNG.normal(250.0, 5.0, 3_000),
         "thickness_m_of_layer_1": RNG.normal(3.0, 0.05, 3_000),
         "shear_velocity_m_per_s_of_layer_2": RNG.normal(350.0, 5.0, 3_000),
     }
 
-    assert _useful(samples) is None
+    assert _informed(samples) is None
 
 
 def test_an_interface_the_models_place_at_depths_apart_does_not_end_the_depth_informed() -> None:
@@ -197,7 +197,7 @@ def test_an_interface_the_models_place_at_depths_apart_does_not_end_the_depth_in
         "shear_velocity_m_per_s_of_layer_2": RNG.normal(800.0, 20.0, 3_000),
     }
 
-    assert _useful(samples) is None
+    assert _informed(samples) is None
 
 
 def test_a_layer_the_models_disagree_on_ends_the_depth_informed_though_they_agree_below() -> None:
@@ -212,7 +212,7 @@ def test_a_layer_the_models_disagree_on_ends_the_depth_informed_though_they_agre
             ),
         )
 
-        depth_m = useful_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
+        depth_m = informed_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
         assert depth_m is not None and 2.9 <= depth_m <= 3.05
 
 
@@ -231,7 +231,7 @@ def test_a_layer_whose_vs_is_the_one_above_to_rounding_is_explained_by_an_interf
         ),
     )
 
-    assert useful_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25) is None
+    assert informed_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25) is None
 
 
 def test_an_interface_the_models_place_alike_does_not_end_the_depth_informed() -> None:
@@ -242,7 +242,7 @@ def test_an_interface_the_models_place_alike_does_not_end_the_depth_informed() -
         "shear_velocity_m_per_s_of_layer_2": RNG.normal(800.0, 20.0, 3_000),
     }
 
-    assert _useful(samples) is None
+    assert _informed(samples) is None
 
 
 def test_the_limit_sets_how_uncertain_a_vs_still_informs() -> None:
@@ -253,8 +253,8 @@ def test_the_limit_sets_how_uncertain_a_vs_still_informs() -> None:
         "shear_velocity_m_per_s_of_layer_2": RNG.normal(400.0, 45.0, 3_000),
     }
 
-    assert _useful(samples, max_uncertainty=0.25) is None
-    depth_m = _useful(samples, max_uncertainty=0.125)
+    assert _informed(samples, max_uncertainty=0.25) is None
+    depth_m = _informed(samples, max_uncertainty=0.125)
     assert depth_m is not None and 2.8 <= depth_m <= 3.1
 
 

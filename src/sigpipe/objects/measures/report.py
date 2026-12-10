@@ -169,7 +169,8 @@ class BandFit(Model):
 class ModelFit(Model):
     """A model's forward-modeled mode 0 against the picked curve."""
 
-    model: ModelName | Literal["petro"]  # one of the measures' MODELS, or the soil column's
+    # One the measures measure (algorithms.measures.model.MODELS), or the soil column's.
+    model: ModelName | Literal["petro"]
     normalized_rms: float | None  # over every point the model has a mode at; None: at none
     missing_point_count: int  # picked points at which the model has no mode 0
     bands: tuple[BandFit, ...]  # short wavelengths first
@@ -203,7 +204,7 @@ class ModeCheck(Model):
 class InversionMeasures(Model):
     """One window's inversion, measured."""
 
-    fits: tuple[ModelFit, ...]  # in the order of MODELS
+    fits: tuple[ModelFit, ...]  # in the order of algorithms.measures.model.MODELS
     # Split R-hat per series (sigpipe.objects.inversion.chains' names): Vs at depths, the layers'
     # own values when given, the number of layers, the noise factor; None: not measurable.
     rhats: dict[str, float | None]
@@ -218,9 +219,9 @@ class InversionMeasures(Model):
     percentiles: dict[str, tuple[float, float, float]]
     chain_sample_count: int  # the samples each chain kept
     bound_fractions: tuple[BoundFraction, ...]  # the most piled first
-    # Where the kept models' uncertainty of Vs gets too high (useful_depth_m), m; None: it never
-    # does, all of the column informed.
-    useful_depth_m: float | None
+    # The depth informed, m: where the kept models' uncertainty of Vs gets too high
+    # (ModelLimits.max_informed_uncertainty); None: it never does, all of the column informed.
+    informed_depth_m: float | None
     max_depth_m: float  # m, the bottom of the models sigpipe builds
     depths_m: tuple[float, ...]  # m, where the monitored model's Vs is reported
     shear_velocities_m_per_s: tuple[float, ...]  # m/s, its Vs at `depths_m`
@@ -246,15 +247,15 @@ class ModelReport(Report):
     chains_agree: bool  # the chains agree, with enough samples each
     converged: bool  # ...and enough independent samples
     model_depth_m: float  # m, the deepest the half-space's top may be
-    informed: bool  # its depth informed at least min_useful_fraction of `model_depth_m`
+    informed: bool  # its depth informed at least min_informed_fraction of `model_depth_m`
     least_contrast: float | None  # the least between adjacent layers
     least_contrast_layer: int | None  # the upper of those two layers, its index
     most_at_bound: BoundFraction | None  # the parameter most at a bound
 
     @property
-    def useful_depth_m(self) -> float | None:
+    def informed_depth_m(self) -> float | None:
         """The depth informed (m; None: all of it): its inversion's measure."""
-        return self.inversion.useful_depth_m
+        return self.inversion.informed_depth_m
 
 
 class PetroMeasures(Model):

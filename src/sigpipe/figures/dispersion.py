@@ -1,5 +1,5 @@
 """Dispersion: an image by frequency and velocity with the curves picked and modeled over it, curves
-alone, and a line's curves as a pseudo-section."""
+alone, a line's curves as a pseudo-section, and its picked and modeled curves compared."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -13,7 +13,10 @@ from sigpipe.figures.style import (
     DISPLAY_DPI,
     HEIGHT_M,
     INCHES_PER_M,
+    LIMIT_COLOR,
+    RED,
     SINGLE_COLUMN_M,
+    SMALL_TEXT_SIZE_PT,
     VELOCITY_LABELS,
 )
 from sigpipe.objects.dispersion.dispersion import (
@@ -113,7 +116,7 @@ def draw_dispersion_image(
             axes.plot(
                 frequencies_hz,
                 frequencies_hz * bound_m,
-                color="grey",
+                color=LIMIT_COLOR,
                 linestyle="--",
                 linewidth=1.0,
                 label=f"λ = {bound_m:g} m",
@@ -163,7 +166,7 @@ def draw_dispersion_image(
     axes.set_xlim(frequencies_hz[0], frequencies_hz[-1])
     axes.set_ylim(velocities_m_per_s[0], velocities_m_per_s[-1])
     if show_legend is True:
-        axes.legend(frameon=False, fontsize=6)
+        axes.legend(frameon=False, fontsize=SMALL_TEXT_SIZE_PT)
     return mesh
 
 
@@ -199,7 +202,7 @@ def plot_dispersion_curves(
         axes.plot(
             modeled_curve.frequencies_hz,
             modeled_curve.velocities_m_per_s,
-            color="red",
+            color=RED,
             linewidth=0.5,
             label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modeled",
             zorder=3,
@@ -209,7 +212,7 @@ def plot_dispersion_curves(
     axes.set_ylabel(VELOCITY_LABELS[shown.velocity_type if shown is not None else "phase"])
     axes.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
     if axes.has_data():
-        axes.legend(frameon=False, fontsize=6)
+        axes.legend(frameon=False, fontsize=SMALL_TEXT_SIZE_PT)
     figure.tight_layout()
     return figure
 

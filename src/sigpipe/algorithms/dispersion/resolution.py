@@ -72,9 +72,22 @@ def longest_reached_wavelength(
 
 def noise_floor(image: DispersionImage) -> float:
     """The level random phases sum to on a phase-shift image of `image`'s receivers, about
-    1 / sqrt(N): the picker's floor, under which a maximum is noise. ValueError where its
-    receivers are not known."""
+    1 / sqrt(N): the picker's floor, under which a maximum is noise, which the tracking picker,
+    the line's picker and the image's measures read. ValueError where its receivers are not
+    known, or for an image of group velocities (check_phase_image)."""
+    check_phase_image(image)
     return 1 / math.sqrt(len(known_acquisition(image.acquisition).receivers))
+
+
+def check_phase_image(image: DispersionImage) -> None:
+    """ValueError for an image of group velocities (FTAN's, a trace's): it has no phase-shift
+    noise floor nor plane wave's peaks, which the tracking picker, the line's picker and the
+    image's measures read; the box and lasso pickers pick it."""
+    if image.velocity_type != "phase":
+        raise ValueError(
+            f"an image of {image.velocity_type} velocities has no phase-shift noise floor nor "
+            "plane wave's peaks: pick it by box or lasso, its measures are a phase-shift image's"
+        )
 
 
 def plane_wave_columns(

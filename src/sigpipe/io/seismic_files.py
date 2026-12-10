@@ -7,7 +7,6 @@ a dataset of an HDF5 file by hand."""
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TypeGuard
 
 import h5py
 import numpy as np
@@ -16,12 +15,14 @@ from obspy import Trace, UTCDateTime
 from obspy import read as read_obspy
 
 from sigpipe.objects.acquisition.acquisition import Acquisition
-from sigpipe.objects.model import Model
+from sigpipe.objects.model import Model, replacing
 from sigpipe.objects.records.stream import Stream, record_stream
 
 # A file's sampling frequency and the one given, apart by less than this fraction of it, are one:
 # float32's rounding of the file's attribute (6e-8 of it), never two rates.
 SAMPLING_FREQUENCY_MARGIN_FRACTION = 1e-6
+# Traces starting less than half a sample apart start together.
+START_MARGIN_SAMPLES = 0.5
 
 
 def dataset(group: h5py.Group, key: str) -> h5py.Dataset:
@@ -50,12 +51,35 @@ def read_seismic_header(path: Path) -> SeismicHeader:
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", module=r"obspy\.io\.seg2\.seg2")
         traces = read_obspy(path, headonly=True)
+    _check_aligned(traces, path)
     return SeismicHeader(
         trace_count=len(traces),
         sampling_frequency_hz=float(traces[0].stats.sampling_rate),
         sample_count=int(traces[0].stats.npts),
         trigger_time_s=_trigger_time_s(traces),
     )
+
+
+def _check_aligned(traces: ObspyStream, path: Path) -> None:
+    """ValueError naming `path` where its traces do not share their sampling frequency, start and
+    length: a record's traces are aligned sample by sample (one split by a gap is not)."""
+    first, *others = (trace.stats for trace in traces)
+    for stats in others:
+        apart_s = abs(stats.starttime - first.starttime)
+        said = None
+        if (
+            abs(stats.sampling_rate - first.sampling_rate)
+            > SAMPLING_FREQUENCY_MARGIN_FRACTION * first.sampling_rate
+        ):
+            said = f"are sampled at {first.sampling_rate:g} Hz and {stats.sampling_rate:g} Hz"
+        elif apart_s > START_MARGIN_SAMPLES / first.sampling_rate:
+            said = f"start {apart_s:g} s apart"
+        elif stats.npts != first.npts:
+            said = f"hold {first.npts} and {stats.npts} samples"
+        if said is not None:
+            raise ValueError(
+                f"{path.name}: its traces {said}; a record's traces are aligned, sample by sample"
+            )
 
 
 def _trigger_time_s(traces: ObspyStream) -> float | None:
@@ -77,24 +101,20 @@ def read_streams(
 ) -> list[Stream]:
     """The records at `file_paths` (obspy's formats), each on its acquisition (None: its source
     and receivers not known) with its trigger time as its header says it (read_seismic_header's)
-    and, if `by_offset`, ordered by offset."""
-    if not isinstance(acquisitions, Sequence) or isinstance(acquisitions, (str, bytes)):
-        raise TypeError(f"Expected Sequence for acquisitions, got {type(acquisitions).__name__}")
+    and, if `by_offset`, ordered by offset. ValueError for a file whose traces are not aligned
+    (their sampling frequency, start and length)."""
     if len(file_paths) != len(acquisitions):
         raise ValueError(
             "requires one acquisition per file, got "
             f"{len(acquisitions)} for {len(file_paths)} files"
         )
-    if not all(
-        acquisition is None or isinstance(acquisition, Acquisition) for acquisition in acquisitions
-    ):
-        raise TypeError("All elements in acquisitions must be Acquisition or None")
 
     streams: list[Stream] = []
     for path, acquisition in zip(file_paths, acquisitions, strict=True):
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", module=r"obspy\.io\.seg2\.seg2")
             traces = read_obspy(path)
+        _check_aligned(traces, path)
         amplitudes = np.zeros((len(traces), traces[0].stats.npts), dtype=np.float32)
         for index, trace in enumerate(traces):
             amplitudes[index, :] = trace.data
@@ -109,14 +129,23 @@ def read_streams(
 
 
 def write_stream(stream: Stream, path: Path) -> None:
-    """`stream` written to `path` as a MiniSEED record: one float32 trace a receiver, from time 0,
-    at its sampling frequency, the stations named R00, R01, ..."""
+    """`stream` written to `path`, whole or not at all, as a MiniSEED record: one float32 trace a
+    receiver from 0 s, its first sample's time (ValueError for a stream starting elsewhere, as a
+    correlation's lags), at its sampling frequency, the stations named R00, R01, ...; its
+    acquisition, quantity, trigger and arrivals are not written (a profile's files say the
+    acquisition: write_profile)."""
+    start_s = float(stream.times_s[0])
+    if abs(start_s) > START_MARGIN_SAMPLES / stream.sampling_frequency_hz:
+        raise ValueError(
+            f"a record's file starts at 0 s, its first sample: this stream starts at {start_s:g} s"
+        )
     header = {"sampling_rate": stream.sampling_frequency_hz, "starttime": UTCDateTime(0)}
     traces = [
         Trace(data=np.array(row), header=header | {"station": f"R{index:02d}"})
         for index, row in enumerate(stream.amplitudes)
     ]
-    ObspyStream(traces).write(str(path), format="MSEED")
+    with replacing(path) as partial:
+        ObspyStream(traces).write(str(partial), format="MSEED")
 
 
 def read_gero_passive(
@@ -144,7 +173,7 @@ def read_gero_passive(
             if amplitudes.ndim != 2:
                 raise ValueError("a passive record must be 2D")
             if receivers_to_load is not None:
-                amplitudes = amplitudes[_indices(receivers_to_load, "receivers_to_load"), :]
+                amplitudes = amplitudes[list(receivers_to_load), :]
             frequency_hz = _gero_sampling_frequency(dataset(file, key), sampling_frequency_hz)
         stream = record_stream(amplitudes, frequency_hz, acquisition)
         streams.append(_by_offset(stream) if by_offset else stream)
@@ -164,24 +193,11 @@ def read_gero_active(
     """Active shots in gero's HDF5 files: each file's dataset `key` (by shot, receiver and sample)
     at its sampling frequency (as `read_gero_passive`'s), each shot on its acquisition, cut to
     `sources_to_load` and `receivers_to_load` and, if `by_offset`, ordered by offset."""
-    if not isinstance(acquisitions_per_file, Sequence) or isinstance(
-        acquisitions_per_file, (str, bytes)
-    ):
-        raise TypeError(
-            "Expected Sequence for acquisitions_per_file, got "
-            f"{type(acquisitions_per_file).__name__}"
-        )
     if len(file_paths) != len(acquisitions_per_file):
         raise ValueError(
             "requires one sequence of acquisitions per file, got "
             f"{len(acquisitions_per_file)} for {len(file_paths)} files"
         )
-    if not all(
-        isinstance(acquisition, Acquisition)
-        for acquisitions in acquisitions_per_file
-        for acquisition in acquisitions
-    ):
-        raise TypeError("All elements in acquisitions_per_file must be Acquisition")
 
     streams: list[Stream] = []
     for path, acquisitions in zip(file_paths, acquisitions_per_file, strict=True):
@@ -192,9 +208,9 @@ def read_gero_active(
             if amplitudes.ndim != 3:
                 raise ValueError("active shots must be 3D")
             if sources_to_load is not None:
-                amplitudes = amplitudes[_indices(sources_to_load, "sources_to_load"), :, :]
+                amplitudes = amplitudes[list(sources_to_load), :, :]
             if receivers_to_load is not None:
-                amplitudes = amplitudes[:, _indices(receivers_to_load, "receivers_to_load"), :]
+                amplitudes = amplitudes[:, list(receivers_to_load), :]
             if amplitudes.shape[0] != len(acquisitions):
                 raise ValueError(
                     "requires one acquisition a shot: "
@@ -243,17 +259,3 @@ def _gero_sampling_frequency(amplitudes: h5py.Dataset, given_hz: float | None) -
     ):
         raise ValueError(f"Sampling frequency mismatch ({given_hz} != {float(said)})")
     return given_hz if given_hz is not None else float(said)
-
-
-def _is_indices(values: object) -> TypeGuard[Sequence[int]]:
-    return (
-        isinstance(values, Sequence)
-        and not isinstance(values, (str, bytes))
-        and all(isinstance(index, int) for index in values)
-    )
-
-
-def _indices(values: object, name: str) -> list[int]:
-    if not _is_indices(values):
-        raise TypeError(f"Expected Sequence[int] for {name}, got {type(values).__name__}")
-    return list(values)

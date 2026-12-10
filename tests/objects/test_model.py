@@ -44,6 +44,16 @@ def test_a_models_nan_and_infinities_are_read_back_from_its_json() -> None:
     np.testing.assert_array_equal(back.a, sample.a)
 
 
+def test_a_null_in_an_arrays_numbers_is_read_as_nan() -> None:
+    # As an API's JSON writes NaN (sigpipe's own files write NaN): posted back, an array of floats.
+    back = Sample.model_validate_json('{"x": 1.0, "a": [[1.0, null], [null, 2]]}')
+
+    assert back.a.dtype == np.float64
+    np.testing.assert_array_equal(back.a, [[1.0, np.nan], [np.nan, 2.0]])
+    # Text keeps its nulls: only numbers are read as floats.
+    assert Sample.model_validate({"x": 1.0, "a": ["a", None]}).a.dtype == object
+
+
 def test_models_are_frozen() -> None:
     with pytest.raises(ValidationError):
         Sample(x=1.0).x = 2.0  # pyright: ignore[reportAttributeAccessIssue]

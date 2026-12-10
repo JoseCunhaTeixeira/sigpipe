@@ -119,9 +119,9 @@ def phase_shift(
     margin_hz = AXIS_MARGIN_IN_STEPS * sampling_frequency_hz / sample_count
     if max_frequency_hz > frequencies_hz[-1] + margin_hz:
         warnings.warn(
-            f"max_frequency_hz ({max_frequency_hz} Hz) exceeds Nyquist frequency "
-            f"({frequencies_hz[-1]} Hz). "
-            f"max_frequency_hz will be clamped to the Nyquist frequency ({frequencies_hz[-1]} Hz).",
+            f"max_frequency_hz ({max_frequency_hz} Hz) is past the records' top frequency "
+            f"({frequencies_hz[-1]:g} Hz, their spectrum's last: the Nyquist frequency for an even "
+            "sample count, below it for an odd one): the image stops there",
             UserWarning,
             stacklevel=2,
         )

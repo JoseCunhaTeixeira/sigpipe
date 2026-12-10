@@ -17,7 +17,6 @@ from pathlib import Path
 from sigpipe.algorithms.acquisition.windowing import Geometry, apply_exclusions, build_windows
 from sigpipe.applications.line.folder import (
     ERROR_LOG_FILE,
-    MANIFEST_FILE,
     RECORDS_FOLDER,
     STREAM_FILE,
     WINDOW_FILE,
@@ -28,6 +27,7 @@ from sigpipe.applications.line.folder import (
     write_error_log,
 )
 from sigpipe.applications.line.manifest import (
+    MANIFEST_FILE,
     InputFile,
     RecordOutcome,
     RunEnd,

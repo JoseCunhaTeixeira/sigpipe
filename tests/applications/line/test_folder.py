@@ -5,18 +5,22 @@ failure written in its folder's error log."""
 from pathlib import Path
 
 import pytest
+from synthetic import line_processing, run_synthetic_line
 
 from sigpipe.applications.line.folder import (
     ERROR_LOG_FILE,
     REPLACED_FOLDER,
     STAGE_FILES,
+    WINDOW_FILE,
     XMID_MARGIN_M,
+    find_run,
     set_aside,
     window_folder,
+    window_folders,
     write_error_log,
     xmid_of,
 )
-from sigpipe.running.stopping import commit, staging
+from sigpipe.running.stopping import STAGING, commit, staging
 
 # A folder the set-aside leaves alone, whatever it holds.
 LEFT_ALONE = "left_alone"
@@ -108,3 +112,18 @@ def test_a_failure_is_said_as_an_outcome_says_it_its_traceback_in_its_folders_er
     log = (tmp_path / ERROR_LOG_FILE).read_text(encoding="utf-8")
     assert log.startswith("Traceback (most recent call last):")
     assert "in write_run" in log and log.endswith("OSError: No space left on device\n")
+
+
+def test_a_runs_windows_are_those_its_manifest_lists(
+    records_folder: Path, processing_folder: Path
+) -> None:
+    manifest = run_synthetic_line(
+        records_folder, processing_folder, "shots", line_processing("active")
+    )
+    run_folder = find_run(manifest.run_id, processing_folder)
+    # A window its process was computing when it was killed: its window.json and staging folder.
+    killed = run_folder / window_folder(99.0)
+    (killed / STAGING).mkdir(parents=True)
+    (killed / WINDOW_FILE).write_text("{}", encoding="utf-8")
+
+    assert window_folders(run_folder) == [outcome.folder for outcome in manifest.windows]

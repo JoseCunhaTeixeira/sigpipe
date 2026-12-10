@@ -18,29 +18,11 @@ class ProfileKind(StrEnum):
     PASSIVE = "passive"
 
 
-class ProcessingMode(StrEnum):
-    """How a profile is processed: an active profile as shots (active) or by interferometry on
-    its shots (passive-active: each shot's gather cross-correlated with the receiver nearest the
-    shot, the correlations stacked); a passive profile as ambient noise."""
-
-    ACTIVE = "active"
-    PASSIVE = "passive"
-    PASSIVE_ACTIVE = "passive-active"
-
-
-# The modes each kind of profile can be processed in, its own first.
-MODES: dict[ProfileKind, tuple[ProcessingMode, ...]] = {
-    ProfileKind.ACTIVE: (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE),
-    ProfileKind.PASSIVE: (ProcessingMode.PASSIVE,),
-}
-
-
 class Record(Model):
     """A record of a profile: its file's `name` in the profile's folder, its traces, its sampling
     frequency (Hz) and its `duration_s` (s, from its first sample to its last); where its shot was
     (`source`; None: a passive record) and the shot's time after its first sample
-    (`trigger_time_s`, s, from its file's header, SEG-2's DELAY; None: the file does not say).
-    A line's Shift moves each record's time origin by its trigger time, unless it is given one."""
+    (`trigger_time_s`, s, from its file's header, SEG-2's DELAY; None: the file does not say)."""
 
     name: str
     trace_count: int
@@ -96,8 +78,3 @@ class Profile(Model):
     def receiver_spacing_m(self) -> float:
         """The median spacing of its receivers along x, m."""
         return statistics.median(b.x_m - a.x_m for a, b in pairwise(self.receivers))
-
-    @property
-    def modes(self) -> tuple[ProcessingMode, ...]:
-        """How it can be processed (a line's processing's mode), its own first."""
-        return MODES[self.kind]

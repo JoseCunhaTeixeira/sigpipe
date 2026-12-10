@@ -22,8 +22,6 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
-import matplotlib
-
 from sigpipe.objects.model import Model
 from sigpipe.running.tasks import POLL_INTERVAL_S, Stopped
 
@@ -184,5 +182,8 @@ def start_worker(run_folder: Path) -> None:
     """Set up a worker process of a run: in the run folder (what a library writes to its
     working directory stays inside the run), with no GUI backend."""
     os.chdir(run_folder)
-    # Figures are only written to files: never start a GUI backend in a worker.
+    # Figures are only written to files: never start a GUI backend in a worker. Imported here, the
+    # running layer standing on the objects' base alone.
+    import matplotlib
+
     matplotlib.use("Agg")

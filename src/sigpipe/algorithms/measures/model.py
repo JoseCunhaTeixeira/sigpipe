@@ -74,9 +74,9 @@ BAND_NAMES = {3: ("short", "middle", "long")}
 FREQUENCY_MARGIN_FRACTION = 1e-9
 
 
-def informed_depth(measures: InversionMeasures) -> float:
+def informed_depth_or_bottom(measures: InversionMeasures) -> float:
     """How deep the data inform the model (m), its bottom when all of it."""
-    return measures.max_depth_m if measures.useful_depth_m is None else measures.useful_depth_m
+    return measures.max_depth_m if measures.informed_depth_m is None else measures.informed_depth_m
 
 
 def interface_fractions(
@@ -311,7 +311,7 @@ def _ends(low: float, high: float) -> tuple[tuple[Literal["min", "max"], float],
     return (("min", low), ("max", high))
 
 
-def useful_depth(
+def informed_depth(
     spread: ShearVelocitySpread,
     kept_models: KeptModels,
     max_uncertainty: float,
@@ -523,8 +523,8 @@ def measure_model(
         and measures.chain_sample_count >= limits.min_chain_sample_count
     )
     converged = chains_agree and (min_ess is None or min_ess >= limits.min_ess)
-    useful_m = measures.useful_depth_m
-    informed = useful_m is None or useful_m >= limits.min_useful_fraction * depth_m
+    informed_m = measures.informed_depth_m
+    informed = informed_m is None or informed_m >= limits.min_informed_fraction * depth_m
     contrast = least_contrast(measures.layered_shear_velocities_m_per_s)
     chain_count = len(measures.acceptance_fractions)
     watched = f"the models' Vs at the {len(judged)} depths watched, over the {chain_count} chains"
@@ -597,16 +597,16 @@ def measure_model(
     # inform: reported with no limit, the model's depth is not shrunk.
     result.append(
         Measure(
-            name="depth_informed_m",
+            name="informed_depth_m",
             kind="whole_model",
-            value=useful_m,
-            threshold=None if free else round(limits.min_useful_fraction * depth_m, 2),
+            value=informed_m,
+            threshold=None if free else round(limits.min_informed_fraction * depth_m, 2),
             bound=None if free else "min",
             passed=informed or free,
             unit="m",
             of="model",
             over=f"from the surface down, where the models' Vs spread U stays under "
-            f"{limits.useful_uncertainty:.0%}; of the {number_text(depth_m)} m the half-space's "
+            f"{limits.max_informed_uncertainty:.0%}; of the {number_text(depth_m)} m the half-space's "
             "top "
             "may reach",
         )
@@ -773,9 +773,9 @@ def measure_inversion(
     """The measures of `result`, an inversion, against `curves`, the curves it inverted (mode 0
     among them): the fits over `limits.band_count` bands of mode 0's wavelengths, the fraction of
     each parameter's samples within `limits.bound_edge` of its prior's range from each bound, the
-    useful depth where the kept models' relative uncertainty of Vs, U(z) = (P90 - P10) / (2 P50),
-    gets above `limits.useful_uncertainty` (useful_depth_m), where they put interfaces, and the
-    monitored model's Vs at `depths_m`. Raises ValueError when no curve is of mode 0."""
+    depth informed (informed_depth_m), down to where the kept models' relative uncertainty of Vs,
+    U(z) = (P90 - P10) / (2 P50), gets above `limits.max_informed_uncertainty`, where they put
+    interfaces, and the monitored model's Vs at `depths_m`. Raises ValueError when no curve is of mode 0."""
     picked = tuple(sorted(curves, key=lambda curve: curve.mode))
     mode_0 = next((curve for curve in picked if curve.mode == 0), None)
     if mode_0 is None:
@@ -812,7 +812,7 @@ def measure_inversion(
             if isinstance(ran, FixedLayers)
             else free_bound_fractions(kept_models, ran, limits.bound_edge)
         ),
-        useful_depth_m=useful_depth(spread, kept_models, limits.useful_uncertainty),
+        informed_depth_m=informed_depth(spread, kept_models, limits.max_informed_uncertainty),
         max_depth_m=ran.bottom_depth_m,
         depths_m=tuple(float(depth_m) for depth_m in depths_m),
         shear_velocities_m_per_s=shear_velocities_at(

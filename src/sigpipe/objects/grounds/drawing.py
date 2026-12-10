@@ -18,7 +18,7 @@ and sampled: sigpipe.algorithms.grounds.drawing.
 import math
 from itertools import pairwise
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -201,6 +201,8 @@ class DrawnGround(Model):
     surface and its water table), and the `grid` they paint (sigpipe.algorithms.grounds.drawing's
     cells_grid), which a column, the span and the slowest shear velocity are read from and a mesh
     reads where no region holds."""
+
+    HDF5: ClassVar[bool] = True
 
     kind: Literal["drawn"] = "drawn"
     drawing: Drawing

@@ -4,7 +4,7 @@ frequency, Nyquist frequency, receiver spacing and modes read from them."""
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.objects.acquisition.profile import ProcessingMode, Profile, ProfileKind, Record
+from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.coordinate import Coordinate
 
 
@@ -31,11 +31,10 @@ def profile() -> Profile:
     )
 
 
-def test_a_profile_says_its_rate_nyquist_spacing_and_modes() -> None:
+def test_a_profile_says_its_rate_nyquist_and_spacing() -> None:
     line = profile()
     assert line.receiver_spacing_m == 1.5
     assert (line.sampling_frequency_hz, line.nyquist_frequency_hz) == (500.0, 250.0)
-    assert line.modes == (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE)
 
 
 def test_a_profile_finds_a_record_by_its_files_name() -> None:

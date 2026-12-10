@@ -18,7 +18,6 @@ from synthetic import N_RECEIVERS, SAMPLING_FREQUENCY_HZ, SOURCES, SPACING_M
 from sigpipe.io.profile_folder import (
     RECEIVER_POSITIONS_FILE,
     SOURCE_POSITIONS_FILE,
-    ProfileError,
     check_empty,
     profile_folder,
     profile_names,
@@ -26,8 +25,9 @@ from sigpipe.io.profile_folder import (
     read_stream,
     write_profile,
 )
+from sigpipe.io.seismic_files import write_stream
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
-from sigpipe.objects.acquisition.profile import ProcessingMode, ProfileKind
+from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
 
@@ -47,7 +47,7 @@ def test_a_name_of_no_profile_in_the_records_folder_is_refused(
     records_folder: Path, name: str
 ) -> None:
     with pytest.raises(
-        ProfileError, match=r"^Unknown profile '.*'\. Available profiles: noise, shots\.$"
+        ValueError, match=r"^Unknown profile '.*'\. Available profiles: noise, shots\.$"
     ):
         profile_folder(records_folder, name)
 
@@ -67,7 +67,7 @@ def test_profiles_are_read_from_their_folders(records_folder: Path) -> None:
     assert len(shots.receivers) == N_RECEIVERS
     assert shots.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ
     assert read_profile(records_folder / "noise").kind == ProfileKind.PASSIVE
-    with pytest.raises(ProfileError, match="Unknown profile 'nope'"):
+    with pytest.raises(ValueError, match="Unknown profile 'nope'"):
         read_profile(records_folder / "nope")
 
 
@@ -79,12 +79,12 @@ def test_a_profile_is_named_as_its_caller_names_it(records_folder: Path, tmp_pat
     assert read_profile(folder, "made").name == "made"
     assert read_profile(folder).name == "records"
     (folder / RECEIVER_POSITIONS_FILE).unlink()
-    with pytest.raises(ProfileError, match=f"^Profile 'made' has no {RECEIVER_POSITIONS_FILE}"):
+    with pytest.raises(ValueError, match=f"^Profile 'made' has no {RECEIVER_POSITIONS_FILE}"):
         read_profile(folder, "made")
     # Its folder gone: refused by its folder, the folder beside it no records folder to list.
     gone = tmp_path / "gone"
     with pytest.raises(
-        ProfileError, match=f"^Profile 'made' has no folder: {gone} does not exist\\.$"
+        ValueError, match=f"^Profile 'made' has no folder: {gone} does not exist\\.$"
     ):
         read_profile(gone, "made")
 
@@ -110,9 +110,9 @@ def test_a_profile_whose_records_differ_is_refused(records_folder: Path, tmp_pat
         shutil.copytree(records_folder / "shots", root / name)
         record(root / name / "2.mseed", trace_count, sampling)
 
-    with pytest.raises(ProfileError, match="share one sampling frequency, found 500 Hz, 1000 Hz"):
+    with pytest.raises(ValueError, match="share one sampling frequency, found 500 Hz, 1000 Hz"):
         read_profile(root / "rates")
-    with pytest.raises(ProfileError, match=f"2.mseed \\(it has {N_RECEIVERS - 1} traces\\)"):
+    with pytest.raises(ValueError, match=f"2.mseed \\(it has {N_RECEIVERS - 1} traces\\)"):
         read_profile(root / "traces")
 
 
@@ -124,7 +124,7 @@ def test_profile_names_skip_files_and_hidden_folders(tmp_path: Path) -> None:
     assert profile_names(tmp_path) == ["p1"]
 
 
-def test_the_active_profile_says_its_rate_nyquist_spacing_and_modes(records_folder: Path) -> None:
+def test_the_active_profile_says_its_rate_nyquist_and_spacing(records_folder: Path) -> None:
     profile = read_profile(records_folder / "shots")
 
     assert profile.kind == ProfileKind.ACTIVE
@@ -134,10 +134,9 @@ def test_the_active_profile_says_its_rate_nyquist_spacing_and_modes(records_fold
         SAMPLING_FREQUENCY_HZ,
         SAMPLING_FREQUENCY_HZ / 2,
     )
-    assert profile.modes == (ProcessingMode.ACTIVE, ProcessingMode.PASSIVE_ACTIVE)
 
 
-def test_the_passive_profile_says_its_rate_nyquist_and_modes(records_folder: Path) -> None:
+def test_the_passive_profile_says_its_rate_and_nyquist(records_folder: Path) -> None:
     profile = read_profile(records_folder / "noise")
 
     assert profile.kind == ProfileKind.PASSIVE
@@ -149,7 +148,6 @@ def test_the_passive_profile_says_its_rate_nyquist_and_modes(records_folder: Pat
     assert all(record.source is None for record in profile.records)
     # 4 s at 1,000 Hz: 3.999 s from the first sample to the last.
     assert profile.records[0].duration_s == pytest.approx(3.999, abs=1e-6)
-    assert profile.modes == (ProcessingMode.PASSIVE,)
 
 
 def test_a_profile_has_sigpipe_coordinates(records_folder: Path) -> None:
@@ -185,14 +183,14 @@ def test_a_profile_without_records_is_refused(broken: Path) -> None:
     for record in broken.glob("*.mseed"):
         record.unlink()
 
-    with pytest.raises(ProfileError, match="has no record files"):
+    with pytest.raises(ValueError, match="has no record files"):
         read_profile(broken)
 
 
 def test_a_profile_without_receiver_file_is_refused(broken: Path) -> None:
     (broken / RECEIVER_POSITIONS_FILE).unlink()
 
-    with pytest.raises(ProfileError, match=f"has no {RECEIVER_POSITIONS_FILE}"):
+    with pytest.raises(ValueError, match=f"has no {RECEIVER_POSITIONS_FILE}"):
         read_profile(broken)
 
 
@@ -209,7 +207,7 @@ def test_a_profile_without_receiver_file_is_refused(broken: Path) -> None:
 def test_a_malformed_receiver_file_is_refused(broken: Path, content: str, message: str) -> None:
     (broken / RECEIVER_POSITIONS_FILE).write_text(content, encoding="utf-8")
 
-    with pytest.raises(ProfileError, match=message):
+    with pytest.raises(ValueError, match=message):
         read_profile(broken)
 
 
@@ -278,7 +276,7 @@ def test_a_source_file_not_matching_the_records_is_refused(broken: Path) -> None
     path.write_text(yaml.safe_dump(sources), encoding="utf-8")
 
     with pytest.raises(
-        ProfileError,
+        ValueError,
         match=r"no source position for 2\.mseed; positions for unknown records 3\.mseed",
     ):
         read_profile(broken)
@@ -287,7 +285,7 @@ def test_a_source_file_not_matching_the_records_is_refused(broken: Path) -> None
 def test_a_source_file_that_is_not_a_mapping_is_refused(broken: Path) -> None:
     (broken / SOURCE_POSITIONS_FILE).write_text("- x_m: 0.0\n  z_m: 0.0\n", encoding="utf-8")
 
-    with pytest.raises(ProfileError, match="must map each record file name"):
+    with pytest.raises(ValueError, match="must map each record file name"):
         read_profile(broken)
 
 
@@ -297,7 +295,7 @@ def test_fewer_receivers_than_traces_are_refused(broken: Path) -> None:
         yaml.safe_dump(yaml.safe_load(path.read_text(encoding="utf-8"))[:10]), encoding="utf-8"
     )
 
-    with pytest.raises(ProfileError, match=r"cannot load record 1\.mseed.*lists 10 receivers"):
+    with pytest.raises(ValueError, match=r"cannot load record 1\.mseed.*lists 10 receivers"):
         read_profile(broken)
 
 
@@ -305,7 +303,7 @@ def test_a_file_sigpipe_cannot_read_is_refused(broken: Path) -> None:
     (broken / SOURCE_POSITIONS_FILE).unlink()
     (broken / "notes.txt").write_text("field notes", encoding="utf-8")
 
-    with pytest.raises(ProfileError, match=r"sigpipe cannot load record notes\.txt"):
+    with pytest.raises(ValueError, match=r"sigpipe cannot load record notes\.txt"):
         read_profile(broken)
 
 
@@ -382,3 +380,46 @@ def test_a_profile_of_nothing_or_of_records_that_differ_is_not_written(tmp_path:
     with pytest.raises(ValueError, match="needs the place of its shot"):
         write_profile(tmp_path / "unplaced", {"01.mseed": unplaced})
     assert not any((tmp_path / name).exists() for name in ("none", "other", "unplaced"))
+
+
+def test_a_profile_interrupted_while_written_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written: list[Path] = []
+
+    def failing(stream: Stream, path: Path) -> None:  # the disk full at the second record
+        if written:
+            raise OSError("disk full")
+        written.append(path)
+        write_stream(stream, path)
+
+    monkeypatch.setattr("sigpipe.io.profile_folder.write_stream", failing)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    for folder in (tmp_path / "new", empty):
+        written.clear()
+        with pytest.raises(OSError, match="disk full"):
+            write_profile(folder, _shots(3))
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["empty"]
+    assert list(empty.iterdir()) == []
+
+
+def test_a_profile_off_its_line_is_not_written(tmp_path: Path) -> None:
+    # Its positions files hold x_m and z_m: a line at y_m 2 would be moved to 0.
+    off: dict[str, Stream] = {}
+    for name, shot in _shots().items():
+        acquisition = known_acquisition(shot.acquisition)
+        moved = acquisition.replace(
+            source=acquisition.source.replace(y_m=2.0),
+            receivers=tuple(receiver.replace(y_m=2.0) for receiver in acquisition.receivers),
+        )
+        off[name] = shot.replace(acquisition=moved)
+
+    said = (
+        r"01\.mseed's shot at y_m 2, 02\.mseed's shot at y_m 2, receiver 0 at y_m 2, .* and 1 more"
+    )
+    with pytest.raises(ValueError, match=said):
+        write_profile(tmp_path / "off", off)
+    assert not (tmp_path / "off").exists()

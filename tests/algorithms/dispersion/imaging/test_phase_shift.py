@@ -252,6 +252,33 @@ def test_a_band_keeps_the_frequency_on_its_edge_to_float_noise(
     assert np.isclose(frequencies_hz, edge_hz, rtol=0, atol=1e-9).any()
 
 
+def test_a_band_past_the_records_top_frequency_is_cut_there_saying_which() -> None:
+    # 101 samples at 100 Hz: the spectrum's top bin 50 * 100 / 101 Hz, under Nyquist's 50 Hz.
+    offsets_m = np.arange(1.0, 13.0)
+    amplitudes = np.random.default_rng(0).standard_normal((offsets_m.size, 101))
+
+    with pytest.warns(UserWarning) as warned:
+        frequencies_hz, _, _ = phase_shift(
+            amplitudes,
+            100.0,
+            offsets_m,
+            min_frequency_hz=5.0,
+            max_frequency_hz=80.0,
+            min_velocity_m_per_s=50.0,
+            max_velocity_m_per_s=1_000.0,
+            velocity_count=20,
+        )
+
+    top_hz = 50 * 100 / 101
+    assert np.isclose(frequencies_hz[-1], top_hz, rtol=0, atol=1e-9)
+    (message,) = [str(one.message) for one in warned]
+    assert message == (
+        f"max_frequency_hz (80.0 Hz) is past the records' top frequency ({top_hz:g} Hz, their "
+        "spectrum's last: the Nyquist frequency for an even sample count, below it for an odd "
+        "one): the image stops there"
+    )
+
+
 def test_an_image_stands_at_its_receivers_middle_under_them(stream: Stream) -> None:
     image = dispersion_phase_shift(
         stream,

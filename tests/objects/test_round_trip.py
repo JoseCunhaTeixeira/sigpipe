@@ -28,13 +28,13 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     bundled_silex_model_folder,
 )
 from sigpipe.applications.line.modeling import Receivers
-from sigpipe.applications.line.processing import LineProcessing
+from sigpipe.applications.line.processing import LineProcessing, ProcessingMode
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
-from sigpipe.objects.acquisition.profile import ProcessingMode, Profile, ProfileKind
+from sigpipe.objects.acquisition.profile import Profile, ProfileKind
 from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, Eigenfunctions
-from sigpipe.objects.dispersion.sections import DispersionSection
+from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSection, PseudoSection
 from sigpipe.objects.forward.noises import Defect
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, FileWavelet, Klauder, Ormsby
@@ -46,6 +46,7 @@ from sigpipe.objects.grounds.petro_model import (
     SoilProperties,
     SoilType,
 )
+from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocityModel
 from sigpipe.objects.inversion.inversion import MODEL_NAMES, InversionResult, KeptModels
 from sigpipe.objects.inversion.silex import SilexCard, Vocabulary
@@ -243,15 +244,48 @@ GIVEN: dict[str, Callable[[], Any]] = {
         points_m=((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)),
     ),
     "Drawing": lambda: Drawing(span_m=(0.0, 2.0), depth_m=2.0, cell_m=(1.0, 1.0)),
-    "DrawnGround": lambda: DrawnGround(
-        drawing=_instance(Drawing),
-        grid=VelocityGrid(
-            positions_m=np.array([0.5, 1.5]),
-            elevations_m=np.array([-0.5, -1.5]),
-            shear_velocities_m_per_s=GRID,
-            ground_elevations_m=np.zeros(2),
-            floor_elevations_m=np.full(2, -2.0),
-        ),
+    "VelocityGrid": lambda: VelocityGrid(
+        positions_m=np.array([0.5, 1.5]),
+        elevations_m=np.array([-0.5, -1.5]),
+        shear_velocities_m_per_s=GRID,
+        ground_elevations_m=np.zeros(2),
+        floor_elevations_m=np.full(2, -2.0),
+    ),
+    "DrawnGround": lambda: DrawnGround(drawing=_instance(Drawing), grid=_instance(VelocityGrid)),
+    "LineSection": lambda: LineSection(
+        grid=_instance(VelocityGrid),
+        windows=(),
+        informed_elevations_m=np.full(2, -1.0),
+        interface_fractions=GRID,
+        shear_velocity_uncertainties=GRID,
+    ),
+    "RockPhysicsGrid": lambda: RockPhysicsGrid(
+        positions_m=np.array([0.0, 1.0]),
+        elevations_m=np.array([0.0, -1.0]),
+        values=GRID,
+        quantity="shear_modulus_pa",
+    ),
+    "PseudoSection": lambda: PseudoSection(
+        wave_type="rayleigh",
+        mode=0,
+        positions_m=np.array([0.0, 1.0]),
+        frequencies_hz=np.array([10.0, 20.0]),
+        phase_velocities_by_frequency_m_per_s=GRID,
+        wavelengths_m=np.array([5.0, 10.0]),
+        phase_velocities_by_wavelength_m_per_s=GRID,
+    ),
+    "ComparisonGrids": lambda: ComparisonGrids(
+        wave_type="rayleigh",
+        mode=0,
+        positions_m=np.array([0.0, 1.0]),
+        frequencies_hz=np.array([10.0, 20.0]),
+        wavelengths_m=np.array([5.0, 10.0]),
+        observed_phase_velocities_by_frequency_m_per_s=GRID,
+        predicted_phase_velocities_by_frequency_m_per_s=GRID,
+        phase_velocity_residual_fractions_by_frequency=GRID,
+        observed_phase_velocities_by_wavelength_m_per_s=GRID,
+        predicted_phase_velocities_by_wavelength_m_per_s=GRID,
+        phase_velocity_residual_fractions_by_wavelength=GRID,
     ),
     "PetroGrid": lambda: PetroGrid(
         positions_m=np.array([0.0, 1.0]),

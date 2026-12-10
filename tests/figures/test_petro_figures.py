@@ -4,12 +4,14 @@ figure (plot_petro_window) and the line's section (plot_petro_grid)."""
 
 import numpy as np
 import pytest
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 
 from sigpipe.algorithms.grounds.sections.petro import petro_grid
 from sigpipe.figures.grounds import plot_petro_grid, plot_petro_models, plot_rock_physics_grids
 from sigpipe.figures.inversion import plot_petro_window
-from sigpipe.figures.style import SOIL_TYPE_COLORS, soil_colors
+from sigpipe.figures.style import SOIL_TYPE_COLORS, WATER_TABLE_COLOR, soil_colors
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
@@ -77,6 +79,18 @@ def test_a_windows_columns_name_the_soils_they_hold() -> None:
     assert _legend(figure) == [*HELD, "Water table"]
     mixed = plot_petro_models({"Best": MIXED.models[0], "Median": MIXED.models[1]})
     assert _legend(mixed) == [*HELD_MIXED, "Water table"]
+
+
+def test_a_windows_columns_draw_the_water_table_as_every_figure_does() -> None:
+    figure = plot_petro_models({"Best": SECTION.models[0], "Median": SECTION.models[1]})
+    (legend,) = [found for ax in figure.axes if (found := ax.get_legend()) is not None
+                 and found.get_title().get_text() == "Soil"]  # fmt: skip
+    (handle,) = [one for one, text in zip(legend.legend_handles, legend.get_texts(), strict=True)
+                 if isinstance(one, Line2D) and text.get_text() == "Water table"]  # fmt: skip
+    tables = [line for ax in figure.axes for line in ax.get_lines()]
+
+    assert len(tables) == 4  # one a column, two columns a model
+    assert {to_hex(line.get_color()) for line in [*tables, handle]} == {to_hex(WATER_TABLE_COLOR)}
 
 
 def test_the_cards_section_names_the_soils_it_holds() -> None:
