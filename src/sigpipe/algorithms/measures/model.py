@@ -17,6 +17,7 @@ covers."""
 import itertools
 import statistics
 from collections.abc import Sequence
+from functools import partial
 from typing import Literal
 
 import numpy as np
@@ -26,6 +27,7 @@ from sigpipe.algorithms.dispersion.picking.peaks import FLAT_MARGIN_FRACTION
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
     SPREAD_PERCENTILES,
+    by_depth,
     predicted_curve,
     sampled_values,
 )
@@ -338,17 +340,25 @@ def informed_depth(
         top_m = float(spread.depths_m[start]) - cell_m / 2
         if end == wide.size:
             return round(top_m, 2)
-        # Every model's Vs in the stretch, against its own just above it and just below it (the
-        # same within FLAT_MARGIN_FRACTION).
-        shear_velocities_m_per_s = kept_models.at(spread.depths_m[start:end])
-        ends = kept_models.at(spread.depths_m[[start - 1, end]])
-        own = [
-            np.isclose(shear_velocities_m_per_s, end_m_per_s, rtol=FLAT_MARGIN_FRACTION, atol=0.0)
-            for end_m_per_s in (ends[:, :1], ends[:, 1:])
-        ]
-        if (own[0] | own[1]).mean() < explained:
+        # Every model's Vs in the stretch, against its own just above it and just below it.
+        own_counts = by_depth(
+            kept_models,
+            spread.depths_m[start:end],
+            partial(_own_counts, ends_m_per_s=kept_models.at(spread.depths_m[[start - 1, end]])),
+        )
+        if own_counts.sum() / (kept_models.rms_m_per_s.size * own_counts.size) < explained:
             return round(top_m, 2)
     return None
+
+
+def _own_counts(shear_velocities_m_per_s: np.ndarray, ends_m_per_s: np.ndarray) -> np.ndarray:
+    """At each depth, the models whose Vs there (models x depths) is their own at the first or the
+    second of `ends_m_per_s` (models x 2), the same within FLAT_MARGIN_FRACTION."""
+    above, below = (
+        np.isclose(shear_velocities_m_per_s, end_m_per_s, rtol=FLAT_MARGIN_FRACTION, atol=0.0)
+        for end_m_per_s in (ends_m_per_s[:, :1], ends_m_per_s[:, 1:])
+    )
+    return np.count_nonzero(above | below, axis=0)
 
 
 def shear_velocities_at(

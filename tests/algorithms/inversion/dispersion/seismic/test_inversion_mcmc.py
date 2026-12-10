@@ -3,6 +3,7 @@ the layers chosen by the data (reversible jump), the prior they sample without d
 ratio they warn of."""
 
 import math
+import tracemalloc
 import warnings
 
 import numpy as np
@@ -284,6 +285,39 @@ def test_the_parts_run_apart_make_the_same_inversion(
     assert parts.cost == 3_000 * copies * FREQUENCIES_HZ.size
     with pytest.raises(ValueError, match="One output for each of the"):
         inversion_result(parts, [ran[0]] * (len(ran) + 1))
+
+
+def test_a_deep_windows_kept_models_are_read_a_block_at_a_time(
+    linear_acquisition: LinearAcquisition, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The kept models' Vs on the 1 cm grid, models x depths, under a deep bottom: picks 2.5 km
+    # long put a line's at 1.8 km, 5_000 models on 180_000 cells, GBs read whole, which ran six
+    # workers out of memory. Here 120 models on a 100 m bottom's 10_000 cells: read
+    # MAX_READ_VALUE_COUNT values at a time, the inversion read whole, never holding one
+    # models x depths array.
+    read_count = "sigpipe.algorithms.inversion.dispersion.seismic.posterior.MAX_READ_VALUE_COUNT"
+    parts = inversion_parts(
+        [_picked(linear_acquisition)],
+        position=linear_acquisition.mid_position_m,
+        prior=FreeLayers(max_depth_m=80.0),
+        sampling=Sampling(iteration_count=12_000, chain_count=2),
+        seed=1,
+    )
+    ran = [part() for part in parts.parts]
+    monkeypatch.setattr(read_count, 10**12)
+    whole = inversion_result(parts, ran)
+    model_count = whole.kept_models.rms_m_per_s.size
+    cell_count = round(whole.prior.bottom_depth_m / MODEL_DEPTH_STEP_M)
+    monkeypatch.setattr(read_count, 1_000)
+
+    tracemalloc.start()
+    in_blocks = inversion_result(parts, ran)
+    _, peak_bytes = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert (model_count, cell_count) == (120, 10_000)
+    assert in_blocks.model_dump_json() == whole.model_dump_json()
+    assert peak_bytes < model_count * cell_count * np.dtype(float).itemsize
 
 
 def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> None:

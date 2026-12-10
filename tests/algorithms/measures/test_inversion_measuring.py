@@ -2,6 +2,8 @@
 or not, samples piled at a bound, the depth informed read from the kept models' band, fits by
 band."""
 
+import tracemalloc
+
 import numpy as np
 import pytest
 from layered_grounds import ratio_column
@@ -214,6 +216,52 @@ def test_a_layer_the_models_disagree_on_ends_the_depth_informed_though_they_agre
 
         depth_m = informed_depth(shear_velocity_spread(profiles, 10.0), profiles, 0.25)
         assert depth_m is not None and 2.9 <= depth_m <= 3.05
+
+
+def test_a_long_stretch_is_read_a_block_of_depths_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Stretches where U is high, 3 m (a layer the models disagree on, ending the depth informed)
+    # and 6 m long (an interface they place anywhere from 2 to 8 m, not ending it): their models'
+    # Vs read MAX_READ_VALUE_COUNT values at a time, the depths read whole, never holding the
+    # longest stretch's 3_000 models x 120 depths.
+    read_count = "sigpipe.algorithms.inversion.dispersion.seismic.posterior.MAX_READ_VALUE_COUNT"
+    disagreeing = _kept(
+        np.column_stack([RNG.normal(3.0, 0.05, 3_000), RNG.normal(6.0, 0.05, 3_000)]),
+        np.column_stack(
+            [
+                RNG.normal(250.0, 5.0, 3_000),
+                RNG.uniform(100.0, 500.0, 3_000),
+                RNG.normal(800.0, 20.0, 3_000),
+            ]
+        ),
+    )
+    anywhere = _profiles(
+        {
+            "shear_velocity_m_per_s_of_layer_1": RNG.normal(250.0, 5.0, 3_000),
+            "thickness_m_of_layer_1": RNG.uniform(2.0, 8.0, 3_000),
+            "shear_velocity_m_per_s_of_layer_2": RNG.normal(800.0, 20.0, 3_000),
+        }
+    )
+    spreads = [shear_velocity_spread(profiles, 10.0) for profiles in (disagreeing, anywhere)]
+    monkeypatch.setattr(read_count, 10**12)
+    whole = [
+        informed_depth(spread, profiles, 0.25)
+        for spread, profiles in zip(spreads, (disagreeing, anywhere), strict=True)
+    ]
+    monkeypatch.setattr(read_count, 1_000)
+
+    tracemalloc.start()
+    in_blocks = [
+        informed_depth(spread, profiles, 0.25)
+        for spread, profiles in zip(spreads, (disagreeing, anywhere), strict=True)
+    ]
+    _, peak_bytes = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert whole[0] is not None and 2.9 <= whole[0] <= 3.05 and whole[1] is None
+    assert in_blocks == whole
+    assert peak_bytes < 3_000 * 120 * np.dtype(float).itemsize
 
 
 def test_a_layer_whose_vs_is_the_one_above_to_rounding_is_explained_by_an_interface() -> None:

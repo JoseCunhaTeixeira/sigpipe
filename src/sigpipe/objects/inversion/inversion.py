@@ -378,14 +378,14 @@ class KeptModels(Model):
             ~np.isnan(shear_velocities_m_per_s)
         ]
 
-    def at(self, depths_m: np.ndarray) -> np.ndarray:
-        """Every model's shear velocity at `depths_m` (models x depths); a depth on an interface
-        belongs to the layer below."""
+    def at(self, depths_m: np.ndarray, models: slice = slice(None)) -> np.ndarray:
+        """The shear velocity of each of `models` (every model by default) at `depths_m`
+        (models x depths); a depth on an interface belongs to the layer below."""
         depths_m = np.asarray(depths_m)
         # The interfaces at or above each depth; the padding (NaN) never is.
-        interfaces = np.nan_to_num(self.interface_depths_m, nan=np.inf)
+        interfaces = np.nan_to_num(self.interface_depths_m[models], nan=np.inf)
         above = np.sum(interfaces[:, None, :] <= depths_m[None, :, None], axis=2)
-        return np.take_along_axis(self.shear_velocities_m_per_s, above, axis=1)
+        return np.take_along_axis(self.shear_velocities_m_per_s[models], above, axis=1)
 
     def per_chain(self, values: np.ndarray) -> np.ndarray:
         """`values` (one per model, or models x anything) split by chain: chains x models x

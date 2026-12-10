@@ -34,6 +34,8 @@ from sigpipe.algorithms.forward.dispersion.seismic import mode_curve
 from sigpipe.algorithms.grounds.columns.smoothing import smoothed_column
 from sigpipe.algorithms.inversion.dispersion.seismic.free_layers import resolve_free_layers
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
+    by_depth,
+    by_model,
     dispersion_spread,
     shear_velocity_spread,
 )
@@ -347,9 +349,11 @@ def _result(
     kept_models = run.kept_models
     rows = cell_count(bottom_depth_m, depth_step_m)
     grid_m = (np.arange(rows) + 0.5) * depth_step_m
-    rasters_m_per_s = kept_models.at(grid_m)  # models x depths
-    median_shear_velocities_m_per_s = np.median(rasters_m_per_s, axis=0)
-    spread_m_per_s = np.std(rasters_m_per_s, axis=0)
+    median_shear_velocities_m_per_s, spread_m_per_s = by_depth(
+        kept_models,
+        grid_m,
+        lambda block: np.stack((np.median(block, axis=0), np.std(block, axis=0))),
+    )
     ensemble = VelocityModel(
         thicknesses_m=np.full(rows, depth_step_m),
         shear_velocities_m_per_s=median_shear_velocities_m_per_s,
@@ -358,10 +362,14 @@ def _result(
         shear_velocity_stds_m_per_s=spread_m_per_s,
         position=position,
     )
-    coarse = np.log(rasters_m_per_s[:, ::_EVERY])
+    log_medians = np.log(median_shear_velocities_m_per_s[::_EVERY])
     nearest = int(
         np.argmin(
-            np.mean((coarse - np.log(median_shear_velocities_m_per_s[::_EVERY])) ** 2, axis=1)
+            by_model(
+                kept_models,
+                grid_m[::_EVERY],
+                lambda block: np.mean((np.log(block) - log_medians) ** 2, axis=1),
+            )
         )
     )
     median = _layered(
