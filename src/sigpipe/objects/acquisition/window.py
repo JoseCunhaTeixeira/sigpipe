@@ -87,6 +87,12 @@ class Window(Model):
             )
         return self
 
+    def record_receiver_indices(self, index: int) -> tuple[int, ...]:
+        """The receivers record `index` gives the window (the line's indices), in its
+        acquisition's order."""
+        by_record = self.receiver_indices_by_record
+        return by_record[index] if by_record is not None else self.receiver_indices
+
     @property
     def nearest_offset_m(self) -> float | None:
         """The distance along the ground from the window's nearest shot to its nearest receiver,

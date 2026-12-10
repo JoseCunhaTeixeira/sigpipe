@@ -189,29 +189,32 @@ def _per_record(window: Window, exclusions: Exclusions) -> Window | None:
     """`window` with each record giving the receivers it did not exclude, and none giving a
     receiver at least half the window's records excluded: a receiver's defect (a dead geophone,
     bad coupling) shows in most of its shots, while one record's (a clipped trace, a near-field
-    amplitude) is its own. With two records this is the union."""
+    amplitude) is its own. With two records this is the union. A window whose exclusions are
+    applied already (a run's saved window) comes back the same."""
     records = [
-        (name, acquisition)
-        for name, acquisition in zip(window.records, window.acquisitions, strict=True)
+        (name, acquisition, window.record_receiver_indices(index))
+        for index, (name, acquisition) in enumerate(
+            zip(window.records, window.acquisitions, strict=True)
+        )
         if name not in exclusions.records
     ]
     counts: dict[int, int] = {}
-    for name, _ in records:
+    for name, _, _ in records:
         for trace in set(exclusions.traces.get(name, ())):
             counts[trace] = counts.get(trace, 0) + 1
     shared = {trace for trace, count in counts.items() if 2 * count >= len(records)}
     names: list[str] = []
     acquisitions: list[LinearAcquisition] = []
     own: list[tuple[int, ...]] = []
-    for name, acquisition in records:
+    for name, acquisition, receiver_indices in records:
         dropped = set(exclusions.traces.get(name, ())) | shared
         kept_slots = [
-            slot for slot, receiver in enumerate(window.receiver_indices) if receiver not in dropped
+            slot for slot, receiver in enumerate(receiver_indices) if receiver not in dropped
         ]
         if len(kept_slots) < 3:
             continue
         names.append(name)
-        own.append(tuple(window.receiver_indices[slot] for slot in kept_slots))
+        own.append(tuple(receiver_indices[slot] for slot in kept_slots))
         acquisitions.append(
             LinearAcquisition(
                 source=acquisition.source,

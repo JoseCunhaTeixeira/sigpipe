@@ -2,7 +2,7 @@
 YAML; the rules it must meet on a profile (`check_line`), and a record and a window's records as
 the line reads them (`read_record`, `window_records`)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Self, override
@@ -148,11 +148,7 @@ def window_records(window: Window, streams: Mapping[str, Stream]) -> list[Stream
     records: list[Stream] = []
     for index, name in enumerate(window.records):
         stream = streams[name]
-        indices: Sequence[int] = (
-            window.receiver_indices_by_record[index]
-            if window.receiver_indices_by_record
-            else window.receiver_indices
-        )
+        indices = window.record_receiver_indices(index)
         arrivals = None if stream.arrivals is None else tuple(stream.arrivals[i] for i in indices)
         records.append(
             stream.replace(

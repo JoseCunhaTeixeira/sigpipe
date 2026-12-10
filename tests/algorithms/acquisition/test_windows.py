@@ -162,6 +162,29 @@ def test_each_record_leaves_out_its_own_traces_on_active_windows() -> None:
 
 
 @pytest.mark.parametrize("geometry", ["per_record", "shared", "union"])
+def test_exclusions_applied_again_change_nothing(geometry: str) -> None:
+    # A run's saved windows (window.json) hold its exclusions already: an active one's records
+    # each give their own receivers.
+    receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(6))
+    window = Window(
+        xmid_m=2.5,
+        records=("a.dat", "b.dat", "c.dat"),
+        receiver_indices=tuple(range(6)),
+        acquisitions=tuple(
+            LinearAcquisition(source=Coordinate(x_m=x, y_m=0.0, z_m=0.0), receivers=receivers)
+            for x in (-1.0, -2.0, 7.0)
+        ),
+    )
+    exclusions = Exclusions(traces={"a.dat": (1, 4), "b.dat": (4,)})
+    once = apply_exclusions(window, exclusions, geometry)  # pyright: ignore[reportArgumentType]
+    assert once is not None
+
+    assert apply_exclusions(once, exclusions, geometry) == once  # pyright: ignore[reportArgumentType]
+    # And with none (process_windows' default).
+    assert apply_exclusions(once, Exclusions(), geometry) == once  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize("geometry", ["per_record", "shared", "union"])
 def test_a_windows_own_shot_range_outlives_its_exclusions(geometry: str) -> None:
     receivers = tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(6))
     window = Window(
