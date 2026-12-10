@@ -21,10 +21,10 @@ from pydantic.fields import FieldInfo
 
 import sigpipe
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
+    BUNDLED_FROM_SILEX,
     CARD_FILE,
     VOCABULARY_FILE,
     bundled_silex_model_folder,
-    list_bundled_silex_models,
 )
 from sigpipe.applications.line.modeling import Receivers
 from sigpipe.applications.line.processing import LineProcessing
@@ -159,8 +159,8 @@ WAVELET = Path(__file__).with_name("round_trip_wavelet.csv")
 
 
 def _bundled[M: Model](model: type[M], file: str) -> M:
-    """The first bundled Silex model's card or vocabulary."""
-    return model.load(bundled_silex_model_folder(list_bundled_silex_models()[0]) / file)
+    """The card or vocabulary of the first Silex model sigpipe bundles."""
+    return model.load(bundled_silex_model_folder(next(iter(BUNDLED_FROM_SILEX))) / file)
 
 
 def _layers(count: int) -> dict[str, Any]:

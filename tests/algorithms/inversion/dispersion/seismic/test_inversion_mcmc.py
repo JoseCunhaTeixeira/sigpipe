@@ -230,9 +230,25 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
     assert len(result.acceptance_fractions) == 2
     # How the chains moved: each move's step after the burn-in and its acceptance, and the
     # exchanges between tempered copies (the chains' medians).
-    assert set(result.step_sizes) == {"interface", "vs", "noise", "shift", "stretch"}
+    # Each move by its label in full: a layer's shear velocity, the noise factor.
+    assert set(result.step_sizes) == {
+        "interface",
+        "shear_velocity",
+        "noise_factor",
+        "shift",
+        "stretch",
+    }
     assert all(step > 0 for step in result.step_sizes.values())
-    assert {"birth", "death", "vs", "noise"} <= set(result.move_acceptance_fractions)
+    assert set(result.move_acceptance_fractions) == {
+        "birth",
+        "death",
+        "interface",
+        "relocate",
+        "shear_velocity",
+        "noise_factor",
+        "shift",
+        "stretch",
+    }
     assert all(0 <= fraction <= 1 for fraction in result.move_acceptance_fractions.values())
     assert result.exchange_fraction is not None and 0 < result.exchange_fraction <= 1
     # Two chains of their own, as many kept each.

@@ -699,8 +699,8 @@
         "death": 351,
         "interface": 458,
         "relocate": 193,
-        "vs": 885,
-        "noise": 254,
+        "shear_velocity": 885,
+        "noise_factor": 254,
         "shift": 249,
         "stretch": 267
       },
@@ -709,8 +709,8 @@
         "death": 39,
         "interface": 165,
         "relocate": 39,
-        "vs": 296,
-        "noise": 91,
+        "shear_velocity": 296,
+        "noise_factor": 91,
         "shift": 42,
         "stretch": 94
       },
@@ -720,8 +720,8 @@
       ],
       "steps": {
         "interface": 0.16180984789050823,
-        "vs": 0.12070367056071696,
-        "noise": 0.26707837723078587,
+        "shear_velocity": 0.12070367056071696,
+        "noise_factor": 0.26707837723078587,
         "shift": 0.1176017487902487,
         "stretch": 0.13030444234290162
       },
@@ -734,7 +734,7 @@
         433.1078350459548,
         499.01458321522335
       ],
-      "best_misfit": 0.14671187317367743
+      "best_chi_square": 0.14671187317367743
     }
   },
   "free_two_modes": {
@@ -1660,8 +1660,8 @@
         "death": 388,
         "interface": 425,
         "relocate": 212,
-        "vs": 870,
-        "noise": 258,
+        "shear_velocity": 870,
+        "noise_factor": 258,
         "shift": 269,
         "stretch": 250
       },
@@ -1670,8 +1670,8 @@
         "death": 23,
         "interface": 90,
         "relocate": 45,
-        "vs": 244,
-        "noise": 71,
+        "shear_velocity": 244,
+        "noise_factor": 71,
         "shift": 99,
         "stretch": 77
       },
@@ -1681,8 +1681,8 @@
       ],
       "steps": {
         "interface": 0.36226864378175755,
-        "vs": 0.12243766433202447,
-        "noise": 0.2833013107525257,
+        "shear_velocity": 0.12243766433202447,
+        "noise_factor": 0.2833013107525257,
         "shift": 0.027697357962332265,
         "stretch": 0.11730817453571123
       },
@@ -1693,7 +1693,7 @@
         196.4119085871194,
         447.3141372834455
       ],
-      "best_misfit": 0.212575455935009
+      "best_chi_square": 0.212575455935009
     }
   },
   "fixed": {

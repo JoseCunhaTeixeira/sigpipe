@@ -43,7 +43,7 @@ class TransdimensionalChain(TypedDict):
     steps: dict[str, float]  # each adapted move's, by its label
     best_depths_m: Floats
     best_shear_velocities_m_per_s: Floats
-    best_misfit: float
+    best_chi_square: float  # the best model's squared residuals over the uncertainties, summed
 
 class DreamChain(TypedDict):
     unit_values: Floats  # kept x (parameters + 1), on the unit cube, the noise factor last

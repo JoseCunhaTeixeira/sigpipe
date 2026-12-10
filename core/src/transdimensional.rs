@@ -108,9 +108,9 @@ pub struct Chain {
     pub accepted: [usize; 8],
     pub exchanges: (usize, usize), // the exchanges accepted, and tried
     pub steps: Steps,              // the first copy's, after the burn-in
-    pub best_depths: Vec<f64>,     // the best model visited (least misfit), at any temperature
+    pub best_depths: Vec<f64>,     // the best model visited (least chi-square), at any temperature
     pub best_shear_velocities: Vec<f64>,
-    pub best_misfit: f64,
+    pub best_chi_square: f64,
 }
 
 /// The moves' labels, in the order of Chain's counts.
@@ -119,8 +119,8 @@ pub const MOVE_NAMES: [&str; 8] = [
     "death",
     "interface",
     "relocate",
-    "vs",
-    "noise",
+    "shear_velocity",
+    "noise_factor",
     "shift",
     "stretch",
 ];
@@ -296,7 +296,7 @@ pub fn run_chain(space: &Space, settings: &Settings, seed: u64) -> Result<Chain,
             best = copy;
         }
     }
-    let mut best_misfit = copies[best].misfit;
+    let mut best_chi_square = copies[best].misfit;
     let mut best_depths: Vec<f64> = copies[best]
         .log_depths
         .iter()
@@ -433,8 +433,8 @@ pub fn run_chain(space: &Space, settings: &Settings, seed: u64) -> Result<Chain,
                     < inverse_temperatures[copy] * (likelihood - copies[copy].likelihood)
                         + log_ratio;
                 if accept {
-                    if value < best_misfit {
-                        best_misfit = value;
+                    if value < best_chi_square {
+                        best_chi_square = value;
                         best_depths = log_depths.iter().map(|log_depth| log_depth.exp()).collect();
                         best_shear_velocities = log_shear_velocities
                             .iter()
@@ -542,6 +542,6 @@ pub fn run_chain(space: &Space, settings: &Settings, seed: u64) -> Result<Chain,
         steps: copies[0].steps,
         best_depths,
         best_shear_velocities,
-        best_misfit,
+        best_chi_square,
     })
 }

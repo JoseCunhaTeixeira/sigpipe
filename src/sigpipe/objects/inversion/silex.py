@@ -1,13 +1,18 @@
 """What a Silex model holds besides its network (algorithms.inversion.dispersion.petro.silex's SilexModel):
 how its training columns were drawn and their curves computed (Generation), what it was trained
-on (SilexCard) and the words it writes (Vocabulary)."""
+on (SilexCard) and the words it writes (Vocabulary); and what its network takes and writes, once
+for its training (silex) and its prediction: a generation's vocabulary (generation_vocabulary), a
+soil column's sentence and the column a sentence says (column_sentence, sentence_column), a
+curve's velocities scaled as the network takes them (scaled_velocities)."""
 
+from collections.abc import Sequence
 from typing import Literal, Self
 
 import numpy as np
 from pydantic import Field, PositiveInt, model_validator
 
-from sigpipe.objects.grounds.petro_model import SoilType
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.grounds.petro_model import PetroModel, SoilType, soil_name
 from sigpipe.objects.grounds.rock_physics import RockPhysics
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Model, NonNegative, Positive
@@ -30,18 +35,23 @@ END = "[END]"
 WATER_TABLE = "[WT]"
 
 
-def _steps(start: float, stop: float, step: float) -> np.ndarray:
-    """From `start` to `stop` by `step`, both included, as silex draws them."""
-    return np.arange(start, stop + step, step)
+# Two values are whole steps apart when their count of steps lies within this fraction of a whole
+# number (of 1, under a step): float noise (0.1 m's) is whole, a part of a step never.
+STEP_MARGIN_FRACTION = 1e-9
 
 
-def _step_count(start: float, stop: float, step: float) -> int:
-    """How many steps of `step` lie from `start` to `stop`, both included; ValueError when they
-    are not whole steps apart."""
-    count = (stop - start) / step
-    if abs(count - round(count)) > 1e-9 * max(1.0, count):
-        raise ValueError(f"{start:g} to {stop:g} by {step:g}: not whole steps")
-    return round(count) + 1
+def _on_grid(name: str, value: float, grid: str, start: float, step: float) -> None:
+    """ValueError naming field `name` and its `value` unless it lies whole steps of `step` from
+    `start` (within STEP_MARGIN_FRACTION), on `grid`."""
+    count = (value - start) / step
+    if abs(count - round(count)) > STEP_MARGIN_FRACTION * max(1.0, abs(count)):
+        raise ValueError(f"{name} {value:g} is off the {grid}' grid, from {start:g} by {step:g}")
+
+
+def _grid(start: float, stop: float, step: float) -> np.ndarray:
+    """From `start` to `stop` by `step`, both included, whole steps apart (each object's
+    validator checks it): never a step past `stop`, as np.arange's float noise may be."""
+    return start + step * np.arange(round((stop - start) / step) + 1)
 
 
 class Generation(Model):
@@ -97,18 +107,44 @@ class Generation(Model):
         ):
             if high < low:
                 raise ValueError(f"the {name} run from {low:g} up, not to {high:g}")
-        _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
+        # Only what its grids can draw: a column's last layer, what is left of its depth, is one
+        # of its thicknesses when the least thickness and the depth are whole steps from 0.
+        step_m = self.thickness_step_m
+        _on_grid("min_thickness_m", self.min_thickness_m, "thickness steps", 0.0, step_m)
+        _on_grid("max_depth_m", self.max_depth_m, "thicknesses", self.min_thickness_m, step_m)
+        _on_grid(
+            "max_water_table_depth_m",
+            self.max_water_table_depth_m,
+            "water table depths",
+            self.min_water_table_depth_m,
+            self.water_table_depth_step_m,
+        )
+        _on_grid(
+            "max_frequency_hz",
+            self.max_frequency_hz,
+            "frequencies",
+            self.min_frequency_hz,
+            self.frequency_step_hz,
+        )
+        # Counted in steps, whole: its most layers, each as thin as it may be, within its depth.
+        if self.max_layer_count * round(self.min_thickness_m / step_m) > round(
+            self.max_depth_m / step_m
+        ):
+            raise ValueError(
+                f"max_layer_count {self.max_layer_count} layers of min_thickness_m "
+                f"{self.min_thickness_m:g} at least reach below max_depth_m {self.max_depth_m:g}"
+            )
         return self
 
     @property
     def thicknesses_m(self) -> np.ndarray:
         """The thicknesses a layer may have, m."""
-        return _steps(self.min_thickness_m, self.max_depth_m, self.thickness_step_m)
+        return _grid(self.min_thickness_m, self.max_depth_m, self.thickness_step_m)
 
     @property
     def water_table_depths_m(self) -> np.ndarray:
         """The depths the water table may lie at, m."""
-        return _steps(
+        return _grid(
             self.min_water_table_depth_m,
             self.max_water_table_depth_m,
             self.water_table_depth_step_m,
@@ -117,8 +153,7 @@ class Generation(Model):
     @property
     def frequencies_hz(self) -> np.ndarray:
         """The frequencies of a column's curve, Hz."""
-        count = _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
-        return self.min_frequency_hz + self.frequency_step_hz * np.arange(count)
+        return _grid(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
 
 
 class SilexCard(Model):
@@ -148,14 +183,19 @@ class SilexCard(Model):
                 f"{self.max_frequency_hz:g} Hz, {self.min_velocity_m_per_s:g} to "
                 f"{self.max_velocity_m_per_s:g} m/s"
             )
-        _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
+        _on_grid(
+            "max_frequency_hz",
+            self.max_frequency_hz,
+            "frequencies",
+            self.min_frequency_hz,
+            self.frequency_step_hz,
+        )
         return self
 
     @property
     def frequencies_hz(self) -> np.ndarray:
         """The frequencies the model takes a curve's velocities at, Hz."""
-        count = _step_count(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
-        return self.min_frequency_hz + self.frequency_step_hz * np.arange(count)
+        return _grid(self.min_frequency_hz, self.max_frequency_hz, self.frequency_step_hz)
 
     @property
     def band_needed_hz(self) -> tuple[float, float]:
@@ -201,3 +241,159 @@ class Vocabulary(Model):
     def indices(self) -> dict[str, int]:
         """Each word's index."""
         return {word: index for index, word in enumerate(self.words)}
+
+    @property
+    def sequence_length(self) -> int:
+        """How many words its network's decoder takes and writes at once: START and a word a
+        step of its grammar (what it is fed), or those words and a PAD (what it learns to write).
+        A column's sentence is START and the latter (column_sentence)."""
+        return len(self.forbidden_indices) + 1
+
+
+# A soil column's sentence, the one statement of it, which a Silex model's training writes
+# (silex) and its prediction reads (SilexModel.predict): WATER_TABLE <depth>, then each layer's
+# [SOILi] <soil> [THICKNESSi] <m> [Ni] <N>, then END; START before it, PAD after it.
+LAYER_WORD_COUNT = 6
+
+
+def _number_word(value: float) -> str:
+    """The word of `value` (a depth, a thickness, a coordination number): 2 decimals."""
+    return f"{value:.2f}"
+
+
+def _keywords(layer: int) -> tuple[str, str, str]:
+    """The words before layer `layer`'s (1 the top's) soil, thickness and coordination number."""
+    return f"[SOIL{layer}]", f"[THICKNESS{layer}]", f"[N{layer}]"
+
+
+def generation_vocabulary(generation: Generation) -> Vocabulary:
+    """The vocabulary of a model trained on `generation`'s columns, its words in the order its
+    network's embedding is trained on: PAD, START, END and WATER_TABLE; each layer's keywords
+    ([SOIL1]..., [THICKNESS1]..., [N1]...); every number a column may hold (its water table's
+    depths, its thicknesses and its coordination numbers, by value); its soils. And its grammar,
+    a column's sentence a layer at least: the words each step may not write."""
+    layers = range(1, generation.max_layer_count + 1)
+    depth_words = [_number_word(depth_m) for depth_m in generation.water_table_depths_m.tolist()]
+    thickness_words = [
+        _number_word(thickness_m) for thickness_m in generation.thicknesses_m.tolist()
+    ]
+    number_words = [_number_word(number) for number in generation.coordination_numbers]
+    soil_words = [soil.value for soil in generation.soils]
+    words = (
+        PAD,
+        START,
+        END,
+        WATER_TABLE,
+        *(_keywords(layer)[0] for layer in layers),
+        *(_keywords(layer)[1] for layer in layers),
+        *(_keywords(layer)[2] for layer in layers),
+        *sorted({*depth_words, *thickness_words, *number_words}, key=float),
+        *soil_words,
+    )
+    allowed: list[list[str]] = [[WATER_TABLE], depth_words]
+    for layer in layers:
+        soil, thickness, number = _keywords(layer)
+        allowed += [
+            [soil] if layer == 1 else [soil, END],
+            soil_words,
+            [thickness],
+            thickness_words,
+            [number],
+            number_words,
+        ]
+    allowed.append([END])
+    return Vocabulary(
+        words=words,
+        forbidden_indices=tuple(
+            tuple(index for index, word in enumerate(words) if word not in set(step))
+            for step in allowed
+        ),
+    )
+
+
+def column_sentence(column: PetroModel, vocabulary: Vocabulary) -> tuple[int, ...]:
+    """Soil column `column`'s sentence, its words' indices in `vocabulary`: START, WATER_TABLE and
+    its depth, each layer's [SOILi] and soil, [THICKNESSi] and thickness (m), [Ni] and
+    coordination number, END, then PAD to the network's sequence and START
+    (vocabulary.sequence_length + 1). ValueError naming a word the vocabulary does not write
+    where it stands (a soil, a thickness or a depth off its grids), or the column's layers past
+    its most."""
+    words = [WATER_TABLE, _number_word(column.water_table_depth_m)]
+    for layer, (soil, thickness_m, number) in enumerate(
+        zip(
+            column.soils,
+            column.thicknesses_m.tolist(),
+            column.coordination_numbers.tolist(),
+            strict=True,
+        ),
+        start=1,
+    ):
+        soil_keyword, thickness_keyword, number_keyword = _keywords(layer)
+        words += [soil_keyword, soil_name(soil), thickness_keyword, _number_word(thickness_m)]
+        words += [number_keyword, _number_word(number)]
+    words.append(END)
+    steps = vocabulary.forbidden_indices
+    if len(words) > len(steps):
+        raise ValueError(
+            f"a column of {column.layer_count} layers: the vocabulary writes "
+            f"{(len(steps) - 3) // LAYER_WORD_COUNT} at most"
+        )
+    indices = vocabulary.indices
+    sentence: list[int] = []
+    for step, word in enumerate(words):
+        index = indices.get(word)
+        if index is None or index in steps[step]:
+            raise ValueError(
+                f"{word}, word {step + 1} of the column's sentence, is none the vocabulary "
+                f"writes there: {' '.join(words)}"
+            )
+        sentence.append(index)
+    padding = [indices[PAD]] * (vocabulary.sequence_length - len(sentence))
+    return (indices[START], *sentence, *padding)
+
+
+def sentence_column(
+    sentence: Sequence[int], vocabulary: Vocabulary, generation: Generation, position: Coordinate
+) -> PetroModel:
+    """The soil column under `position` that `sentence` says, its words' indices in `vocabulary`
+    (column_sentence's, or those a network decodes; START, and what follows END, left out): its
+    soils, their thicknesses (m) and coordination numbers and its water table's depth (m), each
+    layer `generation`'s non-slipping fraction, over its substratum. ValueError when it is no
+    soil column's sentence."""
+    words = [vocabulary.words[index] for index in sentence]
+    said = words[1:] if words[:1] == [START] else words
+    said = said[: said.index(END)] if END in said else []
+    layers = [
+        said[start : start + LAYER_WORD_COUNT] for start in range(2, len(said), LAYER_WORD_COUNT)
+    ]
+    in_order = (
+        said[:1] == [WATER_TABLE]
+        and len(layers) > 0
+        and len(said) == 2 + LAYER_WORD_COUNT * len(layers)
+        and all(
+            tuple(layer[0::2]) == _keywords(number) for number, layer in enumerate(layers, start=1)
+        )
+    )
+    try:
+        if not in_order:
+            raise ValueError("its words out of their order")
+        # A word of the wrong kind in its place (a soil for a number) does not read either.
+        return PetroModel(
+            thicknesses_m=np.array([float(layer[3]) for layer in layers]),
+            soils=tuple(SoilType(layer[1]) for layer in layers),
+            coordination_numbers=np.array([float(layer[5]) for layer in layers]),
+            non_slipping_fractions=np.full(len(layers), generation.non_slipping_fraction),
+            water_table_depth_m=float(said[1]),
+            substratum=generation.substratum,
+            position=position,
+        )
+    except ValueError as error:
+        raise ValueError(f"no soil column's sentence: {' '.join(words)}") from error
+
+
+def scaled_velocities(card: SilexCard, velocities_m_per_s: np.ndarray) -> np.ndarray:
+    """A curve's velocities (m/s, at `card`'s frequencies) as the network of `card` takes them:
+    from its min_velocity_m_per_s to its max_velocity_m_per_s as 0 to 1."""
+    return (velocities_m_per_s - card.min_velocity_m_per_s) / (
+        card.max_velocity_m_per_s - card.min_velocity_m_per_s
+    )

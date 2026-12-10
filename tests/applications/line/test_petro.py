@@ -256,6 +256,20 @@ def test_a_windows_inversion_is_measured(run: tuple[Path, list[str]]) -> None:
     assert all(
         shear_velocity_m_per_s > 0 for shear_velocity_m_per_s in measures.shear_velocities_m_per_s
     )
+
+
+def test_a_depth_at_the_columns_bottom_up_to_rounding_is_measured(
+    run: tuple[Path, list[str]],
+) -> None:
+    run_folder, units = run
+    rock_physics = load_rock_physics(run_folder / units[0])
+    assert rock_physics is not None
+    bottom_m = float(rock_physics.depths_m[-1])
+
+    # Its deepest sample's depth, as a sum of steps may give it: there, not below it.
+    measures = _measured(run_folder / units[0], (bottom_m + 1e-9,))
+
+    assert list(measures.depths_m) == [bottom_m + 1e-9]
     assert len(measures.shear_velocities_m_per_s) == len(measures.depths_m)
 
 
@@ -272,7 +286,7 @@ def test_a_windows_soil_column_holds_its_report(run: tuple[Path, list[str]]) -> 
     assert report.model_dump_json() == expected.model_dump_json()
     # Measured again from its files, as a run from before is: the same report.
     report_path(folder / MODEL_FILE).unlink()
-    save_soil_report(folder, GRAND_EST)
+    save_soil_report(folder, check_silex_model(MODEL_DIR))
     assert reported(folder / MODEL_FILE)
     again = SoilReport.load(report_path(folder / MODEL_FILE))
     assert again.model_dump_json() == report.model_dump_json()
@@ -284,6 +298,34 @@ def test_one_window_makes_no_section(run: tuple[Path, list[str]]) -> None:
     assert petro_models(run_folder, units[:1]) is None
     assert rock_physics_grids(run_folder, units[:1]) == {}
     assert comparison_grids(run_folder, units[:1]) is None
+
+
+@pytest.mark.parametrize(
+    ("first_hz", "last_hz", "low_hz", "high_hz"),
+    # Picked from 18 to 47 Hz: extended by 3 Hz down to the model's 15 Hz and up to its 50 Hz;
+    # from 10 to 51 Hz, its whole band picked: extended by none.
+    [(18.0, 47.0, 3.0, 3.0), (10.0, 51.0, 0.0, 0.0)],
+)
+def test_a_soil_columns_report_says_how_far_its_pick_was_extended(
+    tmp_path: Path, first_hz: float, last_hz: float, low_hz: float, high_hz: float
+) -> None:
+    frequencies_hz = np.arange(first_hz, last_hz + 1.0, 1.0, dtype=np.float32)
+    unit = _window(tmp_path, 6.0, 8.0, frequencies_hz=frequencies_hz)
+
+    invert_window_petro(tmp_path / unit, MODEL_DIR)
+
+    report = SoilReport.load(report_path(tmp_path / unit / MODEL_FILE))
+    measures = {measure.name: measure for measure in report.measures}
+    for name, extended_hz in (
+        ("low_frequency_extension_hz", low_hz),
+        ("high_frequency_extension_hz", high_hz),
+    ):
+        assert measures[name].value == pytest.approx(extended_hz, abs=1e-6)
+        assert (measures[name].unit, measures[name].of, measures[name].passed) == (
+            "Hz",
+            "soil",
+            True,
+        )
 
 
 def test_a_curve_outside_the_models_range_is_refused(tmp_path: Path) -> None:
@@ -406,4 +448,5 @@ def _measured(folder: Path, depths_m: Sequence[float] = ()) -> PetroMeasures:
     assert column is not None
     modeled, rock_physics = load_modeled_curve(folder), load_rock_physics(folder)
     picked = load_mode_0(folder)
-    return measure_petro(column, picked, modeled, rock_physics, GRAND_EST, SoilLimits(), depths_m)
+    card = check_silex_model(MODEL_DIR)
+    return measure_petro(column, picked, modeled, rock_physics, card, SoilLimits(), depths_m)

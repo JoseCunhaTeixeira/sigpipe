@@ -15,10 +15,12 @@ import sigpipe
 
 SOURCE = Path(sigpipe.__file__).parent
 MODEL = SOURCE / "objects" / "model.py"
-# sigpipe's top: the core's layers, its applications and the SPECFEM2D command.
+# sigpipe's top: the core's layers, its applications and its commands (SPECFEM2D's, the bundled
+# Silex models').
 TOP = {
     *("objects/", "io/", "algorithms/", "figures/", "pipelines/", "running/", "applications/"),
     "specfem2d.py",
+    "silex.py",
 }
 # The domains, in import order: an algorithm imports those of its own domain or above it.
 DOMAINS = (

@@ -158,6 +158,8 @@ def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> 
         water_table_depth_m=1.8,
         depths_m=(),
         shear_velocities_m_per_s=(),
+        low_frequency_extension_hz=3.0,
+        high_frequency_extension_hz=0.0,
     )
     report = measure_soil(petro, SoilLimits())
     measures = {measure.name: measure for measure in report.measures}
@@ -177,4 +179,9 @@ def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> 
     water = measures["water_table_depth_m"]
     assert water.of == "soil" and water.value == 1.8 and water.unit == "m"
     assert water.threshold is None and water.passed
+    # How far the pick was extended to the model's band at each end, reported.
+    assert [
+        (one.value, one.unit, one.of, one.threshold, one.passed)
+        for one in (measures["low_frequency_extension_hz"], measures["high_frequency_extension_hz"])
+    ] == [(3.0, "Hz", "soil", None, True), (0.0, "Hz", "soil", None, True)]
     assert all(measure.over for measure in measures.values())

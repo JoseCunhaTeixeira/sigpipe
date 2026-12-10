@@ -177,7 +177,7 @@ def measure_run(
             save_model_report(folder, result)
             save_chains(folder, result)
         if card is not None and (folder / MODEL_FILE).exists():
-            save_soil_report(folder, card.name)
+            save_soil_report(folder, card)
     save_line_figures(run_folder, save_line(run_folder, silex_model_folder))
 
 

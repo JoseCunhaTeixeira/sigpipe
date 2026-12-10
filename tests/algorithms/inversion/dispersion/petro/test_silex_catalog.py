@@ -1,17 +1,22 @@
-"""The bundled Silex models, the range each takes, and a site's own model checked (a folder of its
-network, card and vocabulary), read without keras."""
+"""The bundled Silex models, copied from silex's, the range each takes, and a site's own model
+checked (a folder of its network, card and vocabulary), read without keras."""
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from sigpipe import silex as silex_command
+from sigpipe.algorithms.inversion.dispersion.petro import catalog
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
+    BUNDLED_FROM_SILEX,
     CARD_FILE,
     NETWORK_FILE,
     VOCABULARY_FILE,
+    bundle_silex_models,
     bundled_silex_model_folder,
     check_silex_model,
     list_bundled_silex_models,
@@ -22,6 +27,67 @@ from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.inversion.silex import SilexCard
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
+
+
+def _silex(folder: Path) -> Path:
+    """A silex checkout in `folder`: the Grand Est model in its models, its card named as its
+    folder is there."""
+    model = folder / "models" / BUNDLED_FROM_SILEX[GRAND_EST]
+    shutil.copytree(bundled_silex_model_folder(GRAND_EST), model)
+    card = json.loads((model / CARD_FILE).read_text())
+    (model / CARD_FILE).write_text(json.dumps({**card, "name": model.name}))
+    return folder
+
+
+def test_the_bundled_models_are_copied_from_silex_under_their_bundled_names(
+    tmp_path: Path,
+) -> None:
+    silex = _silex(tmp_path / "silex")
+    source = silex / "models" / "[202407170928]"
+
+    assert bundle_silex_models(silex, tmp_path / "bundled") == (GRAND_EST,)
+
+    folder = tmp_path / "bundled" / GRAND_EST
+    assert check_silex_model(folder).name == GRAND_EST
+    for file in (NETWORK_FILE, VOCABULARY_FILE):
+        assert (folder / file).read_bytes() == (source / file).read_bytes()
+    card = SilexCard.load(source / CARD_FILE)
+    assert SilexCard.load(folder / CARD_FILE) == card.replace(name=GRAND_EST)
+    # Copied again over what is there, whole.
+    assert bundle_silex_models(silex, tmp_path / "bundled") == (GRAND_EST,)
+    assert sorted(path.name for path in (tmp_path / "bundled").iterdir()) == [GRAND_EST]
+
+
+def test_a_silex_folder_without_the_model_is_refused_naming_where_it_looked(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match=re.escape(str(tmp_path / "models" / "[202407170928]"))):
+        bundle_silex_models(tmp_path, tmp_path / "bundled")
+    assert not (tmp_path / "bundled").exists()
+
+
+def test_a_bundled_model_not_copied_in_says_how_to_get_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(catalog, "BUNDLED_MODELS_ROOT", tmp_path)
+
+    assert list_bundled_silex_models() == []
+    with pytest.raises(ValueError, match=r"python -m sigpipe\.silex bundle"):
+        bundled_silex_model_folder(GRAND_EST)
+
+
+def test_the_command_bundles_the_models_and_says_which(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(silex_command, "BUNDLED_MODELS_ROOT", tmp_path / "bundled")
+    silex = _silex(tmp_path / "silex")
+
+    assert silex_command.main(["bundle", str(silex)]) == 0
+    assert GRAND_EST in capsys.readouterr().out
+    assert (tmp_path / "bundled" / GRAND_EST / NETWORK_FILE).is_file()
+    # Where silex's folder holds no model: why, on the standard error.
+    assert silex_command.main(["bundle", str(tmp_path / "nowhere")]) == 1
+    assert "[202407170928]" in capsys.readouterr().err
 
 
 def _curve(f_start: float, f_end: float, v_high: float, v_low: float) -> DispersionCurve:
@@ -42,10 +108,9 @@ def _card() -> SilexCard:
 
 
 def test_each_bundled_model_is_named_by_its_card() -> None:
-    names = list_bundled_silex_models()
-
-    assert GRAND_EST in names
-    for name in names:
+    # Each model sigpipe bundles is there (one not copied in: how to get it), each one there named
+    # by its card.
+    for name in (*BUNDLED_FROM_SILEX, *list_bundled_silex_models()):
         assert SilexCard.load(bundled_silex_model_folder(name) / CARD_FILE).name == name
     with pytest.raises(ValueError, match="Unknown bundled Silex model 'nowhere'"):
         bundled_silex_model_folder("nowhere")

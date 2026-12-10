@@ -762,7 +762,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     ran = saved.prior
     assert isinstance(ran, FreeLayers) and ran.max_depth_m is not None
     # How its chains moved, saved with it: each move's step and acceptance, the exchanges.
-    assert {"vs", "noise"} <= set(saved.step_sizes)
+    assert {"shear_velocity", "noise_factor"} <= set(saved.step_sizes)
     assert {"birth", "death"} <= set(saved.move_acceptance_fractions)
     assert saved.exchange_fraction is not None
     assert reported(folder / units[0] / RESULT_FILE)

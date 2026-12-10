@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 import numpy as np
 from matplotlib.path import Path
-from scipy.interpolate import interp1d, make_smoothing_spline
+from scipy.interpolate import make_smoothing_spline
 from scipy.ndimage import median_filter
 
 from sigpipe.algorithms.dispersion.resolution import max_resolvable_wavelength
@@ -142,18 +142,17 @@ def resample_wavelength(
             )
         )
     else:
-        # An end of the grid on the curve's to the margin is read at the curve's end.
+        # An end of the grid on the curve's to the margin is read at the curve's end, nothing
+        # extrapolated: the curve's points in wavelength order (ties in the curve's order).
         within_m = np.clip(resampled_wavelengths_m, np.min(wavelengths_m), np.max(wavelengths_m))
-        resampled_velocities_m_per_s = interp1d(wavelengths_m, velocities_m_per_s, kind="linear")(
-            within_m
+        by_wavelength = np.argsort(wavelengths_m, kind="stable")
+        resampled_velocities_m_per_s = np.interp(
+            within_m, wavelengths_m[by_wavelength], velocities_m_per_s[by_wavelength]
         )
         resampled_velocity_stds_m_per_s = (
-            interp1d(
-                wavelengths_m,
-                curve.velocity_stds_m_per_s,
-                kind="linear",
-                fill_value="extrapolate",  # pyright: ignore[reportArgumentType] -- scipy's stub omits this valid literal
-            )(within_m)
+            np.interp(
+                within_m, wavelengths_m[by_wavelength], curve.velocity_stds_m_per_s[by_wavelength]
+            )
             if curve.velocity_stds_m_per_s is not None
             else None
         )

@@ -16,7 +16,7 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 - **Beamforming** — cross-beamforming and f-k based receiver selection.
 - **Dispersion analysis** — phase-shift and FTAN dispersion imaging; curve picking within bounds (`PickBox`), inside a lasso (`PickLasso`) or automatically, mode after mode (`PickModes`).
 - **Seismic inversion** — Bayesian inversion (MCMC) of Rayleigh-wave dispersion curves into 1D Vs profiles, each model's curve computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
-- **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)). A Silex model is one site's: every new site needs its own training and model, which gives its whole ground to the training (`Generation` has no site's defaults). A model is a folder of its network, card and vocabulary, and `check_silex_model` says what is missing or wrong in one.
+- **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)). A Silex model is one site's: every new site needs its own training and model, which gives its whole ground to the training (`Generation` has no site's defaults). A model is a folder of its network, card and vocabulary, and `check_silex_model` says what is missing or wrong in one. What a network takes and writes is stated once, in `sigpipe.objects.inversion.silex`, for silex's training and sigpipe's prediction: a generation's vocabulary, a soil column's sentence and back, a curve's velocities scaled by a card.
 - **Forward modeling** — a layered ground's surface waves as disba computes them: every mode's phase or group velocities of Rayleigh or Love waves, Rayleigh waves' ellipticities, each mode's eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; soil models through their rock physics (van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties); a column's curve by the `ModeCurve` step, a soil column's through `ElasticColumn`.
 - **Synthetic records** — a ground's active shot gathers by the full wave field of SPECFEM2D's spectral elements, sigpipe's one waveform forward model, active shots only (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the force the wavelet's causal half-integral (a band's, a Ricker, an Ormsby, a Klauder, a sinusoid or a user's file of two columns), the records downward positive; each shot and receiver on the surface or at its depth below it (a buried shot, a borehole). The ground is one column, a section's or a grid's columns, a drawn section painted on a grid (`Shapes`: layers, outlines, circles, ellipses, rectangles, soils under a water table), or a line's two columns and the change between them (`LineGround`); a line adds its noises (white or band-limited noise, bursts, bad traces). `FullWaveShots` turns a line's acquisitions into its records, and `model_line` a whole line from its description (a YAML file: the ground and its quality factor, receivers, shots, record, source, noise, SPECFEM2D's settings) into the records, what it drew and its runs' meshes, which `write_line` writes as a profile sigpipe reads, with the description, the ground's and the wavelet's files and each run's mesh (a picture and Gmsh's file, `gmsh <file>` to look at it) beside it: a folder holding all that makes the line again. A shot's waves over the section, frame by frame, with its record (`shot_wavefield`), are asked of a description too. SPECFEM2D installs by one command ([Installation](#installation)). How the shots are made, what each setting does and how they were validated: [docs/specfem2d.md](docs/specfem2d.md).
 - **I/O & figures** — saving/loading for every data type above; their figures, `sigpipe.figures`, a module per domain (the `Plot` step draws any object by its kind), plus section views across multiple acquisitions.
@@ -40,7 +40,8 @@ src/sigpipe/
 │                  # writes committed or undone, a cache, file locks
 ├── applications/  # The core's steps applied to one use, by code: line/, a line's runs and its
 │                  # modeling
-└── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
+├── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
+└── silex.py       # python -m sigpipe.silex: the Silex models sigpipe bundles, copied from silex's (bundle)
 
 core/              # sigpipe-core, the compiled core (Rust): the inversion's forward model and
                    # samplers, the phase shift's sum; its own package, prebuilt wheels
@@ -64,7 +65,15 @@ uv sync --all-extras
 - `fullwave`: SPECFEM2D's meshes (Gmsh: the mesh that follows every boundary of a ground);
 - `beamforming`: beamforming (`BeamformCross`).
 
-torch, which `silex` and `beamforming` need, comes from PyTorch's CPU index on Linux, where PyPI's is the CUDA build (`[tool.uv.sources]` in `pyproject.toml`): the Silex model runs on the CPU.
+torch, which `silex` and `beamforming` need, comes from PyTorch's CPU index on Linux, where PyPI's is the CUDA build (`[tool.uv.sources]` in `pyproject.toml`): the Silex model runs on the CPU. sigpipe chooses no device for it: a program sets `KERAS_TORCH_DEVICE` (`cpu`, `cuda`) before Silex is first imported, or keras takes a GPU torch finds.
+
+The Silex model sigpipe bundles (the Grand Est model, `grand_est_15-50hz_193-415mps`) has its one home in [silex](https://github.com/josecunhateixeira/silex)'s `models/[202407170928]`: sigpipe's git holds no copy. Copy it into the package once after cloning, and before each release (CI does, checking silex out):
+
+```bash
+uv run python -m sigpipe.silex bundle ../silex   # the folder of a silex checkout
+```
+
+The tests that need it say so when it is missing.
 
 SPECFEM2D, sigpipe's one waveform forward model, is built by sigpipe's command, its tested release v8.1.0 by default:
 

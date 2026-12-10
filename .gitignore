@@ -8,6 +8,10 @@ logs/
 # The core's Rust builds (core/)
 target/
 
+# The Silex models sigpipe bundles, whose one home is silex's models/: copied into the package by
+# `python -m sigpipe.silex bundle <silex's folder>` (README, Installation)
+/src/sigpipe/algorithms/inversion/dispersion/petro/bundled/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

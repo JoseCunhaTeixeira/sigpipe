@@ -16,12 +16,14 @@ from typing import Any, Self, cast
 
 import numpy as np
 
+# keras's backend, unless the program names another: torch, keras reading it at its first
+# import (here: this module is imported when Silex runs). The device keras runs on is the
+# program's to choose (KERAS_TORCH_DEVICE, before this import): keras takes a GPU torch finds,
+# else the CPU.
 os.environ.setdefault("KERAS_BACKEND", "torch")
-# A small network, quick on the CPU: the GPU may be serving another model, and every
-# worker process would take a fraction of its memory. KERAS_TORCH_DEVICE=cuda overrides it.
-os.environ.setdefault("KERAS_TORCH_DEVICE", "cpu")
 
-if "tensorflow" not in sys.modules:
+if "tensorflow" not in sys.modules and importlib.util.find_spec("tensorflow") is None:
+    # Only where no TensorFlow is installed: a program's own is never stood in for.
     # keras-hub >=0.31 (what `keras-nlp` now re-exports) unconditionally imports
     # TF-only multimodal model converters from its top-level __init__, even
     # though we only need its 4 core NLP layers below and never touch those
@@ -62,8 +64,16 @@ except ModuleNotFoundError as error:
 
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, mode_name
-from sigpipe.objects.grounds.petro_model import PetroModel, SoilType
-from sigpipe.objects.inversion.silex import END, PAD, START, SilexCard, Vocabulary
+from sigpipe.objects.grounds.petro_model import PetroModel
+from sigpipe.objects.inversion.silex import (
+    END,
+    PAD,
+    START,
+    SilexCard,
+    Vocabulary,
+    scaled_velocities,
+    sentence_column,
+)
 from sigpipe.objects.model import Model
 
 from .catalog import (
@@ -111,13 +121,12 @@ class SilexModel(Model):
 
     def decode(self, inputs: np.ndarray) -> tuple[int, ...]:
         """The indices of the words the network writes for `inputs`, END last: a curve's
-        velocities at its card's frequencies, scaled from its min_velocity_m_per_s to its
-        max_velocity_m_per_s as 0 to 1. Each step, the likeliest word its grammar allows there (the
-        vocabulary's forbidden indices masked), as silex's training taught it (keras-nlp's
-        restrictive greedy sampler)."""
+        velocities at its card's frequencies, as its network takes them (scaled_velocities). Each
+        step, the likeliest word its grammar allows there (the vocabulary's forbidden indices
+        masked), as silex's training taught it (keras-nlp's restrictive greedy sampler)."""
         indices = self.vocabulary.indices
         steps = self.vocabulary.forbidden_indices
-        prompt = np.full((1, len(steps) + 1), indices[PAD], dtype=np.int32)
+        prompt = np.full((1, self.vocabulary.sequence_length), indices[PAD], dtype=np.int32)
         prompt[0, 0] = indices[START]
         curve = np.asarray(inputs, dtype=np.float32).reshape(1, -1, 1)
         decoded: list[int] = []
@@ -141,25 +150,12 @@ class SilexModel(Model):
         """The soil column under `position` the network writes for one curve of Rayleigh waves'
         fundamental mode's phase velocities: its soils, their thicknesses and coordination
         numbers and the water table's depth, each layer its card's non-slipping fraction, over
-        its card's substratum. ValueError when the curve falls outside what it was trained on
-        (resampled_velocities_m_per_s)."""
+        its card's substratum (sentence_column). ValueError when the curve falls outside what it
+        was trained on (resampled_velocities)."""
         card = self.card
         velocities_m_per_s = resampled_velocities(card, dispersion_curve)
-        scaled = (velocities_m_per_s - card.min_velocity_m_per_s) / (
-            card.max_velocity_m_per_s - card.min_velocity_m_per_s
-        )
-        words = [self.vocabulary.words[index] for index in self.decode(scaled)]
-        # WATER_TABLE <depth>, then each layer's [SOILi] <soil> [THICKNESSi] <m> [Ni] <N>, END.
-        layers = [words[start : start + 6] for start in range(2, len(words) - 1, 6)]
-        return PetroModel(
-            thicknesses_m=np.array([float(layer[3]) for layer in layers]),
-            soils=tuple(SoilType(layer[1]) for layer in layers),
-            coordination_numbers=np.array([float(layer[5]) for layer in layers]),
-            non_slipping_fractions=np.full(len(layers), card.generation.non_slipping_fraction),
-            water_table_depth_m=float(words[1]),
-            substratum=card.generation.substratum,
-            position=position,
-        )
+        sentence = self.decode(scaled_velocities(card, velocities_m_per_s))
+        return sentence_column(sentence, self.vocabulary, card.generation, position)
 
 
 @lru_cache(maxsize=4)

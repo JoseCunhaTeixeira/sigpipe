@@ -265,6 +265,11 @@ class PetroMeasures(Model):
     water_table_depth_m: float  # m
     depths_m: tuple[float, ...]  # m, where the rock physics' Vs is reported
     shear_velocities_m_per_s: tuple[float, ...]  # m/s, its Vs at `depths_m`
+    # Hz, how far the pick was extended (a straight line) down to the model's lowest frequency
+    # and up to its highest, the model taking a curve over its whole band; None in a report
+    # from before they were measured.
+    low_frequency_extension_hz: float | None = None
+    high_frequency_extension_hz: float | None = None
 
 
 class SoilReport(Report):

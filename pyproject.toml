@@ -73,7 +73,7 @@ explicit = true
 [tool.uv.sources]
 sigpipe-core = { index = "sigpipe-core" }
 # torch on the CPU, on Linux, where PyPI's is the CUDA build: sigpipe's petrophysical model runs
-# on the CPU (its default, KERAS_TORCH_DEVICE=cpu), and CUDA's 4 GB of libraries go unused.
+# on the CPU, and CUDA's 4 GB of libraries go unused.
 # Elsewhere PyPI's torch is the CPU build already.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 

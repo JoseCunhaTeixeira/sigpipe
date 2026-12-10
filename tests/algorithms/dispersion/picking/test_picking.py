@@ -416,6 +416,32 @@ def test_a_curve_turning_back_on_a_wavelength_to_float_noise_meets_it_once(
     np.testing.assert_allclose(resampled.wavelengths_m, [12.0, 13.0, 12.0], atol=1e-5)
 
 
+def test_a_curve_meeting_its_shortest_wavelength_twice_keeps_each_uncertainty_with_its_velocity() -> (
+    None
+):
+    # 4 m at 10 Hz and again at 12.5 Hz, the curve's shortest wavelength, on the 1 m grid.
+    curve = DispersionCurve(
+        frequencies_hz=np.array([5.0, 8.0, 10.0, 12.5]),
+        velocities_m_per_s=np.array([50.0, 48.0, 40.0, 50.0]),
+        velocity_stds_m_per_s=np.array([20.0, 12.0, 8.0, 6.0]),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=None,
+        position=None,
+    )
+
+    resampled = resample_wavelength(curve, step_m=1.0)
+
+    # At 4 m the velocity and its uncertainty both the 12.5 Hz point's, none undefined.
+    np.testing.assert_allclose(resampled.wavelengths_m, [10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0])
+    assert resampled.velocity_stds_m_per_s is not None
+    np.testing.assert_allclose(
+        resampled.velocity_stds_m_per_s, [20.0, 18.0, 16.0, 14.0, 12.0, 9.0, 6.0]
+    )
+    assert resampled.frequencies_hz[-1] == pytest.approx(12.5)
+
+
 def test_resolvable_wavelengths_follow_the_ground() -> None:
     # Receivers 2 m apart, then 1 m, the last one 1 m higher: lengths along the ground.
     receivers = (

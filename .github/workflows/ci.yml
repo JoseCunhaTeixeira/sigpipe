@@ -31,6 +31,17 @@ jobs:
         run: uv run --no-sync ruff format --check
       - name: Types
         run: uv run --no-sync pyright
+      # The Silex models sigpipe bundles, whose one home is silex's models/ (sigpipe's git holds
+      # no copy): silex, a private repository, read with SILEX_READ_TOKEN (a fine-grained token,
+      # read-only on silex's contents, in this repository's secrets), then copied in.
+      - uses: actions/checkout@v7
+        with:
+          repository: JoseCunhaTeixeira/silex
+          token: ${{ secrets.SILEX_READ_TOKEN }}
+          path: silex
+          sparse-checkout: models
+      - name: Bundle the Silex models
+        run: uv run --no-sync python -m sigpipe.silex bundle silex
       - name: Tests
         run: uv run --no-sync pytest
 

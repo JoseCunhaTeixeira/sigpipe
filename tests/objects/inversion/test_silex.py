@@ -1,6 +1,7 @@
 """Silex's objects: what a model was trained on (its card, how its training columns were drawn and
 their curves computed) and the words it writes (its vocabulary), each read back as saved and
-refused out of shape."""
+refused out of shape; a soil column written as a model's sentence and read back, and a curve
+scaled as its network takes it."""
 
 from pathlib import Path
 
@@ -13,12 +14,58 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     VOCABULARY_FILE,
     bundled_silex_model_folder,
 )
-from sigpipe.objects.grounds.petro_model import SoilType
+from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.grounds.petro_model import PetroModel, SoilType, soil_name
 from sigpipe.objects.grounds.rock_physics import RockPhysics
-from sigpipe.objects.inversion.silex import END, Generation, SilexCard, Vocabulary
+from sigpipe.objects.inversion.silex import (
+    END,
+    PAD,
+    START,
+    WATER_TABLE,
+    Generation,
+    SilexCard,
+    Vocabulary,
+    column_sentence,
+    generation_vocabulary,
+    scaled_velocities,
+    sentence_column,
+)
 
 GRAND_EST = "grand_est_15-50hz_193-415mps"
 FOLDER = bundled_silex_model_folder(GRAND_EST)
+HERE = Coordinate(x_m=6.0, y_m=0.0, z_m=0.0)
+
+
+def _column(
+    soils: tuple[SoilType, ...],
+    thicknesses_m: list[float],
+    coordination_numbers: list[float],
+    water_table_depth_m: float,
+) -> PetroModel:
+    """A column as silex draws one on the bundled model's generation."""
+    generation = SilexCard.load(FOLDER / CARD_FILE).generation
+    return PetroModel(
+        thicknesses_m=np.array(thicknesses_m),
+        soils=soils,
+        coordination_numbers=np.array(coordination_numbers),
+        non_slipping_fractions=np.full(len(soils), generation.non_slipping_fraction),
+        water_table_depth_m=water_table_depth_m,
+        substratum=generation.substratum,
+        position=HERE,
+    )
+
+
+# A column of one layer, one of two and one of the most layers the bundled model writes, four.
+COLUMNS = (
+    _column((SoilType.SAND,), [20.0], [10.0], 0.5),
+    _column((SoilType.CLAY, SoilType.SILT), [3.0, 17.0], [6.0, 8.0], 4.5),
+    _column(
+        (SoilType.CLAY, SoilType.SAND, SoilType.SILT, SoilType.SAND),
+        [2.0, 1.0, 1.0, 16.0],
+        [6.0, 9.0, 10.0, 10.0],
+        10.0,
+    ),
+)
 # What a site gives for its training columns: its grains and its whole ground.
 SITE: dict[str, object] = {
     "model_count": 10,
@@ -79,7 +126,7 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
     card = SilexCard.load(FOLDER / CARD_FILE)
     vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
 
-    with pytest.raises(ValueError, match="whole steps"):
+    with pytest.raises(ValueError, match="max_frequency_hz 50 is off"):
         card.replace(frequency_step_hz=1.5)
     with pytest.raises(ValueError, match="one weight a layer count"):
         Generation.model_validate({**SITE, "layer_count_weights": (0.5, 0.2, 0.3)})
@@ -90,6 +137,125 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
         vocabulary.replace(words=(*vocabulary.words[:-1], vocabulary.words[0]))
     with pytest.raises(ValueError, match="no word"):
         vocabulary.replace(forbidden_indices=((len(vocabulary.words),),))
+
+
+def test_the_bundled_models_generation_gives_its_vocabulary() -> None:
+    card = SilexCard.load(FOLDER / CARD_FILE)
+
+    assert generation_vocabulary(card.generation) == Vocabulary.load(FOLDER / VOCABULARY_FILE)
+
+
+@pytest.mark.parametrize("column", COLUMNS, ids=lambda column: f"{column.layer_count} layers")
+def test_a_drawn_column_is_read_back_from_its_sentence(column: PetroModel) -> None:
+    generation = SilexCard.load(FOLDER / CARD_FILE).generation
+    vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
+
+    sentence = column_sentence(column, vocabulary)
+    read = sentence_column(sentence, vocabulary, generation, HERE)
+
+    # START, the water table, six words a layer, END, then PAD: as long as the network's
+    # sequence and START.
+    words = [vocabulary.words[index] for index in sentence]
+    assert len(words) == vocabulary.sequence_length + 1 == 6 * generation.max_layer_count + 5
+    assert words[:3] == [START, WATER_TABLE, f"{column.water_table_depth_m:.2f}"]
+    assert words[3:9] == [
+        "[SOIL1]",
+        soil_name(column.soils[0]),
+        "[THICKNESS1]",
+        f"{column.thicknesses_m[0]:.2f}",
+        "[N1]",
+        f"{column.coordination_numbers[0]:.2f}",
+    ]
+    end = 3 + 6 * column.layer_count
+    assert words[end:] == [END, *[PAD] * (len(words) - end - 1)]
+    # Read back as it was drawn, to the words' hundredth.
+    assert (read.soils, read.position, read.substratum) == (
+        column.soils,
+        column.position,
+        column.substratum,
+    )
+    for values, drawn in (
+        (read.thicknesses_m, column.thicknesses_m),
+        (read.coordination_numbers, column.coordination_numbers),
+        (read.non_slipping_fractions, column.non_slipping_fractions),
+        (np.array([read.water_table_depth_m]), np.array([column.water_table_depth_m])),
+    ):
+        np.testing.assert_allclose(values, drawn, atol=0.005)
+
+
+def test_a_column_the_vocabulary_cannot_write_is_refused_naming_its_word() -> None:
+    vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
+    # 0.5 m: a word (a water table's depth), never a thickness: thinner than the least, 1 m.
+    thin = _column((SoilType.CLAY, SoilType.SAND), [0.5, 19.5], [6.0, 7.0], 2.0)
+    unknown = _column((SoilType.CLAY_LOAM,), [20.0], [6.0], 2.0)
+    deep = _column((SoilType.CLAY, SoilType.SAND) * 3, [2.0] * 5 + [10.0], [6.0] * 6, 2.0)
+
+    with pytest.raises(ValueError, match=r"0\.50"):
+        column_sentence(thin, vocabulary)
+    with pytest.raises(ValueError, match="clayloam"):
+        column_sentence(unknown, vocabulary)
+    with pytest.raises(ValueError, match="6 layers"):
+        column_sentence(deep, vocabulary)
+
+
+def test_a_sentence_out_of_its_order_is_refused() -> None:
+    generation = SilexCard.load(FOLDER / CARD_FILE).generation
+    vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
+    sentence = list(column_sentence(COLUMNS[1], vocabulary))
+    # Its first layer's soil and thickness swapped.
+    sentence[4], sentence[6] = sentence[6], sentence[4]
+
+    with pytest.raises(ValueError, match="no soil column's sentence"):
+        sentence_column(sentence, vocabulary, generation, HERE)
+
+
+def test_a_curve_is_scaled_from_its_cards_slowest_to_its_fastest() -> None:
+    card = SilexCard.load(FOLDER / CARD_FILE)
+    slowest_m_per_s, fastest_m_per_s = card.min_velocity_m_per_s, card.max_velocity_m_per_s
+    velocities_m_per_s = np.array(
+        [slowest_m_per_s, 0.5 * (slowest_m_per_s + fastest_m_per_s), fastest_m_per_s]
+    )
+
+    np.testing.assert_allclose(scaled_velocities(card, velocities_m_per_s), [0.0, 0.5, 1.0])
+
+
+@pytest.mark.parametrize(
+    ("changed", "refused"),
+    [
+        # The least thickness whole steps from 0, the depth on the thicknesses' grid: a column's
+        # last layer, what is left of its depth, is then one of its thicknesses.
+        ({"min_thickness_m": 1.5}, "min_thickness_m 1.5"),
+        ({"max_depth_m": 10.5}, "max_depth_m 10.5"),
+        ({"thickness_step_m": 0.3, "min_thickness_m": 0.9}, "max_depth_m 10"),
+        ({"max_water_table_depth_m": 4.5}, "max_water_table_depth_m 4.5"),
+        ({"max_frequency_hz": 99.5}, "max_frequency_hz 99.5"),
+        # Its most layers, each as thin as it may be, within its depth.
+        ({"min_thickness_m": 6.0}, "max_layer_count 2"),
+    ],
+)
+def test_a_generation_refuses_what_its_grid_cannot_draw_naming_the_field(
+    changed: dict[str, float], refused: str
+) -> None:
+    with pytest.raises(ValueError, match=refused):
+        Generation.model_validate({**SITE, **changed})
+
+
+def test_a_generations_thicknesses_and_water_tables_end_at_their_bounds() -> None:
+    # Steps of 0.1 m, which np.arange's float noise would step past.
+    generation = Generation.model_validate(
+        {
+            **SITE,
+            "max_layer_count": 1,
+            "layer_count_weights": (1.0,),
+            "thickness_step_m": 0.1,
+            "max_depth_m": 1.3,
+            "max_water_table_depth_m": 1.3,
+            "water_table_depth_step_m": 0.1,
+        }
+    )
+
+    np.testing.assert_allclose(generation.thicknesses_m, [1.0, 1.1, 1.2, 1.3])
+    np.testing.assert_allclose(generation.water_table_depths_m, [1.0, 1.1, 1.2, 1.3])
 
 
 @pytest.mark.parametrize("missing", [name for name in SITE if name != "model_count"])

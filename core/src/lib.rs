@@ -552,8 +552,8 @@ fn transdimensional_chain<'py>(
     // Each step by its move's label (MOVE_NAMES').
     let steps = PyDict::new(py);
     steps.set_item("interface", chain.steps.interface)?;
-    steps.set_item("vs", chain.steps.shear_velocity)?;
-    steps.set_item("noise", chain.steps.noise)?;
+    steps.set_item("shear_velocity", chain.steps.shear_velocity)?;
+    steps.set_item("noise_factor", chain.steps.noise)?;
     steps.set_item("shift", chain.steps.shift)?;
     steps.set_item("stretch", chain.steps.stretch)?;
     out.set_item("steps", steps)?;
@@ -562,7 +562,7 @@ fn transdimensional_chain<'py>(
         "best_shear_velocities_m_per_s",
         chain.best_shear_velocities.into_pyarray(py),
     )?;
-    out.set_item("best_misfit", chain.best_misfit)?;
+    out.set_item("best_chi_square", chain.best_chi_square)?;
     Ok(out)
 }
 

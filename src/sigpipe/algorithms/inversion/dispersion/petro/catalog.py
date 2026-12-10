@@ -1,9 +1,10 @@
-"""The Silex models bundled with sigpipe, and what each was trained on, read without keras (the
-silex extra): a model can be chosen, a site's own model checked, and a curve checked against it,
-before one is loaded."""
+"""The Silex models bundled with sigpipe (copied from silex's, their one home), and what each was
+trained on, read without keras (the silex extra): a model can be chosen, a site's own model
+checked, and a curve checked against it, before one is loaded."""
 
 import importlib.resources
 import re
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -30,13 +31,19 @@ VOCABULARY_FILE = "vocabulary.json"
 MODEL_FILES = (NETWORK_FILE, CARD_FILE, VOCABULARY_FILE)
 # What a Keras archive, the network's file, holds: its architecture and its weights.
 KERAS_MEMBERS = ("config.json", "model.weights.h5")
+# The Silex models sigpipe bundles, each by its name and the folder of silex's models/ it is
+# copied from: their one home is silex's, sigpipe's git holding no copy.
+BUNDLED_FROM_SILEX = {"grand_est_15-50hz_193-415mps": "[202407170928]"}
+# How a copy of sigpipe gets them: before each release, and once after cloning.
+BUNDLE_COMMAND = "python -m sigpipe.silex bundle <silex's folder>"
 
 
 def list_bundled_silex_models() -> list[str]:
     """Names of the Silex models bundled with sigpipe (pyproject.toml's package-data), one per
-    folder of `algorithms/inversion/dispersion/petro/bundled/` holding a model's files. Each is
-    named `<site>_<min_frequency>-<max_frequency>hz_<min_velocity>-<max_velocity>mps`, after what
-    it was trained on, its card's name."""
+    folder of `algorithms/inversion/dispersion/petro/bundled/` holding a model's files (copied
+    from silex's: bundle_silex_models). Each is named
+    `<site>_<min_frequency>-<max_frequency>hz_<min_velocity>-<max_velocity>mps`, after what it was
+    trained on, its card's name."""
     if not BUNDLED_MODELS_ROOT.is_dir():
         return []
     return sorted(
@@ -47,13 +54,49 @@ def list_bundled_silex_models() -> list[str]:
 
 
 def bundled_silex_model_folder(name: str) -> Path:
-    """The folder of bundled Silex model `name` (see `list_bundled_silex_models`)."""
+    """The folder of bundled Silex model `name` (see `list_bundled_silex_models`). ValueError
+    naming those there are, or, for one sigpipe bundles that is not copied in, how to get it."""
     model_folder = BUNDLED_MODELS_ROOT / name
     if not all((model_folder / file).is_file() for file in MODEL_FILES):
+        if name in BUNDLED_FROM_SILEX:
+            raise ValueError(
+                f"The bundled Silex model {name!r} is not in this copy of sigpipe: it is copied "
+                f"from silex's models/{BUNDLED_FROM_SILEX[name]} by `{BUNDLE_COMMAND}`, run once "
+                "after cloning sigpipe."
+            )
         raise ValueError(
             f"Unknown bundled Silex model {name!r}. Available: {list_bundled_silex_models()}"
         )
     return model_folder
+
+
+def bundle_silex_models(silex_folder: Path, bundled_folder: Path) -> tuple[str, ...]:
+    """The Silex models sigpipe bundles (BUNDLED_FROM_SILEX) copied from the silex checkout in
+    `silex_folder` (its models/) into `bundled_folder` (BUNDLED_MODELS_ROOT, the package's), each
+    checked first (check_silex_model): under its bundled name, its card named so, its network and
+    vocabulary as they are, each model whole or not at all. Their names. ValueError, before
+    anything is copied, when silex's folder lacks one or holds it wrong."""
+    sources = {
+        name: silex_folder / "models" / folder for name, folder in BUNDLED_FROM_SILEX.items()
+    }
+    cards: dict[str, SilexCard] = {}
+    for name, source in sources.items():
+        if not source.is_dir():
+            raise ValueError(
+                f"{source} is no folder: the silex checkout's models/ holds the model sigpipe "
+                f"bundles as {name}"
+            )
+        cards[name] = check_silex_model(source)
+    for name, source in sources.items():
+        partial = bundled_folder / f".{name}.partial"
+        shutil.rmtree(partial, ignore_errors=True)
+        partial.mkdir(parents=True)
+        for file in (NETWORK_FILE, VOCABULARY_FILE):
+            shutil.copyfile(source / file, partial / file)
+        cards[name].replace(name=name).save(partial / CARD_FILE)
+        shutil.rmtree(bundled_folder / name, ignore_errors=True)
+        partial.rename(bundled_folder / name)
+    return tuple(sources)
 
 
 def check_silex_model(folder: Path) -> SilexCard:

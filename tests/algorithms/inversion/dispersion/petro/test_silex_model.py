@@ -1,7 +1,10 @@
 """A Silex model saved and loaded as a folder (its network, card and vocabulary), predicting the
-same soil column. Needs the silex extra."""
+same soil column; what importing it changes in a program. Needs the silex extra."""
 
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -70,3 +73,38 @@ def test_a_folder_that_is_no_model_is_refused_saying_what_is_missing(site_model:
         inversion_silex([curve], here, site_model)
     with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
         InversionSilex(model_folder=site_model)(DispersionCurves(curves=(curve,)))
+
+
+def _imported(folder: Path) -> list[str]:
+    """What a program finds after importing sigpipe's Silex, in an interpreter of its own (keras
+    reads its settings once, at its first import), `folder` on its path: the device keras is told
+    to run on, and the TensorFlow it imports."""
+    script = (
+        "import os, sys\n"
+        "import sigpipe.algorithms.inversion.dispersion.petro.silex\n"
+        "print(os.environ.get('KERAS_TORCH_DEVICE'))\n"
+        "print(getattr(sys.modules.get('tensorflow'), 'INSTALLED', None))\n"
+    )
+    environment = {
+        name: value for name, value in os.environ.items() if name != "KERAS_TORCH_DEVICE"
+    }
+    environment["PYTHONPATH"] = str(folder)
+    ran = subprocess.run(
+        [sys.executable, "-c", script], env=environment, capture_output=True, text=True, check=True
+    )
+    return ran.stdout.split()
+
+
+def test_importing_silex_chooses_no_device_and_keeps_an_installed_tensorflow(
+    tmp_path: Path,
+) -> None:
+    # A TensorFlow installed (one of the names keras-hub reaches), which no stub may stand in for.
+    (tmp_path / "tensorflow").mkdir()
+    (tmp_path / "tensorflow" / "__init__.py").write_text(
+        "INSTALLED = True\n"
+        "TensorShape = DType = TypeSpec = type('Stand', (), {})\n"
+        "dtypes = object()\n"
+    )
+
+    # The device is the program's to choose (PAC: the CPU; silex: a GPU torch finds).
+    assert _imported(tmp_path) == ["None", "True"]

@@ -138,5 +138,5 @@ def run_chain(space: Space, settings: Settings, seed: int) -> Chain:
         steps=dict(ran["steps"]),
         best_depths_m=ran["best_depths_m"],
         best_shear_velocities_m_per_s=ran["best_shear_velocities_m_per_s"],
-        best_chi_square=ran["best_misfit"],
+        best_chi_square=ran["best_chi_square"],
     )
