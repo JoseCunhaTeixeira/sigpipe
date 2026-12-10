@@ -1,6 +1,8 @@
 """A dispersion image as PAC shows it: on a figure of its own, or on axes given, a panel of a
 larger figure; a line's curves as a pseudo-section."""
 
+import inspect
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ from sigpipe.figures.dispersion import (
     draw_dispersion_image,
     plot_comparison_grids,
     plot_comparison_grids_by_wavelength,
+    plot_dispersion_curves,
     plot_dispersion_image,
     plot_pseudo_section,
     plot_pseudo_section_by_wavelength,
@@ -94,6 +97,33 @@ def test_an_image_is_drawn_the_same_whatever_its_unit(unit: float) -> None:
         plt.close(figure)
     assert np.isfinite(drawn[1]).all()
     np.testing.assert_allclose(drawn[1], drawn[0], rtol=1e-5, atol=1e-6)
+
+
+def test_a_dispersion_figure_counts_its_frequencies_in_hz_and_names_each_wavelength() -> None:
+    # Hz alone (no kHz, no frequency times a thickness: an ultrasonic leftover); each bound's line
+    # says its wavelength, its velocities the frequencies times it.
+    for function in (plot_dispersion_image, draw_dispersion_image, plot_dispersion_curves):
+        parameters = inspect.signature(function).parameters
+        assert not {"frequency_unit", "thickness_m"} & parameters.keys(), function.__name__
+    empty = plot_dispersion_curves(None)
+    assert empty.axes[0].get_xlabel() == "Frequency [Hz]"
+    plt.close(empty)
+    image = DispersionImage(
+        energies=np.ones((FREQUENCIES_HZ.size, VELOCITIES_M_PER_S.size), dtype=np.float32),
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=VELOCITIES_M_PER_S,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        acquisition=None,
+        position=None,
+    )
+    figure, axes = plt.subplots()
+    draw_dispersion_image(axes, image, min_wavelength_m=2.0, max_wavelength_m=12.0)
+    lines = {line.get_label(): line for line in axes.get_lines()}
+    assert axes.get_xlabel() == "Frequency [Hz]"
+    assert lines.keys() == {"λ = 2 m", "λ = 12 m"}
+    np.testing.assert_allclose(np.asarray(lines["λ = 12 m"].get_ydata()), 12.0 * FREQUENCIES_HZ)
+    plt.close(figure)
 
 
 def _section(velocity_m_per_s: float) -> DispersionSection:

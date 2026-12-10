@@ -1,6 +1,8 @@
 """The modeling step (pipelines.steps.forward.FullWaveShots): a line's acquisitions to SPECFEM2D's
 records as Streams, its runs the stub's (conftest's specfem_runs), the shots made a few at once."""
 
+import threading
+
 import numpy as np
 import pytest
 from layered_grounds import ABRUPT_GROUNDS
@@ -17,12 +19,25 @@ from small_line import (
 from specfem2d_settings import PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run
-from sigpipe.algorithms.forward.waveform.fullwave.shots import synthesize_shots
+from sigpipe.algorithms.forward.waveform.fullwave.shots import full_wave_shots, synthesize_shots
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.forward.mesh import MeshedRun
+from sigpipe.objects.records.stream import Stream
+from sigpipe.pipelines.steps.forward import FullWaveShots
+from sigpipe.running.tasks import Stopped, running
+
+
+def _shots(
+    step: FullWaveShots, acquisitions: list[LinearAcquisition]
+) -> tuple[list[Stream], list[MeshedRun]]:
+    """`step`'s function on `acquisitions`: its streams and its runs' meshes."""
+    settings = {name: getattr(step, name) for name in FullWaveShots.model_fields if name != "step"}
+    return full_wave_shots(acquisitions, **settings)
 
 
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
-    made, meshed = SHOTS.shots(ACQUISITIONS)
+    made, meshed = _shots(SHOTS, ACQUISITIONS)
     expected, expected_meshed = synthesize_shots(
         SOIL, [-4.0, 26.0], [0.0, 0.0], RECEIVERS, np.zeros(RECEIVERS.size),
         SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR, [0.0, 0.004], PLANE_STRAIN,
@@ -42,7 +57,7 @@ def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
     ]
     elsewhere = ACQUISITIONS[1].replace(receivers=ACQUISITIONS[0].receivers[1:])
     with pytest.raises(ValueError, match="receivers"):
-        SHOTS.shots([ACQUISITIONS[0], elsewhere])
+        SHOTS.run([ACQUISITIONS[0], elsewhere])
 
 
 def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
@@ -60,7 +75,7 @@ def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
         ),
         ACQUISITIONS[1].replace(receivers=receivers),
     ]
-    made, _ = SHOTS.shots(buried)
+    made = SHOTS.run(buried)
 
     depths_m = np.zeros(RECEIVERS.size)
     depths_m[3] = 1.5
@@ -76,7 +91,7 @@ def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
     assert {float(row[3]) for row in stations} == {0.0, -1.5}
     above = buried[1].replace(source=buried[1].source.replace(z_m=0.5))
     with pytest.raises(ValueError, match=r"0\.5 m above the ground's surface"):
-        SHOTS.shots([buried[0], above])
+        SHOTS.run([buried[0], above])
 
 
 @pytest.mark.usefixtures("specfem_runs")
@@ -120,13 +135,18 @@ def test_specfem2d_shots_take_one_shot_time_an_acquisition() -> None:
 
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_made_a_few_at_once_are_those_made_one_by_one_their_progress_told() -> None:
+    # A step that runs long takes the workers, tells the progress and hears the stop its caller
+    # set around it (running), as every step would.
     told: list[tuple[int, int]] = []
     fault = SHOTS.replace(ground=ABRUPT_GROUNDS["a fault"])  # a run each: two to wait for
 
-    together, _ = fault.shots(
-        ACQUISITIONS, workers=2, on_progress=lambda done, total: told.append((done, total))
-    )
+    with running(workers=2, on_progress=lambda done, total: told.append((done, total))):
+        together = fault.run(ACQUISITIONS)
 
-    for stream, alone in zip(together, fault.shots(ACQUISITIONS)[0], strict=True):
+    for stream, alone in zip(together, fault.run(ACQUISITIONS), strict=True):
         np.testing.assert_array_equal(stream.amplitudes, alone.amplitudes)
     assert told == [(0, 2), (1, 2), (2, 2)]
+    stop = threading.Event()
+    stop.set()
+    with running(stop=stop), pytest.raises(Stopped):
+        fault.run(ACQUISITIONS)

@@ -1,6 +1,6 @@
-"""A line's random parts, each drawing from a stream of its own: the stream of the line's seed
-keyed by the part (Draw) and its place (a record's number), so that one part's options never move
-another's draws."""
+"""A synthetic line's random parts, each drawing from a stream of its own: the stream of the
+line's seed keyed by the part (Draw) and its place (a record's number), so that one part's options
+never move another's draws."""
 
 from enum import IntEnum
 

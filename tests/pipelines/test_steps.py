@@ -16,6 +16,7 @@ from pydantic_core import PydanticUndefined
 
 from sigpipe.algorithms.records.processing.filtering import filter_iir
 from sigpipe.algorithms.records.processing.muting import mute
+from sigpipe.algorithms.records.processing.selection import selection_fk
 from sigpipe.algorithms.records.processing.shifting import shift
 from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whiten_onebit_apodized
@@ -50,8 +51,9 @@ from sigpipe.pipelines.steps.records import (
 
 # The acronyms a step's name writes in capitals.
 ACRONYMS = {"iir": "IIR", "fk": "FK", "stft": "STFT", "ftan": "FTAN", "mcmc": "MCMC"}
-# What a step gives its function itself: an inversion, the curves' position.
-GIVEN = {"position"}
+# What a step gives its function itself: an inversion, the curves' position; a step that runs
+# long, the workers, progress and stop its caller set (sigpipe.running.tasks.running).
+GIVEN = {"position", "workers", "on_progress", "stop"}
 # The fields a step leaves to None for the data to give, where its function has a default or none.
 FROM_THE_DATA = {
     "FilterIIR": {"max_frequency_hz"},
@@ -61,9 +63,8 @@ FROM_THE_DATA = {
 }
 
 
-# The steps that are no one function's settings: the files', and a synthetic line's records and
-# noises (each drawn from its own models).
-NOT_A_FUNCTION = {"Save", "Plot", "FullWaveShots", "WhiteNoise", "Bursts", "BadTraces"}
+# The steps that are no one function's settings: the files'.
+NOT_A_FUNCTION = {"Save", "Plot"}
 # The functions a step imports as it runs, from an optional dependency's module.
 DEFERRED = {
     "BeamformCross": ("sigpipe.algorithms.beams.beamforming", "beamform_cross"),
@@ -365,6 +366,14 @@ def test_a_window_of_uneven_receivers_is_stacked_a_geometry_at_a_time(
 
 def test_a_shot_inside_the_line_gives_no_correlation(stream: Stream) -> None:
     assert CorrelateActiveShot().run([_shot(stream, 2.5)]) == []
+
+
+def test_the_fk_selection_gives_and_saves_what_its_function_makes_of_every_segment(
+    stream: Stream, tmp_path: Path
+) -> None:
+    kept, selection = selection_fk([stream, stream], threshold=0.0)
+    assert SelectionFK(threshold=0.0).run([stream, stream], tmp_path) == kept
+    assert Selection.load(tmp_path / "Selection_0000.json") == selection
 
 
 def test_the_fk_selection_writes_its_scores_in_the_folder(stream: Stream, tmp_path: Path) -> None:

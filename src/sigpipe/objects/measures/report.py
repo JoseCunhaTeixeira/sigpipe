@@ -12,6 +12,7 @@ by sigpipe.algorithms.measures."""
 from pathlib import Path
 from typing import Annotated, Literal
 
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.inversion.inversion import ModelName
 from sigpipe.objects.model import Array, Model, array_schema
 
@@ -98,6 +99,9 @@ class SignalReport(Report):
     trace_distances_m: Array | None = None
     trace_snrs_db: Array | None = None
     reach_m: float | None = None  # m, the line's reach the record was measured within
+    # A window's stack of correlations: its virtual source, the receiver they are taken on (a
+    # window of two geometries holds a stack each, each from its own).
+    virtual_source: Coordinate | None = None
 
 
 class ImageReport(Report):

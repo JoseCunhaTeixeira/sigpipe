@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, override
 
-import matplotlib.pyplot as plt
 from pydantic import Field
 
 from sigpipe.algorithms.records.arrivals import pick_arrivals
@@ -22,12 +21,7 @@ from sigpipe.algorithms.records.processing.normalization import normalize_onebit
 from sigpipe.algorithms.records.processing.padding import pad
 from sigpipe.algorithms.records.processing.residual_phase import arrival_residual_phase
 from sigpipe.algorithms.records.processing.segmentation import slice_segments
-from sigpipe.algorithms.records.processing.selection import (
-    fk_ratio,
-    select_by_ratio,
-    selection_fk,
-    selection_scores,
-)
+from sigpipe.algorithms.records.processing.selection import selection_fk
 from sigpipe.algorithms.records.processing.shifting import shift
 from sigpipe.algorithms.records.processing.stacking.linear import stack_linear
 from sigpipe.algorithms.records.processing.stacking.phase_weighted import stack_phase_weighted
@@ -38,11 +32,11 @@ from sigpipe.algorithms.records.processing.whitening.onebit_apodized import whit
 from sigpipe.algorithms.records.processing.whitening.savgol import whiten_savgol
 from sigpipe.algorithms.records.processing.whitening.stft_onebit import whiten_stft_onebit
 from sigpipe.algorithms.records.processing.whitening.stft_savgol import whiten_stft_savgol
-from sigpipe.figures.records import plot_selection
-from sigpipe.figures.style import save_figure
 from sigpipe.objects.model import NonNegative, Positive
+from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.stream import FlipAxis, Stream
 from sigpipe.pipelines.step import EachStep, Step
+from sigpipe.pipelines.steps.files import Plot, Save
 
 
 class PickArrivals(EachStep[Stream, Stream]):
@@ -71,7 +65,7 @@ class PickArrivals(EachStep[Stream, Stream]):
 IIR_MAX_FREQUENCY_NYQUIST_FRACTION = 0.95
 
 # The files SelectionFK writes in a folder: Selection_0000.json and Selection_0000.png.
-SELECTION_STEM = "Selection"
+SELECTION_STEM = Selection.__name__
 
 
 class ApodizeHanning(EachStep[Stream, Stream]):
@@ -91,6 +85,8 @@ class CorrelateCross(Step):
     """Each stream cross-correlated on its virtual source's trace (correlate_cross): its causal
     lags, its acausal ones, or both, a stream each."""
 
+    TAKES = Stream
+
     step: Literal["CorrelateCross"] = "CorrelateCross"
     virtual_source_index: int
     part: Literal["causal", "acausal", "both"] = "both"
@@ -106,6 +102,8 @@ class CorrelateCross(Step):
 class CorrelateActiveShot(Step):
     """Each shot's gather correlated on its receiver nearest the shot, on its true geometry
     (correlate_active_shot); a shot inside the line gives none."""
+
+    TAKES = Stream
 
     step: Literal["CorrelateActiveShot"] = "CorrelateActiveShot"
 
@@ -249,6 +247,8 @@ class ArrivalResidualPhase(EachStep[Stream, Stream]):
 class SliceSegments(Step):
     """Each stream cut into segments (slice_segments), every segment of every stream given on."""
 
+    TAKES = Stream
+
     step: Literal["SliceSegments"] = "SliceSegments"
     segment_duration_s: Positive = Field(description="s")
     segment_step_s: Positive = Field(description="s")
@@ -263,29 +263,13 @@ class SliceSegments(Step):
         return [segment for item in items for segment in self(item)]
 
 
-def _save_selection(
-    scores: Sequence[tuple[float, bool]],
-    threshold: float,
-    flip_negatives: bool,
-    folder: Path,
-) -> Path:
-    """The selection in `folder`: its figure (`Selection_0000.png`, plot_selection) and its data
-    (`Selection_0000.json`, Selection), for whoever shows it, without measuring it again.
-    Returns the figure's path."""
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{SELECTION_STEM}_0000"
-    selection = selection_scores(scores, threshold, flip_negatives)
-    selection.save(path.with_suffix(".json"))
-    figure = plot_selection(selection)
-    save_figure(figure, path.with_suffix(".png"))
-    plt.close(figure)
-    return path.with_suffix(".png")
-
-
 class SelectionFK(Step):
-    """The streams whose f-k energy runs one way enough (selection_fk). In a pipeline, ValueError
-    when it keeps none; in a folder, its selection is written there, each stream's ratio and
-    whether it was kept, with its figure."""
+    """The streams whose f-k energy runs one way enough, every segment judged (selection_fk). In
+    a pipeline, ValueError when it keeps none; in a folder, its selection is saved there as Save
+    and Plot save an object (`Selection_0000.json`, `Selection_0000.png`): each segment's ratio
+    and whether it was kept."""
+
+    TAKES = Stream
 
     step: Literal["SelectionFK"] = "SelectionFK"
     threshold: NonNegative = Field(le=1)
@@ -293,9 +277,9 @@ class SelectionFK(Step):
     max_velocity_m_per_s: Positive | None = Field(default=None, description="m/s; None: none")
     flip_negatives: bool = False
 
-    def __call__(self, item: Stream) -> Stream | None:
+    def __call__(self, items: Sequence[Stream]) -> tuple[list[Stream], Selection]:
         return selection_fk(
-            item,
+            items,
             threshold=self.threshold,
             min_velocity_m_per_s=self.min_velocity_m_per_s,
             max_velocity_m_per_s=self.max_velocity_m_per_s,
@@ -304,14 +288,7 @@ class SelectionFK(Step):
 
     @override
     def run(self, items: Sequence[Stream], folder: Path | None = None) -> list[Stream]:
-        scores: list[tuple[float, bool]] = []
-        kept: list[Stream] = []
-        for item in items:
-            ratio = fk_ratio(item, self.min_velocity_m_per_s, self.max_velocity_m_per_s)
-            chosen = select_by_ratio(item, ratio, self.threshold, self.flip_negatives)
-            scores.append((ratio, chosen is not None))
-            if chosen is not None:
-                kept.append(chosen)
+        kept, selection = self(items)
         if not kept:
             # Said here: the steps after it would only find nothing to work on.
             raise ValueError(
@@ -319,8 +296,12 @@ class SelectionFK(Step):
                 f"{self.threshold}): lower its threshold"
             )
         if folder is not None:
-            _save_selection(scores, self.threshold, self.flip_negatives, folder)
+            Plot().run(Save().run([selection], folder), folder)
         return kept
+
+    @override
+    def writes(self, items: Sequence[Stream]) -> list[str]:
+        return [f"{SELECTION_STEM}_0000{suffix}" for suffix in (".json", ".png")]
 
 
 class Shift(EachStep[Stream, Stream]):
@@ -347,6 +328,8 @@ class StackStep(Step, ABC):
     appear. A window whose traces are as far from its last receiver as from its first gives one;
     a passive-active window holding an excluded trace or relief, its near shots' and its far
     shots' (a window's report says so: stack_measures)."""
+
+    TAKES = Stream
 
     @abstractmethod
     def __call__(self, items: Sequence[Stream]) -> Stream:

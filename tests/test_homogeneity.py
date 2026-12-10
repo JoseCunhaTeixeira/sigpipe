@@ -4,9 +4,11 @@ architecture, docs/superpowers/specs/2026-12-08-sigpipe-architecture.md), and no
 workflow built on it."""
 
 import ast
+import importlib
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import sigpipe
@@ -497,3 +499,47 @@ def test_no_word_of_a_workflow() -> None:
         if WORKFLOW.search(line) or GATE.search(line)
     ]
     assert found == []
+
+
+# What no code reads (Fable's review, A19): a removed generator's record length, a coordinate's
+# tuples and products, a variation's widening and bound (PACo's own), unused figure constants; and
+# what a view computes, PAC's (A-Q6: sigpipe is code, no UI).
+GONE = (
+    ("sigpipe.figures.records", None, "gather_view"),
+    ("sigpipe.figures.records", None, "GATHER_SAMPLES"),
+    ("sigpipe.figures.grounds", None, "thinned_profile"),
+    ("sigpipe.figures.grounds", None, "ThinnedProfile"),
+    ("sigpipe.figures.grounds", None, "PROFILE_POINT_COUNT"),
+    ("sigpipe.algorithms.grounds.sections.smoothing", None, "VIEW_POSITION_COUNT"),
+    ("sigpipe.algorithms.grounds.sections.velocity", None, "VIEW_ELEVATION_COUNT"),
+    ("sigpipe.objects.grounds.ground", "Ground", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.grounds.ground", "LineGround", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.grounds.velocity_model", "VelocityModel", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.grounds.velocity_model", "VelocityGrid", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.grounds.velocity_model", "VelocitySection", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.grounds.drawing", "DrawnGround", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.coordinate", "Coordinate", "from_tuple"),
+    ("sigpipe.objects.coordinate", "Coordinate", "dot"),
+    ("sigpipe.objects.coordinate", "Coordinate", "cross"),
+    ("sigpipe.objects.coordinate", None, "tuples_to_coordinates"),
+    ("sigpipe.objects.grounds.ground", "Variation", "within"),
+    ("sigpipe.objects.grounds.ground", "Variation", "strength"),
+    ("sigpipe.figures.grounds", None, "_PICKED"),
+    ("sigpipe.figures.grounds", None, "_MODELED"),
+    ("sigpipe.figures.grounds", None, "_SMALL"),
+)
+
+
+def test_what_no_code_reads_is_gone() -> None:
+    found = []
+    for module, owner, name in GONE:
+        holder = importlib.import_module(module)
+        holder = holder if owner is None else getattr(holder, owner)
+        fields = getattr(holder, "model_fields", {})
+        if hasattr(holder, name) or name in fields:
+            found.append(f"{module}.{owner or ''}.{name}")
+    assert found == []
+    dependencies = tomllib.loads((SOURCE.parents[1] / "pyproject.toml").read_text())["project"][
+        "dependencies"
+    ]
+    assert not [one for one in dependencies if re.match(r"(tqdm|pandas)\b", one)]

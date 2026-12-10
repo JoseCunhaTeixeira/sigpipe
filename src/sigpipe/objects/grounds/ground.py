@@ -28,11 +28,6 @@ class Ground(Protocol):
         column (None: one column everywhere)."""
         ...
 
-    @property
-    def slowest_shear_velocity_m_per_s(self) -> float:
-        """Its slowest shear velocity (m/s), what a record's length is made for."""
-        ...
-
 
 class LateralChange(StrEnum):
     """How a line's ground changes along it."""
@@ -63,15 +58,13 @@ class Variation(Model):
     nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
     within e^±A of 1, and its logarithm changing by A·2π/λ a metre at most. `thickness_curves`
     holds a curve for each layer above the half-space, `velocity_curves` one for each layer, the
-    half-space last. `strength` is how strongly the deeper layers' bounds were widened (0 to 1);
-    `trend` the logarithm of how many times the deeper layers' thickness changes from the span's
+    half-space last. `trend` the logarithm of how many times the deeper layers' thickness changes from the span's
     start to its end, log-linearly, half of it either side of its middle (negative: they thin; 0:
     none)."""
 
     span_m: tuple[float, float]
     thickness_curves: tuple[FactorCurve, ...]
     velocity_curves: tuple[FactorCurve, ...]
-    strength: float = 0.0
     trend: float = 0.0
 
     def factors(self, position_m: float) -> tuple[tuple[float, ...], tuple[float, ...]]:
@@ -108,12 +101,6 @@ class Variation(Model):
             ),
             np.array([factors_of(curve) for curve in self.velocity_curves]),
         )
-
-    def within(self, half_space: float) -> Variation:
-        """This variation with the half-space's velocity factor within e^±`half_space`."""
-        amplitude, terms = self.velocity_curves[-1]
-        last = (min(amplitude, half_space), terms)
-        return self.replace(velocity_curves=(*self.velocity_curves[:-1], last))
 
 
 class LineGround(Model):
@@ -191,14 +178,6 @@ class LineGround(Model):
             *(() if self.variation is None else self.variation.span_m),
         )
         return min(ends), max(ends)
-
-    @property
-    def slowest_shear_velocity_m_per_s(self) -> float:
-        """Its two grounds' slowest shear velocity, before the variation, which slows a layer 1.6
-        times at most, well within the tenth a record is made for."""
-        return float(
-            min(self.left.shear_velocities_m_per_s.min(), self.right.shear_velocities_m_per_s.min())
-        )
 
 
 # Any of the kinds of ground, as a model's field holds one (a modeler's, a line's truth), read

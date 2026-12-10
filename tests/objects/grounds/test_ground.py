@@ -273,19 +273,3 @@ def test_each_kind_of_ground_says_the_span_beyond_which_it_does_not_change() -> 
     for ground, low, high in ((fault, 10.0, 10.0), (varying, -5.0, 40.0), (_grid(), 0.0, 10.0), (section, 0.0, 10.0)):  # fmt: skip
         assert layers_of(ground.column(low - 7.0)) == layers_of(ground.column(low - 0.5))
         assert layers_of(ground.column(high + 7.0)) == layers_of(ground.column(high + 0.5))
-
-
-def test_each_kind_of_ground_says_the_slowest_shear_velocity_of_its_grounds() -> None:
-    fault = _line(LateralChange.FAULT, STIFF, SOFT, 10.0, 10.0)
-    # A line's two grounds, before its variation (which may slow them).
-    varying = _line(LateralChange.VARYING, STIFF, STIFF, 0.0, 30.0, VARIATION)
-    section = VelocitySection(models=(layered(*layers_of(STIFF), position_m=10.0), SOFT))
-
-    assert (
-        SOFT.slowest_shear_velocity_m_per_s
-        == fault.slowest_shear_velocity_m_per_s
-        == section.slowest_shear_velocity_m_per_s
-        == 150.0
-    )
-    assert varying.slowest_shear_velocity_m_per_s == 300.0
-    assert _grid().slowest_shear_velocity_m_per_s == 100.0

@@ -1,6 +1,6 @@
 import pytest
 
-from sigpipe.algorithms.acquisition.windowing import apply_exclusions, build_windows
+from sigpipe.algorithms.acquisition.windowing import apply_exclusions, build_windows, window_shots
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Exclusions, Window, Windowing
@@ -74,6 +74,21 @@ def test_the_distance_from_the_shot_bounds_the_windows_it_serves() -> None:
     assert [window.xmid_m for window in nearest] == [1.0, 2.0, 3.0]
     assert [window.xmid_m for window in farthest][:2] == [2.0, 3.0]
     assert every[0].xmid_m == 1.0 and len(every) == len(farthest) + 1
+
+
+def test_a_shot_at_an_end_receiver_or_a_bounds_distance_to_rounding_is_judged_as_one_there() -> (
+    None
+):
+    # Positions summed from spacings are a rounding off theirs: a shot at the window's end
+    # receiver, to rounding, is outside the window (kept); one at a bound's distance from its
+    # middle, to rounding, is left out, as one exactly there.
+    receivers, rounding_m = RECEIVERS[3:8], 1e-12  # the window from 3 to 7 m, its middle at 5 m
+    for x_m in (3.0 - rounding_m, 3.0 + rounding_m, 7.0 - rounding_m, 7.0 + rounding_m):
+        assert window_shots(_profile([x_m]), receivers, 5.0, None, None)[0] == ["0.dat"], x_m
+    for x_m in (-1.0 - rounding_m, -1.0 + rounding_m):  # 6 m from the middle
+        assert window_shots(_profile([x_m]), receivers, 5.0, 6.0, None)[0] == [], x_m
+        assert window_shots(_profile([x_m]), receivers, 5.0, None, 6.0)[0] == [], x_m
+        assert window_shots(_profile([x_m]), receivers, 5.0, 5.0, 7.0)[0] == ["0.dat"], x_m
 
 
 def test_a_passive_profile_s_records_serve_every_window_from_its_first_receiver() -> None:

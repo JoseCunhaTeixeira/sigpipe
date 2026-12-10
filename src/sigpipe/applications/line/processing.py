@@ -274,8 +274,10 @@ def _band_rules(processing: LineProcessing, profile: Profile) -> list[str]:
                 f"DispersionPhaseShift.min_frequency_hz ({low_hz:g} Hz) must be below the Nyquist "
                 f"frequency of profile '{name}' ({nyquist_hz:g} Hz)."
             )
-        # The image within the band the filter and the whitening keep: outside, noise alone.
-        elif kept != (0.0, nyquist_hz) and not (low_hz < kept[1] and high_hz > kept[0]):
+        # The image within the band the filter and the whitening keep (the whole band without
+        # them, which holds any image's: its top above 0, its bottom under the Nyquist
+        # frequency): outside, noise alone.
+        elif not (low_hz < kept[1] and high_hz > kept[0]):
             problems.append(
                 f"DispersionPhaseShift's band ({low_hz:g}-{high_hz:g} Hz) is outside the "
                 f"{kept[0]:g}-{kept[1]:g} Hz the filtering and the whitening keep: the image "

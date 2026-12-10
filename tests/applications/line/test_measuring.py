@@ -24,6 +24,7 @@ from sigpipe.applications.line.folder import (
     IMAGE_FILE,
     SPECTRA_FILE,
     STREAM_FILE,
+    UNMUTED_FILE,
     WINDOW_FILE,
     find_run,
     load_image,
@@ -147,7 +148,7 @@ def test_a_record_gone_from_its_profile_is_left_without_a_report(
         report_path(run_folder / record.folder / STREAM_FILE).unlink()
     gone, *kept = profile.records
 
-    measure_records(run_folder, ACTIVE, profile.replace(records=tuple(kept)), folder, records)
+    measure_records(run_folder, ACTIVE, profile.replace(records=tuple(kept)), records)
 
     assert set(record_reports(run_folder, records)) == {record.name for record in kept}
     assert gone.name not in record_reports(run_folder, records)
@@ -165,10 +166,13 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
 
     snr = next(one for one in report.measures if one.name == "snr_db")
     assert snr.over is not None and snr.over.endswith("before the muting")
-    # The record before its muting, for a muted line only; its shot at 0, no trigger in its file.
-    found = record_before_muting(MUTED, profile.records[0], profile, folder)
+    # The record before its muting, for a muted line only, saved by the records' stage beside
+    # the processed one and read there; its shot at 0, no trigger in its file.
+    unit = run_folder / records[0].folder
+    found = record_before_muting(MUTED, profile.records[0], unit)
+    assert (unit / UNMUTED_FILE).exists()
     assert found is not None and found[1] == 0.0 and found[0].amplitudes.dtype == np.float32
-    assert record_before_muting(ACTIVE, profile.records[0], profile, folder) is None
+    assert record_before_muting(ACTIVE, profile.records[0], unit) is None
     # Its traces' SNRs on the record before its muting: the muted one has no noise left.
     unmuted, _ = found
     found = trace_snrs(
@@ -300,6 +304,16 @@ def test_a_window_of_two_geometries_holds_a_stack_each_and_says_why(
     report = SignalReport.load(report_path(uneven / STREAM_FILE))
     said = [one for one in report.measures if one.name == "stack_count"]
     assert said == list(stack_measures(2)) and said[0].value == 2
+    # Each stack measured as a record is, from its own virtual source, its spectra beside it; and
+    # each a unit measure_run measures again.
+    for index, stack in enumerate((near, far)):
+        unit = uneven / f"Stream_000{index}.hdf5"
+        report = SignalReport.load(report_path(unit))
+        assert report.virtual_source == known_acquisition(stack.acquisition).source
+        assert "snr_db" in {one.name for one in report.measures}
+        assert (uneven / f"TraceSpectra_000{index}.hdf5").exists()
+        report_path(unit).unlink()
+    assert unmeasured(run_folder) == tuple(uneven / f"Stream_000{index}.hdf5" for index in (0, 1))
     # Its image the mean of its stacks' (StackImagesLinear), one image as the even windows have.
     assert sorted(path.name for path in uneven.glob("DispersionImage_*.hdf5")) == [IMAGE_FILE]
     for folder in even:
@@ -352,6 +366,25 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     assert not report_path(folder / RESULT_FILE).exists()
     assert "not measured" in caplog.text
     assert unmeasured(run_folder) == ()
+
+
+def test_a_muted_run_from_before_is_measured_on_its_records_before_their_muting(
+    records_folder: Path, processing_folder: Path
+) -> None:
+    manifest = run_synthetic_line(records_folder, processing_folder, "shots", MUTED)
+    run_folder = find_run(manifest.run_id, processing_folder)
+    units = [run_folder / outcome.folder for outcome in manifest.records]
+    made = _reports(run_folder)
+    for unit in units:
+        (unit / UNMUTED_FILE).unlink()  # a run from before its records' stage saved them
+    for path in made:
+        path.unlink()
+
+    measure_run(run_folder, records_folder / "shots")
+
+    # Each made again from its record's file, its noise measured on it as the run measured it.
+    assert all((unit / UNMUTED_FILE).exists() for unit in units)
+    assert _reports(run_folder) == made
 
 
 def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(

@@ -112,8 +112,8 @@ class BandWavelet(Model):
     falling towards the max, and its top edge is wider."""
 
     kind: Literal["band"] = "band"
-    min_frequency_hz: Positive = 4.0
-    max_frequency_hz: Positive = 80.0
+    min_frequency_hz: Positive
+    max_frequency_hz: Positive
 
     @model_validator(mode="after")
     def _band(self) -> Self:
@@ -232,7 +232,7 @@ class Ricker(_ZeroPhase):
     and 1.64 f0 (its band) and e^-8 at 0.011 and 3.38 f0; it leads its peak by 1.23 periods."""
 
     kind: Literal["ricker"] = "ricker"
-    peak_frequency_hz: Positive = 30.0
+    peak_frequency_hz: Positive
 
     def pulse(self, sampling_frequency_hz: float) -> np.ndarray:
         half = math.ceil(
@@ -252,10 +252,10 @@ class Ormsby(_ZeroPhase):
     2/pulse_duration_s: half its level at the ramps' middles)."""
 
     kind: Literal["ormsby"] = "ormsby"
-    rise_start_frequency_hz: Positive = 4.0
-    rise_end_frequency_hz: Positive = 8.0
-    fall_start_frequency_hz: Positive = 60.0
-    fall_end_frequency_hz: Positive = 80.0
+    rise_start_frequency_hz: Positive
+    rise_end_frequency_hz: Positive
+    fall_start_frequency_hz: Positive
+    fall_end_frequency_hz: Positive
     pulse_duration_s: Positive = 0.4
 
     @model_validator(mode="after")
@@ -300,8 +300,8 @@ class Klauder(_ZeroPhase):
     window."""
 
     kind: Literal["klauder"] = "klauder"
-    start_frequency_hz: Positive = 4.0
-    end_frequency_hz: Positive = 80.0
+    start_frequency_hz: Positive
+    end_frequency_hz: Positive
     sweep_duration_s: Positive = 8.0
     taper_duration_s: NonNegative = 0.25
     pulse_duration_s: Positive = 0.4
@@ -349,7 +349,7 @@ class Sinusoid(_ZeroPhase):
     more cycles: half of it frequency_hz/cycle_count either side (two cycles and more)."""
 
     kind: Literal["sinusoid"] = "sinusoid"
-    frequency_hz: Positive = 30.0
+    frequency_hz: Positive
     cycle_count: Positive = 3.0
 
     def pulse(self, sampling_frequency_hz: float) -> np.ndarray:

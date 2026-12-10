@@ -15,8 +15,9 @@ from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines import steps
 from sigpipe.pipelines.pipeline import Pipeline, SigpipeStep
 from sigpipe.pipelines.step import EachStep, Step
+from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.pipelines.steps.files import Plot, Save
-from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, StackLinear
+from sigpipe.pipelines.steps.records import DetrendLinear, FilterIIR, SelectionFK, StackLinear
 
 
 def test_a_pipeline_runs_its_steps_in_order(stream: Stream) -> None:
@@ -26,6 +27,35 @@ def test_a_pipeline_runs_its_steps_in_order(stream: Stream) -> None:
     (out,) = pipeline.run([stream])
     expected = filter_iir(detrend_linear(stream), min_frequency_hz=5.0, max_frequency_hz=40.0)
     np.testing.assert_array_equal(out.amplitudes, expected.amplitudes)
+
+
+def test_a_step_given_what_it_does_not_take_is_refused_naming_it(stream: Stream) -> None:
+    # Said before the step runs, with where the object came from: not from inside its algorithm.
+    imaging = DispersionPhaseShift(
+        wave_type="rayleigh",
+        min_frequency_hz=1.0,
+        max_frequency_hz=40.0,
+        min_velocity_m_per_s=50.0,
+        max_velocity_m_per_s=600.0,
+        velocity_count=100,
+    )
+    filtering = FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0)
+    with pytest.raises(
+        ValueError,
+        match=r"step 2, FilterIIR, takes Stream, got DispersionImage from step 1, "
+        r"DispersionPhaseShift",
+    ):
+        Pipeline(steps=(imaging, filtering)).run([stream])
+    with pytest.raises(
+        ValueError, match=r"step 1, StackLinear, takes Stream, got DispersionImage given to it"
+    ):
+        Pipeline(steps=(StackLinear(),)).run([imaging(stream)])
+
+
+def test_every_one_of_sigpipes_steps_says_what_it_takes() -> None:
+    # What a pipeline checks each object reaching a step against: an object of sigpipe's, or a
+    # union of them (Save and Plot write any).
+    assert [step.__name__ for step in get_args(SigpipeStep) if step.TAKES is object] == []
 
 
 def test_a_step_over_every_object_gives_one(stream: Stream) -> None:
@@ -69,6 +99,30 @@ def test_save_writes_each_object_as_its_kind(stream: Stream, tmp_path: Path) -> 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "Stream_0000.hdf5",
         "Stream_0001.hdf5",
+    ]
+
+
+def test_a_file_written_twice_in_one_run_is_refused_naming_its_first_writer(
+    stream: Stream, tmp_path: Path
+) -> None:
+    # Refused before the second writer runs: the first's file stays as it wrote it.
+    filtering = FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0)
+    with pytest.raises(
+        ValueError,
+        match=r"step 3, Save, would write Stream_0000\.hdf5 again: step 1, Save, wrote it",
+    ):
+        Pipeline(steps=(Save(), filtering, Save())).run([stream], tmp_path)
+    saved = Stream.load(tmp_path / "Stream_0000.hdf5")
+    np.testing.assert_array_equal(saved.amplitudes, stream.amplitudes)
+    with pytest.raises(ValueError, match=r"step 2, SelectionFK, would write Selection_0000\.json"):
+        Pipeline(steps=(SelectionFK(threshold=0.0),) * 2).run([stream], tmp_path / "selected")
+    # One writer's several objects keep their indexes; another kind's files are its own.
+    Pipeline(steps=(Save(), Plot())).run([stream, stream], tmp_path / "both")
+    assert sorted(path.name for path in (tmp_path / "both").iterdir()) == [
+        "Stream_0000.hdf5",
+        "Stream_0000.png",
+        "Stream_0001.hdf5",
+        "Stream_0001.png",
     ]
 
 

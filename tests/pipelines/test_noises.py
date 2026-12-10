@@ -1,15 +1,17 @@
-"""The noises (pipelines.steps.forward): what a line adds to its records, each record drawn from
-its own stream, the bad traces the same in every record; the records SPECFEM2D's shots (the stub's:
-conftest's specfem_runs) over a small line."""
+"""The noises (pipelines.steps.forward, each its function's settings: algorithms.forward.waveform
+.noises): what a line adds to its records, each record drawn from its own stream, the bad traces
+the same in every record; the records SPECFEM2D's shots (the stub's: conftest's specfem_runs)
+over a small line."""
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 from small_line import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS
 
-from sigpipe.algorithms.forward.waveform.noises import add_white_noise
-from sigpipe.pipelines.seeds import Draw, generator
-from sigpipe.pipelines.steps.forward import BadTraces, Bursts, Defect, WhiteNoise
+from sigpipe.algorithms.forward.waveform.noises import add_white_noise, drawn_bad_traces
+from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
+from sigpipe.objects.forward.noises import Defect
+from sigpipe.pipelines.steps.forward import BadTraces, Bursts, WhiteNoise
 
 pytestmark = pytest.mark.usefixtures("specfem_runs")
 
@@ -42,7 +44,7 @@ def test_bad_traces_are_the_same_in_every_record() -> None:
     np.testing.assert_array_equal(first.amplitudes, second.amplitudes)
     assert not first.amplitudes[7].any()
     assert np.array_equal(first.amplitudes[1], -record.amplitudes[1])
-    drawn = bad.drawn(SAMPLING_FREQUENCY_HZ)
+    drawn = drawn_bad_traces(bad.traces, bad.seed, SAMPLING_FREQUENCY_HZ)
     # Drawn in the order given, applied in BAD_KINDS' order.
     assert [(one.kind, one.receiver_index) for one in drawn] == [
         ("ringing", 5),

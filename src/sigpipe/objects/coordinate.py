@@ -21,11 +21,6 @@ class Coordinate(Model):
     y_m: Finite
     z_m: Finite
 
-    @classmethod
-    def from_tuple(cls, values: TupleCoordinate) -> Coordinate:
-        x_m, y_m, z_m = values
-        return cls(x_m=float(x_m), y_m=float(y_m), z_m=float(z_m))
-
     def to_tuple(self) -> TupleCoordinate:
         return self.x_m, self.y_m, self.z_m
 
@@ -44,16 +39,6 @@ class Coordinate(Model):
 
     def __rmul__(self, scalar: float) -> Coordinate:
         return self.__mul__(scalar)
-
-    def dot(self, other: Coordinate) -> float:
-        return self.x_m * other.x_m + self.y_m * other.y_m + self.z_m * other.z_m
-
-    def cross(self, other: Coordinate) -> Coordinate:
-        return Coordinate(
-            x_m=self.y_m * other.z_m - self.z_m * other.y_m,
-            y_m=self.z_m * other.x_m - self.x_m * other.z_m,
-            z_m=self.x_m * other.y_m - self.y_m * other.x_m,
-        )
 
     def norm(self) -> float:
         return math.sqrt(self.x_m**2 + self.y_m**2 + self.z_m**2)
@@ -89,9 +74,3 @@ def coordinates_to_tuples(
     coordinates: Sequence[Coordinate],
 ) -> tuple[TupleCoordinate, ...]:
     return tuple(coordinate.to_tuple() for coordinate in coordinates)
-
-
-def tuples_to_coordinates(
-    tuples: Sequence[TupleCoordinate],
-) -> tuple[Coordinate, ...]:
-    return tuple(Coordinate.from_tuple(values) for values in tuples)

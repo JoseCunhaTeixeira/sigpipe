@@ -17,7 +17,7 @@ from obspy import read as read_obspy
 
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.model import Model
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, record_stream
 
 # A file's sampling frequency and the one given, apart by less than this fraction of it, are one:
 # float32's rounding of the file's attribute (6e-8 of it), never two rates.
@@ -98,7 +98,7 @@ def read_streams(
         amplitudes = np.zeros((len(traces), traces[0].stats.npts), dtype=np.float32)
         for index, trace in enumerate(traces):
             amplitudes[index, :] = trace.data
-        stream = _record(
+        stream = record_stream(
             amplitudes,
             float(traces[0].stats.sampling_rate),
             acquisition,
@@ -146,7 +146,7 @@ def read_gero_passive(
             if receivers_to_load is not None:
                 amplitudes = amplitudes[_indices(receivers_to_load, "receivers_to_load"), :]
             frequency_hz = _gero_sampling_frequency(dataset(file, key), sampling_frequency_hz)
-        stream = _record(amplitudes, frequency_hz, acquisition)
+        stream = record_stream(amplitudes, frequency_hz, acquisition)
         streams.append(_by_offset(stream) if by_offset else stream)
     return streams
 
@@ -202,48 +202,9 @@ def read_gero_active(
                 )
             frequency_hz = _gero_sampling_frequency(dataset(file, key), sampling_frequency_hz)
         for shot_amplitudes, acquisition in zip(amplitudes, acquisitions, strict=True):
-            stream = _record(shot_amplitudes, frequency_hz, acquisition)
+            stream = record_stream(shot_amplitudes, frequency_hz, acquisition)
             streams.append(_by_offset(stream) if by_offset else stream)
     return streams
-
-
-def _sample_times(sample_count: int, sampling_frequency_hz: float) -> np.ndarray:
-    """The times in s of `sample_count` samples at `sampling_frequency_hz` (Hz), the first at 0."""
-    if sample_count <= 0:
-        raise ValueError(f"sample_count ({sample_count}) must be greater than 0")
-    if sampling_frequency_hz <= 0:
-        raise ValueError(f"sampling_frequency_hz ({sampling_frequency_hz}) must be greater than 0")
-    return np.arange(sample_count) / sampling_frequency_hz
-
-
-def _record(
-    amplitudes: np.ndarray,
-    sampling_frequency_hz: float,
-    acquisition: Acquisition | None,
-    *,
-    trigger_time_s: float | None = None,
-) -> Stream:
-    """A record's stream: its `amplitudes` (by trace and sample) from 0 s, one receiver a trace
-    (where its receivers are known), its shot `trigger_time_s` after its first sample (None: not
-    known)."""
-    if acquisition is not None:
-        _one_receiver_a_trace(amplitudes.shape[0], acquisition)
-    return Stream(
-        amplitudes=amplitudes,
-        times_s=_sample_times(amplitudes.shape[1], sampling_frequency_hz),
-        sampling_frequency_hz=sampling_frequency_hz,
-        acquisition=acquisition,
-        trigger_time_s=trigger_time_s,
-    )
-
-
-def _one_receiver_a_trace(trace_count: int, acquisition: Acquisition) -> None:
-    """Raises ValueError unless `acquisition` has one receiver a trace, whatever its positions."""
-    if trace_count != len(acquisition.receivers):
-        raise ValueError(
-            "requires one receiver a trace: "
-            f"{trace_count} traces, {len(acquisition.receivers)} receivers"
-        )
 
 
 def _traces(stream: Stream, indices: Sequence[int], acquisition: Acquisition) -> Stream:

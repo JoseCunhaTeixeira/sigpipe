@@ -243,7 +243,6 @@ class CurveLimits(Model):
 class ModelLimits(Model):
     """How an inverted model is measured, and its limits."""
 
-    # The limits older runs saved are read too.
     max_normalized_rms: Positive = Field(
         default=2.0,
         description="RMS of the residuals over the curve's uncertainties, in any band, at most: "

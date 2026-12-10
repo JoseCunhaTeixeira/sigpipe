@@ -28,14 +28,15 @@ from sigpipe.applications.line.folder import (
     IMAGE_FILE,
     MANIFEST_FILE,
     RECORDS_FOLDER,
-    SPECTRA_FIGURE,
-    SPECTRA_FILE,
     STREAM_FILE,
+    UNMUTED_FILE,
     WINDOW_FILE,
     load_image,
     load_selection,
     record_folder,
+    spectra_files,
     window_folders,
+    window_stacks,
 )
 from sigpipe.applications.line.inversion import (
     RESULT_FILE,
@@ -59,6 +60,7 @@ from sigpipe.applications.line.processing import (
 from sigpipe.applications.line.products import save_line, save_line_figures
 from sigpipe.figures.records import plot_trace_spectra
 from sigpipe.figures.style import save_figure
+from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.profile import ProcessingMode, Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.measures.limits import ImageLimits, SignalLimits
@@ -75,14 +77,13 @@ def measure_records(
     run_folder: Path,
     processing: LineProcessing,
     profile: Profile,
-    profile_folder: Path,
     records: Sequence[RecordOutcome],
 ) -> None:
     """Each of `records` that run `run_folder` processed with `processing`, measured beside it:
     its report and its spectra; one `profile` no longer holds, not (its shot is the profile's to
-    say). A muted record's noise is measured before its muting, from its file in
-    `profile_folder`, when at hand. On an active line, each trace's SNR first, and the line's
-    reach from them (line_reach), each record then measured within it."""
+    say). A muted record's noise is measured before its muting, on the stream the records' stage
+    saved so (record_before_muting), when at hand. On an active line, each trace's SNR first, and
+    the line's reach from them (line_reach), each record then measured within it."""
     limits = SignalLimits()
     active = profile.kind == ProfileKind.ACTIVE
     by_name = {record.name: record for record in profile.records}
@@ -95,8 +96,8 @@ def measure_records(
     ]
     unmuted = {
         record.name: found
-        for record, _ in done
-        if (found := record_before_muting(processing, record, profile, profile_folder)) is not None
+        for record, path in done
+        if (found := record_before_muting(processing, record, path.parent)) is not None
     }
     snrs: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for record, path in done if active else ():
@@ -134,7 +135,7 @@ def measure_records(
             report_path(path)
         )
         try:
-            _save_spectra(stream, path.parent, report.usable_band_hz)
+            _save_spectra(stream, path, report.usable_band_hz)
         except Exception:  # a figure must not lose the report
             logger.exception("Could not draw the spectra of %s", path.parent)
 
@@ -144,22 +145,33 @@ def measure_run(
 ) -> None:
     """Every unit of run `run_folder` (its profile as the run read it, its records' files in
     `profile_folder`) measured again from its files, each one's report saved beside it as its
-    writer saves it (a run from before its reports): its records, its windows' images and
-    correlations, their picks, their inversions (and their chains) and, with `silex_model_folder`,
+    writer saves it (a run from before its reports): its records (a muted run's from before its
+    records' stage saved them before their muting, those made first from their files:
+    save_before_muting), its windows' images and correlations, their picks, their inversions (and their chains) and, with `silex_model_folder`,
     their soil columns of the Silex model in that folder (ValueError, nothing measured, when it
     is refused: check_silex_model); then the line's products not saved since, saved with their
     figures (save_line)."""
     card = None if silex_model_folder is None else check_silex_model(silex_model_folder)
     manifest = RunManifest.load(run_folder / MANIFEST_FILE)
     processing, profile = manifest.processing, manifest.profile
-    measure_records(run_folder, processing, profile, profile_folder, manifest.records)
+    by_name = {record.name: record for record in profile.records}
+    for outcome in manifest.records if muted(processing) else ():
+        # A muted run from before its records' stage saved them before their muting.
+        folder = run_folder / outcome.folder
+        record = by_name.get(outcome.name)
+        if (
+            outcome.status == "succeeded"
+            and record is not None
+            and not (folder / UNMUTED_FILE).exists()
+            and (profile_folder / record.name).exists()
+        ):
+            save_before_muting(processing, read_record(profile_folder, profile, record), folder)
+    measure_records(run_folder, processing, profile, manifest.records)
     for unit in window_folders(run_folder):
         folder = run_folder / unit
         if (folder / IMAGE_FILE).exists():
             window = Window.load(folder / WINDOW_FILE)
-            measure_window(
-                processing, profile, profile_folder, window, run_folder / RECORDS_FOLDER, folder
-            )
+            measure_window(processing, profile, window, run_folder / RECORDS_FOLDER, folder)
             save_curve_report(folder, load_image(folder), load_curves(folder))
         if (result := load_result(folder)) is not None:
             save_model_report(folder, result)
@@ -183,7 +195,7 @@ def unmeasured(run_folder: Path) -> tuple[Path, ...]:
     ]
     for unit in window_folders(run_folder):
         folder = run_folder / unit
-        units += [folder / IMAGE_FILE, folder / STREAM_FILE]
+        units += [folder / IMAGE_FILE, *window_stacks(folder)]
         picked = [folder / CURVES_FILE, folder / RESULT_FILE, folder / MODEL_FILE]
         if any(path.exists() and not _measured(path) for path in picked) and any(
             curve.mode == 0 for curve in load_curves(folder)
@@ -214,47 +226,52 @@ def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[s
 def measure_window(
     processing: LineProcessing,
     profile: Profile,
-    profile_folder: Path,
     window: Window,
     records_folder: Path,
     folder: Path,
 ) -> None:
     """Window `window`, imaged into `folder` from the records of `records_folder`, measured
     beside its units: its image, with the band every record of it keeps usable (records_band);
-    a passive or passive-active window's stacked correlations from their virtual source (the
-    first geometry's, STREAM_FILE, where its records make more than one), with their spectra,
-    its f-k selection's measures and how many stacks it holds, a muted line's noise on its
-    correlations made again from its records before their muting, their files in
-    `profile_folder` (not measured without them)."""
+    a passive or passive-active window's stacks of correlations (window_stacks: two where its
+    records make two geometries), each from its virtual source, with its spectra, the window's
+    f-k selection's measures and how many stacks it holds, a muted line's noise on its
+    correlations made again from its records before their muting, as the records' stage saved
+    them (not measured without them)."""
     image_report = measure_image(
         load_image(folder), ImageLimits(), records_band(window, records_folder)
     )
     image_report.save(report_path(folder / IMAGE_FILE))
-    stacked = folder / STREAM_FILE
-    if processing.mode == ProcessingMode.ACTIVE or not stacked.exists():
+    stacks = window_stacks(folder)
+    if processing.mode == ProcessingMode.ACTIVE or not stacks:
         return
     limits = SignalLimits()
-    correlations = Stream.load(stacked)
-    before = _correlations_before_muting(processing, profile, profile_folder, window)
-    report = measure_signal(
-        correlations,
-        limits,
-        source="virtual",
-        shot_time_s=0.0,  # the virtual source at the correlations' zero lag
-        spectra=True,
-        records_muted=muted(processing),
-        before_muting=None if before is None else (before, 0.0),
-        image_band_hz=image_band(processing),
-    )
+    befores = _correlations_before_muting(processing, profile, window, records_folder)
     selection = load_selection(folder)
     chosen = selection_measures(selection, limits) if selection is not None else ()
-    stacks = stack_measures(len(list(folder.glob(f"{Stream.__name__}_*.hdf5"))))
-    measures = (*report.measures, *chosen, *stacks)
-    report.model_copy(update={"measures": measures}).save(report_path(stacked))
-    try:
-        _save_spectra(correlations, folder, None)
-    except Exception:  # a figure must not lose the report
-        logger.exception("Could not draw the spectra of %s", folder)
+    window_measures = (*chosen, *stack_measures(len(stacks)))
+    for index, stacked in enumerate(stacks):
+        correlations = Stream.load(stacked)
+        before = None if befores is None or index >= len(befores) else befores[index]
+        report = measure_signal(
+            correlations,
+            limits,
+            source="virtual",
+            shot_time_s=0.0,  # the virtual source at the correlations' zero lag
+            spectra=True,
+            records_muted=muted(processing),
+            before_muting=None if before is None else (before, 0.0),
+            image_band_hz=image_band(processing),
+        )
+        report.model_copy(
+            update={
+                "measures": (*report.measures, *window_measures),
+                "virtual_source": known_acquisition(correlations.acquisition).source,
+            }
+        ).save(report_path(stacked))
+        try:
+            _save_spectra(correlations, stacked, None)
+        except Exception:  # a figure must not lose the report
+            logger.exception("Could not draw the spectra of %s", stacked)
 
 
 def records_band(window: Window, records_folder: Path) -> tuple[float, float] | None:
@@ -289,35 +306,45 @@ def image_band(processing: LineProcessing) -> tuple[float, float] | None:
     return dispersion.min_frequency_hz, dispersion.max_frequency_hz
 
 
+def save_before_muting(processing: LineProcessing, raw: Stream, folder: Path) -> None:
+    """Record `raw` (as read from its file: read_record) run through `processing`'s records'
+    steps without Shift and Mute, saved in its record's `folder` (UNMUTED_FILE): what its noise
+    is measured on (record_before_muting); nothing on a line that does not mute."""
+    if not muted(processing):
+        return
+    (stream,) = _in_memory(processing.records.without(Shift, Mute)).run([raw])
+    stream.save(folder / UNMUTED_FILE)
+
+
 def record_before_muting(
-    processing: LineProcessing, record: Record, profile: Profile, profile_folder: Path
+    processing: LineProcessing, record: Record, folder: Path
 ) -> tuple[Stream, float] | None:
     """`record` before its muting, and where its shot is on it (s): what its noise is measured
     on, a muting zeroing the noise window after the slowest arrival and a trigger's shift the
-    one before the trigger. Its file read and run through the records' steps in memory, without
-    Shift and Mute (its times the file's, its shot at shot_time_s). None when it is not muted (its
-    processed record is the same), or its file is not in `profile_folder`."""
-    path = profile_folder / record.name
+    one before the trigger. Its records' steps without Shift and Mute, as the records' stage saved
+    them in its `folder` (UNMUTED_FILE: its times the file's, its shot at shot_time_s). None when
+    it is not muted (its processed record is the same), or the folder holds none (a run from
+    before the stage saved it)."""
+    path = folder / UNMUTED_FILE
     if not muted(processing) or not path.exists():
         return None
-    raw = read_record(profile_folder, profile, record)
-    (stream,) = _in_memory(processing.records.without(Shift, Mute)).run([raw])
-    return stream, shot_time(processing, record)
+    return Stream.load(path), shot_time(processing, record)
 
 
 def _correlations_before_muting(
-    processing: LineProcessing, profile: Profile, profile_folder: Path, window: Window
-) -> Stream | None:
-    """A muted passive-active window's stacked correlations made again from its records before
-    their muting, by its steps before its image, the first geometry's as STREAM_FILE holds them;
-    None on another line, or without them all."""
+    processing: LineProcessing, profile: Profile, window: Window, records_folder: Path
+) -> list[Stream] | None:
+    """A muted passive-active window's stacks of correlations made again from its records before
+    their muting (record_before_muting, in `records_folder`), by its steps before its image, a
+    geometry each in the order window_stacks holds them; None on another line, or without them
+    all."""
     if processing.mode != ProcessingMode.PASSIVE_ACTIVE or not muted(processing):
         return None
     by_name = {record.name: record for record in profile.records}
     streams: dict[str, Stream] = {}
     for name in window.records:
         found = (
-            record_before_muting(processing, by_name[name], profile, profile_folder)
+            record_before_muting(processing, by_name[name], record_folder(records_folder, name))
             if name in by_name
             else None
         )
@@ -330,7 +357,7 @@ def _correlations_before_muting(
     )
     correlating = _in_memory(processing.windows.replace(steps=steps[:imaged]))
     try:
-        correlations = correlating.run(window_records(window, streams))[0]
+        correlations = correlating.run(window_records(window, streams))
     except Exception:  # a measure must not lose the window
         logger.exception("Could not correlate the records of %s before their muting", window.xmid_m)
         return None
@@ -347,12 +374,13 @@ def _span(profile: Profile) -> float:
     return max(positions_m) - min(positions_m) if positions_m else 0.0
 
 
-def _save_spectra(stream: Stream, folder: Path, band_hz: tuple[float, float] | None) -> None:
-    """`stream`'s spectra in `folder` (SPECTRA_FILE), `band_hz` drawn over them, and their figure
-    (SPECTRA_FIGURE), for a view to show them without computing them."""
+def _save_spectra(stream: Stream, unit: Path, band_hz: tuple[float, float] | None) -> None:
+    """`stream`'s spectra beside its file `unit`, `band_hz` drawn over them, and their figure
+    (spectra_files), for a view to show them without computing them."""
     low, high = band_hz if band_hz is not None else (None, None)
     spectra = stream_spectra(stream, min_frequency_hz=low, max_frequency_hz=high)
-    spectra.save(folder / SPECTRA_FILE)
+    spectra_file, figure_file = spectra_files(unit)
+    spectra.save(spectra_file)
     figure = plot_trace_spectra(spectra)
-    save_figure(figure, folder / SPECTRA_FIGURE)
+    save_figure(figure, figure_file)
     plt.close(figure)

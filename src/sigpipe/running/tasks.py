@@ -3,17 +3,49 @@ own), and tasks run a few at once in threads (SPECFEM2D's runs, each its own pro
 progress told.
 
 The caller holds a threading.Event and sets it; the work checks it between its steps and raises
-Stopped. How a line's run undoes what it had begun is the line runner's."""
+Stopped. How a line's run undoes what it had begun is the line runner's. A step of a pipeline
+takes the workers, tells the progress and hears the stop its caller set around it (`running`),
+as it takes its cache (caching.using): nothing else carries them to a step."""
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 # How often a loop waiting on its tasks looks at the stop, in seconds.
 POLL_INTERVAL_S = 0.2
 
 # What a caller is told as tasks end: those done and the total.
 type ProgressCallback = Callable[[int, int], None]
+
+
+# What the steps run within `running` take: how many tasks at once, whom they tell their
+# progress, the stop they hear; by default one, no one, none.
+WORKERS: ContextVar[int] = ContextVar("WORKERS", default=1)
+PROGRESS: ContextVar[ProgressCallback | None] = ContextVar("PROGRESS", default=None)
+STOP: ContextVar[threading.Event | None] = ContextVar("STOP", default=None)
+
+
+@contextmanager
+def running(
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> Generator[None]:
+    """The steps run within the block take `workers` tasks at once, tell `on_progress(done,
+    total)` and hear `stop` (each where it runs tasks: SPECFEM2D's shots)."""
+    workers_token, progress_token, stop_token = (
+        WORKERS.set(workers),
+        PROGRESS.set(on_progress),
+        STOP.set(stop),
+    )
+    try:
+        yield
+    finally:
+        STOP.reset(stop_token)
+        PROGRESS.reset(progress_token)
+        WORKERS.reset(workers_token)
 
 
 class Stopped(BaseException):

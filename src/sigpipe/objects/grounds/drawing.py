@@ -215,10 +215,6 @@ class DrawnGround(Model):
         """As a ground, the painted grid's positions: beyond them, its end columns."""
         return self.grid.span_m
 
-    @property
-    def slowest_shear_velocity_m_per_s(self) -> float:
-        return self.grid.slowest_shear_velocity_m_per_s
-
 
 # Any ground a forward model takes: a ground of one of AnyGround's kinds, or a drawing, read back
 # as its kind.

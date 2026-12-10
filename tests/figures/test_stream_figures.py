@@ -4,9 +4,12 @@ larger figure."""
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 
 from sigpipe.figures.records import draw_stream, plot_stream
+from sigpipe.objects.acquisition.acquisition import PlanarAcquisition
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.records.stream import Stream
 
 
@@ -60,3 +63,28 @@ def test_a_gather_whose_receivers_are_not_known_is_drawn_trace_by_trace(stream: 
     axes = figure.axes[0]
     assert axes.get_xlabel() == "Trace"
     plt.close(figure)
+
+
+def test_a_gather_tells_its_receivers_and_its_shot_apart_within_a_margin(stream: Stream) -> None:
+    def drawn(receivers_x_m: list[float], receivers_y_m: list[float], source_x_m: float) -> Axes:
+        receivers = tuple(
+            Coordinate(x_m=x_m, y_m=y_m, z_m=0.0)
+            for x_m, y_m in zip(receivers_x_m, receivers_y_m, strict=True)
+        )
+        source = Coordinate(x_m=source_x_m, y_m=0.0, z_m=0.0)
+        _, axes = plt.subplots()
+        draw_stream(
+            axes, stream.replace(acquisition=PlanarAcquisition(source=source, receivers=receivers))
+        )
+        return axes
+
+    # Across the line, at one x up to rounding (a position summed from spacings): each trace at
+    # its offset.
+    across = drawn([0.3, 0.1 + 0.2, 0.3, 0.1 + 0.2], [1.0, 2.0, 3.0, 4.0], 0.3)
+    (lobes,) = [one for one in across.collections if isinstance(one, PolyCollection)]
+    places_m = [float(np.asarray(path.vertices)[0, 0]) for path in lobes.get_paths()]
+    np.testing.assert_allclose(places_m, [1.0, 2.0, 3.0, 4.0])
+    # A receiver 50 µm off the shot is not at it: the shot drawn.
+    line = drawn([10.00005, 11.0, 12.0, 13.0], [0.0] * 4, 10.0)
+    assert any(one.get_marker() == "*" for one in line.lines)
+    plt.close("all")

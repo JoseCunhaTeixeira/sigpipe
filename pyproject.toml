@@ -12,9 +12,7 @@ dependencies = [
     "scipy",
     "h5py",
     "matplotlib",
-    "tqdm",
     "pyyaml",
-    "pandas",
     "obspy",
     "pydantic>=2.13.5",
     # sigpipe's compiled core (core/): dispersion curves, the inversion's samplers, the phase

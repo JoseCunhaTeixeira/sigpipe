@@ -1,5 +1,4 @@
-"""A stream as a gather: each trace's wiggle at its receiver's position, time down; what a person
-sees of a gather (gather_view)."""
+"""A stream as a gather: each trace's wiggle at its receiver's position, time down."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -9,6 +8,7 @@ from matplotlib.figure import Figure
 from scipy.signal import resample_poly
 
 from sigpipe.figures.style import DISPLAY_DPI, DOUBLE_COLUMN_M, INCHES_PER_M
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.records.selection import Selection
 from sigpipe.objects.records.spectra import TraceSpectra
 from sigpipe.objects.records.stream import Stream
@@ -126,22 +126,19 @@ def plot_trace_spectra(spectra: TraceSpectra) -> Figure:
 
 
 # The samples a trace keeps in a gather's figure: what it shows, far faster.
-GATHER_SAMPLES = 1_200
+_DRAWN_SAMPLE_COUNT = 1_200
 # A gather's colors: the traces' ink, the shot's star.
 _INK = "#1a1a1a"
 _SOURCE = "#2a78d6"
 
 
-def gather_view(stream: Stream, max_sample_count: int, per_trace: bool) -> Stream:
-    """What a person sees of `stream`'s gather, its traces in its receivers' order, each at its
-    receiver's position (its acquisition's): resampled to one sample in n (scipy's resample_poly,
-    which filters what the fewer samples would alias), n the least that keeps at most
-    `max_sample_count` a trace, then scaled to ±1, each trace by its own largest value
+def _drawn(stream: Stream, per_trace: bool) -> Stream:
+    """What a gather's figure draws of `stream`: resampled to one sample in n (scipy's
+    resample_poly, which filters what the fewer samples would alias), n the least that keeps at
+    most _DRAWN_SAMPLE_COUNT a trace, then scaled to ±1, each trace by its own largest value
     (`per_trace`) or the gather by its largest; a trace without signal stays flat, and a NaN
     sample (a dead or gapped trace's) is no signal: 0."""
-    if max_sample_count < 1:
-        raise ValueError(f"max_sample_count ({max_sample_count}) must be at least 1")
-    stride = max(1, -(-stream.sample_count // max_sample_count))
+    stride = max(1, -(-stream.sample_count // _DRAWN_SAMPLE_COUNT))
     amplitudes = np.nan_to_num(stream.amplitudes)
     kept = amplitudes if stride == 1 else resample_poly(amplitudes, 1, stride, axis=1)
     magnitudes = np.abs(kept)
@@ -173,9 +170,9 @@ def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
     positions along the line (their offsets when the line runs along y; their numbers where the
     receivers are not known), positive lobes filled,
     each trace scaled to its own largest value (`normalize`; else the gather's), the whole of it,
-    at most GATHER_SAMPLES samples a trace; time down. A shot off the receivers is a star above
+    at most _DRAWN_SAMPLE_COUNT samples a trace; time down. A shot off the receivers is a star above
     its position (a virtual source or a passive record's stand-in, on a receiver, none)."""
-    view = gather_view(stream, GATHER_SAMPLES, per_trace=normalize)
+    view = _drawn(stream, per_trace=normalize)
     amplitudes, times_s = view.amplitudes, view.times_s
     acquisition = stream.acquisition
     # Each trace's place on the x axis: its receiver's position (m), or its number.
@@ -183,10 +180,11 @@ def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
         places = np.arange(stream.trace_count, dtype=float)
     else:
         places = np.array([receiver.x_m for receiver in acquisition.receivers])
-        if np.ptp(places) == 0 and places.size > 1:
+        if np.ptp(places) <= POSITION_MARGIN_M and places.size > 1:
             places = acquisition.offsets_m
     gaps = np.diff(np.sort(places))
-    gap = float(np.min(gaps[gaps > 0])) if (gaps > 0).any() else 1.0
+    apart = gaps > POSITION_MARGIN_M
+    gap = float(np.min(gaps[apart])) if apart.any() else 1.0
     half = 0.9 * gap
     wiggles = [
         np.column_stack((x + half * trace, times_s))
@@ -204,7 +202,7 @@ def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
     axes.add_collection(PolyCollection(lobes, facecolors=_INK, edgecolors="none", linewidths=0))
     axes.add_collection(LineCollection(wiggles, colors=_INK, linewidths=0.35))
     source_m = None if acquisition is None else acquisition.source.x_m
-    shot = source_m is not None and not bool(np.any(np.isclose(places, source_m)))
+    shot = source_m is not None and not bool(np.any(np.abs(places - source_m) <= POSITION_MARGIN_M))
     if shot and source_m is not None:
         axes.plot([source_m], [times_s[0]], marker="*", color=_SOURCE, markersize=9, clip_on=False)
     if stream.arrivals is not None:

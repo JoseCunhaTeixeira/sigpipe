@@ -32,7 +32,9 @@ from layered_grounds import SOFT
 
 from sigpipe.algorithms.acquisition.receivers import row_positions_m
 from sigpipe.algorithms.acquisition.shots import shot_positions_m as drawn_shot_positions_m
+from sigpipe.algorithms.forward.waveform import noises
 from sigpipe.algorithms.forward.waveform.noises import add_white_noise
+from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.applications.line.modeling import (
     ColumnGround,
@@ -47,8 +49,6 @@ from sigpipe.applications.line.modeling import (
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.objects.grounds.ground import GridFile
-from sigpipe.pipelines.seeds import Draw, generator
-from sigpipe.pipelines.steps import forward
 from sigpipe.pipelines.steps.forward import FullWaveShots
 from sigpipe.running.tasks import Stopped
 
@@ -313,7 +313,7 @@ def test_the_descriptions_noise_band_reaches_add_white_noise_with_the_sampling_f
             sampling_frequency_hz=sampling_frequency_hz,
         )
 
-    monkeypatch.setattr(forward, "add_white_noise", spy)
+    monkeypatch.setattr(noises, "add_white_noise", spy)
     band = {
         "noise__min_frequency_hz": min_frequency_hz,
         "noise__max_frequency_hz": max_frequency_hz,
@@ -571,8 +571,19 @@ def test_a_clean_line_holds_only_its_waves() -> None:
         quantity=description.record.quantity,
     )
     made = shots.run([stream.acquisition for stream in twin.records.values()])  # pyright: ignore[reportArgumentType]
-    for stream, expected in zip(twin.records.values(), made, strict=True):
-        np.testing.assert_array_equal(stream.amplitudes, expected.amplitudes)
+    # The receiver at a shot's point left out of its record (shots every 4: on receivers 4 and 8):
+    # zeros in the profile's record, its drawn shot saying so.
+    assert [shot.left_out_receiver_indices for shot in twin.drew.shots] == [(), (4,), (8,), ()]
+    for stream, expected, shot in zip(twin.records.values(), made, twin.drew.shots, strict=True):
+        left_out = list(shot.left_out_receiver_indices)
+        np.testing.assert_array_equal(
+            np.delete(stream.amplitudes, left_out, axis=0), expected.amplitudes
+        )
+        assert not stream.amplitudes[left_out].any()
+    assert not any(
+        stream.amplitudes[list(shot.left_out_receiver_indices)].any()
+        for stream, shot in zip(line.records.values(), line.drew.shots, strict=True)
+    )  # whatever the line adds
     # Whatever the line adds to its waves, the clean line is the same.
     quiet, loud = (
         modeled(clean_twin(changed(BASE, noise=noise)))

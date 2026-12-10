@@ -23,10 +23,11 @@ from pathlib import Path
 import sigpipe
 from sigpipe.objects.model import Model
 
-# The libraries sigpipe computes and draws with: their versions are the code's.
-LIBRARIES = ("numpy", "scipy", "h5py", "matplotlib", "obspy")
+# The libraries sigpipe computes and draws with: their versions are the code's (sigpipe-core sums
+# the images, torch a beam).
+LIBRARIES = ("numpy", "scipy", "h5py", "matplotlib", "obspy", "sigpipe-core", "torch")
 # The format of the keys: a change of what goes into them changes it.
-KEY_VERSION = 2
+KEY_VERSION = 3
 
 
 class Cache(Model):

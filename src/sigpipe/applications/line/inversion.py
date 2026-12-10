@@ -125,6 +125,11 @@ MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
 CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
 # Its chains, saved beside it for whoever shows them (save_chains).
 CHAINS_FILE = "SeismicInversion_Chains_0000.json"
+# A line's sections as its products save them, its figures' and its viewers': about
+# SECTION_ELEVATION_COUNT elevations (the inversion's 1 cm gives a modest line some 4,000, for no
+# visible difference) and, smoothed along the line, SECTION_POSITION_COUNT columns at most.
+SECTION_ELEVATION_COUNT = 200
+SECTION_POSITION_COUNT = 600
 
 
 def load_result(folder: Path) -> InversionResult | None:
@@ -526,8 +531,24 @@ def inversion_section(run_folder: Path) -> InversionSection:
     measures = [load_inversion_measures(run_folder / unit) for unit in results]
     length_m = window_length(run_folder)
     return InversionSection(
-        plain=line_section(inverted, measures, DEFAULT_MODEL, False, length_m),
-        smoothed=line_section(inverted, measures, DEFAULT_MODEL, True, length_m),
+        plain=line_section(
+            inverted,
+            measures,
+            DEFAULT_MODEL,
+            False,
+            length_m,
+            SECTION_ELEVATION_COUNT,
+            SECTION_POSITION_COUNT,
+        ),
+        smoothed=line_section(
+            inverted,
+            measures,
+            DEFAULT_MODEL,
+            True,
+            length_m,
+            SECTION_ELEVATION_COUNT,
+            SECTION_POSITION_COUNT,
+        ),
         made_of=made_of,
     )
 

@@ -1,8 +1,6 @@
 """Dispersion: an image by frequency and velocity with the curves picked and modeled over it, curves
 alone, and a line's curves as a pseudo-section."""
 
-from enum import StrEnum
-
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors
@@ -26,13 +24,8 @@ from sigpipe.objects.dispersion.dispersion import (
 )
 from sigpipe.objects.dispersion.sections import ComparisonGrids, PseudoSection
 
-
-class FrequencyUnit(StrEnum):
-    """What a frequency axis counts in: Hz, kHz, or frequency times a thickness (kHz.mm)."""
-
-    HZ = "Hz"
-    KHZ = "kHz"
-    KHZMM = "kH.mm"
+# A dispersion figure's frequency axis.
+FREQUENCY_LABEL = "Frequency [Hz]"
 
 
 def plot_dispersion_image(
@@ -41,14 +34,12 @@ def plot_dispersion_image(
     picked_curves: DispersionCurves | None = None,
     modeled_curves: DispersionCurves | None = None,
     full_modeled_curves: DispersionCurves | None = None,
-    thickness_m: float | None = None,
     min_wavelength_m: float | None = None,
     max_wavelength_m: float | None = None,
     normalize: bool = False,
     show_colorbar: bool = False,
     show_legend: bool = False,
     show_errorbars: bool = False,
-    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
 ) -> Figure:
     """
     Plot a frequency-velocity dispersion image on a figure of its own, as
@@ -64,13 +55,11 @@ def plot_dispersion_image(
         picked_curves=picked_curves,
         modeled_curves=modeled_curves,
         full_modeled_curves=full_modeled_curves,
-        thickness_m=thickness_m,
         min_wavelength_m=min_wavelength_m,
         max_wavelength_m=max_wavelength_m,
         normalize=normalize,
         show_legend=show_legend,
         show_errorbars=show_errorbars,
-        frequency_unit=frequency_unit,
     )
     if show_colorbar:
         figure.colorbar(mesh, ax=axes, pad=0.02, aspect=40)
@@ -85,13 +74,11 @@ def draw_dispersion_image(
     picked_curves: DispersionCurves | None = None,
     modeled_curves: DispersionCurves | None = None,
     full_modeled_curves: DispersionCurves | None = None,
-    thickness_m: float | None = None,
     min_wavelength_m: float | None = None,
     max_wavelength_m: float | None = None,
     normalize: bool = False,
     show_legend: bool = False,
     show_errorbars: bool = False,
-    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
 ) -> QuadMesh:
     """
     Draw a frequency-velocity dispersion image on `axes`, a panel of a larger
@@ -111,13 +98,9 @@ def draw_dispersion_image(
     energies = (
         _normalize_rows(dispersion_image.energies) if normalize else dispersion_image.energies
     )
-    shown_frequencies_hz, x_label = _scale_frequency(
-        frequencies_hz=dispersion_image.frequencies_hz,
-        thickness_m=thickness_m,
-        frequency_unit=frequency_unit,
-    )
+    frequencies_hz = dispersion_image.frequencies_hz
     mesh = axes.pcolormesh(
-        shown_frequencies_hz,
+        frequencies_hz,
         velocities_m_per_s,
         energies.T,
         cmap="gist_stern_r",
@@ -128,12 +111,12 @@ def draw_dispersion_image(
     for bound_m in (min_wavelength_m, max_wavelength_m):
         if bound_m is not None:
             axes.plot(
-                shown_frequencies_hz,
-                shown_frequencies_hz * bound_m,
+                frequencies_hz,
+                frequencies_hz * bound_m,
                 color="grey",
                 linestyle="--",
                 linewidth=1.0,
-                label="λ",
+                label=f"λ = {bound_m:g} m",
                 zorder=1,
             )
 
@@ -141,13 +124,8 @@ def draw_dispersion_image(
     # regardless of draw order, so they're never hidden by a curve drawn on
     # top of them.
     for picked_curve in _curves(picked_curves):
-        picked_frequencies_hz, _ = _scale_frequency(
-            frequencies_hz=picked_curve.frequencies_hz,
-            thickness_m=thickness_m,
-            frequency_unit=frequency_unit,
-        )
         axes.errorbar(
-            picked_frequencies_hz,
+            picked_curve.frequencies_hz,
             picked_curve.velocities_m_per_s,
             yerr=picked_curve.velocity_stds_m_per_s if show_errorbars else None,
             fmt="o-",
@@ -160,13 +138,8 @@ def draw_dispersion_image(
             zorder=2,
         )
     for modeled_curve in _curves(modeled_curves):
-        modeled_frequencies_hz, _ = _scale_frequency(
-            frequencies_hz=modeled_curve.frequencies_hz,
-            thickness_m=thickness_m,
-            frequency_unit=frequency_unit,
-        )
         axes.errorbar(
-            modeled_frequencies_hz,
+            modeled_curve.frequencies_hz,
             modeled_curve.velocities_m_per_s,
             fmt="o",
             color="orange",
@@ -178,21 +151,16 @@ def draw_dispersion_image(
         )
 
     for full_modeled_curve in _curves(full_modeled_curves):
-        full_modeled_frequencies_hz, _ = _scale_frequency(
-            frequencies_hz=full_modeled_curve.frequencies_hz,
-            thickness_m=thickness_m,
-            frequency_unit=frequency_unit,
-        )
         axes.plot(
-            full_modeled_frequencies_hz,
+            full_modeled_curve.frequencies_hz,
             full_modeled_curve.velocities_m_per_s,
             color="orange",
             linewidth=1.0,
             zorder=4,
         )
-    axes.set_xlabel(x_label)
+    axes.set_xlabel(FREQUENCY_LABEL)
     axes.set_ylabel(velocity_label)
-    axes.set_xlim(shown_frequencies_hz[0], shown_frequencies_hz[-1])
+    axes.set_xlim(frequencies_hz[0], frequencies_hz[-1])
     axes.set_ylim(velocities_m_per_s[0], velocities_m_per_s[-1])
     if show_legend is True:
         axes.legend(frameon=False, fontsize=6)
@@ -203,9 +171,7 @@ def plot_dispersion_curves(
     picked_curves: DispersionCurves | None = None,
     *,
     modeled_curves: DispersionCurves | None = None,
-    thickness_m: float | None = None,
     show_errorbars: bool = False,
-    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
 ) -> Figure:
     """
     Plot dispersion curves.
@@ -214,17 +180,11 @@ def plot_dispersion_curves(
         figsize=(SINGLE_COLUMN_M * INCHES_PER_M, HEIGHT_M * INCHES_PER_M),
         dpi=DISPLAY_DPI,
     )
-    x_label = "Frequency [kHz]"
     picked, modeled = _curves(picked_curves), _curves(modeled_curves)
     colormap = plt.colormaps["viridis"]
     for i, picked_curve in enumerate(picked):
-        picked_frequencies_hz, x_label = _scale_frequency(
-            frequencies_hz=picked_curve.frequencies_hz,
-            thickness_m=thickness_m,
-            frequency_unit=frequency_unit,
-        )
         axes.errorbar(
-            picked_frequencies_hz,
+            picked_curve.frequencies_hz,
             picked_curve.velocities_m_per_s,
             yerr=picked_curve.velocity_stds_m_per_s if show_errorbars else None,
             fmt="-",
@@ -236,20 +196,15 @@ def plot_dispersion_curves(
             zorder=2,
         )
     for modeled_curve in modeled:
-        modeled_frequencies_hz, x_label = _scale_frequency(
-            frequencies_hz=modeled_curve.frequencies_hz,
-            thickness_m=thickness_m,
-            frequency_unit=frequency_unit,
-        )
         axes.plot(
-            modeled_frequencies_hz,
+            modeled_curve.frequencies_hz,
             modeled_curve.velocities_m_per_s,
             color="red",
             linewidth=0.5,
             label=f"{mode_name(modeled_curve.wave_type, modeled_curve.mode)} modeled",
             zorder=3,
         )
-    axes.set_xlabel(x_label)
+    axes.set_xlabel(FREQUENCY_LABEL)
     shown = next(iter((*picked, *modeled)), None)
     axes.set_ylabel(VELOCITY_LABELS[shown.velocity_type if shown is not None else "phase"])
     axes.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
@@ -263,7 +218,7 @@ def plot_pseudo_section(section: PseudoSection) -> Figure:
     """`section`'s phase velocities (cividis) by frequency."""
     return _pseudo_section(
         section,
-        "Frequency [Hz]",
+        FREQUENCY_LABEL,
         False,
         section.frequencies_hz,
         section.phase_velocities_by_frequency_m_per_s,
@@ -301,7 +256,7 @@ def plot_comparison_grids(grids: ComparisonGrids) -> Figure:
     the residual on bwr around 0."""
     return _comparison(
         grids,
-        "Frequency [Hz]",
+        FREQUENCY_LABEL,
         False,
         grids.frequencies_hz,
         (
@@ -404,21 +359,3 @@ def _validate_bounds(
             f"Expected min_wavelength_m < max_wavelength_m, got {min_wavelength_m} >= "
             f"{max_wavelength_m}"
         )
-
-
-def _scale_frequency(
-    frequencies_hz: np.ndarray,
-    frequency_unit: FrequencyUnit = FrequencyUnit.HZ,
-    thickness_m: float | None = None,
-) -> tuple[np.ndarray, str]:
-    """Scale frequency axis and return axis label."""
-    if frequency_unit == FrequencyUnit.HZ:
-        return frequencies_hz, "Frequency [Hz]"
-    if frequency_unit == FrequencyUnit.KHZ:
-        return frequencies_hz * 1e-3, "Frequency [kHz]"
-    if frequency_unit == FrequencyUnit.KHZMM and thickness_m is not None:
-        return frequencies_hz * thickness_m, "Frequency x Thickness [kHz.mm]"
-    raise ValueError(
-        f"frequency_unit and thickness combination not handled, got {frequency_unit} and "
-        f"{thickness_m}"
-    )

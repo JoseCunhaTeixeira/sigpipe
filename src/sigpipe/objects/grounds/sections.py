@@ -55,7 +55,7 @@ class LineSection(Model):
 
 class RockPhysicsGrid(Model):
     """A rock-physics `quantity` along the line, in its SI unit (Pa, m/s, as its name says): one
-    column per inverted window, at most VIEW_ELEVATION_COUNT elevations."""
+    column per inverted window, on the elevations its maker chose."""
 
     positions_m: Array
     elevations_m: Array

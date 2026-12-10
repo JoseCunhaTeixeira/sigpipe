@@ -8,11 +8,12 @@ import os
 import re
 import secrets
 import shutil
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, TextIO
 
 from pydantic import Field
 
@@ -20,6 +21,7 @@ from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.model import Model
 from sigpipe.objects.records.selection import Selection
 from sigpipe.pipelines.steps.records import SELECTION_STEM
+from sigpipe.running.locking import lock_file, unlock_file
 
 # Where a commit sets aside what the outputs replace, in the folder they go to (replaced_folder).
 REPLACED_FOLDER = "replaced"
@@ -74,12 +76,21 @@ class LineProduct(Model):
 
 
 MANIFEST_FILE = "run.json"
+# A run's lock between programs, in its folder: the line runner holds it exclusively while it
+# computes the run (computing), naming itself in it (RUNNER) for the takers it keeps out; those
+# that write a run beside each other (an application's pages and its own tasks) hold it shared.
+RUN_LOCK = ".run.lock"
+RUNNER = "sigpipe's line runner"
 RECORDS_FOLDER = "records"  # inside the run folder: one folder per processed record
 WINDOW_FILE = "window.json"  # the window a window folder's units were made of (Window)
 # A record's processed stream, and a window's stacked correlations.
 STREAM_FILE = "Stream_0000.hdf5"
+# A muted record's stream before its muting, beside its processed one: its records' steps without
+# Shift and Mute (what its noise is measured on).
+UNMUTED_FILE = "Unmuted_0000.hdf5"
 IMAGE_FILE = "DispersionImage_0000.hdf5"  # a window's image
-# A stream's spectra beside it (a record's, a window's stacked correlations'), and their figure.
+# A stream's spectra beside it (a record's, a window's stacked correlations'), and their figure,
+# of its index (spectra_files: TraceSpectra_0001.* beside a window's second stack, Stream_0001).
 SPECTRA_FILE = "TraceSpectra_0000.hdf5"
 SPECTRA_FIGURE = "TraceSpectra_0000.png"
 # A unit's failure in its folder (a window's, a record's): its traceback, or why it did not run.
@@ -129,6 +140,11 @@ def record_folder(records_folder: Path, name: str) -> Path:
     return records_folder / Path(name).stem
 
 
+# Two windows' xmids are one within it (m): half the centimetre a window's folder holds
+# (window_folder), the most an xmid read back from it (xmid_of) is off its window's.
+XMID_MARGIN_M = 0.005
+
+
 def window_folder(xmid_m: float) -> str:
     """The folder of the window at `xmid_m` (m) inside a run's folder: xmid_<x>, to the
     centimetre."""
@@ -163,6 +179,45 @@ def new_run_folder(runs_folder: Path) -> tuple[str, Path]:
         return run_id, folder
 
 
+@contextmanager
+def computing(run_folder: Path) -> Generator[None]:
+    """Run `run_folder` held by the line runner while the block computes it: its lock (RUN_LOCK)
+    taken exclusively, RUNNER named in it, every other taker kept out until the block ends or
+    its process does (a lock, unlike a flag, does not outlive it)."""
+    with (run_folder / RUN_LOCK).open("a+", encoding="utf-8") as lock:
+        lock_file(lock)  # a new run's: held at most for a moment, by one asking being_computed
+        _name(lock, RUNNER)
+        try:
+            yield
+        finally:
+            _name(lock, "")
+            unlock_file(lock)
+
+
+def being_computed(run_folder: Path) -> bool:
+    """Whether run `run_folder` is being computed: its lock held by the line runner
+    (computing)."""
+    path = run_folder / RUN_LOCK
+    if not path.exists():
+        return False
+    with path.open("a+", encoding="utf-8") as lock:
+        try:
+            lock_file(lock, shared=True, wait=False)
+        except BlockingIOError:
+            lock.seek(0)
+            return lock.read().strip() == RUNNER
+        unlock_file(lock)
+    return False
+
+
+def _name(lock: TextIO, holder: str) -> None:
+    """`holder` named in run lock `lock`, for the takers it keeps out."""
+    lock.seek(0)
+    lock.truncate()
+    lock.write(holder)
+    lock.flush()
+
+
 def find_run(run_id: str, processing_folder: Path) -> Path:
     """The folder of run `run_id`, in `<processing_folder>/<profile>/<run_id>/`."""
     matches = (
@@ -183,9 +238,14 @@ def find_run(run_id: str, processing_folder: Path) -> Path:
 
 
 def list_runs(processing_folder: Path) -> list[str]:
-    """Every run of `processing_folder`, as <profile>/<run_id>, the newest first."""
-    manifests = processing_folder.glob(f"*/*/{MANIFEST_FILE}")
-    runs = [path.parent for path in manifests if _RUN_ID.fullmatch(path.parent.name)]
+    """Every run of `processing_folder`, as <profile>/<run_id>, the newest first: those ended
+    (their manifest written) and those being computed."""
+    runs = [
+        path
+        for path in processing_folder.glob("*/*")
+        if _RUN_ID.fullmatch(path.name)
+        and ((path / MANIFEST_FILE).exists() or being_computed(path))
+    ]
     runs.sort(key=lambda run: run.name, reverse=True)
     return [f"{run.parent.name}/{run.name}" for run in runs]
 
@@ -193,6 +253,22 @@ def list_runs(processing_folder: Path) -> list[str]:
 def load_image(folder: Path) -> DispersionImage:
     """The dispersion image a window's pipeline saved in `folder`."""
     return DispersionImage.load(folder / IMAGE_FILE)
+
+
+def spectra_files(stream: Path) -> tuple[Path, Path]:
+    """Where the spectra of the stream in file `stream` are, and their figure: beside it, of its
+    index (SPECTRA_FILE and SPECTRA_FIGURE beside Stream_0000.hdf5)."""
+    index = stream.stem.split("_")[-1]
+    return (
+        stream.with_name(SPECTRA_FILE.replace("0000", index)),
+        stream.with_name(SPECTRA_FIGURE.replace("0000", index)),
+    )
+
+
+def window_stacks(folder: Path) -> list[Path]:
+    """The stacks of correlations window folder `folder` holds, a geometry each, in their order
+    (STREAM_FILE first); none in an active window's."""
+    return sorted(folder.glob(STREAM_FILE.replace("0000", "[0-9]" * 4)))
 
 
 def load_selection(folder: Path) -> Selection | None:

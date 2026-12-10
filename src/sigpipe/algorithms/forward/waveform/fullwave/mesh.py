@@ -77,6 +77,7 @@ from sigpipe.algorithms.grounds.regions import (
     region_indices,
     region_properties,
 )
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, center_values
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
 from sigpipe.objects.grounds.boundaries import BoundaryCurve
@@ -310,7 +311,12 @@ def mesh_layout(
     pml_element_count under 1."""
     station_positions_m = np.asarray(station_positions_m, dtype=float)
     station_depths_m = np.asarray(station_depths_m, dtype=float)
-    off = station_positions_m > 0 if axisymmetric else station_positions_m != 0
+    # Off the axis or the shot by more than rounding (POSITION_MARGIN_M).
+    off = (
+        station_positions_m > POSITION_MARGIN_M
+        if axisymmetric
+        else np.abs(station_positions_m) > POSITION_MARGIN_M
+    )
     if not (station_positions_m.size and np.isfinite(station_positions_m).all() and off.all()):
         where = "off the axis (r > 0)" if axisymmetric else "off the shot (x != 0)"
         raise ValueError(f"The stations must lie {where}, got {station_positions_m}")

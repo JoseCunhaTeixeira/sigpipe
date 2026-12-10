@@ -14,8 +14,6 @@ from sigpipe.objects.grounds.velocity_model import steps_at
 
 # A figure smoothed along the line: "_lateralsmooth" before its ".png" (smoothed_name).
 SMOOTHED_SUFFIX = "_lateralsmooth"
-# Smoothed along the line, a section's columns at most: it is spread over metres, not columns.
-VIEW_POSITION_COUNT = 600
 # A window's length when not given: MASW windows are commonly about eight steps long.
 STEPS_PER_WINDOW = 8
 # The smoothing's full width at half height, of a window's length: over the whole of it (what a
@@ -23,18 +21,29 @@ STEPS_PER_WINDOW = 8
 SMOOTHED_FRACTION = 1 / 3
 
 
-def smoothed_positions(window_positions_m: np.ndarray, at_least: int = 0) -> np.ndarray:
+def smoothed_positions(
+    window_positions_m: np.ndarray, at_least: int = 0, max_position_count: int | None = None
+) -> np.ndarray:
     """The columns of a section smoothed along the line: every half of the windows' smallest step
-    (each window two columns at least), `at_least` of them, VIEW_POSITION_COUNT at most."""
+    (each window two columns at least), `at_least` of them, `max_position_count` at most (None:
+    no most; a smoothed section is spread over metres, not columns)."""
     step_m = (
         max(float(np.min(np.diff(window_positions_m))) / 2, 1e-6)
         if window_positions_m.size > 1
         else 1.0
     )
     span_m = window_positions_m[-1] - window_positions_m[0]
-    count = min(max(int(steps_at(span_m, step_m)) + 1, at_least), VIEW_POSITION_COUNT)
+    count = max(int(steps_at(span_m, step_m)) + 1, at_least)
+    if max_position_count is not None:
+        count = min(count, max_position_count)
     first_m, last_m = float(window_positions_m[0]), float(window_positions_m[-1])
     return np.linspace(first_m, last_m, max(count, 2))
+
+
+def elevation_stride(row_count: int, elevation_count: int | None) -> int:
+    """One row in how many a section of `row_count` rows keeps for about `elevation_count`
+    elevations (None: every row)."""
+    return 1 if elevation_count is None else max(row_count // elevation_count, 1)
 
 
 def default_window(window_positions_m: np.ndarray) -> float:

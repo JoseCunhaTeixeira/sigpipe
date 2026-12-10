@@ -11,6 +11,7 @@ import numpy as np
 
 from sigpipe.algorithms.grounds.sections.smoothing import (
     default_window,
+    elevation_stride,
     smoothed,
     smoothed_positions,
 )
@@ -33,25 +34,25 @@ from sigpipe.objects.measures.report import INTERFACE_DEPTH_STEP_M, InversionMea
 # The model shown unless another is asked for: at each depth, the kept models' median Vs, with
 # their spread (what the data support; the smooth models' curves are drawn, and fit worse).
 DEFAULT_MODEL: ModelName = "ensemble"
-# The depths of a section drawn on screen (a canvas 200 to 320 px high): at the
-# inversion's 1 cm, a modest line has about 4,000, 60 MB of JSON, for no visible difference.
-VIEW_ELEVATION_COUNT = 200
 
 
 def velocity_grid(
     section: VelocitySection,
     lateral_smoothing: bool = False,
-    elevation_count: int = VIEW_ELEVATION_COUNT,
+    elevation_count: int | None = None,
     window_length_m: float | None = None,
     max_depths_m: Sequence[float] | None = None,
+    max_position_count: int | None = None,
 ) -> VelocityGrid:
-    """`section` on a grid of about `elevation_count` elevations, its models sampled at them,
+    """`section` on a grid of about `elevation_count` elevations (None: every MODEL_DEPTH_STEP_M,
+    as its models are built), its models sampled at them,
     each column from its ground down to the depth its model was built to (`max_depths_m`, one a
     model; by default each model's own), its half-space carried no deeper.
 
     Unsmoothed: one column per window, at its middle.
 
-    Smoothed along the line (`smoothed`): over SMOOTHED_FRACTION of a window's length,
+    Smoothed along the line (`smoothed`, `max_position_count` columns at most: smoothed_positions):
+    over SMOOTHED_FRACTION of a window's length,
     `window_length_m` (by default STEPS_PER_WINDOW of the windows' median step), the depths the
     models reach too; the ground straight from a window's middle to the next.
     """
@@ -63,7 +64,9 @@ def velocity_grid(
     top_m = ground_elevations_m.max()
     row_count = int(steps_at(top_m - floor_elevations_m.min(), MODEL_DEPTH_STEP_M)) + 1
     rows = np.arange(row_count)
-    elevations_m = (top_m - rows * MODEL_DEPTH_STEP_M)[:: max(row_count // elevation_count, 1)]
+    elevations_m = (top_m - rows * MODEL_DEPTH_STEP_M)[
+        :: elevation_stride(row_count, elevation_count)
+    ]
     window_positions_m = np.array([model.position.x_m for model in models])
     shear_velocities_m_per_s = np.array(
         [model.sample_shear_velocities(elevations_m) for model in models], dtype=np.float32
@@ -88,7 +91,7 @@ def velocity_grid(
     )
     if not lateral_smoothing:
         return plain
-    positions_m = smoothed_positions(window_positions_m)
+    positions_m = smoothed_positions(window_positions_m, max_position_count=max_position_count)
     width_m = window_length_m or default_window(window_positions_m)
     column_ground_elevations_m = np.interp(positions_m, window_positions_m, ground_elevations_m)
     # The depths the models reach smoothed as their shear velocities: the section's bottom a
@@ -140,12 +143,14 @@ def along_line(
     elevations_m: np.ndarray,
     window_length_m: float | None = None,
     at_least: int = 0,
+    max_position_count: int | None = None,
 ) -> AlongLine:
     """The columns of windows at `window_positions_m` (their grounds at `ground_elevations_m`,
     reaching `max_depths_m` m down) smoothed along the line as `velocity_grid` smooths them:
-    `smoothed_positions` (`at_least` of them), the ground straight from a window's middle to the
+    `smoothed_positions` (`at_least` of them, `max_position_count` at most), the ground straight
+    from a window's middle to the
     next, the depths reached smoothed; over `window_length_m`, by default `default_window`."""
-    positions_m = smoothed_positions(window_positions_m, at_least)
+    positions_m = smoothed_positions(window_positions_m, at_least, max_position_count)
     width_m = window_length_m or default_window(window_positions_m)
     column_ground_elevations_m = np.interp(positions_m, window_positions_m, ground_elevations_m)
     reached = smoothed(np.asarray(max_depths_m)[:, None], window_positions_m, positions_m, width_m)
@@ -295,12 +300,16 @@ def line_section(
     model: ModelName = DEFAULT_MODEL,
     lateral_smoothing: bool = False,
     window_length_m: float | None = None,
+    elevation_count: int | None = None,
+    max_position_count: int | None = None,
 ) -> LineSection | None:
     """The section of the model `model` of `results`, the inversions of a line's windows, on a
     grid, and each window's column (section_window, with its `measures`: one a result, None
     where its report holds none); None with fewer than two windows. Smoothed along the line
     (`lateral_smoothing`) over a fraction of a window's length `window_length_m` (what a window's
-    model describes); each column down to its models' depth, no half-space carried further."""
+    model describes); each column down to its models' depth, no half-space carried further; on
+    about `elevation_count` elevations and `max_position_count` columns at most (velocity_grid's
+    None: every step)."""
     if len(results) < 2:
         return None
     ordered = sorted(
@@ -311,8 +320,10 @@ def line_section(
     grid = velocity_grid(
         section,
         lateral_smoothing,
+        elevation_count=elevation_count,
         window_length_m=window_length_m,
         max_depths_m=[one.max_depth_m for one in windows],
+        max_position_count=max_position_count,
     )
     informed = [
         (

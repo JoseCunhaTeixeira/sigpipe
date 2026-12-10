@@ -1,6 +1,6 @@
 """A stream: a record's traces, its amplitudes by trace and sample at its times, with its
 acquisition, the motion it holds (MotionQuantity) and each trace's arrivals, written as HDF5
-(`Model.save`)."""
+(`Model.save`); a record's stream from its traces (record_stream: a file's, a forward model's)."""
 
 import math
 from enum import StrEnum
@@ -130,6 +130,28 @@ class Stream(Model):
     def instantaneous_phases_rad(self) -> np.ndarray:
         """Each trace's instantaneous phase in rad, its analytic signal's angle (float32)."""
         return np.asarray(np.angle(self.analytic_signals), dtype=np.float32)
+
+
+def record_stream(
+    amplitudes: np.ndarray,
+    sampling_frequency_hz: float,
+    acquisition: AnyAcquisition | None,
+    *,
+    quantity: MotionQuantity | None = None,
+    trigger_time_s: float | None = None,
+) -> Stream:
+    """A record's stream: its `amplitudes` (by trace and sample) from 0 s at
+    `sampling_frequency_hz` (Hz), one receiver of `acquisition` a trace (None: not known), the
+    motion `quantity` and its shot's `trigger_time_s` after its first sample (each None where not
+    known)."""
+    return Stream(
+        amplitudes=amplitudes,
+        times_s=np.arange(amplitudes.shape[1]) / sampling_frequency_hz,
+        sampling_frequency_hz=sampling_frequency_hz,
+        acquisition=acquisition,
+        quantity=quantity,
+        trigger_time_s=trigger_time_s,
+    )
 
 
 class FlipAxis(StrEnum):

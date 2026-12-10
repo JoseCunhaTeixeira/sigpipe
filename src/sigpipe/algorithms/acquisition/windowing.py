@@ -8,7 +8,7 @@ from typing import Literal
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.acquisition.profile import Profile
 from sigpipe.objects.acquisition.window import Exclusions, Window, Windowing
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +63,10 @@ def window_shots(
     max_distance_m: float | None,
 ) -> tuple[list[str], list[LinearAcquisition]]:
     """The records a window over `receivers` (its middle at `xmid_m`) stacks, by name, with their
-    acquisitions: every record of a passive profile; a shot outside the window whose distance
-    from its middle lies between `min_distance_m` and `max_distance_m` (m; each bound None:
-    none)."""
+    acquisitions: every record of a passive profile; a shot outside the window (one at an end
+    receiver is) whose distance from its middle lies between `min_distance_m` and
+    `max_distance_m` (m; each bound None: none; a distance at a bound is not), each place and
+    distance within POSITION_MARGIN_M of another being it."""
     min_x_m, max_x_m = receivers[0].x_m, receivers[-1].x_m
     records: list[str] = []
     acquisitions: list[LinearAcquisition] = []
@@ -81,14 +82,14 @@ def window_shots(
             source = record.source
 
             # The source must be outside the window...
-            if min_x_m < source.x_m < max_x_m:
+            if min_x_m + POSITION_MARGIN_M < source.x_m < max_x_m - POSITION_MARGIN_M:
                 continue
 
             # ...and at a usable distance from its middle, each bound when given.
             distance_m = abs(source.x_m - xmid_m)
-            if min_distance_m is not None and distance_m <= min_distance_m:
+            if min_distance_m is not None and distance_m <= min_distance_m + POSITION_MARGIN_M:
                 continue
-            if max_distance_m is not None and distance_m >= max_distance_m:
+            if max_distance_m is not None and distance_m >= max_distance_m - POSITION_MARGIN_M:
                 continue
 
         records.append(record.name)

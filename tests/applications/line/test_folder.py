@@ -3,7 +3,16 @@ moved, or copied, into the window's replaced/<time>_<stage>/, nothing else touch
 
 from pathlib import Path
 
-from sigpipe.applications.line.folder import REPLACED_FOLDER, STAGE_FILES, set_aside
+import pytest
+
+from sigpipe.applications.line.folder import (
+    REPLACED_FOLDER,
+    STAGE_FILES,
+    XMID_MARGIN_M,
+    set_aside,
+    window_folder,
+    xmid_of,
+)
 from sigpipe.running.stopping import commit, staging
 
 # A folder the set-aside leaves alone, whatever it holds.
@@ -71,3 +80,11 @@ def test_new_results_set_the_old_ones_aside(tmp_path: Path) -> None:
         encoding="utf-8"
     ) == "models"
     assert (window / kept / "SeismicInversion_Chains_0000.json").exists()
+
+
+def test_a_windows_folder_says_its_xmid_within_the_xmid_margin() -> None:
+    # To the centimetre: an xmid read back from its folder is the window's within half of it, the
+    # margin two xmids are told apart by.
+    for xmid_m in (0.0, 0.004_999, 5.0, 12.345, 0.1 + 0.2, -3.125, 1_234.567_8):
+        assert abs(xmid_of(window_folder(xmid_m)) - xmid_m) <= XMID_MARGIN_M
+    assert pytest.approx(0.005) == XMID_MARGIN_M

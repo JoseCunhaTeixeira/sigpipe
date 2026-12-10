@@ -59,7 +59,9 @@ from sigpipe.applications.line.inversion import (
     COMPARISON_STEM,
     LINE_SUMMARY_FIGURE,
     RESULT_FILE,
+    SECTION_ELEVATION_COUNT,
     SECTION_FIGURE,
+    SECTION_POSITION_COUNT,
     InversionComparisons,
     InversionSection,
     comparison_grids,
@@ -250,8 +252,10 @@ def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line
     results = inverted_windows(line, units)
     inversions = list(results.values())
     measures = [load_inversion_measures(line / unit) for unit in results]
-    plain = line_section(inversions, measures, DEFAULT_MODEL, False, length)
-    smoothed = line_section(inversions, measures, DEFAULT_MODEL, True, length)
+    # On the sizes the line's products save their sections at.
+    sizes = (SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT)
+    plain = line_section(inversions, measures, DEFAULT_MODEL, False, length, *sizes)
+    smoothed = line_section(inversions, measures, DEFAULT_MODEL, True, length, *sizes)
     assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
 
 
@@ -387,14 +391,15 @@ def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_pat
 
     product = petro_sections(petro_line)
 
-    assert _same(product.soils, petro_grid(section, False, length))
-    assert _same(product.soils_smoothed, petro_grid(section, True, length))
+    sizes = (SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT)
+    assert _same(product.soils, petro_grid(section, False, length, *sizes))
+    assert _same(product.soils_smoothed, petro_grid(section, True, length, *sizes))
     assert (
         set(product.rock_physics) == set(product.rock_physics_smoothed) == set(ROCK_PHYSICS_FIELDS)
     )
     for quantity in ROCK_PHYSICS_FIELDS:
-        plain = rock_physics_grid(models, profiles, quantity, False, length)
-        smoothed = rock_physics_grid(models, profiles, quantity, True, length)
+        plain = rock_physics_grid(models, profiles, quantity, False, length, *sizes)
+        smoothed = rock_physics_grid(models, profiles, quantity, True, length, *sizes)
         assert _same(product.rock_physics[quantity], plain)
         assert _same(product.rock_physics_smoothed[quantity], smoothed)
     run = _copy(petro_line, tmp_path)

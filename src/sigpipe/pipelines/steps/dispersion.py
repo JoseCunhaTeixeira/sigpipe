@@ -29,6 +29,8 @@ class PickBox(Step):
     """The curves of its boxes' modes picked on each image, each within its box's bounds
     (pick_box): the brightest peak of each column within them."""
 
+    TAKES = DispersionImage
+
     step: Literal["PickBox"] = "PickBox"
     boxes: tuple[Box, ...] = Field(min_length=1, description="A box a mode, its bounds (Box)")
     resample_over_wavelength: bool = False
@@ -63,6 +65,8 @@ class PickLasso(EachStep[DispersionImage, DispersionCurves]):
 class PickModes(Step):
     """The curves of the modes the ridge tracker finds on each image, from mode 0 up
     (pick_modes)."""
+
+    TAKES = DispersionImage
 
     step: Literal["PickModes"] = "PickModes"
     picking: Picking = Picking()
@@ -105,6 +109,8 @@ class DispersionFTAN(Step):
     """Each stream's group-velocity images by frequency-time analysis (dispersion_ftan), every
     image of every stream given on."""
 
+    TAKES = Stream
+
     step: Literal["DispersionFTAN"] = "DispersionFTAN"
     wave_type: WaveType
     min_frequency_hz: NonNegative = Field(description="Hz")
@@ -138,6 +144,8 @@ class DispersionFTAN(Step):
 class StackImagesLinear(Step):
     """The images stacked into one: their energies' mean (stack_images_linear)."""
 
+    TAKES = DispersionImage
+
     step: Literal["StackImagesLinear"] = "StackImagesLinear"
 
     def __call__(self, items: Sequence[DispersionImage]) -> DispersionImage:
@@ -152,6 +160,8 @@ class StackImagesLinear(Step):
 
 class StackImagesRoot(Step):
     """The images stacked into one: their energies' root mean (stack_images_root)."""
+
+    TAKES = DispersionImage
 
     step: Literal["StackImagesRoot"] = "StackImagesRoot"
     root_order: int = Field(default=2, ge=1)
@@ -169,6 +179,8 @@ class StackImagesRoot(Step):
 class StackImagesRidgeEntropy(Step):
     """The images stacked into one, each weighted by how sharp its ridge is
     (stack_images_ridge_entropy)."""
+
+    TAKES = DispersionImage
 
     step: Literal["StackImagesRidgeEntropy"] = "StackImagesRidgeEntropy"
     weight_sharpness: NonNegative = 5.0

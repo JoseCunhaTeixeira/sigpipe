@@ -118,22 +118,30 @@ def even_spacing_m(acquisition: Acquisition) -> float:
 
 
 def selection_fk(
-    stream: Stream,
+    streams: Sequence[Stream],
     threshold: float,
     min_velocity_m_per_s: float | None = None,
     max_velocity_m_per_s: float | None = None,
     flip_negatives: bool = False,
-) -> Stream | None:
-    """Keep `stream` only if its in-band f-k energy is asymmetric enough between positive and
-    negative wavenumbers (|fk_ratio| > threshold). The band is between `min_velocity_m_per_s` and
-    `max_velocity_m_per_s`, each when given. With `flip_negatives`, a stream whose waves run mostly
-    the negative way, toward smaller offsets (fk_ratio > 0), is space-flipped with its receivers:
-    its traces in reverse order, each on its own receiver, its first trace the one its waves leave
-    from, so that a correlation on its first trace runs toward larger offsets as an unflipped
-    stream's does. Its receivers evenly spaced (even_spacing_m), its correlations then lie where
-    the unflipped streams' do."""
-    ratio = fk_ratio(stream, min_velocity_m_per_s, max_velocity_m_per_s)
-    return select_by_ratio(stream, ratio, threshold, flip_negatives)
+) -> tuple[list[Stream], Selection]:
+    """The `streams` (a record's segments) whose in-band f-k energy is asymmetric enough between
+    positive and negative wavenumbers (|fk_ratio| > threshold), in their order, and the selection
+    made (each one's ratio and whether it was kept: selection_scores). The band is between
+    `min_velocity_m_per_s` and `max_velocity_m_per_s`, each when given. With `flip_negatives`, a
+    stream whose waves run mostly the negative way, toward smaller offsets (fk_ratio > 0), is
+    space-flipped with its receivers: its traces in reverse order, each on its own receiver, its
+    first trace the one its waves leave from, so that a correlation on its first trace runs toward
+    larger offsets as an unflipped stream's does. Its receivers evenly spaced (even_spacing_m),
+    its correlations then lie where the unflipped streams' do."""
+    scores: list[tuple[float, bool]] = []
+    kept: list[Stream] = []
+    for stream in streams:
+        ratio = fk_ratio(stream, min_velocity_m_per_s, max_velocity_m_per_s)
+        chosen = select_by_ratio(stream, ratio, threshold, flip_negatives)
+        scores.append((ratio, chosen is not None))
+        if chosen is not None:
+            kept.append(chosen)
+    return kept, selection_scores(scores, threshold, flip_negatives)
 
 
 def select_by_ratio(

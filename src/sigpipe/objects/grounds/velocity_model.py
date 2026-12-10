@@ -70,7 +70,7 @@ class VelocityModel(Model):
     first: each one's thickness (m), shear and compressional velocities (m/s) and, when known,
     its density (kg/m³) and its shear velocity's spread (m/s); None when not known, never made
     up (a dispersion curve tells the densities' ratios at most). Its last layer is the half-space:
-    its thickness is how deep it is drawn, 0 when it is not (as GPDC writes it); every other
+    its thickness is how deep it is drawn, 0 when it is not; every other
     layer's is above 0."""
 
     kind: Literal["column"] = "column"
@@ -146,10 +146,6 @@ class VelocityModel(Model):
     def span_m(self) -> None:
         """As a ground, it changes nowhere."""
         return None
-
-    @property
-    def slowest_shear_velocity_m_per_s(self) -> float:
-        return float(self.shear_velocities_m_per_s.min())
 
     def _sample(self, elevations_m: np.ndarray, values: np.ndarray) -> np.ndarray:
         """`values`, one a layer, at `elevations_m`: NaN above the ground only, the half-space's
@@ -269,12 +265,6 @@ class VelocityGrid(Model):
         """As a ground, the grid's positions: beyond them, its end columns."""
         return float(self.positions_m.min()), float(self.positions_m.max())
 
-    @property
-    def slowest_shear_velocity_m_per_s(self) -> float:
-        """Its cells' slowest shear velocity, between each column's ground and floor."""
-        inside = ~self.outside() & np.isfinite(self.shear_velocities_m_per_s)
-        return float(self.shear_velocities_m_per_s[inside].min())
-
 
 class VelocitySection(Model):
     """Columns along a line (VelocityModel), one at least, sorted by their position's x, each x
@@ -309,7 +299,3 @@ class VelocitySection(Model):
     def span_m(self) -> tuple[float, float]:
         """As a ground, the models' positions: beyond them, its end models."""
         return float(self.positions_m.min()), float(self.positions_m.max())
-
-    @property
-    def slowest_shear_velocity_m_per_s(self) -> float:
-        return min(model.slowest_shear_velocity_m_per_s for model in self.models)

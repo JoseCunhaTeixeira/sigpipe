@@ -21,6 +21,7 @@ from sigpipe.objects.forward.wavelet import (
     Wavelet,
     wavelet_at,
 )
+from sigpipe.objects.model import Model
 
 KINDS: dict[str, Wavelet] = {
     "band": BandWavelet(min_frequency_hz=4.0, max_frequency_hz=80.0),
@@ -286,7 +287,11 @@ def test_a_wavelets_file_is_refused_in_a_sentence(
     ("make", "match"),
     [
         pytest.param(lambda: Sinusoid(frequency_hz=0.0), "frequency_hz", id="sinusoid at 0 Hz"),
-        pytest.param(lambda: Sinusoid(cycle_count=0.0), "cycle_count", id="sinusoid of no cycle"),
+        pytest.param(
+            lambda: Sinusoid(frequency_hz=30.0, cycle_count=0.0),
+            "cycle_count",
+            id="sinusoid of no cycle",
+        ),
         pytest.param(
             lambda: BandWavelet(min_frequency_hz=80.0, max_frequency_hz=3.0),
             "band",
@@ -319,7 +324,15 @@ def test_a_wavelets_file_is_refused_in_a_sentence(
             id="ormsby top",
         ),
         pytest.param(
-            lambda: Ormsby(pulse_duration_s=0.0), "pulse_duration_s", id="ormsby no length"
+            lambda: Ormsby(
+                rise_start_frequency_hz=4.0,
+                rise_end_frequency_hz=8.0,
+                fall_start_frequency_hz=60.0,
+                fall_end_frequency_hz=80.0,
+                pulse_duration_s=0.0,
+            ),
+            "pulse_duration_s",
+            id="ormsby no length",
         ),
         pytest.param(
             lambda: Klauder(start_frequency_hz=80.0, end_frequency_hz=4.0),
@@ -327,16 +340,36 @@ def test_a_wavelets_file_is_refused_in_a_sentence(
             id="klauder reversed",
         ),
         pytest.param(
-            lambda: Klauder(sweep_duration_s=0.0), "sweep_duration_s", id="klauder no sweep"
+            lambda: Klauder(start_frequency_hz=4.0, end_frequency_hz=80.0, sweep_duration_s=0.0),
+            "sweep_duration_s",
+            id="klauder no sweep",
         ),
         pytest.param(
-            lambda: Klauder(sweep_duration_s=1.0, taper_duration_s=0.6), "taper", id="klauder taper"
+            lambda: Klauder(
+                start_frequency_hz=4.0,
+                end_frequency_hz=80.0,
+                sweep_duration_s=1.0,
+                taper_duration_s=0.6,
+            ),
+            "taper",
+            id="klauder taper",
         ),
         pytest.param(
-            lambda: Klauder(pulse_duration_s=-1.0), "pulse_duration_s", id="klauder no length"
+            lambda: Klauder(start_frequency_hz=4.0, end_frequency_hz=80.0, pulse_duration_s=-1.0),
+            "pulse_duration_s",
+            id="klauder no length",
         ),
     ],
 )
 def test_a_wavelet_refuses_what_has_no_meaning(make: Callable[[], object], match: str) -> None:
     with pytest.raises(ValidationError, match=match):
         make()
+
+
+@pytest.mark.parametrize("kind", [BandWavelet, Ricker, Ormsby, Klauder, Sinusoid])
+def test_a_wavelets_band_is_said_by_whoever_makes_it(kind: type[Model]) -> None:
+    # A source's band says what a synthetic record is, as a forward model's Vp/Vs does: none by
+    # default (the user, through the lead, 2026-12-10).
+    frequencies = [name for name in kind.model_fields if name.endswith("frequency_hz")]
+    assert frequencies
+    assert [name for name in frequencies if not kind.model_fields[name].is_required()] == []

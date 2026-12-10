@@ -279,7 +279,6 @@ def test_a_drawn_ground_is_a_ground_by_its_painted_grid() -> None:
     grid = ground_grid(LAYERS, np.arange(0.0, 11.0), 0.5, 5.0)
     ground = DrawnGround(drawing=SECTION, grid=grid)
     assert ground.span_m == grid.span_m == (0.0, 10.0)
-    assert ground.slowest_shear_velocity_m_per_s == grid.slowest_shear_velocity_m_per_s
     assert ground.column(3.0) == grid.column(3.0)
     with pytest.raises(ValidationError, match="frozen"):
         ground.drawing = SANDY  # pyright: ignore[reportAttributeAccessIssue]

@@ -3,11 +3,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.objects.coordinate import (
-    Coordinate,
-    coordinates_to_tuples,
-    tuples_to_coordinates,
-)
+from sigpipe.objects.coordinate import Coordinate, coordinates_to_tuples
 
 
 def test_post_init_coerces_to_float() -> None:
@@ -16,10 +12,8 @@ def test_post_init_coerces_to_float() -> None:
     assert isinstance(c.x_m, float)
 
 
-def test_from_tuple_and_to_tuple_roundtrip() -> None:
-    t = (1.0, 2.0, 3.0)
-    c = Coordinate.from_tuple(t)
-    assert c.to_tuple() == t
+def test_a_point_is_its_three_numbers() -> None:
+    assert Coordinate(x_m=1.0, y_m=2.0, z_m=3.0).to_tuple() == (1.0, 2.0, 3.0)
 
 
 def test_add_sub() -> None:
@@ -33,18 +27,6 @@ def test_mul_and_rmul() -> None:
     a = Coordinate(x_m=1.0, y_m=2.0, z_m=3.0)
     assert a * 2 == Coordinate(x_m=2.0, y_m=4.0, z_m=6.0)
     assert 2 * a == Coordinate(x_m=2.0, y_m=4.0, z_m=6.0)
-
-
-def test_dot() -> None:
-    a = Coordinate(x_m=1.0, y_m=2.0, z_m=3.0)
-    b = Coordinate(x_m=4.0, y_m=5.0, z_m=6.0)
-    assert a.dot(b) == 32.0
-
-
-def test_cross() -> None:
-    x = Coordinate(x_m=1.0, y_m=0.0, z_m=0.0)
-    y = Coordinate(x_m=0.0, y_m=1.0, z_m=0.0)
-    assert x.cross(y) == Coordinate(x_m=0.0, y_m=0.0, z_m=1.0)
 
 
 def test_norm() -> None:
@@ -70,11 +52,9 @@ def test_str() -> None:
     assert str(c) == "Coordinate[1.000;2.000;3.000]"
 
 
-def test_coordinates_to_tuples_and_back() -> None:
+def test_coordinates_to_tuples() -> None:
     coords = (Coordinate(x_m=1.0, y_m=2.0, z_m=3.0), Coordinate(x_m=4.0, y_m=5.0, z_m=6.0))
-    tuples = coordinates_to_tuples(coords)
-    assert tuples == ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0))
-    assert tuples_to_coordinates(tuples) == coords
+    assert coordinates_to_tuples(coords) == ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0))
 
 
 def test_coordinates_are_immutable() -> None:

@@ -2,6 +2,7 @@
 (Plot), named after its kind and its place among the objects reaching the step
 (`DispersionImage_0000.hdf5`, `DispersionImage_0000.png`). Each passes the objects on."""
 
+import inspect
 from collections.abc import Sequence
 from functools import singledispatch
 from pathlib import Path
@@ -55,26 +56,41 @@ def _folder(folder: Path | None, step: str) -> Path:
     return folder
 
 
+def _name(item: Model, index: int, suffix: str) -> str:
+    """The file of `item`, the `index`-th object reaching a step that writes: `<Kind>_<i><suffix>`."""
+    return f"{type(item).__name__}_{index:04d}{suffix}"
+
+
 class Save(Step):
     """Each object as its own file: `<Kind>_<i>.hdf5` for an object of large arrays, `.json` for
     any other."""
+
+    TAKES = Model
 
     step: Literal["Save"] = "Save"
 
     @override
     def run(self, items: Sequence[Model], folder: Path | None = None) -> list[Model]:
         folder = _folder(folder, "Save")
-        for index, item in enumerate(items):
-            suffix = ".hdf5" if item.HDF5 else ".json"
-            item.save(folder / f"{type(item).__name__}_{index:04d}{suffix}")
+        for name, item in zip(self.writes(items), items, strict=True):
+            item.save(folder / name)
         return list(items)
+
+    @override
+    def writes(self, items: Sequence[Model]) -> list[str]:
+        return [
+            _name(item, index, ".hdf5" if item.HDF5 else ".json")
+            for index, item in enumerate(items)
+        ]
 
 
 class Plot(Step):
     """Each object's figure, `<Kind>_<i>.png`, drawn by `figure` according to its kind.
     `normalize`: each frequency's row of an image from its least energy to its largest, each
     trace of a gather to its own largest; None, each kind's own (a gather's traces, an image as it
-    is)."""
+    is). A kind whose figure does not normalize (a curve, a model) is drawn as it is."""
+
+    TAKES = Model
 
     step: Literal["Plot"] = "Plot"
     normalize: bool | None = Field(default=None, description="None: each kind's own")
@@ -82,9 +98,17 @@ class Plot(Step):
     @override
     def run(self, items: Sequence[Model], folder: Path | None = None) -> list[Model]:
         folder = _folder(folder, "Plot")
-        options = {} if self.normalize is None else {"normalize": self.normalize}
-        for index, item in enumerate(items):
-            drawn = figure(item, **options)
-            save_figure(drawn, folder / f"{type(item).__name__}_{index:04d}.png")
+        for name, item in zip(self.writes(items), items, strict=True):
+            drawn = figure(item, **self._options(type(item)))
+            save_figure(drawn, folder / name)
             plt.close(drawn)
         return list(items)
+
+    @override
+    def writes(self, items: Sequence[Model]) -> list[str]:
+        return [_name(item, index, ".png") for index, item in enumerate(items)]
+
+    def _options(self, kind: type) -> dict[str, bool]:
+        """`normalize` for a `kind` whose figure takes it (a gather's, an image's); none else."""
+        takes = "normalize" in inspect.signature(figure.dispatch(kind)).parameters
+        return {"normalize": self.normalize} if self.normalize is not None and takes else {}

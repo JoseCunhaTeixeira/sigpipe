@@ -1,8 +1,8 @@
-"""A shot's waves over the section, frame by frame, with its record (shot_wavefield): the run that
-makes its records (shots.shot_runs) dumping its wavefield frame_count times (runs.Frames,
-runs.simulate_frames), SPECFEM2D's points' motion read onto a regular grid over the run's section
-(run_wavefield, gridded), its seismograms made the shot's record as the line's are
-(shots.shot_record).
+"""A shot's waves over the section, frame by frame, with its record (shot_wavefield; of a line's
+acquisitions, full_wave_wavefield): the run that makes its records (shots.shot_runs) dumping its
+wavefield frame_count times (runs.Frames, runs.simulate_frames), SPECFEM2D's points' motion read
+onto a regular grid over the run's section (run_wavefield, gridded), its seismograms made the
+shot's record as the line's are (shots.shot_record).
 
 - The grid holds as many points as the dumps over the section they span, its spacing the same
   along and down, its rows from the surface's top to the mesh's bottom; its values linear in the
@@ -25,20 +25,69 @@ from scipy.spatial import Delaunay
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Frames, prepare, simulate_frames
 from sigpipe.algorithms.forward.waveform.fullwave.shots import (
     mirror_signs,
+    recorded,
     run_duration,
     run_mesh,
+    shot_places,
     shot_record,
     shot_runs,
+    shot_stream,
 )
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.forward.modeling import SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
-from sigpipe.objects.forward.wavelet import Wavelet
+from sigpipe.objects.forward.wavelet import AnyWavelet, Wavelet
 from sigpipe.objects.grounds.drawing import ModeledGround
-from sigpipe.objects.records.stream import MotionQuantity
+from sigpipe.objects.records.stream import MotionQuantity, Stream
 
 # How far (m) above the surface a point of the grid may lie and still be read: SPECFEM2D writes
 # its points in single precision.
 _SURFACE_TOLERANCE_M = 1e-4
+
+
+def full_wave_wavefield(
+    acquisitions: Sequence[LinearAcquisition],
+    shot_index: int,
+    frame_count: int,
+    ground: ModeledGround,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: AnyWavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    shot_times_s: tuple[float, ...],
+    quantity: MotionQuantity,
+    stop: threading.Event | None = None,
+) -> tuple[Wavefield, Stream]:
+    """The waves of the shot of `acquisitions`' acquisition `shot_index` (from 0) over the section,
+    `frame_count` frames of the records' `quantity` at their times in its record, and its record,
+    as shots.full_wave_shots makes it of the other arguments (shot_wavefield). `stop`, once set,
+    ends it (sigpipe.running.tasks.Stopped)."""
+    if len(shot_times_s) != len(acquisitions):
+        raise ValueError(f"{len(shot_times_s)} shot times for {len(acquisitions)} acquisitions")
+    places = shot_places(ground, acquisitions)
+    waves, traces = shot_wavefield(
+        ground,
+        *places,
+        sampling_frequency_hz,
+        duration_s,
+        wavelet,
+        quality_factor,
+        shot_times_s,
+        settings,
+        shot_index,
+        quantity=quantity,
+        frame_count=frame_count,
+        stop=stop,
+    )
+    return waves, shot_stream(
+        traces,
+        acquisitions[shot_index],
+        places[1][shot_index],
+        places[3],
+        sampling_frequency_hz,
+        quantity,
+    )
 
 
 def shot_wavefield(
@@ -61,9 +110,9 @@ def shot_wavefield(
 ) -> tuple[Wavefield, np.ndarray]:
     """The waves of shot `shot_index` (from 0) of the shots synthesize_shots makes of the same
     arguments, `frame_count` frames of its record's `quantity` over the section, and its record
-    (receivers, samples), as synthesize_shots makes it: the run that makes its record, dumping its
-    wavefield (the module says how). ValueError for a shot the shots do not hold, and
-    synthesize_shots' and runs.prepare's; `stop`, once set, ends the run: Stopped."""
+    (the receivers that record it, samples), as synthesize_shots makes it: the run that makes its
+    record, dumping its wavefield (the module says how). ValueError for a shot the shots do not
+    hold, and synthesize_shots' and runs.prepare's; `stop`, once set, ends the run: Stopped."""
     if not 0 <= shot_index < len(source_positions_m):
         raise ValueError(
             f"shot_index must be one of the {len(source_positions_m)} shots' (from 0), got "
@@ -96,10 +145,12 @@ def shot_wavefield(
     )
     points_m, frames, seismograms = simulate_frames(run, stop)
     steps = np.asarray(run.frame_steps)
-    shot_position_m, shot_time_s = (
+    shot_position_m, shot_depth_m, shot_time_s = (
         float(source_positions_m[shot_index]),
+        float(source_depths_m[shot_index]),
         float(shot_times_s[shot_index]),
     )
+    receiver_positions_m = np.asarray(receiver_positions_m)
     waves = run_wavefield(
         points_m,
         frames,
@@ -114,7 +165,9 @@ def shot_wavefield(
         seismograms[rows],
         plan.folded,
         shot_position_m,
-        np.asarray(receiver_positions_m),
+        receiver_positions_m[
+            recorded(shot_position_m, shot_depth_m, receiver_positions_m, receiver_depths_m)
+        ],
         shot_time_s,
         sampling_frequency_hz,
         duration_s,

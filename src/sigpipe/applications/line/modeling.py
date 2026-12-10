@@ -32,10 +32,15 @@ A line's geometry (x in m along a straight line, z the elevation; line_acquisiti
 
 What the description adds to the records, in this order: white noise (where it gives a
 signal-to-noise ratio), bursts, spikes, the bad traces, each relative to the records' level (the
-median trace's RMS). Every random part draws from a stream of its own (sigpipe.pipelines.seeds):
+median trace's RMS). Every random part draws from a stream of its own
+(sigpipe.algorithms.forward.waveform.seeds):
 the end shots' places, the trigger errors, the bad traces, and each record's noise, bursts and
 spikes (keyed by the noise's draw too). A description and its seed give the same records to the
 last bit, and one option's draws never move another's.
+
+A receiver at a shot's point (its place and depth: full_wave_shots) is left out of that shot's
+record, which its drawn shot says (DrawnShot.left_out_receiver_indices): a profile's record holding
+a trace each receiver, its trace there is zeros, whatever the line adds to the others.
 
 What the line drew and applied is stated (DrawnLine), never computed: the line's truth, what the
 records' waves are made of, is its user's."""
@@ -46,6 +51,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import matplotlib.pyplot as plt
+import numpy as np
 from pydantic import Field, field_validator, model_validator
 
 from sigpipe.algorithms.acquisition.receivers import median_spacing_m, row_positions_m
@@ -59,14 +65,20 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     check_par_file_entries,
     check_quality_factor,
 )
+from sigpipe.algorithms.forward.waveform.fullwave.shots import full_wave_shots
+from sigpipe.algorithms.forward.waveform.fullwave.wavefields import full_wave_wavefield
+from sigpipe.algorithms.forward.waveform.noises import SPIKE_STRENGTH, drawn_bad_traces
+from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
 from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.algorithms.grounds.surface import coordinate_at_depth
 from sigpipe.figures.forward import plot_run_mesh
 from sigpipe.figures.style import save_figure
 from sigpipe.io.profile_folder import write_profile
-from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import Specfem2D
+from sigpipe.objects.forward.noises import Defect
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
 from sigpipe.objects.grounds.drawing import Drawing, DrawingFile, ModeledGround
@@ -75,14 +87,10 @@ from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive, load_yaml, save_yaml
 from sigpipe.objects.records.stream import MotionQuantity, Stream
 from sigpipe.pipelines.pipeline import Pipeline
-from sigpipe.pipelines.seeds import Draw, generator
 from sigpipe.pipelines.steps.forward import (
-    SPIKE_STRENGTH,
     BadKind,
     BadTraces,
     Bursts,
-    Defect,
-    FullWaveShots,
     WhiteNoise,
 )
 from sigpipe.running.tasks import ProgressCallback
@@ -353,12 +361,14 @@ class LineDescription(Model):
 
 class DrawnShot(Model):
     """A shot the line made: the `record` (its file's name) it is, its `position_m` along the
-    line and its `time_s` in the record (s): its trigger error, which the record's file does not
-    say."""
+    line, its `time_s` in the record (s): its trigger error, which the record's file does not say,
+    and the receivers left out of its record (`left_out_receiver_indices`, from 0 in the line's
+    receivers: one at its point, whose trace in the record's file is zeros)."""
 
     record: str
     position_m: float
     time_s: float
+    left_out_receiver_indices: tuple[int, ...]
 
 
 class DrawnLine(Model):
@@ -372,7 +382,8 @@ class DrawnLine(Model):
 
 class ModeledLine(Model):
     """A line modeled: its `description`, its `records` by file name (a Stream each, float32,
-    from time 0, on its shot's acquisition), what it `drew`, the `meshes` of the SPECFEM2D runs
+    from time 0, on its shot's acquisition, a trace of zeros for a receiver left out of it), what
+    it `drew`, the `meshes` of the SPECFEM2D runs
     that made its shots, each placed along the line with the shots it makes, and the `files` its
     description names as model_line read them (named_files: each one's bytes by its path), which
     write_line writes, reading none."""
@@ -540,26 +551,50 @@ def model_line(
     record = description.record
     positions_m = shot_positions_m(description)
     times_s = shot_times_s(description)
-    streams, meshes = _full_wave_shots(description, ground).shots(
-        line_acquisitions(description, ground), workers, on_progress, stop
+    acquisitions = line_acquisitions(description, ground)
+    made, meshes = full_wave_shots(
+        acquisitions,
+        ground,
+        record.sampling_frequency_hz,
+        record.duration_s,
+        description.source.wavelet,
+        description.quality_factor,
+        description.specfem2d,
+        times_s,
+        record.quantity,
+        workers=workers,
+        on_progress=on_progress,
+        stop=stop,
     )
+    filled = [_on_every_receiver(stream, acquisitions[0].receivers) for stream in made]
+    streams = [stream for stream, _ in filled]
     width = len(str(len(positions_m)))  # the names sort as the shots do
     names = [f"{number + 1:0{width}d}.mseed" for number in range(len(positions_m))]
     noise = description.noise
     bad_traces: tuple[Defect, ...] = ()
     if not noise.clean:
-        streams = _noises(description).run(streams)
+        streams = [
+            _zeroed(stream, left_out)
+            for stream, (_, left_out) in zip(_noises(description).run(streams), filled, strict=True)
+        ]
         if noise.bad_traces:
-            bad_traces = BadTraces(traces=noise.bad_traces, seed=description.seed).drawn(
-                record.sampling_frequency_hz
+            bad_traces = drawn_bad_traces(
+                noise.bad_traces, description.seed, record.sampling_frequency_hz
             )
     return ModeledLine(
         description=description,
         records=dict(zip(names, streams, strict=True)),
         drew=DrawnLine(
             shots=tuple(
-                DrawnShot(record=name, position_m=position_m, time_s=time_s)
-                for name, position_m, time_s in zip(names, positions_m, times_s, strict=True)
+                DrawnShot(
+                    record=name,
+                    position_m=position_m,
+                    time_s=time_s,
+                    left_out_receiver_indices=left_out,
+                )
+                for name, position_m, time_s, (_, left_out) in zip(
+                    names, positions_m, times_s, filled, strict=True
+                )
             ),
             bad_traces=bad_traces,
         ),
@@ -577,29 +612,63 @@ def shot_wavefield(
     """The waves of the line's shot `shot_index` (from 0, its records' order) over the section,
     `frame_count` frames of its records' quantity at their times in its record (the shot at its
     time there: its trigger error), and its record as the line's runs make it, before what the line
-    adds to it (its noises and bad traces): the run that makes its record, dumping its wavefield
-    (FullWaveShots.wavefield: an axisymmetric shot's side, or one of a ground the same all along,
-    joined to its mirror). `stop`, once set, stops it (sigpipe.running.tasks.Stopped). ValueError
-    for a shot the line does not hold, and model_line's."""
+    adds to it (its noises and bad traces), on the receivers that record it: the run that makes its
+    record, dumping its wavefield (full_wave_wavefield: an axisymmetric shot's side, or one of a
+    ground the same all along, joined to its mirror). `stop`, once set, stops it
+    (sigpipe.running.tasks.Stopped). ValueError for a shot the line does not hold, and
+    model_line's."""
     ground = described_ground(description)
-    return _full_wave_shots(description, ground).wavefield(
-        line_acquisitions(description, ground), shot_index, frame_count, stop
-    )
-
-
-def _full_wave_shots(description: LineDescription, ground: ModeledGround) -> FullWaveShots:
-    """The step that makes the line's shots over `ground` (the description's)."""
     record = description.record
-    return FullWaveShots(
-        ground=ground,
-        sampling_frequency_hz=record.sampling_frequency_hz,
-        duration_s=record.duration_s,
-        wavelet=description.source.wavelet,
-        quality_factor=description.quality_factor,
-        settings=description.specfem2d,
-        shot_times_s=shot_times_s(description),
-        quantity=record.quantity,
+    return full_wave_wavefield(
+        line_acquisitions(description, ground),
+        shot_index,
+        frame_count,
+        ground,
+        record.sampling_frequency_hz,
+        record.duration_s,
+        description.source.wavelet,
+        description.quality_factor,
+        description.specfem2d,
+        shot_times_s(description),
+        record.quantity,
+        stop=stop,
     )
+
+
+def _on_every_receiver(
+    stream: Stream, receivers: tuple[Coordinate, ...]
+) -> tuple[Stream, tuple[int, ...]]:
+    """`stream`, a shot's record on the receivers that record it, on every one of the line's
+    `receivers` (a profile's record holds a trace each), a receiver left out of it a trace of
+    zeros; and the indices of those left out (from 0)."""
+    acquisition = known_acquisition(stream.acquisition)
+    rows = [
+        next(
+            (
+                row
+                for row, one in enumerate(acquisition.receivers)
+                if one.distance_to(receiver) <= POSITION_MARGIN_M
+            ),
+            None,
+        )
+        for receiver in receivers
+    ]
+    amplitudes = np.zeros((len(receivers), stream.sample_count), dtype=np.float32)
+    for index, row in enumerate(rows):
+        if row is not None:
+            amplitudes[index] = stream.amplitudes[row]
+    return stream.replace(
+        amplitudes=amplitudes, acquisition=acquisition.replace(receivers=receivers)
+    ), tuple(index for index, row in enumerate(rows) if row is None)
+
+
+def _zeroed(stream: Stream, receiver_indices: tuple[int, ...]) -> Stream:
+    """`stream` with the traces of `receiver_indices` zeros: those left out of it."""
+    if not receiver_indices:
+        return stream
+    amplitudes = stream.amplitudes.copy()
+    amplitudes[list(receiver_indices)] = 0.0
+    return stream.replace(amplitudes=amplitudes)
 
 
 def line_acquisitions(

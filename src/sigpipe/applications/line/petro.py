@@ -52,6 +52,8 @@ from sigpipe.applications.line.folder import (
     window_folders,
 )
 from sigpipe.applications.line.inversion import (
+    SECTION_ELEVATION_COUNT,
+    SECTION_POSITION_COUNT,
     WAVELENGTH_SUFFIX,
     check_curves,
     save_comparison_figures,
@@ -343,7 +345,15 @@ def rock_physics_grids(
             models.append(model)
             profiles.append(profile)
     grids: dict[RockPhysicsQuantity, RockPhysicsGrid | None] = {
-        quantity: rock_physics_grid(models, profiles, quantity, lateral_smoothing, window_length_m)
+        quantity: rock_physics_grid(
+            models,
+            profiles,
+            quantity,
+            lateral_smoothing,
+            window_length_m,
+            SECTION_ELEVATION_COUNT,
+            SECTION_POSITION_COUNT,
+        )
         for quantity in ROCK_PHYSICS_FIELDS
     }
     return {quantity: grid for quantity, grid in grids.items() if grid is not None}
@@ -357,8 +367,12 @@ def petro_sections(run_folder: Path) -> PetroSections:
     length_m = window_length(run_folder)
     section = petro_models(run_folder, units)
     return PetroSections(
-        soils=None if section is None else petro_grid(section, False, length_m),
-        soils_smoothed=None if section is None else petro_grid(section, True, length_m),
+        soils=None
+        if section is None
+        else petro_grid(section, False, length_m, SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT),
+        soils_smoothed=None
+        if section is None
+        else petro_grid(section, True, length_m, SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT),
         rock_physics=rock_physics_grids(run_folder, units, False, length_m),
         rock_physics_smoothed=rock_physics_grids(run_folder, units, True, length_m),
         made_of=made_of,

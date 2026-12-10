@@ -577,6 +577,5 @@ def test_a_drawing_is_a_ground_by_its_painted_grid(tmp_path: Path) -> None:
     assert ground.drawing == DRAWN_LAYERS
     assert ground.grid.positions_m.size > 0 and ground.span_m[0] <= 0.0
     assert ground.column(5.0).position.z_m == pytest.approx(0.0, abs=0.5)  # under the bump
-    assert ground.slowest_shear_velocity_m_per_s == pytest.approx(100.0)
     with pytest.raises(ValueError, match="hold no region"):
         drawn_ground(SECTION.replace(regions=(_layer("top", ((0.0, 2.0),), 150.0),)), tmp_path)

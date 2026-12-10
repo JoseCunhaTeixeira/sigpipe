@@ -1,5 +1,5 @@
 """Each object's figure (sigpipe.pipelines.steps.files.figure, by the object's kind), drawn by the Plot
-step, and a gather as a person sees it (gather_view)."""
+step."""
 
 from collections.abc import Callable
 from functools import cache
@@ -15,7 +15,6 @@ from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import inversion_mcmc
 from sigpipe.algorithms.records.processing.selection import selection_scores
 from sigpipe.algorithms.records.spectra import stream_spectra
-from sigpipe.figures.records import gather_view
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
@@ -141,6 +140,17 @@ def test_an_object_without_a_figure_is_refused_by_its_kind() -> None:
         figure(Sampling())
 
 
+@pytest.mark.parametrize("normalize", [True, False])
+@pytest.mark.parametrize("kind", KINDS)
+def test_plot_draws_every_kind_whether_it_normalizes_or_not(
+    kind: str, normalize: bool, tmp_path: Path
+) -> None:
+    # Normalizing is a gather's and an image's: the other kinds are drawn as they are.
+    item = KINDS[kind]()
+    assert Pipeline(steps=(Plot(normalize=normalize),)).run([item], tmp_path) == [item]
+    assert [path.name for path in tmp_path.iterdir()] == [f"{kind}_0000.png"]
+
+
 def test_plot_writes_each_objects_figure(tmp_path: Path) -> None:
     images = [_image(), _image()]
     assert Pipeline(steps=(Plot(normalize=True),)).run(images, tmp_path) == images
@@ -148,77 +158,3 @@ def test_plot_writes_each_objects_figure(tmp_path: Path) -> None:
         "DispersionImage_0000.png",
         "DispersionImage_0001.png",
     ]
-
-
-def test_a_gather_view_keeps_one_sample_in_n_scaled_by_trace() -> None:
-    stream = _stream(1_000)
-    view = gather_view(stream, max_sample_count=800, per_trace=True)
-    assert view.sample_count == 500
-    assert np.abs(view.amplitudes).max(axis=1).tolist() == [1.0] * view.trace_count
-    # The times of the samples kept, and the sampling they make.
-    assert np.array_equal(view.times_s, stream.times_s[::2])
-    assert view.sampling_frequency_hz == stream.sampling_frequency_hz / 2
-
-
-def test_a_gather_view_scaled_whole_keeps_its_traces_ratios() -> None:
-    view = gather_view(_stream(), max_sample_count=800, per_trace=False)
-    peaks = np.abs(view.amplitudes).max(axis=1)
-    assert view.sample_count == 200  # under the most kept: all of them
-    assert peaks.max() == 1.0
-    assert np.allclose(peaks / peaks[0], np.arange(1.0, 6.0))
-
-
-def test_a_gather_view_filters_what_the_fewer_samples_would_alias() -> None:
-    # One sample in two of a gather at 500 Hz keeps up to 125 Hz: a 200 Hz tone, which taking
-    # every second sample would fold onto 50 Hz at full strength, is filtered away; a 20 Hz one
-    # stays (the middle of the traces, the filter's ends apart).
-    times_s = np.arange(1_000) / 500.0
-    tones_hz = (20.0, 200.0, 20.0, 200.0, 20.0)
-    amplitudes = np.array([np.sin(2 * np.pi * tone_hz * times_s) for tone_hz in tones_hz])
-    stream = _stream(1_000).replace(amplitudes=amplitudes)
-
-    view = gather_view(stream, max_sample_count=800, per_trace=False)
-
-    middle = np.abs(view.amplitudes[:, 100:-100]).max(axis=1)
-    assert view.sample_count == 500
-    assert middle[[0, 2, 4]].min() > 0.95  # the 20 Hz tone kept
-    assert middle[[1, 3]].max() < 0.02  # the 200 Hz tone filtered away...
-    assert np.abs(stream.amplitudes[1, ::2][100:-100]).max() > 0.95  # ...where taking keeps it
-
-
-def test_a_dead_trace_stays_flat_in_a_gather_view() -> None:
-    stream = _stream()
-    amplitudes = stream.amplitudes.copy()
-    amplitudes[2] = 0.0
-    view = gather_view(stream.replace(amplitudes=amplitudes), max_sample_count=800, per_trace=True)
-    assert np.isfinite(view.amplitudes).all()
-    assert not view.amplitudes[2].any()
-
-
-def test_a_trace_with_gaps_is_taken_as_without_signal_there_whatever_the_scaling() -> None:
-    stream = _stream()
-    gaps = stream.amplitudes.copy()
-    gaps[2, 10:20] = np.nan
-    zeros = stream.amplitudes.copy()
-    zeros[2, 10:20] = 0.0
-
-    for per_trace in (True, False):
-        view = gather_view(
-            stream.replace(amplitudes=gaps), max_sample_count=800, per_trace=per_trace
-        )
-        as_zeros = gather_view(
-            stream.replace(amplitudes=zeros), max_sample_count=800, per_trace=per_trace
-        )
-        assert np.isfinite(view.amplitudes).all()
-        assert np.abs(view.amplitudes).max() == 1.0  # the gather is not blanked
-        assert np.array_equal(view.amplitudes, as_zeros.amplitudes)
-
-
-def test_a_gather_without_samples_has_an_empty_view() -> None:
-    view = gather_view(_stream(0), max_sample_count=800, per_trace=True)
-    assert (view.trace_count, view.sample_count) == (5, 0)
-
-
-def test_a_gather_view_keeping_no_sample_is_refused() -> None:
-    with pytest.raises(ValueError, match=r"max_sample_count \(0\) must be at least 1"):
-        gather_view(_stream(), max_sample_count=0, per_trace=True)

@@ -327,3 +327,23 @@ def test_a_ground_on_a_grid_keeps_its_surfaces_elevations() -> None:
         np.isnan(grid.shear_velocities_m_per_s[1, :3]).all()
         and not np.isnan(grid.shear_velocities_m_per_s[1, 3:]).any()
     )
+
+
+def test_a_section_is_as_fine_as_its_models_unless_its_caller_asks_fewer_cells() -> None:
+    # 40 windows 1.5 m apart, each model 1 cm a step down: every step, unless the caller (a
+    # line's products, a view) asks about so many elevations and so many columns at most.
+    section = _line(np.where(np.arange(40) % 2, 400.0, 200.0))
+    depth_m = sum(section.models[0].thicknesses_m.tolist())
+
+    whole = velocity_grid(section, lateral_smoothing=True, window_length_m=12.0)
+    asked = velocity_grid(
+        section,
+        lateral_smoothing=True,
+        window_length_m=12.0,
+        elevation_count=50,
+        max_position_count=30,
+    )
+
+    assert whole.elevations_m.size == round(depth_m / 0.01) + 1
+    assert 50 <= asked.elevations_m.size < 100 and asked.positions_m.size == 30
+    assert whole.positions_m.size == round(58.5 / 0.75) + 1  # every half of the windows' step

@@ -791,6 +791,23 @@ def test_a_mesh_refuses_depths_that_place_no_source_or_station(
         )
 
 
+@pytest.mark.parametrize("axisymmetric", [True, False], ids=["on the axis", "on the shot"])
+def test_a_mesh_refuses_a_station_at_the_shot_up_to_rounding(axisymmetric: bool) -> None:
+    # A station's distance from the shot summed from spacings, 0 up to rounding.
+    at_the_shot_m = 0.1 + 0.2 - 0.3
+    with pytest.raises(ValueError, match="The stations must lie"):
+        mesh_layout(
+            LAYER,
+            0.0,
+            0.0,
+            np.array([at_the_shot_m, 1.0, 3.0, 6.0]),
+            np.zeros(4),
+            MAX_FREQUENCY_HZ,
+            MIN_FREQUENCY_HZ,
+            axisymmetric=axisymmetric,
+        )
+
+
 def test_more_points_per_wavelength_make_smaller_elements() -> None:
     mesh = side_mesh(
         LAYER,

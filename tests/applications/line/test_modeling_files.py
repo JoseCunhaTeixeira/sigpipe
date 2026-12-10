@@ -266,7 +266,7 @@ def test_the_description_and_what_the_line_drew_read_back(tmp_path: Path) -> Non
     assert [defect.kind for defect in drew.bad_traces] == ["ringing", "clipped"]
     facts = json.loads((folder / DRAWN_FILE).read_text())
     assert set(facts) == {"shots", "bad_traces"}
-    assert set(facts["shots"][0]) == {"record", "position_m", "time_s"}
+    assert set(facts["shots"][0]) == {"record", "position_m", "time_s", "left_out_receiver_indices"}
 
 
 def test_the_description_written_makes_the_same_line_again(tmp_path: Path) -> None:

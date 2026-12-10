@@ -466,7 +466,7 @@ def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) ->
 
     assert description.ground == DrawingFile(path=tmp_path / "drawing.json")
     assert isinstance(ground, DrawnGround) and ground.drawing == drawing
-    assert ground.span_m == (-5.0, 25.0) and ground.slowest_shear_velocity_m_per_s == 400.0
+    assert ground.span_m == (-5.0, 25.0)
     with pytest.raises(ValueError, match=r"ground\.path"):  # a drawing without a file
         read_description(written(tmp_path, {"ground": {"kind": "drawing"}}))
 

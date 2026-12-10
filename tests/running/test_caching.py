@@ -20,6 +20,7 @@ from sigpipe.applications.line.folder import (
 from sigpipe.applications.line.runner import window_key
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
+from sigpipe.running import caching
 from sigpipe.running.caching import Cache, using
 
 ACTIVE = line_processing("active")
@@ -154,3 +155,24 @@ def test_a_kept_entry_keeps_its_files_times(tmp_path: Path) -> None:
     assert cache.take("key", into)
 
     assert [(into / name).stat().st_mtime_ns for name in names] == [1_000_000_000, 2_000_000_000]
+
+
+@pytest.mark.parametrize("library", ["sigpipe-core", "torch"])
+def test_the_code_version_changes_with_each_library_that_computes(
+    library: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The window images are summed by the compiled core (a beam by torch): another version of
+    # either makes other keys, never an image of the old code taken back.
+    real = caching.version
+    caching.code_version.cache_clear()
+    before = caching.code_version()
+
+    def another(name: str) -> str:
+        return "9.9.9" if name == library else real(name)
+
+    monkeypatch.setattr(caching, "version", another)
+    caching.code_version.cache_clear()
+    try:
+        assert caching.code_version() != before
+    finally:
+        caching.code_version.cache_clear()

@@ -13,7 +13,7 @@ pipelines, `Pipeline[SigpipeStep | Mine]`, each a Step whose `step` field is a l
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Any, Generic, Self, TypeVar, override
+from typing import Annotated, Any, Generic, Self, TypeVar, get_args, override
 
 from pydantic import Field
 
@@ -126,10 +126,26 @@ class Pipeline(Model, Generic[Steps]):
 
     def run(self, items: Sequence[Any] = (), folder: Path | None = None) -> list[Any]:
         """What the steps make of `items`, one after the other, each writing into `folder` (Save,
-        Plot, the f-k selection's scores; None: nothing written, a step that writes refused)."""
+        Plot, the f-k selection's scores; None: nothing written, a step that writes refused).
+        ValueError, before a step runs, for an object it does not take (its TAKES), naming the
+        step and where the object came from, and for a file another step wrote in this run (its
+        `writes`), naming that step: each file is written once."""
         current: list[Any] = list(items)
-        for step in self.steps:
+        given = "given to it"
+        written: dict[str, str] = {}  # each file's name, by the step that wrote it
+        for number, step in enumerate(self.steps, start=1):
+            this = f"step {number}, {type(step).__name__}"
+            wrong = next((one for one in current if not isinstance(one, step.TAKES)), None)
+            if wrong is not None:
+                raise ValueError(
+                    f"{this}, takes {_kind_name(step.TAKES)}, got {type(wrong).__name__} {given}"
+                )
+            for name in step.writes(current) if folder is not None else ():
+                if name in written:
+                    raise ValueError(f"{this}, would write {name} again: {written[name]}, wrote it")
+                written[name] = this
             current = step.run(current, folder)
+            given = f"from {this}"
         return current
 
     def first[S: Step](self, kind: type[S]) -> S | None:
@@ -151,3 +167,8 @@ class Pipeline(Model, Generic[Steps]):
         """The pipeline written in `path` (load_yaml: a misspelled step's or setting's likely
         name among its problems)."""
         return load_yaml(path, cls, "pipeline")
+
+
+def _kind_name(kind: Any) -> str:  # noqa: ANN401
+    """A step's TAKES as a person reads it: a class's name, a union's names joined by "or"."""
+    return " or ".join(one.__name__ for one in get_args(kind)) or kind.__name__

@@ -3,9 +3,9 @@ records, and each run's mesh placed along the line with the shots it makes (mesh
 meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots only.
 
 - A shot and each receiver stand at their depths below the ground's surface where they are (0: on
-  it). A receiver reads the station at its offset from the shot and at its depth, the offset
-  floored at half a spacing (a receiver at the shot's position, whatever its depth: half a spacing
-  on its right).
+  it). A receiver reads the station at its offset from the shot and at its depth, where it is; one
+  at the source's point (its place and depth within POSITION_MARGIN_M), where the waves are
+  singular, is left out of that shot's record (`recorded`), whose acquisition then lacks it.
 - Axisymmetric (the settings' geometry), a shot is a point source on the axis of one mesh
   (mesh.side_mesh), its ground spun round it: the line's, which must be the same all along
   (`unchanged`). A ground that changes along the line is refused before any run: it is run in
@@ -40,12 +40,15 @@ import numpy as np
 from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout, section_mesh, side_mesh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
 from sigpipe.algorithms.grounds.regions import VERTEX_TOLERANCE_M, boundaries
+from sigpipe.algorithms.grounds.surface import depth_below_surface
+from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, same_points
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, RunPlan
 from sigpipe.objects.forward.modeling import TIME_DERIVATIVE_ORDERS, SourceType, Specfem2D
-from sigpipe.objects.forward.wavelet import Wavelet
+from sigpipe.objects.forward.wavelet import AnyWavelet, Wavelet
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.records.stream import MotionQuantity
+from sigpipe.objects.records.stream import MotionQuantity, Stream, record_stream, time_margin_s
 from sigpipe.running.tasks import ProgressCallback
 
 # A run is tapered out over TAPER_FRACTION of the record's length after it, MIN_TAPER_SAMPLE_COUNT
@@ -60,9 +63,114 @@ _PROBE_STEP_M = 0.25
 # A column's layers, what its waves depend on (not its position nor its spread): their thicknesses,
 # shear and compressional velocities and densities (None: not known), a value that tells columns
 # apart.
-type _Layers = tuple[
-    tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...] | None
-]
+type _Materials = tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...] | None]
+
+
+def full_wave_shots(
+    acquisitions: Sequence[LinearAcquisition],
+    ground: ModeledGround,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: AnyWavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    shot_times_s: tuple[float, ...],
+    quantity: MotionQuantity,
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> tuple[list[Stream], list[MeshedRun]]:
+    """Each acquisition's shot over `ground` as its record (synthesize_shots, at the acquisitions'
+    places: shot_places), at its time in it (`shot_times_s`, one an acquisition), the ground's
+    motion `quantity` from `wavelet`'s force, `duration_s` (s) long at `sampling_frequency_hz`
+    (Hz), its receivers those that record it (shot_stream); and the runs' meshes, each placed along
+    the line with the shots it makes. ValueError for acquisitions that do not share their
+    receivers, a place above the ground's surface, and synthesize_shots'."""
+    if len(shot_times_s) != len(acquisitions):
+        raise ValueError(f"{len(shot_times_s)} shot times for {len(acquisitions)} acquisitions")
+    if not acquisitions:
+        return [], []
+    places = shot_places(ground, acquisitions)
+    made, meshed = synthesize_shots(
+        ground,
+        *places,
+        sampling_frequency_hz,
+        duration_s,
+        wavelet,
+        quality_factor,
+        shot_times_s,
+        settings,
+        quantity=quantity,
+        workers=workers,
+        on_progress=on_progress,
+        stop=stop,
+    )
+    return [
+        shot_stream(traces, acquisition, depth_m, places[3], sampling_frequency_hz, quantity)
+        for traces, acquisition, depth_m in zip(made, acquisitions, places[1], strict=True)
+    ], meshed
+
+
+def shot_places(
+    ground: ModeledGround, acquisitions: Sequence[LinearAcquisition]
+) -> tuple[list[float], list[float], np.ndarray, np.ndarray]:
+    """The shots' positions along `ground` and depths below its surface there (m), and their
+    receivers', which the `acquisitions` share as a line's do (depth_below_surface: ValueError for
+    a place above the surface; ValueError for acquisitions that do not share their receivers)."""
+    receivers = acquisitions[0].receivers if acquisitions else ()
+    if any(not same_points(acquisition.receivers, receivers) for acquisition in acquisitions):
+        raise ValueError("SPECFEM2D's shots of a line share their receivers: these do not")
+    return (
+        [acquisition.source.x_m for acquisition in acquisitions],
+        [depth_below_surface(ground, acquisition.source) for acquisition in acquisitions],
+        np.array([receiver.x_m for receiver in receivers]),
+        np.array([depth_below_surface(ground, receiver) for receiver in receivers]),
+    )
+
+
+def shot_stream(
+    traces: np.ndarray,
+    acquisition: LinearAcquisition,
+    source_depth_m: float,
+    receiver_depths_m: np.ndarray,
+    sampling_frequency_hz: float,
+    quantity: MotionQuantity,
+) -> Stream:
+    """The record of `acquisition`'s shot, `source_depth_m` below the surface, its receivers
+    `receiver_depths_m` below it: its `traces` (those that record it: recorded) of the motion
+    `quantity` from time 0, on the acquisition's receivers that record it."""
+    kept = recorded(
+        acquisition.source.x_m,
+        source_depth_m,
+        np.array([receiver.x_m for receiver in acquisition.receivers]),
+        receiver_depths_m,
+    )
+    receivers = tuple(
+        receiver for receiver, keep in zip(acquisition.receivers, kept, strict=True) if keep
+    )
+    return record_stream(
+        traces,
+        sampling_frequency_hz,
+        acquisition.replace(receivers=receivers),
+        quantity=quantity,
+    )
+
+
+def recorded(
+    source_position_m: float,
+    source_depth_m: float,
+    receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
+) -> np.ndarray:
+    """Which receivers (at `receiver_positions_m` along the line and `receiver_depths_m` below the
+    surface, m) record the shot at `source_position_m` and `source_depth_m`: all but one at the
+    source's point (its place and its depth within POSITION_MARGIN_M), where the waves are
+    singular."""
+    at_source = (
+        np.abs(np.asarray(receiver_positions_m, dtype=float) - source_position_m)
+        <= POSITION_MARGIN_M
+    ) & (np.abs(np.asarray(receiver_depths_m, dtype=float) - source_depth_m) <= POSITION_MARGIN_M)
+    return ~at_source
 
 
 def synthesize_shots(
@@ -85,7 +193,8 @@ def synthesize_shots(
 ) -> tuple[list[np.ndarray], list[MeshedRun]]:
     """The records (receivers, samples; float64) of the shots at `source_positions_m` (m along
     `ground`) and `source_depths_m` (m below its surface there) at their `shot_times_s` (s), read
-    by the receivers at `receiver_positions_m` and `receiver_depths_m`, each `duration_s` (s) long
+    by the receivers at `receiver_positions_m` and `receiver_depths_m` that record each (recorded:
+    one at the source's point left out), each `duration_s` (s) long
     at `sampling_frequency_hz`, their waves SPECFEM2D's by the `settings` (the module says how) and
     damped by `quality_factor` (None: elastic; runs.prepare), their runs made `workers` at once,
     their progress told and a stop heard (runs.simulate); and their runs' meshes, each meshed once
@@ -115,12 +224,15 @@ def synthesize_shots(
         for plan, run in zip(plans, meshed, strict=True)
     ]
     seismograms = simulate(runs, workers, on_progress, stop)
+    receiver_positions_m = np.asarray(receiver_positions_m)
     records = [
         shot_record(
             seismograms[run_index][rows],
             plans[run_index].folded,
             float(x),
-            np.asarray(receiver_positions_m),
+            receiver_positions_m[
+                recorded(float(x), float(depth_m), receiver_positions_m, receiver_depths_m)
+            ],
             float(shot_time_s),
             sampling_frequency_hz,
             duration_s,
@@ -128,8 +240,8 @@ def synthesize_shots(
             settings.source_type,
             quantity,
         )
-        for x, shot_time_s, (run_index, rows) in zip(
-            source_positions_m, shot_times_s, run_rows, strict=True
+        for x, depth_m, shot_time_s, (run_index, rows) in zip(
+            source_positions_m, source_depths_m, shot_times_s, run_rows, strict=True
         )
     ]
     return records, meshed
@@ -181,8 +293,9 @@ def shot_runs(
     """The runs that make the shots at `source_positions_m` (m along `ground`) and
     `source_depths_m` (m below its surface there) read at `receiver_positions_m` and
     `receiver_depths_m`, and for each shot the run it is made by and the rows of that run's
-    stations its receivers read. A ground that is one column all along the line is run once for
-    the shots at each depth, its stations every distance and depth those shots need (folded);
+    stations its receivers read (those that record it: recorded). A ground that is one column all
+    along the line is run once for the shots at each depth (within POSITION_MARGIN_M), its
+    stations every distance and depth those shots need (folded);
     else, in plane strain, each shot is one run over the section around it. ValueError for an
     axisymmetric geometry on a ground that changes along the line: it is run in plane strain (the
     settings' geometry)."""
@@ -195,10 +308,17 @@ def shot_runs(
             "all along the line: a ground that changes is run in plane strain (the settings' "
             "geometry)"
         )
-    stations_m = [
-        np.column_stack((station_positions(float(x), receiver_positions_m), receiver_depths_m))
-        for x in source_positions_m
-    ]
+    stations_m = []
+    for x, depth_m in zip(source_positions_m, source_depths_m, strict=True):
+        kept = recorded(float(x), float(depth_m), receiver_positions_m, receiver_depths_m)
+        stations_m.append(
+            np.column_stack(
+                (
+                    station_positions(float(x), receiver_positions_m[kept]),
+                    receiver_depths_m[kept],
+                )
+            )
+        )
     if not same_all_along:  # plane strain: one run over the section around each shot
         plans: list[RunPlan] = []
         run_rows: list[tuple[int, np.ndarray]] = []
@@ -210,15 +330,23 @@ def shot_runs(
             plans.append(_plan(ground, float(x), float(depth_m), needed_m, folded=False))
         return plans, run_rows
     # one ground: a run for the shots at each depth, its stations every distance and depth needed
-    depths_m = list(dict.fromkeys(float(depth_m) for depth_m in source_depths_m))
+    depths_m: list[float] = []
+    for depth_m in source_depths_m:
+        if all(abs(float(depth_m) - one_m) > POSITION_MARGIN_M for one_m in depths_m):
+            depths_m.append(float(depth_m))
     plans, rows_by_shot = [], dict[int, tuple[int, np.ndarray]]()
     for depth_m in depths_m:
-        shots = [i for i, d_m in enumerate(source_depths_m) if float(d_m) == depth_m]
+        shots = [
+            i
+            for i, shot_depth_m in enumerate(source_depths_m)
+            if abs(float(shot_depth_m) - depth_m) <= POSITION_MARGIN_M
+        ]
         folded_m = [
-            np.column_stack((np.abs(stations_m[i][:, 0]), receiver_depths_m)) for i in shots
+            np.column_stack((np.abs(stations_m[i][:, 0]), stations_m[i][:, 1])) for i in shots
         ]
         needed_m, rows = np.unique(np.concatenate(folded_m), axis=0, return_inverse=True)
-        for i, shot_rows in zip(shots, np.split(rows.ravel(), len(shots)), strict=True):
+        bounds = np.cumsum([len(one_m) for one_m in folded_m])[:-1]
+        for i, shot_rows in zip(shots, np.split(rows.ravel(), bounds), strict=True):
             rows_by_shot[i] = (len(plans), shot_rows)
         plans.append(_plan(_one_column(ground), 0.0, depth_m, needed_m, folded=True))
     return plans, [rows_by_shot[i] for i in range(len(stations_m))]
@@ -247,15 +375,9 @@ def _plan(
 def station_positions(source_position_m: float, receiver_positions_m: np.ndarray) -> np.ndarray:
     """The station each receiver at `receiver_positions_m` (m along the line) reads for the shot at
     `source_position_m` (m): its offset from the shot (m, signed: across a section, distances
-    on a side), floored at half a receiver spacing (a receiver at the shot: half a spacing on its
-    right) and rounded to be read as one station."""
-    receiver_positions_m = np.asarray(receiver_positions_m)
-    receiver_spacing_m = float(np.median(np.diff(np.sort(receiver_positions_m))))
-    offsets_m = receiver_positions_m - source_position_m
-    return np.round(
-        np.where(offsets_m >= 0, 1, -1) * np.maximum(np.abs(offsets_m), receiver_spacing_m / 2),
-        _DISTANCE_DECIMAL_COUNT,
-    )
+    on a side), where it is, rounded to be read as one station."""
+    offsets_m = np.asarray(receiver_positions_m, dtype=float) - source_position_m
+    return np.round(offsets_m, _DISTANCE_DECIMAL_COUNT)
 
 
 def run_mesh(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> Mesh:
@@ -336,12 +458,10 @@ def unchanged(ground: ModeledGround) -> bool:
         return False
     positions_m = np.arange(start_m - _PROBE_STEP_M, end_m + 2 * _PROBE_STEP_M, _PROBE_STEP_M)
 
-    def column_key(position_m: float) -> tuple[_Layers, float]:
-        column = ground.column(position_m)
-        return _layers(column), column.position.z_m
-
-    first = column_key(float(positions_m[0]))
-    return all(column_key(float(position_m)) == first for position_m in positions_m[1:])
+    first = ground.column(float(positions_m[0]))
+    return all(
+        _same_column(ground.column(float(position_m)), first) for position_m in positions_m[1:]
+    )
 
 
 def _one_column(ground: ModeledGround) -> ModeledGround:
@@ -358,10 +478,23 @@ def mirror_signs(source_type: SourceType) -> tuple[float, float]:
     return (-1.0, 1.0) if source_type == "horizontal" else (1.0, -1.0)
 
 
-def _layers(column: VelocityModel) -> _Layers:
-    """`column`'s layers, as a value to compare."""
+def _same_column(one: VelocityModel, other: VelocityModel) -> bool:
+    """Whether columns `one` and `other` are one: their layers of the same materials, as thick
+    and their ground as high within POSITION_MARGIN_M."""
     return (
-        tuple(column.thicknesses_m.tolist()),
+        _materials(one) == _materials(other)
+        and bool(
+            np.isclose(
+                one.thicknesses_m, other.thicknesses_m, rtol=0.0, atol=POSITION_MARGIN_M
+            ).all()
+        )
+        and abs(one.position.z_m - other.position.z_m) <= POSITION_MARGIN_M
+    )
+
+
+def _materials(column: VelocityModel) -> _Materials:
+    """`column`'s layers' materials, as a value to compare."""
+    return (
         tuple(column.shear_velocities_m_per_s.tolist()),
         tuple(column.compressional_velocities_m_per_s.tolist()),
         None if column.densities_kg_per_m3 is None else tuple(column.densities_kg_per_m3.tolist()),
@@ -402,9 +535,10 @@ def _delayed(
 ) -> np.ndarray:
     """`traces` (receivers, samples from its start) delayed by `delay_s` (s; below 0, advanced) into
     a record of sample_count samples: its spectrum shifted, nothing before its start, what is
-    advanced before the record's start dropped, cut at the record's end."""
+    advanced before the record's start dropped, cut at the record's end; not shifted for a delay
+    within time_margin_s of none."""
     record = np.zeros((traces.shape[0], sample_count))
-    if delay_s == 0:
+    if abs(delay_s) <= time_margin_s(sampling_frequency_hz):
         kept_count = min(sample_count, traces.shape[1])
         record[:, :kept_count] = traces[:, :kept_count]
         return record

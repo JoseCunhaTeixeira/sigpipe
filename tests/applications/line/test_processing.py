@@ -25,12 +25,16 @@ from sigpipe.applications.line.folder import (
     ERROR_LOG_FILE,
     MANIFEST_FILE,
     RECORDS_FOLDER,
+    RUN_LOCK,
+    RUNNER,
     SPECTRA_FILE,
     STREAM_FILE,
     WINDOW_FIGURE_PREFIXES,
     WINDOW_FILE,
     RunError,
+    being_computed,
     find_run,
+    list_runs,
     load_image,
     load_selection,
     record_folder,
@@ -53,7 +57,7 @@ from sigpipe.applications.line.inversion import (
     window_parts,
 )
 from sigpipe.applications.line.manifest import RunManifest, load_manifest
-from sigpipe.applications.line.measuring import record_before_muting
+from sigpipe.applications.line.measuring import record_before_muting, save_before_muting
 from sigpipe.applications.line.picking import load_curves, save_pick
 from sigpipe.applications.line.processing import (
     LineError,
@@ -85,6 +89,7 @@ from sigpipe.pipelines.steps.records import (
     WhitenOnebit,
     WhitenOnebitApodized,
 )
+from sigpipe.running.locking import lock_file
 from sigpipe.running.tasks import Stopped
 
 
@@ -449,20 +454,23 @@ def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Pat
     assert trigger_shift(ACTIVE, record) == 0.0
 
 
-def test_a_muted_record_is_measured_as_it_was_before_its_muting(records_folder: Path) -> None:
+def test_a_muted_record_is_measured_as_it_was_before_its_muting(
+    records_folder: Path, tmp_path: Path
+) -> None:
     profile = read_profile(records_folder / "shots")
     record = profile.records[0].replace(trigger_time_s=0.02)  # as its file said
     folder = records_folder / "shots"
     muting = with_records(
         ACTIVE, Shift(), Mute(min_velocity_m_per_s=200.0, max_velocity_m_per_s=1_500.0)
     )
+    raw = read_record(folder, profile, record)
 
-    found = record_before_muting(muting, record, profile, folder)
+    save_before_muting(muting, raw, tmp_path)
+    found = record_before_muting(muting, record, tmp_path)
 
     # Neither its trigger shifted (part of the muting) nor muted: as recorded, detrended.
     assert found is not None
     stream, shot = found
-    raw = read_record(folder, profile, record)
     (as_recorded,) = ACTIVE.records.without(Save, Plot).run([raw])
     np.testing.assert_allclose(stream.amplitudes, as_recorded.amplitudes)
     # Its shot where the muting's shift puts the time origin; given a trigger, there; not
@@ -470,7 +478,9 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(records_folder: 
     assert shot == pytest.approx(0.02)
     assert shot_time(with_step(muting, Shift, trigger_time_s=0.005), record) == pytest.approx(0.005)
     assert shot_time(ACTIVE, record) == pytest.approx(0.02)
-    assert record_before_muting(ACTIVE, record, profile, folder) is None
+    assert record_before_muting(ACTIVE, record, tmp_path) is None
+    save_before_muting(ACTIVE, raw, tmp_path / "not muted")
+    assert not (tmp_path / "not muted").exists()
 
 
 def test_a_record_is_read_as_the_line_reads_it(records_folder: Path) -> None:
@@ -549,7 +559,7 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
         )
 
     manifest = stopped.value.kept
-    assert isinstance(manifest, RunManifest) and manifest.stopped
+    assert isinstance(manifest, RunManifest) and manifest.ended == "stopped"
     assert load_manifest(manifest.run_id, processing_folder) == manifest
     folder = find_run(manifest.run_id, processing_folder)
     kept = {window.folder for window in manifest.windows}
@@ -557,6 +567,65 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
     assert {path.name for path in folder.glob("xmid_*")} == kept  # the others undone
     assert not list(folder.rglob(".partial"))
     assert all((folder / name / "DispersionImage_0000.hdf5").exists() for name in kept)
+
+
+def test_a_run_is_being_computed_while_its_runner_holds_its_lock(
+    records_folder: Path, tmp_path: Path
+) -> None:
+    processing_folder = tmp_path / "processing"
+    seen: list[tuple[bool, str]] = []
+    listed: list[list[str]] = []
+
+    def on_progress(_done: int, _total: int) -> None:
+        (run_folder,) = (processing_folder / "shots").iterdir()
+        listed.append(list_runs(processing_folder))  # listed before its manifest is written
+        # A writer sharing the run's lock (as PAC's pages do) is refused meanwhile, its holder
+        # named in it.
+        with (run_folder / RUN_LOCK).open("a+", encoding="utf-8") as lock:
+            with pytest.raises(BlockingIOError):
+                lock_file(lock, shared=True, wait=False)
+            lock.seek(0)
+            seen.append((being_computed(run_folder), lock.read()))
+
+    manifest = run_synthetic_line(
+        records_folder, processing_folder, "shots", ACTIVE, on_progress=on_progress
+    )
+
+    assert seen and all(computed and holder == RUNNER for computed, holder in seen)
+    assert all(runs == [f"shots/{manifest.run_id}"] for runs in listed)
+    run_folder = find_run(manifest.run_id, processing_folder)
+    assert manifest.ended == "completed" and manifest.error is None
+    assert not being_computed(run_folder)  # its lock let go, as a killed runner's is
+
+
+def test_a_failed_run_keeps_the_windows_that_finished_and_says_why(
+    records_folder: Path, tmp_path: Path
+) -> None:
+    processing_folder = tmp_path / "processing"
+
+    def failing(done: int, _total: int) -> None:
+        if done >= 1:
+            raise OSError("No space left on device")
+
+    # Failed as the first window finishes: with one worker, the next is killed or never starts.
+    with pytest.raises(OSError, match="No space left"):
+        run_synthetic_line(
+            records_folder,
+            processing_folder,
+            "shots",
+            ACTIVE.replace(windowing=WINDOWING.replace(receiver_step=1)),
+            workers=1,
+            on_progress=failing,
+        )
+
+    (folder,) = (processing_folder / "shots").iterdir()
+    manifest = RunManifest.load(folder / MANIFEST_FILE)
+    assert manifest.ended == "failed" and manifest.error == "OSError: No space left on device"
+    assert "OSError" in (folder / ERROR_LOG_FILE).read_text(encoding="utf-8")
+    kept = {window.folder for window in manifest.windows}
+    assert 1 <= len(kept) < manifest.position_count
+    assert {path.name for path in folder.glob("xmid_*")} == kept  # the others undone
+    assert not list(folder.rglob(".partial")) and not being_computed(folder)
 
 
 def test_a_run_stopped_before_any_window_leaves_nothing(

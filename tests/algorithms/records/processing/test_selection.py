@@ -35,7 +35,7 @@ def test_a_window_surveyed_to_the_millimetre_is_evenly_spaced() -> None:
     rng = np.random.default_rng(3)
     positions_m = np.round(np.arange(24.0) + rng.uniform(-0.001, 0.001, 24), 3)
 
-    assert selection_fk(_wave(positions_m), threshold=0.5) is not None
+    assert selection_fk([_wave(positions_m)], threshold=0.5)[0]
 
 
 def test_a_window_with_an_excluded_trace_is_refused_by_the_fk_selection() -> None:
@@ -54,9 +54,8 @@ def test_a_flipped_segment_keeps_each_trace_on_its_receiver() -> None:
     # Running toward smaller offsets, the wave is flipped: its traces reversed with their receivers.
     stream = _wave(np.arange(24.0), velocity_m_per_s=-200.0)
 
-    flipped = selection_fk(stream, threshold=0.5, flip_negatives=True)
+    (flipped,), _ = selection_fk([stream], threshold=0.5, flip_negatives=True)
 
-    assert flipped is not None
     np.testing.assert_array_equal(flipped.amplitudes, stream.amplitudes[::-1])
     assert known_acquisition(flipped.acquisition).receivers == tuple(
         reversed(known_acquisition(stream.acquisition).receivers)
@@ -67,8 +66,7 @@ def test_on_an_even_window_a_flipped_segment_is_imaged_as_its_mirror_was() -> No
     # On receivers evenly spaced, the segment flipped with its receivers correlates into the
     # gather its mirror did (its traces as if its waves ran the other way): the same image.
     stream = _wave(np.arange(24.0), velocity_m_per_s=-200.0)
-    flipped = selection_fk(stream, threshold=0.5, flip_negatives=True)
-    assert flipped is not None
+    (flipped,), _ = selection_fk([stream], threshold=0.5, flip_negatives=True)
 
     (with_receivers,) = correlate_cross(flipped, virtual_source_index=0, part="causal")
     (as_mirror,) = correlate_cross(
@@ -113,8 +111,8 @@ def test_the_fk_band_takes_each_velocity_given() -> None:
     )
 
     # No bound: all of its energy, one-sided, kept; above 500 m/s only, none of it.
-    assert selection_fk(stream, threshold=0.5) is stream
-    assert selection_fk(stream, threshold=0.5, min_velocity_m_per_s=500.0) is None
+    assert selection_fk([stream], threshold=0.5)[0] == [stream]
+    assert selection_fk([stream], threshold=0.5, min_velocity_m_per_s=500.0)[0] == []
 
 
 def test_the_ratios_of_several_bands_are_each_one_s() -> None:

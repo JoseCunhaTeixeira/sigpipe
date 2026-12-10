@@ -119,8 +119,32 @@ def test_a_receiver_reads_the_station_at_its_offset_from_the_shot() -> None:
         shots.station_positions(-2.0, receiver_positions_m), [2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
     )
     np.testing.assert_allclose(
-        shots.station_positions(3.0, receiver_positions_m), [-3.0, -2.0, -1.0, 0.5, 1.0, 2.0]
-    )  # signed across a section; at the shot: half a spacing on its right
+        shots.station_positions(3.0, receiver_positions_m), [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0]
+    )  # signed across a section, each where it is
+
+
+def test_a_receiver_at_the_shots_point_is_left_out_every_other_recorded_where_it_is() -> None:
+    # The fourth receiver at the shot's place, to rounding (a position summed from spacings), and
+    # depth: left out (the waves are singular there); 2 m below it, recorded where it is.
+    receiver_positions_m = np.array([0.0, 1.0, 2.0, 0.1 + 0.2 + 2.7, 4.0, 5.0])
+    depths_m = np.zeros(6)
+    np.testing.assert_array_equal(
+        shots.recorded(3.0, 0.0, receiver_positions_m, depths_m), [1, 1, 1, 0, 1, 1]
+    )
+    depths_m[3] = 2.0
+    assert shots.recorded(3.0, 0.0, receiver_positions_m, depths_m).all()
+
+
+def test_a_shots_record_leaves_out_the_receiver_at_its_point(
+    specfem_runs: list[runs.Run],
+) -> None:
+    # A shot on the sixth receiver, in plane strain: no station at its point, the others at their
+    # offsets; its record a trace each other receiver.
+    record = _shot(_fault(), 5.0, 0.0, PLANE_STRAIN)
+
+    assert record.shape[0] == RECEIVER_POSITIONS_M.size - 1
+    offsets_m = np.delete(RECEIVER_POSITIONS_M, 5) - 5.0
+    np.testing.assert_allclose(_station_positions(specfem_runs[0]), offsets_m)
 
 
 def _grid() -> VelocityGrid:
@@ -153,9 +177,11 @@ def test_an_unchanged_ground_is_run_once_for_all_its_shots(
     needed_distances_m = np.abs(
         RECEIVER_POSITIONS_M[None, :] - np.array(source_positions_m)[:, None]
     ).ravel()
+    # Every distance a receiver reads, but the shot's own point (the receiver at 4 m, left out).
     np.testing.assert_allclose(
-        _station_positions(specfem_runs[0]), np.unique(np.maximum(needed_distances_m, 0.5))
+        _station_positions(specfem_runs[0]), np.unique(needed_distances_m[needed_distances_m > 0])
     )
+    assert [one.shape[0] for one in made] == [12, 11, 12]
 
 
 @pytest.mark.parametrize(
@@ -230,9 +256,7 @@ def test_a_plane_strain_shot_is_one_run_over_the_section(
     assert len(made) == 3 and len(specfem_runs) == 3  # one run a shot
     for run, x_m in zip(specfem_runs, source_positions_m, strict=True):
         offsets_m = RECEIVER_POSITIONS_M - x_m
-        station_positions_m = np.where(
-            np.abs(offsets_m) < 0.5, np.where(offsets_m < 0, -0.5, 0.5), offsets_m
-        )
+        station_positions_m = offsets_m[offsets_m != 0]  # the receiver at the shot left out
         np.testing.assert_allclose(_station_positions(run), np.unique(station_positions_m))
         assert "AXISYM = .false." in run.files["DATA/Par_file"].decode()
         node_positions_m = _node_positions(run)[:, 0]
@@ -363,6 +387,19 @@ def test_a_ground_the_same_all_along_is_unchanged(ground: AnyGround) -> None:
     assert shots.unchanged(ground)
 
 
+def test_a_ground_level_up_to_rounding_is_unchanged() -> None:
+    # Its second column's ground summed from spacings: at the first's, up to rounding.
+    rounded = LAYER.replace(position=Coordinate(x_m=10.0, y_m=0.0, z_m=0.1 + 0.2 - 0.3))
+    assert shots.unchanged(VelocitySection(models=(LAYER, rounded)))
+    # Its layer as thick as the first's up to rounding: one floating-point step thicker.
+    thickness_m = np.nextafter(LAYER.thicknesses_m[0], np.inf)
+    thicker = rounded.replace(
+        position=rounded.position.replace(z_m=0.0),
+        thicknesses_m=np.array([thickness_m, *LAYER.thicknesses_m[1:]]),
+    )
+    assert shots.unchanged(VelocitySection(models=(LAYER, thicker)))
+
+
 def test_a_ground_varying_smoothly_is_not_unchanged() -> None:
     assert not shots.unchanged(varying(LAYER, (2.0, 10.0)))
 
@@ -438,12 +475,13 @@ def test_across_the_shot_a_receiver_reads_its_twins_motion_as_the_source_mirrors
 ) -> None:
     # A ground the same all along is run once, the receivers either side of the shot reading the
     # stations at their distances: a vertical force's or an explosion's vertical motion is the same
-    # 3 m left and right of the shot, a horizontal force's turned over.
+    # 3 m left and right of the shot, a horizontal force's turned over (the receiver at the shot
+    # left out: the one 3 m right its record's eighth trace).
     record = _shot(LAYER, 5.0, 0.0, PLANE_STRAIN.replace(source_type=source_type))
 
     assert len(specfem_runs) == 1
-    np.testing.assert_array_equal(record[2], sign * record[8])
-    assert np.abs(record[8]).max() > 0
+    np.testing.assert_array_equal(record[2], sign * record[7])
+    assert np.abs(record[7]).max() > 0
 
 
 def test_a_derivative_is_the_spectrum_times_i2pi_f_to_the_order() -> None:

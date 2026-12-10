@@ -22,8 +22,7 @@ from sigpipe.figures.style import (
 from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, soil_name
 from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid, RockPhysicsQuantity
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.inversion.inversion import ShearVelocitySpread
-from sigpipe.objects.model import Float64Array, Model
+from sigpipe.objects.model import Model
 
 
 class SectionQuantity(Model):
@@ -43,52 +42,6 @@ ROCK_PHYSICS_QUANTITIES: dict[RockPhysicsQuantity, SectionQuantity] = {
     ),
     "shear_velocity_m_per_s": SectionQuantity(scale=1.0, label="Vs [m/s]", colormap="terrain"),
 }
-
-
-# The most points of a profile a view draws.
-PROFILE_POINT_COUNT = 400
-
-
-class ThinnedProfile(Model):
-    """A shear velocity profile as a view draws it (thinned_profile): the column's layers, their
-    top depths and Vs, and the kept models' spread of Vs, at its depths: the 10th and 90th
-    percentiles and the relative uncertainty U, (P90 - P10) / (2 P50)."""
-
-    top_depths_m: Float64Array
-    shear_velocities_m_per_s: Float64Array
-    spread_depths_m: Float64Array
-    spread_low_shear_velocities_m_per_s: Float64Array
-    spread_high_shear_velocities_m_per_s: Float64Array
-    relative_uncertainties: Float64Array
-
-
-def thinned_profile(
-    model: VelocityModel,
-    spread: ShearVelocitySpread,
-    max_point_count: int = PROFILE_POINT_COUNT,
-) -> ThinnedProfile:
-    """Column `model` and the kept models' `spread` of it as a view draws them: of each, one point
-    in n, n the least that keeps at most `max_point_count` of them, and the last point too (the
-    half-space's top, the deepest depth)."""
-    if max_point_count < 1:
-        raise ValueError(f"max_point_count ({max_point_count}) must be at least 1")
-    layers = _thinned(model.layer_count, max_point_count)
-    depths = _thinned(spread.depths_m.size, max_point_count)
-    return ThinnedProfile(
-        top_depths_m=model.top_depths_m[layers],
-        shear_velocities_m_per_s=model.shear_velocities_m_per_s[layers],
-        spread_depths_m=spread.depths_m[depths],
-        spread_low_shear_velocities_m_per_s=spread.low_shear_velocities_m_per_s[depths],
-        spread_high_shear_velocities_m_per_s=spread.high_shear_velocities_m_per_s[depths],
-        relative_uncertainties=spread.uncertainties()[depths],
-    )
-
-
-def _thinned(point_count: int, max_point_count: int) -> np.ndarray:
-    """The indices of one point in n of `point_count`, n the least that keeps at most
-    `max_point_count` of them, and of the last point."""
-    stride = max(1, -(-point_count // max_point_count))
-    return np.unique(np.append(np.arange(0, point_count, stride), point_count - 1))
 
 
 def plot_petro_grid(grid: PetroGrid) -> Figure:
@@ -207,15 +160,6 @@ def plot_line_section(section: LineSection) -> Figure:
             )
         )
     return plot_sections(panels)
-
-
-# The window figure's colors: the picks, the curve a model gives back, the water table.
-_PICKED = "#2a78d6"
-
-_MODELED = "#d63c3c"
-
-
-_SMALL = 7
 
 
 def _bar_column(axes: Axes, petro_model: PetroModel, colors: list[str]) -> None:

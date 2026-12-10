@@ -1,9 +1,13 @@
 """The noise and the bad traces of a line's records: white and band-limited noise at a
-signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. The functions work
-on plain arrays of traces (receivers, samples) and know nothing else of the records' generator:
-they damage any generator's records (SPECFEM2D's, sigpipe's one waveform forward model, active
-shots only). Each returns a new float64 array and never changes its input; every random draw comes
-from the numpy Generator it is given, so a seed gives the same array to the last bit.
+signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. The functions
+`add_*`, `dead`, `clipped`, `reversed_polarity` and `ringing` work on plain arrays of traces
+(receivers, samples) and know nothing else of the records' generator: they damage any generator's
+records (SPECFEM2D's, sigpipe's one waveform forward model, active shots only). Each returns a new
+float64 array and never changes its input; every random draw comes from the numpy Generator it is
+given, so a seed gives the same array to the last bit. The functions of its steps (white_noise,
+bursts, bad_traces) apply them to records: each record i drawn from the stream of a seed keyed by
+the part and i (seeds.generator), the bad traces drawn once (drawn_bad_traces) and the same in
+every record.
 
 The level: the noise and the bursts are relative to the signal's level, an RMS amplitude. By
 default it is the median trace's RMS over the whole trace, which a few dead or hot traces do not
@@ -25,12 +29,158 @@ The choices:
   whole of it, of amplitude `strength` times its peak, from phase 0."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
+from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
+from sigpipe.objects.forward.noises import BAD_KINDS, BadKind, Defect
+from sigpipe.objects.records.stream import Stream
+
 # How many neighbouring traces a burst lands on: the least and the most, drawn between them.
 _BURST_TRACE_COUNTS = (2, 5)
+# A spike's strength, in levels: a burst's is add_bursts' own (3).
+SPIKE_STRENGTH = 10.0
+# The parameters a bad trace draws: the fraction of its peak a clipped trace is cut at, a ringing
+# trace's frequency (Hz, within 0.9 of the Nyquist frequency) and its amplitude in its peak.
+_CLIP_FRACTIONS = (0.1, 0.5)
+_RING_FREQUENCIES_HZ = (10.0, 60.0)
+_RING_STRENGTHS = (0.3, 1.0)
+_NYQUIST_FRACTION = 0.9
+
+
+def white_noise(
+    streams: Sequence[Stream],
+    snr_db: float,
+    seed: int,
+    key: tuple[int, ...] = (Draw.NOISE,),
+    levels: tuple[float, ...] | None = None,
+    min_frequency_hz: float | None = None,
+    max_frequency_hz: float | None = None,
+) -> list[Stream]:
+    """Each of `streams` (a line's records) with white noise `snr_db` (dB) under its level
+    (add_white_noise), from `min_frequency_hz` to `max_frequency_hz` (Hz; both or neither,
+    neither: all of it): record i drawn from generator(seed, *key, i), its level `levels[i]` (an
+    RMS amplitude) or, where `levels` is None, its median trace's RMS (signal_level)."""
+    return _each_record(
+        streams,
+        seed,
+        key,
+        levels,
+        lambda traces, level, stream, rng: add_white_noise(
+            traces,
+            snr_db,
+            rng,
+            min_frequency_hz=min_frequency_hz,
+            max_frequency_hz=max_frequency_hz,
+            level=level,
+            sampling_frequency_hz=stream.sampling_frequency_hz,
+        ),
+    )
+
+
+def bursts(
+    streams: Sequence[Stream],
+    burst_count: int,
+    seed: int,
+    strength: float = 3.0,
+    burst_sample_count: int = 32,
+    key: tuple[int, ...] = (Draw.BURSTS,),
+    levels: tuple[float, ...] | None = None,
+) -> list[Stream]:
+    """Each of `streams` with `burst_count` bursts, `burst_sample_count` samples long and
+    `strength` levels strong (add_bursts; spikes: bursts of one sample, SPIKE_STRENGTH strong,
+    keyed (Draw.SPIKES,)), record i drawn and levelled as white_noise's."""
+    return _each_record(
+        streams,
+        seed,
+        key,
+        levels,
+        lambda traces, level, _, rng: add_bursts(
+            traces, burst_count, rng, strength, level=level, burst_sample_count=burst_sample_count
+        ),
+    )
+
+
+def bad_traces(
+    streams: Sequence[Stream], traces: tuple[tuple[BadKind, int], ...], seed: int
+) -> list[Stream]:
+    """Each of `streams` with the bad `traces` (each its kind and receiver index, from 0), the
+    same in every record: drawn once (drawn_bad_traces) and applied in BAD_KINDS' order."""
+    perturbed: list[Stream] = []
+    for stream in streams:
+        amplitudes = np.array(stream.amplitudes, dtype=float)
+        sampling_frequency_hz = stream.sampling_frequency_hz
+        for defect in drawn_bad_traces(traces, seed, sampling_frequency_hz):
+            indices = [defect.receiver_index]
+            match defect.kind:
+                case "ringing":
+                    frequency_hz, strength = defect.frequency_hz, defect.strength
+                    assert frequency_hz is not None and strength is not None  # Defect's check
+                    amplitudes = ringing(
+                        amplitudes, indices, frequency_hz, strength, sampling_frequency_hz
+                    )
+                case "reversed":
+                    amplitudes = reversed_polarity(amplitudes, indices)
+                case "clipped":
+                    assert defect.fraction is not None  # Defect's check
+                    amplitudes = clipped(amplitudes, indices, defect.fraction)
+                case "dead":
+                    amplitudes = dead(amplitudes, indices)
+        perturbed.append(stream.replace(amplitudes=amplitudes))
+    return perturbed
+
+
+def drawn_bad_traces(
+    traces: tuple[tuple[BadKind, int], ...], seed: int, sampling_frequency_hz: float
+) -> tuple[Defect, ...]:
+    """The bad `traces` (each its kind and receiver index) with what each draws, drawn from the
+    stream (seed, Draw.BAD_TRACES) in the order given, in the order they are applied (BAD_KINDS'):
+    a clipped trace's fraction, a ringing trace's frequency (under _NYQUIST_FRACTION of the
+    Nyquist frequency of records at `sampling_frequency_hz`) and strength."""
+    rng = generator(seed, Draw.BAD_TRACES)
+    high = min(_RING_FREQUENCIES_HZ[1], _NYQUIST_FRACTION * sampling_frequency_hz / 2)
+    low = min(_RING_FREQUENCIES_HZ[0], high / 2)
+    defects: list[Defect] = []
+    for kind, receiver_index in traces:
+        if kind == "clipped":
+            fraction = float(rng.uniform(*_CLIP_FRACTIONS))
+            defects.append(Defect(kind=kind, receiver_index=receiver_index, fraction=fraction))
+        elif kind == "ringing":
+            frequency_hz = float(rng.uniform(low, high))
+            strength = float(rng.uniform(*_RING_STRENGTHS))
+            defects.append(
+                Defect(
+                    kind=kind,
+                    receiver_index=receiver_index,
+                    frequency_hz=frequency_hz,
+                    strength=strength,
+                )
+            )
+        else:
+            defects.append(Defect(kind=kind, receiver_index=receiver_index))
+    return tuple(sorted(defects, key=lambda defect: BAD_KINDS.index(defect.kind)))
+
+
+def _each_record(
+    streams: Sequence[Stream],
+    seed: int,
+    key: tuple[int, ...],
+    levels: tuple[float, ...] | None,
+    perturb: Callable[[np.ndarray, float, Stream, np.random.Generator], np.ndarray],
+) -> list[Stream]:
+    """Each of `streams` perturbed by `perturb(traces, level, stream, rng)`: its traces (float64,
+    its own copy), its level (`levels[i]` or its median trace's RMS) and record i's stream
+    generator(seed, *key, i)."""
+    if levels is not None and len(levels) != len(streams):
+        raise ValueError(f"{len(levels)} levels for {len(streams)} records")
+    perturbed: list[Stream] = []
+    for index, stream in enumerate(streams):
+        traces = np.array(stream.amplitudes, dtype=float)
+        level = signal_level(traces, None if levels is None else levels[index])
+        amplitudes = perturb(traces, level, stream, generator(seed, *key, index))
+        perturbed.append(stream.replace(amplitudes=amplitudes))
+    return perturbed
 
 
 def add_white_noise(

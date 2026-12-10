@@ -50,6 +50,11 @@ class WindowOutcome(Model):
     max_distance_m: float | None = None
 
 
+# How a run ended: computed to its end, stopped on request, or failed (its error said); a stopped
+# or failed run holds the windows that had finished.
+type RunEnd = Literal["completed", "stopped", "failed"]
+
+
 class RunManifest(Model):
     """Everything needed to understand or reproduce a run, written as run.json."""
 
@@ -68,8 +73,8 @@ class RunManifest(Model):
     windows: tuple[WindowOutcome, ...]  # sorted by xmid
     # What was taken out of the windows: the phase shift done again leaves them out too.
     exclusions: Exclusions = Exclusions()
-    # Stopped on request: its windows are those that had finished.
-    stopped: bool = False
+    ended: RunEnd = "completed"
+    error: str | None = None  # a failed run's: "<type>: <message>"; its traceback in ERROR_LOG_FILE
 
 
 class InversionOutcome(Model):

@@ -34,8 +34,9 @@ from sigpipe.objects.beams.beam import Beam
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, Eigenfunctions
 from sigpipe.objects.dispersion.sections import DispersionSection
+from sigpipe.objects.forward.noises import Defect
 from sigpipe.objects.forward.wavefield import Wavefield
-from sigpipe.objects.forward.wavelet import FileWavelet
+from sigpipe.objects.forward.wavelet import BandWavelet, FileWavelet, Klauder, Ormsby
 from sigpipe.objects.grounds.drawing import Body, Drawing, DrawnGround
 from sigpipe.objects.grounds.petro_model import (
     PetroGrid,
@@ -55,7 +56,6 @@ from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.beams import BeamformCross
 from sigpipe.pipelines.steps.dispersion import DispersionFTAN, DispersionPhaseShift, PickLasso
 from sigpipe.pipelines.steps.files import Save
-from sigpipe.pipelines.steps.forward import Defect
 
 for found in pkgutil.walk_packages(sigpipe.__path__, "sigpipe."):
     importlib.import_module(found.name)
@@ -177,6 +177,14 @@ def _layers(count: int) -> dict[str, Any]:
 
 # The instances whose own checks ask for more than their fields' least values, by class name.
 GIVEN: dict[str, Callable[[], Any]] = {
+    "BandWavelet": lambda: BandWavelet(min_frequency_hz=4.0, max_frequency_hz=80.0),
+    "Ormsby": lambda: Ormsby(
+        rise_start_frequency_hz=4.0,
+        rise_end_frequency_hz=8.0,
+        fall_start_frequency_hz=60.0,
+        fall_end_frequency_hz=80.0,
+    ),
+    "Klauder": lambda: Klauder(start_frequency_hz=4.0, end_frequency_hz=80.0),
     "Profile": lambda: Profile(
         name="line", kind=ProfileKind.ACTIVE, records=(), receivers=(HERE,), trace_indices=(0,)
     ),
