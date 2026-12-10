@@ -278,17 +278,17 @@ def _split(value: object, path: str, arrays: dict[str, np.ndarray]) -> object:
         return None
     if isinstance(value, dict):
         split: dict[object, object] = {}
-        for key, item in value.items():  # pyright: ignore[reportUnknownVariableType]
+        for key, item in value.items():
             held = len(arrays)
-            split[key] = _split(item, f"{path}/{key}", arrays)  # pyright: ignore[reportUnknownArgumentType]
-            if len(arrays) > held and (str(key) in ("", ".") or "/" in str(key)):  # pyright: ignore[reportUnknownArgumentType]
+            split[key] = _split(item, f"{path}/{key}", arrays)
+            if len(arrays) > held and (str(key) in ("", ".") or "/" in str(key)):
                 raise ValueError(
                     f"The key {key!r} of {path} holds arrays: it would not be one step of their "
                     "path in an HDF5 file"
                 )
         return split
     if isinstance(value, list | tuple):
-        items: list[object] = list(value)  # pyright: ignore[reportUnknownArgumentType]
+        items: list[object] = list(value)
         return [_split(item, f"{path}/{index}", arrays) for index, item in enumerate(items)]
     return value
 

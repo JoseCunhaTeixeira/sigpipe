@@ -11,7 +11,12 @@ from matplotlib.lines import Line2D
 from sigpipe.algorithms.grounds.sections.petro import petro_grid
 from sigpipe.figures.grounds import plot_petro_grid, plot_petro_models, plot_rock_physics_grids
 from sigpipe.figures.inversion import plot_petro_window
-from sigpipe.figures.style import SOIL_TYPE_COLORS, WATER_TABLE_COLOR, soil_colors
+from sigpipe.figures.style import (
+    SOIL_TYPE_COLORS,
+    WATER_TABLE_COLOR,
+    coordination_number_colors,
+    soil_colors,
+)
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
@@ -72,6 +77,13 @@ def test_the_soils_held_come_in_their_colors_order_those_of_their_own_properties
     assert list(colors_by_soil) == ["clay", "sand", soil_name(OWN)]
     assert colors_by_soil["clay"] == SOIL_TYPE_COLORS[SoilType.CLAY]
     assert colors_by_soil[soil_name(OWN)] not in SOIL_TYPE_COLORS.values()
+
+
+def test_n_is_coloured_by_its_nearest_whole_number_a_half_to_the_even_one() -> None:
+    # A section smoothed along the line holds N between whole numbers; an empty cell holds none.
+    colors = coordination_number_colors([8.5, 9.4, float("nan"), 3.0, 7.5])
+    assert list(colors) == [3, 8, 9]
+    assert colors == coordination_number_colors([3, 8, 9])
 
 
 def test_a_windows_columns_name_the_soils_they_hold() -> None:

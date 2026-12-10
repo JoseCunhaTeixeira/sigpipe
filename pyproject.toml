@@ -83,6 +83,10 @@ torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 [tool.pyright]
 pythonVersion = "3.14"
 typeCheckingMode = "strict"
+# The project's environment, as uv makes it: found by its folder, without running its interpreter
+# (which pyright cannot do on some Windows machines).
+venvPath = "."
+venv = ".venv"
 
 include = ["src", "tests", "experiments", "run.py", "core/scripts"]
 

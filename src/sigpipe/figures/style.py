@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
@@ -96,14 +97,23 @@ NO_DATA_COLOR = "#FFFFFF"
 WATER_TABLE_COLOR = "darkblue"  # the water table, in DASHES, on a column or a section
 
 
-def coordination_number_colors(values: Iterable[int]) -> dict[int, str]:
-    """Categorical colors for a set of coordination numbers (N, a grain's contacts), sorted
-    ascending so the same set of values always maps to the same colors.
+def coordination_number_classes(coordination_numbers: np.ndarray) -> np.ndarray:
+    """Each coordination number's class, as its colour and legend take it: its nearest whole
+    number, a half to the even one (numpy's rounding; a section smoothed along the line holds N
+    between whole numbers); NaN (an empty cell) kept."""
+    return np.round(coordination_numbers)
+
+
+def coordination_number_colors(values: Iterable[float]) -> dict[int, str]:
+    """Categorical colors for the classes (coordination_number_classes) of a set of coordination
+    numbers (N, a grain's contacts), NaN skipped, sorted ascending so the same set of classes
+    always maps to the same colors.
 
     Unlike SOIL_TYPE_COLORS, N isn't a fixed enum -- it's an open-ended integer -- so this has
     to build the mapping from whatever distinct values are actually present, per call, rather
     than being a constant.
     """
-    sorted_values = sorted({int(value) for value in values})
+    classes = coordination_number_classes(np.asarray(list(values), dtype=float))
+    sorted_values = sorted({int(value) for value in classes[np.isfinite(classes)]})
     colormap = plt.get_cmap("tab10" if len(sorted_values) <= 10 else "tab20")
     return {value: to_hex(colormap(i)) for i, value in enumerate(sorted_values)}

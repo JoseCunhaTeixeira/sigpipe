@@ -67,7 +67,7 @@ class SilexModel(Model):
         card = check_silex_model(path)
         network = cast(
             "keras.Model",
-            keras.saving.load_model(path / NETWORK_FILE),  # pyright: ignore[reportUnknownMemberType]
+            keras.saving.load_model(path / NETWORK_FILE),
         )
         return cls(network=network, card=card, vocabulary=Vocabulary.load(path / VOCABULARY_FILE))
 
@@ -77,7 +77,7 @@ class SilexModel(Model):
         # keras writes a file named .keras only: written in a folder beside, then renamed.
         with tempfile.TemporaryDirectory(dir=path) as partial:
             network = Path(partial) / NETWORK_FILE
-            self.network.save(network)  # pyright: ignore[reportUnknownMemberType]
+            self.network.save(network)
             network.replace(path / NETWORK_FILE)
         self.card.save(path / CARD_FILE)
         self.vocabulary.save(path / VOCABULARY_FILE)
@@ -96,9 +96,9 @@ class SilexModel(Model):
         for step, forbidden in enumerate(steps):
             # keras's stubs leave a model's call and convert_to_numpy too loose for pyright:
             # np.asarray gives the logits their type.
-            logits: Any = self.network([curve, prompt], training=False)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+            logits: Any = self.network([curve, prompt], training=False)
             step_logits = np.asarray(
-                keras.ops.convert_to_numpy(logits[:, step, :])[0],  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportIndexIssue, reportOptionalSubscript]
+                keras.ops.convert_to_numpy(logits[:, step, :])[0],  # pyright: ignore[reportIndexIssue, reportOptionalSubscript]
                 dtype=np.float32,
             )
             step_logits[list(forbidden)] = -np.inf

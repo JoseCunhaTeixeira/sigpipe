@@ -19,6 +19,7 @@ from sigpipe.figures.style import (
     INCHES_PER_M,
     SINGLE_COLUMN_M,
     WATER_TABLE_COLOR,
+    coordination_number_classes,
     coordination_number_colors,
     soil_colors,
 )
@@ -59,9 +60,9 @@ def plot_petro_grid(grid: PetroGrid) -> Figure:
         ]
     )
     soil_map, soil_norm, soil_ticks = categories(kinds, list(colors_by_soil.values()))
-    rounded = np.round(grid.coordination_numbers)
-    found = sorted({int(number) for number in rounded[np.isfinite(rounded)]})
-    colors_by_number = coordination_number_colors(found)
+    rounded = coordination_number_classes(grid.coordination_numbers)
+    colors_by_number = coordination_number_colors(grid.coordination_numbers.ravel())
+    found = list(colors_by_number)
     index = {number: i for i, number in enumerate(found)}
     # Each cell's category; float, empty cells NaN (vectorize would take the first cell's type).
     number_codes = np.vectorize(
@@ -207,12 +208,11 @@ def plot_petro_models(
     # built from whatever values are actually present across all profiles being
     # plotted here (as integers) -- keeps a given N the same color in every
     # column of this figure.
-    coordination_numbers = [
-        int(number)
+    number_colors = coordination_number_colors(
+        number
         for petro_model in petro_models.values()
         for number in petro_model.coordination_numbers
-    ]
-    number_colors = coordination_number_colors(coordination_numbers)
+    )
     # Each soil the same color in every column, those of their own properties too.
     colors_by_soil = soil_colors(
         soil_name(soil) for petro_model in petro_models.values() for soil in petro_model.soils
@@ -241,7 +241,10 @@ def plot_petro_models(
         _bar_column(
             number_axes,
             petro_model,
-            [number_colors[int(number)] for number in petro_model.coordination_numbers],
+            [
+                number_colors[int(number)]
+                for number in coordination_number_classes(petro_model.coordination_numbers)
+            ],
         )
 
     # sharey="row" only shares within each row (all soil columns together, all
