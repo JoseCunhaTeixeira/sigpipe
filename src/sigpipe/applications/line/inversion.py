@@ -383,7 +383,9 @@ def invert_line(
     aside: one that fails keeps those it had.
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
-    Stopped is raised with the outcomes of those that finished."""
+    Stopped is raised with the outcomes of those that finished. The workers start in the run's
+    folder (start_worker): a run folder given relative is read from where the caller stands."""
+    run_folder = run_folder.resolve()
     outcomes: dict[str, InversionOutcome] = {}
 
     def ended(outcome: InversionOutcome) -> None:

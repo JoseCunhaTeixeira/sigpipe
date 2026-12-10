@@ -3,6 +3,7 @@ picked fundamental mode lies in the bundled Silex model's range, each window kep
 curve it holds then. Needs the silex extra."""
 
 import importlib.util
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -450,3 +451,18 @@ def _measured(folder: Path, depths_m: Sequence[float] = ()) -> PetroMeasures:
     picked = load_mode_0(folder)
     card = check_silex_model(MODEL_DIR)
     return measure_petro(column, picked, modeled, rock_physics, card, SoilLimits(), depths_m)
+
+
+def test_a_line_given_relative_folders_is_inverted_with_its_silex_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its workers start in the run's folder (start_worker): the run's and the model's folders
+    # given relative to where the caller stands are read from there all the same.
+    units = [_window(tmp_path / "run", 6.0, 10.0)]
+    monkeypatch.chdir(tmp_path)
+
+    (outcome,) = invert_line_petro(
+        Path("run"), units, Path(os.path.relpath(MODEL_DIR, tmp_path)), workers=1
+    )
+
+    assert outcome.model is not None, outcome.message

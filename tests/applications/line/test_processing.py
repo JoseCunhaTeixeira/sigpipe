@@ -24,6 +24,7 @@ from synthetic import (
     with_step,
 )
 
+from sigpipe.algorithms.acquisition.windowing import build_windows
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.applications.line.folder import (
@@ -74,7 +75,7 @@ from sigpipe.applications.line.processing import (
     trigger_shift,
     window_records,
 )
-from sigpipe.applications.line.runner import preprocess_records, run_line
+from sigpipe.applications.line.runner import preprocess_records, process_windows, run_line
 from sigpipe.io.profile_folder import read_profile, read_stream
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.window import Window
@@ -952,3 +953,51 @@ def _model_report(folder: Path) -> ModelReport:
 def test_a_windows_folder_is_named_by_its_xmid() -> None:
     assert window_folder(12.5) == "xmid_12.50"
     assert window_folder(-3.004) == "xmid_-3.00"
+
+
+def test_a_line_given_relative_folders_runs_as_given_absolute_ones(
+    records_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its workers start in the run's folder (start_worker): folders given relative to where the
+    # caller stands are read from there all the same.
+    monkeypatch.chdir(tmp_path)
+    profile_folder = Path(os.path.relpath(records_folder / "shots", tmp_path))
+
+    manifest = run_line(
+        ACTIVE, read_profile(records_folder / "shots"), profile_folder, Path("runs"), workers=2
+    )
+
+    assert manifest.records and all(one.status == "succeeded" for one in manifest.records)
+    assert manifest.windows and all(one.status == "succeeded" for one in manifest.windows)
+
+
+def test_records_given_relative_folders_are_processed_as_given_absolute_ones(
+    records_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its workers start in the run's folder (start_worker): folders given relative to where the
+    # caller stands are read from there all the same.
+    monkeypatch.chdir(tmp_path)
+    profile_folder = Path(os.path.relpath(records_folder / "shots", tmp_path))
+    Path("run").mkdir()
+
+    outcomes = preprocess_records(
+        ACTIVE, read_profile(records_folder / "shots"), profile_folder, Path("run"), workers=2
+    )
+
+    assert outcomes and all(one.status == "succeeded" for one in outcomes)
+
+
+def test_windows_given_a_relative_run_folder_are_processed_as_given_an_absolute_one(
+    records_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its workers start in the run's folder (start_worker): the run's folder given relative to
+    # where the caller stands is read from there all the same.
+    profile = read_profile(records_folder / "shots")
+    records = preprocess_records(ACTIVE, profile, records_folder / "shots", tmp_path / "run", 2)
+    monkeypatch.chdir(tmp_path)
+
+    outcomes = process_windows(
+        ACTIVE, profile, build_windows(profile, ACTIVE.windowing), records, Path("run"), 2
+    )
+
+    assert outcomes and all(one.status == "succeeded" for one in outcomes)

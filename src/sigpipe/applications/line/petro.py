@@ -221,7 +221,9 @@ def invert_line_petro(
     before any window works, when the Silex model is refused (check_silex_model).
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
-    Stopped is raised with the outcomes of those that finished."""
+    Stopped is raised with the outcomes of those that finished. The workers start in the run's
+    folder (start_worker): folders given relative are read from where the caller stands."""
+    run_folder, model_folder = run_folder.resolve(), model_folder.resolve()
     check_silex_model(model_folder)
     outcomes: dict[str, PetroOutcome] = {}
     one_thread_each()  # the workers are the cores the line takes (TensorFlow's pools among them)

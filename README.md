@@ -205,9 +205,8 @@ from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FreeLayers, Sampling
 
-# Absolute: a run's workers work in its folder.
-records_folder = Path("data/records").resolve()
-processing_folder = Path("data/processing").resolve()
+records_folder = Path("data/records")
+processing_folder = Path("data/processing")
 
 if __name__ == "__main__":  # the run's worker processes need this guard
     # Process a profile by a line's processing written as YAML, in windows of its own.

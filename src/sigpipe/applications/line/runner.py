@@ -117,8 +117,11 @@ def run_line(
     (not one of its units) keeps them too, its manifest saying why, and its error is raised.
 
     Records and windows run in worker processes, which Python 3.14 starts with forkserver: a
-    script calling this function needs an `if __name__ == "__main__":` guard.
+    script calling this function needs an `if __name__ == "__main__":` guard. They start in
+    the run's folder (start_worker): folders given relative are read from where the caller
+    stands.
     """
+    profile_folder, runs_folder = profile_folder.resolve(), runs_folder.resolve()
     check_line(processing, profile)
     windows = build_windows(profile, processing.windowing)
     inputs = input_files(profile, profile_folder)  # as they are when the run starts
@@ -264,7 +267,9 @@ def preprocess_records(
     measured there (measure_records: its report and its spectra).
 
     `stop`, once set, stops them at once: the records not finished undone, Stopped raised with
-    those that finished."""
+    those that finished. The workers start in the run's folder (start_worker): folders given
+    relative are read from where the caller stands."""
+    profile_folder, run_folder = profile_folder.resolve(), run_folder.resolve()
     outcomes: dict[int, RecordOutcome] = {}
     one_thread_each()  # the workers are the cores the run takes
     with ProcessPoolExecutor(
@@ -326,9 +331,11 @@ def process_windows(
     failed before it ran or came from the cache too), before `on_progress` counts it. `stop`, once
     set, stops them at once: the windows not finished undone (a folder this call made, removed),
     Stopped raised with the outcomes of those that finished; the loop failing itself (a window's
-    failure is its outcome), the same, RunFailed raised.
+    failure is its outcome), the same, RunFailed raised. The workers start in the run's folder
+    (start_worker): folders given relative are read from where the caller stands.
     """
-    records_folder = records_folder or run_folder / RECORDS_FOLDER
+    run_folder = run_folder.resolve()
+    records_folder = (records_folder or run_folder / RECORDS_FOLDER).resolve()
     exclusions = exclusions or Exclusions()
     cache = CACHE.get()
     hashes: dict[Path, str] = {}  # the records' content, hashed once in the call

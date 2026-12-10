@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from sigpipe.applications.line.folder import REPLACED_FOLDER
-from sigpipe.applications.line.inversion import RESULT_FILE, invert_line, invert_window, load_result
+from sigpipe.applications.line.inversion import (
+    RESULT_FILE,
+    invert_line,
+    invert_window,
+    load_chains,
+    load_result,
+)
 from sigpipe.applications.line.manifest import InversionOutcome
 from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
@@ -212,3 +218,17 @@ def test_a_seeded_line_is_inverted_the_same_each_time_each_window_its_own_seed(
     result = load_result(alone / unit)
     assert result is not None
     np.testing.assert_array_equal(result.kept_models.shear_velocities_m_per_s, first[1])
+
+
+def test_a_line_given_a_relative_run_folder_is_inverted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its workers start in the run's folder (start_worker): the run's folder given relative to
+    # where the caller stands is read from there all the same.
+    units = [_window(tmp_path / "run", 6.0)]
+    monkeypatch.chdir(tmp_path)
+
+    (outcome,) = invert_line(Path("run"), units, PRIOR, SAMPLING, (0,), workers=1)
+
+    assert outcome.error_type is None, outcome.message
+    assert load_chains(tmp_path / "run" / units[0]) is not None  # saved by its worker
