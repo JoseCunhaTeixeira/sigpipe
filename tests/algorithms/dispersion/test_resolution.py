@@ -72,6 +72,59 @@ def test_a_plane_waves_columns_are_its_phase_shift_image(acquisition: LinearAcqu
     np.testing.assert_allclose(columns, imaged, atol=1e-5)
 
 
+@pytest.mark.parametrize(
+    "acquisition",
+    [
+        pytest.param(_line(-4.5), id="a-shot-off-the-end"),
+        pytest.param(_line(0.0), id="a-correlation-from-its-first-receiver"),
+    ],
+)
+def test_the_noise_floor_is_the_level_random_phases_sum_to(acquisition: LinearAcquisition) -> None:
+    # Each bin of each trace a random phase: the image's root mean square is 1 / sqrt(N) over the
+    # N traces the phase shift sums, the trace at the source not one (eleven on the correlation).
+    sample_count = 20_001  # at 500 Hz: ten thousand bins
+    phases = np.random.default_rng(0).random((12, sample_count // 2 + 1))
+    traces = np.fft.irfft(np.exp(2j * np.pi * phases), n=sample_count, axis=1)
+    frequencies_hz, velocities_m_per_s, energies = phase_shift(
+        traces,
+        500.0,
+        acquisition.offsets_m,
+        min_frequency_hz=1.0,
+        max_frequency_hz=249.0,
+        min_velocity_m_per_s=100.0,
+        max_velocity_m_per_s=800.0,
+        velocity_count=2,
+    )
+    image = DispersionImage(
+        energies=energies,
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        acquisition=acquisition,
+        position=acquisition.mid_position_m,
+    )
+
+    root_mean_square = np.sqrt(np.mean(np.square(energies, dtype=float)))
+    assert root_mean_square == pytest.approx(noise_floor(image), rel=0.02)
+
+
+def test_an_image_with_no_trace_off_its_source_has_no_noise_floor() -> None:
+    acquisition = _line(0.0)
+    image = DispersionImage(
+        energies=np.ones((2, 3), dtype=np.float32),
+        frequencies_hz=np.array([10.0, 20.0]),
+        velocities_m_per_s=np.array([100.0, 200.0, 300.0]),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        acquisition=acquisition.replace(receivers=acquisition.receivers[:1]),
+        position=acquisition.mid_position_m,
+    )
+
+    with pytest.raises(ValueError, match="no trace off its source"):
+        noise_floor(image)
+
+
 def test_a_group_velocity_image_is_neither_picked_nor_measured_as_a_phase_shift_one() -> None:
     # FTAN's image, a trace's: no 1/sqrt(N) floor, no plane wave's peaks, which the tracking
     # picker and the image's measures read.

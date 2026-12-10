@@ -11,6 +11,7 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
+from sigpipe.algorithms.dispersion.resolution import noise_floor
 from sigpipe.algorithms.dispersion.stacking.entropy import stack_images_ridge_entropy
 from sigpipe.algorithms.dispersion.stacking.linear import stack_images_linear
 from sigpipe.algorithms.dispersion.stacking.root import stack_images_root
@@ -293,6 +294,25 @@ def test_images_under_receivers_equal_to_float_noise_stack_without_a_warning() -
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         stack_images_linear([near, far])
+
+
+@pytest.mark.parametrize("method", sorted(IMAGE_STACKS))
+def test_a_stack_of_shots_images_keeps_its_first_images_geometry(method: str) -> None:
+    # A near shot's image (at 0 m) and a far one's (at 7 m, past the last receiver): the stack is
+    # under the near one's geometry, its shot too, no source made up at its first receiver: the
+    # traces its phase shifts summed (every receiver, none at a shot) give its noise floor.
+    near = _image("phase", 0)
+    receivers = known_acquisition(near.acquisition).receivers
+    far = _image("phase", 1).replace(
+        acquisition=LinearAcquisition(
+            source=Coordinate(x_m=7.0, y_m=0.0, z_m=0.0), receivers=receivers[::-1]
+        )
+    )
+
+    stacked = IMAGE_STACKS[method]([near, far])
+
+    assert stacked.acquisition == near.acquisition
+    assert noise_floor(stacked) == noise_floor(near) == pytest.approx(1 / 2)
 
 
 @pytest.mark.parametrize("method", sorted(IMAGE_STACKS))

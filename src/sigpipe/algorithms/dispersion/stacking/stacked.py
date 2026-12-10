@@ -1,5 +1,5 @@
 """Stacks of dispersion images: their energies combined into one image, on the axes, the wave
-and the velocity type they share, under the first one's receivers."""
+and the velocity type they share, under the first one's geometry."""
 
 import warnings
 from collections.abc import Sequence
@@ -35,8 +35,7 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
         if not _same_receivers(image.acquisition, reference.acquisition):
             warnings.warn(
                 "Dispersion images have different acquisitions. "
-                "Resulting image will only include acquisition from the first image "
-                "with first receiver as source.",
+                "Resulting image will only include acquisition from the first image.",
                 UserWarning,
                 stacklevel=3,
             )
@@ -65,10 +64,7 @@ def _same_receivers(acquisition: Acquisition | None, reference: Acquisition | No
 
 def stacked_image(reference: DispersionImage, energies: np.ndarray) -> DispersionImage:
     """The stack whose energies are `energies` of images like `reference` (stack_reference):
-    on its axes, of its wave and velocity type, at its position, under its receivers, the first
-    one as the source (none where its receivers are not known)."""
-    acquisition = reference.acquisition
-    if acquisition is not None:
-        receivers = acquisition.receivers
-        acquisition = type(acquisition)(source=receivers[0], receivers=receivers)
-    return reference.replace(energies=energies, acquisition=acquisition)
+    on its axes, of its wave and velocity type, at its position, under its geometry, its source
+    too (none made up: the traces its phase shift summed, those off that source, give the stack's
+    noise floor and a plane wave's columns)."""
+    return reference.replace(energies=energies)
