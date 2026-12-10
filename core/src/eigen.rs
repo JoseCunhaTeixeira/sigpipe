@@ -71,10 +71,12 @@
 //! each sub-layer's integrals within 1e-11 of them. The half-space's are in closed form: its motion
 //! is its P and S waves decaying with depth (its S wave alone for Love waves), whose products
 //! integrate exactly. The layers under the deepest top the motion reaches are left out, their share
-//! of each integral under the square of NEGLIGIBLE_DISPLACEMENT.
+//! of each integral under the square of NEGLIGIBLE_DISPLACEMENT. They give the mode's group
+//! velocity exactly (`group_velocity`), at any root a search found (`velocities_of`): the count's,
+//! the samplers' forward model's.
 
 use crate::surf96::{
-    Model, TWO_PI, Wave, dealt_on, layer_functions, mode_curves, normalize, refined,
+    Model, TWO_PI, VelocityType, Wave, dealt_on, layer_functions, mode_curves, normalize, refined,
 };
 
 /// The sub-layers a mode's energy integrals are taken in are at most this share of its shortest
@@ -432,18 +434,26 @@ pub fn energy_integrals(
     dc: f64,
 ) -> Option<(f64, [f64; 4])> {
     let counted = mode_curves(&[t], d, a, b, rho, mode, wave, dc)[mode][0];
-    if !(counted > 0.0 && counted < b[b.len() - 1]) {
+    integrals_at(wave, t, counted, &Model::new(d, a, b, rho))
+}
+
+/// `energy_integrals` of `wave`'s mode whose phase velocity a search found as `found` (m/s, within
+/// TOLERANCE of its root, the count's or the samplers') at period `t` (s) of the model `m`: its
+/// root refined (`refined`) and its integrals there. None where `found` is no mode (0) or not
+/// below the half-space's S wave.
+fn integrals_at(wave: Wave, t: f64, found: f64, m: &Model) -> Option<(f64, [f64; 4])> {
+    let (d, a, b, rho) = (m.d, m.a, m.b, m.rho);
+    if !(found > 0.0 && found < b[b.len() - 1]) {
         return None;
     }
     let omega = TWO_PI / t;
-    let m = Model::new(d, a, b, rho);
-    let c = refined(wave, omega, counted, &m);
+    let c = refined(wave, omega, found, m);
     let wvno = omega / c;
     let displacements = match wave {
         Wave::Rayleigh => 2,
         Wave::Love => 1,
     };
-    let reached = rows_of(wave, wvno, omega, &m)
+    let reached = rows_of(wave, wvno, omega, m)
         .iter()
         .rposition(|row| {
             row[..displacements]
@@ -508,12 +518,57 @@ pub fn energy_integrals(
         }
     }
     if reached == n - 1 {
-        let below = half_space_integrals(wave, &rows[rows.len() - 1], wvno, omega, &m);
+        let below = half_space_integrals(wave, &rows[rows.len() - 1], wvno, omega, m);
         for (integral, part) in integrals.iter_mut().zip(below) {
             *integral += part;
         }
     }
     Some((c, integrals))
+}
+
+/// The group velocity (m/s) of `wave`'s mode whose phase velocity a search found as `found` (m/s,
+/// within TOLERANCE of its root) at period `t` (s) of the model `m`, from its energy integrals at
+/// its root refined: U = (I1 + I2 / 2k) / (c I0) (Aki and Richards 2002, §7.4), exact to the
+/// quadrature's 1e-11 where a difference of phase velocities is not; 0 where `found` is no mode (0)
+/// or not below the half-space's S wave, where the mode has no energy integrals.
+fn group_velocity(wave: Wave, t: f64, found: f64, m: &Model) -> f64 {
+    integrals_at(wave, t, found, m).map_or(0.0, |(c, [i0, i1, i2, _])| {
+        let wvno = TWO_PI / (t * c);
+        (i1 + i2 / (2.0 * wvno)) / (c * i0)
+    })
+}
+
+/// The velocities of `velocity_type` at the periods `t` (s) of `wave`'s modes whose phase
+/// velocities a search found there as `phase` (m/s, a row a mode, 0 where a mode does not exist),
+/// on the layered model (m, m/s and kg/m³, top down, the last layer a half-space, every layer
+/// solid): `phase` itself, or the modes' group velocities (`group_velocity`), the periods dealt to
+/// `threads` threads (1 or more), the same bits whatever their number; 0 where a mode does not
+/// exist or not below the half-space's S wave.
+#[allow(clippy::too_many_arguments)]
+pub fn velocities_of(
+    velocity_type: VelocityType,
+    threads: usize,
+    t: &[f64],
+    phase: Vec<Vec<f64>>,
+    d: &[f64],
+    a: &[f64],
+    b: &[f64],
+    rho: &[f64],
+    wave: Wave,
+) -> Vec<Vec<f64>> {
+    if velocity_type == VelocityType::Phase {
+        return phase;
+    }
+    let m = Model::new(d, a, b, rho);
+    let by_period = dealt_on(threads, t.len(), |_: &mut (), k| {
+        phase
+            .iter()
+            .map(|row| group_velocity(wave, t[k], row[k], &m))
+            .collect::<Vec<f64>>()
+    });
+    (0..phase.len())
+        .map(|n| by_period.iter().map(|velocities| velocities[n]).collect())
+        .collect()
 }
 
 /// `energy_integrals` at each period of `t` on `threads` threads (1 or more), the periods dealt to
@@ -718,6 +773,81 @@ mod tests {
             let group = (i1 + i2 / (2.0 * wvno)) / (c * i0);
             assert!((group - c).abs() <= 1e-12 * c, "{t} s: {group} against {c}");
         }
+    }
+
+    #[test]
+    fn a_half_spaces_group_velocity_is_its_phase_velocity_from_any_search() {
+        // A Poisson half-space's Rayleigh wave does not disperse: its group velocity, from its
+        // energy integrals at the count's or the samplers' roots refined, is its phase velocity,
+        // c = √(2 - 2/√3) Vs, to the quadrature's precision.
+        let vs = 300.0;
+        let periods: Vec<f64> = (1..=30).map(|k| 1.0 / (80.0 - 2.5 * k as f64)).collect();
+        let (d, a, b, rho) = ([1_000.0], [3.0_f64.sqrt() * vs], [vs], [2_000.0]);
+        let expected = (2.0 - 2.0 / 3.0_f64.sqrt()).sqrt() * vs;
+        let counted = mode_curves(&periods, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0);
+        let located =
+            crate::surf96::located_curves(&periods, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0);
+        for phase in [counted, located] {
+            let group = velocities_of(
+                VelocityType::Group,
+                1,
+                &periods,
+                phase,
+                &d,
+                &a,
+                &b,
+                &rho,
+                Wave::Rayleigh,
+            );
+            for value in &group[0] {
+                assert!(
+                    (value - expected).abs() <= 1e-10 * expected,
+                    "{value} {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_group_velocity_is_missing_where_its_mode_is_or_is_not_below_the_half_space() {
+        // No mode (0), or a velocity at or above the half-space's Vs, where a mode leaks into it
+        // and has no energy integrals: no group velocity (0); phase velocities given back as they
+        // are; the same bits on any number of threads.
+        let [d, a, b, rho] = layered();
+        let periods = [0.02, 0.05, 0.1];
+        let counted = mode_curves(&periods, &d, &a, &b, &rho, 1, Wave::Rayleigh, 5.0);
+        let mut phase = counted.clone();
+        phase[0][1] = 0.0;
+        phase[1][2] = b[b.len() - 1];
+        let group = |threads: usize, phase: Vec<Vec<f64>>| {
+            velocities_of(
+                VelocityType::Group,
+                threads,
+                &periods,
+                phase,
+                &d,
+                &a,
+                &b,
+                &rho,
+                Wave::Rayleigh,
+            )
+        };
+        let one = group(1, phase.clone());
+        assert_eq!((one[0][1], one[1][2]), (0.0, 0.0));
+        assert!(one[0][0] > 0.0 && one[0][2] > 0.0 && one[1][0] > 0.0);
+        assert_eq!(group(3, phase.clone()), one);
+        let given = velocities_of(
+            VelocityType::Phase,
+            1,
+            &periods,
+            counted.clone(),
+            &d,
+            &a,
+            &b,
+            &rho,
+            Wave::Rayleigh,
+        );
+        assert_eq!(given, counted);
     }
 
     #[test]

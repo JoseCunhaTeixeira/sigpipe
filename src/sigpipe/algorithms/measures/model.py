@@ -22,14 +22,17 @@ from typing import Literal
 import numpy as np
 from scipy.stats import norm, rankdata
 
+from sigpipe.algorithms.dispersion.picking.peaks import FLAT_MARGIN_FRACTION
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
     SPREAD_PERCENTILES,
+    predicted_curve,
     sampled_values,
 )
+from sigpipe.algorithms.measures.curve import flat
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
-from sigpipe.objects.grounds.velocity_model import VelocityModel, layers_at
-from sigpipe.objects.inversion.chains import depth_of
+from sigpipe.objects.grounds.velocity_model import VelocityModel, cell_count, layers_at, steps_at
+from sigpipe.objects.inversion.chains import LAYER_COUNT, depth_of, depth_series
 from sigpipe.objects.inversion.inversion import (
     AnyPrior,
     FixedLayers,
@@ -65,6 +68,10 @@ WATCHED = 5
 EXPLAINED_FRACTION = 0.8
 # The fit's bands of wavelength, by name, as many as `band_count`: short to long.
 BAND_NAMES = {3: ("short", "middle", "long")}
+# A model's curve is computed at the picked frequencies: a frequency of its within this fraction of
+# a picked one is that one, float noise (a file's round trip, about 1e-16 of it) never another
+# pick, which lies a part of an image's step away at least.
+FREQUENCY_MARGIN_FRACTION = 1e-9
 
 
 def informed_depth(measures: InversionMeasures) -> float:
@@ -77,10 +84,10 @@ def interface_fractions(
 ) -> tuple[float, ...]:
     """Per `depth_step_m` from the surface down to `bottom_depth_m`: the fraction of the kept models
     with an interface there (once a model), where the data put the layering."""
-    bin_count = int(np.ceil(bottom_depth_m / depth_step_m))
+    bin_count = cell_count(bottom_depth_m, depth_step_m)
     depths_m = kept_models.interface_depths_m
     rows, columns = np.nonzero(~np.isnan(depths_m))
-    which = np.floor(depths_m[rows, columns] / depth_step_m).astype(int)
+    which = steps_at(depths_m[rows, columns], depth_step_m)
     inside = (which >= 0) & (which < bin_count)
     hit = np.zeros((depths_m.shape[0], bin_count), dtype=bool)
     hit[rows[inside], which[inside]] = True
@@ -110,22 +117,11 @@ def fit_by_band(
 ) -> ModelFit:
     """`modeled`, the model's mode 0 at the picked frequencies where it exists (None: nowhere),
     against `picked`, over bands holding equal numbers of points, from the short wavelengths up.
-    A point without an uncertainty (NaN, or 0) is left out of the normalized RMS: nothing weighs
-    it."""
+    A point without an uncertainty (none, NaN or 0) is left out of the normalized RMS: nothing
+    weighs it."""
     frequencies_hz, velocities_m_per_s = picked.frequencies_hz, picked.velocities_m_per_s
-    errors_m_per_s = (
-        picked.velocity_stds_m_per_s
-        if picked.velocity_stds_m_per_s is not None
-        else velocities_m_per_s
-    )
-    found = (
-        dict(zip(modeled.frequencies_hz.tolist(), modeled.velocities_m_per_s.tolist(), strict=True))
-        if modeled is not None
-        else {}
-    )
-    predicted = np.array(
-        [found.get(frequency_hz, np.nan) for frequency_hz in frequencies_hz.tolist()]
-    )
+    errors_m_per_s = _uncertainties(picked)
+    predicted = _at_frequencies(modeled, frequencies_hz)
     wavelengths_m = picked.wavelengths_m
     order = np.argsort(wavelengths_m)
     bands = tuple(
@@ -151,15 +147,16 @@ def fit_by_band(
 
 def split_rhat(chains: np.ndarray) -> float | None:
     """Gelman and Rubin's R-hat on `chains` (chains x samples), each chain split in halves: near
-    1 when the chains sample the same distribution. None with fewer than 2 samples a half."""
+    1 when the chains sample the same distribution. None with fewer than 2 samples a half; with
+    halves that never moved (each flat), 1 at one value, None at several."""
     half = chains.shape[1] // 2
     if half < 2:
         return None
     parts = np.concatenate([chains[:, :half], chains[:, half : 2 * half]])
+    if all(flat(part) for part in parts):
+        return 1.0 if flat(parts.mean(axis=1)) else None
     within = float(parts.var(axis=1, ddof=1).mean())
     between = half * float(parts.mean(axis=1).var(ddof=1))
-    if within == 0:
-        return 1.0 if between == 0 else None
     pooled = (half - 1) / half * within + between / half
     return round(float(np.sqrt(pooled / within)), 3)
 
@@ -210,13 +207,11 @@ def effective_sample_size(chains: np.ndarray) -> float | None:
 
 def lag1_autocorrelation(chains: np.ndarray) -> float | None:
     """The chains' mean correlation between each saved sample and the next; None with fewer
-    than 3 samples a chain or a chain that never moved."""
-    if chains.shape[1] < 3:
+    than 3 samples a chain or a chain that never moved (flat)."""
+    if chains.shape[1] < 3 or any(flat(chain) for chain in chains):
         return None
     centred = chains - chains.mean(axis=1, keepdims=True)
     variance = (centred**2).sum(axis=1)
-    if np.any(variance == 0):
-        return None
     lagged = (centred[:, 1:] * centred[:, :-1]).sum(axis=1)
     return round(float(np.mean(lagged / variance)), 3)
 
@@ -226,16 +221,8 @@ def bound_fractions(
 ) -> tuple[BoundFraction, ...]:
     """For each value sampled and each bound of its prior, the fraction of the samples within
     `edge` of the prior's range from that bound; the most piled first."""
-    bounds = {
-        f"vs{place}": (layer.min_shear_velocity_m_per_s, layer.max_shear_velocity_m_per_s)
-        for place, layer in enumerate(prior.layers, 1)
-    }
-    bounds |= {
-        f"thick{place}": layer.thickness_bounds_m
-        for place, layer in enumerate(prior.layers[:-1], 1)
-    }
     fixed = prior.fixed_values()  # not sampled: no prior to pile against
-    priors = {name: bound for name, bound in bounds.items() if name not in fixed}
+    priors = {name: bound for name, bound in prior.bounds().items() if name not in fixed}
     fractions: list[BoundFraction] = []
     for name, (low, high) in priors.items():
         values = np.asarray(samples[name])
@@ -288,7 +275,10 @@ def free_bound_fractions(
                 3,
             ),
         )
-        for name, values in (("top_vs", top), ("half_space_vs", half_space))
+        for name, values in (
+            ("shear_velocity_m_per_s_of_top_layer", top),
+            ("shear_velocity_m_per_s_of_half_space", half_space),
+        )
         for bound, limit in _ends(low, high)
     ]
     depths_m = kept_models.interface_depths_m
@@ -296,7 +286,7 @@ def free_bound_fractions(
     reach = np.log(prior.max_depth_m) - edge * np.log(prior.max_depth_m / prior.min_depth_m)
     fractions.append(
         BoundFraction(
-            parameter="deepest_interface",
+            parameter="depth_m_of_deepest_interface",
             bound="max",
             value=prior.max_depth_m,
             fraction=round(float(np.mean(deepest >= np.exp(reach))), 3),
@@ -304,7 +294,7 @@ def free_bound_fractions(
     )
     fractions.append(
         BoundFraction(
-            parameter="layers",
+            parameter=LAYER_COUNT,
             bound="max",
             value=float(prior.max_layer_count),
             fraction=round(float(np.mean(layer_counts >= prior.max_layer_count)), 3),
@@ -345,12 +335,15 @@ def useful_depth(
         top_m = float(spread.depths_m[start]) - cell_m / 2
         if end == wide.size:
             return round(top_m, 2)
-        # Every model's Vs in the stretch, against its own just above it and just below it.
+        # Every model's Vs in the stretch, against its own just above it and just below it (the
+        # same within FLAT_MARGIN_FRACTION).
         shear_velocities_m_per_s = kept_models.at(spread.depths_m[start:end])
         ends = kept_models.at(spread.depths_m[[start - 1, end]])
-        if (
-            (shear_velocities_m_per_s == ends[:, :1]) | (shear_velocities_m_per_s == ends[:, 1:])
-        ).mean() < explained:
+        own = [
+            np.isclose(shear_velocities_m_per_s, end_m_per_s, rtol=FLAT_MARGIN_FRACTION, atol=0.0)
+            for end_m_per_s in (ends[:, :1], ends[:, 1:])
+        ]
+        if (own[0] | own[1]).mean() < explained:
             return round(top_m, 2)
     return None
 
@@ -374,12 +367,12 @@ def report_depths(longest_wavelengths_m: Sequence[float], count: int = 5) -> tup
         return ()
     reach_m = float(np.median(longest_wavelengths_m)) / 2
     for step_m in (0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0):
-        if int(reach_m / step_m + 1e-9) <= count:
+        if steps_at(reach_m, step_m) <= count:
             break
     else:
         step_m = reach_m / count
     return tuple(
-        round(step_m * multiple, 2) for multiple in range(1, int(reach_m / step_m + 1e-9) + 1)
+        round(step_m * multiple, 2) for multiple in range(1, int(steps_at(reach_m, step_m)) + 1)
     )
 
 
@@ -392,11 +385,7 @@ def mode_checks(
     checks: list[ModeCheck] = []
     for curve in curves:
         velocities_m_per_s = curve.velocities_m_per_s
-        velocity_stds_m_per_s = (
-            curve.velocity_stds_m_per_s
-            if curve.velocity_stds_m_per_s is not None
-            else 0.1 * velocities_m_per_s
-        )
+        velocity_stds_m_per_s = _uncertainties(curve)
         normalized_rms_by_mode: dict[int, float | None] = {}
         modes = mode_velocities(
             model,
@@ -445,6 +434,26 @@ def _band(
     )
 
 
+def _uncertainties(curve: DispersionCurve) -> np.ndarray:
+    """`curve`'s picks' uncertainties (m/s), NaN where it has none (a group curve, one made by
+    code): no pick then weighs, nothing is made up."""
+    if curve.velocity_stds_m_per_s is None:
+        return np.full(curve.frequencies_hz.size, np.nan)
+    return curve.velocity_stds_m_per_s
+
+
+def _at_frequencies(modeled: DispersionCurve | None, frequencies_hz: np.ndarray) -> np.ndarray:
+    """`modeled`'s velocities at `frequencies_hz`, NaN where it has none (None: nowhere): a
+    frequency of its within FREQUENCY_MARGIN_FRACTION of one asked is that one."""
+    if modeled is None:
+        return np.full(frequencies_hz.size, np.nan)
+    close = np.abs(frequencies_hz[:, None] - modeled.frequencies_hz[None, :]) <= (
+        FREQUENCY_MARGIN_FRACTION * frequencies_hz[:, None]
+    )
+    found = close.any(axis=1)
+    return np.where(found, modeled.velocities_m_per_s[close.argmax(axis=1)], np.nan)
+
+
 def _weighable(errors: np.ndarray) -> np.ndarray:
     return np.isfinite(errors) & (errors > 0)
 
@@ -462,38 +471,11 @@ def measure_model(
     fit), the chains' agreement, samples, acceptance and bounds (the chains), the depth informed
     and the layers' contrast (the model). One definition for whoever reads them."""
     monitored, layered = measures.fits[0], measures.fits[1]
-    names = BAND_NAMES.get(
-        len(monitored.bands), tuple(f"band{i + 1}" for i in range(len(monitored.bands)))
+    result = band_measures(
+        monitored,
+        limits.max_normalized_rms,
+        f"the {monitored.model.replace('_', ' ')} model's curve",
     )
-    result = [
-        Measure(
-            name=f"normalized_rms_{name}",
-            value=band.normalized_rms,
-            threshold=limits.max_normalized_rms,
-            bound="max",
-            # A band with no point to weigh (no mode, no uncertainty) is not measured: a picked
-            # point without a mode is no_mode's to judge.
-            passed=band.normalized_rms is None or band.normalized_rms <= limits.max_normalized_rms,
-            unit="",
-            of="fit",
-            over=_band_over(band.point_count, band.wavelength_band_m, monitored.model),
-        )
-        for name, band in zip(names, monitored.bands, strict=True)
-    ]
-    # The residual, (modeled - picked) / modeled, by band: reported, never judged (the
-    # normalized RMS divides by the Lorentzian uncertainties).
-    result += [
-        Measure(
-            name=f"residual_{name}",
-            value=None if band.residual is None else round(band.residual, 3),
-            passed=True,
-            unit="",
-            of="fit",
-            over=_band_over(band.point_count, band.wavelength_band_m, monitored.model)
-            + ": (modeled - picked) / modeled, median",
-        )
-        for name, band in zip(names, monitored.bands, strict=True)
-    ]
     result.append(
         Measure(
             name="normalized_rms_layered",
@@ -642,7 +624,6 @@ def measure_model(
         chains_agree=chains_agree,
         converged=converged,
         model_depth_m=depth_m,
-        useful_depth_m=useful_m,
         informed=informed,
         least_contrast=None if contrast is None else contrast[0],
         least_contrast_layer=None if contrast is None else contrast[1],
@@ -688,12 +669,41 @@ def fits_within(fit: ModelFit, max_normalized_rms: float) -> bool:
     )
 
 
-def _band_over(point_count: int, wavelengths_m: tuple[float, float], model: str) -> str:
-    return (
-        f"the {point_count} picked points at {number_text(wavelengths_m[0])}-"
-        f"{number_text(wavelengths_m[1])} m of wavelength, against the {model.replace('_', ' ')} "
-        "model's curve"
-    )
+def band_measures(fit: ModelFit, max_normalized_rms: float, curve: str) -> list[Measure]:
+    """`fit`'s bands measured against `max_normalized_rms`, each saying what it covers (`curve`:
+    the curve fit to the picks, "the median model's curve"): each band's normalized RMS (a band
+    with no point to weigh, no mode or no uncertainty, is not measured: a picked point without a
+    mode is the fit's missing points' to judge), then each band's residual, (modeled - picked) /
+    modeled, reported, never judged (the normalized RMS divides by the picks' uncertainties)."""
+    names = BAND_NAMES.get(len(fit.bands), tuple(f"band{i + 1}" for i in range(len(fit.bands))))
+    overs = [
+        f"the {band.point_count} picked points at {number_text(band.wavelength_band_m[0])}-"
+        f"{number_text(band.wavelength_band_m[1])} m of wavelength, against {curve}"
+        for band in fit.bands
+    ]
+    return [
+        Measure(
+            name=f"normalized_rms_{name}",
+            value=band.normalized_rms,
+            threshold=max_normalized_rms,
+            bound="max",
+            passed=band.normalized_rms is None or band.normalized_rms <= max_normalized_rms,
+            unit="",
+            of="fit",
+            over=over,
+        )
+        for name, band, over in zip(names, fit.bands, overs, strict=True)
+    ] + [
+        Measure(
+            name=f"residual_{name}",
+            value=band.residual,
+            passed=True,
+            unit="",
+            of="fit",
+            over=f"{over}: (modeled - picked) / modeled, median",
+        )
+        for name, band, over in zip(names, fit.bands, overs, strict=True)
+    ]
 
 
 def _acceptance(
@@ -748,7 +758,7 @@ def measure_inversion(
     if mode_0 is None:
         raise ValueError("No curve of mode 0 among the curves inverted")
     fits = tuple(
-        fit_by_band(model, mode_0, _forward(result, model, mode_0), limits.band_count)
+        fit_by_band(model, mode_0, predicted_curve(result, mode_0, model), limits.band_count)
         for model in MODELS
     )
     ran, kept_models = result.prior, result.kept_models
@@ -773,7 +783,6 @@ def measure_inversion(
         autocorrelations={name: lag1_autocorrelation(values) for name, values in chains.items()},
         acceptance_fractions=result.acceptance_fractions,
         percentiles={name: _percentiles(values) for name, values in series.items()},
-        step_sizes=dict(result.steps),
         chain_sample_count=chain_sample_count,
         bound_fractions=(
             bound_fractions(samples, ran, limits.bound_edge)
@@ -798,9 +807,9 @@ def measure_inversion(
 
 
 def watched_series(mode_0: DispersionCurve, bottom_depth_m: float) -> tuple[str, ...]:
-    """The series of Vs at depths the chains' agreement is judged on ("vs@2.5m", ...): at
+    """The series of Vs at depths the chains' agreement is judged on (depth_series'): at
     convergence_depths of the picked mode 0 `mode_0`, over models `bottom_depth_m` m deep."""
-    return tuple(f"vs@{depth_m:g}m" for depth_m in convergence_depths(mode_0, bottom_depth_m))
+    return tuple(depth_series(depth_m) for depth_m in convergence_depths(mode_0, bottom_depth_m))
 
 
 def _percentiles(values: np.ndarray) -> tuple[float, float, float]:
@@ -808,19 +817,3 @@ def _percentiles(values: np.ndarray) -> tuple[float, float, float]:
     decimals."""
     low, median, high = (round(float(one), 3) for one in np.percentile(values, SPREAD_PERCENTILES))
     return low, median, high
-
-
-def _forward(
-    result: InversionResult, model: ModelName, picked: DispersionCurve
-) -> DispersionCurve | None:
-    """Model `model`'s curve of `picked`'s kind (its wave, velocity type and mode); None where
-    the model holds none."""
-    kind = (picked.wave_type, picked.velocity_type, picked.mode)
-    return next(
-        (
-            curve
-            for curve in result.predicted_curves[model]
-            if (curve.wave_type, curve.velocity_type, curve.mode) == kind
-        ),
-        None,
-    )

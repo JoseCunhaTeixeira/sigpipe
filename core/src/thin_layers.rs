@@ -22,9 +22,10 @@
 //! A period is solved twice (`curves`): a survey, its sublayers twice as thick, measures the
 //! modes' group velocities and bounds their velocities from above (a coarser cut's modes are
 //! faster); then the sublayers are cut as the accuracy asks for those modes, and the modes
-//! located again, from the survey's.
+//! located again, from the survey's, with their group velocities where asked (`group_ratio`, of
+//! the final cut's displacements).
 
-use crate::surf96::Wave;
+use crate::surf96::{VelocityType, Wave};
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 
@@ -635,6 +636,7 @@ fn curves(
     rho: &[f64],
     max_mode: usize,
     wave: Wave,
+    velocity_type: VelocityType,
     rule: &Rule,
 ) -> Vec<Vec<f64>> {
     let mut curves = vec![vec![0.0; t.len()]; max_mode + 1];
@@ -703,6 +705,7 @@ fn curves(
         }));
         mesh.cut(&ground, &rates, period, finer * rule.scale, rule);
         matrices.assemble(&mesh, &ground.media, omega);
+        let group = velocity_type == VelocityType::Group;
         locate(
             &mut matrices,
             &mut samples,
@@ -711,24 +714,26 @@ fn curves(
             rule.location,
             &hints,
             &mut modes,
-            None,
+            group.then_some(&mut ratios[..]),
         );
-        for (curve, &c) in curves.iter_mut().zip(&modes) {
-            curve[k] = c;
+        for ((curve, &c), &ratio) in curves.iter_mut().zip(&modes).zip(&ratios) {
+            curve[k] = if group { c * ratio } else { c };
         }
     }
     curves
 }
 
-/// The phase velocities (m/s) of `wave`'s modes 0 to `max_mode` (0: the fundamental), a row each,
-/// at the periods `t` (s, positive, in any order) of the layered ground of thicknesses `d` (m, the
-/// last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (m/s, Vs > 0, and Vp >
-/// Vs for Rayleigh waves) and densities `rho` (kg/m³), top down, by the thin-layer method to the
-/// relative error `accuracy` (0 < accuracy <= 0.01); 0 where the method does not resolve a mode: at
-/// or above SHEAR_VELOCITY_FRACTION of the half-space's Vs, and from where the final cut's
-/// factorisations show the count falling as the velocity rises (a branch running backward, its
-/// group velocity negative); a backward branch they do not show shifts the numbering above it by
-/// two (see the module).
+/// The velocities (m/s) of `velocity_type` of `wave`'s modes 0 to `max_mode` (0: the fundamental),
+/// a row each, at the periods `t` (s, positive, in any order) of the layered ground of thicknesses
+/// `d` (m, the last one's ignored: a half-space), P- and S-wave velocities `a` and `b` (m/s, Vs > 0,
+/// and Vp > Vs for Rayleigh waves) and densities `rho` (kg/m³), top down, by the thin-layer method
+/// to the relative error `accuracy` (0 < accuracy <= 0.01): their phase velocities, or their group
+/// velocities, of the final cut's displacements (`group_ratio`), whose error is up to five times
+/// the phase velocities' (theirs grows as k⁴, and U = c + k dc/dk); 0 where the method does not
+/// resolve a mode: at or above SHEAR_VELOCITY_FRACTION of the half-space's Vs, and from where the
+/// final cut's factorisations show the count falling as the velocity rises (a branch running
+/// backward, its group velocity negative); a backward branch they do not show shifts the numbering
+/// above it by two (see the module).
 #[allow(clippy::too_many_arguments)]
 pub fn thin_layer_curves(
     t: &[f64],
@@ -738,6 +743,7 @@ pub fn thin_layer_curves(
     rho: &[f64],
     max_mode: usize,
     wave: Wave,
+    velocity_type: VelocityType,
     accuracy: f64,
 ) -> Vec<Vec<f64>> {
     assert!(
@@ -745,7 +751,17 @@ pub fn thin_layer_curves(
         "the accuracy must be in (0, 0.01], got {accuracy}"
     );
     assert!(b.iter().all(|&v| v > 0.0), "every layer needs Vs > 0");
-    curves(t, d, a, b, rho, max_mode, wave, &Rule::of(accuracy))
+    curves(
+        t,
+        d,
+        a,
+        b,
+        rho,
+        max_mode,
+        wave,
+        velocity_type,
+        &Rule::of(accuracy),
+    )
 }
 
 #[cfg(test)]
@@ -894,6 +910,7 @@ mod tests {
                 &[2_000.0],
                 1,
                 Wave::Rayleigh,
+                VelocityType::Phase,
                 accuracy,
             );
             for (&m0, &m1) in curves[0].iter().zip(&curves[1]) {
@@ -903,6 +920,33 @@ mod tests {
                 );
                 assert_eq!(m1, 0.0);
             }
+        }
+    }
+
+    #[test]
+    fn a_poisson_half_spaces_group_velocity_is_its_phase_velocity() {
+        // Its Rayleigh wave does not disperse: the final cut's displacements give it its phase
+        // velocity as its group velocity, within five times the accuracy (a phase velocity's error
+        // grows as k⁴ in sublayers of one thickness, and U = c + k dc/dk takes five times it).
+        let vs = 300.0;
+        let expected = (2.0 - 2.0 / 3.0_f64.sqrt()).sqrt() * vs;
+        let periods: Vec<f64> = [5.0, 20.0, 60.0, 150.0].map(|f| 1.0 / f).to_vec();
+        let curves = thin_layer_curves(
+            &periods,
+            &[1_000.0],
+            &[3.0_f64.sqrt() * vs],
+            &[vs],
+            &[2_000.0],
+            0,
+            Wave::Rayleigh,
+            VelocityType::Group,
+            1e-4,
+        );
+        for &group in &curves[0] {
+            assert!(
+                (group - expected).abs() <= 5e-4 * expected,
+                "{group} {expected}"
+            );
         }
     }
 
@@ -926,6 +970,7 @@ mod tests {
             &[rho1, rho2],
             5,
             Wave::Love,
+            VelocityType::Phase,
             1e-4,
         );
         let mut found = 0;
@@ -952,8 +997,28 @@ mod tests {
         let (a, rho) = (b.map(|v| 2.0 * v), [2_000.0, 1_800.0, 2_100.0]);
         let periods: Vec<f64> = (0..40).map(|k| 1.0 / (100.0 - 2.4 * k as f64)).collect();
         let reversed: Vec<f64> = periods.iter().rev().copied().collect();
-        let curves = thin_layer_curves(&periods, &d, &a, &b, &rho, 4, Wave::Rayleigh, 1e-4);
-        let backward = thin_layer_curves(&reversed, &d, &a, &b, &rho, 4, Wave::Rayleigh, 1e-4);
+        let curves = thin_layer_curves(
+            &periods,
+            &d,
+            &a,
+            &b,
+            &rho,
+            4,
+            Wave::Rayleigh,
+            VelocityType::Phase,
+            1e-4,
+        );
+        let backward = thin_layer_curves(
+            &reversed,
+            &d,
+            &a,
+            &b,
+            &rho,
+            4,
+            Wave::Rayleigh,
+            VelocityType::Phase,
+            1e-4,
+        );
         for k in 0..periods.len() {
             let column: Vec<f64> = curves.iter().map(|curve| curve[k]).collect();
             let resolved = column.iter().take_while(|&&c| c > 0.0).count();

@@ -8,10 +8,12 @@ A mode's energy integrals are the core's: each layer the motion reaches split in
 most a tenth of the mode's shortest wavelength there thick (its own, or its S wave's in depth
 where it is faster than the layer's shear velocity), each integrated by Gauss-Legendre's five points
 within 1e-11, its eigenfunctions computed at them as at any layer's top, and the half-space's in
-closed form, its P and S waves decaying with depth. They give a mode's group velocity exactly
-(EnergyIntegrals.group_velocities_m_per_s), where `mode_velocities_m_per_s`' group velocities, from
-periods GROUP_PERIOD_FRACTION of a period apart as disba's, are up to 1 % off where a curve bends,
-and how strongly a vertical force excites each Rayleigh mode (`vertical_force_excitations`).
+closed form, its P and S waves decaying with depth. They give a mode's group velocity exactly,
+U = (I1 + I2 / 2k) / (c·I0) at its root refined to the float (`mode_velocities`' group velocities,
+the samplers' too, and EnergyIntegrals.group_velocities_m_per_s), where a difference of phase
+velocities 5 % of a period apart, as disba's, is up to 15 % off where a curve bends; a mode at or
+above the half-space's shear velocity, leaking into it, has none. They also give how strongly a
+vertical force excites each Rayleigh mode (`vertical_force_excitations`).
 
 The velocities are found by the core's root count (surf96's period equation, each root within its
 TOLERANCE), or on request by the samplers' search (`located`: each root located from the roots at
@@ -19,9 +21,10 @@ the period before, the count's scan where that cannot vouch for every root wante
 roots within TOLERANCE below the half-space's shear velocity, but for a pair of roots where a
 Rayleigh branch folds back, which a high Vp/Vs over a deep Vs drop may make it skip), or by its
 thin-layer method: an independent method (the eigenvalues of a banded matrix, no root search) at
-its default accuracy (1e-4), which holds no mode at or above 0.995 times the half-space's shear
-velocity, where the count continues its equation past the half-space, and may leave out the pair
-of roots the count gives where a mode's branch folds back (a root of negative group velocity). The
+its default accuracy (1e-4), its group velocities its matrices' eigenvectors' (within five times
+its accuracy), which holds no mode at or above 0.995 times the half-space's shear velocity, where
+the count continues its equation past the half-space, and may leave out the pair of roots the
+count gives where a mode's branch folds back (a root of negative group velocity). The
 eigenfunctions and the kernels are computed at the count's roots refined to the float: a kernel,
 the change of a velocity by as little as 2e-5 of it for a layer's change of 2.5 %, is no better
 than its roots.

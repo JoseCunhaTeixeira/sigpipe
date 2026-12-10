@@ -38,7 +38,11 @@ from sigpipe.algorithms.inversion.dispersion.seismic.posterior import (
 )
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
-from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M, VelocityModel
+from sigpipe.objects.grounds.velocity_model import (
+    HALF_SPACE_THICKNESS_M,
+    VelocityModel,
+    cell_count,
+)
 from sigpipe.objects.inversion.inversion import (
     HIGHEST_CHECKED_COMPRESSIONAL_TO_SHEAR_RATIO,
     MODEL_DEPTH_STEP_M,
@@ -218,14 +222,7 @@ def inversion_result(parts: InversionParts, ran: Sequence[Ran]) -> InversionResu
 def _problem(prior: FixedLayers, curves: tuple[Curve, ...]) -> dream.Problem:
     """The layers given: the values sampled, their priors, and the values fixed."""
     fixed = prior.fixed_values()
-    bounds = {
-        f"vs{place}": (layer.min_shear_velocity_m_per_s, layer.max_shear_velocity_m_per_s)
-        for place, layer in enumerate(prior.layers, 1)
-    } | {
-        f"thick{place}": layer.thickness_bounds_m
-        for place, layer in enumerate(prior.layers[:-1], 1)
-    }
-    bounds = {name: bound for name, bound in bounds.items() if name not in fixed}
+    bounds = {name: bound for name, bound in prior.bounds().items() if name not in fixed}
     return dream.Problem(
         curves=curves,
         names=tuple(bounds),
@@ -241,7 +238,7 @@ def _problem(prior: FixedLayers, curves: tuple[Curve, ...]) -> dream.Problem:
 def _dream_settings(sampling: Sampling) -> dream.Settings:
     return dream.Settings(
         iteration_count=sampling.iteration_count,
-        burn_in_count=sampling.burn_in_count,
+        burn_in_count=sampling.discarded_count,
         save_every=SAVE_EVERY,
         chain_count=sampling.chain_count,
     )
@@ -294,7 +291,7 @@ def _space(prior: FreeLayers, curves: tuple[Curve, ...]) -> transdimensional.Spa
 def _chain_settings(sampling: Sampling) -> transdimensional.Settings:
     return transdimensional.Settings(
         iteration_count=sampling.iteration_count,
-        burn_in_count=sampling.burn_in_count,
+        burn_in_count=sampling.discarded_count,
         save_every=SAVE_EVERY,
         temperature_count=TEMPERATURE_COUNT,
         max_temperature=MAX_TEMPERATURE,
@@ -345,7 +342,7 @@ def _result(
     compressional_to_shear_ratio = prior.compressional_to_shear_ratio
     bottom_depth_m = prior.bottom_depth_m
     kept_models = run.kept_models
-    rows = int(np.ceil(bottom_depth_m / depth_step_m))
+    rows = cell_count(bottom_depth_m, depth_step_m)
     grid_m = (np.arange(rows) + 0.5) * depth_step_m
     rasters_m_per_s = kept_models.at(grid_m)  # models x depths
     median_shear_velocities_m_per_s = np.median(rasters_m_per_s, axis=0)
@@ -366,6 +363,7 @@ def _result(
     )
     median = _layered(
         *kept_models.model(nearest),
+        kept_models,
         spread_m_per_s,
         grid_m,
         bottom_depth_m,
@@ -373,7 +371,13 @@ def _result(
         position,
     )
     best = _layered(
-        *run.best, spread_m_per_s, grid_m, bottom_depth_m, compressional_to_shear_ratio, position
+        *run.best,
+        kept_models,
+        spread_m_per_s,
+        grid_m,
+        bottom_depth_m,
+        compressional_to_shear_ratio,
+        position,
     )
     models = {
         "best": best,
@@ -444,26 +448,30 @@ def _model_curves(
 def _layered(
     depths_m: np.ndarray,
     shear_velocities_m_per_s: np.ndarray,
+    kept_models: KeptModels,
     spread_m_per_s: np.ndarray,
     grid_m: np.ndarray,
     bottom_depth_m: float,
     compressional_to_shear_ratio: float,
     position: Coordinate,
 ) -> VelocityModel:
-    """A layered model, each layer's spread the ensemble's mean spread over its depths; the
-    half-space drawn half way down to `bottom_depth_m`, as the smoothing extends it."""
+    """A layered model, each layer's spread the ensemble's mean spread over its depths
+    (`spread_m_per_s`, the kept models' at `grid_m`), a layer holding none of them (thinner
+    than the grid's step) the kept models' at its middle; the half-space drawn half way down to
+    `bottom_depth_m`, as the smoothing extends it."""
     tops_m = np.concatenate(([0.0], depths_m))
     thicknesses_m = np.diff(np.append(tops_m, bottom_depth_m))
     thicknesses_m[-1] = max((bottom_depth_m - float(tops_m[-1])) / 2, float(grid_m[1] - grid_m[0]))
     below = np.append(tops_m[1:], math.inf)
-    shear_velocity_stds_m_per_s = np.array(
-        [
-            float(np.mean(spread_m_per_s[(grid_m >= top) & (grid_m < base)]))
-            if np.any((grid_m >= top) & (grid_m < base))
-            else 0.0
-            for top, base in zip(tops_m, below, strict=True)
-        ]
-    )
+    spreads_m_per_s: list[float] = []
+    for top_m, base_m, middle_m in zip(tops_m, below, tops_m + thicknesses_m / 2, strict=True):
+        inside = (grid_m >= top_m) & (grid_m < base_m)
+        spreads_m_per_s.append(
+            float(np.mean(spread_m_per_s[inside]))
+            if inside.any()
+            else float(np.std(kept_models.at(np.array([middle_m]))))
+        )
+    shear_velocity_stds_m_per_s = np.array(spreads_m_per_s)
     return VelocityModel(
         thicknesses_m=thicknesses_m,
         shear_velocities_m_per_s=shear_velocities_m_per_s,

@@ -8,8 +8,10 @@ from sigpipe.algorithms.grounds.columns.smoothing import smoothed_column
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
-# Two layers, with a spread of their shear velocities (zeros).
-COLUMN = layered((2.0, 3.0), (200.0, 400.0), (600.0, 1_200.0), (1_800.0, 2_000.0))
+# Two layers, with a spread of their shear velocities.
+COLUMN = layered((2.0, 3.0), (200.0, 400.0), (600.0, 1_200.0), (1_800.0, 2_000.0)).replace(
+    shear_velocity_stds_m_per_s=np.array([10.0, 20.0])
+)
 
 
 def test_a_smoothed_column_keeps_its_spread_or_its_lack_of_one() -> None:

@@ -14,7 +14,13 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel, VelocitySection
+from sigpipe.objects.grounds.velocity_model import (
+    Elastic,
+    VelocityModel,
+    VelocitySection,
+    cell_count,
+    steps_at,
+)
 
 LAYERS = (
     "thicknesses_m",
@@ -172,6 +178,15 @@ def test_a_sample_on_an_interface_takes_the_layer_below_whatever_the_sums_roundi
     # On its ground too: a sample at 0.1 + 0.2 m under a ground at 0.3 m is on it.
     raised = model.model_copy(update={"position": Coordinate(x_m=0.0, y_m=0.0, z_m=0.3)})
     assert raised.sample_shear_velocities(np.array([0.1 + 0.2])).tolist() == [100]
+
+
+def test_steps_and_cells_down_to_a_depth_whatever_the_sums_rounding() -> None:
+    # 0.7 - 0.4 is 0.29999999999999993 m: three whole steps of 0.1 m, the fourth step's top.
+    assert steps_at(np.array([0.7 - 0.4, 0.25, 0.0]), 0.1).tolist() == [3, 2, 0]
+    assert int(steps_at(0.7 - 0.4, 0.1)) == 3
+    # 0.1 + 0.2 is 0.30000000000000004 m: three cells of 0.1 m reach it.
+    assert cell_count(0.1 + 0.2, 0.1) == 3
+    assert cell_count(0.31, 0.1) == 4
 
 
 def test_an_elastic_material_has_a_positive_poisson_ratio() -> None:

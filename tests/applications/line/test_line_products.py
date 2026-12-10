@@ -14,6 +14,7 @@ import h5py
 import numpy as np
 import pytest
 from layered_grounds import ratio_column
+from matplotlib.figure import Figure
 from synthetic import line_processing, run_synthetic_line
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
@@ -38,7 +39,8 @@ from sigpipe.algorithms.inversion.dispersion.seismic.chains import (
     series_order,
     series_priors,
 )
-from sigpipe.algorithms.measures.model import mode_checks
+from sigpipe.algorithms.measures.model import measure_model, mode_checks
+from sigpipe.applications.line import inversion as line_inversion
 from sigpipe.applications.line import petro
 from sigpipe.applications.line import products as line_products
 from sigpipe.applications.line.folder import (
@@ -70,6 +72,7 @@ from sigpipe.applications.line.inversion import (
     load_result,
     picked_curve,
     save_comparisons,
+    save_line_summary,
     save_section,
 )
 from sigpipe.applications.line.manifest import window_length
@@ -107,8 +110,9 @@ from sigpipe.applications.line.products import (
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
-from sigpipe.objects.inversion.chains import Chains, ChainTraces, Marginal
+from sigpipe.objects.inversion.chains import DEPTH_SERIES_PREFIX, Chains, ChainTraces, Marginal
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
+from sigpipe.objects.measures.limits import ModelLimits
 from sigpipe.objects.measures.report import ModelReport, report_path, reported
 from sigpipe.objects.model import Model
 
@@ -338,6 +342,38 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     save_picks_figures(run, fewer)
     assert not (run / f"{PICKS_FIGURE_STEM}_rayleigh_1.png").exists()
     assert np.isfinite(fewer.sections["rayleigh_0"].phase_velocities_by_frequency_m_per_s).any()
+
+
+def test_the_line_at_a_glance_reads_each_windows_report(
+    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first window's report an older version's, its depths watched not said: its chains are
+    # judged on every series (judged_series). The line at a glance shows each report's worst
+    # R-hat, at the limits given, measuring nothing again.
+    run = _copy(line, tmp_path)
+    units = window_folders(run)[:2]
+    older = run / units[0] / RESULT_FILE
+    report = ModelReport.load(report_path(older))
+    result = load_result(run / units[0])
+    assert result is not None
+    measures = report.inversion.replace(watched_series=())
+    limits = ModelLimits(max_rhat=1.05, max_normalized_rms=2.0)
+    measure_model(measures, limits, report.model_depth_m, False).save(report_path(older))
+    drawn: dict[str, object] = {}
+
+    def summary_figure(**values: object) -> Figure:
+        drawn.update(values)
+        return Figure()
+
+    monkeypatch.setattr(line_inversion, "line_summary_figure", summary_figure)
+
+    save_line_summary(run, units, limits)
+
+    reports = [ModelReport.load(report_path(run / unit / RESULT_FILE)) for unit in units]
+    expected = [np.nan if one.worst_rhat is None else one.worst_rhat for one in reports]
+    assert reports[0].worst_rhat is not None
+    np.testing.assert_array_equal(np.asarray(drawn["rhats"]), expected)
+    assert (drawn["max_rhat"], drawn["max_normalized_rms"]) == (1.05, 2.0)
 
 
 def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
@@ -640,7 +676,7 @@ def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line
 
         assert chains is not None and chains == _chains_as_pac_answered(folder)
         # Vs at the depths watched among them, each trace kept short.
-        assert any(trace.parameter.startswith("vs@") for trace in chains.traces)
+        assert any(trace.parameter.startswith(DEPTH_SERIES_PREFIX) for trace in chains.traces)
         assert all(
             len(one) <= MAX_TRACE_SAMPLE_COUNT for trace in chains.traces for one in trace.values
         )

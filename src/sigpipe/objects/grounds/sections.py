@@ -33,8 +33,8 @@ class SectionWindow(Model):
     max_depth_m: float
     informed_depth_m: float | None
     # Per INTERFACE_DEPTH_STEP_M from its ground, the fraction of its kept models with an interface
-    # there (none when its measures do not say).
-    interface_fractions: tuple[float, ...] = ()
+    # there (None when its measures do not say).
+    interface_fractions: tuple[float, ...] | None = None
     # Its kept models' shear velocities at each depth, as their 10th, 50th and 90th percentiles
     # (None: none).
     shear_velocity_spread: ShearVelocitySpread | None = None

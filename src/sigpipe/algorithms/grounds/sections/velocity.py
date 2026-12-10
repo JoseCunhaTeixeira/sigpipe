@@ -16,7 +16,12 @@ from sigpipe.algorithms.grounds.sections.smoothing import (
 )
 from sigpipe.objects.grounds.ground import Ground
 from sigpipe.objects.grounds.sections import AlongLine, LineSection, SectionWindow
-from sigpipe.objects.grounds.velocity_model import VelocityGrid, VelocitySection
+from sigpipe.objects.grounds.velocity_model import (
+    CELL_TOLERANCE_M,
+    VelocityGrid,
+    VelocitySection,
+    steps_at,
+)
 from sigpipe.objects.inversion.inversion import (
     MODEL_DEPTH_STEP_M,
     InversionResult,
@@ -56,7 +61,7 @@ def velocity_grid(
         max_depths_m = [sum(model.thicknesses_m.tolist()) for model in models]
     floor_elevations_m = ground_elevations_m - np.asarray(max_depths_m)
     top_m = ground_elevations_m.max()
-    row_count = int(np.floor((top_m - floor_elevations_m.min()) / MODEL_DEPTH_STEP_M)) + 1
+    row_count = int(steps_at(top_m - floor_elevations_m.min(), MODEL_DEPTH_STEP_M)) + 1
     rows = np.arange(row_count)
     elevations_m = (top_m - rows * MODEL_DEPTH_STEP_M)[:: max(row_count // elevation_count, 1)]
     window_positions_m = np.array([model.position.x_m for model in models])
@@ -146,8 +151,8 @@ def along_line(
     reached = smoothed(np.asarray(max_depths_m)[:, None], window_positions_m, positions_m, width_m)
     column_floor_elevations_m = column_ground_elevations_m - reached[:, 0]
     cell_elevations_m = elevations_m[None, :]
-    empty = (cell_elevations_m > column_ground_elevations_m[:, None] + 1e-3) | (
-        cell_elevations_m < column_floor_elevations_m[:, None] - 1e-3
+    empty = (cell_elevations_m > column_ground_elevations_m[:, None] + CELL_TOLERANCE_M) | (
+        cell_elevations_m < column_floor_elevations_m[:, None] - CELL_TOLERANCE_M
     )
     return AlongLine(
         positions_m=positions_m,
@@ -186,27 +191,27 @@ def informed_elevations(
 
 def interface_fraction_grid(
     grid: VelocityGrid,
-    windows: Sequence[tuple[float, float, tuple[float, ...]]],
+    windows: Sequence[tuple[float, float, tuple[float, ...] | None]],
     lateral_smoothing: bool = False,
     window_length_m: float | None = None,
 ) -> np.ndarray:
     """On `grid` (`velocity_grid`'s, of the same windows): the fraction of the kept models with an
     interface at each cell, from each window's middle, ground elevation and fractions per
-    INTERFACE_DEPTH_STEP_M from its ground down (none: not known); NaN where not known, and outside
+    INTERFACE_DEPTH_STEP_M from its ground down (None: not known); NaN where not known, and outside
     the grid's columns (above their ground, below their floor). Smoothed along the line as the
     grid's shear velocities when `lateral_smoothing`; a column nearest a window without fractions
     left without."""
     window_positions_m = np.array([position for position, _, _ in windows])
     values = np.full((len(windows), grid.elevations_m.size), np.nan)
     for i, (_, ground_elevation_m, fractions) in enumerate(windows):
-        steps = np.floor((ground_elevation_m - grid.elevations_m) / INTERFACE_DEPTH_STEP_M).astype(
-            int
-        )
+        if fractions is None:
+            continue
+        steps = steps_at(ground_elevation_m - grid.elevations_m, INTERFACE_DEPTH_STEP_M)
         inside = (steps >= 0) & (steps < len(fractions))
         values[i, inside] = np.asarray(fractions)[steps[inside]]
     nearest = np.abs(grid.positions_m[:, None] - window_positions_m[None, :]).argmin(axis=1)
-    unknown = np.array([not fractions for _, _, fractions in windows])[nearest]
-    known = [i for i, (_, _, fractions) in enumerate(windows) if fractions]
+    unknown = np.array([fractions is None for _, _, fractions in windows])[nearest]
+    known = [i for i, (_, _, fractions) in enumerate(windows) if fractions is not None]
     if not lateral_smoothing or not known:
         along = values[nearest]
     else:
@@ -279,7 +284,7 @@ def section_window(
         ground_elevation_m=float(one.position.z_m),
         max_depth_m=max_depth_m,
         informed_depth_m=informed,
-        interface_fractions=measures.interface_fractions if measures is not None else (),
+        interface_fractions=measures.interface_fractions if measures is not None else None,
         shear_velocity_spread=result.shear_velocity_spread,
     )
 
@@ -344,8 +349,9 @@ def ground_grid(
     """`ground` on a grid: the columns under `positions_m` (m along the line), each sampled every
     `depth_step_m` m from elevation 0 to just above `max_depth_m` (m), as sigpipe samples a column
     (a sample on an interface takes the layer under it, so that a sample holds the cell below it;
-    NaN above its surface), with their compressional velocities and their densities (when every
-    column holds them; none when one does not), the grid's ground at each column's surface."""
+    NaN above its surface), with their compressional velocities, and their densities and spreads
+    (when every column holds them; none when one does not: a truth has no spread), the grid's
+    ground at each column's surface."""
     elevations_m = -depth_step_m * np.arange(round(max_depth_m / depth_step_m))
     found = [ground.column(float(position)) for position in positions_m]
     shear_velocities_m_per_s = np.array(
@@ -355,7 +361,11 @@ def ground_grid(
         positions_m=np.asarray(positions_m),
         elevations_m=elevations_m,
         shear_velocities_m_per_s=shear_velocities_m_per_s,
-        shear_velocity_stds_m_per_s=np.zeros_like(shear_velocities_m_per_s),
+        shear_velocity_stds_m_per_s=np.array(
+            [one.sample_shear_velocity_stds(elevations_m) for one in found]
+        )
+        if all(one.shear_velocity_stds_m_per_s is not None for one in found)
+        else None,
         ground_elevations_m=np.array([one.position.z_m for one in found]),
         floor_elevations_m=np.full(len(found), elevations_m[-1]),
         compressional_velocities_m_per_s=np.array(

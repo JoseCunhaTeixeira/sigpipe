@@ -47,14 +47,25 @@ def test_the_marginals_are_each_series_by_its_name(
     given = marginals(_inverted(linear_acquisition, two_layers))
     chosen = marginals(_inverted(linear_acquisition, free))
 
-    assert list(given) == ["vs1", "vs2", "thick1", "noise"]
+    assert list(given) == [
+        "shear_velocity_m_per_s_of_layer_1",
+        "shear_velocity_m_per_s_of_layer_2",
+        "thickness_m_of_layer_1",
+        "noise_factor",
+    ]
     assert [series_label(name) for name in given] == [
         "Vs1 [m/s]",
         "Vs2 [m/s]",
         "H1 [m]",
         "Noise factor",
     ]
-    assert list(chosen) == ["layers", "vs@1m", "vs@4m", "vs@16m", "noise"]
+    assert list(chosen) == [
+        "layer_count",
+        "shear_velocity_m_per_s_at_1_m",
+        "shear_velocity_m_per_s_at_4_m",
+        "shear_velocity_m_per_s_at_16_m",
+        "noise_factor",
+    ]
     assert [series_label(name) for name in chosen] == [
         "Layers",
         "Vs at 1 m [m/s]",

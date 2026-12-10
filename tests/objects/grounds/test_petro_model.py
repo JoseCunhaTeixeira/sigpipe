@@ -94,8 +94,10 @@ def test_a_soil_columns_substratum_holds_its_densities() -> None:
 
 
 def test_a_soil_column_has_a_soil_type_in_every_layer() -> None:
+    # The types are soils alone: none is empty.
+    assert "" not in {soil.value for soil in SoilType}
     with pytest.raises(ValidationError, match="soil"):
-        _clay(soils=[SoilType.NONE])
+        _clay(soils=[""])
 
 
 def test_a_soil_column_holds_one_value_a_layer_each_within_its_range() -> None:
@@ -182,8 +184,8 @@ def test_a_soil_is_a_type_or_its_own_properties() -> None:
         ).soil
         is SoilType.SAND
     )
-    with pytest.raises(ValidationError, match="or of its own properties, got none"):
-        Soil(soil=SoilType.NONE, coordination_number=9.0, non_slipping_fraction=0.3)
+    with pytest.raises(ValidationError, match="soil"):
+        Soil(soil="", coordination_number=9.0, non_slipping_fraction=0.3)  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValidationError):
         Soil(soil=SoilType.LOAM, coordination_number=0.5, non_slipping_fraction=0.3)
     with pytest.raises(ValidationError, match="finite"):

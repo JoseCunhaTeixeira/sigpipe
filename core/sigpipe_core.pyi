@@ -27,8 +27,6 @@ TOLERANCE: float
 EQUAL_DENSITY_KG_PER_M3: float
 # The step (m/s) the count samples again by where roots may hide in its own steps.
 FINE_VELOCITY_STEP_M_PER_S: float
-# A group velocity's two periods, t / (1 + GROUP_PERIOD_FRACTION) and t / (1 - GROUP_PERIOD_FRACTION).
-GROUP_PERIOD_FRACTION: float
 # The share of the half-space's shear velocity below which thin_layer_curves resolves the modes.
 THIN_LAYER_SHEAR_VELOCITY_FRACTION: float
 

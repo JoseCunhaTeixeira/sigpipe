@@ -259,6 +259,16 @@ def test_an_images_measures_say_what_they_cover() -> None:
     assert all(measure.of == "image" and measure.over for measure in report.measures)
 
 
+def test_an_image_without_a_coherent_column_leaves_its_edges_unknown() -> None:
+    # No coherent column: no peak to count on the grid's edges (None), never a count of 0.
+    report = measure_image(
+        _image(np.zeros((FREQUENCIES_HZ.size, VELOCITIES_M_PER_S.size))), ImageLimits()
+    )
+
+    assert not report.coherent_columns.any()
+    assert report.low_edge_column_count is None and report.high_edge_column_count is None
+
+
 def test_the_usable_band_counts_within_the_images_frequencies() -> None:
     # Usable to 120 Hz, the image to 60: a ridge coherent over all of it uses all it can.
     report = measure_image(_image(_ridge(MODE_0)), ImageLimits(), usable_band_hz=(5.0, 120.0))
@@ -307,6 +317,49 @@ def test_the_nearest_shot_is_reported() -> None:
         "point_count",
     ]
     assert not missing["point_count"].passed
+
+
+def test_a_curve_report_leaves_unknown_what_it_could_not_measure() -> None:
+    # No pick: none of the curve's own measures is known (None), none made up as 0.
+    image = _image(_ridge(MODE_0))
+    missing = measure_curve(image, None, CurveLimits())
+    unknown = (
+        missing.frequencies_hz,
+        missing.velocities_m_per_s,
+        missing.wavelengths_m,
+        missing.aliased_fraction,
+        missing.beyond_reach_fraction,
+        missing.wavelength_ratio,
+        missing.largest_jump,
+        missing.air_wave_fraction,
+        missing.wavelength_trend_ratio,
+    )
+    assert all(value is None for value in unknown)
+    # Two points: no trend to rank (three needed), not NaN; their step measured.
+    two = measure_curve(
+        image, _curve(np.array([10.0, 20.0]), np.array([300.0, 250.0])), CurveLimits()
+    )
+    assert two.wavelength_trend_ratio is None and two.largest_jump is not None
+    # A flat curve, its velocities apart by float noise alone: no trend either, never one ranked
+    # on the noise (which falls here with the wavelength: a trend of -1, failing).
+    frequencies_hz = np.arange(10.0, 15.0)
+    flat = _curve(frequencies_hz, 300.0 * (1 + 1e-15 * np.arange(5.0)))
+    assert np.ptp(flat.velocities_m_per_s) > 0
+    trend = next(
+        one for one in measure_curve(image, flat, CurveLimits()).measures if one.name == "trend"
+    )
+    assert trend.value is None and trend.passed
+
+
+def _curve(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> DispersionCurve:
+    return DispersionCurve(
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=ACQUISITION,
+    )
 
 
 def _jump(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:
@@ -385,9 +438,9 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     measures = {one.name: one for one in report.measures}
     for name in ("aliased_fraction", "beyond_reach_fraction"):
         assert measures[name].value == 0.167 and not measures[name].passed
-        assert measures[name].of == "curve" and measures[name].over.startswith(
-            "the curve's 6 points"
-        )
+        over = measures[name].over
+        assert measures[name].of == "curve" and over is not None
+        assert over.startswith("the curve's 6 points")
 
 
 def test_a_curve_is_measured_only_on_an_image_of_its_kind() -> None:

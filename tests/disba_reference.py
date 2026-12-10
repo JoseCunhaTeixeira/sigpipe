@@ -6,6 +6,11 @@ layer's top), and mode 0's sensitivity kernels (both waves, both velocity types,
 four parameters, at those periods). Each layer's compressional velocity is 1.77 its shear
 velocity and its density 0.32 Vp + 770 kg/m³; a half-space drawn 1,000 m deep.
 
+A group velocity is dω/dk, the difference of its mode's phase velocities at the frequencies
+f (1 ± FINE_FREQUENCY_FRACTION), disba's roots bisected to the float (`refined`): to about 1e-8 of
+it, where disba's own (GroupDispersion, surf96's difference of periods 5 % apart) is up to 15 %
+off where a curve bends.
+
 The ellipticities, eigenfunctions and sensitivity kernels are disba's at its roots bisected to
 the float on its own period equation (`dltar`), as sigpipe computes them: the eigenfunctions
 `svfunc`'s (CPS's sregn96), the kernels `srfker96`'s (each parameter divided by 1.025 in turn,
@@ -22,20 +27,19 @@ disba is no dependency of sigpipe: this was run 2026-12-07, in a scratch venv ho
 0.7.0 (numba 0.68.1), `python tests/algorithms/disba_reference.py`, at disba's own root step
 (dc, 5 m/s): its phase velocities are those of surf96_reference.json, which it replaced, to 1e-9,
 but for one root that step misses, 0.92 m/s below four layers' half-space at 0.065 s (Love mode
-1). disba takes km, km/s and g/cm³ and gives its stresses in g/cm³·(km/s)², 10⁶ Pa; a kernel's
-unit is the same in both (a velocity's per its parameter's, each a thousand times larger in SI).
-The eigenfunctions' depths are their layers' tops (CPS's); disba's own (each layer's bottom less
-the first layer's) are those only for layers of one thickness."""
+1). Its group velocities and their kernels were made again 2026-12-09, as dω/dk (disba 0.7.0,
+numba 0.66.0, every other value made again the same to its 12 digits). disba takes km, km/s and
+g/cm³ and gives its stresses in g/cm³·(km/s)², 10⁶ Pa; a kernel's unit is the same in both (a
+velocity's per its parameter's, each a thousand times larger in SI). The eigenfunctions' depths
+are their layers' tops (CPS's); disba's own (each layer's bottom less the first layer's) are those
+only for layers of one thickness."""
 
 import json
 from typing import Any
 
 import numpy as np
 from data_folder import DATA
-from disba import (  # pyright: ignore[reportMissingImports]  (disba is no dependency)
-    GroupDispersion,
-    PhaseDispersion,
-)
+from disba import PhaseDispersion  # pyright: ignore[reportMissingImports]  (no dependency)
 
 # Their calls ignore reportCallIssue: where disba is installed, numba's jit hides their signatures.
 from disba._cps._surf96 import dltar  # pyright: ignore[reportMissingImports]
@@ -65,7 +69,7 @@ DIGITS = 12  # significant, each value written with
 PERIOD_EQUATIONS = {"love": 1, "rayleigh": 2}
 NO_WATER = -1  # dltar's llw: the top layer solid
 PARAMETER_STEP = 0.025  # srfker96's dp, each parameter divided by 1 + it
-GROUP_PERIOD_FRACTION = 0.025  # surf96's dt, a group velocity's periods t / (1 ± it)
+FINE_FREQUENCY_FRACTION = 1e-5  # a group velocity's two frequencies f (1 ± it)
 DUNKIN = np.empty((5, 5))  # dltar's work matrix
 
 type Layers = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
@@ -104,18 +108,47 @@ def rayleigh_mode(period: float, phase_velocity: float, in_km: Layers) -> tuple[
     return velocity, np.array(svfunc(omega, omega / velocity, *in_km))  # pyright: ignore[reportCallIssue]
 
 
-def fundamental_velocity(period: float, in_km: Layers, wave_type: str, velocity_type: str) -> float:
-    """Mode 0's phase or group velocity (km/s) at `period`, at disba's roots refined: a group
-    velocity surf96's of the phase velocities at the periods period / (1 ± GROUP_PERIOD_FRACTION)."""
+def velocity(
+    period: float, in_km: Layers, wave_type: str, velocity_type: str, mode: int
+) -> float | None:
+    """Mode `mode`'s phase or group velocity (km/s) at `period`, at disba's roots refined; None
+    where it does not exist: a group velocity dω/dk, of its phase velocities at the frequencies
+    f (1 ± FINE_FREQUENCY_FRACTION)."""
 
-    def phase(at: float) -> float:
-        counted = PhaseDispersion(*in_km)(np.array([at]), mode=0, wave=wave_type).velocity[0]
-        return refined(at, counted, in_km, wave_type)
+    def phase(at: float) -> float | None:
+        found = PhaseDispersion(*in_km)(np.array([at]), mode=mode, wave=wave_type).velocity
+        return refined(at, float(found[0]), in_km, wave_type) if found.size else None
 
     if velocity_type == "phase":
         return phase(period)
-    shorter, longer = period / (1 + GROUP_PERIOD_FRACTION), period / (1 - GROUP_PERIOD_FRACTION)
-    return (1 / shorter - 1 / longer) / (1 / shorter / phase(shorter) - 1 / longer / phase(longer))
+    shorter, longer = (period / (1 + side * FINE_FREQUENCY_FRACTION) for side in (1, -1))
+    at_shorter, at_longer = phase(shorter), phase(longer)
+    if at_shorter is None or at_longer is None:
+        return None
+    return (1 / shorter - 1 / longer) / (1 / (shorter * at_shorter) - 1 / (longer * at_longer))
+
+
+def mode_velocities(
+    in_km: Layers, wave_type: str, velocity_type: str, mode: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Mode `mode`'s phase velocities, disba's (km/s, within 1e-6), or its group velocities
+    (`velocity`), at the PERIODS where it exists: those periods and their velocities."""
+    if velocity_type == "phase":
+        curve = PhaseDispersion(*in_km)(PERIODS, mode=mode, wave=wave_type)
+        return curve.period, curve.velocity
+    found = {
+        float(period): velocity(float(period), in_km, wave_type, "group", mode)
+        for period in PERIODS
+    }
+    periods = [period for period, value in found.items() if value is not None]
+    return np.array(periods), np.array([found[period] for period in periods])
+
+
+def fundamental_velocity(period: float, in_km: Layers, wave_type: str, velocity_type: str) -> float:
+    """Mode 0's phase or group velocity (km/s) at `period` (`velocity`), where it exists."""
+    found = velocity(period, in_km, wave_type, velocity_type, 0)
+    assert found is not None
+    return found
 
 
 def kernels(
@@ -154,16 +187,16 @@ def model_values(
     )
     curves = []
     for wave_type in WAVE_TYPES:
-        for velocity_type, dispersion in (("phase", PhaseDispersion), ("group", GroupDispersion)):
+        for velocity_type in ("phase", "group"):
             for mode in MODES:
-                curve = dispersion(*in_km)(PERIODS, mode=mode, wave=wave_type)
+                periods, velocities = mode_velocities(in_km, wave_type, velocity_type, mode)
                 curves.append(
                     {
                         "wave_type": wave_type,
                         "velocity_type": velocity_type,
                         "mode": mode,
-                        "periods": [float(period) for period in curve.period],
-                        "velocities": rounded(curve.velocity * 1_000.0),
+                        "periods": [float(period) for period in periods],
+                        "velocities": rounded(velocities * 1_000.0),
                     }
                 )
     ellipticities = []

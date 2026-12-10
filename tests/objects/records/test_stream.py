@@ -102,6 +102,17 @@ def test_a_stream_refuses_times_not_one_a_sample() -> None:
         _stream(times_s=np.arange(3) / SAMPLING_FREQUENCY_HZ)
 
 
+def test_a_streams_times_are_its_sampling_frequencys() -> None:
+    # Its times a sample period apart, as its sampling frequency says: a stream of 100 Hz whose
+    # times are 7 s apart is refused; float noise on them (a file's round trip) is not.
+    with pytest.raises(ValidationError, match="sampling_frequency_hz"):
+        _stream(times_s=7.0 * np.arange(4))
+    noisy = np.arange(4) / SAMPLING_FREQUENCY_HZ * (1 + 1e-12)
+    assert _stream(times_s=noisy).sampling_frequency_hz == SAMPLING_FREQUENCY_HZ
+    with pytest.raises(ValidationError, match="sampling_frequency_hz"):
+        _stream(sampling_frequency_hz=0.0)
+
+
 def test_a_stream_refuses_receivers_or_arrivals_not_one_a_trace() -> None:
     with pytest.raises(ValidationError, match=r"2 traces.*3 receivers"):
         _stream(acquisition=_acquisition(3))

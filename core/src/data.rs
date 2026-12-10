@@ -1,13 +1,14 @@
 //! What both samplers share (sigpipe's data.py): the picked curves, the forward model on a
 //! layered model in m and m/s, and the likelihood with its noise factor.
 
-use crate::surf96::{VelocityType, Wave, located_curves, velocities_of};
+use crate::eigen::velocities_of;
+use crate::surf96::{VelocityType, Wave, located_curves};
 
 /// The phase-velocity increment of the roots' bracketing (m/s), as in sigpipe's other forward
 /// models.
 pub const VELOCITY_STEP_M_PER_S: f64 = 5.0;
 /// The half-space's thickness given to the forward model, which treats the last layer as a
-/// half-space whatever its thickness (data.py's HALF_SPACE_M).
+/// half-space whatever its thickness (sigpipe's HALF_SPACE_THICKNESS_M, kept equal to it).
 pub const HALF_SPACE_M: f64 = 1_000.0;
 /// The density every layer of a column whose densities are not known is given (kg/m³): the
 /// curves depend on the layers' densities' ratios alone, so on no value of this one. It is no
@@ -31,14 +32,13 @@ pub fn point_count(curves: &[Curve]) -> usize {
 
 /// Each curve's velocities (m/s, by increasing period) for the layered model (`thicknesses` in
 /// m, the last layer a half-space; `shear_velocities` in m/s; top down): its wave's mode, its phase
-/// velocities or its group velocities from the phase velocities at two periods about each
-/// (`group_velocities`); None where its mode or mode 0 does not exist over its periods (over the
-/// two about each, for group velocities). Vp follows Vs by `compressional_to_shear_ratio`, and
-/// the densities, which a curve does not tell, are every layer's EQUAL_DENSITY_KG_PER_M3; the
-/// roots are `located_curves`', located
-/// from the period before: the count's below the half-space's Vs at a low ratio such as the
-/// inversion's 1.77 (a high one with a deep Vs drop folds Rayleigh branches back, a pair they can
-/// skip).
+/// velocities or its group velocities (exact, from its energy integrals: `velocities_of`); None
+/// where its mode or mode 0 does not exist over its periods, or, for group velocities, its mode is
+/// not below the half-space's Vs. Vp follows Vs by `compressional_to_shear_ratio`, and the
+/// densities, which a curve does not tell, are every layer's EQUAL_DENSITY_KG_PER_M3; the roots are
+/// `located_curves`', located from the period before: the count's below the half-space's Vs at a
+/// low ratio such as the inversion's 1.77 (a high one with a deep Vs drop folds Rayleigh branches
+/// back, a pair they can skip).
 pub fn predicted_velocities(
     curves: &[Curve],
     thicknesses: &[f64],
@@ -50,23 +50,36 @@ pub fn predicted_velocities(
         .map(|velocity| velocity * compressional_to_shear_ratio)
         .collect();
     let densities = vec![EQUAL_DENSITY_KG_PER_M3; shear_velocities.len()];
+    let exists = |row: &[f64]| row.iter().all(|&value| value > 0.0);
     curves
         .iter()
         .map(|curve| {
-            let rows = velocities_of(curve.velocity_type, &curve.periods, |periods| {
-                located_curves(
-                    periods,
-                    thicknesses,
-                    &compressional_velocities,
-                    shear_velocities,
-                    &densities,
-                    curve.mode,
-                    curve.wave_type,
-                    VELOCITY_STEP_M_PER_S,
-                )
-            });
-            let exists = |row: &[f64]| row.iter().all(|&value| value > 0.0);
-            (exists(&rows[0]) && exists(&rows[curve.mode])).then(|| rows[curve.mode].clone())
+            let mut phase = located_curves(
+                &curve.periods,
+                thicknesses,
+                &compressional_velocities,
+                shear_velocities,
+                &densities,
+                curve.mode,
+                curve.wave_type,
+                VELOCITY_STEP_M_PER_S,
+            );
+            if !(exists(&phase[0]) && exists(&phase[curve.mode])) {
+                return None;
+            }
+            let velocities = velocities_of(
+                curve.velocity_type,
+                1,
+                &curve.periods,
+                vec![phase.swap_remove(curve.mode)],
+                thicknesses,
+                &compressional_velocities,
+                shear_velocities,
+                &densities,
+                curve.wave_type,
+            )
+            .swap_remove(0);
+            exists(&velocities).then_some(velocities)
         })
         .collect()
 }

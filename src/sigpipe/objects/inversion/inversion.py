@@ -6,13 +6,14 @@ their curves (DispersionSpread) and shear velocities (ShearVelocitySpread). The 
 what each value is, for whoever sets it."""
 
 from collections.abc import Sequence
-from typing import Annotated, Any, ClassVar, Literal, Self, cast, get_args
+from typing import Annotated, ClassVar, Literal, Self, cast, get_args
 
 import numpy as np
 from pydantic import Field, model_validator
 
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.inversion.chains import layer_shear_velocity_series, layer_thickness_series
 from sigpipe.objects.model import Finite, Float64Array, Model, NonNegative, Positive
 
 # The depths a run's smooth and ensemble models are sampled at, so many metres apart.
@@ -247,16 +248,32 @@ class FixedLayers(Prior):
         thickness fixed, its own) plus 1 m."""
         return float(sum(layer.thickness_bounds_m[1] for layer in self.layers[:-1])) + 1.0
 
-    def fixed_values(self) -> dict[str, float]:
-        """The values fixed, by the name the samplers give them (vs1, ..., thick1, ...): not
-        sampled."""
+    def bounds(self) -> dict[str, tuple[float, float]]:
+        """Each layer's Vs and thickness bounds (m/s, m; the half-space none), by the name the
+        samplers give them (layer_shear_velocity_series, layer_thickness_series), a value fixed
+        included."""
         found = {
-            f"vs{place}": layer.fixed_shear_velocity_m_per_s
+            layer_shear_velocity_series(place): (
+                layer.min_shear_velocity_m_per_s,
+                layer.max_shear_velocity_m_per_s,
+            )
+            for place, layer in enumerate(self.layers, 1)
+        }
+        return found | {
+            layer_thickness_series(place): layer.thickness_bounds_m
+            for place, layer in enumerate(self.layers[:-1], 1)
+        }
+
+    def fixed_values(self) -> dict[str, float]:
+        """The values fixed, by the name the samplers give them (layer_shear_velocity_series,
+        layer_thickness_series): not sampled."""
+        found = {
+            layer_shear_velocity_series(place): layer.fixed_shear_velocity_m_per_s
             for place, layer in enumerate(self.layers, 1)
             if layer.fixed_shear_velocity_m_per_s is not None
         }
         return found | {
-            f"thick{place}": layer.fixed_thickness_m
+            layer_thickness_series(place): layer.fixed_thickness_m
             for place, layer in enumerate(self.layers[:-1], 1)
             if layer.fixed_thickness_m is not None
         }
@@ -276,8 +293,8 @@ class Sampling(Model):
         description=f"Iterations of each chain; one model is kept every {SAVE_EVERY} after the "
         "burn-in.",
     )
-    burn_in_count: int = Field(
-        default=50_000,
+    burn_in_count: int | None = Field(
+        default=None,
         gt=0,
         description="First iterations of each chain, discarded. Left out: a quarter of the "
         "iterations.",
@@ -288,24 +305,20 @@ class Sampling(Model):
         default=5, ge=2, description="Chains per window, compared to judge them."
     )
 
-    @model_validator(mode="before")
-    @classmethod
-    def _quarter_burnt_in(cls, data: Any) -> Any:  # noqa: ANN401
-        """A quarter of the iterations burnt in when only the iterations are given."""
-        if not isinstance(data, dict):
-            return data
-        values = cast(dict[str, Any], data)
-        iterations = values.get("iteration_count")
-        if "burn_in_count" not in values and isinstance(iterations, int | float):
-            return values | {"burn_in_count": max(1, int(iterations) // 4)}
-        return values
+    @property
+    def discarded_count(self) -> int:
+        """The first iterations each chain discards (its burn-in): burn_in_count, or a quarter of
+        iteration_count when it is not given."""
+        if self.burn_in_count is not None:
+            return self.burn_in_count
+        return max(1, self.iteration_count // 4)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.iteration_count - self.burn_in_count < SAVE_EVERY:
+        if self.iteration_count - self.discarded_count < SAVE_EVERY:
             raise ValueError(
-                f"iteration_count ({self.iteration_count}) must exceed burn_in_count "
-                f"({self.burn_in_count}) by at least {SAVE_EVERY}: each chain keeps one model "
+                f"iteration_count ({self.iteration_count}) must exceed the burn-in "
+                f"({self.discarded_count}) by at least {SAVE_EVERY}: each chain keeps one model "
                 f"every {SAVE_EVERY} iterations after the burn-in"
             )
         return self
@@ -443,9 +456,10 @@ class InversionResult(Model):
     frequencies (`predicted_curves`, none where none of its modes exists), the models the chains
     kept and the spreads of their curves (one per observed curve; none in an inversion saved
     before they were) and of their shear velocities, and how the chains ran: each chain's
-    acceptance over the run (a fraction, the burn-in included), each value's typical move (vs1, ...,
-    thick1, ... when the layers are given) or each move's step after the burn-in (vs, interface,
-    noise, shift, stretch, in the logarithm of the values moved) when the data chose them, with
+    acceptance over the run (a fraction, the burn-in included), each value's typical move (by its
+    series' name, sigpipe.objects.inversion.chains', when the layers are given) or each move's step
+    after the burn-in (the core's moves: vs, interface, noise, shift, stretch, in the logarithm of
+    the values moved) when the data chose them, with
     each move's acceptance and the exchanges between tempered copies (fractions, the chains'
     medians).
     Its file is HDF5."""

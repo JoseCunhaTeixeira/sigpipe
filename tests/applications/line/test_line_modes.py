@@ -7,12 +7,11 @@ from pathlib import Path
 
 import numpy as np
 
-from sigpipe.algorithms.dispersion.picking.line import mode_curves
+from sigpipe.algorithms.dispersion.picking.line import LabelsSaid, labels_said, mode_curves
 from sigpipe.applications.line.folder import load_image
 from sigpipe.applications.line.picking import (
     anchor_curves,
     label_run,
-    labels_said,
     load_curves,
     save_curves,
     save_modes,
@@ -137,15 +136,18 @@ def test_a_curve_given_as_an_anchor_stays_as_it_is(tmp_path: Path) -> None:
     assert set(anchors[folders[2].name]) == {1}
     labels = label_run(folders, LineRules(), anchors)
     said = labels_said(labels[folders[2].name], wave_type="rayleigh")
-    assert said["anchors"] == ["rayleigh_1"] and "rayleigh_0" in said["modes"]
-    mode_0_said = said["modes"]["rayleigh_0"]
+    assert said.anchors == ("rayleigh_1",) and "rayleigh_0" in said.modes
+    mode_0_said = said.modes["rayleigh_0"]
     assert (
         FREQUENCIES_HZ[0]
-        <= mode_0_said["min_frequency_hz"]
-        < mode_0_said["max_frequency_hz"]
+        <= mode_0_said.min_frequency_hz
+        < mode_0_said.max_frequency_hz
         <= FREQUENCIES_HZ[-1]
-        and mode_0_said["margin"] > 0
+        and mode_0_said.margin is not None
+        and mode_0_said.margin > 0
     )
+    # A record of its pick keeps it as it is.
+    assert LabelsSaid.model_validate_json(said.model_dump_json()) == said
     curves = mode_curves(load_image(folders[2]), labels[folders[2].name], wavelength_step_m=1.0)
     save_modes(folders[2], curves, kept_modes={MODE_1})
 

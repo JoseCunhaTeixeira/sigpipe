@@ -34,6 +34,8 @@ from sigpipe.algorithms.dispersion.resolution import (
 from sigpipe.objects.dispersion.dispersion import (
     DispersionCurve,
     DispersionImage,
+    WaveType,
+    mode_name,
 )
 from sigpipe.objects.dispersion.picking import LineRules
 from sigpipe.objects.model import Array, Model
@@ -143,6 +145,43 @@ class WindowLabels(Model):
     labels: tuple[int | None, ...]
     margins: tuple[float | None, ...]
     anchors: AnchorCurves = Field(default_factory=dict)
+
+
+class ModeSaid(Model):
+    """What a window's labels say of one mode: the band its pieces span (Hz), and their least
+    margin (how much worse the best labelling giving one of them another mode is; None: no
+    labelling kept gives one another)."""
+
+    min_frequency_hz: float
+    max_frequency_hz: float
+    margin: float | None = None
+
+
+class LabelsSaid(Model):
+    """What a window's labels say, as a record of its pick keeps them (labels_said): each mode's,
+    by mode name, and its anchors' modes, by name."""
+
+    modes: dict[str, ModeSaid]
+    anchors: tuple[str, ...]
+
+
+def labels_said(labels: WindowLabels, *, wave_type: WaveType) -> LabelsSaid:
+    """What `labels`, a window's of `wave_type` waves, say: each mode's band (to the mHz) and its
+    least margin (to 0.01), and its anchors' modes."""
+    pieces: dict[int, list[tuple[Segment, float | None]]] = {}
+    for segment, label, margin in zip(labels.segments, labels.labels, labels.margins, strict=True):
+        if label is not None:
+            pieces.setdefault(label, []).append((segment, margin))
+    modes: dict[str, ModeSaid] = {}
+    for mode, held in pieces.items():
+        margins = [margin for _, margin in held if margin is not None]
+        modes[mode_name(wave_type, mode)] = ModeSaid(
+            min_frequency_hz=round(min(float(one.frequencies_hz[0]) for one, _ in held), 3),
+            max_frequency_hz=round(max(float(one.frequencies_hz[-1]) for one, _ in held), 3),
+            margin=round(min(margins), 2) if margins else None,
+        )
+    anchors = tuple(mode_name(wave_type, mode) for mode in sorted(labels.anchors))
+    return LabelsSaid(modes=modes, anchors=anchors)
 
 
 def segments_of(image: DispersionImage, rules: LineRules) -> list[Segment]:

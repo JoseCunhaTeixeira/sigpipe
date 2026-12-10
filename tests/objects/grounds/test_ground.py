@@ -79,14 +79,14 @@ def test_a_channel_is_its_right_between_its_start_and_its_end_only() -> None:
 
 
 def test_a_line_grounds_column_stands_at_its_position_with_no_spread() -> None:
+    # A truth has no spread: not known (None), never 0.
     spread = SOFT.replace(shear_velocity_stds_m_per_s=np.array([1.0, 2.0, 3.0]))
     line = _line(LateralChange.NONE, spread, spread, 0.0, 0.0)
 
     column = line.column(7.5)
 
     assert (column.position.x_m, column.position.y_m, column.position.z_m) == (7.5, 0.0, 0.0)
-    assert column.shear_velocity_stds_m_per_s is not None
-    assert column.shear_velocity_stds_m_per_s.tolist() == [0.0, 0.0, 0.0]
+    assert column.shear_velocity_stds_m_per_s is None
 
 
 def test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_density() -> None:
@@ -180,6 +180,16 @@ def test_a_grids_column_is_its_nearest_columns_cells() -> None:
     )
     assert near_first.position.x_m == 4.0 and near_first.position.z_m == 0.0
     assert layers_of(near_second)[:2] == ((1.0, HALF_SPACE_THICKNESS_M), (150.0, 250.0))
+
+
+def test_a_grids_column_holds_the_grids_spread_or_none() -> None:
+    # A grid without a spread (a drawn or given ground's) gives columns without one (None, never
+    # 0); one with its own gives each layer its top cell's, as its velocities.
+    assert _grid().replace(shear_velocity_stds_m_per_s=None).column(4.0).shear_velocity_stds_m_per_s is None  # fmt: skip
+    spreads = np.array([[5.0, 5.0, 7.0, 7.0, 9.0], [1.0, 2.0, 2.0, 2.0, 2.0]])
+    column = _grid().replace(shear_velocity_stds_m_per_s=spreads).column(4.0)
+    assert column.shear_velocity_stds_m_per_s is not None
+    assert column.shear_velocity_stds_m_per_s.tolist() == [5.0, 7.0, 9.0]
 
 
 def test_a_grids_column_stands_on_its_ground_its_first_layer_reaching_up_to_it() -> None:

@@ -41,7 +41,7 @@ def layered(
     position_m: float = 0.0,
 ) -> VelocityModel:
     """A column of these layers (the half-space last; densities None when not known) at
-    `position_m` (m along a line), at elevation 0, with no spread."""
+    `position_m` (m along a line), at elevation 0, with no spread (a truth's: None)."""
     return VelocityModel(
         thicknesses_m=np.array(thicknesses_m, dtype=float),
         shear_velocities_m_per_s=np.array(shear_velocities_m_per_s, dtype=float),
@@ -49,7 +49,6 @@ def layered(
         densities_kg_per_m3=None
         if densities_kg_per_m3 is None
         else np.array(densities_kg_per_m3, dtype=float),
-        shear_velocity_stds_m_per_s=np.zeros(len(thicknesses_m)),
         position=Coordinate(x_m=position_m, y_m=0.0, z_m=0.0),
     )
 

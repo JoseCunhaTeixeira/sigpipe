@@ -27,7 +27,14 @@ from sigpipe.figures.style import (
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType, mode_name
 from sigpipe.objects.grounds.petro_model import PetroModel, SoilType, soil_name
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.inversion.chains import depth_of
+from sigpipe.objects.inversion.chains import (
+    DEPTH_SERIES_PREFIX,
+    LAYER_COUNT,
+    LAYER_SHEAR_VELOCITY_PREFIX,
+    LAYER_THICKNESS_PREFIX,
+    NOISE_FACTOR,
+    depth_of,
+)
 from sigpipe.objects.inversion.inversion import (
     MODEL_NAMES,
     InversionResult,
@@ -705,13 +712,13 @@ def plot_inversion_window(
 
 def series_label(name: str) -> str:
     """A series's label: Vs at 2.5 m [m/s], Vs1 [m/s], H1 [m], Layers, Noise factor."""
-    if name.startswith("vs@"):
+    if name.startswith(DEPTH_SERIES_PREFIX):
         return f"Vs at {depth_of(name):g} m [m/s]"
-    if name.startswith("vs"):
-        return f"Vs{name.removeprefix('vs')} [m/s]"
-    if name.startswith("thick"):
-        return f"H{name.removeprefix('thick')} [m]"
-    return {"layers": "Layers", "noise": "Noise factor"}.get(name, name)
+    if name.startswith(LAYER_SHEAR_VELOCITY_PREFIX):
+        return f"Vs{name.removeprefix(LAYER_SHEAR_VELOCITY_PREFIX)} [m/s]"
+    if name.startswith(LAYER_THICKNESS_PREFIX):
+        return f"H{name.removeprefix(LAYER_THICKNESS_PREFIX)} [m]"
+    return {LAYER_COUNT: "Layers", NOISE_FACTOR: "Noise factor"}.get(name, name)
 
 
 def plot_chains(traces: dict[str, np.ndarray], priors: dict[str, tuple[float, float]]) -> Figure:

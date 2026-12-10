@@ -13,9 +13,16 @@ from sigpipe.algorithms.grounds.sections.velocity import (
     along_line,
     rows_with_data,
 )
-from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, PetroSection, SoilType
+from sigpipe.objects.grounds.petro_model import (
+    NO_SOIL,
+    PetroGrid,
+    PetroModel,
+    PetroSection,
+    SoilType,
+)
 from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysicsProfile
 from sigpipe.objects.grounds.sections import RockPhysicsGrid, RockPhysicsQuantity
+from sigpipe.objects.grounds.velocity_model import steps_at
 
 # Smoothed along the line, a section's columns at least: a soil boundary deeper in a window than
 # in the next runs straight between them, not in a window's two columns (and the rock physics as
@@ -47,7 +54,7 @@ def petro_grid(
     ]
     depth_step_m = min(float(np.min(model.thicknesses_m)) for model in models) / 10
     max_elevation_m, min_elevation_m = max(ground_elevations_m), min(floor_elevations_m)
-    elevation_count = int(np.floor((max_elevation_m - min_elevation_m) / depth_step_m)) + 1
+    elevation_count = int(steps_at(max_elevation_m - min_elevation_m, depth_step_m)) + 1
     elevations_m = max_elevation_m - np.arange(elevation_count) * depth_step_m
     stride = max(elevation_count // VIEW_ELEVATION_COUNT, 1)
     kept_m = elevations_m[::stride]
@@ -73,12 +80,12 @@ def petro_grid(
         window_length_m,
         MIN_SMOOTHED_COLUMN_COUNT,
     )
-    # Each soil by its code, no soil ("") -1: the types', then those of their own properties.
-    types = [soil.value for soil in SoilType if soil is not SoilType.NONE]
-    kinds = types + sorted(set(plain.soil_names.ravel().tolist()) - {"", *types})
+    # Each soil by its code, no soil (NO_SOIL) -1: the types', then those of their own properties.
+    types = [soil.value for soil in SoilType]
+    kinds = types + sorted(set(plain.soil_names.ravel().tolist()) - {NO_SOIL, *types})
     labels = np.array(
         [
-            [kinds.index(soil) if soil else -1 for soil in column]
+            [-1 if soil == NO_SOIL else kinds.index(soil) for soil in column]
             for column in plain.soil_names.tolist()
         ]
     )
@@ -152,7 +159,7 @@ def rock_physics_grid(
 
     max_elevation_m = max(entry[1] for entry in entries)
     min_elevation_m = min(float(entry[2][-1]) for entry in entries)
-    elevation_count = int(np.floor((max_elevation_m - min_elevation_m) / SOIL_DEPTH_STEP_M)) + 1
+    elevation_count = int(steps_at(max_elevation_m - min_elevation_m, SOIL_DEPTH_STEP_M)) + 1
     elevations_m = max_elevation_m - np.arange(elevation_count) * SOIL_DEPTH_STEP_M
     values = np.full((len(entries), elevation_count), np.nan, dtype=np.float32)
     for i, (_position_m, _ground, profile_elevations_m, profile_values) in enumerate(entries):

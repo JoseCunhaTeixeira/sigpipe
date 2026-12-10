@@ -2,9 +2,10 @@
 
 A window's: sigpipe's MCMC on the window's picked curves, its result beside them (RESULT_FILE), its
 report (save_model_report: the measures of sigpipe.algorithms.measures.model of its result against
-the curves picked there, against sigpipe's limits, a ModelReport), its chains (save_chains) and its
-figures (draw_figures), each made from the result. In one call (invert_window), or in two around its
-chains, for a caller that runs them itself (window_parts, then finish_window).
+the curves picked there, against sigpipe's limits, a ModelReport) and its chains (save_chains),
+each made from the result, and its figures (draw_figures), from the three. In one call
+(invert_window), or in two around its chains, for a caller that runs them itself (window_parts,
+then finish_window).
 
 A line's: every window's chains share the workers, each on whichever is free, the costliest first
 (scheduling.py), then the window's files and report in a worker too, into a staging folder whose
@@ -46,12 +47,7 @@ from sigpipe.algorithms.dispersion.resolution import (
 from sigpipe.algorithms.dispersion.sections import grids_of
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
 from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, line_section
-from sigpipe.algorithms.inversion.dispersion.seismic.chains import (
-    chain_series,
-    inversion_chains,
-    marginals,
-    series_priors,
-)
+from sigpipe.algorithms.inversion.dispersion.seismic.chains import inversion_chains, marginals
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import (
     InversionParts,
     Ran,
@@ -63,11 +59,9 @@ from sigpipe.algorithms.inversion.dispersion.seismic.posterior import predicted_
 from sigpipe.algorithms.measures.model import (
     MODELS,
     informed_depth,
-    interface_fractions,
     measure_inversion,
     measure_model,
     model_depth,
-    useful_depth,
     watched_series,
 )
 from sigpipe.applications.line.folder import (
@@ -137,11 +131,18 @@ def load_result(folder: Path) -> InversionResult | None:
     return InversionResult.load(path)
 
 
+def load_model_report(folder: Path) -> ModelReport | None:
+    """The report saved with the inversion in window folder `folder`; None when it holds none, or
+    its result was written again since (reported)."""
+    path = folder / RESULT_FILE
+    return ModelReport.load(report_path(path)) if reported(path) else None
+
+
 def load_inversion_measures(folder: Path) -> InversionMeasures | None:
     """What the report saved with the inversion in window folder `folder` says of its models;
-    None when it holds none, or its result was written again since (reported)."""
-    path = folder / RESULT_FILE
-    return ModelReport.load(report_path(path)).inversion if reported(path) else None
+    None when it holds none (load_model_report)."""
+    report = load_model_report(folder)
+    return None if report is None else report.inversion
 
 
 class WindowParts(Model):
@@ -198,24 +199,25 @@ def finish_window(
 ) -> InversionResult:
     """The window's inversion made of its parts' outputs (in its parts' order), its result saved
     next to its curves, or in `staging_folder` (see sigpipe.running.stopping), then its report
-    (save_model_report), its chains (save_chains) and its figures (draw_figures) made from it."""
+    (save_model_report) and its chains (save_chains) made from it, and its figures (draw_figures)
+    from the three."""
     folder = window.folder
     out = staging_folder or folder
     result = inversion_result(window.inversion, ran)
     out.mkdir(parents=True, exist_ok=True)
     result.save(out / RESULT_FILE)
-    save_model_report(folder, result, staging_folder)
-    save_chains(folder, result, staging_folder)
-    draw_figures(folder, result, staging_folder)
+    measures = save_model_report(folder, result, staging_folder)
+    chains = save_chains(folder, result, staging_folder)
+    draw_figures(folder, result, measures, chains, staging_folder)
     return result
 
 
 def save_model_report(
     folder: Path, result: InversionResult, staging_folder: Path | None = None
-) -> None:
+) -> InversionMeasures | None:
     """`result`, the inversion of window folder `folder`, measured as it ran, at sigpipe's limits:
-    its report beside it (or in `staging_folder`). One that cannot be measured
-    (no mode 0 picked in `folder` to measure it against) has none, logged."""
+    its report beside it (or in `staging_folder`); its measures. One that cannot be measured
+    (no mode 0 picked in `folder` to measure it against) has none, logged: None."""
     out = staging_folder or folder
     limits = ModelLimits()
     try:
@@ -223,27 +225,38 @@ def save_model_report(
     except OSError, ValueError:
         logger.warning("The inversion of %s was not measured", folder.name, exc_info=True)
         report_path(out / RESULT_FILE).unlink(missing_ok=True)
-        return
+        return None
     ran = result.prior
     report = measure_model(measures, limits, model_depth(ran), isinstance(ran, FreeLayers))
     report.save(report_path(out / RESULT_FILE))
+    return measures
 
 
-def draw_figures(folder: Path, result: InversionResult, staging_folder: Path | None = None) -> None:
+def draw_figures(
+    folder: Path,
+    result: InversionResult,
+    measures: InversionMeasures | None,
+    chains: Chains | None,
+    staging_folder: Path | None = None,
+) -> None:
     """Draw the figures of `result`, the inversion of window folder `folder`, beside it, or in
-    `staging_folder` (the image staying in `folder`): the dispersion image with
-    the median of the ensemble's curves (IMAGE_FIGURE), the window (WINDOW_FIGURE), the kept
-    models' marginals (MARGINALS_FIGURE) and the chains as they ran (CHAINS_FIGURE). A figure
-    that fails is logged and left out: it must not lose the inversion."""
+    `staging_folder` (the image staying in `folder`): the dispersion image with the median of the
+    ensemble's curves (IMAGE_FIGURE), the window with what its saved `measures` say of it
+    (WINDOW_FIGURE), the kept models' marginals (MARGINALS_FIGURE) and its saved `chains` as they
+    ran (CHAINS_FIGURE); a window without measures or chains (not measured: no mode 0 picked)
+    without the figure drawing them. A figure that fails is logged and left out: it must not
+    lose the inversion."""
     out = staging_folder or folder
-    drawers = {
+    drawers: dict[str, Callable[[], Figure]] = {
         IMAGE_FIGURE: lambda: _image_figure(folder, result),
-        WINDOW_FIGURE: lambda: _window_figure(result),
         MARGINALS_FIGURE: lambda: plot_posterior_marginals(
             {series_label(name): values for name, values in marginals(result).items()}
         ),
-        CHAINS_FIGURE: lambda: _chains_figure(folder, result),
     }
+    if measures is not None:
+        drawers[WINDOW_FIGURE] = lambda: _window_figure(result, measures)
+    if chains is not None:
+        drawers[CHAINS_FIGURE] = lambda: _chains_figure(chains)
     for name, draw in drawers.items():
         figure = None
         try:
@@ -272,12 +285,11 @@ def _image_figure(folder: Path, result: InversionResult) -> Figure:
     )
 
 
-def _window_figure(result: InversionResult) -> Figure:
+def _window_figure(result: InversionResult, measures: InversionMeasures) -> Figure:
     """The window: the curves inverted with the median of the ensemble's curves and the kept
     models' 10-90 %; the median of the ensemble's shear velocities with the models' band, their
-    uncertainty U, the depth informed at the checks' default limit and where the models place
-    interfaces."""
-    kept_models, spread = result.kept_models, result.shear_velocity_spread
+    uncertainty U, the depth informed and where the models place interfaces, as its `measures`
+    say."""
     curve_spreads_m_per_s = {
         band.mode: (band.low_velocities_m_per_s, band.high_velocities_m_per_s)
         for band in result.dispersion_spreads
@@ -287,30 +299,29 @@ def _window_figure(result: InversionResult) -> Figure:
         result.predicted_curves["ensemble"],
         curve_spreads_m_per_s,
         result.ensemble,
-        spread,
-        useful_depth(spread, kept_models, ModelLimits().useful_uncertainty),
-        interface_fractions(kept_models, result.prior.bottom_depth_m),
-        explored=kept_models,
+        result.shear_velocity_spread,
+        measures.useful_depth_m,
+        measures.interface_fractions,
+        explored=result.kept_models,
     )
 
 
-def _chains_figure(folder: Path, result: InversionResult) -> Figure:
-    """Each chain's saved samples of what it sampled (chain_series) along the run, Vs at the
-    depths the chains' agreement is measured at included."""
-    series = chain_series(result, watched_series(load_mode_0(folder), result.prior.bottom_depth_m))
-    priors = series_priors(result.prior, series)
-    per_chain = result.kept_models.per_chain
+def _chains_figure(chains: Chains) -> Figure:
+    """Each chain's saved trace of what it sampled (`chains`: Vs at the depths the chains'
+    agreement is measured at included), its prior's bounds dashed where it spans."""
     return plot_chains(
-        {series_label(name): per_chain(values) for name, values in series.items()},
-        {series_label(name): bounds for name, bounds in priors.items()},
+        {series_label(trace.parameter): np.array(trace.values) for trace in chains.traces},
+        {series_label(one.parameter): (one.min_value, one.max_value) for one in chains.marginals},
     )
 
 
-def save_chains(folder: Path, result: InversionResult, staging_folder: Path | None = None) -> None:
+def save_chains(
+    folder: Path, result: InversionResult, staging_folder: Path | None = None
+) -> Chains | None:
     """The chains of `result`, the inversion of window folder `folder`, saved beside it (or in
     `staging_folder`) (inversion_chains, Vs watched at the depths of the mode 0 picked in
-    `folder`), whole or not at all; ones that cannot be made (no mode 0 picked) not, logged, as
-    its report (save_model_report)."""
+    `folder`), whole or not at all; the chains saved. Ones that cannot be made (no mode 0 picked)
+    are not, logged, as its report (save_model_report): None."""
     out = staging_folder or folder
     try:
         chains = inversion_chains(
@@ -319,8 +330,9 @@ def save_chains(folder: Path, result: InversionResult, staging_folder: Path | No
     except OSError, ValueError:
         logger.warning("The chains of %s were not saved", folder.name, exc_info=True)
         (out / CHAINS_FILE).unlink(missing_ok=True)
-        return
+        return None
     chains.save(out / CHAINS_FILE)
+    return chains
 
 
 def load_chains(folder: Path) -> Chains | None:
@@ -378,13 +390,16 @@ def invert_line(
     workers: int,
     on_window: OnWindow | None = None,
     stop: threading.Event | None = None,
+    seed: int | None = None,
 ) -> tuple[InversionOutcome, ...]:
     """Each window folder of `units` inverted, its curves of `modes` with `prior` and `sampling`,
-    in up to `workers` processes; the outcomes in the order given. A window refused before its
-    chains run (no curve of `modes`) fails alone, at once; a window's files are replaced only
-    once its inversion succeeded, of the curves it holds then (check_curves: one whose curves
-    changed fails, CurvesChanged), those it replaces set aside: one that fails keeps those it
-    had.
+    in up to `workers` processes; the outcomes in the order given. Seeded with `seed` (None:
+    unseeded, two runs draw other models), each window with its own child seed
+    (SeedSequence(seed).spawn, in the order given), the seed its own inversion takes
+    (invert_window). A window refused before its chains run (no curve of `modes`) fails alone, at
+    once; a window's files are replaced only once its inversion succeeded, of the curves it holds
+    then (check_curves: one whose curves changed fails, CurvesChanged), those it replaces set
+    aside: one that fails keeps those it had.
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
     Stopped is raised with the outcomes of those that finished."""
@@ -396,10 +411,18 @@ def invert_line(
             on_window(len(outcomes), len(units), outcome)
 
     # Each window's curves read and its chains set up here, before any worker starts.
+    seeds = (
+        [None] * len(units)
+        if seed is None
+        else [
+            int(child.generate_state(1)[0])
+            for child in np.random.SeedSequence(seed).spawn(len(units))
+        ]
+    )
     windows: dict[str, WindowParts] = {}
-    for unit in units:
+    for unit, window_seed in zip(units, seeds, strict=True):
         try:
-            windows[unit] = window_parts(run_folder / unit, prior, sampling, modes)
+            windows[unit] = window_parts(run_folder / unit, prior, sampling, modes, window_seed)
         except Exception as error:
             ended(_failed(unit, error))
     part_count = sum(len(window.inversion.parts) for window in windows.values())
@@ -633,27 +656,23 @@ def save_line_summary(
     """The figure of the line's inversions at a glance (LINE_SUMMARY_FIGURE, at run folder
     `run_folder`'s root), from the reports saved with the windows of `units`: per window, the
     depth the data inform (its models' bottom beside it), the normalized RMS of the median of the
-    ensemble, the largest split R-hat of Vs at the depths watched (each with its limit in
-    `limits` dashed), and the layered median's number of layers; a value past its limit in red.
-    None with fewer than two windows measured."""
+    ensemble, its worst split R-hat (each with its limit in `limits` dashed), and the layered
+    median's number of layers; a value past its limit in red. None with fewer than two windows
+    measured."""
     rows: list[tuple[float, float | None, float, float | None, float | None, int]] = []
     for unit in units:
-        measures = load_inversion_measures(run_folder / unit)
-        if measures is None:
+        report = load_model_report(run_folder / unit)
+        if report is None:
             continue
+        measures = report.inversion
         fit = next((one for one in measures.fits if one.model == MODELS[0]), None)
-        agreement = [
-            value
-            for name, value in measures.rhats.items()
-            if name in measures.watched_series and value is not None
-        ]
         rows.append(
             (
                 xmid_of(unit),
                 informed_depth(measures),
                 measures.max_depth_m,
                 fit.normalized_rms if fit is not None else None,
-                max(agreement) if agreement else None,
+                report.worst_rhat,
                 len(measures.layered_shear_velocities_m_per_s),
             )
         )

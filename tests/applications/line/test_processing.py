@@ -47,6 +47,7 @@ from sigpipe.applications.line.inversion import (
     draw_figures,
     finish_window,
     invert_window,
+    load_chains,
     load_result,
     save_line_summary,
     window_parts,
@@ -381,7 +382,8 @@ def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
         scores = load_selection(folder / window.folder)
         assert scores is not None and scores.threshold == 0.0
         assert scores.segment_count == len(scores.ratios) == len(scores.kept) > 0
-        assert scores.kept_count == sum(scores.kept) and 0 < scores.kept_fraction <= 1
+        assert scores.kept_count == sum(scores.kept) and scores.kept_fraction is not None
+        assert 0 < scores.kept_fraction <= 1
         assert scores.flipped_count == sum(
             1 for ratio, kept in zip(scores.ratios, scores.kept, strict=True) if kept and ratio > 0
         )
@@ -643,7 +645,11 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         # What the chains ran with, beside the models: each chain's acceptance, each value's
         # typical move.
         assert isinstance(saved.prior, FixedLayers) and len(saved.acceptance_fractions) == 2
-        assert set(saved.steps) == {"vs1", "vs2", "thick1"}
+        assert set(saved.steps) == {
+            "shear_velocity_m_per_s_of_layer_1",
+            "shear_velocity_m_per_s_of_layer_2",
+            "thickness_m_of_layer_1",
+        }
         # The kept models' curves at the picked frequencies, as the density figure's band: their
         # 10th, 50th and 90th percentiles, for PAC's plot.
         (observed,) = saved.observed_curves
@@ -669,7 +675,12 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         assert report.model_dump_json() == _model_report(folder / unit).model_dump_json()
         measures = report.inversion
         assert measures.watched_series and set(measures.watched_series) <= set(measures.rhats)
-        assert {"vs1", "vs2", "thick1", "noise"} <= set(measures.rhats)
+        assert {
+            "shear_velocity_m_per_s_of_layer_1",
+            "shear_velocity_m_per_s_of_layer_2",
+            "thickness_m_of_layer_1",
+            "noise_factor",
+        } <= set(measures.rhats)
 
     # The data choosing the layers: the bounds left out found from the curve, saved as run.
     free, sampling = FreeLayers(), Sampling(iteration_count=1_500, chain_count=2)
@@ -686,18 +697,32 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     report = ModelReport.load(report_path(folder / units[0] / RESULT_FILE))
     assert report.model_dump_json() == _model_report(folder / units[0]).model_dump_json()
     measures = report.inversion
-    assert {"layers", "top_vs", "half_space_vs", "deepest_interface"} <= {
-        fraction.parameter for fraction in measures.bound_fractions
-    }
+    assert {
+        "layer_count",
+        "shear_velocity_m_per_s_of_top_layer",
+        "shear_velocity_m_per_s_of_half_space",
+        "depth_m_of_deepest_interface",
+    } <= {fraction.parameter for fraction in measures.bound_fractions}
     assert measures.max_depth_m == ran.bottom_depth_m
-    assert {"layers", "noise"} <= set(measures.rhats)
-    # Its figures, drawn from its result alone, again as they were.
-    figures = [folder / units[0] / name for name in (IMAGE_FIGURE, WINDOW_FIGURE, MARGINALS_FIGURE)]
+    assert {"layer_count", "noise_factor"} <= set(measures.rhats)
+    # Its figures, drawn from its result, its saved measures and chains, again as they were.
+    figures = [
+        folder / units[0] / name
+        for name in (IMAGE_FIGURE, WINDOW_FIGURE, MARGINALS_FIGURE, CHAINS_FIGURE)
+    ]
     assert all(figure.exists() for figure in figures)
     for figure in figures:
         figure.unlink()
-    draw_figures(folder / units[0], saved)
+    saved_chains = load_chains(folder / units[0])
+    assert saved_chains is not None
+    draw_figures(folder / units[0], saved, measures, saved_chains)
     assert all(figure.exists() and figure.stat().st_size > 10_000 for figure in figures)
+    # Without its measures and chains (a window not measured: no mode 0 picked), the window's and
+    # the chains' figures are not drawn: nothing is measured again, nothing said unmeasured.
+    for figure in figures:
+        figure.unlink()
+    draw_figures(folder / units[0], saved, None, None)
+    assert [figure.exists() for figure in figures] == [True, False, True, False]
     # In two steps around its chains, as a line's scheduler runs them: the window's parts pickled
     # to the workers, its chains run apart, in any order, then its files made of their outputs.
     # The inversion invert_window makes for the same seed, and the same files.

@@ -12,10 +12,10 @@ from sigpipe.objects.model import Model
 def test_problem_pickles_with_its_derived_arrays() -> None:
     problem = Problem(
         curves=(),
-        names=("vs1", "thick1"),
+        names=("shear_velocity_m_per_s_of_layer_1", "thickness_m_of_layer_1"),
         min_values=np.array([100.0, 1.0]),
         max_values=np.array([400.0, 10.0]),
-        fixed={"vs2": 600.0},
+        fixed={"shear_velocity_m_per_s_of_layer_2": 600.0},
         layer_count=2,
         compressional_to_shear_ratio=1.8,
     )

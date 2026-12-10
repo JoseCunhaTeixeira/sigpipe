@@ -151,7 +151,7 @@ class LineGround(Model):
         """The column under `position_m` (m along the line): `left` before the change and `right`
         after it, a channel's `right` over its span only; varied there (Variation), each layer's
         density its own (no relation ties it to the velocities). It stands at (position, 0, 0),
-        with no spread."""
+        with no spread (None: a truth has none)."""
         base = self.base(position_m)
         thicknesses_m = base.thicknesses_m
         shear_velocities_m_per_s = base.shear_velocities_m_per_s
@@ -167,7 +167,6 @@ class LineGround(Model):
             shear_velocities_m_per_s=shear_velocities_m_per_s,
             compressional_velocities_m_per_s=compressional_velocities_m_per_s,
             densities_kg_per_m3=densities_kg_per_m3,
-            shear_velocity_stds_m_per_s=np.zeros(base.layer_count),
             position=Coordinate(x_m=position_m, y_m=0.0, z_m=0.0),
         )
 

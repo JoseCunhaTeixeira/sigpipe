@@ -147,6 +147,44 @@ def test_neighbouring_columns_that_are_equal_are_one_ground_with_no_boundary_bet
     assert regions[0] == regions[1] == regions[2] != regions[3]
 
 
+def test_columns_a_rounding_apart_are_one_ground() -> None:
+    # A column's velocities and densities through float32 (a grid's cells keep them so), beside
+    # the same column in float64: no boundary between them.
+    exact = THIN.replace(
+        shear_velocities_m_per_s=np.array([150.1, 450.3]),
+        compressional_velocities_m_per_s=np.array([300.7, 900.1]),
+        densities_kg_per_m3=np.array([1_800.3, 2_000.1]),
+    )
+    rounded = exact.replace(
+        **{
+            name: getattr(exact, name).astype(np.float32).astype(float)
+            for name in (
+                "shear_velocities_m_per_s",
+                "compressional_velocities_m_per_s",
+                "densities_kg_per_m3",
+            )
+        }
+    )
+    section = VelocitySection(
+        models=tuple(
+            model.replace(position=Coordinate(x_m=x_m, y_m=0.0, z_m=0.0))
+            for x_m, model in ((0.0, exact), (10.0, rounded), (20.0, exact))
+        )
+    )
+
+    assert boundaries(section, 0.0, 30.0).verticals_m.shape == (0, 2)
+
+
+def test_a_grid_whose_cells_change_by_a_rounding_does_not_change_there() -> None:
+    grid = ground_grid(THIN, np.arange(0.0, 21.0), 0.25, 8.0)
+    cells = grid.shear_velocities_m_per_s.copy()
+    cells[:, 20:] = np.nextafter(cells[:, 20:], np.float32(np.inf))  # from 5 m down: 450 m/s
+
+    assert deepest_change(grid.replace(shear_velocities_m_per_s=cells)) == pytest.approx(
+        -2.0, abs=0.25
+    )
+
+
 def test_a_grid_is_a_raster_its_surface_the_only_boundary() -> None:
     grid = ground_grid(THIN, np.arange(0.0, 21.0), 0.25, 8.0)
     found = boundaries(grid, 0.0, 20.0)

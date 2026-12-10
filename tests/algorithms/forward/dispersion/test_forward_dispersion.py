@@ -18,6 +18,7 @@ from layered_grounds import layered, ratio_column
 
 from sigpipe.algorithms.forward.dispersion.seismic import (
     KernelParameter,
+    Method,
     dispersion,
     eigenfunctions,
     ellipticities,
@@ -36,9 +37,9 @@ MODELS: list[dict[str, Any]] = REFERENCE["models"]
 PERIODS_S = np.array(REFERENCE["periods"])  # s, increasing
 KERNEL_PERIODS_S = np.array(REFERENCE["eigenfunction_periods"])  # s
 TOLERANCE = sigpipe_core.TOLERANCE
-# A group velocity's tolerance (test_core_dispersion's): the errors of its two phase velocities
-# over the periods 5 % apart it is computed from.
-GROUP_TOLERANCE = 1e-4
+# A group velocity's tolerance against disba's (test_core_dispersion's): the reference's dw/dk, a
+# difference of phase velocities 2e-5 of a frequency apart, is about 1e-8 of it off.
+GROUP_TOLERANCE = 1e-8
 ORIGIN = Coordinate(x_m=0.0, y_m=0.0, z_m=0.0)
 WAVE_TYPES: tuple[WaveType, ...] = ("rayleigh", "love")
 VELOCITY_TYPES: tuple[VelocityType, ...] = ("phase", "group")
@@ -77,7 +78,7 @@ def _named(name: str) -> VelocityModel:
 @pytest.mark.parametrize("entry", MODELS, ids=lambda entry: entry["name"])
 def test_dispersion_curves_are_disbas(entry: dict[str, Any]) -> None:
     # Modes 0 to 2 of both waves, phase and group velocities, where disba finds them: within the
-    # count's tolerance (a group velocity's, of its two phase velocities); each mode's curve the
+    # count's tolerance (a group velocity within the reference's own); each mode's curve the
     # frequencies where it exists, of the wave and velocity type asked.
     model = _model(entry)
     frequencies_hz = 1 / PERIODS_S
@@ -337,10 +338,12 @@ def test_eigenfunctions_are_of_one_wave() -> None:
 @pytest.mark.parametrize("entry", MODELS, ids=lambda entry: entry["name"])
 def test_sensitivity_kernels_are_disbas(entry: dict[str, Any]) -> None:
     # Mode 0's kernels to each parameter, both waves, both velocity types, a row a frequency and a
-    # column a layer: srfker96's at disba's roots refined, within 1e-8 of the largest.
+    # column a layer: srfker96's at disba's roots refined, within 1e-8 of the largest; a group
+    # velocity's within 1e-6 (the reference's dw/dk, to about 1e-8 of it, over a parameter's
+    # change of 2.5 %).
     model = _model(entry)
     for wave_type in WAVE_TYPES:
-        for velocity_type in VELOCITY_TYPES:
+        for velocity_type, fraction in zip(VELOCITY_TYPES, (1e-8, 1e-6), strict=True):
             for parameter in PARAMETERS:
                 found = sensitivity_kernels(
                     model,
@@ -369,7 +372,7 @@ def test_sensitivity_kernels_are_disbas(entry: dict[str, Any]) -> None:
                         row,
                         expected,
                         rtol=0.0,
-                        atol=1e-8 * np.abs(expected).max(),
+                        atol=fraction * np.abs(expected).max(),
                         err_msg=f"{wave_type} {velocity_type} {parameter} at {period_s} s",
                     )
 
@@ -483,6 +486,55 @@ def test_the_energy_integrals_hold_rayleighs_principle_and_give_the_group_veloci
             np.testing.assert_array_equal(integrals.mixed_strain_energies, 0.0)
         checked += integrals.frequencies_hz.size
     assert checked >= 9
+
+
+# The review's grounds (2026-12-09), where surf96's difference of phase velocities 5 % of a period
+# apart was off by up to 1.6 %, 15.4 % (at 8.8 Hz) and 5.1 %: m, m/s, m/s, kg/m³.
+GROUP_GROUNDS = {
+    "normal": layered(
+        (2.0, 6.0, 1_000.0),
+        (150.0, 300.0, 600.0),
+        (600.0, 1_200.0, 2_000.0),
+        (1_800.0, 1_900.0, 2_100.0),
+    ),
+    "inverted": layered(
+        (3.0, 4.0, 8.0, 1_000.0),
+        (250.0, 120.0, 350.0, 700.0),
+        (900.0, 1_500.0, 1_600.0, 2_500.0),
+        (1_900.0, 1_700.0, 2_000.0, 2_200.0),
+    ),
+    "stiff cap": layered(
+        (1.0, 10.0, 1_000.0),
+        (500.0, 180.0, 800.0),
+        (1_000.0, 1_500.0, 2_600.0),
+        (2_200.0, 1_800.0, 2_300.0),
+    ),
+}
+
+
+@pytest.mark.parametrize("wave_type", WAVE_TYPES)
+@pytest.mark.parametrize("name", GROUP_GROUNDS)
+def test_group_velocities_are_exact(name: str, wave_type: WaveType) -> None:
+    # Mode 0's group velocities, 4 to 80 Hz (8.8 Hz among them), by every method: dw/dk, a fine
+    # difference of its phase velocities at the roots refined (_group_velocity), within 1e-7 for
+    # the count's and the samplers' (the energy integrals at their roots refined), and within five
+    # times the thin-layer method's accuracy (1e-4) for its own (its matrices' eigenvectors).
+    model = GROUP_GROUNDS[name]
+    frequencies_hz = np.append(np.geomspace(4.0, 80.0, 24), 8.8)
+    expected = np.array(
+        [_group_velocity(model, each_hz, wave_type, 0) for each_hz in frequencies_hz.tolist()]
+    )
+    tolerances: dict[Method, float] = {"count": 1e-7, "located": 1e-7, "thin_layers": 5e-4}
+    for method, rtol in tolerances.items():
+        found = mode_velocities(
+            model,
+            frequencies_hz,
+            wave_type=wave_type,
+            velocity_type="group",
+            mode_count=1,
+            method=method,
+        )[0]
+        np.testing.assert_allclose(found, expected, rtol=rtol, err_msg=f"{name}, {method}")
 
 
 def test_the_energy_integrals_are_the_same_on_a_layer_split_in_two() -> None:
@@ -601,7 +653,7 @@ def test_a_column_without_densities_has_the_curves_of_any_one_density_in_every_l
                     )
                     for column in (unknown, equal)
                 )
-                np.testing.assert_allclose(found, expected, rtol=GROUP_TOLERANCE)
+                np.testing.assert_allclose(found, expected, rtol=2 * TOLERANCE)
         np.testing.assert_allclose(
             ellipticities(unknown, FREQUENCIES_HZ, mode=0),
             ellipticities(equal, FREQUENCIES_HZ, mode=0),

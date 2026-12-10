@@ -15,7 +15,7 @@ def smoothed_column(
     """`column` as layers `depth_step_m` (m) thick: its profile from its surface to its last
     layer's middle, carried flat from there down to `max_depth_m` (m) when shallower. Its half-space
     must be drawn (a thickness above 0): its middle is one of the profile's points."""
-    if column.thicknesses_m[-1] == 0:
+    if column.thicknesses_m[-1] <= 0:
         raise ValueError("a column is smoothed with its half-space drawn (a thickness above 0)")
     depths_m = _transition_depths(column)
     layers = {

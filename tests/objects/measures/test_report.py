@@ -17,6 +17,7 @@ from sigpipe.objects.measures.report import (
     InversionMeasures,
     Measure,
     ModelFit,
+    ModelReport,
     SignalReport,
     report_path,
     reported,
@@ -51,13 +52,12 @@ def _inversion_measures() -> InversionMeasures:
     )
     return InversionMeasures(
         fits=(fit,),
-        rhats={"vs@1m": 1.02},
-        watched_series=("vs@1m",),
-        effective_sample_sizes={"vs@1m": 420.0},
-        autocorrelations={"vs@1m": 0.4},
+        rhats={"shear_velocity_m_per_s_at_1_m": 1.02},
+        watched_series=("shear_velocity_m_per_s_at_1_m",),
+        effective_sample_sizes={"shear_velocity_m_per_s_at_1_m": 420.0},
+        autocorrelations={"shear_velocity_m_per_s_at_1_m": 0.4},
         acceptance_fractions=(0.22,),
-        percentiles={"vs@1m": (140.0, 150.0, 160.0)},
-        step_sizes={"vs1": 5.0},
+        percentiles={"shear_velocity_m_per_s_at_1_m": (140.0, 150.0, 160.0)},
         chain_sample_count=250,
         bound_fractions=(),
         useful_depth_m=6.0,
@@ -69,6 +69,13 @@ def _inversion_measures() -> InversionMeasures:
         interface_fractions=(0.0, 0.5),
         mode_checks=(),
     )
+
+
+def test_a_measure_leaves_what_it_describes_and_covers_unsaid_when_not_said() -> None:
+    measure = Measure(name="snr_db", value=12.0, passed=True, unit="dB")
+
+    assert (measure.of, measure.over) == (None, None)
+    assert Measure.model_validate_json(measure.model_dump_json()) == measure
 
 
 def test_a_report_from_before_is_refused_by_name() -> None:
@@ -107,6 +114,32 @@ def test_a_units_report_is_beside_it_and_goes_with_its_stage(
     assert path == Path("xmid_12.5") / report
     # A stage done again sets its reports aside with its other files.
     assert any(fnmatch(report, pattern) for pattern in STAGE_FILES[stage])  # pyright: ignore[reportArgumentType]
+
+
+def test_a_model_report_reads_the_measures_it_holds() -> None:
+    # Its depth informed is its inversion's measure, read, never held twice; the measures hold
+    # the numbers they were made of, never a copy of the inversion's own (its steps).
+    measures = _inversion_measures()
+    report = ModelReport(
+        measures=(),
+        inversion=measures,
+        worst_rhat=1.02,
+        min_ess=420.0,
+        median_acceptance_fraction=0.22,
+        chains_agree=True,
+        converged=True,
+        model_depth_m=12.0,
+        informed=True,
+        least_contrast=0.67,
+        least_contrast_layer=0,
+        most_at_bound=None,
+    )
+
+    assert report.useful_depth_m == measures.useful_depth_m == 6.0
+    assert _refused(ModelReport, report.model_dump() | {"useful_depth_m": 6.0}) == [
+        ("useful_depth_m",)
+    ]
+    assert "step_sizes" not in InversionMeasures.model_fields
 
 
 def test_a_report_is_read_back_as_it_was_saved(tmp_path: Path) -> None:

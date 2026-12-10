@@ -10,6 +10,8 @@ from typing import cast
 import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
+from sigpipe.objects.grounds.velocity_model import steps_at
+
 # A figure smoothed along the line: "_lateralsmooth" before its ".png" (smoothed_name).
 SMOOTHED_SUFFIX = "_lateralsmooth"
 # Smoothed along the line, a section's columns at most: it is spread over metres, not columns.
@@ -30,7 +32,7 @@ def smoothed_positions(window_positions_m: np.ndarray, at_least: int = 0) -> np.
         else 1.0
     )
     span_m = window_positions_m[-1] - window_positions_m[0]
-    count = min(max(int(np.floor(span_m / step_m)) + 1, at_least), VIEW_POSITION_COUNT)
+    count = min(max(int(steps_at(span_m, step_m)) + 1, at_least), VIEW_POSITION_COUNT)
     first_m, last_m = float(window_positions_m[0]), float(window_positions_m[-1])
     return np.linspace(first_m, last_m, max(count, 2))
 
@@ -57,12 +59,13 @@ def smoothed(
     out = _interpolated(values, window_positions_m, positions_m, empty)
     step_m = float(positions_m[1] - positions_m[0]) if positions_m.size > 1 else 1.0
     sigma = SMOOTHED_FRACTION * window_length_m / (2 * np.sqrt(2 * np.log(2))) / step_m
-    weights = (~np.isnan(out)).astype(float)
+    held = ~np.isnan(out)
+    weights = held.astype(float)
     total = gaussian_filter1d(np.nan_to_num(out) * weights, sigma, axis=0, mode="nearest")
     weight = gaussian_filter1d(weights, sigma, axis=0, mode="nearest")
     with np.errstate(invalid="ignore", divide="ignore"):
         result = total / weight
-    result[weights == 0] = np.nan
+    result[~held] = np.nan
     return result
 
 

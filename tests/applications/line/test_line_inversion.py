@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from sigpipe.applications.line.folder import REPLACED_FOLDER
-from sigpipe.applications.line.inversion import RESULT_FILE, invert_line, load_result
+from sigpipe.applications.line.inversion import RESULT_FILE, invert_line, invert_window, load_result
 from sigpipe.applications.line.manifest import InversionOutcome
 from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
@@ -184,3 +184,29 @@ def test_a_window_whose_curves_changed_while_it_was_inverted_keeps_what_it_had(
     # The other, its curves as they were, inverted.
     ((unit, done),) = by_unit.items()
     assert done.error_type is None and load_result(tmp_path / unit) is not None
+
+
+def test_a_seeded_line_is_inverted_the_same_each_time_each_window_its_own_seed(
+    tmp_path: Path,
+) -> None:
+    # Seeded, each window its child seed (SeedSequence(seed).spawn, in the windows' order): a line
+    # inverted twice keeps the same models, a window the models its own seed gives it alone.
+    kept: list[list[np.ndarray]] = []
+    for run in ("first", "second"):
+        run_folder = tmp_path / run
+        units = [_window(run_folder, x) for x in (6.0, 8.0)]
+        outcomes = invert_line(run_folder, units, PRIOR, SAMPLING, (0,), workers=2, seed=11)
+        assert [outcome.error_type for outcome in outcomes] == [None, None]
+        results = [load_result(run_folder / unit) for unit in units]
+        kept.append([result.kept_models.shear_velocities_m_per_s for result in results if result])
+    first, second = kept
+    assert len(first) == len(second) == 2
+    for once, again in zip(first, second, strict=True):
+        np.testing.assert_array_equal(once, again)
+    child = int(np.random.SeedSequence(11).spawn(2)[1].generate_state(1)[0])
+    alone = tmp_path / "alone"
+    unit = _window(alone, 8.0)
+    invert_window(alone / unit, PRIOR, SAMPLING, (0,), seed=child)
+    result = load_result(alone / unit)
+    assert result is not None
+    np.testing.assert_array_equal(result.kept_models.shear_velocities_m_per_s, first[1])

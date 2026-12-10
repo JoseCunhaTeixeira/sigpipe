@@ -45,10 +45,8 @@ KINDS: tuple[tuple[WaveType, VelocityType], ...] = (
     ("love", "group"),
 )
 # The samplers' roots are the count's within 4 TOLERANCE (test_core_located.py); a group velocity,
-# from two phase velocities 2 GROUP_PERIOD_FRACTION of its period apart, within that over
-# GROUP_PERIOD_FRACTION.
-PHASE_TOLERANCE = 4 * sigpipe_core.TOLERANCE
-GROUP_TOLERANCE = PHASE_TOLERANCE / sigpipe_core.GROUP_PERIOD_FRACTION
+# of the energy integrals at its root refined, the same within it.
+TOLERANCE = 4 * sigpipe_core.TOLERANCE
 # Three layers given, each Vs 100 to 1,000 m/s, each layer above the half-space 1 to 10 m thick.
 THREE_LAYERS = FixedLayers(
     layers=(LayerPrior(), LayerPrior(), LayerPrior(min_thickness_m=None, max_thickness_m=None))
@@ -139,9 +137,9 @@ def test_each_curve_is_inverted_as_its_own_wave(linear_acquisition: LinearAcquis
             ]
         )
         low, median, high = np.percentile(velocities_m_per_s, (10, 50, 90), axis=0)
-        np.testing.assert_allclose(spread.low_velocities_m_per_s, low, rtol=PHASE_TOLERANCE)
-        np.testing.assert_allclose(spread.median_velocities_m_per_s, median, rtol=PHASE_TOLERANCE)
-        np.testing.assert_allclose(spread.high_velocities_m_per_s, high, rtol=PHASE_TOLERANCE)
+        np.testing.assert_allclose(spread.low_velocities_m_per_s, low, rtol=TOLERANCE)
+        np.testing.assert_allclose(spread.median_velocities_m_per_s, median, rtol=TOLERANCE)
+        np.testing.assert_allclose(spread.high_velocities_m_per_s, high, rtol=TOLERANCE)
     rayleigh, love = result.dispersion_spreads
     assert not np.allclose(
         rayleigh.median_velocities_m_per_s, love.median_velocities_m_per_s, rtol=0.01
@@ -226,8 +224,7 @@ def test_the_predicted_velocities_are_the_dispersion_functions(
         )
 
         assert predicted is not None
-        tolerance = PHASE_TOLERANCE if velocity_type == "phase" else GROUP_TOLERANCE
-        np.testing.assert_allclose(predicted[0], velocities_m_per_s, rtol=tolerance)
+        np.testing.assert_allclose(predicted[0], velocities_m_per_s, rtol=TOLERANCE)
 
 
 def test_rayleigh_phase_chains_are_the_same_bits() -> None:

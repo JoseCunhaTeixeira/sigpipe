@@ -83,6 +83,9 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
         card.replace(frequency_step_hz=1.5)
     with pytest.raises(ValueError, match="one weight a layer count"):
         Generation.model_validate({**SITE, "layer_count_weights": (0.5, 0.2, 0.3)})
+    # Every soil of its training columns a soil: no empty one among them.
+    with pytest.raises(ValueError, match=r"soils\.0"):
+        Generation.model_validate({**SITE, "soils": ("", SoilType.SAND)})
     with pytest.raises(ValueError, match="twice"):
         vocabulary.replace(words=(*vocabulary.words[:-1], vocabulary.words[0]))
     with pytest.raises(ValueError, match="no word"):

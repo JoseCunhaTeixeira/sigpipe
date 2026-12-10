@@ -3,6 +3,7 @@ edges, competing ridges, and the background off the ridge with its stripes."""
 
 import numpy as np
 
+from sigpipe.algorithms.dispersion.picking.peaks import column_peaks
 from sigpipe.algorithms.dispersion.resolution import (
     max_resolvable_wavelength,
     noise_floor,
@@ -79,9 +80,10 @@ def competing_ridges(
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
     centre_m_per_s = velocities_m_per_s[best][:, None]
-    # The maxima of the whole column: where the search starts, an alias's flank is no peak.
+    # The maxima of the whole column (the picker's: a flat top's every cell): where the search
+    # starts, an alias's flank is no peak.
     others = (
-        _peaks(values)
+        column_peaks(values)
         & (values >= ratio * above[np.arange(rows.size), best][:, None])
         & searched
         & (np.abs(velocities_m_per_s - centre_m_per_s) >= separation * centre_m_per_s)
@@ -124,26 +126,6 @@ def _medians(values: np.ndarray) -> np.ndarray:
     low = np.take_along_axis(ordered, (count - 1) // 2, axis=1)[:, 0]
     high = np.take_along_axis(ordered, count // 2, axis=1)[:, 0]
     return (low + high) / 2
-
-
-def _peaks(values: np.ndarray) -> np.ndarray:
-    """Each row's local maxima as scipy's find_peaks finds them: a value over the one before it
-    and the one after; a flat top, its middle (the left one of two)."""
-    peaks = np.zeros(values.shape, dtype=bool)
-    if values.shape[1] < 3:
-        return peaks
-    middle = values[:, 1:-1]
-    rising = values[:, :-2] < middle
-    peaks[:, 1:-1] = rising & (values[:, 2:] < middle)
-    # Flat tops, rare on a measured image: to their end, a top when the next value is lower.
-    for row, start in zip(*np.nonzero(rising & (values[:, 2:] == middle)), strict=True):
-        top = start + 1
-        end = top + 1
-        while end < values.shape[1] - 1 and values[row, end] == values[row, top]:
-            end += 1
-        if values[row, end] < values[row, top]:
-            peaks[row, (top + end - 1) // 2] = True
-    return peaks
 
 
 def _searched(image: DispersionImage, min_velocity_floor_m_per_s: float) -> np.ndarray:

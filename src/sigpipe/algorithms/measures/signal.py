@@ -387,6 +387,7 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
     """A passive window's fk segment selection (as its job saved it), measured: the segments it
     judged, the fraction it kept (at least min_fk_kept_fraction), those it flipped."""
     over = f"the window's {selection.segment_count} segments, |f-k ratio| > {selection.threshold:g}"
+    kept_fraction = selection.kept_fraction
     return (
         Measure(
             name="fk_segments",
@@ -398,10 +399,11 @@ def selection_measures(selection: Selection, limits: SignalLimits) -> tuple[Meas
         ),
         Measure(
             name="fk_kept",
-            value=round(selection.kept_fraction, 4),
+            value=None if kept_fraction is None else round(kept_fraction, 4),
             threshold=limits.min_fk_kept_fraction,
             bound="min",
-            passed=selection.kept_fraction >= limits.min_fk_kept_fraction,
+            # Without a segment, none kept: the window holds nothing to image.
+            passed=kept_fraction is not None and kept_fraction >= limits.min_fk_kept_fraction,
             unit="",
             of="selection",
             over=over,

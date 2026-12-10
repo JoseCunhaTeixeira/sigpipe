@@ -7,6 +7,7 @@ says what it describes (`of`: the curve) and what it covers."""
 import numpy as np
 from scipy.stats import rankdata
 
+from sigpipe.algorithms.dispersion.picking.peaks import FLAT_MARGIN_FRACTION
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
@@ -116,14 +117,14 @@ def measure_curve(
     # resolves no velocity). A point on a limit is within it (LIMIT_MARGIN_FRACTION).
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
     aliased = _past(wavelengths_m, min_wavelength_m or None, below=True)
-    aliased_fraction = float(np.mean(aliased)) if point_count else 0.0
+    aliased_fraction = float(np.mean(aliased)) if point_count else None
     max_wavelength_m = longest_reached_wavelength(image.acquisition)
     beyond_reach = _past(wavelengths_m, max_wavelength_m or None, below=False)
-    beyond_reach_fraction = float(np.mean(beyond_reach)) if point_count else 0.0
+    beyond_reach_fraction = float(np.mean(beyond_reach)) if point_count else None
     measures += [
         Measure(
             name="aliased_fraction",
-            value=round(aliased_fraction, 3),
+            value=_rounded(aliased_fraction, 3),
             threshold=0,
             bound="max",
             passed=not aliased.any(),
@@ -134,7 +135,7 @@ def measure_curve(
         ),
         Measure(
             name="beyond_reach_fraction",
-            value=round(beyond_reach_fraction, 3),
+            value=_rounded(beyond_reach_fraction, 3),
             threshold=0,
             bound="max",
             passed=not beyond_reach.any(),
@@ -156,7 +157,7 @@ def measure_curve(
     ]
     # The wavelengths the curve spans, as a ratio: however many its points, a narrow span
     # resolves no layered model.
-    wavelength_ratio = float(wavelengths_m.max() / wavelengths_m.min()) if point_count else 0.0
+    wavelength_ratio = float(wavelengths_m.max() / wavelengths_m.min()) if point_count else None
     # The pick jumped onto another mode: a steep step between points consecutive in frequency
     # (jump_steps), or a slide onto a faster one over many (slide_of). The ridge's own bumps, which
     # rise and fall back, are neither; by wavelength their two sides would interleave as a jump's
@@ -166,18 +167,20 @@ def measure_curve(
         frequencies_hz[by_frequency],
         velocities_m_per_s[by_frequency],
     )
-    step = float(jump_steps(sorted_frequencies_hz, sorted_velocities_m_per_s).max(initial=0.0))
-    slid = slide_of(sorted_frequencies_hz, sorted_velocities_m_per_s)
-    largest_jump = max(step, slid.rise if slid is not None else 0.0)
+    largest_jump = None
+    if point_count >= 2:
+        step = float(jump_steps(sorted_frequencies_hz, sorted_velocities_m_per_s).max())
+        slid = slide_of(sorted_frequencies_hz, sorted_velocities_m_per_s)
+        largest_jump = max(step, slid.rise if slid is not None else 0.0)
     low_m_per_s, high_m_per_s = limits.air_wave_band_m_per_s
     air_wave_fraction = (
         float(np.mean((velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s)))
         if point_count
-        else 0.0
+        else None
     )
     # Normal dispersion: velocity rising with wavelength.
     wavelength_trend_ratio = (
-        _spearman(wavelengths_m, velocities_m_per_s) if point_count >= 3 else float("nan")
+        _spearman(wavelengths_m, velocities_m_per_s) if point_count >= 3 else None
     )
     # Over the points with an uncertainty: one without must not make the median unknown.
     relative = (
@@ -193,44 +196,43 @@ def measure_curve(
         else points
     )
     measures += [
+        # A value not measured (too few points) is not judged: curve_points judges them.
         Measure(
             name="wavelength_ratio",
-            value=round(wavelength_ratio, 2),
+            value=_rounded(wavelength_ratio, 2),
             threshold=limits.min_wavelength_ratio,
             bound="min",
-            passed=wavelength_ratio >= limits.min_wavelength_ratio,
+            passed=wavelength_ratio is None or wavelength_ratio >= limits.min_wavelength_ratio,
             unit="",
             of="curve",
             over=f"{spans}: the longest wavelength over the shortest",
         ),
         Measure(
             name="max_jump",
-            value=round(largest_jump, 3),
+            value=_rounded(largest_jump, 3),
             threshold=limits.max_jump,
             bound="max",
-            passed=largest_jump <= limits.max_jump,
+            passed=largest_jump is None or largest_jump <= limits.max_jump,
             unit="",
             of="curve",
             over=f"{points}: each step to the next in frequency, and each slide onto a faster mode",
         ),
         Measure(
             name="air_wave_fraction",
-            value=round(air_wave_fraction, 3),
+            value=_rounded(air_wave_fraction, 3),
             threshold=limits.max_air_wave_fraction,
             bound="max",
-            passed=air_wave_fraction <= limits.max_air_wave_fraction,
+            passed=air_wave_fraction is None or air_wave_fraction <= limits.max_air_wave_fraction,
             unit="",
             of="curve",
             over=f"{points}: at {low_m_per_s:g}-{high_m_per_s:g} m/s",
         ),
         Measure(
             name="trend",
-            value=None
-            if not np.isfinite(wavelength_trend_ratio)
-            else round(wavelength_trend_ratio, 3),
+            value=_rounded(wavelength_trend_ratio, 3),
             threshold=0,
             bound="min",
-            passed=not (np.isfinite(wavelength_trend_ratio) and wavelength_trend_ratio < 0),
+            passed=wavelength_trend_ratio is None or wavelength_trend_ratio >= 0,
             unit="",
             of="curve",
             over=f"{points}: velocity against wavelength, rank correlation",
@@ -353,8 +355,19 @@ def _past(wavelengths_m: np.ndarray, limit_m: float | None, below: bool) -> np.n
     return wavelengths_m < limit_m - margin_m if below else wavelengths_m > limit_m + margin_m
 
 
-def _spearman(x: np.ndarray, y: np.ndarray) -> float:
-    """Spearman's rank correlation; NaN when either input is constant."""
-    if np.ptp(x) == 0 or np.ptp(y) == 0:
-        return float("nan")
+def flat(values: np.ndarray) -> bool:
+    """Whether `values` are one value, apart by FLAT_MARGIN_FRACTION of their largest at most:
+    float noise, never a curve's dispersion (a part of an image's step at least) nor a chain's
+    move."""
+    return bool(np.ptp(values) <= FLAT_MARGIN_FRACTION * np.max(np.abs(values)))
+
+
+def _spearman(x: np.ndarray, y: np.ndarray) -> float | None:
+    """Spearman's rank correlation; None when either input is flat: no ranks to correlate."""
+    if flat(x) or flat(y):
+        return None
     return float(np.corrcoef(rankdata(x), rankdata(y))[0, 1])
+
+
+def _rounded(value: float | None, digits: int) -> float | None:
+    return None if value is None else round(value, digits)

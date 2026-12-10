@@ -83,6 +83,19 @@ def test_the_apodized_whitening_tapers_its_bands_edges_as_wide_as_asked(
         np.testing.assert_allclose(at, weight, atol=1e-4, err_msg=f"{frequency_hz} Hz")
 
 
+def test_a_band_two_frequency_steps_wide_to_rounding_is_whitened(
+    linear_acquisition: LinearAcquisition,
+) -> None:
+    # 0.4 to 0.6 Hz in steps of 0.1 Hz: two steps (0.6 - 0.4 is 0.19999999999999996 Hz).
+    stream = _noise(linear_acquisition, 1_000, 100.0)
+
+    whitened = whiten_onebit_apodized(
+        stream, min_frequency_hz=0.4, max_frequency_hz=0.6, taper_bandwidth_hz=0.05
+    )
+
+    assert np.isfinite(whitened.amplitudes).all()
+
+
 @pytest.mark.parametrize("sample_count", [1_000, 1_001, 997, 1_024, 250])
 @pytest.mark.parametrize(
     ("whitening", "step"),

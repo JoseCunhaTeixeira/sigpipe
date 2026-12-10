@@ -157,15 +157,11 @@ def select_by_ratio(
 def selection_scores(
     scores: Sequence[tuple[float, bool]], threshold: float, flip_negatives: bool
 ) -> Selection:
-    """The selection's `scores` (each segment's ratio and whether it was kept) as kept."""
-    kept_count = sum(1 for _, kept in scores if kept)
+    """The selection's `scores` (each segment's ratio and whether it was kept) as kept, each ratio
+    as the selection judged it (its sign says whether a kept segment was flipped)."""
     return Selection(
         threshold=threshold,
         flip_negatives=flip_negatives,
-        ratios=tuple(round(float(ratio), 4) for ratio, _ in scores),
+        ratios=tuple(float(ratio) for ratio, _ in scores),
         kept=tuple(bool(kept) for _, kept in scores),
-        segment_count=len(scores),
-        kept_count=kept_count,
-        flipped_count=sum(1 for ratio, kept in scores if kept and flip_negatives and ratio > 0),
-        kept_fraction=kept_count / len(scores) if scores else 0.0,
     )

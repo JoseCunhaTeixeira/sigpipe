@@ -150,10 +150,10 @@ def test_the_depth_informed_is_smoothed_as_the_section() -> None:
 
 def test_the_interfaces_are_drawn_from_each_ground() -> None:
     section = VelocitySection(models=tuple(_model(x) for x in WINDOW_POSITIONS_M))
-    # Every model an interface 2 to 2.5 m deep; the fifth window's fractions not known.
+    # Every model an interface 2 to 2.5 m deep; the fifth window's fractions not known (None).
     fractions = tuple(1.0 if i == 4 else 0.0 for i in range(40))
     windows = [
-        (float(x), _ground_elevation(x), () if i == 4 else fractions)
+        (float(x), _ground_elevation(x), None if i == 4 else fractions)
         for i, x in enumerate(WINDOW_POSITIONS_M)
     ]
 
@@ -284,6 +284,22 @@ def test_a_ground_without_densities_is_gridded_without_them() -> None:
     )
 
     assert grid.densities_kg_per_m3 is None
+
+
+def test_a_ground_is_gridded_with_its_columns_spread_or_none() -> None:
+    # A truth has no spread: its grid none (None, never 0); columns that hold one, theirs.
+    columns = np.array([0.0, 1.0])
+    assert SOFT_ON_GRID.shear_velocity_stds_m_per_s is None
+    assert ground_grid(SOFT_ON_GRID, columns, depth_step_m=0.5, max_depth_m=10.0).shear_velocity_stds_m_per_s is None  # fmt: skip
+    spread = SOFT_ON_GRID.replace(
+        shear_velocity_stds_m_per_s=np.arange(1.0, SOFT_ON_GRID.layer_count + 1)
+    )
+    grid = ground_grid(spread, columns, depth_step_m=0.5, max_depth_m=10.0)
+    assert grid.shear_velocity_stds_m_per_s is not None
+    np.testing.assert_array_equal(
+        grid.shear_velocity_stds_m_per_s[0],
+        spread.sample_shear_velocity_stds(grid.elevations_m),
+    )
 
 
 def test_a_ground_on_a_grid_keeps_its_surfaces_elevations() -> None:

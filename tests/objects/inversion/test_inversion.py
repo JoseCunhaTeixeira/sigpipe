@@ -62,7 +62,10 @@ def test_nothing_left_to_sample_is_refused() -> None:
         FixedLayers(layers=(fixed, HALF_SPACE.replace(fixed_shear_velocity_m_per_s=400.0)))
     # A value fixed is said by its name, as the samplers' values are.
     prior = FixedLayers(layers=(fixed, HALF_SPACE))
-    assert prior.fixed_values() == {"vs1": 200.0, "thick1": 3.0}
+    assert prior.fixed_values() == {
+        "shear_velocity_m_per_s_of_layer_1": 200.0,
+        "thickness_m_of_layer_1": 3.0,
+    }
 
 
 def test_a_prior_is_read_back_as_its_kind() -> None:
@@ -98,8 +101,11 @@ def test_the_ratio_is_chosen_above_the_square_root_of_two() -> None:
 
 
 def test_the_burn_in_is_a_quarter_unless_given() -> None:
-    assert Sampling(iteration_count=2_000).burn_in_count == 500
-    assert Sampling(iteration_count=2_000, burn_in_count=100).burn_in_count == 100
+    assert Sampling(iteration_count=2_000).discarded_count == 500
+    assert Sampling(iteration_count=2_000, burn_in_count=100).discarded_count == 100
+    # Not given, it stays a quarter of the iterations however they change.
+    assert Sampling().burn_in_count is None
+    assert Sampling().replace(iteration_count=1_000).discarded_count == 250
     with pytest.raises(ValidationError, match="chain_count"):
         Sampling(chain_count=1)
     with pytest.raises(ValidationError, match=f"by at least {SAVE_EVERY}"):
@@ -207,7 +213,7 @@ def _result() -> InversionResult:
         acceptance_fractions=(0.235, 0.25),
         move_acceptance_fractions={},
         exchange_fraction=None,
-        steps={"vs1": 12.5, "thick1": 0.4},
+        steps={"shear_velocity_m_per_s_of_layer_1": 12.5, "thickness_m_of_layer_1": 0.4},
     )
 
 

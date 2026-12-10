@@ -163,7 +163,7 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     report = record_reports(run_folder, records)["1.mseed"]
 
     snr = next(one for one in report.measures if one.name == "snr_db")
-    assert snr.over.endswith("before the muting")
+    assert snr.over is not None and snr.over.endswith("before the muting")
     # The record before its muting, for a muted line only; its shot at 0, no trigger in its file.
     found = record_before_muting(MUTED, profile.records[0], profile, folder)
     assert found is not None and found[1] == 0.0 and found[0].amplitudes.dtype == np.float32

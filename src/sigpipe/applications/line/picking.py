@@ -16,7 +16,7 @@ run's root.
 
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import matplotlib.pyplot as plt
 from pydantic import Field, field_validator
@@ -54,7 +54,6 @@ from sigpipe.objects.dispersion.dispersion import (
     DispersionCurve,
     DispersionCurves,
     DispersionImage,
-    WaveType,
     mode_name,
     of_one_kind,
     under_mode_names,
@@ -188,35 +187,6 @@ def label_run(
         )
     labelled = label_line(windows, rules)
     return {folder.name: one for folder, one in zip(folders, labelled, strict=True)}
-
-
-def labels_said(labels: WindowLabels, *, wave_type: WaveType) -> dict[str, Any]:
-    """What a window's labels say, as a record of its pick keeps them: each mode's band and its
-    least margin (how much worse the best labelling giving one of its pieces another mode is), and
-    the modes of its anchors."""
-    modes: dict[str, Any] = {}
-    for segment, label, margin in zip(labels.segments, labels.labels, labels.margins, strict=True):
-        if label is None:
-            continue
-        said = modes.setdefault(
-            mode_name(wave_type, label),
-            {
-                "min_frequency_hz": float(segment.frequencies_hz[0]),
-                "max_frequency_hz": float(segment.frequencies_hz[-1]),
-            },
-        )
-        said["min_frequency_hz"] = round(
-            min(said["min_frequency_hz"], float(segment.frequencies_hz[0])), 3
-        )
-        said["max_frequency_hz"] = round(
-            max(said["max_frequency_hz"], float(segment.frequencies_hz[-1])), 3
-        )
-        if margin is not None:
-            said["margin"] = round(min(said.get("margin", margin), margin), 2)
-    return {
-        "modes": modes,
-        "anchors": [mode_name(wave_type, mode) for mode in sorted(labels.anchors)],
-    }
 
 
 def save_modes(

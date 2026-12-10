@@ -8,6 +8,13 @@ import warnings
 import numpy as np
 
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
+from sigpipe.objects.grounds.velocity_model import cell_count
+from sigpipe.objects.inversion.chains import (
+    LAYER_COUNT,
+    NOISE_FACTOR,
+    layer_shear_velocity_series,
+    layer_thickness_series,
+)
 from sigpipe.objects.inversion.inversion import (
     AnyPrior,
     DispersionSpread,
@@ -48,21 +55,25 @@ SHEAR_VELOCITY_SPREAD_DEPTH_STEP_M = 0.05  # m between the depths of a ShearVelo
 
 def sampled_values(kept_models: KeptModels, prior: AnyPrior) -> dict[str, np.ndarray]:
     """The kept models' values by the names the chains' series give them (one value per model,
-    chain after chain): each layer's Vs and thickness when the layers are given (vs1, ...,
-    thick1, ..., from the top, a value fixed included), the number of layers when the data chose
-    them (layers); the noise factor (noise)."""
+    chain after chain): each layer's Vs and thickness when the layers are given
+    (layer_shear_velocity_series, layer_thickness_series, from the top, a value fixed included),
+    the number of layers when the data chose them (LAYER_COUNT); the noise factor
+    (NOISE_FACTOR)."""
     values: dict[str, np.ndarray]
     if isinstance(prior, FixedLayers):
         layer_count = len(prior.layers)
         thicknesses_m = np.diff(kept_models.interface_depths_m, axis=1, prepend=0.0)
         values = {
-            f"vs{place}": kept_models.shear_velocities_m_per_s[:, place - 1]
+            layer_shear_velocity_series(place): kept_models.shear_velocities_m_per_s[:, place - 1]
             for place in range(1, layer_count + 1)
         }
-        values |= {f"thick{place}": thicknesses_m[:, place - 1] for place in range(1, layer_count)}
+        values |= {
+            layer_thickness_series(place): thicknesses_m[:, place - 1]
+            for place in range(1, layer_count)
+        }
     else:
-        values = {"layers": kept_models.layer_counts.astype(float)}
-    return values | {"noise": kept_models.noise_factors}
+        values = {LAYER_COUNT: kept_models.layer_counts.astype(float)}
+    return values | {NOISE_FACTOR: kept_models.noise_factors}
 
 
 def shear_velocity_spread(
@@ -72,7 +83,7 @@ def shear_velocity_spread(
 ) -> ShearVelocitySpread:
     """`kept_models`' shear velocities in cells `depth_step_m` thick down to `bottom_depth_m` (m),
     at each cell's middle, as their SPREAD_PERCENTILES."""
-    depths_m = (np.arange(max(int(np.ceil(bottom_depth_m / depth_step_m)), 1)) + 0.5) * depth_step_m
+    depths_m = (np.arange(max(cell_count(bottom_depth_m, depth_step_m), 1)) + 0.5) * depth_step_m
     low, median, high = np.percentile(kept_models.at(depths_m), SPREAD_PERCENTILES, axis=0)
     return ShearVelocitySpread(
         depths_m=depths_m,

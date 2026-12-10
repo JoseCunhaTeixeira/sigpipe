@@ -12,20 +12,36 @@ from pydantic import field_validator, model_validator
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, Positive
 
-# A depth this close to a column's boundary (m: its ground, a layer's bottom) is on it: the sums'
-# rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
+# A depth this close to a boundary (m: a column's ground, a layer's bottom, a step's of a grid) is
+# on it: the sums' rounding (0.1 + 0.2 is 0.30000000000000004) decides no side.
 BOUNDARY_TOLERANCE_M = 1e-9
+# Two velocities or densities apart by less than this fraction of them are one material: float32's
+# rounding (a grid's cells, 6e-8 of a value), never a step between two layers or regions.
+PROPERTY_MARGIN_FRACTION = 1e-6
 # The thickness (m) a column gives its half-space, which the modes ignore: a grid's columns and the
 # samplers' models (the core's own HALF_SPACE_M, kept equal to it).
 HALF_SPACE_THICKNESS_M = 1_000.0
 # A grid's sample this close (m) to a column's ground or floor is on it.
-_CELL_TOLERANCE_M = 1e-3
+CELL_TOLERANCE_M = 1e-3
 
 
 def layers_at(bottoms_m: np.ndarray, depths_m: np.ndarray) -> np.ndarray:
     """Each of `depths_m`' layer (m under the ground), by the layers' `bottoms_m` (m, increasing): a
     depth on a bottom belongs to the layer below, past the last bottom to the layers' count."""
     return np.searchsorted(bottoms_m, np.asarray(depths_m) + BOUNDARY_TOLERANCE_M, side="right")
+
+
+def steps_at(depths_m: np.ndarray | float, step_m: float) -> np.ndarray:
+    """Each of `depths_m`' step (m: a depth, or a length along a line), steps `step_m` (m) apart
+    from 0: the whole steps above it, a depth on a step's top in that step (as layers_at's on a
+    layer's)."""
+    return np.floor((np.asarray(depths_m) + BOUNDARY_TOLERANCE_M) / step_m).astype(np.int64)
+
+
+def cell_count(depth_m: float, step_m: float) -> int:
+    """The cells `step_m` (m) thick from 0 down to `depth_m` (m): the last one holding it, a depth
+    on a cell's bottom its last."""
+    return math.ceil((depth_m - BOUNDARY_TOLERANCE_M) / step_m)
 
 
 class Elastic(Model):
@@ -182,8 +198,8 @@ class VelocityGrid(Model):
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""
         elevations_m = self.elevations_m[None, :]
-        return (elevations_m > self.ground_elevations_m[:, None] + _CELL_TOLERANCE_M) | (
-            elevations_m < self.floor_elevations_m[:, None] - _CELL_TOLERANCE_M
+        return (elevations_m > self.ground_elevations_m[:, None] + CELL_TOLERANCE_M) | (
+            elevations_m < self.floor_elevations_m[:, None] - CELL_TOLERANCE_M
         )
 
     def column(self, position_m: float) -> VelocityModel:
@@ -211,11 +227,13 @@ class VelocityGrid(Model):
         ground_elevation_m = float(
             np.interp(position_m, self.positions_m[order], self.ground_elevations_m[order])
         )
-        below_ground = self.elevations_m <= ground_elevation_m + _CELL_TOLERANCE_M
+        below_ground = self.elevations_m <= ground_elevation_m + CELL_TOLERANCE_M
         inside = ~self.outside()[i] & np.isfinite(self.shear_velocities_m_per_s[i]) & below_ground
         sampled = [self.shear_velocities_m_per_s[i], self.compressional_velocities_m_per_s[i]]
         if self.densities_kg_per_m3 is not None:
             sampled.append(self.densities_kg_per_m3[i])
+        if self.shear_velocity_stds_m_per_s is not None:
+            sampled.append(self.shear_velocity_stds_m_per_s[i])
         cells = np.stack(sampled)[:, inside].astype(float)
         if cells.shape[1] == 0:
             raise ValueError(f"The grid's column at {float(self.positions_m[i]):g} m holds no cell")
@@ -236,7 +254,9 @@ class VelocityGrid(Model):
             shear_velocities_m_per_s=layers[0],
             compressional_velocities_m_per_s=layers[1],
             densities_kg_per_m3=layers[2] if self.densities_kg_per_m3 is not None else None,
-            shear_velocity_stds_m_per_s=np.zeros(len(thicknesses_m)),
+            shear_velocity_stds_m_per_s=layers[-1]
+            if self.shear_velocity_stds_m_per_s is not None
+            else None,
             position=Coordinate(x_m=position_m, y_m=0.0, z_m=ground_elevation_m),
         )
 

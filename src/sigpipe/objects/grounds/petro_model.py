@@ -34,9 +34,8 @@ from sigpipe.objects.model import (
 
 class SoilType(StrEnum):
     """A soil's type: Carsel and Parrish's (1988) classes and a clean sand, each one's
-    properties in SOILS; NONE, no soil (a cell outside a column)."""
+    properties in SOILS."""
 
-    NONE = ""
     CLAY = "clay"
     SILT = "silt"
     CLAY_LOAM = "clayloam"
@@ -141,16 +140,6 @@ class Soil(Model):
     coordination_number: Finite = Field(ge=1)
     non_slipping_fraction: NonNegative = Field(le=1.0)
 
-    @model_validator(mode="after")
-    def _a_type(self) -> Self:
-        if self.soil is SoilType.NONE:
-            kinds = [kind.value for kind in SoilType if kind is not SoilType.NONE]
-            raise ValueError(
-                f"A soil is of a type, one of {', '.join(kinds)}, or of its own properties, "
-                "got none"
-            )
-        return self
-
     @property
     def properties(self) -> SoilProperties:
         """Its grains' and pores' properties: its type's, or its own."""
@@ -189,11 +178,6 @@ class PetroModel(Model):
             )
         if not self.soils:
             raise ValueError("a column holds one layer at least")
-        if SoilType.NONE in self.soils:
-            raise ValueError(
-                "every layer holds a soil, a type or its own properties, got soils "
-                f"{[soil_name(soil) for soil in self.soils]}"
-            )
         if not np.all(self.thicknesses_m > 0):
             raise ValueError(f"thicknesses_m must be above 0, got {self.thicknesses_m.tolist()}")
         if not np.all(self.coordination_numbers >= 1):
@@ -246,16 +230,21 @@ class PetroModel(Model):
         return sampled
 
     def sample_soil_names(self, elevations_m: np.ndarray) -> np.ndarray:
-        """Its soils' names at `elevations_m` (soil_name): "" outside the column."""
-        return self._sample(elevations_m, np.array([soil_name(soil) for soil in self.soils]), "")
+        """Its soils' names at `elevations_m` (soil_name): NO_SOIL outside the column."""
+        names = np.array([soil_name(soil) for soil in self.soils])
+        return self._sample(elevations_m, names, NO_SOIL)
 
     def sample_coordination_numbers(self, elevations_m: np.ndarray) -> np.ndarray:
         """Its coordination numbers at `elevations_m`: NaN outside the column."""
         return self._sample(elevations_m, self.coordination_numbers, np.nan)
 
 
+# A soil grid's cell outside its column's model: no soil there, the grid's empty text.
+NO_SOIL = ""
+
+
 class PetroGrid(Model):
-    """A petrophysical section on a grid: the soils (their names, soil_name; "" outside a
+    """A petrophysical section on a grid: the soils (their names, soil_name; NO_SOIL outside a
     column's model) and coordination numbers (NaN outside) by position and elevation, and each
     column's water table's elevation."""
 

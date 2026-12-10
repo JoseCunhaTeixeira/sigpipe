@@ -565,6 +565,13 @@ def test_a_soil_reads_each_element_from_the_side_of_the_water_table_it_lies_on()
     np.testing.assert_allclose(both[:, 0], both[:, 1], rtol=1e-2)
 
 
+def test_a_drawings_grid_and_its_columns_have_no_spread(tmp_path: Path) -> None:
+    # A drawn ground is a truth: no spread (None), never 0.
+    ground = drawn_ground(DRAWN_LAYERS, tmp_path)
+    assert ground.grid.shear_velocity_stds_m_per_s is None
+    assert ground.column(5.0).shear_velocity_stds_m_per_s is None
+
+
 def test_a_drawing_is_a_ground_by_its_painted_grid(tmp_path: Path) -> None:
     ground = drawn_ground(DRAWN_LAYERS, tmp_path)
     assert ground.shapes == DRAWN_LAYERS

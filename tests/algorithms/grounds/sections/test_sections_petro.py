@@ -34,6 +34,21 @@ def test_columns_of_unequal_depths_give_both_grids() -> None:
     assert smooth.coordination_numbers.shape == smooth.soil_names.shape
 
 
+def test_a_grid_reaches_the_deepest_floor_whatever_the_sums_rounding() -> None:
+    # Grounds at 0.3 and 0 m over 3 m: 3.3 m, 33 steps of 0.1 m (its float quotient
+    # 32.99999999999999): the grid's last elevation is the deeper floor.
+    section = PetroSection(
+        models=tuple(
+            _column(x, 3.0).replace(
+                thicknesses_m=np.array([1.0, 2.0]), position=Coordinate(x_m=x, y_m=0.0, z_m=z)
+            )
+            for x, z in ((0.0, 0.3), (12.0, 0.0))
+        )
+    )
+
+    assert petro_grid(section).elevations_m[-1] == pytest.approx(-3.0)
+
+
 def test_a_rock_physics_grid_is_in_si_units_by_its_quantity() -> None:
     columns = (_column(0.0, 4.0), _column(12.0, 8.0))
     profiles = [rock_physics(column) for column in columns]

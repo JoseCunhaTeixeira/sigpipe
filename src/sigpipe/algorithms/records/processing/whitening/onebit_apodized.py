@@ -5,7 +5,7 @@ import numpy as np
 from scipy.fft import fft, fftfreq, ifft
 
 from sigpipe.algorithms.records.processing.whitening.onebit import onebit_bins
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, whole_sample_count
 
 
 def whiten_onebit_apodized(
@@ -34,7 +34,8 @@ def whiten_onebit_apodized(
             f"the record's length ({stream.sample_count} samples) is too small for FFT processing"
         )
     frequency_step_hz = stream.sampling_frequency_hz / stream.sample_count
-    band_bin_count = int((max_frequency_hz - min_frequency_hz) / frequency_step_hz)
+    # The band's whole frequency steps (the spectrum's samples), to whole_sample_count's margin.
+    band_bin_count = whole_sample_count((max_frequency_hz - min_frequency_hz) / frequency_step_hz)
     if band_bin_count < 2:
         raise ValueError(
             f"the band from min_frequency_hz ({min_frequency_hz} Hz) to max_frequency_hz "

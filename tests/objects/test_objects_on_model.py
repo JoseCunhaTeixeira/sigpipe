@@ -30,7 +30,7 @@ def test_stream_arrays_are_float32_and_read_only(linear_acquisition: LinearAcqui
     stream = Stream(
         amplitudes=np.zeros((4, 10), dtype=np.int64),
         times_s=np.arange(10, dtype=np.int64),
-        sampling_frequency_hz=100.0,
+        sampling_frequency_hz=1.0,
         acquisition=linear_acquisition,
     )
     assert stream.amplitudes.dtype == np.float32 and not stream.amplitudes.flags.writeable

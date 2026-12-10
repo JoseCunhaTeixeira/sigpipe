@@ -20,9 +20,9 @@ from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
 
 REFERENCE: dict[str, Any] = json.loads((DATA / "disba_reference.json").read_text(encoding="utf-8"))
 TOLERANCE = sigpipe_core.TOLERANCE
-# A group velocity's tolerance: the errors of its two phase velocities, each a TOLERANCE of it,
-# over the periods 5 % apart they are computed at, about 40 times as large.
-GROUP_TOLERANCE = 1e-4
+# A group velocity's tolerance against disba's: the reference's dw/dk, a difference of phase
+# velocities 2e-5 of a frequency apart, is about 1e-8 of it off.
+GROUP_TOLERANCE = 1e-8
 VELOCITY_STEP = 5.0  # m/s, the core's default and disba's
 PERIODS = np.sort(1 / np.geomspace(4.0, 80.0, 30))  # s, increasing
 # The samplers' axis: 30 frequencies log-spaced from 5 to 60 Hz, by increasing period.
@@ -145,9 +145,9 @@ def test_located_curves_are_the_counts_for_both_waves(
     wave_type: WaveType, velocity_type: VelocityType
 ) -> None:
     # The samplers' axis on the reference models, a soft layer under a stiffer one among them,
-    # modes 0 to 2: missing alike, each root found to 4 tolerances, each group velocity to what
-    # its formula makes of them.
-    rtol = 4 * TOLERANCE if velocity_type == "phase" else GROUP_TOLERANCE
+    # modes 0 to 2: missing alike, each root found to 4 tolerances, each group velocity, of the
+    # energy integrals at its root refined, the same within them.
+    rtol = 4 * TOLERANCE
     for entry in REFERENCE["models"]:
         model = _model(entry)
         counted = sigpipe_core.mode_curves(
@@ -168,7 +168,7 @@ def test_refined_curves_are_the_counts_roots_to_the_float(
 ) -> None:
     # Each root bisected on the period equation's sign: the count's within its tolerance, missing
     # alike, the equation changing sign within 1e-12 of each phase velocity.
-    rtol = TOLERANCE if velocity_type == "phase" else GROUP_TOLERANCE
+    rtol = TOLERANCE
     for entry in REFERENCE["models"]:
         model = _model(entry)
         counted, refined = (
@@ -220,26 +220,19 @@ def test_a_cut_off_mode_is_missing_below_its_cutoff_for_both_velocity_types(
     wave_type: WaveType,
 ) -> None:
     # Mode 1 of 4 m of 200 m/s over 450 m/s exists above its cut-off, inside 4 to 80 Hz: below it
-    # (at longer periods) its phase velocity is missing, and its group velocity wherever either
-    # period it is computed from, 2.5 % shorter and longer, lacks the mode: on a 0.5 Hz axis, at
-    # least one period more. The located search's alike.
+    # (at longer periods) its phase velocity is missing, and so is its group velocity, its energy
+    # integrals' where the mode exists. The located search's alike.
     model = _model(next(entry for entry in REFERENCE["models"] if entry["name"] == "two layers"))
     periods = np.sort(1.0 / np.arange(4.0, 80.5, 0.5))
-    step = sigpipe_core.GROUP_PERIOD_FRACTION
-
-    def exists(at: np.ndarray) -> np.ndarray:
-        phase = sigpipe_core.mode_curves(at, *model, 1, wave_type=wave_type, velocity_type="phase")
-        return np.isfinite(phase[1])
-
-    phase = exists(periods)
+    phase = np.isfinite(
+        sigpipe_core.mode_curves(periods, *model, 1, wave_type=wave_type, velocity_type="phase")[1]
+    )
     cutoff = int(np.argmin(phase))  # the first period missing it
     assert cutoff > 0 and phase[:cutoff].all() and not phase[cutoff:].any()
-    group = exists(periods / (1.0 + step)) & exists(periods / (1.0 - step))
-    assert group.sum() < phase.sum()
     for search in (sigpipe_core.mode_curves, sigpipe_core.located_curves):
-        for velocity_type, expected in zip(VELOCITY_TYPES, (phase, group), strict=True):
+        for velocity_type in VELOCITY_TYPES:
             found = search(periods, *model, 1, wave_type=wave_type, velocity_type=velocity_type)
-            np.testing.assert_array_equal(np.isfinite(found[1]), expected)
+            np.testing.assert_array_equal(np.isfinite(found[1]), phase)
 
 
 def test_the_core_takes_any_float_array() -> None:
@@ -283,11 +276,9 @@ def test_the_core_answers_in_si_units() -> None:
     )
     expected = math.sqrt(2 - 2 / math.sqrt(3)) * 300.0
     for search in (sigpipe_core.mode_curves, sigpipe_core.located_curves):
-        for velocity_type, rtol in zip(
-            VELOCITY_TYPES, (2 * TOLERANCE, GROUP_TOLERANCE), strict=True
-        ):
+        for velocity_type in VELOCITY_TYPES:
             found = search(PERIODS, *model, 0, wave_type="rayleigh", velocity_type=velocity_type)
-            np.testing.assert_allclose(found[0], expected, rtol=rtol, atol=0.0)
+            np.testing.assert_allclose(found[0], expected, rtol=2 * TOLERANCE, atol=0.0)
     below, above = (
         sigpipe_core.period_equation(
             0.05, expected * (1 + side * 4 * TOLERANCE), *model, wave_type="rayleigh"

@@ -107,7 +107,7 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
                     "non_slipping_fraction": 0.3,
                 },
             },
-            "A soil is of a type",
+            "Input should be 'clay', 'silt'",  # the types, an empty one not among them
             id="a soil without its type",
         ),
         pytest.param(

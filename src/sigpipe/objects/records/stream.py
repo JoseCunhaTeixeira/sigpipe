@@ -43,11 +43,11 @@ class Arrival(Model):
 
 
 class Stream(Model):
-    """A record's traces: `amplitudes` by trace and sample, at `times_s` (s), sampled at
-    `sampling_frequency_hz` (Hz), its `acquisition` a receiver a trace (any count where its
-    positions are unknown), `arrivals`, where known, a tuple a trace, and `trigger_time_s`, its
-    shot's time after its first sample (s; None: not known, as for a passive record or a file
-    that does not say it)."""
+    """A record's traces: `amplitudes` by trace and sample, at `times_s` (s, a sample period apart
+    on average), sampled at `sampling_frequency_hz` (Hz), its `acquisition` a receiver a trace
+    (any count where its positions are unknown), `arrivals`, where known, a tuple a trace, and
+    `trigger_time_s`, its shot's time after its first sample (s; None: not known, as for a
+    passive record or a file that does not say it)."""
 
     HDF5: ClassVar[bool] = True
 
@@ -71,6 +71,21 @@ class Stream(Model):
                 f"A stream's times are one a sample: {self.sample_count} samples, "
                 f"{self.times_s.size} times"
             )
+        if not self.sampling_frequency_hz > 0:
+            raise ValueError(
+                f"A stream's sampling_frequency_hz is above 0, got {self.sampling_frequency_hz}"
+            )
+        # Their mean step: times kept as float32 an hour into a record step 1.95 to 2.20 ms at
+        # 500 Hz, their span still its samples' to a millionth.
+        period_s = 1 / self.sampling_frequency_hz
+        if self.sample_count > 1:
+            step_s = float(self.times_s[-1] - self.times_s[0]) / (self.sample_count - 1)
+            if abs(step_s - period_s) > time_margin_s(self.sampling_frequency_hz):
+                raise ValueError(
+                    f"A stream's times are a sample period apart on average, 1 / "
+                    f"sampling_frequency_hz ({period_s:g} s at {self.sampling_frequency_hz:g} Hz, "
+                    f"within {TIME_MARGIN_IN_SAMPLES:g} of it): got {step_s:g} s"
+                )
         receiver_count = len(self.acquisition.receivers)
         if receiver_count != self.trace_count and not self.acquisition.is_unknown:
             raise ValueError(

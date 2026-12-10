@@ -21,6 +21,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.curves import (
 )
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import (
     TEMPERATURE_COUNT,
+    _layered,  # pyright: ignore[reportPrivateUsage]
     inversion_mcmc,
     inversion_parts,
     inversion_result,
@@ -33,14 +34,17 @@ from sigpipe.algorithms.inversion.dispersion.seismic.transdimensional import (
     run_chain,
 )
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.inversion.inversion import (
+    MODEL_DEPTH_STEP_M,
     MODEL_NAMES,
     SAVE_EVERY,
     AnyPrior,
     FixedLayers,
     FreeLayers,
     InversionResult,
+    KeptModels,
     LayerPrior,
     Sampling,
 )
@@ -108,6 +112,26 @@ def test_chain_jobs_are_one_at_least(linear_acquisition: LinearAcquisition) -> N
         )
 
 
+@pytest.mark.parametrize("velocity_stds_m_per_s", [None, 0.0, np.nan])
+def test_a_curve_without_uncertainties_is_refused_saying_how_to_give_them(
+    linear_acquisition: LinearAcquisition, velocity_stds_m_per_s: float | None
+) -> None:
+    # Each pick weighs by its own uncertainty: none (a group curve, one made by code), or one not
+    # above 0, is no weight to make up.
+    picked = _picked(linear_acquisition)
+    stds = (
+        None
+        if velocity_stds_m_per_s is None
+        else np.full(picked.frequencies_hz.size, velocity_stds_m_per_s)
+    )
+    with pytest.raises(ValueError, match=r"velocity_stds_m_per_s.*lorentzian_uncertainty"):
+        inversion_mcmc(
+            [picked.replace(velocity_stds_m_per_s=stds)],
+            position=linear_acquisition.mid_position_m,
+            sampling=Sampling(iteration_count=1_000, chain_count=2),
+        )
+
+
 def test_the_ratio_chosen_is_the_inversions_one_above_the_highest_checked_said_risky(
     linear_acquisition: LinearAcquisition,
 ) -> None:
@@ -144,9 +168,18 @@ def test_the_layers_given_are_found(linear_acquisition: LinearAcquisition) -> No
     # The named values; the noise factor at its floor, a third of the picks' 25 %, for 2 % of
     # noise: no further, the models' curves stay spread within the uncertainties.
     samples = sampled_values(kept_models, result.prior)
-    assert set(samples) == {"vs1", "vs2", "thick1", "noise"}
-    assert NOISE_BOUNDS[0] <= float(np.median(samples["noise"])) < 0.4
-    assert len(result.acceptance_fractions) == 3 and set(result.steps) == {"vs1", "vs2", "thick1"}
+    assert set(samples) == {
+        "shear_velocity_m_per_s_of_layer_1",
+        "shear_velocity_m_per_s_of_layer_2",
+        "thickness_m_of_layer_1",
+        "noise_factor",
+    }
+    assert NOISE_BOUNDS[0] <= float(np.median(samples["noise_factor"])) < 0.4
+    assert len(result.acceptance_fractions) == 3 and set(result.steps) == {
+        "shear_velocity_m_per_s_of_layer_1",
+        "shear_velocity_m_per_s_of_layer_2",
+        "thickness_m_of_layer_1",
+    }
     # As many kept from each chain, a layer over the half-space each.
     kept = (8_000 - 2_000) // SAVE_EVERY
     assert kept_models.shear_velocities_m_per_s.shape == (3 * kept, 2)
@@ -245,9 +278,44 @@ def test_a_value_fixed_is_not_sampled(linear_acquisition: LinearAcquisition) -> 
     )
 
     samples = sampled_values(result.kept_models, result.prior)
-    assert np.all(samples["vs2"] == 450.0)
-    assert np.ptp(samples["vs1"]) > 0 and np.ptp(samples["thick1"]) > 0
-    assert set(result.steps) == {"vs1", "thick1"}
+    assert np.all(samples["shear_velocity_m_per_s_of_layer_2"] == 450.0)
+    assert (
+        np.ptp(samples["shear_velocity_m_per_s_of_layer_1"]) > 0
+        and np.ptp(samples["thickness_m_of_layer_1"]) > 0
+    )
+    assert set(result.steps) == {"shear_velocity_m_per_s_of_layer_1", "thickness_m_of_layer_1"}
+
+
+def test_a_layer_thinner_than_the_spreads_grid_takes_the_models_spread_at_its_middle() -> None:
+    # Two kept models; the first's middle layer, 2.000 to 2.004 m, holds no depth of the 1 cm grid
+    # (1.995 and 2.005 m about it): its spread is the models' Vs spread at its middle, 2.002 m
+    # (300 and 320 m/s there), measured as the others' are, never 0.
+    kept_models = KeptModels(
+        interface_depths_m=np.array([[2.0, 2.004], [1.9, 2.5]]),
+        shear_velocities_m_per_s=np.array([[200.0, 300.0, 500.0], [210.0, 320.0, 520.0]]),
+        noise_factors=np.ones(2),
+        rms_m_per_s=np.ones(2),
+        chain_count=1,
+    )
+    grid_m = (np.arange(400) + 0.5) * MODEL_DEPTH_STEP_M  # 4 m, as an inversion's
+    spread_m_per_s = np.std(kept_models.at(grid_m), axis=0)
+
+    model = _layered(
+        *kept_models.model(0),
+        kept_models,
+        spread_m_per_s,
+        grid_m,
+        4.0,
+        1.77,
+        Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+    )
+
+    assert model.shear_velocity_stds_m_per_s is not None
+    assert model.shear_velocity_stds_m_per_s[1] == pytest.approx(10.0)
+    # the other layers' the mean over their depths, as before
+    assert model.shear_velocity_stds_m_per_s[0] == pytest.approx(
+        np.mean(spread_m_per_s[grid_m < 2.0])
+    )
 
 
 def test_without_data_the_chains_sample_the_prior() -> None:

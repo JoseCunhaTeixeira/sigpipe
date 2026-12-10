@@ -165,13 +165,22 @@ class Bursts(Perturbation):
 
 class Defect(Model):
     """A bad trace: its kind, its receiver's index (from 0), and what its kind draws (a clipped
-    trace's fraction of its peak, a ringing trace's frequency in Hz and strength in its peak)."""
+    trace's fraction of its peak, a ringing trace's frequency in Hz and strength in its peak);
+    what it does not draw, None."""
 
     kind: BadKind
     receiver_index: int
-    fraction: float = 0.0
-    frequency_hz: float = 0.0
-    strength: float = 0.0
+    fraction: float | None = None
+    frequency_hz: float | None = None
+    strength: float | None = None
+
+    @model_validator(mode="after")
+    def _drawn(self) -> Self:
+        if self.kind == "clipped" and self.fraction is None:
+            raise ValueError("a clipped trace draws its fraction")
+        if self.kind == "ringing" and (self.frequency_hz is None or self.strength is None):
+            raise ValueError("a ringing trace draws its frequency_hz and strength")
+        return self
 
 
 class BadTraces(Step):
@@ -217,16 +226,15 @@ class BadTraces(Step):
                 indices = [defect.receiver_index]
                 match defect.kind:
                     case "ringing":
+                        frequency_hz, strength = defect.frequency_hz, defect.strength
+                        assert frequency_hz is not None and strength is not None  # Defect's check
                         traces = ringing(
-                            traces,
-                            indices,
-                            defect.frequency_hz,
-                            defect.strength,
-                            stream.sampling_frequency_hz,
+                            traces, indices, frequency_hz, strength, stream.sampling_frequency_hz
                         )
                     case "reversed":
                         traces = reversed_polarity(traces, indices)
                     case "clipped":
+                        assert defect.fraction is not None  # Defect's check
                         traces = clipped(traces, indices, defect.fraction)
                     case "dead":
                         traces = dead(traces, indices)

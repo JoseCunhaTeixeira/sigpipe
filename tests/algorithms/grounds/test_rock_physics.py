@@ -157,7 +157,7 @@ def test_each_soil_type_is_carsel_and_parrishs() -> None:
     assert [str(soil) for soil in SOILS] == ["clay", "silt", "clayloam", "loam", "loamysand",
                                              "cleansand", "sand", "sandyclay", "sandyclayloam",
                                              "sandyloam"]  # fmt: skip
-    assert list(SOILS) == [soil for soil in SoilType if soil is not SoilType.NONE]
+    assert list(SOILS) == list(SoilType)
     assert SOILS[SoilType.CLAY] == SoilProperties(
         sand_fraction=0.149,
         clay_fraction=0.552,

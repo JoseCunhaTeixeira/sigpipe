@@ -45,6 +45,7 @@ import sigpipe_core
 from pydantic import PrivateAttr
 
 from sigpipe.objects.grounds.velocity_model import HALF_SPACE_THICKNESS_M
+from sigpipe.objects.inversion.chains import layer_shear_velocity_series, layer_thickness_series
 from sigpipe.objects.model import Array, Model
 
 from .curves import NOISE_BOUNDS, Curve, core_curves
@@ -67,7 +68,7 @@ class Problem(Model):
     """The curves, the parameters sampled and their priors, and the values fixed."""
 
     curves: tuple[Curve, ...]
-    names: tuple[str, ...]  # the parameters sampled: vs1, ..., thick1, ...
+    names: tuple[str, ...]  # the values sampled, by their series' names (FixedLayers.bounds')
     min_values: Array  # each one's prior bounds
     max_values: Array
     fixed: Mapping[str, float]  # the values not sampled, by name
@@ -84,26 +85,32 @@ class Problem(Model):
     _thickness_layer_indices: np.ndarray = PrivateAttr()
 
     def model_post_init(self, _context: object, /) -> None:
+        shear_velocity_names = [
+            layer_shear_velocity_series(layer + 1) for layer in range(self.layer_count)
+        ]
+        thickness_names = [
+            layer_thickness_series(layer + 1) for layer in range(self.layer_count - 1)
+        ]
         self._shear_velocities_m_per_s = np.array(
-            [self.fixed.get(f"vs{layer + 1}", np.nan) for layer in range(self.layer_count)]
+            [self.fixed.get(name, np.nan) for name in shear_velocity_names]
         )
         self._thicknesses_m = np.array(
-            [self.fixed.get(f"thick{layer + 1}", np.nan) for layer in range(self.layer_count - 1)]
-            + [HALF_SPACE_THICKNESS_M]
+            [self.fixed.get(name, np.nan) for name in thickness_names] + [HALF_SPACE_THICKNESS_M]
         )
         indices = {name: index for index, name in enumerate(self.names)}
         shear_velocity_layer_indices = [
-            layer for layer in range(self.layer_count) if f"vs{layer + 1}" in indices
+            layer for layer, name in enumerate(shear_velocity_names) if name in indices
         ]
         thickness_layer_indices = [
-            layer for layer in range(self.layer_count - 1) if f"thick{layer + 1}" in indices
+            layer for layer, name in enumerate(thickness_names) if name in indices
         ]
         self._shear_velocity_indices = np.array(
-            [indices[f"vs{layer + 1}"] for layer in shear_velocity_layer_indices], dtype=int
+            [indices[shear_velocity_names[layer]] for layer in shear_velocity_layer_indices],
+            dtype=int,
         )
         self._shear_velocity_layer_indices = np.array(shear_velocity_layer_indices, dtype=int)
         self._thickness_indices = np.array(
-            [indices[f"thick{layer + 1}"] for layer in thickness_layer_indices], dtype=int
+            [indices[thickness_names[layer]] for layer in thickness_layer_indices], dtype=int
         )
         self._thickness_layer_indices = np.array(thickness_layer_indices, dtype=int)
 

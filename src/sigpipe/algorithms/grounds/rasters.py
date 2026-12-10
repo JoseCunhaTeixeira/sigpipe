@@ -5,7 +5,7 @@ the first of a column reaches up to the ground."""
 
 import numpy as np
 
-from sigpipe.objects.grounds.velocity_model import VelocityGrid
+from sigpipe.objects.grounds.velocity_model import PROPERTY_MARGIN_FRACTION, VelocityGrid, steps_at
 
 
 def filled_cells(grid: VelocityGrid) -> np.ndarray:
@@ -36,9 +36,11 @@ def filled_cells(grid: VelocityGrid) -> np.ndarray:
 
 
 def deepest_change(grid: VelocityGrid) -> float:
-    """The lowest elevation (m) at which a cell of `grid` differs from the one above it; the
-    ground's lowest elevation where none does."""
-    changes = (np.diff(filled_cells(grid), axis=2) != 0).any(axis=(0, 1))  # per elevation below
+    """The lowest elevation (m) at which a cell of `grid` differs from the one above it (by more
+    than PROPERTY_MARGIN_FRACTION); the ground's lowest elevation where none does."""
+    cells = filled_cells(grid)
+    same = np.isclose(cells[:, :, 1:], cells[:, :, :-1], rtol=PROPERTY_MARGIN_FRACTION, atol=0.0)
+    changes = (~same).any(axis=(0, 1))  # per elevation below the first
     deepest_m = float(grid.ground_elevations_m.min())
     if changes.any():
         deepest_m = min(deepest_m, float(grid.elevations_m[1:][changes].min()))
@@ -60,7 +62,7 @@ def cell_properties(grid: VelocityGrid, points_m: np.ndarray) -> np.ndarray:
     columns = order[np.where(x_m - positions_m[left] <= positions_m[right] - x_m, left, right)]
     step_m = float(grid.elevations_m[0] - grid.elevations_m[1])
     rows = np.clip(
-        np.floor((grid.elevations_m[0] - z_m) / step_m + 1e-9).astype(np.int64),
+        steps_at(grid.elevations_m[0] - z_m, step_m),
         0,
         grid.elevations_m.size - 1,
     )

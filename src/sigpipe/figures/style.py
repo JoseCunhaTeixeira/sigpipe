@@ -9,7 +9,7 @@ from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
 from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
-from sigpipe.objects.grounds.petro_model import SoilType
+from sigpipe.objects.grounds.petro_model import NO_SOIL, SoilType
 
 INCHES_PER_M = 39.37008  # matplotlib sizes a figure in inches
 SINGLE_COLUMN_M = 0.09
@@ -38,10 +38,9 @@ def kind_title(wave_type: WaveType, velocity_type: VelocityType) -> str:
 
 
 # Fixed order/colors shared by every soil-type plot (single-profile columns and
-# sections alike) so the same soil always reads as the same color everywhere.
-# SoilType.NONE is deliberately absent: it's the "no data" sentinel (e.g. above
-# a shallower position's local topography in a section), not a real soil type,
-# and shouldn't get its own colorbar/legend entry -- see NO_DATA_COLOR.
+# sections alike) so the same soil always reads as the same color everywhere. A grid's
+# cell without a soil (NO_SOIL, e.g. above a shallower position's local topography in a
+# section) gets none: see NO_DATA_COLOR.
 SOIL_TYPE_COLORS: dict[SoilType, str] = {
     SoilType.CLAY: "#8B5A2B",
     SoilType.SILT: "#C2B280",
@@ -62,9 +61,9 @@ OWN_SOIL_COLORS = ("#4C78A8", "#72B7B2", "#B279A2", "#54A24B", "#E45756", "#7970
 
 def soil_colors(names: Iterable[str]) -> dict[str, str]:
     """Each soil among `names` (soils' names, soil_name: a column's, a grid's cells) with its
-    colour, "" left out: the types' first, in SOIL_TYPE_COLORS' order, then those of their own
-    properties by name, each one of OWN_SOIL_COLORS in turn; those a figure's legend lists."""
-    found = set(names) - {""}
+    colour, NO_SOIL left out: the types' first, in SOIL_TYPE_COLORS' order, then those of their
+    own properties by name, each one of OWN_SOIL_COLORS in turn; those a figure's legend lists."""
+    found = set(names) - {NO_SOIL}
     types = [soil.value for soil in SOIL_TYPE_COLORS if soil in found]
     own = sorted(found - set(types))
     return {soil: SOIL_TYPE_COLORS[SoilType(soil)] for soil in types} | {

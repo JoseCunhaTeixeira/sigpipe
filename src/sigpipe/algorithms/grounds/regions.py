@@ -33,6 +33,7 @@ from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import (
     BOUNDARY_TOLERANCE_M,
+    PROPERTY_MARGIN_FRACTION,
     VelocityGrid,
     VelocityModel,
     VelocitySection,
@@ -224,19 +225,25 @@ def _section_boundaries(section: VelocitySection, start_m: float, end_m: float) 
 
 def _differ(section: VelocitySection, i: int) -> bool:
     """Whether the columns `i` and `i` + 1 of `section` are two grounds: they differ in their
-    layers' velocities or densities, or by more than VERTEX_TOLERANCE_M in a depth or in the
-    elevation of their top."""
+    layers' velocities or densities (by more than PROPERTY_MARGIN_FRACTION), or by more than
+    VERTEX_TOLERANCE_M in a depth or in the elevation of their top."""
     left, right = section.models[i], section.models[i + 1]
     return not (
         left.layer_count == right.layer_count
-        and np.array_equal(left.shear_velocities_m_per_s, right.shear_velocities_m_per_s)
-        and np.array_equal(
-            left.compressional_velocities_m_per_s, right.compressional_velocities_m_per_s
-        )
-        and np.array_equal(left.densities_kg_per_m3, right.densities_kg_per_m3)  # pyright: ignore[reportArgumentType]
+        and _same(left.shear_velocities_m_per_s, right.shear_velocities_m_per_s)
+        and _same(left.compressional_velocities_m_per_s, right.compressional_velocities_m_per_s)
+        and _same(left.densities_kg_per_m3, right.densities_kg_per_m3)
         and np.allclose(left.thicknesses_m, right.thicknesses_m, rtol=0.0, atol=VERTEX_TOLERANCE_M)
         and abs(left.position.z_m - right.position.z_m) <= VERTEX_TOLERANCE_M
     )
+
+
+def _same(first: np.ndarray | None, second: np.ndarray | None) -> bool:
+    """Whether two columns' layers hold one material's values, within PROPERTY_MARGIN_FRACTION
+    (None, not known, the same as None alone)."""
+    if first is None or second is None:
+        return first is None and second is None
+    return bool(np.allclose(first, second, rtol=PROPERTY_MARGIN_FRACTION, atol=0.0))
 
 
 def _grid_boundaries(grid: VelocityGrid, start_m: float, end_m: float) -> Boundaries:

@@ -14,6 +14,7 @@ mod surf96;
 mod thin_layers;
 mod transdimensional;
 
+use eigen::velocities_of;
 use numpy::ndarray::Array2;
 use numpy::{
     AllowTypeChange, Complex32, Complex64, IntoPyArray, PyArray2, PyArrayLike1, PyReadonlyArray1,
@@ -22,7 +23,7 @@ use numpy::{
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use surf96::{VelocityType, velocities_of};
+use surf96::VelocityType;
 
 /// A float array as the dispersion functions take it: any array numpy makes float64 values of
 /// (a list, a float32 array, a strided view).
@@ -189,10 +190,11 @@ fn curves_out(
 /// whichever periods are asked with it, and both roots are counted where a mode's branch folds
 /// back, each root found within TOLERANCE of it, or with `refined` bisected on the period
 /// equation's sign until no float lies between its bounds (a sensitivity kernel's precision). A
-/// group velocity is computed from the phase velocities at two periods about its own
-/// (GROUP_PERIOD_FRACTION), NaN where either lacks the mode. The periods are dealt to
-/// `thread_count` threads in turn (1 or more), the same bits whatever their number: for a caller
-/// that does not already keep every core busy (the inversions' chains do).
+/// group velocity is exact, from the mode's energy integrals at its root refined (every layer then
+/// solid: ValueError otherwise), NaN where the mode is not below the half-space's shear velocity.
+/// The periods are dealt to `thread_count` threads in turn (1 or more), the same bits whatever
+/// their number: for a caller that does not already keep every core busy (the inversions' chains
+/// do).
 #[pyfunction]
 #[pyo3(signature = (
     periods_s, thicknesses_m, compressional_velocities_m_per_s, shear_velocities_m_per_s,
@@ -220,22 +222,22 @@ fn mode_curves<'py>(
     }
     let (wave, velocity_type) = (wave_of(wave_type)?, velocity_type_of(velocity_type)?);
     let dc = step_of(velocity_step_m_per_s)?;
-    let [d, a, b, r] = layers_of(
+    let [d, a, b, r] = layers_for(
+        velocity_type,
+        wave,
         &thicknesses_m,
         &compressional_velocities_m_per_s,
         &shear_velocities_m_per_s,
         &densities_kg_per_m3,
     )?;
     let curves = py.detach(|| {
-        velocities_of(velocity_type, &t, |t| {
-            let counted =
-                surf96::mode_curves_on(thread_count, t, &d, &a, &b, &r, max_mode, wave, dc);
-            if refined {
-                surf96::refined_curves(counted, t, &d, &a, &b, &r, wave)
-            } else {
-                counted
-            }
-        })
+        let counted = surf96::mode_curves_on(thread_count, &t, &d, &a, &b, &r, max_mode, wave, dc);
+        let phase = if refined {
+            surf96::refined_curves(counted, &t, &d, &a, &b, &r, wave)
+        } else {
+            counted
+        };
+        velocities_of(velocity_type, thread_count, &t, phase, &d, &a, &b, &r, wave)
     });
     curves_out(py, curves, t.len())
 }
@@ -267,18 +269,41 @@ fn located_curves<'py>(
     let t = periods_of(&periods_s, true)?;
     let (wave, velocity_type) = (wave_of(wave_type)?, velocity_type_of(velocity_type)?);
     let dc = step_of(velocity_step_m_per_s)?;
-    let [d, a, b, r] = layers_of(
+    let [d, a, b, r] = layers_for(
+        velocity_type,
+        wave,
         &thicknesses_m,
         &compressional_velocities_m_per_s,
         &shear_velocities_m_per_s,
         &densities_kg_per_m3,
     )?;
     let curves = py.detach(|| {
-        velocities_of(velocity_type, &t, |t| {
-            surf96::located_curves(t, &d, &a, &b, &r, max_mode, wave, dc)
-        })
+        let located = surf96::located_curves(&t, &d, &a, &b, &r, max_mode, wave, dc);
+        velocities_of(velocity_type, 1, &t, located, &d, &a, &b, &r, wave)
     });
     curves_out(py, curves, t.len())
+}
+
+/// The layers `mode_curves` and `located_curves` take (`layers_of`), checked solid
+/// (`check_solid_layers`) for group velocities, which their energy integrals give.
+fn layers_for(
+    velocity_type: VelocityType,
+    wave: surf96::Wave,
+    thicknesses_m: &Floats,
+    compressional_velocities_m_per_s: &Floats,
+    shear_velocities_m_per_s: &Floats,
+    densities_kg_per_m3: &Floats,
+) -> PyResult<[Vec<f64>; 4]> {
+    let layers = layers_of(
+        thicknesses_m,
+        compressional_velocities_m_per_s,
+        shear_velocities_m_per_s,
+        densities_kg_per_m3,
+    )?;
+    if velocity_type == VelocityType::Group {
+        check_solid_layers(&layers, wave)?;
+    }
+    Ok(layers)
 }
 
 /// `wave_type`'s period equation at `phase_velocity_m_per_s` (m/s) and `period_s` (s) of the
@@ -351,8 +376,8 @@ fn check_solid_layers([d, a, b, rho]: &[Vec<f64>; 4], wave: surf96::Wave) -> PyR
 /// cut's factorisations show the count falling as c rises (a branch running backward, its group
 /// velocity negative); a backward branch they do not show shifts the numbering above it by two, and
 /// mode 0's own makes mode 0 the root above the pair, where `mode_curves` counts both. A group
-/// velocity as `mode_curves` computes it, from the method's phase velocities. Every mode at once,
-/// with no root search: a check of `mode_curves`.
+/// velocity the method's own, of its matrices' eigenvectors. Every mode at once, with no root
+/// search: a check of `mode_curves`.
 #[pyfunction]
 #[pyo3(signature = (
     periods_s, thicknesses_m, compressional_velocities_m_per_s, shear_velocities_m_per_s,
@@ -387,9 +412,7 @@ fn thin_layer_curves<'py>(
     }
     let [d, a, b, r] = layers;
     let curves = py.detach(|| {
-        velocities_of(velocity_type, &t, |t| {
-            thin_layers::thin_layer_curves(t, &d, &a, &b, &r, max_mode, wave, accuracy)
-        })
+        thin_layers::thin_layer_curves(&t, &d, &a, &b, &r, max_mode, wave, velocity_type, accuracy)
     });
     curves_out(py, curves, t.len())
 }
@@ -826,7 +849,6 @@ fn sigpipe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "FINE_VELOCITY_STEP_M_PER_S",
         surf96::FINE_VELOCITY_STEP_M_PER_S,
     )?;
-    m.add("GROUP_PERIOD_FRACTION", surf96::GROUP_PERIOD_FRACTION)?;
     m.add(
         "THIN_LAYER_SHEAR_VELOCITY_FRACTION",
         thin_layers::SHEAR_VELOCITY_FRACTION,

@@ -200,8 +200,8 @@ class EnergyIntegrals(Model):
 
     @property
     def group_velocities_m_per_s(self) -> np.ndarray:
-        """U = (I1 + I2 / 2k) / (c·I0) (m/s), one a frequency: exact at the mode's root, where a
-        difference of phase velocities is not."""
+        """U = (I1 + I2 / 2k) / (c·I0) (m/s), one a frequency: exact at the mode's root, as
+        mode_velocities' group velocities, which the core computes so."""
         return (
             self.horizontal_strain_energies
             + self.mixed_strain_energies / (2 * self.wavenumbers_rad_per_m)

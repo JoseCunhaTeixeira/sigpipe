@@ -38,15 +38,32 @@ def _measures(**changes: object) -> InversionMeasures:
     """Four chains, watched at two depths: thick1 disagrees, but it is not watched."""
     measures = InversionMeasures(
         fits=(_fit("ensemble", (0.8, None, 1.2)), _fit("median", (0.9, 1.0, 1.1))),
-        rhats={"vs@1m": 1.02, "vs@3m": 1.05, "thick1": 1.6},
-        watched_series=("vs@1m", "vs@3m"),
-        effective_sample_sizes={"vs@1m": 420.0, "vs@3m": 310.0, "thick1": 12.0},
-        autocorrelations={"vs@1m": 0.4, "vs@3m": 0.6},
+        rhats={
+            "shear_velocity_m_per_s_at_1_m": 1.02,
+            "shear_velocity_m_per_s_at_3_m": 1.05,
+            "thickness_m_of_layer_1": 1.6,
+        },
+        watched_series=("shear_velocity_m_per_s_at_1_m", "shear_velocity_m_per_s_at_3_m"),
+        effective_sample_sizes={
+            "shear_velocity_m_per_s_at_1_m": 420.0,
+            "shear_velocity_m_per_s_at_3_m": 310.0,
+            "thickness_m_of_layer_1": 12.0,
+        },
+        autocorrelations={
+            "shear_velocity_m_per_s_at_1_m": 0.4,
+            "shear_velocity_m_per_s_at_3_m": 0.6,
+        },
         acceptance_fractions=(0.18, 0.22, 0.26, 0.35),
         percentiles={},
-        step_sizes={},
         chain_sample_count=250,
-        bound_fractions=(BoundFraction(parameter="vs2", bound="max", value=500.0, fraction=0.15),),
+        bound_fractions=(
+            BoundFraction(
+                parameter="shear_velocity_m_per_s_of_layer_2",
+                bound="max",
+                value=500.0,
+                fraction=0.15,
+            ),
+        ),
         useful_depth_m=6.0,
         max_depth_m=12.0,
         depths_m=(1.0, 3.0),

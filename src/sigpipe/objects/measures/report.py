@@ -12,9 +12,6 @@ by sigpipe.algorithms.measures."""
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
-from pydantic import Field
-
 from sigpipe.objects.model import Array, Model
 
 # The depth bins the kept models' interfaces are counted in (m).
@@ -52,8 +49,8 @@ class Measure(Model):
     bound: Literal["min", "max"] | None = None
     passed: bool
     unit: str
-    of: str = ""
-    over: str = ""
+    of: str | None = None  # None: not said
+    over: str | None = None
 
 
 class Report(Model):
@@ -99,8 +96,10 @@ class ImageReport(Report):
 
     coherent_columns: Array  # bool, by column (frequency): its peak over the level
     coherent_band_hz: tuple[float, float] | None = None  # Hz, the coherent columns' span
-    low_edge_column_count: int = 0  # coherent columns peaking at the grid's lowest velocity
-    high_edge_column_count: int = 0  # ...at its highest (among those the window resolves)
+    # Coherent columns peaking at the grid's lowest velocity, and at its highest (among those the
+    # window resolves); None: no coherent column.
+    low_edge_column_count: int | None = None
+    high_edge_column_count: int | None = None
     competing_columns: Array | None = None  # bool, by column: a second ridge
     coherent_band_fraction: float | None = None  # the coherent band over the usable band within it
     usable_band_hz: tuple[float, float] | None = (
@@ -121,22 +120,22 @@ class PickMeasures(Model):
 
 
 class CurveReport(Report):
-    """A picked curve's measures, and what its checks act on: its points by wavelength."""
+    """A picked curve's measures, and what its checks act on: its points by wavelength. A value
+    not measured (no curve, too few points) is None."""
 
     pick: PickMeasures  # the pick on its image
-    frequencies_hz: Array = Field(
-        default_factory=lambda: np.array([])
-    )  # the curve's, by wavelength
-    velocities_m_per_s: Array = Field(default_factory=lambda: np.array([]))
-    wavelengths_m: Array = Field(default_factory=lambda: np.array([]))
+    frequencies_hz: Array | None = None  # the curve's, by wavelength
+    velocities_m_per_s: Array | None = None
+    wavelengths_m: Array | None = None
     min_wavelength_m: float | None = None  # λmin, twice the receiver spacing
     max_wavelength_m: float | None = None  # λmax, three window lengths
-    aliased_fraction: float = 0.0  # fraction of the points under λmin
-    beyond_reach_fraction: float = 0.0  # ...over λmax
-    wavelength_ratio: float = 0.0  # the longest wavelength over the shortest
-    largest_jump: float = 0.0  # the largest relative step between points by wavelength
-    air_wave_fraction: float = 0.0  # fraction of the points in the air wave's band
-    wavelength_trend_ratio: float = float("nan")  # velocity against wavelength, rank correlation
+    aliased_fraction: float | None = None  # fraction of the points under λmin
+    beyond_reach_fraction: float | None = None  # ...over λmax
+    wavelength_ratio: float | None = None  # the longest wavelength over the shortest
+    largest_jump: float | None = None  # the largest relative step to the next point (2 at least)
+    air_wave_fraction: float | None = None  # fraction of the points in the air wave's band
+    # Velocity against wavelength, rank correlation (3 points at least, neither flat).
+    wavelength_trend_ratio: float | None = None
     # The velocities' uncertainty over the velocity, median over the points with one.
     median_relative_uncertainty: float | None = None
 
@@ -163,8 +162,10 @@ class ModelFit(Model):
 class BoundFraction(Model):
     """How much of the posterior of one parameter lies at one of its prior's bounds."""
 
-    # vs1, ..., thick1, ... (layers from the top) when the layers are given; when the data chose
-    # them: top_vs, half_space_vs, deepest_interface, layers
+    # Each layer's Vs and thickness (shear_velocity_m_per_s_of_layer_1, ...,
+    # thickness_m_of_layer_1, ...: sigpipe.objects.inversion.chains) when the layers are given;
+    # when the data chose them: shear_velocity_m_per_s_of_top_layer,
+    # shear_velocity_m_per_s_of_half_space, depth_m_of_deepest_interface, layer_count
     parameter: str
     bound: Literal["min", "max"]
     value: float  # the bound
@@ -186,8 +187,8 @@ class InversionMeasures(Model):
     """One window's inversion, measured."""
 
     fits: tuple[ModelFit, ...]  # in the order of MODELS
-    # Split R-hat per series: Vs at depths (vs@2.5m, ...), the layers' own values when given
-    # (vs1, ..., thick1, ...), the number of layers, the noise factor; None: not measurable.
+    # Split R-hat per series (sigpipe.objects.inversion.chains' names): Vs at depths, the layers'
+    # own values when given, the number of layers, the noise factor; None: not measurable.
     rhats: dict[str, float | None]
     watched_series: tuple[str, ...]  # the series whose agreement judges the chains: Vs at depths
     # Effective samples per series over every chain (rank-normalized, split chains), and the
@@ -198,7 +199,6 @@ class InversionMeasures(Model):
     # Each series' 10th, 50th and 90th percentiles over every chain: its median and where the
     # middle 80 % of its samples lie.
     percentiles: dict[str, tuple[float, float, float]]
-    step_sizes: dict[str, float]  # each parameter's step as the sampler ran it
     chain_sample_count: int  # the samples each chain kept
     bound_fractions: tuple[BoundFraction, ...]  # the most piled first
     # Where the kept models' uncertainty of Vs gets too high (useful_depth_m), m; None: nowhere.
@@ -228,11 +228,15 @@ class ModelReport(Report):
     chains_agree: bool  # the chains agree, with enough samples each
     converged: bool  # ...and enough independent samples
     model_depth_m: float  # m, the deepest the half-space's top may be
-    useful_depth_m: float | None  # m, the depth informed (None: all of it)
-    informed: bool  # at least min_useful_fraction of `model_depth_m`
+    informed: bool  # its depth informed at least min_useful_fraction of `model_depth_m`
     least_contrast: float | None  # the least between adjacent layers
     least_contrast_layer: int | None  # the upper of those two layers, its index
     most_at_bound: BoundFraction | None  # the parameter most at a bound
+
+    @property
+    def useful_depth_m(self) -> float | None:
+        """The depth informed (m; None: all of it): its inversion's measure."""
+        return self.inversion.useful_depth_m
 
 
 class PetroMeasures(Model):

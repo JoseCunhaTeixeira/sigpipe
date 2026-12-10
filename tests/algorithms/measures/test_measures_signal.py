@@ -23,6 +23,7 @@ from sigpipe.algorithms.measures.traces import (
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.measures.limits import SignalLimits
+from sigpipe.objects.measures.report import Measure
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.records import (
@@ -86,6 +87,12 @@ def _windows(stream: Stream) -> Windows:
     )
     assert windows is not None
     return windows
+
+
+def _over(measure: Measure) -> str:
+    """What `measure` covers, which each measure of a signal says."""
+    assert measure.over is not None
+    return measure.over
 
 
 def test_the_windows_follow_the_moveout_and_the_noise_comes_after_the_slowest_arrival() -> None:
@@ -276,10 +283,10 @@ def test_one_definition_measures_a_shot_and_says_what_each_measure_covers() -> N
     snr = measures["snr_db"]
     assert snr.of == "signal" and snr.passed and snr.threshold == 6.0
     # Within the reach: the receivers 2 to 12 m from the shot, 11 of the 24; in its band.
-    assert snr.over.startswith("11 of 24 traces, within 12 m of the source; in its usable band, ")
+    assert _over(snr).startswith("11 of 24 traces, within 12 m of the source; in its usable band, ")
     # The record long enough for every trace: its noise after the farthest one's slowest wave
     # (only a record too short for them all takes the reach's).
-    assert snr.over.endswith("; noise after the slowest arrival, 0.36 s on")
+    assert _over(snr).endswith("; noise after the slowest arrival, 0.36 s on")
     assert measures["usable_band_hz"].of == "spectrum"
     assert (
         report.usable_band_hz is not None
@@ -302,8 +309,8 @@ def test_the_snr_and_the_coherence_are_measured_in_the_usable_band() -> None:
     assert report.usable_band_hz is not None and report.usable_band_hz[1] < 150.0
     assert np.median(snr_db(humming.amplitudes.astype(float), _windows(humming))) < 6.0
     assert snr.passed and snr.value is not None and snr.value > 6.0
-    assert "in its usable band" in snr.over
-    assert measures["lateral_coherence"].over.endswith(", in its usable band")
+    assert "in its usable band" in _over(snr)
+    assert _over(measures["lateral_coherence"]).endswith(", in its usable band")
 
 
 def test_the_snr_and_the_coherence_are_measured_where_the_images_look() -> None:
@@ -317,15 +324,15 @@ def test_the_snr_and_the_coherence_are_measured_where_the_images_look() -> None:
     assert report.usable_band_hz is not None and report.usable_band_hz[1] > 30.0
     assert report.imaged_band_hz == (report.usable_band_hz[0], 30.0)
     assert f"in its usable band within the images', {report.usable_band_hz[0]:g}-30 Hz" in (
-        measures["snr_db"].over
+        _over(measures["snr_db"])
     )
-    assert measures["lateral_coherence"].over.endswith("in its usable band within the images'")
+    assert _over(measures["lateral_coherence"]).endswith("in its usable band within the images'")
     missed = measure_signal(
         _shot(), SignalLimits(), image_band_hz=(200.0, 300.0), source="shot", shot_time_s=0.0
     )
     band = {one.name: one for one in missed.measures}["usable_band_hz"]
     assert missed.imaged_band_hz is None and not band.passed
-    assert band.over.endswith("; reaching the images' band, 200-300 Hz")
+    assert _over(band).endswith("; reaching the images' band, 200-300 Hz")
 
 
 def test_a_band_of_a_frequency_or_two_is_no_band() -> None:
@@ -338,7 +345,7 @@ def test_a_band_of_a_frequency_or_two_is_no_band() -> None:
     band = measures["usable_band_hz"]
     assert report.usable_band_hz is None and not band.passed and band.threshold == 500.0
     assert band.value is not None and 0 < band.value < 500.0
-    assert "its whole spectrum, no usable band" in measures["snr_db"].over
+    assert "its whole spectrum, no usable band" in _over(measures["snr_db"])
 
 
 def test_a_record_is_long_enough_when_it_leaves_its_reach_room_for_noise() -> None:
@@ -380,7 +387,7 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
     trigger = measures["trigger_error_s"]
     assert trigger.value == pytest.approx(0.03, abs=0.005)
     assert not trigger.passed and trigger.threshold == 0.01
-    assert trigger.over.endswith(", before the muting")
+    assert _over(trigger).endswith(", before the muting")
     assert measures["pulse_s"].value == pytest.approx(0.12, abs=0.02)
     # Without the record before its muting, neither is measured.
     alone = {
@@ -428,7 +435,7 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     assert "trigger_error_s" not in measures and "pulse_s" not in measures
     snr = measures["snr_db"]
     assert snr.threshold == SignalLimits().min_snr_db == 6.0 and snr.passed
-    assert snr.over.startswith(
+    assert _over(snr).startswith(
         "23 of 24 traces, the virtual source's own aside, each lag scaled for the samples it sums"
     )
     # Its records muted before correlating, without their correlations before the muting: its
@@ -438,7 +445,7 @@ def test_a_virtual_shot_is_measured_as_a_shot_against_the_one_limit() -> None:
     )
     said = {one.name: one for one in zeroed.measures}
     assert said["snr_db"].value is None and said["snr_db"].passed
-    assert said["snr_db"].over.startswith("not measured: its records muted before correlating")
+    assert _over(said["snr_db"]).startswith("not measured: its records muted before correlating")
     assert said["usable_band_hz"].value is None and zeroed.usable_band_hz is None
 
 

@@ -56,7 +56,9 @@ def _moved(stream: Stream, last_x_m: float) -> Stream:
 def _others(stream: Stream) -> dict[str, Stream]:
     """Records that do not stack with `stream`, by what they do not share."""
     return {
-        "sampling frequency": stream.replace(sampling_frequency_hz=50.0),
+        "sampling frequency": stream.replace(
+            sampling_frequency_hz=50.0, times_s=np.arange(stream.sample_count) / 50.0
+        ),
         "times": stream.replace(times_s=stream.times_s + 0.5),
         "samples": stream.replace(
             amplitudes=stream.amplitudes[:, :-1], times_s=stream.times_s[:-1]

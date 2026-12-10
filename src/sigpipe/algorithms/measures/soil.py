@@ -7,12 +7,12 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.algorithms.measures.model import BAND_NAMES, fit_by_band
+from sigpipe.algorithms.measures.model import band_measures, fit_by_band
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.grounds.petro_model import PetroModel
 from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
 from sigpipe.objects.measures.limits import SoilLimits
-from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport, number_text
+from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport
 
 
 def measure_petro(
@@ -53,44 +53,11 @@ def measure_soil(petro: PetroMeasures, limits: SoilLimits) -> SoilReport:
     """The soil column `petro` measured against `limits`, each measure saying what it covers:
     its curve's fit by band (a band with no point to weigh is not measured: the others judge),
     their residuals, its water table (reported). One definition for whoever reads them."""
-    fit, water_table_depth_m = petro.fit, petro.water_table_depth_m
-    names = BAND_NAMES.get(len(fit.bands), tuple(f"band{i + 1}" for i in range(len(fit.bands))))
-
-    def over(point_count: int, wavelengths_m: tuple[float, float]) -> str:
-        return (
-            f"the {point_count} picked points at {number_text(wavelengths_m[0])}-"
-            f"{number_text(wavelengths_m[1])} m of wavelength, against the soil column's curve"
-        )
-
-    measures = [
-        Measure(
-            name=f"normalized_rms_{name}",
-            value=band.normalized_rms,
-            threshold=limits.max_normalized_rms,
-            bound="max",
-            passed=band.normalized_rms is None or band.normalized_rms <= limits.max_normalized_rms,
-            unit="",
-            of="fit",
-            over=over(band.point_count, band.wavelength_band_m),
-        )
-        for name, band in zip(names, fit.bands, strict=True)
-    ]
-    measures += [
-        Measure(
-            name=f"residual_{name}",
-            value=None if band.residual is None else round(band.residual, 3),
-            passed=True,
-            unit="",
-            of="fit",
-            over=over(band.point_count, band.wavelength_band_m)
-            + ": (modeled - picked) / modeled, median",
-        )
-        for name, band in zip(names, fit.bands, strict=True)
-    ]
+    measures = band_measures(petro.fit, limits.max_normalized_rms, "the soil column's curve")
     measures.append(
         Measure(
             name="water_table_depth_m",
-            value=water_table_depth_m,
+            value=petro.water_table_depth_m,
             passed=True,
             unit="m",
             of="soil",

@@ -411,6 +411,7 @@ def test_the_bad_traces_a_line_drew_are_stated_in_the_order_they_are_applied() -
     ]
     clipped = next(defect for defect in drawn if defect.kind == "clipped")
     ringing = next(defect for defect in drawn if defect.kind == "ringing")
+    assert clipped.fraction is not None and ringing.frequency_hz is not None
     assert 0.1 <= clipped.fraction <= 0.5 and 10.0 <= ringing.frequency_hz <= 60.0
     assert modeled(QUIET).drew.bad_traces == ()
     assert modeled(clean_twin(changed(QUIET, noise__bad_traces=BAD))).drew.bad_traces == ()

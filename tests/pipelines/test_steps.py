@@ -368,6 +368,21 @@ def test_the_fk_selection_writes_its_scores_in_the_folder(stream: Stream, tmp_pa
     assert (tmp_path / "Selection_0000.png").exists()
 
 
+def test_a_selection_derives_its_counts_from_its_segments() -> None:
+    # Each segment's ratio and whether it was kept: its counts and fraction derive, never held
+    # beside them (a count of 99 over three segments is refused).
+    selection = Selection(
+        threshold=0.2, flip_negatives=True, ratios=(-0.6, 0.1, 0.5), kept=(True, False, True)
+    )
+
+    assert (selection.segment_count, selection.kept_count, selection.flipped_count) == (3, 2, 1)
+    assert selection.kept_fraction == pytest.approx(2 / 3)
+    with pytest.raises(ValidationError, match="kept_count"):
+        Selection.model_validate(selection.model_dump() | {"kept_count": 99})
+    with pytest.raises(ValidationError, match="one value a segment"):
+        selection.replace(kept=(True,))
+
+
 def test_a_selection_keeping_nothing_says_to_lower_its_threshold(stream: Stream) -> None:
     with pytest.raises(ValueError, match=r"kept none of the 1 segments.*lower its threshold"):
         SelectionFK(threshold=1.0).run([stream])

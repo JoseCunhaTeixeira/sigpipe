@@ -4,11 +4,12 @@ conftest's specfem_runs) over a small line."""
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 from small_line import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS
 
 from sigpipe.algorithms.forward.waveform.noises import add_white_noise
 from sigpipe.pipelines.seeds import Draw, generator
-from sigpipe.pipelines.steps.forward import BadTraces, Bursts, WhiteNoise
+from sigpipe.pipelines.steps.forward import BadTraces, Bursts, Defect, WhiteNoise
 
 pytestmark = pytest.mark.usefixtures("specfem_runs")
 
@@ -49,7 +50,13 @@ def test_bad_traces_are_the_same_in_every_record() -> None:
         ("clipped", 2),
         ("dead", 7),
     ]
-    assert 0.1 <= next(one.fraction for one in drawn if one.kind == "clipped") <= 0.5
+    clipped_fraction = next(one.fraction for one in drawn if one.kind == "clipped")
+    assert clipped_fraction is not None and 0.1 <= clipped_fraction <= 0.5
+    # What a kind does not draw is not known (None), never 0: a dead trace has no frequency.
+    dead = next(one for one in drawn if one.kind == "dead")
+    assert (dead.fraction, dead.frequency_hz, dead.strength) == (None, None, None)
+    with pytest.raises(ValidationError, match="frequency_hz and strength"):
+        Defect(kind="ringing", receiver_index=5)
 
 
 def test_two_perturbations_draw_independently() -> None:

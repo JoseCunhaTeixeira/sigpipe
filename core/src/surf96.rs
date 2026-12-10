@@ -44,10 +44,9 @@
 //     St. Louis, Missouri 63103
 //     U. S. A.
 
-//! Phase and group velocities of Rayleigh and Love waves in a layered model: surf96's period
-//! equations (Dunkin's compound matrices for Rayleigh waves, Thomson-Haskell propagation for Love
-//! waves), a count of their roots, and a group velocity from the phase velocities at two periods
-//! about its own (`group_velocities`), as surf96 computes it.
+//! Phase velocities of Rayleigh and Love waves in a layered model: surf96's period equations
+//! (Dunkin's compound matrices for Rayleigh waves, Thomson-Haskell propagation for Love waves) and
+//! a count of their roots. Their group velocities are their energy integrals' (`eigen`).
 //!
 //! Each period is searched on its own (`mode_curves`). Its period equation is sampled from surf96's
 //! floor up to its top, the fastest Vs, by the caller's step `dc` (TOLERANCE of the top at least),
@@ -2010,59 +2009,6 @@ impl Isolated {
     }
 }
 
-/// How far apart, as a share of a period, the two periods a group velocity is computed from lie
-/// about it: t / (1 + GROUP_PERIOD_FRACTION) and t / (1 - GROUP_PERIOD_FRACTION), as surf96 has
-/// them.
-pub const GROUP_PERIOD_FRACTION: f64 = 0.025;
-
-/// The group velocities (m/s) at the periods `t` (s) of the modes whose phase velocities
-/// `phase` gives at any periods (a row a mode, 0 where a mode does not exist), as surf96 computes
-/// them: U = (1/t1 - 1/t2) / ((1/t1)/c1 - (1/t2)/c2), c1 and c2 the phase velocities at
-/// t1 = t / (1 + GROUP_PERIOD_FRACTION) and t2 = t / (1 - GROUP_PERIOD_FRACTION); 0 where either is
-/// missing. Both shifted axes keep `t`'s order.
-pub fn group_velocities(t: &[f64], phase: impl Fn(&[f64]) -> Vec<Vec<f64>>) -> Vec<Vec<f64>> {
-    let shorter: Vec<f64> = t
-        .iter()
-        .map(|&p| p / (1.0 + GROUP_PERIOD_FRACTION))
-        .collect();
-    let longer: Vec<f64> = t
-        .iter()
-        .map(|&p| p / (1.0 - GROUP_PERIOD_FRACTION))
-        .collect();
-    let (at_shorter, at_longer) = (phase(&shorter), phase(&longer));
-    at_shorter
-        .iter()
-        .zip(&at_longer)
-        .map(|(row1, row2)| {
-            (0..t.len())
-                .map(|k| {
-                    let (c1, c2) = (row1[k], row2[k]);
-                    if c1 > 0.0 && c2 > 0.0 {
-                        let (f1, f2) = (1.0 / shorter[k], 1.0 / longer[k]);
-                        (f1 - f2) / (f1 / c1 - f2 / c2)
-                    } else {
-                        0.0
-                    }
-                })
-                .collect()
-        })
-        .collect()
-}
-
-/// The velocities of `velocity_type` at the periods `t` (s): `phase`'s (m/s, a row a mode, 0
-/// where a mode does not exist, at any periods asked), or the group velocities computed from them
-/// (`group_velocities`).
-pub fn velocities_of(
-    velocity_type: VelocityType,
-    t: &[f64],
-    phase: impl Fn(&[f64]) -> Vec<Vec<f64>>,
-) -> Vec<Vec<f64>> {
-    match velocity_type {
-        VelocityType::Phase => phase(t),
-        VelocityType::Group => group_velocities(t, phase),
-    }
-}
-
 /// `wave`'s period equation at phase velocity `c` (m/s) and period `t` (s): a check of the
 /// roots found.
 pub fn period_equation(
@@ -2356,51 +2302,6 @@ mod tests {
                 "ground {g}: {counted:?}"
             );
             assert_same_modes(&located, &counted, &format!("ground {g}"));
-        }
-    }
-
-    #[test]
-    fn the_group_formula_is_surf96s() {
-        // Phase velocities of 200 m/s at 0.1 / 1.025 s and 210 m/s at 0.1 / 0.975 s: surf96's
-        // group velocity at 0.1 s, (1/t1 - 1/t2) / (1/(t1 c1) - 1/(t2 c2)), 0.5 / (10.25 / 200 -
-        // 9.75 / 210) = 14,000 / 135 m/s; none where either phase velocity is missing.
-        let phase = |c2: f64| {
-            move |t: &[f64]| {
-                vec![
-                    t.iter()
-                        .map(|&p| if p < 0.1 { 200.0 } else { c2 })
-                        .collect(),
-                ]
-            }
-        };
-        let group = group_velocities(&[0.1], phase(210.0));
-        assert!(
-            (group[0][0] - 14_000.0 / 135.0).abs() <= 1.0e-9,
-            "{group:?}"
-        );
-        assert_eq!(group_velocities(&[0.1], phase(0.0)), vec![vec![0.0]]);
-    }
-
-    #[test]
-    fn a_half_space_group_velocity_is_its_phase_velocity() {
-        // A Poisson half-space's Rayleigh wave does not disperse: its group velocity is its phase
-        // velocity, within what the formula makes of the roots' tolerance (each phase velocity's
-        // error over the periods' 5 % apart), counted or located alike.
-        let vs = 300.0;
-        let periods: Vec<f64> = (1..=30).map(|k| 1.0 / (80.0 - 2.5 * k as f64)).collect();
-        let (d, a, b, rho) = ([1_000.0], [3.0_f64.sqrt() * vs], [vs], [2_000.0]);
-        let expected = (2.0 - 2.0 / 3.0_f64.sqrt()).sqrt() * vs;
-        let counted = group_velocities(&periods, |t| {
-            mode_curves(t, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0)
-        });
-        let located = group_velocities(&periods, |t| {
-            located_curves(t, &d, &a, &b, &rho, 0, Wave::Rayleigh, 5.0)
-        });
-        for value in counted[0].iter().chain(&located[0]) {
-            assert!(
-                (value - expected).abs() <= TOLERANCE / GROUP_PERIOD_FRACTION * expected,
-                "{value} {expected}"
-            );
         }
     }
 

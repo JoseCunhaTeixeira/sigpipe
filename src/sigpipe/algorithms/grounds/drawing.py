@@ -53,13 +53,15 @@ from sigpipe.objects.grounds.drawing import (
 )
 from sigpipe.objects.grounds.petro_model import PetroModel, Soil
 from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M
-from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, steps_at
 
 # A curve's samples apart, at most, in cells (the smaller side of one).
 CURVE_SAMPLE_STEP_IN_CELLS = 0.1
 # The steepest a water table may slope (1 in 4): the rock physics takes each column hydrostatic,
 # as a gently sloping table (Dupuit's) is.
 MAX_WATER_TABLE_SLOPE_RATIO = 0.25
+# A slope this close over MAX_WATER_TABLE_SLOPE_RATIO is it: a drawn curve's rounding.
+WATER_TABLE_SLOPE_MARGIN = 1e-9
 # A soil's columns are read this many to a cell across, at any point (soil_values), and the rock
 # physics sampled every SOIL_DEPTH_STEP_M (m) down.
 SOIL_COLUMNS_PER_CELL = 4
@@ -71,7 +73,7 @@ def axes(shapes: Shapes) -> tuple[np.ndarray, np.ndarray]:
     """The positions of the drawing's grid (m: a cell apart from the span's start, to its end at
     most) and its elevations (m: from 0 down, a cell apart, as sigpipe's ground_grid's)."""
     (start_m, end_m), (across_m, down_m) = shapes.span_m, shapes.cell_m
-    count = math.floor((end_m - start_m) / across_m + 1e-9) + 1
+    count = int(steps_at(end_m - start_m, across_m)) + 1
     return start_m + across_m * np.arange(count), -down_m * np.arange(
         round(shapes.depth_m / down_m)
     )
@@ -229,7 +231,7 @@ def check_water_table(shapes: Shapes) -> None:
     positions_m, depths_m = drawn_curve(shapes.water_table, shapes).T
     slopes = np.abs(np.diff(depths_m) / np.diff(positions_m))
     steepest = int(np.argmax(slopes))
-    if slopes[steepest] > MAX_WATER_TABLE_SLOPE_RATIO + 1e-9:
+    if slopes[steepest] > MAX_WATER_TABLE_SLOPE_RATIO + WATER_TABLE_SLOPE_MARGIN:
         raise ValueError(
             f"A water table slopes 1 in 4 at most (the rock physics takes each column "
             f"hydrostatic, as a gently sloping table is), got {slopes[steepest]:.2g} at "
@@ -260,8 +262,8 @@ def empty_cells(shapes: Shapes, cells: np.ndarray) -> str | None:
 
 
 def cells_grid(shapes: Shapes, cells: np.ndarray) -> VelocityGrid:
-    """`cells` (painted's) as the drawing's grid, as sigpipe's ground_grid makes a ground's.
-    ValueError where a cell is empty (empty_cells)."""
+    """`cells` (painted's) as the drawing's grid, as sigpipe's ground_grid makes a ground's, with
+    no spread (None: a truth has none). ValueError where a cell is empty (empty_cells)."""
     if (empty := empty_cells(shapes, cells)) is not None:
         raise ValueError(empty)
     positions_m, elevations_m = axes(shapes)
@@ -271,7 +273,6 @@ def cells_grid(shapes: Shapes, cells: np.ndarray) -> VelocityGrid:
         positions_m=positions_m,
         elevations_m=elevations_m,
         shear_velocities_m_per_s=shear_velocities_m_per_s,
-        shear_velocity_stds_m_per_s=np.zeros_like(shear_velocities_m_per_s),
         ground_elevations_m=0.0 - surface_depths_m,
         floor_elevations_m=np.full(positions_m.size, elevations_m[-1]),
         compressional_velocities_m_per_s=compressional_velocities_m_per_s,

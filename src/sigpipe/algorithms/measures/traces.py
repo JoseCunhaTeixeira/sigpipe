@@ -16,6 +16,10 @@ from sigpipe.objects.measures.report import DirectWave
 from sigpipe.objects.model import Array, Model
 from sigpipe.objects.records.stream import Stream
 
+# A sample within this fraction of its trace's peak is at it: a clipped trace's flat top (the
+# digitiser's last count, give or take its rounding), never a wave's crest.
+CLIP_MARGIN_FRACTION = 1e-3
+
 
 class Windows(Model):
     """The samples of each trace in the surface-wave window and in the noise window."""
@@ -73,9 +77,9 @@ def dead_clipped_nan(
     nan = np.asarray(np.isnan(amplitudes).any(axis=1))
     finite = np.nan_to_num(amplitudes)
     rms = np.sqrt(np.mean(finite**2, axis=1))
-    dead = rms < dead_ratio * np.median(rms[~nan]) if (~nan).any() else rms == 0
+    dead = rms < dead_ratio * np.median(rms[~nan]) if (~nan).any() else rms <= 0
     peak = np.abs(finite).max(axis=1, keepdims=True)
-    at_peak = np.abs(finite) >= (1 - 1e-3) * np.where(peak > 0, peak, 1.0)
+    at_peak = np.abs(finite) >= (1 - CLIP_MARGIN_FRACTION) * np.where(peak > 0, peak, 1.0)
     clipped = (at_peak.mean(axis=1) > clip_fraction) & ~dead
     return dead, clipped, nan
 
@@ -201,7 +205,7 @@ def lateral_coherence(
         # In double precision: squared sums of large samples (a correlation's) overflow single.
         trace, next_trace = amplitudes[i][mask].astype(float), amplitudes[i + 1][mask].astype(float)
         norm = np.sqrt(np.sum(trace**2) * np.sum(next_trace**2))
-        if norm == 0:
+        if norm <= 0:  # a trace silent there: nothing to correlate
             continue
         full = correlate(trace, next_trace, mode="full") / norm
         centre = trace.size - 1
