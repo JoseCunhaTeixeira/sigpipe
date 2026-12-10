@@ -46,12 +46,13 @@ class SeismicHeader(Model):
 
 
 def read_seismic_header(path: Path) -> SeismicHeader:
-    """The header of the record at `path`, as read_streams reads it (obspy); the samples are
-    left unread where the format allows (SEG-2 reads them anyway)."""
+    """The header of the record at `path`, as read_streams reads it (obspy), its sampling and
+    length its first trace's; the samples are left unread where the format allows (SEG-2 reads
+    them anyway). A record whose traces are not aligned is described, and refused when read
+    (read_streams): a profile lists it, and a run leaves it out saying why."""
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", module=r"obspy\.io\.seg2\.seg2")
         traces = read_obspy(path, headonly=True)
-    _check_aligned(traces, path)
     return SeismicHeader(
         trace_count=len(traces),
         sampling_frequency_hz=float(traces[0].stats.sampling_rate),

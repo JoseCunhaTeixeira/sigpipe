@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 
 from sigpipe.algorithms.acquisition.windowing import apply_exclusions, build_windows, window_shots
@@ -74,6 +76,20 @@ def test_the_distance_from_the_shot_bounds_the_windows_it_serves() -> None:
     assert [window.xmid_m for window in nearest] == [1.0, 2.0, 3.0]
     assert [window.xmid_m for window in farthest][:2] == [2.0, 3.0]
     assert every[0].xmid_m == 1.0 and len(every) == len(farthest) + 1
+
+
+def test_a_window_no_shot_serves_is_left_out_and_said(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="sigpipe.algorithms.acquisition.windowing"):
+        windows = build_windows(
+            _profile([-1.0]),
+            Windowing(receiver_count=3, receiver_step=1, min_distance_m=2.0, max_distance_m=5.0),
+        )
+
+    # Eight windows on the line, two the shot serves: the six others said, by their place.
+    assert [window.xmid_m for window in windows] == [2.0, 3.0]
+    assert caplog.messages == [
+        f"No valid shots for xmid={xmid_m:.2f}" for xmid_m in (1.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+    ]
 
 
 def test_a_shot_at_an_end_receiver_or_a_bounds_distance_to_rounding_is_judged_as_one_there() -> (

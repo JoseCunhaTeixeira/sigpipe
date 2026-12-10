@@ -3,11 +3,11 @@ dispersion image, whose figure is redrawn with them. Whichever picker made it (a
 an automatic one), a curve replaces the window's curve of the same mode and keeps the others;
 every curve of the image's wave and velocity type.
 
-A run's modes picked along its whole line together: its windows' images labelled together
-(algorithms.dispersion.picking.line), each window's automatic curves built from its labels and saved beside
-the curves it keeps as they are, the labelling's anchors. A mode's points are resampled over
-wavelength piece by piece, nothing drawn across a gap; each point's uncertainty is the Lorentzian
-of the window that imaged it.
+A run's modes picked along its whole line together (automatic_picks, as every program picks
+them): its windows' images labelled together (algorithms.dispersion.picking.line), each window's
+automatic curves built from its labels and saved beside the curves it keeps as they are, the
+labelling's anchors. A mode's points are resampled over wavelength piece by piece, nothing drawn
+across a gap; each point's uncertainty is the Lorentzian of the window that imaged it.
 
 The picked curves along a run's line: each mode's pseudo-section (PseudoSections, one of the
 line's products: products.py), made of the curves its windows hold now, and its figures, saved at the
@@ -21,7 +21,7 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 from pydantic import Field, field_validator
 
-from sigpipe.algorithms.dispersion.picking.line import label_line, segments_of
+from sigpipe.algorithms.dispersion.picking.line import label_line, mode_curves, segments_of
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
@@ -57,6 +57,7 @@ from sigpipe.objects.dispersion.dispersion import (
 from sigpipe.objects.dispersion.picking import (
     AnchorCurves,
     LineRules,
+    Picking,
     Verdict,
     WindowLabels,
     WindowSegments,
@@ -190,6 +191,28 @@ def label_run(
         )
     labelled = label_line(windows, rules)
     return {folder.name: one for folder, one in zip(folders, labelled, strict=True)}
+
+
+def automatic_picks(
+    folders: Sequence[Path],
+    anchors: Mapping[str, AnchorCurves] | None = None,
+    windows: Collection[str] | None = None,
+) -> dict[str, tuple[WindowLabels, list[DispersionCurve]]]:
+    """A run's automatic picks, as every program picks them: the windows in `folders` (each
+    holding its image, in their order along the line) labelled together by LineRules' defaults,
+    each one's `anchors` (by folder name; none without), and the curves of those named in
+    `windows` (None: every one) made from their labels at Picking's wavelength step. Each one's
+    labels and curves, by folder name; nothing saved (save_modes saves what a caller keeps)."""
+    labels = label_run(folders, LineRules(), anchors)
+    wavelength_step_m = Picking().wavelength_step_m
+    return {
+        folder.name: (
+            labels[folder.name],
+            mode_curves(load_image(folder), labels[folder.name], wavelength_step_m),
+        )
+        for folder in folders
+        if windows is None or folder.name in windows
+    }
 
 
 def save_modes(

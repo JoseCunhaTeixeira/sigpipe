@@ -116,6 +116,31 @@ def test_a_profile_whose_records_differ_is_refused(records_folder: Path, tmp_pat
         read_profile(root / "traces")
 
 
+def test_a_record_whose_traces_are_not_aligned_is_listed_and_refused_when_read(
+    records_folder: Path, tmp_path: Path
+) -> None:
+    # One receiver's trace cut short: the profile still lists the record (a run leaves it out,
+    # saying why: a profile is not lost to one bad file), and reading it is refused.
+    folder = tmp_path / "records" / "cut"
+    shutil.copytree(records_folder / "shots", folder)
+    traces = [
+        Trace(
+            np.zeros(10 if i == 0 else 100, dtype=np.float32),
+            header={"sampling_rate": SAMPLING_FREQUENCY_HZ, "station": f"R{i:02d}"},
+        )
+        for i in range(N_RECEIVERS)
+    ]
+    ObspyStream(traces).write(str(folder / "2.mseed"), format="MSEED")
+
+    profile = read_profile(folder)
+
+    record = next(one for one in profile.records if one.name == "2.mseed")
+    assert record.source is not None
+    acquisition = LinearAcquisition(source=record.source, receivers=profile.receivers)
+    with pytest.raises(ValueError, match=r"^2\.mseed: its traces hold 10 and 100 samples"):
+        read_stream(folder, profile, record, acquisition)
+
+
 def test_profile_names_skip_files_and_hidden_folders(tmp_path: Path) -> None:
     (tmp_path / "p1").mkdir()
     (tmp_path / ".hidden").mkdir()

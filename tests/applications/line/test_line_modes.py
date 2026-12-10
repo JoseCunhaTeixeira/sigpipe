@@ -11,6 +11,7 @@ from sigpipe.algorithms.dispersion.picking.line import labels_said, mode_curves
 from sigpipe.applications.line.folder import load_image
 from sigpipe.applications.line.picking import (
     anchor_curves,
+    automatic_picks,
     label_run,
     load_curves,
     save_curves,
@@ -19,7 +20,7 @@ from sigpipe.applications.line.picking import (
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
-from sigpipe.objects.dispersion.picking import LabelsSaid, LineRules
+from sigpipe.objects.dispersion.picking import LabelsSaid, LineRules, Picking
 from sigpipe.pipelines.steps.files import Save
 
 MODE_0, MODE_1 = 0, 1
@@ -94,6 +95,44 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
     assert fundamental.velocity_stds_m_per_s is not None and np.all(
         fundamental.velocity_stds_m_per_s > 0
     )
+
+
+def test_a_runs_automatic_picks_are_its_windows_labels_and_curves_by_the_rules_defaults(
+    tmp_path: Path,
+) -> None:
+    folders = _run(tmp_path)
+
+    picks = automatic_picks(folders)
+
+    labels = label_run(folders, LineRules())
+    assert list(picks) == [folder.name for folder in folders]
+    for folder in folders:
+        picked_labels, curves = picks[folder.name]
+        made = mode_curves(load_image(folder), labels[folder.name], Picking().wavelength_step_m)
+        assert picked_labels.model_dump_json() == labels[folder.name].model_dump_json()
+        assert [curve.model_dump_json() for curve in curves] == [
+            curve.model_dump_json() for curve in made
+        ]
+
+
+def test_automatic_picks_make_the_curves_of_the_windows_asked_alone_their_anchors_kept(
+    tmp_path: Path,
+) -> None:
+    folders = _run(tmp_path)
+    asked = folders[2].name
+    image = load_image(folders[2])
+    anchor = next(
+        curve
+        for curve in mode_curves(image, label_run(folders, LineRules())[asked], 1.0)
+        if curve.mode == MODE_1
+    )
+    save_curves(folders[2], image, (anchor,))
+
+    picks = automatic_picks(folders, {asked: anchor_curves(folders[2], {MODE_1})}, {asked})
+
+    assert list(picks) == [asked]
+    _, curves = picks[asked]
+    assert [curve.mode for curve in curves] == [MODE_0]  # an anchor's mode is not made again
 
 
 def test_a_higher_mode_is_saved_within_a_slower_ones_band(tmp_path: Path) -> None:
