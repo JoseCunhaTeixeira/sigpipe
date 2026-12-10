@@ -9,6 +9,7 @@ from matplotlib.path import Path
 from scipy.interpolate import make_smoothing_spline
 from scipy.ndimage import median_filter
 
+from sigpipe.algorithms.dispersion.imaging.phase_shift import summed_traces
 from sigpipe.algorithms.dispersion.resolution import max_resolvable_wavelength
 from sigpipe.objects.acquisition.acquisition import Acquisition
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
@@ -34,12 +35,14 @@ def lorentzian_uncertainty(
 ) -> np.ndarray | None:
     """Per-point phase-velocity uncertainty from the receiver array's resolving power: the
     Lorentzian resolution of O'Neill (2003) over N dx with a = 0.5, where SWIP's lorentzerr.m
-    (Pasquet and Bodet, 2017) takes (N - 1) dx and a = 0.55. N receivers a mean spacing dx apart
-    along the ground (receiver_spacings) resolve slowness to 1 / (2 f N dx 10^(1 / sqrt(N dx)));
-    the uncertainty is UNCERTAINTY_FRACTION of the velocities within that slowness of the
-    pick's, capped and floored. Where the resolution reaches the pick's slowness (its longest
-    wavelengths), every faster velocity fits: the cap. A tighter array (more receivers, smaller
-    spacing) resolves velocity more precisely, so its curve gets a smaller uncertainty.
+    (Pasquet and Bodet, 2017) takes (N - 1) dx and a = 0.55. The N traces the phase shift sums
+    (summed_traces: a virtual source's own receiver is not one), its receivers a mean spacing dx
+    apart along the ground (receiver_spacings), resolve slowness to
+    1 / (2 f N dx 10^(1 / sqrt(N dx))); the uncertainty is UNCERTAINTY_FRACTION of the velocities
+    within that slowness of the pick's, capped and floored. Where the resolution reaches the
+    pick's slowness (its longest wavelengths), every faster velocity fits: the cap. A tighter
+    array (more receivers, smaller spacing) resolves velocity more precisely, so its curve gets a
+    smaller uncertainty.
 
     Returns None when the acquisition's geometry isn't known (e.g. a stacked
     dispersion image whose shots don't share a single geometry) — there is
@@ -48,12 +51,12 @@ def lorentzian_uncertainty(
     window_length_m = max_resolvable_wavelength(acquisition)
     if window_length_m is None or acquisition is None:
         return None
-    receiver_count = len(acquisition.receivers)
-    spacing_m = window_length_m / (receiver_count - 1)
+    spacing_m = window_length_m / (len(acquisition.receivers) - 1)
+    summed_count = int(summed_traces(acquisition.offsets_m).sum())
 
-    factor = 10 ** (1 / np.sqrt(receiver_count * spacing_m))
+    factor = 10 ** (1 / np.sqrt(summed_count * spacing_m))
     with np.errstate(divide="ignore"):  # 0 Hz resolves no slowness
-        resolutions_s_per_m = 1 / (2 * frequencies_hz * receiver_count * factor * spacing_m)
+        resolutions_s_per_m = 1 / (2 * frequencies_hz * summed_count * factor * spacing_m)
     slownesses_s_per_m = 1 / velocities_m_per_s
     faster_m_per_s = np.divide(
         1.0,

@@ -1,6 +1,6 @@
 """What the pickers share: a pick's Lorentzian uncertainty (O'Neill's, as SWIP has it) grows with
-its wavelength up to its cap, and reads the receivers' spacing along the ground; a column's peaks
-on a top flat to float noise are a flat top's."""
+its wavelength up to its cap, reads the receivers' spacing along the ground and counts the traces
+the phase shift sums; a column's peaks on a top flat to float noise are a flat top's."""
 
 import math
 
@@ -53,6 +53,24 @@ def test_an_uncertainty_reads_the_spacing_along_the_ground() -> None:
 
     assert on_the_slope is not None and on_the_flat is not None
     np.testing.assert_allclose(on_the_slope, on_the_flat, rtol=1e-12)
+
+
+def test_a_virtual_source_on_a_receiver_resolves_as_the_line_of_the_traces_summed() -> None:
+    # A virtual shot gather of 5 receivers 1.5 m apart, its source on the first: the phase shift
+    # sums the 4 traces off it, at 1.5 to 6 m, as an active line of 4 receivers a spacing past
+    # its shot does. Counting the source's receiver resolved it as 5 traces.
+    frequencies_hz = np.array([10.0, 20.0, 40.0])
+    velocities_m_per_s = np.array([400.0, 300.0, 250.0])
+    virtual_gather = LinearAcquisition(
+        source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
+        receivers=tuple(Coordinate(x_m=1.5 * k, y_m=0.0, z_m=0.0) for k in range(5)),
+    )
+
+    on_the_gather = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, virtual_gather)
+    on_the_line = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, _line(1.5, count=4))
+
+    assert on_the_gather is not None and on_the_line is not None
+    np.testing.assert_allclose(on_the_gather, on_the_line, rtol=1e-12)
 
 
 def test_a_top_flat_to_float_noise_peaks_and_refines_as_a_flat_one() -> None:
