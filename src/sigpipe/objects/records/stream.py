@@ -58,7 +58,8 @@ class Stream(Model):
 
     HDF5: ClassVar[bool] = True
 
-    amplitudes: Annotated[Float32Array, array_schema(2)]
+    # NaN where its file holds NaN (the signal's measures count them)
+    amplitudes: Annotated[Float32Array, array_schema(2, nullable=True)]
     times_s: Float64Array
     sampling_frequency_hz: float
     acquisition: AnyAcquisition | None

@@ -68,13 +68,17 @@ def _read_only_float64(array: np.ndarray) -> np.ndarray:
 
 
 def array_schema(
-    dimension_count: int = 1, item_type: Literal["number", "boolean", "string"] = "number"
+    dimension_count: int = 1,
+    item_type: Literal["number", "boolean", "string"] = "number",
+    nullable: bool = False,
 ) -> WithJsonSchema:
     """The JSON schema of an array field holding `item_type`s by `dimension_count` dimensions: a
     list of them, nested once a dimension (a grid's a list of lists), so that a client generated
-    from the schema types it. An array field's own (Array, Float32Array, Float64Array) is
-    numbers by one dimension; another said beside it (`Annotated[Float32Array, array_schema(2)]`)."""
-    schema: dict[str, Any] = {"type": item_type}
+    from the schema types it; each item `item_type` or null where the array is `nullable` (one
+    that may hold NaN, which an API's JSON writes as null). An array field's own (Array,
+    Float32Array, Float64Array) is numbers by one dimension; another said beside it
+    (`Annotated[Float32Array, array_schema(2)]`)."""
+    schema: dict[str, Any] = {"type": [item_type, "null"] if nullable else item_type}
     for _ in range(dimension_count):
         schema = {"type": "array", "items": schema}
     return WithJsonSchema(schema)

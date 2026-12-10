@@ -228,7 +228,8 @@ def section_mesh(
 ) -> Mesh:
     """The plane-strain mesh of the section around the shot at `shot_position_m` (m along the
     line) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
-    recorded at `station_positions_m` (m from the shot, either way, not at it), as side_mesh's."""
+    recorded at `station_positions_m` (m from the shot, either way, none at the source's point:
+    at_source_point), as side_mesh's."""
     return _meshed(
         ground,
         shot_position_m,
@@ -291,6 +292,21 @@ def write_msh(run: MeshedRun, path: Path) -> None:
             gmsh.view.write(view, str(path), append=True)
 
 
+def at_source_point(
+    source_position_m: float,
+    source_depth_m: float,
+    positions_m: np.ndarray,
+    depths_m: np.ndarray,
+) -> np.ndarray:
+    """Which of the points at `positions_m` (m along the line, or from the shot) and `depths_m`
+    (m below the surface) are at the source's point, at `source_position_m` and `source_depth_m`:
+    its place and its depth, each within POSITION_MARGIN_M, where the waves are singular (a
+    receiver there records nothing, no mesh takes a station there)."""
+    return (
+        np.abs(np.asarray(positions_m, dtype=float) - source_position_m) <= POSITION_MARGIN_M
+    ) & (np.abs(np.asarray(depths_m, dtype=float) - source_depth_m) <= POSITION_MARGIN_M)
+
+
 def mesh_layout(
     ground: ModeledGround,
     shot_position_m: float,
@@ -305,20 +321,19 @@ def mesh_layout(
     pml_element_count: int = PML_ELEMENT_COUNT,
 ) -> MeshLayout:
     """Where the mesh of side_mesh (`axisymmetric`) or of section_mesh lies, from the same
-    arguments, without Gmsh (the module says how). ValueError for stations on the axis (on the
-    shot across a section), a depth below 0 or not one a station, a band that is not
-    0 < min_frequency_hz < max_frequency_hz, points_per_wavelength not above 0 or
+    arguments, without Gmsh (the module says how). ValueError for stations on the axis (at the
+    source's point across a section: at_source_point), a depth below 0 or not one a station, a
+    band that is not 0 < min_frequency_hz < max_frequency_hz, points_per_wavelength not above 0 or
     pml_element_count under 1."""
     station_positions_m = np.asarray(station_positions_m, dtype=float)
     station_depths_m = np.asarray(station_depths_m, dtype=float)
-    # Off the axis or the shot by more than rounding (POSITION_MARGIN_M).
-    off = (
-        station_positions_m > POSITION_MARGIN_M
+    where = (
+        "off the axis (r > 0)"
         if axisymmetric
-        else np.abs(station_positions_m) > POSITION_MARGIN_M
+        else f"off the source's point (x = 0 and {source_depth_m} m deep, within "
+        f"{POSITION_MARGIN_M} m)"
     )
-    if not (station_positions_m.size and np.isfinite(station_positions_m).all() and off.all()):
-        where = "off the axis (r > 0)" if axisymmetric else "off the shot (x != 0)"
+    if not (station_positions_m.size and np.isfinite(station_positions_m).all()):
         raise ValueError(f"The stations must lie {where}, got {station_positions_m}")
     if not (
         station_depths_m.shape == station_positions_m.shape
@@ -328,6 +343,18 @@ def mesh_layout(
         raise ValueError(
             "The stations' depths must give each station its depth, 0 or more (m below the "
             f"surface), got {station_depths_m} for {station_positions_m.size} stations"
+        )
+    # On the axis by rounding (POSITION_MARGIN_M); across a section, at the source's point only (a
+    # station above or below it records).
+    on = (
+        station_positions_m <= POSITION_MARGIN_M
+        if axisymmetric
+        else at_source_point(0.0, source_depth_m, station_positions_m, station_depths_m)
+    )
+    if on.any():
+        raise ValueError(
+            f"The stations must lie {where}, got {station_positions_m} m from the shot, "
+            f"{station_depths_m} m deep"
         )
     if not (math.isfinite(source_depth_m) and source_depth_m >= 0):
         raise ValueError(

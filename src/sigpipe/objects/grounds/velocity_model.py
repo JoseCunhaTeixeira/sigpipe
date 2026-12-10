@@ -186,12 +186,17 @@ class VelocityGrid(Model):
     kind: Literal["grid"] = "grid"
     positions_m: Array
     elevations_m: Array
-    shear_velocities_m_per_s: Annotated[Float32Array, array_schema(2)]  # (positions, elevations)
+    # (positions, elevations), NaN outside its columns, as the three below
+    shear_velocities_m_per_s: Annotated[Float32Array, array_schema(2, nullable=True)]
     ground_elevations_m: Array  # per column
     floor_elevations_m: Array  # per column
-    shear_velocity_stds_m_per_s: Annotated[Float32Array, array_schema(2)] | None = None
-    compressional_velocities_m_per_s: Annotated[Float32Array, array_schema(2)] | None = None
-    densities_kg_per_m3: Annotated[Float32Array, array_schema(2)] | None = None
+    shear_velocity_stds_m_per_s: Annotated[Float32Array, array_schema(2, nullable=True)] | None = (
+        None
+    )
+    compressional_velocities_m_per_s: (
+        Annotated[Float32Array, array_schema(2, nullable=True)] | None
+    ) = None
+    densities_kg_per_m3: Annotated[Float32Array, array_schema(2, nullable=True)] | None = None
 
     def outside(self) -> np.ndarray:
         """The cells above a column's ground or below its floor."""

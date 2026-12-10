@@ -12,9 +12,10 @@ from layered_grounds import ABRUPT_GROUNDS, layered, varying
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout
 from sigpipe.algorithms.grounds.drawing import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.modeling import SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
 from sigpipe.objects.grounds.drawing import AnyRegion, Drawing, DrawnGround, Layer, Rectangle
@@ -145,6 +146,37 @@ def test_a_shots_record_leaves_out_the_receiver_at_its_point(
     assert record.shape[0] == RECEIVER_POSITIONS_M.size - 1
     offsets_m = np.delete(RECEIVER_POSITIONS_M, 5) - 5.0
     np.testing.assert_allclose(_station_positions(specfem_runs[0]), offsets_m)
+
+
+def test_a_receiver_straight_above_a_buried_shot_is_meshed_and_recorded(
+    specfem_runs: list[runs.Run],
+) -> None:
+    # A shot 2 m under the sixth receiver, in plane strain: that receiver is off the source's
+    # point (2 m above it), so the section's mesh holds its station, straight above the source,
+    # and the record a trace each receiver.
+    (record,), _ = shots.synthesize_shots(
+        _fault(), [5.0], [2.0], RECEIVER_POSITIONS_M, np.zeros(RECEIVER_POSITIONS_M.size),
+        SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR, [0.0], PLANE_STRAIN,
+        quantity="displacement",
+    )  # fmt: skip
+
+    assert record.shape[0] == RECEIVER_POSITIONS_M.size
+    np.testing.assert_allclose(
+        _station_positions(specfem_runs[0]), RECEIVER_POSITIONS_M - 5.0, atol=POSITION_MARGIN_M
+    )
+
+
+def test_a_receiver_at_the_sources_point_is_left_out_and_its_station_refused() -> None:
+    # The source 2 m down at 5 m along the line, a receiver at its point up to rounding (its place
+    # summed from spacings): left out of the shot's record, and its station refused by the
+    # section's mesh, which names the rule both follow.
+    at_source_m = 0.1 + 0.2 + 4.7
+    assert not shots.recorded(5.0, 2.0, np.array([at_source_m]), np.array([2.0])).any()
+    with pytest.raises(ValueError, match="off the source's point"):
+        mesh_layout(
+            _fault(), 5.0, 2.0, np.array([at_source_m - 5.0, 1.0, 3.0]), np.array([2.0, 0.0, 0.0]),
+            WAVELET.highest_frequency_hz, WAVELET.min_frequency_hz, axisymmetric=False,
+        )  # fmt: skip
 
 
 def _grid() -> VelocityGrid:

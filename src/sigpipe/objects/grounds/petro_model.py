@@ -254,7 +254,8 @@ class PetroGrid(Model):
     positions_m: Array
     elevations_m: Array
     soil_names: Annotated[Array, array_schema(2, "string")]  # (positions, elevations)
-    coordination_numbers: Annotated[Float32Array, array_schema(2)]  # (positions, elevations)
+    # By position and elevation, as the soils' names.
+    coordination_numbers: Annotated[Float32Array, array_schema(2, nullable=True)]
     water_table_elevations_m: Array  # per column
 
     @field_validator("soil_names", mode="after")

@@ -31,13 +31,13 @@ class SectionPanel(Model):
 
     positions_m: Array
     y_values: Array
-    values: Annotated[Float32Array, array_schema(2)]
+    values: Annotated[Float32Array, array_schema(2, nullable=True)]
     label: str  # its color bar's
     colormap: str | colors.Colormap
     normalization: colors.Normalize | None = None
     # Categories (soils, N): the color bar's ticks, a value's name.
     ticks: dict[float, str] | None = None
-    informed_elevations_m: Array | None = None
+    informed_elevations_m: Annotated[Array, array_schema(nullable=True)] | None = None
     floor_elevations_m: Array | None = None
     water_table_elevations_m: Array | None = None
 

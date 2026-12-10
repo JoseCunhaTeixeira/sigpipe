@@ -1,16 +1,19 @@
 """A stage's results set aside before new ones replace them (sigpipe.applications.line.folder):
-moved, or copied, into the window's replaced/<time>_<stage>/, nothing else touched."""
+moved, or copied, into the window's replaced/<time>_<stage>/, nothing else touched; a unit's
+failure written in its folder's error log."""
 
 from pathlib import Path
 
 import pytest
 
 from sigpipe.applications.line.folder import (
+    ERROR_LOG_FILE,
     REPLACED_FOLDER,
     STAGE_FILES,
     XMID_MARGIN_M,
     set_aside,
     window_folder,
+    write_error_log,
     xmid_of,
 )
 from sigpipe.running.stopping import commit, staging
@@ -88,3 +91,20 @@ def test_a_windows_folder_says_its_xmid_within_the_xmid_margin() -> None:
     for xmid_m in (0.0, 0.004_999, 5.0, 12.345, 0.1 + 0.2, -3.125, 1_234.567_8):
         assert abs(xmid_of(window_folder(xmid_m)) - xmid_m) <= XMID_MARGIN_M
     assert pytest.approx(0.005) == XMID_MARGIN_M
+
+
+def test_a_failure_is_said_as_an_outcome_says_it_its_traceback_in_its_folders_error_log(
+    tmp_path: Path,
+) -> None:
+    def write_run() -> None:
+        raise OSError("No space left on device")
+
+    with pytest.raises(OSError) as raised:
+        write_run()
+
+    said = write_error_log(raised.value, tmp_path)
+
+    assert said == "OSError: No space left on device"
+    log = (tmp_path / ERROR_LOG_FILE).read_text(encoding="utf-8")
+    assert log.startswith("Traceback (most recent call last):")
+    assert "in write_run" in log and log.endswith("OSError: No space left on device\n")

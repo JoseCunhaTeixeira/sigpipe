@@ -56,7 +56,8 @@ type RunEnd = Literal["completed", "stopped", "failed"]
 
 
 class RunManifest(Model):
-    """Everything needed to understand or reproduce a run, written as run.json."""
+    """Everything needed to understand or reproduce a run, written as run.json: from its start,
+    and again as it grows (the records and windows finished so far) and as it ends."""
 
     run_id: str
     profile: Profile  # as the run read it: its records named, no folder
@@ -66,14 +67,17 @@ class RunManifest(Model):
     # run.json written before they were recorded.
     inputs: tuple[InputFile, ...] = ()
     started_at: datetime
-    finished_at: datetime
+    finished_at: datetime | None  # None until it ends
     position_count: int  # windows the line allows, before shot selection
     # In file order; empty for a run whose run.json has no records.
     records: tuple[RecordOutcome, ...] = ()
     windows: tuple[WindowOutcome, ...]  # sorted by xmid
     # What was taken out of the windows: the phase shift done again leaves them out too.
     exclusions: Exclusions = Exclusions()
-    ended: RunEnd = "completed"
+    # None until it ends: being computed while the line runner holds its lock (being_computed),
+    # else its process was killed, the windows that had finished kept; completed for a run.json
+    # written before it was said.
+    ended: RunEnd | None = "completed"
     error: str | None = None  # a failed run's: "<type>: <message>"; its traceback in ERROR_LOG_FILE
 
 

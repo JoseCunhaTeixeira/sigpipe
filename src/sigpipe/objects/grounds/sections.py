@@ -45,12 +45,12 @@ class LineSection(Model):
     windows: tuple[SectionWindow, ...]  # by position
     # Per column of the grid, the elevation down to which the data inform it (NaN: not known),
     # smoothed across positions as the grid is.
-    informed_elevations_m: Array
+    informed_elevations_m: Annotated[Array, array_schema(nullable=True)]
     # On the grid, the fraction of the kept models with an interface (NaN: not known).
-    interface_fractions: Annotated[Float32Array, array_schema(2)]
+    interface_fractions: Annotated[Float32Array, array_schema(2, nullable=True)]
     # On the grid, the kept models' relative uncertainty of their shear velocities,
     # U(z) = (P90 - P10) / (2 P50) (NaN: not known): what the depth informed is read from.
-    shear_velocity_uncertainties: Annotated[Float32Array, array_schema(2)]
+    shear_velocity_uncertainties: Annotated[Float32Array, array_schema(2, nullable=True)]
 
 
 class RockPhysicsGrid(Model):
@@ -59,5 +59,5 @@ class RockPhysicsGrid(Model):
 
     positions_m: Array
     elevations_m: Array
-    values: Annotated[Float32Array, array_schema(2)]
+    values: Annotated[Float32Array, array_schema(2, nullable=True)]  # NaN outside its columns
     quantity: RockPhysicsQuantity

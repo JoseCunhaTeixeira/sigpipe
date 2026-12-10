@@ -4,6 +4,7 @@ or, where its own checks ask for more, given here; and its arrays' JSON schema s
 hold, for a client generated from it."""
 
 import importlib
+import json
 import pkgutil
 import types
 import typing
@@ -16,7 +17,7 @@ from typing import Annotated, Any, Literal, TypeAliasType, get_args, get_origin
 
 import numpy as np
 import pytest
-from pydantic import ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
 import sigpipe
@@ -131,11 +132,15 @@ def _value(annotation: object) -> object:
     raise _Unbuilt(annotation)
 
 
-def _field_value(field: FieldInfo) -> object:
-    annotation = field.annotation
+def _annotation(field: FieldInfo) -> object:
+    """`field`'s type, with what is said beside it (its checks, its schema)."""
     if field.metadata:
-        annotation = Annotated[annotation, *field.metadata]  # pyright: ignore[reportInvalidTypeArguments]
-    return _value(annotation)
+        return Annotated[field.annotation, *field.metadata]  # pyright: ignore[reportInvalidTypeArguments]
+    return field.annotation
+
+
+def _field_value(field: FieldInfo) -> object:
+    return _value(_annotation(field))
 
 
 def _instance[M: Model](model: type[M]) -> M:
@@ -347,13 +352,13 @@ def test_every_model_is_loaded_as_it_was_saved(model: type[Model], tmp_path: Pat
 
 
 def _array_schemas(model: type[Model]) -> dict[str, dict[str, Any]]:
-    """The JSON schema of each of `model`'s array fields (its own, beside None's)."""
-    properties = model.model_json_schema()["properties"]
+    """The JSON schema of each of `model`'s array fields (its own, beside None's), each field's
+    alone (a figure's panel has none whole)."""
     found: dict[str, dict[str, Any]] = {}
     for name, field in model.model_fields.items():
         if "ndarray" not in repr(field.annotation) + repr(field.metadata):
             continue
-        schema = properties[name]
+        schema = TypeAdapter(_annotation(field), config=model.model_config).json_schema()
         found[name] = next(
             (one for one in schema.get("anyOf", [schema]) if one.get("type") == "array"), schema
         )
@@ -386,8 +391,8 @@ def test_every_array_says_what_it_holds(model: type[Model]) -> None:
     assert list(_bare_arrays(model.model_json_schema(), model.__name__)) == []
 
 
-def _nested(schema: dict[str, Any]) -> tuple[int, str]:
-    """An array schema's dimensions and the type of its items."""
+def _nested(schema: dict[str, Any]) -> tuple[int, str | list[str]]:
+    """An array schema's dimensions and the type (or types) of its items."""
     dimension_count = 0
     while schema.get("type") == "array":
         dimension_count, schema = dimension_count + 1, schema["items"]
@@ -397,7 +402,113 @@ def _nested(schema: dict[str, Any]) -> tuple[int, str]:
 def test_a_grid_is_a_list_of_lists_and_a_mask_of_booleans() -> None:
     assert _nested(_array_schemas(DispersionImage)["energies"]) == (2, "number")
     assert _nested(_array_schemas(DispersionImage)["frequencies_hz"]) == (1, "number")
-    assert _nested(_array_schemas(VelocityGrid)["shear_velocities_m_per_s"]) == (2, "number")
-    assert _nested(_array_schemas(Wavefield)["vertical_amplitudes"]) == (3, "number")
+    assert _nested(_array_schemas(VelocityGrid)["shear_velocities_m_per_s"]) == (
+        2,
+        ["number", "null"],
+    )
+    assert _nested(_array_schemas(Wavefield)["vertical_amplitudes"]) == (3, ["number", "null"])
     assert _nested(_array_schemas(PetroGrid)["soil_names"]) == (2, "string")
     assert _nested(_array_schemas(ImageReport)["coherent_columns"]) == (1, "boolean")
+
+
+# The arrays that may hold NaN, by their class's name, and why: the API writes NaN as null, so
+# their schema says their items numbers or null.
+MAY_HOLD_NAN: dict[str, set[str]] = {
+    "Stream": {"amplitudes"},  # a file's NaN samples, which its measures count
+    "PseudoSection": {  # where a window's curve does not reach
+        "phase_velocities_by_frequency_m_per_s",
+        "phase_velocities_by_wavelength_m_per_s",
+    },
+    "ComparisonGrids": {  # where a curve does not reach
+        "observed_phase_velocities_by_frequency_m_per_s",
+        "predicted_phase_velocities_by_frequency_m_per_s",
+        "phase_velocity_residual_fractions_by_frequency",
+        "observed_phase_velocities_by_wavelength_m_per_s",
+        "predicted_phase_velocities_by_wavelength_m_per_s",
+        "phase_velocity_residual_fractions_by_wavelength",
+    },
+    "VelocityGrid": {  # outside its columns
+        "shear_velocities_m_per_s",
+        "shear_velocity_stds_m_per_s",
+        "compressional_velocities_m_per_s",
+        "densities_kg_per_m3",
+    },
+    "LineSection": {  # not known
+        "informed_elevations_m",
+        "interface_fractions",
+        "shear_velocity_uncertainties",
+    },
+    "RockPhysicsGrid": {"values"},  # outside its columns
+    "PetroGrid": {"coordination_numbers"},  # outside its columns
+    "Wavefield": {"vertical_amplitudes", "horizontal_amplitudes"},  # above the ground's surface
+    "KeptModels": {"interface_depths_m", "shear_velocities_m_per_s"},  # beyond a model's layers
+    "Chain": {"depths_m", "shear_velocities_m_per_s"},  # beyond a model's layers
+    "DispersionSpread": {  # where no kept model reaches
+        "low_velocities_m_per_s",
+        "median_velocities_m_per_s",
+        "high_velocities_m_per_s",
+    },
+    "SectionPanel": {"values", "informed_elevations_m"},  # empty; not known
+}
+
+
+def _null_items(schema: object) -> bool:
+    """Whether `schema` (an array's) says somewhere that its items may be null."""
+    if isinstance(schema, dict):
+        types = schema.get("type")
+        return (isinstance(types, list) and "null" in types) or any(
+            _null_items(one) for one in schema.values()
+        )
+    if isinstance(schema, list):
+        return any(_null_items(one) for one in schema)
+    return False
+
+
+@pytest.mark.parametrize("model", SAVED, ids=lambda one: one.__qualname__)
+def test_an_array_that_may_hold_nan_says_its_items_may_be_null(model: type[Model]) -> None:
+    nullable = {name for name, schema in _array_schemas(model).items() if _null_items(schema)}
+    assert nullable == MAY_HOLD_NAN.get(model.__name__, set())
+
+
+# The JSON types of an array's items, as Python reads them (a number never a boolean).
+JSON_TYPES: dict[str, Callable[[object], bool]] = {
+    "null": lambda value: value is None,
+    "number": lambda value: isinstance(value, int | float) and not isinstance(value, bool),
+    "boolean": lambda value: isinstance(value, bool),
+    "string": lambda value: isinstance(value, str),
+}
+
+
+def _conforms(value: object, schema: dict[str, Any]) -> bool:
+    """Whether the JSON `value` is what the array `schema` says: a list a dimension, of items of
+    its type or types."""
+    types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+    if isinstance(value, list):
+        return "array" in types and all(_conforms(one, schema["items"]) for one in value)
+    return any(JSON_TYPES[one](value) for one in types if one in JSON_TYPES)
+
+
+def _strict(constant: str) -> object:
+    raise ValueError(f"{constant} is not JSON")
+
+
+@pytest.mark.parametrize(
+    ("model", "name"),
+    [
+        pytest.param(model, name, id=f"{model.__qualname__}.{name}")
+        for model in SAVED
+        for name in sorted(MAY_HOLD_NAN.get(model.__name__, ()))
+    ],
+)
+def test_an_array_holding_nan_is_written_as_its_schema_says(model: type[Model], name: str) -> None:
+    # Written as the API writes an answer (FastAPI's TypeAdapter of the answer's field): NaN in
+    # an array null, which strict JSON reads (no NaN constant) and its schema allows.
+    schema = _array_schemas(model)[name]
+    dimension_count, _ = _nested(schema)
+    holding_nan = np.array([1.0, np.nan]).reshape(*(1,) * (dimension_count - 1), 2)
+    instance = _instance(model).model_copy(update={name: holding_nan})
+
+    written = TypeAdapter(Annotated[model, Field()]).dump_json(instance)
+
+    value = json.loads(written, parse_constant=_strict)[name]
+    assert _conforms(value, schema), value

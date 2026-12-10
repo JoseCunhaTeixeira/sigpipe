@@ -4,8 +4,10 @@ meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots on
 
 - A shot and each receiver stand at their depths below the ground's surface where they are (0: on
   it). A receiver reads the station at its offset from the shot and at its depth, where it is; one
-  at the source's point (its place and depth within POSITION_MARGIN_M), where the waves are
-  singular, is left out of that shot's record (`recorded`), whose acquisition then lacks it.
+  at the source's point (mesh.at_source_point: its place and depth within POSITION_MARGIN_M),
+  where the waves are singular, is left out of that shot's record (`recorded`), whose acquisition
+  then lacks it. One above or below a buried shot records, in plane strain: the axisymmetric mesh
+  takes no station on its axis.
 - Axisymmetric (the settings' geometry), a shot is a point source on the axis of one mesh
   (mesh.side_mesh), its ground spun round it: the line's, which must be the same all along
   (`unchanged`). A ground that changes along the line is refused before any run: it is run in
@@ -37,7 +39,12 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout, section_mesh, side_mesh
+from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
+    at_source_point,
+    mesh_layout,
+    section_mesh,
+    side_mesh,
+)
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
 from sigpipe.algorithms.grounds.regions import VERTEX_TOLERANCE_M, boundaries
 from sigpipe.algorithms.grounds.surface import depth_below_surface
@@ -164,13 +171,10 @@ def recorded(
 ) -> np.ndarray:
     """Which receivers (at `receiver_positions_m` along the line and `receiver_depths_m` below the
     surface, m) record the shot at `source_position_m` and `source_depth_m`: all but one at the
-    source's point (its place and its depth within POSITION_MARGIN_M), where the waves are
-    singular."""
-    at_source = (
-        np.abs(np.asarray(receiver_positions_m, dtype=float) - source_position_m)
-        <= POSITION_MARGIN_M
-    ) & (np.abs(np.asarray(receiver_depths_m, dtype=float) - source_depth_m) <= POSITION_MARGIN_M)
-    return ~at_source
+    source's point (at_source_point), where the waves are singular."""
+    return ~at_source_point(
+        source_position_m, source_depth_m, receiver_positions_m, receiver_depths_m
+    )
 
 
 def synthesize_shots(

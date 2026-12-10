@@ -355,8 +355,9 @@ class KeptModels(Model):
     scaled by it) and its curves' residuals' RMS (m/s). The one form of both layerings'
     models."""
 
-    interface_depths_m: Annotated[Float64Array, array_schema(2)]  # (models, most layers - 1)
-    shear_velocities_m_per_s: Annotated[Float64Array, array_schema(2)]  # (models, most layers)
+    # (models, most layers - 1) and (models, most layers)
+    interface_depths_m: Annotated[Float64Array, array_schema(2, nullable=True)]
+    shear_velocities_m_per_s: Annotated[Float64Array, array_schema(2, nullable=True)]
     noise_factors: Float64Array  # (models,)
     rms_m_per_s: Float64Array  # (models,)
     chain_count: int = Field(ge=1)
@@ -416,9 +417,10 @@ class DispersionSpread(Model):
     velocity_type: VelocityType
     mode: int = Field(ge=0)
     frequencies_hz: Float64Array  # Hz, in the curve's order
-    low_velocities_m_per_s: Float64Array  # m/s, the 10th percentile
-    median_velocities_m_per_s: Float64Array  # the 50th
-    high_velocities_m_per_s: Float64Array  # the 90th
+    # m/s: the 10th, 50th and 90th percentiles
+    low_velocities_m_per_s: Annotated[Float64Array, array_schema(nullable=True)]
+    median_velocities_m_per_s: Annotated[Float64Array, array_schema(nullable=True)]
+    high_velocities_m_per_s: Annotated[Float64Array, array_schema(nullable=True)]
 
     def reached(self) -> Self:
         """This spread at the frequencies some kept model reaches, those where its 10th and 90th

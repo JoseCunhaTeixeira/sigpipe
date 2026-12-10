@@ -23,8 +23,8 @@ class Wavefield(Model):
     positions_m: Float64Array
     elevations_m: Float64Array
     times_s: Float64Array
-    vertical_amplitudes: Annotated[Float32Array, array_schema(3)]
-    horizontal_amplitudes: Annotated[Float32Array, array_schema(3)]
+    vertical_amplitudes: Annotated[Float32Array, array_schema(3, nullable=True)]
+    horizontal_amplitudes: Annotated[Float32Array, array_schema(3, nullable=True)]
     quantity: MotionQuantity
 
     @model_validator(mode="after")

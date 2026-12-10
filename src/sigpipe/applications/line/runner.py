@@ -7,8 +7,7 @@ import json
 import shutil
 import threading
 import time
-import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
@@ -26,6 +25,7 @@ from sigpipe.applications.line.folder import (
     new_run_folder,
     record_folder,
     window_folder,
+    write_error_log,
 )
 from sigpipe.applications.line.manifest import (
     InputFile,
@@ -107,7 +107,9 @@ def run_line(
     `processing` is checked first (check_line): nothing is written for one that does not fit. A
     record or a window that fails does not stop the run: its error goes to run.json and to its
     folder's ERROR_LOG_FILE, and a window whose record failed fails with it. The run is being
-    computed while it runs (computing: its lock held, being_computed says so).
+    computed while it runs (computing: its lock held, being_computed says so), and its manifest
+    grows with it (write_manifest): written as it starts, once its records are done and as each
+    window finishes, its end None until it ends.
 
     `stop`, once set, stops the run at once (see stopping): a run stopped before any window
     succeeded is removed, and Stopped raised; otherwise the run keeps the windows that finished,
@@ -119,25 +121,34 @@ def run_line(
     """
     check_line(processing, profile)
     windows = build_windows(profile, processing.windowing)
+    inputs = input_files(profile, profile_folder)  # as they are when the run starts
     check(stop)
     run_id, run_folder = new_run_folder(runs_folder)
-    ended = partial(
+    written = partial(
         write_manifest,
         run_id,
         run_folder,
         profile,
-        profile_folder,
+        inputs,
         processing,
         datetime.now(UTC),
         packages=packages,
     )
     records: tuple[RecordOutcome, ...] = ()
+    finished: list[WindowOutcome] = []
+
+    def window_finished(outcome: WindowOutcome) -> None:
+        finished.append(outcome)
+        written(records, tuple(finished))
+
     try:
         with computing(run_folder):
             try:
+                written(records, ())
                 records = preprocess_records(
                     processing, profile, profile_folder, run_folder, workers, stop=stop
                 )
+                written(records, ())
                 outcomes = process_windows(
                     processing,
                     profile,
@@ -146,6 +157,7 @@ def run_line(
                     run_folder,
                     workers,
                     on_progress=on_progress,
+                    on_window_finished=window_finished,
                     stop=stop,
                 )
             except Stopped as stopped:
@@ -154,15 +166,15 @@ def run_line(
                 done = tuple(one for one in kept if isinstance(one, WindowOutcome))
                 if not any(window.status == "succeeded" for window in done):
                     raise Stopped() from None  # no window finished: nothing to keep
-                raise Stopped(ended(records, done, ended="stopped")) from None
+                raise Stopped(written(records, done, ended="stopped")) from None
             except RunFailed as failed:
-                error = _failure(failed.error, run_folder)
-                ended(records, failed.kept, ended="failed", error=error)
+                error = write_error_log(failed.error, run_folder)
+                written(records, failed.kept, ended="failed", error=error)
                 raise failed.error from None
-            except Exception as exc:  # in the records' stage: no window yet
-                ended(records, (), ended="failed", error=_failure(exc, run_folder))
+            except Exception as exc:  # as it starts, or in the records' stage: no window yet
+                written(records, (), ended="failed", error=write_error_log(exc, run_folder))
                 raise
-            return ended(records, outcomes)
+            return written(records, outcomes, ended="completed")
     except Stopped as stopped:
         if stopped.kept is None:
             shutil.rmtree(run_folder, ignore_errors=True)
@@ -183,31 +195,34 @@ def write_manifest(
     run_id: str,
     run_folder: Path,
     profile: Profile,
-    profile_folder: Path,
+    inputs: tuple[InputFile, ...],
     processing: LineProcessing,
     started_at: datetime,
     records: tuple[RecordOutcome, ...],
     windows: tuple[WindowOutcome, ...],
     exclusions: Exclusions | None = None,
     packages: Sequence[str] = (),
-    ended: RunEnd = "completed",
+    ended: RunEnd | None = None,
     error: str | None = None,
 ) -> RunManifest:
-    """The run's manifest, run.json: what was processed (`profile`, as the run read it), with
-    what, and how it went, with the versions of sigpipe and of `packages` (the application's)
-    and the profile's files it read, in `profile_folder` (input_files); how it `ended` (stopped
-    or failed: with the windows that had finished; failed: its `error`)."""
+    """The run's manifest, run.json, written whole each time (write_atomic: a reader never meets
+    half of one): what was processed (`profile`, as the run read it), with what, and how it went,
+    with the versions of sigpipe and of `packages` (the application's) and the profile's files it
+    read (`inputs`, input_files when it started); the records and `windows` finished so far
+    (sorted by xmid) and how it `ended`: None until it ends (being computed, or its process killed
+    when no runner holds its lock), stopped or failed with the windows that had finished, failed
+    with its `error`."""
     manifest = RunManifest(
         run_id=run_id,
         profile=profile,
         processing=processing,
         versions=package_versions(packages),
-        inputs=input_files(profile, profile_folder),
+        inputs=inputs,
         started_at=started_at,
-        finished_at=datetime.now(UTC),
+        finished_at=None if ended is None else datetime.now(UTC),
         position_count=count_positions(profile, processing.windowing),
         records=records,
-        windows=windows,
+        windows=tuple(sorted(windows, key=lambda window: window.xmid_m)),
         exclusions=exclusions or Exclusions(),
         ended=ended,
         error=error,
@@ -295,6 +310,7 @@ def process_windows(
     workers: int,
     *,
     on_progress: ProgressCallback | None = None,
+    on_window_finished: Callable[[WindowOutcome], None] | None = None,
     records_folder: Path | None = None,
     exclusions: Exclusions | None = None,
     stop: threading.Event | None = None,
@@ -306,9 +322,11 @@ def process_windows(
 
     A window that uses a record that failed fails at once, with the record's error. The units the
     cache holds (caching.CACHE, when its caller set one) are taken from it, and those made are
-    kept in it. `stop`, once set, stops them at once: the windows not finished undone (a folder
-    this call made, removed), Stopped raised with the outcomes of those that finished; the loop
-    failing itself (a window's failure is its outcome), the same, RunFailed raised.
+    kept in it. Each window's outcome is told to `on_window_finished` as it finishes (one that
+    failed before it ran or came from the cache too), before `on_progress` counts it. `stop`, once
+    set, stops them at once: the windows not finished undone (a folder this call made, removed),
+    Stopped raised with the outcomes of those that finished; the loop failing itself (a window's
+    failure is its outcome), the same, RunFailed raised.
     """
     records_folder = records_folder or run_folder / RECORDS_FOLDER
     exclusions = exclusions or Exclusions()
@@ -316,6 +334,12 @@ def process_windows(
     hashes: dict[Path, str] = {}  # the records' content, hashed once in the call
     failed = {record.name: record.error for record in records if record.status == "failed"}
     outcomes: list[WindowOutcome] = []
+
+    def add_outcome(outcome: WindowOutcome) -> None:
+        outcomes.append(outcome)
+        if on_window_finished is not None:
+            on_window_finished(outcome)
+
     one_thread_each()  # the workers are the cores the run takes
     with ProcessPoolExecutor(
         max_workers=workers, initializer=start_worker, initargs=(run_folder,)
@@ -330,12 +354,12 @@ def process_windows(
                 window = apply_exclusions(built, exclusions, GEOMETRIES[processing.mode])
                 if window is None:
                     error = "every record, or all but 2 of its receivers, excluded"
-                    outcomes.append(_failed(built, folder, error))
+                    add_outcome(_failed(built, folder, error))
                     continue
                 window.save(folder / WINDOW_FILE)
                 if missing := [name for name in window.records if name in failed]:
                     error = f"record {missing[0]} failed preprocessing: {failed[missing[0]]}"
-                    outcomes.append(_failed(built, folder, error))
+                    add_outcome(_failed(built, folder, error))
                     continue
                 key = (
                     window_key(processing.windows, window, records_folder, hashes)
@@ -344,7 +368,7 @@ def process_windows(
                 )
                 if cache is not None and key is not None and cache.take(key, staging(folder)):
                     commit(folder)
-                    outcomes.append(
+                    add_outcome(
                         WindowOutcome(
                             xmid_m=window.xmid_m,
                             folder=folder.name,
@@ -379,7 +403,7 @@ def process_windows(
                 duration_s, error = _finish(future, folder)
                 if cache is not None and key is not None and error is None:
                     cache.keep(key, folder, made)
-                outcomes.append(
+                add_outcome(
                     WindowOutcome(
                         xmid_m=built.xmid_m,  # an exclusion never moves a window
                         folder=folder.name,
@@ -422,20 +446,11 @@ def _failed(window: Window, folder: Path, error: str) -> WindowOutcome:
 
 
 def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | None]:
-    """A finished task's duration, or its error (_failure)."""
+    """A finished task's duration, or its error (write_error_log)."""
     try:
         return future.result(), None
     except Exception as exc:
-        return None, _failure(exc, folder)
-
-
-def _failure(error: Exception, folder: Path) -> str:
-    """`error` as an outcome says it, "<type>: <message>", its traceback in the failed unit's
-    `folder` (a record's, a window's, the run's: ERROR_LOG_FILE)."""
-    (folder / ERROR_LOG_FILE).write_text(
-        "".join(traceback.format_exception(error)), encoding="utf-8"
-    )
-    return f"{type(error).__name__}: {error}"
+        return None, write_error_log(exc, folder)
 
 
 def _process_record(

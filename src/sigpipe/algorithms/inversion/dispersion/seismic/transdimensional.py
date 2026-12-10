@@ -77,10 +77,9 @@ class Chain(Model):
     """One chain's kept models (padded with NaN beyond their layers) and how it ran."""
 
     layer_counts: Array  # (kept,) the half-space included
-    depths_m: Annotated[
-        Array, array_schema(2)
-    ]  # (kept, max_layer_count - 1) m, the interfaces' depths
-    shear_velocities_m_per_s: Annotated[Array, array_schema(2)]  # (kept, max_layer_count) m/s
+    # (kept, max_layer_count - 1) m, the interfaces' depths; (kept, max_layer_count) m/s
+    depths_m: Annotated[Array, array_schema(2, nullable=True)]
+    shear_velocities_m_per_s: Annotated[Array, array_schema(2, nullable=True)]
     noise_factors: Array  # (kept,)
     predicted_velocities_m_per_s: tuple[
         Annotated[Array, array_schema(2)], ...

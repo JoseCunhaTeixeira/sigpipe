@@ -3,8 +3,13 @@ against its profile, runs in each mode, picks, and the inversion of two windows.
 
 import hashlib
 import json
+import os
 import pickle
 import shutil
+import signal
+import subprocess
+import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -23,6 +28,7 @@ from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
 from sigpipe.applications.line.folder import (
     ERROR_LOG_FILE,
+    IMAGE_FILE,
     MANIFEST_FILE,
     RECORDS_FOLDER,
     RUN_LOCK,
@@ -578,7 +584,7 @@ def test_a_run_is_being_computed_while_its_runner_holds_its_lock(
 
     def on_progress(_done: int, _total: int) -> None:
         (run_folder,) = (processing_folder / "shots").iterdir()
-        listed.append(list_runs(processing_folder))  # listed before its manifest is written
+        listed.append(list_runs(processing_folder))  # listed while it is computed
         # A writer sharing the run's lock (as PAC's pages do) is refused meanwhile, its holder
         # named in it.
         with (run_folder / RUN_LOCK).open("a+", encoding="utf-8") as lock:
@@ -596,6 +602,97 @@ def test_a_run_is_being_computed_while_its_runner_holds_its_lock(
     run_folder = find_run(manifest.run_id, processing_folder)
     assert manifest.ended == "completed" and manifest.error is None
     assert not being_computed(run_folder)  # its lock let go, as a killed runner's is
+
+
+def test_a_runs_manifest_grows_as_its_windows_finish_ended_none_until_it_ends(
+    records_folder: Path, tmp_path: Path
+) -> None:
+    processing_folder = tmp_path / "processing"
+    read: list[tuple[RunManifest, bool]] = []
+
+    def on_progress(_done: int, _total: int) -> None:
+        (run_folder,) = (processing_folder / "shots").iterdir()
+        read.append((RunManifest.load(run_folder / MANIFEST_FILE), being_computed(run_folder)))
+
+    # One worker: read as its windows start, then as each finishes, the next one running.
+    manifest = run_synthetic_line(
+        records_folder, processing_folder, "shots", ACTIVE, workers=1, on_progress=on_progress
+    )
+
+    assert [len(one.windows) for one, _ in read] == list(range(len(manifest.windows) + 1))
+    (first,) = read[1][0].windows
+    assert first in manifest.windows and first.status == "succeeded"
+    assert all(one.records == manifest.records for one, _ in read)  # its records done first
+    assert all(one.ended is None and one.finished_at is None and computed for one, computed in read)
+    assert manifest.ended == "completed" and manifest.finished_at is not None
+
+
+# A line run in a process of its own, which says when its first window finished and waits there
+# to be killed: its records' folder, its processing's file and its runs' folder its arguments.
+KILLED_RUN = """
+import sys
+import time
+from pathlib import Path
+
+from sigpipe.applications.line.processing import LineProcessing
+from sigpipe.applications.line.runner import run_line
+from sigpipe.io.profile_folder import read_profile
+
+
+def wait_to_be_killed(done: int, _total: int) -> None:
+    if done >= 1:
+        print("a window finished", flush=True)
+        time.sleep(600)
+
+
+records_folder, processing_file, runs_folder = (Path(one) for one in sys.argv[1:])
+run_line(
+    LineProcessing.load(processing_file),
+    read_profile(records_folder),
+    records_folder,
+    runs_folder,
+    workers=1,
+    on_progress=wait_to_be_killed,
+)
+"""
+
+
+def test_a_run_whose_process_was_killed_is_listed_with_the_windows_that_finished(
+    records_folder: Path, tmp_path: Path
+) -> None:
+    processing_folder = tmp_path / "processing"
+    processing_file = tmp_path / "processing.json"
+    ACTIVE.replace(windowing=WINDOWING.replace(receiver_step=1)).save(processing_file)
+    arguments = (records_folder / "shots", processing_file, processing_folder / "shots")
+    # Its own session: the runner and its workers one group, killed together; its own temporary
+    # folder, removed here: killed, its workers' server cannot remove what it made there.
+    with (
+        tempfile.TemporaryDirectory() as temporary_folder,
+        subprocess.Popen(
+            [sys.executable, "-c", KILLED_RUN, *map(str, arguments)],
+            stdout=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+            env=os.environ | {"TMPDIR": temporary_folder},
+        ) as runner,
+    ):
+        # Killed after a while whatever it says, should its first window never finish.
+        deadline = threading.Timer(300, os.killpg, (runner.pid, signal.SIGKILL))
+        deadline.start()
+        try:
+            said = runner.stdout.readline() if runner.stdout is not None else ""
+        finally:
+            deadline.cancel()
+            os.killpg(runner.pid, signal.SIGKILL)  # without a word: no end written, no lock let go
+
+    assert said == "a window finished\n"
+    (folder,) = (processing_folder / "shots").iterdir()
+    manifest = RunManifest.load(folder / MANIFEST_FILE)
+    assert list_runs(processing_folder) == [f"shots/{manifest.run_id}"]
+    assert manifest.ended is None and manifest.finished_at is None and not being_computed(folder)
+    assert manifest.windows and all(
+        (folder / window.folder / IMAGE_FILE).exists() for window in manifest.windows
+    )
 
 
 def test_a_failed_run_keeps_the_windows_that_finished_and_says_why(

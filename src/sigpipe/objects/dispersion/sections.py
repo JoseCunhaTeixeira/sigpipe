@@ -29,12 +29,24 @@ class ComparisonGrids(Model):
     positions_m: Array
     frequencies_hz: Array
     wavelengths_m: Array
-    observed_phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2)]
-    predicted_phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2)]
-    phase_velocity_residual_fractions_by_frequency: Annotated[Float32Array, array_schema(2)]
-    observed_phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2)]
-    predicted_phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2)]
-    phase_velocity_residual_fractions_by_wavelength: Annotated[Float32Array, array_schema(2)]
+    observed_phase_velocities_by_frequency_m_per_s: Annotated[
+        Float32Array, array_schema(2, nullable=True)
+    ]
+    predicted_phase_velocities_by_frequency_m_per_s: Annotated[
+        Float32Array, array_schema(2, nullable=True)
+    ]
+    phase_velocity_residual_fractions_by_frequency: Annotated[
+        Float32Array, array_schema(2, nullable=True)
+    ]
+    observed_phase_velocities_by_wavelength_m_per_s: Annotated[
+        Float32Array, array_schema(2, nullable=True)
+    ]
+    predicted_phase_velocities_by_wavelength_m_per_s: Annotated[
+        Float32Array, array_schema(2, nullable=True)
+    ]
+    phase_velocity_residual_fractions_by_wavelength: Annotated[
+        Float32Array, array_schema(2, nullable=True)
+    ]
 
 
 class DispersionSection(Model):
@@ -88,6 +100,6 @@ class PseudoSection(Model):
     mode: int = Field(ge=0)
     positions_m: Array
     frequencies_hz: Array
-    phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2)]
+    phase_velocities_by_frequency_m_per_s: Annotated[Float32Array, array_schema(2, nullable=True)]
     wavelengths_m: Array
-    phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2)]
+    phase_velocities_by_wavelength_m_per_s: Annotated[Float32Array, array_schema(2, nullable=True)]

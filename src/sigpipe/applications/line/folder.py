@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import traceback
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -95,6 +96,17 @@ SPECTRA_FILE = "TraceSpectra_0000.hdf5"
 SPECTRA_FIGURE = "TraceSpectra_0000.png"
 # A unit's failure in its folder (a window's, a record's): its traceback, or why it did not run.
 ERROR_LOG_FILE = "error.log"
+
+
+def write_error_log(error: Exception, folder: Path) -> str:
+    """`error`'s traceback written to `folder`'s ERROR_LOG_FILE (a unit's, or a run's when the run
+    itself failed); `error` as an outcome says it: "<type>: <message>"."""
+    (folder / ERROR_LOG_FILE).write_text(
+        "".join(traceback.format_exception(error)), encoding="utf-8"
+    )
+    return f"{type(error).__name__}: {error}"
+
+
 # The figures a run saves, by their names' prefixes: at its root, the picks', the seismic and the
 # petrophysical inversions' (sections, comparisons); in a window's folder, its processing's in the
 # order its steps make them (the segments selected, the stacked correlations, their spectra, the
@@ -238,8 +250,9 @@ def find_run(run_id: str, processing_folder: Path) -> Path:
 
 
 def list_runs(processing_folder: Path) -> list[str]:
-    """Every run of `processing_folder`, as <profile>/<run_id>, the newest first: those ended
-    (their manifest written) and those being computed."""
+    """Every run of `processing_folder`, as <profile>/<run_id>, the newest first: those whose
+    manifest is written (it is from a run's start: ended, being computed, or whose process was
+    killed, its end None while no runner holds its lock) and those being computed."""
     runs = [
         path
         for path in processing_folder.glob("*/*")
