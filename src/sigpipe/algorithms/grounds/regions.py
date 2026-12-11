@@ -153,16 +153,30 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
         LateralChange.CHANNEL: (ground.change_start_m, ground.change_end_m),
     }[ground.change]
     cuts_m = sorted({x_m for x_m in changes_m if start_m < x_m < end_m})
-    edges_m = [start_m, *cuts_m, end_m]
+    # Past its span a variation holds its ends' factors: the interfaces turn there, a corner each
+    # (no curve bending across it), and run straight beyond.
+    span_m = (start_m, end_m) if ground.variation is None else ground.variation.span_m
+    turns_m = [
+        x_m
+        for x_m in span_m
+        if start_m + VERTEX_TOLERANCE_M < x_m < end_m - VERTEX_TOLERANCE_M
+        and all(abs(x_m - cut_m) > VERTEX_TOLERANCE_M for cut_m in cuts_m)
+    ]
+    edges_m = [start_m, *sorted([*cuts_m, *turns_m]), end_m]
     curves: list[BoundaryCurve] = []
     for left_m, right_m in pairwise(edges_m):
-        side = int(_sides(ground, np.array([(left_m + right_m) / 2]))[0])
+        middle_m = (left_m + right_m) / 2
+        side = int(_sides(ground, np.array([middle_m]))[0])
         model = ground.right if side else ground.left
         layer_count = model.layer_count
-        if ground.variation is None:
-            curves += [
-                _straight(left_m, right_m, -float(depth_m)) for depth_m in model.depths_m[:-1]
-            ]
+        if ground.variation is None or not span_m[0] < middle_m < span_m[1]:
+            factors = (
+                np.ones(layer_count)
+                if ground.variation is None
+                else ground.variation.factors_at(np.array([middle_m]))[0][:, 0]
+            )
+            depths_m = np.cumsum(model.thicknesses_m * factors)[: layer_count - 1]
+            curves += [_straight(left_m, right_m, -float(depth_m)) for depth_m in depths_m]
             continue
         wavelengths_m = [
             wavelength_m

@@ -105,6 +105,26 @@ def test_a_varied_grounds_interfaces_are_smooth_and_follow_its_variation() -> No
             assert z == pytest.approx(-np.cumsum(column.thicknesses_m)[layer], abs=1e-9)
 
 
+def test_a_varied_grounds_interfaces_turn_where_its_variation_ends() -> None:
+    # Past its span a variation holds its ends' factors: each interface turns there, a corner of
+    # its own, and runs straight beyond it, no curve bending across the turn.
+    ground = LineGround.model_validate(
+        json.loads((DATA / "drawn_line_grounds.json").read_text(encoding="utf-8"))["varying"]
+    )
+    found = boundaries(ground, -20.0, 65.0)
+    stretches = sorted(
+        (curve.points_m[0, 0], curve.points_m[-1, 0], curve.smooth) for curve in found.curves
+    )
+    interface_count = ground.left.layer_count - 1
+    expected = [(-20.0, 0.0, False), (0.0, 45.0, True), (45.0, 65.0, False)] * interface_count
+    assert stretches == sorted(expected)
+    for curve in found.curves:
+        if not curve.smooth:
+            x_m = 0.0 if curve.points_m[0, 0] < 0.0 else 45.0
+            depths_m = np.cumsum(ground.column(x_m).thicknesses_m)
+            assert any(np.abs(curve.points_m[:, 1] + depth_m).max() < 1e-9 for depth_m in depths_m)
+
+
 def test_a_sections_surface_steps_between_its_columns_at_their_middle() -> None:
     section = VelocitySection(
         models=tuple(
