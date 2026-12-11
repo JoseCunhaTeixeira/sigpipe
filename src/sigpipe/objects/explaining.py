@@ -137,10 +137,8 @@ def locate(root: type[BaseModel], loc: tuple[int | str, ...]) -> tuple[str, type
         if index < len(loc) and loc[index] in choices:
             owner = choices[str(loc[index])]
             index += 1
-        elif field is not None and _is_model(field.annotation):
-            owner = field.annotation
         else:
-            owner = None
+            owner = _model(field.annotation) if field is not None else None
     return ".".join(names), parent
 
 
@@ -242,6 +240,15 @@ def _show(value: Any) -> str:  # noqa: ANN401
 
 def _is_model(annotation: Any) -> bool:  # noqa: ANN401
     return isinstance(annotation, type) and issubclass(annotation, BaseModel)
+
+
+def _model(annotation: Any) -> type[BaseModel] | None:  # noqa: ANN401
+    """The model `annotation` is, or the one it may be where it may also be None; None for any
+    other annotation."""
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        members = [one for one in typing.get_args(annotation) if one is not types.NoneType]
+        annotation = members[0] if len(members) == 1 else None
+    return annotation if _is_model(annotation) else None
 
 
 def _is_tag(annotation: Any) -> bool:  # noqa: ANN401

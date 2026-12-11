@@ -7,7 +7,7 @@ import io
 import shutil
 import threading
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -215,6 +215,18 @@ def test_a_stop_set_before_stops_the_line() -> None:
 
     with pytest.raises(Stopped):
         model_line(FIVE, workers=2, stop=stop)
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        pytest.param({"receivers": None}, "Place the receivers first", id="no receivers"),
+        pytest.param({"shots": Shots(positions_m=())}, "Place a shot first", id="no shot"),
+    ],
+)
+def test_a_line_without_receivers_or_shots_is_not_made(changes: dict[str, Any], said: str) -> None:
+    with pytest.raises(ValueError, match=said):
+        model_line(changed(FIVE, **changes), workers=1)
 
 
 def test_a_stop_set_midway_stops_the_line_before_its_last_runs(

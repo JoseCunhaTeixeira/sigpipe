@@ -21,10 +21,12 @@ The description, every key but the noise (adding nothing unless it says) and the
 
 A line's geometry (x in m along a straight line, z the elevation; line_acquisitions):
 - The receivers stand at the positions given, or at 0, spacing, 2·spacing, ...; each on the
-  ground's surface, or at its depth below it where the receivers' depths_m give one each.
-- The shots are the shots of the active line: one past each end of the receivers, 1 to 10
-  spacings out (drawn from the seed), the interior ones at each receiver `every` (or, `between`,
-  between receivers), or at the positions given, each on the surface or at its depth below it
+  ground's surface, or at its depth below it where the receivers' depths_m give one each. A line
+  may have none placed yet, or no shot given yet: it is described, not made (`unplaced`).
+- The shots are the shots of the active line: one past each end of the receivers, the spacings
+  out given, or 1 to 10 drawn from the seed, the interior ones at each receiver `every` (or,
+  `between`, between receivers), or at the positions given, each on the surface or at its depth
+  below it
   (the shots' depths_m, given with their positions: a rule's shots are drawn). Each is a record,
   `<n>.mseed` (n from 1 in the order of the shots' positions, zero-padded to the count's width so
   that the names sort as the shots do), at its time in its record: its trigger error, drawn from
@@ -171,11 +173,12 @@ class Receivers(Model):
 
 
 class Shots(Model):
-    """Where a line's shots stand: one past each end, 1 to 10 spacings out (drawn for each end),
-    and the interior shots at each receiver `every`, 2·`every`, ... inside the line (None: none);
-    or, `between`, every shot between receivers (the end shots k - 1/2 spacings out, the interior
-    ones half-way through the gap before each such receiver); or at the `positions_m` given (m
-    along the line, in order). Each shot at its time in its record, `times_s` (s, one a shot;
+    """Where a line's shots stand: one past each end, `end_spacing_count` spacings out (None: 1 to
+    10, drawn for each end), and the interior shots at each receiver `every`, 2·`every`, ...
+    inside the line (None: none); or, `between`, every shot between receivers (the end shots half
+    a spacing less out, the interior ones half-way through the gap before each such receiver); or
+    at the `positions_m` given (m along the line, in order; none yet: an empty tuple). Each shot
+    at its time in its record, `times_s` (s, one a shot;
     None: its trigger error, drawn from noise.min_trigger_error_s to
     noise.max_trigger_error_s). Each at its depth below the ground's surface where it stands,
     `depths_m` (m, one a shot; None: each on the surface): given with the shots' positions_m, since
@@ -183,6 +186,7 @@ class Shots(Model):
 
     every: int | None = Field(default=None, ge=1)
     between: bool = False
+    end_spacing_count: int | None = Field(default=None, ge=1)
     positions_m: tuple[Finite, ...] | None = None
     times_s: tuple[NonNegative, ...] | None = None
     depths_m: tuple[NonNegative, ...] | None = None
@@ -190,14 +194,17 @@ class Shots(Model):
     @model_validator(mode="after")
     def _placed(self) -> Self:
         if self.positions_m is not None:
-            if not self.positions_m:
-                raise ValueError("positions_m must give one shot at least")
             if list(self.positions_m) != sorted(self.positions_m):
                 raise ValueError(
                     f"positions_m must be in order along the line, got {self.positions_m}"
                 )
             if self.every is not None:
                 raise ValueError("every and positions_m place the shots: give one or the other")
+            if self.end_spacing_count is not None:
+                raise ValueError(
+                    "end_spacing_count places a rule's end shots; the shots given stand at their "
+                    "positions_m: leave it out"
+                )
         if self.depths_m is not None:
             if self.positions_m is None:
                 raise ValueError(
@@ -298,7 +305,8 @@ class LineDescription(Model):
     ground, a grid file, a section file or a drawing file, tagged by its `kind`) and its
     `quality_factor` (the shear one of every layer, which SPECFEM2D's standard linear solids make
     at the runs' Q_REFERENCE_FREQUENCY_HZ: a medium's property, not a source's; None: an elastic
-    line, no attenuation), the `receivers`, `shots`, `record` and `source`, what is added to the
+    line, no attenuation), the `receivers` (None: none placed yet), `shots`, `record` and
+    `source`, what is added to the
     records (`noise`: nothing unless it says), SPECFEM2D's settings (`specfem2d`: an axisymmetric
     run takes only a ground the same all along, a ground that changes runs in plane strain; a
     bulk quality factor is refused on an elastic line), and the `seed` every random part draws
@@ -309,7 +317,7 @@ class LineDescription(Model):
         Field(discriminator="kind"),
     ]
     quality_factor: Positive | None
-    receivers: Receivers
+    receivers: Receivers | None
     shots: Shots
     record: Recording
     source: ShotSource
@@ -334,6 +342,8 @@ class LineDescription(Model):
                 f"({nyquist_hz:g} Hz), got {highest_hz}"
             )
         receiver_count = len(receiver_positions_m(self.receivers))
+        if self.noise.bad_traces and not receiver_count:
+            raise ValueError("noise.bad_traces needs the receivers placed")
         for kind, receiver in self.noise.bad_traces:
             if not 0 <= receiver < receiver_count:
                 raise ValueError(
@@ -453,18 +463,21 @@ def named_files(description: LineDescription) -> dict[Path, bytes]:
     return files
 
 
-def receiver_positions_m(receivers: Receivers) -> tuple[float, ...]:
-    """The receivers' positions (m along the line), in order: those given, or a row from 0."""
+def receiver_positions_m(receivers: Receivers | None) -> tuple[float, ...]:
+    """The receivers' positions (m along the line), in order: those given, or a row from 0; none
+    where none are placed."""
+    if receivers is None:
+        return ()
     if receivers.positions_m is not None:
         return receivers.positions_m
     assert receivers.count is not None and receivers.spacing_m is not None  # validated: a row
     return row_positions_m(receivers.count, receivers.spacing_m)
 
 
-def receiver_depths_m(receivers: Receivers) -> tuple[float, ...]:
+def receiver_depths_m(receivers: Receivers | None) -> tuple[float, ...]:
     """The receivers' depths (m below the ground's surface where each stands), in order: those
-    given, or 0 each (on the surface)."""
-    if receivers.depths_m is not None:
+    given, or 0 each (on the surface); none where none are placed."""
+    if receivers is not None and receivers.depths_m is not None:
         return receivers.depths_m
     return (0.0,) * len(receiver_positions_m(receivers))
 
@@ -477,16 +490,20 @@ def receiver_spacing_m(receivers: Receivers) -> float:
 
 
 def shot_positions_m(description: LineDescription) -> tuple[float, ...]:
-    """The shots' positions (m along the line) in order: those given, or drawn from the stream
-    Draw.SHOTS of the seed (algorithms.acquisition.shots)."""
-    shots = description.shots
+    """The shots' positions (m along the line) in order: those given; or the rule's, its end
+    shots drawn from the stream Draw.SHOTS of the seed where their spacings out are not given
+    (algorithms.acquisition.shots), none without receivers."""
+    shots, receivers = description.shots, description.receivers
     if shots.positions_m is not None:
         return shots.positions_m
+    if receivers is None:
+        return ()
     return drawn_shot_positions_m(
-        receiver_positions_m(description.receivers),
-        receiver_spacing_m(description.receivers),
+        receiver_positions_m(receivers),
+        receiver_spacing_m(receivers),
         shots.every,
         shots.between,
+        shots.end_spacing_count,
         generator(description.seed, Draw.SHOTS),
     )
 
@@ -501,10 +518,12 @@ def shot_depths_m(description: LineDescription) -> tuple[float, ...]:
 
 def shot_count(description: LineDescription) -> int:
     """How many shots the line has (the positions given, or the end shots and the interior
-    ones)."""
+    ones; none of the rule's without receivers)."""
     shots = description.shots
     if shots.positions_m is not None:
         return len(shots.positions_m)
+    if description.receivers is None:
+        return 0
     interior_m = (
         ()
         if shots.every is None
@@ -533,6 +552,16 @@ def shot_times_s(description: LineDescription) -> tuple[float, ...]:
     )
 
 
+def unplaced(description: LineDescription) -> str | None:
+    """What `description`'s line lacks to be made, said for its user: its receivers, then a shot;
+    None where it has both."""
+    if description.receivers is None:
+        return "Place the receivers first"
+    if not shot_count(description):
+        return "Place a shot first"
+    return None
+
+
 def model_line(
     description: LineDescription,
     workers: int,
@@ -545,7 +574,11 @@ def model_line(
     start (named_files), before the line is made from them, and held as read (`files`):
     write_line writes them so, whatever becomes of the files since. ValueError where the physics
     refuses it (a ground that changes under an axisymmetric geometry, a wavelet SPECFEM2D's mesh
-    cannot hold, a noise band holding no frequency of the records); named_files' errors."""
+    cannot hold, a noise band holding no frequency of the records) or a line lacks its receivers or
+    a shot (unplaced's sentence); named_files' errors."""
+    missing = unplaced(description)
+    if missing is not None:
+        raise ValueError(missing)
     files = named_files(description)
     ground = described_ground(description)
     record = description.record

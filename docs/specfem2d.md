@@ -35,15 +35,18 @@ ground:                       # one of five kinds, by its kind
   #   relative to this file or absolute
 quality_factor: 30.0          # required: the shear Q of every layer, which SPECFEM2D's standard
                               # linear solids make at 10 Hz; null: an elastic line
-receivers:                    # positions_m, or count and spacing_m
+receivers:                    # positions_m, or count and spacing_m; null: none placed yet (the
+                              # line described, not made)
   positions_m: null           # each receiver's x (m), increasing
   count: 24                   # or this many, spacing_m apart from x = 0
   spacing_m: 2.0              # (m) placed: their gaps' median unless given (the end shots' unit)
   depths_m: null              # each one's depth below the surface where it stands (m); null: on it
-shots:                        # the two end shots, 1 to 10 spacings out (drawn), always
-  every: null                 # and a shot each `every` receivers inside the line
+shots:                        # the two end shots, always, and
+  every: null                 # a shot each `every` receivers inside the line
   between: false              # or every shot between receivers, half-way through their gap
-  positions_m: null           # or each shot's x (m), in order
+  end_spacing_count: null     # the end shots this many spacings out (between receivers, half a
+                              # spacing less); null: 1 to 10, drawn for each end
+  positions_m: null           # or each shot's x (m), in order ([]: none placed yet)
   times_s: null               # each shot's time in its record (s); null: its trigger error
   depths_m: null              # with positions_m, each shot's depth below the surface (m); null:
                               # each on it

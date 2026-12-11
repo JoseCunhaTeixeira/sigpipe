@@ -31,6 +31,8 @@ from sigpipe.applications.line.modeling import (
     receiver_spacing_m,
     shot_count,
     shot_depths_m,
+    shot_positions_m,
+    unplaced,
 )
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import (
@@ -145,7 +147,6 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         pytest.param({"record__duration_s": 0.0}, "duration_s", id="no duration"),
         pytest.param({"record__duration_s": 1e-4}, "sample", id="not a sample long"),
         pytest.param({"shots__every": 0}, "every", id="shots every 0"),
-        pytest.param({"shots__positions_m": ()}, "positions_m", id="no shot given"),
         pytest.param({"shots__positions_m": (5.0, 1.0)}, "order", id="shots out of order"),
         pytest.param({"shots__positions_m": (1.0,), "shots__every": 2}, "every", id="both"),
         pytest.param({"shots__times_s": (0.0,)}, "times_s", id="a time for two shots"),
@@ -350,13 +351,14 @@ def test_placed_receivers_refuse_what_places_none(given: dict[str, Any], said: s
 
 def test_receivers_and_shots_stand_at_their_depths(tmp_path: Path) -> None:
     # Each at its depth below the surface where it stands; none given, each on the surface.
+    depths_m = (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5)
     buried = changed(
         BASE,
-        receivers__depths_m=(0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5),
+        receivers__depths_m=depths_m,
         shots__positions_m=(-2.0, 13.0),
         shots__depths_m=(1.0, 0.0),
     )
-    assert receiver_depths_m(buried.receivers) == buried.receivers.depths_m
+    assert receiver_depths_m(buried.receivers) == depths_m
     assert shot_depths_m(buried) == (1.0, 0.0)
     assert receiver_depths_m(BASE.receivers) == (0.0,) * 12 and shot_depths_m(BASE) == (0.0, 0.0)
     save_yaml(buried, tmp_path / "line.yaml")
@@ -393,6 +395,34 @@ def test_receivers_and_shots_stand_at_their_depths(tmp_path: Path) -> None:
 def test_depths_refuse_what_places_no_receiver_or_shot(changes: dict[str, Any], said: str) -> None:
     with pytest.raises(ValidationError, match=said):
         changed(BASE, **changes)
+
+
+def test_a_line_waits_for_its_receivers_and_shots() -> None:
+    # A new line has neither; what it lacks first is said, the receivers before a shot.
+    bare = changed(BASE, receivers=None, shots=Shots(positions_m=()))
+    assert unplaced(bare) == "Place the receivers first"
+    assert receiver_positions_m(None) == () and shot_count(bare) == 0
+    assert unplaced(changed(BASE, receivers=None)) == "Place the receivers first"
+    assert shot_positions_m(changed(BASE, receivers=None)) == ()  # the rule places none
+    assert unplaced(changed(BASE, shots=Shots(positions_m=()))) == "Place a shot first"
+    assert unplaced(BASE) is None
+
+
+def test_shots_by_hand_may_be_none(tmp_path: Path) -> None:
+    none = changed(BASE, shots=Shots(positions_m=()))
+    assert shot_positions_m(none) == () and shot_count(none) == 0
+    save_yaml(none, tmp_path / "line.yaml")
+    assert read_description(tmp_path / "line.yaml") == none
+
+
+def test_end_shots_stand_next_to_the_line() -> None:
+    # BASE's 12 receivers 1 m apart, shots between them: the end shots half a spacing out.
+    near = changed(BASE, shots=Shots(between=True, end_spacing_count=1))
+    assert shot_positions_m(near) == (-0.5, 11.5)
+    with pytest.raises(ValidationError, match="end_spacing_count"):
+        Shots(end_spacing_count=0)
+    with pytest.raises(ValidationError, match="end_spacing_count"):
+        Shots(positions_m=(0.0,), end_spacing_count=1)
 
 
 def test_given_shots_take_their_times_one_each() -> None:

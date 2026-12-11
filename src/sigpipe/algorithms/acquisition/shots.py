@@ -1,7 +1,8 @@
-"""Where a line's shots stand and when each fires: one past each end of the receivers, 1 to
-END_SHOT_SPACING_COUNTS' most spacings out (drawn for each end); the interior shots at each
-receiver `every`, 2·`every`, ... inside the line, or, `between`, half-way through the gap before
-each such receiver; each shot at its trigger error in its record, drawn between two bounds.
+"""Where a line's shots stand and when each fires: one past each end of the receivers, a given
+number of spacings out, or 1 to END_SHOT_SPACING_COUNTS' most (drawn for each end); the interior
+shots at each receiver `every`, 2·`every`, ... inside the line, or, `between`, half-way through
+the gap before each such receiver (the end shots then half a spacing less out); each shot at its
+trigger error in its record, drawn between two bounds.
 Every draw comes from the numpy Generator it is given, so a seed gives the same shots to the last
 bit."""
 
@@ -32,13 +33,18 @@ def shot_positions_m(
     receiver_spacing_m: float,
     every: int | None,
     between: bool,
+    end_spacing_count: int | None,
     rng: np.random.Generator,
 ) -> tuple[float, ...]:
-    """The shots' positions (m along the line) in order: one past each end (whole spacings out,
-    drawn from `rng`; half a spacing less `between` receivers) and the interior shots
-    (interior_shot_positions_m; none where `every` is None)."""
-    least, most = END_SHOT_SPACING_COUNTS
-    before, after = (int(rng.integers(least, most + 1)) for _ in range(2))
+    """The shots' positions (m along the line) in order: one past each end, `end_spacing_count`
+    spacings out (None: whole spacings out drawn from `rng` for each end; half a spacing less
+    `between` receivers either way), and the interior shots (interior_shot_positions_m; none where
+    `every` is None)."""
+    if end_spacing_count is None:
+        least, most = END_SHOT_SPACING_COUNTS
+        before, after = (int(rng.integers(least, most + 1)) for _ in range(2))
+    else:
+        before = after = end_spacing_count
     first_m, last_m = float(receiver_positions_m[0]), float(receiver_positions_m[-1])
     if between:
         ends_m = (

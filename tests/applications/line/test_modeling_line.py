@@ -73,7 +73,7 @@ def test_the_shots_are_drawn_from_the_descriptions_seed() -> None:
         description = changed(BASE, seed=seed, shots__every=4)
         rng = generator(seed, Draw.SHOTS)
         assert shot_positions_m(description) == drawn_shot_positions_m(
-            receiver_positions_m(description.receivers), SPACING_M, 4, False, rng
+            receiver_positions_m(description.receivers), SPACING_M, 4, False, None, rng
         )
     line = modeled(BASE)
     assert tuple(shot.position_m for shot in line.drew.shots) == shot_positions_m(BASE)

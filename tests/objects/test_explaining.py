@@ -93,3 +93,14 @@ def test_a_value_off_a_fields_choices_is_explained_with_them() -> None:
     assert explained({"axis": "spaze"}) == [
         "axis: must be one of space, time (got 'spaze'). Did you mean space?"
     ]
+
+
+def test_an_unknown_key_of_a_model_that_may_be_none_is_explained_with_its_keys() -> None:
+    class _Placed(Model):
+        layers: _Layers | None
+
+    with pytest.raises(ValidationError) as refused:
+        _Placed.model_validate({"layers": {"shear_velocities_m_per_s": [1.0], "shear": 2}})
+    assert explain_errors(refused.value, _Placed) == [
+        "layers.shear: unknown parameter. Allowed: shear_velocities_m_per_s."
+    ]

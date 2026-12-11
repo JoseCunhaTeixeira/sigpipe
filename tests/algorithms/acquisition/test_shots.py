@@ -20,11 +20,21 @@ UNEVEN_M = (0.0, 1.0, 2.5, 4.0, 6.0, 7.0, 9.5, 12.0)
 
 
 def positions(
-    receivers_m: tuple[float, ...], every: int | None, between: bool, seed: int = 1
+    receivers_m: tuple[float, ...],
+    every: int | None,
+    between: bool,
+    seed: int = 1,
+    end_spacing_count: int | None = None,
 ) -> tuple[float, ...]:
-    """The shots' positions (m) for the receivers, as the line draws them from `seed`."""
+    """The shots' positions (m) for the receivers, as the line places them, its end shots
+    `end_spacing_count` spacings out or drawn from `seed`."""
     return shot_positions_m(
-        receivers_m, median_spacing_m(receivers_m), every, between, np.random.default_rng(seed)
+        receivers_m,
+        median_spacing_m(receivers_m),
+        every,
+        between,
+        end_spacing_count,
+        np.random.default_rng(seed),
     )
 
 
@@ -113,3 +123,46 @@ def test_trigger_errors_are_drawn_between_their_bounds() -> None:
     assert errors_s == trigger_errors_s(5, 0.01, 0.02, np.random.default_rng(1))
     assert trigger_errors_s(3, 0.015, 0.015, np.random.default_rng(1)) == (0.015,) * 3
     assert trigger_errors_s(3, 0.0, 0.0, np.random.default_rng(1)) == (0.0,) * 3
+
+
+@pytest.mark.parametrize(
+    ("between", "ends_m"),
+    [
+        (False, {1: (-1.0, 12.0), 3: (-3.0, 14.0)}),
+        (True, {1: (-0.5, 11.5), 3: (-2.5, 13.5)}),
+    ],
+)
+def test_end_shots_stand_the_given_spacings_out(
+    between: bool, ends_m: dict[int, tuple[float, float]]
+) -> None:
+    # Next to the line: that many spacings past each end, half a spacing less between receivers;
+    # nothing drawn, whatever the seed.
+    for count, (first_m, last_m) in ends_m.items():
+        for seed in range(3):
+            xs = positions(RECEIVERS_M, 4, between, seed, end_spacing_count=count)
+            assert (xs[0], xs[-1]) == (first_m, last_m)
+            assert xs[1:-1] == interior_shot_positions_m(RECEIVERS_M, 4, between)
+
+
+# The shots UNEVEN_M's receivers had every 3 receivers, at them and between them, for seeds 0 to
+# 9 before the end shots could stand a given number of spacings out: drawn as they were.
+DRAWN_M = {
+    False: [
+        (-13.5, 4.0, 9.5, 22.5), (-7.5, 4.0, 9.5, 21.0), (-13.5, 4.0, 9.5, 16.5),
+        (-13.5, 4.0, 9.5, 13.5), (-12.0, 4.0, 9.5, 27.0), (-10.5, 4.0, 9.5, 25.5),
+        (-7.5, 4.0, 9.5, 21.0), (-15.0, 4.0, 9.5, 22.5), (-12.0, 4.0, 9.5, 18.0),
+        (-7.5, 4.0, 9.5, 25.5),
+    ],
+    True: [
+        (-12.75, 3.25, 8.25, 21.75), (-6.75, 3.25, 8.25, 20.25), (-12.75, 3.25, 8.25, 15.75),
+        (-12.75, 3.25, 8.25, 12.75), (-11.25, 3.25, 8.25, 26.25), (-9.75, 3.25, 8.25, 24.75),
+        (-6.75, 3.25, 8.25, 20.25), (-14.25, 3.25, 8.25, 21.75), (-11.25, 3.25, 8.25, 17.25),
+        (-6.75, 3.25, 8.25, 24.75),
+    ],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("between", [False, True])
+def test_drawn_end_shots_are_unchanged(between: bool) -> None:
+    drawn = [positions(UNEVEN_M, 3, between, seed) for seed in range(10)]
+    assert drawn == DRAWN_M[between]
