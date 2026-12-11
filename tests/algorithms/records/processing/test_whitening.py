@@ -47,11 +47,13 @@ def _noise(
 
 
 @pytest.mark.parametrize("method", list(SETTINGS))
-@pytest.mark.parametrize("unit", [1e-10, 1e10])
+@pytest.mark.parametrize("unit", [2.0**-33, 2.0**33])
 def test_the_whitened_records_are_the_same_whatever_their_unit(
     stream: Stream, method: str, unit: float
 ) -> None:
-    # A shot in metres per newton peaks near 1e-10; a dead trace stays dead.
+    # A shot in metres per newton peaks near 1e-10 (2^-33); a dead trace stays dead. Each unit a
+    # power of two, which scales float32 records exactly: a product by 1e10 is rounded, and a
+    # short frame's whitening raised that above the margin on OpenBLAS's AVX2 kernels.
     amplitudes = stream.amplitudes.copy()
     amplitudes[1] = 0.0
     whitened = [
