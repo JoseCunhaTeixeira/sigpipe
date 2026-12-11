@@ -3,8 +3,6 @@ experiments/*
 
 logs/
 
-.claude/
-
 # The core's Rust builds (core/)
 target/
 

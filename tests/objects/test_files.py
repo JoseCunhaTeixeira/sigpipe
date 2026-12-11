@@ -169,8 +169,8 @@ def test_a_file_that_holds_no_such_object_raises_value_error(tmp_path: Path) -> 
             Outer.load(tmp_path / name)
 
 
-def test_an_hdf5_file_of_plan_1a_reads_as_it_was(tmp_path: Path) -> None:
-    """As plan 1a's save wrote an object of arrays: a dataset each array, every other field its
+def test_an_hdf5_file_of_the_first_layout_reads_as_it_was(tmp_path: Path) -> None:
+    """As sigpipe's first files held an object of arrays: a dataset each array, every other field its
     JSON in an attribute of its name (None as null)."""
     with h5py.File(tmp_path / "grid.hdf5", "w") as file:
         file.create_dataset("values", data=np.arange(4, dtype=np.float32).reshape(2, 2))

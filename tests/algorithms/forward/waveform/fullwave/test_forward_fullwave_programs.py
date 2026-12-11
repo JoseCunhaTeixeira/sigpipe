@@ -72,9 +72,9 @@ def test_programs_are_found_in_their_order(nowhere: Path, monkeypatch: pytest.Mo
 def test_a_build_is_named_by_its_release_and_commit_else_by_its_programs(
     nowhere: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The runs a build makes are kept under its name (runs.py): rebuilt, a release keeps them
-    # (the user, 2026-12-07, by survey); a build of an unknown release is told apart by its
-    # programs' checksum, an image without labels by its ID.
+    # The runs a build makes are kept under its name (runs.py): rebuilt, a release keeps them; a
+    # build of an unknown release is told apart by its programs' checksum, an image without labels
+    # by its ID.
     known = fake_programs(nowhere / "known" / "bin", TESTED)
     monkeypatch.setenv(programs.VARIABLE, str(known))
     assert find_programs().build_name == f"{SPECFEM2D_VERSION}-{SPECFEM2D_COMMIT}"

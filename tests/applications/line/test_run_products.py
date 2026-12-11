@@ -211,7 +211,7 @@ def test_a_section_of_old_names_reads_as_not_saved(
     )
     assert saved_product(run, InversionSection) is not None
     assert InversionSection not in unsaved(run)
-    # As plan 1b's sigpipe saved it: the grid's shear velocities under their old name.
+    # As an older sigpipe saved it: the grid's shear velocities under their old name.
     with h5py.File(run / InversionSection.FILE, "a") as file:
         file.move("plain/grid/shear_velocities_m_per_s", "plain/grid/vs")
         file.attrs["plain"] = str(file.attrs["plain"]).replace('"shear_velocities_m_per_s"', '"vs"')

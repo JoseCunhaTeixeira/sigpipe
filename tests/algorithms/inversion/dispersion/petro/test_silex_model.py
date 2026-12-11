@@ -45,7 +45,7 @@ def test_a_silex_model_is_saved_and_loaded(tmp_path: Path) -> None:
     assert sorted(path.name for path in (tmp_path / "copy").iterdir()) == sorted(MODEL_FILES)
     for model in (bundled, copy):
         column = model.predict(curve, here)
-        # As the bundled model predicted on this curve before plan 1d.
+        # What the bundled model predicts on this curve, pinned.
         assert column.thicknesses_m.tolist() == [2.0, 1.0, 1.0, 16.0]
         assert column.soils == (SoilType.CLAY, SoilType.SAND, SoilType.SILT, SoilType.SAND)
         assert column.coordination_numbers.tolist() == [6.0, 9.0, 10.0, 10.0]

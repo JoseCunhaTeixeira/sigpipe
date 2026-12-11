@@ -176,8 +176,7 @@ def test_local_names_are_in_full() -> None:
     assert found == []
 
 
-# A quantity's name ends with its SI unit, '/' written _per_ (the user, 2026-12-08); a dimensionless
-# one with none.
+# A quantity's name ends with its SI unit, '/' written _per_; a dimensionless one with none.
 QUANTITY = re.compile(
     r"^(velocit|frequenc|period|time|duration|delay|lags?$|depth|thickness|elevation|position|"
     r"distance|offset|spacing|wavelength|slowness|wavenumber|densit|modul|pressure|stress|"
@@ -270,8 +269,8 @@ def test_every_quantity_names_its_unit() -> None:
     assert found == []
 
 
-# A part of a whole is a fraction, in one word (the user, 2026-12-08): no name says share, nor does
-# a measure's id or a key. A word that is no part of a whole (a verb, `shared`) is no name here.
+# A part of a whole is a fraction, in one word: no name says share, nor does a measure's id or a
+# key. A word that is no part of a whole (a verb, `shared`) is no name here.
 WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
 ONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 CODE = [SOURCE.parents[1] / folder for folder in ("src", "tests", "experiments")]

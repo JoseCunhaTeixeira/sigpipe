@@ -1,4 +1,4 @@
-"""The user's float rule in objects and io: floats a computation gives are compared within a
+"""The float rule in objects and io: floats a computation gives are compared within a
 named margin, never by ==: points and positions within POSITION_MARGIN_M, a grid's cells within
 PROPERTY_MARGIN_FRACTION, a file's sampling frequency within SAMPLING_FREQUENCY_MARGIN_FRACTION."""
 

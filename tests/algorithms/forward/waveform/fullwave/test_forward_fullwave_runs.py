@@ -685,9 +685,8 @@ def test_each_run_kept_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_a_kept_run_is_read_by_a_build_of_its_release_and_commit_on_its_device(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Rebuilt, a release keeps its runs; another commit, or the GPU, runs them again (the user,
-    # 2026-12-07, by survey): two builds of one release share their runs, and compared, each
-    # takes a cache of its own.
+    # Rebuilt, a release keeps its runs; another commit, or the GPU, runs them again: two builds
+    # of one release share their runs, and compared, each takes a cache of its own.
     log = tmp_path / "ran.log"
     stacey = _run(_section(), settings=PLANE_STRAIN.replace(absorbing_boundary="stacey"))
     pml = _run(_section(), settings=PLANE_STRAIN)  # on a CUDA build's CPU

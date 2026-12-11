@@ -369,7 +369,7 @@ def test_a_wavelet_refuses_what_has_no_meaning(make: Callable[[], object], match
 @pytest.mark.parametrize("kind", [BandWavelet, Ricker, Ormsby, Klauder, Sinusoid])
 def test_a_wavelets_band_is_said_by_whoever_makes_it(kind: type[Model]) -> None:
     # A source's band says what a synthetic record is, as a forward model's Vp/Vs does: none by
-    # default (the user, through the lead, 2026-12-10).
+    # default.
     frequencies = [name for name in kind.model_fields if name.endswith("frequency_hz")]
     assert frequencies
     assert [name for name in frequencies if not kind.model_fields[name].is_required()] == []

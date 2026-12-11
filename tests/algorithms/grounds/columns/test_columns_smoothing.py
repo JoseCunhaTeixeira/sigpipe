@@ -39,7 +39,7 @@ def test_a_column_without_densities_is_smoothed_without_them() -> None:
 
 
 def test_a_smoothed_column_keeps_its_values() -> None:
-    # Pinned at plan 1b+'s start, before the ground's fields were named in full.
+    # Pinned before the ground's fields were named in full: the renaming changed no value.
     model = VelocityModel(
         thicknesses_m=np.array([2.0, 3.0, 4.0]),
         shear_velocities_m_per_s=np.array([200.0, 300.0, 500.0]),

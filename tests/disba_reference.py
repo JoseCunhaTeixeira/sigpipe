@@ -1,4 +1,4 @@
-"""disba's values the core is checked against (plan 2a's Decision 9), written to
+"""disba's values the core is checked against, written to
 tests/data/disba_reference.json, in m, m/s, kg/m³ and Pa: five layered models' phase and
 group velocities (modes 0 to 2 of Rayleigh and Love waves at twelve periods), Rayleigh waves'
 ellipticities (modes 0 and 1) and eigenfunctions (modes 0 and 1 at 0.02, 0.05 and 0.1 s, at each
