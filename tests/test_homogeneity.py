@@ -1,7 +1,6 @@
 """sigpipe is homogeneous: one kind of data class (no dataclass, no NamedTuple, no pydantic base
-but Model), every layer sorted by the same domains and its imports going one way (the
-architecture, docs/superpowers/specs/2026-12-08-sigpipe-architecture.md), and no word of a
-workflow built on it."""
+but Model), every layer sorted by the same domains and its imports going one way, and no word of
+a workflow built on it."""
 
 import ast
 import importlib
