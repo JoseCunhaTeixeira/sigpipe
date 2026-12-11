@@ -496,7 +496,7 @@ def prepare(
         files=files,
         station_count=station_positions_m.size,
         sample_count=sample_count,
-        gpu_capable=settings.geometry == "plane_strain" and settings.absorbing_boundary == "stacey",
+        gpu_capable=settings.geometry == "plane_strain" and settings.absorbing_boundary != "c-pml",
         time_step_s=time_step_s,
         frame_steps=frame_steps,
     )
@@ -614,8 +614,8 @@ def simulate(
         if programs.cuda and on_cpu:
             warnings.warn(
                 f"{len(on_cpu)} of these {len(missing_runs)} runs go on the CPU: SPECFEM2D's CUDA "
-                "build runs only plane-strain runs with Stacey's condition on its GPU "
-                '(absorbing_boundary "stacey"), no axisymmetric run nor C-PML',
+                "build runs only plane-strain runs without C-PML on its GPU "
+                '(absorbing_boundary "stacey" or "none"), no axisymmetric run nor C-PML',
                 stacklevel=2,
             )
         threaded(

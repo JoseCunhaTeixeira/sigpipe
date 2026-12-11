@@ -29,8 +29,8 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     """`run`'s mesh along the line, x along it and the elevation upward at equal scales: its
     elements thinly outlined, each filled by its Vs at its center GLL point (viridis, its color
     bar in m/s), its absorbing layers veiled in white (C-PML) or its absorbing edges drawn
-    (Stacey's condition), its source a star and its stations triangles (drawn whole on the
-    surface)."""
+    (Stacey's condition; free edges, nothing), its source a star and its stations triangles (drawn
+    whole on the surface)."""
     mesh = run.mesh
     nodes_m = mesh.node_positions_m + np.array([run.shot_position_m, 0.0])
     quadrilaterals_m = nodes_m[mesh.element_nodes]
@@ -54,14 +54,17 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     colorbar = figure.colorbar(elements, ax=axes, pad=0.01, fraction=0.035)
     colorbar.set_label("Vs [m/s]", fontsize=TEXT_SIZE_PT)
     colorbar.ax.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
+    absorbing: list[Patch | Line2D] = []
     if run.absorbing_boundary == "c-pml":
         layers = list(quadrilaterals_m[mesh.pml_regions[:, 0]])
         axes.add_collection(PolyCollection(layers, facecolors=_LAYER_COLOR, edgecolors="none"))
-        absorbing = Patch(facecolor=_LAYER_COLOR, edgecolor=_EDGE_COLOR, label="Absorbing layers")
-    else:
+        absorbing.append(
+            Patch(facecolor=_LAYER_COLOR, edgecolor=_EDGE_COLOR, label="Absorbing layers")
+        )
+    elif run.absorbing_boundary == "stacey":
         edges_m = list(nodes_m[mesh.absorbing_edges[:, 1:3]])
         axes.add_collection(LineCollection(edges_m, colors=_MARKED, linewidths=1.2))
-        absorbing = Line2D([], [], color=_MARKED, linewidth=1.2, label="Absorbing edges")
+        absorbing.append(Line2D([], [], color=_MARKED, linewidth=1.2, label="Absorbing edges"))
     shift_m = np.array([run.shot_position_m, 0.0])
     source_x_m, source_z_m = run.source_position_m + shift_m
     stations_m = run.station_positions_m + shift_m
@@ -80,7 +83,7 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     axes.tick_params(labelsize=SMALL_TEXT_SIZE_PT)
     handles, _ = axes.get_legend_handles_labels()
     axes.legend(
-        handles=[absorbing, *handles],
+        handles=[*absorbing, *handles],
         fontsize=SMALL_TEXT_SIZE_PT,
         loc="lower right",
         framealpha=0.8,

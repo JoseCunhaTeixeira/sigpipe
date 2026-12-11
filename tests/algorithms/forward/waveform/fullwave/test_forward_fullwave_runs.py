@@ -329,6 +329,28 @@ def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
         AXISYMMETRIC.replace(absorbing_boundary="stacey")
 
 
+def test_free_edges_write_no_absorbing_condition() -> None:
+    # Free edges: neither C-PML nor Stacey's condition, on Stacey's mesh (its PML's elements plain
+    # ones): the waves reflect off the domain's sides and bottom.
+    stacey, free = (
+        _run(on=_section(), settings=PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))
+        for absorbing_boundary in ("stacey", "none")
+    )
+    entries = _par_file_entries(free)
+    assert entries["PML_BOUNDARY_CONDITIONS"] == ".false."
+    assert entries["STACEY_ABSORBING_CONDITIONS"] == ".false."
+    assert {name: data for name, data in free.files.items() if name != "DATA/Par_file"} == {
+        name: data for name, data in stacey.files.items() if name != "DATA/Par_file"
+    }
+
+
+def test_free_edges_are_allowed_in_an_axisymmetric_run() -> None:
+    entries = _par_file_entries(_run(settings=AXISYMMETRIC.replace(absorbing_boundary="none")))
+    assert entries["AXISYM"] == ".true."
+    assert entries["PML_BOUNDARY_CONDITIONS"] == ".false."
+    assert entries["STACEY_ABSORBING_CONDITIONS"] == ".false."
+
+
 def test_an_axisymmetric_run_is_meshed_free_form() -> None:
     # In rows, the source's column, as narrow as its nearest station is near, would run straight
     # down the axis into the bottom C-PML, where SPECFEM2D's axisymmetric C-PML grows.
@@ -752,17 +774,19 @@ def test_the_runs_are_kept_in_sigpipe_s_cache(
     ("cuda", "geometry", "absorbing_boundary", "on_gpu"),
     [
         (True, "plane_strain", "stacey", True),
+        (True, "plane_strain", "none", True),
         (True, "plane_strain", "c-pml", False),
         (True, "axisymmetric", "c-pml", False),
+        (True, "axisymmetric", "none", False),
         (False, "plane_strain", "stacey", False),
     ],
 )
-def test_a_cuda_build_runs_only_plane_strain_runs_with_stacey_on_its_gpu(
+def test_a_cuda_build_runs_only_plane_strain_runs_without_c_pml_on_its_gpu(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     cuda: bool,
     geometry: Literal["plane_strain", "axisymmetric"],
-    absorbing_boundary: Literal["c-pml", "stacey"],
+    absorbing_boundary: Literal["c-pml", "stacey", "none"],
     on_gpu: bool,
 ) -> None:
     settings = Specfem2D(

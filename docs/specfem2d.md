@@ -75,7 +75,7 @@ noise:                        # nothing unless it says
 specfem2d:                    # SPECFEM2D's settings (Specfem2D: the geometries, the other settings)
   geometry: plane_strain      # required: plane_strain or axisymmetric
   source_type: vertical       # required: vertical, or in plane strain horizontal or explosion
-  absorbing_boundary: c-pml   # or stacey, in plane strain
+  absorbing_boundary: c-pml   # or stacey, in plane strain; or none (free edges)
   bulk_quality_factor: null   # Qκ; null: the line's Q
   standard_linear_solid_count: 3
   points_per_wavelength: 5.0
@@ -124,7 +124,7 @@ SPECFEM2D, nothing is read.
   ground at distance r taken as rings around the shot: a point source's spreading, exact on a
   ground that is one column. A ground that changes along the line is refused (it is run in plane
   strain), and SPECFEM2D runs neither Stacey's condition nor a moment tensor there: an
-  axisymmetric run takes a vertical force and C-PML.
+  axisymmetric run takes a vertical force, and C-PML or free edges.
 
 A ground that is one column all along the line is run once for the shots at each depth: one run
 holds every distance and depth their receivers need, a receiver read by its distance from the
@@ -135,7 +135,9 @@ drawing the same all along is run on itself, its lines where they are drawn.
 
 - `absorbing_boundary`: the sides and bottom by C-PML (the default), or by Stacey's condition at
   the mesh's outer edges (plane strain only), the PML's elements then plain ones: faster, its
-  edges sending back more (Validation), and the only boundaries a GPU runs.
+  edges sending back more (Validation); or none, free edges on Stacey's mesh, which reflect every
+  wave that reaches them (in either geometry). A GPU runs Stacey's and free edges, in plane
+  strain.
 - The attenuation is the line's, a medium's property: one quality factor, the shear Q of every
   layer. Viscoelastic where it is given, Qμ that Q and Qκ `bulk_quality_factor` (None: that Q
   too), by `standard_linear_solid_count` standard linear solids (3; 1 to 5) centred on 10 Hz (the

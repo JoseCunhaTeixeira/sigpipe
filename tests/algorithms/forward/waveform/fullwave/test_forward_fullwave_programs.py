@@ -175,7 +175,7 @@ def test_check_says_where_which_version_and_gpu(nowhere: Path) -> None:
     said = check()
 
     assert said.startswith(f"SPECFEM2D v8.1.0 (dc4b653) in {folder} (the install command's)")
-    assert "NVIDIA CUDA: only plane-strain runs with Stacey's boundaries on the GPU" in said
+    assert "NVIDIA CUDA: only plane-strain runs without C-PML on the GPU" in said
     assert "the default C-PML's too, on the CPU" in said
 
 

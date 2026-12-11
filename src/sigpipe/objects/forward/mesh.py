@@ -47,7 +47,7 @@ class MeshedRun(Model):
     from 0 in their order:
     one, or every shot at one depth of a ground the same all along) and its
     `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its absorbing_edges
-    under Stacey's condition (its layers then plain elements)."""
+    under Stacey's condition (its layers then plain elements), or none (its edges free)."""
 
     HDF5: ClassVar[bool] = True
 
@@ -56,7 +56,7 @@ class MeshedRun(Model):
     source_position_m: Float64Array
     station_positions_m: Annotated[Float64Array, array_schema(2)]
     shot_indices: tuple[int, ...]
-    absorbing_boundary: Literal["c-pml", "stacey"]
+    absorbing_boundary: Literal["c-pml", "stacey", "none"]
 
 
 def center_values(values: np.ndarray) -> np.ndarray:

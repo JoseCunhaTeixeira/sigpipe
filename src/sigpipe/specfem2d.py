@@ -2,7 +2,7 @@
 install` builds it on this system (programs.py's tested release, into the install command's
 folder or --folder; another, --version at --commit, only into a --folder of one's own; --docker:
 as a Docker image; --cuda: for NVIDIA's GPUs, this machine's or the generation named, which run
-only plane-strain runs with Stacey's boundaries, the others on the CPU), and `python -m
+only plane-strain runs without C-PML, the others on the CPU), and `python -m
 sigpipe.specfem2d check` says what the runs find (algorithms.forward.waveform.fullwave's
 installing and programs)."""
 
@@ -68,8 +68,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         help=(
             "for NVIDIA's GPUs (NVIDIA's CUDA): this machine's (nvidia-smi says its generation), "
             "or the generation named (cuda12, say), built without a GPU, as in a Docker build; "
-            "SPECFEM2D runs only plane-strain runs with Stacey's boundaries on a GPU "
-            "(absorbing_boundary stacey), the others, the default C-PML's too, on the CPU"
+            "SPECFEM2D runs only plane-strain runs without C-PML on a GPU "
+            "(absorbing_boundary stacey or none), the others, the default C-PML's too, on the CPU"
         ),
     )
     commands.add_parser("check", help="say where SPECFEM2D is found, its release, CPU or GPU")

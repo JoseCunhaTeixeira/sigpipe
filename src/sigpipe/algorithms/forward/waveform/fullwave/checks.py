@@ -89,7 +89,8 @@ def mesh_checks(
       stable one), the steps the run takes (run_duration: the wavelet's lead, the record and the
       taper) and what they cost (ELEMENT_STEP_COST_S an element and step);
     - the absorbing layers, PML_ELEMENT_COUNT elements thick at least: their thickness beside and
-      below, and how they are damped and stretched."""
+      below, and how C-PML damps and stretches them, or the plain elements Stacey's condition lies
+      past; free edges hold, said so."""
     highest_frequency_hz = wavelet.highest_frequency_hz
     least = _points_per_wavelength(mesh, highest_frequency_hz)
     points = Check(
@@ -135,16 +136,32 @@ def mesh_checks(
             f"the wavelet's lead and the taper): about {_duration_text(cost_s)} on one core",
             holds=True,
         )
+    return points, drawing, cost, _absorbing_check(mesh, settings)
+
+
+def _absorbing_check(mesh: Mesh, settings: Specfem2D) -> Check:
+    """The check of how `mesh`'s sides and bottom absorb under `settings` (mesh_checks')."""
+    if settings.absorbing_boundary == "none":
+        return Check(
+            name="absorbing layers",
+            found="free edges: the waves reflect off the domain's sides and bottom",
+            holds=True,
+        )
     beside_m, below_m = _pml_thickness_m(mesh)
-    damping = pml_damping(mesh, settings)
-    layers = Check(
-        name="absorbing layers",
-        found=f"C-PML {settings.pml_element_count} elements thick ({PML_ELEMENT_COUNT} validated): "
-        f"{beside_m:.3g} m beside, {below_m:.3g} m below; damped {damping:.3g} times less than "
-        f"SPECFEM2D damps it, stretched up to {settings.max_pml_stretching:g}",
-        holds=settings.pml_element_count >= PML_ELEMENT_COUNT,
+    thickness = (
+        f"{settings.pml_element_count} elements thick ({PML_ELEMENT_COUNT} validated): "
+        f"{beside_m:.3g} m beside, {below_m:.3g} m below"
     )
-    return points, drawing, cost, layers
+    found = (
+        f"C-PML {thickness}; damped {pml_damping(mesh, settings):.3g} times less than SPECFEM2D "
+        f"damps it, stretched up to {settings.max_pml_stretching:g}"
+        if settings.absorbing_boundary == "c-pml"
+        else "Stacey's condition at the domain's edges, past plain elements in the C-PML's place, "
+        f"{thickness}"
+    )
+    return Check(
+        name="absorbing layers", found=found, holds=settings.pml_element_count >= PML_ELEMENT_COUNT
+    )
 
 
 def line_cost_check(

@@ -7,7 +7,7 @@ it misses; or with Docker (`docker`) as the image IMAGE (CUDA_IMAGE for CUDA) by
 beside it, which runs the same script. On Linux, macOS (Homebrew's gfortran) and Windows in WSL;
 CUDA for NVIDIA's GPUs only, built for the generation named (as in a Docker build, which has no
 GPU), else for this machine's GPU's (nvidia-smi says it), on which SPECFEM2D runs only
-plane-strain runs with Stacey's boundaries: the others, the default C-PML's too, run on the CPU."""
+plane-strain runs without C-PML: the others, the default C-PML's too, run on the CPU."""
 
 import os
 import shutil

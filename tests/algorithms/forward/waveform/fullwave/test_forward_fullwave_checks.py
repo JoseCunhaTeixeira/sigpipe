@@ -239,6 +239,21 @@ def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
     assert "above the mesh's stable time step" in checks[2].found
 
 
+def test_the_absorbing_check_says_how_the_edges_absorb() -> None:
+    for absorbing_boundary, said in (
+        ("c-pml", "C-PML 4 elements thick"),
+        (
+            "stacey",
+            "Stacey's condition at the domain's edges, past plain elements in the C-PML's "
+            "place, 4 elements thick",
+        ),
+        ("none", "free edges: the waves reflect off the domain's sides and bottom"),
+    ):
+        layers = checks_of(PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))[3]
+        assert layers.holds
+        assert layers.found.startswith(said)
+
+
 def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
     mesh = mesh_of(PLANE_STRAIN)
     positions_m = mesh.node_positions_m.copy()

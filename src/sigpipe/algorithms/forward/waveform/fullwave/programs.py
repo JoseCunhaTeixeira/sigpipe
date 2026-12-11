@@ -16,8 +16,9 @@ A folder's release, commit and CUDA are read from the install command's record b
 (setup/version.fh, the Makefile); an image's from its labels. A build is named by its release
 and commit where both are known, else by its programs' checksum or its image's ID
 (Programs.build_name): the runs keep what a build makes under its name. A CUDA build runs only the
-plane-strain runs with Stacey's boundaries on its GPU, the only runs SPECFEM2D runs there: the
-others, the default C-PML's too, run on the CPU (runs.py warns of them)."""
+plane-strain runs without C-PML (Stacey's boundaries, or free edges) on its GPU, the only runs
+SPECFEM2D runs there: the others, the default C-PML's too, run on the CPU (runs.py warns of
+them)."""
 
 import hashlib
 import json
@@ -110,8 +111,8 @@ def describe(programs: Programs) -> str:
         "image": f"in the Docker image {programs.image}",
     }[programs.source]
     device = (
-        "NVIDIA CUDA: only plane-strain runs with Stacey's boundaries on the GPU "
-        '(absorbing_boundary "stacey"), the others, the default C-PML\'s too, on the CPU '
+        "NVIDIA CUDA: only plane-strain runs without C-PML on the GPU "
+        '(absorbing_boundary "stacey" or "none"), the others, the default C-PML\'s too, on the CPU '
         "(SPECFEM2D runs no other on a GPU)"
         if programs.cuda
         else "for the CPU"

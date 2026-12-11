@@ -14,7 +14,7 @@ from sigpipe.figures.style import save_figure
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 
 
-def _run_mesh(absorbing_boundary: Literal["c-pml", "stacey"]) -> MeshedRun:
+def _run_mesh(absorbing_boundary: Literal["c-pml", "stacey", "none"]) -> MeshedRun:
     """A section's mesh made by hand, two layers of three elements each (x from -3 to 3 m from the
     shot at 10 m), its Vs rising downward, a layer of the PML along each side and the bottom; its
     source at the shot, its stations 1 and 2 m from it, the second 1 m down."""
@@ -46,9 +46,9 @@ def _run_mesh(absorbing_boundary: Literal["c-pml", "stacey"]) -> MeshedRun:
     )
 
 
-@pytest.mark.parametrize("absorbing_boundary", ["c-pml", "stacey"])
+@pytest.mark.parametrize("absorbing_boundary", ["c-pml", "stacey", "none"])
 def test_a_runs_mesh_is_drawn_along_the_line_and_saved_as_a_png(
-    absorbing_boundary: Literal["c-pml", "stacey"], tmp_path: Path
+    absorbing_boundary: Literal["c-pml", "stacey", "none"], tmp_path: Path
 ) -> None:
     figure = plot_run_mesh(_run_mesh(absorbing_boundary))
     (axes, colorbar) = figure.axes
@@ -63,8 +63,9 @@ def test_a_runs_mesh_is_drawn_along_the_line_and_saved_as_a_png(
     assert colorbar.get_ylabel() == "Vs [m/s]"
     legend = axes.get_legend()
     assert legend is not None
+    marks = {"c-pml": ["Absorbing layers"], "stacey": ["Absorbing edges"], "none": []}
     assert [text.get_text() for text in legend.get_texts()] == [
-        "Absorbing layers" if absorbing_boundary == "c-pml" else "Absorbing edges",
+        *marks[absorbing_boundary],
         "Source",
         "Stations",
     ]

@@ -49,8 +49,9 @@ class Specfem2D(Model):
       layers; a ground that changes along the line is refused, it is run in plane strain);
     - source_type, required: a vertical force at the shot, or in plane strain a horizontal one or
       an explosion;
-    - absorbing_boundary: the sides and bottom by C-PML, or in plane strain by Stacey's condition
-      (the PML's elements plain ones);
+    - absorbing_boundary: the sides and bottom absorbing by C-PML, or in plane strain by Stacey's
+      condition (the PML's elements plain ones), or free ("none": Stacey's mesh without its
+      condition, the waves reflecting off the domain's sides and bottom);
     - bulk_quality_factor, standard_linear_solid_count: how the line's attenuation is made, by
       standard_linear_solid_count standard linear solids (1 to 5), the bulk quality factor
       bulk_quality_factor (None: the line's too). The line's quality factor, the shear one of
@@ -71,13 +72,13 @@ class Specfem2D(Model):
       through as given; one given twice is refused here, one the runs write themselves where a run
       is prepared (algorithms.forward.waveform.fullwave.runs.check_par_file_entries).
 
-    A CUDA build of SPECFEM2D runs only the plane-strain runs with Stacey's condition on its GPU
-    (absorbing_boundary "stacey"): SPECFEM2D runs no axisymmetric run and no C-PML on a GPU, so
-    these, the default C-PML's too, run on the CPU (the runs warn of them)."""
+    A CUDA build of SPECFEM2D runs only the plane-strain runs without C-PML on its GPU
+    (absorbing_boundary "stacey" or "none"): SPECFEM2D runs no axisymmetric run and no C-PML on a
+    GPU, so these, the default C-PML's too, run on the CPU (the runs warn of them)."""
 
     geometry: Literal["plane_strain", "axisymmetric"]
     source_type: SourceType
-    absorbing_boundary: Literal["c-pml", "stacey"] = "c-pml"
+    absorbing_boundary: Literal["c-pml", "stacey", "none"] = "c-pml"
     bulk_quality_factor: Positive | None = None
     standard_linear_solid_count: int = Field(default=STANDARD_LINEAR_SOLID_COUNT, ge=1, le=5)
     points_per_wavelength: Positive = POINTS_PER_WAVELENGTH
