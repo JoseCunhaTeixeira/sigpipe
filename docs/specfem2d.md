@@ -31,7 +31,8 @@ ground:                       # one of five kinds, by its kind
   #   columns, left and right, the change between them, none, varying, fault or channel, from
   #   change_start_m to change_end_m, and its smooth variation)
   # kind: grid (a VelocityGrid's HDF5 file), section (a VelocitySection's JSON) or drawing (a
-  #   Drawing's JSON: its regions, surface and water table, meshed as drawn): its `path`,
+  #   Drawing's JSON: its surface, interfaces, layers, shapes and water table, meshed as drawn):
+  #   its `path`,
   #   relative to this file or absolute
 quality_factor: 30.0          # required: the shear Q of every layer, which SPECFEM2D's standard
                               # linear solids make at 10 Hz; null: an elastic line
@@ -180,9 +181,10 @@ delayed; the record is 0 after them.
 ## The mesh
 
 Quads of 5 by 5 GLL points on the ground's own boundaries (a column's interfaces, a section's
-steps, a drawing's regions, surface and water table), each element inside one region, an element 5
-points for each S wavelength at the wavelet's top frequency (`points_per_wavelength`), meshed one
-of two ways (`meshing`):
+steps, a drawing's surface, its interfaces where no shape covers them, its shapes' outlines and
+its water table), each element on one side of every boundary, an element 5 points for each S
+wavelength at the wavelet's top frequency (`points_per_wavelength`), meshed one of two ways
+(`meshing`):
 
 - `free` (the default): free-form, by Gmsh, which follows any boundary: a drawn shape, a circle, a
   lens, a layer that pinches out.

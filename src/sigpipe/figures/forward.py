@@ -13,6 +13,7 @@ from sigpipe.figures.style import (
     INCHES_PER_M,
     RED,
     SMALL_TEXT_SIZE_PT,
+    TERRAIN_TO_BROWN,
     TEXT_SIZE_PT,
 )
 from sigpipe.objects.forward.mesh import MeshedRun, center_values
@@ -27,10 +28,10 @@ _MARKED = RED
 
 def plot_run_mesh(run: MeshedRun) -> Figure:
     """`run`'s mesh along the line, x along it and the elevation upward at equal scales: its
-    elements thinly outlined, each filled by its Vs at its center GLL point (viridis, its color
-    bar in m/s), its absorbing layers veiled in white (C-PML) or its absorbing edges drawn
-    (Stacey's condition; free edges, nothing), its source a star and its stations triangles (drawn
-    whole on the surface)."""
+    elements thinly outlined, each filled by its Vs at its center GLL point (terrain to its
+    brown, as a ground's; its color bar in m/s), its absorbing layers veiled in white (C-PML) or
+    its absorbing edges drawn (Stacey's condition; free edges, nothing), its source a star and its
+    stations triangles (drawn whole on the surface)."""
     mesh = run.mesh
     nodes_m = mesh.node_positions_m + np.array([run.shot_position_m, 0.0])
     quadrilaterals_m = nodes_m[mesh.element_nodes]
@@ -46,7 +47,7 @@ def plot_run_mesh(run: MeshedRun) -> Figure:
     elements = PolyCollection(
         list(quadrilaterals_m),
         array=center_values(mesh.shear_velocities_m_per_s),
-        cmap="viridis",
+        cmap=TERRAIN_TO_BROWN,
         edgecolors=_EDGE_COLOR,
         linewidths=0.1,
     )

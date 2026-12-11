@@ -1,13 +1,13 @@
 """What the figures share: their sizes and resolution, their text's sizes, their colors (the
-soils' among them), the labels of the velocity axes, and `save_figure`, how every figure of
-sigpipe is saved."""
+soils' and the shear velocities' among them), the labels of the velocity axes, and
+`save_figure`, how every figure of sigpipe is saved."""
 
 from collections.abc import Iterable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import to_hex
+from matplotlib.colors import ListedColormap, to_hex
 from matplotlib.figure import Figure
 
 from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
@@ -36,6 +36,11 @@ INFORMED_COLOR = "#d98a04"  # the depth the data inform
 INK_COLOR = "#1a1a1a"  # a gather's traces, a figure's notes
 GRID_COLOR = "#ecebe6"
 DASHES = (0, (4, 3))  # a limit's line, the water table's
+# A ground's shear velocities: matplotlib's terrain up to its brown (0.75), without the white that
+# tops it, which a light page hides.
+TERRAIN_TO_BROWN = ListedColormap(
+    plt.get_cmap("terrain")(np.linspace(0.0, 0.75, 256)), name="terrain_to_brown"
+)
 
 
 def save_figure(figure: Figure, path: Path) -> None:

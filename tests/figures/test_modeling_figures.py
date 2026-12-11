@@ -75,3 +75,13 @@ def test_a_runs_mesh_is_drawn_along_the_line_and_saved_as_a_png(
     )
     assert np.asarray(source.get_xydata()).tolist() == [[10.0, 0.0]]
     assert np.asarray(stations.get_xydata()).tolist() == [[11.0, 0.0], [12.0, -1.0]]
+
+
+def test_a_runs_mesh_is_coloured_as_the_grounds_are() -> None:
+    # Its shear velocities in terrain's colors up to its brown, as a ground's (test_grounds_figures).
+    figure = plot_run_mesh(_run_mesh("c-pml"))
+    colors = figure.axes[0].collections[0].get_cmap()
+    plt.close(figure)
+
+    assert colors(0.0) == pytest.approx(plt.get_cmap("terrain")(0.0))
+    assert colors(1.0) == pytest.approx(plt.get_cmap("terrain")(0.75))

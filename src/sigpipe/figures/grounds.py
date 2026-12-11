@@ -18,6 +18,7 @@ from sigpipe.figures.style import (
     HEIGHT_M,
     INCHES_PER_M,
     SINGLE_COLUMN_M,
+    TERRAIN_TO_BROWN,
     WATER_TABLE_COLOR,
     coordination_number_classes,
     coordination_number_colors,
@@ -35,7 +36,7 @@ class SectionQuantity(Model):
 
     scale: float  # from SI units to the drawn ones
     label: str  # the section's color bar
-    colormap: str
+    colormap: str | colors.Colormap
 
 
 ROCK_PHYSICS_QUANTITIES: dict[RockPhysicsQuantity, SectionQuantity] = {
@@ -44,7 +45,9 @@ ROCK_PHYSICS_QUANTITIES: dict[RockPhysicsQuantity, SectionQuantity] = {
         label="Shear modulus [GPa]",
         colormap="viridis",
     ),
-    "shear_velocity_m_per_s": SectionQuantity(scale=1.0, label="Vs [m/s]", colormap="terrain"),
+    "shear_velocity_m_per_s": SectionQuantity(
+        scale=1.0, label="Vs [m/s]", colormap=TERRAIN_TO_BROWN
+    ),
 }
 
 
@@ -117,9 +120,9 @@ def plot_rock_physics_grids(grids: Mapping[RockPhysicsQuantity, RockPhysicsGrid]
 
 
 def plot_line_section(section: LineSection) -> Figure:
-    """`section`'s shear velocities, their uncertainty U and its interfaces stacked (terrain,
-    afmhot_r from 0, Purples on a square-root scale from 0), each veiled below the depth the data
-    inform; U or the interfaces left out when none is known."""
+    """`section`'s shear velocities, their uncertainty U and its interfaces stacked (terrain to
+    its brown, afmhot_r from 0, Purples on a square-root scale from 0), each veiled below the
+    depth the data inform; U or the interfaces left out when none is known."""
     grid = section.grid
     panels = [
         SectionPanel(
@@ -127,7 +130,7 @@ def plot_line_section(section: LineSection) -> Figure:
             y_values=grid.elevations_m,
             values=grid.shear_velocities_m_per_s,
             label="Vs [m/s]",
-            colormap="terrain",
+            colormap=TERRAIN_TO_BROWN,
             informed_elevations_m=section.informed_elevations_m,
             floor_elevations_m=grid.floor_elevations_m,
         )
