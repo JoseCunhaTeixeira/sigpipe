@@ -78,6 +78,23 @@ def test_a_circle_hides_the_interface_it_covers() -> None:
         assert _holds(circle, end_m)  # the end a point of the circle's own: no sliver between
 
 
+def test_an_uncovered_outline_begins_where_a_piece_ends_on_it() -> None:
+    # The interface dips: it meets the circle a few centimetres under its rightmost point, where
+    # its samples begin. A mesh makes the closed outline one spline from its first point: that
+    # point one the interface ends on, no point of its own beside it.
+    dipping = TWO.replace(
+        interfaces=(SectionCurve(points_m=((0.0, 5.0), (20.0, 5.1))),),
+        shapes=(_circle("lens", (10.0, 5.0), 2.0),),
+    )
+    pieces = visible_pieces(dipping, *dipping.span_m)
+    (left, right), ((circle,),) = pieces.interfaces[0], pieces.shapes
+    assert circle.closed
+    assert any(
+        np.array_equal(circle.points_m[0], end_m)
+        for end_m in (left.points_m[-1], right.points_m[0])
+    )
+
+
 def test_an_upper_shape_hides_the_lower_ones_outline() -> None:
     upper, lower = _circle("upper", (8.0, 5.0), 2.0), _circle("lower", (11.0, 5.0), 2.0)
     pieces = visible_pieces(TWO.replace(interfaces=(), layers=(_layer("half", 400.0),),

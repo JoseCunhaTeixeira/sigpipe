@@ -12,7 +12,9 @@ elevation), which a mesh follows and a page draws.
   model's bottom; that point is a point of both (a pin in the other), so that a mesh joins them,
   no sliver between.
 - A straight piece keeps its corners, its pins and its ends; a smooth one MAX_SPLINE_POINT_COUNT
-  points at most, its pins and ends among them.
+  points at most, its pins and ends among them. An outline seen whole begins at its first pin, if
+  it has one: a mesh makes a smooth one a spline closed on its first point, which, a sample of its
+  own beside a pin, would leave a sliver between them.
 - The bottom's stretches: where a shape holds the model's bottom, between the points where pieces
   end on it and the window's sides. The sides' elevations: where pieces end on the window's sides,
   and the bottom's corner where a stretch reaches one."""
@@ -296,7 +298,7 @@ def _pieces(
     """The pieces of `curve` seen (`hidden`: each sample's), each from a junction or its start to
     a junction or its end (`junctions`), `pins` among their points: its samples within
     VERTEX_TOLERANCE_M of a junction or a pin are those, and a pin there of a junction the
-    junction."""
+    junction. Closed and seen whole, it begins at its first pin, if it has one."""
     points_m, corners, closed, smooth = curve
     count = len(points_m)
     exact: list[_Entry] = []
@@ -320,7 +322,8 @@ def _pieces(
         exact + samples, key=lambda entry: entry[0]
     )  # stable: a point before its sample's place
     if closed and not hidden.any():
-        return (_piece(entries, smooth, closed=True),)
+        first = next((i for i, entry in enumerate(entries) if entry[2] == _Kind.PIN), 0)
+        return (_piece(entries[first:] + entries[:first], smooth, closed=True),)
     if hidden.all():
         return ()
     seen = not hidden[0]

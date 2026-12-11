@@ -63,7 +63,9 @@ grows (the more rows it crosses there, the faster):
   step as much as a few times less (a run at the step those distances allowed blew up).
 """
 
+import ctypes
 import math
+import signal
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -595,10 +597,28 @@ def _gmsh() -> ModuleType:
 
 
 @contextmanager
+def _sigpipe_kept() -> Generator[None]:
+    """SIGPIPE handled after the block as before it, where Python set it (ignored, as Python
+    starts, or its default): Gmsh's initialize sets it back to its default, which ends the process
+    at a write to a closed pipe or socket (a server whose client left). Set again by C's signal(),
+    which any thread may call (Python's signal.signal, its main thread alone)."""
+    handling = signal.getsignal(signal.SIGPIPE) if hasattr(signal, "SIGPIPE") else None
+    try:
+        yield
+    finally:
+        if isinstance(handling, signal.Handlers):
+            c_signal = ctypes.CDLL(None).signal
+            c_signal.argtypes, c_signal.restype = (ctypes.c_int, ctypes.c_void_p), ctypes.c_void_p
+            c_signal(signal.SIGPIPE, handling.value)
+
+
+@contextmanager
 def _session(gmsh: ModuleType) -> Generator[None]:
-    """Gmsh initialised with an empty model, one mesh's, then finalised."""
+    """Gmsh initialised with an empty model, one mesh's, then finalised; SIGPIPE handled as before
+    (_sigpipe_kept)."""
     with _GMSH_LOCK:
-        gmsh.initialize(interruptible=False)
+        with _sigpipe_kept():
+            gmsh.initialize(interruptible=False)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             gmsh.model.add("mesh")

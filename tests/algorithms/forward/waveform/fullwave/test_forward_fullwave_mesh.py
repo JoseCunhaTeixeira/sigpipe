@@ -1393,15 +1393,14 @@ SOFT, ROCK, STIFF = (
 )
 
 
-def _shaped(shape: Circle | Ellipse, interface_depth_m: float, depth_m: float) -> Mesh:
+def _shaped(shape: Circle | Ellipse, interface: SectionCurve, depth_m: float) -> Mesh:
     """The section mesh around a shot at x = 0, its stations from 1 m to 24 m, of SOFT over ROCK
-    (the half-space) under an interface `interface_depth_m` deep, `shape` of STIFF over them, in
-    a model `depth_m` deep."""
+    (the half-space) under `interface`, `shape` of STIFF over them, in a model `depth_m` deep."""
     drawing = Drawing(
         span_m=(-20.0, 40.0),
         depth_m=depth_m,
         cell_m=(0.5, 0.25),
-        interfaces=(SectionCurve(points_m=((0.0, interface_depth_m),)),),
+        interfaces=(interface,),
         layers=(Layer(name="soft", material=SOFT), Layer(name="rock", material=ROCK)),
         shapes=(shape,),
     )
@@ -1427,7 +1426,9 @@ def test_a_shape_over_an_interface_leaves_no_boundary_inside_it() -> None:
     # pieces up to the circle and nothing across it, no element squeezed where they meet.
     center_m, radius_m = np.array([10.0, -5.0]), 2.0
     mesh = _shaped(
-        Circle(name="stiff", center_m=(10.0, 5.0), radius_m=radius_m, material=STIFF), 5.0, 12.0
+        Circle(name="stiff", center_m=(10.0, 5.0), radius_m=radius_m, material=STIFF),
+        SectionCurve(points_m=((0.0, 5.0),)),
+        12.0,
     )
     inside = np.hypot(*(_centers_m(mesh) - center_m).T) < radius_m
     assert inside.sum() > 4
@@ -1446,11 +1447,32 @@ def test_a_shape_over_an_interface_leaves_no_boundary_inside_it() -> None:
     assert ring_m.min() > 0.25 * ring_m.max()
 
 
+def test_an_interface_meeting_a_shape_beside_its_outlines_first_point_leaves_no_sliver() -> None:
+    # The interface dips: it meets the circle 6 cm under its rightmost point, where the circle's
+    # samples begin. The circle followed from that meeting point, no edge along it a sliver's (a
+    # few centimetres between it and the first sample).
+    center_m, radius_m = np.array([10.0, -5.0]), 2.0
+    mesh = _shaped(
+        Circle(name="stiff", center_m=(10.0, 5.0), radius_m=radius_m, material=STIFF),
+        SectionCurve(points_m=((0.0, 5.0), (20.0, 5.1))),
+        12.0,
+    )
+    corners_m = mesh.node_positions_m[mesh.element_nodes]
+    ends_m = np.stack((corners_m, np.roll(corners_m, -1, axis=1)), axis=2)  # (m, 4, 2, 2)
+    on_circle = np.all(
+        np.abs(np.hypot(*np.moveaxis(ends_m - center_m, -1, 0)) - radius_m) <= 1e-3, axis=2
+    )
+    lengths_m = np.hypot(*np.moveaxis(ends_m[:, :, 1] - ends_m[:, :, 0], -1, 0))[on_circle]
+    assert lengths_m.min() > 0.1 * np.median(lengths_m)
+
+
 def test_a_shape_across_the_bottom_stops_at_it() -> None:
     # The model is 8 m deep: the ellipse below it is the half-space's ground, as the drawing's
     # columns are, and the mesh follows the bottom under the ellipse.
     mesh = _shaped(
-        Ellipse(name="stiff", center_m=(10.0, 7.0), radii_m=(3.0, 2.0), material=STIFF), 4.0, 8.0
+        Ellipse(name="stiff", center_m=(10.0, 7.0), radii_m=(3.0, 2.0), material=STIFF),
+        SectionCurve(points_m=((0.0, 4.0),)),
+        8.0,
     )
     centers_m = _centers_m(mesh)
     below = centers_m[:, 1] < -8.0
@@ -1459,3 +1481,21 @@ def test_a_shape_across_the_bottom_stops_at_it() -> None:
     in_ellipse = ((centers_m[:, 0] - 10.0) / 3.0) ** 2 + ((-centers_m[:, 1] - 7.0) / 2.0) ** 2 < 1.0
     assert (in_ellipse & ~below).sum() > 4
     np.testing.assert_array_equal(mesh.shear_velocities_m_per_s[in_ellipse & ~below, 2, 2], 900.0)
+
+
+def _ignored_by_the_kernel(number: int) -> bool:
+    """Whether the kernel ignores signal `number` for this process (its SigIgn mask)."""
+    status = Path("/proc/self/status").read_text().splitlines()
+    mask = next(int(line.split()[1], 16) for line in status if line.startswith("SigIgn:"))
+    return bool(mask >> (number - 1) & 1)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads the kernel's signal mask in /proc")
+def test_a_mesh_leaves_sigpipe_ignored() -> None:
+    # Gmsh's initialize sets SIGPIPE back to its default, which ends the process at a write to a
+    # closed pipe or socket (a server whose client left), where Python ignores it.
+    import signal
+
+    assert signal.getsignal(signal.SIGPIPE) == signal.SIG_IGN
+    _meshed("free", LAYER, 0.0, 0.0, STATION_POSITIONS_M, np.zeros(len(STATION_POSITIONS_M)))
+    assert _ignored_by_the_kernel(signal.SIGPIPE)
