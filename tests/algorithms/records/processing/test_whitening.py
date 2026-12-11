@@ -134,3 +134,50 @@ def test_a_frame_a_whole_number_of_samples_to_float_noise_holds_them(
         whitening(stream, frame_duration_s=0.29).amplitudes,
         whitening(stream, frame_duration_s=0.290_000_1).amplitudes,
     )
+
+
+def _line(
+    acquisition: LinearAcquisition,
+    sample_count: int,
+    sampling_frequency_hz: float,
+    frequency_hz: float,
+) -> Stream:
+    """A line at `frequency_hz` over an offset a tenth of it and noise a thousandth, on
+    `acquisition`, `sample_count` samples at `sampling_frequency_hz`."""
+    noise = _noise(acquisition, sample_count, sampling_frequency_hz)
+    return noise.replace(
+        amplitudes=0.1 + np.sin(2 * np.pi * frequency_hz * noise.times_s) + 1e-3 * noise.amplitudes
+    )
+
+
+@pytest.mark.parametrize("smoothing_order", [1, 3])
+def test_a_savitzky_golay_whitening_flips_no_bin_and_raises_none_past_its_window(
+    linear_acquisition: LinearAcquisition, smoothing_order: int
+) -> None:
+    # A line 9 bins above 0 Hz (0.9 Hz, the bins 0.1 Hz apart): a straight line fitted through the
+    # 11 lowest bins falls below zero at 0 Hz, and a cubic undershoots beside the line. Each bin is
+    # the record's times a positive gain (float32's rounding turns the faintest whitened bins, a
+    # millionth of the strongest, by up to a hundredth of a radian; a flipped bin by pi), its
+    # whitened magnitude at most the window's 11 bins.
+    magnitude_margin = 1e-4
+    stream = _line(linear_acquisition, 1_000, 100.0, 0.9)
+
+    whitened = whiten_savgol(stream, smoothing_order=smoothing_order)
+
+    record_spectra, whitened_record_spectra = (np.fft.fft(s.amplitudes) for s in (stream, whitened))
+    assert (np.real(whitened_record_spectra / record_spectra) > 0).all()
+    assert np.abs(whitened_record_spectra).max() < 11 * (1 + magnitude_margin)
+
+
+@pytest.mark.parametrize(("smoothing_order", "line_frequency_hz"), [(1, 18.0), (3, 8.0)])
+def test_a_short_time_savitzky_golay_whitening_keeps_the_sign_of_a_records_offset(
+    linear_acquisition: LinearAcquisition, smoothing_order: int, line_frequency_hz: float
+) -> None:
+    # Frames of 0.5 s at 100 Hz, their bins 2 Hz apart, and a positive offset under a line where
+    # each smoothing undershoots at 0 Hz: a straight line fitted through the 11 lowest bins falls
+    # below zero with the line 9 bins up (18 Hz), a cubic with it 4 bins up (8 Hz).
+    stream = _line(linear_acquisition, 1_000, 100.0, line_frequency_hz)
+
+    whitened = whiten_stft_savgol(stream, frame_duration_s=0.5, smoothing_order=smoothing_order)
+
+    assert (whitened.amplitudes.mean(axis=-1) > 0).all()
