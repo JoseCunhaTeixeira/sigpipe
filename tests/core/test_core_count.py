@@ -13,7 +13,6 @@ one gone with its switch."""
 
 import json
 import os
-import resource
 import subprocess
 import sys
 from typing import TypedDict
@@ -25,6 +24,10 @@ from data_folder import DATA
 from drawn_grounds import GRID, drawn
 
 from sigpipe.objects.dispersion.dispersion import WaveType
+
+# A process's address space capped by Unix's resource, which Windows lacks.
+if sys.platform != "win32":
+    import resource
 
 
 class Ground(TypedDict):
@@ -338,7 +341,8 @@ def _run(
     script: str, timeout: float = 60, memory: int | None = None, **variables: str
 ) -> subprocess.CompletedProcess[str]:
     """`script` run by this Python, the environment's `variables` added, stopped after `timeout`
-    s, and its address space capped at `memory` bytes (None: not)."""
+    s, and its address space capped at `memory` bytes (None: not; on Windows, which has no such
+    cap, the timeout alone)."""
     # numpy's address space small under the cap
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", **variables)
 
@@ -352,14 +356,14 @@ def _run(
         capture_output=True,
         text=True,
         timeout=timeout,
-        preexec_fn=cap,
+        preexec_fn=None if sys.platform == "win32" else cap,
     )
 
 
 def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.ndarray]:
     """The curves of `calls` (Python source: calls of the core on `model` and `periods`, one after
     the other, each giving an array), counted by another Python, which must end within 30 s and
-    4 GB."""
+    4 GB (`_run`'s cap)."""
     given = json.dumps([[column.tolist() for column in model], periods.tolist()])
     script = (
         "import json, numpy as np, sigpipe_core\n"
