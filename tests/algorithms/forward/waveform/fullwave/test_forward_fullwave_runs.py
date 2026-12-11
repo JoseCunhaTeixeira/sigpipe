@@ -16,6 +16,7 @@ from typing import Literal
 
 import numpy as np
 import pytest
+from data_folder import DATA
 from layered_grounds import layered
 from pydantic import ValidationError
 from specfem2d_fakes import LABELS, TESTED, executable, fake_docker, fake_programs
@@ -43,6 +44,10 @@ SAMPLING_FREQUENCY_HZ = 1_000.0
 
 # The value of a seismogram's samples whose four bytes are each 0o100 (_solver's).
 FILLED = float(np.frombuffer(bytes([0o100]) * 4, dtype="<f4")[0])
+# How far a source time function may lie from another machine's, as a fraction of its peak: numpy
+# rounds the last bits of its exponentials, logarithms and powers by the machine's SIMD (5e-15 of
+# its peak between AVX-512's and AVX2's).
+SOURCE_TIME_FUNCTION_MARGIN = 1e-12
 
 
 @pytest.fixture
@@ -523,7 +528,9 @@ def test_a_buried_shot_and_its_stations_stand_at_their_depths_below_the_meshs_su
 
 def test_a_run_at_the_surface_without_frames_writes_its_files_as_before() -> None:
     # Their keys, the digests of every file they read, as the code before the depths and the
-    # frames wrote them (2026-12-09, commit c42ce6a): their runs kept are read again.
+    # frames wrote them (2026-12-09, commit c42ce6a): their runs kept are read again. Their source
+    # time functions within SOURCE_TIME_FUNCTION_MARGIN of those then (kept in tests/data), their
+    # other files byte for byte (the keys with those then).
     side = runs.prepare(
         _square(True),
         0.0,
@@ -546,8 +553,21 @@ def test_a_run_at_the_surface_without_frames_writes_its_files_as_before() -> Non
         0.04,
         PLANE_STRAIN.replace(absorbing_boundary="stacey", source_type="horizontal"),
     )
-    assert side.key == "4dd143239441439e15abe7594e7ebbc02af769af4afe37d75cec24536071b2ad"
-    assert section.key == "9d0ea57cbd4dbd3b8f0afcd06739e1a6c08500818582fe07cee168c00564ed96"
+    for run, name, key in (
+        (side, "side", "4dd143239441439e15abe7594e7ebbc02af769af4afe37d75cec24536071b2ad"),
+        (section, "section", "9d0ea57cbd4dbd3b8f0afcd06739e1a6c08500818582fe07cee168c00564ed96"),
+    ):
+        kept = (DATA / f"{name}_source_time_function_reference.txt").read_bytes()
+        written_samples, kept_samples = (
+            np.loadtxt(io.BytesIO(text)) for text in (run.files["DATA/stf.txt"], kept)
+        )
+        np.testing.assert_allclose(
+            written_samples,
+            kept_samples,
+            rtol=0,
+            atol=SOURCE_TIME_FUNCTION_MARGIN * np.abs(kept_samples[:, 1]).max(),
+        )
+        assert run.replace(files=run.files | {"DATA/stf.txt": kept}).key == key
 
 
 @pytest.mark.parametrize(
