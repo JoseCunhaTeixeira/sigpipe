@@ -50,9 +50,9 @@ from sigpipe.objects.inversion.inversion import (
     Sampling,
 )
 
-# The spreads the CSV writers gave before plan 1d on the seeded inversion
-# test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before runs, to their 6
-# significant digits.
+# The spreads the CSV writers gave, before an inversion's result became one HDF5 file, on the
+# seeded inversion test_a_seeded_result_holds_its_models_curves_and_the_spreads_written_before
+# runs, to their 6 significant digits.
 # A soft layer over a stiffer one, and its mode 0 from 10 to 40 Hz with 2 % noise.
 TRUTH_THICKNESS_M, TRUTH_VS = 4.0, (200.0, 450.0)
 FREQUENCIES_HZ = np.geomspace(10.0, 40.0, 16)

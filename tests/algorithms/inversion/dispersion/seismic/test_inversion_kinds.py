@@ -31,8 +31,8 @@ from sigpipe.objects.inversion.inversion import (
 from sigpipe.objects.measures.limits import ModelLimits
 
 # The chains sigpipe-core runs on Rayleigh waves' phase velocities, pinned before the curves had
-# kinds (sigpipe 150c280) and again once the samplers' columns held no densities (plan 4, Task
-# 5b2): each case's curves, the arguments its sampler takes and what it gives.
+# kinds (sigpipe 150c280) and again once the samplers' columns held no densities (sigpipe
+# fb8f7fd): each case's curves, the arguments its sampler takes and what it gives.
 CHAINS = json.loads((DATA / "chains_reference.json").read_text(encoding="utf-8"))
 FREQUENCIES_HZ = np.geomspace(8.0, 50.0, 20)
 # disba's reference values' "three layers" (disba_reference.json): m, m/s, Vp/Vs 1.77.

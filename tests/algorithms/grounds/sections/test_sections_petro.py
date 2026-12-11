@@ -21,8 +21,8 @@ def _column(x: float, depth_m: float) -> PetroModel:
 
 
 def test_columns_of_unequal_depths_give_both_grids() -> None:
-    # Before plan 1a, a cell below a shallower column did not smooth: the active P2 line's soil
-    # sections were never saved.
+    # A cell below a shallower column once did not smooth: the active P2 line's soil sections
+    # were never saved.
     section = PetroSection(models=(_column(0.0, 4.0), _column(12.0, 8.0), _column(24.0, 4.0)))
 
     plain = petro_grid(section)

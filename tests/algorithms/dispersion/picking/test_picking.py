@@ -460,7 +460,7 @@ def test_resolvable_wavelengths_follow_the_ground() -> None:
 
 
 # The reports of the curves a person picks on the steep image, as every saved curve was measured
-# before the tracker's own picks went (plan 3): on its image's rows within its band.
+# before the tracker's own picks went: on its image's rows within its band.
 HAND_CURVE_REPORTS = DATA / "hand_curve_reports.json"
 # A report measured again is the saved one up to its numbers' rounding: a relative margin far under
 # any measure's precision.

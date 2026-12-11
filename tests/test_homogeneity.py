@@ -504,9 +504,9 @@ def test_no_word_of_a_workflow() -> None:
     assert found == []
 
 
-# What no code reads (Fable's review, A19): a removed generator's record length, a coordinate's
-# tuples and products, a variation's widening and bound (PACo's own), unused figure constants; and
-# what a view computes, PAC's (A-Q6: sigpipe is code, no UI).
+# What no code reads: a removed generator's record length, a coordinate's tuples and products, a
+# variation's widening and bound (PACo's own), unused figure constants; and what a view computes,
+# PAC's (sigpipe is code, no UI).
 GONE = (
     ("sigpipe.figures.records", None, "gather_view"),
     ("sigpipe.figures.records", None, "GATHER_SAMPLES"),

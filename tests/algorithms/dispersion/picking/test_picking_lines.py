@@ -423,8 +423,8 @@ def test_mode_points_gather_each_labels_segments_in_frequency_order() -> None:
 
 
 def test_line_rules_named_as_before_are_refused_by_name() -> None:
-    # Named in full since plan 3: a form saved before is refused, naming what it holds, never
-    # read with defaults (the script for people converts it).
+    # The rules are named in full: a form saved under their old short names is refused, naming
+    # what it holds, never read with defaults (the script for people converts it).
     old = {"vmin": 30.0, "max_gap_hz": 2.0, "min_points": 5, "most_segments": 8, "unexplained": 1.0}
 
     with pytest.raises(ValidationError) as caught:
