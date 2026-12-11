@@ -179,7 +179,7 @@ steps, a drawing's regions, surface and water table), each element inside one re
 points for each S wavelength at the wavelet's top frequency (`points_per_wavelength`), meshed one
 of two ways (`meshing`):
 
-- `free` (the default): free-form, by Gmsh, which follows any boundary: a drawn body, a circle, a
+- `free` (the default): free-form, by Gmsh, which follows any boundary: a drawn shape, a circle, a
   lens, a layer that pinches out.
 - `rows`, in plane strain only: straight columns, each element's sides upright, its rows along
   the boundaries, which must each run across the ground one under the other (layers, faults,

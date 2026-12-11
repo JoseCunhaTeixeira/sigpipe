@@ -378,7 +378,7 @@ def _drawing_file(folder: Path) -> DrawingFile:
         depth_m=20.0,
         cell_m=(0.5, 0.25),
         background=GridFile(path=Path("under.hdf5")),
-        regions=(Circle(name="lens", center_m=(8.0, 4.0), radius_m=1.5, material=lens),),
+        shapes=(Circle(name="lens", center_m=(8.0, 4.0), radius_m=1.5, material=lens),),
     ).save(folder / "drawing.json")
     return DrawingFile(path=Path("drawing.json"))
 
@@ -412,7 +412,8 @@ def test_a_line_on_a_drawing_holds_its_drawing_and_its_background(tmp_path: Path
     assert read.ground.path == moved / MODEL_FOLDER / "drawing.json"
     again = described_ground(read)
     assert isinstance(again, DrawnGround) and isinstance(before, DrawnGround)
-    assert again.grid == before.grid and again.drawing.regions == before.drawing.regions
+    assert again.grid == before.grid and again.columns == before.columns
+    assert again.drawing.shapes == before.drawing.shapes
     remade = model_line(read, workers=1)
     assert remade.drew == line.drew
     for name, stream in line.records.items():
@@ -429,7 +430,7 @@ def test_a_line_on_a_drawing_without_a_background_copies_only_the_drawing(tmp_pa
         span_m=(-20.0, 40.0),
         depth_m=20.0,
         cell_m=(0.5, 0.25),
-        regions=(Layer(name="rock", points_m=((-20.0, 20.0),), material=rock),),
+        layers=(Layer(name="rock", material=rock),),
     ).save(tmp_path / "drawing.json")
     line = model_line(changed(SMALL, ground=DrawingFile(path=tmp_path / "drawing.json")), workers=1)
 
@@ -480,7 +481,8 @@ def test_a_line_is_written_with_its_files_as_model_line_read_them(
     assert (model / copied).read_bytes() == read[file.name]
     if kind == "drawing":
         drawing = Drawing.model_validate_json(read["drawing.json"])
-        assert Drawing.load(model / "drawing.json").regions == drawing.regions
+        loaded = Drawing.load(model / "drawing.json")
+        assert loaded.replace(background=drawing.background) == drawing  # its background renamed
     again = model_line(read_line_files(folder)[0], workers=1)
     assert again.drew == line.drew
     for name, stream in line.records.items():

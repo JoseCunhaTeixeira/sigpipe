@@ -18,7 +18,7 @@ from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
-from sigpipe.algorithms.grounds.drawing import drawn_ground
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Sinusoid, Wavelet
 from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Layer, SectionCurve
@@ -300,15 +300,13 @@ def _hill(folder: Path) -> DrawnGround:
             span_m=(-120.0, 140.0),
             depth_m=200.0,
             cell_m=(1.0, 0.5),
-            regions=(
-                Layer(
-                    name="soft",
+            interfaces=(
+                SectionCurve(
                     points_m=tuple(zip(x_m.tolist(), (depths_m + 5.0).tolist(), strict=True)),
-                    material=layer,
                     smooth=True,
                 ),
-                Layer(name="rock", points_m=((-120.0, 200.0),), material=half_space),
             ),
+            layers=(Layer(name="soft", material=layer), Layer(name="rock", material=half_space)),
             surface=SectionCurve(
                 points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
             ),

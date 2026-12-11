@@ -38,17 +38,18 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     write_msh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import mesh_files, run_places
-from sigpipe.algorithms.grounds.drawing import cells_grid, painted
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.rasters import cell_properties
 from sigpipe.algorithms.grounds.regions import boundaries, region_indices, region_properties
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Meshing
 from sigpipe.objects.grounds.drawing import (
     Circle,
     Drawing,
     DrawnGround,
+    Ellipse,
     Layer,
     ModeledGround,
     SectionCurve,
@@ -204,14 +205,12 @@ def _drawing(lens: bool = True) -> DrawnGround:
         span_m=(-10.0, 50.0),
         depth_m=30.0,
         cell_m=(0.5, 0.25),
-        regions=(
-            *([Circle(name="lens", center_m=(14.0, 4.0), radius_m=1.5, material=OPAQUE)] * lens),
-            Layer(name="top", points_m=((0.0, 6.5),), material=top),
-            Layer(name="rock", points_m=((0.0, 30.0),), material=rock),
-        ),
+        interfaces=(SectionCurve(points_m=((0.0, 6.5),)),),
+        layers=(Layer(name="top", material=top), Layer(name="rock", material=rock)),
+        shapes=(Circle(name="lens", center_m=(14.0, 4.0), radius_m=1.5, material=OPAQUE),) * lens,
         surface=SectionCurve(points_m=((-10.0, 1.5), (10.0, 0.0), (20.0, 1.5), (50.0, 1.5))),
     )
-    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+    return drawn_ground(drawing, Path())
 
 
 class Case(Model):
@@ -640,20 +639,23 @@ def _hill() -> DrawnGround:
         span_m=(-120.0, 140.0),
         depth_m=200.0,
         cell_m=(1.0, 0.5),
-        regions=(
+        interfaces=(
+            SectionCurve(
+                points_m=tuple(zip(x_m.tolist(), (depths_m + 5.0).tolist(), strict=True)),
+                smooth=True,
+            ),
+        ),
+        layers=(
             Layer(
                 name="soft",
-                points_m=tuple(zip(x_m.tolist(), (depths_m + 5.0).tolist(), strict=True)),
                 material=Elastic(
                     shear_velocity_m_per_s=150.0,
                     compressional_velocity_m_per_s=300.0,
                     density_kg_per_m3=1_800.0,
                 ),
-                smooth=True,
             ),
             Layer(
                 name="rock",
-                points_m=((-120.0, 200.0),),
                 material=Elastic(
                     shear_velocity_m_per_s=450.0,
                     compressional_velocity_m_per_s=900.0,
@@ -665,7 +667,7 @@ def _hill() -> DrawnGround:
             points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
         ),
     )
-    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+    return drawn_ground(drawing, Path())
 
 
 @pytest.mark.parametrize("pml_element_count", [3, 4, 5, 6])
@@ -701,18 +703,16 @@ def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
         span_m=(-8.0, 8.0),
         depth_m=6.0,
         cell_m=(0.5, 0.25),
-        regions=(
+        interfaces=(SectionCurve(points_m=((0.0, 2.0),), smooth=smooth and line == "layer"),),
+        layers=(
             Layer(
                 name="sand",
-                points_m=((0.0, 2.0),),
                 material=Soil(
                     soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3
                 ),
-                smooth=smooth and line == "layer",
             ),
             Layer(
                 name="rock",
-                points_m=((0.0, 6.0),),
                 material=Elastic(
                     shear_velocity_m_per_s=450.0,
                     compressional_velocity_m_per_s=900.0,
@@ -723,7 +723,7 @@ def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
         surface=SectionCurve(points_m=((0.0, 0.5),), smooth=smooth and line == "surface"),
         water_table=WaterTable(points_m=((0.0, 1.0),), smooth=smooth and line == "water_table"),
     )
-    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+    return drawn_ground(drawing, Path())
 
 
 @pytest.mark.parametrize("line", ["layer", "surface", "water_table"])
@@ -1300,13 +1300,17 @@ def _crossing() -> DrawnGround:
         span_m=(-10.0, 50.0),
         depth_m=30.0,
         cell_m=(0.5, 0.25),
-        regions=(
-            Layer(name="top", points_m=((-10.0, 2.0), (50.0, 8.0)), material=materials[0]),
-            Layer(name="middle", points_m=((0.0, 5.0),), material=materials[1]),
-            Layer(name="rock", points_m=((0.0, 30.0),), material=materials[2]),
+        interfaces=(
+            SectionCurve(points_m=((-10.0, 2.0), (50.0, 8.0))),
+            SectionCurve(points_m=((0.0, 5.0),)),
+        ),
+        layers=(
+            Layer(name="top", material=materials[0]),
+            Layer(name="middle", material=materials[1]),
+            Layer(name="rock", material=materials[2]),
         ),
     )
-    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+    return drawn_ground(drawing, Path())
 
 
 @pytest.mark.parametrize(
@@ -1318,7 +1322,7 @@ def test_rows_refuse_a_ground_whose_boundaries_do_not_run_across_it(
     ground: Callable[[], DrawnGround], said: str
 ) -> None:
     # Rows follow boundaries that each run across the ground from side to side, one under the
-    # other: a closed one (a drawn body, a circle) or two that meet are the free-form mesh's.
+    # other: a closed one (a drawn shape, a circle) or two that meet are the free-form mesh's.
     with pytest.raises(ValueError, match=said) as refused:
         section_mesh(
             ground(),
@@ -1377,3 +1381,81 @@ def test_rows_cost_less_to_run_than_free_form_under_shallow_fast_rock() -> None:
     assert len(rows.element_nodes) / rows.max_time_step_s < 0.5 * (
         len(free.element_nodes) / free.max_time_step_s
     )
+
+
+SOFT, ROCK, STIFF = (
+    Elastic(
+        shear_velocity_m_per_s=shear_m_per_s,
+        compressional_velocity_m_per_s=2.0 * shear_m_per_s,
+        density_kg_per_m3=2_000.0,
+    )
+    for shear_m_per_s in (200.0, 450.0, 900.0)
+)
+
+
+def _shaped(shape: Circle | Ellipse, interface_depth_m: float, depth_m: float) -> Mesh:
+    """The section mesh around a shot at x = 0, its stations from 1 m to 24 m, of SOFT over ROCK
+    (the half-space) under an interface `interface_depth_m` deep, `shape` of STIFF over them, in
+    a model `depth_m` deep."""
+    drawing = Drawing(
+        span_m=(-20.0, 40.0),
+        depth_m=depth_m,
+        cell_m=(0.5, 0.25),
+        interfaces=(SectionCurve(points_m=((0.0, interface_depth_m),)),),
+        layers=(Layer(name="soft", material=SOFT), Layer(name="rock", material=ROCK)),
+        shapes=(shape,),
+    )
+    stations_m = np.arange(1.0, 25.0)
+    return section_mesh(
+        drawn_ground(drawing, Path()),
+        0.0,
+        0.0,
+        stations_m,
+        np.zeros(stations_m.size),
+        MAX_FREQUENCY_HZ,
+        MIN_FREQUENCY_HZ,
+    )
+
+
+def _centers_m(mesh: Mesh) -> np.ndarray:
+    """Each element's centre (m, 2: x, elevation), its corners' mean (a bilinear element's)."""
+    return mesh.node_positions_m[mesh.element_nodes].mean(axis=1)
+
+
+def test_a_shape_over_an_interface_leaves_no_boundary_inside_it() -> None:
+    # The interface runs into the circle and out of it: hidden inside, the mesh follows its two
+    # pieces up to the circle and nothing across it, no element squeezed where they meet.
+    center_m, radius_m = np.array([10.0, -5.0]), 2.0
+    mesh = _shaped(
+        Circle(name="stiff", center_m=(10.0, 5.0), radius_m=radius_m, material=STIFF), 5.0, 12.0
+    )
+    inside = np.hypot(*(_centers_m(mesh) - center_m).T) < radius_m
+    assert inside.sum() > 4
+    np.testing.assert_array_equal(mesh.shear_velocities_m_per_s[inside, 2, 2], 900.0)
+    corners_m = mesh.node_positions_m[mesh.element_nodes]
+    ends_m = np.stack((corners_m, np.roll(corners_m, -1, axis=1)), axis=2)  # (m, 4, 2, 2)
+    middles_m = ends_m.mean(axis=2)
+    within = np.hypot(*np.moveaxis(middles_m - center_m, -1, 0)) < radius_m - POSITION_MARGIN_M
+    along = np.all(np.abs(ends_m[..., 1] + 5.0) <= POSITION_MARGIN_M, axis=2)
+    assert not np.any(within & along)
+    on_circle = np.any(
+        np.abs(np.hypot(*np.moveaxis(corners_m - center_m, -1, 0)) - radius_m) <= 1e-3, axis=1
+    )
+    longest_m = np.hypot(*np.moveaxis(ends_m[:, :, 1] - ends_m[:, :, 0], -1, 0)).max(axis=1)
+    ring_m = longest_m[inside & on_circle]
+    assert ring_m.min() > 0.25 * ring_m.max()
+
+
+def test_a_shape_across_the_bottom_stops_at_it() -> None:
+    # The model is 8 m deep: the ellipse below it is the half-space's ground, as the drawing's
+    # columns are, and the mesh follows the bottom under the ellipse.
+    mesh = _shaped(
+        Ellipse(name="stiff", center_m=(10.0, 7.0), radii_m=(3.0, 2.0), material=STIFF), 4.0, 8.0
+    )
+    centers_m = _centers_m(mesh)
+    below = centers_m[:, 1] < -8.0
+    assert below.sum() > 4
+    np.testing.assert_array_equal(mesh.shear_velocities_m_per_s[below, 2, 2], 450.0)
+    in_ellipse = ((centers_m[:, 0] - 10.0) / 3.0) ** 2 + ((-centers_m[:, 1] - 7.0) / 2.0) ** 2 < 1.0
+    assert (in_ellipse & ~below).sum() > 4
+    np.testing.assert_array_equal(mesh.shear_velocities_m_per_s[in_ellipse & ~below, 2, 2], 900.0)

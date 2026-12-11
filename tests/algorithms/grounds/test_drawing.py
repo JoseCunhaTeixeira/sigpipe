@@ -1,7 +1,7 @@
-"""A drawn section painted on a grid (algorithms.grounds.drawing): regions (layers and outlines,
-straight or smooth; circles, ellipses and rectangles) in their order over a background, their
-curves as drawn, the soils' rock physics under the water table, and the drawings a line begins
-from."""
+"""A drawn section read (algorithms.grounds.drawing): its curves as drawn (interfaces, the surface,
+the water table; outlines, circles, ellipses and rectangles), each column exact (the interfaces'
+depths there, the shapes' crossings over them, a soil cut finely), its picture of cells, and the
+drawing as a ground."""
 
 import math
 import time
@@ -12,37 +12,43 @@ import numpy as np
 import pytest
 from layered_grounds import layered
 
-from sigpipe.algorithms.grounds.drawing import (
-    CURVE_SAMPLE_STEP_IN_CELLS,
-    MAX_WATER_TABLE_SLOPE_RATIO,
-    axes,
-    background_cells,
-    boundaries,
-    cells_grid,
-    check_water_table,
-    drawing_grid,
-    drawn_curve,
-    drawn_ground,
-    empty_cells,
-    holds,
-    holds_points,
-    painted,
-    region_indices,
-    region_properties,
+from sigpipe.algorithms.grounds.drawing.columns import (
+    SOIL_COLUMNS_PER_CELL,
+    column_positions_m,
+    drawn_column,
     soil_values,
 )
-from sigpipe.algorithms.grounds.rasters import cell_properties
+from sigpipe.algorithms.grounds.drawing.curves import (
+    CURVE_SAMPLE_STEP_IN_CELLS,
+    axes,
+    curve_depths_m,
+    drawn_curve,
+    holds_points,
+    interface_depths_m,
+    sample_step_m,
+    shape_intervals_m,
+)
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
+from sigpipe.algorithms.grounds.drawing.picture import (
+    MAX_WATER_TABLE_SLOPE_RATIO,
+    background_cells,
+    background_ground,
+    cells_grid,
+    check_water_table,
+    empty_cells,
+    owners,
+    painted,
+)
 from sigpipe.algorithms.grounds.rock_physics import rock_physics
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.grounds.drawing import (
-    AnyRegion,
-    Body,
+    AnyShape,
     Circle,
     Drawing,
-    DrawnGround,
     Ellipse,
     Layer,
+    Outline,
     Rectangle,
     SectionCurve,
     WaterTable,
@@ -57,7 +63,6 @@ LAYERS = layered(
     compressional_velocities_m_per_s=(300.0, 500.0, 900.0),
     densities_kg_per_m3=(1_800.0, 1_900.0, 2_000.0),
 )
-RECEIVERS_M = tuple(float(x) for x in range(24))
 VALUES: dict[str, Any] = {
     "material": Elastic(
         shear_velocity_m_per_s=100.0,
@@ -70,26 +75,33 @@ OWN = SoilProperties(sand_fraction=0.7, clay_fraction=0.05, porosity=0.45, van_g
                      van_genuchten_n=2.1, residual_water_content=0.05)  # fmt: skip
 
 
-def _layer(
-    name: str,
-    points_m: tuple[tuple[float, float], ...],
-    shear_velocity_m_per_s: float,
-    **more: Any,  # noqa: ANN401
-) -> Layer:
-    material = Elastic(
+def _elastic(shear_velocity_m_per_s: float) -> Elastic:
+    return Elastic(
         shear_velocity_m_per_s=shear_velocity_m_per_s,
         compressional_velocity_m_per_s=2 * shear_velocity_m_per_s,
         density_kg_per_m3=1_800.0,
     )
-    return Layer(name=name, points_m=points_m, material=material, **more)
 
 
-SQUARE = Body(name="lens", points_m=((2.0, 1.0), (6.0, 1.0), (6.0, 3.0), (2.0, 3.0)), **VALUES)
-SECTION = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25))
+def _layer(name: str, shear_velocity_m_per_s: float) -> Layer:
+    return Layer(name=name, material=_elastic(shear_velocity_m_per_s))
 
 
-def _held(region: AnyRegion, x_m: float, depth_m: float) -> bool:
-    return bool(holds(region, SECTION, np.array([x_m]), np.array([depth_m]))[0, 0])
+def _flat(*depths_m: float) -> tuple[SectionCurve, ...]:
+    return tuple(SectionCurve(points_m=((0.0, depth_m),)) for depth_m in depths_m)
+
+
+ROCK = _layer("rock", 450.0)
+SQUARE = Outline(name="lens", points_m=((2.0, 1.0), (6.0, 1.0), (6.0, 3.0), (2.0, 3.0)), **VALUES)
+SECTION = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25), layers=(ROCK,))
+# Two layers over the rock: 150 m/s down to 2 m, 250 m/s down to 3.5 m.
+LAYERED = SECTION.replace(
+    interfaces=_flat(2.0, 3.5), layers=(_layer("top", 150.0), _layer("middle", 250.0), ROCK)
+)
+
+
+def _held(shape: AnyShape, x_m: float, depth_m: float) -> bool:
+    return bool(holds_points(shape, SECTION, np.array([x_m]), np.array([depth_m]))[0])
 
 
 def _area(polygon: np.ndarray) -> float:
@@ -97,50 +109,53 @@ def _area(polygon: np.ndarray) -> float:
     return 0.5 * abs(float(np.dot(x, np.roll(z, -1)) - np.dot(z, np.roll(x, -1))))
 
 
-def test_a_layer_holds_the_samples_above_its_base() -> None:
-    layer = _layer("top", ((0.0, 2.0), (10.0, 4.0)), 150.0)
-    assert _held(layer, 0.0, 1.9) and not _held(layer, 0.0, 2.0)  # on its base: below it
-    assert _held(layer, 5.0, 2.9) and not _held(layer, 5.0, 3.0)
-    assert _held(layer, 20.0, 3.9) and not _held(layer, 20.0, 4.0)  # flat past its ends
-    assert _held(layer, -5.0, 1.9) and not _held(layer, -5.0, 2.1)
+# The curves as drawn.
 
 
-def test_a_straight_layer_is_its_polyline_across_the_section() -> None:
-    layer = _layer("top", ((2.0, 2.0), (4.0, 5.0), (8.0, 1.0)), 150.0)
-    drawn = drawn_curve(layer, SECTION)
-    assert drawn.tolist() == [[0.0, 2.0], [2.0, 2.0], [4.0, 5.0], [8.0, 1.0], [10.0, 1.0]]
-    assert _held(layer, 3.0, 3.4) and not _held(layer, 3.0, 3.5)
+def test_an_interface_is_flat_past_its_points() -> None:
+    interface = SectionCurve(points_m=((2.0, 2.0), (8.0, 4.0)))
+    np.testing.assert_allclose(
+        curve_depths_m(interface, np.array([-5.0, 2.0, 5.0, 8.0, 20.0])), [2.0, 2.0, 3.0, 4.0, 4.0]
+    )
 
 
-def test_a_smooth_layer_passes_through_its_points_without_overshoot() -> None:
-    points_m = ((0.0, 2.0), (4.0, 5.0), (8.0, 5.0), (10.0, 1.0))
-    drawn = drawn_curve(_layer("top", points_m, 150.0, smooth=True), SECTION)
+def test_a_straight_interface_is_its_polyline_across_the_section() -> None:
+    interface = SectionCurve(points_m=((2.0, 2.0), (4.0, 4.5), (8.0, 1.0)))
+    assert drawn_curve(interface, SECTION).tolist() == [
+        [0.0, 2.0], [2.0, 2.0], [4.0, 4.5], [8.0, 1.0], [10.0, 1.0]
+    ]  # fmt: skip
+
+
+def test_a_smooth_interface_passes_through_its_points_without_overshoot() -> None:
+    points_m = ((0.0, 2.0), (4.0, 4.5), (8.0, 4.5), (10.0, 1.0))
+    drawn = drawn_curve(SectionCurve(points_m=points_m, smooth=True), SECTION)
     for x_m, depth_m in points_m:
         assert depth_m in drawn[drawn[:, 0] == x_m, 1]
     between = drawn[(drawn[:, 0] >= 4.0) & (drawn[:, 0] <= 8.0), 1]
-    np.testing.assert_allclose(between, 5.0)  # flat between equal points: no bulge
+    np.testing.assert_allclose(between, 4.5)  # flat between equal points: no bulge
     falling = drawn[drawn[:, 0] >= 8.0, 1]
     assert (np.diff(falling) <= 0).all() and falling.min() >= 1.0  # monotone, within its points
-    assert np.diff(drawn[:, 0]).max() <= CURVE_SAMPLE_STEP_IN_CELLS * min(SECTION.cell_m) + 1e-12
+    assert np.diff(drawn[:, 0]).max() <= sample_step_m(SECTION) + 1e-12
+    assert sample_step_m(SECTION) == CURVE_SAMPLE_STEP_IN_CELLS * min(SECTION.cell_m)
 
 
-def test_a_body_holds_its_inside() -> None:
+def test_an_outline_holds_its_inside() -> None:
     assert _held(SQUARE, 4.0, 2.0)
     assert not _held(SQUARE, 1.0, 2.0) and not _held(SQUARE, 7.0, 2.0)
     assert not _held(SQUARE, 4.0, 0.5) and not _held(SQUARE, 4.0, 3.5)
     assert _held(SQUARE, 2.0, 1.0) and not _held(SQUARE, 6.0, 3.0)  # top-left in, bottom-right out
 
 
-def test_a_smooth_body_closes_through_its_points() -> None:
+def test_a_smooth_outline_closes_through_its_points() -> None:
     diamond = ((5.0, 1.0), (7.0, 2.5), (5.0, 4.0), (3.0, 2.5))
-    smooth = Body(name="lens", points_m=diamond, smooth=True, **VALUES)
+    smooth = Outline(name="lens", points_m=diamond, smooth=True, **VALUES)
     drawn = drawn_curve(smooth, SECTION)
     for point in diamond:
         assert np.hypot(*(drawn - point).T).min() < 1e-12
     steps = np.hypot(*np.diff(np.vstack((drawn, drawn[:1])), axis=0).T)
-    step = CURVE_SAMPLE_STEP_IN_CELLS * min(SECTION.cell_m)
+    step = sample_step_m(SECTION)
     assert step * 0.4 < steps.min() and steps.max() <= step + 1e-12  # closed, a step apart
-    straight = Body(name="lens", points_m=diamond, **VALUES)
+    straight = Outline(name="lens", points_m=diamond, **VALUES)
     assert _area(drawn) > _area(drawn_curve(straight, SECTION))  # rounded out, past its corners
     assert _held(smooth, 5.0, 2.5) and _held(smooth, 6.2, 1.7) and not _held(straight, 6.2, 1.7)
 
@@ -173,32 +188,75 @@ def test_a_turned_rectangle_holds_its_inside() -> None:
     assert drawn_curve(flat, SECTION).tolist() == [[3.0, 2.0], [7.0, 2.0], [7.0, 3.0], [3.0, 3.0]]
 
 
-def test_the_first_region_is_on_top() -> None:
-    top, bottom = _layer("top", ((0.0, 2.0),), 150.0), _layer("bottom", ((0.0, 5.0),), 300.0)
-    positions_m, elevations_m = axes(SECTION)
-    shear_velocities_m_per_s = painted(SECTION.replace(regions=(top, bottom)), None)[0]
-    np.testing.assert_array_equal(shear_velocities_m_per_s[:, -elevations_m < 2.0], 150.0)
-    np.testing.assert_array_equal(shear_velocities_m_per_s[:, -elevations_m >= 2.0], 300.0)
+def test_a_shape_holds_a_vertical_between_its_crossings() -> None:
+    cup = Outline(
+        name="cup", points_m=((2.0, 1.0), (3.0, 1.0), (3.0, 3.0), (7.0, 3.0), (7.0, 1.0),
+                              (8.0, 1.0), (8.0, 4.0), (2.0, 4.0)), **VALUES
+    )  # fmt: skip
+    np.testing.assert_allclose(shape_intervals_m(cup, SECTION, 2.5), [[1.0, 4.0]])
+    np.testing.assert_allclose(shape_intervals_m(cup, SECTION, 5.0), [[3.0, 4.0]])
+    assert shape_intervals_m(cup, SECTION, 9.0).shape == (0, 2)
+    depths_m = np.arange(0.0, 5.0, 0.1)
+    for x_m in (2.0, 2.5, 5.0, 7.5):
+        intervals = shape_intervals_m(cup, SECTION, x_m)
+        inside = (depths_m[:, None] >= intervals[:, 0]) & (depths_m[:, None] < intervals[:, 1])
+        np.testing.assert_array_equal(
+            inside.any(axis=1), holds_points(cup, SECTION, np.full(depths_m.size, x_m), depths_m)
+        )
+
+
+def test_an_interface_lies_on_the_one_over_it_where_it_is_drawn_higher() -> None:
+    hill = SectionCurve(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
+    crossing = (SectionCurve(points_m=((0.0, 1.5),)),
+                SectionCurve(points_m=((0.0, 3.0), (10.0, 1.0))))  # fmt: skip
+    drawing = SECTION.replace(surface=hill, interfaces=crossing,
+                              layers=(_layer("a", 150.0), _layer("b", 250.0), ROCK))  # fmt: skip
+    found = interface_depths_m(drawing, np.array([1.0, 5.0, 8.0]))
+    np.testing.assert_allclose(found, [[1.8, 1.5, 1.6], [2.8, 2.0, 1.6]])  # on the surface, on 1
+
+
+# The picture: each cell its centre's material (the first shape holding it, else its layer).
+
+
+def test_the_layers_lie_between_the_interfaces_and_the_first_shape_on_top() -> None:
+    positions_m, elevations_m = axes(LAYERED)
+    shear_velocities_m_per_s = painted(LAYERED, None)[0]
+    centers_m = -elevations_m + LAYERED.cell_m[1] / 2
+    np.testing.assert_array_equal(shear_velocities_m_per_s[:, centers_m < 2.0], 150.0)
+    np.testing.assert_array_equal(
+        shear_velocities_m_per_s[:, (centers_m >= 2.0) & (centers_m < 3.5)], 250.0
+    )
+    np.testing.assert_array_equal(shear_velocities_m_per_s[:, centers_m >= 3.5], 450.0)
     assert positions_m[0] == 0.0 and positions_m[-1] == 10.0 and elevations_m[-1] == -4.75
-    hidden = painted(SECTION.replace(regions=(bottom, top)), None)[0]
-    np.testing.assert_array_equal(hidden, 300.0)
+    lower = SQUARE.replace(name="lower", points_m=((4.0, 2.0), (8.0, 2.0), (8.0, 4.0), (4.0, 4.0)),
+                           material=_elastic(600.0))  # fmt: skip
+    found = owners(
+        LAYERED.replace(shapes=(SQUARE, lower)),
+        np.array([[5.0], [7.0], [9.0]]),
+        np.array([2.5, 1.0]),
+    )
+    np.testing.assert_array_equal(found, [[0, 0], [1, 2], [3, 2]])  # the shapes, then the layers
 
 
-def test_regions_cover_the_background(tmp_path: Path) -> None:
+def test_shapes_cover_the_background(tmp_path: Path) -> None:
     positions_m, elevations_m = axes(SECTION)
     ground_grid(LAYERS, positions_m[::2], 0.25, 5.0).save(tmp_path / "under.hdf5")
-    drawing = SECTION.replace(background=GridFile(path=Path("under.hdf5")), regions=(SQUARE,))
-    under = background_cells(drawing, tmp_path)
+    drawing = SECTION.replace(
+        layers=(), background=GridFile(path=Path("under.hdf5")), shapes=(SQUARE,)
+    )
+    under = background_cells(drawing, background_ground(drawing, tmp_path))
     assert under is not None
     cells = painted(drawing, under)
-    inside = holds(SQUARE, drawing, positions_m, -elevations_m)
+    centers_m = -elevations_m + drawing.cell_m[1] / 2
+    x_m, depths_m = np.meshgrid(positions_m, centers_m, indexing="ij")
+    inside = holds_points(SQUARE, drawing, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
     held = cells[:, inside]
     np.testing.assert_array_equal(held, np.broadcast_to([[100.0], [200.0], [1_700.0]], held.shape))
     np.testing.assert_array_equal(cells[:, ~inside], under[:, ~inside])
     np.testing.assert_array_equal(
         under[0, 0], LAYERS.column(0.0).sample_shear_velocities(elevations_m)
     )
-    assert not np.isnan(drawing_grid(drawing, tmp_path).shear_velocities_m_per_s).any()
+    np.testing.assert_array_equal(owners(drawing, np.array([4.0]), np.array([0.5])), [-1])
 
 
 def test_a_background_without_densities_is_refused(tmp_path: Path) -> None:
@@ -206,49 +264,51 @@ def test_a_background_without_densities_is_refused(tmp_path: Path) -> None:
     ground_grid(LAYERS.replace(densities_kg_per_m3=None), positions_m[::2], 0.25, 5.0).save(
         tmp_path / "under.hdf5"
     )
-    drawing = SECTION.replace(background=GridFile(path=Path("under.hdf5")), regions=(SQUARE,))
+    drawing = SECTION.replace(layers=(), background=GridFile(path=Path("under.hdf5")))
 
     with pytest.raises(ValueError, match="no densities"):
-        background_cells(drawing, tmp_path)
+        background_cells(drawing, background_ground(drawing, tmp_path))
 
 
 def test_an_empty_cell_is_refused_by_the_grid(tmp_path: Path) -> None:
-    shallow = SECTION.replace(regions=(_layer("top", ((0.0, 2.0),), 150.0),))
-    assert np.isnan(painted(shallow, None)[0][:, -axes(shallow)[1] >= 2.0]).all()
+    # A background whose ground lies 2 m under the drawing's top leaves the cells above it empty.
+    positions_m, elevations_m = axes(SECTION)
+    sunken = LAYERS.replace(position=Coordinate(x_m=0.0, y_m=0.0, z_m=-2.0))
+    ground_grid(sunken, positions_m, 0.25, 5.0).save(tmp_path / "under.hdf5")
+    drawing = SECTION.replace(layers=(), background=GridFile(path=Path("under.hdf5")))
+    cells = painted(drawing, background_cells(drawing, background_ground(drawing, tmp_path)))
+    assert np.isnan(cells[0][:, -elevations_m < 2.0]).all()
     with pytest.raises(
-        ValueError, match=r"252 cells hold no region \(x 0 to 10 m, depth 2 to 4\.75"
+        ValueError, match=r"168 cells hold no ground \(x 0 to 10 m, depth 0 to 1\.75"
     ):
-        drawing_grid(shallow, tmp_path)
+        cells_grid(drawing, cells)
+    with pytest.raises(ValueError, match="hold no ground"):
+        drawn_ground(drawing, tmp_path)
 
 
 # A hill: its feet 2 m down the section's top, its top 1 m down, straight between.
 HILL = SectionCurve(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
 
 
-def test_the_cells_above_the_surface_are_air_not_empty(tmp_path: Path) -> None:
-    drawing = SECTION.replace(surface=HILL, regions=(_layer("ground", ((0.0, 5.0),), 150.0),))
+def test_the_cells_above_the_surface_are_air_not_empty() -> None:
+    drawing = SECTION.replace(surface=HILL)
     positions_m, elevations_m = axes(drawing)
     surface_m = np.interp(positions_m, [0.0, 5.0, 10.0], [2.0, 1.0, 2.0])
     air = -elevations_m[None, :] < surface_m[:, None]  # a sample on the surface holds ground
     cells = painted(drawing, None)
     assert np.isnan(cells[:, air]).all() and not np.isnan(cells[:, ~air]).any()
     assert empty_cells(drawing, cells) is None
-    grid = drawing_grid(drawing, tmp_path)
-    np.testing.assert_allclose(
-        grid.ground_elevations_m, -surface_m
-    )  # each column's ground its elevation
+    grid = cells_grid(drawing, cells)
+    np.testing.assert_allclose(grid.ground_elevations_m, -surface_m)  # each column's ground
     assert grid.column(5.0).position.z_m == pytest.approx(-1.0)
     np.testing.assert_allclose(drawn_curve(HILL, drawing), [(0.0, 2.0), (5.0, 1.0), (10.0, 2.0)])
-    deep = SECTION.replace(regions=(_layer("top", ((0.0, 3.0),), 150.0),), surface=HILL)
-    assert "3 to 4.75" in str(empty_cells(deep, painted(deep, None)))  # under the surface only
 
 
 # Soils, by sigpipe's rock physics of a soil column (rock_physics).
 # Sand of 9 contacts a grain, 30 % of them non-slipping.
 SAND = Soil(soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3)
 SANDY = SECTION.replace(
-    regions=(Layer(name="sand", points_m=((0.0, 5.0),), material=SAND),),
-    water_table=WaterTable(points_m=((0.0, 2.0),)),
+    layers=(Layer(name="sand", material=SAND),), water_table=WaterTable(points_m=((0.0, 2.0),))
 )
 
 
@@ -305,19 +365,12 @@ def test_a_soil_is_painted_as_the_rock_physics_gives_its_properties(
     soil: SoilProperties, coordination_number: int, non_slipping_fraction: float
 ) -> None:
     kind = next((name for name, preset in SOILS.items() if preset == soil), soil)
-    drawing = SANDY.replace(
-        regions=(
-            Layer(
-                name="sand",
-                points_m=((0.0, 5.0),),
-                material=Soil(
-                    soil=kind,
-                    coordination_number=coordination_number,
-                    non_slipping_fraction=non_slipping_fraction,
-                ),
-            ),
-        )
+    material = Soil(
+        soil=kind,
+        coordination_number=coordination_number,
+        non_slipping_fraction=non_slipping_fraction,
     )
+    drawing = SANDY.replace(layers=(Layer(name="sand", material=material),))
     _, elevations_m = axes(drawing)
     cells = painted(drawing, None)
     expected = _at(
@@ -330,7 +383,7 @@ def test_a_soil_is_painted_as_the_rock_physics_gives_its_properties(
 
 def test_a_soil_of_its_types_own_properties_is_the_type() -> None:
     sand = Soil(soil=SOILS[SoilType.SAND], coordination_number=9.0, non_slipping_fraction=0.3)
-    own = SANDY.replace(regions=(Layer(name="sand", points_m=((0.0, 5.0),), material=sand),))
+    own = SANDY.replace(layers=(Layer(name="sand", material=sand),))
     np.testing.assert_array_equal(painted(own, None), painted(SANDY, None))
     assert (
         Soil.model_validate(
@@ -342,7 +395,7 @@ def test_a_soil_of_its_types_own_properties_is_the_type() -> None:
 
 def test_each_soil_column_stands_under_its_own_surface_and_water_table() -> None:
     drawing = SANDY.replace(surface=SectionCurve(points_m=((0.0, 0.5), (10.0, 1.0))),
-                           water_table=WaterTable(points_m=((0.0, 1.5), (10.0, 2.5))))  # fmt: skip
+                            water_table=WaterTable(points_m=((0.0, 1.5), (10.0, 2.5))))  # fmt: skip
     positions_m, elevations_m = axes(drawing)
     cells = painted(drawing, None)
     for i in (0, positions_m.size // 2, positions_m.size - 1):
@@ -357,29 +410,29 @@ def test_each_soil_column_stands_under_its_own_surface_and_water_table() -> None
 def test_a_water_table_under_the_soils_leaves_them_dry_down_to_their_bottom() -> None:
     rock = Layer(
         name="rock",
-        points_m=((0.0, 5.0),),
         material=Elastic(
             shear_velocity_m_per_s=500.0,
             compressional_velocity_m_per_s=1_200.0,
             density_kg_per_m3=2_100.0,
         ),
     )
-    drawing = SANDY.replace(regions=(Layer(name="sand", points_m=((0.0, 3.0),), material=SAND), rock),
-                           water_table=WaterTable(points_m=((0.0, 4.0),)))  # fmt: skip
+    drawing = SANDY.replace(interfaces=_flat(3.0), layers=(Layer(name="sand", material=SAND), rock),
+                            water_table=WaterTable(points_m=((0.0, 4.0),)))  # fmt: skip
     _, elevations_m = axes(drawing)
+    centers_m = -elevations_m + drawing.cell_m[1] / 2
     cells = painted(drawing, None)
-    sand = -elevations_m < 3.0
-    expected = _at(*_profile(5.0, 4.0), -elevations_m[sand] + drawing.cell_m[1] / 2)
+    sand = centers_m < 3.0
+    expected = _at(*_profile(5.0, 4.0), centers_m[sand])
     np.testing.assert_allclose(
         cells[:, :, sand], np.broadcast_to(expected[:, None, :], cells[:, :, sand].shape)
     )
     # The rock, wet or dry, keeps the values drawn: an elastic material is dry whatever its depth.
-    np.testing.assert_array_equal(cells[1][:, -elevations_m >= 3.0], 1_200.0)
-    np.testing.assert_array_equal(cells[0][:, -elevations_m >= 3.0], 500.0)
-    np.testing.assert_array_equal(cells[2][:, -elevations_m >= 3.0], 2_100.0)
+    np.testing.assert_array_equal(cells[1][:, ~sand], 1_200.0)
+    np.testing.assert_array_equal(cells[0][:, ~sand], 500.0)
+    np.testing.assert_array_equal(cells[2][:, ~sand], 2_100.0)
 
 
-def test_an_elastic_body_in_a_soil_keeps_its_values_and_the_soil_round_it_its_own() -> None:
+def test_an_elastic_shape_in_a_soil_keeps_its_values_and_the_soil_round_it_its_own() -> None:
     stone = Rectangle(
         name="stone",
         center_m=(5.0, 1.25),
@@ -391,11 +444,9 @@ def test_an_elastic_body_in_a_soil_keeps_its_values_and_the_soil_round_it_its_ow
         ),
     )
     positions_m, elevations_m = axes(SANDY)
-    inside = holds(stone, SANDY, positions_m, -elevations_m)
-    alone, with_stone = (
-        painted(SANDY, None),
-        painted(SANDY.replace(regions=(stone, *SANDY.regions)), None),
-    )
+    x_m, depths_m = np.meshgrid(positions_m, -elevations_m + SANDY.cell_m[1] / 2, indexing="ij")
+    inside = holds_points(stone, SANDY, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
+    alone, with_stone = painted(SANDY, None), painted(SANDY.replace(shapes=(stone,)), None)
     assert inside.any()
     np.testing.assert_array_equal(
         with_stone[:, inside].T, [[800.0, 1_600.0, 2_300.0]] * int(inside.sum())
@@ -433,117 +484,110 @@ def test_a_water_table_of_1_in_4_is_drawn() -> None:
     check_water_table(SECTION)  # none, nothing to check
 
 
-def test_a_hundred_soil_columns_are_painted_in_under_two_seconds() -> None:
-    drawing = Drawing(span_m=(0.0, 50.0), depth_m=20.0, cell_m=(0.5, 0.25),
-                    regions=(Layer(name="sand", points_m=((0.0, 4.0), (50.0, 6.0)), material=SAND),
-                             Layer(name="clay", points_m=((0.0, 20.0),),
-                                   material=Soil(soil=SoilType.CLAY, coordination_number=8,
-                                                 non_slipping_fraction=0.3))),
-                    water_table=WaterTable(points_m=((0.0, 2.0), (50.0, 5.0))))  # fmt: skip
-    start = time.perf_counter()
+# Each column exact: the interfaces' depths there, the shapes' crossings over the layers.
+
+
+def test_an_exact_column_holds_the_interfaces_depths() -> None:
+    sloping = (SectionCurve(points_m=((0.0, 1.0), (10.0, 3.0))),
+               SectionCurve(points_m=((0.0, 2.5), (10.0, 4.5))))  # fmt: skip
+    drawing = LAYERED.replace(interfaces=sloping)
+    column = drawn_column(drawing, 4.0, None)
+    np.testing.assert_allclose(column.depths_m[:2], [1.8, 3.3], atol=POSITION_MARGIN_M)
+    np.testing.assert_array_equal(column.shear_velocities_m_per_s, [150.0, 250.0, 450.0])
+    assert column.thicknesses_m[-1] == pytest.approx(5.0 - 3.3)  # the half-space down the model
+    assert column.position == Coordinate(x_m=4.0, y_m=0.0, z_m=0.0)
+    assert column.densities_kg_per_m3 is not None and column.shear_velocity_stds_m_per_s is None
+
+
+def test_a_circle_in_a_column_is_its_crossings() -> None:
+    lens = Circle(name="lens", center_m=(10.0, 5.0), radius_m=2.0, material=_elastic(900.0))
+    drawing = Drawing(span_m=(0.0, 20.0), depth_m=10.0, cell_m=(0.5, 0.25),
+                      layers=(_layer("half", 400.0),), shapes=(lens,))  # fmt: skip
+    column = drawn_column(drawing, 10.0, None)
+    np.testing.assert_array_equal(column.shear_velocities_m_per_s, [400.0, 900.0, 400.0])
+    # the circle as drawn: its outline sampled every step, within its sagitta of the circle
+    np.testing.assert_allclose(column.depths_m[:2], [3.0, 7.0], atol=1e-4)
+    np.testing.assert_allclose(column.depths_m[:2], shape_intervals_m(lens, drawing, 10.0)[0])
+    assert column.thicknesses_m[-1] == pytest.approx(3.0, abs=1e-4)  # down the model's bottom
+
+
+def test_an_interface_drawn_above_the_one_over_it_pinches_its_layer() -> None:
+    crossing = (SectionCurve(points_m=((0.0, 2.0),)),
+                SectionCurve(points_m=((0.0, 3.0), (10.0, 1.0))))  # fmt: skip
+    drawing = LAYERED.replace(interfaces=crossing)
+    column = drawn_column(drawing, 8.0, None)
+    assert (column.thicknesses_m[:-1] > 0).all()
+    np.testing.assert_array_equal(column.shear_velocities_m_per_s, [150.0, 450.0])
+    np.testing.assert_allclose(column.depths_m[:1], [2.0])
+    on_a_hill = LAYERED.replace(surface=HILL, interfaces=_flat(1.5, 3.5))
+    hill_column = drawn_column(on_a_hill, 1.0, None)  # the surface 1.8 m down: the top pinched out
+    np.testing.assert_array_equal(hill_column.shear_velocities_m_per_s, [250.0, 450.0])
+    assert hill_column.position.z_m == pytest.approx(-1.8)
+    np.testing.assert_allclose(hill_column.depths_m[:1], [3.5 - 1.8])
+
+
+def test_a_shape_past_the_frame_counts_inside_it_only() -> None:
+    lens = Circle(name="lens", center_m=(5.0, 5.0), radius_m=1.5, **VALUES)
+    column = drawn_column(SECTION.replace(shapes=(lens,)), 5.0, None)
+    np.testing.assert_array_equal(column.shear_velocities_m_per_s, [450.0, 100.0, 450.0])
+    np.testing.assert_allclose(column.depths_m, [3.5, 5.0, 5.0], atol=1e-4)  # the half-space below
+    side = SECTION.replace(shapes=(lens.replace(center_m=(0.5, 2.0), radius_m=1.0),))
+    assert drawn_column(side, -5.0, None) == drawn_column(side, 0.0, None).replace(
+        position=Coordinate(x_m=-5.0, y_m=0.0, z_m=0.0)
+    )
+    to_the_end = SQUARE.replace(points_m=((8.0, 1.0), (10.0, 1.0), (10.0, 3.0), (8.0, 3.0)))
+    np.testing.assert_array_equal(
+        drawn_column(SECTION.replace(shapes=(to_the_end,)), 12.0, None).shear_velocities_m_per_s,
+        [450.0, 100.0, 450.0],
+    )  # a shape to the model's end side runs on past it
+
+
+def test_a_soil_column_is_cut_every_sample_step() -> None:
+    drawing = LAYERED.replace(interfaces=_flat(2.0), layers=(Layer(name="sand", material=SAND), ROCK),
+                              water_table=WaterTable(points_m=((0.0, 1.0),)))  # fmt: skip
+    column = drawn_column(drawing, 5.0, None)
+    assert column.layer_count == 81
+    np.testing.assert_allclose(column.thicknesses_m[:80], 0.025)
+    middles_m = 0.025 * np.arange(80) + 0.0125
+    expected = _at(*_profile(2.0, 1.0), middles_m)
+    np.testing.assert_allclose(column.shear_velocities_m_per_s[:80], expected[0])
+    np.testing.assert_allclose(column.compressional_velocities_m_per_s[:80], expected[1])
+    assert column.densities_kg_per_m3 is not None
+    np.testing.assert_allclose(column.densities_kg_per_m3[:80], expected[2])
+    assert column.shear_velocities_m_per_s[-1] == 450.0
+
+
+def test_a_soil_half_space_is_its_profile_at_the_models_bottom() -> None:
+    column = drawn_column(SANDY, 5.0, None)
+    assert column.layer_count == 201 and column.thicknesses_m[-1] == 0.0
+    np.testing.assert_allclose(
+        column.shear_velocities_m_per_s[-1], _at(*_profile(5.0, 2.0), np.array([5.0]))[0]
+    )
+
+
+def test_the_picture_and_the_columns_read_one_soil() -> None:
+    drawing = SANDY.replace(water_table=WaterTable(points_m=((0.0, 1.5), (10.0, 2.5))))
+    positions_m, elevations_m = axes(drawing)
     cells = painted(drawing, None)
-    assert time.perf_counter() - start < 2.0 and not np.isnan(cells).any()
-
-
-# A drawing as a ground a full-wave mesh follows (a DrawnGround): its points, boundaries, regions
-# and materials.
-LENS = Circle(
-    name="lens",
-    center_m=(4.0, 2.0),
-    radius_m=1.0,
-    material=Elastic(
-        shear_velocity_m_per_s=100.0,
-        compressional_velocity_m_per_s=250.0,
-        density_kg_per_m3=1_700.0,
-    ),
-)
-POCKET = Body(
-    name="pocket",
-    points_m=((6.0, 3.0), (8.0, 3.0), (7.0, 4.0)),
-    smooth=True,
-    material=LENS.material,
-)
-BUMP = SectionCurve(points_m=((0.0, 1.0), (5.0, 0.0), (10.0, 1.0)))
-DRAWN_LAYERS = SECTION.replace(
-    regions=(
-        LENS,
-        POCKET,
-        _layer("top", ((0.0, 3.5),), 150.0),
-        _layer("rock", ((0.0, 5.0),), 450.0),
-    ),
-    surface=BUMP,
-)
-
-
-def _ground(drawing: Drawing) -> DrawnGround:
-    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
-
-
-def test_a_point_is_held_as_the_samples_of_a_region_are() -> None:
-    across_m, down_m = np.arange(0.0, 10.01, 0.37), np.arange(0.0, 5.01, 0.23)
-    positions_m, depths_m = np.meshgrid(across_m, down_m, indexing="ij")
-    for region in (LENS, SQUARE, POCKET, DRAWN_LAYERS.regions[3]):
-        samples = holds(region, SECTION, across_m, down_m)
-        points = holds_points(region, SECTION, positions_m.ravel(), depths_m.ravel())
-        np.testing.assert_array_equal(points.reshape(samples.shape), samples)
-
-
-def test_the_boundaries_of_a_drawing_are_its_regions_outlines_its_surface_and_water_table() -> None:
-    sandy_bump = SANDY.replace(
-        surface=BUMP, water_table=WaterTable(points_m=((0.0, 2.0), (10.0, 3.0)))
-    )
-    found = boundaries(_ground(sandy_bump), 1.0, 9.0)
-    assert len(found.curves) == 2  # the layer's base and the table, across the span asked
-    for curve, expected_depths in zip(found.curves, ([5.0, 5.0], [2.1, 2.9]), strict=True):
-        np.testing.assert_allclose(curve.points_m[[0, -1], 0], [1.0, 9.0])
-        np.testing.assert_allclose(-curve.points_m[[0, -1], 1], expected_depths)
-    np.testing.assert_allclose(found.surface.points_m[[0, -1], 1], [-0.8, -0.8])
-    assert found.verticals_m.shape == (0, 2)
-    found = boundaries(_ground(DRAWN_LAYERS), -2.0, 12.0)
-    assert [(curve.smooth, curve.closed) for curve in found.curves] == [
-        (True, True), (True, True), (False, False), (False, False)
-    ]  # fmt: skip
-    assert len(found.surface.points_m) >= 3  # the bump's corners kept
-    np.testing.assert_allclose(found.surface.points_m[[0, -1], 1], [-1.0, -1.0])  # flat past it
-    assert found.deepest_elevation_m <= -4.5
-
-
-def test_a_drawing_without_a_surface_has_it_at_elevation_0() -> None:
-    found = boundaries(_ground(SANDY), -2.0, 12.0)
-    np.testing.assert_array_equal(found.surface.points_m, [[-2.0, 0.0], [12.0, 0.0]])
-
-
-def test_a_drawings_region_is_the_first_holding_the_point_else_its_grids() -> None:
-    ground = _ground(DRAWN_LAYERS)
-    points = np.array([(4.0, -2.0), (7.0, -3.2), (2.0, -1.5), (2.0, -4.2), (2.0, -5.5)])
-    # the circle, the body, the top layer, the rock layer, and none (the grid's: under the layers)
-    np.testing.assert_array_equal(region_indices(ground, points), [0, 1, 2, 3, 4])
-
-
-def test_a_regions_material_is_its_own_or_the_grids_cell_where_none_holds() -> None:
-    ground = _ground(DRAWN_LAYERS)
-    here = np.array([(4.0, -2.0), (5.0, -2.5)])
-    np.testing.assert_array_equal(
-        region_properties(ground, 0, here, here),
-        [[100.0, 100.0], [250.0, 250.0], [1_700.0, 1_700.0]],
-    )
-    np.testing.assert_array_equal(
-        region_properties(ground, 4, here, here), cell_properties(ground.grid, here)
-    )
-
-
-def test_a_soil_at_a_cells_middle_is_the_painted_cell() -> None:
-    positions_m, elevations_m = axes(SANDY)
-    cells = painted(SANDY, None)
-    middles_m = -elevations_m + SANDY.cell_m[1] / 2
-    x_m, depths_m = np.meshgrid(positions_m, middles_m, indexing="ij")
-    found = soil_values(SANDY, x_m.ravel(), depths_m.ravel())
-    np.testing.assert_allclose(found.reshape(cells.shape), cells, rtol=1e-12)
+    centers_m = -elevations_m + drawing.cell_m[1] / 2
+    for i in (0, 7, positions_m.size - 1):
+        x_m = float(positions_m[i])
+        np.testing.assert_allclose(
+            cells[:, i, :], soil_values(drawing, np.full(centers_m.size, x_m), centers_m)
+        )
+        column = drawn_column(drawing, x_m, None)
+        middles_m = column.depths_m[:-1] - column.thicknesses_m[:-1] / 2
+        np.testing.assert_allclose(
+            column.shear_velocities_m_per_s[:-1],
+            soil_values(drawing, np.full(middles_m.size, x_m), middles_m)[0],
+        )
 
 
 def test_a_soil_is_read_in_columns_every_quarter_of_a_cell_across() -> None:
     # Its table sloping 1 in 10 (2 m down at x = 0, 2.0125 m 0.125 m on): 6 mm under the table
     # of the column at x = 0 (wet), 6 mm over the next's (its capillary fringe: far drier).
+    assert SOIL_COLUMNS_PER_CELL == 4
+    np.testing.assert_allclose(column_positions_m(SANDY), np.arange(0.0, 10.01, 0.125))
     sloping = SANDY.replace(water_table=WaterTable(points_m=((0.0, 2.0), (10.0, 3.0))))
     found = soil_values(sloping, np.array([0.05, 0.07]), np.array([2.006, 2.006]))
     assert found[1, 0] > 1_400.0 and found[1, 1] < 1_000.0
@@ -551,31 +595,48 @@ def test_a_soil_is_read_in_columns_every_quarter_of_a_cell_across() -> None:
     np.testing.assert_array_equal(found, nearest)
 
 
-def test_a_soil_reads_each_element_from_the_side_of_the_water_table_it_lies_on() -> None:
-    # SANDY's table is 2 m down: a point on it takes the dry value under an element above it, the
-    # wet one under an element below it.
-    ground = _ground(SANDY)
-    on_the_table = np.array([(5.0, -2.0), (5.0, -2.0)])
-    centers = np.array([(5.0, -1.0), (5.0, -3.0)])
-    found = region_properties(ground, 0, on_the_table, centers)
-    assert found[1, 0] < 700.0 and found[1, 1] > 1_400.0
-    # far from the table, either side's the profile's value there
-    deep = np.array([(5.0, -4.0), (5.0, -4.0)])
-    both = region_properties(ground, 0, deep, centers)
-    np.testing.assert_allclose(both[:, 0], both[:, 1], rtol=1e-2)
+def test_a_background_column_is_the_backgrounds_under_the_shapes(tmp_path: Path) -> None:
+    positions_m, elevations_m = axes(SECTION)
+    ground_grid(LAYERS, positions_m, 0.25, 5.0).save(tmp_path / "under.hdf5")
+    drawing = SECTION.replace(
+        layers=(), background=GridFile(path=Path("under.hdf5")), shapes=(SQUARE,)
+    )
+    found = drawn_ground(drawing, tmp_path).column(4.0).sample_shear_velocities(elevations_m)
+    inside = (-elevations_m >= 1.0) & (-elevations_m < 3.0)
+    np.testing.assert_array_equal(found[inside], 100.0)
+    np.testing.assert_array_equal(
+        found[~inside], LAYERS.column(4.0).sample_shear_velocities(elevations_m)[~inside]
+    )
 
 
-def test_a_drawings_grid_and_its_columns_have_no_spread(tmp_path: Path) -> None:
-    # A drawn ground is a truth: no spread (None), never 0.
-    ground = drawn_ground(DRAWN_LAYERS, tmp_path)
+# The drawing as a ground: its exact columns and its picture.
+
+
+def test_a_drawing_is_a_ground_by_its_columns(tmp_path: Path) -> None:
+    drawing = LAYERED.replace(surface=HILL, shapes=(SQUARE,))
+    ground = drawn_ground(drawing, tmp_path)
+    assert ground.drawing == drawing and ground.span_m == (0.0, 10.0)
+    np.testing.assert_allclose(ground.columns.positions_m, column_positions_m(drawing))
+    assert ground.column(3.0) == drawn_column(drawing, 3.0, None)
+    assert ground.column(5.0).position.z_m == pytest.approx(-1.0)  # under the hill's top
+    np.testing.assert_array_equal(
+        ground.grid.shear_velocities_m_per_s,
+        cells_grid(drawing, painted(drawing, None)).shear_velocities_m_per_s,
+    )
+    # A truth: no spread (None), never 0.
     assert ground.grid.shear_velocity_stds_m_per_s is None
     assert ground.column(5.0).shear_velocity_stds_m_per_s is None
 
 
-def test_a_drawing_is_a_ground_by_its_painted_grid(tmp_path: Path) -> None:
-    ground = drawn_ground(DRAWN_LAYERS, tmp_path)
-    assert ground.drawing == DRAWN_LAYERS
-    assert ground.grid.positions_m.size > 0 and ground.span_m[0] <= 0.0
-    assert ground.column(5.0).position.z_m == pytest.approx(0.0, abs=0.5)  # under the bump
-    with pytest.raises(ValueError, match="hold no region"):
-        drawn_ground(SECTION.replace(regions=(_layer("top", ((0.0, 2.0),), 150.0),)), tmp_path)
+def test_a_soil_drawing_is_a_ground_in_under_two_seconds(tmp_path: Path) -> None:
+    clay = Soil(soil=SoilType.CLAY, coordination_number=8, non_slipping_fraction=0.3)
+    drawing = Drawing(span_m=(0.0, 50.0), depth_m=20.0, cell_m=(0.5, 0.25),
+                      interfaces=(SectionCurve(points_m=((0.0, 4.0), (50.0, 6.0))),),
+                      layers=(Layer(name="sand", material=SAND), Layer(name="clay", material=clay)),
+                      shapes=(Circle(name="stone", center_m=(25.0, 8.0), radius_m=2.0, **VALUES),),
+                      water_table=WaterTable(points_m=((0.0, 2.0), (50.0, 5.0))))  # fmt: skip
+    start = time.perf_counter()
+    ground = drawn_ground(drawing, tmp_path)
+    assert time.perf_counter() - start < 2.0
+    assert not np.isnan(ground.grid.shear_velocities_m_per_s).any()
+    assert ground.columns.positions_m.size == 401

@@ -17,9 +17,9 @@ meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots on
   than a point source's (body waves as 1/√r, not 1/r; surface waves not at all, not as 1/√r: they
   fall by attenuation alone).
 - A ground that is one column all along the line (`unchanged`: its columns the same and every
-  boundary its mesh follows level, which a drawing's painted columns, rounded to its cells, cannot
-  tell) is run once for the shots at each depth, on its column (a drawing on itself, its lines
-  where they are drawn): one run holds every distance and depth those shots' receivers need (a run
+  boundary its mesh follows level, which columns probed along the line miss between them) is run
+  once for the shots at each depth, on its column (a drawing on itself, its lines where they are
+  drawn): one run holds every distance and depth those shots' receivers need (a run
   `folded`: a receiver read by its distance from the shot, either side, the motion across the shot
   its mirror's, as the source's waves mirror: mirror_signs).
 - A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
@@ -46,13 +46,14 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     side_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
-from sigpipe.algorithms.grounds.regions import VERTEX_TOLERANCE_M, boundaries
+from sigpipe.algorithms.grounds.regions import boundaries
 from sigpipe.algorithms.grounds.surface import depth_below_surface
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, same_points
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, RunPlan
 from sigpipe.objects.forward.modeling import TIME_DERIVATIVE_ORDERS, SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import AnyWavelet, Wavelet
+from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.records.stream import MotionQuantity, Stream, record_stream, time_margin_s
@@ -458,8 +459,7 @@ def unchanged(ground: ModeledGround) -> bool:
     """Whether `ground` is one column all along the line: everywhere (no span), or over the span
     it changes within and a step past its ends, its layers and its surface's elevation the same at
     every _PROBE_STEP_M (m) and every boundary a mesh of it follows level (none closed, none
-    vertical): a drawing's painted columns, rounded to its cells, cannot tell a line off level by
-    less than a cell, nor a body smaller than one."""
+    vertical): the columns probed miss what changes between them, a bump or a small shape."""
     span_m = ground.span_m
     if span_m is None:
         return True
@@ -480,7 +480,8 @@ def unchanged(ground: ModeledGround) -> bool:
 
 def _one_column(ground: ModeledGround) -> ModeledGround:
     """What the run of `ground`, one column all along the line (unchanged), meshes: its column,
-    whose layers the mesh follows, or a drawing itself, its column being its painted cells."""
+    whose layers the mesh follows, or a drawing itself, the mesh following its lines and reading a
+    soil at each of its points (its column holds a soil as thin layers)."""
     return ground if isinstance(ground, DrawnGround) else ground.column(0.0)
 
 

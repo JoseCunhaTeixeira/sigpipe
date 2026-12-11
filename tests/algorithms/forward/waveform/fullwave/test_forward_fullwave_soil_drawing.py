@@ -3,17 +3,19 @@ meshed by its jumps, its graded soils by the point, and SPECFEM2D's runs on it (
 without it), in both geometries, dying away as a layered run does (the full-wave shots' physics,
 test_forward_fullwave_physics)."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import mesh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, simulate
-from sigpipe.algorithms.grounds.drawing import cells_grid, painted
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Layer, WaterTable
+from sigpipe.objects.grounds.drawing import Drawing, Layer, SectionCurve, WaterTable
 from sigpipe.objects.grounds.petro_model import Soil, SoilType
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -29,12 +31,12 @@ SOILS = Drawing(
     span_m=(-20.0, 80.0),
     depth_m=30.0,
     cell_m=(0.5, 0.25),
-    regions=(
-        Layer(name="sand", points_m=((0.0, 4.0),), material=SAND),
-        Layer(name="clay", points_m=((0.0, 12.0),), material=CLAY),
+    interfaces=(SectionCurve(points_m=((0.0, 4.0),)), SectionCurve(points_m=((0.0, 12.0),))),
+    layers=(
+        Layer(name="sand", material=SAND),
+        Layer(name="clay", material=CLAY),
         Layer(
             name="rock",
-            points_m=((0.0, 30.0),),
             material=Elastic(
                 shear_velocity_m_per_s=800.0,
                 compressional_velocity_m_per_s=1_800.0,
@@ -51,7 +53,7 @@ def _meshed(
     geometry: str, stations_m: np.ndarray, drawing: Drawing = SOILS, wavelet: BandWavelet = WAVELET
 ) -> Mesh:
     """The mesh of `shapes` in `geometry` around a shot at x = 20 m, recorded at `stations_m`."""
-    ground = DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+    ground = drawn_ground(drawing, Path())
     meshed = mesh.side_mesh if geometry == "axisymmetric" else mesh.section_mesh
     return meshed(
         ground,

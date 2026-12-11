@@ -2,6 +2,7 @@
 each found, and whether it holds what the validation held."""
 
 import re
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -18,7 +19,14 @@ from sigpipe.algorithms.forward.waveform.fullwave.checks import (
     shot_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
-from sigpipe.algorithms.grounds.drawing import cells_grid, painted
+from sigpipe.algorithms.grounds.drawing.curves import axes
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
+from sigpipe.algorithms.grounds.drawing.picture import (
+    background_cells,
+    background_ground,
+    painted,
+)
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
@@ -28,12 +36,20 @@ from sigpipe.applications.line.modeling import (
     shot_depths_m,
     shot_positions_m,
 )
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import Circle, Drawing, DrawnGround, Layer, ModeledGround
-from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.drawing import (
+    Circle,
+    Drawing,
+    DrawnGround,
+    Layer,
+    ModeledGround,
+    SectionCurve,
+)
+from sigpipe.objects.grounds.ground import GridFile, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
 
 LAYER = layered(
@@ -107,7 +123,26 @@ def _lens_ground() -> DrawnGround:
         span_m=(-30.0, 45.0),
         depth_m=30.0,
         cell_m=(0.5, 0.25),
-        regions=(
+        interfaces=(SectionCurve(points_m=((0.0, 2.0),)),),
+        layers=(
+            Layer(
+                name="top",
+                material=Elastic(
+                    shear_velocity_m_per_s=150.0,
+                    compressional_velocity_m_per_s=300.0,
+                    density_kg_per_m3=1_800.0,
+                ),
+            ),
+            Layer(
+                name="rock",
+                material=Elastic(
+                    shear_velocity_m_per_s=450.0,
+                    compressional_velocity_m_per_s=900.0,
+                    density_kg_per_m3=2_000.0,
+                ),
+            ),
+        ),
+        shapes=(
             Circle(
                 name="lens",
                 center_m=(9.0, 1.0),
@@ -118,27 +153,9 @@ def _lens_ground() -> DrawnGround:
                     density_kg_per_m3=1_750.0,
                 ),
             ),
-            Layer(
-                name="top",
-                points_m=((0.0, 2.0),),
-                material=Elastic(
-                    shear_velocity_m_per_s=150.0,
-                    compressional_velocity_m_per_s=300.0,
-                    density_kg_per_m3=1_800.0,
-                ),
-            ),
-            Layer(
-                name="rock",
-                points_m=((0.0, 30.0),),
-                material=Elastic(
-                    shear_velocity_m_per_s=450.0,
-                    compressional_velocity_m_per_s=900.0,
-                    density_kg_per_m3=2_000.0,
-                ),
-            ),
         ),
     )
-    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+    return drawn_ground(drawing, Path())
 
 
 @pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
@@ -288,24 +305,22 @@ def test_the_line_cost_says_why_rows_cannot_mesh_a_ground() -> None:
     ), check.found
 
 
-def test_the_grid_check_counts_empty_cells() -> None:
-    top = Layer(
-        name="top",
-        points_m=((0.0, 2.0),),
-        material=Elastic(
-            shear_velocity_m_per_s=150.0,
-            compressional_velocity_m_per_s=300.0,
-            density_kg_per_m3=1_800.0,
-        ),
-    )
-    drawing = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25), regions=(top,))
-    empty = grid_check(drawing, painted(drawing, None))
+def test_the_grid_check_counts_empty_cells(tmp_path: Path) -> None:
+    # A background whose ground lies 2 m under the drawing's top leaves the cells above it empty.
+    drawing = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25),
+                      background=GridFile(path=Path("under.hdf5")))  # fmt: skip
+    sunken = LAYER.replace(position=Coordinate(x_m=0.0, y_m=0.0, z_m=-2.0))
+    ground_grid(sunken, axes(drawing)[0], 0.25, 5.0).save(tmp_path / "under.hdf5")
+    under = background_cells(drawing, background_ground(drawing, tmp_path))
+    empty = grid_check(drawing, painted(drawing, under))
     assert empty.name == "grid" and not empty.holds
-    assert empty.found.startswith("252 cells hold no region")
-    full = drawing.replace(regions=(top, top.replace(name="bottom", points_m=((0.0, 5.0),))))
+    assert empty.found.startswith("168 cells hold no ground")
+    rock = Elastic(shear_velocity_m_per_s=450.0, compressional_velocity_m_per_s=900.0,
+                   density_kg_per_m3=2_000.0)  # fmt: skip
+    full = drawing.replace(background=None, layers=(Layer(name="rock", material=rock),))
     assert grid_check(full, painted(full, None)).holds
 
 
 def test_a_check_is_a_name_what_it_found_and_whether_it_holds() -> None:
-    check = Check(name="grid", found="every cell holds a region or the background", holds=True)
+    check = Check(name="grid", found="every cell under the surface holds ground", holds=True)
     assert check.model_dump() == {"name": "grid", "found": check.found, "holds": True}

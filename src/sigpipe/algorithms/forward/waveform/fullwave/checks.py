@@ -16,9 +16,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import pml_damping, steps_per_sample
 from sigpipe.algorithms.forward.waveform.fullwave.shots import run_duration, run_mesh, shot_runs
-from sigpipe.algorithms.grounds.drawing import (
-    empty_cells,
-)
+from sigpipe.algorithms.grounds.drawing.picture import empty_cells
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import (
@@ -65,10 +63,10 @@ def shot_mesh(
 
 
 def grid_check(drawing: Drawing, cells: np.ndarray) -> Check:
-    """Whether every cell of the drawing's grid (`cells`, drawing.painted's) holds a region or
-    the background."""
+    """Whether every cell of the drawing's grid under its surface (`cells`, picture.painted's)
+    holds ground: a shape, a layer or the background."""
     empty = empty_cells(drawing, cells)
-    found = "every cell holds a region or the background" if empty is None else empty
+    found = "every cell under the surface holds ground" if empty is None else empty
     return Check(name="grid", found=found, holds=empty is None)
 
 

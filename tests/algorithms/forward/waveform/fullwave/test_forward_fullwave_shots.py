@@ -13,12 +13,19 @@ from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
 from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout
-from sigpipe.algorithms.grounds.drawing import drawn_ground
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.modeling import SourceType, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
-from sigpipe.objects.grounds.drawing import AnyRegion, Drawing, DrawnGround, Layer, Rectangle
+from sigpipe.objects.grounds.drawing import (
+    AnyShape,
+    Drawing,
+    DrawnGround,
+    Layer,
+    Rectangle,
+    SectionCurve,
+)
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 from sigpipe.objects.records.stream import MotionQuantity
@@ -449,21 +456,28 @@ FAST = Elastic(
 )
 SHOT_POSITIONS_M = (0.0, 6.0, 11.0)
 # A drawing around the receivers and the shots and a tenth of their length past them, half of
-# it deep, its cells half a metre across and 0.25 m down.
-BLANK = Drawing(span_m=(-1.1, 12.1), depth_m=5.5, cell_m=(0.5, 0.25))
+# it deep, its cells half a metre across and 0.25 m down: a fast half-space.
+BLANK = Drawing(
+    span_m=(-1.1, 12.1),
+    depth_m=5.5,
+    cell_m=(0.5, 0.25),
+    layers=(Layer(name="half-space", material=FAST),),
+)
 START_M, END_M = BLANK.span_m
 
 
-def _drawing(*regions: AnyRegion) -> DrawnGround:
-    """BLANK's drawing of `regions` over a half-space."""
-    half_space = Layer(name="half-space", points_m=((START_M, BLANK.depth_m),), material=FAST)
-    return drawn_ground(BLANK.replace(regions=(*regions, half_space)), Path())
+def _drawing(interface: SectionCurve, *shapes: AnyShape) -> DrawnGround:
+    """BLANK with a slow layer down to `interface`, under `shapes`."""
+    layers = (Layer(name="top", material=SLOW), *BLANK.layers)
+    return drawn_ground(
+        BLANK.replace(interfaces=(interface,), layers=layers, shapes=shapes), Path()
+    )
 
 
 def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
     # Its line at 2.1 m is painted at 2.25 m on its 0.25 m cells: its one run meshes the drawing,
     # not its painted column.
-    ground = _drawing(Layer(name="top", points_m=((START_M, 2.1),), material=SLOW))
+    ground = _drawing(SectionCurve(points_m=((START_M, 2.1),)))
 
     plans, _ = shots.shot_runs(
         ground,
@@ -479,23 +493,24 @@ def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
 
 
 @pytest.mark.parametrize(
-    "regions",
+    ("interface", "shapes"),
     [
-        (Layer(name="top", points_m=((START_M, 2.05), (END_M, 2.2)), material=SLOW),),
+        # Under the cells' centers at 2.125 m all along, over those at 2.375 m.
+        (SectionCurve(points_m=((START_M, 2.15), (END_M, 2.35))), ()),
         (
-            Rectangle(name="small", center_m=(5.1, 1.1), size_m=(0.05, 0.05), material=FAST),
-            Layer(name="top", points_m=((START_M, 2.1),), material=SLOW),
+            SectionCurve(points_m=((START_M, 2.1),)),
+            (Rectangle(name="small", center_m=(5.1, 1.1), size_m=(0.05, 0.05), material=FAST),),
         ),
     ],
-    ids=["a line off level by less than a cell", "a body smaller than a cell"],
+    ids=["a line off level by less than a cell", "a shape smaller than a cell"],
 )
 def test_a_drawing_that_changes_within_its_cells_is_not_unchanged(
-    regions: tuple[AnyRegion, ...],
+    interface: SectionCurve, shapes: tuple[AnyShape, ...]
 ) -> None:
-    # Its painted columns are the same all along: what it draws is not.
-    ground = _drawing(*regions)
+    # Its picture's columns are the same all along: what it draws is not.
+    ground = _drawing(interface, *shapes)
 
-    assert len({tuple(ground.column(x).thicknesses_m) for x in (START_M, 5.1, END_M)}) == 1
+    assert len({tuple(ground.grid.column(x).thicknesses_m) for x in (START_M, 5.1, END_M)}) == 1
     assert not shots.unchanged(ground)
 
 

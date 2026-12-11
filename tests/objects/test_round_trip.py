@@ -38,7 +38,14 @@ from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSecti
 from sigpipe.objects.forward.noises import Defect
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, FileWavelet, Klauder, Ormsby
-from sigpipe.objects.grounds.drawing import Body, Drawing, DrawnGround
+from sigpipe.objects.grounds.drawing import (
+    Drawing,
+    DrawnGround,
+    Layer,
+    Outline,
+    SectionCurve,
+    WaterTable,
+)
 from sigpipe.objects.grounds.petro_model import (
     PetroGrid,
     PetroModel,
@@ -47,7 +54,12 @@ from sigpipe.objects.grounds.petro_model import (
     SoilType,
 )
 from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid
-from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocityModel
+from sigpipe.objects.grounds.velocity_model import (
+    Elastic,
+    VelocityGrid,
+    VelocityModel,
+    VelocitySection,
+)
 from sigpipe.objects.inversion.inversion import MODEL_NAMES, InversionResult, KeptModels
 from sigpipe.objects.inversion.silex import SilexCard, Vocabulary
 from sigpipe.objects.measures.report import ImageReport
@@ -238,12 +250,19 @@ GIVEN: dict[str, Callable[[], Any]] = {
         quantity="velocity",
     ),
     "FileWavelet": lambda: FileWavelet(path=WAVELET),
-    "Body": lambda: Body(
+    "Outline": lambda: Outline(
         name="block",
         material=_instance(Elastic),
         points_m=((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)),
     ),
-    "Drawing": lambda: Drawing(span_m=(0.0, 2.0), depth_m=2.0, cell_m=(1.0, 1.0)),
+    "SectionCurve": lambda: SectionCurve(points_m=((0.0, 1.0),)),
+    "WaterTable": lambda: WaterTable(points_m=((0.0, 1.0),)),
+    "Drawing": lambda: Drawing(
+        span_m=(0.0, 2.0),
+        depth_m=2.0,
+        cell_m=(1.0, 1.0),
+        layers=(Layer(name="rock", material=_instance(Elastic)),),
+    ),
     "VelocityGrid": lambda: VelocityGrid(
         positions_m=np.array([0.5, 1.5]),
         elevations_m=np.array([-0.5, -1.5]),
@@ -251,7 +270,11 @@ GIVEN: dict[str, Callable[[], Any]] = {
         ground_elevations_m=np.zeros(2),
         floor_elevations_m=np.full(2, -2.0),
     ),
-    "DrawnGround": lambda: DrawnGround(drawing=_instance(Drawing), grid=_instance(VelocityGrid)),
+    "DrawnGround": lambda: DrawnGround(
+        drawing=_instance(Drawing),
+        grid=_instance(VelocityGrid),
+        columns=VelocitySection(models=(_instance(VelocityModel),)),
+    ),
     "LineSection": lambda: LineSection(
         grid=_instance(VelocityGrid),
         windows=(),

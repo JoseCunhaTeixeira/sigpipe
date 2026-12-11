@@ -14,10 +14,11 @@ Each kind of ground gives its own curves; nothing is inferred from sampled colum
   down from each step (the columns' layers differ across it, whatever the jump);
 - a grid (VelocityGrid): its surface alone: its cells are a raster read at each point, no cell's
   edge a boundary;
-- a drawn ground (DrawnGround): sigpipe.algorithms.grounds.drawing's.
+- a drawn ground (DrawnGround): the pieces one sees of its drawing's curves
+  (sigpipe.algorithms.grounds.drawing.regions').
 
 A region is a layer of a column, of a side of a line's ground, or of a section's column; a drawn
-ground's, one of its drawing's regions (or the raster's, where none holds); a grid is one. A
+ground's, one of its drawing's shapes or layers (or its background); a grid is one. A
 region's material is a function of the point: its layer's velocities times the variation's factor
 there, the grid's cell there, a soil's rock physics at the point's depth, on the side of the point
 its element lies. Every layer of every ground must hold a density: a full-wave run needs it."""
@@ -26,9 +27,9 @@ from itertools import pairwise
 
 import numpy as np
 
-from sigpipe.algorithms.grounds import drawing
+from sigpipe.algorithms.grounds.drawing import regions as drawn
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
-from sigpipe.objects.grounds.boundaries import Boundaries, BoundaryCurve
+from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, Boundaries, BoundaryCurve
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import (
@@ -44,10 +45,6 @@ from sigpipe.objects.grounds.velocity_model import (
 # MAX_SAMPLE_COUNT times across a span.
 SAMPLES_PER_WAVELENGTH = 24
 MAX_SAMPLE_COUNT = 4_000
-# Two vertices of a line this close (m) are one, and a vertex this close to the straight line
-# between its neighbours is on it; two of a section's columns whose depths and elevations differ by
-# less are one ground: what a mesh keeps apart is more than the kernel that cuts it tells apart.
-VERTEX_TOLERANCE_M = 1e-6
 
 
 def boundaries(ground: ModeledGround, start_m: float, end_m: float) -> Boundaries:
@@ -63,7 +60,7 @@ def boundaries(ground: ModeledGround, start_m: float, end_m: float) -> Boundarie
         case VelocityGrid():
             return _grid_boundaries(ground, start_m, end_m)
         case DrawnGround():
-            return drawing.boundaries(ground, start_m, end_m)
+            return drawn.boundaries(ground, start_m, end_m)
 
 
 def region_indices(ground: ModeledGround, points_m: np.ndarray) -> np.ndarray:
@@ -99,7 +96,7 @@ def region_indices(ground: ModeledGround, points_m: np.ndarray) -> np.ndarray:
         case VelocityGrid():
             return np.zeros(x_m.size, dtype=np.int64)
         case DrawnGround():
-            return drawing.region_indices(ground, points_m)
+            return drawn.region_indices(ground, points_m)
 
 
 def region_properties(
@@ -128,7 +125,7 @@ def region_properties(
         case VelocityGrid():
             return cell_properties(ground, points_m)
         case DrawnGround():
-            return drawing.region_properties(ground, region, points_m, centers_m)
+            return drawn.region_properties(ground, region, points_m, centers_m)
 
 
 def _column_boundaries(column: VelocityModel, start_m: float, end_m: float) -> Boundaries:

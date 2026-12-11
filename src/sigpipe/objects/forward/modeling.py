@@ -58,7 +58,7 @@ class Specfem2D(Model):
     - points_per_wavelength: the element size, these GLL points for each S wavelength at the
       wavelet's top frequency;
     - meshing: how the mesh follows the ground's boundaries: free-form (Gmsh's quadrilaterals, any
-      boundary: a drawn body, a circle), or, in plane strain only, in rows (straight columns, rows
+      boundary: a drawn shape, a circle), or, in plane strain only, in rows (straight columns, rows
       along the boundaries, which must each run across the ground: layers, faults, channels, a
       section's columns), most often several times cheaper to run;
     - time_step_s (s): the mesh's stable one (None), or this, cut to a whole fraction of the

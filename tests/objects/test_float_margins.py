@@ -14,7 +14,7 @@ from sigpipe.io.profile_folder import write_profile
 from sigpipe.io.seismic_files import read_gero_passive
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.drawing import Body
+from sigpipe.objects.grounds.drawing import Outline
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 from sigpipe.objects.records.stream import Stream
 
@@ -33,14 +33,14 @@ def test_a_plane_is_flat_to_rounding_and_not_a_millimetre_off() -> None:
         )
 
 
-def test_a_body_does_not_pass_a_point_twice_in_a_row_to_rounding() -> None:
+def test_an_outline_does_not_pass_a_point_twice_in_a_row_to_rounding() -> None:
     material = Elastic(
         shear_velocity_m_per_s=200.0,
         compressional_velocity_m_per_s=400.0,
         density_kg_per_m3=1_800.0,
     )
     with pytest.raises(ValidationError, match="twice in a row"):
-        Body(
+        Outline(
             name="lens",
             material=material,
             points_m=((0.0, 1.0), (ROUNDED, 1.0), (0.3, 1.0), (1.0, 2.0)),

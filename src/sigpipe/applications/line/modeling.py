@@ -69,7 +69,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import full_wave_shots
 from sigpipe.algorithms.forward.waveform.fullwave.wavefields import full_wave_wavefield
 from sigpipe.algorithms.forward.waveform.noises import SPIKE_STRENGTH, drawn_bad_traces
 from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
-from sigpipe.algorithms.grounds.drawing import drawn_ground
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.surface import coordinate_at_depth
 from sigpipe.figures.forward import plot_run_mesh
 from sigpipe.figures.style import save_figure

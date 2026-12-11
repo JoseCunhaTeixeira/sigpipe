@@ -80,16 +80,11 @@ from scipy.spatial import KDTree
 from scipy.special import roots_jacobi
 
 from sigpipe.algorithms.forward.waveform.fullwave.rows import row_elements
-from sigpipe.algorithms.grounds.regions import (
-    VERTEX_TOLERANCE_M,
-    boundaries,
-    region_indices,
-    region_properties,
-)
+from sigpipe.algorithms.grounds.regions import boundaries, region_indices, region_properties
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, center_values
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Meshing
-from sigpipe.objects.grounds.boundaries import BoundaryCurve
+from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, BoundaryCurve
 from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.model import Array, Model, array_schema
 
@@ -132,7 +127,7 @@ _SIZE_MARGIN = 1e-9
 # A mesh that leaves a flat corner (obtuse, of a quality under MIN_ELEMENT_QUALITY) is made again
 # at this fraction of the sizes, as many times (at most) as the retries allow.
 _RETRY_FRACTION = 0.97
-_RETRY_COUNT = 2
+_RETRY_COUNT = 3
 # The rows of an axisymmetric mesh's bottom PML differ from their mean height by up to this
 # fraction of it: from (1 - this) of it at the PML's top to (1 + this) at its bottom (_graded_rows).
 _PML_ROW_GRADING = 0.4

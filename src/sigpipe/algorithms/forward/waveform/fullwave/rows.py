@@ -23,7 +23,7 @@ other; between two of them lies a band, one region of the ground.
   one end to those at the other.
 
 The sizes are read at fractions of each band's height in each column: mesh makes the elements again
-finer where they miss a slower point. A closed boundary (a drawn body or shape), one that folds
+finer where they miss a slower point. A closed boundary (a drawn shape seen whole), one that folds
 back, and boundaries that meet, cross or end inside the ground are not followed in rows:
 ValueError, the free-form mesh follows them."""
 
@@ -32,12 +32,9 @@ from typing import Annotated
 
 import numpy as np
 
-from sigpipe.algorithms.grounds.regions import (
-    VERTEX_TOLERANCE_M,
-    region_indices,
-    region_properties,
-)
+from sigpipe.algorithms.grounds.regions import region_indices, region_properties
 from sigpipe.objects.forward.mesh import MeshLayout
+from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M
 from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.model import Array, Model, array_schema
 
@@ -216,7 +213,7 @@ def _lines(layout: MeshLayout, shot_position_m: float, turn_element_count: int) 
                 and z_m.min() < top_m
             ):
                 raise ValueError(
-                    "The ground has a closed boundary (a drawn body or shape) around x = "
+                    "The ground has a closed boundary (a drawn shape seen whole) around x = "
                     f"{curve.points_m[:, 0].mean():g} m: {_FREE_FORM}"
                 )
             continue  # beyond the domain

@@ -452,10 +452,8 @@ def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) ->
         span_m=(-5.0, 25.0),
         depth_m=8.0,
         cell_m=(0.5, 0.25),
-        regions=(
-            Circle(name="lens", center_m=(10.0, 3.0), radius_m=1.0, material=rock),
-            Layer(name="rock", points_m=((-5.0, 8.0),), material=rock),
-        ),
+        layers=(Layer(name="rock", material=rock),),
+        shapes=(Circle(name="lens", center_m=(10.0, 3.0), radius_m=1.0, material=rock),),
     )
     drawing.save(tmp_path / "drawing.json")
 
