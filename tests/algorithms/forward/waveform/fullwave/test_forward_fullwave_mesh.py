@@ -1,13 +1,15 @@
 """The meshes of a shot's ground (mesh), axisymmetric of a side of it or plane strain of the
-section around it, made by Gmsh on the ground's own boundaries: conforming, each element inside one
-region of the ground with the boundaries it meets as its edges (whatever the jump across them), the
-top the ground's surface (a cliff included), each element's points its region's material, resolving
-each region's S wave at the wavelet's top frequency, the axis, the source element and the
-absorbing layers as SPECFEM2D needs them."""
+section around it, on the ground's own boundaries, free-form (Gmsh's) or in rows (straight
+columns, rows along the boundaries): conforming, each element inside one region of the ground with
+the boundaries it meets as its edges (whatever the jump across them), the top the ground's surface
+(a cliff included), each element's points its region's material, resolving each region's S wave at
+the wavelet's top frequency, the axis, the source element and the absorbing layers as SPECFEM2D
+needs them."""
 
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -42,7 +44,7 @@ from sigpipe.algorithms.grounds.regions import boundaries, region_indices, regio
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
-from sigpipe.objects.forward.modeling import POINTS_PER_WAVELENGTH
+from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Meshing
 from sigpipe.objects.grounds.drawing import (
     Circle,
     Drawing,
@@ -184,10 +186,10 @@ OPAQUE = Elastic(
 )
 
 
-def _drawing() -> DrawnGround:
-    """LAYER drawn, a circle of a softer material 1.5 m in radius in its top layer around x = 14 m,
-    2.5 m down, under a surface of straight lines rising 1.5 m to x = 10 m and falling back to
-    x = 20 m."""
+def _drawing(lens: bool = True) -> DrawnGround:
+    """LAYER drawn, with a `lens`, a circle of a softer material 1.5 m in radius in its top layer
+    around x = 14 m, 2.5 m down, under a surface of straight lines rising 1.5 m to x = 10 m and
+    falling back to x = 20 m."""
     top = Elastic(
         shear_velocity_m_per_s=150.0,
         compressional_velocity_m_per_s=300.0,
@@ -203,7 +205,7 @@ def _drawing() -> DrawnGround:
         depth_m=30.0,
         cell_m=(0.5, 0.25),
         regions=(
-            Circle(name="lens", center_m=(14.0, 4.0), radius_m=1.5, material=OPAQUE),
+            *([Circle(name="lens", center_m=(14.0, 4.0), radius_m=1.5, material=OPAQUE)] * lens),
             Layer(name="top", points_m=((0.0, 6.5),), material=top),
             Layer(name="rock", points_m=((0.0, 30.0),), material=rock),
         ),
@@ -242,6 +244,15 @@ FOLLOWED = [
 ]
 RASTERS = ["lens", "graded"]
 SECTIONS = ["section", "section_fault", "cliff"]  # plane strain, around a shot at x = 0
+# The same grounds meshed in rows (meshing "rows", plane strain's alone: each a section around its
+# shot, its stations those of the side meshes), the drawing without its circle (a closed boundary,
+# the free-form mesh's): named "rows:" and the ground's name.
+ROWS = [f"rows:{name}" for name in [*FOLLOWED, *RASTERS, *SECTIONS]]
+
+
+def _rows(*names: str) -> list[str]:
+    """`names` and the rows meshes of their grounds."""
+    return [*names, *(f"rows:{name}" for name in names if f"rows:{name}" in ROWS)]
 
 
 @cache
@@ -258,41 +269,80 @@ def cases() -> dict[str, Case]:
         "graded": (_raster(lens=False), 0.0),
         **{name: (drawn, SHOT_POSITION_M) for name, drawn in DRAWN.items()},
     }
-    found = {
-        name: Case(
-            mesh=side_mesh(
-                ground,
-                shot_m,
-                0.0,
-                STATION_POSITIONS_M,
-                np.zeros(len(STATION_POSITIONS_M)),
-                MAX_FREQUENCY_HZ,
-                MIN_FREQUENCY_HZ,
-            ),
-            ground=ground,
-            shot_position_m=shot_m,
-        )
-        for name, (ground, shot_m) in grounds.items()
-    }
-    for name, section_ground in (
-        ("section", LAYER),
-        ("section_fault", _fault()),
-        ("cliff", _cliff()),
-    ):
-        found[name] = Case(
-            mesh=section_mesh(
-                section_ground,
-                0.0,
-                0.0,
-                SECTION_STATION_POSITIONS_M,
-                np.zeros(len(SECTION_STATION_POSITIONS_M)),
-                MAX_FREQUENCY_HZ,
-                MIN_FREQUENCY_HZ,
-            ),
-            ground=section_ground,
-            shot_position_m=0.0,
-        )
+    found: dict[str, Case] = {}
+    meshings: tuple[tuple[Meshing, str], ...] = (("free", ""), ("rows", "rows:"))
+    for name, (ground, shot_m) in grounds.items():
+        for meshing, prefix in meshings:
+            meshed_ground = _drawing(lens=False) if prefix and name == "drawing" else ground
+            found[f"{prefix}{name}"] = Case(
+                mesh=_meshed(
+                    meshing,
+                    meshed_ground,
+                    shot_m,
+                    0.0,
+                    STATION_POSITIONS_M,
+                    np.zeros(len(STATION_POSITIONS_M)),
+                ),
+                ground=meshed_ground,
+                shot_position_m=shot_m,
+            )
+    for meshing, prefix in meshings:
+        for name, section_ground in (
+            ("section", LAYER),
+            ("section_fault", _fault()),
+            ("cliff", _cliff()),
+        ):
+            found[f"{prefix}{name}"] = Case(
+                mesh=section_mesh(
+                    section_ground,
+                    0.0,
+                    0.0,
+                    SECTION_STATION_POSITIONS_M,
+                    np.zeros(len(SECTION_STATION_POSITIONS_M)),
+                    MAX_FREQUENCY_HZ,
+                    MIN_FREQUENCY_HZ,
+                    meshing=meshing,
+                ),
+                ground=section_ground,
+                shot_position_m=0.0,
+            )
     return found
+
+
+def _meshed(
+    meshing: Meshing,
+    ground: ModeledGround,
+    shot_position_m: float,
+    source_depth_m: float,
+    station_positions_m: np.ndarray,
+    station_depths_m: np.ndarray,
+    *,
+    points_per_wavelength: float = POINTS_PER_WAVELENGTH,
+    pml_element_count: int = PML_ELEMENT_COUNT,
+) -> Mesh:
+    """The side mesh of these places, free-form; in rows (plane strain's alone), the section around
+    the shot with the same stations, on its right."""
+    places = (
+        ground,
+        shot_position_m,
+        source_depth_m,
+        station_positions_m,
+        station_depths_m,
+        MAX_FREQUENCY_HZ,
+        MIN_FREQUENCY_HZ,
+    )
+    if meshing == "free":
+        return side_mesh(
+            *places,
+            points_per_wavelength=points_per_wavelength,
+            pml_element_count=pml_element_count,
+        )
+    return section_mesh(
+        *places,
+        points_per_wavelength=points_per_wavelength,
+        pml_element_count=pml_element_count,
+        meshing="rows",
+    )
 
 
 def _corners(mesh: Mesh) -> np.ndarray:
@@ -320,7 +370,7 @@ def _pml_codes(mesh: Mesh) -> np.ndarray:
     return codes
 
 
-@pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS])
+@pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS, *ROWS])
 def test_the_mesh_is_conforming_and_counterclockwise(name: str) -> None:
     mesh = cases()[name].mesh
     corners = _corners(mesh)
@@ -361,7 +411,7 @@ def test_the_mesh_is_conforming_and_counterclockwise(name: str) -> None:
 STRAIGHT = ["layer", "inversion", "fault", "channel", "vp_jump", "contrast", "drawing"]
 
 
-@pytest.mark.parametrize("name", [*STRAIGHT, *SECTIONS])
+@pytest.mark.parametrize("name", _rows(*STRAIGHT, *SECTIONS))
 def test_every_element_lies_in_one_region(name: str) -> None:
     # The points inside each element, a quarter of its size from its edges at least, lie in one
     # region of the ground (a layer of a side of a fault, a channel's, a drawing's circle, a
@@ -375,7 +425,7 @@ def test_every_element_lies_in_one_region(name: str) -> None:
     assert len(np.unique(regions)) > 1  # not one region alone
 
 
-@pytest.mark.parametrize("name", RASTERS)
+@pytest.mark.parametrize("name", _rows(*RASTERS))
 def test_a_raster_is_meshed_by_its_surface_alone_and_read_by_the_point(name: str) -> None:
     case = cases()[name]
     assert isinstance(case.ground, VelocityGrid)
@@ -400,13 +450,13 @@ def test_a_raster_is_meshed_by_its_surface_alone_and_read_by_the_point(name: str
     heights_m = np.ptp(corners[:, :, 1], axis=1)
     depths_m = -corners[:, :, 1]
     assert heights_m[(depths_m < 12.0).all(axis=1)].max() > 4 * 0.25
-    if name == "lens":
+    if name.removeprefix("rows:") == "lens":
         assert (mesh.shear_velocities_m_per_s == 100.0).any()  # the lens is in it
         across = (depths_m.min(axis=1) < 1.0 - 1e-6) & (depths_m.max(axis=1) > 1.0 + 1e-6)
         assert across.any()  # its top (1 m down) a cell's edge inside the elements
 
 
-@pytest.mark.parametrize("name", [*STRAIGHT, *SECTIONS])
+@pytest.mark.parametrize("name", _rows(*STRAIGHT, *SECTIONS))
 def test_each_element_takes_its_regions_material_at_its_points(name: str) -> None:
     case = cases()[name]
     mesh = case.mesh
@@ -448,10 +498,11 @@ def _layer_values(column: VelocityModel, depths_m: np.ndarray) -> np.ndarray:
     return properties[np.searchsorted(bottoms_m, depths_m)].T
 
 
-def test_a_fault_is_a_line_of_the_mesh_each_side_following_its_own_layers() -> None:
+@pytest.mark.parametrize("name", _rows("fault"))
+def test_a_fault_is_a_line_of_the_mesh_each_side_following_its_own_layers(name: str) -> None:
     # THIN (its interface 2 m down) left of x = 12.3 m, THICKER (5 m) right of it: no ramp, no
     # element across the fault or either interface, each point its own side's layer's.
-    case = cases()["fault"]
+    case = cases()[name]
     mesh = case.mesh
     corners = _corners(mesh)
     x_m = corners[:, :, 0] + case.shot_position_m
@@ -481,7 +532,7 @@ def test_a_fault_is_a_line_of_the_mesh_each_side_following_its_own_layers() -> N
         np.testing.assert_allclose(found[:, ~edge], wanted[:, ~edge], rtol=1e-9)
 
 
-@pytest.mark.parametrize("name", ["vp_jump", "contrast"])
+@pytest.mark.parametrize("name", _rows("vp_jump", "contrast"))
 def test_a_jump_of_vp_alone_and_a_small_one_are_followed_too(name: str) -> None:
     # VP_JUMP's boundary at 3 m changes Vp alone, BLUNT's (4 m, on the fault's right) Vs by 7 %:
     # lines of the mesh as much as a jump of 100 %.
@@ -491,11 +542,11 @@ def test_a_jump_of_vp_alone_and_a_small_one_are_followed_too(name: str) -> None:
     x_m = corners[:, :, 0] + case.shot_position_m
     for held, boundaries_m in (
         (np.ones(len(corners), dtype=bool), (3.0,))
-        if name == "vp_jump"
+        if name.removeprefix("rows:") == "vp_jump"
         else ((x_m >= FAULT_POSITION_M - 1e-9).all(axis=1), (4.0, 8.0)),
         *(
             ()
-            if name == "vp_jump"
+            if name.removeprefix("rows:") == "vp_jump"
             else (((x_m <= FAULT_POSITION_M + 1e-9).all(axis=1), (3.0, 6.0)),)
         ),
     ):
@@ -504,7 +555,7 @@ def test_a_jump_of_vp_alone_and_a_small_one_are_followed_too(name: str) -> None:
             below = (depths_m >= boundary_m - 1e-9).all(axis=1)
             assert ((above | below) | ~held).all(), boundary_m
             assert (above & held).any() and (below & held).any()
-    if name == "vp_jump":
+    if name.removeprefix("rows:") == "vp_jump":
         points_m = gll_points(case.mesh)
         depths = -points_m[..., 1]
         top = (depths <= 3.0 + 1e-9).all(axis=(1, 2))
@@ -513,7 +564,7 @@ def test_a_jump_of_vp_alone_and_a_small_one_are_followed_too(name: str) -> None:
         np.testing.assert_array_equal(case.mesh.compressional_velocities_m_per_s[under], 1_500.0)
 
 
-@pytest.mark.parametrize("name", ["layer", "cliff", "fault", "drawing", "section_fault"])
+@pytest.mark.parametrize("name", _rows("layer", "cliff", "fault", "drawing", "section_fault"))
 def test_the_mesh_s_top_is_the_ground_s_surface(name: str) -> None:
     # Every top node lies on the surface (1e-6 m), on a cliff's wall between its two elevations,
     # and none above it; the top between two nodes is a line of the mesh at the surface's elevation
@@ -552,7 +603,7 @@ def test_the_mesh_s_top_is_the_ground_s_surface(name: str) -> None:
     nodes_m = mesh.node_positions_m
     highest = elevations(nodes_m[:, 0] + case.shot_position_m).max(axis=1)
     assert (nodes_m[:, 1] <= highest + 1e-6).all()
-    if name == "cliff":
+    if name.removeprefix("rows:") == "cliff":
         wall = np.isclose(x_m, 10.0)
         assert wall.sum() >= 2
         np.testing.assert_allclose([z[wall].min(), z[wall].max()], [0.0, 3.0], atol=1e-6)
@@ -566,7 +617,7 @@ def test_the_mesh_s_top_is_the_ground_s_surface(name: str) -> None:
         assert np.abs((z0 + z1) / 2 - middle_elevations).min() <= 1e-6
 
 
-@pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS])
+@pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS, *ROWS])
 def test_every_element_resolves_its_s_wave(name: str) -> None:
     mesh = cases()[name].mesh
     corners = _corners(mesh)
@@ -697,11 +748,25 @@ def test_a_line_of_one_point_drawn_smooth_is_meshed_as_drawn_straight(line: str)
     assert element_qualities(smooth).min() >= MIN_ELEMENT_QUALITY
 
 
-@pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS])
+@pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS, *SECTIONS, *ROWS])
 def test_no_element_is_folded_or_degenerate(name: str) -> None:
     qualities = element_qualities(cases()[name].mesh)
     assert qualities.min() > 0
-    assert np.median(qualities) > 0.7  # most are nearly rectangles
+    if name in ROWS:  # rows of rectangles, long ones where the rows' layer is faster, none flat
+        assert qualities.min() >= MIN_ELEMENT_QUALITY
+    else:
+        assert np.median(qualities) > 0.7  # most are nearly rectangles
+
+
+@pytest.mark.parametrize("name", ROWS)
+def test_a_rows_mesh_stands_in_straight_columns_its_rows_along_the_boundaries(name: str) -> None:
+    # Each element's left and right sides are vertical (its first and fourth nodes at one r, its
+    # second and third at another): the columns run straight down, the rows between them along the
+    # ground's boundaries (test_every_element_lies_in_one_region, test_a_fault_is_a_line...).
+    corners = _corners(cases()[name].mesh)
+    np.testing.assert_allclose(corners[:, 0, 0], corners[:, 3, 0], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(corners[:, 1, 0], corners[:, 2, 0], rtol=0, atol=1e-9)
+    assert (corners[:, 1, 0] > corners[:, 0, 0]).all()
 
 
 @pytest.mark.parametrize("name", [*FOLLOWED, *RASTERS])
@@ -718,33 +783,27 @@ def test_no_element_touches_the_axis_at_a_corner_only(name: str) -> None:
         assert mesh.node_positions_m[lower, 1] < mesh.node_positions_m[upper, 1]
 
 
-def test_the_source_element_is_no_wider_than_the_nearest_station() -> None:
+@pytest.mark.parametrize("meshing", ["free", "rows"])
+def test_the_source_element_is_no_wider_than_the_nearest_station(
+    meshing: Literal["free", "rows"],
+) -> None:
     near_positions_m = np.array([0.25, 0.5, 1.0, 3.0])
-    mesh = side_mesh(
-        LAYER,
-        0.0,
-        0.0,
-        near_positions_m,
-        np.zeros(len(near_positions_m)),
-        MAX_FREQUENCY_HZ,
-        MIN_FREQUENCY_HZ,
-    )
+    mesh = _meshed(meshing, LAYER, 0.0, 0.0, near_positions_m, np.zeros(len(near_positions_m)))
     corners = _corners(mesh)
-    source_elements = np.flatnonzero(
-        ((corners[:, :, 0] == 0) & (corners[:, :, 1] == 0)).any(axis=1)
-    )
-    assert source_elements.size == 1
-    sides_m = np.linalg.norm(
-        corners[source_elements[0]] - np.roll(corners[source_elements[0]], -1, axis=0), axis=1
-    )
+    holding = _holding(mesh, (0.0, 0.0))
+    assert holding.size >= 1
+    sides_m = np.linalg.norm(corners[holding] - np.roll(corners[holding], -1, axis=1), axis=2)
     assert sides_m.max() <= 0.25 * (1 + 1e-9)
 
 
-def test_a_buried_sources_elements_are_no_wider_than_the_nearest_stations_distance() -> None:
+@pytest.mark.parametrize("meshing", ["free", "rows"])
+def test_a_buried_sources_elements_are_no_wider_than_the_nearest_stations_distance(
+    meshing: Literal["free", "rows"],
+) -> None:
     # The source 3 m down, the nearest station 0.5 m from it (at r = 0.3 m, 3.4 m down), the
     # others on the surface: the elements around the source are as small as near the surface.
     stations_m, depths_m = np.array([0.3, 1.0, 3.0, 6.0]), np.array([3.4, 0.0, 0.0, 0.0])
-    mesh = side_mesh(LAYER, 0.0, 3.0, stations_m, depths_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
+    mesh = _meshed(meshing, LAYER, 0.0, 3.0, stations_m, depths_m)
     corners = _corners(mesh)
     holding = _holding(mesh, (0.0, -3.0))
     assert holding.size >= 1
@@ -759,7 +818,7 @@ def test_a_buried_sources_elements_are_no_wider_than_the_nearest_stations_distan
     assert layout.pml_top_m == pytest.approx(-120.0 - 2 * layout.size_per_velocity_s * 450.0)
     assert layout.source_position_m.tolist() == [0.0, -120.0]
     assert layout.nearest_station_m == pytest.approx(np.hypot(0.3, 120.0 - 3.4))
-    deep = side_mesh(LAYER, 0.0, 120.0, stations_m, depths_m, MAX_FREQUENCY_HZ, MIN_FREQUENCY_HZ)
+    deep = _meshed(meshing, LAYER, 0.0, 120.0, stations_m, depths_m)
     deep_corners, codes = _corners(deep), _pml_codes(deep)
     assert deep_corners[np.isin(codes, (2, 3)), :, 1].max() == pytest.approx(layout.pml_top_m)
 
@@ -808,15 +867,15 @@ def test_a_mesh_refuses_a_station_at_the_shot_up_to_rounding(axisymmetric: bool)
         )
 
 
-def test_more_points_per_wavelength_make_smaller_elements() -> None:
-    mesh = side_mesh(
+@pytest.mark.parametrize("meshing", ["free", "rows"])
+def test_more_points_per_wavelength_make_smaller_elements(meshing: Literal["free", "rows"]) -> None:
+    mesh = _meshed(
+        meshing,
         LAYER,
         0.0,
         0.0,
         STATION_POSITIONS_M,
         np.zeros(len(STATION_POSITIONS_M)),
-        MAX_FREQUENCY_HZ,
-        MIN_FREQUENCY_HZ,
         points_per_wavelength=10.0,
     )
     corners = _corners(mesh)
@@ -831,8 +890,9 @@ def test_more_points_per_wavelength_make_smaller_elements() -> None:
     assert longest_m.max() > max_sizes_m.max() / 3  # not finer than asked, as far as it can be
 
 
-def test_the_pml_is_right_and_bottom_with_its_corner() -> None:
-    mesh = cases()["layer"].mesh
+@pytest.mark.parametrize("name", ["layer"])
+def test_the_pml_is_right_and_bottom_with_its_corner(name: str) -> None:
+    mesh = cases()[name].mesh
     corners = _corners(mesh)
     codes = _pml_codes(mesh)
     inner_r = corners[np.isin(codes, (1, 3)), :, 0].min()
@@ -871,8 +931,9 @@ def _holding(mesh: Mesh, point_m: tuple[float, float]) -> np.ndarray:
     return np.flatnonzero((cross_products >= -1e-9).all(axis=1))
 
 
-def test_the_section_mesh_absorbs_on_three_sides() -> None:
-    mesh = cases()["section"].mesh
+@pytest.mark.parametrize("name", _rows("section"))
+def test_the_section_mesh_absorbs_on_three_sides(name: str) -> None:
+    mesh = cases()[name].mesh
     assert not mesh.axisymmetric and mesh.axial_edges.size == 0
     corners = _corners(mesh)
     centers = corners.mean(axis=1)
@@ -923,29 +984,35 @@ def _column_heights(mesh: Mesh, x_m: float) -> np.ndarray:
 def test_the_rows_of_an_axisymmetric_meshs_bottom_pml_grow_outward() -> None:
     # SPECFEM2D's C-PML grows, at a grid scale, in a column of equal elements beside the axis (an
     # elastic run over a layer, test_a_layer_over_a_half_space_images_its_true_mode_0): the rows
-    # differ, taller outward. A section has no axis: its rows are as Gmsh makes them, alike.
+    # differ, taller outward. A section has no axis: its rows are alike, free-form or in rows.
     heights_m = _column_heights(cases()["layer"].mesh, 0.5)
     assert len(heights_m) >= 4 and (np.diff(heights_m) > 0).all()
     assert heights_m[-1] > 1.5 * heights_m[0]
-    section_heights_m = _column_heights(cases()["section"].mesh, 0.5)
-    assert len(section_heights_m) >= 4 and section_heights_m.max() < 1.15 * section_heights_m.min()
+    for name in ("section", "rows:section"):
+        section_heights_m = _column_heights(cases()[name].mesh, 0.5)
+        assert (
+            len(section_heights_m) >= 4 and section_heights_m.max() < 1.15 * section_heights_m.min()
+        )
 
 
+@pytest.mark.parametrize("meshing", ["free", "rows"])
 @pytest.mark.parametrize("pml_element_count", [4, 6])
-def test_the_pml_is_as_many_elements_thick_as_asked_at_least(pml_element_count: int) -> None:
-    mesh = side_mesh(
+def test_the_pml_is_as_many_elements_thick_as_asked_at_least(
+    pml_element_count: int, meshing: Literal["free", "rows"]
+) -> None:
+    mesh = _meshed(
+        meshing,
         LAYER,
         0.0,
         0.0,
         STATION_POSITIONS_M,
         np.zeros(len(STATION_POSITIONS_M)),
-        MAX_FREQUENCY_HZ,
-        MIN_FREQUENCY_HZ,
         pml_element_count=pml_element_count,
     )
     corners = _corners(mesh)
     codes = _pml_codes(mesh)
-    right, bottom = codes == 1, codes == 2
+    # The right PML (a section's left one too, on its other side)
+    right, bottom = (codes == 1) & (corners[..., 0].min(axis=1) >= 0), codes == 2
     z_top, z_bottom = corners[right][..., 1].max() - 1.0, corners[right][..., 1].min() + 1.0
     for z_m in np.linspace(z_top, z_bottom, 15):  # a horizontal line through the right PML
         crossed = (
@@ -960,7 +1027,7 @@ def test_the_pml_is_as_many_elements_thick_as_asked_at_least(pml_element_count: 
         assert crossed.sum() >= pml_element_count
 
 
-@pytest.mark.parametrize("name", list(DRAWN))
+@pytest.mark.parametrize("name", _rows(*DRAWN))
 def test_a_smooth_boundary_is_followed_within_its_chords(name: str) -> None:
     # An edge is straight between two nodes on a curve: it leaves the curve by L² / 8R at most, a
     # quarter of its length L where the curve's bend has a radius of curvature of L / 2.
@@ -1079,7 +1146,7 @@ def test_a_folded_or_degenerate_element_has_a_critical_time_step_too(
 
 
 def test_the_time_step_is_the_stable_fraction_of_the_critical_one_of_each_mesh() -> None:
-    for name in ("layer", "fault", "drawing"):
+    for name in _rows("layer", "fault", "drawing"):
         mesh = cases()[name].mesh
         on_axis = np.isin(np.arange(len(mesh.element_nodes)), mesh.axial_edges[:, 0])
         critical_s = critical_time_step_s(
@@ -1219,3 +1286,94 @@ def test_without_gmsh_the_mesh_names_the_extra_that_brings_it(
             MAX_FREQUENCY_HZ,
             MIN_FREQUENCY_HZ,
         )
+
+
+def _crossing() -> DrawnGround:
+    """LAYER's two materials drawn with a third layer whose base crosses the first's: two
+    boundaries that meet."""
+    materials = [
+        Elastic(shear_velocity_m_per_s=vs, compressional_velocity_m_per_s=2 * vs,
+                density_kg_per_m3=1_800.0)
+        for vs in (150.0, 250.0, 450.0)
+    ]  # fmt: skip
+    drawing = Drawing(
+        span_m=(-10.0, 50.0),
+        depth_m=30.0,
+        cell_m=(0.5, 0.25),
+        regions=(
+            Layer(name="top", points_m=((-10.0, 2.0), (50.0, 8.0)), material=materials[0]),
+            Layer(name="middle", points_m=((0.0, 5.0),), material=materials[1]),
+            Layer(name="rock", points_m=((0.0, 30.0),), material=materials[2]),
+        ),
+    )
+    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
+
+
+@pytest.mark.parametrize(
+    ("ground", "said"),
+    [(_drawing, "closed"), (_crossing, "meet")],
+    ids=["a circle", "two bases crossing"],
+)
+def test_rows_refuse_a_ground_whose_boundaries_do_not_run_across_it(
+    ground: Callable[[], DrawnGround], said: str
+) -> None:
+    # Rows follow boundaries that each run across the ground from side to side, one under the
+    # other: a closed one (a drawn body, a circle) or two that meet are the free-form mesh's.
+    with pytest.raises(ValueError, match=said) as refused:
+        section_mesh(
+            ground(),
+            SHOT_POSITION_M,
+            0.0,
+            STATION_POSITIONS_M,
+            np.zeros(len(STATION_POSITIONS_M)),
+            MAX_FREQUENCY_HZ,
+            MIN_FREQUENCY_HZ,
+            meshing="rows",
+        )
+    assert "free" in str(refused.value)
+
+
+def test_a_rows_mesh_needs_no_gmsh(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "gmsh", None)  # an import of it fails
+    mesh = section_mesh(
+        LAYER,
+        0.0,
+        0.0,
+        STATION_POSITIONS_M,
+        np.zeros(len(STATION_POSITIONS_M)),
+        MAX_FREQUENCY_HZ,
+        MIN_FREQUENCY_HZ,
+        meshing="rows",
+    )
+    assert len(mesh.element_nodes) > 0
+
+
+# A thin soft layer over fast rock (the PACo library's line 26's kind): where the free-form mesh's
+# few small elements under the boundary cut every step of a run.
+SHALLOW_ROCK = layered(
+    thicknesses_m=(5.5, 1_000.0),
+    shear_velocities_m_per_s=(200.0, 1_300.0),
+    compressional_velocities_m_per_s=(450.0, 2_500.0),
+    densities_kg_per_m3=(1_900.0, 2_300.0),
+)
+
+
+def test_rows_cost_less_to_run_than_free_form_under_shallow_fast_rock() -> None:
+    # A run costs its elements times its steps: the elements over the time step.
+    stations_m = np.arange(1.0, 49.0) * 2.0
+    free, rows = (
+        section_mesh(
+            SHALLOW_ROCK,
+            0.0,
+            0.0,
+            stations_m,
+            np.zeros(stations_m.size),
+            45.0,
+            6.0,
+            meshing=meshing,
+        )
+        for meshing in ("free", "rows")
+    )
+    assert len(rows.element_nodes) / rows.max_time_step_s < 0.5 * (
+        len(free.element_nodes) / free.max_time_step_s
+    )

@@ -35,6 +35,9 @@ MAX_PML_STRETCHING = 5.0
 # A Par_file entry passed through to SPECFEM2D: its name and its value (true and false as
 # Fortran's).
 type ParFileEntry = tuple[str, str | int | float | bool]
+# How a shot's mesh follows the ground's boundaries (algorithms.forward.waveform.fullwave.mesh):
+# free-form, made by Gmsh, or in rows, straight columns and rows along the boundaries.
+type Meshing = Literal["free", "rows"]
 
 
 class Specfem2D(Model):
@@ -54,6 +57,10 @@ class Specfem2D(Model):
       every layer, is the line's (a line without one is elastic, and takes no bulk one);
     - points_per_wavelength: the element size, these GLL points for each S wavelength at the
       wavelet's top frequency;
+    - meshing: how the mesh follows the ground's boundaries: free-form (Gmsh's quadrilaterals, any
+      boundary: a drawn body, a circle), or, in plane strain only, in rows (straight columns, rows
+      along the boundaries, which must each run across the ground: layers, faults, channels, a
+      section's columns), most often several times cheaper to run;
     - time_step_s (s): the mesh's stable one (None), or this, cut to a whole fraction of the
       record's sample interval; refused above the mesh's stable one;
     - pml_element_count, max_pml_stretching, pml_damping: the absorbing layers, this many of the
@@ -74,6 +81,7 @@ class Specfem2D(Model):
     bulk_quality_factor: Positive | None = None
     standard_linear_solid_count: int = Field(default=STANDARD_LINEAR_SOLID_COUNT, ge=1, le=5)
     points_per_wavelength: Positive = POINTS_PER_WAVELENGTH
+    meshing: Meshing = "free"
     time_step_s: Positive | None = None
     pml_element_count: int = Field(default=PML_ELEMENT_COUNT, ge=1)
     max_pml_stretching: Finite = Field(default=MAX_PML_STRETCHING, ge=1)
@@ -92,6 +100,12 @@ class Specfem2D(Model):
             raise ValueError(
                 "absorbing_boundary: SPECFEM2D has no Stacey condition in an axisymmetric run;"
                 " c-pml"
+            )
+        if self.geometry == "axisymmetric" and self.meshing == "rows":
+            raise ValueError(
+                "meshing: an axisymmetric run is meshed free-form; in rows the source's narrow"
+                " column would run straight down the axis into the bottom C-PML, where SPECFEM2D's"
+                " axisymmetric C-PML grows"
             )
         names = [name for name, _ in self.par_file_entries]
         for name in names:

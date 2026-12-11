@@ -329,6 +329,14 @@ def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
         AXISYMMETRIC.replace(absorbing_boundary="stacey")
 
 
+def test_an_axisymmetric_run_is_meshed_free_form() -> None:
+    # In rows, the source's column, as narrow as its nearest station is near, would run straight
+    # down the axis into the bottom C-PML, where SPECFEM2D's axisymmetric C-PML grows.
+    with pytest.raises(ValidationError, match="an axisymmetric run is meshed free-form"):
+        AXISYMMETRIC.replace(meshing="rows")
+    PLANE_STRAIN.replace(meshing="rows")
+
+
 def test_without_a_quality_factor_a_run_is_elastic() -> None:
     run = _run(quality_factor=None)
     assert _par_file_entries(run)["ATTENUATION_VISCOELASTIC"] == ".false."

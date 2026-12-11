@@ -1,7 +1,8 @@
 """A drawing's grid and a shot's mesh checked, what each found and whether it holds what
 SPECFEM2D's validation held (docs/specfem2d.md): the mesh of the run that makes a shot, as the
 runs mesh it (shots.shot_runs), and its points per wavelength, the shapes of its elements, what the
-run costs (its elements, its time step, its steps) and its absorbing layers."""
+run costs (its elements, its time step, its steps) and its absorbing layers; and what the line
+costs (in plane strain meshed either way, free-form or in rows), held under LONG_LINE_S."""
 
 from collections.abc import Sequence
 
@@ -20,12 +21,21 @@ from sigpipe.algorithms.grounds.drawing import (
 )
 from sigpipe.objects.forward.checks import Check
 from sigpipe.objects.forward.mesh import Mesh
-from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Specfem2D
+from sigpipe.objects.forward.modeling import (
+    PML_ELEMENT_COUNT,
+    POINTS_PER_WAVELENGTH,
+    Meshing,
+    Specfem2D,
+)
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import Drawing, ModeledGround
 
 # What a run costs on one core (s), an element and a time step (docs/specfem2d.md).
 ELEMENT_STEP_COST_S = 3e-6
+# A line that runs longer than this on one core (s) is told so (line_cost_check): an hour.
+LONG_LINE_S = 3_600.0
+# Each meshing as the checks name it.
+_MESHINGS: dict[Meshing, str] = {"free": "free-form", "rows": "in rows"}
 
 
 def shot_mesh(
@@ -111,12 +121,12 @@ def mesh_checks(
         holds=not problems,
     )
     try:
-        steps_in_sample = steps_per_sample(mesh, sampling_frequency_hz, settings)
+        steps_in_sample, step_count, run_s = _run_steps(
+            mesh, wavelet, settings, sampling_frequency_hz, duration_s
+        )
     except ValueError as error:
         cost = Check(name="run cost", found=str(error), holds=False)
     else:
-        run_s = run_duration(wavelet, duration_s, sampling_frequency_hz)
-        step_count = round(run_s * sampling_frequency_hz) * steps_in_sample
         cost_s = len(mesh.element_nodes) * step_count * ELEMENT_STEP_COST_S
         cost = Check(
             name="run cost",
@@ -137,6 +147,84 @@ def mesh_checks(
         holds=settings.pml_element_count >= PML_ELEMENT_COUNT,
     )
     return points, drawing, cost, layers
+
+
+def line_cost_check(
+    mesh: Mesh,
+    ground: ModeledGround,
+    source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
+    receiver_positions_m: Sequence[float],
+    receiver_depths_m: Sequence[float],
+    wavelet: Wavelet,
+    settings: Specfem2D,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    shot_index: int,
+) -> Check:
+    """What the line of shot_mesh's arguments costs on one core for records `duration_s` (s) long
+    at `sampling_frequency_hz`: its runs (shots.shot_runs) each as long as that of shot
+    `shot_index`, whose `mesh` is the one the settings make (shot_mesh's), and in plane strain as
+    long as it would be meshed the other way (Specfem2D.meshing), or why that way does not mesh
+    this ground (an axisymmetric run is meshed free-form alone). It holds where the settings' line
+    runs under LONG_LINE_S."""
+    plans, run_rows = shot_runs(
+        ground,
+        source_positions_m,
+        source_depths_m,
+        np.asarray(receiver_positions_m),
+        np.asarray(receiver_depths_m),
+        settings,
+    )
+    count = len(plans)
+    try:
+        cost_s = count * _run_cost_s(mesh, wavelet, settings, sampling_frequency_hz, duration_s)
+    except ValueError as error:
+        return Check(name="line cost", found=str(error), holds=False)
+    found = (
+        f"about {_duration_text(cost_s)} on one core, {count} run{'s' if count > 1 else ''} as long"
+        f" as this shot's, {_MESHINGS[settings.meshing]}"
+    )
+    if settings.geometry == "plane_strain":
+        other = settings.replace(meshing="rows" if settings.meshing == "free" else "free")
+        try:
+            other_mesh = run_mesh(plans[run_rows[shot_index][0]], wavelet, other)
+            other_s = count * _run_cost_s(
+                other_mesh, wavelet, other, sampling_frequency_hz, duration_s
+            )
+        except (ValueError, ImportError) as error:
+            found += f"; not {_MESHINGS[other.meshing]}: {error}"
+        else:
+            found += f"; {_MESHINGS[other.meshing]} about {_duration_text(other_s)}"
+    return Check(name="line cost", found=found, holds=cost_s <= LONG_LINE_S)
+
+
+def _run_steps(
+    mesh: Mesh,
+    wavelet: Wavelet,
+    settings: Specfem2D,
+    sampling_frequency_hz: float,
+    duration_s: float,
+) -> tuple[int, int, float]:
+    """The time steps in a sample of the run of `mesh`, the steps it takes and how long it runs
+    (s: run_duration) for records `duration_s` (s) long at `sampling_frequency_hz`. ValueError
+    where the settings' time step is above the mesh's stable one (steps_per_sample)."""
+    steps_in_sample = steps_per_sample(mesh, sampling_frequency_hz, settings)
+    run_s = run_duration(wavelet, duration_s, sampling_frequency_hz)
+    return steps_in_sample, round(run_s * sampling_frequency_hz) * steps_in_sample, run_s
+
+
+def _run_cost_s(
+    mesh: Mesh,
+    wavelet: Wavelet,
+    settings: Specfem2D,
+    sampling_frequency_hz: float,
+    duration_s: float,
+) -> float:
+    """What the run of `mesh` costs on one core (s): its elements times its steps (_run_steps)
+    times ELEMENT_STEP_COST_S."""
+    step_count = _run_steps(mesh, wavelet, settings, sampling_frequency_hz, duration_s)[1]
+    return len(mesh.element_nodes) * step_count * ELEMENT_STEP_COST_S
 
 
 def _points_per_wavelength(mesh: Mesh, frequency_hz: float) -> float:
@@ -165,9 +253,13 @@ def _pml_thickness_m(mesh: Mesh) -> tuple[float, float]:
 
 
 def _duration_text(duration_s: float) -> str:
-    """`duration_s` as a person reads a run's length."""
-    if duration_s < 90:
-        return f"{duration_s:.2g} s"
-    if duration_s < 90 * 60:
-        return f"{duration_s / 60:.2g} min"
-    return f"{duration_s / 3_600:.2g} h"
+    """`duration_s` as a person reads a run's length: in s, min or h, two figures under ten and
+    whole past it."""
+    value, unit = (
+        (duration_s, "s")
+        if duration_s < 90
+        else (duration_s / 60, "min")
+        if duration_s < 90 * 60
+        else (duration_s / 3_600, "h")
+    )
+    return f"{value:.2g} {unit}" if value < 10 else f"{value:.0f} {unit}"

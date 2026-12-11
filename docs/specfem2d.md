@@ -2,13 +2,14 @@
 
 A ground's active shots are made by SPECFEM2D, the spectral-element code (viscoelastic P-SV),
 sigpipe's one waveform forward model. The code is `algorithms.forward.waveform.fullwave`: `shots` (a
-line's shots), `mesh` (their meshes, by Gmsh), `runs` (SPECFEM2D's runs, kept), `wavefields` (a
-shot's waves over the section), `checks` (a drawing's grid and a shot's mesh checked), `programs`
-and `installing` (SPECFEM2D found and built). The step is `pipelines.steps.forward.FullWaveShots`,
-the settings `objects.forward.modeling.Specfem2D` (a line description's `specfem2d` section), and
-each module's docstring says what it does. Installing SPECFEM2D (the tested release or another;
-into the install command's folder, one's own or an image; for the CPU or a generation of NVIDIA's
-GPUs), what its GPU runs and its cache: the README's Installation.
+line's shots), `mesh` (their meshes, free-form by Gmsh or in rows), `runs` (SPECFEM2D's runs, kept),
+`wavefields` (a shot's waves over the section), `checks` (a drawing's grid, a shot's mesh and the
+line's cost checked), `programs` and `installing` (SPECFEM2D found and built). The step is
+`pipelines.steps.forward.FullWaveShots`, the settings `objects.forward.modeling.Specfem2D` (a line
+description's `specfem2d` section), and each module's docstring says what it does. Installing
+SPECFEM2D (the tested release or another; into the install command's folder, one's own or an image;
+for the CPU or a generation of NVIDIA's GPUs), what its GPU runs and its cache: the README's
+Installation.
 
 ## A line from its file
 
@@ -78,6 +79,7 @@ specfem2d:                    # SPECFEM2D's settings (Specfem2D: the geometries,
   bulk_quality_factor: null   # Qκ; null: the line's Q
   standard_linear_solid_count: 3
   points_per_wavelength: 5.0
+  meshing: free               # or rows, in plane strain (The mesh)
   time_step_s: null           # (s) null: the mesh's stable one
   pml_element_count: 4
   max_pml_stretching: 5.0
@@ -172,11 +174,29 @@ delayed; the record is 0 after them.
 
 ## The mesh
 
-Quads of 5 by 5 GLL points, made by Gmsh on the ground's own boundaries (a column's interfaces, a
-section's steps, a drawing's regions, surface and water table), each element inside one region,
-an element 5 points for each S wavelength at the wavelet's top frequency
-(`points_per_wavelength`): `mesh`'s docstring says which boundaries it follows, how its elements
-coarsen with depth and where its absorbing layers lie. SPECFEM2D reads the ground by the point
+Quads of 5 by 5 GLL points on the ground's own boundaries (a column's interfaces, a section's
+steps, a drawing's regions, surface and water table), each element inside one region, an element 5
+points for each S wavelength at the wavelet's top frequency (`points_per_wavelength`), meshed one
+of two ways (`meshing`):
+
+- `free` (the default): free-form, by Gmsh, which follows any boundary: a drawn body, a circle, a
+  lens, a layer that pinches out.
+- `rows`, in plane strain only: straight columns, each element's sides upright, its rows along
+  the boundaries, which must each run across the ground one under the other (layers, faults,
+  channels, a section's columns); a closed one, one that folds back, or two that meet are refused,
+  the free-form mesh named. Its elements are as long as the points a wavelength allow (Gmsh's
+  mostly shorter) and no more aslant than its boundaries: most often several times cheaper to run
+  (1.7 to 8.2 times on the tests' grounds, 2.9 the median; 3.6 times over PACo's library of 180
+  lines), as accurate on what was measured (Validation). A column is as narrow as the narrowest
+  place it crosses needs and a band's rows as thin as its thinnest place: a tightly bent boundary
+  (12 columns to a full turn) or a layer that thins narrows them all along, and such grounds can
+  cost more in rows (12 of the library's lines, up to 6 times). The line's cost check tells both.
+  An axisymmetric run is meshed free-form: in rows, the source's column, as narrow as the nearest
+  station is near, would run straight down the axis into the bottom C-PML, where SPECFEM2D's
+  axisymmetric C-PML grows (below).
+
+`mesh`'s docstring says which boundaries each follows, how its elements coarsen with depth and
+where its absorbing layers lie. SPECFEM2D reads the ground by the point
 (`MODEL = gll`), each GLL point its region's density, Vp and Vs there (and Qκ, Qμ), so a graded
 ground is meshed by its slowest S wave, not by its steps. A line written (`write_line`) holds each
 run's mesh in `meshes/`: a picture of its elements by their Vs, and Gmsh's file (`gmsh
@@ -190,10 +210,17 @@ twice as loud as each of the three before) is refused and never kept. Beside the
 own axisymmetric C-PML grows weakly where its bottom C-PML meets the axis, in a column of equal
 elements (about 4 % a period): the rows of an axisymmetric mesh's bottom C-PML are graded, from 0.6
 to 1.4 of their mean, which holds it at 4 and 5 C-PML elements (at 6 it still grows, 8 times over
-1.5 s). A plane-strain run, with no axis, dies away there.
+1.5 s). A narrower column grows the faster: meshed in rows, a stiff crust's run (stations from 1 m,
+the column on the axis 1 m wide) grew 47 times over 3 s, and faster with thinner C-PML rows (77
+times with 8 rows, blown up with 16); its stations from 2 m (a column 1.5 m wide), it died away, as
+free-form's (3 m). A plane-strain run, with no axis, dies away there.
 
 A run costs about 3 µs per element and time step on one core (2.6 axisymmetric, 3.0 in plane
-strain, on the validation's layer): the checks' `ELEMENT_STEP_COST_S`.
+strain, on the validation's layer): the checks' `ELEMENT_STEP_COST_S`. The line's cost
+(`checks.line_cost_check`) is its runs (one for a ground the same all along, one a shot
+otherwise) each as long as the checked shot's, meshed as the settings say, and in plane strain
+beside what it would be meshed the other way, or why that way does not mesh the ground; it fails
+past an hour (`LONG_LINE_S`).
 
 ## A shot's waves
 
@@ -204,11 +231,11 @@ own, never kept.
 
 ## Validation
 
-`tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_physics.py` (slow), the wavelet
-5 to 50 Hz, Q 30, the three runs (axisymmetric, plane strain under C-PML and under Stacey's
-condition), and `tests/applications/line/test_modeling_fullwave.py` (a small line's image,
-axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column. Measured on
-2026-12-09, on Gmsh's meshes:
+`tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_physics.py` (slow), the wavelet 5
+to 50 Hz, Q 30, the three runs (axisymmetric, plane strain under C-PML and under Stacey's condition)
+and plane strain in rows, and `tests/applications/line/test_modeling_fullwave.py` (a small line's
+image, axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column.
+Measured on 2026-12-09, on Gmsh's meshes:
 
 | | axisymmetric | plane strain | Stacey |
 |---|---|---|---|
@@ -222,6 +249,12 @@ sidelobe of the image, which weighs a plane-strain record's far traces as its ne
 the picker's floor. The test holds the fraction of the frequencies whose ridge is off
 (`tests/ridges.py`'s `ridge_error`) to 5 %, one bar for every geometry (0, 2 and 2 of the 55
 measured, 3.6 % at most), and the mesh change to 3 %, 5 % and 15 %.
+
+Meshed in rows at the same 5 points a wavelength, in plane strain, the layer's image is as near
+its mode as free-form's (2 frequencies off, at the sidelobe), a finer, deeper mesh moves its
+records as much (4.5 % the median trace, 2.8 % of the record's peak at most), and a library line's
+images lie within 0.4 % of free-form's at every frequency, its traces within 2 % of the record's
+peak.
 
 Every run must die away however long it lasts: the layer and a thin stiff crust over a soft layer
 to 2 s and 3 s, and the layer under a gentle hill (2 m high, 8 m wide), each tenth of the run's

@@ -1,9 +1,10 @@
 """The full-wave shots' physics (shots), run by SPECFEM2D (slow; skipped without it), in both
-geometries, plane strain under C-PML and under Stacey's condition. A layer over a half-space
-images, in an elastic run, its true mode 0, the column's curve of sigpipe's dispersion forward
-(exact there; Q's effect is PACo's), wherever three of its wavelengths fit the spread, and its run
-neither grows nor changes with a finer, deeper mesh, nor grows under a gentle hill; a layered run
-dies away however long. SPECFEM2D is sigpipe's one waveform forward model, active shots only."""
+geometries, plane strain under C-PML (meshed free-form and in rows) and under Stacey's condition.
+A layer over a half-space images, in an elastic run, its true mode 0, the column's curve of
+sigpipe's dispersion forward (exact there; Q's effect is PACo's), wherever three of its
+wavelengths fit the spread, and its run neither grows nor changes with a finer, deeper mesh made
+the same way, nor grows under a gentle hill; a layered run dies away however long. SPECFEM2D is
+sigpipe's one waveform forward model, active shots only."""
 
 import itertools
 from pathlib import Path
@@ -57,11 +58,20 @@ STACEY = PLANE_STRAIN.replace(absorbing_boundary="stacey")
 SETTINGS = pytest.mark.parametrize(
     "settings", [AXISYMMETRIC, PLANE_STRAIN, STACEY], ids=["axisymmetric", "plane_strain", "stacey"]
 )
+# Plane strain meshed in rows (an axisymmetric run is meshed free-form).
+IN_ROWS = PLANE_STRAIN.replace(meshing="rows")
 
 
 def _named(settings: Specfem2D) -> str:
-    """A run's name in the tests' ids: its geometry, or stacey."""
-    return "stacey" if settings.absorbing_boundary == "stacey" else settings.geometry
+    """A run's name in the tests' ids: its geometry, or stacey, then _rows for a mesh in rows."""
+    name = "stacey" if settings.absorbing_boundary == "stacey" else settings.geometry
+    return f"{name}_rows" if settings.meshing == "rows" else name
+
+
+# The three runs, and plane strain meshed in rows.
+MESHES = pytest.mark.parametrize(
+    "settings", [AXISYMMETRIC, PLANE_STRAIN, STACEY, IN_ROWS], ids=_named
+)
 
 
 def _bar(
@@ -105,12 +115,12 @@ def _record(
     return record
 
 
-@SETTINGS
+@MESHES
 def test_a_layer_over_a_half_space_images_its_true_mode_0(settings: Specfem2D) -> None:
     # Elastic, the dispersion forward is exact: the ridge is within MODE_0_TOLERANCE of it at each
     # frequency three wavelengths fit (ridges.py: the numbers it was set by), at most 5 % of them
-    # missing in any geometry. Measured: none axisymmetric; 2 of the 55 (3.6 %) in plane strain and
-    # under Stacey's condition, where a sidelobe clears the picker's floor.
+    # missing in any geometry. Measured: none axisymmetric; 2 of the 55 (3.6 %) in plane strain (in
+    # rows too) and under Stacey's condition, where a sidelobe clears the picker's floor.
     receiver_positions_m = np.arange(48) * 1.0
     full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings, quality_factor=None)
     frequencies_hz, phase_velocities_m_per_s, energies = phase_shift(
@@ -139,12 +149,12 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(settings: Specfem2D) -
     assert fit.sum() == 55 and error <= 0.05
 
 
-@SETTINGS
+@MESHES
 def test_a_finer_deeper_mesh_changes_a_layers_run_little(
     monkeypatch: pytest.MonkeyPatch, settings: Specfem2D
 ) -> None:
-    # A finer mesh (8 points a wavelength) twice as deep changes it little: the run as it is run,
-    # attenuated (Q 30).
+    # A finer mesh (8 points a wavelength) twice as deep, made the same way, changes it little:
+    # the run as it is run, attenuated (Q 30).
     receiver_positions_m = np.arange(48) * 1.0
     full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings)
     monkeypatch.setattr(mesh, "DEPTH_IN_WAVELENGTHS", 2.0)
@@ -163,13 +173,13 @@ def test_a_finer_deeper_mesh_changes_a_layers_run_little(
         *(
             pytest.param(LAYER.column(0.0), WAVELET, np.arange(5.0, 53.0), 2.0, settings,
                          id=f"layer-{_named(settings)}")
-            for settings in (AXISYMMETRIC, PLANE_STRAIN, STACEY)
+            for settings in (AXISYMMETRIC, PLANE_STRAIN, STACEY, IN_ROWS)
         ),
         # and here damped for its fastest P wave, from about 2 s.
         *(
             pytest.param(CRUST.column(0.0), CRUST_WAVELET, np.arange(1.0, 33.0), 3.0, settings,
                          id=f"crust-{_named(settings)}")
-            for settings in (AXISYMMETRIC, PLANE_STRAIN, STACEY)
+            for settings in (AXISYMMETRIC, PLANE_STRAIN, STACEY, IN_ROWS)
         ),
     ],
 )  # fmt: skip
@@ -182,8 +192,7 @@ def test_a_layered_run_dies_away_however_long(
 ) -> None:
     if settings.geometry == "plane_strain":  # its section's stations either way
         station_positions_m = np.concatenate((-station_positions_m[::-1], station_positions_m))
-    mesh_of = mesh.side_mesh if settings.geometry == "axisymmetric" else mesh.section_mesh
-    run_mesh = mesh_of(
+    places = (
         column,
         0.0,
         0.0,
@@ -191,6 +200,11 @@ def test_a_layered_run_dies_away_however_long(
         np.zeros(len(station_positions_m)),
         wavelet.highest_frequency_hz,
         wavelet.min_frequency_hz,
+    )
+    run_mesh = (
+        mesh.side_mesh(*places)
+        if settings.geometry == "axisymmetric"
+        else mesh.section_mesh(*places, meshing=settings.meshing)
     )
     (record,) = runs.simulate(
         [
@@ -340,7 +354,8 @@ def test_a_run_under_a_gentle_hill_dies_away(settings: Specfem2D, tmp_path: Path
     assert rms_values[-1] < _bar(settings, 1e-3, 2e-3, 1.5e-2) * rms_values[0]
 
 
-def test_a_fault_shot_runs_on_the_mesh_that_follows_it() -> None:
+@pytest.mark.parametrize("settings", [PLANE_STRAIN, IN_ROWS], ids=_named)
+def test_a_fault_shot_runs_on_the_mesh_that_follows_it(settings: Specfem2D) -> None:
     # LAYER left of a fault at x = 45 m, SOFT right of it (its interfaces 5 and 12 m down: a step
     # of 7 m across it), the shot at x = -5 m, 48 receivers at x = 0 to 47 m. The mesh follows the
     # fault and each side's interface: the run does not blow up, and the receivers 31 m and less
@@ -366,7 +381,7 @@ def test_a_fault_shot_runs_on_the_mesh_that_follows_it() -> None:
         WAVELET,
         None,
         [0.0],
-        PLANE_STRAIN,
+        settings,
         quantity="displacement",
     )
     assert np.isfinite(record).all()

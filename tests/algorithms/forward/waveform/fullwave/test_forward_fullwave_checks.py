@@ -4,18 +4,21 @@ each found, and whether it holds what the validation held."""
 import re
 from typing import Literal
 
+import numpy as np
 import pytest
 from described_lines import BASE, changed
 from layered_grounds import layered
-from specfem2d_settings import PLANE_STRAIN
+from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave.checks import (
+    LONG_LINE_S,
     grid_check,
+    line_cost_check,
     mesh_checks,
     shot_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
-from sigpipe.algorithms.grounds.drawing import painted
+from sigpipe.algorithms.grounds.drawing import cells_grid, painted
 from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
@@ -26,9 +29,10 @@ from sigpipe.applications.line.modeling import (
     shot_positions_m,
 )
 from sigpipe.objects.forward.checks import Check
+from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import Drawing, Layer
+from sigpipe.objects.grounds.drawing import Circle, Drawing, DrawnGround, Layer, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -57,19 +61,84 @@ LINE = changed(
 NAMES = ["points per wavelength", "element shapes", "run cost", "absorbing layers"]
 
 
-def checks_of(settings: Specfem2D, shot: int = 1) -> tuple[Check, Check, Check, Check]:
-    """The checks of LINE's shot `shot` run by `settings`."""
-    mesh = shot_mesh(
-        LAYER,
+def mesh_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> Mesh:
+    """The mesh of LINE's shot 1 on `ground`, run by `settings`."""
+    return shot_mesh(
+        ground,
         shot_positions_m(LINE),
         shot_depths_m(LINE),
         receiver_positions_m(LINE.receivers),
         receiver_depths_m(LINE.receivers),
         WAVELET,
         settings,
-        shot,
+        1,
     )
-    return mesh_checks(mesh, WAVELET, settings, 1_000.0, 0.5)
+
+
+def checks_of(settings: Specfem2D) -> tuple[Check, Check, Check, Check]:
+    """The checks of LINE's shot 1 run by `settings`."""
+    return mesh_checks(mesh_of(settings), WAVELET, settings, 1_000.0, 0.5)
+
+
+def line_cost_of(
+    settings: Specfem2D, ground: ModeledGround = LAYER, duration_s: float = 0.5
+) -> Check:
+    """What LINE costs on `ground`, run by `settings` for records `duration_s` (s) long, from its
+    shot 1."""
+    return line_cost_check(
+        mesh_of(settings, ground),
+        ground,
+        shot_positions_m(LINE),
+        shot_depths_m(LINE),
+        receiver_positions_m(LINE.receivers),
+        receiver_depths_m(LINE.receivers),
+        WAVELET,
+        settings,
+        1_000.0,
+        duration_s,
+        1,
+    )
+
+
+def _lens_ground() -> DrawnGround:
+    """LAYER drawn with a lens, a slower circle 0.8 m in radius in its top layer: a closed
+    boundary, which rows do not follow."""
+    drawing = Drawing(
+        span_m=(-30.0, 45.0),
+        depth_m=30.0,
+        cell_m=(0.5, 0.25),
+        regions=(
+            Circle(
+                name="lens",
+                center_m=(9.0, 1.0),
+                radius_m=0.8,
+                material=Elastic(
+                    shear_velocity_m_per_s=120.0,
+                    compressional_velocity_m_per_s=280.0,
+                    density_kg_per_m3=1_750.0,
+                ),
+            ),
+            Layer(
+                name="top",
+                points_m=((0.0, 2.0),),
+                material=Elastic(
+                    shear_velocity_m_per_s=150.0,
+                    compressional_velocity_m_per_s=300.0,
+                    density_kg_per_m3=1_800.0,
+                ),
+            ),
+            Layer(
+                name="rock",
+                points_m=((0.0, 30.0),),
+                material=Elastic(
+                    shear_velocity_m_per_s=450.0,
+                    compressional_velocity_m_per_s=900.0,
+                    density_kg_per_m3=2_000.0,
+                ),
+            ),
+        ),
+    )
+    return DrawnGround(drawing=drawing, grid=cells_grid(drawing, painted(drawing, None)))
 
 
 @pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
@@ -146,16 +215,7 @@ def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
     ):
         checks = checks_of(settings)
         assert [check.name for check in checks if not check.holds] == [failing]
-    mesh = shot_mesh(
-        LAYER,
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        receiver_positions_m(LINE.receivers),
-        receiver_depths_m(LINE.receivers),
-        WAVELET,
-        PLANE_STRAIN,
-        1,
-    )
+    mesh = mesh_of(PLANE_STRAIN)
     fast = PLANE_STRAIN.replace(time_step_s=2 * mesh.max_time_step_s)
     checks = checks_of(fast)
     assert [check.name for check in checks if not check.holds] == ["run cost"]
@@ -163,16 +223,7 @@ def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
 
 
 def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
-    mesh = shot_mesh(
-        LAYER,
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        receiver_positions_m(LINE.receivers),
-        receiver_depths_m(LINE.receivers),
-        WAVELET,
-        PLANE_STRAIN,
-        1,
-    )
+    mesh = mesh_of(PLANE_STRAIN)
     positions_m = mesh.node_positions_m.copy()
     nodes = mesh.element_nodes[len(mesh.element_nodes) // 2]
     center_m = positions_m[nodes].mean(axis=0)
@@ -189,6 +240,52 @@ def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
     # a sentence for each problem, the least quality once at the end
     assert drawing.found.count(", the least quality") == 1
     assert len(sentences.split(". ")) <= 2 and drawing.found.rpartition(" ")[2].startswith("-")
+
+
+def test_a_shots_mesh_is_meshed_as_its_settings_say() -> None:
+    # In rows, each element stands in a straight column: its left corners one over the other, and
+    # its right ones.
+    mesh = mesh_of(PLANE_STRAIN.replace(meshing="rows"))
+    corners_m = mesh.node_positions_m[mesh.element_nodes]
+    np.testing.assert_allclose(corners_m[:, 0, 0], corners_m[:, 3, 0])
+    np.testing.assert_allclose(corners_m[:, 1, 0], corners_m[:, 2, 0])
+
+
+def test_the_line_cost_counts_its_runs_meshed_both_ways() -> None:
+    # LINE's ground is one column: one run makes every shot. Its cost is told as the settings mesh
+    # it, then as the other meshing would.
+    duration = r"[\d.]+ (s|min|h)"
+    for meshing, first, other in (
+        ("free", "free-form", "in rows"),
+        ("rows", "in rows", "free-form"),
+    ):
+        check = line_cost_of(PLANE_STRAIN.replace(meshing=meshing))
+        assert check.name == "line cost" and check.holds
+        assert re.fullmatch(
+            rf"about {duration} on one core, 1 run as long as this shot's, {first}; {other} about "
+            rf"{duration}",
+            check.found,
+        ), check.found
+    # An axisymmetric run is meshed free-form alone.
+    check = line_cost_of(AXISYMMETRIC)
+    assert re.fullmatch(
+        rf"about {duration} on one core, 1 run as long as this shot's, free-form", check.found
+    ), check.found
+
+
+def test_the_line_cost_fails_past_an_hour() -> None:
+    # A long record: its steps many more, the line runs for hours.
+    assert pytest.approx(3_600.0) == LONG_LINE_S
+    check = line_cost_of(PLANE_STRAIN, duration_s=300.0)
+    assert not check.holds and re.match(r"about [\d.]+ h on one core", check.found), check.found
+
+
+def test_the_line_cost_says_why_rows_cannot_mesh_a_ground() -> None:
+    # A drawn ground changes along the line: a run a shot, LINE's three. Its lens closes: free-form.
+    check = line_cost_of(PLANE_STRAIN, ground=_lens_ground())
+    assert "3 runs as long as this shot's, free-form; not in rows: The ground has a closed" in (
+        check.found
+    ), check.found
 
 
 def test_the_grid_check_counts_empty_cells() -> None:

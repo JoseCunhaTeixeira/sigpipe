@@ -7,8 +7,13 @@ each station stand at their depths below the ground's surface where they are (0:
 mesh lies is known before Gmsh makes it (mesh_layout). A line's run's mesh, placed along the line,
 is written as Gmsh's file (write_msh).
 
-The mesh is quadrilaterals of 4 nodes, made by Gmsh (the `fullwave` extra) on the boundaries of
-the ground itself (sigpipe.algorithms.grounds.regions.boundaries):
+The mesh is quadrilaterals of 4 nodes on the boundaries of the ground itself
+(sigpipe.algorithms.grounds.regions.boundaries), made by Gmsh (the `fullwave` extra), free-form,
+or a section's `meshing` "rows" by rows.row_elements, in straight columns, rows along the
+boundaries (which must each run across the ground), most often several times cheaper to run. A
+side is meshed free-form alone: in rows, the source's column, as narrow as its nearest station is
+near, would run straight down the axis into the bottom C-PML, where SPECFEM2D's axisymmetric C-PML
+grows (the more rows it crosses there, the faster):
 - It follows every boundary the ground declares, whatever the jump across it: its surface (a
   cliff included), the interfaces of a column or of each side of a fault or a channel, the
   fault's and the channel's sides, the steps between a section's columns, a drawing's regions,
@@ -30,7 +35,10 @@ the ground itself (sigpipe.algorithms.grounds.regions.boundaries):
   again finer there, and one that leaves a corner flat (obtuse, of a quality under
   MIN_ELEMENT_QUALITY: Gmsh's recombination does it by chance along a boundary, and one such
   element costs a time step several times shorter) a little finer, as often as _RETRY_COUNT
-  times, the mesh a run of which costs least (its elements over its time step) kept.
+  times, the mesh a run of which costs least (its elements over its time step) kept. In rows,
+  the sizes are read in each band of the ground, and a mesh made again finer where an element is
+  too long, or of a quality under MIN_ELEMENT_QUALITY that a shorter one would mend (it is too
+  long for its width; a slope's shear is not mended so, the free-form mesh's).
 - The source's elements are no longer than the nearest station's distance (by its offset and its
   depth from the source's), wherever the source is: a receiver inside one reads its field wrong.
   They grow from there by SIZE_GROWTH.
@@ -71,6 +79,7 @@ from scipy.sparse.linalg import eigsh
 from scipy.spatial import KDTree
 from scipy.special import roots_jacobi
 
+from sigpipe.algorithms.forward.waveform.fullwave.rows import row_elements
 from sigpipe.algorithms.grounds.regions import (
     VERTEX_TOLERANCE_M,
     boundaries,
@@ -79,7 +88,7 @@ from sigpipe.algorithms.grounds.regions import (
 )
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, center_values
-from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH
+from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Meshing
 from sigpipe.objects.grounds.boundaries import BoundaryCurve
 from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.model import Array, Model, array_schema
@@ -117,6 +126,9 @@ _REFINEMENT_COUNT = 2
 _REMAKE_COUNT = 10
 _CORRECTION_FRACTION = 0.75
 _SHRINK_FRACTION = 0.93
+# An element this fraction longer than its limit is not too long: a rounding's worth (an element
+# in rows is often placed exactly as long as allowed).
+_SIZE_MARGIN = 1e-9
 # A mesh that leaves a flat corner (obtuse, of a quality under MIN_ELEMENT_QUALITY) is made again
 # at this fraction of the sizes, as many times (at most) as the retries allow.
 _RETRY_FRACTION = 0.97
@@ -132,7 +144,8 @@ _PILLOW_ATTEMPTS = 8
 _PILLOW_QUALITY = 0.05
 # Gmsh's full-quad recombination: 2 simple, 3 blossom.
 _RECOMBINATION = 2
-# Elements a full turn of a curve holds at least, before the quadrilaterals are cut in four.
+# Elements a full turn of a curve holds at least: free-form, before the quadrilaterals are cut in
+# four; in rows, the columns along it.
 _CURVATURE_ELEMENT_COUNT = 12
 # The ground is probed this many times along the stations for its half-space's velocity.
 _PROBE_COUNT = 33
@@ -193,9 +206,9 @@ def side_mesh(
     `shot_position_m` + r, recorded at the distances `station_positions_m` (m, > 0) and
     `station_depths_m` (m below the surface there), for waves up to `max_frequency_hz` and down to
     `min_frequency_hz` (Hz), `points_per_wavelength` points for each S wavelength at
-    `max_frequency_hz`, its PML `pml_element_count` elements thick. ValueError where the ground
-    holds no density, or no material at some point, and mesh_layout's; ImportError where Gmsh is
-    not installed."""
+    `max_frequency_hz`, its PML `pml_element_count` elements thick, free-form. ValueError where
+    the ground holds no density, or no material at some point, mesh_layout's; ImportError where
+    Gmsh is not installed."""
     return _meshed(
         ground,
         shot_position_m,
@@ -225,12 +238,15 @@ def section_mesh(
     *,
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
+    meshing: Meshing = "free",
 ) -> Mesh:
     """The plane-strain mesh of the section around the shot at `shot_position_m` (m along the
     line) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
     recorded at `station_positions_m` (m from the shot, either way, none at the source's point:
-    at_source_point), as side_mesh's."""
-    return _meshed(
+    at_source_point), as side_mesh's, free-form or in rows (`meshing`); ValueError too in rows
+    where its boundaries do not each run across it (rows.row_elements), and ImportError free-form
+    alone."""
+    return (_meshed if meshing == "free" else _rows_meshed)(
         ground,
         shot_position_m,
         mesh_layout(
@@ -459,7 +475,7 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
             made_velocities_m_per_s = found[0].min(axis=(1, 2))
             ratios = _ratios(elements, sizing, made_velocities_m_per_s)
             flat_count = _flat_corner_count(elements.positions_m[elements.nodes])
-            fits = bool(ratios.max() <= 1.0)
+            fits = bool(ratios.max() <= 1.0 + _SIZE_MARGIN)
             # The meshes that fit are kept by what a run of them costs, once there is a choice.
             step_s = (
                 _critical_step_s(elements, found[1].max(axis=(1, 2)))
@@ -485,7 +501,7 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
             graded_m = _graded(
                 elements, _node_limits(elements, made_velocities_m_per_s, sizing), constraints
             )
-            for element in np.flatnonzero(ratios > 1.0).tolist():
+            for element in np.flatnonzero(ratios > 1.0 + _SIZE_MARGIN).tolist():
                 nodes = elements.nodes[element]
                 constraints.append(
                     (
@@ -498,7 +514,77 @@ def _meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -
             carrier, shear_velocities_m_per_s = elements, made_velocities_m_per_s
         assert best is not None
         _, elements, found, step_s = best
-        return _finished(gmsh, elements, found, step_s, sizing, layout)
+        if layout.axisymmetric:
+            positions_m, nodes, faces = _axial(gmsh, elements)
+            elements = _Elements(
+                positions_m=positions_m,
+                nodes=nodes,
+                faces=faces,
+                curve_edges=np.zeros((0, 3), dtype=np.int64),
+            )
+    return _finished(elements, found, step_s, sizing, layout)
+
+
+def _rows_meshed(ground: ModeledGround, shot_position_m: float, layout: MeshLayout) -> Mesh:
+    """The mesh of section_mesh in rows, where `layout` says it lies: made again finer where an
+    element is too long (as _meshed does) or of a quality under MIN_ELEMENT_QUALITY that a shorter
+    one would mend, as often as _REMAKE_COUNT times, the last kept. Each such element asks
+    row_elements, where it made it, for _CORRECTION_FRACTION of its length by how much too long
+    it is, or by how far under MIN_ELEMENT_QUALITY."""
+    constraints = [(layout.source_position_m, layout.nearest_station_m)]
+    remakes = 0
+    while True:
+        positions_m, nodes, regions = row_elements(
+            ground,
+            shot_position_m,
+            layout,
+            constraints,
+            growth=SIZE_GROWTH,
+            turn_element_count=_CURVATURE_ELEMENT_COUNT,
+        )
+        elements = _Elements(
+            positions_m=positions_m,
+            nodes=nodes,
+            faces=regions,
+            curve_edges=np.zeros((0, 3), dtype=np.int64),
+        )
+        sizing = _Sizing(
+            ground=ground,
+            shot_position_m=shot_position_m,
+            regions={region: region for region in np.unique(regions).tolist()},
+            size_per_velocity_s=layout.size_per_velocity_s,
+            source_position_m=layout.source_position_m,
+            nearest_station_m=layout.nearest_station_m,
+        )
+        found, _ = _materials(elements, sizing, None)
+        ratios = _ratios(elements, sizing, found[0].min(axis=(1, 2)))
+        corners_m = elements.positions_m[elements.nodes]
+        edges_m = np.linalg.norm(corners_m - np.roll(corners_m, -1, axis=1), axis=2)
+        aspects = edges_m.max(axis=1) / edges_m.min(axis=1)
+        qualities = _corner_qualities(corners_m)
+        too_long = ratios > 1.0 + _SIZE_MARGIN
+        # An element's quality is that of a rectangle as long for its width (2a / (1 + a²), a its
+        # aspect) times the sine of its angles: under MIN_ELEMENT_QUALITY with a sine above it, it
+        # is too long for its width, and shorter, mended (a slope's shear is not).
+        elongated = (qualities < MIN_ELEMENT_QUALITY) & (
+            qualities * (1 + aspects**2) / (2 * aspects) >= MIN_ELEMENT_QUALITY
+        )
+        if remakes == _REMAKE_COUNT or not (too_long.any() or elongated.any()):
+            return _finished(elements, found, None, sizing, layout)
+        remakes += 1
+        made_m = positions_m[nodes]
+        made_lengths_m = np.linalg.norm(made_m - np.roll(made_m, -1, axis=1), axis=2).max(axis=1)
+        fractions = np.minimum(
+            np.where(too_long, 1.0 / ratios, 1.0),
+            np.where(elongated, qualities / MIN_ELEMENT_QUALITY, 1.0),
+        )
+        for element in np.flatnonzero(too_long | elongated).tolist():
+            constraints.append(
+                (
+                    made_m[element].mean(axis=0),
+                    _CORRECTION_FRACTION * float(made_lengths_m[element] * fractions[element]),
+                )
+            )
 
 
 def _gmsh() -> ModuleType:
@@ -958,20 +1044,17 @@ def _ratios(
 
 
 def _finished(
-    gmsh: ModuleType,
     elements: _Elements,
     found: np.ndarray,
     critical_step_s: float | None,
     sizing: _Sizing,
     layout: MeshLayout,
 ) -> Mesh:
-    """The mesh `elements` as SPECFEM2D takes it: the axis made of whole edges, its materials,
-    its PML and its absorbing edges. `found` are its materials at its GLL points and
-    `critical_step_s` its critical time step (s; None: not found), as the meshing found them: an
-    axisymmetric mesh's are found again, its elements by the axis made anew."""
+    """The mesh `elements` (beside the axis, each touching it by a whole edge) as SPECFEM2D takes
+    it: its materials, its PML and its absorbing edges. `found` are its materials at its GLL
+    points and `critical_step_s` its critical time step (s; None: not found), as the meshing found
+    them: an axisymmetric mesh's are found again, GLJ along r beside the axis."""
     positions_m, nodes, faces = elements.positions_m, elements.nodes, elements.faces
-    if layout.axisymmetric:
-        positions_m, nodes, faces = _axial(gmsh, elements)
     used = np.unique(nodes)
     renumbered = np.full(len(positions_m), -1, dtype=np.int64)
     renumbered[used] = np.arange(len(used))

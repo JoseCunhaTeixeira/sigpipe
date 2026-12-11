@@ -386,14 +386,24 @@ def station_positions(source_position_m: float, receiver_positions_m: np.ndarray
 
 def run_mesh(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> Mesh:
     """The mesh of the run `plan` for the `wavelet`'s band: the shot's ground spun round it
-    (mesh.side_mesh) in the settings' axisymmetric geometry, else its section (section_mesh)."""
-    mesh_of = side_mesh if settings.geometry == "axisymmetric" else section_mesh
-    return mesh_of(
+    (mesh.side_mesh, free-form) in the settings' axisymmetric geometry, else its section
+    (section_mesh) meshed as the settings say (free-form or in rows)."""
+    places = (
         plan.ground, plan.shot_position_m, plan.source_depth_m, plan.station_positions_m,
         plan.station_depths_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
+    )  # fmt: skip
+    if settings.geometry == "axisymmetric":
+        return side_mesh(
+            *places,
+            points_per_wavelength=settings.points_per_wavelength,
+            pml_element_count=settings.pml_element_count,
+        )
+    return section_mesh(
+        *places,
         points_per_wavelength=settings.points_per_wavelength,
         pml_element_count=settings.pml_element_count,
-    )  # fmt: skip
+        meshing=settings.meshing,
+    )
 
 
 def meshed_runs(
