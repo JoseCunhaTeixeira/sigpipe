@@ -762,26 +762,27 @@ def _noises(description: LineDescription) -> Pipeline:
 
 
 def write_line(line: ModeledLine, folder: Path) -> None:
-    """`line` written into `folder` (made where missing; FileExistsError where it holds anything:
-    a line is written into a new or empty folder): the profile its records make (sigpipe's
+    """`line` written into `folder` (made where missing; FileExistsError where it holds anything: a
+    line is written into a new or empty folder): the profile its records make (sigpipe's
     write_profile: each record a MiniSEED file, the receivers' and the shots' places, their z the
     elevation, the surface's less their depth), DESCRIPTION_FILE (the description, every key: it
     makes the line again), DRAWN_FILE (what the line drew and applied) and MESH_FOLDER: each run's
-    mesh, a picture of it (.png, plot_run_mesh) and Gmsh's file of it (.msh, write_msh: `gmsh
-    <file>` opens it), named for the shot it makes (shot<n>, n from 1 zero-padded to the shot
-    count's width, as the records are), all_shots for a run that makes every shot (a ground the
-    same all along), shots_<depth>_m_down for one that makes those at one depth. The files the
-    description names are written into MODEL_FOLDER as model_line read them (the line's `files`:
-    write_line reads no file), which a profile's reading leaves as it leaves MESH_FOLDER (its
-    records are the folder's own files): a ground's file (a grid's, a section's or a drawing's)
-    as GROUND_FILES names it, the description naming it there; a drawing's background file beside
-    it, as BACKGROUND_FILE, the drawing naming it so; a wavelet's file, as WAVELET_FILE, the
-    description naming it so. The folder holds all that makes the line again, and no path outside
-    it."""
+    mesh (.hdf5, the MeshedRun itself: MeshedRun.load reads it), a picture of it (.png,
+    plot_run_mesh) and Gmsh's file of it (.msh, write_msh: `gmsh <file>` opens it), named for the
+    shot it makes (shot<n>, n from 1 zero-padded to the shot count's width, as the records are),
+    all_shots for a run that makes every shot (a ground the same all along), shots_<depth>_m_down
+    for one that makes those at one depth. The files the description names are written into
+    MODEL_FOLDER as model_line read them (the line's `files`: write_line reads no file), which a
+    profile's reading leaves as it leaves MESH_FOLDER (its records are the folder's own files): a
+    ground's file (a grid's, a section's or a drawing's) as GROUND_FILES names it, the description
+    naming it there; a drawing's background file beside it, as BACKGROUND_FILE, the drawing naming
+    it so; a wavelet's file, as WAVELET_FILE, the description naming it so. The folder holds all
+    that makes the line again, and no path outside it."""
     write_profile(folder, line.records)
     (folder / MESH_FOLDER).mkdir()
     for run in line.meshes:
-        name = _run_name(run, line.description)
+        name = run_name(run, line.description)
+        run.save(folder / MESH_FOLDER / f"{name}.hdf5")
         figure = plot_run_mesh(run)
         save_figure(figure, folder / MESH_FOLDER / f"{name}.png")
         plt.close(figure)
@@ -820,8 +821,10 @@ def _in_model(folder: Path, name: str) -> Path:
     return Path(MODEL_FOLDER, name)
 
 
-def _run_name(run: MeshedRun, description: LineDescription) -> str:
-    """The name of `run`'s files in MESH_FOLDER (write_line says how)."""
+def run_name(run: MeshedRun, description: LineDescription) -> str:
+    """The name of `run`'s files in MESH_FOLDER, `run` one of the runs of the line `description`
+    describes: shot<n> for a run making one shot, all_shots for one making every shot,
+    shots_<depth>_m_down for one making those at one depth (write_line says how)."""
     count = shot_count(description)
     if len(run.shot_indices) == 1:
         return f"shot{run.shot_indices[0] + 1:0{len(str(count))}d}"

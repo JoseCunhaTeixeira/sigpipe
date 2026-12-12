@@ -3,10 +3,11 @@ mesh of a line's run placed along the line (MeshedRun: its source, its stations 
 makes), a run's plan (RunPlan: what it meshes, where its shot and stations are) and where its
 mesh lies before it is made (MeshLayout)."""
 
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, ClassVar
 
 import numpy as np
 
+from sigpipe.objects.forward.modeling import AbsorbingBoundary
 from sigpipe.objects.grounds.boundaries import Boundaries
 from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.model import Array, Float64Array, Model, array_schema
@@ -44,10 +45,12 @@ class MeshedRun(Model):
     each of its shots at their receivers' distances from it: the run's own frame), its z the
     elevation; its source and stations (`source_position_m`, 2, and `station_positions_m`, n,
     2: r or x, and z in m, as the run places them), the line's shots it makes (`shot_indices`,
-    from 0 in their order:
-    one, or every shot at one depth of a ground the same all along) and its
-    `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its absorbing_edges
-    under Stacey's condition (its layers then plain elements), or none (its edges free)."""
+    from 0 in their order: one, or every shot at one depth of a ground the same all along),
+    whether it is `folded` (its RunPlan's: a ground the same all along, the run in its own frame,
+    its stations at the receivers' distances from each shot it makes, the shot's other side their
+    mirror) and its `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its
+    absorbing_edges under Stacey's condition (its layers then plain elements), or none (its edges
+    free)."""
 
     HDF5: ClassVar[bool] = True
 
@@ -56,7 +59,8 @@ class MeshedRun(Model):
     source_position_m: Float64Array
     station_positions_m: Annotated[Float64Array, array_schema(2)]
     shot_indices: tuple[int, ...]
-    absorbing_boundary: Literal["c-pml", "stacey", "none"]
+    folded: bool
+    absorbing_boundary: AbsorbingBoundary
 
 
 def center_values(values: np.ndarray) -> np.ndarray:

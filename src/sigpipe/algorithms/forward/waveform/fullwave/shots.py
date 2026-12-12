@@ -415,7 +415,8 @@ def meshed_runs(
 ) -> list[MeshedRun]:
     """Each run of `plans` meshed (run_mesh) and placed along the line: its shot's position, its
     source and stations where the run places them (runs.run_places), the shots it makes (those
-    `run_rows`, shot_runs' for each shot, give it) and the settings' absorbing boundary."""
+    `run_rows`, shot_runs' for each shot, give it), whether it is folded (its plan's) and the
+    settings' absorbing boundary."""
     meshed: list[MeshedRun] = []
     for index, plan in enumerate(plans):
         mesh = run_mesh(plan, wavelet, settings)
@@ -431,6 +432,7 @@ def meshed_runs(
                 shot_indices=tuple(
                     shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index
                 ),
+                folded=plan.folded,
                 absorbing_boundary=settings.absorbing_boundary,
             )
         )

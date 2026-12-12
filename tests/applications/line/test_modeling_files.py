@@ -48,6 +48,7 @@ from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.profile import ProfileKind
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.objects.dispersion.dispersion import DispersionImage
+from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.wavelet import FileWavelet
 from sigpipe.objects.grounds.drawing import Circle, Drawing, DrawingFile, DrawnGround, Layer
 from sigpipe.objects.grounds.ground import GridFile, SectionFile
@@ -112,20 +113,21 @@ def test_the_positions_are_written_as_a_list_and_a_map_of_x_and_z(tmp_path: Path
 
 
 @pytest.mark.parametrize(
-    ("changes", "names"),
+    ("changes", "names", "folded"),
     [
-        ({"ground": FAULT}, ["shot1", "shot2"]),  # a run a shot: the ground changes
-        ({}, ["all_shots"]),  # one run: a ground the same all along
-        ({"shots__depths_m": (1.0, 0.0)}, ["shot1", "shot2"]),  # a run a depth
+        ({"ground": FAULT}, ["shot1", "shot2"], False),  # a run a shot: the ground changes
+        ({}, ["all_shots"], True),  # one run: a ground the same all along
+        ({"shots__depths_m": (1.0, 0.0)}, ["shot1", "shot2"], True),  # a run a depth
         (
             {"shots__positions_m": (-2.0, 4.0, 13.0), "shots__depths_m": (1.0, 0.0, 1.0)},
             ["shots_1_m_down", "shot2"],
+            True,
         ),
     ],
     ids=["changing", "same_all_along", "two_depths", "shots_at_a_depth"],
 )
-def test_each_runs_mesh_is_written_as_a_picture_and_gmshs_file_named_for_its_shots(
-    changes: dict[str, object], names: list[str], tmp_path: Path
+def test_each_runs_mesh_is_written_as_itself_a_picture_and_gmshs_file_named_for_its_shots(
+    changes: dict[str, object], names: list[str], folded: bool, tmp_path: Path
 ) -> None:
     description = changed(
         BASE, **{"shots__every": None, "shots__positions_m": (-2.0, 13.0), **changes}
@@ -135,10 +137,12 @@ def test_each_runs_mesh_is_written_as_a_picture_and_gmshs_file_named_for_its_sho
     folder = written(line, tmp_path / "run")
 
     assert {path.name for path in (folder / MESH_FOLDER).iterdir()} == {
-        f"{name}{suffix}" for name in names for suffix in (".png", ".msh")
+        f"{name}{suffix}" for name in names for suffix in (".hdf5", ".png", ".msh")
     }
     assert len(line.meshes) == len(names)
-    for name in names:
+    for name, run in zip(names, line.meshes, strict=True):
+        assert run.folded is folded  # one run's shot at its depth folded too
+        assert MeshedRun.load(folder / MESH_FOLDER / f"{name}.hdf5") == run
         assert (folder / MESH_FOLDER / f"{name}.png").read_bytes()[:4] == b"\x89PNG"
         assert (folder / MESH_FOLDER / f"{name}.msh").read_text().startswith("$MeshFormat\n4.1 ")
     assert read_profile(folder).records  # the meshes' folder is no record

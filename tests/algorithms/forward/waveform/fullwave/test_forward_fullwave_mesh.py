@@ -1215,7 +1215,7 @@ def test_a_runs_mesh_file_reopens_in_gmsh_with_its_nodes_elements_and_views(
     )
     run = MeshedRun(
         mesh=mesh, shot_position_m=case.shot_position_m, source_position_m=source_m, station_positions_m=stations_m,
-        shot_indices=(0,), absorbing_boundary=absorbing_boundary,
+        shot_indices=(0,), folded=False, absorbing_boundary=absorbing_boundary,
     )  # fmt: skip
     path = tmp_path / "run.msh"
 

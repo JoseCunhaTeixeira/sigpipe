@@ -206,8 +206,8 @@ wavelength at the wavelet's top frequency (`points_per_wavelength`), meshed one 
 where its absorbing layers lie. SPECFEM2D reads the ground by the point
 (`MODEL = gll`), each GLL point its region's density, Vp and Vs there (and Qκ, Qμ), so a graded
 ground is meshed by its slowest S wave, not by its steps. A line written (`write_line`) holds each
-run's mesh in `meshes/`: a picture of its elements by their Vs, and Gmsh's file (`gmsh
-meshes/<run>.msh` opens it).
+run's mesh in `meshes/`: the run's mesh itself (`MeshedRun.load("meshes/<run>.hdf5")` reads it), a
+picture of its elements by their Vs, and Gmsh's file (`gmsh meshes/<run>.msh` opens it).
 
 The time step is the mesh's stable one, 0.8 of its critical one (`STABLE_FRACTION`), or
 `time_step_s` (refused above it). The C-PML is damped for the ground's slowest S wave, vpmax/vs_min
