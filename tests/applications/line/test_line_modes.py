@@ -115,6 +115,20 @@ def test_a_runs_automatic_picks_are_its_windows_labels_and_curves_by_the_rules_d
         ]
 
 
+def test_automatic_picks_label_the_run_by_the_rules_given(tmp_path: Path) -> None:
+    folders = _run(tmp_path)
+    rules = LineRules(max_wavelength_in_window_lengths=None)
+
+    picks = automatic_picks(folders, rules=rules)
+
+    labels = label_run(folders, rules)
+    by_default = label_run(folders, LineRules())
+    for folder in folders:
+        said = picks[folder.name][0].model_dump_json()
+        assert said == labels[folder.name].model_dump_json()
+        assert said != by_default[folder.name].model_dump_json()  # mode 0 kept below 7 Hz
+
+
 def test_automatic_picks_make_the_curves_of_the_windows_asked_alone_their_anchors_kept(
     tmp_path: Path,
 ) -> None:

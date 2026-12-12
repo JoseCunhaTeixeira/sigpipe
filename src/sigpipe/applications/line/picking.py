@@ -197,13 +197,15 @@ def automatic_picks(
     folders: Sequence[Path],
     anchors: Mapping[str, AnchorCurves] | None = None,
     windows: Collection[str] | None = None,
+    rules: LineRules | None = None,
 ) -> dict[str, tuple[WindowLabels, list[DispersionCurve]]]:
     """A run's automatic picks, as every program picks them: the windows in `folders` (each
-    holding its image, in their order along the line) labelled together by LineRules' defaults,
-    each one's `anchors` (by folder name; none without), and the curves of those named in
-    `windows` (None: every one) made from their labels at Picking's wavelength step. Each one's
-    labels and curves, by folder name; nothing saved (save_modes saves what a caller keeps)."""
-    labels = label_run(folders, LineRules(), anchors)
+    holding its image, in their order along the line) labelled together by `rules` (None:
+    LineRules' defaults), each one's `anchors` (by folder name; none without), and the curves of
+    those named in `windows` (None: every one) made from their labels at Picking's wavelength
+    step. Each one's labels and curves, by folder name; nothing saved (save_modes saves what a
+    caller keeps)."""
+    labels = label_run(folders, rules or LineRules(), anchors)
     wavelength_step_m = Picking().wavelength_step_m
     return {
         folder.name: (

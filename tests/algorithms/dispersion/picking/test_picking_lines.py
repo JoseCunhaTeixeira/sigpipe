@@ -12,7 +12,13 @@ from sigpipe.algorithms.dispersion.picking.line import label_line, mode_points, 
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionImage
-from sigpipe.objects.dispersion.picking import LineRules, Segment, Verdict, WindowSegments
+from sigpipe.objects.dispersion.picking import (
+    PICKED_WAVELENGTH_IN_WINDOW_LENGTHS,
+    LineRules,
+    Segment,
+    Verdict,
+    WindowSegments,
+)
 
 SPACING_M = 1.0  # m
 N = 24  # receivers: the floor 1/sqrt(24)
@@ -81,15 +87,31 @@ def labels_by_velocity(found: WindowSegments, labels: Sequence[int | None]) -> l
     return [labels[i] for i in order]
 
 
-def test_segments_follow_each_ridge_over_its_band() -> None:
-    found = segments_of(image([(mode_0, everywhere), (mode_1, above(15.0))]), LineRules())
+def test_segments_follow_each_ridge_up_to_two_window_lengths_of_wavelength() -> None:
+    ridges = image([(mode_0, everywhere), (mode_1, above(15.0))])
+    assert LineRules().max_wavelength_in_window_lengths == PICKED_WAVELENGTH_IN_WINDOW_LENGTHS
+    assert PICKED_WAVELENGTH_IN_WINDOW_LENGTHS == 2.0
+
+    found = segments_of(ridges, LineRules())
+
     assert len(found) == 2
-    slow, fast = sorted(found, key=lambda one: float(np.median(one.velocities_m_per_s)))
-    # From the image's lowest frequency up, past the window's reach (3 window lengths, 69 m).
-    assert slow.frequencies_hz[0] <= FREQUENCIES_HZ[0] + 0.5 and slow.frequencies_hz[-1] >= 59.0
-    assert np.max(slow.velocities_m_per_s / slow.frequencies_hz) > 3 * 23.0
+    slow, fast = sorted(found, key=lambda one: one.velocity_m_per_s)
+    # Mode 0's wavelength is two window lengths (46 m) at 6.7 Hz: kept from the next frequency up.
+    assert slow.frequencies_hz[0] == pytest.approx(7.0) and slow.frequencies_hz[-1] >= 59.0
+    assert np.max(slow.velocities_m_per_s / slow.frequencies_hz) <= 2 * 23.0
     assert 14.5 <= fast.frequencies_hz[0] <= 16.0
     assert np.allclose(slow.velocities_m_per_s, mode_0(slow.frequencies_hz), rtol=0.02)
+
+
+def test_segments_without_a_wavelength_limit_reach_the_images_lowest_frequency() -> None:
+    found = segments_of(
+        image([(mode_0, everywhere)]), LineRules(max_wavelength_in_window_lengths=None)
+    )
+
+    (slow,) = found
+    # From the image's lowest frequency up, past the window's reach (3 window lengths, 69 m).
+    assert slow.frequencies_hz[0] <= FREQUENCIES_HZ[0] + 0.5
+    assert np.max(slow.velocities_m_per_s / slow.frequencies_hz) > 3 * 23.0
 
 
 def wide_image(
@@ -135,7 +157,7 @@ def test_mode_0s_lobe_is_followed_up_its_steep_branch() -> None:
     line = [
         WindowSegments(xmid_m=x, segments=tuple(segments_of(steep, LineRules()))) for x in range(3)
     ]
-    # Up the lobe while the image stays bright between columns, to the window's reach (69 m):
+    # Up the lobe while the image stays bright between columns, to two window lengths (46 m):
     # split at its knee, its pieces one mode.
     frequencies_hz, velocities_m_per_s = mode_points(label_line(line, LineRules())[1])[0]
     lowest = int(np.argmin(frequencies_hz))
@@ -160,7 +182,8 @@ def test_a_steep_branch_running_into_mode_0_is_another_mode() -> None:
     ]
     points = mode_points(label_line(line, LineRules())[1])
     frequencies_hz, velocities_m_per_s = points[0]
-    assert frequencies_hz.min() <= 6.0 and frequencies_hz.max() >= 59.0
+    # Mode 0 from where its wavelength is two window lengths (46 m, at 6.7 Hz) up.
+    assert frequencies_hz.min() == pytest.approx(7.0) and frequencies_hz.max() >= 59.0
     high = frequencies_hz >= 23.0
     assert np.allclose(velocities_m_per_s[high], mode_0(frequencies_hz[high]), rtol=0.03)
     # The branch mode 1, down to where it meets mode 0.
