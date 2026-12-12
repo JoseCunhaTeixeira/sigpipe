@@ -22,6 +22,7 @@ layers (VelocityModel), and the soils' values at any point.
   a soil."""
 
 import math
+from collections.abc import Sequence
 from functools import lru_cache
 
 import numpy as np
@@ -90,16 +91,54 @@ def column_positions_m(drawing: Drawing) -> np.ndarray:
     return positions_m
 
 
+def drawn_columns(
+    drawing: Drawing, positions_m: np.ndarray, backgrounds: Sequence[VelocityModel | None]
+) -> tuple[VelocityModel, ...]:
+    """The columns of `drawing` under `positions_m` (m along the line), each exact (the module says
+    how) and standing on the surface there, all read at once; `backgrounds` holds the background's
+    column at each (None: the drawing has none). ValueError for a background without densities."""
+    at_m = np.clip(positions_m, *drawing.span_m)
+    surfaces_m, tables_m = surface_depths_m(drawing, at_m), _table_depths_m(drawing, at_m)
+    return tuple(
+        _column(drawing, position_m, at, tops_m, owners, surface_m, table_m, background)
+        for position_m, at, (tops_m, owners), surface_m, table_m, background in zip(
+            positions_m.tolist(), at_m.tolist(), _stretches(drawing, at_m), surfaces_m.tolist(),
+            tables_m.tolist(), backgrounds, strict=True,
+        )
+    )  # fmt: skip
+
+
 def drawn_column(
     drawing: Drawing, position_m: float, background: VelocityModel | None
 ) -> VelocityModel:
-    """The column of `drawing` under `position_m` (m along the line), exact (the module says how),
-    standing on the surface there; `background` is the background's column there (None: the
-    drawing has none). ValueError for a background without densities."""
-    at_m = np.clip(np.array([position_m]), *drawing.span_m)
-    ((tops_m, owners),) = _stretches(drawing, at_m)
-    surface_m = float(surface_depths_m(drawing, at_m)[0])
-    profile = _soil_profile(drawing, tops_m, owners, float(at_m[0]), surface_m)
+    """The column of `drawing` under `position_m` (m along the line): drawn_columns' for one, its
+    background's column there `background`."""
+    (column,) = drawn_columns(drawing, np.array([position_m]), [background])
+    return column
+
+
+def _table_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
+    """The water table's depth (m down) at `positions_m` (m along the line): NaN where the drawing
+    has none."""
+    if drawing.water_table is None:
+        return np.full(positions_m.shape, np.nan)
+    return curve_depths_m(drawing.water_table, positions_m)
+
+
+def _column(
+    drawing: Drawing,
+    position_m: float,
+    at_m: float,
+    tops_m: np.ndarray,
+    owners: np.ndarray,
+    surface_m: float,
+    table_m: float,
+    background: VelocityModel | None,
+) -> VelocityModel:
+    """The column of `drawing` under `position_m` (m along the line; `at_m`, within the span),
+    whose stretches are `tops_m`, `owners`, its surface `surface_m` and the water table `table_m`
+    (m down) there: drawn_columns'."""
+    profile = _soil_profile(drawing, tops_m, owners, at_m, surface_m, table_m)
     materials = owner_materials(drawing)
     bottoms_m = np.append(tops_m[1:], np.inf)
     layers: list[np.ndarray] = []  # each (4, its layers): thicknesses, Vs, Vp, densities
@@ -153,11 +192,11 @@ def soil_values(drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray)
             np.clip(nearest[missing] + shift, 0, columns_m.size - 1), return_inverse=True
         )
         surfaces_m = surface_depths_m(drawing, columns_m[used])
+        tables_m = _table_depths_m(drawing, columns_m[used])
         for column, (tops_m, owners) in enumerate(_stretches(drawing, columns_m[used])):
             surface_m = float(surfaces_m[column])
-            profile = _soil_profile(
-                drawing, tops_m, owners, float(columns_m[used[column]]), surface_m
-            )
+            profile = _soil_profile(drawing, tops_m, owners, float(columns_m[used[column]]),
+                                    surface_m, float(tables_m[column]))  # fmt: skip
             if profile is None:
                 continue
             these = missing[column_of.ravel() == column]
@@ -265,12 +304,18 @@ def _soil_layers(
 
 
 def _soil_profile(
-    drawing: Drawing, tops_m: np.ndarray, owners: np.ndarray, position_m: float, surface_m: float
+    drawing: Drawing,
+    tops_m: np.ndarray,
+    owners: np.ndarray,
+    position_m: float,
+    surface_m: float,
+    table_m: float,
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """The rock physics of the soils of the column at `position_m` (m along the line, in the span)
-    whose stretches are `tops_m`, `owners`, its surface `surface_m` (m down) (the module says how):
-    its depths (m under the surface) and its shear and compressional velocities and density (3,
-    depths); None where no soil is in it. ValueError where anything elastic lies over a soil."""
+    whose stretches are `tops_m`, `owners`, its surface `surface_m` and the water table `table_m`
+    (m down) (the module says how): its depths (m under the surface) and its shear and
+    compressional velocities and density (3, depths); None where no soil is in it. ValueError where
+    anything elastic lies over a soil."""
     soils_by_owner = {
         owner: material
         for owner, material in enumerate(owner_materials(drawing))
@@ -299,10 +344,10 @@ def _soil_profile(
         else:
             stack.append(soil)
             thicknesses_m.append(thickness_m)
-    table_m = float(curve_depths_m(drawing.water_table, np.array([position_m]))[0]) - surface_m
-    if table_m > sum(thicknesses_m):  # carried down past the table
-        thicknesses_m[-1] += table_m - sum(thicknesses_m) + drawing.cell_m[1]
-    return _profile(tuple(stack), tuple(thicknesses_m), table_m)
+    under_m = table_m - surface_m  # the table's depth under the surface
+    if under_m > sum(thicknesses_m):  # carried down past the table
+        thicknesses_m[-1] += under_m - sum(thicknesses_m) + drawing.cell_m[1]
+    return _profile(tuple(stack), tuple(thicknesses_m), under_m)
 
 
 def _named(drawing: Drawing, owner: int) -> str:

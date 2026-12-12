@@ -67,6 +67,13 @@ def test_the_surface_leaves_a_cell_of_ground_at_least() -> None:
         SectionCurve(points_m=((2.0, 1.0), (1.0, 1.0)))
 
 
+def test_a_drawing_is_painted_on_cells_of_a_tenth_of_a_metre_unless_told() -> None:
+    # Fine enough that its picture and its soils' samples show nothing of them; the mesh follows
+    # its interfaces whatever they are.
+    drawing = Drawing(span_m=(0.0, 10.0), depth_m=5.0, layers=SECTION.layers)
+    assert drawing.cell_m == drawing_objects.DRAWING_CELL_M == (0.1, 0.1)
+
+
 def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
     with pytest.raises(ValidationError, match="span_m"):
         SECTION.replace(span_m=(0.0, 0.25))

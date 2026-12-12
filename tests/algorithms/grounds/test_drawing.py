@@ -16,6 +16,7 @@ from sigpipe.algorithms.grounds.drawing.columns import (
     SOIL_COLUMNS_PER_CELL,
     column_positions_m,
     drawn_column,
+    drawn_columns,
     soil_values,
 )
 from sigpipe.algorithms.grounds.drawing.curves import (
@@ -529,6 +530,16 @@ def test_a_water_table_of_1_in_4_is_drawn() -> None:
 
 
 # Each column exact: the interfaces' depths there, the shapes' crossings over the layers.
+
+
+def test_a_drawings_columns_read_at_once_are_each_read_alone() -> None:
+    lens = Circle(name="lens", center_m=(5.0, 2.0), radius_m=1.2, material=SAND)
+    drawing = SANDY.replace(
+        surface=SectionCurve(points_m=((0.0, 0.5), (10.0, 0.0)), smooth=True), shapes=(lens,)
+    )
+    positions_m = np.array([-1.0, 0.0, 3.3, 4.2, 5.0, 6.1, 10.0, 11.0])
+    together = drawn_columns(drawing, positions_m, [None] * positions_m.size)
+    assert together == tuple(drawn_column(drawing, x_m, None) for x_m in positions_m.tolist())
 
 
 def test_an_exact_column_holds_the_interfaces_depths() -> None:

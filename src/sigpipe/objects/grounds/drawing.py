@@ -52,6 +52,11 @@ type Points = tuple[tuple[Finite, NonNegative], ...]
 
 type Material = Annotated[Elastic | Soil, Field(discriminator="kind")]
 
+# A drawing's cells unless told (m across and down): its picture's, a soil's samples' (a tenth of a
+# cell down, a quarter across) and its margins' (a cell above its bottom), fine enough that none
+# shows; the mesh follows its interfaces whatever they are.
+DRAWING_CELL_M = (0.1, 0.1)
+
 
 class Layer(Model):
     """A layer of the drawing, between two of its interfaces (the first under the surface, the
@@ -138,17 +143,17 @@ type AnyShape = Annotated[Outline | Circle | Ellipse | Rectangle, Field(discrimi
 
 class Drawing(Model):
     """A drawn section: the model over `span_m` (m along the line, its start and end) and
-    `depth_m` deep, its picture on cells of `cell_m` (m across and down); its `surface` (None: the
-    model's top), a cell above its bottom at least; its `interfaces`, top first, each in the model
-    (over its span, a cell above its bottom at least), and its `layers`, one more than its
-    interfaces, the last the half-space; or, in place of interfaces and layers, a `background` (a
-    grid's or a section's file, its path relative to the drawing's folder); its `shapes` over
-    them, the first on top; and its `water_table` (None: none). Each layer and shape has a name of
-    its own."""
+    `depth_m` deep, its picture on cells of `cell_m` (m across and down; DRAWING_CELL_M unless
+    told); its `surface` (None: the model's top), a cell above its bottom at least; its
+    `interfaces`, top first, each in the model (over its span, a cell above its bottom at least),
+    and its `layers`, one more than its interfaces, the last the half-space; or, in place of
+    interfaces and layers, a `background` (a grid's or a section's file, its path relative to the
+    drawing's folder); its `shapes` over them, the first on top; and its `water_table` (None:
+    none). Each layer and shape has a name of its own."""
 
     span_m: tuple[Finite, Finite]
     depth_m: Positive
-    cell_m: tuple[Positive, Positive]
+    cell_m: tuple[Positive, Positive] = DRAWING_CELL_M
     surface: SectionCurve | None = None
     interfaces: tuple[SectionCurve, ...] = ()
     layers: tuple[Layer, ...] = ()

@@ -162,10 +162,13 @@ def outline_crossings_m(
     positions_m = np.clip(np.asarray(positions_m, dtype=float), start_m, end_m)
     x0_m, z0_m = outline_m.T
     x1_m, z1_m = np.roll(outline_m, -1, axis=0).T
-    edges, columns = [], []
+    # A vertical beside the outline crosses none of its edges (each crossed has an end either side).
+    beside = np.flatnonzero((positions_m >= x0_m.min()) & (positions_m <= x0_m.max()))
+    edges, columns = [np.zeros(0, dtype=np.int64)], [np.zeros(0, dtype=np.int64)]
     block_size = max(1, _CROSSING_BLOCK_SIZE // max(len(outline_m), 1))
-    for first in range(0, positions_m.size, block_size):
-        x_m = positions_m[None, first : first + block_size]
+    for first in range(0, beside.size, block_size):
+        block = beside[first : first + block_size]
+        x_m = positions_m[None, block]
         # The end side read from inside the frame, as just before it; elsewhere as just after.
         crossed = np.where(
             x_m >= end_m,
@@ -174,7 +177,7 @@ def outline_crossings_m(
         )
         edge, column = np.nonzero(crossed)
         edges.append(edge)
-        columns.append(column + first)
+        columns.append(block[column])
     edge, column = np.concatenate(edges), np.concatenate(columns)
     depths_m = z0_m[edge] + (positions_m[column] - x0_m[edge]) * (
         (z1_m[edge] - z0_m[edge]) / (x1_m[edge] - x0_m[edge])
