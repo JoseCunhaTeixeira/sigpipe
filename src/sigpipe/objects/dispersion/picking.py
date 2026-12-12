@@ -16,13 +16,11 @@ from sigpipe.objects.model import Array, Finite, Model, NonNegative, Positive
 # into the aliasing zone under two (resolution.min_resolvable_wavelength), where its points are
 # flagged, not cut.
 PICKED_WAVELENGTH_IN_SPACINGS = 1.0
-# The longest wavelength the checks trust, in window lengths: three. The picker follows a ridge
-# past it (resolution.longest_reached_wavelength), where the checks flag its points.
-REACHED_WAVELENGTH_IN_WINDOW_LENGTHS = 3.0
-# The longest wavelength the line picker keeps, in window lengths: two. Past it the window spans
-# under half a wavelength and reads a ridge's velocity poorly: LineRules keep no point there
-# unless told to.
-PICKED_WAVELENGTH_IN_WINDOW_LENGTHS = 2.0
+# The window's reach, the longest wavelength it reads, in window lengths: two. Past it the window
+# spans under half a wavelength and reads a ridge's velocity poorly: the line picker keeps no
+# point there unless told to (LineRules), the tracker ends a steep climb there
+# (Picking.reach_slope) and the checks flag the points there (resolution.longest_reached_wavelength).
+REACHED_WAVELENGTH_IN_WINDOW_LENGTHS = 2.0
 # m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), not a slower
 # wave: the pickers search above it and an image's measures count nothing under it.
 ARTEFACT_SPEED_M_PER_S = 30.0
@@ -217,9 +215,9 @@ class LineRules(Model):
         "alias.",
     )
     max_wavelength_in_window_lengths: Positive | None = Field(
-        default=PICKED_WAVELENGTH_IN_WINDOW_LENGTHS,
+        default=REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
         description="Longest wavelength kept, in window lengths; null: no limit (the points past "
-        f"{REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} are beyond the window's reach).",
+        f"{REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} are beyond the window's reach, flagged).",
     )
     split: NonNegative = Field(
         default=0.08, description="A peak within this |Δ ln v| of a stronger one: its lobe."

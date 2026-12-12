@@ -454,9 +454,9 @@ def test_resolvable_wavelengths_follow_the_ground() -> None:
     )
     assert min_resolvable_wavelength(acquisition) == pytest.approx(2.0)
     assert max_resolvable_wavelength(acquisition) == pytest.approx(3.0 + np.sqrt(2.0))
-    # The picker's floor, one spacing; the checks' reach, three window lengths.
+    # The picker's floor, one spacing; the window's reach, two window lengths.
     assert shortest_picked_wavelength(acquisition) == pytest.approx(1.0)
-    assert longest_reached_wavelength(acquisition) == pytest.approx(3 * (3.0 + np.sqrt(2.0)))
+    assert longest_reached_wavelength(acquisition) == pytest.approx(2 * (3.0 + np.sqrt(2.0)))
 
 
 # The reports of the curves a person picks on the steep image, as every saved curve was measured

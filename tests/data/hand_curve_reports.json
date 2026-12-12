@@ -70,13 +70,13 @@
       {
         "name": "beyond_reach_fraction",
         "kind": "fraction",
-        "value": 0.176,
+        "value": 0.471,
         "threshold": 0.0,
         "bound": "max",
         "passed": false,
         "unit": "",
         "of": "curve",
-        "over": "the curve's 85 points: over 3 window lengths, 75 m"
+        "over": "the curve's 85 points: over 2 window lengths, 50 m"
       },
       {
         "name": "curve_points",
@@ -429,9 +429,9 @@
       90.00000000000001
     ],
     "min_wavelength_m": 10.0,
-    "max_wavelength_m": 75.0,
+    "max_wavelength_m": 50.0,
     "aliased_fraction": 0.047058823529411764,
-    "beyond_reach_fraction": 0.17647058823529413,
+    "beyond_reach_fraction": 0.47058823529411764,
     "wavelength_ratio": 15.000000000000002,
     "largest_jump": 0.033764523721289234,
     "air_wave_fraction": 0.058823529411764705,
@@ -515,7 +515,7 @@
         "passed": true,
         "unit": "",
         "of": "curve",
-        "over": "the curve's 34 points: over 3 window lengths, 75 m"
+        "over": "the curve's 34 points: over 2 window lengths, 50 m"
       },
       {
         "name": "curve_points",
@@ -715,7 +715,7 @@
       39.0
     ],
     "min_wavelength_m": 10.0,
-    "max_wavelength_m": 75.0,
+    "max_wavelength_m": 50.0,
     "aliased_fraction": 0.11764705882352941,
     "beyond_reach_fraction": 0.0,
     "wavelength_ratio": 6.5,
@@ -801,7 +801,7 @@
         "passed": true,
         "unit": "",
         "of": "curve",
-        "over": "the curve's 12 points: over 3 window lengths, 75 m"
+        "over": "the curve's 12 points: over 2 window lengths, 50 m"
       },
       {
         "name": "curve_points",
@@ -935,7 +935,7 @@
       17.0
     ],
     "min_wavelength_m": 10.0,
-    "max_wavelength_m": 75.0,
+    "max_wavelength_m": 50.0,
     "aliased_fraction": 0.3333333333333333,
     "beyond_reach_fraction": 0.0,
     "wavelength_ratio": 2.8333333333333335,

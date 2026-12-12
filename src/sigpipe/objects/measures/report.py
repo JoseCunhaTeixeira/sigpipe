@@ -145,7 +145,7 @@ class CurveReport(Report):
     velocities_m_per_s: Array | None = None
     wavelengths_m: Array | None = None
     min_wavelength_m: float | None = None  # λmin, twice the receiver spacing
-    max_wavelength_m: float | None = None  # λmax, three window lengths
+    max_wavelength_m: float | None = None  # λmax, the window's reach
     aliased_fraction: float | None = None  # fraction of the points under λmin
     beyond_reach_fraction: float | None = None  # ...over λmax
     wavelength_ratio: float | None = None  # the longest wavelength over the shortest

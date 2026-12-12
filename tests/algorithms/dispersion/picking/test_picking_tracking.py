@@ -662,17 +662,24 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
         knee(curve.frequencies_hz[band]), rel=0.01
     )
     # Its steepest stretch, within the window's reach, is one run with the rest: a ridge turning
-    # fast, at 2 to 3.3 in |d ln v / d ln f|, steps less than a jump.
+    # fast, at 2 to 3.3 in |d ln v / d ln f|, steps less than a jump. The run ends at the reach
+    # (two window lengths, 50 m, at 4.66 Hz): the image's next column, 4.6 Hz, is at 53 m.
     steepest = (curve.frequencies_hz >= 4.7) & (curve.frequencies_hz <= 6)
-    assert curve.frequencies_hz.min() < 4.7
+    assert curve.frequencies_hz.min() == pytest.approx(4.7, abs=0.05)
+    inner = steepest & (curve.frequencies_hz >= 4.85)
+    assert curve.velocities_m_per_s[inner] == pytest.approx(
+        knee(curve.frequencies_hz[inner]), rel=0.02
+    )
+    # At the run's end its points follow the image's crest, 2.7 % under the knee at 4.7 Hz (the
+    # ridge broad there, its neighbours on one side only).
     assert curve.velocities_m_per_s[steepest] == pytest.approx(
-        knee(curve.frequencies_hz[steepest]), rel=0.02
+        knee(curve.frequencies_hz[steepest]), rel=0.035
     )
 
 
 def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     """A ridge climbing at 3 in |d ln v / d ln f| toward its lowest frequencies, under 10 Hz, past
-    three window lengths (141 m) under 6.8 Hz: within the reach, a ridge turning fast, kept;
+    two window lengths (94 m) under 7.52 Hz: within the reach, a ridge turning fast, kept;
     beyond it, the smear of a ridge the window no longer resolves, where the run ends."""
     grid_frequencies_hz = np.arange(5.0, 30.25, 0.25)
     grid_velocities_m_per_s = np.arange(1.0, 1_501.0)
@@ -696,8 +703,9 @@ def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     (climbing,) = _curves(image, Picking(reach_slope=4.0))
     (strict,) = _curves(image, Picking(break_slope=2.0))
 
-    # From 7 Hz, at its first whole metre of wavelength there.
-    assert curve.frequencies_hz.min() == pytest.approx(7.0, abs=0.05)
+    # From 7.75 Hz (83 m; the image's next column, 7.5 Hz, is at 95 m), at its first whole metre
+    # of wavelength there.
+    assert curve.frequencies_hz.min() == pytest.approx(7.75, abs=0.05)
     assert curve.velocities_m_per_s == pytest.approx(climb(curve.frequencies_hz), rel=0.02)
     assert climbing.frequencies_hz.min() < 6.5
     # A limit of 2 within the reach too cuts the climb where it starts (10 Hz; its first whole

@@ -428,19 +428,19 @@ def test_a_jump_is_a_step_or_a_slide_onto_a_faster_mode_not_a_bump_of_the_ridge(
 
 
 def test_a_curves_points_past_the_images_lines_are_measured() -> None:
-    # Under λmin (two spacings, 2 m) the aliasing zone, over λmax (three window lengths, 15 m)
-    # beyond the window's reach: measured on the curve. A point on each, a hair past it in
+    # Under λmin (two spacings, 2 m) the aliasing zone, over λmax (two window lengths, 10 m, not
+    # three) beyond the window's reach: measured on the curve. A point on each, a hair past it in
     # float32, is within it.
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
         receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(6)),
     )
     curve = DispersionCurve(
-        # 200 m, 15.0000004 m, 12 m, 3.2 m, 1.9999998 m, 1.5 m
+        # 10.000001 m, 12 m, 8 m, 3.2 m, 1.9999998 m, 1.5 m
         frequencies_hz=np.array(
-            [1.0, 6.666666507720947, 10, 50, 75.00000762939453, 100], dtype=np.float32
+            [9.999999046325684, 15, 20, 50, 75.00000762939453, 100], dtype=np.float32
         ),
-        velocities_m_per_s=np.array([200.0, 100, 120, 160, 150, 150], dtype=np.float32),
+        velocities_m_per_s=np.array([100.0, 180, 160, 160, 150, 150], dtype=np.float32),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,

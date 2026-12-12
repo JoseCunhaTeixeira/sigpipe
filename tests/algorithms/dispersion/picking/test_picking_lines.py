@@ -13,7 +13,7 @@ from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.dispersion.picking import (
-    PICKED_WAVELENGTH_IN_WINDOW_LENGTHS,
+    REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
     LineRules,
     Segment,
     Verdict,
@@ -89,8 +89,9 @@ def labels_by_velocity(found: WindowSegments, labels: Sequence[int | None]) -> l
 
 def test_segments_follow_each_ridge_up_to_two_window_lengths_of_wavelength() -> None:
     ridges = image([(mode_0, everywhere), (mode_1, above(15.0))])
-    assert LineRules().max_wavelength_in_window_lengths == PICKED_WAVELENGTH_IN_WINDOW_LENGTHS
-    assert PICKED_WAVELENGTH_IN_WINDOW_LENGTHS == 2.0
+    # The line picker keeps what the window reaches, as the tracker and the checks read it.
+    assert LineRules().max_wavelength_in_window_lengths == REACHED_WAVELENGTH_IN_WINDOW_LENGTHS
+    assert REACHED_WAVELENGTH_IN_WINDOW_LENGTHS == 2.0
 
     found = segments_of(ridges, LineRules())
 
@@ -109,9 +110,9 @@ def test_segments_without_a_wavelength_limit_reach_the_images_lowest_frequency()
     )
 
     (slow,) = found
-    # From the image's lowest frequency up, past the window's reach (3 window lengths, 69 m).
+    # From the image's lowest frequency up, past the window's reach (2 window lengths, 46 m).
     assert slow.frequencies_hz[0] <= FREQUENCIES_HZ[0] + 0.5
-    assert np.max(slow.velocities_m_per_s / slow.frequencies_hz) > 3 * 23.0
+    assert np.max(slow.velocities_m_per_s / slow.frequencies_hz) > 2 * 23.0
 
 
 def wide_image(
