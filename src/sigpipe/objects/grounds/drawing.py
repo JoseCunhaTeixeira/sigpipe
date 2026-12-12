@@ -6,16 +6,17 @@ picture of cells, the pieces one sees, a mesh's regions): sigpipe.algorithms.gro
 
 - x is along the line and depth down from the model's top (m), level. The model is the frame
   `span_m` across and `depth_m` deep.
-- A curve across the section (an interface, the surface, the water table) is the line through
-  its points in order of x, straight or smooth (the monotone cubic through them, PCHIP, which
-  never passes beyond its points' depths), flat past its ends: of one point, flat, smooth or not.
+- An interface across the section (between two layers, the surface, the water table) is the line
+  through its points in order of x, straight or smooth (the monotone cubic through them, PCHIP,
+  which never passes beyond its points' depths), flat past its ends: of one point, flat, smooth or
+  not.
 - The interfaces, top first, make the layers: the first layer lies under the surface, each next
   one under the interface before it, the last, the half-space, under the last interface and on
   past the model's bottom. An interface never lies above the one over it, nor above the surface:
   where it is drawn higher, it lies on that one, and the layer between pinches out. A sample on
   an interface is below it.
 - A shape holds the inside of its outline: through its points in order and closed, straight or
-  smooth (the closed centripetal Catmull-Rom curve through them); or a circle's, an ellipse's or
+  smooth (the closed centripetal Catmull-Rom spline through them); or a circle's, an ellipse's or
   a rectangle's, turned by its angle (clockwise as drawn, depth down). The shapes lie over the
   layers, the first on top, and count inside the model's frame only.
 - The ground is the model's: past its sides, its end columns; under its bottom, the half-space
@@ -47,7 +48,7 @@ from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
 # A point of a region: x along the line and depth (m).
 type Point = tuple[float, float]
-# A curve's or an outline's points, as drawn: (x, depth) each, in m.
+# An interface's or an outline's points, as drawn: (x, depth) each, in m.
 type Points = tuple[tuple[Finite, NonNegative], ...]
 
 type Material = Annotated[Elastic | Soil, Field(discriminator="kind")]
@@ -73,21 +74,21 @@ class Shape(Model):
     material: Material
 
 
-class SectionCurve(Model):
-    """A curve across the section through its `points_m` (x, depth; one at least, x increasing),
-    straight or `smooth`: an interface, or the surface."""
+class Interface(Model):
+    """An interface across the section through its `points_m` (x, depth; one at least, x
+    increasing), straight or `smooth`: between two layers, or the surface."""
 
     points_m: Points
     smooth: bool = False
 
     @model_validator(mode="after")
-    def _a_curve(self) -> Self:
-        _along_the_line(self.points_m, "A curve")
+    def _an_interface(self) -> Self:
+        _along_the_line(self.points_m, "An interface")
         return self
 
 
-class WaterTable(SectionCurve):
-    """The water table, a curve across the section: the soils' saturation is read from it."""
+class WaterTable(Interface):
+    """The water table, an interface across the section: the soils' saturation is read from it."""
 
 
 class Outline(Shape):
@@ -154,8 +155,8 @@ class Drawing(Model):
     span_m: tuple[Finite, Finite]
     depth_m: Positive
     cell_m: tuple[Positive, Positive] = DRAWING_CELL_M
-    surface: SectionCurve | None = None
-    interfaces: tuple[SectionCurve, ...] = ()
+    surface: Interface | None = None
+    interfaces: tuple[Interface, ...] = ()
     layers: tuple[Layer, ...] = ()
     shapes: tuple[AnyShape, ...] = ()
     water_table: WaterTable | None = None
@@ -217,11 +218,11 @@ class Drawing(Model):
             )
         return self
 
-    def _inside(self, curve: SectionCurve, what: str) -> None:
-        """ValueError unless `curve` (named `what`) lies in the model: over its span and from its
-        top to a cell above its bottom."""
+    def _inside(self, interface: Interface, what: str) -> None:
+        """ValueError unless `interface` (named `what`) lies in the model: over its span and from
+        its top to a cell above its bottom."""
         (start_m, end_m), deepest_m = self.span_m, self.depth_m - self.cell_m[1]
-        for x_m, depth_m in curve.points_m:
+        for x_m, depth_m in interface.points_m:
             if not (
                 start_m - POSITION_MARGIN_M <= x_m <= end_m + POSITION_MARGIN_M
                 and depth_m <= deepest_m + POSITION_MARGIN_M
@@ -282,9 +283,9 @@ def _along_the_line(points_m: Points, what: str) -> None:
     """ValueError unless `points_m` (of `what`) are one at least, x increasing: each more than
     POSITION_MARGIN_M after the one before."""
     if not points_m:
-        raise ValueError(f"{what} needs 1 point at least, got none")
+        raise ValueError(f"{what} needs at least one point, but has none.")
     if any(following[0] - point[0] <= POSITION_MARGIN_M for point, following in pairwise(points_m)):
         raise ValueError(
-            f"{what}'s points must go along the line, x increasing, each more than "
-            f"{POSITION_MARGIN_M:g} m after the one before, got {points_m}"
+            f"{what}'s points must each lie more than {POSITION_MARGIN_M:g} m further along "
+            f"the line than the one before, got {points_m} m."
         )

@@ -88,7 +88,7 @@ from sigpipe.algorithms.grounds.regions import boundaries, region_indices, regio
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, center_values
 from sigpipe.objects.forward.modeling import PML_ELEMENT_COUNT, POINTS_PER_WAVELENGTH, Meshing
-from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, BoundaryCurve
+from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, Boundary
 from sigpipe.objects.grounds.drawing import ModeledGround
 from sigpipe.objects.model import Array, Model, array_schema
 
@@ -659,10 +659,10 @@ def _half_space_velocity(ground: ModeledGround, start_m: float, end_m: float) ->
     )
 
 
-def _sorted(curve: BoundaryCurve) -> tuple[np.ndarray, np.ndarray]:
-    """The `curve`'s points' x and elevation, by increasing x."""
-    order = np.argsort(curve.points_m[:, 0], kind="stable")
-    return curve.points_m[order, 0], curve.points_m[order, 1]
+def _sorted(boundary: Boundary) -> tuple[np.ndarray, np.ndarray]:
+    """The `boundary`'s points' x and elevation, by increasing x."""
+    order = np.argsort(boundary.points_m[:, 0], kind="stable")
+    return boundary.points_m[order, 0], boundary.points_m[order, 1]
 
 
 def _geometry(gmsh: ModuleType, layout: MeshLayout, shift_m: float) -> list[int]:
@@ -693,8 +693,10 @@ def _geometry(gmsh: ModuleType, layout: MeshLayout, shift_m: float) -> list[int]
     ]
     domain = occ.addPlaneSurface([occ.addCurveLoop([*surface, *sides])])
     tools: list[tuple[int, int]] = []
-    for curve in bounds.curves:
-        tools += [(1, tag) for tag in curve_of(curve.points_m, curve.smooth, curve.closed)[0]]
+    for interface in bounds.interfaces:
+        tools += [
+            (1, tag) for tag in curve_of(interface.points_m, interface.smooth, interface.closed)[0]
+        ]
     for x_m, top_m in bounds.verticals_m.tolist():
         tools.append((1, occ.addLine(
             occ.addPoint(x_m - shift_m, top_m, 0.0), occ.addPoint(x_m - shift_m, layout.bottom_m, 0.0)

@@ -41,9 +41,9 @@ from sigpipe.objects.forward.wavelet import BandWavelet, FileWavelet, Klauder, O
 from sigpipe.objects.grounds.drawing import (
     Drawing,
     DrawnGround,
+    Interface,
     Layer,
     Outline,
-    SectionCurve,
     WaterTable,
 )
 from sigpipe.objects.grounds.petro_model import (
@@ -255,7 +255,7 @@ GIVEN: dict[str, Callable[[], Any]] = {
         material=_instance(Elastic),
         points_m=((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)),
     ),
-    "SectionCurve": lambda: SectionCurve(points_m=((0.0, 1.0),)),
+    "Interface": lambda: Interface(points_m=((0.0, 1.0),)),
     "WaterTable": lambda: WaterTable(points_m=((0.0, 1.0),)),
     "Drawing": lambda: Drawing(
         span_m=(0.0, 2.0),

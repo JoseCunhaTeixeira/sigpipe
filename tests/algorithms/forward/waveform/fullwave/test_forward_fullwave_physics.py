@@ -21,7 +21,7 @@ from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Sinusoid, Wavelet
-from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Layer, SectionCurve
+from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Interface, Layer
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel
 
@@ -283,7 +283,7 @@ def test_a_buried_shot_recorded_in_a_borehole_runs_and_holds(settings: Specfem2D
 
 def _hill(folder: Path) -> DrawnGround:
     """LAYER under a hill 2 m high 20 m along x from the shot at x = 0, 8 m wide (its slopes 0.21
-    at most), drawn (its background, none, read from `folder`): its surface a smooth curve, the
+    at most), drawn (its background, none, read from `folder`): its surface smooth, the
     layer's base 5 m under it."""
     x_m = np.arange(-120.0, 141.0, 2.0)
     depths_m = 2.0 - 2.0 * np.exp(-(((x_m - 20.0) / 8.0) ** 2))  # below the section's top
@@ -301,13 +301,13 @@ def _hill(folder: Path) -> DrawnGround:
             depth_m=200.0,
             cell_m=(1.0, 0.5),
             interfaces=(
-                SectionCurve(
+                Interface(
                     points_m=tuple(zip(x_m.tolist(), (depths_m + 5.0).tolist(), strict=True)),
                     smooth=True,
                 ),
             ),
             layers=(Layer(name="soft", material=layer), Layer(name="rock", material=half_space)),
-            surface=SectionCurve(
+            surface=Interface(
                 points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
             ),
         ),

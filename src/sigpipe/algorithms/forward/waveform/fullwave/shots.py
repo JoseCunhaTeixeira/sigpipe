@@ -708,8 +708,8 @@ def unchanged(ground: ModeledGround) -> bool:
     start_m, end_m = span_m
     bounds = boundaries(ground, start_m - _PROBE_STEP_M, end_m + _PROBE_STEP_M)
     if bounds.verticals_m.size or not all(
-        not curve.closed and np.ptp(curve.points_m[:, 1]) <= VERTEX_TOLERANCE_M
-        for curve in (bounds.surface, *bounds.curves)
+        not boundary.closed and np.ptp(boundary.points_m[:, 1]) <= VERTEX_TOLERANCE_M
+        for boundary in (bounds.surface, *bounds.interfaces)
     ):
         return False
     positions_m = np.arange(start_m - _PROBE_STEP_M, end_m + 2 * _PROBE_STEP_M, _PROBE_STEP_M)

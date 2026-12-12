@@ -15,8 +15,8 @@ layers (VelocityModel), and the soils' values at any point.
   soils stays dry, the table setting how wet the soils over it are); through sigpipe's rock
   physics (rock_physics: van Genuchten's saturation, Hertz-Mindlin's frame, Biot-Gassmann's
   velocities) sampled every SOIL_DEPTH_STEP_M, the water table's depth under the surface there. A
-  soil's stretch is cut every sample step down (curves.sample_step_m), each cut the profile at its
-  middle; a soil half-space ends in a layer 0 thick, the profile at the model's bottom.
+  soil's stretch is cut every sample step down (interfaces.sample_step_m), each cut the profile at
+  its middle; a soil half-space ends in a layer 0 thick, the profile at the model's bottom.
 - The columns stand SOIL_COLUMNS_PER_CELL to a cell across, from the span's start to its end: a
   soil's value at a point is its nearest column's, or the nearest's within two columns that holds
   a soil."""
@@ -27,9 +27,9 @@ from functools import lru_cache
 
 import numpy as np
 
-from sigpipe.algorithms.grounds.drawing.curves import (
-    curve_depths_m,
-    drawn_curve,
+from sigpipe.algorithms.grounds.drawing.interfaces import (
+    drawn_depths_m,
+    drawn_points_m,
     interface_depths_m,
     outline_crossings_m,
     sample_step_m,
@@ -122,7 +122,7 @@ def _table_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
     has none."""
     if drawing.water_table is None:
         return np.full(positions_m.shape, np.nan)
-    return curve_depths_m(drawing.water_table, positions_m)
+    return drawn_depths_m(drawing.water_table, positions_m)
 
 
 def _column(
@@ -216,7 +216,7 @@ def _stretches(drawing: Drawing, positions_m: np.ndarray) -> list[tuple[np.ndarr
     surfaces_m = surface_depths_m(drawing, positions_m)
     interfaces_m = interface_depths_m(drawing, positions_m)
     crossings_m = [
-        outline_crossings_m(drawn_curve(shape, drawing), drawing, positions_m)
+        outline_crossings_m(drawn_points_m(shape, drawing), drawing, positions_m)
         for shape in drawing.shapes
     ]
     found: list[tuple[np.ndarray, np.ndarray]] = []

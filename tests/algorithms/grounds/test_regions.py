@@ -1,5 +1,5 @@
 """A ground as a full-wave mesh follows it (algorithms.grounds.regions and rasters): its
-boundaries as curves over a span of a line and the top of its half-space there, the region each
+boundaries over a span of a line and the top of its half-space there, the region each
 point lies in and the material a region holds there, for a column, a line's ground (a fault, a
 channel, a variation), a section (its cliffs), a grid (a raster: its surface alone) and a
 drawing."""
@@ -21,7 +21,7 @@ from sigpipe.algorithms.grounds.regions import (
 )
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.drawing import Circle, Drawing, Layer, SectionCurve
+from sigpipe.objects.grounds.drawing import Circle, Drawing, Interface, Layer
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 
@@ -65,9 +65,14 @@ def test_a_columns_boundaries_are_its_interfaces_under_its_surface() -> None:
     column = THREE.replace(position=Coordinate(x_m=0.0, y_m=0.0, z_m=1.5))
     found = boundaries(column, -10.0, 30.0)
     np.testing.assert_array_equal(found.surface.points_m, [[-10.0, 1.5], [30.0, 1.5]])
-    assert [curve.points_m[:, 1].tolist() for curve in found.curves] == [[-0.5, -0.5], [-3.5, -3.5]]
-    assert all(curve.points_m[[0, -1], 0].tolist() == [-10.0, 30.0] for curve in found.curves)
-    assert not any(curve.smooth or curve.closed for curve in found.curves)
+    assert [interface.points_m[:, 1].tolist() for interface in found.interfaces] == [
+        [-0.5, -0.5],
+        [-3.5, -3.5],
+    ]
+    assert all(
+        interface.points_m[[0, -1], 0].tolist() == [-10.0, 30.0] for interface in found.interfaces
+    )
+    assert not any(interface.smooth or interface.closed for interface in found.interfaces)
     assert found.verticals_m.shape == (0, 2)
     assert found.deepest_elevation_m == -3.5
 
@@ -75,22 +80,24 @@ def test_a_columns_boundaries_are_its_interfaces_under_its_surface() -> None:
 def test_a_fault_is_a_vertical_line_each_side_its_own_interfaces() -> None:
     found = boundaries(_fault(), 0.0, 40.0)
     sides = sorted(
-        (curve.points_m[0, 0], curve.points_m[-1, 0], curve.points_m[0, 1])
-        for curve in found.curves
+        (interface.points_m[0, 0], interface.points_m[-1, 0], interface.points_m[0, 1])
+        for interface in found.interfaces
     )
     assert sides == [(0.0, 12.3, -2.0), (12.3, 40.0, -5.0)]
     np.testing.assert_array_equal(found.verticals_m, [[12.3, 0.0]])
     assert found.deepest_elevation_m == -5.0
     only_right = boundaries(_fault(), 13.0, 40.0)  # a span the fault is not in
-    assert [curve.points_m[:, 1].tolist() for curve in only_right.curves] == [[-5.0, -5.0]]
+    assert [interface.points_m[:, 1].tolist() for interface in only_right.interfaces] == [
+        [-5.0, -5.0]
+    ]
     assert only_right.verticals_m.shape == (0, 2)
 
 
 def test_a_channel_is_two_vertical_lines_and_three_stretches() -> None:
     found = boundaries(_fault(LateralChange.CHANNEL, 18.3), 0.0, 40.0)
     stretches = sorted(
-        (curve.points_m[0, 0], curve.points_m[-1, 0], curve.points_m[0, 1])
-        for curve in found.curves
+        (interface.points_m[0, 0], interface.points_m[-1, 0], interface.points_m[0, 1])
+        for interface in found.interfaces
     )
     assert stretches == [(0.0, 12.3, -2.0), (12.3, 18.3, -5.0), (18.3, 40.0, -2.0)]
     np.testing.assert_array_equal(found.verticals_m, [[12.3, 0.0], [18.3, 0.0]])
@@ -101,31 +108,34 @@ def test_a_varied_grounds_interfaces_are_smooth_and_follow_its_variation() -> No
         json.loads((DATA / "drawn_line_grounds.json").read_text(encoding="utf-8"))["varying"]
     )
     found = boundaries(ground, 0.0, 45.0)
-    assert found.curves and all(curve.smooth for curve in found.curves)
-    for layer, curve in enumerate(found.curves):
-        for x, z in curve.points_m[::17]:
+    assert found.interfaces and all(interface.smooth for interface in found.interfaces)
+    for layer, interface in enumerate(found.interfaces):
+        for x, z in interface.points_m[::17]:
             column = ground.column(float(x))
             assert z == pytest.approx(-np.cumsum(column.thicknesses_m)[layer], abs=1e-9)
 
 
 def test_a_varied_grounds_interfaces_turn_where_its_variation_ends() -> None:
     # Past its span a variation holds its ends' factors: each interface turns there, a corner of
-    # its own, and runs straight beyond it, no curve bending across the turn.
+    # its own, and runs straight beyond it, no interface bending across the turn.
     ground = LineGround.model_validate(
         json.loads((DATA / "drawn_line_grounds.json").read_text(encoding="utf-8"))["varying"]
     )
     found = boundaries(ground, -20.0, 65.0)
     stretches = sorted(
-        (curve.points_m[0, 0], curve.points_m[-1, 0], curve.smooth) for curve in found.curves
+        (interface.points_m[0, 0], interface.points_m[-1, 0], interface.smooth)
+        for interface in found.interfaces
     )
     interface_count = ground.left.layer_count - 1
     expected = [(-20.0, 0.0, False), (0.0, 45.0, True), (45.0, 65.0, False)] * interface_count
     assert stretches == sorted(expected)
-    for curve in found.curves:
-        if not curve.smooth:
-            x_m = 0.0 if curve.points_m[0, 0] < 0.0 else 45.0
+    for interface in found.interfaces:
+        if not interface.smooth:
+            x_m = 0.0 if interface.points_m[0, 0] < 0.0 else 45.0
             depths_m = np.cumsum(ground.column(x_m).thicknesses_m)
-            assert any(np.abs(curve.points_m[:, 1] + depth_m).max() < 1e-9 for depth_m in depths_m)
+            assert any(
+                np.abs(interface.points_m[:, 1] + depth_m).max() < 1e-9 for depth_m in depths_m
+            )
 
 
 def test_a_sections_surface_steps_between_its_columns_at_their_middle() -> None:
@@ -141,8 +151,8 @@ def test_a_sections_surface_steps_between_its_columns_at_their_middle() -> None:
     )
     np.testing.assert_array_equal(found.verticals_m, [[10.0, 0.0]])  # from the lower top down
     stretches = sorted(
-        (curve.points_m[0, 0], curve.points_m[-1, 0], curve.points_m[0, 1])
-        for curve in found.curves
+        (interface.points_m[0, 0], interface.points_m[-1, 0], interface.points_m[0, 1])
+        for interface in found.interfaces
     )
     assert stretches == [(-5.0, 10.0, -2.0), (10.0, 30.0, 1.0)]
     assert found.deepest_elevation_m == -2.0
@@ -161,8 +171,8 @@ def test_neighbouring_columns_that_are_equal_are_one_ground_with_no_boundary_bet
     found = boundaries(section, 0.0, 40.0)
     np.testing.assert_array_equal(found.verticals_m, [[25.0, 0.0]])
     assert sorted(
-        (curve.points_m[0, 0], curve.points_m[-1, 0], curve.points_m[0, 1])
-        for curve in found.curves
+        (interface.points_m[0, 0], interface.points_m[-1, 0], interface.points_m[0, 1])
+        for interface in found.interfaces
     ) == [(0.0, 25.0, -2.0), (25.0, 40.0, 1.0)]
     regions = region_indices(
         section, _points((3.0, -1.0), (12.0, -1.0), (22.0, -1.0), (27.0, -1.0))
@@ -183,7 +193,7 @@ def test_parts_of_a_drawing_of_one_material_are_one_region_with_no_boundary_betw
         span_m=(0.0, 20.0),
         depth_m=10.0,
         cell_m=(0.5, 0.25),
-        interfaces=(SectionCurve(points_m=((0.0, 2.0),)), SectionCurve(points_m=((0.0, 4.0),))),
+        interfaces=(Interface(points_m=((0.0, 2.0),)), Interface(points_m=((0.0, 4.0),))),
         layers=(
             Layer(name="soft", material=soft),
             Layer(name="soft again", material=soft),
@@ -193,8 +203,8 @@ def test_parts_of_a_drawing_of_one_material_are_one_region_with_no_boundary_betw
     )
     ground = drawn_ground(drawing, Path())
     found = boundaries(ground, 0.0, 20.0)
-    assert len(found.curves) == 3  # the base's two pieces and the round's arc over it
-    assert all((curve.points_m[:, 1] <= -3.0 + 1e-9).all() for curve in found.curves)
+    assert len(found.interfaces) == 3  # the base's two pieces and the round's arc over it
+    assert all((interface.points_m[:, 1] <= -3.0 + 1e-9).all() for interface in found.interfaces)
     assert found.deepest_elevation_m == pytest.approx(-4.0, abs=1e-9)
     regions = region_indices(
         ground, _points((5.0, -1.0), (5.0, -3.0), (10.0, -3.5), (10.0, -4.5), (5.0, -6.0))
@@ -243,7 +253,7 @@ def test_a_grid_whose_cells_change_by_a_rounding_does_not_change_there() -> None
 def test_a_grid_is_a_raster_its_surface_the_only_boundary() -> None:
     grid = ground_grid(THIN, np.arange(0.0, 21.0), 0.25, 8.0)
     found = boundaries(grid, 0.0, 20.0)
-    assert found.curves == () and found.verticals_m.shape == (0, 2)
+    assert found.interfaces == () and found.verticals_m.shape == (0, 2)
     np.testing.assert_array_equal(found.surface.points_m, [[0.0, 0.0], [20.0, 0.0]])
     assert found.deepest_elevation_m == pytest.approx(-2.0, abs=0.25)  # where its cells change
 

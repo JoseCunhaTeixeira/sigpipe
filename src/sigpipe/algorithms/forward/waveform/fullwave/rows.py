@@ -203,9 +203,9 @@ def _lines(layout: MeshLayout, shot_position_m: float, turn_element_count: int) 
     )
     bends = [_bends(piece, turn_element_count) for piece in surface if bounds.surface.smooth]
     pieces: list[np.ndarray] = []
-    for curve in bounds.curves:
-        if curve.closed:
-            r_m, z_m = curve.points_m[:, 0] - shot_position_m, curve.points_m[:, 1]
+    for interface in bounds.interfaces:
+        if interface.closed:
+            r_m, z_m = interface.points_m[:, 0] - shot_position_m, interface.points_m[:, 1]
             if (
                 r_m.max() > layout.left_m
                 and r_m.min() < layout.right_m
@@ -214,15 +214,15 @@ def _lines(layout: MeshLayout, shot_position_m: float, turn_element_count: int) 
             ):
                 raise ValueError(
                     "The ground has a closed boundary (a drawn shape seen whole) around x = "
-                    f"{curve.points_m[:, 0].mean():g} m: {_FREE_FORM}"
+                    f"{interface.points_m[:, 0].mean():g} m: {_FREE_FORM}"
                 )
             continue  # beyond the domain
-        split, vertical_m = _split(curve.points_m, shot_position_m)
+        split, vertical_m = _split(interface.points_m, shot_position_m)
         pieces += split
         breaks_m += vertical_m
         for piece in split:
-            corners_m += (piece[[0, -1], 0] if curve.smooth else piece[:, 0]).tolist()
-            if curve.smooth:
+            corners_m += (piece[[0, -1], 0] if interface.smooth else piece[:, 0]).tolist()
+            if interface.smooth:
                 bends.append(_bends(piece, turn_element_count))
     bends_m = np.concatenate([np.zeros((0, 2)), *bends])
     return _Lines(

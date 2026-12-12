@@ -1,9 +1,8 @@
-"""A ground as a full-wave mesh follows it: its boundaries as curves over a span of a line
-(`boundaries`), the region each point of it
-lies in (`region_indices`), and the material a region holds at points (`region_properties`: shear
-and compressional velocities and density).
+"""A ground as a full-wave mesh follows it: its boundaries over a span of a line (`boundaries`), the
+region each point of it lies in (`region_indices`), and the material a region holds at points
+(`region_properties`: shear and compressional velocities and density).
 
-Each kind of ground gives its own curves; nothing is inferred from sampled columns:
+Each kind of ground gives its own interfaces; nothing is inferred from sampled columns:
 
 - a column (VelocityModel): its layers' interfaces, flat at their depths under its surface;
 - a line's ground (LineGround): the interfaces of the ground each side of its fault holds (of
@@ -14,7 +13,7 @@ Each kind of ground gives its own curves; nothing is inferred from sampled colum
   down from each step (the columns' layers differ across it, whatever the jump);
 - a grid (VelocityGrid): its surface alone: its cells are a raster read at each point, no cell's
   edge a boundary;
-- a drawn ground (DrawnGround): the pieces one sees of its drawing's curves
+- a drawn ground (DrawnGround): the pieces one sees of its drawing's interfaces
   (sigpipe.algorithms.grounds.drawing.regions').
 
 A region is a layer of a column, of a side of a line's ground, or of a section's column; a drawn
@@ -29,7 +28,7 @@ import numpy as np
 
 from sigpipe.algorithms.grounds.drawing import regions as drawn
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
-from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, Boundaries, BoundaryCurve
+from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, Boundaries, Boundary
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import (
@@ -134,7 +133,7 @@ def _column_boundaries(column: VelocityModel, start_m: float, end_m: float) -> B
     interfaces_m = top_m - column.depths_m[:-1]
     return Boundaries(
         surface=_straight(start_m, end_m, top_m),
-        curves=tuple(_straight(start_m, end_m, z_m) for z_m in interfaces_m.tolist()),
+        interfaces=tuple(_straight(start_m, end_m, z_m) for z_m in interfaces_m.tolist()),
         verticals_m=np.zeros((0, 2)),
         deepest_elevation_m=float(min(interfaces_m.min(initial=top_m), top_m)),
     )
@@ -151,7 +150,7 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
     }[ground.change]
     cuts_m = sorted({x_m for x_m in changes_m if start_m < x_m < end_m})
     # Past its span a variation holds its ends' factors: the interfaces turn there, a corner each
-    # (no curve bending across it), and run straight beyond.
+    # (no interface bending across it), and run straight beyond.
     span_m = (start_m, end_m) if ground.variation is None else ground.variation.span_m
     turns_m = [
         x_m
@@ -160,7 +159,7 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
         and all(abs(x_m - cut_m) > VERTEX_TOLERANCE_M for cut_m in cuts_m)
     ]
     edges_m = [start_m, *sorted([*cuts_m, *turns_m]), end_m]
-    curves: list[BoundaryCurve] = []
+    interfaces: list[Boundary] = []
     for left_m, right_m in pairwise(edges_m):
         middle_m = (left_m + right_m) / 2
         side = int(_sides(ground, np.array([middle_m]))[0])
@@ -173,7 +172,7 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
                 else ground.variation.factors_at(np.array([middle_m]))[0][:, 0]
             )
             depths_m = np.cumsum(model.thicknesses_m * factors)[: layer_count - 1]
-            curves += [_straight(left_m, right_m, -float(depth_m)) for depth_m in depths_m]
+            interfaces += [_straight(left_m, right_m, -float(depth_m)) for depth_m in depths_m]
             continue
         wavelengths_m = [
             wavelength_m
@@ -187,14 +186,16 @@ def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Bounda
         positions_m = np.linspace(left_m, right_m, count)
         thicknesses_m = model.thicknesses_m[:, None] * ground.variation.factors_at(positions_m)[0]
         bottoms_m = np.cumsum(thicknesses_m, axis=0)[: layer_count - 1]
-        curves += [
-            BoundaryCurve(points_m=np.column_stack((positions_m, -bottoms_m[layer])), smooth=True)
+        interfaces += [
+            Boundary(points_m=np.column_stack((positions_m, -bottoms_m[layer])), smooth=True)
             for layer in range(layer_count - 1)
         ]
-    deepest_m = min((float(curve.points_m[:, 1].min()) for curve in curves), default=0.0)
+    deepest_m = min(
+        (float(interface.points_m[:, 1].min()) for interface in interfaces), default=0.0
+    )
     return Boundaries(
         surface=_straight(start_m, end_m, 0.0),
-        curves=tuple(curves),
+        interfaces=tuple(interfaces),
         verticals_m=np.array([(x_m, 0.0) for x_m in cuts_m]).reshape(-1, 2),
         deepest_elevation_m=min(deepest_m, 0.0),
     )
@@ -213,11 +214,11 @@ def _section_boundaries(section: VelocitySection, start_m: float, end_m: float) 
     edges_m = np.array([start_m, *middles_m[kept].tolist(), end_m])
     columns = _nearest_columns(section, (edges_m[:-1] + edges_m[1:]) / 2)
     points: list[tuple[float, float]] = []
-    curves: list[BoundaryCurve] = []
+    interfaces: list[Boundary] = []
     for column, left_m, right_m in zip(columns.tolist(), edges_m[:-1], edges_m[1:], strict=True):
         top_m = float(elevations_m[column])
         points += [(float(left_m), top_m), (float(right_m), top_m)]
-        curves += [
+        interfaces += [
             _straight(float(left_m), float(right_m), top_m - float(depth_m))
             for depth_m in section.models[column].depths_m[:-1]
         ]
@@ -225,10 +226,12 @@ def _section_boundaries(section: VelocitySection, start_m: float, end_m: float) 
     # differ by a tolerance's worth at most (the surface has one vertex there).
     steps = np.abs(elevations_m[:-1] - elevations_m[1:]) > VERTEX_TOLERANCE_M
     tops_m = np.where(steps, np.minimum(elevations_m[:-1], elevations_m[1:]), elevations_m[:-1])
-    deepest_m = min((float(curve.points_m[:, 1].min()) for curve in curves), default=0.0)
+    deepest_m = min(
+        (float(interface.points_m[:, 1].min()) for interface in interfaces), default=0.0
+    )
     return Boundaries(
-        surface=BoundaryCurve(points_m=_simplified(np.array(points))),
-        curves=tuple(curves),
+        surface=Boundary(points_m=_simplified(np.array(points))),
+        interfaces=tuple(interfaces),
         verticals_m=np.column_stack((middles_m[kept], tops_m[kept])),
         deepest_elevation_m=min(deepest_m, float(elevations_m.min())),
     )
@@ -265,18 +268,16 @@ def _grid_boundaries(grid: VelocityGrid, start_m: float, end_m: float) -> Bounda
     surface_positions_m = np.concatenate(([start_m], positions_m[inside], [end_m]))
     surface_m = np.interp(surface_positions_m, positions_m, ground_m)
     return Boundaries(
-        surface=BoundaryCurve(
-            points_m=_simplified(np.column_stack((surface_positions_m, surface_m)))
-        ),
-        curves=(),
+        surface=Boundary(points_m=_simplified(np.column_stack((surface_positions_m, surface_m)))),
+        interfaces=(),
         verticals_m=np.zeros((0, 2)),
         deepest_elevation_m=deepest_change(grid),
     )
 
 
-def _straight(start_m: float, end_m: float, elevation_m: float) -> BoundaryCurve:
+def _straight(start_m: float, end_m: float, elevation_m: float) -> Boundary:
     """The horizontal line at `elevation_m` from `start_m` to `end_m`."""
-    return BoundaryCurve(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
+    return Boundary(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
 
 
 def _simplified(points_m: np.ndarray) -> np.ndarray:

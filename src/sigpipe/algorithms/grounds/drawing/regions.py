@@ -1,7 +1,7 @@
 """A drawn ground (DrawnGround) as a full-wave mesh follows it (sigpipe.algorithms.grounds.regions'
 for a drawing): its boundaries, the region each point lies in and the material a region holds.
 
-- The boundaries: the pieces one sees of its curves over the span asked (pieces.visible_pieces:
+- The boundaries: the pieces one sees of its interfaces over the span asked (pieces.visible_pieces:
   none between two parts of one material), carried flat past the drawing's sides where the span
   asked runs past them (what lies at a side goes on past it: the end columns), the bottom's
   stretches under a shape, the water table across the span asked, and the surface (the line at
@@ -26,12 +26,12 @@ from sigpipe.algorithms.grounds.drawing.columns import (
     owner_materials,
     soil_values,
 )
-from sigpipe.algorithms.grounds.drawing.curves import drawn_curve
+from sigpipe.algorithms.grounds.drawing.interfaces import drawn_points_m
 from sigpipe.algorithms.grounds.drawing.picture import owners
 from sigpipe.algorithms.grounds.drawing.pieces import thinned, visible_pieces
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change
-from sigpipe.objects.grounds.boundaries import Boundaries, BoundaryCurve
-from sigpipe.objects.grounds.drawing import DrawnGround, SectionCurve
+from sigpipe.objects.grounds.boundaries import Boundaries, Boundary
+from sigpipe.objects.grounds.drawing import DrawnGround, Interface
 from sigpipe.objects.grounds.petro_model import Soil
 from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M
 from sigpipe.objects.grounds.velocity_model import Elastic
@@ -39,32 +39,34 @@ from sigpipe.objects.grounds.velocity_model import Elastic
 
 def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:
     """The boundaries of the drawn `ground` over `start_m` to `end_m` (m along the line), the
-    module says which. Its deepest change: the lowest of its curves, the model's bottom under a
+    module says which. Its deepest change: the lowest of its interfaces, the model's bottom under a
     soil half-space (its values change all the way down), the background's grid's lowest change."""
     drawing = ground.drawing
     pieces = visible_pieces(drawing, start_m, end_m)
     (span_start_m, span_end_m), depth_m = drawing.span_m, drawing.depth_m
-    curves = [*chain(*pieces.interfaces, *pieces.shapes), *pieces.bottom]
+    interfaces = [*chain(*pieces.interfaces, *pieces.shapes), *pieces.bottom]
     if start_m < span_start_m:
-        curves += [_flat(start_m, span_start_m, elevation_m) for elevation_m in pieces.start_elevations_m]  # fmt: skip
+        interfaces += [_flat(start_m, span_start_m, elevation_m) for elevation_m in pieces.start_elevations_m]  # fmt: skip
     if end_m > span_end_m:
-        curves += [_flat(span_end_m, end_m, elevation_m) for elevation_m in pieces.end_elevations_m]
+        interfaces += [
+            _flat(span_end_m, end_m, elevation_m) for elevation_m in pieces.end_elevations_m
+        ]
     if drawing.water_table is not None:
-        curves.append(_across(drawing.water_table, ground, start_m, end_m))
+        interfaces.append(_across(drawing.water_table, ground, start_m, end_m))
     if drawing.surface is None:  # the line at elevation 0, through the points shapes end on
         pins_m = pieces.surface.points_m[1:-1]
         pins_m = pins_m[(pins_m[:, 0] > start_m) & (pins_m[:, 0] < end_m)]
-        surface = BoundaryCurve(points_m=np.vstack(([[start_m, 0.0]], pins_m, [[end_m, 0.0]])))
+        surface = Boundary(points_m=np.vstack(([[start_m, 0.0]], pins_m, [[end_m, 0.0]])))
     else:
         surface = pieces.surface.replace(points_m=_carried(pieces.surface.points_m, start_m, end_m))
-    deepest_m = min(float(curve.points_m[:, 1].min()) for curve in (surface, *curves))
+    deepest_m = min(float(interface.points_m[:, 1].min()) for interface in (surface, *interfaces))
     if drawing.background is not None:
         deepest_m = min(deepest_m, deepest_change(ground.grid))
     elif isinstance(drawing.layers[-1].material, Soil):
         deepest_m = min(deepest_m, -depth_m)
     return Boundaries(
         surface=surface,
-        curves=tuple(curves),
+        interfaces=tuple(interfaces),
         verticals_m=np.zeros((0, 2)),
         deepest_elevation_m=deepest_m,
     )
@@ -107,10 +109,10 @@ def region_properties(
             return found
 
 
-def _flat(start_m: float, end_m: float, elevation_m: float) -> BoundaryCurve:
+def _flat(start_m: float, end_m: float, elevation_m: float) -> Boundary:
     """The line at `elevation_m` (m) from `start_m` to `end_m` (m along the line, the one before
     the other): past a side of the drawing."""
-    return BoundaryCurve(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
+    return Boundary(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
 
 
 def _carried(points_m: np.ndarray, start_m: float, end_m: float) -> np.ndarray:
@@ -127,14 +129,14 @@ def _carried(points_m: np.ndarray, start_m: float, end_m: float) -> np.ndarray:
     )
 
 
-def _across(curve: SectionCurve, ground: DrawnGround, start_m: float, end_m: float) -> BoundaryCurve:  # fmt: skip
-    """`curve` (the water table) as drawn from `start_m` to `end_m` (m along the line), flat past
-    its points; a smooth one MAX_SPLINE_POINT_COUNT points at most (its ends among them)."""
-    drawn_m = drawn_curve(curve, ground.drawing)
+def _across(interface: Interface, ground: DrawnGround, start_m: float, end_m: float) -> Boundary:  # fmt: skip
+    """`interface` (the water table) as drawn from `start_m` to `end_m` (m along the line), flat
+    past its points; a smooth one MAX_SPLINE_POINT_COUNT points at most (its ends among them)."""
+    drawn_m = drawn_points_m(interface, ground.drawing)
     points_m = _carried(np.column_stack((drawn_m[:, 0], 0.0 - drawn_m[:, 1])), start_m, end_m)
-    smooth = curve.smooth and len(curve.points_m) > 1
+    smooth = interface.smooth and len(interface.points_m) > 1
     if smooth:
         ends = np.zeros(len(points_m), dtype=bool)
         ends[[0, -1]] = True
         points_m = thinned(points_m, ends)
-    return BoundaryCurve(points_m=points_m, smooth=smooth)
+    return Boundary(points_m=points_m, smooth=smooth)

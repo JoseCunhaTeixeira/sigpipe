@@ -21,8 +21,8 @@ from sigpipe.algorithms.forward.waveform.fullwave.checks import (
     shot_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
-from sigpipe.algorithms.grounds.drawing.curves import axes
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
+from sigpipe.algorithms.grounds.drawing.interfaces import axes
 from sigpipe.algorithms.grounds.drawing.picture import (
     background_cells,
     background_ground,
@@ -47,9 +47,9 @@ from sigpipe.objects.grounds.drawing import (
     Circle,
     Drawing,
     DrawnGround,
+    Interface,
     Layer,
     ModeledGround,
-    SectionCurve,
 )
 from sigpipe.objects.grounds.ground import GridFile, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
@@ -126,7 +126,7 @@ def _lens_ground() -> DrawnGround:
         span_m=(-30.0, 45.0),
         depth_m=30.0,
         cell_m=(0.5, 0.25),
-        interfaces=(SectionCurve(points_m=((0.0, 2.0),)),),
+        interfaces=(Interface(points_m=((0.0, 2.0),)),),
         layers=(
             Layer(
                 name="top",

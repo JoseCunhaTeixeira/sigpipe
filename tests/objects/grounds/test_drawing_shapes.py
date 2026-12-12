@@ -1,4 +1,4 @@
-"""A drawn section's objects (objects.grounds.drawing): its interfaces, layers, shapes, curves and
+"""A drawn section's objects (objects.grounds.drawing): its interfaces, layers, shapes and
 materials, the checks that refuse what draws none, and its file."""
 
 from pathlib import Path
@@ -20,10 +20,10 @@ from sigpipe.objects.grounds.drawing import (
     DrawingFile,
     DrawnGround,
     Ellipse,
+    Interface,
     Layer,
     Outline,
     Rectangle,
-    SectionCurve,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import GridFile
@@ -62,9 +62,9 @@ SANDY = SECTION.replace(
 
 def test_the_surface_leaves_a_cell_of_ground_at_least() -> None:
     with pytest.raises(ValidationError, match="surface"):
-        SECTION.replace(surface=SectionCurve(points_m=((0.0, 4.8),)))
-    with pytest.raises(ValidationError, match="x increasing"):
-        SectionCurve(points_m=((2.0, 1.0), (1.0, 1.0)))
+        SECTION.replace(surface=Interface(points_m=((0.0, 4.8),)))
+    with pytest.raises(ValidationError, match="further along"):
+        Interface(points_m=((2.0, 1.0), (1.0, 1.0)))
 
 
 def test_a_drawing_is_painted_on_cells_of_a_tenth_of_a_metre_unless_told() -> None:
@@ -84,14 +84,16 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
 @pytest.mark.parametrize(
     ("kind", "given", "said"),
     [
-        pytest.param(SectionCurve, {"points_m": ()}, "1 point at least", id="a curve, no point"),
         pytest.param(
-            SectionCurve, {"points_m": ((2.0, 2.0), (1.0, 2.0))}, "x increasing", id="x back"
+            Interface, {"points_m": ()}, "at least one point", id="an interface, no point"
         ),
         pytest.param(
-            SectionCurve,
+            Interface, {"points_m": ((2.0, 2.0), (1.0, 2.0))}, "further along", id="x back"
+        ),
+        pytest.param(
+            Interface,
             {"points_m": ((1.0, 2.0), (1.0 + 5e-7, 3.0))},
-            "x increasing",
+            "further along",
             id="x within the margin",
         ),
         pytest.param(Outline, {"points_m": ((0.0, 1.0), (2.0, 1.0))}, "3 points", id="two points"),
@@ -158,7 +160,7 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
     ],
 )
 def test_what_draws_none_is_refused(kind: type, given: dict[str, Any], said: str) -> None:
-    named: dict[str, Any] = {} if kind is SectionCurve else VALUES | {"name": "piece"}
+    named: dict[str, Any] = {} if kind is Interface else VALUES | {"name": "piece"}
     with pytest.raises(ValidationError, match=said):
         kind(**(named | given))
 
@@ -198,7 +200,7 @@ def test_a_drawings_materials_are_sigpipes() -> None:
 
 def test_a_drawings_materials_name_their_velocities_in_full(tmp_path: Path) -> None:
     drawing = SECTION.replace(
-        interfaces=(SectionCurve(points_m=((0.0, 2.0),)),),
+        interfaces=(Interface(points_m=((0.0, 2.0),)),),
         layers=(
             Layer(
                 name="top",
@@ -276,7 +278,7 @@ def test_a_background_is_a_grids_or_a_sections_file() -> None:
 def test_a_drawing_needs_its_half_space() -> None:
     with pytest.raises(ValidationError, match="one layer at least"):
         SECTION.replace(layers=())
-    two = (SectionCurve(points_m=((0.0, 1.0),)), SectionCurve(points_m=((0.0, 2.0),)))
+    two = (Interface(points_m=((0.0, 1.0),)), Interface(points_m=((0.0, 2.0),)))
     with pytest.raises(ValidationError, match="got 2 layers for 2 interfaces"):
         SECTION.replace(interfaces=two, layers=(*SECTION.layers, Layer(name="b", material=ROCK)))
     drawn = SECTION.replace(
@@ -301,12 +303,12 @@ def test_an_interface_lies_in_the_model(point_m: tuple[float, float]) -> None:
         ValidationError, match=f"Interface 1 lies in the model.*x = {point_m[0]:g} m"
     ):
         SECTION.replace(
-            interfaces=(SectionCurve(points_m=(point_m,)),),
+            interfaces=(Interface(points_m=(point_m,)),),
             layers=(*SECTION.layers, Layer(name="b", material=ROCK)),
         )
     with pytest.raises(ValidationError, match="The surface lies in the model"):
-        SECTION.replace(surface=SectionCurve(points_m=(point_m,)))
-    on_the_bottom_cell = SECTION.replace(surface=SectionCurve(points_m=((0.0, 4.75),)))
+        SECTION.replace(surface=Interface(points_m=(point_m,)))
+    on_the_bottom_cell = SECTION.replace(surface=Interface(points_m=((0.0, 4.75),)))
     assert on_the_bottom_cell.surface is not None
 
 

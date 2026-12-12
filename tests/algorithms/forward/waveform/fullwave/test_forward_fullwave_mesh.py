@@ -50,9 +50,9 @@ from sigpipe.objects.grounds.drawing import (
     Drawing,
     DrawnGround,
     Ellipse,
+    Interface,
     Layer,
     ModeledGround,
-    SectionCurve,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
@@ -205,10 +205,10 @@ def _drawing(lens: bool = True) -> DrawnGround:
         span_m=(-10.0, 50.0),
         depth_m=30.0,
         cell_m=(0.5, 0.25),
-        interfaces=(SectionCurve(points_m=((0.0, 6.5),)),),
+        interfaces=(Interface(points_m=((0.0, 6.5),)),),
         layers=(Layer(name="top", material=top), Layer(name="rock", material=rock)),
         shapes=(Circle(name="lens", center_m=(14.0, 4.0), radius_m=1.5, material=OPAQUE),) * lens,
-        surface=SectionCurve(points_m=((-10.0, 1.5), (10.0, 0.0), (20.0, 1.5), (50.0, 1.5))),
+        surface=Interface(points_m=((-10.0, 1.5), (10.0, 0.0), (20.0, 1.5), (50.0, 1.5))),
     )
     return drawn_ground(drawing, Path())
 
@@ -632,7 +632,7 @@ def test_every_element_resolves_its_s_wave(name: str) -> None:
 
 def _hill() -> DrawnGround:
     """LAYER's two materials drawn under a hill 2 m high 20 m along x from the shot, 8 m wide (its
-    slopes 0.21 at most): its surface a smooth curve, the soft layer's base 5 m under it."""
+    slopes 0.21 at most): its surface smooth, the soft layer's base 5 m under it."""
     x_m = np.arange(-120.0, 141.0, 2.0)
     depths_m = 2.0 - 2.0 * np.exp(-(((x_m - 20.0) / 8.0) ** 2))
     drawing = Drawing(
@@ -640,7 +640,7 @@ def _hill() -> DrawnGround:
         depth_m=200.0,
         cell_m=(1.0, 0.5),
         interfaces=(
-            SectionCurve(
+            Interface(
                 points_m=tuple(zip(x_m.tolist(), (depths_m + 5.0).tolist(), strict=True)),
                 smooth=True,
             ),
@@ -663,7 +663,7 @@ def _hill() -> DrawnGround:
                 ),
             ),
         ),
-        surface=SectionCurve(
+        surface=Interface(
             points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
         ),
     )
@@ -675,7 +675,7 @@ def test_the_elements_under_a_curved_surface_come_out_nearly_square(
     pml_element_count: int,
 ) -> None:
     # Skewed quadrilaterals (a corner of 14 degrees, quality 0.05) cost a time step three times
-    # shorter: where a curve bends, the elements are square nearly. Gmsh leaves a corner flat
+    # shorter: where an interface bends, the elements are square nearly. Gmsh leaves a corner flat
     # along the surface by chance (the PML's thickness decides the nodes there), the mesh is
     # made again then: none of these four comes out with one.
     stations_m = np.arange(5.0, 53.0)
@@ -703,7 +703,7 @@ def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
         span_m=(-8.0, 8.0),
         depth_m=6.0,
         cell_m=(0.5, 0.25),
-        interfaces=(SectionCurve(points_m=((0.0, 2.0),), smooth=smooth and line == "layer"),),
+        interfaces=(Interface(points_m=((0.0, 2.0),), smooth=smooth and line == "layer"),),
         layers=(
             Layer(
                 name="sand",
@@ -720,7 +720,7 @@ def _one_point_lines(line: str, smooth: bool) -> DrawnGround:
                 ),
             ),
         ),
-        surface=SectionCurve(points_m=((0.0, 0.5),), smooth=smooth and line == "surface"),
+        surface=Interface(points_m=((0.0, 0.5),), smooth=smooth and line == "surface"),
         water_table=WaterTable(points_m=((0.0, 1.0),), smooth=smooth and line == "water_table"),
     )
     return drawn_ground(drawing, Path())
@@ -1029,8 +1029,8 @@ def test_the_pml_is_as_many_elements_thick_as_asked_at_least(
 
 @pytest.mark.parametrize("name", _rows(*DRAWN))
 def test_a_smooth_boundary_is_followed_within_its_chords(name: str) -> None:
-    # An edge is straight between two nodes on a curve: it leaves the curve by L² / 8R at most, a
-    # quarter of its length L where the curve's bend has a radius of curvature of L / 2.
+    # An edge is straight between two nodes on an interface: it leaves the interface by L² / 8R at
+    # most, a quarter of its length L where the interface's bend has a radius of curvature of L / 2.
     case = cases()[name]
     ground = case.ground
     assert isinstance(ground, LineGround)
@@ -1040,11 +1040,11 @@ def test_a_smooth_boundary_is_followed_within_its_chords(name: str) -> None:
     edge_points = (nodes[edges[:, 0]] * (1 - along) + nodes[edges[:, 1]] * along).transpose(1, 0, 2)
     lengths = np.linalg.norm(nodes[edges[:, 0]] - nodes[edges[:, 1]], axis=1)
     tree = KDTree(edge_points.reshape(-1, 2))
-    curves = boundaries(ground, case.shot_position_m, case.shot_position_m + 52.0).curves
-    assert curves
-    for curve in curves:
-        positions = np.linspace(curve.points_m[0, 0], curve.points_m[-1, 0], 600)
-        elevations = np.interp(positions, curve.points_m[:, 0], curve.points_m[:, 1])
+    interfaces = boundaries(ground, case.shot_position_m, case.shot_position_m + 52.0).interfaces
+    assert interfaces
+    for interface in interfaces:
+        positions = np.linspace(interface.points_m[0, 0], interface.points_m[-1, 0], 600)
+        elevations = np.interp(positions, interface.points_m[:, 0], interface.points_m[:, 1])
         inside = positions < case.shot_position_m + 52.0
         points = np.column_stack((positions - case.shot_position_m, elevations))[inside]
         reached, nearest = tree.query(points)
@@ -1301,8 +1301,8 @@ def _crossing() -> DrawnGround:
         depth_m=30.0,
         cell_m=(0.5, 0.25),
         interfaces=(
-            SectionCurve(points_m=((-10.0, 2.0), (50.0, 8.0))),
-            SectionCurve(points_m=((0.0, 5.0),)),
+            Interface(points_m=((-10.0, 2.0), (50.0, 8.0))),
+            Interface(points_m=((0.0, 5.0),)),
         ),
         layers=(
             Layer(name="top", material=materials[0]),
@@ -1393,7 +1393,7 @@ SOFT, ROCK, STIFF = (
 )
 
 
-def _shaped(shape: Circle | Ellipse, interface: SectionCurve, depth_m: float) -> Mesh:
+def _shaped(shape: Circle | Ellipse, interface: Interface, depth_m: float) -> Mesh:
     """The section mesh around a shot at x = 0, its stations from 1 m to 24 m, of SOFT over ROCK
     (the half-space) under `interface`, `shape` of STIFF over them, in a model `depth_m` deep."""
     drawing = Drawing(
@@ -1427,7 +1427,7 @@ def test_a_shape_over_an_interface_leaves_no_boundary_inside_it() -> None:
     center_m, radius_m = np.array([10.0, -5.0]), 2.0
     mesh = _shaped(
         Circle(name="stiff", center_m=(10.0, 5.0), radius_m=radius_m, material=STIFF),
-        SectionCurve(points_m=((0.0, 5.0),)),
+        Interface(points_m=((0.0, 5.0),)),
         12.0,
     )
     inside = np.hypot(*(_centers_m(mesh) - center_m).T) < radius_m
@@ -1454,7 +1454,7 @@ def test_an_interface_meeting_a_shape_beside_its_outlines_first_point_leaves_no_
     center_m, radius_m = np.array([10.0, -5.0]), 2.0
     mesh = _shaped(
         Circle(name="stiff", center_m=(10.0, 5.0), radius_m=radius_m, material=STIFF),
-        SectionCurve(points_m=((0.0, 5.0), (20.0, 5.1))),
+        Interface(points_m=((0.0, 5.0), (20.0, 5.1))),
         12.0,
     )
     corners_m = mesh.node_positions_m[mesh.element_nodes]
@@ -1471,7 +1471,7 @@ def test_a_shape_across_the_bottom_stops_at_it() -> None:
     # columns are, and the mesh follows the bottom under the ellipse.
     mesh = _shaped(
         Ellipse(name="stiff", center_m=(10.0, 7.0), radii_m=(3.0, 2.0), material=STIFF),
-        SectionCurve(points_m=((0.0, 4.0),)),
+        Interface(points_m=((0.0, 4.0),)),
         8.0,
     )
     centers_m = _centers_m(mesh)
@@ -1490,7 +1490,7 @@ def test_a_shape_of_the_rock_under_it_is_meshed_as_one_with_the_rock() -> None:
     center_m, radius_m = np.array([10.0, -5.0]), 2.0
     mesh = _shaped(
         Circle(name="round", center_m=(10.0, 5.0), radius_m=radius_m, material=ROCK),
-        SectionCurve(points_m=((0.0, 5.0),)),
+        Interface(points_m=((0.0, 5.0),)),
         12.0,
     )
     nodes_m = mesh.node_positions_m
@@ -1516,8 +1516,8 @@ def test_layers_of_one_material_are_meshed_as_one(meshing: Meshing) -> None:
         depth_m=12.0,
         cell_m=(0.5, 0.25),
         interfaces=(
-            SectionCurve(points_m=((-20.0, 2.0), (40.0, 4.0))),
-            SectionCurve(points_m=((0.0, 6.0),)),
+            Interface(points_m=((-20.0, 2.0), (40.0, 4.0))),
+            Interface(points_m=((0.0, 6.0),)),
         ),
         layers=(
             Layer(name="soft", material=SOFT),

@@ -1,15 +1,16 @@
-"""A drawing's curves as drawn (sigpipe.objects.grounds.drawing's Drawing), which are the ground's
-own: each sampled every CURVE_SAMPLE_STEP_IN_CELLS of a cell's smaller side through its points; the
-interfaces' depths at any position; where a shape holds a point and a vertical.
+"""A drawing's interfaces as drawn (sigpipe.objects.grounds.drawing's Drawing), which are the
+ground's own: each sampled every INTERFACE_SAMPLE_STEP_IN_CELLS of a cell's smaller side through
+its points; the depths of the interfaces between layers at any position; where a shape holds a
+point and a vertical.
 
-- A curve across the section (an interface, the surface, the water table) runs from the span's
-  start to its end, flat past its points: straight, its polyline; smooth, the monotone cubic through
-  them (PCHIP, sampled).
-- An interface lies under the surface and under the one over it: where it is drawn higher, on that
-  one (the layer between pinched out).
-- A shape's outline is closed (its first point not repeated): an outline's polygon, or the closed
-  centripetal Catmull-Rom curve through its points (sampled); a circle's, an ellipse's or a
-  rectangle's, turned by its angle (clockwise as drawn, depth down).
+- An interface across the section (between two layers, the surface, the water table) runs from
+  the span's start to its end, flat past its points: straight, its polyline; smooth, the monotone
+  cubic through them (PCHIP, sampled).
+- An interface between two layers lies under the surface and under the one over it: where it is
+  drawn higher, on that one (the layer between pinched out).
+- A shape's outline, the interface around it, is closed (its first point not repeated): an
+  outline's polygon, or the closed centripetal Catmull-Rom spline through its points (sampled); a
+  circle's, an ellipse's or a rectangle's, turned by its angle (clockwise as drawn, depth down).
 - A shape holds a point where the vertical through it crosses its outline an odd number of times
   at or above it (even-odd): its top and left edges in it, its bottom and right ones not. It counts
   in the model's frame only: past a side it is read at that side from inside the frame (the end
@@ -26,22 +27,22 @@ from sigpipe.objects.grounds.drawing import (
     Circle,
     Drawing,
     Ellipse,
+    Interface,
     Outline,
     Point,
     Rectangle,
-    SectionCurve,
 )
 from sigpipe.objects.grounds.velocity_model import steps_at
 
-# A curve's samples apart, at most, in cells (the smaller side of one).
-CURVE_SAMPLE_STEP_IN_CELLS = 0.1
+# An interface's samples apart, at most, in cells (the smaller side of one).
+INTERFACE_SAMPLE_STEP_IN_CELLS = 0.1
 # The crossings of this many of an outline's edges by verticals are found at once, at most.
 _CROSSING_BLOCK_SIZE = 1 << 20
 
 
 def sample_step_m(drawing: Drawing) -> float:
-    """The drawing's curves' samples apart, at most (m)."""
-    return CURVE_SAMPLE_STEP_IN_CELLS * min(drawing.cell_m)
+    """The drawing's interfaces' samples apart, at most (m)."""
+    return INTERFACE_SAMPLE_STEP_IN_CELLS * min(drawing.cell_m)
 
 
 def axes(drawing: Drawing) -> tuple[np.ndarray, np.ndarray]:
@@ -54,21 +55,21 @@ def axes(drawing: Drawing) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-def drawn_curve(item: AnyShape | SectionCurve, drawing: Drawing) -> np.ndarray:
-    """`item`'s curve as drawn (points, 2: x and depth; m), through its points and sampled every
-    sample step at most where it is smooth: a curve across the span (from its start to its end,
-    flat past its points; straight, its corners alone), or a shape's outline, closed (its first
-    point not repeated)."""
+def drawn_points_m(item: AnyShape | Interface, drawing: Drawing) -> np.ndarray:
+    """`item`'s points as drawn (n, 2: x and depth; m), through its own and sampled every sample
+    step at most where it is smooth: an interface across the span (from its start to its end, flat
+    past its points; straight, its corners alone), or a shape's outline, closed (its first point
+    not repeated)."""
     step_m = sample_step_m(drawing)
     match item:
-        case SectionCurve():
+        case Interface():
             start_m, end_m = drawing.span_m
             given_m = np.array(item.points_m)
             inside_m = given_m[(given_m[:, 0] > start_m) & (given_m[:, 0] < end_m), 0]
             positions_m = np.array([start_m, *inside_m, end_m])
             if item.smooth and len(item.points_m) > 1:
                 positions_m = along(positions_m, step_m)
-            return np.column_stack((positions_m, curve_depths_m(item, positions_m)))
+            return np.column_stack((positions_m, drawn_depths_m(item, positions_m)))
         case Outline(smooth=True):
             return _catmull_rom(np.array(item.points_m), step_m)
         case Outline():
@@ -96,10 +97,10 @@ def drawn_curve(item: AnyShape | SectionCurve, drawing: Drawing) -> np.ndarray:
             return _placed(corners_m, item.center_m, item.angle_degrees)
 
 
-def curve_depths_m(curve: SectionCurve, positions_m: np.ndarray) -> np.ndarray:
-    """The depth (m) of `curve` at `positions_m` (m): flat past its points."""
-    given_m = np.array(curve.points_m)
-    if not curve.smooth or len(given_m) < 2:
+def drawn_depths_m(interface: Interface, positions_m: np.ndarray) -> np.ndarray:
+    """The depth (m) of `interface` as drawn at `positions_m` (m): flat past its points."""
+    given_m = np.array(interface.points_m)
+    if not interface.smooth or len(given_m) < 2:
         return np.interp(positions_m, given_m[:, 0], given_m[:, 1])
     inside_m = np.clip(positions_m, given_m[0, 0], given_m[-1, 0])
     smooth_m = PchipInterpolator(given_m[:, 0], given_m[:, 1])(inside_m)
@@ -110,7 +111,7 @@ def surface_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
     """The depth (m) of the drawing's surface at `positions_m` (m): 0 where it has none."""
     if drawing.surface is None:
         return np.zeros(np.shape(positions_m))
-    return curve_depths_m(drawing.surface, positions_m)
+    return drawn_depths_m(drawing.surface, positions_m)
 
 
 def interface_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
@@ -119,7 +120,7 @@ def interface_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
     above_m = surface_depths_m(drawing, positions_m)
     found = np.empty((len(drawing.interfaces), np.size(positions_m)))
     for number, interface in enumerate(drawing.interfaces):
-        above_m = np.maximum(curve_depths_m(interface, positions_m), above_m)
+        above_m = np.maximum(drawn_depths_m(interface, positions_m), above_m)
         found[number] = above_m
     return found
 
@@ -130,7 +131,7 @@ def holds_points(
     """Whether `shape`, drawn on `drawing`, holds each point at `positions_m` (m along the line)
     and `depths_m` (m down; the two broadcast together), in the model's frame (the module says
     how): booleans, their broadcast shape."""
-    return outline_holds(drawn_curve(shape, drawing), drawing, positions_m, depths_m)
+    return outline_holds(drawn_points_m(shape, drawing), drawing, positions_m, depths_m)
 
 
 def outline_holds(
@@ -147,7 +148,9 @@ def outline_holds(
 def shape_intervals_m(shape: AnyShape, drawing: Drawing, position_m: float) -> np.ndarray:
     """Where `shape`, drawn on `drawing`, holds the vertical at `position_m` (m along the line;
     past a side, at that side): (intervals, 2: their top and bottom depths, m), from the top."""
-    crossings_m = outline_crossings_m(drawn_curve(shape, drawing), drawing, np.array([position_m]))
+    crossings_m = outline_crossings_m(
+        drawn_points_m(shape, drawing), drawing, np.array([position_m])
+    )
     found = crossings_m[0][np.isfinite(crossings_m[0])]
     return found.reshape(-1, 2)
 
@@ -201,7 +204,7 @@ def along(ends_m: np.ndarray, step_m: float) -> np.ndarray:
 
 
 def _catmull_rom(points_m: np.ndarray, step_m: float) -> np.ndarray:
-    """The closed centripetal Catmull-Rom curve through `points_m` (n, 2), from the first: each
+    """The closed centripetal Catmull-Rom spline through `points_m` (n, 2), from the first: each
     piece sampled finely, then again evenly along its length, `step_m` apart at most (its first
     point not repeated at its end)."""
     point_count = len(points_m)

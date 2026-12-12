@@ -1,9 +1,9 @@
-"""A drawing's curves as one sees them (algorithms.grounds.drawing.pieces): each interface where no
-shape covers it and not pinched onto the one above, each shape's outline where no shape before it
-covers it, under the surface and in the model's frame, a piece stopped by a curve ending on it (the
-point in both); and the ground a mesh follows (algorithms.grounds.drawing.regions): those pieces
-carried flat past the model's sides, the bottom's stretches under a shape, each point's region and
-material."""
+"""A drawing's interfaces as one sees them (algorithms.grounds.drawing.pieces): each interface where
+no shape covers it and not pinched onto the one above, each shape's outline where no shape before it
+covers it, under the surface and in the model's frame, a piece stopped by an interface ending on it
+(the point in both); and the ground a mesh follows (algorithms.grounds.drawing.regions): those
+pieces carried flat past the model's sides, the bottom's stretches under a shape, each point's
+region and material."""
 
 from pathlib import Path
 from typing import Any
@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 
 from sigpipe.algorithms.grounds.drawing.columns import drawn_column
-from sigpipe.algorithms.grounds.drawing.curves import axes, sample_step_m
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
+from sigpipe.algorithms.grounds.drawing.interfaces import axes, sample_step_m
 from sigpipe.algorithms.grounds.drawing.pieces import visible_pieces
 from sigpipe.algorithms.grounds.drawing.regions import (
     boundaries,
@@ -23,14 +23,14 @@ from sigpipe.algorithms.grounds.drawing.regions import (
 from sigpipe.algorithms.grounds.rasters import cell_properties
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
-from sigpipe.objects.grounds.boundaries import BoundaryCurve
+from sigpipe.objects.grounds.boundaries import Boundary
 from sigpipe.objects.grounds.drawing import (
     Circle,
     Drawing,
+    Interface,
     Layer,
     Outline,
     Rectangle,
-    SectionCurve,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import GridFile
@@ -54,21 +54,21 @@ def _circle(name: str, center_m: tuple[float, float], radius_m: float, **more: A
     return Circle(name=name, center_m=center_m, radius_m=radius_m, material=_elastic(900.0), **more)
 
 
-def _holds(curve: BoundaryCurve, point_m: np.ndarray) -> bool:
-    """Whether `point_m` (x, elevation) is one of `curve`'s points, exactly."""
-    return bool(np.all(curve.points_m == point_m, axis=1).any())
+def _holds(boundary: Boundary, point_m: np.ndarray) -> bool:
+    """Whether `point_m` (x, elevation) is one of `boundary`'s points, exactly."""
+    return bool(np.all(boundary.points_m == point_m, axis=1).any())
 
 
-def _ends(curve: BoundaryCurve) -> np.ndarray:
-    """`curve`'s first and last points (x, elevation), by x, then by elevation."""
-    ends_m = curve.points_m[[0, -1]]
+def _ends(boundary: Boundary) -> np.ndarray:
+    """`boundary`'s first and last points (x, elevation), by x, then by elevation."""
+    ends_m = boundary.points_m[[0, -1]]
     return ends_m[np.lexsort((ends_m[:, 1], ends_m[:, 0]))]
 
 
 # A layer over a half-space, the interface between them flat 5 m down a section 20 m long.
 TWO = Drawing(
     span_m=(0.0, 20.0), depth_m=10.0, cell_m=(0.5, 0.25),
-    interfaces=(SectionCurve(points_m=((0.0, 5.0),)),), layers=(_layer("top", 200.0), _layer("half", 400.0)),
+    interfaces=(Interface(points_m=((0.0, 5.0),)),), layers=(_layer("top", 200.0), _layer("half", 400.0)),
 )  # fmt: skip
 
 
@@ -89,7 +89,7 @@ def test_an_uncovered_outline_begins_where_a_piece_ends_on_it() -> None:
     # its samples begin. A mesh makes the closed outline one spline from its first point: that
     # point one the interface ends on, no point of its own beside it.
     dipping = TWO.replace(
-        interfaces=(SectionCurve(points_m=((0.0, 5.0), (20.0, 5.1))),),
+        interfaces=(Interface(points_m=((0.0, 5.0), (20.0, 5.1))),),
         shapes=(_circle("lens", (10.0, 5.0), 2.0),),
     )
     pieces = visible_pieces(dipping, *dipping.span_m)
@@ -114,8 +114,8 @@ def test_an_upper_shape_hides_the_lower_ones_outline() -> None:
 
 
 def test_a_pinched_interface_ends_on_the_one_above() -> None:
-    crossing = (SectionCurve(points_m=((0.0, 4.0), (20.0, 6.0))),
-                SectionCurve(points_m=((0.0, 6.0), (20.0, 4.0))))  # fmt: skip
+    crossing = (Interface(points_m=((0.0, 4.0), (20.0, 6.0))),
+                Interface(points_m=((0.0, 6.0), (20.0, 4.0))))  # fmt: skip
     drawing = TWO.replace(interfaces=crossing, layers=(*TWO.layers, _layer("rock", 600.0)))
     (upper,), (lower,) = visible_pieces(drawing, *drawing.span_m).interfaces
     np.testing.assert_allclose(lower.points_m, [[0.0, -6.0], [10.0, -5.0]], atol=POSITION_MARGIN_M)
@@ -128,7 +128,7 @@ def test_an_uncovered_outline_is_whole_and_closed() -> None:
     square = Outline(name="lens", points_m=((2.0, 1.0), (6.0, 1.0), (6.0, 3.0), (2.0, 3.0)),
                      material=_elastic(100.0))  # fmt: skip
     drawing = Drawing(span_m=(0.0, 10.0), depth_m=5.0, cell_m=(0.5, 0.25),
-                      interfaces=(SectionCurve(points_m=((0.0, 2.0),)), SectionCurve(points_m=((0.0, 3.5),))),
+                      interfaces=(Interface(points_m=((0.0, 2.0),)), Interface(points_m=((0.0, 3.5),))),
                       layers=(_layer("top", 150.0), _layer("middle", 250.0), _layer("rock", 450.0)),
                       shapes=(square,))  # fmt: skip
     pieces = visible_pieces(drawing, *drawing.span_m)
@@ -143,7 +143,7 @@ def test_an_uncovered_outline_is_whole_and_closed() -> None:
 
 
 def test_a_shape_above_the_surface_ends_on_it() -> None:
-    hill = SectionCurve(points_m=((0.0, 2.0), (10.0, 1.0), (20.0, 2.0)))
+    hill = Interface(points_m=((0.0, 2.0), (10.0, 1.0), (20.0, 2.0)))
     drawing = TWO.replace(surface=hill, shapes=(_circle("boulder", (10.0, 1.0), 1.5),))
     pieces = visible_pieces(drawing, *drawing.span_m)
     ((boulder,),) = pieces.shapes
@@ -197,7 +197,7 @@ def test_the_stretches_of_an_outline_seen_round_its_first_point_are_one_piece() 
     # seen; the rest of it, from one point the upper interface ends on round under its first point
     # (its right) to the other, is one piece, the lower interface's pieces ending on it.
     three = TWO.replace(
-        interfaces=(SectionCurve(points_m=((0.0, 4.0),)), SectionCurve(points_m=((0.0, 6.0),))),
+        interfaces=(Interface(points_m=((0.0, 4.0),)), Interface(points_m=((0.0, 6.0),))),
         layers=(_layer("top", 200.0), _layer("middle", 300.0), _layer("half", 400.0)),
     )
     lens = Circle(name="lens", center_m=(10.0, 5.0), radius_m=2.0, material=_elastic(200.0))
@@ -266,7 +266,7 @@ def test_the_boundaries_extend_past_the_sides_and_close_the_bottom(tmp_path: Pat
     np.testing.assert_array_equal(bottom.points_m, [[0.0, -5.0], [2.0, -5.0]])
     assert pieces.start_elevations_m == (-3.5, -5.0) and pieces.end_elevations_m == ()
     found = boundaries(drawn_ground(drawing, tmp_path), -6.0, 16.0)
-    lines = {tuple(map(tuple, curve.points_m.tolist())) for curve in found.curves}
+    lines = {tuple(map(tuple, boundary.points_m.tolist())) for boundary in found.interfaces}
     assert {((-6.0, -3.5), (0.0, -3.5)), ((-6.0, -5.0), (0.0, -5.0))} <= lines  # flat past
     assert ((0.0, -5.0), (2.0, -5.0)) in lines
     assert found.deepest_elevation_m == -5.0
@@ -289,16 +289,16 @@ def test_the_boundaries_lie_in_the_span_asked_a_smooth_one_as_fine_there(tmp_pat
     # lies in those 20 m, cut where it leaves them, the interface's spline through samples of
     # those 20 m (not MAX_SPLINE_POINT_COUNT of the whole length's, 1 m apart).
     x_m = np.arange(0.0, 401.0, 10.0)
-    wavy = SectionCurve(points_m=tuple(zip(x_m.tolist(), (5.0 + np.sin(x_m / 7.0)).tolist(),
+    wavy = Interface(points_m=tuple(zip(x_m.tolist(), (5.0 + np.sin(x_m / 7.0)).tolist(),
                                            strict=True)), smooth=True)  # fmt: skip
     long = Drawing(span_m=(0.0, 400.0), depth_m=10.0, cell_m=(0.5, 0.25), interfaces=(wavy,),
                    layers=(_layer("top", 200.0), _layer("half", 400.0)),
                    shapes=(_circle("lens", (100.0, 2.0), 1.5),))  # fmt: skip
     found = boundaries(drawn_ground(long, tmp_path), 100.0, 120.0)
-    for curve in (found.surface, *found.curves):
-        assert not curve.closed
-        assert curve.points_m[:, 0].min() >= 100.0 and curve.points_m[:, 0].max() <= 120.0
-    interface, lens = found.curves
+    for boundary in (found.surface, *found.interfaces):
+        assert not boundary.closed
+        assert boundary.points_m[:, 0].min() >= 100.0 and boundary.points_m[:, 0].max() <= 120.0
+    interface, lens = found.interfaces
     np.testing.assert_allclose(interface.points_m[[0, -1], 0], [100.0, 120.0])
     assert np.diff(interface.points_m[:, 0]).max() < 4 * sample_step_m(long)
     np.testing.assert_allclose(lens.points_m[[0, -1]], [[100.0, -0.5], [100.0, -3.5]], atol=1e-4)
@@ -306,7 +306,7 @@ def test_the_boundaries_lie_in_the_span_asked_a_smooth_one_as_fine_there(tmp_pat
 
 
 def test_the_boundaries_are_the_pieces_the_surface_and_the_water_table(tmp_path: Path) -> None:
-    bump = SectionCurve(points_m=((0.0, 1.0), (5.0, 0.0), (10.0, 1.0)))
+    bump = Interface(points_m=((0.0, 1.0), (5.0, 0.0), (10.0, 1.0)))
     sand = Soil(soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3)
     sandy = SECTION.replace(
         surface=bump,
@@ -314,7 +314,7 @@ def test_the_boundaries_are_the_pieces_the_surface_and_the_water_table(tmp_path:
         water_table=WaterTable(points_m=((0.0, 2.0), (10.0, 3.0))),
     )
     found = boundaries(drawn_ground(sandy, tmp_path), 1.0, 9.0)
-    (table,) = found.curves  # the table alone, across the span asked
+    (table,) = found.interfaces  # the table alone, across the span asked
     np.testing.assert_allclose(table.points_m[[0, -1], 0], [1.0, 9.0])
     np.testing.assert_allclose(-table.points_m[[0, -1], 1], [2.1, 2.9])
     np.testing.assert_allclose(found.surface.points_m[[0, -1], 1], [-0.8, -0.8])
@@ -325,15 +325,15 @@ def test_the_boundaries_are_the_pieces_the_surface_and_the_water_table(tmp_path:
 def test_a_drawing_without_a_surface_has_it_at_elevation_0(tmp_path: Path) -> None:
     found = boundaries(drawn_ground(SECTION, tmp_path), -2.0, 12.0)
     np.testing.assert_array_equal(found.surface.points_m, [[-2.0, 0.0], [12.0, 0.0]])
-    assert found.curves == ()
+    assert found.interfaces == ()
 
 
 LENS = _circle("lens", (4.0, 2.0), 1.0)
 POCKET = Outline(name="pocket", points_m=((6.0, 3.0), (8.0, 3.0), (7.0, 4.0)), smooth=True,
                  material=_elastic(120.0))  # fmt: skip
 DRAWN = SECTION.replace(
-    surface=SectionCurve(points_m=((0.0, 1.0), (5.0, 0.0), (10.0, 1.0))),
-    interfaces=(SectionCurve(points_m=((0.0, 3.5),)),),
+    surface=Interface(points_m=((0.0, 1.0), (5.0, 0.0), (10.0, 1.0))),
+    interfaces=(Interface(points_m=((0.0, 3.5),)),),
     layers=(_layer("top", 150.0), _layer("rock", 450.0)),
     shapes=(LENS, POCKET),
 )

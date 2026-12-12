@@ -26,9 +26,9 @@ from sigpipe.objects.grounds.drawing import (
     AnyShape,
     Drawing,
     DrawnGround,
+    Interface,
     Layer,
     Rectangle,
-    SectionCurve,
 )
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
@@ -470,7 +470,7 @@ BLANK = Drawing(
 START_M, END_M = BLANK.span_m
 
 
-def _drawing(interface: SectionCurve, *shapes: AnyShape) -> DrawnGround:
+def _drawing(interface: Interface, *shapes: AnyShape) -> DrawnGround:
     """BLANK with a slow layer down to `interface`, under `shapes`."""
     layers = (Layer(name="top", material=SLOW), *BLANK.layers)
     return drawn_ground(
@@ -481,7 +481,7 @@ def _drawing(interface: SectionCurve, *shapes: AnyShape) -> DrawnGround:
 def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
     # Its line at 2.1 m is painted at 2.25 m on its 0.25 m cells: its one run meshes the drawing,
     # not its painted column.
-    ground = _drawing(SectionCurve(points_m=((START_M, 2.1),)))
+    ground = _drawing(Interface(points_m=((START_M, 2.1),)))
 
     plans, _ = shots.shot_runs(
         ground,
@@ -500,16 +500,16 @@ def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
     ("interface", "shapes"),
     [
         # Under the cells' centers at 2.125 m all along, over those at 2.375 m.
-        (SectionCurve(points_m=((START_M, 2.15), (END_M, 2.35))), ()),
+        (Interface(points_m=((START_M, 2.15), (END_M, 2.35))), ()),
         (
-            SectionCurve(points_m=((START_M, 2.1),)),
+            Interface(points_m=((START_M, 2.1),)),
             (Rectangle(name="small", center_m=(5.1, 1.1), size_m=(0.05, 0.05), material=FAST),),
         ),
     ],
     ids=["a line off level by less than a cell", "a shape smaller than a cell"],
 )
 def test_a_drawing_that_changes_within_its_cells_is_not_unchanged(
-    interface: SectionCurve, shapes: tuple[AnyShape, ...]
+    interface: Interface, shapes: tuple[AnyShape, ...]
 ) -> None:
     # Its picture's columns are the same all along: what it draws is not.
     ground = _drawing(interface, *shapes)
@@ -526,14 +526,14 @@ WIDE = BLANK.replace(span_m=(-40.0, 50.0), depth_m=60.0, cell_m=(1.0, 1.0))
 @pytest.mark.parametrize(
     ("interface", "settings"),
     [
-        (SectionCurve(points_m=((-40.0, 2.0),)), PLANE_STRAIN),
-        (SectionCurve(points_m=((-40.0, 2.0),)), AXISYMMETRIC),
-        (SectionCurve(points_m=((-40.0, 1.0), (50.0, 4.0))), PLANE_STRAIN),
+        (Interface(points_m=((-40.0, 2.0),)), PLANE_STRAIN),
+        (Interface(points_m=((-40.0, 2.0),)), AXISYMMETRIC),
+        (Interface(points_m=((-40.0, 1.0), (50.0, 4.0))), PLANE_STRAIN),
     ],
     ids=["level, one run, plane strain", "level, one run, axisymmetric", "sloping, a run a shot"],
 )
 def test_a_drawings_runs_cover_its_frame_whole_their_pml_around_it(
-    interface: SectionCurve, settings: Specfem2D
+    interface: Interface, settings: Specfem2D
 ) -> None:
     # The line far inside the frame: each run's PML begins at the frame's sides and bottom, never
     # inside it. A run of one side, mirrored about every shot it makes, reaches the frame's end

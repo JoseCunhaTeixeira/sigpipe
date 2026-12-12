@@ -1,7 +1,7 @@
-"""A drawn section read (algorithms.grounds.drawing): its curves as drawn (interfaces, the surface,
-the water table; outlines, circles, ellipses and rectangles), each column exact (the interfaces'
-depths there, the shapes' crossings over them, a soil cut finely), its picture of cells, and the
-drawing as a ground."""
+"""A drawn section read (algorithms.grounds.drawing): its interfaces as drawn (between layers, the
+surface, the water table; outlines, circles, ellipses and rectangles), each column exact (the
+interfaces' depths there, the shapes' crossings over them, a soil cut finely), its picture of cells,
+and the drawing as a ground."""
 
 import math
 import time
@@ -19,17 +19,17 @@ from sigpipe.algorithms.grounds.drawing.columns import (
     drawn_columns,
     soil_values,
 )
-from sigpipe.algorithms.grounds.drawing.curves import (
-    CURVE_SAMPLE_STEP_IN_CELLS,
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
+from sigpipe.algorithms.grounds.drawing.interfaces import (
+    INTERFACE_SAMPLE_STEP_IN_CELLS,
     axes,
-    curve_depths_m,
-    drawn_curve,
+    drawn_depths_m,
+    drawn_points_m,
     holds_points,
     interface_depths_m,
     sample_step_m,
     shape_intervals_m,
 )
-from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.drawing.picture import (
     MAX_WATER_TABLE_SLOPE_RATIO,
     background_cells,
@@ -48,10 +48,10 @@ from sigpipe.objects.grounds.drawing import (
     Circle,
     Drawing,
     Ellipse,
+    Interface,
     Layer,
     Outline,
     Rectangle,
-    SectionCurve,
     WaterTable,
 )
 from sigpipe.objects.grounds.ground import GridFile
@@ -88,8 +88,8 @@ def _layer(name: str, shear_velocity_m_per_s: float) -> Layer:
     return Layer(name=name, material=_elastic(shear_velocity_m_per_s))
 
 
-def _flat(*depths_m: float) -> tuple[SectionCurve, ...]:
-    return tuple(SectionCurve(points_m=((0.0, depth_m),)) for depth_m in depths_m)
+def _flat(*depths_m: float) -> tuple[Interface, ...]:
+    return tuple(Interface(points_m=((0.0, depth_m),)) for depth_m in depths_m)
 
 
 ROCK = _layer("rock", 450.0)
@@ -110,26 +110,26 @@ def _area(polygon: np.ndarray) -> float:
     return 0.5 * abs(float(np.dot(x, np.roll(z, -1)) - np.dot(z, np.roll(x, -1))))
 
 
-# The curves as drawn.
+# The interfaces as drawn.
 
 
 def test_an_interface_is_flat_past_its_points() -> None:
-    interface = SectionCurve(points_m=((2.0, 2.0), (8.0, 4.0)))
+    interface = Interface(points_m=((2.0, 2.0), (8.0, 4.0)))
     np.testing.assert_allclose(
-        curve_depths_m(interface, np.array([-5.0, 2.0, 5.0, 8.0, 20.0])), [2.0, 2.0, 3.0, 4.0, 4.0]
+        drawn_depths_m(interface, np.array([-5.0, 2.0, 5.0, 8.0, 20.0])), [2.0, 2.0, 3.0, 4.0, 4.0]
     )
 
 
 def test_a_straight_interface_is_its_polyline_across_the_section() -> None:
-    interface = SectionCurve(points_m=((2.0, 2.0), (4.0, 4.5), (8.0, 1.0)))
-    assert drawn_curve(interface, SECTION).tolist() == [
+    interface = Interface(points_m=((2.0, 2.0), (4.0, 4.5), (8.0, 1.0)))
+    assert drawn_points_m(interface, SECTION).tolist() == [
         [0.0, 2.0], [2.0, 2.0], [4.0, 4.5], [8.0, 1.0], [10.0, 1.0]
     ]  # fmt: skip
 
 
 def test_a_smooth_interface_passes_through_its_points_without_overshoot() -> None:
     points_m = ((0.0, 2.0), (4.0, 4.5), (8.0, 4.5), (10.0, 1.0))
-    drawn = drawn_curve(SectionCurve(points_m=points_m, smooth=True), SECTION)
+    drawn = drawn_points_m(Interface(points_m=points_m, smooth=True), SECTION)
     for x_m, depth_m in points_m:
         assert depth_m in drawn[drawn[:, 0] == x_m, 1]
     between = drawn[(drawn[:, 0] >= 4.0) & (drawn[:, 0] <= 8.0), 1]
@@ -137,7 +137,7 @@ def test_a_smooth_interface_passes_through_its_points_without_overshoot() -> Non
     falling = drawn[drawn[:, 0] >= 8.0, 1]
     assert (np.diff(falling) <= 0).all() and falling.min() >= 1.0  # monotone, within its points
     assert np.diff(drawn[:, 0]).max() <= sample_step_m(SECTION) + 1e-12
-    assert sample_step_m(SECTION) == CURVE_SAMPLE_STEP_IN_CELLS * min(SECTION.cell_m)
+    assert sample_step_m(SECTION) == INTERFACE_SAMPLE_STEP_IN_CELLS * min(SECTION.cell_m)
 
 
 def test_an_outline_holds_its_inside() -> None:
@@ -150,14 +150,14 @@ def test_an_outline_holds_its_inside() -> None:
 def test_a_smooth_outline_closes_through_its_points() -> None:
     diamond = ((5.0, 1.0), (7.0, 2.5), (5.0, 4.0), (3.0, 2.5))
     smooth = Outline(name="lens", points_m=diamond, smooth=True, **VALUES)
-    drawn = drawn_curve(smooth, SECTION)
+    drawn = drawn_points_m(smooth, SECTION)
     for point in diamond:
         assert np.hypot(*(drawn - point).T).min() < 1e-12
     steps = np.hypot(*np.diff(np.vstack((drawn, drawn[:1])), axis=0).T)
     step = sample_step_m(SECTION)
     assert step * 0.4 < steps.min() and steps.max() <= step + 1e-12  # closed, a step apart
     straight = Outline(name="lens", points_m=diamond, **VALUES)
-    assert _area(drawn) > _area(drawn_curve(straight, SECTION))  # rounded out, past its corners
+    assert _area(drawn) > _area(drawn_points_m(straight, SECTION))  # rounded out, past its corners
     assert _held(smooth, 5.0, 2.5) and _held(smooth, 6.2, 1.7) and not _held(straight, 6.2, 1.7)
 
 
@@ -165,7 +165,7 @@ def test_a_circle_holds_its_inside() -> None:
     circle = Circle(name="cavity", center_m=(5.0, 2.5), radius_m=1.5, **VALUES)
     assert _held(circle, 5.0, 2.5) and _held(circle, 6.4, 2.5) and _held(circle, 5.0, 1.1)
     assert not _held(circle, 6.6, 2.5) and not _held(circle, 6.1, 3.6)
-    drawn = drawn_curve(circle, SECTION)
+    drawn = drawn_points_m(circle, SECTION)
     np.testing.assert_allclose(np.hypot(*(drawn - (5.0, 2.5)).T), 1.5)
 
 
@@ -186,7 +186,12 @@ def test_a_turned_rectangle_holds_its_inside() -> None:
     assert _held(upright, 5.0, 4.2) and _held(upright, 5.4, 2.5)
     assert not _held(upright, 6.8, 2.5) and not _held(upright, 5.0, 4.6)
     flat = upright.replace(angle_degrees=0.0)
-    assert drawn_curve(flat, SECTION).tolist() == [[3.0, 2.0], [7.0, 2.0], [7.0, 3.0], [3.0, 3.0]]
+    assert drawn_points_m(flat, SECTION).tolist() == [
+        [3.0, 2.0],
+        [7.0, 2.0],
+        [7.0, 3.0],
+        [3.0, 3.0],
+    ]
 
 
 def test_a_shape_holds_a_vertical_between_its_crossings() -> None:
@@ -207,9 +212,9 @@ def test_a_shape_holds_a_vertical_between_its_crossings() -> None:
 
 
 def test_an_interface_lies_on_the_one_over_it_where_it_is_drawn_higher() -> None:
-    hill = SectionCurve(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
-    crossing = (SectionCurve(points_m=((0.0, 1.5),)),
-                SectionCurve(points_m=((0.0, 3.0), (10.0, 1.0))))  # fmt: skip
+    hill = Interface(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
+    crossing = (Interface(points_m=((0.0, 1.5),)),
+                Interface(points_m=((0.0, 3.0), (10.0, 1.0))))  # fmt: skip
     drawing = SECTION.replace(surface=hill, interfaces=crossing,
                               layers=(_layer("a", 150.0), _layer("b", 250.0), ROCK))  # fmt: skip
     found = interface_depths_m(drawing, np.array([1.0, 5.0, 8.0]))
@@ -288,7 +293,7 @@ def test_an_empty_cell_is_refused_by_the_grid(tmp_path: Path) -> None:
 
 
 # A hill: its feet 2 m down the section's top, its top 1 m down, straight between.
-HILL = SectionCurve(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
+HILL = Interface(points_m=((0.0, 2.0), (5.0, 1.0), (10.0, 2.0)))
 
 
 def test_the_cells_above_the_surface_are_air_not_empty() -> None:
@@ -302,7 +307,7 @@ def test_the_cells_above_the_surface_are_air_not_empty() -> None:
     grid = cells_grid(drawing, cells)
     np.testing.assert_allclose(grid.ground_elevations_m, -surface_m)  # each column's ground
     assert grid.column(5.0).position.z_m == pytest.approx(-1.0)
-    np.testing.assert_allclose(drawn_curve(HILL, drawing), [(0.0, 2.0), (5.0, 1.0), (10.0, 2.0)])
+    np.testing.assert_allclose(drawn_points_m(HILL, drawing), [(0.0, 2.0), (5.0, 1.0), (10.0, 2.0)])
 
 
 # Soils, by sigpipe's rock physics of a soil column (rock_physics).
@@ -395,7 +400,7 @@ def test_a_soil_of_its_types_own_properties_is_the_type() -> None:
 
 
 def test_each_soil_column_stands_under_its_own_surface_and_water_table() -> None:
-    drawing = SANDY.replace(surface=SectionCurve(points_m=((0.0, 0.5), (10.0, 1.0))),
+    drawing = SANDY.replace(surface=Interface(points_m=((0.0, 0.5), (10.0, 1.0))),
                             water_table=WaterTable(points_m=((0.0, 1.5), (10.0, 2.5))))  # fmt: skip
     positions_m, elevations_m = axes(drawing)
     cells = painted(drawing, None)
@@ -502,7 +507,7 @@ def test_a_soil_shape_under_the_background_is_refused(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("changes", "said"),
     [
-        pytest.param({"surface": SectionCurve(points_m=((0.0, 1.0),)),
+        pytest.param({"surface": Interface(points_m=((0.0, 1.0),)),
                       "water_table": WaterTable(points_m=((0.0, 2.0), (10.0, 0.8)))},
                      "under the surface", id="a table above the surface"),
         pytest.param({"water_table": WaterTable(points_m=((0.0, 1.0), (2.0, 1.6)))}, "1 in 4",
@@ -535,7 +540,7 @@ def test_a_water_table_of_1_in_4_is_drawn() -> None:
 def test_a_drawings_columns_read_at_once_are_each_read_alone() -> None:
     lens = Circle(name="lens", center_m=(5.0, 2.0), radius_m=1.2, material=SAND)
     drawing = SANDY.replace(
-        surface=SectionCurve(points_m=((0.0, 0.5), (10.0, 0.0)), smooth=True), shapes=(lens,)
+        surface=Interface(points_m=((0.0, 0.5), (10.0, 0.0)), smooth=True), shapes=(lens,)
     )
     positions_m = np.array([-1.0, 0.0, 3.3, 4.2, 5.0, 6.1, 10.0, 11.0])
     together = drawn_columns(drawing, positions_m, [None] * positions_m.size)
@@ -543,8 +548,8 @@ def test_a_drawings_columns_read_at_once_are_each_read_alone() -> None:
 
 
 def test_an_exact_column_holds_the_interfaces_depths() -> None:
-    sloping = (SectionCurve(points_m=((0.0, 1.0), (10.0, 3.0))),
-               SectionCurve(points_m=((0.0, 2.5), (10.0, 4.5))))  # fmt: skip
+    sloping = (Interface(points_m=((0.0, 1.0), (10.0, 3.0))),
+               Interface(points_m=((0.0, 2.5), (10.0, 4.5))))  # fmt: skip
     drawing = LAYERED.replace(interfaces=sloping)
     column = drawn_column(drawing, 4.0, None)
     np.testing.assert_allclose(column.depths_m[:2], [1.8, 3.3], atol=POSITION_MARGIN_M)
@@ -567,8 +572,8 @@ def test_a_circle_in_a_column_is_its_crossings() -> None:
 
 
 def test_an_interface_drawn_above_the_one_over_it_pinches_its_layer() -> None:
-    crossing = (SectionCurve(points_m=((0.0, 2.0),)),
-                SectionCurve(points_m=((0.0, 3.0), (10.0, 1.0))))  # fmt: skip
+    crossing = (Interface(points_m=((0.0, 2.0),)),
+                Interface(points_m=((0.0, 3.0), (10.0, 1.0))))  # fmt: skip
     drawing = LAYERED.replace(interfaces=crossing)
     column = drawn_column(drawing, 8.0, None)
     assert (column.thicknesses_m[:-1] > 0).all()
@@ -686,7 +691,7 @@ def test_a_drawing_is_a_ground_by_its_columns(tmp_path: Path) -> None:
 def test_a_soil_drawing_is_a_ground_in_under_two_seconds(tmp_path: Path) -> None:
     clay = Soil(soil=SoilType.CLAY, coordination_number=8, non_slipping_fraction=0.3)
     drawing = Drawing(span_m=(0.0, 50.0), depth_m=20.0, cell_m=(0.5, 0.25),
-                      interfaces=(SectionCurve(points_m=((0.0, 4.0), (50.0, 6.0))),),
+                      interfaces=(Interface(points_m=((0.0, 4.0), (50.0, 6.0))),),
                       layers=(Layer(name="sand", material=SAND), Layer(name="clay", material=clay)),
                       shapes=(Circle(name="lens", center_m=(25.0, 8.0), radius_m=2.0, material=SAND),),
                       water_table=WaterTable(points_m=((0.0, 2.0), (50.0, 5.0))))  # fmt: skip

@@ -15,9 +15,9 @@ from pathlib import Path
 import numpy as np
 
 from sigpipe.algorithms.grounds.drawing.columns import BACKGROUND, owner_materials, soil_values
-from sigpipe.algorithms.grounds.drawing.curves import (
+from sigpipe.algorithms.grounds.drawing.interfaces import (
     axes,
-    drawn_curve,
+    drawn_points_m,
     holds_points,
     interface_depths_m,
     surface_depths_m,
@@ -116,7 +116,7 @@ def check_water_table(drawing: Drawing) -> None:
     the surface; nothing where it has none."""
     if drawing.water_table is None:
         return
-    positions_m, depths_m = drawn_curve(drawing.water_table, drawing).T
+    positions_m, depths_m = drawn_points_m(drawing.water_table, drawing).T
     slopes = np.abs(np.diff(depths_m) / np.diff(positions_m))
     steepest = int(np.argmax(slopes))
     if slopes[steepest] > MAX_WATER_TABLE_SLOPE_RATIO + WATER_TABLE_SLOPE_MARGIN:

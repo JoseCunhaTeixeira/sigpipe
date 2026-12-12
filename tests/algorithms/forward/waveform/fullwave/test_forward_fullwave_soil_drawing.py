@@ -20,7 +20,7 @@ from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
-from sigpipe.objects.grounds.drawing import Drawing, Layer, SectionCurve, WaterTable
+from sigpipe.objects.grounds.drawing import Drawing, Interface, Layer, WaterTable
 from sigpipe.objects.grounds.petro_model import Soil, SoilType
 from sigpipe.objects.grounds.velocity_model import Elastic
 
@@ -39,7 +39,7 @@ SOILS = Drawing(
     span_m=(-20.0, 80.0),
     depth_m=30.0,
     cell_m=(0.5, 0.25),
-    interfaces=(SectionCurve(points_m=((0.0, 4.0),)), SectionCurve(points_m=((0.0, 12.0),))),
+    interfaces=(Interface(points_m=((0.0, 4.0),)), Interface(points_m=((0.0, 12.0),))),
     layers=(
         Layer(name="sand", material=SAND),
         Layer(name="clay", material=CLAY),
@@ -56,7 +56,7 @@ FLAT_SOILS = Drawing(
     span_m=(-20.0, 80.0),
     depth_m=30.0,
     cell_m=(0.5, 0.25),
-    interfaces=(SectionCurve(points_m=((0.0, 6.0),)),),
+    interfaces=(Interface(points_m=((0.0, 6.0),)),),
     layers=(Layer(name="sand", material=SAND), Layer(name="rock", material=ROCK)),
     water_table=WaterTable(points_m=((0.0, 2.0),)),
 )
