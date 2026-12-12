@@ -270,8 +270,12 @@ type ModeledGround = Annotated[
 
 
 def _along_the_line(points_m: Points, what: str) -> None:
-    """ValueError unless `points_m` (of `what`) are one at least, x increasing."""
+    """ValueError unless `points_m` (of `what`) are one at least, x increasing: each more than
+    POSITION_MARGIN_M after the one before."""
     if not points_m:
         raise ValueError(f"{what} needs 1 point at least, got none")
-    if any(following[0] <= point[0] for point, following in pairwise(points_m)):
-        raise ValueError(f"{what}'s points must go along the line, x increasing, got {points_m}")
+    if any(following[0] - point[0] <= POSITION_MARGIN_M for point, following in pairwise(points_m)):
+        raise ValueError(
+            f"{what}'s points must go along the line, x increasing, each more than "
+            f"{POSITION_MARGIN_M:g} m after the one before, got {points_m}"
+        )

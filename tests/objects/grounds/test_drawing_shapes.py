@@ -81,6 +81,12 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
         pytest.param(
             SectionCurve, {"points_m": ((2.0, 2.0), (1.0, 2.0))}, "x increasing", id="x back"
         ),
+        pytest.param(
+            SectionCurve,
+            {"points_m": ((1.0, 2.0), (1.0 + 5e-7, 3.0))},
+            "x increasing",
+            id="x within the margin",
+        ),
         pytest.param(Outline, {"points_m": ((0.0, 1.0), (2.0, 1.0))}, "3 points", id="two points"),
         pytest.param(
             Outline, {"points_m": ((0.0, 1.0), (2.0, 1.0), (2.0, 1.0))}, "twice", id="twice"
