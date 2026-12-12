@@ -222,12 +222,18 @@ the column on the axis 1 m wide) grew 47 times over 3 s, and faster with thinner
 times with 8 rows, blown up with 16); its stations from 2 m (a column 1.5 m wide), it died away, as
 free-form's (3 m). A plane-strain run, with no axis, dies away there.
 
-A run costs about 3 µs per element and time step on one core (2.6 axisymmetric, 3.0 in plane
-strain, on the validation's layer): the checks' `ELEMENT_STEP_COST_S`. The line's cost
-(`checks.line_cost_check`) is its runs (one for a ground the same all along, one a shot
-otherwise) each as long as the checked shot's, meshed as the settings say, and in plane strain
-beside what it would be meshed the other way, or why that way does not mesh the ground; it fails
-past an hour (`LONG_LINE_S`).
+What a run costs on one core is its elements' cost at each time step (`checks.run_cost_s`, the costs
+`ELEMENT_STEP_COSTS_S`): with attenuation, 0.95 µs a plain element and 6.0 µs a C-PML element, which
+updates memory variables of its own too; elastic (no quality factor, SPECFEM2D's attenuation off),
+0.55 and 1.9 µs. Under Stacey's condition or with free edges, the absorbing layers' elements are
+plain ones. Timed on seven of the library's lines (their first runs, each alone at two lengths, its
+fixed cost a few seconds at most; three standard linear solids), with their Q, elastic and with
+Stacey's edges, these costs give each plane-strain run within 3.5 %, where one cost of 3 µs an
+element was 29 % under to 6 % over; axisymmetric runs take 5 to 12 % more. The line's cost
+(`checks.line_cost_check`) is its runs (one for a ground the same all along, one a shot otherwise)
+each as long as the checked shot's, meshed as the settings say, and in plane strain beside what it
+would be meshed the other way, or why that way does not mesh the ground; it fails past an hour
+(`LONG_LINE_S`).
 
 ## A shot's waves
 
@@ -269,6 +275,14 @@ its mode as free-form's (2 frequencies off, at the sidelobe), a finer, deeper me
 records as much (4.5 % the median trace, 2.8 % of the record's peak at most), and a library line's
 images lie within 0.4 % of free-form's at every frequency, its traces within 2 % of the record's
 peak.
+
+Soils under a water table (`tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_soil_drawing.py`,
+slow): 6 m of sigpipe's sand over a rock of Vs 800, the table level 2 m down, the sand's Vp from
+520 m/s over it to 1,670 m/s under it, each element graded by the rock physics at its points. In
+plane strain, the image's ridge lies within 2 % of the drawing's exact column's mode 0 at all 32
+frequencies where three wavelengths fit, and off the same sand's dry curve at 15 of them: SPECFEM2D
+images the table. Axisymmetric, SPECFEM2D's C-PML grew on this wet sand: the record died away until
+1.15 s, then grew 13 times by 1.5 s at every station, and was refused as a run that grows is.
 
 Every run must die away however long it lasts: the layer and a thin stiff crust over a soft layer
 to 2 s and 3 s, and the layer under a gentle hill (2 m high, 8 m wide), each tenth of the run's

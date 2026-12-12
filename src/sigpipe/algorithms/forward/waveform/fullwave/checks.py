@@ -1,10 +1,12 @@
 """A drawing's grid and a shot's mesh checked, what each found and whether it holds what
 SPECFEM2D's validation held (docs/specfem2d.md): the mesh of the run that makes a shot, as the
 runs mesh it (shots.shot_runs), and its points per wavelength, the shapes of its elements, what the
-run costs (its elements, its time step, its steps) and its absorbing layers; and what the line
-costs (in plane strain meshed either way, free-form or in rows), held under LONG_LINE_S."""
+run costs (its elements, its C-PML's apart, its time step, its steps: run_cost_s) and its absorbing
+layers; and what the line costs (in plane strain meshed either way, free-form or in rows), held
+under LONG_LINE_S."""
 
 from collections.abc import Sequence
+from typing import Literal
 
 import numpy as np
 
@@ -28,8 +30,13 @@ from sigpipe.objects.forward.modeling import (
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import Drawing, ModeledGround
 
-# What a run costs on one core (s), an element and a time step (docs/specfem2d.md).
-ELEMENT_STEP_COST_S = 3e-6
+# What a run costs on one core (s), an element and a time step, elastic or with attenuation (its
+# standard linear solids' memory variables): a plain element's, then a C-PML element's, which
+# updates memory variables of its own too (docs/specfem2d.md, measured).
+ELEMENT_STEP_COSTS_S: dict[Literal["elastic", "viscoelastic"], tuple[float, float]] = {
+    "elastic": (0.55e-6, 1.9e-6),
+    "viscoelastic": (0.95e-6, 6.0e-6),
+}
 # A line that runs longer than this on one core (s) is told so (line_cost_check): an hour.
 LONG_LINE_S = 3_600.0
 # Each meshing as the checks name it.
@@ -73,12 +80,13 @@ def grid_check(drawing: Drawing, cells: np.ndarray) -> Check:
 def mesh_checks(
     mesh: Mesh,
     wavelet: Wavelet,
+    quality_factor: float | None,
     settings: Specfem2D,
     sampling_frequency_hz: float,
     duration_s: float,
 ) -> tuple[Check, Check, Check, Check]:
     """The checks of a shot's `mesh` run by `settings` for records `duration_s` (s) long at
-    `sampling_frequency_hz`:
+    `sampling_frequency_hz`, with the line's `quality_factor` (None: elastic):
 
     - the points per S wavelength at the wavelet's highest frequency, the least of the
       elements', (GLL_POINT_COUNT - 1)·Vs/(highest_frequency·length), its length the longest
@@ -87,7 +95,7 @@ def mesh_checks(
       MIN_ELEMENT_QUALITY (mesh.element_qualities), a sentence for each problem found;
     - what the run costs, in one sentence: its elements, its time step (at or under the mesh's
       stable one), the steps the run takes (run_duration: the wavelet's lead, the record and the
-      taper) and what they cost (ELEMENT_STEP_COST_S an element and step);
+      taper) and what they cost (run_cost_s);
     - the absorbing layers, PML_ELEMENT_COUNT elements thick at least: their thickness beside and
       below, and how C-PML damps and stretches them, or the plain elements Stacey's condition lies
       past; free edges hold, said so."""
@@ -126,7 +134,7 @@ def mesh_checks(
     except ValueError as error:
         cost = Check(name="run cost", found=str(error), holds=False)
     else:
-        cost_s = len(mesh.element_nodes) * step_count * ELEMENT_STEP_COST_S
+        cost_s = run_cost_s(mesh, step_count, quality_factor, settings)
         cost = Check(
             name="run cost",
             found=f"{len(mesh.element_nodes):_} elements, a time step of "
@@ -172,17 +180,18 @@ def line_cost_check(
     receiver_positions_m: Sequence[float],
     receiver_depths_m: Sequence[float],
     wavelet: Wavelet,
+    quality_factor: float | None,
     settings: Specfem2D,
     sampling_frequency_hz: float,
     duration_s: float,
     shot_index: int,
 ) -> Check:
-    """What the line of shot_mesh's arguments costs on one core for records `duration_s` (s) long
-    at `sampling_frequency_hz`: its runs (shots.shot_runs) each as long as that of shot
-    `shot_index`, whose `mesh` is the one the settings make (shot_mesh's), and in plane strain as
-    long as it would be meshed the other way (Specfem2D.meshing), or why that way does not mesh
-    this ground (an axisymmetric run is meshed free-form alone). It holds where the settings' line
-    runs under LONG_LINE_S."""
+    """What the line of shot_mesh's arguments costs on one core for records `duration_s` (s) long at
+    `sampling_frequency_hz`, with its `quality_factor` (None: elastic): its runs (shots.shot_runs)
+    each as long as that of shot `shot_index`, whose `mesh` is the one the settings make
+    (shot_mesh's), and in plane strain as long as it would be meshed the other way
+    (Specfem2D.meshing), or why that way does not mesh this ground (an axisymmetric run is meshed
+    free-form alone). It holds where the settings' line runs under LONG_LINE_S."""
     plans, run_rows = shot_runs(
         ground,
         source_positions_m,
@@ -193,7 +202,9 @@ def line_cost_check(
     )
     count = len(plans)
     try:
-        cost_s = count * _run_cost_s(mesh, wavelet, settings, sampling_frequency_hz, duration_s)
+        cost_s = count * _run_cost_s(
+            mesh, wavelet, quality_factor, settings, sampling_frequency_hz, duration_s
+        )
     except ValueError as error:
         return Check(name="line cost", found=str(error), holds=False)
     found = (
@@ -205,13 +216,27 @@ def line_cost_check(
         try:
             other_mesh = run_mesh(plans[run_rows[shot_index][0]], wavelet, other)
             other_s = count * _run_cost_s(
-                other_mesh, wavelet, other, sampling_frequency_hz, duration_s
+                other_mesh, wavelet, quality_factor, other, sampling_frequency_hz, duration_s
             )
         except (ValueError, ImportError) as error:
             found += f"; not {_MESHINGS[other.meshing]}: {error}"
         else:
             found += f"; {_MESHINGS[other.meshing]} about {_duration_text(other_s)}"
     return Check(name="line cost", found=found, holds=cost_s <= LONG_LINE_S)
+
+
+def run_cost_s(
+    mesh: Mesh, step_count: int, quality_factor: float | None, settings: Specfem2D
+) -> float:
+    """What `step_count` time steps of the run of `mesh` by `settings` cost on one core (s), elastic
+    where `quality_factor` is None, else with attenuation (ELEMENT_STEP_COSTS_S): its plain
+    elements, and those of its absorbing layers (mesh.pml_regions) at a C-PML element's cost under
+    the settings' C-PML; under Stacey's condition or with free edges, the layers are plain
+    elements."""
+    plain_s, pml_s = ELEMENT_STEP_COSTS_S["elastic" if quality_factor is None else "viscoelastic"]
+    elements = len(mesh.element_nodes)
+    layers = len(mesh.pml_regions) if settings.absorbing_boundary == "c-pml" else 0
+    return step_count * ((elements - layers) * plain_s + layers * pml_s)
 
 
 def _run_steps(
@@ -232,14 +257,15 @@ def _run_steps(
 def _run_cost_s(
     mesh: Mesh,
     wavelet: Wavelet,
+    quality_factor: float | None,
     settings: Specfem2D,
     sampling_frequency_hz: float,
     duration_s: float,
 ) -> float:
-    """What the run of `mesh` costs on one core (s): its elements times its steps (_run_steps)
-    times ELEMENT_STEP_COST_S."""
+    """What the run of `mesh` costs on one core (s): run_cost_s of the steps it takes
+    (_run_steps)."""
     step_count = _run_steps(mesh, wavelet, settings, sampling_frequency_hz, duration_s)[1]
-    return len(mesh.element_nodes) * step_count * ELEMENT_STEP_COST_S
+    return run_cost_s(mesh, step_count, quality_factor, settings)
 
 
 def _points_per_wavelength(mesh: Mesh, frequency_hz: float) -> float:

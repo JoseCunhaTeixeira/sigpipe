@@ -12,10 +12,12 @@ from layered_grounds import layered
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave.checks import (
+    ELEMENT_STEP_COSTS_S,
     LONG_LINE_S,
     grid_check,
     line_cost_check,
     mesh_checks,
+    run_cost_s,
     shot_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
@@ -93,7 +95,7 @@ def mesh_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> Mesh:
 
 def checks_of(settings: Specfem2D) -> tuple[Check, Check, Check, Check]:
     """The checks of LINE's shot 1 run by `settings`."""
-    return mesh_checks(mesh_of(settings), WAVELET, settings, 1_000.0, 0.5)
+    return mesh_checks(mesh_of(settings), WAVELET, LINE.quality_factor, settings, 1_000.0, 0.5)
 
 
 def line_cost_of(
@@ -109,6 +111,7 @@ def line_cost_of(
         receiver_positions_m(LINE.receivers),
         receiver_depths_m(LINE.receivers),
         WAVELET,
+        LINE.quality_factor,
         settings,
         1_000.0,
         duration_s,
@@ -263,7 +266,12 @@ def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
     positions_m[nodes[0]] = 3 * center_m - 2 * positions_m[nodes[0]]
 
     drawing = mesh_checks(
-        mesh.replace(node_positions_m=positions_m), WAVELET, PLANE_STRAIN, 1_000.0, 0.5
+        mesh.replace(node_positions_m=positions_m),
+        WAVELET,
+        LINE.quality_factor,
+        PLANE_STRAIN,
+        1_000.0,
+        0.5,
     )[1]
 
     assert drawing.name == "element shapes" and not drawing.holds
@@ -281,6 +289,37 @@ def test_a_shots_mesh_is_meshed_as_its_settings_say() -> None:
     corners_m = mesh.node_positions_m[mesh.element_nodes]
     np.testing.assert_allclose(corners_m[:, 0, 0], corners_m[:, 3, 0])
     np.testing.assert_allclose(corners_m[:, 1, 0], corners_m[:, 2, 0])
+
+
+def test_a_runs_cost_counts_its_c_pml_elements_and_its_attenuation_at_their_own_costs() -> None:
+    # A C-PML element updates memory variables of its own at each step, several times a plain
+    # element's work, and attenuation adds its standard linear solids' (docs/specfem2d.md): an
+    # elastic run (no quality factor) is the cheaper. Under Stacey's condition or with free edges,
+    # the same mesh's absorbing layers are plain elements.
+    mesh = mesh_of(PLANE_STRAIN)
+    layers = len(mesh.pml_regions)
+    assert 0 < layers < len(mesh.element_nodes)
+    plain = len(mesh.element_nodes) - layers
+    costs = ELEMENT_STEP_COSTS_S
+    for quality_factor, (plain_s, pml_s) in (
+        (None, costs["elastic"]),
+        (30.0, costs["viscoelastic"]),
+    ):
+        assert plain_s < pml_s
+        assert run_cost_s(mesh, 1_000, quality_factor, PLANE_STRAIN) == pytest.approx(
+            1_000 * (plain * plain_s + layers * pml_s)
+        )
+        for edges in ("stacey", "none"):
+            settings = PLANE_STRAIN.replace(absorbing_boundary=edges)
+            assert run_cost_s(mesh, 1_000, quality_factor, settings) == pytest.approx(
+                1_000 * len(mesh.element_nodes) * plain_s
+            )
+    assert all(
+        elastic_s < viscoelastic_s
+        for elastic_s, viscoelastic_s in zip(
+            ELEMENT_STEP_COSTS_S["elastic"], ELEMENT_STEP_COSTS_S["viscoelastic"], strict=True
+        )
+    )
 
 
 def test_the_line_cost_counts_its_runs_meshed_both_ways() -> None:

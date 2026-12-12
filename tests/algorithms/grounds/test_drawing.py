@@ -432,26 +432,70 @@ def test_a_water_table_under_the_soils_leaves_them_dry_down_to_their_bottom() ->
     np.testing.assert_array_equal(cells[2][:, ~sand], 2_100.0)
 
 
-def test_an_elastic_shape_in_a_soil_keeps_its_values_and_the_soil_round_it_its_own() -> None:
-    stone = Rectangle(
-        name="stone",
-        center_m=(5.0, 1.25),
-        size_m=(2.0, 0.5),
-        material=Elastic(
-            shear_velocity_m_per_s=800.0,
-            compressional_velocity_m_per_s=1_600.0,
-            density_kg_per_m3=2_300.0,
-        ),
-    )
-    positions_m, elevations_m = axes(SANDY)
+STONE = Rectangle(
+    name="stone",
+    center_m=(5.0, 3.0),
+    size_m=(2.0, 1.0),
+    material=Elastic(
+        shear_velocity_m_per_s=800.0,
+        compressional_velocity_m_per_s=1_600.0,
+        density_kg_per_m3=2_300.0,
+    ),
+)
+# The sand down to 3 m, over the rock.
+SAND_ON_ROCK = SANDY.replace(
+    interfaces=_flat(3.0), layers=(Layer(name="sand", material=SAND), ROCK)
+)
+
+
+def test_an_elastic_shape_on_the_rock_keeps_its_values_and_the_soil_round_it_its_own() -> None:
+    # The stone rests on the rock, half in the sand: no soil under it, the sand over it and round
+    # it weighed by the sand over it alone, as without the stone.
+    positions_m, elevations_m = axes(SAND_ON_ROCK)
     x_m, depths_m = np.meshgrid(positions_m, -elevations_m + SANDY.cell_m[1] / 2, indexing="ij")
-    inside = holds_points(stone, SANDY, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
-    alone, with_stone = painted(SANDY, None), painted(SANDY.replace(shapes=(stone,)), None)
+    inside = holds_points(STONE, SAND_ON_ROCK, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
+    alone = painted(SAND_ON_ROCK, None)
+    with_stone = painted(SAND_ON_ROCK.replace(shapes=(STONE,)), None)
     assert inside.any()
     np.testing.assert_array_equal(
         with_stone[:, inside].T, [[800.0, 1_600.0, 2_300.0]] * int(inside.sum())
     )
-    np.testing.assert_array_equal(with_stone[:, ~inside], alone[:, ~inside])
+    np.testing.assert_allclose(with_stone[:, ~inside], alone[:, ~inside], rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("changes", "over", "soil"),
+    [
+        pytest.param({"interfaces": _flat(2.0), "layers": (ROCK, Layer(name="sand", material=SAND))},
+                     "'rock'", "'sand'", id="an elastic layer over a soil's"),
+        pytest.param({"shapes": (STONE,)}, "'stone'", "'sand'", id="an elastic shape in a soil"),
+        pytest.param({"interfaces": _flat(2.0), "layers": (Layer(name="sand", material=SAND), ROCK),
+                      "shapes": (Circle(name="lens", center_m=(5.0, 3.5), radius_m=0.8,
+                                        material=SAND),)},
+                     "'rock'", "'lens'", id="a soil shape in the rock"),
+    ],
+)  # fmt: skip
+def test_anything_elastic_over_a_soil_is_refused(
+    changes: dict[str, Any], over: str, soil: str
+) -> None:
+    # The soils' rock physics weighs a soil by the soils over it alone: soils lie on top, elastic
+    # below, down every column.
+    drawing = SANDY.replace(**changes)
+    said = f"Soils lie on top, elastic below: {over} lies over the soil {soil} at x = "
+    with pytest.raises(ValueError, match=said):
+        painted(drawing, None)
+    with pytest.raises(ValueError, match=said):
+        drawn_column(drawing, 5.0, None)
+
+
+def test_a_soil_shape_under_the_background_is_refused(tmp_path: Path) -> None:
+    positions_m, _ = axes(SECTION)
+    ground_grid(LAYERS, positions_m[::2], 0.25, 5.0).save(tmp_path / "under.hdf5")
+    lens = Circle(name="lens", center_m=(5.0, 2.5), radius_m=0.8, material=SAND)
+    drawing = SANDY.replace(layers=(), background=GridFile(path=Path("under.hdf5")), shapes=(lens,))
+    under = background_cells(drawing, background_ground(drawing, tmp_path))
+    with pytest.raises(ValueError, match="the background lies over the soil 'lens' at x = "):
+        painted(drawing, under)
 
 
 @pytest.mark.parametrize(
@@ -633,7 +677,7 @@ def test_a_soil_drawing_is_a_ground_in_under_two_seconds(tmp_path: Path) -> None
     drawing = Drawing(span_m=(0.0, 50.0), depth_m=20.0, cell_m=(0.5, 0.25),
                       interfaces=(SectionCurve(points_m=((0.0, 4.0), (50.0, 6.0))),),
                       layers=(Layer(name="sand", material=SAND), Layer(name="clay", material=clay)),
-                      shapes=(Circle(name="stone", center_m=(25.0, 8.0), radius_m=2.0, **VALUES),),
+                      shapes=(Circle(name="lens", center_m=(25.0, 8.0), radius_m=2.0, material=SAND),),
                       water_table=WaterTable(points_m=((0.0, 2.0), (50.0, 5.0))))  # fmt: skip
     start = time.perf_counter()
     ground = drawn_ground(drawing, tmp_path)

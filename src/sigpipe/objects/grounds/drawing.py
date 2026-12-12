@@ -20,8 +20,12 @@ picture of cells, the pieces one sees, a mesh's regions): sigpipe.algorithms.gro
   layers, the first on top, and count inside the model's frame only.
 - The ground is the model's: past its sides, its end columns; under its bottom, the half-space
   (over a background, the background's ground).
+- Soils lie on top, elastic below: down every column, nothing elastic (a layer, a shape, the
+  background) lies over a soil, as the soils' rock physics weighs a soil by the soils over it
+  (refused where the columns are read).
 - The water table is the soils' only: it lies under the surface, and a soil needs one. An elastic
-  material is dry, whatever its depth: its values are those drawn."""
+  material is dry, whatever its depth: its values are those drawn. Under the soils, the table
+  still sets how wet the soils over it are."""
 
 import math
 from itertools import pairwise

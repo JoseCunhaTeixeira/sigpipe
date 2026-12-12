@@ -9,9 +9,11 @@ layers (VelocityModel), and the soils' values at any point.
   as the model draws it. A background's stretch is the background's column's layers there, its
   first reaching up to the stretch's top where the background's ground lies lower.
 - The soils of a column: its stack from the surface down to its deepest soil (to the model's bottom
-  where that is the last), each other stretch in it the soil above it, else below, for their
-  stress and saturation, carried down to the water table where it lies deeper; through sigpipe's
-  rock physics (rock_physics: van Genuchten's saturation, Hertz-Mindlin's frame, Biot-Gassmann's
+  where that is the last), soils alone: soils lie on top, elastic below, and anything elastic (a
+  layer, a shape, the background) over a soil is refused, as the rock physics weighs a soil by
+  the soils over it; carried down to the water table where it lies deeper (the elastic under the
+  soils stays dry, the table setting how wet the soils over it are); through sigpipe's rock
+  physics (rock_physics: van Genuchten's saturation, Hertz-Mindlin's frame, Biot-Gassmann's
   velocities) sampled every SOIL_DEPTH_STEP_M, the water table's depth under the surface there. A
   soil's stretch is cut every sample step down (curves.sample_step_m), each cut the profile at its
   middle; a soil half-space ends in a layer 0 thick, the profile at the model's bottom.
@@ -239,7 +241,7 @@ def _soil_profile(
     """The rock physics of the soils of the column at `position_m` (m along the line, in the span)
     whose stretches are `tops_m`, `owners`, its surface `surface_m` (m down) (the module says how):
     its depths (m under the surface) and its shear and compressional velocities and density (3,
-    depths); None where no soil is in it."""
+    depths); None where no soil is in it. ValueError where anything elastic lies over a soil."""
     soils_by_owner = {
         owner: material
         for owner, material in enumerate(owner_materials(drawing))
@@ -252,12 +254,16 @@ def _soil_profile(
     assert drawing.water_table is not None  # a soil needs one (Drawing)
     # Down to the deepest soil's bottom: the model's bottom (a cell under its top at least) for the last.
     bottoms_m = [*tops_m[1:].tolist(), max(drawing.depth_m, float(tops_m[-1]) + drawing.cell_m[1])]
-    soil = soils[held[0]]
     stack: list[Soil] = []
     thicknesses_m: list[float] = []
     for stretch in range(held[-1] + 1):
-        soil = soils[stretch] if soils[stretch] is not None else soil  # the soil above, else below
-        assert soil is not None
+        soil = soils[stretch]
+        if soil is None:
+            under = int(owners[next(below for below in held if below > stretch)])
+            raise ValueError(
+                f"Soils lie on top, elastic below: {_named(drawing, int(owners[stretch]))} lies "
+                f"over the soil {_named(drawing, under)} at x = {position_m:g} m"
+            )
         thickness_m = bottoms_m[stretch] - float(tops_m[stretch])
         if stack and stack[-1] == soil:
             thicknesses_m[-1] += thickness_m
@@ -268,6 +274,14 @@ def _soil_profile(
     if table_m > sum(thicknesses_m):  # carried down past the table
         thicknesses_m[-1] += table_m - sum(thicknesses_m) + drawing.cell_m[1]
     return _profile(tuple(stack), tuple(thicknesses_m), table_m)
+
+
+def _named(drawing: Drawing, owner: int) -> str:
+    """What `owner` (a shape's index, the number of shapes plus a layer's, BACKGROUND) is called in
+    a sentence: its name, quoted, or the background."""
+    if owner == BACKGROUND:
+        return "the background"
+    return repr([item.name for item in (*drawing.shapes, *drawing.layers)][owner])
 
 
 @lru_cache(maxsize=4_096)
