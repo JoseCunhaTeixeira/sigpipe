@@ -483,9 +483,10 @@ def shot_runs(
     stations its receivers read (those that record it: recorded). A ground that is one column all
     along the line is run once for the shots at each depth (within POSITION_MARGIN_M), its
     stations every distance and depth those shots need (folded);
-    else, in plane strain, each shot is one run over the section around it. ValueError for an
-    axisymmetric geometry on a ground that changes along the line: it is run in plane strain (the
-    settings' geometry)."""
+    else, in plane strain, each shot is one run over the section around it. A drawing's runs cover
+    its frame whole, their PML around it (a folded run out to the frame's end farthest from any of
+    its shots). ValueError for an axisymmetric geometry on a ground that changes along the line: it
+    is run in plane strain (the settings' geometry)."""
     receiver_positions_m = np.asarray(receiver_positions_m)
     receiver_depths_m = np.asarray(receiver_depths_m, dtype=float)
     same_all_along = unchanged(ground)
@@ -495,6 +496,9 @@ def shot_runs(
             "all along the line: a ground that changes is run in plane strain (the settings' "
             "geometry)"
         )
+    # A drawing's model is its frame, which every run covers whole.
+    drawing = ground.drawing if isinstance(ground, DrawnGround) else None
+    frame_depth_m = None if drawing is None else drawing.depth_m
     stations_m = []
     for x, depth_m in zip(source_positions_m, source_depths_m, strict=True):
         kept = recorded(float(x), float(depth_m), receiver_positions_m, receiver_depths_m)
@@ -514,7 +518,22 @@ def shot_runs(
         ):
             needed_m, rows = np.unique(shot_stations_m, axis=0, return_inverse=True)
             run_rows.append((len(plans), rows.ravel()))
-            plans.append(_plan(ground, float(x), float(depth_m), needed_m, folded=False))
+            frame_span_m = (
+                None
+                if drawing is None
+                else (drawing.span_m[0] - float(x), drawing.span_m[1] - float(x))
+            )
+            plans.append(
+                _plan(
+                    ground,
+                    float(x),
+                    float(depth_m),
+                    needed_m,
+                    folded=False,
+                    frame_span_m=frame_span_m,
+                    frame_depth_m=frame_depth_m,
+                )
+            )
         return plans, run_rows
     # one ground: a run for the shots at each depth, its stations every distance and depth needed
     depths_m: list[float] = []
@@ -535,7 +554,29 @@ def shot_runs(
         bounds = np.cumsum([len(one_m) for one_m in folded_m])[:-1]
         for i, shot_rows in zip(shots, np.split(rows.ravel(), bounds), strict=True):
             rows_by_shot[i] = (len(plans), shot_rows)
-        plans.append(_plan(_one_column(ground), 0.0, depth_m, needed_m, folded=True))
+        # Mirrored about each of its shots: out to the frame's end farthest from any of them.
+        frame_span_m = (
+            None
+            if drawing is None
+            else (
+                0.0,
+                max(
+                    max(drawing.span_m[1] - float(x), float(x) - drawing.span_m[0])
+                    for x in (source_positions_m[i] for i in shots)
+                ),
+            )
+        )
+        plans.append(
+            _plan(
+                _one_column(ground),
+                0.0,
+                depth_m,
+                needed_m,
+                folded=True,
+                frame_span_m=frame_span_m,
+                frame_depth_m=frame_depth_m,
+            )
+        )
     return plans, [rows_by_shot[i] for i in range(len(stations_m))]
 
 
@@ -546,9 +587,12 @@ def _plan(
     stations_m: np.ndarray,
     *,
     folded: bool,
+    frame_span_m: tuple[float, float] | None,
+    frame_depth_m: float | None,
 ) -> RunPlan:
     """The run of the shot at `shot_position_m` and `source_depth_m` over `ground`, recording at
-    `stations_m` (n, 2: m from the shot and below the surface)."""
+    `stations_m` (n, 2: m from the shot and below the surface), `folded` or not, around the
+    model's frame `frame_span_m` (m from the shot) and `frame_depth_m` deep (None: none)."""
     return RunPlan(
         ground=ground,
         shot_position_m=shot_position_m,
@@ -556,6 +600,8 @@ def _plan(
         station_positions_m=stations_m[:, 0],
         station_depths_m=stations_m[:, 1],
         folded=folded,
+        frame_span_m=frame_span_m,
+        frame_depth_m=frame_depth_m,
     )
 
 
@@ -580,12 +626,16 @@ def run_mesh(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> Mesh:
             *places,
             points_per_wavelength=settings.points_per_wavelength,
             pml_element_count=settings.pml_element_count,
+            frame_span_m=plan.frame_span_m,
+            frame_depth_m=plan.frame_depth_m,
         )
     return section_mesh(
         *places,
         points_per_wavelength=settings.points_per_wavelength,
         pml_element_count=settings.pml_element_count,
         meshing=settings.meshing,
+        frame_span_m=plan.frame_span_m,
+        frame_depth_m=plan.frame_depth_m,
     )
 
 
@@ -636,6 +686,7 @@ def run_layout(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> MeshLayo
         axisymmetric=settings.geometry == "axisymmetric",
         points_per_wavelength=settings.points_per_wavelength,
         pml_element_count=settings.pml_element_count,
+        frame_span_m=plan.frame_span_m, frame_depth_m=plan.frame_depth_m,
     )  # fmt: skip
 
 

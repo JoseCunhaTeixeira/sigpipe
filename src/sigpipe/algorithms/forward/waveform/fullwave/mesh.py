@@ -46,7 +46,9 @@ grows (the more rows it crosses there, the faster):
   (PML_ELEMENT_COUNT by default) of the longest elements the half-space's Vs allows, the sides
   each one such element past the farthest station on them; the bottom deep enough for a wave of
   the half-space's Vs at the lowest frequency to fit DEPTH_IN_WAVELENGTHS times above it, and for
-  two such elements under the deepest boundary, source and station. Where the PML begins is a
+  two such elements under the deepest boundary, source and station. A model with a frame (a
+  drawing's) is covered whole, its PML around the frame's sides and bottom, never inside it; a
+  ground along the whole line is cut around the stations. Where the PML begins is a
   straight line of the
   mesh, vertical or horizontal: its elements lie wholly in it. The top is the ground's own
   surface everywhere, the PML's too. The rows of an axisymmetric mesh's bottom PML grow outward
@@ -197,13 +199,16 @@ def side_mesh(
     *,
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
+    frame_span_m: tuple[float, float] | None = None,
+    frame_depth_m: float | None = None,
 ) -> Mesh:
     """The axisymmetric mesh of the side of the shot at `shot_position_m` (m along the line),
     `source_depth_m` (m) below the surface there, whose ground at distance r (m) is `ground` at
     `shot_position_m` + r, recorded at the distances `station_positions_m` (m, > 0) and
     `station_depths_m` (m below the surface there), for waves up to `max_frequency_hz` and down to
     `min_frequency_hz` (Hz), `points_per_wavelength` points for each S wavelength at
-    `max_frequency_hz`, its PML `pml_element_count` elements thick, free-form. ValueError where
+    `max_frequency_hz`, its PML `pml_element_count` elements thick, around the model's frame where
+    given (`frame_span_m`, `frame_depth_m`: mesh_layout's), free-form. ValueError where
     the ground holds no density, or no material at some point, mesh_layout's; ImportError where
     Gmsh is not installed."""
     return _meshed(
@@ -220,6 +225,8 @@ def side_mesh(
             axisymmetric=True,
             points_per_wavelength=points_per_wavelength,
             pml_element_count=pml_element_count,
+            frame_span_m=frame_span_m,
+            frame_depth_m=frame_depth_m,
         ),
     )
 
@@ -236,6 +243,8 @@ def section_mesh(
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
     meshing: Meshing = "free",
+    frame_span_m: tuple[float, float] | None = None,
+    frame_depth_m: float | None = None,
 ) -> Mesh:
     """The plane-strain mesh of the section around the shot at `shot_position_m` (m along the
     line) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
@@ -257,6 +266,8 @@ def section_mesh(
             axisymmetric=False,
             points_per_wavelength=points_per_wavelength,
             pml_element_count=pml_element_count,
+            frame_span_m=frame_span_m,
+            frame_depth_m=frame_depth_m,
         ),
     )
 
@@ -332,11 +343,15 @@ def mesh_layout(
     axisymmetric: bool,
     points_per_wavelength: float = POINTS_PER_WAVELENGTH,
     pml_element_count: int = PML_ELEMENT_COUNT,
+    frame_span_m: tuple[float, float] | None = None,
+    frame_depth_m: float | None = None,
 ) -> MeshLayout:
     """Where the mesh of side_mesh (`axisymmetric`) or of section_mesh lies, from the same
-    arguments, without Gmsh (the module says how). ValueError for stations on the axis (at the
-    source's point across a section: at_source_point), a depth below 0 or not one a station, a
-    band that is not 0 < min_frequency_hz < max_frequency_hz, points_per_wavelength not above 0 or
+    arguments, without Gmsh (the module says how): around the model's frame where given (a
+    drawing's), its span from the shot (`frame_span_m`, m, signed) and its depth (`frame_depth_m`,
+    m down from elevation 0). ValueError for stations on the axis (at the source's point across a
+    section: at_source_point), a depth below 0 or not one a station, a band that is not
+    0 < min_frequency_hz < max_frequency_hz, points_per_wavelength not above 0 or
     pml_element_count under 1."""
     station_positions_m = np.asarray(station_positions_m, dtype=float)
     station_depths_m = np.asarray(station_depths_m, dtype=float)
@@ -385,16 +400,23 @@ def mesh_layout(
     size_per_velocity_s = (GLL_POINT_COUNT - 1) / (points_per_wavelength * max_frequency_hz)
     reach_left_m = 0.0 if axisymmetric else max(-float(station_positions_m.min()), 0.0)
     reach_right_m = max(float(station_positions_m.max()), 0.0)
-    margin_m = 0.25 * (reach_left_m + reach_right_m)
+    # What the domain covers before its PML on each side: the stations, and the frame where given.
+    covered_left_m = (
+        reach_left_m
+        if axisymmetric or frame_span_m is None
+        else max(reach_left_m, -frame_span_m[0])
+    )
+    covered_right_m = reach_right_m if frame_span_m is None else max(reach_right_m, frame_span_m[1])
+    margin_m = 0.25 * (covered_left_m + covered_right_m)
     half_space_velocity_m_per_s = _half_space_velocity(
         ground,
-        shot_position_m - reach_left_m - margin_m,
-        shot_position_m + reach_right_m + margin_m,
+        shot_position_m - covered_left_m - margin_m,
+        shot_position_m + covered_right_m + margin_m,
     )
     pml_element_m = size_per_velocity_s * half_space_velocity_m_per_s
     thickness_m = pml_element_count * pml_element_m
-    left_pml_m = -math.inf if axisymmetric else -(reach_left_m + pml_element_m)
-    right_pml_m = reach_right_m + pml_element_m
+    left_pml_m = -math.inf if axisymmetric else -max(reach_left_m + pml_element_m, covered_left_m)
+    right_pml_m = max(reach_right_m + pml_element_m, covered_right_m)
     left_m = 0.0 if axisymmetric else left_pml_m - thickness_m
     right_m = right_pml_m + thickness_m
     bounds = boundaries(ground, shot_position_m + left_m, shot_position_m + right_m)
@@ -414,6 +436,7 @@ def mesh_layout(
         -deepest_m + 2 * pml_element_m,
         DEPTH_IN_WAVELENGTHS * half_space_velocity_m_per_s / min_frequency_hz
         - float(surface_elevations_m.min()),
+        -math.inf if frame_depth_m is None else frame_depth_m,
     )
     return MeshLayout(
         axisymmetric=axisymmetric,

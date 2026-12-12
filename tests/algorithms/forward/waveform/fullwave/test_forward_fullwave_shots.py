@@ -518,6 +518,73 @@ def test_a_drawing_that_changes_within_its_cells_is_not_unchanged(
     assert not shots.unchanged(ground)
 
 
+# A frame far wider than the line (-40 to 50 m) and deeper (60 m) than a wave at the band's lowest
+# frequency needs in its fast half-space (45 m): the model each of the drawing's runs covers.
+WIDE = BLANK.replace(span_m=(-40.0, 50.0), depth_m=60.0, cell_m=(1.0, 1.0))
+
+
+@pytest.mark.parametrize(
+    ("interface", "settings"),
+    [
+        (SectionCurve(points_m=((-40.0, 2.0),)), PLANE_STRAIN),
+        (SectionCurve(points_m=((-40.0, 2.0),)), AXISYMMETRIC),
+        (SectionCurve(points_m=((-40.0, 1.0), (50.0, 4.0))), PLANE_STRAIN),
+    ],
+    ids=["level, one run, plane strain", "level, one run, axisymmetric", "sloping, a run a shot"],
+)
+def test_a_drawings_runs_cover_its_frame_whole_their_pml_around_it(
+    interface: SectionCurve, settings: Specfem2D
+) -> None:
+    # The line far inside the frame: each run's PML begins at the frame's sides and bottom, never
+    # inside it. A run of one side, mirrored about every shot it makes, reaches the frame's end
+    # farthest from any of them (11 m from its start: 51 m).
+    layers = (Layer(name="top", material=SLOW), *BLANK.layers)
+    ground = drawn_ground(WIDE.replace(interfaces=(interface,), layers=layers), Path())
+    (start_m, end_m), depth_m = WIDE.span_m, WIDE.depth_m
+
+    plans, _ = shots.shot_runs(
+        ground,
+        SHOT_POSITIONS_M,
+        [0.0] * len(SHOT_POSITIONS_M),
+        RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
+        settings,
+    )
+
+    assert len(plans) == (1 if shots.unchanged(ground) else len(SHOT_POSITIONS_M))
+    for plan in plans:
+        layout = shots.run_layout(plan, WAVELET, settings)
+        assert layout.pml_top_m == pytest.approx(-depth_m)
+        if plan.folded:
+            assert layout.right_pml_m == pytest.approx(51.0)
+        else:
+            assert (layout.left_pml_m, layout.right_pml_m) == pytest.approx(
+                (start_m - plan.shot_position_m, end_m - plan.shot_position_m)
+            )
+
+
+def test_a_ground_along_the_whole_line_is_cut_an_element_past_the_stations() -> None:
+    # A fault (no frame: the ground goes on past the line): each shot's PML one element (the
+    # half-space's Vs, 450 m/s) past its farthest station on each side.
+    plans, _ = shots.shot_runs(
+        _fault(),
+        SHOT_POSITIONS_M,
+        [0.0] * len(SHOT_POSITIONS_M),
+        RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
+        PLANE_STRAIN,
+    )
+
+    for plan in plans:
+        layout = shots.run_layout(plan, WAVELET, PLANE_STRAIN)
+        element_m = layout.size_per_velocity_s * 450.0
+        reach_left_m = max(-float(plan.station_positions_m.min()), 0.0)
+        reach_right_m = max(float(plan.station_positions_m.max()), 0.0)
+        assert (layout.left_pml_m, layout.right_pml_m) == pytest.approx(
+            (-(reach_left_m + element_m), reach_right_m + element_m)
+        )
+
+
 @pytest.mark.parametrize(
     ("source_type", "sign"), [("vertical", 1.0), ("explosion", 1.0), ("horizontal", -1.0)]
 )

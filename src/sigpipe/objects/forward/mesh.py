@@ -97,8 +97,12 @@ class RunPlan(Model):
     r), its shot's position (`shot_position_m`, m along that ground) and depth (`source_depth_m`,
     m below the surface there), its stations (`station_positions_m`, m from the shot, signed
     across a section) and their depths (`station_depths_m`, m below the surface where each is),
-    and whether it is `folded`: its receivers read by their distance from the shot, the shot's
-    other side the mirror of its stations' (a ground the same all along)."""
+    whether it is `folded`: its receivers read by their distance from the shot, the shot's other
+    side the mirror of its stations' (a ground the same all along); and the model's frame it
+    covers whole, its PML around it (a drawing's; None: a ground along the whole line, cut around
+    the stations): the frame's span from the shot (`frame_span_m`, m, signed; a folded run's, its
+    side's, out to the frame's end farthest from any of its shots) and its depth (`frame_depth_m`,
+    m down from elevation 0)."""
 
     ground: ModeledGround
     shot_position_m: float
@@ -106,3 +110,5 @@ class RunPlan(Model):
     station_positions_m: Array
     station_depths_m: Array
     folded: bool
+    frame_span_m: tuple[float, float] | None = None
+    frame_depth_m: float | None = None
