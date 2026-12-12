@@ -14,7 +14,12 @@ from pathlib import Path
 
 import numpy as np
 
-from sigpipe.algorithms.grounds.drawing.columns import BACKGROUND, owner_materials, soil_values
+from sigpipe.algorithms.grounds.drawing.columns import (
+    BACKGROUND,
+    owner_materials,
+    soil_values,
+    water_table_needed,
+)
 from sigpipe.algorithms.grounds.drawing.interfaces import (
     axes,
     drawn_points_m,
@@ -80,18 +85,25 @@ def owners(drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray) -> n
     return found
 
 
+def cell_owners(drawing: Drawing) -> np.ndarray:
+    """What holds each cell of the drawing's grid (positions, elevations): owners' at its centre."""
+    positions_m, elevations_m = axes(drawing)
+    return owners(drawing, positions_m[:, None], (drawing.cell_m[1] / 2 - elevations_m)[None, :])
+
+
 def painted(drawing: Drawing, under: np.ndarray | None) -> np.ndarray:
     """The drawing's cells (3, positions, elevations: each sample's shear and compressional
     velocities and density): its centre's (the module says how), `under`'s (background_cells';
-    None: no background) where the background holds it, NaN above the surface. ValueError where
-    the water table is too steep or not under the surface (check_water_table)."""
+    None: no background) where the background holds it, NaN above the surface and in the soils
+    while the drawing has no water table (not known yet: water_table_needed). ValueError where the
+    water table is too steep or not under the surface (check_water_table)."""
     check_water_table(drawing)
     positions_m, elevations_m = axes(drawing)
     centers_m = drawing.cell_m[1] / 2 - elevations_m
     cells = (
         np.full((3, positions_m.size, elevations_m.size), np.nan) if under is None else under.copy()
     )
-    owner = owners(drawing, positions_m[:, None], centers_m[None, :])
+    owner = cell_owners(drawing)
     soil = np.zeros(owner.shape, dtype=bool)
     for index, material in enumerate(owner_materials(drawing)):
         match material:
@@ -103,7 +115,9 @@ def painted(drawing: Drawing, under: np.ndarray | None) -> np.ndarray:
                 ]
             case Soil():
                 soil |= owner == index
-    if soil.any():
+    if drawing.water_table is None:
+        cells[:, soil] = np.nan
+    elif soil.any():
         x_m, z_m = np.broadcast_arrays(positions_m[:, None], centers_m[None, :])
         cells[:, soil] = soil_values(drawing, x_m[soil], z_m[soil])
     cells[:, _air(drawing)] = np.nan
@@ -133,8 +147,11 @@ def check_water_table(drawing: Drawing) -> None:
 
 
 def empty_cells(drawing: Drawing, cells: np.ndarray) -> str | None:
-    """What `cells` (painted's) leave empty under the surface, their count and extent; None where
-    none is."""
+    """What `cells` (painted's) leave empty under the surface: the soils' while the drawing has no
+    water table (water_table_needed's sentence), else the cells nothing holds, their count and
+    extent; None where none is."""
+    if (needed := water_table_needed(drawing)) is not None:
+        return needed
     empty = np.isnan(cells[0]) & ~_air(drawing)
     if not empty.any():
         return None

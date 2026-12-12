@@ -252,13 +252,12 @@ def test_a_soil_of_its_own_refused_says_why_once_at_its_properties() -> None:
 # The water table is the soils' only.
 
 
-def test_soils_need_a_water_table_and_a_water_table_needs_soils() -> None:
-    with pytest.raises(ValidationError, match="Soils take their velocities from the water table"):
-        SANDY.replace(water_table=None)
-    with pytest.raises(ValidationError, match="Soils take their velocities from the water table"):
-        SECTION.replace(
-            shapes=(Circle(name="pocket", center_m=(5.0, 2.0), radius_m=1.0, material=SAND),)
-        )
+def test_soils_wait_for_a_water_table_and_a_water_table_needs_soils() -> None:
+    # Soils without a water table: a drawing still being drawn, their velocities not known yet
+    # (sigpipe.algorithms.grounds.drawing's water_table_needed says what to draw).
+    assert SANDY.replace(water_table=None).water_table is None
+    pocket = Circle(name="pocket", center_m=(5.0, 2.0), radius_m=1.0, material=SAND)
+    assert SECTION.replace(shapes=(pocket,)).shapes == (pocket,)
     with pytest.raises(ValidationError, match="the soils' only: no layer nor shape is a soil"):
         SECTION.replace(water_table=WaterTable(points_m=((0.0, 2.0),)))
     assert SECTION.water_table is None  # an elastic drawing is dry: no water table

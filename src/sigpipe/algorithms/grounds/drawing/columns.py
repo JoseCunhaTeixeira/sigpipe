@@ -117,6 +117,20 @@ def drawn_column(
     return column
 
 
+def water_table_needed(drawing: Drawing) -> str | None:
+    """What `drawing`'s soils wait for to hold their velocities, said for its user: the water
+    table, the soils named; None where it has one or holds no soil."""
+    soils = [
+        item.name for item in (*drawing.layers, *drawing.shapes) if isinstance(item.material, Soil)
+    ]
+    if drawing.water_table is not None or not soils:
+        return None
+    return (
+        f"Soils take their velocities from the water table: draw one ({', '.join(soils)} "
+        f"{'is a soil' if len(soils) == 1 else 'are soils'})"
+    )
+
+
 def _table_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
     """The water table's depth (m down) at `positions_m` (m along the line): NaN where the drawing
     has none."""
@@ -178,7 +192,8 @@ def soil_values(drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray)
     """The soils' shear and compressional velocities (m/s) and densities (kg/m³) at the points at
     `positions_m` (m along the line) and `depths_m` (m down): (3, points), each its nearest
     column's soil profile at its depth (or the nearest's within two columns whose column holds a
-    soil); NaN where none does. A drawing's soils need a water table."""
+    soil); NaN where none does. ValueError while the drawing has no water table
+    (water_table_needed)."""
     positions_m, depths_m = np.asarray(positions_m, float), np.asarray(depths_m, float)
     columns_m = column_positions_m(drawing)
     start_m, step_m = drawing.span_m[0], drawing.cell_m[0] / SOIL_COLUMNS_PER_CELL
@@ -315,7 +330,7 @@ def _soil_profile(
     whose stretches are `tops_m`, `owners`, its surface `surface_m` and the water table `table_m`
     (m down) (the module says how): its depths (m under the surface) and its shear and
     compressional velocities and density (3, depths); None where no soil is in it. ValueError where
-    anything elastic lies over a soil."""
+    anything elastic lies over a soil, or the drawing has no water table (water_table_needed)."""
     soils_by_owner = {
         owner: material
         for owner, material in enumerate(owner_materials(drawing))
@@ -325,7 +340,8 @@ def _soil_profile(
     held = [stretch for stretch, soil in enumerate(soils) if soil is not None]
     if not held:
         return None
-    assert drawing.water_table is not None  # a soil needs one (Drawing)
+    if (needed := water_table_needed(drawing)) is not None:
+        raise ValueError(needed)
     # Down to the deepest soil's bottom: the model's bottom (a cell under its top at least) for the last.
     bottoms_m = [*tops_m[1:].tolist(), max(drawing.depth_m, float(tops_m[-1]) + drawing.cell_m[1])]
     stack: list[Soil] = []

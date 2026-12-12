@@ -24,9 +24,10 @@ picture of cells, the pieces one sees, a mesh's regions): sigpipe.algorithms.gro
 - Soils lie on top, elastic below: down every column, nothing elastic (a layer, a shape, the
   background) lies over a soil, as the soils' rock physics weighs a soil by the soils over it
   (refused where the columns are read).
-- The water table is the soils' only: it lies under the surface, and a soil needs one. An elastic
-  material is dry, whatever its depth: its values are those drawn. Under the soils, the table
-  still sets how wet the soils over it are."""
+- The water table is the soils' only: it lies under the surface, and the soils take their
+  velocities from it (until it is drawn, they hold none: the drawing is still being drawn). An
+  elastic material is dry, whatever its depth: its values are those drawn. Under the soils, the
+  table still sets how wet the soils over it are."""
 
 import math
 from itertools import pairwise
@@ -203,15 +204,8 @@ class Drawing(Model):
 
     @model_validator(mode="after")
     def _a_water_table(self) -> Self:
-        soils = [
-            item.name for item in (*self.layers, *self.shapes) if isinstance(item.material, Soil)
-        ]
-        if self.water_table is None and soils:
-            raise ValueError(
-                f"Soils take their velocities from the water table: draw one ({', '.join(soils)} "
-                f"{'is a soil' if len(soils) == 1 else 'are soils'})"
-            )
-        if self.water_table is not None and not soils:
+        parts = (*self.layers, *self.shapes)
+        if self.water_table is not None and not any(isinstance(p.material, Soil) for p in parts):
             raise ValueError(
                 "The water table is the soils' only: no layer nor shape is a soil, so nothing "
                 "reads it; leave it out, or make a layer or a shape a soil"

@@ -4,6 +4,7 @@ interfaces' depths there, the shapes' crossings over them, a soil cut finely), i
 and the drawing as a ground."""
 
 import math
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from sigpipe.algorithms.grounds.drawing.columns import (
     drawn_column,
     drawn_columns,
     soil_values,
+    water_table_needed,
 )
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.drawing.interfaces import (
@@ -34,6 +36,7 @@ from sigpipe.algorithms.grounds.drawing.picture import (
     MAX_WATER_TABLE_SLOPE_RATIO,
     background_cells,
     background_ground,
+    cell_owners,
     cells_grid,
     check_water_table,
     empty_cells,
@@ -528,6 +531,66 @@ def test_a_water_table_that_is_not_physical_is_refused(changes: dict[str, Any], 
 
 def test_a_water_table_of_1_in_4_is_drawn() -> None:
     assert MAX_WATER_TABLE_SLOPE_RATIO == 0.25
+
+
+WAITING = r"Soils take their velocities from the water table: draw one \({}\)"
+
+
+def test_each_cell_is_held_by_what_holds_its_centre() -> None:
+    # The sand (layer 0) over 3 m, the rock (layer 1) under; a stone (shape 0) on the rock, half in
+    # the sand, holds its own cells, the layers counted after it.
+    _, elevations_m = axes(SAND_ON_ROCK)
+    centers_m = -elevations_m + SAND_ON_ROCK.cell_m[1] / 2
+    held = cell_owners(SAND_ON_ROCK)
+    assert (held[:, centers_m < 3.0] == 0).all() and (held[:, centers_m > 3.0] == 1).all()
+    stoned = SAND_ON_ROCK.replace(shapes=(STONE,))
+    positions_m, _ = axes(stoned)
+    x_m, depths_m = np.meshgrid(positions_m, centers_m, indexing="ij")
+    inside = holds_points(STONE, stoned, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
+    held = cell_owners(stoned)
+    assert inside.any() and (held[inside] == 0).all()
+    assert set(np.unique(held[~inside]).tolist()) == {1, 2}
+
+
+def test_soils_without_a_water_table_hold_no_velocities_until_it_is_drawn(tmp_path: Path) -> None:
+    # A drawing still being drawn: its soils' cells empty (not known yet), the rock's its own;
+    # what needs the soils' velocities refused, saying what to draw.
+    drawing = SAND_ON_ROCK.replace(water_table=None)
+    _, elevations_m = axes(drawing)
+    sand = -elevations_m + drawing.cell_m[1] / 2 < 3.0
+    cells = painted(drawing, None)
+    assert np.isnan(cells[:, :, sand]).all()
+    np.testing.assert_array_equal(cells[0][:, ~sand], 450.0)
+    said = WAITING.format("sand is a soil")
+    assert water_table_needed(drawing) == empty_cells(drawing, cells)
+    assert re.fullmatch(said, empty_cells(drawing, cells) or "")
+    with pytest.raises(ValueError, match=said):
+        drawn_ground(drawing, tmp_path)
+    with pytest.raises(ValueError, match=said):
+        drawn_column(drawing, 5.0, None)
+    assert water_table_needed(SAND_ON_ROCK) is None and water_table_needed(SECTION) is None
+    lens = Circle(name="lens", center_m=(5.0, 0.0), radius_m=1.0, material=SAND)
+    both = drawing.replace(shapes=(lens,))
+    assert re.fullmatch(WAITING.format("sand, lens are soils"), water_table_needed(both) or "")
+
+
+def test_a_soil_shape_over_the_background_waits_for_the_water_table(tmp_path: Path) -> None:
+    # Its cells its own, not known yet: empty, the background's values not kept under it.
+    positions_m, elevations_m = axes(SECTION)
+    ground_grid(LAYERS, positions_m[::2], 0.25, 5.0).save(tmp_path / "under.hdf5")
+    lens = Circle(name="lens", center_m=(5.0, 0.0), radius_m=1.0, material=SAND)
+    drawing = SECTION.replace(
+        layers=(), background=GridFile(path=Path("under.hdf5")), shapes=(lens,)
+    )
+    under = background_cells(drawing, background_ground(drawing, tmp_path))
+    assert under is not None
+    cells = painted(drawing, under)
+    centers_m = -elevations_m + drawing.cell_m[1] / 2
+    x_m, depths_m = np.meshgrid(positions_m, centers_m, indexing="ij")
+    inside = holds_points(lens, drawing, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
+    assert inside.any() and np.isnan(cells[:, inside]).all()
+    np.testing.assert_array_equal(cells[:, ~inside], under[:, ~inside])
+    assert re.fullmatch(WAITING.format("lens is a soil"), empty_cells(drawing, cells) or "")
     drawing = SANDY.replace(water_table=WaterTable(points_m=((0.0, 1.0), (4.0, 2.0))))
     check_water_table(drawing)
     assert not np.isnan(painted(drawing, None)).any()
