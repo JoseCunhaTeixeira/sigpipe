@@ -1,12 +1,18 @@
 """A shot's waves over the section (wavefields): a run's dumps read onto a regular grid (gridded:
-linear between its points, exact at them, NaN above the surface and outside them), placed along the
-line, a folded run's side joined to its mirror as the source's waves mirror (run_wavefield)."""
+linear between its points, exact at them, NaN above the surface and outside them) from its shot, a
+folded run's side joined to its mirror as the source's waves mirror (run_wavefield), and a shot's
+placed at its position and time (shot_waves)."""
 
 import numpy as np
 import pytest
 
-from sigpipe.algorithms.forward.waveform.fullwave.wavefields import gridded, run_wavefield
+from sigpipe.algorithms.forward.waveform.fullwave.wavefields import (
+    gridded,
+    run_wavefield,
+    shot_waves,
+)
 from sigpipe.objects.forward.modeling import SourceType
+from sigpipe.objects.forward.wavelet import Ricker
 
 # A side's points, 1 m apart from r = 0 to 4 m and from z = 0 down to -3 m, under a flat surface.
 POSITIONS_M = np.arange(5.0)
@@ -72,26 +78,27 @@ def _evenly_spaced(values: np.ndarray, first: float, last: float) -> None:
 )
 def test_a_folded_runs_side_is_joined_to_its_mirror(source_type: SourceType, turned: str) -> None:
     # A vertical force's (or an explosion's) waves mirror with their horizontal motion turned, a
-    # horizontal force's with their vertical one; the mirror on the left of the shot at 10 m. The
-    # grid as many points as the dumps over the box they span, as far apart along as down.
+    # horizontal force's with their vertical one; the mirror on the left of the shot, from which
+    # the grid's positions are. The grid as many points as the dumps over the box they span, as
+    # far apart along as down.
     wavefield = run_wavefield(
-        POINTS_M, _frames(POINTS_M), SURFACE_M, TIMES_S, 10.0, folded=True,
-        source_type=source_type, quantity="velocity",
+        POINTS_M, _frames(POINTS_M), SURFACE_M, TIMES_S, folded=True, source_type=source_type,
+        quantity="velocity",
     )  # fmt: skip
 
     assert wavefield.quantity == "velocity"
 
     positions_m, elevations_m = wavefield.positions_m, wavefield.elevations_m
-    _evenly_spaced(positions_m, 6.0, 14.0)
+    _evenly_spaced(positions_m, -4.0, 4.0)
     _evenly_spaced(elevations_m, 0.0, -3.0)  # from the top down
-    assert 10.0 in positions_m and np.allclose(positions_m - 10.0, 10.0 - positions_m[::-1])
+    assert 0.0 in positions_m and np.allclose(positions_m, -positions_m[::-1])
     spacing_m = np.sqrt(4.0 * 3.0 / len(POINTS_M))
     assert np.diff(positions_m)[0] == pytest.approx(-np.diff(elevations_m)[0], rel=0.1)
     assert np.diff(positions_m)[0] == pytest.approx(spacing_m, rel=0.1)
     np.testing.assert_array_equal(wavefield.times_s, TIMES_S)
-    r_m = np.abs(positions_m - 10.0)[None, None, :]
+    r_m = np.abs(positions_m)[None, None, :]
     z_m = elevations_m[None, :, None]
-    sides = np.where(positions_m < 10.0, -1.0, 1.0)
+    sides = np.where(positions_m < 0.0, -1.0, 1.0)
     twice = np.array([1.0, 2.0])[:, None, None]
     vertical = -(r_m + z_m + 5) * twice  # downward positive, as the records
     horizontal = (2 * r_m - 3 * z_m + 1) * twice
@@ -103,19 +110,39 @@ def test_a_folded_runs_side_is_joined_to_its_mirror(source_type: SourceType, tur
     np.testing.assert_allclose(wavefield.horizontal_amplitudes, horizontal, rtol=1e-5)
 
 
-def test_a_sections_run_is_gridded_as_it_lies_along_the_line() -> None:
-    # A section around the shot at 10 m, from 2 m before it to 2 m after it: not mirrored.
+def test_a_sections_run_is_gridded_as_it_lies_from_its_shot() -> None:
+    # A section around the shot, from 2 m before it to 2 m after it: not mirrored.
     points_m = POINTS_M - [2.0, 0.0]
 
     wavefield = run_wavefield(
-        points_m, _frames(points_m), SURFACE_M - [2.0, 0.0], TIMES_S, 10.0, folded=False,
+        points_m, _frames(points_m), SURFACE_M - [2.0, 0.0], TIMES_S, folded=False,
         source_type="vertical", quantity="displacement",
     )  # fmt: skip
 
-    _evenly_spaced(wavefield.positions_m, 8.0, 12.0)
-    columns_m, rows_m = np.meshgrid(wavefield.positions_m - 10.0, wavefield.elevations_m)
+    _evenly_spaced(wavefield.positions_m, -2.0, 2.0)
+    columns_m, rows_m = np.meshgrid(wavefield.positions_m, wavefield.elevations_m)
     expected = _frames(np.column_stack((columns_m.ravel(), rows_m.ravel()))).reshape(
         2, *columns_m.shape, 2
     )
     np.testing.assert_allclose(wavefield.vertical_amplitudes, -expected[..., 1], rtol=1e-5)
     np.testing.assert_allclose(wavefield.horizontal_amplitudes, expected[..., 0], rtol=1e-5)
+
+
+def test_a_shots_waves_are_its_runs_at_its_position_and_time_in_its_record() -> None:
+    # The shot at 10 m, 50 ms into its record: its run's waves from it, at their times from the
+    # run's start (the wavelet's onset, its lead before its time zero), moved along the line and in
+    # time; their motion its run's.
+    run_waves = run_wavefield(
+        POINTS_M, _frames(POINTS_M), SURFACE_M, TIMES_S, folded=True, source_type="vertical",
+        quantity="velocity",
+    )  # fmt: skip
+    wavelet = Ricker(peak_frequency_hz=20.0)
+
+    waves = shot_waves(run_waves, 10.0, 0.05, wavelet)
+
+    np.testing.assert_allclose(waves.positions_m, run_waves.positions_m + 10.0)
+    np.testing.assert_allclose(waves.times_s, TIMES_S + 0.05 - wavelet.lead_time_s)
+    np.testing.assert_array_equal(waves.elevations_m, run_waves.elevations_m)
+    assert waves.vertical_amplitudes is run_waves.vertical_amplitudes
+    assert waves.horizontal_amplitudes is run_waves.horizontal_amplitudes
+    assert waves.quantity == "velocity"

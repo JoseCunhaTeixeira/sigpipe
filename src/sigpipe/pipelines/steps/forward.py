@@ -122,7 +122,8 @@ class FullWaveShots(Step):
     acquisitions share their receivers, as a line's do; its source and each receiver stand at
     their places' depths below the ground's surface (ValueError for a place above it); a receiver
     at the source's point is left out of its record. Its runs take the workers, tell the progress
-    and hear the stop its caller set (sigpipe.running.tasks.running)."""
+    and hear the stop its caller set (sigpipe.running.tasks.running). The runs' waves, which
+    full_wave_shots hands over where asked, are not a step's: it returns its records."""
 
     TAKES = LinearAcquisition
 

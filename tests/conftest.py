@@ -1,3 +1,4 @@
+import io
 import json
 import shutil
 import threading
@@ -108,6 +109,9 @@ def specfem2d_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 # When the stub's wavelet peaks after the shot (s).
 STUB_DELAY_S = 0.06
+# The stub's dumps: a ring of upward motion this wide (m) leaving the source at this speed (m/s).
+STUB_RING_WIDTH_M = 2.0
+STUB_RING_VELOCITY_M_PER_S = 50.0
 
 
 def stub_seismograms(run: runs.Run) -> np.ndarray:
@@ -124,6 +128,24 @@ def stub_seismograms(run: runs.Run) -> np.ndarray:
     return ((1 - 2 * squared_argument) * np.exp(-squared_argument) / np.sqrt(r)).astype(np.float32)
 
 
+def stub_dumps(run: runs.Run) -> tuple[np.ndarray, np.ndarray]:
+    """A stand-in for the dumps of `run` (prepared with runs.Frames), as simulate hands them over:
+    its mesh's nodes (n, 2; m, float64), and at each of its frames a ring of upward motion
+    STUB_RING_WIDTH_M wide leaving the source at STUB_RING_VELOCITY_M_PER_S, at the frame's time
+    from the run's start (frames, n, 2; float32)."""
+    points_m = np.loadtxt(io.StringIO(run.files["DATA/nodes_coords_file"].decode()), skiprows=1)
+    source = dict(row.split(" = ") for row in run.files["DATA/SOURCE"].decode().splitlines())
+    distances_m = np.hypot(points_m[:, 0], points_m[:, 1] - float(source["zs"]))
+    times_s = (np.array(run.frame_steps) - 1) * run.time_step_s
+    rings = np.exp(
+        -(
+            ((distances_m[None, :] - STUB_RING_VELOCITY_M_PER_S * times_s[:, None])
+             / STUB_RING_WIDTH_M) ** 2
+        )
+    )  # fmt: skip
+    return points_m, np.stack((np.zeros_like(rings), rings), axis=-1).astype(np.float32)
+
+
 @pytest.fixture
 def specfem_stub() -> Callable[[runs.Run], np.ndarray]:
     """The stub's seismograms of a run (stub_seismograms)."""
@@ -132,7 +154,8 @@ def specfem_stub() -> Callable[[runs.Run], np.ndarray]:
 
 @pytest.fixture
 def specfem_runs(monkeypatch: pytest.MonkeyPatch) -> list[runs.Run]:
-    """The runs asked of SPECFEM2D, the stub's seismograms standing for its."""
+    """The runs asked of SPECFEM2D, the stub's seismograms standing for its, and the stub's dumps
+    for the frames of those with frames (stub_dumps)."""
     asked: list[runs.Run] = []
 
     def simulate(
@@ -140,9 +163,14 @@ def specfem_runs(monkeypatch: pytest.MonkeyPatch) -> list[runs.Run]:
         workers: int = 1,
         on_progress: ProgressCallback | None = None,
         stop: threading.Event | None = None,
+        on_frames: Callable[[int, np.ndarray, np.ndarray], None] | None = None,
     ) -> list[np.ndarray]:
         asked.extend(given)
-        return threaded(stub_seismograms, given, workers, on_progress, stop)
+        seismograms = threaded(stub_seismograms, given, workers, on_progress, stop)
+        for index, run in enumerate(given):
+            if on_frames is not None and run.frame_steps:
+                on_frames(index, *stub_dumps(run))
+        return seismograms
 
     monkeypatch.setattr(shots, "simulate", simulate)
     return asked

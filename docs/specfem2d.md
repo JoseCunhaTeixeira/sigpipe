@@ -231,10 +231,17 @@ past an hour (`LONG_LINE_S`).
 
 ## A shot's waves
 
-`shot_wavefield` runs the run that makes a shot's record, dumping its wavefield `frame_count`
-times (SPECFEM2D's `output_wavefield_dumps`, of the record's quantity), its points' motion read
-onto a regular grid, with the shot's record as the line's runs make it. Such a run is the shot's
-own, never kept.
+`model_line` given a `frame_count` and `on_waves` makes each run dump its wavefield that many
+times (SPECFEM2D's `output_wavefield_dumps`, of the record's quantity) and hands each run's waves
+to `on_waves` with its mesh once the runs are made: its points' motion read onto a regular grid
+over its section from its shot (a ground the same all along: its one side, joined to its mirror),
+at their times from the run's start (`run_wavefield`). A shot's waves are its run's at its place
+and its time in its record (`shot_waves`): the shots a run makes share them. The dumps change no
+record, but a run with them reads other files than one without: asked with waves, a line's runs
+are run once more. A run with waves is kept with its dumps (`<key>.frames.npz` beside its
+seismograms); the dumps kept are trimmed to 2 GiB after each call (`MAX_KEPT_FRAMES_BYTES`), the
+least recently used first, their runs with them. `shot_run_waves` makes the run of one shot alone
+with its waves, as the line's making makes it: for a line made without them.
 
 ## Validation
 

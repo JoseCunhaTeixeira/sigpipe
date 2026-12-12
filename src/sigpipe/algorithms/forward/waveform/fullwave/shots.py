@@ -1,6 +1,8 @@
 """The full-wave shots: SPECFEM2D's (runs) for a line's shots, made together, their runs at once: the
 records, and each run's mesh placed along the line with the shots it makes (meshed_runs: each
-meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots only.
+meshed once), and where asked each run's waves (the last point says how); or the run that makes one
+shot, made alone with its waves (shot_run_waves). SPECFEM2D is sigpipe's one waveform forward
+model, active shots only.
 
 - A shot and each receiver stand at their depths below the ground's surface where they are (0: on
   it). A receiver reads the station at its offset from the shot and at its depth, where it is; one
@@ -21,7 +23,7 @@ meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots on
   once for the shots at each depth, on its column (a drawing on itself, its lines where they are
   drawn): one run holds every distance and depth those shots' receivers need (a run
   `folded`: a receiver read by its distance from the shot, either side, the motion across the shot
-  its mirror's, as the source's waves mirror: mirror_signs).
+  its mirror's, as the source's waves mirror: MIRROR_SIGNS).
 - A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
   lasts the record's length from the time zero (run_duration). Then TAPER_FRACTION of that more
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
@@ -31,11 +33,17 @@ meshed once). SPECFEM2D is sigpipe's one waveform forward model, active shots on
   (the record's quantity): the displacement differentiated there once or twice (`derivative`). It
   is delayed by the shot's time less the wavelet's lead (its spectrum shifted; nothing before the
   onset, what comes before the record's start dropped). Its amplitude is SPECFEM2D's own for a
-  vertical force of 1 N (runs.AXISYMMETRIC_FORCE_FACTOR)."""
+  vertical force of 1 N (runs.AXISYMMETRIC_FORCE_FACTOR).
+- Waves are asked by a frame count and where they go (on_waves): the runs then dump their
+  wavefield that many times, of the record's quantity (runs.Frames), and once they are made each
+  run's waves are handed over with its mesh, its dumps on a grid over its section from its shot, at
+  their times from its start (wavefields.run_wavefield; a shot's, at its place and time in its
+  record: wavefields.shot_waves). A run with frames is another run than one without them (its
+  files differ): asked with waves, a line's runs are run again once."""
 
 import math
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
@@ -45,13 +53,26 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     section_mesh,
     side_mesh,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.runs import prepare, run_places, simulate
+from sigpipe.algorithms.forward.waveform.fullwave.runs import (
+    Frames,
+    Run,
+    prepare,
+    run_places,
+    simulate,
+)
+from sigpipe.algorithms.forward.waveform.fullwave.wavefields import run_wavefield
 from sigpipe.algorithms.grounds.regions import boundaries
 from sigpipe.algorithms.grounds.surface import depth_below_surface
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, same_points
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, RunPlan
-from sigpipe.objects.forward.modeling import TIME_DERIVATIVE_ORDERS, SourceType, Specfem2D
+from sigpipe.objects.forward.modeling import (
+    MIRROR_SIGNS,
+    TIME_DERIVATIVE_ORDERS,
+    SourceType,
+    Specfem2D,
+)
+from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, Wavelet
 from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
@@ -87,13 +108,16 @@ def full_wave_shots(
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
+    frame_count: int | None = None,
+    on_waves: Callable[[MeshedRun, Wavefield], None] | None = None,
 ) -> tuple[list[Stream], list[MeshedRun]]:
     """Each acquisition's shot over `ground` as its record (synthesize_shots, at the acquisitions'
     places: shot_places), at its time in it (`shot_times_s`, one an acquisition), the ground's
     motion `quantity` from `wavelet`'s force, `duration_s` (s) long at `sampling_frequency_hz`
     (Hz), its receivers those that record it (shot_stream); and the runs' meshes, each placed along
-    the line with the shots it makes. ValueError for acquisitions that do not share their
-    receivers, a place above the ground's surface, and synthesize_shots'."""
+    the line with the shots it makes; each run's waves, `frame_count` frames, handed to `on_waves`
+    where asked (synthesize_shots). ValueError for acquisitions that do not share their receivers,
+    a place above the ground's surface, and synthesize_shots'."""
     if len(shot_times_s) != len(acquisitions):
         raise ValueError(f"{len(shot_times_s)} shot times for {len(acquisitions)} acquisitions")
     if not acquisitions:
@@ -109,6 +133,8 @@ def full_wave_shots(
         shot_times_s,
         settings,
         quantity=quantity,
+        frame_count=frame_count,
+        on_waves=on_waves,
         workers=workers,
         on_progress=on_progress,
         stop=stop,
@@ -117,6 +143,38 @@ def full_wave_shots(
         shot_stream(traces, acquisition, depth_m, places[3], sampling_frequency_hz, quantity)
         for traces, acquisition, depth_m in zip(made, acquisitions, places[1], strict=True)
     ], meshed
+
+
+def full_wave_run_waves(
+    acquisitions: Sequence[LinearAcquisition],
+    shot_index: int,
+    frame_count: int,
+    ground: ModeledGround,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: AnyWavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    quantity: MotionQuantity,
+    stop: threading.Event | None = None,
+) -> tuple[MeshedRun, Wavefield]:
+    """The run that makes the shot of `acquisitions`' acquisition `shot_index` (from 0), as
+    full_wave_shots makes it of the other arguments, made alone with its waves, `frame_count`
+    frames (shot_run_waves, at the acquisitions' places: shot_places). `stop`, once set, ends it
+    (sigpipe.running.tasks.Stopped)."""
+    return shot_run_waves(
+        ground,
+        *shot_places(ground, acquisitions),
+        sampling_frequency_hz,
+        duration_s,
+        wavelet,
+        quality_factor,
+        settings,
+        shot_index,
+        quantity=quantity,
+        frame_count=frame_count,
+        stop=stop,
+    )
 
 
 def shot_places(
@@ -192,6 +250,8 @@ def synthesize_shots(
     settings: Specfem2D,
     *,
     quantity: MotionQuantity,
+    frame_count: int | None = None,
+    on_waves: Callable[[MeshedRun, Wavefield], None] | None = None,
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
@@ -203,8 +263,15 @@ def synthesize_shots(
     at `sampling_frequency_hz`, their waves SPECFEM2D's by the `settings` (the module says how) and
     damped by `quality_factor` (None: elastic; runs.prepare), their runs made `workers` at once,
     their progress told and a stop heard (runs.simulate); and their runs' meshes, each meshed once
-    (meshed_runs). ValueError before any run for an axisymmetric geometry on a ground that changes
-    along the line."""
+    (meshed_runs). Where `frame_count` is given, each run's waves, that many frames of the records'
+    `quantity`, handed to `on_waves(run, waves)` with its mesh once the runs are made (the module
+    says how; the stop heard between them). ValueError before any run for an axisymmetric
+    geometry on a ground that changes along the line, and for a frame count without on_waves or
+    on_waves without one."""
+    if (frame_count is None) != (on_waves is None):
+        raise ValueError(
+            "Waves are asked with frame_count and on_waves together: give both, or neither"
+        )
     plans, run_rows = shot_runs(
         ground,
         source_positions_m,
@@ -214,21 +281,23 @@ def synthesize_shots(
         settings,
     )
     meshed = meshed_runs(plans, run_rows, wavelet, settings)
+    frames = None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity)
     runs = [
-        prepare(
-            run.mesh,
-            plan.source_depth_m,
-            plan.station_positions_m,
-            plan.station_depths_m,
-            wavelet,
-            quality_factor,
-            sampling_frequency_hz,
-            run_duration(wavelet, duration_s, sampling_frequency_hz),
-            settings,
+        _prepared(
+            plan, run.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s, settings,
+            frames,
         )
         for plan, run in zip(plans, meshed, strict=True)
-    ]
-    seismograms = simulate(runs, workers, on_progress, stop)
+    ]  # fmt: skip
+    seismograms = simulate(
+        runs,
+        workers,
+        on_progress,
+        stop,
+        on_frames=None
+        if on_waves is None
+        else _waves_handed(on_waves, runs, meshed, settings.source_type, quantity),
+    )
     receiver_positions_m = np.asarray(receiver_positions_m)
     records = [
         shot_record(
@@ -252,6 +321,119 @@ def synthesize_shots(
     return records, meshed
 
 
+def shot_run_waves(
+    ground: ModeledGround,
+    source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
+    receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: Wavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    shot_index: int,
+    *,
+    quantity: MotionQuantity,
+    frame_count: int,
+    stop: threading.Event | None = None,
+) -> tuple[MeshedRun, Wavefield]:
+    """The run that makes shot `shot_index` (from 0) of the shots synthesize_shots makes of the same
+    arguments, made alone with its waves, `frame_count` frames of the records' `quantity`: its mesh
+    placed along the line and its waves, as synthesize_shots hands them over (the module says how).
+    ValueError for a shot the shots do not hold, and synthesize_shots' and runs.prepare's;
+    `stop`, once set, ends the run (sigpipe.running.tasks.Stopped)."""
+    if not 0 <= shot_index < len(source_positions_m):
+        raise ValueError(
+            f"shot_index must be one of the {len(source_positions_m)} shots' (from 0), got "
+            f"{shot_index}"
+        )
+    plans, run_rows = shot_runs(
+        ground,
+        source_positions_m,
+        source_depths_m,
+        receiver_positions_m,
+        receiver_depths_m,
+        settings,
+    )
+    run_index, _ = run_rows[shot_index]
+    meshed = _meshed_run(plans, run_rows, run_index, wavelet, settings)
+    run = _prepared(
+        plans[run_index], meshed.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s,
+        settings, Frames(frame_count=frame_count, quantity=quantity),
+    )  # fmt: skip
+    made: list[tuple[MeshedRun, Wavefield]] = []
+    simulate(
+        [run],
+        stop=stop,
+        on_frames=_waves_handed(
+            lambda one, waves: made.append((one, waves)),
+            [run],
+            [meshed],
+            settings.source_type,
+            quantity,
+        ),
+    )
+    return made[0]
+
+
+def _prepared(
+    plan: RunPlan,
+    mesh: Mesh,
+    wavelet: Wavelet,
+    quality_factor: float | None,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    settings: Specfem2D,
+    frames: Frames | None,
+) -> Run:
+    """The run of `plan` on its `mesh` (runs.prepare) for records `duration_s` (s) long at
+    `sampling_frequency_hz` (run_duration: from the wavelet's onset, its end tapered out), dumping
+    its wavefield as `frames` say (None: never)."""
+    return prepare(
+        mesh,
+        plan.source_depth_m,
+        plan.station_positions_m,
+        plan.station_depths_m,
+        wavelet,
+        quality_factor,
+        sampling_frequency_hz,
+        run_duration(wavelet, duration_s, sampling_frequency_hz),
+        settings,
+        frames,
+    )
+
+
+def _waves_handed(
+    on_waves: Callable[[MeshedRun, Wavefield], None],
+    runs: Sequence[Run],
+    meshed: Sequence[MeshedRun],
+    source_type: SourceType,
+    quantity: MotionQuantity,
+) -> Callable[[int, np.ndarray, np.ndarray], None]:
+    """What hands the frames of each of `runs` (runs.simulate's on_frames) to `on_waves` as its
+    waves, with its mesh (`meshed`'s at its index): its dumps on a grid over its section from its
+    shot, at their times from its start, of the records' `quantity`, a folded run's side joined to
+    its mirror as `source_type`'s waves mirror (wavefields.run_wavefield)."""
+
+    def on_frames(index: int, points_m: np.ndarray, frames: np.ndarray) -> None:
+        run, placed = runs[index], meshed[index]
+        on_waves(
+            placed,
+            run_wavefield(
+                points_m,
+                frames,
+                placed.mesh.surface_points_m,
+                (np.asarray(run.frame_steps) - 1) * run.time_step_s,
+                folded=placed.folded,
+                source_type=source_type,
+                quantity=quantity,
+            ),
+        )
+
+    return on_frames
+
+
 def shot_record(
     seismograms: np.ndarray,
     folded: bool,
@@ -268,11 +450,11 @@ def shot_record(
     line) at `shot_time_s` (s) in it, `duration_s` (s) long at `sampling_frequency_hz`, of its
     run's `seismograms` at its receivers (at `receiver_positions_m`, in their order; runs.simulate's,
     of `wavelet`'s force): those across the shot their mirror's motion as `source_type`'s waves
-    mirror it where the run is `folded` (mirror_signs), the run's end tapered out, the ground's
+    mirror it where the run is `folded` (MIRROR_SIGNS), the run's end tapered out, the ground's
     `quantity`, delayed to the shot's time."""
     traces = seismograms.astype(np.float64)
     if folded:  # the receivers across the shot read their mirror's motion
-        vertical_sign, _ = mirror_signs(source_type)
+        vertical_sign, _ = MIRROR_SIGNS[source_type]
         traces[station_positions(source_position_m, receiver_positions_m) < 0] *= vertical_sign
     traces *= _taper(
         traces.shape[1],
@@ -417,26 +599,33 @@ def meshed_runs(
     source and stations where the run places them (runs.run_places), the shots it makes (those
     `run_rows`, shot_runs' for each shot, give it), whether it is folded (its plan's) and the
     settings' absorbing boundary."""
-    meshed: list[MeshedRun] = []
-    for index, plan in enumerate(plans):
-        mesh = run_mesh(plan, wavelet, settings)
-        source_m, stations_m = run_places(
-            mesh, plan.source_depth_m, plan.station_positions_m, plan.station_depths_m
-        )
-        meshed.append(
-            MeshedRun(
-                mesh=mesh,
-                shot_position_m=plan.shot_position_m,
-                source_position_m=source_m,
-                station_positions_m=stations_m,
-                shot_indices=tuple(
-                    shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index
-                ),
-                folded=plan.folded,
-                absorbing_boundary=settings.absorbing_boundary,
-            )
-        )
-    return meshed
+    return [_meshed_run(plans, run_rows, index, wavelet, settings) for index in range(len(plans))]
+
+
+def _meshed_run(
+    plans: Sequence[RunPlan],
+    run_rows: Sequence[tuple[int, np.ndarray]],
+    index: int,
+    wavelet: Wavelet,
+    settings: Specfem2D,
+) -> MeshedRun:
+    """Run `index` of `plans` meshed and placed along the line (meshed_runs says how)."""
+    plan = plans[index]
+    mesh = run_mesh(plan, wavelet, settings)
+    source_m, stations_m = run_places(
+        mesh, plan.source_depth_m, plan.station_positions_m, plan.station_depths_m
+    )
+    return MeshedRun(
+        mesh=mesh,
+        shot_position_m=plan.shot_position_m,
+        source_position_m=source_m,
+        station_positions_m=stations_m,
+        shot_indices=tuple(
+            shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index
+        ),
+        folded=plan.folded,
+        absorbing_boundary=settings.absorbing_boundary,
+    )
 
 
 def run_layout(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> MeshLayout:
@@ -485,14 +674,6 @@ def _one_column(ground: ModeledGround) -> ModeledGround:
     whose layers the mesh follows, or a drawing itself, the mesh following its lines and reading a
     soil at each of its points (its column holds a soil as thin layers)."""
     return ground if isinstance(ground, DrawnGround) else ground.column(0.0)
-
-
-def mirror_signs(source_type: SourceType) -> tuple[float, float]:
-    """The signs (vertical, horizontal) of the motion across a shot of `source_type` from its
-    mirror's, on a ground the same all along: a vertical force's or an explosion's waves keep their
-    vertical motion and turn their horizontal one over; a horizontal force's turn their vertical
-    motion over and keep their horizontal one."""
-    return (-1.0, 1.0) if source_type == "horizontal" else (1.0, -1.0)
 
 
 def _same_column(one: VelocityModel, other: VelocityModel) -> bool:

@@ -54,6 +54,9 @@ ACRONYMS = {"iir": "IIR", "fk": "FK", "stft": "STFT", "ftan": "FTAN", "mcmc": "M
 # What a step gives its function itself: an inversion, the curves' position; a step that runs
 # long, the workers, progress and stop its caller set (sigpipe.running.tasks.running).
 GIVEN = {"position", "workers", "on_progress", "stop"}
+# What a function hands over beside what it returns, which a step, returning its items alone,
+# never asks: a full-wave line's waves (their frame count, and where they go).
+HANDED = {"frame_count", "on_waves"}
 # The fields a step leaves to None for the data to give, where its function has a default or none.
 FROM_THE_DATA = {
     "FilterIIR": {"max_frequency_hz"},
@@ -110,7 +113,7 @@ def test_every_step_holds_its_functions_settings() -> None:
         expected = {
             parameter.name: parameter.default
             for parameter in parameters
-            if parameter.name not in GIVEN
+            if parameter.name not in GIVEN | HANDED
         }
         fields = {
             field: info.get_default(call_default_factory=True)

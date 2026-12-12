@@ -1,9 +1,9 @@
 """A line whose shots SPECFEM2D makes: the same runs for its clean line and its other noise draws,
-what of the description reaches the runs, a line written and read back; the stub standing for
-SPECFEM2D's seismograms (conftest's specfem_runs) and, by SPECFEM2D itself (slow), the same line
-from its cache and run again, and a small elastic line imaging its column's mode 0."""
+what of the description reaches the runs, a line written and read back, each run's waves with the
+line's making and a shot's run alone; the stub standing for SPECFEM2D's seismograms and dumps
+(conftest's specfem_runs) and, by SPECFEM2D itself (slow), the same line from its cache and run
+again, a small elastic line imaging its column's mode 0, and its waves leaving their shot."""
 
-import io
 import shutil
 import threading
 from pathlib import Path
@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import numpy as np
 import pytest
-from conftest import stub_seismograms
+from conftest import STUB_RING_VELOCITY_M_PER_S, STUB_RING_WIDTH_M, stub_seismograms
 from described_lines import BASE, FAULT, QUIET, SOFT, changed, clean_twin, modeled
 from layered_grounds import layered
 from ridges import MODE_0_TOLERANCE, ridge_error
@@ -19,24 +19,28 @@ from specfem2d_settings import AXISYMMETRIC
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
-from sigpipe.algorithms.forward.waveform.fullwave import runs, shots, wavefields
+from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
+from sigpipe.algorithms.forward.waveform.fullwave.wavefields import shot_waves
 from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
     LineDescription,
     LineNoise,
+    ModeledLine,
     Receivers,
     Recording,
     Shots,
     ShotSource,
     model_line,
     read_line_files,
+    shot_run_waves,
     shot_times_s,
-    shot_wavefield,
     write_line,
 )
 from sigpipe.objects.acquisition.acquisition import known_acquisition
+from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import Specfem2D
+from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker
 from sigpipe.running.tasks import ProgressCallback, Stopped, threaded
 
@@ -254,6 +258,7 @@ def test_a_stop_set_midway_stops_the_line_before_its_last_runs(
         workers: int = 1,
         on_progress: ProgressCallback | None = None,
         stop: threading.Event | None = None,
+        on_frames: object = None,  # noqa: ARG001
     ) -> list[np.ndarray]:
         return threaded(held, given, workers, on_progress, stop)
 
@@ -264,34 +269,56 @@ def test_a_stop_set_midway_stops_the_line_before_its_last_runs(
     assert len(began) <= 2 and max(seen) <= 2
 
 
-def _stub_frames(
-    run: runs.Run, _stop: threading.Event | None = None
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """A stand-in for a run's dumps: its mesh's nodes, and at each of its frames a ring of upward
-    motion 2 m wide leaving the source at 50 m/s, at the frame's time from the run's start; and its
-    seismograms, the stub's (conftest's stub_seismograms)."""
-    points_m = np.loadtxt(io.StringIO(run.files["DATA/nodes_coords_file"].decode()), skiprows=1)
-    source = dict(row.split(" = ") for row in run.files["DATA/SOURCE"].decode().splitlines())
-    distances_m = np.hypot(points_m[:, 0], points_m[:, 1] - float(source["zs"]))
-    times_s = (np.array(run.frame_steps) - 1) * run.time_step_s
-    rings = np.exp(-(((distances_m[None, :] - 50.0 * times_s[:, None]) / 2.0) ** 2))
-    frames = np.stack((np.zeros_like(rings), rings), axis=-1).astype(np.float32)
-    return points_m, frames, stub_seismograms(run)
+def _made_with_waves(
+    description: LineDescription, frame_count: int = 5
+) -> tuple[ModeledLine, list[tuple[MeshedRun, Wavefield]]]:
+    """The line `description` describes made with its runs' waves, `frame_count` frames each, and
+    those waves, each with its run's mesh, as the making hands them over."""
+    handed: list[tuple[MeshedRun, Wavefield]] = []
+    line = model_line(
+        description,
+        workers=1,
+        frame_count=frame_count,
+        on_waves=lambda run, waves: handed.append((run, waves)),
+    )
+    return line, handed
 
 
+TWO_SHOTS = changed(QUIET, shots__every=None, shots__positions_m=(-2.0, 13.0))
+
+
+@stubbed
+@pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
+def test_a_line_hands_each_runs_waves_over_with_its_mesh_its_records_unchanged(
+    ground: ColumnGround | ChangingGround,
+) -> None:
+    description = changed(TWO_SHOTS, ground=ground)
+
+    line, handed = _made_with_waves(description)
+
+    assert [run for run, _ in handed] == list(line.meshes)
+    assert all(waves.times_s.size == 5 for _, waves in handed)
+    assert line.records == model_line(description, workers=1).records
+
+
+@stubbed
 @pytest.mark.parametrize(
     ("ground", "folded"), [(BASE.ground, True), (FAULT, False)], ids=["same_all_along", "changing"]
 )
-def test_a_shots_wavefield_is_its_runs_dumps_over_the_section_at_its_times_in_its_record(
-    ground: ColumnGround | ChangingGround, folded: bool, monkeypatch: pytest.MonkeyPatch
+def test_a_shots_waves_are_its_runs_dumps_over_the_section_at_its_times_in_its_record(
+    ground: ColumnGround | ChangingGround, folded: bool
 ) -> None:
     # The second of two shots, at 13 m, its trigger error its time in its record: a ground the
-    # same all along runs one side of it, joined to its mirror; one that changes, its section.
-    monkeypatch.setattr(wavefields, "simulate_frames", _stub_frames)
-    description = changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
+    # same all along runs one side of it, joined to its mirror; one that changes, its section. Its
+    # run made alone is the line's making's own run, its waves the same.
+    description = changed(TWO_SHOTS, ground=ground)
+    line, handed = _made_with_waves(description)
 
-    wavefield, _ = shot_wavefield(description, 1, 5)
+    run, run_waves = shot_run_waves(description, 1, 5)
 
+    assert (run, run_waves) in handed and 1 in run.shot_indices and run.folded == folded
+    shot = line.drew.shots[1]
+    wavefield = shot_waves(run_waves, shot.position_m, shot.time_s, description.source.wavelet)
     positions_m = wavefield.positions_m
     assert positions_m[0] < 0.0 and positions_m[-1] > 11.0 + 2.0  # past the receivers
     assert np.allclose(positions_m - 13.0, 13.0 - positions_m[::-1]) == folded
@@ -306,32 +333,14 @@ def test_a_shots_wavefield_is_its_runs_dumps_over_the_section_at_its_times_in_it
     assert np.isfinite(surface).all()
     np.testing.assert_allclose(
         np.abs(positions_m - 13.0)[np.argmax(-surface, axis=1)],
-        50.0 * (times_s[:3] - shot_times_s(description)[1]),
-        atol=2.0,
+        STUB_RING_VELOCITY_M_PER_S * (times_s[:3] - shot_times_s(description)[1]),
+        atol=STUB_RING_WIDTH_M,
     )  # the ring, downward positive
 
 
-@stubbed
-@pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
-def test_a_shots_waves_come_with_its_record_as_the_line_makes_it(
-    ground: ColumnGround | ChangingGround, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The second of two shots, on a clean line: the run that dumps its waves records it as the
-    # line's runs do (a ground the same all along, its receivers across the shot reading their
-    # mirror's motion).
-    monkeypatch.setattr(wavefields, "simulate_frames", _stub_frames)
-    description = clean_twin(
-        changed(QUIET, ground=ground, shots__every=None, shots__positions_m=(-2.0, 13.0))
-    )
-
-    _, shot_record = shot_wavefield(description, 1, 5)
-
-    assert shot_record == list(modeled(description).records.values())[1]
-
-
-def test_a_shots_wavefield_refuses_a_shot_the_line_does_not_hold() -> None:
+def test_a_shots_run_refuses_a_shot_the_line_does_not_hold() -> None:
     with pytest.raises(ValueError, match="one of the 2 shots'"):
-        shot_wavefield(changed(QUIET, shots__every=None, shots__positions_m=(-2.0, 13.0)), 2, 5)
+        shot_run_waves(TWO_SHOTS, 2, 5)
 
 
 # By SPECFEM2D itself (slow; skipped without it).
@@ -414,8 +423,9 @@ def test_a_small_lines_wavefield_leaves_its_shot(
     geometry: Literal["axisymmetric", "plane_strain"],
 ) -> None:
     # LAYER's waves from a shot 2 m before 12 receivers, 20 frames of the run (a frame every
-    # 28 ms): in the first, none past where its fastest wave could be (the half-space's P, 900 m/s,
-    # 25 m from the shot); then they reach farther from frame to frame. Its record is the line's.
+    # 28 ms), made with the line: in the first, none past where its fastest wave could be (the
+    # half-space's P, 900 m/s, 25 m from the shot); then they reach farther from frame to frame.
+    # The line's record made with them is its record made without: the dumps change no run.
     description = LineDescription(
         ground=ColumnGround(column=LAYER),
         quality_factor=30.0,
@@ -427,11 +437,14 @@ def test_a_small_lines_wavefield_leaves_its_shot(
         specfem2d=Specfem2D(geometry=geometry, source_type="vertical"),
     )
 
-    wavefield, shot_record = shot_wavefield(description, 0, 20)
+    line, ((_, run_waves),) = _made_with_waves(description, 20)
 
+    shot = line.drew.shots[0]
+    wavefield = shot_waves(run_waves, shot.position_m, shot.time_s, description.source.wavelet)
+    (waves_record,) = line.records.values()
     (line_record,) = model_line(description, workers=1).records.values()
     peak = float(np.abs(line_record.amplitudes).max())
-    np.testing.assert_allclose(shot_record.amplitudes, line_record.amplitudes, atol=1e-6 * peak)
+    np.testing.assert_allclose(waves_record.amplitudes, line_record.amplitudes, atol=1e-6 * peak)
     motions = np.nan_to_num(
         np.hypot(wavefield.vertical_amplitudes, wavefield.horizontal_amplitudes)
     )

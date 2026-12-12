@@ -1,8 +1,9 @@
 """A line modeled: its description (LineDescription), read from YAML with each error said where it
 is, the files it names by a relative path read beside it (`located_in`); its records, SPECFEM2D's
 active shots (sigpipe's one waveform forward model) with what the description adds to them
-(`model_line`), a shot's waves over the section, frame by frame, with its record
-(`shot_wavefield`); the profile sigpipe reads that holds them, with the description, the
+(`model_line`), and where asked each run's waves over its section, frame by frame; the run that
+makes one shot, made alone with its waves (`shot_run_waves`); the profile sigpipe reads that holds
+them, with the description, the
 ground's and the wavelet's files where it has them (as `model_line` read them: named_files), what
 the line drew and applied and its runs' meshes beside it (`write_line`, `read_line_files`): a
 folder that makes the line again wherever it is moved.
@@ -48,6 +49,7 @@ What the line drew and applied is stated (DrawnLine), never computed: the line's
 records' waves are made of, is its user's."""
 
 import threading
+from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -67,8 +69,10 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     check_par_file_entries,
     check_quality_factor,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.shots import full_wave_shots
-from sigpipe.algorithms.forward.waveform.fullwave.wavefields import full_wave_wavefield
+from sigpipe.algorithms.forward.waveform.fullwave.shots import (
+    full_wave_run_waves,
+    full_wave_shots,
+)
 from sigpipe.algorithms.forward.waveform.noises import SPIKE_STRENGTH, drawn_bad_traces
 from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
@@ -567,15 +571,22 @@ def model_line(
     workers: int,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
+    *,
+    frame_count: int | None = None,
+    on_waves: Callable[[MeshedRun, Wavefield], None] | None = None,
 ) -> ModeledLine:
     """The line `description` describes (the module says how): each shot SPECFEM2D's, `workers`
     runs at once, `on_progress(done, total)` told first and as each is made; `stop`, once set,
-    stops it (sigpipe.running.tasks.Stopped). The files the description names are read at its
-    start (named_files), before the line is made from them, and held as read (`files`):
-    write_line writes them so, whatever becomes of the files since. ValueError where the physics
-    refuses it (a ground that changes under an axisymmetric geometry, a wavelet SPECFEM2D's mesh
-    cannot hold, a noise band holding no frequency of the records) or a line lacks its receivers or
-    a shot (unplaced's sentence); named_files' errors."""
+    stops it (sigpipe.running.tasks.Stopped). Where `frame_count` is given, each run's waves, that
+    many frames of the records' quantity, handed to `on_waves(run, waves)` with its mesh once the
+    runs are made (full_wave_shots: its waves from its shot, at their times from its start; a
+    shot's: wavefields.shot_waves, at its DrawnShot's position and time). The files the
+    description names are read at its start (named_files), before the line is made from them, and
+    held as read (`files`): write_line writes them so, whatever becomes of the files since.
+    ValueError where the physics refuses it (a ground that changes under an axisymmetric geometry,
+    a wavelet SPECFEM2D's mesh cannot hold, a noise band holding no frequency of the records), a
+    line lacks its receivers or a shot (unplaced's sentence), or for a frame count without
+    on_waves or on_waves without one; named_files' errors."""
     missing = unplaced(description)
     if missing is not None:
         raise ValueError(missing)
@@ -598,6 +609,8 @@ def model_line(
         workers=workers,
         on_progress=on_progress,
         stop=stop,
+        frame_count=frame_count,
+        on_waves=on_waves,
     )
     filled = [_on_every_receiver(stream, acquisitions[0].receivers) for stream in made]
     streams = [stream for stream, _ in filled]
@@ -636,23 +649,22 @@ def model_line(
     )
 
 
-def shot_wavefield(
+def shot_run_waves(
     description: LineDescription,
     shot_index: int,
     frame_count: int,
     stop: threading.Event | None = None,
-) -> tuple[Wavefield, Stream]:
-    """The waves of the line's shot `shot_index` (from 0, its records' order) over the section,
-    `frame_count` frames of its records' quantity at their times in its record (the shot at its
-    time there: its trigger error), and its record as the line's runs make it, before what the line
-    adds to it (its noises and bad traces), on the receivers that record it: the run that makes its
-    record, dumping its wavefield (full_wave_wavefield: an axisymmetric shot's side, or one of a
-    ground the same all along, joined to its mirror). `stop`, once set, stops it
+) -> tuple[MeshedRun, Wavefield]:
+    """The run that makes the line's shot `shot_index` (from 0, its records' order), made alone
+    with its waves, `frame_count` frames of its records' quantity, as model_line hands them over:
+    its mesh placed along the line (one of the line's meshes) and its waves over its section from
+    its shot, at their times from its start (full_wave_run_waves; the shot's, at its place and time
+    in its record: wavefields.shot_waves). `stop`, once set, stops it
     (sigpipe.running.tasks.Stopped). ValueError for a shot the line does not hold, and
     model_line's."""
     ground = described_ground(description)
     record = description.record
-    return full_wave_wavefield(
+    return full_wave_run_waves(
         line_acquisitions(description, ground),
         shot_index,
         frame_count,
@@ -662,7 +674,6 @@ def shot_wavefield(
         description.source.wavelet,
         description.quality_factor,
         description.specfem2d,
-        shot_times_s(description),
         record.quantity,
         stop=stop,
     )

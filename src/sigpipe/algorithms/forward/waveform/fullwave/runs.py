@@ -42,7 +42,10 @@ A run can dump its wavefield `frame_count` times (Frames): SPECFEM2D's binary wa
 (output_wavefield_dumps) every step count over frame_count steps (NTSTEP_BETWEEN_OUTPUT_IMAGES),
 of the record's quantity (imagetype_wavefield_dumps: its displacement, velocity or acceleration,
 SPECFEM2D's own at each dump); a run without frames writes its files as before them. A run with
-frames is a shot's own: run in a scratch folder of its own and read (simulate_frames), never kept.
+frames is kept with its dumps, as SPECFEM2D wrote them (beside its seismograms, by its key:
+<key>.frames.npz), and read back with them (simulate's on_frames); the frames kept are trimmed to
+MAX_KEPT_FRAMES_BYTES after each call, the least recently used first (their runs with them), never
+the call's own.
 
 A run's key is the digest of every file it reads and of RUN_VERSION. It is run in a scratch
 folder of its own and kept under the cache (cache_folder), in the folder of the build that ran it
@@ -83,7 +86,7 @@ from sigpipe.objects.forward.modeling import (
     Specfem2D,
 )
 from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
-from sigpipe.objects.model import Model
+from sigpipe.objects.model import Model, replacing
 from sigpipe.objects.records.stream import MotionQuantity
 from sigpipe.running.tasks import POLL_INTERVAL_S, ProgressCallback, Stopped, check, threaded
 
@@ -124,6 +127,10 @@ _LOG_LINE_COUNT = 20
 _TERMINATION_TIMEOUT_S = 5.0
 # The seismograms' file: the vertical displacement (seismotype 1).
 _SEISMOGRAMS_FILE = "OUTPUT_FILES/Uz_file_single_d.bin"
+# The most the runs kept keep of frames, together (bytes).
+MAX_KEPT_FRAMES_BYTES = 2 * 1_024**3
+# A kept run's frames, beside its seismograms (<key>.npy).
+_FRAMES_SUFFIX = ".frames.npz"
 # The points of a run's wavefield dumps (x and z, float32 each, a point after the other), and its
 # dump at a step (from 1; its points' motion along x and z, float32 each, SIMULATION_TYPE 1's).
 _DUMP_POINTS_FILE = "OUTPUT_FILES/wavefield_grid_for_dumps.bin"
@@ -591,18 +598,29 @@ def simulate(
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
+    on_frames: Callable[[int, np.ndarray, np.ndarray], None] | None = None,
 ) -> list[np.ndarray]:
     """The seismograms of `runs` (stations, samples; float32): the vertical displacement at their
     stations, downward positive (SPECFEM2D's Uz negated: the module says why), by SPECFEM2D's
     programs found (find_programs; ProgramsMissing where none are), each read from the cache where
-    they have kept it (the module says when), or run (`workers` at once, a core each) and kept;
-    `on_progress(done, total)` first (the runs read counted done) and as each is kept. A CUDA build
-    runs on its GPU the runs that can go there, the others on the CPU, warned. `stop`, once set,
-    ends the runs going and begins no other (their folders removed): Stopped."""
+    they have kept it (the module says when; a run with frames, with its frames), or run (`workers`
+    at once, a core each) and kept; `on_progress(done, total)` first (the runs read counted done)
+    and as each is kept. Once they are, the frames of each run with frames (prepared with Frames)
+    read back and handed to `on_frames(index, points_m, frames)`, in the order of `runs` (`index`
+    in them): SPECFEM2D's points (n, 2: r or x, and z in m; float64) and their motion at each of
+    its frame_steps (frames, n, 2: along r or x, and along z, up; float32). A CUDA build runs on
+    its GPU the runs that can go there, the others on the CPU, warned. `stop`, once set, ends the
+    runs going and begins no other (their folders removed), nor any frames' handing over:
+    Stopped."""
     programs = find_programs()
     unique_runs = {run.key: run for run in runs}
     kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
-    missing_runs = [run for key, run in unique_runs.items() if not kept_paths[key].exists()]
+    missing_runs = [
+        run
+        for key, run in unique_runs.items()
+        if not kept_paths[key].exists()
+        or (run.frame_steps and not _frames_path(kept_paths[key]).exists())
+    ]
     read_count, run_count = len(unique_runs) - len(missing_runs), len(unique_runs)
 
     def told(done: int, _: int) -> None:  # the runs read counted done
@@ -627,33 +645,14 @@ def simulate(
         )
     else:
         told(0, 0)  # every run read
-    return [-np.load(kept_paths[run.key]) for run in runs]
-
-
-def simulate_frames(
-    run: Run, stop: threading.Event | None = None
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The wavefield `run` dumps (prepared with Frames): SPECFEM2D's points (n, 2: r or x, and z
-    in m) and their motion at each of its frame_steps (frames, n, 2: along r or x, and along z,
-    up; float32); and its seismograms, as simulate gives a run's (stations, samples; float32,
-    downward positive). By SPECFEM2D's programs found (find_programs; ProgramsMissing where none
-    are), on a CUDA build's GPU where the run can go there. A run with frames is a shot's own: run
-    in a scratch folder of its own and read, never kept, its seismograms checked as any run's (its
-    growth refused). `stop`, once set, ends it: Stopped. ValueError for a run without frames."""
-    if not run.frame_steps:
-        raise ValueError("The run dumps no frames: prepare it with Frames")
-
-    def dumps(folder: Path, seismograms: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
-        frames = np.stack(
-            [
-                np.fromfile(folder / _DUMP_FILE.format(step=step), dtype="<f4").reshape(-1, 2)
-                for step in run.frame_steps
-            ]
-        )
-        return points_m.astype(np.float64), frames.astype(np.float32), -seismograms
-
-    return _in_scratch(run, find_programs(), stop, dumps)
+    _trim_kept_frames({_frames_path(path) for path in kept_paths.values()})
+    seismograms = [-np.load(kept_paths[run.key]) for run in runs]
+    if on_frames is not None:
+        for index, run in enumerate(runs):
+            if run.frame_steps:
+                check(stop)
+                on_frames(index, *_kept_frames(kept_paths[run.key]))
+    return seismograms
 
 
 def _on_gpu(run: Run, programs: Programs) -> bool:
@@ -668,17 +667,63 @@ def _kept_path(run: Run, programs: Programs) -> Path:
     return cache_folder() / "runs" / f"{programs.build_name}-{device}" / f"{run.key}.npy"
 
 
+def _frames_path(kept_path: Path) -> Path:
+    """Where the frames of the run whose seismograms are kept at `kept_path` are kept."""
+    return kept_path.with_name(f"{kept_path.stem}{_FRAMES_SUFFIX}")
+
+
 def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event | None) -> None:
-    """Run `run` with `programs` (_in_scratch) and keep its seismograms at `kept_path`."""
+    """Run `run` with `programs` (_in_scratch) and keep its seismograms at `kept_path`, and its
+    frames (its dumps, as SPECFEM2D wrote them) beside them where it has frames: each written whole
+    or not at all, the seismograms last (a run is kept once they are)."""
 
     def kept(folder: Path, seismograms: np.ndarray) -> None:
         kept_path.parent.mkdir(parents=True, exist_ok=True)
-        partial_path = kept_path.with_name(f"{folder.name}.tmp")
-        with partial_path.open("wb") as out:
+        if run.frame_steps:
+            points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
+            frames = np.stack(
+                [
+                    np.fromfile(folder / _DUMP_FILE.format(step=step), dtype="<f4").reshape(-1, 2)
+                    for step in run.frame_steps
+                ]
+            )
+            with replacing(_frames_path(kept_path)) as partial, partial.open("wb") as out:
+                np.savez(out, points_m=points_m, frames=frames)
+        with replacing(kept_path) as partial, partial.open("wb") as out:
             np.save(out, np.asarray(seismograms, dtype=np.float32))
-        partial_path.replace(kept_path)  # whole or not at all
 
     _in_scratch(run, programs, stop, kept)
+
+
+def _kept_frames(kept_path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """The frames of the run whose seismograms are kept at `kept_path`: its points (n, 2; m,
+    float64) and their motion (frames, n, 2; float32), marked used now (the last to be trimmed)."""
+    path = _frames_path(kept_path)
+    os.utime(path)
+    with np.load(path) as kept:
+        return kept["points_m"].astype(np.float64), kept["frames"]
+
+
+def _trim_kept_frames(own: set[Path]) -> None:
+    """The frames kept (every build's and device's) dropped while they hold more than
+    MAX_KEPT_FRAMES_BYTES, the least recently used first, their runs with them (the seismograms
+    first: a run is never kept without its frames), but those at `own` (a call's)."""
+    kept: list[tuple[int, int, Path]] = []
+    for path in (cache_folder() / "runs").glob(f"*/*{_FRAMES_SUFFIX}"):
+        try:
+            status = path.stat()
+        except FileNotFoundError:  # dropped meanwhile by another call
+            continue
+        kept.append((status.st_mtime_ns, status.st_size, path))
+    total = sum(size for _, size, _ in kept)
+    for _, size, path in sorted(kept):
+        if total <= MAX_KEPT_FRAMES_BYTES:
+            break
+        if path in own:
+            continue
+        path.with_name(f"{path.name.removesuffix(_FRAMES_SUFFIX)}.npy").unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+        total -= size
 
 
 def _in_scratch[R](

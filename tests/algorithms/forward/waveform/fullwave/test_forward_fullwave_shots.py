@@ -1,6 +1,7 @@
 """The full-wave shots (shots): a shot's section, run whole (plane strain), or its ground spun
 round it (axisymmetric, a ground the same all along only); the runs a line's shots share, the
-record SPECFEM2D's own, delayed by its time; a stub standing for SPECFEM2D's seismograms."""
+record SPECFEM2D's own, delayed by its time; each run's waves with its mesh, and one shot's run
+alone with its waves; a stub standing for SPECFEM2D's seismograms and dumps."""
 
 import io
 from collections.abc import Callable
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import STUB_RING_VELOCITY_M_PER_S, STUB_RING_WIDTH_M
 from layered_grounds import ABRUPT_GROUNDS, layered, varying
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
@@ -16,7 +18,9 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
+from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import SourceType, Specfem2D
+from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
 from sigpipe.objects.grounds.drawing import (
     AnyShape,
@@ -529,6 +533,90 @@ def test_across_the_shot_a_receiver_reads_its_twins_motion_as_the_source_mirrors
     assert len(specfem_runs) == 1
     np.testing.assert_array_equal(record[2], sign * record[7])
     assert np.abs(record[7]).max() > 0
+
+
+def _two_shots(
+    ground: AnyGround, **asked: object
+) -> tuple[list[MeshedRun], list[tuple[MeshedRun, Wavefield]]]:
+    """The shots at -2 and 13 m, 10 ms apart in their records, over `ground` in plane strain, their
+    velocity asked of `asked`: their runs' meshes, and each run's waves handed over with its mesh
+    where `asked` asks for them (frame_count, and on_waves where it does not say it)."""
+    handed: list[tuple[MeshedRun, Wavefield]] = []
+
+    def hand(run: MeshedRun, waves: Wavefield) -> None:
+        handed.append((run, waves))
+
+    if "frame_count" in asked:
+        asked.setdefault("on_waves", hand)
+    _, meshed = shots.synthesize_shots(
+        ground, [-2.0, 13.0], [0.0, 0.0], RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
+        [0.0, 0.01], PLANE_STRAIN, quantity="velocity", **asked,  # pyright: ignore[reportArgumentType]
+    )  # fmt: skip
+    return meshed, handed
+
+
+@pytest.mark.parametrize("ground", [_flat, _fault], ids=["same_all_along", "changing"])
+def test_each_runs_waves_are_handed_over_with_its_mesh_from_its_shot_and_start(
+    specfem_runs: list[runs.Run], ground: Callable[[], AnyGround]
+) -> None:
+    # A ground the same all along is one run, folded: its side joined to its mirror about its shot;
+    # one that changes, a run around each shot. Each run's waves are its dumps' (the stub's: a ring
+    # leaving the source), at their times from its start.
+    meshed, handed = _two_shots(ground(), frame_count=5)
+
+    assert [run for run, _ in handed] == meshed and len(specfem_runs) == len(meshed)
+    for (run, waves), asked in zip(handed, specfem_runs, strict=True):
+        assert waves.quantity == "velocity"
+        np.testing.assert_allclose(
+            waves.times_s, (np.array(asked.frame_steps) - 1) * asked.time_step_s
+        )
+        positions_m = waves.positions_m
+        assert positions_m[0] < 0.0 < positions_m[-1]
+        assert np.allclose(positions_m, -positions_m[::-1]) == run.folded
+        surface = waves.vertical_amplitudes[1:3, 0, :]  # its ring inside the mesh
+        np.testing.assert_allclose(
+            np.abs(positions_m)[np.argmax(-surface, axis=1)],
+            STUB_RING_VELOCITY_M_PER_S * waves.times_s[1:3],
+            atol=STUB_RING_WIDTH_M,
+        )  # the ring, downward positive
+
+
+def test_waves_are_asked_by_their_frame_count_and_where_they_go_together(
+    specfem_runs: list[runs.Run],
+) -> None:
+    with pytest.raises(ValueError, match="frame_count and on_waves"):
+        _two_shots(_flat(), frame_count=5, on_waves=None)
+    with pytest.raises(ValueError, match="frame_count and on_waves"):
+        _two_shots(_flat(), on_waves=print)
+    assert not specfem_runs
+
+
+@pytest.mark.parametrize("ground", [_flat, _fault], ids=["same_all_along", "changing"])
+def test_a_shots_run_alone_is_its_making_with_its_waves(
+    specfem_runs: list[runs.Run], ground: Callable[[], AnyGround]
+) -> None:
+    # The run that makes the second shot, made alone: the run the shots' making makes with their
+    # waves, its mesh and its waves the same.
+    meshed, handed = _two_shots(ground(), frame_count=5)
+    made = list(specfem_runs)
+    specfem_runs.clear()
+
+    alone = shots.shot_run_waves(
+        ground(), [-2.0, 13.0], [0.0, 0.0], RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
+        PLANE_STRAIN, 1, quantity="velocity", frame_count=5,
+    )  # fmt: skip
+
+    index = next(index for index, run in enumerate(meshed) if 1 in run.shot_indices)
+    assert [run.key for run in specfem_runs] == [made[index].key]
+    assert alone == handed[index]
+    with pytest.raises(ValueError, match="one of the 2 shots'"):
+        shots.shot_run_waves(
+            ground(), [-2.0, 13.0], [0.0, 0.0], RECEIVER_POSITIONS_M,
+            np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET,
+            QUALITY_FACTOR, PLANE_STRAIN, 2, quantity="velocity", frame_count=5,
+        )  # fmt: skip
 
 
 def test_a_derivative_is_the_spectrum_times_i2pi_f_to_the_order() -> None:

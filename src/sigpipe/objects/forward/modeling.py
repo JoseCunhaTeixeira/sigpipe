@@ -22,6 +22,15 @@ TIME_DERIVATIVE_ORDERS: dict[MotionQuantity, int] = {
 }
 # A shot's source: a vertical force, a horizontal one (along the line) or an explosion.
 type SourceType = Literal["vertical", "horizontal", "explosion"]
+# The signs (vertical, horizontal) of the motion across a shot of each SourceType from its mirror's,
+# on a ground the same all along: a vertical force's or an explosion's waves keep their vertical
+# motion and turn their horizontal one over; a horizontal force's turn their vertical motion over
+# and keep their horizontal one.
+MIRROR_SIGNS: dict[SourceType, tuple[float, float]] = {
+    "vertical": (1.0, -1.0),
+    "horizontal": (-1.0, 1.0),
+    "explosion": (1.0, -1.0),
+}
 # How a run's edges absorb its waves: C-PML layers, Stacey's condition on its edges, or not at all
 # (its edges free).
 type AbsorbingBoundary = Literal["c-pml", "stacey", "none"]

@@ -493,7 +493,7 @@ from sigpipe.algorithms.forward.waveform.fullwave import shots
 from sigpipe.applications.line.modeling import LineDescription, model_line
 from sigpipe.running.tasks import threaded
 
-shots.simulate = lambda runs, workers=1, on_progress=None, stop=None: threaded(
+shots.simulate = lambda runs, workers=1, on_progress=None, stop=None, on_frames=None: threaded(
     stub_seismograms, runs, 1, on_progress, stop
 )
 line = model_line(LineDescription.model_validate_json(sys.argv[1]), workers=1)

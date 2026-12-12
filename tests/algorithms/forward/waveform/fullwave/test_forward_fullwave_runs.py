@@ -5,6 +5,7 @@ stand-ins, specfem2d_fakes)."""
 
 import io
 import math
+import os
 import re
 import threading
 import time
@@ -922,28 +923,100 @@ for step in range(1, step_count + 1):
 """
 
 
-def test_a_runs_frames_and_seismograms_are_read_from_its_files_and_never_kept(
+FRAMES = runs.Frames(frame_count=4, quantity="velocity")
+
+
+def _dumping(folder: Path, monkeypatch: pytest.MonkeyPatch, log: Path) -> None:
+    """A build of SPECFEM2D in `folder` whose solver dumps its wavefield (_DUMPS), each of its runs
+    logged in `log`."""
+    solver = _DUMPS + f'open("{log}", "a").write("ran\\n")\n'
+    (_specfem2d(folder, monkeypatch) / "xspecfem2D").write_text(solver)
+
+
+def _kept_files(cache_folder: Path) -> set[str]:
+    """The names of the files the cache keeps its runs in."""
+    return {path.name for path in (cache_folder / "runs").rglob("*") if path.is_file()}
+
+
+def test_a_runs_frames_are_kept_with_it_and_handed_over_in_its_order(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D").write_text(_DUMPS)
-    run = _run(frames=runs.Frames(frame_count=4, quantity="velocity"))
+    # A run without frames and one with, then the second again: its frames kept with its
+    # seismograms and read back with them, each run run once, the frames handed over after the
+    # runs, each by its index in the call's runs.
+    log = tmp_path / "ran.log"
+    _dumping(tmp_path / "bin", monkeypatch, log)
+    plain, framed = _run(), _run(frames=FRAMES)
+    handed: list[tuple[int, np.ndarray, np.ndarray]] = []
 
-    points_m, frames, seismograms = runs.simulate_frames(run)
+    def on_frames(index: int, points_m: np.ndarray, frames: np.ndarray) -> None:
+        handed.append((index, points_m, frames))
 
-    np.testing.assert_array_equal(points_m, [[0.0, 0.0], [1.0, 0.0], [0.0, -1.0], [1.0, -1.0]])
-    uz = (0.5 ** np.arange(run.sample_count)).astype(np.float32)
-    assert seismograms.dtype == np.float32
-    np.testing.assert_array_equal(
-        seismograms, np.tile(-uz, (run.station_count, 1))
-    )  # as simulate's
-    steps = np.array(run.frame_steps)[:, None]
-    assert frames.dtype == np.float32 and frames.shape == (4, 4, 2)
-    np.testing.assert_array_equal(frames[:, :, 0], steps + np.arange(4))
-    np.testing.assert_array_equal(frames[:, :, 1], np.repeat(-steps, 4, axis=1))
-    assert not (cache_folder / "runs").exists()  # a shot's own: never kept
+    first = runs.simulate([plain, framed], on_frames=on_frames)
+    again = runs.simulate([framed], on_frames=on_frames)
+
+    assert log.read_text().splitlines() == ["ran", "ran"]
+    uz = (0.5 ** np.arange(framed.sample_count)).astype(np.float32)
+    for seismograms in (first[1], again[0]):
+        np.testing.assert_array_equal(seismograms, np.tile(-uz, (framed.station_count, 1)))
+    steps = np.array(framed.frame_steps)[:, None]
+    assert [index for index, _, _ in handed] == [1, 0]
+    for _, points_m, frames in handed:
+        assert points_m.dtype == np.float64 and frames.dtype == np.float32
+        np.testing.assert_array_equal(points_m, [[0.0, 0.0], [1.0, 0.0], [0.0, -1.0], [1.0, -1.0]])
+        assert frames.shape == (4, 4, 2)
+        np.testing.assert_array_equal(frames[:, :, 0], steps + np.arange(4))
+        np.testing.assert_array_equal(frames[:, :, 1], np.repeat(-steps, 4, axis=1))
+    assert _kept_files(cache_folder) == {
+        f"{plain.key}.npy",
+        f"{framed.key}.npy",
+        f"{framed.key}.frames.npz",
+    }
     assert not any((cache_folder / "scratch").iterdir())
-    with pytest.raises(ValueError, match="dumps no frames"):
-        runs.simulate_frames(_run())
+
+
+def test_a_run_whose_frames_are_gone_is_run_again(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = tmp_path / "ran.log"
+    _dumping(tmp_path / "bin", monkeypatch, log)
+    framed = _run(frames=FRAMES)
+    runs.simulate([framed])  # kept, its frames handed to no one
+    (kept_frames,) = (cache_folder / "runs").rglob(f"{framed.key}.frames.npz")
+    kept_frames.unlink()
+    handed: list[int] = []
+
+    runs.simulate([framed], on_frames=lambda index, _points_m, _frames: handed.append(index))
+
+    assert log.read_text().splitlines() == ["ran", "ran"] and handed == [0]
+    assert kept_frames.exists()
+
+
+def test_the_frames_kept_are_trimmed_least_recently_used_first_never_a_calls_own(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Three runs with frames kept one by one, the first read again before the third: past a
+    # budget of two runs' frames and a half, the second goes, its seismograms with them. A budget
+    # under a run's frames keeps a call's own run alone.
+    _dumping(tmp_path / "bin", monkeypatch, tmp_path / "ran.log")
+    first, second, third = (_run(frames=FRAMES, quality_factor=q) for q in (30.0, 31.0, 32.0))
+    runs.simulate([first])
+    (first_frames,) = (cache_folder / "runs").rglob(f"{first.key}.frames.npz")
+    size = first_frames.stat().st_size
+    monkeypatch.setattr(runs, "MAX_KEPT_FRAMES_BYTES", 2 * size + size // 2)
+    runs.simulate([second])
+    (second_frames,) = (cache_folder / "runs").rglob(f"{second.key}.frames.npz")
+    os.utime(first_frames, (1.0, 1.0))
+    os.utime(second_frames, (2.0, 2.0))  # the first kept before the second
+    runs.simulate([first], on_frames=lambda _index, _points_m, _frames: None)  # read: used last
+    runs.simulate([third])
+
+    assert _kept_files(cache_folder) == {
+        f"{run.key}{suffix}" for run in (first, third) for suffix in (".npy", ".frames.npz")
+    }
+    monkeypatch.setattr(runs, "MAX_KEPT_FRAMES_BYTES", size // 2)
+    runs.simulate([second])
+    assert _kept_files(cache_folder) == {f"{second.key}.npy", f"{second.key}.frames.npz"}
 
 
 def test_a_run_that_grows_at_its_end_is_refused(
