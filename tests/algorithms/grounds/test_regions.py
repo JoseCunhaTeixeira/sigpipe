@@ -5,12 +5,14 @@ channel, a variation), a section (its cliffs), a grid (a raster: its surface alo
 drawing."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 from data_folder import DATA
 from layered_grounds import layered
 
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
 from sigpipe.algorithms.grounds.regions import (
     boundaries,
@@ -19,8 +21,9 @@ from sigpipe.algorithms.grounds.regions import (
 )
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.grounds.drawing import Circle, Drawing, Layer, SectionCurve
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
-from sigpipe.objects.grounds.velocity_model import VelocitySection
+from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 
 THIN = layered(
     thicknesses_m=(2.0, 1_000.0),
@@ -165,6 +168,38 @@ def test_neighbouring_columns_that_are_equal_are_one_ground_with_no_boundary_bet
         section, _points((3.0, -1.0), (12.0, -1.0), (22.0, -1.0), (27.0, -1.0))
     )
     assert regions[0] == regions[1] == regions[2] != regions[3]
+
+
+def test_parts_of_a_drawing_of_one_material_are_one_region_with_no_boundary_between_them() -> None:
+    # A soft layer twice over the rock and a round of rock across the second one's base: the two
+    # soft layers are one region, nothing between them; the round and the rock another, parted
+    # from the soft one by the base and by the round's arc over it alone.
+    soft, rock = (
+        Elastic(shear_velocity_m_per_s=vs, compressional_velocity_m_per_s=2 * vs,
+                density_kg_per_m3=1_800.0)
+        for vs in (150.0, 450.0)
+    )  # fmt: skip
+    drawing = Drawing(
+        span_m=(0.0, 20.0),
+        depth_m=10.0,
+        cell_m=(0.5, 0.25),
+        interfaces=(SectionCurve(points_m=((0.0, 2.0),)), SectionCurve(points_m=((0.0, 4.0),))),
+        layers=(
+            Layer(name="soft", material=soft),
+            Layer(name="soft again", material=soft),
+            Layer(name="rock", material=rock),
+        ),
+        shapes=(Circle(name="round", center_m=(10.0, 4.0), radius_m=1.0, material=rock),),
+    )
+    ground = drawn_ground(drawing, Path())
+    found = boundaries(ground, 0.0, 20.0)
+    assert len(found.curves) == 3  # the base's two pieces and the round's arc over it
+    assert all((curve.points_m[:, 1] <= -3.0 + 1e-9).all() for curve in found.curves)
+    assert found.deepest_elevation_m == pytest.approx(-4.0, abs=1e-9)
+    regions = region_indices(
+        ground, _points((5.0, -1.0), (5.0, -3.0), (10.0, -3.5), (10.0, -4.5), (5.0, -6.0))
+    )
+    assert regions[0] == regions[1] != regions[2] == regions[3] == regions[4]
 
 
 def test_columns_a_rounding_apart_are_one_ground() -> None:

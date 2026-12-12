@@ -18,7 +18,7 @@ Each kind of ground gives its own curves; nothing is inferred from sampled colum
   (sigpipe.algorithms.grounds.drawing.regions').
 
 A region is a layer of a column, of a side of a line's ground, or of a section's column; a drawn
-ground's, one of its drawing's shapes or layers (or its background); a grid is one. A
+ground's, its drawing's shapes and layers of one material (or its background); a grid is one. A
 region's material is a function of the point: its layer's velocities times the variation's factor
 there, the grid's cell there, a soil's rock physics at the point's depth, on the side of the point
 its element lies. Every layer of every ground must hold a density: a full-wave run needs it."""

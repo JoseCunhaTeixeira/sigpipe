@@ -1483,6 +1483,68 @@ def test_a_shape_across_the_bottom_stops_at_it() -> None:
     np.testing.assert_array_equal(mesh.shear_velocities_m_per_s[in_ellipse & ~below, 2, 2], 900.0)
 
 
+def test_a_shape_of_the_rock_under_it_is_meshed_as_one_with_the_rock() -> None:
+    # A round across the interface, of the rock under it: its arc in the rock is no line of the
+    # mesh, no node on it; its arc over the interface is one, as the interface is, each element in
+    # the soft layer or in the rock and the round, of its material.
+    center_m, radius_m = np.array([10.0, -5.0]), 2.0
+    mesh = _shaped(
+        Circle(name="round", center_m=(10.0, 5.0), radius_m=radius_m, material=ROCK),
+        SectionCurve(points_m=((0.0, 5.0),)),
+        12.0,
+    )
+    nodes_m = mesh.node_positions_m
+    on_round = np.abs(np.hypot(*(nodes_m - center_m).T) - radius_m) <= 1e-4
+    assert on_round[nodes_m[:, 1] > -5.0 + 1e-3].sum() > 2
+    assert not on_round[nodes_m[:, 1] < -5.0 - 1e-3].any()
+    points_m = _inside(mesh)
+    rock = (np.hypot(*np.moveaxis(points_m - center_m, -1, 0)) < radius_m) | (
+        points_m[..., 1] < -5.0
+    )
+    assert (rock == rock[:, :1]).all()
+    np.testing.assert_array_equal(
+        mesh.shear_velocities_m_per_s[:, 2, 2], np.where(rock[:, 0], 450.0, 200.0)
+    )
+
+
+@pytest.mark.parametrize("meshing", ["free", "rows"])
+def test_layers_of_one_material_are_meshed_as_one(meshing: Meshing) -> None:
+    # SOFT twice over ROCK, the two soft layers parted by a sloping line: no line of the mesh,
+    # elements lying across it, each of its material.
+    drawing = Drawing(
+        span_m=(-20.0, 40.0),
+        depth_m=12.0,
+        cell_m=(0.5, 0.25),
+        interfaces=(
+            SectionCurve(points_m=((-20.0, 2.0), (40.0, 4.0))),
+            SectionCurve(points_m=((0.0, 6.0),)),
+        ),
+        layers=(
+            Layer(name="soft", material=SOFT),
+            Layer(name="soft again", material=SOFT),
+            Layer(name="rock", material=ROCK),
+        ),
+    )
+    stations_m = np.arange(1.0, 25.0)
+    mesh = section_mesh(
+        drawn_ground(drawing, Path()),
+        0.0,
+        0.0,
+        stations_m,
+        np.zeros(stations_m.size),
+        MAX_FREQUENCY_HZ,
+        MIN_FREQUENCY_HZ,
+        meshing=meshing,
+    )
+    corners_m = mesh.node_positions_m[mesh.element_nodes]
+    over_m = corners_m[..., 1] + np.interp(corners_m[..., 0], [-20.0, 40.0], [2.0, 4.0])
+    assert ((over_m > 0.01).any(axis=1) & (over_m < -0.01).any(axis=1)).any()
+    np.testing.assert_array_equal(
+        mesh.shear_velocities_m_per_s[:, 2, 2],
+        np.where(_centers_m(mesh)[:, 1] < -6.0, 450.0, 200.0),
+    )
+
+
 def _ignored_by_the_kernel(number: int) -> bool:
     """Whether the kernel ignores signal `number` for this process (its SigIgn mask)."""
     status = Path("/proc/self/status").read_text().splitlines()

@@ -21,6 +21,7 @@ layers (VelocityModel), and the soils' values at any point.
   soil's value at a point is its nearest column's, or the nearest's within two columns that holds
   a soil."""
 
+import math
 from functools import lru_cache
 
 import numpy as np
@@ -38,7 +39,13 @@ from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.grounds.drawing import Drawing, Material
 from sigpipe.objects.grounds.petro_model import PetroModel, Soil
 from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M
-from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel, cell_count, steps_at
+from sigpipe.objects.grounds.velocity_model import (
+    PROPERTY_MARGIN_FRACTION,
+    Elastic,
+    VelocityModel,
+    cell_count,
+    steps_at,
+)
 
 # A soil's columns stand this many to a cell across.
 SOIL_COLUMNS_PER_CELL = 4
@@ -49,6 +56,28 @@ BACKGROUND = -1
 def owner_materials(drawing: Drawing) -> list[Material]:
     """The materials of the drawing's shapes, then of its layers: each by its owner's index."""
     return [item.material for item in (*drawing.shapes, *drawing.layers)]
+
+
+def first_owners(drawing: Drawing) -> np.ndarray:
+    """For each owner of the drawing (owner_materials' index), the first whose material is its own
+    (_alike): the parts of one material share it."""
+    values = [material.model_dump(mode="json") for material in owner_materials(drawing)]
+    return np.array(
+        [next(i for i, other in enumerate(values) if _alike(other, own)) for own in values],
+        dtype=np.int64,
+    )
+
+
+def _alike(first: object, second: object) -> bool:
+    """Whether two materials' values (model_dump's) are one material's: their numbers apart by
+    less than PROPERTY_MARGIN_FRACTION of them (float noise), the rest equal."""
+    if isinstance(first, dict) and isinstance(second, dict):
+        return first.keys() == second.keys() and all(
+            _alike(first[key], second[key]) for key in first
+        )
+    if isinstance(first, float | int) and isinstance(second, float | int):
+        return math.isclose(first, second, rel_tol=PROPERTY_MARGIN_FRACTION, abs_tol=0.0)
+    return first == second
 
 
 def column_positions_m(drawing: Drawing) -> np.ndarray:

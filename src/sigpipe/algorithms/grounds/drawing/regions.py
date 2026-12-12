@@ -1,12 +1,15 @@
 """A drawn ground (DrawnGround) as a full-wave mesh follows it (sigpipe.algorithms.grounds.regions'
 for a drawing): its boundaries, the region each point lies in and the material a region holds.
 
-- The boundaries: the pieces one sees of its curves over the span asked (pieces.visible_pieces),
-  carried flat past the drawing's sides where the span asked runs past them (what lies at a side
-  goes on past it: the end columns), the bottom's stretches under a shape, the water table across
-  the span asked, and the surface (the line at elevation 0 where it has none).
-- A point's region: the first shape holding it (its index), else its layer (the number of shapes
-  plus the layer's), else the background (the number of shapes): picture.owners'.
+- The boundaries: the pieces one sees of its curves over the span asked (pieces.visible_pieces:
+  none between two parts of one material), carried flat past the drawing's sides where the span
+  asked runs past them (what lies at a side goes on past it: the end columns), the bottom's
+  stretches under a shape, the water table across the span asked, and the surface (the line at
+  elevation 0 where it has none).
+- A point's region: what holds it (picture.owners': the first shape holding it, else its layer)
+  as the first shape or layer of its material (columns.first_owners': a shape's index, or the
+  number of shapes plus a layer's), parts of one material one region; else the background (the
+  number of shapes).
 - A region's material: an elastic one's values; a soil's rock physics at the point (soil_values),
   read SOIL_DEPTH_STEP_M toward its element's center, the rock physics jumping at the water table
   and between soils from one of its samples to the next (a point on one takes the value on its
@@ -17,7 +20,12 @@ from itertools import chain
 
 import numpy as np
 
-from sigpipe.algorithms.grounds.drawing.columns import BACKGROUND, owner_materials, soil_values
+from sigpipe.algorithms.grounds.drawing.columns import (
+    BACKGROUND,
+    first_owners,
+    owner_materials,
+    soil_values,
+)
 from sigpipe.algorithms.grounds.drawing.curves import drawn_curve
 from sigpipe.algorithms.grounds.drawing.picture import owners
 from sigpipe.algorithms.grounds.drawing.pieces import thinned, visible_pieces
@@ -65,8 +73,12 @@ def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:
 def region_indices(ground: DrawnGround, points_m: np.ndarray) -> np.ndarray:
     """The region of the drawn `ground` each of `points_m` (n, 2: x along the line, elevation; m)
     lies in (the module says which)."""
-    found = owners(ground.drawing, points_m[:, 0], -points_m[:, 1])
-    return np.where(found == BACKGROUND, len(ground.drawing.shapes), found)
+    drawing = ground.drawing
+    found = owners(drawing, points_m[:, 0], -points_m[:, 1])
+    regions = np.full(found.shape, len(drawing.shapes))
+    held = found != BACKGROUND
+    regions[held] = first_owners(drawing)[found[held]]
+    return regions
 
 
 def region_properties(

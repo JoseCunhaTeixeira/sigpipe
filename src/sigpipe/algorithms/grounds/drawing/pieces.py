@@ -11,13 +11,20 @@ elevation), which a mesh follows and a page draws.
   interfaces over it, the one drawn lowest there, the upper of a tie), the window's side, the
   model's bottom; that point is a point of both (a pin in the other), so that a mesh joins them,
   no sliver between.
+- A boundary between two parts of one material is not seen (a part is a layer or a shape, what
+  picture.owners finds; the background is no material's). Each piece but the surface's is cut at
+  its pins into stretches, each between the same two parts all along: those holding the points
+  VERTEX_TOLERANCE_M either side of it, square to it, at SIDE_POINT_COUNT of its points at most,
+  spread along it. A stretch where more than half of them are two parts of one material is left
+  out; the stretches kept next to each other are one piece again (an outline kept whole, closed).
 - A straight piece keeps its corners, its pins and its ends; a smooth one MAX_SPLINE_POINT_COUNT
   points at most, its pins and ends among them. An outline seen whole begins at its first pin, if
   it has one: a mesh makes a smooth one a spline closed on its first point, which, a sample of its
   own beside a pin, would leave a sliver between them.
-- The bottom's stretches: where a shape holds the model's bottom, between the points where pieces
-  end on it and the window's sides. The sides' elevations: where pieces end on the window's sides,
-  and the bottom's corner where a stretch reaches one."""
+- The bottom's stretches: where a shape holds the model's bottom, of another material than the
+  half-space under it (or over the background), between the points where pieces end on it and the
+  window's sides. The sides' elevations: where pieces end on the window's sides, and the bottom's
+  corner where a stretch reaches one."""
 
 import math
 from enum import IntEnum
@@ -25,6 +32,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from sigpipe.algorithms.grounds.drawing.columns import BACKGROUND, first_owners
 from sigpipe.algorithms.grounds.drawing.curves import (
     along,
     curve_depths_m,
@@ -33,6 +41,7 @@ from sigpipe.algorithms.grounds.drawing.curves import (
     sample_step_m,
     surface_depths_m,
 )
+from sigpipe.algorithms.grounds.drawing.picture import owners
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, BoundaryCurve, VisiblePieces
 from sigpipe.objects.grounds.drawing import (
@@ -47,6 +56,9 @@ from sigpipe.objects.grounds.drawing import (
 
 # A smooth piece's points, at most.
 MAX_SPLINE_POINT_COUNT = 400
+# The points of a stretch read for the parts either side of it, at most: what touches it at a point
+# (a round on an interface) lies at one of them at most.
+SIDE_POINT_COUNT = 9
 # A crossing this far past a segment's ends (a fraction of it) still meets it: its float error.
 _CROSSING_MARGIN = 1e-9
 # Two segments this close to parallel (the sine of their angle) do not cross.
@@ -70,6 +82,8 @@ class _Kind(IntEnum):
 
 
 type _Entry = tuple[float, np.ndarray, _Kind]
+# A piece seen: its entries, and whether it is closed.
+type _Run = tuple[list[_Entry], bool]
 
 
 def visible_pieces(drawing: Drawing, start_m: float, end_m: float) -> VisiblePieces:
@@ -94,9 +108,11 @@ def visible_pieces(drawing: Drawing, start_m: float, end_m: float) -> VisiblePie
                 pins[cover].append(pin)
             elif cover == _bottom_row(read):
                 bottom_positions_m.append(float(spot[1][0]))
-    pieces = [_pieces(read[curve], hidden[curve], junctions[curve], pins[curve]) for curve in range(len(read))]  # fmt: skip
+    seen = [_seen(read[curve], hidden[curve], junctions[curve], pins[curve]) for curve in range(len(read))]  # fmt: skip
+    seen[1:] = _parted(drawing, seen[1:])  # the surface (the first) seen whole
+    pieces = [_pieces(runs, read[curve][3]) for curve, runs in enumerate(seen)]
     first_shape = 1 + len(drawing.interfaces)
-    bottom = _bottom(drawing, read[first_shape:], bottom_positions_m, window_m)
+    bottom = _bottom(drawing, bottom_positions_m, window_m)
     ends_m = [
         piece.points_m[[0, -1]] for curve in pieces[1:] for piece in curve if not piece.closed
     ]
@@ -292,14 +308,14 @@ def _nearest(curve: _Read, point_m: np.ndarray) -> _Spot:
     return edge + float(us[edge]), nearest_m[edge]
 
 
-def _pieces(
+def _seen(
     curve: _Read, hidden: np.ndarray, junctions: list[_Spot], pins: list[_Spot]
-) -> tuple[BoundaryCurve, ...]:
+) -> list[_Run]:
     """The pieces of `curve` seen (`hidden`: each sample's), each from a junction or its start to
     a junction or its end (`junctions`), `pins` among their points: its samples within
     VERTEX_TOLERANCE_M of a junction or a pin are those, and a pin there of a junction the
     junction. Closed and seen whole, it begins at its first pin, if it has one."""
-    points_m, corners, closed, smooth = curve
+    points_m, corners, closed, _ = curve
     count = len(points_m)
     exact: list[_Entry] = []
     spots = [(spot, _Kind.JUNCTION) for spot in junctions] + [(spot, _Kind.PIN) for spot in pins]
@@ -323,26 +339,105 @@ def _pieces(
     )  # stable: a point before its sample's place
     if closed and not hidden.any():
         first = next((i for i, entry in enumerate(entries) if entry[2] == _Kind.PIN), 0)
-        return (_piece(entries[first:] + entries[:first], smooth, closed=True),)
+        return [(entries[first:] + entries[:first], True)]
     if hidden.all():
-        return ()
+        return []
     seen = not hidden[0]
     if closed:  # from its first hidden sample, once round
         first = float(np.flatnonzero(hidden)[0])
         entries = [entry for entry in entries if entry[0] >= first] + [entry for entry in entries if entry[0] < first]  # fmt: skip
         seen = False
-    found: list[BoundaryCurve] = []
+    found: list[_Run] = []
     current: list[_Entry] = []
     for entry in entries:
         if entry[2] == _Kind.JUNCTION:
             if seen:
-                found.append(_piece([*current, entry], smooth, closed=False))
+                found.append(([*current, entry], False))
             current = [entry]
             seen = not seen
         elif seen:
             current.append(entry)
     if seen:
-        found.append(_piece(current, smooth, closed=False))
+        found.append((current, False))
+    return found
+
+
+def _parted(drawing: Drawing, curves: list[list[_Run]]) -> list[list[_Run]]:
+    """The pieces of each of `curves` (curves of `drawing`) without their stretches between two
+    parts of one material (_one_material, all read at once), each from a pin or an end of its
+    piece to the next (_stretches): the stretches of a piece kept next to each other one piece
+    (_joined)."""
+    cut = [[_stretches(*run) for run in runs] for runs in curves]
+    ones = iter(_one_material(drawing, [stretch for runs in cut for stretches in runs for stretch in stretches]))  # fmt: skip
+    found: list[list[_Run]] = []
+    for runs, runs_cut in zip(curves, cut, strict=True):
+        found.append([])
+        for run, stretches in zip(runs, runs_cut, strict=True):
+            found[-1] += _joined(run, stretches, [not next(ones) for _ in stretches])
+    return found
+
+
+def _stretches(entries: list[_Entry], closed: bool) -> list[list[_Entry]]:
+    """The stretches of the piece through `entries` (`closed` or not), each from a pin or an end
+    of it to the next (a closed one's last back to its first entry)."""
+    loop = entries + entries[:1] if closed else entries
+    cuts = {0, len(loop) - 1} | {i for i, entry in enumerate(entries) if entry[2] == _Kind.PIN}
+    return [loop[start : end + 1] for start, end in pairwise(sorted(cuts))]
+
+
+def _joined(run: _Run, stretches: list[list[_Entry]], kept: list[bool]) -> list[_Run]:
+    """The pieces through the `stretches` of the piece `run` (_stretches') `kept`, those next to
+    each other one: `run` where all are; a closed one's from the stretch after the first left out,
+    once round."""
+    if all(kept):
+        return [run]
+    if run[1]:  # closed
+        first = kept.index(False) + 1
+        stretches, kept = stretches[first:] + stretches[:first], kept[first:] + kept[:first]
+    found: list[_Run] = []
+    for stretch, keep, joined in zip(stretches, kept, [False, *kept[:-1]], strict=True):
+        if keep and joined:
+            found[-1][0].extend(stretch[1:])
+        elif keep:
+            found.append((stretch, False))
+    return found
+
+
+def _one_material(drawing: Drawing, stretches: list[list[_Entry]]) -> list[bool]:
+    """Whether each of `stretches` (each its entries, of curves of `drawing`) lies between two
+    parts of one material: more than half of SIDE_POINT_COUNT of its inner points at most, spread
+    along it (its middle, where it has none), have two parts of one material (_of_one_material)
+    VERTEX_TOLERANCE_M either side of it, square to it."""
+    if not stretches:
+        return []
+    sides_m: list[np.ndarray] = []  # each stretch's points either side (2, k, 2: x, depth; m)
+    for stretch in stretches:
+        points_m = np.array([point_m for _, point_m, _ in stretch])
+        if len(points_m) == 2:
+            points_m = np.array([points_m[0], points_m.mean(axis=0), points_m[1]])
+        inner = np.unique(np.linspace(1, len(points_m) - 2, SIDE_POINT_COUNT).round().astype(np.int64))  # fmt: skip
+        along_m = points_m[inner + 1] - points_m[inner - 1]
+        across = np.column_stack((-along_m[:, 1], along_m[:, 0])) / np.hypot(*along_m.T)[:, None]
+        sides_m.append(points_m[inner] + np.array([[[1.0]], [[-1.0]]]) * VERTEX_TOLERANCE_M * across)  # fmt: skip
+    x_m, depths_m = np.moveaxis(np.concatenate(sides_m, axis=1), -1, 0)
+    ones = _of_one_material(drawing, *owners(drawing, x_m, depths_m))
+    counts = np.cumsum([side_m.shape[1] for side_m in sides_m])[:-1]
+    return [2 * int(one.sum()) > one.size for one in np.split(ones, counts)]
+
+
+def _of_one_material(drawing: Drawing, first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Whether each of the parts `first` and the one of `second` beside it (picture.owners') are
+    two parts of `drawing` of one material: two, neither the background, whose materials are equal
+    (columns.first_owners')."""
+    one = (first != second) & (first != BACKGROUND) & (second != BACKGROUND)
+    firsts = first_owners(drawing)
+    one[one] = firsts[first[one]] == firsts[second[one]]
+    return one
+
+
+def _pieces(runs: list[_Run], smooth: bool) -> tuple[BoundaryCurve, ...]:
+    """The pieces through `runs` (_piece's), but those of a point."""
+    found = [_piece(entries, smooth, closed=closed) for entries, closed in runs]
     return tuple(
         piece
         for piece in found
@@ -366,23 +461,24 @@ def _piece(entries: list[_Entry], smooth: bool, *, closed: bool) -> BoundaryCurv
 
 
 def _bottom(
-    drawing: Drawing, shapes: list[_Read], positions_m: list[float], window_m: tuple[float, float]
+    drawing: Drawing, positions_m: list[float], window_m: tuple[float, float]
 ) -> tuple[BoundaryCurve, ...]:
-    """The stretches of the model's bottom a shape holds (just over it), between the points where
-    pieces end on it (`positions_m`, m along the line) and the sides of `window_m`: (x, elevation;
-    m)."""
+    """The stretches of the model's bottom a shape holds (just over it), of another material than
+    the ground under it (_of_one_material: the half-space, or the background), between the points
+    where pieces end on it (`positions_m`, m along the line) and the sides of `window_m`: (x,
+    elevation; m)."""
     cuts_m: list[float] = []
     for position_m in sorted([*window_m, *positions_m]):
         if not cuts_m or position_m - cuts_m[-1] > VERTEX_TOLERANCE_M:
             cuts_m.append(position_m)
-    over_m = np.array([drawing.depth_m - POSITION_MARGIN_M])
+    stretches_m = np.array(list(pairwise(cuts_m))).reshape(-1, 2)
+    if not stretches_m.size:
+        return ()
+    margins_m = np.array([[-POSITION_MARGIN_M], [POSITION_MARGIN_M]])  # just over it, just under
+    over, under = owners(drawing, stretches_m.mean(axis=1), drawing.depth_m + margins_m)
     return tuple(
-        BoundaryCurve(points_m=np.array([[left_m, -drawing.depth_m], [right_m, -drawing.depth_m]]))
-        for left_m, right_m in pairwise(cuts_m)
-        if any(
-            outline_holds(shape[0], drawing, np.array([(left_m + right_m) / 2]), over_m)[0]
-            for shape in shapes
-        )
+        BoundaryCurve(points_m=np.column_stack((ends_m, np.full(2, -drawing.depth_m))))
+        for ends_m in stretches_m[(over != under) & ~_of_one_material(drawing, over, under)]
     )
 
 

@@ -59,6 +59,12 @@ def _holds(curve: BoundaryCurve, point_m: np.ndarray) -> bool:
     return bool(np.all(curve.points_m == point_m, axis=1).any())
 
 
+def _ends(curve: BoundaryCurve) -> np.ndarray:
+    """`curve`'s first and last points (x, elevation), by x, then by elevation."""
+    ends_m = curve.points_m[[0, -1]]
+    return ends_m[np.lexsort((ends_m[:, 1], ends_m[:, 0]))]
+
+
 # A layer over a half-space, the interface between them flat 5 m down a section 20 m long.
 TWO = Drawing(
     span_m=(0.0, 20.0), depth_m=10.0, cell_m=(0.5, 0.25),
@@ -96,7 +102,8 @@ def test_an_uncovered_outline_begins_where_a_piece_ends_on_it() -> None:
 
 
 def test_an_upper_shape_hides_the_lower_ones_outline() -> None:
-    upper, lower = _circle("upper", (8.0, 5.0), 2.0), _circle("lower", (11.0, 5.0), 2.0)
+    upper = _circle("upper", (8.0, 5.0), 2.0)
+    lower = _circle("lower", (11.0, 5.0), 2.0).replace(material=_elastic(700.0))
     pieces = visible_pieces(TWO.replace(interfaces=(), layers=(_layer("half", 400.0),),
                                         shapes=(upper, lower)), *TWO.span_m)  # fmt: skip
     ((whole,), (piece,)) = pieces.shapes
@@ -146,6 +153,100 @@ def test_a_shape_above_the_surface_ends_on_it() -> None:
     )
 
 
+# A boundary between two parts of one material is not seen.
+
+
+@pytest.mark.parametrize(
+    ("shear_velocity_m_per_s", "piece_count"),
+    [(200.0, 0), (200.0 * (1 + 1e-9), 0), (200.0 * 1.001, 1), (400.0, 1)],
+    ids=["one", "one within float noise", "two a thousandth apart", "two"],
+)
+def test_an_interface_between_two_layers_of_one_material_is_not_seen(
+    shear_velocity_m_per_s: float, piece_count: int
+) -> None:
+    drawing = TWO.replace(layers=(TWO.layers[0], _layer("half", shear_velocity_m_per_s)))
+    pieces = visible_pieces(drawing, *drawing.span_m)
+    (interface,) = pieces.interfaces
+    assert len(interface) == piece_count
+    for piece in interface:  # of two materials, as drawn
+        np.testing.assert_array_equal(piece.points_m, [[0.0, -5.0], [20.0, -5.0]])
+    assert pieces.start_elevations_m == pieces.end_elevations_m == (-5.0,) * piece_count
+
+
+@pytest.mark.parametrize(
+    ("layer", "side"), [(1, 1.0), (0, -1.0)], ids=["the half-space's", "the top layer's"]
+)
+def test_a_shape_across_an_interface_is_seen_against_the_layer_of_another_material_alone(
+    layer: int, side: float
+) -> None:
+    # A round across the interface, of one layer's material, is one with that layer: its arc in
+    # that layer is not seen, its arc in the other is, from where one of the interface's pieces
+    # ends on it to where the other does. The interface inside it is hidden as ever.
+    lens = Circle(name="lens", center_m=(10.0, 5.0), radius_m=2.0,
+                  material=TWO.layers[layer].material)  # fmt: skip
+    pieces = visible_pieces(TWO.replace(shapes=(lens,)), *TWO.span_m)
+    (left, right), ((arc,),) = pieces.interfaces[0], pieces.shapes
+    assert not arc.closed and arc.smooth
+    assert (side * (arc.points_m[:, 1] + 5.0) >= -POSITION_MARGIN_M).all()  # in the other layer
+    assert np.ptp(arc.points_m[:, 1]) > 1.9  # all of it there
+    np.testing.assert_array_equal(_ends(arc), [left.points_m[-1], right.points_m[0]])
+
+
+def test_the_stretches_of_an_outline_seen_round_its_first_point_are_one_piece() -> None:
+    # A round across two interfaces, of the top layer's material: its cap in the top layer is not
+    # seen; the rest of it, from one point the upper interface ends on round under its first point
+    # (its right) to the other, is one piece, the lower interface's pieces ending on it.
+    three = TWO.replace(
+        interfaces=(SectionCurve(points_m=((0.0, 4.0),)), SectionCurve(points_m=((0.0, 6.0),))),
+        layers=(_layer("top", 200.0), _layer("middle", 300.0), _layer("half", 400.0)),
+    )
+    lens = Circle(name="lens", center_m=(10.0, 5.0), radius_m=2.0, material=_elastic(200.0))
+    pieces = visible_pieces(three.replace(shapes=(lens,)), *three.span_m)
+    ((arc,),) = pieces.shapes
+    assert not arc.closed and (arc.points_m[:, 1] <= -4.0 + POSITION_MARGIN_M).all()
+    (upper_left, upper_right), (lower_left, lower_right) = pieces.interfaces
+    np.testing.assert_array_equal(_ends(arc), [upper_left.points_m[-1], upper_right.points_m[0]])
+    assert _holds(arc, lower_left.points_m[-1]) and _holds(arc, lower_right.points_m[0])
+
+
+@pytest.mark.parametrize(
+    ("under", "piece_count"),
+    [
+        (Soil(soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3), 0),
+        (Soil(soil=SoilType.SAND, coordination_number=6.0, non_slipping_fraction=0.3), 1),
+        (Soil(soil=SoilType.CLAY, coordination_number=9.0, non_slipping_fraction=0.3), 1),
+    ],
+    ids=["the same soil", "its grains' contacts fewer", "clay"],
+)
+def test_two_layers_of_one_soil_are_one(under: Soil, piece_count: int) -> None:
+    sand = Soil(soil=SoilType.SAND, coordination_number=9.0, non_slipping_fraction=0.3)
+    drawing = TWO.replace(
+        layers=(Layer(name="top", material=sand), Layer(name="half", material=under)),
+        water_table=WaterTable(points_m=((0.0, 2.0),)),
+    )
+    assert len(visible_pieces(drawing, *drawing.span_m).interfaces[0]) == piece_count
+
+
+def test_a_shape_inside_a_layer_of_its_material_is_not_seen() -> None:
+    lens = Circle(name="lens", center_m=(10.0, 2.0), radius_m=1.0, material=_elastic(200.0))
+    assert visible_pieces(TWO.replace(shapes=(lens,)), *TWO.span_m).shapes == ((),)
+
+
+def test_overlapping_shapes_of_one_material_are_one_and_the_background_no_materials() -> None:
+    # Over a background, two rounds of one material: the lower one's outline inside the upper one
+    # hidden as ever, the upper one's inside the lower one not seen, the rest of both seen (the
+    # background is no material's), the two pieces ending on each other.
+    upper = _circle("upper", (8.0, 5.0), 2.0)
+    lower = _circle("lower", (11.0, 5.0), 2.0)
+    drawing = TWO.replace(interfaces=(), layers=(), background=GridFile(path=Path("under.hdf5")),
+                          shapes=(upper, lower))  # fmt: skip
+    ((upper_arc,), (lower_arc,)) = visible_pieces(drawing, *drawing.span_m).shapes
+    assert not upper_arc.closed and not lower_arc.closed
+    for arc, (x_m, depth_m) in ((upper_arc, lower.center_m), (lower_arc, upper.center_m)):
+        assert (np.hypot(arc.points_m[:, 0] - x_m, arc.points_m[:, 1] + depth_m) >= 2.0 - 1e-4).all()  # fmt: skip
+    np.testing.assert_array_equal(_ends(upper_arc), _ends(lower_arc))
+
+
 # A drawing as a ground a mesh follows.
 
 SECTION = Drawing(
@@ -170,6 +271,17 @@ def test_the_boundaries_extend_past_the_sides_and_close_the_bottom(tmp_path: Pat
     assert ((0.0, -5.0), (2.0, -5.0)) in lines
     assert found.deepest_elevation_m == -5.0
     np.testing.assert_array_equal(found.surface.points_m, [[-6.0, 0.0], [16.0, 0.0]])
+
+
+def test_the_bottom_under_a_shape_of_the_half_spaces_material_is_not_seen() -> None:
+    # The block above, of the rock's material: one with the rock, the half-space under the bottom
+    # too, nothing of it seen, nothing going on past the sides.
+    block = Rectangle(
+        name="block", center_m=(0.0, 4.5), size_m=(4.0, 2.0), material=_elastic(450.0)
+    )
+    pieces = visible_pieces(SECTION.replace(shapes=(block,)), *SECTION.span_m)
+    assert pieces.shapes == ((),) and pieces.bottom == ()
+    assert pieces.start_elevations_m == pieces.end_elevations_m == ()
 
 
 def test_the_boundaries_lie_in_the_span_asked_a_smooth_one_as_fine_there(tmp_path: Path) -> None:
