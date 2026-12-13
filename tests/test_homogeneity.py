@@ -92,7 +92,7 @@ ABBREVIATED = re.compile(
 
 
 def _contents(folder: Path) -> set[str]:
-    """A folder's modules, packages and folders of data (the bundled Silex models)."""
+    """A folder's modules and packages."""
     return {
         path.name + ("/" if path.is_dir() else "")
         for path in folder.iterdir()

@@ -9,14 +9,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import sigpipe
 from sigpipe import silex as silex_command
-from sigpipe.algorithms.inversion.dispersion.petro import catalog
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     BUNDLED_FROM_SILEX,
+    BUNDLED_MODELS_VARIABLE,
     CARD_FILE,
     NETWORK_FILE,
     VOCABULARY_FILE,
     bundle_silex_models,
+    bundled_models_root,
     bundled_silex_model_folder,
     check_silex_model,
     list_bundled_silex_models,
@@ -66,10 +68,21 @@ def test_a_silex_folder_without_the_model_is_refused_naming_where_it_looked(
     assert not (tmp_path / "bundled").exists()
 
 
+def test_the_bundled_models_are_kept_outside_the_package_where_the_variable_names_else_in_the_users_share_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Outside the package: a copy of sigpipe installed again (a venv synced) keeps finding them.
+    monkeypatch.delenv(BUNDLED_MODELS_VARIABLE, raising=False)
+    assert bundled_models_root() == Path.home() / ".local" / "share" / "sigpipe" / "silex"
+    assert not bundled_models_root().is_relative_to(Path(sigpipe.__file__).parent)
+    monkeypatch.setenv(BUNDLED_MODELS_VARIABLE, str(tmp_path))
+    assert bundled_models_root() == tmp_path
+
+
 def test_a_bundled_model_not_copied_in_says_how_to_get_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog, "BUNDLED_MODELS_ROOT", tmp_path)
+    monkeypatch.setenv(BUNDLED_MODELS_VARIABLE, str(tmp_path))
 
     assert list_bundled_silex_models() == []
     with pytest.raises(ValueError, match=r"python -m sigpipe\.silex bundle"):
@@ -79,11 +92,12 @@ def test_a_bundled_model_not_copied_in_says_how_to_get_it(
 def test_the_command_bundles_the_models_and_says_which(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(silex_command, "BUNDLED_MODELS_ROOT", tmp_path / "bundled")
     silex = _silex(tmp_path / "silex")
+    monkeypatch.setenv(BUNDLED_MODELS_VARIABLE, str(tmp_path / "bundled"))
 
     assert silex_command.main(["bundle", str(silex)]) == 0
-    assert GRAND_EST in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert GRAND_EST in said and str(tmp_path / "bundled") in said
     assert (tmp_path / "bundled" / GRAND_EST / NETWORK_FILE).is_file()
     # Where silex's folder holds no model: why, on the standard error.
     assert silex_command.main(["bundle", str(tmp_path / "nowhere")]) == 1

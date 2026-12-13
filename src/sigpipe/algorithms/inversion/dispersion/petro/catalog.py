@@ -1,8 +1,8 @@
-"""The Silex models bundled with sigpipe (copied from silex's, their one home), and what each was
-trained on, read without keras (the silex extra): a model can be chosen, a site's own model
-checked, and a curve checked against it, before one is loaded."""
+"""The Silex models sigpipe bundles (copied from silex's, their one home, into a folder of the
+machine's), and what each was trained on, read without keras (the silex extra): a model can be
+chosen, a site's own model checked, and a curve checked against it, before one is loaded."""
 
-import importlib.resources
+import os
 import re
 import shutil
 import zipfile
@@ -21,9 +21,11 @@ from sigpipe.objects.inversion.silex import (
     Vocabulary,
 )
 
-BUNDLED_MODELS_ROOT = Path(
-    str(importlib.resources.files("sigpipe.algorithms.inversion.dispersion.petro") / "bundled")
-)
+# Where the Silex models sigpipe bundles are kept, a folder each, outside the package, so that a
+# copy of sigpipe installed again (a venv synced) keeps finding them (bundled_models_root): the
+# folder BUNDLED_MODELS_VARIABLE names (an image's), else BUNDLED_MODELS_FOLDER, the user's.
+BUNDLED_MODELS_VARIABLE = "SIGPIPE_SILEX_MODELS"
+BUNDLED_MODELS_FOLDER = Path.home() / ".local" / "share" / "sigpipe" / "silex"
 # A Silex model's folder: its network, its card (SilexCard) and its vocabulary (Vocabulary).
 NETWORK_FILE = "network.keras"
 CARD_FILE = "card.json"
@@ -34,21 +36,28 @@ KERAS_MEMBERS = ("config.json", "model.weights.h5")
 # The Silex models sigpipe bundles, each by its name and the folder of silex's models/ it is
 # copied from: their one home is silex's, sigpipe's git holding no copy.
 BUNDLED_FROM_SILEX = {"grand_est_15-50hz_193-415mps": "[202407170928]"}
-# How a copy of sigpipe gets them: before each release, and once after cloning.
+# How a machine gets them, once: copied from a silex checkout into bundled_models_root.
 BUNDLE_COMMAND = "python -m sigpipe.silex bundle <silex's folder>"
 
 
+def bundled_models_root() -> Path:
+    """The folder holding the Silex models sigpipe bundles, a folder each: the one
+    BUNDLED_MODELS_VARIABLE names, else BUNDLED_MODELS_FOLDER."""
+    named = os.environ.get(BUNDLED_MODELS_VARIABLE)
+    return Path(named) if named else BUNDLED_MODELS_FOLDER
+
+
 def list_bundled_silex_models() -> list[str]:
-    """Names of the Silex models bundled with sigpipe (pyproject.toml's package-data), one per
-    folder of `algorithms/inversion/dispersion/petro/bundled/` holding a model's files (copied
-    from silex's: bundle_silex_models). Each is named
-    `<site>_<min_frequency>-<max_frequency>hz_<min_velocity>-<max_velocity>mps`, after what it was
-    trained on, its card's name."""
-    if not BUNDLED_MODELS_ROOT.is_dir():
+    """Names of the Silex models sigpipe bundles that are on this machine, one per folder of
+    bundled_models_root holding a model's files (copied from silex's: bundle_silex_models). Each
+    is named `<site>_<min_frequency>-<max_frequency>hz_<min_velocity>-<max_velocity>mps`, after
+    what it was trained on, its card's name."""
+    root = bundled_models_root()
+    if not root.is_dir():
         return []
     return sorted(
         path.name
-        for path in BUNDLED_MODELS_ROOT.iterdir()
+        for path in root.iterdir()
         if path.is_dir() and all((path / file).is_file() for file in MODEL_FILES)
     )
 
@@ -56,12 +65,13 @@ def list_bundled_silex_models() -> list[str]:
 def bundled_silex_model_folder(name: str) -> Path:
     """The folder of bundled Silex model `name` (see `list_bundled_silex_models`). ValueError
     naming those there are, or, for one sigpipe bundles that is not copied in, how to get it."""
-    model_folder = BUNDLED_MODELS_ROOT / name
+    root = bundled_models_root()
+    model_folder = root / name
     if not all((model_folder / file).is_file() for file in MODEL_FILES):
         if name in BUNDLED_FROM_SILEX:
             raise ValueError(
-                f"The bundled Silex model {name!r} is not in this copy of sigpipe. Run "
-                f"`{BUNDLE_COMMAND}` once after cloning sigpipe. It copies the model from silex's "
+                f"The bundled Silex model {name!r} is not in {root}. Run `{BUNDLE_COMMAND}` once "
+                f"on this machine. It copies the model there from silex's "
                 f"models/{BUNDLED_FROM_SILEX[name]}."
             )
         raise ValueError(
@@ -72,7 +82,7 @@ def bundled_silex_model_folder(name: str) -> Path:
 
 def bundle_silex_models(silex_folder: Path, bundled_folder: Path) -> tuple[str, ...]:
     """The Silex models sigpipe bundles (BUNDLED_FROM_SILEX) copied from the silex checkout in
-    `silex_folder` (its models/) into `bundled_folder` (BUNDLED_MODELS_ROOT, the package's), each
+    `silex_folder` (its models/) into `bundled_folder` (bundled_models_root's, the machine's), each
     checked first (check_silex_model): under its bundled name, its card named so, its network and
     vocabulary as they are, each model whole or not at all. Their names. ValueError, before
     anything is copied, when silex's folder lacks one or holds it wrong."""

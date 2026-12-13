@@ -85,7 +85,7 @@ uv sync --all-extras
 
 torch, which `silex` and `beamforming` need, comes from PyTorch's CPU index on Linux, where PyPI's is the CUDA build (`[tool.uv.sources]` in `pyproject.toml`): the Silex model runs on the CPU. sigpipe chooses no device for it: a program sets `KERAS_TORCH_DEVICE` (`cpu`, `cuda`) before Silex is first imported, or keras takes a GPU torch finds.
 
-The Silex model sigpipe bundles (the Grand Est model, `grand_est_15-50hz_193-415mps`) has its one home in [silex](https://github.com/josecunhateixeira/silex)'s `models/[202407170928]`: sigpipe's git holds no copy. Copy it into the package once after cloning, and before each release (CI does, checking silex out):
+The Silex model sigpipe bundles (the Grand Est model, `grand_est_15-50hz_193-415mps`) has its one home in [silex](https://github.com/josecunhateixeira/silex)'s `models/[202407170928]`: sigpipe's git holds no copy. Copy it once on a machine (CI does, checking silex out), into `~/.local/share/sigpipe/silex` or the folder `SIGPIPE_SILEX_MODELS` names: every copy of sigpipe there finds it, whatever installs it again (a virtual environment synced).
 
 ```bash
 uv run python -m sigpipe.silex bundle ../silex   # the folder of a silex checkout

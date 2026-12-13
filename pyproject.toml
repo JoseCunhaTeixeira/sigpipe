@@ -48,7 +48,6 @@ where = ["src"]
 [tool.setuptools.package-data]
 sigpipe = [
   "py.typed",
-  "algorithms/inversion/dispersion/petro/bundled/**/*",
   "algorithms/forward/waveform/fullwave/build.sh",
   "algorithms/forward/waveform/fullwave/Dockerfile",
 ]
