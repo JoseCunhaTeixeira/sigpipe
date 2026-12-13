@@ -65,7 +65,7 @@ class MeshedRun(Model):
 
 def center_values(values: np.ndarray) -> np.ndarray:
     """Each element's value at its center GLL point, of `values` at its GLL points (as a Mesh's
-    densities and velocities are: elements, GLL points along r, along z)."""
+    densities and velocities are: elements, then [eta][xi] as gll_points gives them)."""
     return values[:, values.shape[1] // 2, values.shape[2] // 2]
 
 
