@@ -121,7 +121,7 @@ def test_an_image_with_no_trace_off_its_source_has_no_noise_floor() -> None:
         position=acquisition.mid_position_m,
     )
 
-    with pytest.raises(ValueError, match="no trace off its source"):
+    with pytest.raises(ValueError, match="No trace has an offset from its source"):
         noise_floor(image)
 
 

@@ -186,7 +186,7 @@ def test_a_window_whose_curves_changed_while_it_was_inverted_keeps_what_it_had(
     by_unit = {outcome.unit: outcome for outcome in outcomes}
     refused = by_unit.pop(changed)
     assert refused.error_type == "CurvesChanged"
-    assert refused.message == "its curves changed while it was inverted"
+    assert refused.message == "The window's curves changed during its inversion. Invert it again."
     assert refused.duration_s is None and refused.aside is None
     assert _as_it_was(tmp_path / changed)
     # The other, its curves as they were, inverted.

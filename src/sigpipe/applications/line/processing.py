@@ -81,7 +81,7 @@ def check_line(processing: LineProcessing, profile: Profile) -> None:
         modes = " or ".join(f"'{mode}'" for mode in MODES[profile.kind])
         raise ValueError(
             f"The '{processing.mode}' processing does not fit {profile.kind} profile "
-            f"'{profile.name}': use {modes}."
+            f"'{profile.name}'. Use {modes}."
         )
     problems = [
         *_windowing_rules(processing, profile),

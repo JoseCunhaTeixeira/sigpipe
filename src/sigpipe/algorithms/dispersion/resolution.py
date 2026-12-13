@@ -80,7 +80,9 @@ def noise_floor(image: DispersionImage) -> float:
     check_phase_image(image)
     summed_count = int(summed_traces(known_acquisition(image.acquisition).offsets_m).sum())
     if summed_count == 0:
-        raise ValueError("no trace off its source: its phase shift sums none")
+        raise ValueError(
+            "No trace has an offset from its source. The phase shift has nothing to sum."
+        )
     return 1 / math.sqrt(summed_count)
 
 
@@ -90,8 +92,8 @@ def check_phase_image(image: DispersionImage) -> None:
     image's measures read; the box and lasso pickers pick it."""
     if image.velocity_type != "phase":
         raise ValueError(
-            f"an image of {image.velocity_type} velocities has no phase-shift noise floor nor "
-            "plane wave's peaks: pick it by box or lasso, its measures are a phase-shift image's"
+            f"An image of {image.velocity_type} velocities has no phase-shift noise floor or "
+            "plane-wave peaks. Its measures need a phase-shift image. Pick it by box or lasso."
         )
 
 

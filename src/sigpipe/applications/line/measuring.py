@@ -235,8 +235,7 @@ def measured_reach_m(reports: Mapping[str, SignalReport]) -> float | None:
         return None
     if len(known_m) < len(reaches_m) or max(known_m) - min(known_m) > POSITION_MARGIN_M:
         raise ValueError(
-            "the records' reports were measured within different reaches: measure the run's "
-            "records again"
+            "The records were measured over different reaches. Measure the run's records again."
         )
     return known_m[0]
 

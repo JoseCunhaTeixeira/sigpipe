@@ -51,7 +51,7 @@ def test_sections_stand_one_a_position_positions_a_rounding_apart_one() -> None:
     there = SOFT.replace(position=SOFT.position.replace(x_m=0.3))
     rounded = SOFT.replace(position=SOFT.position.replace(x_m=ROUNDED))
 
-    with pytest.raises(ValidationError, match="one a position"):
+    with pytest.raises(ValidationError, match="must have different positions"):
         VelocitySection(models=(there, rounded))
 
 
@@ -77,7 +77,7 @@ def test_a_files_sampling_frequency_is_the_one_given_to_its_rounding_only(tmp_pa
     (stream,) = read_gero_passive([path], sampling_frequency_hz=1_000.0 / 3, acquisition=None)
 
     assert stream.sampling_frequency_hz == pytest.approx(1_000.0 / 3)
-    with pytest.raises(ValueError, match="mismatch"):
+    with pytest.raises(ValueError, match="differs from the file's"):
         read_gero_passive([path], sampling_frequency_hz=1_000.0 / 3 * (1 + 5e-6), acquisition=None)
 
 

@@ -25,7 +25,9 @@ def whiten_stft_savgol(
         raise ValueError("frame_duration_s must be > 0")
     frame_sample_count = whole_sample_count(frame_duration_s * stream.sampling_frequency_hz)
     if frame_sample_count < 2:
-        raise ValueError("FFT size too small; increase frame_duration_s or sampling_frequency_hz")
+        raise ValueError(
+            "The FFT size is too small. Increase frame_duration_s or sampling_frequency_hz."
+        )
     _, _, spectra = stft(stream.amplitudes, nperseg=frame_sample_count, return_onesided=False)
     whitened = np.empty_like(spectra)
     # A frame at a time: the smoothing's arrays as small as one frame's spectra.

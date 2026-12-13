@@ -30,14 +30,17 @@ def test_trace_spectra_are_saved_and_loaded_by_value(tmp_path: Path, band: dict[
 
 
 def test_trace_spectra_hold_a_spectrum_a_position() -> None:
-    with pytest.raises(ValidationError, match=r"positions x frequencies, \(2, 3\): got \(2, 2\)"):
+    with pytest.raises(ValidationError, match=r"positions by frequencies, \(2, 3\)\. Got \(2, 2\)"):
         _spectra(amplitudes=np.zeros((2, 2), dtype=np.float32))
 
 
 @pytest.mark.parametrize(
     ("band", "said"),
     [
-        ({"max_frequency_hz": None}, "both its bounds or none"),
+        (
+            {"max_frequency_hz": None},
+            "needs both min_frequency_hz and max_frequency_hz, or neither",
+        ),
         (
             {"min_frequency_hz": 80.0, "max_frequency_hz": 5.0},
             r"max_frequency_hz \(5\) must be greater than min_frequency_hz \(80\)",

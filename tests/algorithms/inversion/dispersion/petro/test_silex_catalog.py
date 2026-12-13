@@ -126,11 +126,11 @@ def test_a_curve_is_checked_against_the_trained_range() -> None:
     # and the velocities the model was trained on.
     with pytest.raises(
         ValueError,
-        match=r"frequency range \[14, 40\] Hz does not cover Silex model "
-        rf"{GRAND_EST}'s trained range \[15, 50\] Hz",
+        match=r"spans \[14, 40\] Hz\. Silex model "
+        rf"{GRAND_EST} was trained on \[15, 50\] Hz",
     ):
         resampled_velocities(card, _curve(14.0, 40.0, 400.0, 220.0))
-    with pytest.raises(ValueError, match=r"velocity range .* trained range \[193, 415\] m/s"):
+    with pytest.raises(ValueError, match=r"velocities, .* was trained on \[193, 415\] m/s"):
         resampled_velocities(card, _curve(14.0, 48.0, 900.0, 600.0))
 
 
@@ -197,7 +197,7 @@ def test_each_thing_wrong_in_a_card_is_a_line_of_its_own(site_model: Path) -> No
 def test_a_vocabulary_that_does_not_read_is_refused(site_model: Path) -> None:
     _rewritten(site_model / VOCABULARY_FILE, {"words": ["[PAD]", "[PAD]"]})
 
-    with pytest.raises(ValueError, match=rf"{VOCABULARY_FILE} does not read: .*written twice"):
+    with pytest.raises(ValueError, match=rf"{VOCABULARY_FILE} does not read: .*Written twice"):
         check_silex_model(site_model)
 
 

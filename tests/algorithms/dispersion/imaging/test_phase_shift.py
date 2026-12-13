@@ -105,7 +105,7 @@ def test_a_trace_at_its_source_is_left_out_within_float_noise() -> None:
 
 
 def test_a_gather_all_at_its_source_has_no_image() -> None:
-    with pytest.raises(ValueError, match="off its source"):
+    with pytest.raises(ValueError, match="No trace is away from its source"):
         _image(np.ones((2, PLANE_SAMPLE_COUNT)), np.zeros(2))
 
 

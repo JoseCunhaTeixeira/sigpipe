@@ -21,13 +21,13 @@ def whiten_stft_onebit(
     frame_sample_count = whole_sample_count(frame_duration_s * stream.sampling_frequency_hz)
     if frame_sample_count < 2:
         raise ValueError(
-            f"a frame's {frame_sample_count} samples are too few. Increase frame_duration_s or "
-            "the sampling frequency"
+            f"A frame has too few samples ({frame_sample_count}). Increase frame_duration_s or the "
+            "sampling frequency."
         )
     if frame_sample_count > stream.sample_count:
         raise ValueError(
-            f"a frame's {frame_sample_count} samples are more than the record's "
-            f"{stream.sample_count}"
+            f"A frame has more samples ({frame_sample_count}) than the record "
+            f"({stream.sample_count}). Reduce frame_duration_s."
         )
     _, _, spectra = stft(stream.amplitudes, nperseg=frame_sample_count)
     if spectra.size == 0:

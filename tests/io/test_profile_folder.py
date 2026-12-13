@@ -110,9 +110,9 @@ def test_a_profile_whose_records_differ_is_refused(records_folder: Path, tmp_pat
         shutil.copytree(records_folder / "shots", root / name)
         record(root / name / "2.mseed", trace_count, sampling)
 
-    with pytest.raises(ValueError, match="share one sampling frequency, found 500 Hz, 1000 Hz"):
+    with pytest.raises(ValueError, match=r"share one sampling frequency\. Found 500 Hz, 1000 Hz\."):
         read_profile(root / "rates")
-    with pytest.raises(ValueError, match=f"2.mseed \\(it has {N_RECEIVERS - 1} traces\\)"):
+    with pytest.raises(ValueError, match=f"2.mseed has {N_RECEIVERS - 1} traces"):
         read_profile(root / "traces")
 
 
@@ -226,7 +226,7 @@ def test_a_profile_without_receiver_file_is_refused(broken: Path) -> None:
         ("x_m: 0.0\nz_m: 0.0\n", "must be a list"),
         ("- x_m: 0.0\n  z_m: 0.0\n- x_m: 1.0\n", "needs numeric 'x_m' and 'z_m'"),
         ("- x_m: 0.0\n  z_m: 0.0\n- x_m: one\n  z_m: 0.0\n", "needs numeric 'x_m' and 'z_m'"),
-        ("- x_m: 0.0\n  z_m: 0.0\n", "needs at least 2 receivers, found 1"),
+        ("- x_m: 0.0\n  z_m: 0.0\n", "needs at least 2 receivers. Found 1."),
     ],
 )
 def test_a_malformed_receiver_file_is_refused(broken: Path, content: str, message: str) -> None:
@@ -320,7 +320,10 @@ def test_fewer_receivers_than_traces_are_refused(broken: Path) -> None:
         yaml.safe_dump(yaml.safe_load(path.read_text(encoding="utf-8"))[:10]), encoding="utf-8"
     )
 
-    with pytest.raises(ValueError, match=r"cannot load record 1\.mseed.*lists 10 receivers"):
+    with pytest.raises(
+        ValueError,
+        match=r"record 1\.mseed has 12 traces, but receiver_positions\.yaml lists 10 receivers",
+    ):
         read_profile(broken)
 
 
@@ -328,7 +331,7 @@ def test_a_file_sigpipe_cannot_read_is_refused(broken: Path) -> None:
     (broken / SOURCE_POSITIONS_FILE).unlink()
     (broken / "notes.txt").write_text("field notes", encoding="utf-8")
 
-    with pytest.raises(ValueError, match=r"sigpipe cannot load record notes\.txt"):
+    with pytest.raises(ValueError, match=r"record notes\.txt cannot be loaded"):
         read_profile(broken)
 
 
@@ -390,7 +393,7 @@ def test_a_profile_is_written_into_a_new_or_empty_folder_only(tmp_path: Path) ->
 
 def test_a_profile_of_nothing_or_of_records_that_differ_is_not_written(tmp_path: Path) -> None:
     shots = _shots()
-    with pytest.raises(ValueError, match="one record at least"):
+    with pytest.raises(ValueError, match="needs at least one record"):
         write_profile(tmp_path / "none", {})
     moved = shots["02.mseed"].acquisition
     assert moved is not None
@@ -402,7 +405,7 @@ def test_a_profile_of_nothing_or_of_records_that_differ_is_not_written(tmp_path:
     with pytest.raises(ValueError, match="share their receivers"):
         write_profile(tmp_path / "other", other)
     unplaced = shots["01.mseed"].replace(acquisition=None)
-    with pytest.raises(ValueError, match="needs the place of its shot"):
+    with pytest.raises(ValueError, match="needs its shot's place"):
         write_profile(tmp_path / "unplaced", {"01.mseed": unplaced})
     assert not any((tmp_path / name).exists() for name in ("none", "other", "unplaced"))
 

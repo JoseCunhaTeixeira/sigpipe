@@ -76,14 +76,14 @@ class Window(Model):
         count = len(self.records)
         if len(self.acquisitions) != count:
             raise ValueError(
-                f"A window's acquisitions are one a record: {count} records, "
-                f"{len(self.acquisitions)} acquisitions"
+                f"A window needs one acquisition per record. Got {count} records and "
+                f"{len(self.acquisitions)} acquisitions."
             )
         by_record = self.receiver_indices_by_record
         if by_record is not None and len(by_record) != count:
             raise ValueError(
-                f"A window's receivers by record are one tuple a record: {count} records, "
-                f"{len(by_record)} tuples"
+                f"A window needs one tuple of receivers per record. Got {count} records and "
+                f"{len(by_record)} tuples."
             )
         return self
 

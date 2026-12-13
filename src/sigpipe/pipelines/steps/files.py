@@ -51,7 +51,9 @@ figure.register(InversionResult, plot_density_curves)
 def _folder(folder: Path | None, step: str) -> Path:
     """`folder`, made if it is not there; ValueError naming `step` when there is none."""
     if folder is None:
-        raise ValueError(f"{step} writes into the pipeline's folder: run the pipeline with one")
+        raise ValueError(
+            f"{step} writes into the pipeline's folder. Run the pipeline with a folder."
+        )
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

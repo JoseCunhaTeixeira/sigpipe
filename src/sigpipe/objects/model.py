@@ -220,9 +220,7 @@ def check_shapes(model: Model, shape: tuple[int, ...], names: tuple[str, ...], a
         if (values := getattr(model, name)) is not None and values.shape != shape
     ]
     if wrong:
-        raise ValueError(
-            f"{type(model).__name__}: {', '.join(wrong)}, where its {axes} make {shape}"
-        )
+        raise ValueError(f"{type(model).__name__}: {', '.join(wrong)}. Its {axes} make {shape}.")
 
 
 def save_yaml(item: Model, path: Path) -> None:
@@ -237,7 +235,7 @@ def load_yaml[M: Model](path: Path, kind: type[M], what: str) -> M:
     try:
         values = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as error:
-        raise ValueError(f"Invalid {what} {path}: it is not YAML ({error})") from None
+        raise ValueError(f"Invalid {what} {path}. It is not YAML ({error}).") from None
     try:
         return kind.model_validate(values)
     except ValidationError as error:
@@ -283,8 +281,8 @@ def _split(value: object, path: str, arrays: dict[str, np.ndarray]) -> object:
             split[key] = _split(item, f"{path}/{key}", arrays)
             if len(arrays) > held and (str(key) in ("", ".") or "/" in str(key)):
                 raise ValueError(
-                    f"The key {key!r} of {path} holds arrays: it would not be one step of their "
-                    "path in an HDF5 file"
+                    f"The key {key!r} of {path} holds arrays, so it cannot be empty, '.' or "
+                    "contain '/'."
                 )
         return split
     if isinstance(value, list | tuple):

@@ -33,7 +33,7 @@ def stack_phase_weighted_given(
     reference = stack_reference(streams)
     if phasors is not None and len(phasors) != len(streams):
         raise ValueError(
-            f"requires one stream's phasors a stream, got {len(phasors)} for {len(streams)}"
+            f"Each stream needs one set of phasors. Got {len(phasors)} for {len(streams)} streams."
         )
     cube = np.stack([one.amplitudes for one in streams], axis=0)
     phasor_cube = np.stack(phasors, axis=0) if phasors is not None else None
@@ -72,7 +72,7 @@ def phase_weighted_stack(
     if not isinstance(amplitudes, np.ndarray) or amplitudes.ndim != 2:
         raise TypeError("amplitudes must be a 2D numpy array: [trace, sample]")
     if coherence_power < 0:
-        raise ValueError(f"coherence_power ({coherence_power}) must be greater or equal to 0")
+        raise ValueError(f"coherence_power must be 0 or more. Got {coherence_power}.")
     if phasors is None:
         phasors = instantaneous_phasors(amplitudes)
     coherence = np.abs(np.mean(phasors, axis=0)) ** coherence_power

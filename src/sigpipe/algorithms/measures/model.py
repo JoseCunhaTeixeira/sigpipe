@@ -789,7 +789,7 @@ def measure_inversion(
     picked = tuple(sorted(curves, key=lambda curve: curve.mode))
     mode_0 = next((curve for curve in picked if curve.mode == 0), None)
     if mode_0 is None:
-        raise ValueError("No curve of mode 0 among the curves inverted")
+        raise ValueError("No curve of mode 0 among the inverted curves. Invert mode 0 too.")
     fits = tuple(
         fit_by_band(model, mode_0, predicted_curve(result, mode_0, model), limits.band_count)
         for model in MODELS

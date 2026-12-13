@@ -91,17 +91,16 @@ def pick_box(
         row_count = int(np.count_nonzero(within.any(axis=1)))
         if row_count < 2:
             raise ValueError(
-                f"{named}: bounds leave {row_count} frequencies with any energy, too few to pick "
-                "a curve -- widen the frequencies, velocities, wavelengths or the modeled "
-                "velocity margin"
+                f"{named}: the bounds leave only {row_count} frequencies with any energy, too few "
+                "to pick a curve. Widen the frequencies, velocities, wavelengths or the modeled "
+                "velocity margin."
             )
         rows, peaks = brightest_peaks(image.energies, velocities_m_per_s, within)
         if rows.size < 2:
             raise ValueError(
-                f"{named}: the image peaks within the bounds at {rows.size} frequencies, too few "
-                "to pick a curve (where a bound cuts a ridge, its column has no peak within "
-                "them) -- widen the frequencies, velocities, wavelengths or the modeled velocity "
-                "margin"
+                f"{named}: the image peaks within the bounds at only {rows.size} frequencies, too "
+                "few to pick a curve. A column has no peak where a bound cuts a ridge. Widen the "
+                "frequencies, velocities, wavelengths or the modeled velocity margin."
             )
         picked_frequencies_hz = frequencies_hz[rows]
         picked_velocities_m_per_s = clean_picks(picked_frequencies_hz, peaks)

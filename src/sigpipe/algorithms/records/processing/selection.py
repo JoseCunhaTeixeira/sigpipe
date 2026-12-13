@@ -42,9 +42,7 @@ def fk_ratios(
     """fk_ratio in each of `velocity_bands_m_per_s` (min_velocity_m_per_s, max_velocity_m_per_s),
     from one f-k spectrum, on receivers evenly spaced along the ground (even_spacing_m)."""
     if stream.trace_count < 2:
-        raise ValueError(
-            f"At least 2 receivers are required to define a wavenumber axis, got {stream.trace_count}"
-        )
+        raise ValueError(f"A wavenumber axis needs at least 2 receivers. Got {stream.trace_count}.")
 
     # Time FFT (real signal -> non-negative frequencies only)
     time_length = next_fast_len(stream.sample_count)
@@ -110,10 +108,11 @@ def even_spacing_m(acquisition: Acquisition) -> float:
         else ""
     )
     raise ValueError(
-        f"the f-k selection needs evenly spaced receivers, within {margin_m:.3g} m "
+        f"The FK selection needs evenly spaced receivers, within {margin_m:.3g} m "
         f"({OFFSET_MARGIN_IN_SPACINGS:.0%} of a spacing) of their {abs(spacing_m):g} m: "
-        f"{listed}{more}. An excluded trace or relief spaces a window's receivers unevenly along "
-        "the ground: include the trace again, or select the segments otherwise (no SelectionFK)"
+        f"{listed}{more}. A left-out trace or relief spaces a window's receivers unevenly along "
+        "the ground. Include the trace again, or select the segments another way (no "
+        "SelectionFK)."
     )
 
 
@@ -151,7 +150,7 @@ def select_by_ratio(
     |ratio| > `threshold`, space-flipped with its receivers when `flip_negatives` and `ratio` >
     0."""
     if not 0 <= threshold <= 1:
-        raise ValueError(f"requires 0 <= threshold <= 1, got {threshold}")
+        raise ValueError(f"threshold must be from 0 to 1. Got {threshold}.")
 
     if np.abs(ratio) <= threshold:
         return None

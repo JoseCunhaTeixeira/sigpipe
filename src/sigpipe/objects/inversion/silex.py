@@ -46,7 +46,10 @@ def _on_grid(name: str, value: float, grid: str, start: float, step: float) -> N
     `start` (within STEP_MARGIN_FRACTION), on `grid`."""
     count = (value - start) / step
     if abs(count - round(count)) > STEP_MARGIN_FRACTION * max(1.0, abs(count)):
-        raise ValueError(f"{name} {value:g} is off the {grid}' grid, from {start:g} by {step:g}")
+        raise ValueError(
+            f"{name} {value:g} is not on the {grid} grid. It must be a whole number of steps of "
+            f"{step:g} from {start:g}."
+        )
 
 
 def _grid(start: float, stop: float, step: float) -> np.ndarray:
@@ -95,11 +98,11 @@ class Generation(Model):
             self.layer_count_weights
         ):
             raise ValueError(
-                f"one weight a layer count (1 to {self.max_layer_count}), not all 0, got "
-                f"{self.layer_count_weights}"
+                "layer_count_weights needs one weight for each layer count, 1 to "
+                f"{self.max_layer_count}, and not all 0. Got {self.layer_count_weights}."
             )
         if not (self.soils and self.coordination_numbers):
-            raise ValueError("a soil and a coordination number to draw at least")
+            raise ValueError("Give at least one soil and one coordination number to draw from.")
         for name, low, high in (
             ("thicknesses", self.min_thickness_m, self.max_depth_m),
             ("water table depths", self.min_water_table_depth_m, self.max_water_table_depth_m),
@@ -107,7 +110,7 @@ class Generation(Model):
             ("depth steps", self.min_depth_step_m, self.depth_step_m),
         ):
             if high < low:
-                raise ValueError(f"the {name} run from {low:g} up, not to {high:g}")
+                raise ValueError(f"The {name} must run up from {low:g}, not down to {high:g}.")
         # Only what its grids can draw: a column's last layer, what is left of its depth, is one
         # of its thicknesses when the least thickness and the depth are whole steps from 0.
         step_m = self.thickness_step_m
@@ -132,8 +135,9 @@ class Generation(Model):
             self.max_depth_m / step_m
         ):
             raise ValueError(
-                f"max_layer_count {self.max_layer_count} layers of min_thickness_m "
-                f"{self.min_thickness_m:g} at least reach below max_depth_m {self.max_depth_m:g}"
+                f"max_layer_count {self.max_layer_count} layers of at least min_thickness_m "
+                f"{self.min_thickness_m:g} reach below max_depth_m {self.max_depth_m:g}. Lower "
+                "max_layer_count or min_thickness_m, or raise max_depth_m."
             )
         return self
 
@@ -180,9 +184,9 @@ class SilexCard(Model):
             and self.min_velocity_m_per_s < self.max_velocity_m_per_s
         ):
             raise ValueError(
-                f"a band and velocities of some width, got {self.min_frequency_hz:g} to "
-                f"{self.max_frequency_hz:g} Hz, {self.min_velocity_m_per_s:g} to "
-                f"{self.max_velocity_m_per_s:g} m/s"
+                "The frequency band and the velocities must each have some width. Got "
+                f"{self.min_frequency_hz:g} to {self.max_frequency_hz:g} Hz and "
+                f"{self.min_velocity_m_per_s:g} to {self.max_velocity_m_per_s:g} m/s."
             )
         _on_grid(
             "max_frequency_hz",
@@ -229,13 +233,16 @@ class Vocabulary(Model):
     def _grammar(self) -> Self:
         if len(set(self.words)) != len(self.words):
             twice = sorted({word for word in self.words if self.words.count(word) > 1})
-            raise ValueError(f"words written twice: {twice}")
+            raise ValueError(f"Words must be unique. Written twice: {twice}.")
         if missing := [word for word in (PAD, START, END, WATER_TABLE) if word not in self.words]:
-            raise ValueError(f"no word {missing}: a Silex vocabulary holds them")
+            raise ValueError(f"A Silex vocabulary must hold these words. Missing: {missing}.")
         if outside := sorted(
             {i for step in self.forbidden_indices for i in step if not 0 <= i < len(self.words)}
         ):
-            raise ValueError(f"no word at forbidden indices {outside} of {len(self.words)}")
+            raise ValueError(
+                f"Forbidden indices {outside} point to no word. The vocabulary has "
+                f"{len(self.words)} words."
+            )
         return self
 
     @property
@@ -344,15 +351,16 @@ def column_sentences(
     held = ~np.isnan(thicknesses_m)
     if (gapped := np.flatnonzero((held[:, 1:] & ~held[:, :-1]).any(axis=1))).size:
         raise ValueError(
-            f"column {gapped[0]}'s layers: one after a layer past its last (NaN thick)"
+            f"Column {gapped[0]} has a layer after one with NaN thickness. A column's layers must "
+            "follow with no gap."
         )
     layer_counts = held.sum(axis=1)
     steps = vocabulary.forbidden_indices
     most = (len(steps) - 3) // LAYER_WORD_COUNT
     if (deep := np.flatnonzero(layer_counts > most)).size:
         raise ValueError(
-            f"column {deep[0]}, of {layer_counts[deep[0]]} layers: the vocabulary writes {most} "
-            "at most"
+            f"Column {deep[0]} has {layer_counts[deep[0]]} layers. The vocabulary writes {most} at "
+            "most."
         )
     # Each word said, by its index among the vocabulary's words, then those it does not write.
     words = list(vocabulary.words)
@@ -398,8 +406,8 @@ def column_sentences(
         column, step = np.argwhere(wrong)[0]
         sentence = " ".join(words[index] for index in rows[column, : ends[column] + 1])
         raise ValueError(
-            f"{words[rows[column, step]]}, word {step + 1} of column {column}'s sentence, is none "
-            f"the vocabulary writes there: {sentence}"
+            f"The vocabulary cannot write {words[rows[column, step]]} as word {step + 1} of column "
+            f"{column}'s sentence: {sentence}"
         )
     return np.concatenate([np.full((layer_counts.size, 1), indices[START], np.int32), rows], 1)
 
@@ -428,7 +436,7 @@ def sentence_column(
     )
     try:
         if not in_order:
-            raise ValueError("its words out of their order")
+            raise ValueError("The sentence's words are out of order.")
         # A word of the wrong kind in its place (a soil for a number) does not read either.
         return PetroModel(
             thicknesses_m=np.array([float(layer[3]) for layer in layers]),
@@ -440,7 +448,7 @@ def sentence_column(
             position=position,
         )
     except ValueError as error:
-        raise ValueError(f"no soil column's sentence: {' '.join(words)}") from error
+        raise ValueError(f"This sentence is not a soil column: {' '.join(words)}") from error
 
 
 def scaled_velocities(card: SilexCard, velocities_m_per_s: np.ndarray) -> np.ndarray:

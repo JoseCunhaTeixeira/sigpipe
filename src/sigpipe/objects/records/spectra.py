@@ -27,12 +27,15 @@ class TraceSpectra(Model):
         shape = (self.positions_m.size, self.frequencies_hz.size)
         if self.amplitudes.shape != shape:
             raise ValueError(
-                f"A stream's spectra are positions x frequencies, {shape}: "
-                f"got {self.amplitudes.shape}"
+                f"A stream's spectra must be positions by frequencies, {shape}. Got "
+                f"{self.amplitudes.shape}."
             )
         if self.min_frequency_hz is None or self.max_frequency_hz is None:
             if self.min_frequency_hz is not None or self.max_frequency_hz is not None:
-                raise ValueError("The band over a stream's spectra is both its bounds or none")
+                raise ValueError(
+                    "A stream's spectra band needs both min_frequency_hz and max_frequency_hz, or "
+                    "neither."
+                )
         elif self.max_frequency_hz <= self.min_frequency_hz:
             raise ValueError(
                 f"max_frequency_hz ({self.max_frequency_hz:g}) must be greater than "

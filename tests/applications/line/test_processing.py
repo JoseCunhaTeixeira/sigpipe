@@ -146,7 +146,7 @@ REFUSED = [
     pytest.param(
         "noise",
         ACTIVE,
-        r"The 'active' processing does not fit passive profile 'noise': use 'passive'\.",
+        r"The 'active' processing does not fit passive profile 'noise'\. Use 'passive'\.",
         id="a mode the profile cannot run",
     ),
     pytest.param(
@@ -414,8 +414,8 @@ def test_a_window_that_fails_says_why_and_the_run_goes_on(
     folder = find_run(manifest.run_id, processing_folder)
     assert [window.status for window in manifest.windows] == ["failed"] * 3
     for window in manifest.windows:
-        assert window.error is not None and "lower its threshold" in window.error
-        assert "lower its threshold" in (folder / window.folder / ERROR_LOG_FILE).read_text()
+        assert window.error is not None and "Lower its threshold." in window.error
+        assert "Lower its threshold." in (folder / window.folder / ERROR_LOG_FILE).read_text()
     assert [record.status for record in manifest.records] == ["succeeded"]
     assert load_manifest(manifest.run_id, processing_folder) == manifest
 

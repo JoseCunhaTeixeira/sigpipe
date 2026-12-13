@@ -12,7 +12,7 @@ def whiten_onebit(
     """One-bit spectral whitening: each bin of each trace's spectrum to its phase (onebit_bins),
     a dead trace left dead."""
     if stream.sample_count < 2:
-        raise ValueError("the record is too short for FFT processing")
+        raise ValueError("The record is too short for an FFT.")
     spectra = np.array(fft(stream.amplitudes, axis=-1), dtype=np.complex64)
     if spectra.size == 0:
         raise ValueError("FFT failed: empty result")

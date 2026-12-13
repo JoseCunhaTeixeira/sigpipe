@@ -14,15 +14,15 @@ def pad(
     """`stream` with `sample_count` zeros after each trace, its last `taper_sample_count` samples
     tapered to them by a half cosine, its times going on at its sampling frequency."""
     if sample_count < 0:
-        raise ValueError(f"sample_count ({sample_count}) must be non-negative")
+        raise ValueError(f"sample_count must be 0 or more. Got {sample_count}.")
 
     amplitudes = stream.amplitudes.copy()
 
     if taper_sample_count > 0:
         if taper_sample_count > amplitudes.shape[1]:
             raise ValueError(
-                f"taper_sample_count ({taper_sample_count}) cannot exceed the record's "
-                f"{amplitudes.shape[1]} samples"
+                f"taper_sample_count cannot exceed the record's {amplitudes.shape[1]} samples. Got "
+                f"{taper_sample_count}."
             )
         window = 0.5 * (1 + np.cos(np.linspace(0, np.pi, taper_sample_count)))
         amplitudes[:, -taper_sample_count:] *= window

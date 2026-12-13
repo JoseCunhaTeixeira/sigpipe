@@ -138,11 +138,14 @@ class Pipeline(Model, Generic[Steps]):
             wrong = next((one for one in current if not isinstance(one, step.TAKES)), None)
             if wrong is not None:
                 raise ValueError(
-                    f"{this}, takes {_kind_name(step.TAKES)}, got {type(wrong).__name__} {given}"
+                    f"{this} takes {_kind_name(step.TAKES)}, but got {type(wrong).__name__} "
+                    f"{given}."
                 )
             for name in step.writes(current) if folder is not None else ():
                 if name in written:
-                    raise ValueError(f"{this}, would write {name} again: {written[name]}, wrote it")
+                    raise ValueError(
+                        f"{this} would write {name} again. {written[name]} already wrote it."
+                    )
                 written[name] = this
             current = step.run(current, folder)
             given = f"from {this}"

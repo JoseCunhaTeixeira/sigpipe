@@ -98,7 +98,7 @@ def test_a_mode_found_nowhere_is_refused() -> None:
     asked = ModeCurve(
         frequencies_hz=FREQUENCIES_HZ, mode=1, wave_type="rayleigh", velocity_type="phase"
     )
-    with pytest.raises(ValueError, match="rayleigh_1 exists at none of the frequencies"):
+    with pytest.raises(ValueError, match="rayleigh_1 does not exist at any of the frequencies"):
         asked(half_space)
 
 

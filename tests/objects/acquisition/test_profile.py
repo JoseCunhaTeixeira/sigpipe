@@ -41,7 +41,10 @@ def test_a_profile_finds_a_record_by_its_files_name() -> None:
     line = profile()
 
     assert line.record("2.dat").source == Coordinate(x_m=6.0, y_m=0.0, z_m=0.0)
-    with pytest.raises(ValueError, match=r"profile 'line' has no record '3\.dat': 1\.dat, 2\.dat"):
+    with pytest.raises(
+        ValueError,
+        match=r"Profile 'line' has no record '3\.dat'\. Its records are 1\.dat, 2\.dat\.",
+    ):
         line.record("3.dat")
 
 
@@ -66,7 +69,9 @@ def _three_receivers(trace_indices: tuple[int, ...]) -> Profile:
 
 @pytest.mark.parametrize("trace_indices", [(0, 0, 1), (0, 1), (0, 1, 3), (0, 1, 2, 2)])
 def test_trace_indices_are_a_permutation_of_the_traces(trace_indices: tuple[int, ...]) -> None:
-    with pytest.raises(ValidationError, match=r"trace_indices must hold each trace 0 to 2 once"):
+    with pytest.raises(
+        ValidationError, match=r"trace_indices must hold each trace from 0 to 2 once"
+    ):
         _three_receivers(trace_indices)
 
 

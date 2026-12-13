@@ -82,9 +82,15 @@ def test_records_of_other_geometries_or_sampling_do_not_stack(
     stream: Stream, method: str, unlike: str
 ) -> None:
     other = _others(stream)[unlike]
-    said = {"samples": "times"}.get(unlike, unlike)
+    said = {
+        "sampling frequency": r"streams\[1\] has a sampling frequency",
+        "times": r"streams\[1\] has \d+ samples from",
+        "samples": r"streams\[1\] has \d+ samples from",
+        "traces": r"streams\[1\]'s traces",
+        "offsets": r"streams\[1\]'s offsets",
+    }[unlike]
 
-    with pytest.raises(ValueError, match=rf"streams\[1\]'s {said}"):
+    with pytest.raises(ValueError, match=said):
         RECORD_STACKS[method]([stream, other])
 
 
@@ -131,7 +137,7 @@ def test_records_a_sample_apart_late_in_a_long_record_do_not_stack(
     late = stream.replace(times_s=stream.times_s + 3_600.0)
     sample_late = late.replace(times_s=late.times_s + 1 / stream.sampling_frequency_hz)
 
-    with pytest.raises(ValueError, match=r"streams\[1\]'s times"):
+    with pytest.raises(ValueError, match=r"streams\[1\] has \d+ samples from 3600\.01 s"):
         RECORD_STACKS[method]([late, sample_late])
 
 
@@ -182,7 +188,7 @@ def test_an_excluded_trace_makes_a_near_and_a_far_shot_two_geometries() -> None:
 
 @pytest.mark.parametrize("method", sorted(RECORD_STACKS))
 def test_no_record_stacks_into_nothing(method: str) -> None:
-    with pytest.raises(ValueError, match="one record at least"):
+    with pytest.raises(ValueError, match="needs at least one record"):
         RECORD_STACKS[method]([])
 
 

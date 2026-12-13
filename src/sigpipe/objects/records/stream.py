@@ -71,18 +71,21 @@ class Stream(Model):
     def _one_a_trace_and_a_sample(self) -> Self:
         if self.amplitudes.ndim != 2:
             raise ValueError(
-                f"A stream's amplitudes are by trace and sample, 2D: got {self.amplitudes.ndim}D"
+                f"A stream's amplitudes must be 2D (trace by sample). Got {self.amplitudes.ndim}D."
             )
         if self.times_s.ndim != 1:
-            raise ValueError(f"A stream's times are one a sample, 1D: got {self.times_s.ndim}D")
+            raise ValueError(
+                f"A stream's times must be 1D, one per sample. Got {self.times_s.ndim}D."
+            )
         if self.times_s.size != self.sample_count:
             raise ValueError(
-                f"A stream's times are one a sample: {self.sample_count} samples, "
-                f"{self.times_s.size} times"
+                f"A stream needs one time per sample. Got {self.sample_count} samples and "
+                f"{self.times_s.size} times."
             )
         if not self.sampling_frequency_hz > 0:
             raise ValueError(
-                f"A stream's sampling_frequency_hz is above 0, got {self.sampling_frequency_hz}"
+                "A stream's sampling_frequency_hz must be above 0. Got "
+                f"{self.sampling_frequency_hz}."
             )
         # Their mean step: times kept as float32 an hour into a record step 1.95 to 2.20 ms at
         # 500 Hz, their span still its samples' to a millionth.
@@ -91,19 +94,19 @@ class Stream(Model):
             step_s = float(self.times_s[-1] - self.times_s[0]) / (self.sample_count - 1)
             if abs(step_s - period_s) > time_margin_s(self.sampling_frequency_hz):
                 raise ValueError(
-                    f"A stream's times are a sample period apart on average, 1 / "
-                    f"sampling_frequency_hz ({period_s:g} s at {self.sampling_frequency_hz:g} Hz, "
-                    f"within {TIME_MARGIN_IN_SAMPLES:g} of it): got {step_s:g} s"
+                    "A stream's times must be 1 / sampling_frequency_hz apart on average "
+                    f"({period_s:g} s at {self.sampling_frequency_hz:g} Hz, within "
+                    f"{TIME_MARGIN_IN_SAMPLES:g} of it). Got {step_s:g} s."
                 )
         if self.acquisition is not None and len(self.acquisition.receivers) != self.trace_count:
             raise ValueError(
-                f"A stream's receivers are one a trace: {self.trace_count} traces, "
-                f"{len(self.acquisition.receivers)} receivers"
+                f"A stream needs one receiver per trace. Got {self.trace_count} traces and "
+                f"{len(self.acquisition.receivers)} receivers."
             )
         if self.arrivals is not None and len(self.arrivals) != self.trace_count:
             raise ValueError(
-                f"A stream's arrivals are one tuple a trace: {self.trace_count} traces, "
-                f"{len(self.arrivals)} tuples"
+                f"A stream needs one tuple of arrivals per trace. Got {self.trace_count} traces "
+                f"and {len(self.arrivals)} tuples."
             )
         return self
 

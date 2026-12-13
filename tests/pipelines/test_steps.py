@@ -402,5 +402,5 @@ def test_a_selection_derives_its_counts_from_its_segments() -> None:
 
 
 def test_a_selection_keeping_nothing_says_to_lower_its_threshold(stream: Stream) -> None:
-    with pytest.raises(ValueError, match=r"kept none of the 1 segments.*lower its threshold"):
+    with pytest.raises(ValueError, match=r"kept none of the 1 segments.*Lower its threshold"):
         SelectionFK(threshold=1.0).run([stream])

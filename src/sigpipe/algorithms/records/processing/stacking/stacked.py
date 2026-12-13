@@ -62,23 +62,24 @@ def stack_reference(streams: Sequence[Stream]) -> Stream:
     frequency, other times, or traces elsewhere (_unlike: another count of them, or offsets
     further than offset_margin_m from its own)."""
     if not streams:
-        raise ValueError("a stack needs one record at least")
+        raise ValueError("A stack needs at least one record.")
     reference = streams[0]
     for index, stream in enumerate(streams[1:], start=1):
         name = f"streams[{index}]'s"
         sampling_margin_hz = SAMPLING_MARGIN_FRACTION * reference.sampling_frequency_hz
         if abs(stream.sampling_frequency_hz - reference.sampling_frequency_hz) > sampling_margin_hz:
             raise ValueError(
-                f"{name} sampling frequency ({stream.sampling_frequency_hz:.12g} Hz) is not "
-                f"streams[0]'s ({reference.sampling_frequency_hz:.12g} Hz)"
+                f"streams[{index}] has a sampling frequency of "
+                f"{stream.sampling_frequency_hz:.12g} Hz, but streams[0]'s is "
+                f"{reference.sampling_frequency_hz:.12g} Hz."
             )
         if stream.sample_count != reference.sample_count or not _same_times(
             stream.times_s, reference.times_s, time_margin_s(reference.sampling_frequency_hz)
         ):
             raise ValueError(
-                f"{name} times ({stream.sample_count} samples from {stream.times_s[0]:.12g} s) "
-                f"are not streams[0]'s ({reference.sample_count} from "
-                f"{reference.times_s[0]:.12g} s)"
+                f"streams[{index}] has {stream.sample_count} samples from "
+                f"{stream.times_s[0]:.12g} s, but streams[0] has {reference.sample_count} from "
+                f"{reference.times_s[0]:.12g} s."
             )
         if (unlike := _unlike(stream, reference)) is not None:
             raise ValueError(f"{name} {unlike}")

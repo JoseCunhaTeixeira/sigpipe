@@ -37,8 +37,8 @@ class Acquisition(Model):
         geometry, which only a concrete subclass knows.
         """
         raise NotImplementedError(
-            f"{type(self).__name__} does not implement offsets; "
-            "use PlanarAcquisition or LinearAcquisition"
+            f"{type(self).__name__} does not implement offsets. Use PlanarAcquisition or "
+            "LinearAcquisition."
         )
 
     @property
@@ -50,8 +50,8 @@ class Acquisition(Model):
         topography, and only a concrete subclass knows which applies.
         """
         raise NotImplementedError(
-            f"{type(self).__name__} does not implement mid_position_m; "
-            "use PlanarAcquisition or LinearAcquisition"
+            f"{type(self).__name__} does not implement mid_position_m. Use PlanarAcquisition or "
+            "LinearAcquisition."
         )
 
     @property
@@ -77,8 +77,8 @@ class PlanarAcquisition(Acquisition):
             abs(elevation_m - elevations_m[0]) > POSITION_MARGIN_M for elevation_m in elevations_m
         ):
             raise ValueError(
-                "PlanarAcquisition requires all z coordinates to be equal "
-                f"(no topography), got {sorted(set(elevations_m))}"
+                "PlanarAcquisition needs all z coordinates equal (no topography). Got "
+                f"{sorted(set(elevations_m))}."
             )
         return self
 
@@ -119,8 +119,8 @@ class LinearAcquisition(Acquisition):
         y_positions_m = [point.y_m for point in (self.source, *self.receivers)]
         if any(abs(y_m - y_positions_m[0]) > POSITION_MARGIN_M for y_m in y_positions_m):
             raise ValueError(
-                "LinearAcquisition requires all y coordinates to be equal "
-                f"(needs x and z as topography), got {sorted(set(y_positions_m))}"
+                "LinearAcquisition needs all y coordinates equal, with x and z as the topography. "
+                f"Got {sorted(set(y_positions_m))}."
             )
         return self
 
@@ -192,5 +192,5 @@ def known_acquisition[A: Acquisition](acquisition: A | None) -> A:
     """`acquisition` (a record's, an image's), where it is known; ValueError where it is not
     (None): what needs its source and receivers cannot run without them."""
     if acquisition is None:
-        raise ValueError("The source and receivers are not known (None): they are needed here")
+        raise ValueError("The source and receivers are not known (None). They are needed here.")
     return acquisition

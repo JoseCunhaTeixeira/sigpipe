@@ -57,7 +57,7 @@ class LayerPrior(Model):
             )
         if (self.min_thickness_m is None) != (self.max_thickness_m is None):
             raise ValueError(
-                "min_thickness_m and max_thickness_m are both given, or both none (the half-space)"
+                "Give both min_thickness_m and max_thickness_m, or neither for the half-space."
             )
         if self.min_thickness_m is None:
             if self.fixed_thickness_m is not None:
@@ -180,8 +180,8 @@ class FreeLayers(Prior):
         bounds resolved)."""
         if self.max_depth_m is None:
             raise ValueError(
-                "the free layering's depth is found from the curves: resolve it "
-                "(resolve_free_layers)"
+                "The free layering's depth comes from the curves. Resolve it first with "
+                "resolve_free_layers."
             )
         return round(BOTTOM_DEPTH_FACTOR * self.max_depth_m, 2)
 
@@ -209,22 +209,22 @@ class FixedLayers(Prior):
     @model_validator(mode="after")
     def _check(self) -> Self:
         if len(self.layers) < 2:
-            raise ValueError("two layers at least: a layer over the half-space")
+            raise ValueError("Give at least two layers, a layer over the half-space.")
         *above, half_space = self.layers
         if not half_space.is_half_space:
             raise ValueError(
-                "the half-space, the last layer, has no thickness: its min_thickness_m and "
-                "max_thickness_m none"
+                "The last layer must be the half-space, with no thickness. Set its "
+                "min_thickness_m and max_thickness_m to none."
             )
         for place, layer in enumerate(above, 1):
             if layer.is_half_space:
                 raise ValueError(
-                    f"layer {place} needs a thickness: only the half-space, the last layer, "
-                    "has none"
+                    f"Layer {place} needs a thickness. Only the half-space, the last layer, has "
+                    "none."
                 )
         if len(self.fixed_values()) == 2 * len(self.layers) - 1:
             raise ValueError(
-                "every layer's Vs and thickness are fixed: nothing is left to sample; free one"
+                "Every layer's Vs and thickness are fixed, so nothing is left to sample. Free one."
             )
         return self
 
@@ -304,8 +304,8 @@ class Sampling(Model):
         if self.iteration_count - self.discarded_count < SAVE_EVERY:
             raise ValueError(
                 f"iteration_count ({self.iteration_count}) must exceed the burn-in "
-                f"({self.discarded_count}) by at least {SAVE_EVERY}: each chain keeps one model "
-                f"every {SAVE_EVERY} iterations after the burn-in"
+                f"({self.discarded_count}) by at least {SAVE_EVERY}. Each chain keeps one model "
+                f"every {SAVE_EVERY} iterations after the burn-in."
             )
         return self
 
@@ -322,8 +322,8 @@ def one_curve_of_each_kind(curves: Sequence[DispersionCurve]) -> None:
             for wave_type, velocity_type, mode in dict.fromkeys(twice)
         )
         raise ValueError(
-            "An inversion takes one curve of each wave, velocity type and mode; given twice: "
-            f"{given} velocities"
+            f"An inversion takes one curve per wave, velocity type and mode. Given twice: {given} "
+            "velocities."
         )
 
 
@@ -353,13 +353,13 @@ class KeptModels(Model):
         model_count, layer_count = self.shear_velocities_m_per_s.shape
         if self.interface_depths_m.shape != (model_count, layer_count - 1):
             raise ValueError(
-                "a kept model holds one interface fewer than its layers: interface_depths_m "
-                f"{self.interface_depths_m.shape}, shear_velocities_m_per_s "
-                f"{self.shear_velocities_m_per_s.shape}"
+                "A kept model has one interface fewer than layers. Got interface_depths_m "
+                f"{self.interface_depths_m.shape} and shear_velocities_m_per_s "
+                f"{self.shear_velocities_m_per_s.shape}."
             )
         if self.noise_factors.shape != (model_count,) or self.rms_m_per_s.shape != (model_count,):
             raise ValueError(
-                f"one value per kept model ({model_count}) in noise_factors and rms_m_per_s"
+                f"noise_factors and rms_m_per_s need one value per kept model ({model_count})."
             )
         return self
 
@@ -471,15 +471,15 @@ class InversionResult(Model):
     def _check(self) -> Self:
         one_curve_of_each_kind(self.observed_curves)
         if missing := [name for name in MODEL_NAMES if name not in self.models]:
-            raise ValueError(f"models holds each model: {', '.join(missing)} missing")
+            raise ValueError(f"models must hold every model. Missing: {', '.join(missing)}.")
         if missing := [name for name in MODEL_NAMES if name not in self.predicted_curves]:
             raise ValueError(
-                f"predicted_curves holds each model's curves: {', '.join(missing)} missing"
+                f"predicted_curves must hold every model's curves. Missing: {', '.join(missing)}."
             )
         kinds = [(one.wave_type, one.velocity_type, one.mode) for one in self.observed_curves]
         spread = [(one.wave_type, one.velocity_type, one.mode) for one in self.dispersion_spreads]
         if spread and spread != kinds:
             raise ValueError(
-                "dispersion_spreads holds one spread per observed curve, in their order"
+                "dispersion_spreads needs one spread per observed curve, in the curves' order."
             )
         return self

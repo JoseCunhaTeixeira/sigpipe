@@ -45,7 +45,7 @@ def test_a_window_with_an_excluded_trace_is_refused_by_the_fk_selection() -> Non
     with pytest.raises(
         ValueError,
         match=r"evenly spaced receivers.* 2 m between the receivers at x = 9 and 11 m \(1 m off\)"
-        r".*excluded trace or relief",
+        r".*left-out trace or relief",
     ):
         fk_ratio(_wave(positions_m))
 

@@ -82,26 +82,26 @@ def ftan(
     if not isinstance(trace, np.ndarray) or trace.ndim != 1:
         raise TypeError("trace must be a 1D numpy array [sample]")
     if sampling_frequency_hz <= 0:
-        raise ValueError(f"requires sampling_frequency_hz > 0 Hz, got {sampling_frequency_hz} Hz")
+        raise ValueError(f"Needs sampling_frequency_hz > 0 Hz. Got {sampling_frequency_hz} Hz.")
     if offset_m < 0:
-        raise ValueError(f"requires offset >= 0 m, got {offset_m} m")
+        raise ValueError(f"Needs offset >= 0 m. Got {offset_m} m.")
     if not (0 < min_frequency_hz < max_frequency_hz):
         raise ValueError(
-            "requires 0 Hz < min_frequency_hz < max_frequency_hz, "
-            f"got {min_frequency_hz} Hz and {max_frequency_hz} Hz"
+            f"Needs 0 Hz < min_frequency_hz < max_frequency_hz. Got {min_frequency_hz} Hz and "
+            f"{max_frequency_hz} Hz."
         )
     if not (0 < min_velocity_m_per_s < max_velocity_m_per_s):
         raise ValueError(
-            "requires 0 m/s < min_velocity_m_per_s < max_velocity_m_per_s, "
-            f"got {min_velocity_m_per_s} m/s and {max_velocity_m_per_s} m/s"
+            "Needs 0 m/s < min_velocity_m_per_s < max_velocity_m_per_s. Got "
+            f"{min_velocity_m_per_s} m/s and {max_velocity_m_per_s} m/s."
         )
     if frequency_count <= 0 or velocity_count <= 0:
         raise ValueError(
-            "requires frequency_count > 0 and velocity_count > 0, "
-            f"got {frequency_count} and {velocity_count}"
+            f"Needs frequency_count > 0 and velocity_count > 0. Got {frequency_count} and "
+            f"{velocity_count}."
         )
     if filter_sharpness <= 0:
-        raise ValueError(f"requires filter_sharpness > 0, got {filter_sharpness}")
+        raise ValueError(f"Needs filter_sharpness > 0. Got {filter_sharpness}.")
     sample_period_s = 1 / sampling_frequency_hz
     times_s = np.arange(len(trace)) * sample_period_s
     spectrum = fft(trace)

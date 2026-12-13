@@ -89,25 +89,26 @@ def phase_shift(
         or offsets_m.ndim != 1
         or offsets_m.size != trace_count
     ):
-        raise ValueError("offsets_m must be a 1D array with one offset a trace")
+        raise ValueError("offsets_m must be a 1D array with one offset per trace")
     if sampling_frequency_hz <= 0:
-        raise ValueError(f"requires sampling_frequency_hz > 0 Hz, got {sampling_frequency_hz} Hz")
+        raise ValueError(f"Needs sampling_frequency_hz > 0 Hz. Got {sampling_frequency_hz} Hz.")
     if not (0 <= min_frequency_hz < max_frequency_hz):
         raise ValueError(
-            "requires 0 Hz <= min_frequency_hz < max_frequency_hz, "
-            f"got {min_frequency_hz} Hz and {max_frequency_hz} Hz"
+            f"Needs 0 Hz <= min_frequency_hz < max_frequency_hz. Got {min_frequency_hz} Hz and "
+            f"{max_frequency_hz} Hz."
         )
     if not (min_velocity_m_per_s < max_velocity_m_per_s):
         raise ValueError(
-            "requires 0 <= min_velocity_m_per_s < max_velocity_m_per_s, "
-            f"got {min_velocity_m_per_s} m/s and {max_velocity_m_per_s} m/s"
+            f"Needs 0 <= min_velocity_m_per_s < max_velocity_m_per_s. Got {min_velocity_m_per_s} "
+            f"m/s and {max_velocity_m_per_s} m/s."
         )
     if velocity_count <= 0:
-        raise ValueError(f"requires velocity_count > 0, got {velocity_count}")
+        raise ValueError(f"Needs velocity_count > 0. Got {velocity_count}.")
     summed = summed_traces(offsets_m)
     if not summed.any():
         raise ValueError(
-            "no trace off its source: a trace at its source has one phase at every velocity"
+            "No trace is away from its source. A trace at its source has one phase at every "
+            "velocity."
         )
     amplitudes, offsets_m = amplitudes[summed], offsets_m[summed]
 
@@ -130,8 +131,7 @@ def phase_shift(
     )
     if not np.any(in_band):
         raise ValueError(
-            f"no frequencies found in the requested band ({min_frequency_hz} to "
-            f"{max_frequency_hz} Hz)"
+            f"No frequency lies in the requested band, {min_frequency_hz} to {max_frequency_hz} Hz."
         )
     frequencies_hz = frequencies_hz[in_band]
     spectra = spectra[:, in_band]
@@ -188,7 +188,7 @@ def regular_grid(
 def fft_frequencies(sample_count: int, sampling_frequency_hz: float) -> np.ndarray:
     """The frequencies of a real FFT of `sample_count` samples taken at `sampling_frequency_hz`."""
     if sample_count <= 0:
-        raise ValueError(f"requires sample_count > 0, got {sample_count}")
+        raise ValueError(f"Needs sample_count > 0. Got {sample_count}.")
     if sampling_frequency_hz <= 0:
-        raise ValueError(f"requires sampling_frequency_hz > 0 Hz, got {sampling_frequency_hz} Hz")
+        raise ValueError(f"Needs sampling_frequency_hz > 0 Hz. Got {sampling_frequency_hz} Hz.")
     return np.asarray(rfftfreq(n=sample_count, d=1 / sampling_frequency_hz))

@@ -57,7 +57,9 @@ def position_order(positions_m: Sequence[float], what: str) -> list[int]:
     order = sorted(range(len(positions_m)), key=lambda index: positions_m[index])
     ordered_m = [positions_m[index] for index in order]
     if any(after_m - before_m <= POSITION_MARGIN_M for before_m, after_m in pairwise(ordered_m)):
-        raise ValueError(f"{what} stand one a position, got positions x {list(positions_m)}")
+        raise ValueError(
+            f"{what} must have different positions. Got x positions {list(positions_m)}."
+        )
     return order
 
 

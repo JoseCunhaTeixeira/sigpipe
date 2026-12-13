@@ -137,7 +137,7 @@ def test_silex_inverts_the_mode_0_of_rayleigh_waves_phase_velocities_only() -> N
         mode_1.replace(mode=0, wave_type="love"),
         mode_1.replace(mode=0, velocity_type="group"),
     ):
-        with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
+        with pytest.raises(ValueError, match="No curve of rayleigh_0's phase velocities was given"):
             inversion_silex([curve], here, MODEL_DIR)
 
 
@@ -333,7 +333,9 @@ def test_a_curve_outside_the_models_range_is_refused(tmp_path: Path) -> None:
     # 10 to 35 Hz: the model needs the curve to reach 43 Hz.
     unit = _window(tmp_path, 6.0, 8.0, frequencies_hz=np.arange(10.0, 36.0, 1.0, dtype=np.float32))
 
-    with pytest.raises(ValueError, match="does not cover Silex model grand_est"):
+    with pytest.raises(
+        ValueError, match=r"Silex model grand_est_15-50hz_193-415mps was trained on \[15, 50\] Hz"
+    ):
         invert_window_petro(tmp_path / unit, MODEL_DIR)
     assert load_petro_model(tmp_path / unit) is None
 
@@ -342,7 +344,7 @@ def test_a_curve_of_group_velocities_is_refused(tmp_path: Path) -> None:
     # Silex's models were trained on phase velocities.
     unit = _window(tmp_path, 6.0, 8.0, velocity_type="group")
 
-    with pytest.raises(ValueError, match="no curve of rayleigh_0's phase velocities given"):
+    with pytest.raises(ValueError, match="No curve of rayleigh_0's phase velocities was given"):
         invert_window_petro(tmp_path / unit, MODEL_DIR)
     assert load_petro_model(tmp_path / unit) is None
 
@@ -397,7 +399,7 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     assert [outcome.unit for outcome in outcomes] == units
     assert [outcome.model is not None for outcome in outcomes] == [True, True, False]
     failed = outcomes[2]
-    assert failed.error_type == "ValueError" and "does not cover" in (failed.message or "")
+    assert failed.error_type == "ValueError" and "was trained on" in (failed.message or "")
     assert progress == [(1, 3), (2, 3), (3, 3)]
     # The line's sections and comparison of the two windows inverted; the window that failed
     # said outside the model's range with the others' coverage.
@@ -435,7 +437,7 @@ def test_a_window_whose_curve_changed_while_it_was_inverted_keeps_what_it_had(
     by_unit = {outcome.unit: outcome for outcome in outcomes}
     refused = by_unit.pop(changed)
     assert refused.error_type == "CurvesChanged" and refused.model is None
-    assert refused.message == "its curves changed while it was inverted"
+    assert refused.message == "The window's curves changed during its inversion. Invert it again."
     assert load_petro_model(tmp_path / changed) is None
     # The other, its curve as it was, inverted.
     ((unit, done),) = by_unit.items()

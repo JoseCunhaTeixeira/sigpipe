@@ -170,12 +170,12 @@ class Drawing(Model):
         (start_m, end_m), (across_m, down_m) = self.span_m, self.cell_m
         if not end_m - start_m >= across_m:
             raise ValueError(
-                f"span_m must be (start, end), a cell across at least, got {self.span_m}"
+                f"span_m must be (start, end) and at least a cell across. Got {self.span_m}."
             )
         if not self.depth_m >= 2 * down_m:
             raise ValueError(
-                f"depth_m must hold two cells down at least, got {self.depth_m:g} m for cells "
-                f"{down_m:g} m down"
+                f"depth_m must hold at least two cells down. Got {self.depth_m:g} m for cells "
+                f"{down_m:g} m down."
             )
         if self.surface is not None:
             self._inside(self.surface, "The surface")
@@ -188,13 +188,13 @@ class Drawing(Model):
         if self.background is not None:
             if self.interfaces or self.layers:
                 raise ValueError(
-                    "A drawing over a background has no interface nor layer: the background is "
-                    "the ground under its shapes"
+                    "A drawing over a background cannot have interfaces or layers. The background "
+                    "is the ground under its shapes."
                 )
         elif len(self.layers) != len(self.interfaces) + 1:
             raise ValueError(
-                "A drawing needs its half-space: one layer at least, one more than its "
-                f"interfaces, got {len(self.layers)} layers for {len(self.interfaces)} interfaces"
+                "A drawing needs one more layer than interfaces, the last being its half-space. "
+                f"Got {len(self.layers)} layers for {len(self.interfaces)} interfaces."
             )
         names = [item.name for item in (*self.layers, *self.shapes)]
         for name in names:

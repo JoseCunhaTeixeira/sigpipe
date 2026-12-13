@@ -118,7 +118,7 @@ def test_a_passive_profile_s_records_serve_every_window_from_its_first_receiver(
 
 
 def test_a_window_longer_than_the_line_is_refused() -> None:
-    with pytest.raises(ValueError, match="exceeds the 10 receivers"):
+    with pytest.raises(ValueError, match="cannot exceed the 10 receivers"):
         build_windows(_profile([-1.0]), Windowing(receiver_count=11))
 
 

@@ -39,7 +39,7 @@ def stack_images_root(
     out by default.
     """
     if root_order < 1:
-        raise ValueError(f"root_order ({root_order}) must be >= 1")
+        raise ValueError(f"root_order must be at least 1. Got {root_order}.")
     reference = stack_reference(images)
     mean_root = np.mean(
         np.stack([image.energies ** (1.0 / root_order) for image in images], axis=0), axis=0

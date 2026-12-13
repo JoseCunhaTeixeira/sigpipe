@@ -38,7 +38,7 @@ def test_a_beam_saved_is_read_back_as_it_was(tmp_path: Path) -> None:
 
 
 def test_a_beam_refuses_powers_not_one_a_position() -> None:
-    with pytest.raises(ValidationError, match=r"3 by 2 positions, powers of shape \(2, 3\)"):
+    with pytest.raises(ValidationError, match=r"3 by 2 positions\. Got powers of shape \(2, 3\)"):
         _beam(powers=np.zeros((2, 3)))
 
 

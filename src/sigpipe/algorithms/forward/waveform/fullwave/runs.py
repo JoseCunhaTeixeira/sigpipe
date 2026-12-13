@@ -788,8 +788,8 @@ def _execute(
     )
     if record.size != run.station_count * run.sample_count:
         raise RuntimeError(
-            f"SPECFEM2D wrote {record.size} samples in {folder}, not {run.station_count} "
-            f"stations of {run.sample_count}"
+            f"SPECFEM2D wrote {record.size} samples in {folder}. Expected {run.station_count} "
+            f"stations of {run.sample_count} samples."
         )
     record = record.reshape(run.station_count, run.sample_count)
     growth = _growth(record)

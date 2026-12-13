@@ -38,9 +38,9 @@ ACQUISITION = LinearAcquisition(
 def test_a_fixed_layering_ends_with_its_half_space() -> None:
     with pytest.raises(ValidationError, match="half-space"):
         FixedLayers(layers=(LayerPrior(), LayerPrior()))
-    with pytest.raises(ValidationError, match="layer 1"):
+    with pytest.raises(ValidationError, match="Layer 1"):
         FixedLayers(layers=(LayerPrior(min_thickness_m=None, max_thickness_m=None), HALF_SPACE))
-    with pytest.raises(ValidationError, match="two layers at least"):
+    with pytest.raises(ValidationError, match="at least two layers"):
         FixedLayers(layers=(HALF_SPACE,))
     # By default, PAC's starting values: a layer over a half-space up to 2,000 m/s.
     layer, half_space = FixedLayers().layers
@@ -237,7 +237,7 @@ def test_a_result_is_read_back_as_saved(tmp_path: Path) -> None:
 
 def test_a_result_holds_one_curve_of_each_kind_and_mode() -> None:
     result = _result()
-    with pytest.raises(ValidationError, match="one curve of each"):
+    with pytest.raises(ValidationError, match="one curve per wave"):
         result.replace(observed_curves=(*result.observed_curves, result.observed_curves[0]))
 
 

@@ -23,11 +23,11 @@ def correlate_cross(
     trace_count = stream.trace_count
     if not (-trace_count <= virtual_source_index < trace_count):
         raise ValueError(
-            f"virtual_source_index ({virtual_source_index}) must be within {-trace_count} and "
-            f"{trace_count - 1}: the record has {trace_count} traces"
+            f"virtual_source_index must be from {-trace_count} to {trace_count - 1} (the record "
+            f"has {trace_count} traces). Got {virtual_source_index}."
         )
     if part not in ("causal", "acausal", "both"):
-        raise ValueError(f"part must be 'causal', 'acausal' or 'both', got {part!r}")
+        raise ValueError(f"part must be 'causal', 'acausal' or 'both'. Got {part!r}.")
 
     # Every trace against the virtual source's at once, through their spectra: scipy's
     # correlate(trace, source, "full") at each lag, the causal lags 0 to sample_count-1 and the

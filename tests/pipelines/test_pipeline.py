@@ -44,12 +44,12 @@ def test_a_step_given_what_it_does_not_take_is_refused_naming_it(stream: Stream)
     filtering = FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0)
     with pytest.raises(
         ValueError,
-        match=r"step 2, FilterIIR, takes Stream, got DispersionImage from step 1, "
+        match=r"step 2, FilterIIR takes Stream, but got DispersionImage from step 1, "
         r"DispersionPhaseShift",
     ):
         Pipeline(steps=(imaging, filtering)).run([stream])
     with pytest.raises(
-        ValueError, match=r"step 1, StackLinear, takes Stream, got DispersionImage given to it"
+        ValueError, match=r"step 1, StackLinear takes Stream, but got DispersionImage given to it"
     ):
         Pipeline(steps=(StackLinear(),)).run([imaging(stream)])
 
@@ -125,12 +125,12 @@ def test_a_file_written_twice_in_one_run_is_refused_naming_its_first_writer(
     filtering = FilterIIR(min_frequency_hz=5.0, max_frequency_hz=40.0)
     with pytest.raises(
         ValueError,
-        match=r"step 3, Save, would write Stream_0000\.hdf5 again: step 1, Save, wrote it",
+        match=r"step 3, Save would write Stream_0000\.hdf5 again\. step 1, Save already wrote it\.",
     ):
         Pipeline(steps=(Save(), filtering, Save())).run([stream], tmp_path)
     saved = Stream.load(tmp_path / "Stream_0000.hdf5")
     np.testing.assert_array_equal(saved.amplitudes, stream.amplitudes)
-    with pytest.raises(ValueError, match=r"step 2, SelectionFK, would write Selection_0000\.json"):
+    with pytest.raises(ValueError, match=r"step 2, SelectionFK would write Selection_0000\.json"):
         Pipeline(steps=(SelectionFK(threshold=0.0),) * 2).run([stream], tmp_path / "selected")
     # One writer's several objects keep their indexes; another kind's files are its own.
     Pipeline(steps=(Save(), Plot())).run([stream, stream], tmp_path / "both")

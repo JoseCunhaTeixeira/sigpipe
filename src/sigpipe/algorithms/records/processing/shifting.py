@@ -19,8 +19,8 @@ def shift(
         return stream
     if abs(samples) >= stream.sample_count:
         raise ValueError(
-            f"trigger_time_s ({trigger_time_s} s) must be shorter than the record "
-            f"({stream.sample_count} samples)"
+            f"trigger_time_s must be shorter than the record ({stream.sample_count} samples). Got "
+            f"{trigger_time_s} s."
         )
 
     amplitudes = np.zeros_like(stream.amplitudes)

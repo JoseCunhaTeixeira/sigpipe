@@ -41,7 +41,7 @@ def of_one(subject: str, kind: str, values: Iterable[str]) -> None:
     rayleigh and love given"."""
     given = list(dict.fromkeys(values))
     if len(given) > 1:
-        raise ValueError(f"{subject} are of one {kind}: {' and '.join(given)} given")
+        raise ValueError(f"{subject} must be of one {kind}. Got {' and '.join(given)}.")
 
 
 class DispersionImage(Model):
@@ -66,8 +66,8 @@ class DispersionImage(Model):
         shape = (len(self.frequencies_hz), len(self.velocities_m_per_s))
         if self.energies.shape != shape:
             raise ValueError(
-                f"energies of shape {self.energies.shape} for {shape[0]} frequencies and "
-                f"{shape[1]} velocities: a row a frequency, a column a velocity"
+                f"energies has shape {self.energies.shape}. It needs {shape[0]} rows (frequencies) "
+                f"and {shape[1]} columns (velocities)."
             )
         return self
 
@@ -145,10 +145,10 @@ class Eigenfunctions(Model):
         held = sum(column is not None for column in vertical)
         if self.wave_type == "rayleigh" and held < 2:
             raise ValueError(
-                "Rayleigh waves' eigenfunctions hold vertical displacements and stresses"
+                "Rayleigh eigenfunctions must hold vertical displacements and stresses."
             )
         if self.wave_type == "love" and held > 0:
-            raise ValueError("Love waves' eigenfunctions hold no vertical displacement nor stress")
+            raise ValueError("Love eigenfunctions must hold no vertical displacement or stress.")
         columns = {
             "horizontal_displacements": self.horizontal_displacements,
             "horizontal_stresses_pa": self.horizontal_stresses_pa,
@@ -158,7 +158,8 @@ class Eigenfunctions(Model):
         sizes = {name: len(values) for name, values in columns.items() if values is not None}
         if any(size != len(self.top_depths_m) for size in sizes.values()):
             raise ValueError(
-                f"one value a depth in each column, got {len(self.top_depths_m)} depths and {sizes}"
+                f"Each column needs one value per depth. Got {len(self.top_depths_m)} depths and "
+                f"{sizes}."
             )
         return self
 
@@ -239,7 +240,7 @@ def known_position(curve: DispersionCurve) -> Coordinate:
     """The place `curve` describes, where it is known; ValueError where it is not (None): what
     stands at a place (an inversion's column) cannot stand without it."""
     if curve.position is None:
-        raise ValueError("The curve's position is not known: it is needed here")
+        raise ValueError("The curve has no position, and it is needed here.")
     return curve.position
 
 
@@ -255,7 +256,7 @@ class DispersionCurves(Model):
         modes = [curve.mode for curve in curves]
         if twice := sorted({mode for mode in modes if modes.count(mode) > 1}):
             given = ", ".join(mode_name(curves[0].wave_type, mode) for mode in twice)
-            raise ValueError(f"A window holds one curve a mode; given twice: {given}")
+            raise ValueError(f"A window holds one curve per mode. Given twice: {given}.")
         return tuple(sorted(curves, key=lambda curve: curve.mode))
 
 
@@ -275,5 +276,8 @@ def under_mode_names(subject: str, products: Mapping[str, OfAMode]) -> None:
     for name, product in products.items():
         named = mode_name(product.wave_type, product.mode)
         if name != named:
-            raise ValueError(f"{subject}: the one under {name} is of {named}")
+            raise ValueError(
+                f"{subject}: the one under {name} is {named}. Each must be under its own mode's "
+                "name."
+            )
     of_one(subject, "wave", (product.wave_type for product in products.values()))

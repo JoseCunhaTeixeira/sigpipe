@@ -84,5 +84,5 @@ def test_a_lowest_velocity_of_0_mutes_no_arrival() -> None:
     kept = mute(correlations, min_velocity_m_per_s=0.0)
 
     np.testing.assert_array_equal(kept.amplitudes, correlations.amplitudes)
-    with pytest.raises(ValueError, match="max_velocity_m_per_s > 0"):
+    with pytest.raises(ValueError, match="max_velocity_m_per_s must be above 0"):
         mute(correlations, max_velocity_m_per_s=0.0)

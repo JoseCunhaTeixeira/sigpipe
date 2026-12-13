@@ -613,8 +613,8 @@ def _gmsh() -> ModuleType:
         import gmsh
     except ImportError as error:
         raise ImportError(
-            "A full-wave mesh is made by Gmsh, which is not installed: install sigpipe's "
-            "`fullwave` extra (uv sync --extra fullwave, or pip install 'sigpipe[fullwave]')"
+            "A full-wave mesh needs Gmsh, which is not installed. Install sigpipe's `fullwave` "
+            "extra with uv sync --extra fullwave or pip install 'sigpipe[fullwave]'."
         ) from error
     return gmsh
 
@@ -1063,7 +1063,7 @@ def _materials(
         bad = ~np.isfinite(found).all(axis=0) | (found <= 0).any(axis=0)
         where_m = points_m[bad][0] + np.array([sizing.shot_position_m, 0.0])
         raise ValueError(
-            f"The ground holds no material at x = {where_m[0]:g} m, elevation {where_m[1]:g} m"
+            f"The ground has no material at x = {where_m[0]:g} m, elevation {where_m[1]:g} m."
         )
     return found, regions
 

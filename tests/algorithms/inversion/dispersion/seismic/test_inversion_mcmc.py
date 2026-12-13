@@ -283,7 +283,7 @@ def test_the_parts_run_apart_make_the_same_inversion(
     # each tempered copy of its chain, or of each chain DREAM runs together.
     copies = TEMPERATURE_COUNT if layering == "free" else 3
     assert parts.cost == 3_000 * copies * FREQUENCIES_HZ.size
-    with pytest.raises(ValueError, match="One output for each of the"):
+    with pytest.raises(ValueError, match="There must be one output for each of the"):
         inversion_result(parts, [ran[0]] * (len(ran) + 1))
 
 

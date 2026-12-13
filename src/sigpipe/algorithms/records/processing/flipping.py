@@ -27,8 +27,8 @@ def flip(
         )
     if flip_acquisition:
         raise ValueError(
-            "flip_acquisition reverses the receivers with their traces in a flip in space: a flip "
-            "in time leaves every trace on its receiver"
+            "flip_acquisition applies to a flip in space only. A flip in time keeps each trace on "
+            "its receiver."
         )
     # A time t to its mirror: the record's first and last times swapped, each sample's with them.
     first_s, last_s = float(stream.times_s[0]), float(stream.times_s[-1])

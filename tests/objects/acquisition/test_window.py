@@ -42,9 +42,9 @@ def test_a_window_saved_is_read_back_as_it_was(tmp_path: Path) -> None:
 
 
 def test_a_window_refuses_acquisitions_or_receivers_not_one_a_record() -> None:
-    with pytest.raises(ValidationError, match="2 records, 1 acquisitions"):
+    with pytest.raises(ValidationError, match="Got 2 records and 1 acquisitions"):
         _window(acquisitions=(_acquisition(-3.0),))
-    with pytest.raises(ValidationError, match="2 records, 3 tuples"):
+    with pytest.raises(ValidationError, match="Got 2 records and 3 tuples"):
         _window(receiver_indices_by_record=((0, 1, 2),) * 3)
 
 

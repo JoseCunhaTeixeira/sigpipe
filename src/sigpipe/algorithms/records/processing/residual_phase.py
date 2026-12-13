@@ -9,7 +9,7 @@ def arrival_residual_phase(stream: Stream, *, frequency_hz: float) -> Stream:
     """`stream` with each arrival's residual phase at `frequency_hz`: the trace's phase at the
     arrival, less the phase a wave of `frequency_hz` accumulates by then."""
     if stream.arrivals is None:
-        raise ValueError("the record has no arrivals: pick them first (PickArrivals)")
+        raise ValueError("The record has no arrivals. Pick them first (PickArrivals).")
 
     phases = stream.instantaneous_phases_rad
     arrivals = []

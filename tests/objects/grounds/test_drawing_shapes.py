@@ -273,10 +273,10 @@ def test_a_background_is_a_grids_or_a_sections_file() -> None:
 
 
 def test_a_drawing_needs_its_half_space() -> None:
-    with pytest.raises(ValidationError, match="one layer at least"):
+    with pytest.raises(ValidationError, match="needs one more layer than interfaces"):
         SECTION.replace(layers=())
     two = (Interface(points_m=((0.0, 1.0),)), Interface(points_m=((0.0, 2.0),)))
-    with pytest.raises(ValidationError, match="got 2 layers for 2 interfaces"):
+    with pytest.raises(ValidationError, match="Got 2 layers for 2 interfaces"):
         SECTION.replace(interfaces=two, layers=(*SECTION.layers, Layer(name="b", material=ROCK)))
     drawn = SECTION.replace(
         interfaces=two,
@@ -286,7 +286,7 @@ def test_a_drawing_needs_its_half_space() -> None:
 
 
 def test_a_drawing_over_a_background_has_no_layer() -> None:
-    with pytest.raises(ValidationError, match="over a background has no interface nor layer"):
+    with pytest.raises(ValidationError, match="over a background cannot have interfaces or layers"):
         SECTION.replace(background=GridFile(path=Path("under.hdf5")))
 
 

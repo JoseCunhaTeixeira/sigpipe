@@ -22,7 +22,7 @@ def stack_reference(images: Sequence[DispersionImage]) -> DispersionImage:
     other receivers (the stack being under the first's), not for one under the same in another
     order (a far shot's, from the last), each within offset_margin_m."""
     if not images:
-        raise ValueError("list cannot be empty.")
+        raise ValueError("The list of images is empty. Give at least one.")
     of_one_kind("A stack's images", images)
     reference = images[0]
     for image in images[1:]:

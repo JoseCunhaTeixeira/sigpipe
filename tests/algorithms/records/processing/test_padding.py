@@ -27,7 +27,7 @@ def test_pad_zero_n_is_a_noop_on_length(stream: Stream) -> None:
 
 
 def test_pad_negative_n_raises(stream: Stream) -> None:
-    with pytest.raises(ValueError, match="must be non-negative"):
+    with pytest.raises(ValueError, match="must be 0 or more"):
         pad(stream, sample_count=-1)
 
 

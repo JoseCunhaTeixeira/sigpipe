@@ -84,9 +84,9 @@ def test_records_are_read_on_their_acquisitions_and_ordered_by_offset(records_fo
     assert as_recorded.acquisition == acquisition
     assert known_acquisition(ordered.acquisition).receivers == receivers[::-1]
     np.testing.assert_array_equal(ordered.amplitudes, as_recorded.amplitudes[::-1])
-    with pytest.raises(ValueError, match="receivers are one a trace"):
+    with pytest.raises(ValueError, match="needs one receiver per trace"):
         read_streams([path], [acquisition.replace(receivers=receivers[:2])])
-    with pytest.raises(ValueError, match="one acquisition per file"):
+    with pytest.raises(ValueError, match="Each file needs one acquisition"):
         read_streams([path], [acquisition, acquisition])
 
 

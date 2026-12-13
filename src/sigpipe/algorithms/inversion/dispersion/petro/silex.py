@@ -42,8 +42,8 @@ try:
     import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
 except ModuleNotFoundError as error:
     raise ModuleNotFoundError(
-        f"Silex needs {error.name}, not installed: install sigpipe's silex extra "
-        "(pip install 'sigpipe[silex]', or uv sync --extra silex)",
+        f"Silex needs {error.name}, which is not installed. Install sigpipe's silex extra with pip "
+        "install 'sigpipe[silex]' or uv sync --extra silex.",
         name=error.name,
     ) from error
 
@@ -144,9 +144,9 @@ def inversion_silex(
     )
     if curve is None:
         raise ValueError(
-            "Silex inverts the phase velocities of Rayleigh waves' fundamental mode, those its "
-            f"models were trained on: no curve of {mode_name('rayleigh', 0)}'s phase velocities "
-            "given"
+            "Silex inverts the phase velocities of the Rayleigh fundamental mode, which its "
+            f"models were trained on. No curve of {mode_name('rayleigh', 0)}'s phase velocities "
+            "was given."
         )
 
     model = _load_silex_model(model_folder)

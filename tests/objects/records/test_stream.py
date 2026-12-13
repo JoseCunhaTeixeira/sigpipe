@@ -119,9 +119,9 @@ def test_a_stream_refuses_receivers_or_arrivals_not_one_a_trace() -> None:
 
 
 def test_a_streams_amplitudes_are_traces_of_samples() -> None:
-    with pytest.raises(ValidationError, match="by trace and sample"):
+    with pytest.raises(ValidationError, match=r"2D \(trace by sample\)"):
         _stream(amplitudes=np.zeros(4))
-    with pytest.raises(ValidationError, match="one a sample"):
+    with pytest.raises(ValidationError, match="one per sample"):
         _stream(times_s=np.zeros((4, 1)))
 
 

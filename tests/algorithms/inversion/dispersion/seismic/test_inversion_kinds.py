@@ -166,7 +166,7 @@ def test_an_inversion_takes_one_curve_of_each_kind(
     # Two of one kind: refused, naming it.
     with pytest.raises(
         ValueError,
-        match="one curve of each wave, velocity type and mode; given twice: rayleigh_0 phase",
+        match=r"one curve per wave, velocity type and mode\. Given twice: rayleigh_0 phase",
     ):
         inversion_parts(
             [phase, phase.replace(velocities_m_per_s=1.1 * phase.velocities_m_per_s)], position_m

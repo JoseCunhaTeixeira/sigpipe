@@ -70,7 +70,8 @@ def read_profile(folder: Path, name: str | None = None) -> Profile:
     )
     if not record_paths:
         raise ValueError(
-            f"Profile '{name}' has no record files (any file that is not .yaml or .json)."
+            f"Profile '{name}' has no record files. A record is any file that is not .yaml or "
+            ".json."
         )
 
     listed = _read_receivers(folder / RECEIVER_POSITIONS_FILE, name)
@@ -84,8 +85,7 @@ def read_profile(folder: Path, name: str | None = None) -> Profile:
     sampling_frequencies_hz = sorted({record.sampling_frequency_hz for record in records})
     if len(sampling_frequencies_hz) > 1:
         raise ValueError(
-            f"Profile '{name}': all records must share one sampling frequency, found "
-            f"{', '.join(f'{frequency_hz:g} Hz' for frequency_hz in sampling_frequencies_hz)}."
+            f"Profile '{name}': all records must share one sampling frequency. Found {', '.join(f'{frequency_hz:g} Hz' for frequency_hz in sampling_frequencies_hz)}."
         )
 
     # By x, those at one x in the file's order (the sort is stable).
@@ -116,14 +116,14 @@ def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     folder; ValueError for no record, records that do not share their receivers, a record without
     its shot's place, or a point off the line (its files hold x_m and z_m: y_m 0)."""
     if not records:
-        raise ValueError("a profile holds one record at least")
+        raise ValueError("A profile needs at least one record.")
     acquisitions = [stream.acquisition for stream in records.values()]
     if any(acquisition is None for acquisition in acquisitions):
-        raise ValueError("a profile of shots: each record needs the place of its shot")
+        raise ValueError("Each record of a profile of shots needs its shot's place.")
     known = [acquisition for acquisition in acquisitions if acquisition is not None]
     receivers = known[0].receivers
     if any(not same_points(acquisition.receivers, receivers) for acquisition in known):
-        raise ValueError("a profile's records share their receivers: these do not")
+        raise ValueError("The records of a profile must share their receivers. These do not.")
     shots = [
         (f"{name}'s shot", acquisition.source)
         for name, acquisition in zip(records, known, strict=True)
@@ -135,7 +135,10 @@ def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
         if abs(point.y_m) > POSITION_MARGIN_M
     ]
     if off:
-        raise ValueError(f"a profile is a line, its files holding x_m and z_m: {_short_list(off)}")
+        raise ValueError(
+            "A profile is a line, so its files hold x_m and z_m only. These points are off the "
+            f"line: {_short_list(off)}."
+        )
     check_empty(folder)
     with replacing(folder) as partial:
         partial.mkdir(parents=True)
@@ -155,7 +158,7 @@ def check_empty(folder: Path) -> None:
     folder, never over other files."""
     if folder.exists() and any(folder.iterdir()):
         raise FileExistsError(
-            f"{folder} is not empty: a profile is written into a new or empty folder"
+            f"{folder} is not empty. Write the profile into a new or empty folder."
         )
 
 
@@ -182,14 +185,13 @@ def _read_record(
         header = read_seismic_header(path)
     except Exception as error:
         raise ValueError(
-            f"Profile '{profile_name}': sigpipe cannot load record {path.name} ({error}). "
+            f"Profile '{profile_name}': record {path.name} cannot be loaded ({error}). "
             f"{RECEIVER_POSITIONS_FILE} lists {len(receivers)} receivers."
         ) from error
     if header.trace_count != len(receivers):
         raise ValueError(
-            f"Profile '{profile_name}': sigpipe cannot load record {path.name} (it has "
-            f"{header.trace_count} traces). {RECEIVER_POSITIONS_FILE} lists {len(receivers)} "
-            "receivers."
+            f"Profile '{profile_name}': record {path.name} has {header.trace_count} traces, but "
+            f"{RECEIVER_POSITIONS_FILE} lists {len(receivers)} receivers."
         )
 
     return Record(
@@ -219,8 +221,8 @@ def _read_receivers(path: Path, profile_name: str) -> tuple[Coordinate, ...]:
 
     if len(receivers) < 2:
         raise ValueError(
-            f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers, "
-            f"found {len(receivers)}."
+            f"Profile '{profile_name}': {RECEIVER_POSITIONS_FILE} needs at least 2 receivers. "
+            f"Found {len(receivers)}."
         )
     return receivers
 
@@ -273,7 +275,7 @@ def _parse_coordinate(entry: object, where: str, profile_name: str) -> Coordinat
         return Coordinate(x_m=float(entry["x_m"]), y_m=0.0, z_m=float(entry["z_m"]))  # pyright: ignore[reportIndexIssue]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(
-            f"Profile '{profile_name}': {where} needs numeric 'x_m' and 'z_m', got {entry!r}."
+            f"Profile '{profile_name}': {where} needs numeric 'x_m' and 'z_m'. Got {entry!r}."
         ) from error
 
 

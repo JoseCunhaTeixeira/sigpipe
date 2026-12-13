@@ -74,13 +74,13 @@ def mute(
         and max_velocity_m_per_s is None
     ):
         raise ValueError(
-            "At least one of min_time_s, max_time_s, min_velocity_m_per_s and "
-            "max_velocity_m_per_s must be provided"
+            "Give at least one of min_time_s, max_time_s, min_velocity_m_per_s and "
+            "max_velocity_m_per_s."
         )
     if min_time_s is not None and max_time_s is not None and min_time_s >= max_time_s:
         raise ValueError(
-            f"Expected min_time_s < max_time_s, got min_time_s={min_time_s} and "
-            f"max_time_s={max_time_s}"
+            f"min_time_s must be below max_time_s. Got min_time_s={min_time_s} and "
+            f"max_time_s={max_time_s}."
         )
     if (
         min_velocity_m_per_s is not None
@@ -88,16 +88,14 @@ def mute(
         and min_velocity_m_per_s >= max_velocity_m_per_s
     ):
         raise ValueError(
-            "Expected min_velocity_m_per_s < max_velocity_m_per_s, got "
+            "min_velocity_m_per_s must be below max_velocity_m_per_s. Got "
             f"min_velocity_m_per_s={min_velocity_m_per_s} and "
-            f"max_velocity_m_per_s={max_velocity_m_per_s}"
+            f"max_velocity_m_per_s={max_velocity_m_per_s}."
         )
     if max_velocity_m_per_s is not None and max_velocity_m_per_s <= 0:
-        raise ValueError(
-            f"Expected max_velocity_m_per_s > 0, got max_velocity_m_per_s={max_velocity_m_per_s}"
-        )
+        raise ValueError(f"max_velocity_m_per_s must be above 0. Got {max_velocity_m_per_s}.")
     if pulse_duration_s < 0:
-        raise ValueError(f"Expected pulse_duration_s >= 0, got pulse_duration_s={pulse_duration_s}")
+        raise ValueError(f"pulse_duration_s must be 0 or more. Got {pulse_duration_s}.")
 
     amplitudes = stream.amplitudes.copy()
     times_s = stream.times_s

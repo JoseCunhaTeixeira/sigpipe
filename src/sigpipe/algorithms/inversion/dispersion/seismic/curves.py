@@ -100,10 +100,9 @@ def uncertainties(curve: DispersionCurve) -> np.ndarray:
             else "an uncertainty that is not finite and above 0"
         )
         raise ValueError(
-            f"The curve of {kind} has {what}: each pick weighs by its own. Give its "
-            "velocity_stds_m_per_s (m/s, finite and above 0 at every pick): sigpipe's pickers give "
-            "a phase curve its image's (lorentzian_uncertainty, from the image's acquisition), "
-            "and a curve picked or made otherwise needs its own."
+            f"The curve of {kind} has {what}. Give velocity_stds_m_per_s (m/s, finite and above 0 "
+            "at every pick), as each pick is weighted by its own. sigpipe's pickers set it for a "
+            "phase curve (lorentzian_uncertainty)."
         )
     return stds_m_per_s
 

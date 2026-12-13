@@ -21,26 +21,26 @@ def whiten_onebit_apodized(
     `max_frequency_hz` to 0 there (the two meeting short of 1 in a band narrower than both)."""
     if not (0 <= min_frequency_hz < max_frequency_hz):
         raise ValueError(
-            f"require 0 Hz <= min_frequency_hz ({min_frequency_hz} Hz) < max_frequency_hz "
-            f"({max_frequency_hz} Hz)"
+            "min_frequency_hz must be 0 Hz or more and below max_frequency_hz. Got "
+            f"{min_frequency_hz} Hz and {max_frequency_hz} Hz."
         )
     if max_frequency_hz - min_frequency_hz <= taper_bandwidth_hz:
         raise ValueError(
-            f"taper_bandwidth_hz ({taper_bandwidth_hz} Hz) must be smaller than "
-            f"the frequency band width ({max_frequency_hz - min_frequency_hz} Hz)"
+            f"taper_bandwidth_hz must be smaller than the band width. Got {taper_bandwidth_hz} Hz "
+            f"for a band of {max_frequency_hz - min_frequency_hz} Hz."
         )
     if stream.sample_count < 2:
         raise ValueError(
-            f"the record's length ({stream.sample_count} samples) is too small for FFT processing"
+            f"The record is too short for an FFT. It has {stream.sample_count} samples."
         )
     frequency_step_hz = stream.sampling_frequency_hz / stream.sample_count
     # The band's whole frequency steps (the spectrum's samples), to whole_sample_count's margin.
     band_bin_count = whole_sample_count((max_frequency_hz - min_frequency_hz) / frequency_step_hz)
     if band_bin_count < 2:
         raise ValueError(
-            f"the band from min_frequency_hz ({min_frequency_hz} Hz) to max_frequency_hz "
-            f"({max_frequency_hz} Hz) spans {band_bin_count} of the record's frequency steps "
-            f"({frequency_step_hz:g} Hz): 2 at least"
+            f"The band from min_frequency_hz ({min_frequency_hz} Hz) to max_frequency_hz "
+            f"({max_frequency_hz} Hz) must span at least 2 of the record's frequency steps "
+            f"({frequency_step_hz:g} Hz). It spans {band_bin_count}."
         )
     magnitudes_hz = np.abs(fftfreq(stream.sample_count, d=1 / stream.sampling_frequency_hz))
     # Each frequency's way into the band from its nearer edge, in tapers: 0 outside, 1 past one.

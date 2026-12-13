@@ -17,8 +17,8 @@ def build_windows(profile: Profile, windowing: Windowing) -> list[Window]:
     profile_receiver_count = len(profile.receivers)
     if windowing.receiver_count > profile_receiver_count:
         raise ValueError(
-            f"receiver_count ({windowing.receiver_count}) exceeds the {profile_receiver_count} "
-            f"receivers of profile '{profile.name}'."
+            f"receiver_count cannot exceed the {profile_receiver_count} receivers of profile "
+            f"'{profile.name}'. Got {windowing.receiver_count}."
         )
 
     windows: list[Window] = []

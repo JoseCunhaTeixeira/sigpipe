@@ -25,13 +25,13 @@ def whitened_spectra(
         raise ValueError("smoothing_bin_count must be odd")
     if smoothing_bin_count > bin_count:
         raise ValueError(
-            f"smoothing_bin_count ({smoothing_bin_count}) cannot exceed the spectrum's {bin_count} "
-            "bins"
+            f"smoothing_bin_count cannot exceed the spectrum's {bin_count} bins. Got "
+            f"{smoothing_bin_count}."
         )
     if smoothing_order < 0:
         raise ValueError("smoothing_order must be >= 0")
     if smoothing_order >= smoothing_bin_count:
-        raise ValueError("smoothing_order must be strictly less than smoothing_bin_count")
+        raise ValueError("smoothing_order must be below smoothing_bin_count.")
     if water_level <= 0:
         raise ValueError("water_level must be > 0")
     magnitudes = np.abs(spectra)
@@ -57,7 +57,7 @@ def whiten_savgol(
     a polynomial of `smoothing_order`, `water_level` of the trace's largest added under it (the
     records' unit leaves the whitened records as they are; a dead trace stays dead)."""
     if stream.sample_count < 3:
-        raise ValueError("the record is too short for FFT processing")
+        raise ValueError("The record is too short for an FFT.")
     spectra = np.array(fft(stream.amplitudes, axis=-1), dtype=np.complex64)
     if spectra.size == 0:
         raise ValueError("FFT failed: empty result")

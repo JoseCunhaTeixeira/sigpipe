@@ -60,9 +60,9 @@ def bundled_silex_model_folder(name: str) -> Path:
     if not all((model_folder / file).is_file() for file in MODEL_FILES):
         if name in BUNDLED_FROM_SILEX:
             raise ValueError(
-                f"The bundled Silex model {name!r} is not in this copy of sigpipe: it is copied "
-                f"from silex's models/{BUNDLED_FROM_SILEX[name]} by `{BUNDLE_COMMAND}`, run once "
-                "after cloning sigpipe."
+                f"The bundled Silex model {name!r} is not in this copy of sigpipe. Run "
+                f"`{BUNDLE_COMMAND}` once after cloning sigpipe. It copies the model from silex's "
+                f"models/{BUNDLED_FROM_SILEX[name]}."
             )
         raise ValueError(
             f"Unknown bundled Silex model {name!r}. Available: {list_bundled_silex_models()}"
@@ -83,8 +83,8 @@ def bundle_silex_models(silex_folder: Path, bundled_folder: Path) -> tuple[str, 
     for name, source in sources.items():
         if not source.is_dir():
             raise ValueError(
-                f"{source} is no folder: the silex checkout's models/ holds the model sigpipe "
-                f"bundles as {name}"
+                f"{source} is not a folder. The silex checkout's models/ folder must hold the "
+                f"model sigpipe bundles as {name}."
             )
         cards[name] = check_silex_model(source)
     for name, source in sources.items():
@@ -190,21 +190,19 @@ def resampled_velocities(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     gaps = range_gaps(card, curve)
     if "starts_late" in gaps or "ends_early" in gaps:
         raise ValueError(
-            f"dispersion_curve frequency range [{curve.frequency_band_hz[0]:g}, "
-            f"{curve.frequency_band_hz[1]:g}] Hz does not cover Silex model "
-            f"{card.name}'s "
-            f"trained range [{card.min_frequency_hz:g}, {card.max_frequency_hz:g}] Hz within a "
-            f"{RANGE_MARGIN_FRACTION:.0%} margin"
+            f"The dispersion_curve spans [{curve.frequency_band_hz[0]:g}, "
+            f"{curve.frequency_band_hz[1]:g}] Hz. Silex model {card.name} was trained on "
+            f"[{card.min_frequency_hz:g}, {card.max_frequency_hz:g}] Hz, and the curve must cover "
+            f"it within a {RANGE_MARGIN_FRACTION:.0%} margin."
         )
     velocities_m_per_s = _on_axis(card, curve)
     if gaps:
         raise ValueError(
-            f"dispersion_curve velocity range [{float(np.nanmin(velocities_m_per_s)):.0f}, "
-            f"{float(np.nanmax(velocities_m_per_s)):.0f}] m/s (resampled at the model's "
-            "frequencies) "
-            f"falls outside Silex model {card.name}'s trained range "
-            f"[{card.min_velocity_m_per_s:.0f}, {card.max_velocity_m_per_s:.0f}] m/s within a "
-            f"{RANGE_MARGIN_FRACTION:.0%} margin"
+            "The dispersion_curve's velocities, resampled at the model's frequencies, span "
+            f"[{float(np.nanmin(velocities_m_per_s)):.0f}, "
+            f"{float(np.nanmax(velocities_m_per_s)):.0f}] m/s. Silex model {card.name} was trained "
+            f"on [{card.min_velocity_m_per_s:.0f}, {card.max_velocity_m_per_s:.0f}] m/s, and the "
+            f"curve must stay within it, with a {RANGE_MARGIN_FRACTION:.0%} margin."
         )
     return velocities_m_per_s
 

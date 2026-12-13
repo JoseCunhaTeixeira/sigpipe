@@ -22,21 +22,21 @@ def slice_segments(
     that they stack whatever the step (0.375 s at 500 Hz is 187.5 samples). Each a record of its
     own: no arrivals, no trigger."""
     if segment_duration_s <= 0:
-        raise ValueError(f"requires segment_duration_s > 0 s, got {segment_duration_s} s")
+        raise ValueError(f"segment_duration_s must be above 0 s. Got {segment_duration_s} s.")
     if segment_step_s <= 0:
-        raise ValueError(f"requires segment_step_s > 0 s, got {segment_step_s} s")
+        raise ValueError(f"segment_step_s must be above 0 s. Got {segment_step_s} s.")
     if segment_step_s > segment_duration_s:
         raise ValueError(
-            f"requires segment_step_s <= segment_duration_s, got {segment_step_s} s and "
-            f"{segment_duration_s} s"
+            f"segment_step_s must not exceed segment_duration_s. Got {segment_step_s} s and "
+            f"{segment_duration_s} s."
         )
     sample_period_s = 1 / stream.sampling_frequency_hz
     record_duration_s = (stream.sample_count - 1) * sample_period_s
     margin_s = time_margin_s(stream.sampling_frequency_hz)
     if segment_duration_s > record_duration_s + margin_s:
         raise ValueError(
-            f"requires segment_duration_s <= record duration, got {segment_duration_s} s and "
-            f"{record_duration_s} s"
+            f"segment_duration_s must not exceed the record duration. Got {segment_duration_s} s "
+            f"and {record_duration_s} s."
         )
     # Samples after a segment's first.
     length = segment_sample_count(segment_duration_s, stream.sampling_frequency_hz) - 1

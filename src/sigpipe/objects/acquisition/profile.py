@@ -49,8 +49,8 @@ class Profile(Model):
         count = len(self.receivers)
         if sorted(self.trace_indices) != list(range(count)):
             raise ValueError(
-                f"trace_indices must hold each trace 0 to {count - 1} once, one a receiver, got "
-                f"{self.trace_indices}"
+                f"trace_indices must hold each trace from 0 to {count - 1} once, one per receiver. "
+                f"Got {self.trace_indices}."
             )
         return self
 
@@ -60,8 +60,7 @@ class Profile(Model):
             if record.name == name:
                 return record
         raise ValueError(
-            f"profile {self.name!r} has no record {name!r}: "
-            f"{', '.join(record.name for record in self.records)}"
+            f"Profile {self.name!r} has no record {name!r}. Its records are {', '.join(record.name for record in self.records)}."
         )
 
     @property

@@ -292,8 +292,8 @@ class SelectionFK(Step):
         if not kept:
             # Said here: the steps after it would only find nothing to work on.
             raise ValueError(
-                f"The f-k selection kept none of the {len(items)} segments (|f-k ratio| > "
-                f"{self.threshold}): lower its threshold"
+                f"The FK selection kept none of the {len(items)} segments (|FK ratio| > "
+                f"{self.threshold}). Lower its threshold."
             )
         if folder is not None:
             Plot().run(Save().run([selection], folder), folder)

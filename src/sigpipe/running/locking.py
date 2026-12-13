@@ -58,7 +58,7 @@ if sys.platform == "win32":
         if not _kernel32.LockFileEx(handle, flags, 0, 1, 0, ctypes.byref(_region())):
             error = ctypes.get_last_error()
             if error == _LOCK_VIOLATION:
-                raise BlockingIOError(error, "The file is locked by another holder.")
+                raise BlockingIOError(error, "The file is locked by another process.")
             raise ctypes.WinError(error)
 
     def _unlock(file: IO[Any]) -> None:

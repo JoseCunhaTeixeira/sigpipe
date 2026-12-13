@@ -91,7 +91,7 @@ class DispersionSection(Model):
         positions_m: list[float] = []
         for curve in curves:
             if curve.position is None:
-                raise ValueError("A section's curves each stand at a position: one is not known")
+                raise ValueError("A section's curves each need a position. One has none.")
             positions_m.append(curve.position.x_m)
         return tuple(curves[index] for index in position_order(positions_m, "A section's curves"))
 

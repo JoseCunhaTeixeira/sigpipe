@@ -60,7 +60,7 @@ class Box(Model):
     @model_validator(mode="after")
     def _a_band_and_its_margin(self) -> Self:
         if (self.modeled_curve is None) != (self.modeled_velocity_margin_m_per_s is None):
-            raise ValueError("a modeled curve and its velocity margin: both or neither")
+            raise ValueError("Give both a modeled curve and its velocity margin, or neither.")
         return self
 
 
@@ -192,7 +192,7 @@ class Picking(Model):
     @model_validator(mode="after")
     def _one_way(self) -> Self:
         if self.guide_points is not None and self.lasso_vertices is not None:
-            raise ValueError("guide points or a lasso, not both")
+            raise ValueError("Give guide points or a lasso, not both.")
         return self
 
 

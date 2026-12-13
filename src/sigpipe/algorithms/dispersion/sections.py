@@ -34,8 +34,8 @@ def pseudo_section(
     )
     if any(curve.velocity_type != "phase" for curve in picked):
         raise ValueError(
-            "A pseudo-section is of phase velocities: a wavelength is a phase velocity over its "
-            "frequency"
+            "A pseudo-section needs phase velocities. A wavelength is a phase velocity over its "
+            "frequency."
         )
     frequencies_hz = np.linspace(
         min(curve.frequency_band_hz[0] for curve in picked),
@@ -156,8 +156,8 @@ def grids_of(observed: DispersionSection, predicted: DispersionSection) -> Compa
     velocity over its frequency, as a pseudo-section's)."""
     if observed.velocity_type != "phase":
         raise ValueError(
-            "A comparison's grids are of phase velocities: a wavelength is a phase velocity over "
-            "its frequency"
+            "A comparison needs phase velocities. A wavelength is a phase velocity over its "
+            "frequency."
         )
     (
         positions_m,

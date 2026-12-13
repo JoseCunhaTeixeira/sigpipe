@@ -326,12 +326,12 @@ def test_eigenfunctions_are_of_one_wave() -> None:
     }
     Eigenfunctions(wave_type="rayleigh", **columns, **vertical)
     Eigenfunctions(wave_type="love", **columns)
-    with pytest.raises(ValueError, match="Rayleigh waves' eigenfunctions hold vertical"):
+    with pytest.raises(ValueError, match="Rayleigh eigenfunctions must hold vertical"):
         Eigenfunctions(wave_type="rayleigh", **columns)
-    with pytest.raises(ValueError, match="Love waves' eigenfunctions hold no vertical"):
+    with pytest.raises(ValueError, match="Love eigenfunctions must hold no vertical"):
         Eigenfunctions(wave_type="love", **columns, **vertical)
     short: dict[str, Any] = columns | {"horizontal_stresses_pa": np.zeros(3)}
-    with pytest.raises(ValueError, match="one value a depth"):
+    with pytest.raises(ValueError, match="Each column needs one value per depth"):
         Eigenfunctions(wave_type="love", **short)
 
 

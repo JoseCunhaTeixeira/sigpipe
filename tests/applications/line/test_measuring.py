@@ -143,7 +143,7 @@ def test_the_lines_reach_is_the_one_its_records_were_measured_within() -> None:
     assert measured_reach_m(within) == 42.5
     assert measured_reach_m({"1.mseed": SignalReport(measures=())}) is None  # passive
     assert measured_reach_m({}) is None
-    with pytest.raises(ValueError, match="measured within different reaches"):
+    with pytest.raises(ValueError, match="measured over different reaches"):
         measured_reach_m(apart)
 
 

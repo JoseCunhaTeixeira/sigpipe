@@ -355,7 +355,7 @@ def check_curves(folder: Path, modes: Collection[int], inverted: Sequence[Disper
     those its inversion read: checked right before a line's window is committed, as a page may
     let a pick in while the line is inverted."""
     if _picked(folder, modes) != tuple(inverted):
-        raise CurvesChanged("its curves changed while it was inverted")
+        raise CurvesChanged("The window's curves changed during its inversion. Invert it again.")
 
 
 # Called with (windows done, windows to invert, the outcome of the one just done).

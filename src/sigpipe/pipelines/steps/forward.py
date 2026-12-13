@@ -51,8 +51,8 @@ class WhiteNoise(Step):
     def _band(self) -> Self:
         if (self.min_frequency_hz is None) != (self.max_frequency_hz is None):
             raise ValueError(
-                "A white noise's band needs both min_frequency_hz and max_frequency_hz, or "
-                f"neither, got {self.min_frequency_hz} and {self.max_frequency_hz}"
+                "A white noise band needs both min_frequency_hz and max_frequency_hz, or neither. "
+                f"Got {self.min_frequency_hz} and {self.max_frequency_hz}."
             )
         return self
 
@@ -186,6 +186,6 @@ class ModeCurve(EachStep[VelocityModel, DispersionCurves]):
         )
         if curve is None:
             raise ValueError(
-                f"{mode_name(self.wave_type, self.mode)} exists at none of the frequencies"
+                f"{mode_name(self.wave_type, self.mode)} does not exist at any of the frequencies."
             )
         return DispersionCurves(curves=(curve,))

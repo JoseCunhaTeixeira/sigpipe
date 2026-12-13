@@ -118,9 +118,9 @@ def test_a_box_holds_a_modeled_curve_and_its_margin_or_neither(image: Dispersion
         position=image.position,
     )
 
-    with pytest.raises(ValidationError, match="both or neither"):
+    with pytest.raises(ValidationError, match="its velocity margin, or neither"):
         Box(mode=0, modeled_curve=modeled)
-    with pytest.raises(ValidationError, match="both or neither"):
+    with pytest.raises(ValidationError, match="its velocity margin, or neither"):
         Box(mode=0, modeled_velocity_margin_m_per_s=40.0)
     with pytest.raises(ValidationError, match="greater than 0"):
         Box(mode=0, modeled_curve=modeled, modeled_velocity_margin_m_per_s=0.0)

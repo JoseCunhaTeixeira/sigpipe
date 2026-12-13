@@ -31,6 +31,6 @@ def root_stack(
     if not isinstance(amplitudes, np.ndarray) or amplitudes.ndim != 2:
         raise TypeError("amplitudes must be a 2D numpy array: [trace, sample]")
     if root_order < 1:
-        raise ValueError(f"root_order ({root_order}) must be greater or equal to 1")
+        raise ValueError(f"root_order must be 1 or more. Got {root_order}.")
     mean_root = np.mean(np.sign(amplitudes) * np.abs(amplitudes) ** (1 / root_order), axis=0)
     return np.asarray(np.sign(mean_root) * np.abs(mean_root) ** root_order, dtype=amplitudes.dtype)

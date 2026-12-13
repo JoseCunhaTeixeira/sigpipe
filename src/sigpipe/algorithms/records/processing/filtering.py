@@ -17,7 +17,8 @@ def filter_iir(
     nyquist_hz = 0.5 * stream.sampling_frequency_hz
     if not (0 <= min_frequency_hz < max_frequency_hz < nyquist_hz):
         raise ValueError(
-            "Require 0 <= min_frequency_hz < max_frequency_hz < sampling_frequency_hz/2"
+            "The frequencies must satisfy 0 <= min_frequency_hz < max_frequency_hz < "
+            "sampling_frequency_hz/2."
         )
     if min_frequency_hz <= 0:  # 0: no low edge
         sections = butter(order, max_frequency_hz / nyquist_hz, btype="low", output="sos")

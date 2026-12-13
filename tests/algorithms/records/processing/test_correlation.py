@@ -51,13 +51,15 @@ def test_a_virtual_source_off_the_traces_is_refused(
     stream: Stream, virtual_source_index: int
 ) -> None:
     # As Python indexes the 4 traces: 0 to 3 from the first, -1 to -4 from the last.
-    said = rf"virtual_source_index \({virtual_source_index}\) must be within -4 and 3"
+    said = rf"virtual_source_index must be from -4 to 3 \(the record has 4 traces\)\. Got {virtual_source_index}\."
     with pytest.raises(ValueError, match=said):
         correlate_cross(stream, virtual_source_index)
 
 
 def test_a_part_other_than_the_three_is_refused_as_given(stream: Stream) -> None:
-    with pytest.raises(ValueError, match=r"part must be 'causal', 'acausal' or 'both', got 'Both'"):
+    with pytest.raises(
+        ValueError, match=r"part must be 'causal', 'acausal' or 'both'\. Got 'Both'\."
+    ):
         correlate_cross(stream, 0, part="Both")  # pyright: ignore[reportArgumentType]
 
 

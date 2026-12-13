@@ -31,8 +31,8 @@ def test_stream_arrays_are_float32_and_read_only(linear_acquisition: LinearAcqui
 
 def test_a_bad_acquisition_says_why() -> None:
     why = (
-        "LinearAcquisition requires all y coordinates to be equal "
-        "(needs x and z as topography), got [0.0, 1.0]"
+        "LinearAcquisition needs all y coordinates equal, with x and z as the topography. "
+        "Got [0.0, 1.0]."
     )
     with pytest.raises(ValidationError, match=re.escape(why)):
         LinearAcquisition(

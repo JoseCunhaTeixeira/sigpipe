@@ -143,8 +143,7 @@ def invert_window_petro(
     )
     if modeled is None:
         raise ValueError(
-            "the soil column the model predicts carries no fundamental mode at the picked "
-            "frequencies"
+            "The model's soil column has no fundamental mode at the picked frequencies."
         )
     DispersionCurves(curves=(modeled,)).save(out / MODELED_CURVE_FILE)
     # Computed once: the sections read it back.

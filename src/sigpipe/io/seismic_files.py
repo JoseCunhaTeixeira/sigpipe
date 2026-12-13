@@ -79,7 +79,8 @@ def _check_aligned(traces: ObspyStream, path: Path) -> None:
             said = f"hold {first.npts} and {stats.npts} samples"
         if said is not None:
             raise ValueError(
-                f"{path.name}: its traces {said}; a record's traces are aligned, sample by sample"
+                f"{path.name}: its traces {said}. A record's traces must be aligned, sample by "
+                "sample."
             )
 
 
@@ -106,8 +107,7 @@ def read_streams(
     (their sampling frequency, start and length)."""
     if len(file_paths) != len(acquisitions):
         raise ValueError(
-            "requires one acquisition per file, got "
-            f"{len(acquisitions)} for {len(file_paths)} files"
+            f"Each file needs one acquisition. Got {len(acquisitions)} for {len(file_paths)} files."
         )
 
     streams: list[Stream] = []
@@ -137,9 +137,7 @@ def write_stream(stream: Stream, path: Path) -> None:
     acquisition: write_profile)."""
     start_s = float(stream.times_s[0])
     if abs(start_s) > START_MARGIN_SAMPLES / stream.sampling_frequency_hz:
-        raise ValueError(
-            f"a record's file starts at 0 s, its first sample: this stream starts at {start_s:g} s"
-        )
+        raise ValueError(f"A record's file starts at 0 s. This stream starts at {start_s:g} s.")
     header = {"sampling_rate": stream.sampling_frequency_hz, "starttime": UTCDateTime(0)}
     traces = [
         Trace(data=np.array(row), header=header | {"station": f"R{index:02d}"})
@@ -172,7 +170,7 @@ def read_gero_passive(
             if amplitudes.ndim == 3 and amplitudes.shape[0] == 1:
                 amplitudes = np.squeeze(amplitudes, axis=0)
             if amplitudes.ndim != 2:
-                raise ValueError("a passive record must be 2D")
+                raise ValueError("A passive record must be 2D.")
             if receivers_to_load is not None:
                 amplitudes = amplitudes[list(receivers_to_load), :]
             frequency_hz = _gero_sampling_frequency(dataset(file, key), sampling_frequency_hz)
@@ -196,8 +194,8 @@ def read_gero_active(
     `sources_to_load` and `receivers_to_load` and, if `by_offset`, ordered by offset."""
     if len(file_paths) != len(acquisitions_per_file):
         raise ValueError(
-            "requires one sequence of acquisitions per file, got "
-            f"{len(acquisitions_per_file)} for {len(file_paths)} files"
+            f"Each file needs one sequence of acquisitions. Got {len(acquisitions_per_file)} for "
+            f"{len(file_paths)} files."
         )
 
     streams: list[Stream] = []
@@ -207,15 +205,15 @@ def read_gero_active(
         with h5py.File(path, "r") as file:
             amplitudes = np.array(dataset(file, key)[:], dtype=np.float32)
             if amplitudes.ndim != 3:
-                raise ValueError("active shots must be 3D")
+                raise ValueError("Active shots must be 3D.")
             if sources_to_load is not None:
                 amplitudes = amplitudes[list(sources_to_load), :, :]
             if receivers_to_load is not None:
                 amplitudes = amplitudes[:, list(receivers_to_load), :]
             if amplitudes.shape[0] != len(acquisitions):
                 raise ValueError(
-                    "requires one acquisition a shot: "
-                    f"{amplitudes.shape[0]} shots, {len(acquisitions)} acquisitions"
+                    f"Each shot needs one acquisition. Got {amplitudes.shape[0]} shots and "
+                    f"{len(acquisitions)} acquisitions."
                 )
             frequency_hz = _gero_sampling_frequency(dataset(file, key), sampling_frequency_hz)
         for shot_amplitudes, acquisition in zip(amplitudes, acquisitions, strict=True):
@@ -251,12 +249,15 @@ def _gero_sampling_frequency(amplitudes: h5py.Dataset, given_hz: float | None) -
         if given_hz is None:
             raise ValueError(
                 f"Missing 'fs' attribute. Available attributes: {list(amplitudes.attrs.keys())}. "
-                "One may give sampling_frequency_hz"
+                "Give sampling_frequency_hz instead."
             )
         return given_hz
     if (
         given_hz is not None
         and abs(float(said) - given_hz) > SAMPLING_FREQUENCY_MARGIN_FRACTION * given_hz
     ):
-        raise ValueError(f"Sampling frequency mismatch ({given_hz} != {float(said)})")
+        raise ValueError(
+            f"The sampling frequency given ({given_hz} Hz) differs from the file's ({float(said)} "
+            "Hz)."
+        )
     return given_hz if given_hz is not None else float(said)

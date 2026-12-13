@@ -24,10 +24,10 @@ class Beam(Model):
     def _one_power_a_position(self) -> Self:
         positions_m = (self.x_positions_m.size, self.y_positions_m.size)
         if self.x_positions_m.ndim != 1 or self.y_positions_m.ndim != 1:
-            raise ValueError("A beam's x and y positions are one an axis' point, 1D")
+            raise ValueError("A beam's x and y positions must be 1D.")
         if self.powers.shape != positions_m:
             raise ValueError(
-                f"A beam's powers are one a position: {positions_m[0]} by {positions_m[1]} "
-                f"positions, powers of shape {self.powers.shape}"
+                f"A beam needs one power per position: {positions_m[0]} by {positions_m[1]} "
+                f"positions. Got powers of shape {self.powers.shape}."
             )
         return self

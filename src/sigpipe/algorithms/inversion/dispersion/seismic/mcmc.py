@@ -195,7 +195,7 @@ def run_parts(parts: Sequence[Callable[[], Ran]], chain_jobs: int = 1) -> list[R
     """`parts`' outputs, in their order, run in `chain_jobs` processes (1: one after the other,
     in this process)."""
     if chain_jobs < 1:
-        raise ValueError(f"chain_jobs must be at least 1, not {chain_jobs}")
+        raise ValueError(f"chain_jobs must be at least 1. Got {chain_jobs}.")
     jobs = min(chain_jobs, len(parts))
     if jobs > 1:
         one_thread_each()  # each part's process a core
@@ -208,18 +208,22 @@ def run_parts(parts: Sequence[Callable[[], Ran]], chain_jobs: int = 1) -> list[R
 def inversion_result(parts: InversionParts, ran: Sequence[Ran]) -> InversionResult:
     """The models made of the outputs of `parts`' parts, in their order."""
     if len(ran) != len(parts.parts):
-        raise ValueError(f"One output for each of the {len(parts.parts)} parts, not {len(ran)}")
+        raise ValueError(
+            f"There must be one output for each of the {len(parts.parts)} parts. Got {len(ran)}."
+        )
     prior, sampling = parts.prior, parts.sampling
     if isinstance(prior, FixedLayers):
         (sampled,) = ran
         if not isinstance(sampled, dream.Sampled):
-            raise TypeError(f"The fixed layering's chains ran as one, not as {type(sampled)}")
+            raise TypeError(
+                f"The fixed layering's chains must run as one part. Got {type(sampled)}."
+            )
         problem = _problem(prior, curves_of(parts.picked))
         run = _fixed(sampling, problem, sampled)
     else:
         chains = [chain for chain in ran if isinstance(chain, transdimensional.Chain)]
         if len(chains) != len(ran):
-            raise TypeError("The free layering's parts are its chains, one each")
+            raise TypeError("Each part of the free layering must be one chain.")
         run = _free(sampling, chains)
     return _result(prior, sampling, run, parts.picked, parts.depth_step_m, parts.position)
 

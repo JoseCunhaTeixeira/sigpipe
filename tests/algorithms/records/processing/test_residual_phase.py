@@ -32,5 +32,5 @@ def test_a_waves_residual_phase_at_any_arrival_is_its_phase_at_time_zero(stream:
 
 
 def test_a_record_without_arrivals_says_to_pick_them_first(stream: Stream) -> None:
-    with pytest.raises(ValueError, match=r"no arrivals: pick them first \(PickArrivals\)"):
+    with pytest.raises(ValueError, match=r"no arrivals\. Pick them first \(PickArrivals\)"):
         arrival_residual_phase(stream, frequency_hz=10.0)

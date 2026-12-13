@@ -127,9 +127,9 @@ def test_silex_objects_out_of_shape_are_refused() -> None:
     card = SilexCard.load(FOLDER / CARD_FILE)
     vocabulary = Vocabulary.load(FOLDER / VOCABULARY_FILE)
 
-    with pytest.raises(ValueError, match="max_frequency_hz 50 is off"):
+    with pytest.raises(ValueError, match="max_frequency_hz 50 is not on the frequencies grid"):
         card.replace(frequency_step_hz=1.5)
-    with pytest.raises(ValueError, match="one weight a layer count"):
+    with pytest.raises(ValueError, match="one weight for each layer count"):
         Generation.model_validate({**SITE, "layer_count_weights": (0.5, 0.2, 0.3)})
     # Every soil of its training columns a soil: no empty one among them.
     with pytest.raises(ValueError, match=r"soils\.0"):
@@ -240,11 +240,13 @@ def test_columns_the_vocabulary_cannot_write_are_refused_naming_the_first_and_it
     gapped = thicknesses_m.copy()
     gapped[0, :] = [np.nan, 5.0]
 
-    with pytest.raises(ValueError, match=r"^0\.50, word 6 of column 1's sentence"):
+    with pytest.raises(
+        ValueError, match=r"^The vocabulary cannot write 0\.50 as word 6 of column 1's sentence"
+    ):
         column_sentences(depths_m, soil_names, thicknesses_m, coordination_numbers, vocabulary)
-    with pytest.raises(ValueError, match="column 1, of 6 layers"):
+    with pytest.raises(ValueError, match="Column 1 has 6 layers"):
         column_sentences(*_at_once([COLUMNS[0], deep]), vocabulary)
-    with pytest.raises(ValueError, match="column 0's layers"):
+    with pytest.raises(ValueError, match="Column 0 has a layer after one with NaN thickness"):
         column_sentences(depths_m, soil_names, gapped, coordination_numbers, vocabulary)
 
 
@@ -255,7 +257,7 @@ def test_a_sentence_out_of_its_order_is_refused() -> None:
     # Its first layer's soil and thickness swapped.
     sentence[4], sentence[6] = sentence[6], sentence[4]
 
-    with pytest.raises(ValueError, match="no soil column's sentence"):
+    with pytest.raises(ValueError, match="This sentence is not a soil column"):
         sentence_column(sentence, vocabulary, generation, HERE)
 
 
