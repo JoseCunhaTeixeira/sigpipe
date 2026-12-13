@@ -271,16 +271,14 @@ def test_a_file_wavelet_is_its_files_content_read_once(tmp_path: Path) -> None:
         pytest.param(_columns(FILE_TIMES_S, 0 * FILE_TIMES_S), "no signal", id="zeros"),
     ],
 )
-def test_a_wavelets_file_is_refused_in_a_sentence(
-    tmp_path: Path, rows: str | None, match: str
-) -> None:
+def test_a_wavelets_file_is_refused_naming_it(tmp_path: Path, rows: str | None, match: str) -> None:
     path = tmp_path / "wavelet.txt"
     if rows is not None:
         _written(path, rows)
     with pytest.raises(ValueError, match=match) as refused:
         FileWavelet(path=path).sampled()
     said = str(refused.value)
-    assert said.startswith(f"The wavelet's file {path} ") and ". " not in said
+    assert f"wavelet file {path} " in said and said.endswith(".")
 
 
 @pytest.mark.parametrize(

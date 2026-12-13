@@ -366,9 +366,9 @@ def test_without_a_quality_factor_a_run_is_elastic() -> None:
     assert {(row[7], row[8]) for row in _materials(run)} == {("9999.0", "9999.0")}
     assert "DATA/proc000000_Qmu.bin" not in run.files
     assert _par_file_entries(_run())["ATTENUATION_VISCOELASTIC"] == ".true."
-    with pytest.raises(ValueError, match="bulk_quality_factor is the attenuation's"):
+    with pytest.raises(ValueError, match="takes no bulk_quality_factor"):
         _run(quality_factor=None, settings=AXISYMMETRIC.replace(bulk_quality_factor=50.0))
-    with pytest.raises(ValueError, match="bulk_quality_factor is the attenuation's"):
+    with pytest.raises(ValueError, match="takes no bulk_quality_factor"):
         runs.check_quality_factor(None, PLANE_STRAIN.replace(bulk_quality_factor=50.0))
     runs.check_quality_factor(None, PLANE_STRAIN)  # an elastic line without a bulk one
     runs.check_quality_factor(30.0, PLANE_STRAIN.replace(bulk_quality_factor=50.0))
@@ -464,14 +464,18 @@ def test_par_file_entries_never_set_what_the_runs_write() -> None:
         "USER_T0", "anglerec", "N_SLS", "ATTENUATION_VISCOELASTIC", "STACEY_ABSORBING_CONDITIONS",
         "GPU_MODE",
     ):  # fmt: skip
-        with pytest.raises(ValueError, match=f"par_file_entries: {entry} is written from "):
+        with pytest.raises(ValueError, match=f"par_file_entries: {entry} is set from "):
             runs.check_par_file_entries([(entry, 1)])
-    for entry, source in (("DT", "the settings' time_step_s"), ("GPU_MODE", "the programs found")):
-        with pytest.raises(ValueError, match=re.escape(f"{entry} is written from {source}")):
+    for entry, source in (("DT", "the time step"), ("GPU_MODE", "the SPECFEM2D build found")):
+        with pytest.raises(
+            ValueError, match=re.escape(f"{entry} is set from {source}. Remove it.")
+        ):
             runs.check_par_file_entries([(entry, 1)])
     with pytest.raises(ValueError, match="NOT_AN_ENTRY is not an entry of SPECFEM2D's Par_file"):
         runs.check_par_file_entries([("NOT_AN_ENTRY", 1)])
-    with pytest.raises(ValueError, match="DT is written from"):  # checked as a run is prepared
+    with pytest.raises(
+        ValueError, match="DT is set from the time step"
+    ):  # checked as a run is prepared
         _run(settings=AXISYMMETRIC.replace(par_file_entries=(("DT", 1e-4),)))
 
 
@@ -630,7 +634,7 @@ def test_a_run_with_frames_dumps_its_wavefield_every_step_count_over_frame_count
     with pytest.raises(ValueError, match="frames: at most"):
         _run(frames=runs.Frames(frame_count=step_count + 1, quantity=quantity))
     for entry in ("output_wavefield_dumps", "NTSTEP_BETWEEN_OUTPUT_IMAGES"):
-        with pytest.raises(ValueError, match=f"{entry} is written from the frames"):
+        with pytest.raises(ValueError, match=f"{entry} is set from the waves' frames"):
             runs.check_par_file_entries([(entry, 1)])
 
 
@@ -804,7 +808,7 @@ def test_a_cuda_build_runs_only_plane_strain_runs_without_c_pml_on_its_gpu(
 
     assert log.read_text() == f"GPU_MODE = {'.true.' if on_gpu else '.false.'}\n"
     assert "GPU_MODE = .false." in run.files["DATA/Par_file"].decode()  # the key's files
-    on_cpu = [str(warning.message) for warning in said if "on the CPU" in str(warning.message)]
+    on_cpu = [str(warning.message) for warning in said if "use the CPU" in str(warning.message)]
     assert len(on_cpu) == int(cuda and not on_gpu)
 
 

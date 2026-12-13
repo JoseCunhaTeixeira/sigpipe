@@ -59,7 +59,7 @@ def background_cells(
     grid = ground_grid(ground, positions_m, drawing.cell_m[1], drawing.depth_m)
     assert grid.compressional_velocities_m_per_s is not None  # ground_grid samples them
     if grid.densities_kg_per_m3 is None:
-        raise ValueError("the background holds no densities, and the cells need them")
+        raise ValueError("The background has no densities. The cells need them.")
     return np.stack(
         (
             grid.shear_velocities_m_per_s,
@@ -135,14 +135,13 @@ def check_water_table(drawing: Drawing) -> None:
     steepest = int(np.argmax(slopes))
     if slopes[steepest] > MAX_WATER_TABLE_SLOPE_RATIO + WATER_TABLE_SLOPE_MARGIN:
         raise ValueError(
-            f"A water table slopes 1 in 4 at most (the rock physics takes each column "
-            f"hydrostatic, as a gently sloping table is), got {slopes[steepest]:.2g} at "
-            f"x = {positions_m[steepest]:g} m"
+            f"The water table is too steep at x = {positions_m[steepest]:g} m. Its slope is "
+            f"{slopes[steepest]:.2g}. The steepest allowed is 1 in 4."
         )
     if (above := np.flatnonzero(depths_m <= surface_depths_m(drawing, positions_m))).size:
         raise ValueError(
-            f"The water table must lie under the surface, got it at or above it at "
-            f"x = {positions_m[above[0]]:g} m"
+            "The water table must be under the surface. It is at or above it at x = "
+            f"{positions_m[above[0]]:g} m."
         )
 
 
@@ -161,8 +160,7 @@ def empty_cells(drawing: Drawing, cells: np.ndarray) -> str | None:
     return (
         f"{int(empty.sum()):_} cells hold no ground (x {empty_positions_m.min():g} to "
         f"{empty_positions_m.max():g} m, depth {empty_depths_m.min():g} to "
-        f"{empty_depths_m.max():g} m): the background holds none there; a shape over them fills "
-        f"them"
+        f"{empty_depths_m.max():g} m). The background has none there. Cover them with a shape."
     )
 
 

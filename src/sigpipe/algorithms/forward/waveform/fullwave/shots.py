@@ -492,9 +492,8 @@ def shot_runs(
     same_all_along = unchanged(ground)
     if settings.geometry == "axisymmetric" and not same_all_along:
         raise ValueError(
-            "An axisymmetric run spins the ground round the shot, so the ground must be the same "
-            "all along the line: a ground that changes is run in plane strain (the settings' "
-            "geometry)"
+            "An axisymmetric run spins the ground around the shot, so the ground must be the same "
+            "all along. A ground that changes needs plane strain."
         )
     # A drawing's model is its frame, which every run covers whole.
     drawing = ground.drawing if isinstance(ground, DrawnGround) else None

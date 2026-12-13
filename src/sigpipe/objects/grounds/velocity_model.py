@@ -65,9 +65,8 @@ class Elastic(Model):
     def _poisson(self) -> Self:
         if not self.compressional_velocity_m_per_s > self.shear_velocity_m_per_s * math.sqrt(2):
             raise ValueError(
-                "compressional_velocity_m_per_s must be above shear_velocity_m_per_s * sqrt(2), "
-                "got "
-                f"{self.compressional_velocity_m_per_s:g} and {self.shear_velocity_m_per_s:g} m/s"
+                f"Vp/Vs must be above √2. Got Vp {self.compressional_velocity_m_per_s:g} and Vs "
+                f"{self.shear_velocity_m_per_s:g} m/s."
             )
         return self
 
@@ -246,9 +245,7 @@ class VelocityGrid(Model):
         inverted section's), whose elevations do not fall by one step, or whose nearest column
         holds no cell."""
         if self.compressional_velocities_m_per_s is None:
-            raise ValueError(
-                "A ground's grid needs compressional velocities as well as shear velocities"
-            )
+            raise ValueError("The grid needs Vp as well as Vs.")
         elevation_steps_m = -np.diff(self.elevations_m)
         if (
             self.elevations_m.size < 2

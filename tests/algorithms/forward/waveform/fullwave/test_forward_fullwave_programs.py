@@ -32,8 +32,7 @@ from sigpipe.specfem2d import main
 # said untested.
 OTHER = {"version": "v8.0.0", "commit": "0123456789abcdef", "cuda": False}
 UNTESTED = (
-    "SPECFEM2D v8.0.0 (0123456) is untested: sigpipe's runs are written for SPECFEM2D v8.1.0 "
-    "(dc4b653)"
+    "SPECFEM2D v8.0.0 (0123456) is untested. The runs are written for SPECFEM2D v8.1.0 (dc4b653)."
 )
 
 
@@ -164,8 +163,8 @@ def test_a_release_is_said_untested_unless_it_is_the_tested_one() -> None:
     assert untested_warning(SPECFEM2D_VERSION, None) is None  # its commit unknown
     assert untested_warning("v8.0.0", "0123456789abcdef") == UNTESTED
     assert untested_warning(None, None) == (
-        "SPECFEM2D of an unknown release is untested: sigpipe's runs are written for "
-        "SPECFEM2D v8.1.0 (dc4b653)"
+        "SPECFEM2D of an unknown release is untested. The runs are written for "
+        "SPECFEM2D v8.1.0 (dc4b653)."
     )
 
 
@@ -174,9 +173,9 @@ def test_check_says_where_which_version_and_gpu(nowhere: Path) -> None:
 
     said = check()
 
-    assert said.startswith(f"SPECFEM2D v8.1.0 (dc4b653) in {folder} (the install command's)")
-    assert "NVIDIA CUDA: only plane-strain runs without C-PML on the GPU" in said
-    assert "the default C-PML's too, on the CPU" in said
+    assert said.startswith(f"SPECFEM2D v8.1.0 (dc4b653) in {folder} (from the install command).")
+    assert "A CUDA build for NVIDIA GPUs. The GPU runs only plane strain without C-PML" in said
+    assert "Other runs, the default C-PML included, use the CPU." in said
 
 
 def test_docker_not_answering_is_an_error_naming_it(
@@ -332,7 +331,7 @@ def test_another_release_is_refused_the_tested_ones_folder_and_images(
     docker = fake_docker(nowhere / "docker", {IMAGE: LABELS, CUDA_IMAGE: LABELS})
     monkeypatch.setenv("PATH", f"{nowhere / 'empty'}{os.pathsep}{docker}")
     (nowhere / "link").symlink_to(programs.INSTALL_FOLDER)  # a folder resolving to it
-    refused = r"is untested: .*\. Another release is built only into a folder of one's own"
+    refused = re.escape(f"{UNTESTED} Another release is built only into a folder of one's own")
 
     with pytest.raises(ValueError, match=refused):
         installing.install(version="v8.0.0", commit="0123456789abcdef")
@@ -362,7 +361,7 @@ def test_a_folder_elsewhere_is_found_through_the_variable_the_command_says(
     assert build_log.read_text().splitlines()[1:3] == ["--prefix", str(nowhere / "own")]
     assert main(["install", "--folder", "own"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"SPECFEM2D v8.1.0 (dc4b653) in {own} (SIGPIPE_SPECFEM2D), for the CPU",
+        f"SPECFEM2D v8.1.0 (dc4b653) in {own} (SIGPIPE_SPECFEM2D). A CPU build.",
         f"Set SIGPIPE_SPECFEM2D to {own} for sigpipe's runs to find it",
     ]
     monkeypatch.setenv(programs.VARIABLE, str(own))
@@ -457,5 +456,5 @@ def test_the_command_line_checks_and_says_how_to_install(
 
     assert main(["check"]) == 0
     assert capsys.readouterr().out == f"SPECFEM2D v8.1.0 (dc4b653) in {folder} " + (
-        "(the install command's), for the CPU\n"
+        "(from the install command). A CPU build.\n"
     )

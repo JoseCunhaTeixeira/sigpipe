@@ -209,12 +209,12 @@ def test_a_layered_drawings_mesh_holds_its_checks() -> None:
     assert all(check.holds for check in checks), checks
     points, drawing, cost, layers = (check.found for check in checks)
     assert float(points.split()[0]) >= 5.0 and "(5 validated)" in points
-    assert drawing.startswith("no element folded or skewed under 0.1")
-    # The run's cost, in one sentence: its elements, its time step, its steps over the record.
-    assert ". " not in cost and cost.endswith("on one core")
-    assert " elements, a time step of " in cost and "stable" in cost
-    assert "steps over the run's " in cost and "(the record's 0.5 s, the wavelet's lead" in cost
-    assert "4 elements thick (4 validated)" in layers and "m below" in layers
+    assert drawing.startswith("No element is folded or skewed under 0.1.")
+    # The run's cost: its elements, its time step, its steps over the record, its time.
+    assert cost.endswith(" on one core.")
+    assert " elements. The time step is " in cost and "the mesh's stable time step is" in cost
+    assert "steps cover the run's " in cost and "the record's 0.5 s plus the wavelet's lead" in cost
+    assert "4 elements thick (4 validated)" in layers and "m at the bottom" in layers
 
 
 def test_the_run_cost_counts_the_steps_its_run_takes(specfem_runs: list[Run]) -> None:
@@ -225,7 +225,7 @@ def test_the_run_cost_counts_the_steps_its_run_takes(specfem_runs: list[Run]) ->
     asked = re.search(r"^NSTEP\s*=\s*(\d+)$", specfem_runs[0].files["DATA/Par_file"].decode(), re.M)
     assert asked is not None
     _, _, cost, _ = checks_of(PLANE_STRAIN)
-    assert f"{int(asked.group(1)):_} steps over the run's " in cost.found
+    assert f"{int(asked.group(1)):_} steps cover the run's " in cost.found
 
 
 def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
@@ -247,10 +247,10 @@ def test_the_absorbing_check_says_how_the_edges_absorb() -> None:
         ("c-pml", "C-PML 4 elements thick"),
         (
             "stacey",
-            "Stacey's condition at the domain's edges, past plain elements in the C-PML's "
-            "place, 4 elements thick",
+            "Stacey's condition at the domain's edges, beyond a margin of plain elements. The "
+            "margin is 4 elements thick",
         ),
-        ("none", "free edges: the waves reflect off the domain's sides and bottom"),
+        ("none", "Free edges. Waves reflect off the domain's sides and bottom."),
     ):
         layers = checks_of(PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))[3]
         assert layers.holds
@@ -278,8 +278,8 @@ def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
     count, _, sentences = drawing.found.partition(" elements are folded or degenerate")
     assert 1 <= int(count) <= 4  # the elements sharing the moved node
     # a sentence for each problem, the least quality once at the end
-    assert drawing.found.count(", the least quality") == 1
-    assert len(sentences.split(". ")) <= 2 and drawing.found.rpartition(" ")[2].startswith("-")
+    assert drawing.found.count("The least quality is ") == 1
+    assert len(sentences.split(". ")) <= 3 and drawing.found.rpartition(" ")[2].startswith("-")
 
 
 def test_a_shots_mesh_is_meshed_as_its_settings_say() -> None:
@@ -333,14 +333,16 @@ def test_the_line_cost_counts_its_runs_meshed_both_ways() -> None:
         check = line_cost_of(PLANE_STRAIN.replace(meshing=meshing))
         assert check.name == "line cost" and check.holds
         assert re.fullmatch(
-            rf"about {duration} on one core, 1 run as long as this shot's, {first}; {other} about "
-            rf"{duration}",
+            rf"About {duration} on one core, meshed {first}\. The line takes 1 run as long as "
+            rf"this shot's\. Meshed {other}, about {duration}\.",
             check.found,
         ), check.found
     # An axisymmetric run is meshed free-form alone.
     check = line_cost_of(AXISYMMETRIC)
     assert re.fullmatch(
-        rf"about {duration} on one core, 1 run as long as this shot's, free-form", check.found
+        rf"About {duration} on one core, meshed free-form\. The line takes 1 run as long as this "
+        r"shot's\.",
+        check.found,
     ), check.found
 
 
@@ -348,14 +350,15 @@ def test_the_line_cost_fails_past_an_hour() -> None:
     # A long record: its steps many more, the line runs for hours.
     assert pytest.approx(3_600.0) == LONG_LINE_S
     check = line_cost_of(PLANE_STRAIN, duration_s=300.0)
-    assert not check.holds and re.match(r"about [\d.]+ h on one core", check.found), check.found
+    assert not check.holds and re.match(r"About [\d.]+ h on one core", check.found), check.found
 
 
-def test_the_line_cost_says_why_rows_cannot_mesh_a_ground() -> None:
+def test_the_line_cost_says_when_rows_cannot_mesh_a_ground() -> None:
     # A drawn ground changes along the line: a run a shot, LINE's three. Its lens closes: free-form.
     check = line_cost_of(PLANE_STRAIN, ground=_lens_ground())
-    assert "3 runs as long as this shot's, free-form; not in rows: The ground has a closed" in (
-        check.found
+    assert check.found.endswith(
+        "meshed free-form. The line takes 3 runs as long as this shot's. It cannot be meshed in "
+        "rows."
     ), check.found
 
 
@@ -376,5 +379,5 @@ def test_the_grid_check_counts_empty_cells(tmp_path: Path) -> None:
 
 
 def test_a_check_is_a_name_what_it_found_and_whether_it_holds() -> None:
-    check = Check(name="grid", found="every cell under the surface holds ground", holds=True)
+    check = Check(name="grid", found="Every cell under the surface has ground.", holds=True)
     assert check.model_dump() == {"name": "grid", "found": check.found, "holds": True}

@@ -126,8 +126,8 @@ def water_table_needed(drawing: Drawing) -> str | None:
     if drawing.water_table is not None or not soils:
         return None
     return (
-        f"Soils take their velocities from the water table: draw one ({', '.join(soils)} "
-        f"{'is a soil' if len(soils) == 1 else 'are soils'})"
+        f"Soils take their velocities from the water table. Draw one ({', '.join(soils)} "
+        f"{'is a soil' if len(soils) == 1 else 'are soils'})."
     )
 
 
@@ -275,7 +275,7 @@ def _background_layers(
     its first reaching up to `top_m`: (4, layers) their thicknesses (m), Vs, Vp (m/s) and
     densities (kg/m³). ValueError without densities."""
     if background.densities_kg_per_m3 is None:
-        raise ValueError("the background holds no densities, and the columns need them")
+        raise ValueError("The background has no densities. The columns need them.")
     interfaces_m = 0.0 - background.position.z_m + background.depths_m[:-1]
     starts_m = np.maximum(np.concatenate(([-np.inf], interfaces_m)), top_m)
     ends_m = np.minimum(np.append(interfaces_m, np.inf), bottom_m)
@@ -351,8 +351,8 @@ def _soil_profile(
         if soil is None:
             under = int(owners[next(below for below in held if below > stretch)])
             raise ValueError(
-                f"Soils lie on top, elastic below: {_named(drawing, int(owners[stretch]))} lies "
-                f"over the soil {_named(drawing, under)} at x = {position_m:g} m"
+                f"At x = {position_m:g} m, {_named(drawing, int(owners[stretch]))} lies over the "
+                f"soil {_named(drawing, under)}. Soils must lie on top, elastic below."
             )
         thickness_m = bottoms_m[stretch] - float(tops_m[stretch])
         if stack and stack[-1] == soil:

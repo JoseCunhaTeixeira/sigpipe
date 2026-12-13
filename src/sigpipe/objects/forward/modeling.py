@@ -105,20 +105,19 @@ class Specfem2D(Model):
     def _meaningful(self) -> Self:
         if self.geometry == "axisymmetric" and self.source_type != "vertical":
             raise ValueError(
-                f"source_type: an axisymmetric run takes a vertical force, not a {self.source_type}"
-                " source (a horizontal force is not the same all round the axis; SPECFEM2D runs"
-                " no explosion there)"
+                "source_type: an axisymmetric run takes only a vertical force, not a "
+                f"{self.source_type} source. Set source_type to vertical."
             )
         if self.geometry == "axisymmetric" and self.absorbing_boundary == "stacey":
             raise ValueError(
-                "absorbing_boundary: SPECFEM2D has no Stacey condition in an axisymmetric run;"
-                " c-pml"
+                "absorbing_boundary: SPECFEM2D has no Stacey condition in an axisymmetric run. "
+                "Use c-pml."
             )
         if self.geometry == "axisymmetric" and self.meshing == "rows":
             raise ValueError(
-                "meshing: an axisymmetric run is meshed free-form; in rows the source's narrow"
-                " column would run straight down the axis into the bottom C-PML, where SPECFEM2D's"
-                " axisymmetric C-PML grows"
+                "meshing: an axisymmetric run is meshed free-form. In rows, the source's narrow "
+                "column would run down the axis into the bottom C-PML, which is unstable in "
+                "SPECFEM2D's axisymmetric runs."
             )
         names = [name for name, _ in self.par_file_entries]
         for name in names:

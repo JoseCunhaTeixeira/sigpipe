@@ -119,8 +119,8 @@ class BandWavelet(Model):
     def _band(self) -> Self:
         if not self.min_frequency_hz < self.max_frequency_hz:
             raise ValueError(
-                "A wavelet's band must be min_frequency_hz < max_frequency_hz, got "
-                f"{self.min_frequency_hz} to {self.max_frequency_hz} Hz"
+                "The wavelet band needs min_frequency_hz below max_frequency_hz. Got "
+                f"{self.min_frequency_hz} to {self.max_frequency_hz} Hz."
             )
         return self
 
@@ -267,11 +267,10 @@ class Ormsby(_ZeroPhase):
             < self.fall_end_frequency_hz
         ):
             raise ValueError(
-                "An Ormsby's corners must be rise_start_frequency_hz < rise_end_frequency_hz <= "
-                f"fall_start_frequency_hz < fall_end_frequency_hz (Hz), got "
-                f"{self.rise_start_frequency_hz}, "
-                f"{self.rise_end_frequency_hz}, {self.fall_start_frequency_hz}, "
-                f"{self.fall_end_frequency_hz}"
+                "The Ormsby corners must satisfy rise_start_frequency_hz < rise_end_frequency_hz "
+                "<= fall_start_frequency_hz < fall_end_frequency_hz (Hz). Got "
+                f"{self.rise_start_frequency_hz}, {self.rise_end_frequency_hz}, "
+                f"{self.fall_start_frequency_hz}, {self.fall_end_frequency_hz}."
             )
         return self
 
@@ -310,14 +309,14 @@ class Klauder(_ZeroPhase):
     def _sweep(self) -> Self:
         if not self.start_frequency_hz < self.end_frequency_hz:
             raise ValueError(
-                "A Klauder's sweep must rise, start_frequency_hz < end_frequency_hz (Hz), got "
-                f"{self.start_frequency_hz} and {self.end_frequency_hz}"
+                "The Klauder sweep must rise, with start_frequency_hz < end_frequency_hz (Hz). "
+                f"Got {self.start_frequency_hz} and {self.end_frequency_hz}."
             )
         if not self.taper_duration_s <= self.sweep_duration_s / 2:
             raise ValueError(
-                "A Klauder's taper must fit its sweep twice (taper_duration_s <= sweep_duration_s "
-                "/ "
-                f"2), got {self.taper_duration_s} s of {self.sweep_duration_s} s"
+                "The Klauder taper must be at most half the sweep (taper_duration_s <= "
+                f"sweep_duration_s / 2). Got {self.taper_duration_s} s of {self.sweep_duration_s} "
+                "s."
             )
         return self
 
@@ -472,14 +471,14 @@ def _spectrum_edges(sampled: SampledWavelet) -> tuple[float, float, float, float
 def _file_content(path: Path) -> _FileContent:
     """What the wavelet's file `path` holds (FileWavelet says how), each refusal a sentence."""
     if not path.is_file():
-        raise ValueError(f"The wavelet's file {path} does not exist")
+        raise ValueError(f"The wavelet file {path} does not exist.")
     data = path.read_bytes()
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ValueError(
-            f"The wavelet's file {path} is not text: it must hold two columns, time (s) and "
-            "amplitude"
+            f"The wavelet file {path} is not text. It must hold two columns, time (s) and "
+            "amplitude."
         ) from None
     rows: list[tuple[float, float]] = []
     for number, line in enumerate(text.splitlines(), start=1):
@@ -488,37 +487,39 @@ def _file_content(path: Path) -> _FileContent:
             continue
         if len(fields) != 2:
             raise ValueError(
-                f"The wavelet's file {path} must hold two columns, time (s) and amplitude, got "
-                f"{len(fields)} on its line {number}"
+                f"The wavelet file {path} must hold two columns, time (s) and amplitude. Line "
+                f"{number} has {len(fields)}."
             )
         try:
             rows.append((float(fields[0]), float(fields[1])))
         except ValueError:
             raise ValueError(
-                f"The wavelet's file {path} must hold numbers, got {line.strip()!r} on its line "
-                f"{number} (a comment follows a #)"
+                f"The wavelet file {path} must hold numbers, but line {number} has "
+                f"{line.strip()!r}. A comment starts with #."
             ) from None
     samples = np.array(rows, dtype=float).reshape(-1, 2)
     times_s, amplitudes = samples[:, 0], samples[:, 1]
     if not np.isfinite(samples).all():
-        raise ValueError(f"The wavelet's file {path} must hold finite numbers, got NaN or infinity")
+        raise ValueError(
+            f"The wavelet file {path} must hold finite numbers, but has NaN or infinity."
+        )
     if times_s.size < 2:
         raise ValueError(
-            f"The wavelet's file {path} has too few samples to hold a band: it holds {times_s.size}"
+            f"The wavelet file {path} has too few samples ({times_s.size}) to hold a band."
         )
     if (steps_s := np.diff(times_s)).min() <= 0:
         index = int(np.argmax(steps_s <= 0))
         raise ValueError(
-            f"The wavelet's file {path} must have its times increase, got {times_s[index]:g} s "
-            f"then {times_s[index + 1]:g} s"
+            f"The times in the wavelet file {path} must increase. Got {times_s[index]:g} s then "
+            f"{times_s[index + 1]:g} s."
         )
     interval_s = float(times_s[-1] - times_s[0]) / (times_s.size - 1)
     places_s = times_s[0] + np.arange(times_s.size) * interval_s
     if (uneven := np.abs(times_s - places_s) > EVEN_SAMPLING_TOLERANCE * interval_s).any():
         index = int(np.argmax(uneven))
         raise ValueError(
-            f"The wavelet's file {path} must be evenly sampled, every {interval_s:g} s, got "
-            f"{times_s[index]:g} s for {places_s[index]:g} s"
+            f"The wavelet file {path} must be evenly sampled, every {interval_s:g} s. Got "
+            f"{times_s[index]:g} s where {places_s[index]:g} s is expected."
         )
     padding_count, lead_time_s = 0, -float(times_s[0])
     if lead_time_s <= 0:  # from t = 0 or after: zeros up to its start
@@ -528,7 +529,7 @@ def _file_content(path: Path) -> _FileContent:
             lead_time_s = 0.0
     peak = float(np.abs(amplitudes).max())
     if peak == 0:
-        raise ValueError(f"The wavelet's file {path} holds no signal: its amplitudes are all 0")
+        raise ValueError(f"The wavelet file {path} has no signal. All its amplitudes are 0.")
     padded = np.concatenate((np.zeros(padding_count), amplitudes / peak))
     last = int(np.flatnonzero(np.abs(padded) >= TAIL_LEVEL)[-1])
     sampled = SampledWavelet(
@@ -538,13 +539,13 @@ def _file_content(path: Path) -> _FileContent:
     nyquist_hz = sampled.sampling_frequency_hz / 2
     if not edges[1] < nyquist_hz:
         raise ValueError(
-            f"The wavelet's file {path} has too few samples to hold a band: its spectrum must fall "
-            f"under half its peak below its Nyquist frequency ({nyquist_hz:g} Hz)"
+            f"The wavelet file {path} has too few samples to hold a band. Its spectrum must fall "
+            f"under half its peak below the Nyquist frequency ({nyquist_hz:g} Hz)."
         )
     if not edges[0] > 0:
         raise ValueError(
-            f"The wavelet's file {path} holds no band above 0 Hz: its spectrum must rise to half "
-            "its peak above 0 Hz, as a force of no net area's does"
+            f"The wavelet file {path} has no band above 0 Hz. Its spectrum must rise to half its "
+            "peak above 0 Hz, as it does for a force with no net area."
         )
     return _FileContent(digest=hashlib.sha256(data).hexdigest(), sampled=sampled, edges=edges)
 

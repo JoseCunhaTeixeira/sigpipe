@@ -124,7 +124,7 @@ def test_an_elastic_line_has_elastic_runs_and_takes_no_bulk_quality_factor(
     assert not [name for name in run.files if "Qmu" in name or "Qkappa" in name]
     bulk = PLANE_STRAIN.replace(bulk_quality_factor=50.0)
     SHOTS.replace(settings=bulk)  # a bulk one is the attenuation's: a line that has one
-    with pytest.raises(ValueError, match="bulk_quality_factor is the attenuation's"):
+    with pytest.raises(ValueError, match="takes no bulk_quality_factor"):
         SHOTS.replace(quality_factor=None, settings=bulk)
 
 

@@ -63,7 +63,7 @@ SANDY = SECTION.replace(
 def test_the_surface_leaves_a_cell_of_ground_at_least() -> None:
     with pytest.raises(ValidationError, match="surface"):
         SECTION.replace(surface=Interface(points_m=((0.0, 4.8),)))
-    with pytest.raises(ValidationError, match="further along"):
+    with pytest.raises(ValidationError, match="must increase in x"):
         Interface(points_m=((2.0, 1.0), (1.0, 1.0)))
 
 
@@ -84,16 +84,14 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
 @pytest.mark.parametrize(
     ("kind", "given", "said"),
     [
+        pytest.param(Interface, {"points_m": ()}, "has no points", id="an interface, no point"),
         pytest.param(
-            Interface, {"points_m": ()}, "at least one point", id="an interface, no point"
-        ),
-        pytest.param(
-            Interface, {"points_m": ((2.0, 2.0), (1.0, 2.0))}, "further along", id="x back"
+            Interface, {"points_m": ((2.0, 2.0), (1.0, 2.0))}, "must increase in x", id="x back"
         ),
         pytest.param(
             Interface,
             {"points_m": ((1.0, 2.0), (1.0 + 5e-7, 3.0))},
-            "further along",
+            "must increase in x",
             id="x within the margin",
         ),
         pytest.param(Outline, {"points_m": ((0.0, 1.0), (2.0, 1.0))}, "3 points", id="two points"),
@@ -117,7 +115,7 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
                     "density_kg_per_m3": 1_700.0,
                 },
             },
-            r"compressional_velocity_m_per_s must be above shear_velocity_m_per_s \* sqrt\(2\)",
+            "Vp/Vs must be above √2",
             id="a vp a column refuses",
         ),
         pytest.param(
@@ -148,7 +146,7 @@ def test_a_span_holds_a_cell_across_and_a_depth_two_cells_down() -> None:
         pytest.param(
             Layer,
             {"material": {"kind": "soil", "soil": OWN.model_dump() | {"clay_fraction": 0.5}}},
-            "fractions of the grains",
+            "fractions must add up to 1 or less",
             id="a soil of its own, its fractions over 1",
         ),
         pytest.param(
@@ -249,7 +247,7 @@ def test_a_soil_of_its_own_refused_says_why_once_at_its_properties() -> None:
     ]
 
 
-# The water table is the soils' only.
+# The water table is only for soils.
 
 
 def test_soils_wait_for_a_water_table_and_a_water_table_needs_soils() -> None:
@@ -258,7 +256,7 @@ def test_soils_wait_for_a_water_table_and_a_water_table_needs_soils() -> None:
     assert SANDY.replace(water_table=None).water_table is None
     pocket = Circle(name="pocket", center_m=(5.0, 2.0), radius_m=1.0, material=SAND)
     assert SECTION.replace(shapes=(pocket,)).shapes == (pocket,)
-    with pytest.raises(ValidationError, match="the soils' only: no layer nor shape is a soil"):
+    with pytest.raises(ValidationError, match="only for soils, and no layer or shape is a soil"):
         SECTION.replace(water_table=WaterTable(points_m=((0.0, 2.0),)))
     assert SECTION.water_table is None  # an elastic drawing is dry: no water table
     assert SANDY.water_table is not None  # soils with one: drawn
@@ -299,20 +297,20 @@ def test_a_drawing_over_a_background_has_no_layer() -> None:
 )
 def test_an_interface_lies_in_the_model(point_m: tuple[float, float]) -> None:
     with pytest.raises(
-        ValidationError, match=f"Interface 1 lies in the model.*x = {point_m[0]:g} m"
+        ValidationError, match=f"Interface 1 has a point outside the model, at x = {point_m[0]:g} m"
     ):
         SECTION.replace(
             interfaces=(Interface(points_m=(point_m,)),),
             layers=(*SECTION.layers, Layer(name="b", material=ROCK)),
         )
-    with pytest.raises(ValidationError, match="The surface lies in the model"):
+    with pytest.raises(ValidationError, match="The surface has a point outside the model"):
         SECTION.replace(surface=Interface(points_m=(point_m,)))
     on_the_bottom_cell = SECTION.replace(surface=Interface(points_m=((0.0, 4.75),)))
     assert on_the_bottom_cell.surface is not None
 
 
 def test_names_are_unique_across_layers_and_shapes() -> None:
-    with pytest.raises(ValidationError, match="'rock' is given twice"):
+    with pytest.raises(ValidationError, match="'rock' is used twice"):
         SECTION.replace(shapes=(Circle(name="rock", center_m=(5.0, 2.0), radius_m=1.0, **VALUES),))
 
 

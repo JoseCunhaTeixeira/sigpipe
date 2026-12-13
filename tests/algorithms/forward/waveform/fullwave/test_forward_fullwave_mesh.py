@@ -1315,7 +1315,7 @@ def _crossing() -> DrawnGround:
 
 @pytest.mark.parametrize(
     ("ground", "said"),
-    [(_drawing, "closed"), (_crossing, "meet")],
+    [(_drawing, "lies entirely inside the ground"), (_crossing, "meet")],
     ids=["a circle", "two bases crossing"],
 )
 def test_rows_refuse_a_ground_whose_boundaries_do_not_run_across_it(

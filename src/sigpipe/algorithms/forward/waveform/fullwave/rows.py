@@ -52,10 +52,7 @@ _COUNT_MARGIN = 1e-9
 # The bands' counts are raised across the lines straight down until they agree, in this many
 # sweeps at most (a raise travels from block to block to a side of the domain).
 _MAX_SWEEP_COUNT = 1_000
-_FREE_FORM = (
-    "rows follow boundaries that run across the ground one under the other; the free-form mesh "
-    '(meshing "free") follows any'
-)
+_FREE_FORM = 'Set Meshing to Free-form (meshing "free"), which follows any boundary.'
 
 
 class _Lines(Model):
@@ -213,8 +210,8 @@ def _lines(layout: MeshLayout, shot_position_m: float, turn_element_count: int) 
                 and z_m.min() < top_m
             ):
                 raise ValueError(
-                    "The ground has a closed boundary (a drawn shape seen whole) around x = "
-                    f"{interface.points_m[:, 0].mean():g} m: {_FREE_FORM}"
+                    "Meshing in rows cannot follow a shape that lies entirely inside the ground, "
+                    f"around x = {interface.points_m[:, 0].mean():g} m. {_FREE_FORM}"
                 )
             continue  # beyond the domain
         split, vertical_m = _split(interface.points_m, shot_position_m)
@@ -275,7 +272,10 @@ def _split(points_m: np.ndarray, shot_position_m: float) -> tuple[list[np.ndarra
     steps_m = np.diff(found_m[:, 0])
     if (steps_m < -VERTEX_TOLERANCE_M).any():
         where_m = found_m[np.flatnonzero(steps_m < -VERTEX_TOLERANCE_M)[0], 0] + shot_position_m
-        raise ValueError(f"A boundary of the ground folds back at x = {where_m:g} m: {_FREE_FORM}")
+        raise ValueError(
+            f"Meshing in rows cannot follow a boundary that folds back at x = {where_m:g} m. "
+            f"{_FREE_FORM}"
+        )
     pieces: list[np.ndarray] = []
     breaks_m: list[float] = []
     start = 0
@@ -345,8 +345,8 @@ def _across(lines: _Lines, positions_m: np.ndarray, start_m: float, end_m: float
     if (counts != counts[0]).any():
         where_m = positions_m[np.flatnonzero(counts != counts[0])[0]] + lines.shot_position_m
         raise ValueError(
-            f"The ground's boundaries meet, cross or end inside it near x = {where_m:g} m: "
-            f"{_FREE_FORM}"
+            "Meshing in rows cannot follow boundaries that meet, cross or end inside the ground, "
+            f"near x = {where_m:g} m. {_FREE_FORM}"
         )
     return np.vstack((surface_m, ordered_m[: counts[0]], np.full(len(positions_m), lines.bottom_m)))
 

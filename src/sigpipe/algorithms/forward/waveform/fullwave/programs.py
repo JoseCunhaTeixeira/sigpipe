@@ -74,8 +74,8 @@ def find_programs() -> Programs:
         folder = Path(named).expanduser()
         if not _holds_programs(folder):
             raise ProgramsMissing(
-                f"{VARIABLE} names {folder}, which does not hold {' and '.join(PROGRAMS)}: set it "
-                f"to the folder holding them, or unset it to use `{INSTALL_COMMAND}`'s"
+                f"{VARIABLE} names {folder}, which does not hold {' and '.join(PROGRAMS)}. Set it "
+                f"to the folder that does, or unset it to use the build from `{INSTALL_COMMAND}`."
             )
         return _warned(_in_folder("variable", folder))
     installed = programs_in_folder(INSTALL_FOLDER)
@@ -90,9 +90,9 @@ def find_programs() -> Programs:
         if in_image is not None:
             return _warned(in_image)
     raise ProgramsMissing(
-        f"SPECFEM2D is not found: install it with `{INSTALL_COMMAND}` (built on this system; "
-        "--docker for an image, --cuda for NVIDIA's GPUs), or set "
-        f"{VARIABLE} to the folder holding {' and '.join(PROGRAMS)}"
+        f"SPECFEM2D is not found. Install it with `{INSTALL_COMMAND}` (add --docker for an image "
+        f"or --cuda for NVIDIA GPUs), or set {VARIABLE} to the folder with "
+        f"{' and '.join(PROGRAMS)}."
     )
 
 
@@ -106,18 +106,18 @@ def describe(programs: Programs) -> str:
     """`programs` in a line: their release and commit, where, and for the CPU or the GPU."""
     where = {
         "variable": f"in {programs.folder} ({VARIABLE})",
-        "installed": f"in {programs.folder} (the install command's)",
+        "installed": f"in {programs.folder} (from the install command)",
         "path": f"in {programs.folder} (on the PATH)",
         "image": f"in the Docker image {programs.image}",
     }[programs.source]
     device = (
-        "NVIDIA CUDA: only plane-strain runs without C-PML on the GPU "
-        '(absorbing_boundary "stacey" or "none"), the others, the default C-PML\'s too, on the CPU '
-        "(SPECFEM2D runs no other on a GPU)"
+        "A CUDA build for NVIDIA GPUs. The GPU runs only plane strain without C-PML "
+        '(absorbing_boundary "stacey" or "none"). Other runs, the default C-PML included, use the '
+        "CPU."
         if programs.cuda
-        else "for the CPU"
+        else "A CPU build."
     )
-    return f"{_release(programs.version, programs.commit)} {where}, {device}"
+    return f"{_release(programs.version, programs.commit)} {where}. {device}"
 
 
 def untested_warning(version: str | None, commit: str | None) -> str | None:
@@ -127,8 +127,8 @@ def untested_warning(version: str | None, commit: str | None) -> str | None:
     if version == SPECFEM2D_VERSION and commit in (None, SPECFEM2D_COMMIT):
         return None
     return (
-        f"{_release(version, commit)} is untested: sigpipe's runs are written for "
-        f"{_release(SPECFEM2D_VERSION, SPECFEM2D_COMMIT)}"
+        f"{_release(version, commit)} is untested. The runs are written for "
+        f"{_release(SPECFEM2D_VERSION, SPECFEM2D_COMMIT)}."
     )
 
 
@@ -158,8 +158,8 @@ def programs_in_image(image: str) -> Programs | None:
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError(
-            f"Docker does not answer within {_DOCKER_TIMEOUT_S:g} s: start it, or install "
-            f"SPECFEM2D on this system with `{INSTALL_COMMAND}`"
+            f"Docker does not answer within {_DOCKER_TIMEOUT_S:g} s. Start it, or install "
+            f"SPECFEM2D on this system with `{INSTALL_COMMAND}`."
         ) from None
     if answer.returncode == 0:
         (inspected,) = json.loads(answer.stdout)
@@ -178,8 +178,8 @@ def programs_in_image(image: str) -> Programs | None:
     if "no such image" in said.lower() or "image not known" in said.lower():
         return None
     raise RuntimeError(
-        f"Docker does not answer ({said}): start it, or install SPECFEM2D on this system with "
-        f"`{INSTALL_COMMAND}`"
+        f"Docker does not answer ({said}). Start it, or install SPECFEM2D on this system with "
+        f"`{INSTALL_COMMAND}`."
     )
 
 

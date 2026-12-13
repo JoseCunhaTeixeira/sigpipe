@@ -66,13 +66,13 @@ class SoilProperties(Model):
     def _checks(self) -> Self:
         if self.sand_fraction + self.clay_fraction > 1:
             raise ValueError(
-                "sand_fraction and clay_fraction are fractions of the grains, together 1 at most, "
-                f"got {self.sand_fraction:g} and {self.clay_fraction:g}"
+                f"Sand and clay fractions must add up to 1 or less. Got {self.sand_fraction:g} and "
+                f"{self.clay_fraction:g}."
             )
         if self.residual_water_content >= self.porosity:
             raise ValueError(
-                "residual_water_content must be under the porosity, got "
-                f"{self.residual_water_content:g} and {self.porosity:g}"
+                f"Residual water must be below the porosity. Got {self.residual_water_content:g} "
+                f"and {self.porosity:g}."
             )
         return self
 

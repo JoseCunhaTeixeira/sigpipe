@@ -154,15 +154,15 @@ class Receivers(Model):
                 )
             return self._at_depths(self.count)
         if len(placed_m) < 2:
-            raise ValueError(f"positions_m must place two receivers at least, got {placed_m}")
+            raise ValueError(f"positions_m needs at least two receivers. Got {placed_m}.")
         if any(b <= a for a, b in pairwise(placed_m)):
             raise ValueError(
-                f"positions_m must be increasing, a receiver at each place, got {placed_m}"
+                f"positions_m must increase, with one receiver per place. Got {placed_m}."
             )
         if self.count is not None and self.count != len(placed_m):
             raise ValueError(
-                f"count is the receivers positions_m places ({len(placed_m)}), got {self.count}: "
-                "leave it out"
+                f"positions_m places {len(placed_m)} receivers, but count is {self.count}. Remove "
+                "count."
             )
         return self._at_depths(len(placed_m))
 
@@ -200,14 +200,14 @@ class Shots(Model):
         if self.positions_m is not None:
             if list(self.positions_m) != sorted(self.positions_m):
                 raise ValueError(
-                    f"positions_m must be in order along the line, got {self.positions_m}"
+                    f"positions_m must be in order, left to right. Got {self.positions_m}."
                 )
             if self.every is not None:
-                raise ValueError("every and positions_m place the shots: give one or the other")
+                raise ValueError("Give every or positions_m to place the shots, not both.")
             if self.end_spacing_count is not None:
                 raise ValueError(
-                    "end_spacing_count places a rule's end shots; the shots given stand at their "
-                    "positions_m: leave it out"
+                    "end_spacing_count places a rule's end shots, but positions_m places the "
+                    "shots here. Remove end_spacing_count."
                 )
         if self.depths_m is not None:
             if self.positions_m is None:
@@ -235,8 +235,8 @@ class Recording(Model):
     def _a_sample(self) -> Self:
         if self.duration_s * self.sampling_frequency_hz < 1:
             raise ValueError(
-                f"duration_s must hold a sample at least, got {self.duration_s} s at "
-                f"{self.sampling_frequency_hz} Hz"
+                f"duration_s must cover at least one sample. Got {self.duration_s} s at "
+                f"{self.sampling_frequency_hz} Hz."
             )
         return self
 
@@ -283,23 +283,22 @@ class LineNoise(Model):
         low_hz, high_hz = self.min_frequency_hz, self.max_frequency_hz
         if (low_hz is None) != (high_hz is None):
             raise ValueError(
-                "A noise band needs both min_frequency_hz and max_frequency_hz, or neither, got "
-                f"{low_hz} and {high_hz}"
+                "A noise band needs both min_frequency_hz and max_frequency_hz, or neither. Got "
+                f"{low_hz} and {high_hz}."
             )
         if low_hz is not None and high_hz is not None and not low_hz < high_hz:
             raise ValueError(
-                f"A noise band must be min_frequency_hz < max_frequency_hz, got {low_hz} and "
-                f"{high_hz}"
+                f"The noise band needs min_frequency_hz below max_frequency_hz. Got {low_hz} and "
+                f"{high_hz}."
             )
         if low_hz is not None and self.snr_db is None:
             raise ValueError(
-                "A noise band is the white noise's: it needs snr_db, got min_frequency_hz "
-                f"{low_hz} and no snr_db"
+                f"A noise band needs snr_db. Got min_frequency_hz {low_hz} and no snr_db."
             )
         if not self.min_trigger_error_s <= self.max_trigger_error_s:
             raise ValueError(
-                "A trigger error's range must be min_trigger_error_s <= max_trigger_error_s, got "
-                f"{self.min_trigger_error_s} and {self.max_trigger_error_s}"
+                "min_trigger_error_s must be at most max_trigger_error_s. Got "
+                f"{self.min_trigger_error_s} and {self.max_trigger_error_s}."
             )
         return self
 
@@ -342,34 +341,34 @@ class LineDescription(Model):
         highest_hz = self.noise.max_frequency_hz
         if highest_hz is not None and not highest_hz < nyquist_hz:
             raise ValueError(
-                "noise.max_frequency_hz must be under the Nyquist frequency "
-                f"({nyquist_hz:g} Hz), got {highest_hz}"
+                f"noise.max_frequency_hz must be below the Nyquist frequency ({nyquist_hz:g} Hz). "
+                f"Got {highest_hz}."
             )
         receiver_count = len(receiver_positions_m(self.receivers))
         if self.noise.bad_traces and not receiver_count:
-            raise ValueError("noise.bad_traces needs the receivers placed")
+            raise ValueError("noise.bad_traces needs receivers. Place them first.")
         for kind, receiver in self.noise.bad_traces:
             if not 0 <= receiver < receiver_count:
                 raise ValueError(
-                    f"A bad trace's receiver must be from 0 to {receiver_count - 1}, got "
-                    f"{receiver} ({kind})"
+                    f"A bad trace needs a receiver from 0 to {receiver_count - 1}. Got {receiver} "
+                    f"({kind})."
                 )
         latest_s = self.noise.max_trigger_error_s
         if not latest_s < self.record.duration_s:
             raise ValueError(
-                "noise.max_trigger_error_s must be within the record "
-                f"({self.record.duration_s:g} s), got {latest_s}"
+                "noise.max_trigger_error_s must be less than the record length "
+                f"({self.record.duration_s:g} s). Got {latest_s}."
             )
         times_s = self.shots.times_s
         if times_s is not None:
             count = shot_count(self)
             if len(times_s) != count:
                 raise ValueError(
-                    f"shots.times_s must give each of the {count} shots its time, got "
-                    f"{len(times_s)}"
+                    f"shots.times_s needs one time for each of the {count} shots. Got "
+                    f"{len(times_s)}."
                 )
             if max(times_s) >= self.record.duration_s:
-                raise ValueError(f"shots.times_s must be within the record, got {times_s}")
+                raise ValueError(f"shots.times_s must be below the record length. Got {times_s}.")
         return self
 
 

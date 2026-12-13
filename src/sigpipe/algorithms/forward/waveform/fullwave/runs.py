@@ -285,26 +285,20 @@ _SOURCE_TYPE_ENTRIES: dict[str, tuple[tuple[str, int | float], ...]] = {
 # The Par_file's entries the runs write themselves, by what they are written from: the settings
 # cannot pass them (Specfem2D.par_file_entries, check_par_file_entries).
 _OWN_ENTRIES = {
-    "the record": (
+    "the record settings": (
         "NSTEP", "NTSTEP_BETWEEN_OUTPUT_SEISMOS", "NTSTEP_BETWEEN_OUTPUT_SAMPLE", "USER_T0",
         "seismotype",
     ),
-    "the settings' time_step_s": ("DT",),
-    "the settings' geometry": ("P_SV", "AXISYM"),
-    (
-        "the ground and its Q (the line's quality factor, the settings' bulk_quality_factor and "
-        "standard_linear_solid_count)"
-    ): (
+    "the time step": ("DT",),
+    "how each shot is meshed": ("P_SV", "AXISYM"),
+    "the ground and attenuation": (
         "MODEL", "nbmodels", "ATTENUATION_VISCOELASTIC", "N_SLS", "ATTENUATION_f0_REFERENCE",
         "READ_VELOCITIES_AT_f0",
     ),
     "the shot and its receivers": (
         "NSOURCES", "initialfield", "use_existing_STATIONS", "nreceiversets",
     ),
-    (
-        "the settings' absorbing boundary (absorbing_boundary, pml_element_count, "
-        "max_pml_stretching and pml_damping)"
-    ): (
+    "the domain's edges": (
         "PML_BOUNDARY_CONDITIONS", "STACEY_ABSORBING_CONDITIONS", "NELEM_PML_THICKNESS",
         "K_MAX_PML", "damping_change_factor_elastic",
     ),
@@ -313,14 +307,14 @@ _OWN_ENTRIES = {
         "free_surface_file", "axial_elements_file", "absorbing_surface_file",
         "absorbing_cpml_file", "acoustic_forcing_surface_file", "tangential_detection_curve_file",
     ),
-    "how a run is read back": (
+    "the run's setup": (
         "SIMULATION_TYPE", "NOISE_TOMOGRAPHY", "SAVE_FORWARD", "NPROC",
         "NUMBER_OF_SIMULTANEOUS_RUNS", "save_ASCII_seismograms",
         "save_binary_seismograms_single", "save_binary_seismograms_double", "SU_FORMAT",
         "anglerec",
     ),
-    "the programs found (a CUDA build's GPU, where the run can go there)": ("GPU_MODE",),
-    "the frames (Frames: a shot's wavefield)": (
+    "the SPECFEM2D build found": ("GPU_MODE",),
+    "the waves' frames": (
         "output_wavefield_dumps", "use_binary_for_wavefield_dumps", "imagetype_wavefield_dumps",
         "NTSTEP_BETWEEN_OUTPUT_IMAGES",
     ),
@@ -339,7 +333,7 @@ def check_par_file_entries(entries: Sequence[ParFileEntry]) -> None:
             raise ValueError(f"par_file_entries: {name} is not an entry of SPECFEM2D's Par_file")
         for source, own_entries in _OWN_ENTRIES.items():
             if name in own_entries:
-                raise ValueError(f"par_file_entries: {name} is written from {source}")
+                raise ValueError(f"par_file_entries: {name} is set from {source}. Remove it.")
 
 
 def check_quality_factor(quality_factor: float | None, settings: Specfem2D) -> None:
@@ -347,8 +341,7 @@ def check_quality_factor(quality_factor: float | None, settings: Specfem2D) -> N
     `quality_factor` (None: elastic): the bulk one is the attenuation's."""
     if quality_factor is None and settings.bulk_quality_factor is not None:
         raise ValueError(
-            "bulk_quality_factor is the attenuation's: a line without a quality_factor (elastic) "
-            "takes none"
+            "An elastic line (no quality_factor) takes no bulk_quality_factor. Remove it."
         )
 
 
@@ -516,8 +509,8 @@ def steps_per_sample(mesh: Mesh, sampling_frequency_hz: float, settings: Specfem
     time_step_s = settings.time_step_s
     if time_step_s is not None and time_step_s > mesh.max_time_step_s:
         raise ValueError(
-            f"The settings' time_step_s ({time_step_s:g} s) is above the mesh's stable time step "
-            f"({mesh.max_time_step_s:g} s)"
+            f"time_step_s ({time_step_s:g} s) is above the mesh's stable time step "
+            f"({mesh.max_time_step_s:g} s). Use a smaller time_step_s."
         )
     return math.ceil(
         1 / (sampling_frequency_hz * (mesh.max_time_step_s if time_step_s is None else time_step_s))
@@ -631,9 +624,9 @@ def simulate(
         on_cpu = [run for run in missing_runs if not run.gpu_capable]
         if programs.cuda and on_cpu:
             warnings.warn(
-                f"{len(on_cpu)} of these {len(missing_runs)} runs go on the CPU: SPECFEM2D's CUDA "
-                "build runs only plane-strain runs without C-PML on its GPU "
-                '(absorbing_boundary "stacey" or "none"), no axisymmetric run nor C-PML',
+                f"{len(on_cpu)} of these {len(missing_runs)} runs use the CPU. SPECFEM2D's CUDA "
+                "build runs only plane strain without C-PML on the GPU (absorbing_boundary "
+                '"stacey" or "none").',
                 stacklevel=2,
             )
         threaded(
@@ -784,8 +777,8 @@ def _execute(
         if status != 0 or any((folder / "OUTPUT_FILES").glob("error_message*.txt")):
             last_lines = log_path.read_text(errors="replace").splitlines()[-_LOG_LINE_COUNT:]
             raise RuntimeError(
-                f"SPECFEM2D's {program} failed (status {status}) in {folder}:\n"
-                + "\n".join(last_lines)
+                f"SPECFEM2D's {program} failed (status {status}) in {folder}. Last lines of its "
+                "log:\n" + "\n".join(last_lines)
             )
     seismograms_path = folder / _SEISMOGRAMS_FILE
     record = (
@@ -802,8 +795,8 @@ def _execute(
     growth = _growth(record)
     if growth > MAX_GROWTH:
         raise RuntimeError(
-            f"SPECFEM2D's run grows at its end ({growth:.1f} times its RMS the tenths before): "
-            f"unstable, its C-PML on this ground; its files are in {folder}"
+            f"SPECFEM2D's run grows at its end, to {growth:.1f} times its RMS over the tenths "
+            f"before. The C-PML is unstable on this ground. The run's files are in {folder}."
         )
     return record
 

@@ -80,9 +80,9 @@ def install(
     untested = programs.untested_warning(version, commit)
     if untested is not None and own_folder is None:
         raise ValueError(
-            f"{untested}. Another release is built only into a folder of one's own (--folder, not "
+            f"{untested} Another release is built only into a folder of one's own (--folder, not "
             f"with --docker), found where {programs.VARIABLE} names its bin: the install "
-            "command's folder and images are the tested release's"
+            "command's folder and images are the tested release's."
         )
     if untested is not None:
         warnings.warn(untested, stacklevel=2)

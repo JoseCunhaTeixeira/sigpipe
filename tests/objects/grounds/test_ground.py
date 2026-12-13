@@ -237,7 +237,7 @@ def test_a_uniform_grids_column_is_its_top_cell_over_its_half_space() -> None:
 
 
 def test_a_grid_without_compressional_velocities_has_no_column() -> None:
-    with pytest.raises(ValueError, match="needs compressional velocities"):
+    with pytest.raises(ValueError, match="needs Vp as well as Vs"):
         _grid(elastic=False).column(0.0)
 
 

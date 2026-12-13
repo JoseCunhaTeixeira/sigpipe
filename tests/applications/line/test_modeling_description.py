@@ -159,7 +159,7 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
                 "noise__min_frequency_hz": 10.0,
                 "noise__max_frequency_hz": 40.0,
             },
-            "it needs snr_db",
+            "A noise band needs snr_db",
             id="a band without a signal-to-noise ratio",
         ),
         pytest.param(
@@ -184,12 +184,12 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"noise__min_frequency_hz": 40.0, "noise__max_frequency_hz": 10.0},
-            "min_frequency_hz < max_frequency_hz",
+            "needs min_frequency_hz below max_frequency_hz",
             id="a reversed band",
         ),
         pytest.param(
             {"noise__min_frequency_hz": 10.0, "noise__max_frequency_hz": 10.0},
-            "min_frequency_hz < max_frequency_hz",
+            "needs min_frequency_hz below max_frequency_hz",
             id="an empty band",
         ),
         pytest.param(
@@ -204,12 +204,12 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"noise__min_frequency_hz": 10.0, "noise__max_frequency_hz": 250.0},
-            "max_frequency_hz must be under the Nyquist",
+            "max_frequency_hz must be below the Nyquist",
             id="up to the Nyquist",
         ),
         pytest.param(
             {"noise__min_frequency_hz": 10.0, "noise__max_frequency_hz": 300.0},
-            "max_frequency_hz must be under the Nyquist",
+            "max_frequency_hz must be below the Nyquist",
             id="over the Nyquist",
         ),
         pytest.param({"noise__burst_count": -1}, "burst_count", id="negative bursts"),
@@ -219,7 +219,7 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         pytest.param({"noise__bad_traces": (("dead", -1),)}, "receiver", id="a negative receiver"),
         pytest.param(
             {"noise__min_trigger_error_s": 0.02, "noise__max_trigger_error_s": 0.01},
-            "min_trigger_error_s <= max_trigger_error_s",
+            "min_trigger_error_s must be at most max_trigger_error_s",
             id="a reversed range",
         ),
         pytest.param(
@@ -229,7 +229,7 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"noise__max_trigger_error_s": 2.0},
-            "max_trigger_error_s must be within the record",
+            "max_trigger_error_s must be less than the record length",
             id="past the record",
         ),
         pytest.param({"noise__draw": -1}, "draw", id="a negative draw"),
@@ -244,12 +244,12 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"specfem2d__par_file_entries": (("AXISYM", True),)},
-            "par_file_entries: AXISYM is written from the settings' geometry",
+            "par_file_entries: AXISYM is set from how each shot is meshed. Remove it.",
             id="one the runs write",
         ),
         pytest.param(
             {"specfem2d__par_file_entries": (("GPU_MODE", True),)},
-            "par_file_entries: GPU_MODE is written from the programs found",
+            "par_file_entries: GPU_MODE is set from the SPECFEM2D build found. Remove it.",
             id="the GPU, which the runs choose",
         ),
         pytest.param(
@@ -299,7 +299,7 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"quality_factor": None, "specfem2d__bulk_quality_factor": 50.0},
-            "bulk_quality_factor is the attenuation's",
+            "takes no bulk_quality_factor",
             id="a bulk Q on an elastic line",
         ),
         pytest.param({"quality_factor": 0.0}, "quality_factor", id="no quality factor"),
@@ -336,8 +336,10 @@ def test_placed_receivers_read_back_as_written(tmp_path: Path) -> None:
     ("given", "said"),
     [
         pytest.param({"positions_m": (0.0,)}, "two", id="one receiver placed"),
-        pytest.param({"positions_m": (0.0, 12.0, 6.0)}, "increasing", id="out of order"),
-        pytest.param({"positions_m": (0.0, 6.0, 6.0, 12.0)}, "increasing", id="two at one place"),
+        pytest.param({"positions_m": (0.0, 12.0, 6.0)}, "must increase", id="out of order"),
+        pytest.param(
+            {"positions_m": (0.0, 6.0, 6.0, 12.0)}, "must increase", id="two at one place"
+        ),
         pytest.param({"positions_m": (0.0, math.nan, 12.0)}, "positions_m", id="a NaN position"),
         pytest.param({"positions_m": (0.0, 6.0, 12.0), "count": 4}, "count", id="not their count"),
         pytest.param({}, "positions_m, or count and spacing_m", id="no place at all"),
@@ -662,7 +664,7 @@ def test_a_par_file_entry_the_runs_write_is_refused_where_the_file_is_read(tmp_p
         read_description(path)
 
     said = str(refused.value)
-    assert "- specfem2d: par_file_entries: DT is written from the settings' time_step_s" in said
+    assert "- specfem2d: par_file_entries: DT is set from the time step" in said
 
 
 @pytest.mark.parametrize(

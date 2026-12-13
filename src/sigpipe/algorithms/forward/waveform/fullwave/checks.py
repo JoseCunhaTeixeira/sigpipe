@@ -73,7 +73,7 @@ def grid_check(drawing: Drawing, cells: np.ndarray) -> Check:
     """Whether every cell of the drawing's grid under its surface (`cells`, picture.painted's)
     holds ground: a shape, a layer or the background."""
     empty = empty_cells(drawing, cells)
-    found = "every cell under the surface holds ground" if empty is None else empty
+    found = "Every cell under the surface has ground." if empty is None else empty
     return Check(name="grid", found=found, holds=empty is None)
 
 
@@ -103,8 +103,10 @@ def mesh_checks(
     least = _points_per_wavelength(mesh, highest_frequency_hz)
     points = Check(
         name="points per wavelength",
-        found=f"{least:.2f} points per S wavelength at {highest_frequency_hz:.3g} Hz, the "
-        f"least of the elements ({POINTS_PER_WAVELENGTH:g} validated)",
+        found=(
+            f"{least:.2f} points per S wavelength at {highest_frequency_hz:.3g} Hz in the worst "
+            f"element ({POINTS_PER_WAVELENGTH:g} validated)"
+        ),
         holds=least >= POINTS_PER_WAVELENGTH * (1 - 1e-9),
     )
     qualities = element_qualities(mesh)
@@ -112,7 +114,12 @@ def mesh_checks(
     problems = [
         *([f"{folded} elements are folded or degenerate"] if folded else []),
         *(
-            [f"{skewed - folded} elements have a corner of a quality under {MIN_ELEMENT_QUALITY:g}"]
+            [
+                (
+                    f"{skewed - folded} elements have a corner with a quality under "
+                    f"{MIN_ELEMENT_QUALITY:g}"
+                )
+            ]
             if skewed > folded
             else []
         ),
@@ -120,10 +127,12 @@ def mesh_checks(
     drawing = Check(
         name="element shapes",
         found=(
-            ". ".join(problems) + f", the least quality {qualities.min():.3g}"
+            ". ".join(problems) + f". The least quality is {qualities.min():.3g}."
             if problems
-            else f"no element folded or skewed under {MIN_ELEMENT_QUALITY:g}, the least quality "
-            f"{qualities.min():.2g} and the median {np.median(qualities):.2g}"
+            else (
+                f"No element is folded or skewed under {MIN_ELEMENT_QUALITY:g}. The least quality "
+                f"is {qualities.min():.2g}, the median {np.median(qualities):.2g}."
+            )
         ),
         holds=not problems,
     )
@@ -137,11 +146,14 @@ def mesh_checks(
         cost_s = run_cost_s(mesh, step_count, quality_factor, settings)
         cost = Check(
             name="run cost",
-            found=f"{len(mesh.element_nodes):_} elements, a time step of "
-            f"{1 / (sampling_frequency_hz * steps_in_sample):.3g} s (the mesh's stable one "
-            f"{mesh.max_time_step_s:.3g} s, {STABLE_FRACTION:g} of the critical one), "
-            f"{step_count:_} steps over the run's {run_s:.3g} s (the record's {duration_s:.3g} s, "
-            f"the wavelet's lead and the taper): about {_duration_text(cost_s)} on one core",
+            found=(
+                f"{len(mesh.element_nodes):_} elements. The time step is "
+                f"{1 / (sampling_frequency_hz * steps_in_sample):.3g} s, and the mesh's stable "
+                f"time step is {mesh.max_time_step_s:.3g} s ({STABLE_FRACTION:g} of the critical "
+                f"one). {step_count:_} steps cover the run's {run_s:.3g} s, the record's "
+                f"{duration_s:.3g} s plus the wavelet's lead and the taper. About "
+                f"{_duration_text(cost_s)} on one core."
+            ),
             holds=True,
         )
     return points, drawing, cost, _absorbing_check(mesh, settings)
@@ -152,20 +164,22 @@ def _absorbing_check(mesh: Mesh, settings: Specfem2D) -> Check:
     if settings.absorbing_boundary == "none":
         return Check(
             name="absorbing layers",
-            found="free edges: the waves reflect off the domain's sides and bottom",
+            found="Free edges. Waves reflect off the domain's sides and bottom.",
             holds=True,
         )
     beside_m, below_m = _pml_thickness_m(mesh)
     thickness = (
-        f"{settings.pml_element_count} elements thick ({PML_ELEMENT_COUNT} validated): "
-        f"{beside_m:.3g} m beside, {below_m:.3g} m below"
+        f"{settings.pml_element_count} elements thick ({PML_ELEMENT_COUNT} validated), "
+        f"{beside_m:.3g} m at the sides and {below_m:.3g} m at the bottom"
     )
     found = (
-        f"C-PML {thickness}; damped {pml_damping(mesh, settings):.3g} times less than SPECFEM2D "
-        f"damps it, stretched up to {settings.max_pml_stretching:g}"
+        f"C-PML {thickness}. Its damping is {pml_damping(mesh, settings):.3g} times less than "
+        f"SPECFEM2D's. Its stretch goes up to {settings.max_pml_stretching:g}."
         if settings.absorbing_boundary == "c-pml"
-        else "Stacey's condition at the domain's edges, past plain elements in the C-PML's place, "
-        f"{thickness}"
+        else (
+            "Stacey's condition at the domain's edges, beyond a margin of plain elements. The "
+            f"margin is {thickness}."
+        )
     )
     return Check(
         name="absorbing layers", found=found, holds=settings.pml_element_count >= PML_ELEMENT_COUNT
@@ -208,8 +222,8 @@ def line_cost_check(
     except ValueError as error:
         return Check(name="line cost", found=str(error), holds=False)
     found = (
-        f"about {_duration_text(cost_s)} on one core, {count} run{'s' if count > 1 else ''} as long"
-        f" as this shot's, {_MESHINGS[settings.meshing]}"
+        f"About {_duration_text(cost_s)} on one core, meshed {_MESHINGS[settings.meshing]}. The "
+        f"line takes {count} run{'s' if count > 1 else ''} as long as this shot's."
     )
     if settings.geometry == "plane_strain":
         other = settings.replace(meshing="rows" if settings.meshing == "free" else "free")
@@ -218,10 +232,10 @@ def line_cost_check(
             other_s = count * _run_cost_s(
                 other_mesh, wavelet, quality_factor, other, sampling_frequency_hz, duration_s
             )
-        except (ValueError, ImportError) as error:
-            found += f"; not {_MESHINGS[other.meshing]}: {error}"
+        except ValueError, ImportError:
+            found += f" It cannot be meshed {_MESHINGS[other.meshing]}."
         else:
-            found += f"; {_MESHINGS[other.meshing]} about {_duration_text(other_s)}"
+            found += f" Meshed {_MESHINGS[other.meshing]}, about {_duration_text(other_s)}."
     return Check(name="line cost", found=found, holds=cost_s <= LONG_LINE_S)
 
 

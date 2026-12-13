@@ -103,12 +103,14 @@ class Outline(Shape):
     @model_validator(mode="after")
     def _an_outline(self) -> Self:
         if len(self.points_m) < 3:
-            raise ValueError(f"An outline needs 3 points at least, got {len(self.points_m)}")
+            raise ValueError(f"An outline needs at least 3 points. It has {len(self.points_m)}.")
         if any(
             math.dist(point, following) <= POSITION_MARGIN_M
             for point, following in pairwise((*self.points_m, self.points_m[0]))
         ):
-            raise ValueError(f"An outline must not pass a point twice in a row: {self.points_m}")
+            raise ValueError(
+                f"An outline has the same point twice in a row. Remove one. Got {self.points_m}."
+            )
         return self
 
 
@@ -197,9 +199,7 @@ class Drawing(Model):
         names = [item.name for item in (*self.layers, *self.shapes)]
         for name in names:
             if names.count(name) > 1:
-                raise ValueError(
-                    f"Names are unique among layers and shapes: {name!r} is given twice"
-                )
+                raise ValueError(f"Layers and shapes need different names. {name!r} is used twice.")
         return self
 
     @model_validator(mode="after")
@@ -207,8 +207,8 @@ class Drawing(Model):
         parts = (*self.layers, *self.shapes)
         if self.water_table is not None and not any(isinstance(p.material, Soil) for p in parts):
             raise ValueError(
-                "The water table is the soils' only: no layer nor shape is a soil, so nothing "
-                "reads it; leave it out, or make a layer or a shape a soil"
+                "The water table is only for soils, and no layer or shape is a soil. Remove it, "
+                "or make a layer or shape a soil."
             )
         return self
 
@@ -222,9 +222,9 @@ class Drawing(Model):
                 and depth_m <= deepest_m + POSITION_MARGIN_M
             ):
                 raise ValueError(
-                    f"{what} lies in the model, over its span ({start_m:g} to {end_m:g} m) and a "
-                    f"cell above its bottom at least ({deepest_m:g} m deep at most): got a point "
-                    f"at x = {x_m:g} m, {depth_m:g} m deep"
+                    f"{what} has a point outside the model, at x = {x_m:g} m, {depth_m:g} m deep. "
+                    f"Keep it within x = {start_m:g} to {end_m:g} m and no deeper than "
+                    f"{deepest_m:g} m (a cell above the bottom)."
                 )
 
 
@@ -277,9 +277,9 @@ def _along_the_line(points_m: Points, what: str) -> None:
     """ValueError unless `points_m` (of `what`) are one at least, x increasing: each more than
     POSITION_MARGIN_M after the one before."""
     if not points_m:
-        raise ValueError(f"{what} needs at least one point, but has none.")
+        raise ValueError(f"{what} has no points. Add at least one.")
     if any(following[0] - point[0] <= POSITION_MARGIN_M for point, following in pairwise(points_m)):
         raise ValueError(
-            f"{what}'s points must each lie more than {POSITION_MARGIN_M:g} m further along "
-            f"the line than the one before, got {points_m} m."
+            f"{what}'s points must increase in x, each by more than {POSITION_MARGIN_M:g} m. Got "
+            f"{points_m} m."
         )

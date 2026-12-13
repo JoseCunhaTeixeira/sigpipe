@@ -490,7 +490,7 @@ def test_anything_elastic_over_a_soil_is_refused(
     # The soils' rock physics weighs a soil by the soils over it alone: soils lie on top, elastic
     # below, down every column.
     drawing = SANDY.replace(**changes)
-    said = f"Soils lie on top, elastic below: {over} lies over the soil {soil} at x = "
+    said = rf"At x = [\d.]+ m, {over} lies over the soil {soil}\. Soils must lie on top"
     with pytest.raises(ValueError, match=said):
         painted(drawing, None)
     with pytest.raises(ValueError, match=said):
@@ -503,7 +503,10 @@ def test_a_soil_shape_under_the_background_is_refused(tmp_path: Path) -> None:
     lens = Circle(name="lens", center_m=(5.0, 2.5), radius_m=0.8, material=SAND)
     drawing = SANDY.replace(layers=(), background=GridFile(path=Path("under.hdf5")), shapes=(lens,))
     under = background_cells(drawing, background_ground(drawing, tmp_path))
-    with pytest.raises(ValueError, match="the background lies over the soil 'lens' at x = "):
+    with pytest.raises(
+        ValueError,
+        match=r"At x = [\d.]+ m, the background lies over the soil 'lens'\. Soils must lie on top",
+    ):
         painted(drawing, under)
 
 
@@ -533,7 +536,7 @@ def test_a_water_table_of_1_in_4_is_drawn() -> None:
     assert MAX_WATER_TABLE_SLOPE_RATIO == 0.25
 
 
-WAITING = r"Soils take their velocities from the water table: draw one \({}\)"
+WAITING = r"Soils take their velocities from the water table\. Draw one \({}\)\."
 
 
 def test_each_cell_is_held_by_what_holds_its_centre() -> None:
