@@ -22,6 +22,7 @@ from sigpipe.figures.style import (
     SMALL_TEXT_SIZE_PT,
     TEXT_SIZE_PT,
     WATER_TABLE_COLOR,
+    WATER_TABLE_HALO,
 )
 from sigpipe.objects.model import Array, Float32Array, Model, array_schema
 
@@ -120,6 +121,7 @@ def plot_sections(
                 color=WATER_TABLE_COLOR,
                 linewidth=1.0,
                 linestyle=DASHES,
+                path_effects=WATER_TABLE_HALO,
             )
             legend["water table"] = Line2D([], [], color=WATER_TABLE_COLOR, linestyle=DASHES)
         axes.set_xlim(float(panel.positions_m[0]), float(panel.positions_m[-1]))

@@ -20,6 +20,7 @@ from sigpipe.figures.style import (
     SINGLE_COLUMN_M,
     TERRAIN_TO_BROWN,
     WATER_TABLE_COLOR,
+    WATER_TABLE_HALO,
     coordination_number_classes,
     coordination_number_colors,
     soil_colors,
@@ -187,7 +188,11 @@ def _bar_column(axes: Axes, petro_model: PetroModel, colors: list[str]) -> None:
             linewidth=0.5,
         )
     axes.axhline(
-        -petro_model.water_table_depth_m, color=WATER_TABLE_COLOR, linestyle=DASHES, linewidth=1.5
+        -petro_model.water_table_depth_m,
+        color=WATER_TABLE_COLOR,
+        linestyle=DASHES,
+        linewidth=1.5,
+        path_effects=WATER_TABLE_HALO,
     )
     axes.set_xlim(0, 1)
     axes.set_xticks([])

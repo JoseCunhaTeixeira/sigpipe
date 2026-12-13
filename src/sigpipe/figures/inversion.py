@@ -31,6 +31,7 @@ from sigpipe.figures.style import (
     TITLE_SIZE_PT,
     VELOCITY_LABELS,
     WATER_TABLE_COLOR,
+    WATER_TABLE_HALO,
     kind_title,
     soil_colors,
 )
@@ -129,7 +130,11 @@ def plot_petro_window(
                 color=INK_COLOR,
             )
     column_axes.axhline(
-        model.water_table_depth_m, color=WATER_TABLE_COLOR, linestyle=DASHES, linewidth=1.0
+        model.water_table_depth_m,
+        color=WATER_TABLE_COLOR,
+        linestyle=DASHES,
+        linewidth=1.0,
+        path_effects=WATER_TABLE_HALO,
     )
     column_axes.text(
         0.98,
