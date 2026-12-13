@@ -781,7 +781,8 @@ def write_line(line: ModeledLine, folder: Path) -> None:
     plot_run_mesh) and Gmsh's file of it (.msh, write_msh: `gmsh <file>` opens it), named for the
     shot it makes (shot<n>, n from 1 zero-padded to the shot count's width, as the records are),
     all_shots for a run that makes every shot (a ground the same all along), shots_<depth>_m_down
-    for one that makes those at one depth. The files the description names are written into
+    for one that makes every shot at one depth, shots<n>_<m>... for one that makes some (run_name).
+    The files the description names are written into
     MODEL_FOLDER as model_line read them (the line's `files`: write_line reads no file), which a
     profile's reading leaves as it leaves MESH_FOLDER (its records are the folder's own files): a
     ground's file (a grid's, a section's or a drawing's) as GROUND_FILES names it, the description
@@ -834,13 +835,21 @@ def _in_model(folder: Path, name: str) -> Path:
 def run_name(run: MeshedRun, description: LineDescription) -> str:
     """The name of `run`'s files in MESH_FOLDER, `run` one of the runs of the line `description`
     describes: shot<n> for a run making one shot, all_shots for one making every shot,
-    shots_<depth>_m_down for one making those at one depth (write_line says how)."""
+    shots_<depth>_m_down for one making every shot at one depth (within POSITION_MARGIN_M), and
+    shots<n>_<m>... for one making some of them, its shots' numbers (free edges spun about each
+    shot: those as far from the model's far end); n as write_line numbers the shots."""
     count = shot_count(description)
-    if len(run.shot_indices) == 1:
-        return f"shot{run.shot_indices[0] + 1:0{len(str(count))}d}"
-    if len(run.shot_indices) == count:
+    width = len(str(count))
+    shots = run.shot_indices
+    if len(shots) == 1:
+        return f"shot{shots[0] + 1:0{width}d}"
+    if len(shots) == count:
         return "all_shots"
-    return f"shots_{shot_depths_m(description)[run.shot_indices[0]]:g}_m_down"
+    depths_m = np.asarray(shot_depths_m(description))
+    depth_m = float(depths_m[shots[0]])
+    if np.count_nonzero(np.abs(depths_m - depth_m) <= POSITION_MARGIN_M) == len(shots):
+        return f"shots_{depth_m:g}_m_down"
+    return "shots" + "_".join(f"{shot + 1:0{width}d}" for shot in shots)
 
 
 def read_line_files(folder: Path) -> tuple[LineDescription, DrawnLine]:

@@ -23,7 +23,12 @@ model, active shots only.
   once for the shots at each depth, on its column (a drawing on itself, its lines where they are
   drawn): one run holds every distance and depth those shots' receivers need (a run
   `folded`: a receiver read by its distance from the shot, either side, the motion across the shot
-  its mirror's, as the source's waves mirror: MIRROR_SIGNS).
+  its mirror's, as the source's waves mirror: MIRROR_SIGNS). Spun about its shot, as far as the
+  shot farthest from its frame's end (a drawing's), or under free edges, which reflect where they
+  stand, a run for the shots as far from it. In plane strain, a ground along the whole line under
+  C-PML alone: a folded run's other side is C-PML's layer, from an element past its shot, which
+  absorbs there as the ground going on would; a drawing's shots, each over its frame, and those
+  under Stacey's condition or free edges, which would send the shot's waves back, are each a run.
 - A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
   lasts the record's length from the time zero (run_duration). Then TAPER_FRACTION of that more
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
@@ -481,11 +486,15 @@ def shot_runs(
     `source_depths_m` (m below its surface there) read at `receiver_positions_m` and
     `receiver_depths_m`, and for each shot the run it is made by and the rows of that run's
     stations its receivers read (those that record it: recorded). In plane strain, each shot of a
-    drawing, or of a ground that changes along the line, is one run over the section around it, a
-    drawing's covering its frame whole, its PML at the frame's sides and bottom. A run spun about
-    its shot (axisymmetric), or one of a ground along the whole line that is one column all along,
-    makes the shots at each depth (within POSITION_MARGIN_M), its stations every distance and
-    depth those shots need (folded), a drawing's out to the frame's end farthest from any of them.
+    drawing, of a ground that changes along the line, or of any ground under Stacey's condition or
+    free edges, is one run over the section around it, a drawing's covering its frame whole, its
+    PML at the frame's sides and bottom. A run spun about its shot (axisymmetric), or under C-PML
+    one of a ground along the whole line that is one column all along, makes the shots at each
+    depth (within POSITION_MARGIN_M), its stations every distance and depth those shots need
+    (folded), a drawing's out to the frame's end farthest from any of them: a folded run's other
+    side is its C-PML from an element past its shot, which absorbs there as the ground going on
+    would. Free edges reflect where they stand: spun about its shot, a drawing's run then makes the
+    shots at a depth as far from that end (a shot and its mirror across the frame's middle).
     ValueError for an axisymmetric geometry on a ground that changes along the line: it is run in
     plane strain (the settings' geometry)."""
     receiver_positions_m = np.asarray(receiver_positions_m)
@@ -510,8 +519,11 @@ def shot_runs(
                 )
             )
         )
-    # Plane strain: one run over the section around each shot, a drawing's over its frame.
-    if not axisymmetric and (drawing is not None or not unchanged(ground)):
+    # Plane strain: one run over the section around each shot, a drawing's over its frame; folded
+    # only under C-PML, whose layer alone absorbs at the shot as the ground going on would.
+    if not axisymmetric and (
+        drawing is not None or settings.absorbing_boundary != "c-pml" or not unchanged(ground)
+    ):
         plans: list[RunPlan] = []
         run_rows: list[tuple[int, np.ndarray]] = []
         for x, depth_m, shot_stations_m in zip(
@@ -536,18 +548,32 @@ def shot_runs(
                 )
             )
         return plans, run_rows
-    # one ground: a run for the shots at each depth, its stations every distance and depth needed
-    depths_m: list[float] = []
-    for depth_m in source_depths_m:
-        if all(abs(float(depth_m) - one_m) > POSITION_MARGIN_M for one_m in depths_m):
-            depths_m.append(float(depth_m))
+    # One ground: a run for the shots at each depth, its stations every distance and depth needed,
+    # a drawing's out to its frame's end farthest from any of them (each shot's reach); under free
+    # edges, which reflect where they stand, for the shots at a depth that reach as far.
+    reaches_m = [
+        0.0 if drawing is None else max(drawing.span_m[1] - float(x), float(x) - drawing.span_m[0])
+        for x in source_positions_m
+    ]
+    reflected = settings.absorbing_boundary == "none"
+    groups: list[list[int]] = []
+    for i, depth_m in enumerate(source_depths_m):
+        group = next(
+            (
+                group
+                for group in groups
+                if abs(float(source_depths_m[group[0]]) - float(depth_m)) <= POSITION_MARGIN_M
+                and not (reflected and abs(reaches_m[group[0]] - reaches_m[i]) > POSITION_MARGIN_M)
+            ),
+            None,
+        )
+        if group is None:
+            groups.append([i])
+        else:
+            group.append(i)
     plans, rows_by_shot = [], dict[int, tuple[int, np.ndarray]]()
-    for depth_m in depths_m:
-        shots = [
-            i
-            for i, shot_depth_m in enumerate(source_depths_m)
-            if abs(float(shot_depth_m) - depth_m) <= POSITION_MARGIN_M
-        ]
+    for shots in groups:
+        depth_m = float(source_depths_m[shots[0]])
         folded_m = [
             np.column_stack((np.abs(stations_m[i][:, 0]), stations_m[i][:, 1])) for i in shots
         ]
@@ -555,18 +581,7 @@ def shot_runs(
         bounds = np.cumsum([len(one_m) for one_m in folded_m])[:-1]
         for i, shot_rows in zip(shots, np.split(rows.ravel(), bounds), strict=True):
             rows_by_shot[i] = (len(plans), shot_rows)
-        # A drawing's, spun about each shot: out to the frame's end farthest from any of them.
-        frame_span_m = (
-            None
-            if drawing is None
-            else (
-                0.0,
-                max(
-                    max(drawing.span_m[1] - float(x), float(x) - drawing.span_m[0])
-                    for x in (source_positions_m[i] for i in shots)
-                ),
-            )
-        )
+        frame_span_m = None if drawing is None else (0.0, max(reaches_m[i] for i in shots))
         plans.append(
             _plan(
                 _one_column(ground),
@@ -617,7 +632,8 @@ def station_positions(source_position_m: float, receiver_positions_m: np.ndarray
 def run_mesh(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> Mesh:
     """The mesh of the run `plan` for the `wavelet`'s band: the shot's ground spun round it
     (mesh.side_mesh, free-form) in the settings' axisymmetric geometry, else its section
-    (section_mesh) meshed as the settings say (free-form or in rows)."""
+    (section_mesh) meshed as the settings say (free-form or in rows), its PML as thick as they say
+    (pml_element_count)."""
     places = (
         plan.ground, plan.shot_position_m, plan.source_depth_m, plan.station_positions_m,
         plan.station_depths_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
@@ -626,14 +642,14 @@ def run_mesh(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> Mesh:
         return side_mesh(
             *places,
             points_per_wavelength=settings.points_per_wavelength,
-            pml_element_count=settings.pml_element_count,
+            pml_element_count=pml_element_count(settings),
             frame_span_m=plan.frame_span_m,
             frame_depth_m=plan.frame_depth_m,
         )
     return section_mesh(
         *places,
         points_per_wavelength=settings.points_per_wavelength,
-        pml_element_count=settings.pml_element_count,
+        pml_element_count=pml_element_count(settings),
         meshing=settings.meshing,
         frame_span_m=plan.frame_span_m,
         frame_depth_m=plan.frame_depth_m,
@@ -686,9 +702,16 @@ def run_layout(plan: RunPlan, wavelet: Wavelet, settings: Specfem2D) -> MeshLayo
         plan.station_depths_m, wavelet.highest_frequency_hz, wavelet.min_frequency_hz,
         axisymmetric=settings.geometry == "axisymmetric",
         points_per_wavelength=settings.points_per_wavelength,
-        pml_element_count=settings.pml_element_count,
+        pml_element_count=pml_element_count(settings),
         frame_span_m=plan.frame_span_m, frame_depth_m=plan.frame_depth_m,
     )  # fmt: skip
+
+
+def pml_element_count(settings: Specfem2D) -> int:
+    """How many elements thick a run's PML is under `settings`: theirs under C-PML; none under
+    Stacey's condition or free edges, whose edges lie where it would begin (no margin of plain
+    elements beyond them)."""
+    return settings.pml_element_count if settings.absorbing_boundary == "c-pml" else 0
 
 
 def run_duration(wavelet: Wavelet, duration_s: float, sampling_frequency_hz: float) -> float:

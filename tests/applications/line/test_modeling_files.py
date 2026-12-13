@@ -22,6 +22,7 @@ from described_lines import (
 from layered_grounds import SOFT, STIFF, layered, layers_of
 from obspy import UTCDateTime
 from obspy import read as read_obspy
+from specfem2d_settings import AXISYMMETRIC
 
 from sigpipe.algorithms.forward.waveform.fullwave import runs
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
@@ -146,6 +147,40 @@ def test_each_runs_mesh_is_written_as_itself_a_picture_and_gmshs_file_named_for_
         assert (folder / MESH_FOLDER / f"{name}.png").read_bytes()[:4] == b"\x89PNG"
         assert (folder / MESH_FOLDER / f"{name}.msh").read_text().startswith("$MeshFormat\n4.1 ")
     assert read_profile(folder).records  # the meshes' folder is no record
+
+
+def test_runs_sharing_a_depth_are_each_named_for_their_shots(tmp_path: Path) -> None:
+    # Spun about each shot, free edges stand at the model's end farthest from it: the shots as far
+    # from it (a shot and its mirror across the model's middle) share a run, so two runs make the
+    # shots at one depth, each named for its own.
+    rock = Elastic(
+        shear_velocity_m_per_s=400.0,
+        compressional_velocity_m_per_s=900.0,
+        density_kg_per_m3=2_000.0,
+    )
+    Drawing(
+        span_m=(0.0, 30.0),
+        depth_m=20.0,
+        cell_m=(0.5, 0.25),
+        layers=(Layer(name="rock", material=rock),),
+    ).save(tmp_path / "drawing.json")
+    description = changed(
+        SMALL,
+        ground=DrawingFile(path=tmp_path / "drawing.json"),
+        specfem2d=AXISYMMETRIC.replace(absorbing_boundary="none"),
+        shots__every=None,
+        shots__positions_m=(2.0, 9.0, 21.0, 28.0),
+    )
+    line = model_line(description, workers=1)
+
+    folder = written(line, tmp_path / "run")
+
+    assert [list(run.shot_indices) for run in line.meshes] == [[0, 3], [1, 2]]
+    assert {path.name for path in (folder / MESH_FOLDER).iterdir()} == {
+        f"{name}{suffix}"
+        for name in ("shots1_4", "shots2_3")
+        for suffix in (".hdf5", ".png", ".msh")
+    }
 
 
 def test_the_positions_stand_on_the_grounds_surface(tmp_path: Path) -> None:

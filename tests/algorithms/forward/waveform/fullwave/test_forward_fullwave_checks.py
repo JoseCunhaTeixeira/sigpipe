@@ -247,14 +247,20 @@ def test_the_absorbing_check_says_how_the_edges_absorb() -> None:
         ("c-pml", "C-PML 4 elements thick"),
         (
             "stacey",
-            "Stacey's condition at the domain's edges, beyond a margin of plain elements. The "
-            "margin is 4 elements thick",
+            "No layer. Stacey's condition acts on the domain's edges, at the model's sides.",
         ),
         ("none", "Free edges. Waves reflect off the domain's sides and bottom."),
     ):
         layers = checks_of(PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))[3]
         assert layers.holds
         assert layers.found.startswith(said)
+    # Only C-PML is a layer: its thickness is checked, a count asked of the others is not theirs.
+    assert not checks_of(PLANE_STRAIN.replace(pml_element_count=2))[3].holds
+    for absorbing_boundary in ("stacey", "none"):
+        layers = checks_of(
+            PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary, pml_element_count=2)
+        )[3]
+        assert layers.holds and "thick" not in layers.found
 
 
 def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
@@ -295,7 +301,7 @@ def test_a_runs_cost_counts_its_c_pml_elements_and_its_attenuation_at_their_own_
     # A C-PML element updates memory variables of its own at each step, several times a plain
     # element's work, and attenuation adds its standard linear solids' (docs/specfem2d.md): an
     # elastic run (no quality factor) is the cheaper. Under Stacey's condition or with free edges,
-    # the same mesh's absorbing layers are plain elements.
+    # no element is C-PML's, whatever the mesh holds.
     mesh = mesh_of(PLANE_STRAIN)
     layers = len(mesh.pml_regions)
     assert 0 < layers < len(mesh.element_nodes)

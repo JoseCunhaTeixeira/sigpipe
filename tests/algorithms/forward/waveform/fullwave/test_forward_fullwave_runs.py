@@ -310,8 +310,9 @@ def test_the_settings_reach_the_par_file() -> None:
 
 
 def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
-    # The same mesh, its PML's elements plain ones under Stacey; its absorbing edges the
-    # section's bottom, right and left (1, 2, 4), not its surface. SPECFEM2D has no Stacey on
+    # One mesh, written alike under either condition (a Stacey run's mesh has no layer:
+    # shots.pml_element_count); its absorbing edges the section's bottom, right and left (1, 2,
+    # 4), not its surface. SPECFEM2D has no Stacey on
     # the axis (its error: "not implemented for axisymmetric simulations").
     pml, stacey = (
         _run(on=_section(), settings=PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))
@@ -331,8 +332,8 @@ def test_stacey_absorbs_at_the_meshs_outer_edges_in_place_of_its_pml() -> None:
 
 
 def test_free_edges_write_no_absorbing_condition() -> None:
-    # Free edges: neither C-PML nor Stacey's condition, on Stacey's mesh (its PML's elements plain
-    # ones): the waves reflect off the domain's sides and bottom.
+    # Free edges: neither C-PML nor Stacey's condition, on the mesh a Stacey run writes: the
+    # waves reflect off the domain's sides and bottom.
     stacey, free = (
         _run(on=_section(), settings=PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))
         for absorbing_boundary in ("stacey", "none")

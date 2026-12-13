@@ -1,5 +1,6 @@
 """The full-wave shots' physics (shots), run by SPECFEM2D (slow; skipped without it), in both
-geometries, plane strain under C-PML (meshed free-form and in rows) and under Stacey's condition.
+geometries, plane strain under C-PML (meshed free-form and in rows) and under Stacey's condition
+(on the line drawn as a model, its edges on the model's sides).
 A layer over a half-space images, in an elastic run, its true mode 0, the column's curve of
 sigpipe's dispersion forward (exact there; Q's effect is PACo's), wherever three of its
 wavelengths fit the spread, and its run neither grows nor changes with a finer, deeper mesh made
@@ -21,7 +22,7 @@ from sigpipe.algorithms.forward.waveform.fullwave import mesh, runs, shots
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Sinusoid, Wavelet
-from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Interface, Layer
+from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Interface, Layer, ModeledGround
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel
 
@@ -45,6 +46,18 @@ CRUST = layered(
     densities_kg_per_m3=(1_850.0, 1_925.0, 2_070.0),
 )
 CRUST_WAVELET = BandWavelet(min_frequency_hz=6.6, max_frequency_hz=56.4)
+# LAYER's layer and half-space as a drawing's layers.
+LAYER_PARTS = tuple(
+    Layer(
+        name=name,
+        material=Elastic(
+            shear_velocity_m_per_s=LAYER.shear_velocities_m_per_s[i],
+            compressional_velocity_m_per_s=LAYER.compressional_velocities_m_per_s[i],
+            density_kg_per_m3=LAYER.densities_kg_per_m3[i],  # pyright: ignore[reportOptionalSubscript]
+        ),
+    )
+    for i, name in enumerate(("soft", "rock"))
+)
 
 # A soft thick layer over a stiffer half-space: the ground right of the fault, a strong contrast
 # with LAYER's.
@@ -81,15 +94,14 @@ def _bar(
     spread less in a section (none for its surface waves), so its run falls slower, its mesh's
     PMLs show more, and its far traces weigh as its near ones in an image, whose sidelobes stand
     higher. Stacey's where its differs (plane strain's otherwise): its condition, of the first
-    order, sends back some of what reaches the mesh's edges aslant, so its far traces hold more of
-    their echoes, its run falls slower and a deeper mesh moves its bottom's."""
+    order, sends back some of what reaches the mesh's edges aslant, so its run falls slower."""
     if settings.absorbing_boundary == "stacey":
         return plane_strain if stacey is None else stacey
     return axisymmetric if settings.geometry == "axisymmetric" else plane_strain
 
 
 def _record(
-    ground: VelocityModel,
+    ground: ModeledGround,
     receiver_positions_m: np.ndarray,
     source_position_m: float,
     duration_s: float,
@@ -115,14 +127,42 @@ def _record(
     return record
 
 
+def _line_ground(settings: Specfem2D, folder: Path) -> ModeledGround:
+    """The ground of the line of a shot at x = -5 m and receivers at x = 0 to 47 m: LAYER; under
+    Stacey's condition, whose edges reflect where they stand, LAYER drawn as the line's model,
+    framed 20 m past its shot and its last receiver (its background, none, read from `folder`):
+    its edges on the model's sides, which a finer mesh does not move."""
+    if settings.absorbing_boundary != "stacey":
+        return LAYER
+    return drawn_ground(
+        Drawing(
+            span_m=(-25.0, 67.0),
+            depth_m=25.0,
+            cell_m=(1.0, 0.5),
+            interfaces=(Interface(points_m=((-25.0, 5.0), (67.0, 5.0))),),
+            layers=LAYER_PARTS,
+        ),
+        folder,
+    )
+
+
 @MESHES
-def test_a_layer_over_a_half_space_images_its_true_mode_0(settings: Specfem2D) -> None:
+def test_a_layer_over_a_half_space_images_its_true_mode_0(
+    settings: Specfem2D, tmp_path: Path
+) -> None:
     # Elastic, the dispersion forward is exact: the ridge is within MODE_0_TOLERANCE of it at each
     # frequency three wavelengths fit (ridges.py: the numbers it was set by), at most 5 % of them
     # missing in any geometry. Measured: none axisymmetric; 2 of the 55 (3.6 %) in plane strain (in
     # rows too) and under Stacey's condition, where a sidelobe clears the picker's floor.
     receiver_positions_m = np.arange(48) * 1.0
-    full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings, quality_factor=None)
+    full = _record(
+        _line_ground(settings, tmp_path),
+        receiver_positions_m,
+        -5.0,
+        1.5,
+        settings,
+        quality_factor=None,
+    )
     frequencies_hz, phase_velocities_m_per_s, energies = phase_shift(
         full,
         SAMPLING_FREQUENCY_HZ,
@@ -151,19 +191,20 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(settings: Specfem2D) -
 
 @MESHES
 def test_a_finer_deeper_mesh_changes_a_layers_run_little(
-    monkeypatch: pytest.MonkeyPatch, settings: Specfem2D
+    monkeypatch: pytest.MonkeyPatch, settings: Specfem2D, tmp_path: Path
 ) -> None:
     # A finer mesh (8 points a wavelength) twice as deep, made the same way, changes it little:
     # the run as it is run, attenuated (Q 30).
     receiver_positions_m = np.arange(48) * 1.0
-    full = _record(LAYER, receiver_positions_m, -5.0, 1.5, settings)
+    ground = _line_ground(settings, tmp_path)
+    full = _record(ground, receiver_positions_m, -5.0, 1.5, settings)
     monkeypatch.setattr(mesh, "DEPTH_IN_WAVELENGTHS", 2.0)
     finer = _record(
-        LAYER, receiver_positions_m, -5.0, 1.5, settings.replace(points_per_wavelength=8.0)
+        ground, receiver_positions_m, -5.0, 1.5, settings.replace(points_per_wavelength=8.0)
     )
     np.testing.assert_allclose(finer, full, rtol=0, atol=0.1 * np.abs(full).max())
     changes = np.sqrt(((finer - full) ** 2).sum(axis=1) / (full**2).sum(axis=1))
-    assert np.median(changes) <= _bar(settings, 0.03, 0.05, 0.15)
+    assert np.median(changes) <= _bar(settings, 0.03, 0.05)
 
 
 @pytest.mark.parametrize(
@@ -287,14 +328,6 @@ def _hill(folder: Path) -> DrawnGround:
     layer's base 5 m under it."""
     x_m = np.arange(-120.0, 141.0, 2.0)
     depths_m = 2.0 - 2.0 * np.exp(-(((x_m - 20.0) / 8.0) ** 2))  # below the section's top
-    layer, half_space = (
-        Elastic(
-            shear_velocity_m_per_s=LAYER.shear_velocities_m_per_s[i],
-            compressional_velocity_m_per_s=LAYER.compressional_velocities_m_per_s[i],
-            density_kg_per_m3=LAYER.densities_kg_per_m3[i],  # pyright: ignore[reportOptionalSubscript]
-        )
-        for i in range(2)
-    )
     return drawn_ground(
         Drawing(
             span_m=(-120.0, 140.0),
@@ -306,7 +339,7 @@ def _hill(folder: Path) -> DrawnGround:
                     smooth=True,
                 ),
             ),
-            layers=(Layer(name="soft", material=layer), Layer(name="rock", material=half_space)),
+            layers=LAYER_PARTS,
             surface=Interface(
                 points_m=tuple(zip(x_m.tolist(), depths_m.tolist(), strict=True)), smooth=True
             ),

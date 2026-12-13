@@ -27,7 +27,7 @@ quality factor refused). Its ground is SPECFEM2D's model by the point
 model's files (mesh_files, and the Q's); its elements all of one material, elastic, whose own values
 those replace. Its sides and bottom (beside the axis, right and bottom) absorb by C-PML, stretched
 up to the settings' max_pml_stretching, or a section's by Stacey's condition at the mesh's outer
-edges, its PML's elements plain ones (SPECFEM2D has no Stacey on the axis). SPECFEM2D damps its
+edges, with no layer past them (SPECFEM2D has no Stacey on the axis). SPECFEM2D damps its
 C-PML for the ground's fastest P wave, and so it grows without bound on a layered ground whose S
 waves are far slower: it is damped vpmax/vs_min times less (MIN_PML_DAMPING at least) by default, as
 for a ground whose fastest wave were its slowest S wave, and a run that grows at its end anyway is

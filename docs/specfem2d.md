@@ -141,11 +141,14 @@ they are drawn.
 
 ## The other settings
 
-- `absorbing_boundary`: the sides and bottom by C-PML (the default), or by Stacey's condition at
-  the mesh's outer edges (plane strain only), the PML's elements then plain ones: faster, its
-  edges sending back more (Validation); or none, free edges on Stacey's mesh, which reflect every
-  wave that reaches them (in either geometry). A GPU runs Stacey's and free edges, in plane
-  strain.
+- `absorbing_boundary`: the sides and bottom by C-PML (the default), a layer past them, or by
+  Stacey's condition on them (plane strain only), with no layer: faster, its edges sending back
+  more (Validation); or none, free edges, which reflect every wave that reaches them (in either
+  geometry). Without C-PML, the domain ends where its layer would begin: a drawing's model's
+  sides, the depth the waves need. Its shots are then each a run in plane strain (a folded run's
+  other side is C-PML's layer, from an element past its shot), and spun about them, free edges
+  stand at the model's end farthest from each shot, the shots as far from it sharing a run. A
+  GPU runs Stacey's and free edges, in plane strain.
 - The attenuation is the line's, a medium's property: one quality factor, the shear Q of every
   layer. Viscoelastic where it is given, Qμ that Q and Qκ `bulk_quality_factor` (None: that Q
   too), by `standard_linear_solid_count` standard linear solids (3; 1 to 5) centred on 10 Hz (the
@@ -229,15 +232,17 @@ free-form's (3 m). A plane-strain run, with no axis, dies away there.
 What a run costs on one core is its elements' cost at each time step (`checks.run_cost_s`, the costs
 `ELEMENT_STEP_COSTS_S`): with attenuation, 0.95 µs a plain element and 6.0 µs a C-PML element, which
 updates memory variables of its own too; elastic (no quality factor, SPECFEM2D's attenuation off),
-0.55 and 1.9 µs. Under Stacey's condition or with free edges, the absorbing layers' elements are
-plain ones. Timed on seven of the library's lines (their first runs, each alone at two lengths, its
-fixed cost a few seconds at most; three standard linear solids), with their Q, elastic and with
-Stacey's edges, these costs give each plane-strain run within 3.5 %, where one cost of 3 µs an
-element was 29 % under to 6 % over; axisymmetric runs take 5 to 12 % more. The line's cost
-(`checks.line_cost_check`) is its runs (one a depth for a ground along the whole line that is one
-column all along, or an axisymmetric one; one a shot otherwise) each as long as the checked
-shot's, meshed as the settings say, and in plane strain beside what it would be meshed the other
-way, or why that way does not mesh the ground; it fails past an hour (`LONG_LINE_S`).
+0.55 and 1.9 µs. Under Stacey's condition or with free edges, no element is C-PML's. Timed on
+seven of the library's lines (their first runs, each alone at two lengths, its fixed cost a few
+seconds at most; three standard linear solids), with their Q, elastic and with Stacey's edges,
+these costs give each plane-strain run within 3.5 %, where one cost of 3 µs an element was 29 %
+under to 6 % over; axisymmetric runs take 5 to 12 % more. The line's cost
+(`checks.line_cost_check`) is its runs (one a depth for an axisymmetric one, or under C-PML a
+ground along the whole line that is one column all along; one a shot otherwise, and under free
+edges, spun about a drawing's shots, one for the shots as far from its model's far end) each as
+long as the checked shot's, meshed as the settings say, and in plane strain beside what it would
+be meshed the other way, or why that way does not mesh the ground; it fails past an hour
+(`LONG_LINE_S`).
 
 ## A shot's waves
 
@@ -259,20 +264,25 @@ with its waves, as the line's making makes it: for a line made without them.
 to 50 Hz, Q 30, the three runs (axisymmetric, plane strain under C-PML and under Stacey's condition)
 and plane strain in rows, and `tests/applications/line/test_modeling_fullwave.py` (a small line's
 image, axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column.
-Measured on 2026-12-09, on Gmsh's meshes:
+Measured on 2026-12-09, on Gmsh's meshes (Stacey's on 2026-12-13, its line drawn as its model, 20 m
+past its shot and its last receiver: its edges on the model's sides, where a finer mesh leaves
+them):
 
 | | axisymmetric | plane strain | Stacey |
 |---|---|---|---|
 | **Layer** (5 m of Vs 150 over Vs 450), elastic, 48 receivers from 5 m: frequencies of 55 (14 to 50 Hz, three wavelengths fit) where the image's ridge is more than 2 % off the column's mode 0 | 0 | 2 | 2 |
 | the largest deviation | 0.6 % | 21 % | 21 % |
 | the largest deviation, attenuated (Q 30), from mode 0 with Q's effect (Kjartansson's constant Q) | 0.7 % | 0.8 % | 0.8 % |
-| a mesh of 8 points a wavelength, twice as deep, attenuated: change of a trace (median) | 1.4 % | 4.5 % | 15 % |
+| a mesh of 8 points a wavelength, twice as deep, attenuated: change of a trace (median) | 1.4 % | 4.5 % | 0.4 % |
 
 The two frequencies plane strain misses (39.3 and 40 Hz; elsewhere it is within 1 %) are where a
 sidelobe of the image, which weighs a plane-strain record's far traces as its near ones, clears
 the picker's floor. The test holds the fraction of the frequencies whose ridge is off
 (`tests/ridges.py`'s `ridge_error`) to 5 %, one bar for every geometry (0, 2 and 2 of the 55
-measured, 3.6 % at most), and the mesh change to 3 %, 5 % and 15 %.
+measured, 3.6 % at most), and the mesh change to 3 % axisymmetric and 5 % in plane strain. On the
+layer itself, no model drawn, Stacey's edges stand an element past the line's ends and their
+echoes reach the near traces: 4 of the 55 frequencies off, and the finer mesh, which moves those
+edges, changes the nearest trace by a fifth of the record's peak (the bar a tenth).
 
 Meshed in rows at the same 5 points a wavelength, in plane strain, the layer's image is as near
 its mode as free-form's (2 frequencies off, at the sidelobe), a finer, deeper mesh moves its
@@ -292,5 +302,5 @@ Every run must die away however long it lasts: the layer and a thin stiff crust 
 to 2 s and 3 s, and the layer under a gentle hill (2 m high, 8 m wide), each tenth of the run's
 RMS under the one before from the fourth, the last under 1e-3, 2e-3 and 1.5e-2 of the first's
 (axisymmetric, plane strain, Stacey): its first-order condition sends back some of what reaches
-the edges aslant, so Stacey's runs fall slower and a deeper mesh moves their bottom's echo. C-PML
-stays the default; Stacey's condition is for a quick look.
+the edges aslant, so Stacey's runs fall slower. C-PML stays the default; Stacey's condition is for
+a quick look.

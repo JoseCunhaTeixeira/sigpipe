@@ -19,7 +19,7 @@ from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import SourceType, Specfem2D
+from sigpipe.objects.forward.modeling import AbsorbingBoundary, SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
 from sigpipe.objects.grounds.drawing import (
@@ -564,6 +564,100 @@ def test_a_drawings_runs_cover_its_frame_whole_their_pml_around_it(
             assert (layout.left_pml_m, layout.right_pml_m) == pytest.approx(
                 (start_m - plan.shot_position_m, end_m - plan.shot_position_m)
             )
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        PLANE_STRAIN.replace(absorbing_boundary="stacey"),
+        PLANE_STRAIN.replace(absorbing_boundary="none"),
+        AXISYMMETRIC.replace(absorbing_boundary="none"),
+    ],
+    ids=["stacey", "free, plane strain", "free, axisymmetric"],
+)
+def test_stacey_and_free_edges_lie_where_the_c_pml_would_begin(settings: Specfem2D) -> None:
+    # No absorbing layer: the domain's edges are the model's sides and the bottom the depth rule
+    # gives (a wave of the band's lowest frequency in the fast half-space, 45 m, deeper than the
+    # model's 5.5 m), where C-PML would begin, no margin of plain elements beyond them.
+    layers = (Layer(name="top", material=SLOW), *BLANK.layers)
+    drawing = WIDE.replace(
+        depth_m=5.5, interfaces=(Interface(points_m=((-40.0, 2.0),)),), layers=layers
+    )
+    ground = drawn_ground(drawing, Path())
+
+    plans, _ = shots.shot_runs(
+        ground,
+        SHOT_POSITIONS_M,
+        [0.0] * len(SHOT_POSITIONS_M),
+        RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)),
+        settings,
+    )
+
+    for plan in plans:
+        layout = shots.run_layout(plan, WAVELET, settings)
+        pml = shots.run_layout(plan, WAVELET, settings.replace(absorbing_boundary="c-pml"))
+        assert pml.pml_top_m < -drawing.depth_m - 30.0
+        assert (layout.right_m, layout.right_pml_m) == pytest.approx((pml.right_pml_m,) * 2)
+        assert (layout.bottom_m, layout.pml_top_m) == pytest.approx((pml.pml_top_m,) * 2)
+        if settings.geometry == "plane_strain":
+            assert (layout.left_m, layout.right_m) == pytest.approx(
+                (drawing.span_m[0] - plan.shot_position_m, drawing.span_m[1] - plan.shot_position_m)
+            )
+            assert layout.left_pml_m == pytest.approx(layout.left_m)
+
+
+def test_free_edges_spun_about_a_shot_stand_at_the_frames_end_farthest_from_it() -> None:
+    # Free edges reflect where they stand: each shot spun about its axis is a disc out to the
+    # frame's end farthest from it, a shot and its mirror across the frame's middle (5 m) sharing
+    # theirs: 0 and 10 m (50 m), 6 m (46 m), 11 m (51 m). C-PML, which absorbs as the ground going
+    # on would, makes them all from one run, out to 51 m.
+    layers = (Layer(name="top", material=SLOW), *BLANK.layers)
+    ground = drawn_ground(
+        WIDE.replace(interfaces=(Interface(points_m=((-40.0, 2.0),)),), layers=layers), Path()
+    )
+    positions_m = (0.0, 6.0, 10.0, 11.0)
+    places = (ground, positions_m, [0.0] * len(positions_m), RECEIVER_POSITIONS_M,
+              np.zeros(len(RECEIVER_POSITIONS_M)))  # fmt: skip
+    free = AXISYMMETRIC.replace(absorbing_boundary="none")
+
+    plans, run_rows = shots.shot_runs(*places, free)
+    absorbed, _ = shots.shot_runs(*places, AXISYMMETRIC)
+
+    assert [run_index for run_index, _ in run_rows] == [0, 1, 0, 2]
+    assert [shots.run_layout(plan, WAVELET, free).right_m for plan in plans] == pytest.approx(
+        [50.0, 46.0, 51.0]
+    )
+    assert len(absorbed) == 1
+    assert shots.run_layout(absorbed[0], WAVELET, AXISYMMETRIC).right_pml_m == pytest.approx(51.0)
+
+
+@pytest.mark.parametrize("absorbing_boundary", ["stacey", "none"])
+def test_a_ground_the_same_all_along_is_folded_only_where_c_pml_absorbs_at_its_shot(
+    absorbing_boundary: AbsorbingBoundary,
+) -> None:
+    # A folded run's other side is its C-PML, from an element past its shot, which absorbs there
+    # as the ground going on would. Stacey's condition or a free edge there would send the shot's
+    # waves back: each shot is its own run, its edges an element (the half-space's Vs, 450 m/s)
+    # past its stations on each side.
+    settings = PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary)
+    places = (_flat(), SHOT_POSITIONS_M, [0.0] * len(SHOT_POSITIONS_M), RECEIVER_POSITIONS_M,
+              np.zeros(len(RECEIVER_POSITIONS_M)))  # fmt: skip
+
+    plans, _ = shots.shot_runs(*places, settings)
+    absorbed, _ = shots.shot_runs(*places, PLANE_STRAIN)
+
+    assert len(absorbed) == 1 and absorbed[0].folded
+    assert len(plans) == len(SHOT_POSITIONS_M) and not any(plan.folded for plan in plans)
+    for plan, x in zip(plans, SHOT_POSITIONS_M, strict=True):
+        layout = shots.run_layout(plan, WAVELET, settings)
+        element_m = layout.size_per_velocity_s * 450.0
+        assert (layout.left_m, layout.right_m) == pytest.approx(
+            (
+                RECEIVER_POSITIONS_M.min() - x - element_m,
+                RECEIVER_POSITIONS_M.max() - x + element_m,
+            )
+        )
 
 
 def test_a_ground_along_the_whole_line_is_cut_an_element_past_the_stations() -> None:

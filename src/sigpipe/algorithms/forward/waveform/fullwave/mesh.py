@@ -48,11 +48,12 @@ grows (the more rows it crosses there, the faster):
   the half-space's Vs at the lowest frequency to fit DEPTH_IN_WAVELENGTHS times above it, and for
   two such elements under the deepest boundary, source and station. A model with a frame (a
   drawing's) is covered whole, its PML around the frame's sides and bottom, never inside it; a
-  ground along the whole line is cut around the stations. Where the PML begins is a
-  straight line of the
-  mesh, vertical or horizontal: its elements lie wholly in it. The top is the ground's own
-  surface everywhere, the PML's too. The rows of an axisymmetric mesh's bottom PML grow outward
-  (_PML_ROW_GRADING): SPECFEM2D's C-PML grows in a column of equal elements beside the axis.
+  ground along the whole line is cut around the stations. Without a PML (`pml_element_count` 0:
+  Stacey's condition, free edges), the mesh ends where it would begin. Where the PML begins is a
+  straight line of the mesh, vertical or horizontal: its elements lie wholly in it. The top is
+  the ground's own surface everywhere, the PML's too. The rows of an axisymmetric mesh's bottom
+  PML grow outward (_PML_ROW_GRADING): SPECFEM2D's C-PML grows in a column of equal elements
+  beside the axis.
 - Beside the axis (a side's), an element touches it by a whole edge, never by a corner only
   (SPECFEM2D's axial elements need one): where the mesh Gmsh makes leaves a corner, a layer of
   elements is put along the axis, each by a whole edge of it, its nodes on the boundaries the
@@ -207,8 +208,9 @@ def side_mesh(
     `shot_position_m` + r, recorded at the distances `station_positions_m` (m, > 0) and
     `station_depths_m` (m below the surface there), for waves up to `max_frequency_hz` and down to
     `min_frequency_hz` (Hz), `points_per_wavelength` points for each S wavelength at
-    `max_frequency_hz`, its PML `pml_element_count` elements thick, around the model's frame where
-    given (`frame_span_m`, `frame_depth_m`: mesh_layout's), free-form. ValueError where
+    `max_frequency_hz`, its PML `pml_element_count` elements thick (0: none, its edges where the
+    PML would begin), around the model's frame where given (`frame_span_m`, `frame_depth_m`:
+    mesh_layout's), free-form. ValueError where
     the ground holds no density, or no material at some point, mesh_layout's; ImportError where
     Gmsh is not installed."""
     return _meshed(
@@ -278,7 +280,7 @@ def write_msh(run: MeshedRun, path: Path) -> None:
     x plus its shot's position; y the elevation), its quadrilaterals, and views of each element's
     value at its center GLL point (center_values): its Vs, Vp and density (VS_VIEW, VP_VIEW,
     DENSITY_VIEW) and the absorbing layer it lies in (ABSORBING_VIEW: 0 none, 1 along x, 2 along
-    z, 3 both; none under Stacey's condition, its layers plain elements, its edges absorbing)."""
+    z, 3 both; C-PML's alone: Stacey's condition and free edges have no layer)."""
     gmsh = _gmsh()
     mesh = run.mesh
     node_count, element_count = len(mesh.node_positions_m), len(mesh.element_nodes)
@@ -352,7 +354,7 @@ def mesh_layout(
     m down from elevation 0). ValueError for stations on the axis (at the source's point across a
     section: at_source_point), a depth below 0 or not one a station, a band that is not
     0 < min_frequency_hz < max_frequency_hz, points_per_wavelength not above 0 or
-    pml_element_count under 1."""
+    pml_element_count under 0 (0: no PML, the domain's edges where it would begin)."""
     station_positions_m = np.asarray(station_positions_m, dtype=float)
     station_depths_m = np.asarray(station_depths_m, dtype=float)
     where = (
@@ -395,8 +397,8 @@ def mesh_layout(
         )
     if not (math.isfinite(points_per_wavelength) and points_per_wavelength > 0):
         raise ValueError(f"points_per_wavelength must be > 0, got {points_per_wavelength}")
-    if pml_element_count < 1:
-        raise ValueError(f"pml_element_count must be 1 at least, got {pml_element_count}")
+    if pml_element_count < 0:
+        raise ValueError(f"pml_element_count must be 0 at least, got {pml_element_count}")
     size_per_velocity_s = (GLL_POINT_COUNT - 1) / (points_per_wavelength * max_frequency_hz)
     reach_left_m = 0.0 if axisymmetric else max(-float(station_positions_m.min()), 0.0)
     reach_right_m = max(float(station_positions_m.max()), 0.0)
@@ -701,16 +703,18 @@ def _geometry(gmsh: ModuleType, layout: MeshLayout, shift_m: float) -> list[int]
         tools.append((1, occ.addLine(
             occ.addPoint(x_m - shift_m, top_m, 0.0), occ.addPoint(x_m - shift_m, layout.bottom_m, 0.0)
         )))  # fmt: skip
+    # Where the PML begins, inside the domain (without one, its edges).
     above_m = float(bounds.surface.points_m[:, 1].max()) + 1.0
     for pml_m in (layout.left_pml_m, layout.right_pml_m):
-        if math.isfinite(pml_m):
+        if left_m + _TOLERANCE_M < pml_m < right_m - _TOLERANCE_M:
             tools.append((1, occ.addLine(
                 occ.addPoint(pml_m, above_m, 0.0), occ.addPoint(pml_m, layout.bottom_m, 0.0)
             )))  # fmt: skip
-    tools.append((1, occ.addLine(
-        occ.addPoint(float(left_m), layout.pml_top_m, 0.0),
-        occ.addPoint(float(right_m), layout.pml_top_m, 0.0),
-    )))  # fmt: skip
+    if layout.pml_top_m > layout.bottom_m + _TOLERANCE_M:
+        tools.append((1, occ.addLine(
+            occ.addPoint(float(left_m), layout.pml_top_m, 0.0),
+            occ.addPoint(float(right_m), layout.pml_top_m, 0.0),
+        )))  # fmt: skip
     occ.fragment([(2, domain)], tools)
     occ.synchronize()
     faces = [tag for _, tag in gmsh.model.getEntities(2)]
@@ -869,8 +873,9 @@ def _graded_rows(elements: _Elements, layout: MeshLayout) -> _Elements:
     the PML's top to (1 + _PML_ROW_GRADING) at its bottom, the elements staying rectangles.
     SPECFEM2D's C-PML grows, at a grid scale, in a column of equal elements beside the axis (an
     elastic run over a layer: test_a_layer_over_a_half_space_images_its_true_mode_0), and does not
-    where the rows differ. A mesh of plane strain has no axis: it comes back as it is."""
-    if not layout.axisymmetric:
+    where the rows differ. A mesh of plane strain has no axis, and one without a PML no bottom
+    PML: each comes back as it is."""
+    if not layout.axisymmetric or layout.pml_top_m <= layout.bottom_m + _TOLERANCE_M:
         return elements
     positions_m = elements.positions_m.copy()
     inside = positions_m[:, 1] < layout.pml_top_m - _TOLERANCE_M

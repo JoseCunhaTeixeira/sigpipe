@@ -1027,6 +1027,41 @@ def test_the_pml_is_as_many_elements_thick_as_asked_at_least(
         assert crossed.sum() >= pml_element_count
 
 
+@pytest.mark.parametrize(
+    ("axisymmetric", "meshing"),
+    [(True, "free"), (False, "free"), (False, "rows")],
+    ids=["side", "section, free-form", "section, rows"],
+)
+def test_without_an_absorbing_layer_the_mesh_ends_where_its_pml_would_begin(
+    axisymmetric: bool, meshing: Meshing
+) -> None:
+    # Stacey's condition or free edges: no PML element, the mesh's sides and bottom where C-PML
+    # would begin, each absorbing edge on one of them.
+    stations_m = STATION_POSITIONS_M if axisymmetric else SECTION_STATION_POSITIONS_M
+    places = (LAYER, 0.0, 0.0, stations_m, np.zeros(len(stations_m)), MAX_FREQUENCY_HZ,
+              MIN_FREQUENCY_HZ)  # fmt: skip
+    pml = mesh_layout(*places, axisymmetric=axisymmetric)
+    layout = mesh_layout(*places, axisymmetric=axisymmetric, pml_element_count=0)
+    mesh = (
+        side_mesh(*places, pml_element_count=0)
+        if axisymmetric
+        else section_mesh(*places, pml_element_count=0, meshing=meshing)
+    )
+
+    assert (layout.right_m, layout.bottom_m) == pytest.approx((pml.right_pml_m, pml.pml_top_m))
+    assert layout.left_m == pytest.approx(0.0 if axisymmetric else pml.left_pml_m)
+    assert mesh.pml_regions.shape == (0, 2)
+    assert element_qualities(mesh).min() > 0.0  # no row of no height where the PML would be
+    r_m, z_m = mesh.node_positions_m[:, 0], mesh.node_positions_m[:, 1]
+    assert (r_m.min(), r_m.max(), z_m.min()) == pytest.approx(
+        (layout.left_m, layout.right_m, layout.bottom_m)
+    )
+    edge = {1: (1, layout.bottom_m), 2: (0, layout.right_m), 4: (0, layout.left_m)}
+    for _, a, b, side in mesh.absorbing_edges.tolist():
+        coordinate, at_m = edge[side]
+        assert mesh.node_positions_m[[a, b], coordinate] == pytest.approx([at_m, at_m])
+
+
 @pytest.mark.parametrize("name", _rows(*DRAWN))
 def test_a_smooth_boundary_is_followed_within_its_chords(name: str) -> None:
     # An edge is straight between two nodes on an interface: it leaves the interface by L² / 8R at
@@ -1223,7 +1258,7 @@ def test_a_runs_mesh_file_reopens_in_gmsh_with_its_nodes_elements_and_views(
 
     assert path.read_text().startswith("$MeshFormat\n4.1 ")
     absorbing_layers = np.zeros(len(mesh.element_nodes))
-    if absorbing_boundary == "c-pml":  # Stacey's condition's layers are plain elements
+    if absorbing_boundary == "c-pml":  # C-PML's alone are a layer's
         absorbing_layers[mesh.pml_regions[:, 0]] = mesh.pml_regions[:, 1]
         assert set(absorbing_layers) == {0.0, 1.0, 2.0, 3.0}
     expected = {

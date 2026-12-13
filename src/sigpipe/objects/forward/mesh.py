@@ -49,7 +49,7 @@ class MeshedRun(Model):
     whether it is `folded` (its RunPlan's: a ground the same all along, the run in its own frame,
     its stations at the receivers' distances from each shot it makes, the shot's other side their
     mirror) and its `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its
-    absorbing_edges under Stacey's condition (its layers then plain elements), or none (its edges
+    absorbing_edges under Stacey's condition (no layer past them), or none (its edges
     free)."""
 
     HDF5: ClassVar[bool] = True

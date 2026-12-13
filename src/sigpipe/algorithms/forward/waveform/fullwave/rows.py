@@ -323,9 +323,9 @@ def _values(
 
 def _across(lines: _Lines, positions_m: np.ndarray, start_m: float, end_m: float) -> np.ndarray:
     """The lines across the block from `start_m` to `end_m` (r, m) at `positions_m` inside it:
-    (lines, n) z (m), the surface first, each boundary under it (the PML's top among them) and the
-    bottom last, each read from inside the block where it starts or ends. ValueError where
-    boundaries meet, cross or end inside the ground."""
+    (lines, n) z (m), the surface first, each boundary under it (the PML's top among them, where
+    there is a PML) and the bottom last, each read from inside the block where it starts or ends.
+    ValueError where boundaries meet, cross or end inside the ground."""
     sides = np.where(positions_m > (start_m + end_m) / 2, -1, 1)
     surface_m = np.nanmax(_values(lines.surface, positions_m, sides), axis=0)
     found_m = _values(lines.pieces, positions_m, sides)
@@ -334,9 +334,11 @@ def _across(lines: _Lines, positions_m: np.ndarray, start_m: float, end_m: float
         & (found_m > lines.bottom_m + VERTEX_TOLERANCE_M)
         & (np.abs(found_m - lines.pml_top_m) > VERTEX_TOLERANCE_M)
     )
-    candidates_m = np.vstack(
-        (np.where(inside, found_m, np.nan), np.full(len(positions_m), lines.pml_top_m))
+    pml_tops_m = np.full(
+        (int(lines.pml_top_m > lines.bottom_m + VERTEX_TOLERANCE_M), len(positions_m)),
+        lines.pml_top_m,
     )
+    candidates_m = np.vstack((np.where(inside, found_m, np.nan), pml_tops_m))
     ordered_m = -np.sort(-candidates_m, axis=0)  # down, NaN last
     joined = np.zeros(ordered_m.shape, dtype=bool)  # where one piece ends and the next starts
     joined[1:] = ordered_m[:-1] - ordered_m[1:] <= VERTEX_TOLERANCE_M
