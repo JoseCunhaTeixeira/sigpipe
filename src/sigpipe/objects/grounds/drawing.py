@@ -55,9 +55,9 @@ type Points = tuple[tuple[Finite, NonNegative], ...]
 type Material = Annotated[Elastic | Soil, Field(discriminator="kind")]
 
 # A drawing's cells unless told (m across and down): its picture's, a soil's samples' (a tenth of a
-# cell down, a quarter across) and its margins' (a cell above its bottom), fine enough that none
-# shows; the mesh follows its interfaces whatever they are.
-DRAWING_CELL_M = (0.1, 0.1)
+# cell down, a quarter across) and its margins' (a cell above its bottom), coarse enough for a page
+# to repaint the picture at once on every edit; the mesh follows its interfaces whatever they are.
+DRAWING_CELL_M = (0.5, 0.5)
 
 
 class Layer(Model):
