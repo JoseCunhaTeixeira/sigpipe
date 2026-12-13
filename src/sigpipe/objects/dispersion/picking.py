@@ -16,11 +16,13 @@ from sigpipe.objects.model import Array, Finite, Model, NonNegative, Positive
 # into the aliasing zone under two (resolution.min_resolvable_wavelength), where its points are
 # flagged, not cut.
 PICKED_WAVELENGTH_IN_SPACINGS = 1.0
-# The window's reach, the longest wavelength it reads, in window lengths: two. Past it the window
-# spans under half a wavelength and reads a ridge's velocity poorly: the line picker keeps no
-# point there unless told to (LineRules), the tracker ends a steep climb there
-# (Picking.reach_slope) and the checks flag the points there (resolution.longest_reached_wavelength).
-REACHED_WAVELENGTH_IN_WINDOW_LENGTHS = 2.0
+# The window's reach, the longest wavelength it reads, in window lengths: three. Its points there
+# carry the wide uncertainties a window gives its longest wavelengths (lorentzian_uncertainty);
+# past it the window spans under a third of a wavelength and reads a ridge's velocity too poorly:
+# the line picker keeps no point there unless told to (LineRules), the tracker ends a steep climb
+# there (Picking.reach_slope) and the checks flag the points there
+# (resolution.longest_reached_wavelength).
+REACHED_WAVELENGTH_IN_WINDOW_LENGTHS = 3.0
 # m/s: under it a ridge is an artefact (a correlation's zero lag, a mute's edge), not a slower
 # wave: the pickers search above it and an image's measures count nothing under it.
 ARTEFACT_SPEED_M_PER_S = 30.0

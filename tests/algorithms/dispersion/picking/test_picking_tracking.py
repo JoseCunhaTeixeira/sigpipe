@@ -613,7 +613,7 @@ def test_the_curve_is_the_kept_points_over_wavelength() -> None:
 
 def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     """Six receivers 5 m apart, whose ridges are broad at low frequencies, and a soft layer over a
-    stiff one: from 225 m/s at 4.7 Hz down to 105 at 6, flat at 82 above 9. Where the ridge turns
+    stiff one: from 311 m/s at 4.3 Hz down to 105 at 6, flat at 82 above 9. Where the ridge turns
     fast the tracking's smoothness holds it off the crest, by up to 5 %; the curve, each point at
     its column's peak in the corridor (a lasso along the ridge), keeps to it."""
     acquisition = LinearAcquisition(
@@ -641,8 +641,8 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
         min_frequency_hz=0.0,
         max_frequency_hz=30.0,
         min_velocity_m_per_s=30.0,
-        max_velocity_m_per_s=400.0,
-        velocity_count=371,
+        max_velocity_m_per_s=600.0,
+        velocity_count=571,
     )
     image = DispersionImage(
         energies=fv_map,
@@ -662,24 +662,18 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
         knee(curve.frequencies_hz[band]), rel=0.01
     )
     # Its steepest stretch, within the window's reach, is one run with the rest: a ridge turning
-    # fast, at 2 to 3.3 in |d ln v / d ln f|, steps less than a jump. The run ends at the reach
-    # (two window lengths, 50 m, at 4.66 Hz): the image's next column, 4.6 Hz, is at 53 m.
-    steepest = (curve.frequencies_hz >= 4.7) & (curve.frequencies_hz <= 6)
-    assert curve.frequencies_hz.min() == pytest.approx(4.7, abs=0.05)
-    inner = steepest & (curve.frequencies_hz >= 4.85)
-    assert curve.velocities_m_per_s[inner] == pytest.approx(
-        knee(curve.frequencies_hz[inner]), rel=0.02
-    )
-    # At the run's end its points follow the image's crest, 2.7 % under the knee at 4.7 Hz (the
-    # ridge broad there, its neighbours on one side only).
+    # fast, at 2 to 3.7 in |d ln v / d ln f|, steps less than a jump. The run ends at the reach
+    # (three window lengths, 75 m, at 4.27 Hz): the image's next column, 4.2 Hz, is at 81 m.
+    steepest = (curve.frequencies_hz >= 4.3) & (curve.frequencies_hz <= 6)
+    assert curve.frequencies_hz.min() == pytest.approx(4.3, abs=0.05)
     assert curve.velocities_m_per_s[steepest] == pytest.approx(
-        knee(curve.frequencies_hz[steepest]), rel=0.035
+        knee(curve.frequencies_hz[steepest]), rel=0.02
     )
 
 
 def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     """A ridge climbing at 3 in |d ln v / d ln f| toward its lowest frequencies, under 10 Hz, past
-    two window lengths (94 m) under 7.52 Hz: within the reach, a ridge turning fast, kept;
+    three window lengths (141 m) under 6.79 Hz: within the reach, a ridge turning fast, kept;
     beyond it, the smear of a ridge the window no longer resolves, where the run ends."""
     grid_frequencies_hz = np.arange(5.0, 30.25, 0.25)
     grid_velocities_m_per_s = np.arange(1.0, 1_501.0)
@@ -703,9 +697,9 @@ def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     (climbing,) = _curves(image, Picking(reach_slope=4.0))
     (strict,) = _curves(image, Picking(break_slope=2.0))
 
-    # From 7.75 Hz (83 m; the image's next column, 7.5 Hz, is at 95 m), at its first whole metre
+    # From 7 Hz (125 m; the image's next column, 6.75 Hz, is at 145 m), at its first whole metre
     # of wavelength there.
-    assert curve.frequencies_hz.min() == pytest.approx(7.75, abs=0.05)
+    assert curve.frequencies_hz.min() == pytest.approx(7.0, abs=0.05)
     assert curve.velocities_m_per_s == pytest.approx(climb(curve.frequencies_hz), rel=0.02)
     assert climbing.frequencies_hz.min() < 6.5
     # A limit of 2 within the reach too cuts the climb where it starts (10 Hz; its first whole
