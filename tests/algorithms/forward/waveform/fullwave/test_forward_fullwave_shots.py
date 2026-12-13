@@ -478,9 +478,9 @@ def _drawing(interface: Interface, *shapes: AnyShape) -> DrawnGround:
     )
 
 
-def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
-    # Its line at 2.1 m is painted at 2.25 m on its 0.25 m cells: its one run meshes the drawing,
-    # not its painted column.
+def test_a_drawing_level_all_along_spun_about_its_shots_is_run_once_as_it_is_drawn() -> None:
+    # Its line at 2.1 m is painted at 2.25 m on its 0.25 m cells: its one run, spun about each
+    # shot (axisymmetric), meshes the drawing, not its painted column.
     ground = _drawing(Interface(points_m=((START_M, 2.1),)))
 
     plans, _ = shots.shot_runs(
@@ -489,7 +489,7 @@ def test_a_drawing_level_all_along_is_run_once_as_it_is_drawn() -> None:
         [0.0] * len(SHOT_POSITIONS_M),
         RECEIVER_POSITIONS_M,
         np.zeros(len(RECEIVER_POSITIONS_M)),
-        PLANE_STRAIN,
+        AXISYMMETRIC,
     )
 
     assert shots.unchanged(ground)
@@ -530,14 +530,15 @@ WIDE = BLANK.replace(span_m=(-40.0, 50.0), depth_m=60.0, cell_m=(1.0, 1.0))
         (Interface(points_m=((-40.0, 2.0),)), AXISYMMETRIC),
         (Interface(points_m=((-40.0, 1.0), (50.0, 4.0))), PLANE_STRAIN),
     ],
-    ids=["level, one run, plane strain", "level, one run, axisymmetric", "sloping, a run a shot"],
+    ids=["level, plane strain", "level, axisymmetric", "sloping, plane strain"],
 )
 def test_a_drawings_runs_cover_its_frame_whole_their_pml_around_it(
     interface: Interface, settings: Specfem2D
 ) -> None:
     # The line far inside the frame: each run's PML begins at the frame's sides and bottom, never
-    # inside it. A run of one side, mirrored about every shot it makes, reaches the frame's end
-    # farthest from any of them (11 m from its start: 51 m).
+    # inside it. In plane strain each shot is a run over the frame, its PML at the frame's sides,
+    # the ground the same all along or not; a run spun about its shot (axisymmetric) makes every
+    # shot, out to the frame's end farthest from any of them (11 m from its start: 51 m).
     layers = (Layer(name="top", material=SLOW), *BLANK.layers)
     ground = drawn_ground(WIDE.replace(interfaces=(interface,), layers=layers), Path())
     (start_m, end_m), depth_m = WIDE.span_m, WIDE.depth_m
@@ -551,11 +552,13 @@ def test_a_drawings_runs_cover_its_frame_whole_their_pml_around_it(
         settings,
     )
 
-    assert len(plans) == (1 if shots.unchanged(ground) else len(SHOT_POSITIONS_M))
+    axisymmetric = settings.geometry == "axisymmetric"
+    assert len(plans) == (1 if axisymmetric else len(SHOT_POSITIONS_M))
     for plan in plans:
         layout = shots.run_layout(plan, WAVELET, settings)
         assert layout.pml_top_m == pytest.approx(-depth_m)
-        if plan.folded:
+        assert plan.folded is axisymmetric
+        if axisymmetric:
             assert layout.right_pml_m == pytest.approx(51.0)
         else:
             assert (layout.left_pml_m, layout.right_pml_m) == pytest.approx(

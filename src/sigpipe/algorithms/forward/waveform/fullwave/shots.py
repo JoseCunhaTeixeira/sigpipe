@@ -480,17 +480,18 @@ def shot_runs(
     """The runs that make the shots at `source_positions_m` (m along `ground`) and
     `source_depths_m` (m below its surface there) read at `receiver_positions_m` and
     `receiver_depths_m`, and for each shot the run it is made by and the rows of that run's
-    stations its receivers read (those that record it: recorded). A ground that is one column all
-    along the line is run once for the shots at each depth (within POSITION_MARGIN_M), its
-    stations every distance and depth those shots need (folded);
-    else, in plane strain, each shot is one run over the section around it. A drawing's runs cover
-    its frame whole, their PML around it (a folded run out to the frame's end farthest from any of
-    its shots). ValueError for an axisymmetric geometry on a ground that changes along the line: it
-    is run in plane strain (the settings' geometry)."""
+    stations its receivers read (those that record it: recorded). In plane strain, each shot of a
+    drawing, or of a ground that changes along the line, is one run over the section around it, a
+    drawing's covering its frame whole, its PML at the frame's sides and bottom. A run spun about
+    its shot (axisymmetric), or one of a ground along the whole line that is one column all along,
+    makes the shots at each depth (within POSITION_MARGIN_M), its stations every distance and
+    depth those shots need (folded), a drawing's out to the frame's end farthest from any of them.
+    ValueError for an axisymmetric geometry on a ground that changes along the line: it is run in
+    plane strain (the settings' geometry)."""
     receiver_positions_m = np.asarray(receiver_positions_m)
     receiver_depths_m = np.asarray(receiver_depths_m, dtype=float)
-    same_all_along = unchanged(ground)
-    if settings.geometry == "axisymmetric" and not same_all_along:
+    axisymmetric = settings.geometry == "axisymmetric"
+    if axisymmetric and not unchanged(ground):
         raise ValueError(
             "An axisymmetric run spins the ground around the shot, so the ground must be the same "
             "all along. A ground that changes needs plane strain."
@@ -509,7 +510,8 @@ def shot_runs(
                 )
             )
         )
-    if not same_all_along:  # plane strain: one run over the section around each shot
+    # Plane strain: one run over the section around each shot, a drawing's over its frame.
+    if not axisymmetric and (drawing is not None or not unchanged(ground)):
         plans: list[RunPlan] = []
         run_rows: list[tuple[int, np.ndarray]] = []
         for x, depth_m, shot_stations_m in zip(
@@ -553,7 +555,7 @@ def shot_runs(
         bounds = np.cumsum([len(one_m) for one_m in folded_m])[:-1]
         for i, shot_rows in zip(shots, np.split(rows.ravel(), bounds), strict=True):
             rows_by_shot[i] = (len(plans), shot_rows)
-        # Mirrored about each of its shots: out to the frame's end farthest from any of them.
+        # A drawing's, spun about each shot: out to the frame's end farthest from any of them.
         frame_span_m = (
             None
             if drawing is None

@@ -130,10 +130,14 @@ SPECFEM2D, nothing is read.
   strain), and SPECFEM2D runs neither Stacey's condition nor a moment tensor there: an
   axisymmetric run takes a vertical force, and C-PML or free edges.
 
-A ground that is one column all along the line is run once for the shots at each depth: one run
-holds every distance and depth their receivers need, a receiver read by its distance from the
-shot, either side, the motion across the shot its mirror's as the source's waves mirror. A
-drawing the same all along is run on itself, its lines where they are drawn.
+A ground along the whole line that is one column all along is run once for the shots at each
+depth: one run holds every distance and depth their receivers need, a receiver read by its
+distance from the shot, either side, the motion across the shot its mirror's as the source's waves
+mirror. A drawing is the model the user framed: in plane strain each of its shots is one run over
+the frame whole, its absorbing layers at the frame's sides and bottom, the ground the same all
+along or not. Spun about its shots (axisymmetric), a drawing the same all along is run once for the
+shots at each depth, out to the frame's end farthest from any of them, on itself, its lines where
+they are drawn.
 
 ## The other settings
 
@@ -230,20 +234,20 @@ plain ones. Timed on seven of the library's lines (their first runs, each alone 
 fixed cost a few seconds at most; three standard linear solids), with their Q, elastic and with
 Stacey's edges, these costs give each plane-strain run within 3.5 %, where one cost of 3 µs an
 element was 29 % under to 6 % over; axisymmetric runs take 5 to 12 % more. The line's cost
-(`checks.line_cost_check`) is its runs (one for a ground the same all along, one a shot otherwise)
-each as long as the checked shot's, meshed as the settings say, and in plane strain beside what it
-would be meshed the other way, or why that way does not mesh the ground; it fails past an hour
-(`LONG_LINE_S`).
+(`checks.line_cost_check`) is its runs (one a depth for a ground along the whole line that is one
+column all along, or an axisymmetric one; one a shot otherwise) each as long as the checked
+shot's, meshed as the settings say, and in plane strain beside what it would be meshed the other
+way, or why that way does not mesh the ground; it fails past an hour (`LONG_LINE_S`).
 
 ## A shot's waves
 
-`model_line` given a `frame_count` and `on_waves` makes each run dump its wavefield that many
-times (SPECFEM2D's `output_wavefield_dumps`, of the record's quantity) and hands each run's waves
-to `on_waves` with its mesh once the runs are made: its points' motion read onto a regular grid
-over its section from its shot (a ground the same all along: its one side, joined to its mirror),
-at their times from the run's start (`run_wavefield`). A shot's waves are its run's at its place
-and its time in its record (`shot_waves`): the shots a run makes share them. The dumps change no
-record, but a run with them reads other files than one without: asked with waves, a line's runs
+`model_line` given a `frame_count` and `on_waves` makes each run dump its wavefield that many times
+(SPECFEM2D's `output_wavefield_dumps`, of the record's quantity) and hands each run's waves to
+`on_waves` with its mesh once the runs are made: its points' motion read onto a regular grid over
+its section from its shot (a run that makes the shots at a depth: its one side, joined to its
+mirror), at their times from the run's start (`run_wavefield`). A shot's waves are its run's at its
+place and its time in its record (`shot_waves`): the shots a run makes share them. The dumps change
+no record, but a run with them reads other files than one without: asked with waves, a line's runs
 are run once more. A run with waves is kept with its dumps (`<key>.frames.npz` beside its
 seismograms); the dumps kept are trimmed to 2 GiB after each call (`MAX_KEPT_FRAMES_BYTES`), the
 least recently used first, their runs with them. `shot_run_waves` makes the run of one shot alone
