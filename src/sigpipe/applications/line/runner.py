@@ -467,13 +467,14 @@ def _process_record(
     profile_folder: Path,
     folder: Path,
 ) -> float:
-    """Runs in a worker: the record read from its file and run through the records' steps into
-    `folder`, a muted record's stream before its muting beside it (UNMUTED_FILE: the steps
-    without Shift and Mute), returning their duration in seconds."""
+    """Runs in a worker: the record read from its file and run through its steps (its own, else
+    the records') into `folder`, a muted record's stream before its muting beside it
+    (UNMUTED_FILE: the steps without Shift and Mute), returning their duration in seconds."""
     start = time.perf_counter()
     raw = read_record(profile_folder, profile, record)
-    processing.records.run([raw], folder)
-    save_before_muting(processing, raw, folder)
+    steps = processing.steps_of(record.name)
+    steps.run([raw], folder)
+    save_before_muting(steps, raw, folder)
     return time.perf_counter() - start
 
 

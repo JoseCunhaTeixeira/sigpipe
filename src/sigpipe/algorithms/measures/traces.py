@@ -10,7 +10,7 @@ from typing import Annotated
 
 import numpy as np
 from scipy.ndimage import uniform_filter1d
-from scipy.signal import correlate, hilbert, welch
+from scipy.signal import correlate, hilbert, medfilt, welch
 from scipy.stats import theilslopes
 
 from sigpipe.objects.acquisition.acquisition import known_acquisition
@@ -223,18 +223,49 @@ def _envelope(amplitudes: np.ndarray, times_s: np.ndarray) -> np.ndarray:
 
 
 def first_breaks(
-    amplitudes: np.ndarray, times_s: np.ndarray, windows: Windows, ratio: float
+    amplitudes: np.ndarray, times_s: np.ndarray, fraction: float, window_s: float
 ) -> np.ndarray:
-    """Each trace's first break: where its envelope, smoothed over 5 ms, first rises above
-    `ratio` times its noise RMS; NaN when it never does."""
-    noise_rms = np.sqrt(energy_per_sample(amplitudes, windows.noise))
-    envelope = _envelope(amplitudes, times_s)
+    """Each trace's first break, in two stages: where its envelope (its one-sample spikes taken
+    out) last rises through `fraction` of its peak before the peak, the arrival's rise (a noise
+    blip before it not taken); then, in the `window_s` seconds before (ten samples at least), its
+    last quiet sample, a sample before Maeda's AIC splits it into a quiet start and the rest
+    (aic_split). NaN for a dead trace."""
+    width = max(10, round(window_s / float(times_s[1] - times_s[0])))
+    envelope = np.abs(np.asarray(hilbert(medfilt(amplitudes, (1, 3)), axis=1)))
     breaks_s = np.full(amplitudes.shape[0], np.nan)
-    for i, trace in enumerate(envelope):
-        above = np.flatnonzero(trace > ratio * noise_rms[i])
-        if above.size:
-            breaks_s[i] = times_s[above[0]]
+    for i, trace in enumerate(amplitudes):
+        if not np.any(envelope[i]):
+            continue
+        peak = int(np.argmax(envelope[i]))
+        below = np.flatnonzero(envelope[i, : peak + 1] < fraction * envelope[i, peak])
+        rise = int(below[-1]) + 1 if below.size else 0
+        start = max(0, rise - width)
+        split = aic_split(trace[start : rise + 1])
+        if split is not None:
+            breaks_s[i] = times_s[max(0, start + split - 1)]
     return breaks_s
+
+
+def aic_split(trace: np.ndarray) -> int | None:
+    """Maeda's AIC onset: the sample splitting `trace` into a start and a rest of least summed
+    log variance, each weighed by its length, three samples each at least (the first sample of the
+    rest); None for a trace under 8 samples."""
+    count = trace.size
+    if count < 8:
+        return None
+    centred = trace - trace[: max(4, count // 20)].mean()  # its offset, for the sums' precision
+    sums, squares = np.cumsum(centred), np.cumsum(centred * centred)
+    before = np.arange(3, count - 3)
+    after = count - before
+    variance_before = squares[before - 1] / before - (sums[before - 1] / before) ** 2
+    variance_after = (squares[-1] - squares[before - 1]) / after - (
+        (sums[-1] - sums[before - 1]) / after
+    ) ** 2
+    floor = 1e-30 * max(float(squares[-1]) / count, 1e-300)  # a silent part: its log bounded
+    aic = before * np.log(np.maximum(variance_before, floor)) + (after - 1) * np.log(
+        np.maximum(variance_after, floor)
+    )
+    return int(before[np.argmin(aic)])
 
 
 def pulse_durations(

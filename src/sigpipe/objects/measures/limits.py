@@ -120,7 +120,7 @@ class SignalLimits(Model):
         "judged on a muted record alone (unmuted, a common delay changes no image).",
     )
     trigger_trace_count: int = Field(
-        default=6,
+        default=8,
         ge=4,
         description="The first breaks nearest the shot the trigger is fitted on: the direct "
         "wave's (farther, a refractor's head wave arrives first, its intercept time no "
@@ -131,8 +131,14 @@ class SignalLimits(Model):
         description="s, the first breaks' scatter about their line: beyond it they are no line, "
         "and no correction fixes the record.",
     )
-    first_break_ratio: Positive = Field(
-        default=5.0, description="A first break is the first sample above this x noise RMS."
+    first_break_fraction: Positive = Field(
+        default=0.2,
+        lt=1,
+        description="A trace's first break is searched before its envelope last rises through "
+        "this fraction of its peak, before the peak.",
+    )
+    first_break_window_s: Positive = Field(
+        default=0.05, description="s, how far before that its first break is searched."
     )
 
 

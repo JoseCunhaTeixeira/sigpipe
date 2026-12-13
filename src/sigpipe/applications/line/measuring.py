@@ -156,17 +156,19 @@ def measure_run(
     manifest = RunManifest.load(run_folder / MANIFEST_FILE)
     processing, profile = manifest.processing, manifest.profile
     by_name = {record.name: record for record in profile.records}
-    for outcome in manifest.records if muted(processing) else ():
-        # A muted run from before its records' stage saved them before their muting.
+    for outcome in manifest.records:
+        # A muted record of a run from before its records' stage saved them before their muting.
         folder = run_folder / outcome.folder
         record = by_name.get(outcome.name)
+        steps = processing.steps_of(outcome.name)
         if (
             outcome.status == "succeeded"
             and record is not None
+            and muted(steps)
             and not (folder / UNMUTED_FILE).exists()
             and (profile_folder / record.name).exists()
         ):
-            save_before_muting(processing, read_record(profile_folder, profile, record), folder)
+            save_before_muting(steps, read_record(profile_folder, profile, record), folder)
     measure_records(run_folder, processing, profile, manifest.records)
     for unit in window_folders(run_folder):
         folder = run_folder / unit
@@ -275,7 +277,7 @@ def measure_window(
             source="virtual",
             shot_time_s=0.0,  # the virtual source at the correlations' zero lag
             spectra=True,
-            records_muted=muted(processing),
+            records_muted=window_muted(processing, window),
             before_muting=None if before is None else (before, 0.0),
             image_band_hz=image_band(processing),
         )
@@ -308,8 +310,14 @@ def shot_context(processing: LineProcessing, record: Record) -> tuple[float, flo
     """Where `record`'s shot is on its processed file (s), and the shift its muting applied
     (None: not muted): muted, at 0 once moved by the trigger; not, where its file puts it (0
     when it says nothing)."""
-    shift = trigger_shift(processing, record)
-    return shot_time(processing, record) - shift, shift if muted(processing) else None
+    steps = processing.steps_of(record.name)
+    shift = trigger_shift(steps, record)
+    return shot_time(steps, record) - shift, shift if muted(steps) else None
+
+
+def window_muted(processing: LineProcessing, window: Window) -> bool:
+    """Whether `processing` mutes a record of `window`."""
+    return any(muted(processing.steps_of(name)) for name in window.records)
 
 
 def image_band(processing: LineProcessing) -> tuple[float, float] | None:
@@ -323,13 +331,13 @@ def image_band(processing: LineProcessing) -> tuple[float, float] | None:
     return dispersion.min_frequency_hz, dispersion.max_frequency_hz
 
 
-def save_before_muting(processing: LineProcessing, raw: Stream, folder: Path) -> None:
-    """Record `raw` (as read from its file: read_record) run through `processing`'s records'
-    steps without Shift and Mute, saved in its record's `folder` (UNMUTED_FILE): what its noise
-    is measured on (record_before_muting); nothing on a line that does not mute."""
-    if not muted(processing):
+def save_before_muting(steps: Pipeline, raw: Stream, folder: Path) -> None:
+    """Record `raw` (as read from its file: read_record) run through its `steps` without Shift
+    and Mute, saved in its record's `folder` (UNMUTED_FILE): what its noise is measured on
+    (record_before_muting); nothing for steps that do not mute."""
+    if not muted(steps):
         return
-    (stream,) = _in_memory(processing.records.without(Shift, Mute)).run([raw])
+    (stream,) = _in_memory(steps.without(Shift, Mute)).run([raw])
     stream.save(folder / UNMUTED_FILE)
 
 
@@ -343,9 +351,10 @@ def record_before_muting(
     it is not muted (its processed record is the same), or the folder holds none (a run from
     before the stage saved it)."""
     path = folder / UNMUTED_FILE
-    if not muted(processing) or not path.exists():
+    steps = processing.steps_of(record.name)
+    if not muted(steps) or not path.exists():
         return None
-    return Stream.load(path), shot_time(processing, record)
+    return Stream.load(path), shot_time(steps, record)
 
 
 def _correlations_before_muting(
@@ -355,7 +364,7 @@ def _correlations_before_muting(
     their muting (record_before_muting, in `records_folder`), by its steps before its image, a
     geometry each in the order window_stacks holds them; None on another line, or without them
     all."""
-    if processing.mode != ProcessingMode.PASSIVE_ACTIVE or not muted(processing):
+    if processing.mode != ProcessingMode.PASSIVE_ACTIVE or not window_muted(processing, window):
         return None
     by_name = {record.name: record for record in profile.records}
     streams: dict[str, Stream] = {}

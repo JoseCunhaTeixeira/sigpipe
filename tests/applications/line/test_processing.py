@@ -35,6 +35,7 @@ from sigpipe.applications.line.folder import (
     RUNNER,
     SPECTRA_FILE,
     STREAM_FILE,
+    UNMUTED_FILE,
     WINDOW_FIGURE_PREFIXES,
     WINDOW_FILE,
     RunError,
@@ -106,6 +107,8 @@ def test_a_line_processing_is_read_as_it_was_written(tmp_path: Path) -> None:
     processing = with_records(
         line_processing("passive-active"), Shift(), Mute(max_velocity_m_per_s=1_500.0), FilterIIR()
     )
+    own = with_records(line_processing("active"), Shift(trigger_time_s=0.01)).records
+    processing = processing.replace(record_steps={"2.mseed": own})
 
     processing.save(tmp_path / "line.yaml")
 
@@ -168,6 +171,26 @@ REFUSED = [
         ACTIVE.replace(records=ACTIVE.records.without(Save)),
         r"records: no Save: each window reads its records' saved streams\.",
         id="records not saved",
+    ),
+    pytest.param(
+        "shots",
+        ACTIVE.replace(record_steps={"2.mseed": ACTIVE.records.without(Save)}),
+        r"record_steps\[2\.mseed\]: no Save: each window reads its records' saved streams\.",
+        id="a record's own steps not saved",
+    ),
+    pytest.param(
+        "shots",
+        ACTIVE.replace(record_steps={"9.mseed": ACTIVE.records}),
+        r"record_steps names record 9\.mseed, which profile 'shots' does not hold\.",
+        id="a record's own steps for a record the profile does not hold",
+    ),
+    pytest.param(
+        "shots",
+        ACTIVE.replace(
+            record_steps={"2.mseed": with_records(ACTIVE, Shift(trigger_time_s=1.5)).records}
+        ),
+        r"record_steps\[2\.mseed\]: The trigger \(1\.5 s\) is past the end of record 2\.mseed",
+        id="a record's own trigger past its end",
     ),
     pytest.param(
         "shots",
@@ -443,6 +466,30 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
         assert window.error.startswith("record 2.mseed failed preprocessing: ")
 
 
+def test_a_record_runs_its_own_steps_and_is_measured_by_them(
+    records_folder: Path, processing_folder: Path
+) -> None:
+    folder = records_folder / "shots"
+    profile = read_profile(folder)
+    own = with_records(
+        ACTIVE, Shift(trigger_time_s=0.01), Mute(min_velocity_m_per_s=200.0, pulse_duration_s=0.1)
+    ).records
+    processing = ACTIVE.replace(record_steps={"2.mseed": own})
+
+    manifest = run_synthetic_line(records_folder, processing_folder, "shots", processing)
+
+    assert manifest.processing == processing
+    run_folder = find_run(manifest.run_id, processing_folder)
+    for record in profile.records:
+        steps = own if record.name == "2.mseed" else ACTIVE.records
+        (expected,) = steps.without(Save, Plot).run([read_record(folder, profile, record)])
+        unit = record_folder(run_folder / RECORDS_FOLDER, record.name)
+        np.testing.assert_allclose(Stream.load(unit / STREAM_FILE).amplitudes, expected.amplitudes)
+        # Measured by its own steps: a muted record's noise before its muting, kept beside it.
+        assert (unit / UNMUTED_FILE).exists() == (record.name == "2.mseed")
+    assert [window.status for window in manifest.windows] == ["succeeded"] * 3
+
+
 def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Path) -> None:
     folder = records_folder / "shots"
     profile = read_profile(folder)
@@ -456,11 +503,11 @@ def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Pat
     (own,) = muting.records.without(Save, Plot).run([raw])
     given_own = with_step(muting, Shift, trigger_time_s=0.02).records.without(Save, Plot)
     np.testing.assert_array_equal(own.amplitudes, given_own.run([raw])[0].amplitudes)
-    assert trigger_shift(muting, record) == pytest.approx(0.02)
+    assert trigger_shift(muting.records, record) == pytest.approx(0.02)
     # A trigger time given wins; without a Shift, the record as recorded.
     given = with_step(muting, Shift, trigger_time_s=0.005)
-    assert trigger_shift(given, record) == pytest.approx(0.005)
-    assert trigger_shift(ACTIVE, record) == 0.0
+    assert trigger_shift(given.records, record) == pytest.approx(0.005)
+    assert trigger_shift(ACTIVE.records, record) == 0.0
 
 
 def test_a_muted_record_is_measured_as_it_was_before_its_muting(
@@ -474,7 +521,7 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(
     )
     raw = read_record(folder, profile, record)
 
-    save_before_muting(muting, raw, tmp_path)
+    save_before_muting(muting.records, raw, tmp_path)
     found = record_before_muting(muting, record, tmp_path)
 
     # Neither its trigger shifted (part of the muting) nor muted: as recorded, detrended.
@@ -485,10 +532,11 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(
     # Its shot where the muting's shift puts the time origin; given a trigger, there; not
     # muted, where its file says. Not muted, its processed record is the same: none made again.
     assert shot == pytest.approx(0.02)
-    assert shot_time(with_step(muting, Shift, trigger_time_s=0.005), record) == pytest.approx(0.005)
-    assert shot_time(ACTIVE, record) == pytest.approx(0.02)
+    given = with_step(muting, Shift, trigger_time_s=0.005)
+    assert shot_time(given.records, record) == pytest.approx(0.005)
+    assert shot_time(ACTIVE.records, record) == pytest.approx(0.02)
     assert record_before_muting(ACTIVE, record, tmp_path) is None
-    save_before_muting(ACTIVE, raw, tmp_path / "not muted")
+    save_before_muting(ACTIVE.records, raw, tmp_path / "not muted")
     assert not (tmp_path / "not muted").exists()
 
 

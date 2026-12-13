@@ -1,11 +1,13 @@
-"""A line's processing: its mode, its windows, each record's steps and each window's, written as
-YAML; the rules it must meet on a profile (`check_line`), and a record and a window's records as
-the line reads them (`read_record`, `window_records`)."""
+"""A line's processing: its mode, its windows, each record's steps (the records' or a record's
+own) and each window's, written as YAML; the rules it must meet on a profile (`check_line`), and a
+record and a window's records as the line reads them (`read_record`, `window_records`)."""
 
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Self, override
+
+from pydantic import Field
 
 from sigpipe.algorithms.acquisition.windowing import build_windows
 from sigpipe.algorithms.records.processing.segmentation import segment_sample_count
@@ -51,13 +53,19 @@ DISPERSIONS = (DispersionPhaseShift, DispersionFTAN)
 
 class LineProcessing(Model):
     """A line's processing: in `mode`, its windows along the line (`windowing`), each record's
-    steps (`records`, run once on the whole record, the run's folder its own) and each window's
-    (`windows`, on its records cut to its receivers). Written and read as YAML."""
+    steps (`records`, run once on the whole record, the run's folder its own; a record named in
+    `record_steps` its own instead, by its file's name: a shot's own trigger and mute) and each
+    window's (`windows`, on its records cut to its receivers). Written and read as YAML."""
 
     mode: ProcessingMode
     windowing: Windowing = Windowing()
     records: Pipeline
+    record_steps: dict[str, Pipeline] = Field(default_factory=dict)
     windows: Pipeline
+
+    def steps_of(self, record: str) -> Pipeline:
+        """The steps record `record` (its file's name) runs: its own, else the records'."""
+        return self.record_steps.get(record, self.records)
 
     @override
     def save(self, path: Path) -> None:
@@ -85,11 +93,13 @@ def check_line(processing: LineProcessing, profile: Profile) -> None:
         )
     problems = [
         *_windowing_rules(processing, profile),
-        *_file_rules(processing),
+        *_record_steps_rules(processing, profile),
+        *_file_rules(processing, profile),
         *_muting_rules(processing, profile),
         *_band_rules(processing, profile),
         *_slicing_rules(processing, profile),
     ]
+    problems = list(dict.fromkeys(problems))  # a rule two records' steps break, said once
     if problems:
         raise ValueError(
             f"The '{processing.mode}' processing does not fit profile '{profile.name}':\n"
@@ -104,28 +114,28 @@ def count_positions(profile: Profile, windowing: Windowing) -> int:
     )
 
 
-def muted(processing: LineProcessing) -> bool:
-    """Whether `processing` mutes its records: a Shift or a Mute among their steps (a passive
-    line has neither)."""
-    return any(isinstance(step, Shift | Mute) for step in processing.records.steps)
+def muted(steps: Pipeline) -> bool:
+    """Whether a record's `steps` mute it: a Shift or a Mute among them (a passive line has
+    neither)."""
+    return any(isinstance(step, Shift | Mute) for step in steps.steps)
 
 
-def trigger_shift(processing: LineProcessing, record: Record) -> float:
-    """The shift `processing` gives `record`'s time origin, s: its Shift's trigger_time_s or, left
+def trigger_shift(steps: Pipeline, record: Record) -> float:
+    """The shift `record`'s `steps` give its time origin, s: their Shift's trigger_time_s or, left
     to None, the record's own trigger from its file (0 when it says none); 0 without a Shift, the
     record left as recorded."""
-    shift = processing.records.first(Shift)
+    shift = steps.first(Shift)
     if shift is None:
         return 0.0
     given_s = shift.trigger_time_s
     return float(given_s if given_s is not None else record.trigger_time_s or 0.0)
 
 
-def shot_time(processing: LineProcessing, record: Record) -> float:
-    """Where `record`'s shot is on it as recorded, s: where its Shift puts the time origin
-    (trigger_shift), else its file's trigger, else 0."""
-    if processing.records.first(Shift) is not None:
-        return trigger_shift(processing, record)
+def shot_time(steps: Pipeline, record: Record) -> float:
+    """Where `record`'s shot is on it as recorded, s: where its `steps`' Shift puts the time
+    origin (trigger_shift), else its file's trigger, else 0."""
+    if steps.first(Shift) is not None:
+        return trigger_shift(steps, record)
     return float(record.trigger_time_s or 0.0)
 
 
@@ -180,12 +190,41 @@ def _windowing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     return problems
 
 
-def _file_rules(processing: LineProcessing) -> list[str]:
+def _record_steps_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """Each record given its own steps a record of the profile."""
+    names = {record.name for record in profile.records}
+    return [
+        f"record_steps names record {name}, which profile '{profile.name}' does not hold."
+        for name in processing.record_steps
+        if name not in names
+    ]
+
+
+def _records_steps(
+    processing: LineProcessing, profile: Profile
+) -> list[tuple[str, Pipeline, tuple[Record, ...]]]:
+    """Each set of steps the profile's records run, with what a problem in it begins with (none
+    for the records', `record_steps[<name>]: ` for a record's own) and the records that run it;
+    the records' left out where every record has its own."""
+    own = processing.record_steps
+    shared = tuple(record for record in profile.records if record.name not in own)
+    found = [("", processing.records, shared)] if shared else []
+    found += [
+        (f"record_steps[{record.name}]: ", own[record.name], (record,))
+        for record in profile.records
+        if record.name in own
+    ]
+    return found
+
+
+def _file_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     """What the runner reads of a run's units: each record's saved stream, each window's saved
     image."""
-    problems: list[str] = []
-    if processing.records.first(Save) is None:
-        problems.append("records: no Save: each window reads its records' saved streams.")
+    problems = [
+        f"{where or 'records: '}no Save: each window reads its records' saved streams."
+        for where, steps, _ in _records_steps(processing, profile)
+        if steps.first(Save) is None
+    ]
     steps = processing.windows.steps
     imaged = [index for index, step in enumerate(steps) if isinstance(step, DISPERSIONS)]
     if not imaged or not any(isinstance(step, Save) for step in steps[imaged[-1] :]):
@@ -197,49 +236,70 @@ def _file_rules(processing: LineProcessing) -> list[str]:
 
 
 def _muting_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """Each record's muting (the records' steps', a record's own) within what it mutes
+    (_steps_muting_rules)."""
+    return [
+        problem
+        for where, steps, records in _records_steps(processing, profile)
+        for problem in _steps_muting_rules(steps, records, processing.mode, profile, where)
+    ]
+
+
+def _steps_muting_rules(
+    steps: Pipeline,
+    records: tuple[Record, ...],
+    mode: ProcessingMode,
+    profile: Profile,
+    where: str,
+) -> list[str]:
     """A muting that cuts something: a bound, or the trigger it applies (a shot's time origin,
-    given or from each record's file); what each record keeps once moved by its trigger, the
-    pulse at the shot at least and a window that starts within it. A passive line has no shot to
-    mute from."""
-    shift, mute = processing.records.first(Shift), processing.records.first(Mute)
+    given or from each record's file); what each of `records`, which run `steps`, keeps once
+    moved by its trigger, the pulse at the shot at least and a window that starts within it. A
+    passive line has no shot to mute from. Each problem begins with `where`."""
+    shift, mute = steps.first(Shift), steps.first(Mute)
     if shift is None and mute is None:
         return []
-    if processing.mode == ProcessingMode.PASSIVE:
-        return ["Shift and Mute count from a shot: a passive line has none. Remove them."]
-    shifts = {record.name: trigger_shift(processing, record) for record in profile.records}
+    if mode == ProcessingMode.PASSIVE:
+        return [f"{where}Shift and Mute count from a shot: a passive line has none. Remove them."]
+    shifts = {record.name: trigger_shift(steps, record) for record in records}
     bounds = ("min_time_s", "max_time_s", "min_velocity_m_per_s", "max_velocity_m_per_s")
     if (mute is None or all(getattr(mute, bound) is None for bound in bounds)) and not any(
         shifts.values()
     ):
-        return ["Shift and Mute keep everything: give Mute a time or a velocity, or remove them."]
+        return [
+            f"{where}Shift and Mute keep everything: give Mute a time or a velocity, or remove "
+            "them."
+        ]
     problems: list[str] = []
     # At least one sample kept after the slowest arrival: the trace at the shot never emptied.
     sample_s = 1 / profile.sampling_frequency_hz
     pulse = None if mute is None else mute.pulse_duration_at(profile.sampling_frequency_hz)
     if pulse is not None and pulse < sample_s * (1 - 1e-9):
         problems.append(
-            f"Mute.pulse_duration_s ({pulse:g} s) must be at least one sample of profile "
+            f"{where}Mute.pulse_duration_s ({pulse:g} s) must be at least one sample of profile "
             f"'{profile.name}' ({sample_s:g} s): the trace at the shot would keep nothing."
         )
     # The record whose data, once moved by its trigger, ends first: every record keeps its part.
-    record = min(profile.records, key=lambda one: one.duration_s - shifts[one.name])
+    record = min(records, key=lambda one: one.duration_s - shifts[one.name])
     shift_time_s = shifts[record.name]
     end_s = record.duration_s - shift_time_s
     if pulse is not None and pulse > end_s * (1 + 1e-9):
         problems.append(
-            f"The trigger ({shift_time_s:g} s) and Mute.pulse_duration_s ({pulse:g} s) exceed "
+            f"{where}The trigger ({shift_time_s:g} s) and Mute.pulse_duration_s ({pulse:g} s) "
+            "exceed "
             "record "
             f"{record.name} ({record.duration_s:.2f} s): the pulse at the shot would not fit. "
             "Lower the trigger or the pulse."
         )
     elif pulse is None and end_s <= 0:
         problems.append(
-            f"The trigger ({shift_time_s:g} s) is past the end of record {record.name} "
+            f"{where}The trigger ({shift_time_s:g} s) is past the end of record {record.name} "
             f"({record.duration_s:.2f} s): nothing would be kept. Lower the trigger."
         )
     if mute is not None and mute.min_time_s is not None and mute.min_time_s >= end_s:
         problems.append(
-            f"Mute.min_time_s ({mute.min_time_s:g} s) is past the end of record {record.name}'s "
+            f"{where}Mute.min_time_s ({mute.min_time_s:g} s) is past the end of record "
+            f"{record.name}'s "
             "data "
             f"once moved by its trigger ({end_s:.2f} s): nothing would be kept."
         )
@@ -247,20 +307,38 @@ def _muting_rules(processing: LineProcessing, profile: Profile) -> list[str]:
 
 
 def _band_rules(processing: LineProcessing, profile: Profile) -> list[str]:
-    """Each band within the profile's: the filter's and the whitening's below the Nyquist
-    frequency, their derived tops above their bottoms; the images' within what they keep."""
+    """Each band within the profile's, for each record's steps (the records', a record's own:
+    _steps_band_rules)."""
+    return [
+        problem
+        for where, steps, _ in _records_steps(processing, profile)
+        for problem in _steps_band_rules(steps, processing, profile, where)
+    ]
+
+
+def _steps_band_rules(
+    steps: Pipeline, processing: LineProcessing, profile: Profile, where: str
+) -> list[str]:
+    """Each band within the profile's: the filter of a record's `steps` (a problem with it
+    beginning with `where`) and the whitening below the Nyquist frequency, their derived tops
+    above their bottoms; the images' within what they keep."""
     name, nyquist_hz = profile.name, profile.nyquist_frequency_hz
     problems: list[str] = []
     kept = (0.0, nyquist_hz)  # the band the filter and the whitening keep
-    if (filtering := processing.records.first(FilterIIR)) is not None:
+    if (filtering := steps.first(FilterIIR)) is not None:
         if filtering.max_frequency_hz is None:
             top_hz = IIR_MAX_FREQUENCY_NYQUIST_FRACTION * nyquist_hz
-            problems += _below_derived("FilterIIR", filtering.min_frequency_hz, top_hz, profile)
+            problems += [
+                where + problem
+                for problem in _below_derived(
+                    "FilterIIR", filtering.min_frequency_hz, top_hz, profile
+                )
+            ]
         elif filtering.max_frequency_hz >= nyquist_hz:
             top_hz = filtering.max_frequency_hz
             problems.append(
-                f"FilterIIR.max_frequency_hz ({top_hz:g} Hz) must be below the Nyquist frequency "
-                f"of profile '{name}' ({nyquist_hz:g} Hz)."
+                f"{where}FilterIIR.max_frequency_hz ({top_hz:g} Hz) must be below the Nyquist "
+                f"frequency of profile '{name}' ({nyquist_hz:g} Hz)."
             )
         else:
             top_hz = filtering.max_frequency_hz

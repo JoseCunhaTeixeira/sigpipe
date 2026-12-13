@@ -7,6 +7,7 @@ import pytest
 from sigpipe.algorithms.measures.signal import measure_signal
 from sigpipe.algorithms.measures.traces import (
     Windows,
+    aic_split,
     dead_clipped_nan,
     first_breaks,
     lateral_coherence,
@@ -42,14 +43,20 @@ FREQUENCY_HZ = 20.0  # Hz, the wavelet's center
 MIN_VELOCITY_M_PER_S, MAX_VELOCITY_M_PER_S, PADDING_S = 80.0, 1_500.0, 0.05
 
 
-def _shot(noise: float = 0.02, t0: float = 0.0, duration_s: float = 2.0, seed: int = 0) -> Stream:
+def _shot(
+    noise: float = 0.02,
+    t0: float = 0.0,
+    duration_s: float = 2.0,
+    seed: int = 0,
+    first_receiver_m: float = 2.0,
+) -> Stream:
     """A causal wavelet (Berlage: a damped, delayed cosine, starting at the arrival) moving out
-    at VELOCITY from a source 2 m before the first receiver, decaying with offset, over white
-    noise of RMS `noise`; it peaks at 1 on the nearest trace."""
+    at VELOCITY from a source `first_receiver_m` before the first receiver, decaying with offset,
+    over white noise of RMS `noise`; it peaks at 1 2 m from the shot."""
     rng = np.random.default_rng(seed)
     times_s = np.arange(int(duration_s * SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
     receivers = tuple(
-        Coordinate(x_m=2.0 + i * SPACING_M, y_m=0.0, z_m=0.0) for i in range(N_TRACES)
+        Coordinate(x_m=first_receiver_m + i * SPACING_M, y_m=0.0, z_m=0.0) for i in range(N_TRACES)
     )
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), receivers=receivers
@@ -198,7 +205,7 @@ def test_the_first_breaks_give_the_trigger_and_the_velocity() -> None:
     for t0 in (0.0, 0.05):
         stream = _shot(t0=t0)
         breaks = first_breaks(
-            stream.amplitudes.astype(float), np.asarray(stream.times_s), _windows(stream), ratio=5.0
+            stream.amplitudes.astype(float), np.asarray(stream.times_s), 0.2, 0.05
         )
         fit = trigger_shift(breaks, np.asarray(known_acquisition(stream.acquisition).offsets_m))
 
@@ -213,7 +220,7 @@ def test_the_pulse_lasts_from_the_first_break_to_its_energys_fall() -> None:
     # about 120 ms: every trace's pulse, whatever its amplitude. A trace without a break has none.
     stream = _shot()
     xt, times_s = stream.amplitudes.astype(float), np.asarray(stream.times_s, dtype=float)
-    breaks = first_breaks(xt, times_s, _windows(stream), ratio=5.0)
+    breaks = first_breaks(xt, times_s, 0.2, 0.05)
     breaks[3] = np.nan
 
     pulses = pulse_durations(xt, times_s, breaks, ratio=0.1, max_duration_s=0.5)
@@ -374,7 +381,7 @@ def test_a_record_is_long_enough_when_it_leaves_its_reach_room_for_noise() -> No
 def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> None:
     # A shot 30 ms late in its file, the muting's trigger left at 0: on the muted record its
     # first breaks would be the mute's edge; before its muting, they put the shot 30 ms off.
-    late = _shot(t0=0.03)
+    late = _shot(t0=0.03, first_receiver_m=SPACING_M)
     muted = Mute(
         min_velocity_m_per_s=MIN_VELOCITY_M_PER_S,
         max_velocity_m_per_s=MAX_VELOCITY_M_PER_S,
@@ -412,6 +419,52 @@ def test_a_muted_records_trigger_and_pulse_are_measured_before_its_muting() -> N
     error = unmuted["trigger_error_s"]
     assert error.value == pytest.approx(0.03, abs=0.005)
     assert error.passed and error.threshold is None
+
+
+def test_a_trigger_is_measured_only_from_a_shot_a_receiver_spacing_from_a_receiver() -> None:
+    # Farther from every receiver, its nearest first breaks may be a refractor's head wave's
+    # already, their line crossing the shot's time late: not measured.
+    def trigger(first_receiver_m: float) -> Measure:
+        stream = _shot(t0=0.02, first_receiver_m=first_receiver_m)
+        report = measure_signal(stream, SignalLimits(), source="shot", shot_time_s=0.0)
+        return next(one for one in report.measures if one.name == "trigger_error_s")
+
+    near, far = trigger(SPACING_M), trigger(2 * SPACING_M)
+
+    assert near.value == pytest.approx(0.02, abs=0.003)
+    assert _over(near).startswith("the first breaks of the 8 traces nearest the shot")
+    assert far.value is None and far.passed
+    assert _over(far) == "none: no receiver within a receiver spacing of the shot"
+
+
+def test_a_first_break_is_the_last_quiet_sample_before_the_arrival() -> None:
+    # The wavelet arriving 50 ms after the shot plus offset / VELOCITY, over little noise: each
+    # trace's break within two samples before its arrival, though a blip a tenth of the arrival's
+    # peak comes 100 ms before it on one trace. A dead trace has no break.
+    stream = _shot(noise=1e-3, t0=0.05, first_receiver_m=SPACING_M)
+    amplitudes = stream.amplitudes.astype(float)[:4]
+    times_s = np.asarray(stream.times_s, dtype=float)
+    arrivals_s = 0.05 + known_acquisition(stream.acquisition).offsets_m[:4] / VELOCITY_M_PER_S
+    blip = int((arrivals_s[1] - 0.1) * SAMPLING_FREQUENCY_HZ)
+    amplitudes[1, blip : blip + 3] += 0.1 * np.abs(amplitudes[1]).max()
+    amplitudes[3] = 0.0
+
+    breaks_s = first_breaks(amplitudes, times_s, 0.2, 0.05)
+
+    sample_s = 1 / SAMPLING_FREQUENCY_HZ
+    assert np.all(breaks_s[:3] <= arrivals_s[:3] + sample_s / 2)
+    assert np.all(breaks_s[:3] >= arrivals_s[:3] - 2.5 * sample_s)
+    assert np.isnan(breaks_s[3])
+
+
+def test_aic_splits_a_trace_where_its_variance_changes() -> None:
+    rng = np.random.default_rng(1)
+    trace = np.concatenate([rng.standard_normal(300), 10 * rng.standard_normal(200)])
+
+    split = aic_split(trace)
+
+    assert split is not None and abs(split - 300) <= 2
+    assert aic_split(trace[:7]) is None
 
 
 def test_the_trigger_is_fitted_on_the_direct_wave_nearest_the_shot() -> None:

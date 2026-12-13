@@ -31,6 +31,7 @@ from sigpipe.algorithms.measures.traces import (
     usable_band,
 )
 from sigpipe.objects.acquisition.acquisition import known_acquisition
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.measures.limits import SignalLimits
 from sigpipe.objects.measures.report import Measure, SignalReport, number_text
 from sigpipe.objects.model import Float32Array, Float64Array, Model, array_schema
@@ -285,12 +286,16 @@ def measure_signal(
     # arrival, and a first break on it is the mute's edge.
     arrivals = unmuted.muted or applied_shift_s is None
     breaks_s = (
-        first_breaks(unmuted.amplitudes, unmuted.times_s, noise, limits.first_break_ratio)
+        first_breaks(
+            unmuted.amplitudes,
+            unmuted.times_s,
+            limits.first_break_fraction,
+            limits.first_break_window_s,
+        )
         if arrivals
         else np.full(trace_count, np.nan)
     )
-    # Only the traces whose own SNR passes: a noisy trace's envelope crosses the threshold on
-    # noise, early or late.
+    # Only the traces whose own SNR passes: on a noisy trace, noise may rise first.
     breaks_s[~usable | (snrs_db < limits.min_snr_db)] = np.nan
     # The shot's pulse: how long its energy lasts after the first break, the median over the traces
     # nearest the shot that show one; the width a mute keeps after the slowest arrival.
@@ -321,13 +326,15 @@ def measure_signal(
             )
         )
     # The trigger from the breaks nearest the shot: the direct wave's line runs through the
-    # shot (farther, a refractor's head wave arrives first, its intercept no trigger's). Their
-    # scatter about a line through every break: per-trace delays, which no correction fixes.
-    # Without four breaks, or on a noisy record whose breaks come late, neither is measured,
-    # nor wrong.
+    # shot (farther, a refractor's head wave arrives first, its intercept no trigger's), and
+    # from a shot farther than a receiver spacing from every receiver, its nearest breaks may be
+    # a head wave's already: not measured. Their scatter about a line through every break:
+    # per-trace delays, which no correction fixes. Without four breaks, or on a noisy record
+    # whose breaks come late, neither is measured, nor wrong.
+    near = _receiver_near_the_shot(stream, offsets_m)
     direct_wave = (
         trigger_shift(breaks_s, offsets_m, nearest_count=limits.trigger_trace_count)
-        if snr_ok
+        if snr_ok and near
         else None
     )
     every = trigger_shift(breaks_s, offsets_m) if snr_ok else None
@@ -338,6 +345,8 @@ def measure_signal(
     error_over = (
         f"the first breaks of the {min(break_count, limits.trigger_trace_count)} traces nearest "
         f"the shot whose SNR passes{before}"
+        if near
+        else "none: no receiver within a receiver spacing of the shot"
     )
     # The trigger is the muting's: unmuted, a common delay changes no image, reported.
     muted = applied_shift_s is not None
@@ -664,3 +673,15 @@ def _reach(reach_m: float | None, within: np.ndarray) -> str:
 
 def _finite(value: float | None) -> float | None:
     return None if value is None or not np.isfinite(value) else round(float(value), 4)
+
+
+def _receiver_near_the_shot(stream: Stream, offsets_m: np.ndarray) -> bool:
+    """Whether a receiver of `stream` is within a receiver spacing of its shot (the median
+    spacing of its receivers along x), `offsets_m` its receivers' distances from the shot."""
+    positions_m = np.sort(
+        [receiver.x_m for receiver in known_acquisition(stream.acquisition).receivers]
+    )
+    if positions_m.size < 2:
+        return False
+    spacing_m = float(np.median(np.diff(positions_m)))
+    return bool(offsets_m.min() <= spacing_m + POSITION_MARGIN_M)
