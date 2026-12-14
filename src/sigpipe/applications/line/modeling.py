@@ -48,6 +48,7 @@ a trace each receiver, its trace there is zeros, whatever the line adds to the o
 What the line drew and applied is stated (DrawnLine), never computed: the line's truth, what the
 records' waves are made of, is its user's."""
 
+import re
 import threading
 from collections.abc import Callable
 from itertools import pairwise
@@ -838,14 +839,38 @@ def run_name(run: MeshedRun, description: LineDescription) -> str:
     shots_<depth>_m_down for one making every shot at one depth (within POSITION_MARGIN_M), and
     shots<n>_<m>... for one making some of them, its shots' numbers (free edges spun about each
     shot: those as far from the model's far end); n as write_line numbers the shots."""
-    count = shot_count(description)
+    return _shots_name(run.shot_indices, np.asarray(shot_depths_m(description)))
+
+
+def run_shot_indices(name: str, description: LineDescription) -> tuple[int, ...]:
+    """The shots (from 0, in their order) that the run of the line `description` describes whose
+    files are named `name` makes: run_name read back, without the run's mesh. ValueError for a
+    name run_name gives none of the line's runs."""
+    depths_m = np.asarray(shot_depths_m(description))
+    count = depths_m.size
+    # Every shot, every shot at one depth, and the shots the name numbers (shot<n>, shots<n>_<m>),
+    # each named as run_name names it: the one named so.
+    candidates = [tuple(range(count))]
+    candidates += [
+        tuple(np.flatnonzero(np.abs(depths_m - depth_m) <= POSITION_MARGIN_M).tolist())
+        for depth_m in depths_m
+    ]
+    if numbered := re.fullmatch(r"shots?(\d+(?:_\d+)*)", name):
+        candidates.append(tuple(int(number) - 1 for number in numbered[1].split("_")))
+    for shots in candidates:
+        if all(0 <= shot < count for shot in shots) and _shots_name(shots, depths_m) == name:
+            return shots
+    raise ValueError(f"No run of the line is named {name!r}.")
+
+
+def _shots_name(shots: tuple[int, ...], depths_m: np.ndarray) -> str:
+    """The name run_name gives a run making `shots` of a line whose shots stand at `depths_m`."""
+    count = depths_m.size
     width = len(str(count))
-    shots = run.shot_indices
     if len(shots) == 1:
         return f"shot{shots[0] + 1:0{width}d}"
     if len(shots) == count:
         return "all_shots"
-    depths_m = np.asarray(shot_depths_m(description))
     depth_m = float(depths_m[shots[0]])
     if np.count_nonzero(np.abs(depths_m - depth_m) <= POSITION_MARGIN_M) == len(shots):
         return f"shots_{depth_m:g}_m_down"

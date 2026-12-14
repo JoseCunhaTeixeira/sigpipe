@@ -39,6 +39,7 @@ from sigpipe.applications.line.modeling import (
     model_line,
     read_description,
     read_line_files,
+    run_shot_indices,
     write_line,
 )
 from sigpipe.applications.line.processing import LineProcessing
@@ -142,6 +143,7 @@ def test_each_runs_mesh_is_written_as_itself_a_picture_and_gmshs_file_named_for_
     }
     assert len(line.meshes) == len(names)
     for name, run in zip(names, line.meshes, strict=True):
+        assert run_shot_indices(name, description) == run.shot_indices  # its name read back
         assert run.folded is folded  # one run's shot at its depth folded too
         assert MeshedRun.load(folder / MESH_FOLDER / f"{name}.hdf5") == run
         assert (folder / MESH_FOLDER / f"{name}.png").read_bytes()[:4] == b"\x89PNG"
@@ -181,6 +183,19 @@ def test_runs_sharing_a_depth_are_each_named_for_their_shots(tmp_path: Path) -> 
         for name in ("shots1_4", "shots2_3")
         for suffix in (".hdf5", ".png", ".msh")
     }
+    assert [run_shot_indices(name, description) for name in ("shots1_4", "shots2_3")] == [
+        (0, 3),
+        (1, 2),
+    ]
+
+
+@pytest.mark.parametrize("name", ["shot3", "shot01", "shots1", "shot1_2", "shots_2_m_down", "mesh"])
+def test_a_name_no_run_of_the_line_has_is_refused(name: str) -> None:
+    # Two shots on the surface: shot1, shot2 or all_shots alone.
+    description = changed(BASE, shots__every=None, shots__positions_m=(-2.0, 13.0))
+
+    with pytest.raises(ValueError, match="No run of the line is named"):
+        run_shot_indices(name, description)
 
 
 def test_the_positions_stand_on_the_grounds_surface(tmp_path: Path) -> None:
