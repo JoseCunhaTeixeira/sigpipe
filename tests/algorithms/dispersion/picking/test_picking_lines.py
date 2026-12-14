@@ -406,6 +406,21 @@ def test_two_pieces_of_mode_0_meeting_at_a_point_are_one_mode() -> None:
         assert list(result.labels) == [0, 0]
 
 
+def test_two_pieces_of_mode_0_apart_across_a_wide_gap_are_one_mode() -> None:
+    # Mode 0 falling by a third across a gap from 9.5 to 20 Hz, more than join_fall allows between
+    # pieces that nearly meet, as little as its links allow over the gap: one mode.
+    def steep(frequencies_hz: np.ndarray) -> np.ndarray:
+        return 420.0 * (frequencies_hz / 8.0) ** -0.45
+
+    def low(frequencies_hz: np.ndarray) -> np.ndarray:
+        return ((frequencies_hz >= 7.0) & (frequencies_hz <= 9.5)).astype(float)
+
+    line = [window(x, [(steep, low), (steep, above(20.0))]) for x in range(3)]
+    for result in label_line(line, LineRules()):
+        assert len(result.segments) == 2
+        assert list(result.labels) == [0, 0]
+
+
 def test_a_peak_split_in_two_close_maxima_is_one_ridge() -> None:
     def twin(frequencies_hz: np.ndarray) -> np.ndarray:
         return 1.05 * mode_0(frequencies_hz)

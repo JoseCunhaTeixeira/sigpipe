@@ -667,8 +667,8 @@ def _ordered(a: Segment, label_a: int, b: Segment, label_b: int, rules: LineRule
     where they overlap on two ridges, however little; apart in frequency, the higher mode at
     least as fast as the lower one could be there: ending below the lower one's start, faster
     than it starts (the lower mode rising toward the lowest frequencies, by `join_rise` at most
-    where it bumps); starting past its end, no slower than it could have fallen to (`join_fall`,
-    as across a mode's gap)."""
+    where it bumps); starting past its end, no slower than it could have fallen to (_fall, as
+    across a mode's gap)."""
     high, low = (a, b) if label_a > label_b else (b, a)
     if _two_ridges(a, b, rules):
         return _slower(low, high)
@@ -678,10 +678,9 @@ def _ordered(a: Segment, label_a: int, b: Segment, label_b: int, rules: LineRule
             >= -rules.join_rise
         )
     if high.frequencies_hz[0] > low.frequencies_hz[-1]:
-        return (
-            math.log(float(high.velocities_m_per_s[0]) / float(low.velocities_m_per_s[-1]))
-            >= -rules.join_fall
-        )
+        return math.log(
+            float(high.velocities_m_per_s[0]) / float(low.velocities_m_per_s[-1])
+        ) >= -_fall(low, high, rules)
     return True
 
 
@@ -700,13 +699,23 @@ def _slower(segment: Segment, other: Segment) -> bool:
 
 def _joins(low: Segment, high: Segment, rules: LineRules) -> bool:
     """Whether `high` (the piece starting at the higher frequency) continues `low` as one mode:
-    its first point at most `join_rise` faster and `join_fall` slower (ln) than `low` there (its
-    last point, past its end)."""
+    its first point at most `join_rise` faster and at most _fall slower (ln) than `low` there
+    (its last point, past its end)."""
     there_m_per_s = float(
         np.interp(float(high.frequencies_hz[0]), low.frequencies_hz, low.velocities_m_per_s)
     )
     step = math.log(float(high.velocities_m_per_s[0]) / there_m_per_s)
-    return -rules.join_fall <= step <= rules.join_rise
+    return -_fall(low, high, rules) <= step <= rules.join_rise
+
+
+def _fall(low: Segment, high: Segment, rules: LineRules) -> float:
+    """How much slower (ln) a mode may be at the first point of `high` than at the last of `low`,
+    the piece before it: `join_fall`, or across a gap in frequency as much as a ridge's links
+    allow over it (`link_slope` in log-log), the mode dispersing over the gap as over its points.
+    (A mode's piece below a wide gap, mode 0 at the lowest frequencies, joined the rest only
+    through a faster ridge in the gap when the fall was held to `join_fall`.)"""
+    gap = math.log(float(high.frequencies_hz[0]) / float(low.frequencies_hz[-1]))
+    return max(rules.join_fall, rules.link_slope * gap)
 
 
 def _cost(window: _Prepared, labels: Sequence[int], rules: LineRules) -> float:

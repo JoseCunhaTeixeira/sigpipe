@@ -119,7 +119,7 @@ def measure_curve(
     # The picker follows its ridge as far as it holds, at either end: its points under twice the
     # spacing (the aliasing zone, where the ridge may be its alias) and over
     # REACHED_WAVELENGTH_IN_WINDOW_LENGTHS window lengths (beyond the window's reach, where it
-    # resolves no velocity). A point on a limit is within it (LIMIT_MARGIN_FRACTION).
+    # resolves no velocity). A point on a limit is within it (WAVELENGTH_MARGIN_FRACTION).
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
     aliased = _past(wavelengths_m, min_wavelength_m or None, below=True)
     aliased_fraction = float(np.mean(aliased)) if point_count else None
@@ -297,6 +297,12 @@ def measure_curve(
     )
 
 
+# Two wavelengths within this fraction of each other are one, a limit's too: resampled every
+# metre, a curve can hold a point at exactly twice a 1.5 m spacing, which rounding puts a hair
+# under, or two points at one wavelength a hair apart.
+WAVELENGTH_MARGIN_FRACTION = 1e-5
+
+
 def jump_steps(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
     """The relative velocity step from each point to the next (`frequencies_hz` sorted), where it is
     steeper than JUMP_SLOPE, 0 elsewhere: a step onto another mode, not the ridge's dispersion
@@ -325,11 +331,13 @@ def slide_of(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Slid
     velocity stays above the stretch's start by more than half the rise, as on a faster mode,
     itself dispersive. None without one. A pick sliding over many columns onto another mode
     steps little from each to the next; the ridge's bumps fall back, more slowly than they
-    rose."""
+    rose. A wavelength held from one point to the next, to WAVELENGTH_MARGIN_FRACTION, does not
+    grow."""
     order = np.argsort(frequencies_hz, kind="stable")
     frequencies_hz = np.asarray(frequencies_hz)[order]
     velocities_m_per_s = np.asarray(velocities_m_per_s)[order]
-    grows = np.diff(velocities_m_per_s / frequencies_hz) > 0
+    wavelengths_m = velocities_m_per_s / frequencies_hz
+    grows = np.diff(wavelengths_m) > WAVELENGTH_MARGIN_FRACTION * wavelengths_m[:-1]
     largest: Slide | None = None
     i = 0
     while i < grows.size:
@@ -354,18 +362,13 @@ def slide_of(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Slid
     return largest
 
 
-# A wavelength within this fraction of a limit is on it, so within it: resampled every metre, a
-# curve can hold a point at exactly twice a 1.5 m spacing, which rounding puts a hair under.
-LIMIT_MARGIN_FRACTION = 1e-5
-
-
 def _past(wavelengths_m: np.ndarray, limit_m: float | None, below: bool) -> np.ndarray:
     """The points past `limit_m` (under it with `below`, else over it) by more than
-    LIMIT_MARGIN_FRACTION of it: a point on the limit, to rounding, is within it. None past no
+    WAVELENGTH_MARGIN_FRACTION of it: a point on the limit, to rounding, is within it. None past no
     limit."""
     if limit_m is None:
         return np.zeros(wavelengths_m.size, dtype=bool)
-    margin_m = LIMIT_MARGIN_FRACTION * limit_m
+    margin_m = WAVELENGTH_MARGIN_FRACTION * limit_m
     return wavelengths_m < limit_m - margin_m if below else wavelengths_m > limit_m + margin_m
 
 

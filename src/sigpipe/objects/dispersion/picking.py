@@ -289,7 +289,9 @@ class LineRules(Model):
         description="A mode's next piece starts at most this much faster (ln): a small bump.",
     )
     join_fall: NonNegative = Field(
-        default=0.3, description="... and at most this much slower (ln) than the last ended."
+        default=0.3,
+        description="... and at most this much slower (ln) than the last ended; across a gap, as "
+        "much as link_slope allows over it, if more.",
     )
     min_shared_point_count: int = Field(
         default=3, ge=1, description="Points two segments share to be compared."

@@ -8,7 +8,7 @@ from scipy.signal import find_peaks
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.resolution import noise_floor, shortest_picked_wavelength
-from sigpipe.algorithms.measures.curve import measure_curve
+from sigpipe.algorithms.measures.curve import measure_curve, slide_of
 from sigpipe.algorithms.measures.image import (
     background,
     coherent_columns,
@@ -425,6 +425,22 @@ def test_a_jump_is_a_step_or_a_slide_onto_a_faster_mode_not_a_bump_of_the_ridge(
     gap = (frequencies_hz > 8) & (frequencies_hz < 16)
     assert np.abs(steep[frequencies_hz == 16][0] / steep[frequencies_hz == 8][0] - 1) > limit
     assert _jump(frequencies_hz[~gap], steep[~gap]) <= limit
+
+
+def test_a_slide_does_not_turn_on_rounding_where_the_wavelength_is_held() -> None:
+    # Two stretches where the wavelength grows (the velocity rising faster than the frequency),
+    # 4 % each, held between them at one wavelength: a hair up or down by rounding, the same slide.
+    frequencies_hz = np.array([10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0])
+    wavelengths_m = np.array([20.0, 20.4, 20.8, 20.8, 21.2, 21.6, 21.6, 21.6, 21.6])
+    held = wavelengths_m.copy()
+    up, down = held.copy(), held.copy()
+    up[3] *= 1 + 1e-12
+    down[3] *= 1 - 1e-12
+
+    slides = [slide_of(frequencies_hz, one * frequencies_hz) for one in (held, up, down)]
+
+    assert all(one is not None for one in slides)
+    assert len({(one.rise, one.start_frequency_hz) for one in slides if one is not None}) == 1
 
 
 def test_a_curves_points_past_the_images_lines_are_measured() -> None:

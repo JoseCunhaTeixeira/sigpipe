@@ -97,7 +97,7 @@ def test_a_runs_windows_are_labelled_together_and_each_gets_its_modes_curves(
     )
 
 
-def test_a_runs_automatic_picks_are_its_windows_labels_and_curves_by_the_rules_defaults(
+def test_a_runs_automatic_picks_are_its_windows_labels_and_their_mode_0_by_the_rules_defaults(
     tmp_path: Path,
 ) -> None:
     folders = _run(tmp_path)
@@ -110,8 +110,10 @@ def test_a_runs_automatic_picks_are_its_windows_labels_and_curves_by_the_rules_d
         picked_labels, curves = picks[folder.name]
         made = mode_curves(load_image(folder), labels[folder.name], Picking().wavelength_step_m)
         assert picked_labels.model_dump_json() == labels[folder.name].model_dump_json()
+        # The labels name mode 1 too; its curve is not made.
+        assert {curve.mode for curve in made} == {MODE_0, MODE_1}
         assert [curve.model_dump_json() for curve in curves] == [
-            curve.model_dump_json() for curve in made
+            curve.model_dump_json() for curve in made if curve.mode == MODE_0
         ]
 
 
