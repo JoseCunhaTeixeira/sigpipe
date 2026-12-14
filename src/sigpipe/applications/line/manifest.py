@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from sigpipe.algorithms.acquisition.window_length import window_length_m
 from sigpipe.applications.line.processing import LineProcessing
 from sigpipe.objects.acquisition.profile import Profile
 from sigpipe.objects.acquisition.window import Exclusions
@@ -115,4 +116,6 @@ def window_length(run_folder: Path) -> float | None:
     if not path.exists():
         return None
     manifest = RunManifest.load(path)
-    return (manifest.processing.windowing.receiver_count - 1) * manifest.profile.receiver_spacing_m
+    return window_length_m(
+        manifest.processing.windowing.receiver_count, manifest.profile.receiver_spacing_m
+    )
