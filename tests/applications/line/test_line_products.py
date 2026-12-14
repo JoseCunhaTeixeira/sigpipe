@@ -90,6 +90,7 @@ from sigpipe.applications.line.petro import (
     petro_sections,
     save_petro_comparison,
     save_petro_figures,
+    silex_model_coverage,
 )
 from sigpipe.applications.line.picking import (
     CURVES_FILE,
@@ -456,6 +457,17 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
     save_product(run, product)
     loaded = load_product(run, PetroComparison)
     assert loaded is not None and loaded.coverage == product.coverage
+
+
+def test_a_window_without_mode_0_has_no_coverage(line: Path, tmp_path: Path) -> None:
+    run = _copy(line, tmp_path)
+    units = window_folders(run)
+    (run / units[1] / CURVES_FILE).unlink()
+
+    coverage = silex_model_coverage(run, CARD)
+
+    assert set(coverage) == {units[0], units[2]}
+    assert all(gaps == range_gaps(CARD, load_mode_0(run / unit)) for unit, gaps in coverage.items())
 
 
 def test_the_petro_figures_are_drawn_from_the_products_alone(

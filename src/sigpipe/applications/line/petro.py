@@ -425,23 +425,29 @@ def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids 
     )
 
 
-def petro_comparison(run_folder: Path, card: SilexCard) -> PetroComparison:
-    """Run `run_folder`'s comparison with the Silex model `card` is of (check_silex_model), of the
-    curves and soil columns its windows hold now: each window's coverage though it holds no soil
-    column (its inversion refused, say)."""
-    made_of = product_inputs(run_folder, PetroComparison)
-    units = window_folders(run_folder)
+def silex_model_coverage(run_folder: Path, card: SilexCard) -> dict[str, tuple[RangeGap, ...]]:
+    """How the mode 0 picked in each window of run `run_folder` falls outside the range the Silex
+    model of `card` was trained on (range_gaps), by window: none where the model covers it; a
+    window without mode 0 left out."""
     coverage: dict[str, tuple[RangeGap, ...]] = {}
-    for unit in units:
+    for unit in window_folders(run_folder):
         try:
             curve = load_mode_0(run_folder / unit)
         except ValueError:
             continue
         coverage[unit] = range_gaps(card, curve)
+    return coverage
+
+
+def petro_comparison(run_folder: Path, card: SilexCard) -> PetroComparison:
+    """Run `run_folder`'s comparison with the Silex model `card` is of (check_silex_model), of the
+    curves and soil columns its windows hold now: each window's coverage
+    (silex_model_coverage) though it holds no soil column (its inversion refused, say)."""
+    made_of = product_inputs(run_folder, PetroComparison)
     return PetroComparison(
         card=card,
-        coverage=coverage,
-        comparison=comparison_grids(run_folder, units),
+        coverage=silex_model_coverage(run_folder, card),
+        comparison=comparison_grids(run_folder, window_folders(run_folder)),
         made_of=made_of,
     )
 
