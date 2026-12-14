@@ -49,11 +49,17 @@ def fk_ratios(
     frequencies_hz = rfftfreq(time_length, d=1.0 / stream.sampling_frequency_hz)
     spectra = np.asarray(rfft(stream.amplitudes, n=time_length, axis=1), dtype=np.complex64)
 
-    # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies)
+    # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies), at the traces' own count: a
+    # count padded to an even one (7 to 8) gains a Nyquist wavenumber. An even count's lies on
+    # neither side of the line (fftfreq files it as negative) and is left out of both: counted
+    # negative, it tilted every ratio that way (white noise's to -0.14 on 7 traces, -0.09 on 11).
     spacing_m = even_spacing_m(known_acquisition(stream.acquisition))
-    space_length = next_fast_len(stream.trace_count)
-    wavenumbers_rad_per_m = 2 * np.pi * fftfreq(space_length, d=spacing_m)
-    magnitudes = np.abs(fft(spectra, n=space_length, axis=0)).astype(np.float32)
+    trace_count = stream.trace_count
+    wavenumbers_rad_per_m = 2 * np.pi * fftfreq(trace_count, d=spacing_m)
+    magnitudes = np.abs(fft(spectra, axis=0)).astype(np.float32)
+    indices = np.arange(trace_count)
+    positive_side = (indices > 0) & (2 * indices < trace_count)
+    negative_side = 2 * indices > trace_count
 
     # Keep, per wavenumber row, only frequencies inside the velocity band, each bound when given:
     #   min_velocity_m_per_s * |k| <= 2πf <= max_velocity_m_per_s * |k|
@@ -78,8 +84,8 @@ def fk_ratios(
             )
         in_band = magnitudes * inside  # zeros everything out of band
 
-        positive = in_band[wavenumbers_rad_per_m > 0].sum()
-        negative = in_band[wavenumbers_rad_per_m < 0].sum()
+        positive = in_band[positive_side].sum()
+        negative = in_band[negative_side].sum()
         total = positive + negative
         ratios.append(float((positive - negative) / total) if total > 0 else 0.0)
     return ratios

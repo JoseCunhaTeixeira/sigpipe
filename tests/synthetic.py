@@ -44,11 +44,11 @@ def _write(path: Path, xt: np.ndarray) -> None:
     ObspyStream(traces).write(str(path), format="MSEED")
 
 
-def _shot(source_x: float, rng: np.random.Generator) -> np.ndarray:
-    """A causal wavelet moving out at VELOCITY from `source_x`, over weak noise, 1 s long."""
-    times_s = np.arange(int(SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
+def _wave(times_s: np.ndarray, source_x: float) -> np.ndarray:
+    """A causal wavelet sent off at time 0 from `source_x`, moving out at VELOCITY: each
+    receiver's trace over `times_s`."""
     offsets_m = np.abs(np.arange(N_RECEIVERS) * SPACING_M - source_x)
-    xt = rng.standard_normal((N_RECEIVERS, times_s.size)) * 0.01
+    xt = np.zeros((N_RECEIVERS, times_s.size))
     for i, offset_m in enumerate(offsets_m):
         tau_s = times_s - offset_m / VELOCITY_M_PER_S
         pulse = np.where(
@@ -56,13 +56,31 @@ def _shot(source_x: float, rng: np.random.Generator) -> np.ndarray:
             tau_s * np.exp(-2 * FREQUENCY_HZ * tau_s) * np.cos(2 * np.pi * FREQUENCY_HZ * tau_s),
             0.0,
         )
-        xt[i] += pulse / (np.exp(-1) / (2 * FREQUENCY_HZ)) / np.sqrt(offset_m)
+        xt[i] = pulse / (np.exp(-1) / (2 * FREQUENCY_HZ)) / np.sqrt(offset_m)
+    return xt
+
+
+def _shot(source_x: float, rng: np.random.Generator) -> np.ndarray:
+    """The wavelet moving out from `source_x`, over weak noise, 1 s long."""
+    times_s = np.arange(int(SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
+    xt = rng.standard_normal((N_RECEIVERS, times_s.size)) * 0.01
+    return xt + _wave(times_s, source_x)
+
+
+def _ambient(rng: np.random.Generator) -> np.ndarray:
+    """4 s of ambient noise: the wavelet sent off at random times from beyond the line's start, as
+    traffic at its end makes, its waves running one way (each segment's f-k ratio -0.29 to -0.36
+    in the tests' windows), over weak noise."""
+    times_s = np.arange(int(4 * SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
+    xt = rng.standard_normal((N_RECEIVERS, times_s.size)) * 0.01
+    for start_s in rng.uniform(0.0, 3.9, size=16):
+        xt += _wave(times_s - start_s, SOURCES["1.mseed"])
     return xt
 
 
 def write_profiles(root: Path) -> None:
     """Two profiles in `root`: `shots` (active: two shots, one at each end) and `noise` (passive:
-    4 s of ambient noise)."""
+    4 s of ambient noise running one way, _ambient)."""
     rng = np.random.default_rng(0)
     receivers = [{"x_m": i * SPACING_M, "z_m": 0.0} for i in range(N_RECEIVERS)]
 
@@ -78,7 +96,7 @@ def write_profiles(root: Path) -> None:
 
     noise = root / "noise"
     noise.mkdir()
-    _write(noise / "1.mseed", rng.standard_normal((N_RECEIVERS, int(4 * SAMPLING_FREQUENCY_HZ))))
+    _write(noise / "1.mseed", _ambient(rng))
     (noise / "receiver_positions.yaml").write_text(yaml.safe_dump(receivers), encoding="utf-8")
 
 

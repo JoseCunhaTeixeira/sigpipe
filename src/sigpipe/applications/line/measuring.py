@@ -34,6 +34,7 @@ from sigpipe.applications.line.folder import (
     load_selection,
     record_folder,
     spectra_files,
+    window_folder,
     window_folders,
     window_stacks,
 )
@@ -116,7 +117,7 @@ def measure_records(
         if found is not None:
             snrs[record.name] = found
     reach_m = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
-    band_hz = image_band(processing)
+    band_hz = image_band(processing.windows)
     for record, path in done:
         stream = Stream.load(path)
         shot, applied_shift_s = shot_context(processing, record)
@@ -279,7 +280,7 @@ def measure_window(
             spectra=True,
             records_muted=window_muted(processing, window),
             before_muting=None if before is None else (before, 0.0),
-            image_band_hz=image_band(processing),
+            image_band_hz=image_band(processing.steps_of_window(window_folder(window.xmid_m))),
         )
         report.model_copy(
             update={
@@ -320,12 +321,11 @@ def window_muted(processing: LineProcessing, window: Window) -> bool:
     return any(muted(processing.steps_of(name)) for name in window.records)
 
 
-def image_band(processing: LineProcessing) -> tuple[float, float] | None:
-    """The band `processing`'s images use (its first dispersion's min_frequency_hz and
-    max_frequency_hz): what a signal's SNR and coherence are measured in; None without one."""
-    dispersion = next(
-        (step for step in processing.windows.steps if isinstance(step, DISPERSIONS)), None
-    )
+def image_band(windows: Pipeline) -> tuple[float, float] | None:
+    """The band the images of a window's steps `windows` use (their first dispersion's
+    min_frequency_hz and max_frequency_hz): what a signal's SNR and coherence are measured in;
+    None without one. A record's in the line's windows' band (LineProcessing.windows)."""
+    dispersion = next((step for step in windows.steps if isinstance(step, DISPERSIONS)), None)
     if dispersion is None:
         return None
     return dispersion.min_frequency_hz, dispersion.max_frequency_hz
@@ -377,11 +377,12 @@ def _correlations_before_muting(
         if found is None:
             return None
         streams[name] = found[0]
-    steps = processing.windows.steps
+    windows = processing.steps_of_window(window_folder(window.xmid_m))
+    steps = windows.steps
     imaged = next(
         (index for index, step in enumerate(steps) if isinstance(step, DISPERSIONS)), len(steps)
     )
-    correlating = _in_memory(processing.windows.replace(steps=steps[:imaged]))
+    correlating = _in_memory(windows.replace(steps=steps[:imaged]))
     try:
         correlations = correlating.run(window_records(window, streams))
     except Exception:  # a measure must not lose the window

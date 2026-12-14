@@ -16,6 +16,7 @@ from sigpipe.applications.line.folder import (
     WINDOW_FILE,
     find_run,
     record_folder,
+    window_folder,
 )
 from sigpipe.applications.line.runner import window_key
 from sigpipe.objects.acquisition.window import Window
@@ -51,6 +52,21 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     assert not any(window.cached for window in changed.windows)
     assert not any(window.cached for window in outside.windows)
     assert _images(find_run(outside.run_id, processing_folder)) == made
+
+
+def test_a_window_given_its_own_steps_is_made_again_the_others_taken_from_the_cache(
+    records_folder: Path, processing_folder: Path, tmp_path: Path
+) -> None:
+    cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
+    own = with_step(ACTIVE, DispersionPhaseShift, max_frequency_hz=40.0).windows
+    banded = ACTIVE.replace(window_steps={window_folder(5.5): own})
+
+    with using(cache):
+        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+        changed = run_synthetic_line(records_folder, processing_folder, "shots", banded)
+
+    cached = {window.folder: window.cached for window in changed.windows}
+    assert cached == {window_folder(2.5): True, window_folder(5.5): False, window_folder(8.5): True}
 
 
 def test_the_key_holds_the_windows_steps_and_its_records_content(

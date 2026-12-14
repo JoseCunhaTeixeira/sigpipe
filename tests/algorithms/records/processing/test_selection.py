@@ -188,3 +188,25 @@ def test_a_band_holding_none_of_the_spectrum_has_a_ratio_of_0() -> None:
     )
 
     assert fk_ratio(stream, min_velocity_m_per_s=1e9) == 0.0
+
+
+@pytest.mark.parametrize("trace_count", [7, 8, 9, 11])
+def test_noise_running_no_way_has_a_ratio_near_0_on_any_count_of_traces(trace_count: int) -> None:
+    # White noise runs neither way: over many segments its ratio averages 0, on an even count of
+    # traces too (its Nyquist wavenumber on neither side). Counted negative, it averaged -0.14 on
+    # 8 traces and on 7 padded to 8, -0.09 on 11 padded to 12.
+    rng = np.random.default_rng(trace_count)
+    positions_m = np.arange(trace_count) * 1.5
+    acquisition = _wave(positions_m).acquisition
+    ratios = [
+        fk_ratio(
+            Stream(
+                amplitudes=rng.standard_normal((trace_count, TIMES_S.size)).astype(np.float32),
+                times_s=TIMES_S,
+                sampling_frequency_hz=SAMPLING_FREQUENCY_HZ,
+                acquisition=acquisition,
+            )
+        )
+        for _ in range(200)
+    ]
+    assert abs(float(np.mean(ratios))) < 0.01

@@ -55,17 +55,25 @@ class LineProcessing(Model):
     """A line's processing: in `mode`, its windows along the line (`windowing`), each record's
     steps (`records`, run once on the whole record, the run's folder its own; a record named in
     `record_steps` its own instead, by its file's name: a shot's own trigger and mute) and each
-    window's (`windows`, on its records cut to its receivers). Written and read as YAML."""
+    window's (`windows`, on its records cut to its receivers; a window named in `window_steps`
+    its own instead, by its folder's name, xmid_<x>: a window's own band or segment selection).
+    Written and read as YAML."""
 
     mode: ProcessingMode
     windowing: Windowing = Windowing()
     records: Pipeline
     record_steps: dict[str, Pipeline] = Field(default_factory=dict)
     windows: Pipeline
+    window_steps: dict[str, Pipeline] = Field(default_factory=dict)
 
     def steps_of(self, record: str) -> Pipeline:
         """The steps record `record` (its file's name) runs: its own, else the records'."""
         return self.record_steps.get(record, self.records)
+
+    def steps_of_window(self, folder: str) -> Pipeline:
+        """The steps the window of folder `folder` (xmid_<x>, window_folder) runs: its own, else
+        the windows'."""
+        return self.window_steps.get(folder, self.windows)
 
     @override
     def save(self, path: Path) -> None:
@@ -94,6 +102,7 @@ def check_line(processing: LineProcessing, profile: Profile) -> None:
     problems = [
         *_windowing_rules(processing, profile),
         *_record_steps_rules(processing, profile),
+        *_window_steps_rules(processing, profile),
         *_file_rules(processing, profile),
         *_muting_rules(processing, profile),
         *_band_rules(processing, profile),
@@ -200,6 +209,30 @@ def _record_steps_rules(processing: LineProcessing, profile: Profile) -> list[st
     ]
 
 
+def _window_steps_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+    """Each window given its own steps a window the line's windowing makes."""
+    if not processing.window_steps:
+        return []
+    # Imported here: the folders' module reads a run's manifest, which holds a LineProcessing.
+    from sigpipe.applications.line.folder import window_folder
+
+    made = {window_folder(window.xmid_m) for window in build_windows(profile, processing.windowing)}
+    return [
+        f"window_steps names window {name}, which the line's windowing does not make."
+        for name in processing.window_steps
+        if name not in made
+    ]
+
+
+def _windows_steps(processing: LineProcessing) -> list[tuple[str, Pipeline]]:
+    """Each set of steps the line's windows run, with what a problem in it begins with (none for
+    the windows', `window_steps[<folder>]: ` for a window's own)."""
+    return [
+        ("", processing.windows),
+        *((f"window_steps[{name}]: ", steps) for name, steps in processing.window_steps.items()),
+    ]
+
+
 def _records_steps(
     processing: LineProcessing, profile: Profile
 ) -> list[tuple[str, Pipeline, tuple[Record, ...]]]:
@@ -225,13 +258,14 @@ def _file_rules(processing: LineProcessing, profile: Profile) -> list[str]:
         for where, steps, _ in _records_steps(processing, profile)
         if steps.first(Save) is None
     ]
-    steps = processing.windows.steps
-    imaged = [index for index, step in enumerate(steps) if isinstance(step, DISPERSIONS)]
-    if not imaged or not any(isinstance(step, Save) for step in steps[imaged[-1] :]):
-        problems.append(
-            "windows: no Save after a DispersionPhaseShift or a DispersionFTAN: each window's "
-            "image is read from its file."
-        )
+    for where, windows in _windows_steps(processing):
+        steps = windows.steps
+        imaged = [index for index, step in enumerate(steps) if isinstance(step, DISPERSIONS)]
+        if not imaged or not any(isinstance(step, Save) for step in steps[imaged[-1] :]):
+            problems.append(
+                f"{where or 'windows: '}no Save after a DispersionPhaseShift or a DispersionFTAN: "
+                "each window's image is read from its file."
+            )
     return problems
 
 
@@ -307,21 +341,23 @@ def _steps_muting_rules(
 
 
 def _band_rules(processing: LineProcessing, profile: Profile) -> list[str]:
-    """Each band within the profile's, for each record's steps (the records', a record's own:
-    _steps_band_rules)."""
+    """Each band within the profile's, for each record's steps (the records', a record's own) with
+    each window's (the windows', a window's own: _steps_band_rules)."""
     return [
         problem
         for where, steps, _ in _records_steps(processing, profile)
-        for problem in _steps_band_rules(steps, processing, profile, where)
+        for window_where, windows in _windows_steps(processing)
+        for problem in _steps_band_rules(steps, windows, profile, where, window_where)
     ]
 
 
 def _steps_band_rules(
-    steps: Pipeline, processing: LineProcessing, profile: Profile, where: str
+    steps: Pipeline, windows: Pipeline, profile: Profile, where: str, window_where: str
 ) -> list[str]:
     """Each band within the profile's: the filter of a record's `steps` (a problem with it
-    beginning with `where`) and the whitening below the Nyquist frequency, their derived tops
-    above their bottoms; the images' within what they keep."""
+    beginning with `where`) and the whitening of a window's `windows` (with `window_where`) below
+    the Nyquist frequency, their derived tops above their bottoms; its images' within what they
+    keep."""
     name, nyquist_hz = profile.name, profile.nyquist_frequency_hz
     problems: list[str] = []
     kept = (0.0, nyquist_hz)  # the band the filter and the whitening keep
@@ -343,33 +379,39 @@ def _steps_band_rules(
         else:
             top_hz = filtering.max_frequency_hz
         kept = (filtering.min_frequency_hz, top_hz)
-    if (whitening := processing.windows.first(WhitenOnebitApodized)) is not None:
+    if (whitening := windows.first(WhitenOnebitApodized)) is not None:
         top_hz = (
             whitening.max_frequency_hz if whitening.max_frequency_hz is not None else nyquist_hz
         )
         if whitening.max_frequency_hz is None:
-            problems += _below_derived(
-                "WhitenOnebitApodized", whitening.min_frequency_hz, top_hz, profile
+            problems += [
+                window_where + problem
+                for problem in _below_derived(
+                    "WhitenOnebitApodized", whitening.min_frequency_hz, top_hz, profile
+                )
+            ]
+        problems += [
+            window_where + problem
+            for problem in _whitening_rules(
+                whitening.min_frequency_hz, top_hz, whitening, windows, profile
             )
-        problems += _whitening_rules(
-            whitening.min_frequency_hz, top_hz, whitening, processing, profile
-        )
+        ]
         kept = (max(kept[0], whitening.min_frequency_hz), min(kept[1], top_hz))
-    if (dispersion := processing.windows.first(DispersionPhaseShift)) is not None:
+    if (dispersion := windows.first(DispersionPhaseShift)) is not None:
         low_hz, high_hz = dispersion.min_frequency_hz, dispersion.max_frequency_hz
         if low_hz >= nyquist_hz:
             problems.append(
-                f"DispersionPhaseShift.min_frequency_hz ({low_hz:g} Hz) must be below the Nyquist "
-                f"frequency of profile '{name}' ({nyquist_hz:g} Hz)."
+                f"{window_where}DispersionPhaseShift.min_frequency_hz ({low_hz:g} Hz) must be "
+                f"below the Nyquist frequency of profile '{name}' ({nyquist_hz:g} Hz)."
             )
         # The image within the band the filter and the whitening keep (the whole band without
         # them, which holds any image's: its top above 0, its bottom under the Nyquist
         # frequency): outside, noise alone.
         elif not (low_hz < kept[1] and high_hz > kept[0]):
             problems.append(
-                f"DispersionPhaseShift's band ({low_hz:g}-{high_hz:g} Hz) is outside the "
-                f"{kept[0]:g}-{kept[1]:g} Hz the filtering and the whitening keep: the image "
-                "would hold noise alone."
+                f"{where}{window_where}DispersionPhaseShift's band ({low_hz:g}-{high_hz:g} Hz) is "
+                f"outside the {kept[0]:g}-{kept[1]:g} Hz the filtering and the whitening keep: "
+                "the image would hold noise alone."
             )
     return problems
 
@@ -390,12 +432,13 @@ def _whitening_rules(
     low_hz: float,
     high_hz: float,
     whitening: WhitenOnebitApodized,
-    processing: LineProcessing,
+    windows: Pipeline,
     profile: Profile,
 ) -> list[str]:
     """An apodized whitening's band, from `low_hz` to `high_hz`, wider than its tapers and two of
-    the segments' frequency steps at least (each segment is whitened on its own)."""
-    slicing = processing.windows.first(SliceSegments)
+    the frequency steps of the segments a window's `windows` cut at least (each segment is
+    whitened on its own)."""
+    slicing = windows.first(SliceSegments)
     if slicing is None or low_hz >= high_hz:
         return []
     band_hz, taper_hz = high_hz - low_hz, whitening.taper_bandwidth_hz
@@ -422,21 +465,23 @@ def _whitening_rules(
 
 
 def _slicing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
-    """Segments that fit in every record, and that start no further apart than they last."""
-    slicing = processing.windows.first(SliceSegments)
-    if slicing is None:
-        return []
-    duration_s, step_s = slicing.segment_duration_s, slicing.segment_step_s
+    """Segments that fit in every record, and that start no further apart than they last, in each
+    window's steps (the windows', a window's own)."""
     shortest = min(record.duration_s for record in profile.records)
     problems: list[str] = []
-    if step_s > duration_s:
-        problems.append(
-            f"SliceSegments.segment_step_s ({step_s:g} s) must not exceed "
-            f"SliceSegments.segment_duration_s ({duration_s:g} s)."
-        )
-    if duration_s > shortest:
-        problems.append(
-            f"SliceSegments.segment_duration_s ({duration_s:g} s) must not exceed the shortest "
-            f"record of profile '{profile.name}' ({shortest:g} s)."
-        )
+    for where, windows in _windows_steps(processing):
+        slicing = windows.first(SliceSegments)
+        if slicing is None:
+            continue
+        duration_s, step_s = slicing.segment_duration_s, slicing.segment_step_s
+        if step_s > duration_s:
+            problems.append(
+                f"{where}SliceSegments.segment_step_s ({step_s:g} s) must not exceed "
+                f"SliceSegments.segment_duration_s ({duration_s:g} s)."
+            )
+        if duration_s > shortest:
+            problems.append(
+                f"{where}SliceSegments.segment_duration_s ({duration_s:g} s) must not exceed the "
+                f"shortest record of profile '{profile.name}' ({shortest:g} s)."
+            )
     return problems

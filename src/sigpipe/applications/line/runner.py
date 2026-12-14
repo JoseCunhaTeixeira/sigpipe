@@ -369,7 +369,9 @@ def process_windows(
                     add_outcome(_failed(built, folder, error))
                     continue
                 key = (
-                    window_key(processing.windows, window, records_folder, hashes)
+                    window_key(
+                        processing.steps_of_window(folder.name), window, records_folder, hashes
+                    )
                     if cache is not None
                     else None
                 )
@@ -492,7 +494,9 @@ def _process_window(
         name: Stream.load(record_folder(records_folder, name) / STREAM_FILE)
         for name in window.records
     }
-    processing.windows.run(window_records(window, streams), folder)
+    processing.steps_of_window(window_folder(window.xmid_m)).run(
+        window_records(window, streams), folder
+    )
     measure_window(processing, profile, window, records_folder, folder)
     return time.perf_counter() - start
 

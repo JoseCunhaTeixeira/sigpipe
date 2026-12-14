@@ -47,6 +47,7 @@ from sigpipe.applications.line.folder import (
     load_selection,
     record_folder,
     window_folder,
+    window_stacks,
 )
 from sigpipe.applications.line.inversion import (
     CHAINS_FIGURE,
@@ -85,7 +86,7 @@ from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
 from sigpipe.objects.measures.limits import ModelLimits
-from sigpipe.objects.measures.report import ModelReport, report_path, reported
+from sigpipe.objects.measures.report import ModelReport, SignalReport, report_path, reported
 from sigpipe.objects.records.spectra import TraceSpectra
 from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
@@ -108,7 +109,10 @@ def test_a_line_processing_is_read_as_it_was_written(tmp_path: Path) -> None:
         line_processing("passive-active"), Shift(), Mute(max_velocity_m_per_s=1_500.0), FilterIIR()
     )
     own = with_records(line_processing("active"), Shift(trigger_time_s=0.01)).records
-    processing = processing.replace(record_steps={"2.mseed": own})
+    own_window = with_step(processing, DispersionPhaseShift, max_frequency_hz=40.0).windows
+    processing = processing.replace(
+        record_steps={"2.mseed": own}, window_steps={window_folder(5.5): own_window}
+    )
 
     processing.save(tmp_path / "line.yaml")
 
@@ -197,6 +201,31 @@ REFUSED = [
         ACTIVE.replace(windows=ACTIVE.windows.without(Save)),
         r"windows: no Save after a DispersionPhaseShift or a DispersionFTAN",
         id="an image not saved",
+    ),
+    pytest.param(
+        "shots",
+        ACTIVE.replace(window_steps={window_folder(5.5): ACTIVE.windows.without(Save)}),
+        r"window_steps\[xmid_5\.50\]: no Save after a DispersionPhaseShift or a DispersionFTAN",
+        id="a window's own image not saved",
+    ),
+    pytest.param(
+        "shots",
+        ACTIVE.replace(window_steps={window_folder(4.0): ACTIVE.windows}),
+        r"window_steps names window xmid_4\.00, which the line's windowing does not make\.",
+        id="a window's own steps for a window the line does not make",
+    ),
+    pytest.param(
+        "shots",
+        ACTIVE.replace(
+            window_steps={
+                window_folder(5.5): with_step(
+                    ACTIVE, DispersionPhaseShift, min_frequency_hz=500.0, max_frequency_hz=600.0
+                ).windows
+            }
+        ),
+        r"window_steps\[xmid_5\.50\]: DispersionPhaseShift\.min_frequency_hz \(500 Hz\) must be "
+        r"below the Nyquist frequency of profile 'shots' \(500 Hz\)",
+        id="a window's own image above the Nyquist frequency",
     ),
     pytest.param(
         "noise",
@@ -321,6 +350,22 @@ REFUSED = [
         r"SliceSegments\.segment_duration_s \(5 s\) must not exceed the shortest record of profile "
         r"'noise' \(3\.999 s\)",
         id="segments longer than the records",
+    ),
+    pytest.param(
+        "noise",
+        line_processing("passive").replace(
+            window_steps={
+                window_folder(2.5): with_step(
+                    line_processing("passive"),
+                    SliceSegments,
+                    segment_duration_s=5.0,
+                    segment_step_s=5.0,
+                ).windows
+            }
+        ),
+        r"window_steps\[xmid_2\.50\]: SliceSegments\.segment_duration_s \(5 s\) must not exceed "
+        r"the shortest record of profile 'noise' \(3\.999 s\)",
+        id="a window's own segments longer than the records",
     ),
 ]
 
@@ -488,6 +533,40 @@ def test_a_record_runs_its_own_steps_and_is_measured_by_them(
         # Measured by its own steps: a muted record's noise before its muting, kept beside it.
         assert (unit / UNMUTED_FILE).exists() == (record.name == "2.mseed")
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
+
+
+def test_a_window_runs_its_own_steps_and_is_measured_by_them(
+    records_folder: Path, processing_folder: Path
+) -> None:
+    passive = line_processing("passive")
+    own = with_step(passive, DispersionPhaseShift, min_frequency_hz=5.0, max_frequency_hz=30.0)
+    processing = passive.replace(window_steps={window_folder(5.5): own.windows})
+
+    manifest = run_synthetic_line(records_folder, processing_folder, "noise", processing)
+
+    assert manifest.processing == processing
+    assert [window.status for window in manifest.windows] == ["succeeded"] * 3
+    run_folder = find_run(manifest.run_id, processing_folder)
+    for window in manifest.windows:
+        folder = run_folder / window.folder
+        frequencies_hz = load_image(folder).frequencies_hz
+        margin_hz = float(np.diff(frequencies_hz)[0])  # the image's bins nearest the band's bounds
+        stacks = window_stacks(folder)
+        assert stacks
+        imaged_tops_hz = [
+            band_hz[1]
+            for stacked in stacks
+            if (band_hz := SignalReport.load(report_path(stacked)).imaged_band_hz) is not None
+        ]
+        assert imaged_tops_hz
+        if window.folder == window_folder(5.5):
+            # Its image in its own band, and its stacks measured in it.
+            assert frequencies_hz.min() >= 5.0 - margin_hz
+            assert frequencies_hz.max() <= 30.0 + margin_hz
+            assert max(imaged_tops_hz) <= 30.0 + margin_hz
+        else:
+            assert frequencies_hz.max() > 30.0 + margin_hz
+            assert max(imaged_tops_hz) > 30.0 + margin_hz
 
 
 def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Path) -> None:
