@@ -207,12 +207,15 @@ def new_run_folder(runs_folder: Path) -> tuple[str, Path]:
 
 
 @contextmanager
-def computing(run_folder: Path) -> Generator[None]:
+def computing(run_folder: Path, *, wait: bool = True) -> Generator[None]:
     """Run `run_folder` held by the line runner while the block computes it: its lock (RUN_LOCK)
     taken exclusively, RUNNER named in it, every other taker kept out until the block ends or
-    its process does (a lock, unlike a flag, does not outlive it)."""
+    its process does (a lock, unlike a flag, does not outlive it). Another holding it (an
+    application reading or writing the run, a runner computing it) is waited for; not to `wait`,
+    BlockingIOError is raised at once: a run that exists may be held for long, a new run's for a
+    moment at most, by one asking being_computed."""
     with (run_folder / RUN_LOCK).open("a+", encoding="utf-8") as lock:
-        lock_file(lock)  # a new run's: held at most for a moment, by one asking being_computed
+        lock_file(lock, wait=wait)
         _name(lock, RUNNER)
         try:
             yield

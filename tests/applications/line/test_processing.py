@@ -40,6 +40,7 @@ from sigpipe.applications.line.folder import (
     WINDOW_FILE,
     RunError,
     being_computed,
+    computing,
     find_run,
     list_runs,
     load_image,
@@ -100,7 +101,7 @@ from sigpipe.pipelines.steps.records import (
     WhitenOnebit,
     WhitenOnebitApodized,
 )
-from sigpipe.running.locking import lock_file
+from sigpipe.running.locking import lock_file, unlock_file
 from sigpipe.running.tasks import Stopped
 
 
@@ -732,6 +733,30 @@ def test_a_run_is_being_computed_while_its_runner_holds_its_lock(
     run_folder = find_run(manifest.run_id, processing_folder)
     assert manifest.ended == "completed" and manifest.error is None
     assert not being_computed(run_folder)  # its lock let go, as a killed runner's is
+
+
+def test_a_run_another_holds_is_waited_for_or_refused_at_once(tmp_path: Path) -> None:
+    run_folder = tmp_path / "run"
+    run_folder.mkdir()
+    # A writer sharing the run's lock, as PAC's pages and jobs do.
+    with (run_folder / RUN_LOCK).open("a+", encoding="utf-8") as shared:
+        lock_file(shared, shared=True)
+        with pytest.raises(BlockingIOError), computing(run_folder, wait=False):
+            pass
+        assert not being_computed(run_folder)  # left as it was
+        held: list[bool] = []
+        holding = threading.Thread(target=lambda: _computed(run_folder, held))
+        holding.start()
+        holding.join(0.2)
+        assert holding.is_alive() and not held  # waited for
+        unlock_file(shared)
+    holding.join(5)
+    assert held == [True]
+
+
+def _computed(run_folder: Path, held: list[bool]) -> None:
+    with computing(run_folder):
+        held.append(being_computed(run_folder))
 
 
 def test_a_runs_manifest_grows_as_its_windows_finish_ended_none_until_it_ends(
