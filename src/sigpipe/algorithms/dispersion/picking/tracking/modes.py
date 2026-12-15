@@ -46,7 +46,9 @@ from sigpipe.objects.dispersion.picking import (
 from sigpipe.objects.model import Array, Model, array_schema
 
 
-def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> DispersionCurves | None:
+def pick_modes(
+    image: DispersionImage, picking: Picking = Picking(), resampled: bool = True
+) -> DispersionCurves | None:
     """The curves of `image`'s modes, from mode 0 up; None when not even mode 0 stands above the
     noise floor.
 
@@ -54,7 +56,8 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
     along the guide's corridor. Each higher mode is searched above the corridor of the one below
     it, then its pick goes on past its run's ends as far as its ridge does, its kept points picked
     as a lasso drawn along its corridor picks them. Each curve is resampled over wavelength every
-    `wavelength_step_m` metres. The search stops at the first mode with fewer than
+    `wavelength_step_m` metres; not `resampled`, it is its points as picked, one on each of the
+    image's rows it kept (a pick as made: what its measures read, measure_pick). The search stops at the first mode with fewer than
     `min_point_count` kept points, or whose kept points have a median coherence under
     `min_mode_ratio` times the noise floor. With a lasso
     (`lasso_vertices`), mode 0 is picked inside it as pick_lasso picks (none when it holds fewer
@@ -97,7 +100,7 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
     curves: list[DispersionCurve] = []
     for number in range(picking.mode_count):
         if number == 0 and picking.lasso_vertices is not None:
-            lassoed = _lassoed(image, picking, start, stop)
+            lassoed = _lassoed(image, picking, start, stop, resampled)
             if lassoed is None:
                 break
             curve, start = lassoed
@@ -146,7 +149,7 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
                 else tracked.peak_velocities_m_per_s
             ),
             number,
-            picking.wavelength_step_m,
+            picking.wavelength_step_m if resampled else None,
         )
         if curve is not None:
             curves.append(curve)
@@ -1242,12 +1245,13 @@ def _lassoed(
     picking: Picking,
     start: np.ndarray,
     stop: np.ndarray,
+    resampled: bool,
 ) -> tuple[DispersionCurve | None, np.ndarray] | None:
     """Mode 0 picked inside the picking's lasso as pick_lasso picks, within the search bounds
     `start` to `stop`: each column's brightest peak inside, cleaned, kept where it reaches the
     noise floor as the tracker's points must (min_point_ratio), none where the lasso's edge cuts
     a ridge still rising there; its curve resampled every wavelength_step_m metres of wavelength
-    (None when under 2 of its points stay inside). With where the next mode is searched from,
+    (None when under 2 of its points stay inside), or not `resampled` its points as picked. With where the next mode is searched from,
     above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
     lasso_vertices = picking.lasso_vertices or ()
     grid_m_per_s = image.velocities_m_per_s
@@ -1266,7 +1270,11 @@ def _lassoed(
     last = grid_m_per_s.size - 1 - np.argmax(within[:, ::-1], axis=1)
     above = np.full_like(start, grid_m_per_s.size)
     above[span] = np.where(within.any(axis=1), last + 1, grid_m_per_s.size)
-    curve = lasso_curve(image, rows, picked, lasso_vertices, 0, picking.wavelength_step_m)
+    curve = (
+        lasso_curve(image, rows, picked, lasso_vertices, 0, picking.wavelength_step_m)
+        if resampled
+        else curve_from_picks(image, image.frequencies_hz[rows], picked, 0)
+    )
     return curve, above
 
 
@@ -1275,12 +1283,12 @@ def _curve(
     frequencies_hz: np.ndarray,
     velocities_m_per_s: np.ndarray,
     number: int,
-    step_m: float,
+    step_m: float | None,
 ) -> DispersionCurve | None:
     """The kept points as a sigpipe curve, like a box's or a lasso's picks (curve_from_picks):
     labelled mode <n>, resampled over wavelength every `step_m` metres, along the curve where its
-    wavelength turns back."""
+    wavelength turns back; the points themselves without a step (None)."""
     if frequencies_hz.size < 2:
         return None
     curve = curve_from_picks(image, frequencies_hz, velocities_m_per_s, number)
-    return resample_wavelength(curve, step_m=step_m, along=True)
+    return curve if step_m is None else resample_wavelength(curve, step_m=step_m, along=True)

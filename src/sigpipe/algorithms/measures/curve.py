@@ -29,13 +29,15 @@ def measure_curve(
     curve: DispersionCurve | None,
     limits: CurveLimits,
     nearest_offset_m: float | None = None,
+    picked: DispersionCurve | None = None,
 ) -> CurveReport:
     """`curve`, mode 0's on `image` (however picked), measured against `limits`,
     each measure saying what it covers: the curve on its image, sampled as a pick is
-    (measure_pick), then its own points (resampled by wavelength), with the distance from the
-    window's nearest shot to its receivers when known. One definition for whoever reads them.
+    (measure_pick; on `picked`, the pick as made, where known: the tracker's points before the
+    curve was resampled), then its own points (resampled by wavelength), with the distance from
+    the window's nearest shot to its receivers when known. One definition for whoever reads them.
     ValueError for a curve of another wave or velocity type than the image's."""
-    pick = measure_pick(image, curve)
+    pick = measure_pick(image, curve if picked is None else picked)
     over = (
         f"the pick's {pick.point_count} points, "
         f"{number_text(pick.band_hz[0])}-{number_text(pick.band_hz[1])} Hz"

@@ -19,6 +19,8 @@ one point on each of the image's frequencies within its band:
   resolves.
 """
 
+import math
+
 import numpy as np
 
 from sigpipe.algorithms.dispersion.picking.peaks import prominences
@@ -34,6 +36,9 @@ from sigpipe.objects.dispersion.picking import (
 )
 from sigpipe.objects.measures.report import PickMeasures
 
+# A curve's points within this fraction of the image's frequency step of its rows lie on them: a
+# pick as made, measured on its own points (pick_samples).
+ON_ROW_MARGIN_FRACTION = 1e-3
 # Where the wavelength is long, a point is on the data within this fraction of its wavelength over
 # the window's length (the window resolves the velocity about that well), up to
 # MAX_ON_DATA_VELOCITY_FRACTION of its velocity.
@@ -140,25 +145,34 @@ def strong_band(
 def pick_samples(
     image: DispersionImage, curve: DispersionCurve
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """`curve` sampled as a pick is: the image's rows within its band (frequency 0 left out), their
-    frequencies and the curve's velocities there. ValueError for a curve of another wave or
-    velocity type than the image's."""
+    """`curve` sampled as a pick is, one point on each of the image's rows it covers (frequency 0
+    left out: it has no wavelength), their rows, frequencies and velocities: a pick as made (its
+    points on the image's rows, as the tracker keeps them: pick_modes not resampled) at its own
+    points, the rows of its gaps left out; a curve resampled over wavelength at each row within
+    its band, interpolated there (its points crowd into the long wavelengths, where the ridge is
+    broadest). ValueError for a curve of another wave or velocity type than the image's."""
     of_one_kind("A curve and the image it is measured on", (image, curve))
     order = np.argsort(curve.frequencies_hz)
     curve_frequencies_hz = curve.frequencies_hz[order]
+    curve_velocities_m_per_s = curve.velocities_m_per_s[order]
     grid_hz = image.frequencies_hz
-    rows = (
-        np.flatnonzero(
-            (grid_hz >= curve_frequencies_hz.min())
-            & (grid_hz <= curve_frequencies_hz.max())
-            & (grid_hz > 0)
-        )
-        if curve_frequencies_hz.size
-        else np.empty(0, dtype=int)
+    if not curve_frequencies_hz.size:
+        return np.empty(0, dtype=int), np.empty(0), np.empty(0)
+    nearest = np.abs(grid_hz[None, :] - curve_frequencies_hz[:, None]).argmin(axis=1)
+    step_hz = float(np.min(np.diff(grid_hz))) if grid_hz.size > 1 else math.inf
+    on_rows = np.abs(grid_hz[nearest] - curve_frequencies_hz) <= ON_ROW_MARGIN_FRACTION * step_hz
+    if on_rows.all():
+        positive = grid_hz[nearest] > 0
+        rows = nearest[positive]
+        return rows, grid_hz[rows], curve_velocities_m_per_s[positive]
+    rows = np.flatnonzero(
+        (grid_hz >= curve_frequencies_hz.min())
+        & (grid_hz <= curve_frequencies_hz.max())
+        & (grid_hz > 0)
     )
     frequencies_hz = grid_hz[rows]
     velocities_m_per_s = (
-        np.interp(frequencies_hz, curve_frequencies_hz, curve.velocities_m_per_s[order])
+        np.interp(frequencies_hz, curve_frequencies_hz, curve_velocities_m_per_s)
         if frequencies_hz.size
         else np.empty(0)
     )

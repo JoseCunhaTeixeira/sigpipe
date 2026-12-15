@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
+from sigpipe.algorithms.dispersion.picking.peaks import resample_wavelength
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.picking.tracking.ridges import (
     corridor,
@@ -219,6 +220,24 @@ def test_mode_0_goes_on_past_a_gap_in_its_ridge() -> None:
 
         assert curve.frequencies_hz.min() < 20 and curve.frequencies_hz.max() > 60
         assert curve.velocities_m_per_s == pytest.approx(mode_0(curve.frequencies_hz), rel=0.05)
+
+
+def test_mode_0_as_picked_is_its_kept_points_on_the_images_rows() -> None:
+    # Across 6 silent hertz, the curve interpolates over wavelength; as picked, mode 0 is the
+    # points the tracker kept, each on its row of the image, none in the gap. Resampled as
+    # pick_modes resamples, they are its curve.
+    image = _shot([(mode_0, _silent(30.0, 36.0))], noise=0.3)
+    (curve,) = _curves(image)
+    picked = pick_modes(image, Picking(), resampled=False)
+    assert picked is not None
+    (points,) = picked.curves
+
+    assert np.isin(points.frequencies_hz, image.frequencies_hz).all()
+    assert not ((points.frequencies_hz > 30.5) & (points.frequencies_hz < 35.5)).any()
+    assert ((curve.frequencies_hz > 30.5) & (curve.frequencies_hz < 35.5)).any()
+    again = resample_wavelength(points, step_m=Picking().wavelength_step_m, along=True)
+    assert again.frequencies_hz == pytest.approx(curve.frequencies_hz)
+    assert again.velocities_m_per_s == pytest.approx(curve.velocities_m_per_s)
 
 
 def _ridges(*ridges: tuple[np.ndarray, np.ndarray]) -> DispersionImage:

@@ -358,6 +358,31 @@ def test_a_curve_is_measured_on_its_images_rows_within_its_band() -> None:
     assert all(one.of == "curve" and one.over for one in report.measures)
 
 
+def test_a_pick_as_made_is_measured_on_its_own_points() -> None:
+    # The tracker's points as picked, on the image's rows, with 5 Hz of them left out: the pick's
+    # measures read those points, not the rows of the gap its curve interpolates across; the
+    # curve's own measures read the curve.
+    image = _image(_ridge(MODE_0))
+    curve = _mode_0(image)
+    picked = pick_modes(image, Picking(), resampled=False)
+    assert picked is not None
+    (points,) = picked.curves
+    kept = (points.frequencies_hz < 20) | (points.frequencies_hz > 25)
+    gapped = points.replace(
+        frequencies_hz=points.frequencies_hz[kept],
+        velocities_m_per_s=points.velocities_m_per_s[kept],
+        velocity_stds_m_per_s=None,
+    )
+
+    assert measure_pick(image, gapped).point_count == np.count_nonzero(kept)
+    report = measure_curve(image, curve, CurveLimits(), picked=gapped)
+    assert report.pick.point_count == np.count_nonzero(kept)
+    assert (
+        report.frequencies_hz is not None
+        and report.frequencies_hz.size == curve.frequencies_hz.size
+    )
+
+
 def test_the_nearest_shot_is_reported() -> None:
     image = _image(_ridge(MODE_0))
     report = measure_curve(image, _mode_0(image), CurveLimits(), 1.0)
