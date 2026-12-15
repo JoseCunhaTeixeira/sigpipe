@@ -5,9 +5,9 @@ import numpy as np
 
 from sigpipe.algorithms.dispersion.picking.peaks import column_peaks
 from sigpipe.algorithms.dispersion.resolution import (
-    max_resolvable_wavelength,
     noise_floor,
     shortest_picked_wavelength,
+    told_from_infinite,
 )
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.measures.limits import ImageLimits
@@ -51,8 +51,9 @@ def edge_peaks(
     peaks_above = (
         velocities_m_per_s[above.argmax(axis=1)] if coherent_columns.any() else np.array([])
     )
-    aperture = max_resolvable_wavelength(image.acquisition) or 0.0
-    resolved = (frequencies_hz * aperture > velocities_m_per_s.max())[coherent_columns]
+    resolved = told_from_infinite(frequencies_hz, velocities_m_per_s.max(), image.acquisition)[
+        coherent_columns
+    ]
     low_edge_column_count = int(
         np.sum(peaks <= velocities_m_per_s.min() + edge_fraction * span_m_per_s)
     )

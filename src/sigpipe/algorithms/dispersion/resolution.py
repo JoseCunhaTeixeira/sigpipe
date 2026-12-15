@@ -59,6 +59,19 @@ def max_resolvable_wavelength(acquisition: Acquisition | None) -> float | None:
     return sum(spacings_m) if spacings_m else None
 
 
+def told_from_infinite(
+    frequencies_hz: np.ndarray,
+    velocities_m_per_s: np.ndarray | float,
+    acquisition: Acquisition | None,
+) -> np.ndarray:
+    """Whether a window under `acquisition` tells each velocity from an infinite one at its
+    frequency: a window of aperture L resolves slowness to about 1 / (f L), so only where its
+    wavelength is under L (f L above the velocity); past it, a peak there is energy with no
+    moveout (noise common to every trace). None told when the array geometry isn't known."""
+    aperture_m = max_resolvable_wavelength(acquisition) or 0.0
+    return np.asarray(frequencies_hz) * aperture_m > np.asarray(velocities_m_per_s)
+
+
 def longest_reached_wavelength(
     acquisition: Acquisition | None,
     wavelength_in_window_lengths: float = REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,

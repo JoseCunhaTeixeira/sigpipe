@@ -7,7 +7,11 @@ import pytest
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
-from sigpipe.algorithms.dispersion.resolution import noise_floor, plane_wave_columns
+from sigpipe.algorithms.dispersion.resolution import (
+    noise_floor,
+    plane_wave_columns,
+    told_from_infinite,
+)
 from sigpipe.algorithms.measures.image import measure_image
 from sigpipe.algorithms.measures.pick import measure_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
@@ -164,3 +168,16 @@ def test_a_group_velocity_image_is_neither_picked_nor_measured_as_a_phase_shift_
     assert (measures.point_count, measures.sharpness, measures.prominence) == (4, None, None)
     assert measures.on_data_fraction == 1.0
     assert measures.constant_wavelength_fraction is not None
+
+
+def test_a_window_tells_a_velocity_from_an_infinite_one_at_wavelengths_under_its_aperture() -> None:
+    # Twelve receivers 1.5 m apart: a 16.5 m aperture, against wavelengths of 15, 20 and 30 m.
+    told = told_from_infinite(
+        np.array([20.0, 20.0, 10.0]), np.array([300.0, 400.0, 300.0]), _line(-3.0)
+    )
+
+    assert told.tolist() == [True, False, False]
+
+
+def test_a_window_of_unknown_geometry_tells_no_velocity_from_an_infinite_one() -> None:
+    assert not told_from_infinite(np.array([50.0]), np.array([100.0]), None).any()
