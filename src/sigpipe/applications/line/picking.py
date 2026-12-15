@@ -3,26 +3,18 @@ dispersion image, whose figure is redrawn with them. Whichever picker made it (a
 an automatic one), a curve replaces the window's curve of the same mode and keeps the others;
 every curve of the image's wave and velocity type.
 
-A run's mode 0 picked along its whole line together (automatic_picks, as every program picks it):
-its windows' images labelled together (algorithms.dispersion.picking.line), the higher modes
-labelled only to tell mode 0 apart, each window's mode 0 built from its labels and saved beside the
-curves it keeps as they are, the labelling's anchors. A mode's points are resampled over wavelength
-piece by piece, nothing drawn across a gap; each point's uncertainty is the Lorentzian of the
-window that imaged it.
-
 The picked curves along a run's line: each mode's pseudo-section (PseudoSections, one of the
 line's products: products.py), made of the curves its windows hold now, and its figures, saved at the
 run's root.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar
 
 import matplotlib.pyplot as plt
 from pydantic import Field, field_validator
 
-from sigpipe.algorithms.dispersion.picking.line import label_line, mode_curves, segments_of
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
@@ -33,7 +25,6 @@ from sigpipe.applications.line.folder import (
     WINDOW_FILE,
     LineProduct,
     Stage,
-    load_image,
     product_inputs,
     window_folders,
     xmid_of,
@@ -54,14 +45,6 @@ from sigpipe.objects.dispersion.dispersion import (
     mode_name,
     of_one_kind,
     under_mode_names,
-)
-from sigpipe.objects.dispersion.picking import (
-    AnchorCurves,
-    LineRules,
-    Picking,
-    Verdict,
-    WindowLabels,
-    WindowSegments,
 )
 from sigpipe.objects.dispersion.sections import PseudoSection
 from sigpipe.objects.measures.limits import CurveLimits
@@ -159,82 +142,6 @@ def remove_pick(folder: Path, image: DispersionImage, mode: int) -> tuple[Disper
         raise ValueError(f"No curve of {mode_name(image.wave_type, mode)} in {folder.name}")
     save_curves(folder, image, left)
     return left
-
-
-def anchor_curves(folder: Path, modes: Collection[int]) -> AnchorCurves:
-    """The curves of `modes` in window folder `folder`, by mode number, as the labelling's
-    anchors."""
-    return {
-        curve.mode: (curve.frequencies_hz, curve.velocities_m_per_s)
-        for curve in load_curves(folder)
-        if curve.mode in modes
-    }
-
-
-def label_run(
-    folders: Sequence[Path],
-    rules: LineRules,
-    anchors: Mapping[str, AnchorCurves] | None = None,
-    verdicts: Mapping[str, Sequence[Verdict]] | None = None,
-) -> dict[str, WindowLabels]:
-    """The labels of the windows in `folders` (in their order along the line), by folder name,
-    labelled together: each one's `anchors` (by folder name; none without), and a review's
-    `verdicts` on its pieces (by folder name)."""
-    windows: list[WindowSegments] = []
-    for folder in folders:
-        windows.append(
-            WindowSegments(
-                xmid_m=xmid_of(folder.name),
-                segments=tuple(segments_of(load_image(folder), rules)),
-                anchors=(anchors or {}).get(folder.name, {}),
-                verdicts=tuple((verdicts or {}).get(folder.name, ())),
-            )
-        )
-    labelled = label_line(windows, rules)
-    return {folder.name: one for folder, one in zip(folders, labelled, strict=True)}
-
-
-def automatic_picks(
-    folders: Sequence[Path],
-    anchors: Mapping[str, AnchorCurves] | None = None,
-    windows: Collection[str] | None = None,
-    rules: LineRules | None = None,
-) -> dict[str, tuple[WindowLabels, list[DispersionCurve]]]:
-    """A run's automatic picks, as every program picks them: the windows in `folders` (each
-    holding its image, in their order along the line) labelled together by `rules` (None:
-    LineRules' defaults), each one's `anchors` (by folder name; none without), and the mode 0
-    curve of those named in `windows` (None: every one) made from their labels at Picking's
-    wavelength step. The higher modes' labels tell mode 0 apart but are too often on another
-    mode to be picked (mode 1 in most windows naming it, on synthetic lines): their curves are
-    not made (mode_curves makes them from the labels). Each one's labels and curves (mode 0's,
-    or none), by folder name; nothing saved (save_modes saves what a caller keeps)."""
-    labels = label_run(folders, rules or LineRules(), anchors)
-    wavelength_step_m = Picking().wavelength_step_m
-    return {
-        folder.name: (
-            labels[folder.name],
-            [
-                curve
-                for curve in mode_curves(load_image(folder), labels[folder.name], wavelength_step_m)
-                if curve.mode == 0
-            ],
-        )
-        for folder in folders
-        if windows is None or folder.name in windows
-    }
-
-
-def save_modes(
-    folder: Path, curves: Sequence[DispersionCurve], kept_modes: Collection[int]
-) -> list[int]:
-    """`curves` saved as window folder `folder`'s curves, in place of those it holds but its
-    curves of `kept_modes`, kept as they are (a curve of `curves` of one of those modes left out).
-    The modes saved."""
-    image = load_image(folder)
-    kept = [curve for curve in load_curves(folder) if curve.mode in kept_modes]
-    made = [curve for curve in curves if curve.mode not in kept_modes]
-    save_curves(folder, image, (*kept, *made))
-    return [curve.mode for curve in made]
 
 
 class PseudoSections(LineProduct):

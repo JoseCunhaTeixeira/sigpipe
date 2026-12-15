@@ -140,8 +140,8 @@ def test_the_default_is_mode_0_only() -> None:
 
 
 def test_the_pick_stops_where_its_ridge_breaks() -> None:
-    # At 40 Hz the ridge jumps onto a branch 60 % faster: two runs, and the one spanning more
-    # octaves within the window's reach is kept: below the jump, where the wavelengths are longest.
+    # At 40 Hz the ridge jumps onto a branch 60 % faster: mode 0 slows down with frequency, the
+    # pick stops at the jump, with or without its runs split at gaps.
     def jumping(frequencies_hz: np.ndarray) -> np.ndarray:
         return np.where(frequencies_hz < 40, mode_0(frequencies_hz), 1.6 * mode_0(frequencies_hz))
 
@@ -151,7 +151,8 @@ def test_the_pick_stops_where_its_ridge_breaks() -> None:
     (everything,) = _curves(image, Picking(max_frequency_gap_hz=None))
 
     assert curve.frequencies_hz.max() < 40
-    assert everything.frequencies_hz.max() > 40
+    assert curve.frequencies_hz.min() < 5
+    assert everything.frequencies_hz.max() < 40
 
 
 def test_the_pick_goes_on_over_a_dimmer_ridge_under_it() -> None:
@@ -173,10 +174,10 @@ def test_the_pick_goes_on_over_a_dimmer_ridge_under_it() -> None:
     )
 
 
-def test_a_brighter_ridge_under_the_one_followed_ends_the_following() -> None:
-    # Searched from 25 Hz: above 40 Hz a branch 60 % faster than mode 0 alone, the pick (the run
-    # widest in octaves); below, mode 0 appears under it, brighter than the branch going on: the
-    # fundamental mode, not a sidelobe.
+def test_a_ridge_seen_above_mode_0_is_a_higher_mode_past_it_too() -> None:
+    # Searched from 25 Hz: below 40 Hz mode 0 under a branch 60 % faster (and dimmer); above, the
+    # branch alone. Mode 0 is the slowest mode: the pick is mode 0's, the branch a higher mode's
+    # past it too, where it goes on 60 % faster than mode 0 ended.
     def fast(frequencies_hz: np.ndarray) -> np.ndarray:
         return 1.6 * mode_0(frequencies_hz)
 
@@ -189,10 +190,9 @@ def test_a_brighter_ridge_under_the_one_followed_ends_the_following() -> None:
     image = _shot([(fast, dimmer_below_40_hz), (mode_0, below_40_hz)], noise=0.3)
     (curve,) = _curves(image, Picking(min_frequency_hz=25.0))
 
-    # The pick stays the branch's run, from 40 Hz up: below, mode 0 is tracked under the branch
-    # going on dimmer, and the run ends there.
-    assert curve.frequencies_hz.min() >= 40
-    assert curve.velocities_m_per_s == pytest.approx(fast(curve.frequencies_hz), rel=0.05)
+    # From its first whole metre of wavelength above 25 Hz (7 m, at 27.2 Hz).
+    assert curve.frequencies_hz.min() < 28 and curve.frequencies_hz.max() < 41
+    assert curve.velocities_m_per_s == pytest.approx(mode_0(curve.frequencies_hz), rel=0.05)
 
 
 def test_a_band_cut_keeps_the_pick_within() -> None:
@@ -211,15 +211,14 @@ def _silent(low: float, high: float) -> Dispersion:
     )
 
 
-def test_a_short_gap_in_the_ridge_is_bridged_a_wide_one_ends_it() -> None:
-    (short,) = _curves(_shot([(mode_0, _silent(30.0, 30.5))], noise=0.3))
-    (wide,) = _curves(_shot([(mode_0, _silent(30.0, 36.0))], noise=0.3))
+def test_mode_0_goes_on_past_a_gap_in_its_ridge() -> None:
+    # One silent column, or 6 Hz of them: mode 0 on both sides, where the image holds it, the side
+    # above not rising from the one below (the curve, over wavelength, interpolated across).
+    for silent in (_silent(30.0, 30.5), _silent(30.0, 36.0)):
+        (curve,) = _curves(_shot([(mode_0, silent)], noise=0.3))
 
-    # One silent column drops 1.5 Hz of them, under 2 Hz: one run on both sides.
-    assert short.frequencies_hz.min() < 20 and short.frequencies_hz.max() > 60
-    # 6 Hz: the run ends there, and the side spanning more octaves within the window's reach
-    # (under 30 Hz, its wavelengths the longest) is the pick.
-    assert wide.frequencies_hz.max() < 30
+        assert curve.frequencies_hz.min() < 20 and curve.frequencies_hz.max() > 60
+        assert curve.velocities_m_per_s == pytest.approx(mode_0(curve.frequencies_hz), rel=0.05)
 
 
 def _ridges(*ridges: tuple[np.ndarray, np.ndarray]) -> DispersionImage:
@@ -290,10 +289,9 @@ def test_a_run_slower_than_any_surface_wave_is_no_modes() -> None:
     assert curve.velocities_m_per_s == pytest.approx(mode_0(curve.frequencies_hz), rel=0.03)
 
 
-def test_of_two_runs_nearly_as_wide_the_lowest_is_kept() -> None:
-    # Mode 0 from 10 to 20 Hz and from 30 to 62 Hz, silent between: the lower run spans an octave
-    # (a factor 2), the upper a little more (2.07), and 22 Hz more; the lower, nearly as wide
-    # in octaves, its wavelengths longer, is kept.
+def test_mode_0_on_both_sides_of_a_silent_band_is_kept() -> None:
+    # Mode 0 from 10 to 20 Hz and from 30 to 62 Hz, silent between: both runs are mode 0's (the
+    # upper goes on below the lower's end, as mode 0 slows down).
     low, high = (
         (FINE_FREQUENCIES_HZ >= 10) & (FINE_FREQUENCIES_HZ <= 20),
         (FINE_FREQUENCIES_HZ >= 30) & (FINE_FREQUENCIES_HZ <= 62),
@@ -302,7 +300,8 @@ def test_of_two_runs_nearly_as_wide_the_lowest_is_kept() -> None:
         _ridges((low, mode_0(FINE_FREQUENCIES_HZ[low])), (high, mode_0(FINE_FREQUENCIES_HZ[high])))
     )
 
-    assert curve.frequencies_hz.max() <= 20
+    # Up to its last whole metre of wavelength (3 m, at 52.5 Hz).
+    assert curve.frequencies_hz.min() <= 11 and curve.frequencies_hz.max() >= 50
 
 
 def _slowing_below(frequency_hz: float, fall: float) -> Dispersion:
@@ -326,17 +325,22 @@ def test_a_pick_slowing_down_toward_its_lowest_frequencies_loses_that_end() -> N
     # than the fastest point above, it is cut; without the cut, the pick goes on down.
     assert curve.frequencies_hz.min() >= 3.5
     assert everything.frequencies_hz.min() < 2
-    # Above, the pick is the one without the cut: smoothed over the points kept, a hair apart at
-    # each whole metre of wavelength.
+    # Above, the pick is the one without the cut, the cut leaving it no further from mode 0 at
+    # each whole metre of wavelength (its points smoothed over their neighbours, the slowing
+    # end's no longer among them).
     cut, whole = _by_wavelength(curve), _by_wavelength(everything)
     above = [length for length, velocity_m_per_s in cut.items() if velocity_m_per_s / length >= 5]
     assert above and set(above) <= set(whole)
-    assert [cut[one] for one in above] == pytest.approx([whole[one] for one in above], rel=1e-3)
+
+    def error(velocity_m_per_s: float, length_m: int) -> float:
+        return abs(velocity_m_per_s / float(mode_0(np.array(velocity_m_per_s / length_m))) - 1)
+
+    assert all(error(cut[one], one) <= error(whole[one], one) + 0.01 for one in above)
 
 
-def test_a_long_gentle_slowing_at_the_low_end_is_cut_too() -> None:
-    # Below 6 Hz it slows 4 % an octave toward 0 Hz: no octave falls 5 %, two do, and the lowest
-    # points, over 5 % slower than at 6 Hz, are cut.
+def test_a_long_gentle_slowing_at_the_low_end_is_not_followed() -> None:
+    # Below 6 Hz it slows 4 % an octave toward 0 Hz: the pick there, cut or held level (mode 0's
+    # lobe rises toward the low frequencies), never slows down below its velocity at 6 Hz.
     top = float(mode_0(np.array(6.0)))
 
     def gentle(frequencies_hz: np.ndarray) -> np.ndarray:
@@ -350,21 +354,23 @@ def test_a_long_gentle_slowing_at_the_low_end_is_cut_too() -> None:
     (curve,) = _curves(image)
     (everything,) = _curves(image, Picking(max_low_fall=None))
 
-    assert curve.frequencies_hz.min() >= 2.5
+    low = curve.frequencies_hz < 6
+    at_6_m_per_s = curve.velocities_m_per_s[np.argmin(np.abs(curve.frequencies_hz - 6))]
+    assert (curve.velocities_m_per_s[low] >= 0.99 * at_6_m_per_s).all()
     assert everything.frequencies_hz.min() < 2
 
 
-def test_a_slowing_at_wavelengths_within_the_window_stays() -> None:
-    # From 12 down to 5 Hz it slows 3 % a Hz, at wavelengths of 22 to 41 m, within the 47 m
-    # window: kept as picked (the checks flag an inverse trend).
+def test_a_low_end_slowing_down_more_than_a_bump_is_left_out() -> None:
+    # From 12 down to 5 Hz it slows 3 % a Hz, 21 % in all, at wavelengths within the 47 m window:
+    # mode 0 rises toward the low frequencies, its low end slowing down so is no mode 0's. The
+    # rest stays, and the pick nowhere rises more than a bump above the slowest point below it.
     law = _slowing_below(12.0, 0.03)
     (curve,) = _curves(_shot([(law, 1.0)], noise=0.3))
-    band = (curve.frequencies_hz >= 5) & (curve.frequencies_hz <= 12)
+    order = np.argsort(curve.frequencies_hz)
+    velocities_m_per_s = curve.velocities_m_per_s[order]
 
-    assert curve.frequencies_hz.min() < 5 and curve.frequencies_hz.max() > 12
-    assert curve.velocities_m_per_s[band] == pytest.approx(
-        law(curve.frequencies_hz[band]), rel=0.05
-    )
+    assert 5 < curve.frequencies_hz.min() <= 12 and curve.frequencies_hz.max() > 60
+    assert (velocities_m_per_s / np.minimum.accumulate(velocities_m_per_s)).max() <= 1.16
 
 
 def test_a_bump_higher_up_stays() -> None:
@@ -414,6 +420,77 @@ def test_a_wide_faster_stretch_is_not_bridged() -> None:
     (curve,) = _curves(_bumped(20.0, 45.0))
 
     assert not (curve.frequencies_hz.min() < 20 and curve.frequencies_hz.max() > 45)
+
+
+def _within(
+    low: float, high: float, inside: float, outside: float, edge: float = 1.0
+) -> Dispersion:
+    """An amplitude of `inside` from `low` to `high` Hz (its edges `edge` Hz wide), else
+    `outside`."""
+
+    def amplitude(frequencies_hz: np.ndarray) -> np.ndarray:
+        rise = np.clip((frequencies_hz - low + edge) / edge, 0, 1)
+        fall = np.clip((high + edge - frequencies_hz) / edge, 0, 1)
+        return outside + (inside - outside) * rise * fall
+
+    return amplitude
+
+
+def test_mode_0_goes_on_after_a_vertical_blob() -> None:
+    # From 16 to 24 Hz a blob far brighter than mode 0, its flank falling from 1.9 times mode 0
+    # down to it (a log-log slope of about -2), mode 0 faint under it, as after the lobe on
+    # active_p2's 12 m windows: the pick holds the lobe and mode 0 after the blob, never the
+    # blob's top.
+    def blob(frequencies_hz: np.ndarray) -> np.ndarray:
+        return mode_0(frequencies_hz) * (1 + 0.9 * np.clip((24 - frequencies_hz) / 8, 0, 1))
+
+    image = _shot(
+        [(mode_0, _within(16, 24, 0.1, 1.0)), (blob, _within(16, 24, 1.3, 0.0))], noise=0.3
+    )
+    (curve,) = _curves(image)
+    frequencies_hz, velocities_m_per_s = curve.frequencies_hz, curve.velocities_m_per_s
+
+    lobe, after = (frequencies_hz >= 5) & (frequencies_hz <= 15), frequencies_hz >= 26
+    assert lobe.sum() >= 5 and after.sum() >= 3
+    assert velocities_m_per_s[lobe | after] == pytest.approx(
+        mode_0(frequencies_hz[lobe | after]), rel=0.03
+    )
+    # Across the blob, level with the lobe's end at most a bump above it: no climb onto it.
+    across = (frequencies_hz > 15) & (frequencies_hz < 26)
+    assert (velocities_m_per_s[across] <= 1.15 * velocities_m_per_s[lobe].min()).all()
+
+
+def test_mode_0_levelling_off_at_sounds_speed_is_kept() -> None:
+    # Mode 0 flat at 340 m/s at high frequencies (a top layer's Vs near 370 m/s): straight at the
+    # air wave's speed, with no ridge above it, it is mode 0's, not the air wave's.
+    def flat(frequencies_hz: np.ndarray) -> np.ndarray:
+        return 340 + 300 * np.exp(-frequencies_hz / 12)
+
+    (curve,) = _curves(_shot([(flat, 1.0)], noise=0.3))
+    plateau = (curve.frequencies_hz >= 30) & (curve.frequencies_hz <= 90)
+
+    assert curve.frequencies_hz.max() >= 85 and plateau.any()
+    assert curve.velocities_m_per_s[plateau] == pytest.approx(
+        flat(curve.frequencies_hz[plateau]), rel=0.03
+    )
+
+
+def test_the_air_wave_under_a_faster_mode_0_is_left_out() -> None:
+    # A stiff ground's mode 0, faster than 480 m/s, over an air wave at 343 m/s from 20 to 80 Hz:
+    # the slowest ridge there is the air wave, a straight one under mode 0, left out.
+    def stiff(frequencies_hz: np.ndarray) -> np.ndarray:
+        return 480 + 500 * np.exp(-frequencies_hz / 20)
+
+    def air(frequencies_hz: np.ndarray) -> np.ndarray:
+        return np.full_like(frequencies_hz, 343.0)
+
+    image = _shot([(stiff, 1.0), (air, _within(20, 80, 0.9, 0.0, edge=5.0))], noise=0.3)
+    (curve,) = _curves(image)
+    band = (curve.frequencies_hz >= 20) & (curve.frequencies_hz <= 80)
+
+    assert not (np.abs(curve.velocities_m_per_s / 343 - 1) < 0.05).any()
+    on_mode_0 = np.abs(curve.velocities_m_per_s[band] / stiff(curve.frequencies_hz[band]) - 1)
+    assert band.sum() >= 10 and np.mean(on_mode_0 < 0.05) >= 0.8
 
 
 @pytest.mark.parametrize("spacings_m", [1.0, 2.0])
@@ -526,17 +603,16 @@ def test_a_fundamental_mode_at_a_modes_level_stays_under_a_brighter_one() -> Non
 
 def test_points_below_the_noise_floor_are_dropped() -> None:
     # A faint mode: 1.6 times the noise floor, but 0.9 times from 30 to 40 Hz. Those points are
-    # above half the mode's median coherence, so only the noise floor drops them.
+    # above half the mode's median coherence, so only the noise floor drops them: mode 0 kept on
+    # both sides, with or without its runs split at gaps.
     faint = (RIDGE_FREQUENCIES_HZ >= 30) & (RIDGE_FREQUENCIES_HZ <= 40)
 
     image = _ridge_image(np.where(faint, 0.9, 1.6))
     (curve,) = _curves(image)
     (bridged,) = _curves(image, Picking(max_frequency_gap_hz=None))
 
-    # 10 Hz of dropped points end the pick's run, the side spanning more octaves kept (under 30
-    # Hz); bridged over, the run goes on past them.
-    assert curve.frequencies_hz.min() < 6 and curve.frequencies_hz.max() < 30
-    assert bridged.frequencies_hz.max() > 50
+    for picked in (curve, bridged):
+        assert picked.frequencies_hz.min() < 6 and picked.frequencies_hz.max() > 50
 
 
 def test_a_ridge_cut_by_a_bound_is_not_kept() -> None:
@@ -614,8 +690,7 @@ def test_the_curve_is_the_kept_points_over_wavelength() -> None:
 def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     """Six receivers 5 m apart, whose ridges are broad at low frequencies, and a soft layer over a
     stiff one: from 311 m/s at 4.3 Hz down to 105 at 6, flat at 82 above 9. Where the ridge turns
-    fast the tracking's smoothness holds it off the crest, by up to 5 %; the curve, each point at
-    its column's peak in the corridor (a lasso along the ridge), keeps to it."""
+    fast the medians over the chain's neighbouring peaks keep to the crest, within 2 %."""
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
         receivers=tuple(Coordinate(x_m=5.0 + 5.0 * k, y_m=0.0, z_m=0.0) for k in range(6)),
@@ -659,22 +734,23 @@ def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
     band = (curve.frequencies_hz >= 6) & (curve.frequencies_hz <= 16)
     assert band.sum() >= 10
     assert curve.velocities_m_per_s[band] == pytest.approx(
-        knee(curve.frequencies_hz[band]), rel=0.01
+        knee(curve.frequencies_hz[band]), rel=0.02
     )
-    # Its steepest stretch, within the window's reach, is one run with the rest: a ridge turning
-    # fast, at 2 to 3.7 in |d ln v / d ln f|, steps less than a jump. The run ends at the reach
-    # (three window lengths, 75 m, at 4.27 Hz): the image's next column, 4.2 Hz, is at 81 m.
+    # Its steepest stretch is one run with the rest, a ridge turning fast (2 to 3.7 in
+    # |d ln v / d ln f|, steps less than a jump): mode 0's lobe, followed as deep as the window
+    # tells a velocity at all, six window lengths (150 m).
     steepest = (curve.frequencies_hz >= 4.3) & (curve.frequencies_hz <= 6)
-    assert curve.frequencies_hz.min() == pytest.approx(4.3, abs=0.05)
+    assert curve.frequencies_hz.min() < 4.3
+    assert (curve.velocities_m_per_s / curve.frequencies_hz).max() <= 6 * 25.0 + 1.0
     assert curve.velocities_m_per_s[steepest] == pytest.approx(
-        knee(curve.frequencies_hz[steepest]), rel=0.02
+        knee(curve.frequencies_hz[steepest]), rel=0.03
     )
 
 
-def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
+def test_a_steep_climb_is_followed_down_to_six_window_lengths() -> None:
     """A ridge climbing at 3 in |d ln v / d ln f| toward its lowest frequencies, under 10 Hz, past
-    three window lengths (141 m) under 6.79 Hz: within the reach, a ridge turning fast, kept;
-    beyond it, the smear of a ridge the window no longer resolves, where the run ends."""
+    three window lengths (141 m) under 6.79 Hz: mode 0's lobe, followed as deep as the window
+    tells a velocity at all, six window lengths (282 m, at 5.7 Hz)."""
     grid_frequencies_hz = np.arange(5.0, 30.25, 0.25)
     grid_velocities_m_per_s = np.arange(1.0, 1_501.0)
 
@@ -694,17 +770,9 @@ def test_beyond_the_reach_a_steep_climb_ends_the_run() -> None:
     )
 
     (curve,) = _curves(image)
-    (climbing,) = _curves(image, Picking(reach_slope=4.0))
-    (strict,) = _curves(image, Picking(break_slope=2.0))
 
-    # From 7 Hz (125 m; the image's next column, 6.75 Hz, is at 145 m), at its first whole metre
-    # of wavelength there.
-    assert curve.frequencies_hz.min() == pytest.approx(7.0, abs=0.05)
-    assert curve.velocities_m_per_s == pytest.approx(climb(curve.frequencies_hz), rel=0.02)
-    assert climbing.frequencies_hz.min() < 6.5
-    # A limit of 2 within the reach too cuts the climb where it starts (10 Hz; its first whole
-    # metre of wavelength at 10.3).
-    assert strict.frequencies_hz.min() == pytest.approx(10.0, abs=0.5)
+    assert 5.5 <= curve.frequencies_hz.min() <= 6.5
+    assert curve.velocities_m_per_s == pytest.approx(climb(curve.frequencies_hz), rel=0.03)
 
 
 def test_mode_0_is_picked_where_a_higher_mode_is_brighter_at_high_frequencies() -> None:
