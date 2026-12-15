@@ -117,7 +117,9 @@ def pick_modes(
             ridge = _guided_ridge(
                 guide, frequencies_hz[span], velocities_m_per_s, start[span], stop[span]
             )
-            tracked = _mode(_tracked(image, span, ridge, start, stop, picking), picking)
+            tracked = _mode(
+                _tracked(image, span, ridge, start, stop, picking), picking, frequencies_hz[span]
+            )
         elif number == 0:
             tracked = _chained(image, span, start, stop, picking)
         else:
@@ -206,7 +208,7 @@ def _searched(
         )
         if not np.array_equal(followed, ridge):
             tracked = _tracked(image, span, followed, start, stop, picking)
-    return _mode(tracked, picking)
+    return _mode(tracked, picking, image.frequencies_hz[span])
 
 
 # How a chain links peaks (chains.Linking): the relative step allowed whatever the frequencies'
@@ -504,13 +506,14 @@ def _chained(
     brightest_m_per_s = velocities_m_per_s[np.argmax(np.where(bounded, values, -np.inf), axis=1)]
 
     def a_mode(chain: np.ndarray, modes: Sequence[np.ndarray] = ()) -> bool:
-        """Enough peaks, standing above the noise as a mode's (a faint ridge, under STRONG_RATIO
-        floors, mostly on its columns' brightest values or under a ridge of `modes`: a chain
-        through the noise's maxima is neither), not rising with frequency, not slower than any
-        surface wave, enough of them at wavelengths the window does not alias."""
+        """Enough peaks, standing above the noise as a mode's over the octaves they span (a faint
+        ridge, under STRONG_RATIO floors, mostly on its columns' brightest values or under a
+        ridge of `modes`: a chain through the noise's maxima is neither), not rising with
+        frequency, not slower than any surface wave, enough of them at wavelengths the window
+        does not alias."""
         if chain.size < picking.min_point_count:
             return False
-        ratio = float(np.median(found.values[chain])) / noise
+        ratio = _octave_median(found.values[chain], frequencies_hz[found.columns[chain]]) / noise
         if ratio < picking.min_mode_ratio:
             return False
         if ratio < STRONG_RATIO:
@@ -744,15 +747,26 @@ def _chained(
         kept=kept,
         peak_velocities_m_per_s=path_m_per_s[kept],
     )
-    return _mode(tracked, picking)
+    return _mode(tracked, picking, frequencies_hz)
 
 
-def _mode(tracked: _Tracked, picking: Picking) -> _Tracked | None:
-    """`tracked` when it is a mode: enough kept points, their median coherence at the level a
-    mode must reach."""
+def _octave_median(values: np.ndarray, frequencies_hz: np.ndarray) -> float:
+    """The median of a mode's `values`, one at each of its frequencies `frequencies_hz` (positive,
+    ascending, two at least), over the octaves they span: each weighs the half octaves to its
+    neighbours. An image's columns are even in hertz: its many high ones, over few octaves, do not
+    outvote its low ones, which inform most of the depths."""
+    octaves = np.log2(frequencies_hz)
+    edges = np.concatenate((octaves[:1], (octaves[1:] + octaves[:-1]) / 2, octaves[-1:]))
+    return float(np.quantile(values, 0.5, weights=np.diff(edges), method="inverted_cdf"))
+
+
+def _mode(tracked: _Tracked, picking: Picking, frequencies_hz: np.ndarray) -> _Tracked | None:
+    """`tracked` when it is a mode: enough kept points, their median coherence (over the octaves
+    they span, at `frequencies_hz`) at the level a mode must reach."""
     if tracked.kept.sum() < picking.min_point_count:
         return None
-    if float(np.median(tracked.ratio[tracked.kept])) < picking.min_mode_ratio:
+    kept = tracked.kept
+    if _octave_median(tracked.ratio[kept], frequencies_hz[kept]) < picking.min_mode_ratio:
         return None
     return tracked
 

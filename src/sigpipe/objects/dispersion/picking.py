@@ -84,8 +84,8 @@ class Picking(Model):
     )
     min_mode_ratio: Positive = Field(
         default=1.5,
-        description="A mode is kept if its kept points' median coherence reaches this multiple of "
-        "the noise floor, 1/sqrt(N).",
+        description="A mode is kept if its kept points' median coherence, over the octaves they "
+        "span, reaches this multiple of the noise floor, 1/sqrt(N).",
     )
     min_on_data_fraction: NonNegative = Field(
         default=0.6,

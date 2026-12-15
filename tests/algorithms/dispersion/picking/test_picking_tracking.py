@@ -577,6 +577,16 @@ def test_a_mode_needs_a_ridge_above_the_noise_floor(height: float, numbers: list
     assert [curve.mode for curve in _curves(_ridge_image(height))] == numbers
 
 
+def test_a_mode_is_judged_over_the_octaves_it_spans() -> None:
+    # Mode 0 at 3 noise floors from 5 to 20 Hz (2 of its 3.6 octaves), at 1.2 from 20 to 60 Hz:
+    # most of the image's columns, even in hertz, are its faint ones, but over the octaves it
+    # spans, the depths it informs, its median is 3 floors. A mode, picked over both.
+    (curve,) = _curves(_ridge_image(np.where(RIDGE_FREQUENCIES_HZ <= 20, 3.0, 1.2)))
+
+    assert curve.frequencies_hz.min() < 6 and curve.frequencies_hz.max() > 50
+    np.testing.assert_allclose(curve.velocities_m_per_s, mode_0(curve.frequencies_hz), rtol=0.05)
+
+
 def _two_ridges(lower: tuple[float, float], upper: tuple[float, float]) -> DispersionImage:
     """Two noise-free ridges, each (its velocity over mode 0's, its peak in noise floors)."""
     grid_velocities_m_per_s = np.arange(1.0, 1_001.0)
