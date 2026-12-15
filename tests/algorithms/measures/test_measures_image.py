@@ -16,7 +16,7 @@ from sigpipe.algorithms.measures.image import (
     edge_peaks,
     measure_image,
 )
-from sigpipe.algorithms.measures.pick import half_widths, measure_pick
+from sigpipe.algorithms.measures.pick import half_widths, measure_pick, strong_band
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
@@ -135,6 +135,31 @@ def test_a_pick_under_a_brighter_ridge_is_off_its_data_on_its_own_ridge() -> Non
 
     assert (measures.on_data_fraction or 0.0) < 0.6
     assert (measures.on_ridge_fraction or 0.0) > 0.9
+
+
+def test_a_picks_strong_band_is_where_it_lies_on_its_data() -> None:
+    # From 30 Hz a ridge 1.6 times faster than mode 0 and brighter: mode 0's curve lies on its
+    # data below 30 Hz alone; with no brighter ridge, over its whole band.
+    curve = DispersionCurve(
+        frequencies_hz=FREQUENCIES_HZ,
+        velocities_m_per_s=MODE_0,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=None,
+        position=None,
+    )
+    upper = _ridge(1.6 * MODE_0) * (FREQUENCIES_HZ >= 30)[:, None]
+    competed = _image(np.maximum(_ridge(MODE_0, height=0.5), upper))
+    alone = _image(_ridge(MODE_0, height=0.5))
+
+    def band(image: DispersionImage) -> tuple[float, float] | None:
+        return strong_band(
+            image, curve, min_prominence=0.5, min_on_data_fraction=0.7, min_point_count=5
+        )
+
+    assert band(competed) == (5.0, 29.5)
+    assert band(alone) == (5.0, 60.0)
 
 
 def test_a_pick_is_on_its_data_as_far_as_the_window_resolves_its_velocity() -> None:

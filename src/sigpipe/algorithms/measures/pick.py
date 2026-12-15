@@ -57,25 +57,9 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
     the image's."""
     if curve is None:
         return PickMeasures(point_count=0)
-    of_one_kind("A curve and the image it is measured on", (image, curve))
-    order = np.argsort(curve.frequencies_hz)
-    curve_frequencies_hz = curve.frequencies_hz[order]
-    grid_hz = image.frequencies_hz
-    rows = (
-        np.flatnonzero(
-            (grid_hz >= curve_frequencies_hz.min())
-            & (grid_hz <= curve_frequencies_hz.max())
-            & (grid_hz > 0)
-        )
-        if curve_frequencies_hz.size
-        else np.empty(0, dtype=int)
-    )
-    frequencies_hz = grid_hz[rows]
+    rows, frequencies_hz, velocities_m_per_s = pick_samples(image, curve)
     if frequencies_hz.size < 2:
         return PickMeasures(point_count=int(frequencies_hz.size))
-    velocities_m_per_s = np.interp(
-        frequencies_hz, curve_frequencies_hz, curve.velocities_m_per_s[order]
-    )
 
     grid_velocities_m_per_s = image.velocities_m_per_s
     columns = image.energies[rows].astype(float)
@@ -106,6 +90,79 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
             columns, grid_velocities_m_per_s, velocities_m_per_s, tolerances
         ),
     )
+
+
+def strong_band(
+    image: DispersionImage,
+    curve: DispersionCurve,
+    min_prominence: float,
+    min_on_data_fraction: float,
+    min_point_count: int,
+) -> tuple[float, float] | None:
+    """The widest band, in octaves, of `curve` (sampled as a pick is) over which it stands out and
+    lies on its data as its measures ask: its median prominence at least `min_prominence`, a
+    fraction `min_on_data_fraction` of its points on their column's brightest value, from and to
+    a point that does both, of `min_point_count` points at least; the lowest of bands as wide.
+    Where to pick when the whole curve fails them: a ridge weakening toward an end, a brighter
+    one competing over part of it. None when no band holds, and on an image of group velocities,
+    which has no prominence (Hz). ValueError for a curve of another wave or velocity type than the
+    image's."""
+    rows, frequencies_hz, velocities_m_per_s = pick_samples(image, curve)
+    if image.velocity_type != "phase" or frequencies_hz.size < max(min_point_count, 2):
+        return None
+    grid_velocities_m_per_s = image.velocities_m_per_s
+    above = np.clip(image.energies[rows].astype(float) - noise_floor(image), 0, None)
+    peaks = _peak_rows(grid_velocities_m_per_s, velocities_m_per_s)
+    perfect = plane_wave_columns(image, frequencies_hz, velocities_m_per_s)
+    brightest_m_per_s = grid_velocities_m_per_s[np.argmax(above, axis=1)]
+    on = np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s < _tolerances(
+        image, frequencies_hz, velocities_m_per_s
+    )
+    prominent = _point_prominences(above, perfect, peaks)
+    good = on & (prominent >= min_prominence)
+
+    on_before = np.concatenate([[0], np.cumsum(on)])
+    starts, ends = np.triu_indices(frequencies_hz.size, k=max(min_point_count, 2) - 1)
+    both_good = good[starts] & good[ends]
+    starts, ends = starts[both_good], ends[both_good]
+    widths = np.log(frequencies_hz[ends] / frequencies_hz[starts])
+    # The widest first, the lowest of those as wide.
+    for index in np.lexsort(np.stack((starts.astype(float), -widths))).tolist():
+        first, last = int(starts[index]), int(ends[index])
+        if (on_before[last + 1] - on_before[first]) / (last - first + 1) < min_on_data_fraction:
+            continue
+        if float(np.median(prominent[first : last + 1])) < min_prominence:
+            continue
+        return float(frequencies_hz[first]), float(frequencies_hz[last])
+    return None
+
+
+def pick_samples(
+    image: DispersionImage, curve: DispersionCurve
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`curve` sampled as a pick is: the image's rows within its band (frequency 0 left out), their
+    frequencies and the curve's velocities there. ValueError for a curve of another wave or
+    velocity type than the image's."""
+    of_one_kind("A curve and the image it is measured on", (image, curve))
+    order = np.argsort(curve.frequencies_hz)
+    curve_frequencies_hz = curve.frequencies_hz[order]
+    grid_hz = image.frequencies_hz
+    rows = (
+        np.flatnonzero(
+            (grid_hz >= curve_frequencies_hz.min())
+            & (grid_hz <= curve_frequencies_hz.max())
+            & (grid_hz > 0)
+        )
+        if curve_frequencies_hz.size
+        else np.empty(0, dtype=int)
+    )
+    frequencies_hz = grid_hz[rows]
+    velocities_m_per_s = (
+        np.interp(frequencies_hz, curve_frequencies_hz, curve.velocities_m_per_s[order])
+        if frequencies_hz.size
+        else np.empty(0)
+    )
+    return rows, frequencies_hz, velocities_m_per_s
 
 
 def _tolerances(
@@ -177,11 +234,16 @@ def _sharpness(
 
 
 def _prominence(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> float:
-    """Median prominence (peak height above the floor over its column's median height above
-    the floor, counted up to _PROMINENT_ENOUGH), over a perfect plane wave's."""
+    """Median prominence of the points (_point_prominences)."""
+    return float(np.median(_point_prominences(above, perfect, peaks)))
+
+
+def _point_prominences(above: np.ndarray, perfect: np.ndarray, peaks: np.ndarray) -> np.ndarray:
+    """Each point's prominence (its peak's height above the floor over its column's median height
+    above the floor, counted up to _PROMINENT_ENOUGH), over a perfect plane wave's."""
     measured = np.minimum(prominences(above, peaks), _PROMINENT_ENOUGH)
     reference = np.minimum(prominences(perfect, peaks), _PROMINENT_ENOUGH)
-    return float(np.median(measured / np.maximum(reference, 1e-3)))
+    return measured / np.maximum(reference, 1e-3)
 
 
 def _constant_wavelength_fraction(
