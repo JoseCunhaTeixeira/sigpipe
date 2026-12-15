@@ -134,6 +134,7 @@ class PickMeasures(Model):
     prominence: float | None = None
     on_data_fraction: float | None = None
     constant_wavelength_fraction: float | None = None
+    on_ridge_fraction: float | None = None
 
 
 class CurveReport(Report):

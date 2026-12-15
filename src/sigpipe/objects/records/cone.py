@@ -1,13 +1,15 @@
-"""Where a record's waves arrive from its shot, as sigpipe.algorithms.records.cone finds it."""
+"""The surface waves' cone on a line's shot gathers, as sigpipe.algorithms.records.cone finds it."""
 
-from sigpipe.objects.model import Model, NonNegative, Positive
+from sigpipe.objects.model import Model, Positive
 
 
 class Cone(Model):
-    """The arrivals between two velocities from a shot at time zero: from `max_velocity_m_per_s`
-    (m/s; None: from the record's start) to `min_velocity_m_per_s` (m/s; None: to its end),
-    `pulse_duration_s` seconds kept after the slowest; what a Mute of these bounds keeps."""
+    """The surface waves' velocities across the line, m/s: the slow and fast edges of the traces'
+    envelope peaks (their lower and upper quartiles), their median (which a minority of fast
+    arrivals, such as strong refractions, leaves where the surface waves are), and how many traces
+    gave them."""
 
-    max_velocity_m_per_s: Positive | None
-    min_velocity_m_per_s: Positive | None
-    pulse_duration_s: NonNegative
+    min_velocity_m_per_s: Positive
+    median_velocity_m_per_s: Positive
+    max_velocity_m_per_s: Positive
+    trace_count: int

@@ -11,7 +11,7 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 ## Features
 
 - **Loading** — active/passive shot-gathers, generic streams, dispersion images/curves, velocity models, beamforming results.
-- **Stream pre-processing** — detrending, padding, muting, flipping, time shifting (to a record's trigger, as its file says it), normalization, spectral whitening, apodization, IIR filtering, slicing into segments and keeping those whose f-k energy runs one way (`SelectionFK`); a mute's bounds found from a record (`energy_cone`: the narrowest cone of arrivals from its shot holding a fraction of its energy over noise, as a dispersion image weighs it).
+- **Stream pre-processing** — detrending, padding, muting, flipping, time shifting (to a record's trigger, as its file says it), normalization, spectral whitening, apodization, IIR filtering, slicing into segments and keeping those whose f-k energy runs one way (`SelectionFK`); the surface waves' cone a mute keeps, from the traces' envelope peaks (`surface_wave_cone`), and the energy arriving faster than it (`fast_fraction`).
 - **Correlation & stacking** — cross-correlation, active-shot correlation (each shot's gather on its true geometry), linear/root/phase-weighted stacking, a stack for each geometry (the records whose traces lie at the same distances from their sources).
 - **Beamforming** — cross-beamforming.
 - **Dispersion analysis** — phase-shift and FTAN dispersion imaging, images stacked (linearly, by root or by their ridges' entropy); curve picking within a box a mode (`PickBox`), inside a lasso (`PickLasso`) or automatically, mode after mode (`PickModes`), each pick with its uncertainty.

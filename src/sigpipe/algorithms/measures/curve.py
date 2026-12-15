@@ -117,9 +117,10 @@ def measure_curve(
     point_count = int(velocities_m_per_s.size)
     points = f"the curve's {point_count} points"
     # The picker follows its ridge as far as it holds, at either end: its points under twice the
-    # spacing (the aliasing zone, where the ridge may be its alias) and over
-    # REACHED_WAVELENGTH_IN_WINDOW_LENGTHS window lengths (beyond the window's reach, where it
-    # resolves no velocity). A point on a limit is within it (WAVELENGTH_MARGIN_FRACTION).
+    # spacing (the aliasing zone, where the ridge may be its alias) are judged; those over
+    # REACHED_WAVELENGTH_IN_WINDOW_LENGTHS window lengths (beyond the window's reach) are measured
+    # only: a pick following its ridge there is fine, its uncertainties grow with the wavelength.
+    # A point on a limit is within it (WAVELENGTH_MARGIN_FRACTION).
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
     aliased = _past(wavelengths_m, min_wavelength_m or None, below=True)
     aliased_fraction = float(np.mean(aliased)) if point_count else None
@@ -143,9 +144,7 @@ def measure_curve(
             name="beyond_reach_fraction",
             kind="fraction",
             value=_rounded(beyond_reach_fraction, 3),
-            threshold=0,
-            bound="max",
-            passed=not beyond_reach.any(),
+            passed=True,
             unit="",
             of="curve",
             over=f"{points}: over {REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} window lengths"

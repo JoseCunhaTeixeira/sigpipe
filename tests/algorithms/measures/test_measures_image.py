@@ -125,13 +125,38 @@ def test_a_clean_ridges_pick_scores_as_a_plane_wave() -> None:
     assert measure_pick(image, None).sharpness is None
 
 
-def test_a_pick_under_a_brighter_ridge_is_off_its_data() -> None:
+def test_a_pick_under_a_brighter_ridge_is_off_its_data_on_its_own_ridge() -> None:
     # Under 30 Hz a ridge 1.6 times faster than mode 0 and brighter (0.8 against 0.5): mode 0's pick
-    # lies off its columns' brightest value there, 45 % of it.
+    # lies off its columns' brightest value there, 45 % of it, but on its own crest.
     lower = _ridge(1.6 * MODE_0) * (FREQUENCIES_HZ < 30)[:, None]
     image = _image(np.maximum(_ridge(MODE_0, height=0.5), lower))
 
-    assert (measure_pick(image, _mode_0(image)).on_data_fraction or 0.0) < 0.6
+    measures = measure_pick(image, _mode_0(image))
+
+    assert (measures.on_data_fraction or 0.0) < 0.6
+    assert (measures.on_ridge_fraction or 0.0) > 0.9
+
+
+def test_a_pick_is_on_its_data_as_far_as_the_window_resolves_its_velocity() -> None:
+    # A curve 15 % faster than its ridge: on the data where its wavelengths are long (a quarter of
+    # the wavelength over the window's 23 m, up to 25 %, resolves no better), off it where they
+    # are short (10 %).
+    image = _image(_ridge(MODE_0))
+    long, short = (
+        DispersionCurve(
+            frequencies_hz=FREQUENCIES_HZ[band],
+            velocities_m_per_s=1.15 * MODE_0[band],
+            wave_type="rayleigh",
+            velocity_type="phase",
+            mode=0,
+            acquisition=ACQUISITION,
+            position=ACQUISITION.mid_position_m,
+        )
+        for band in (FREQUENCIES_HZ <= 10, FREQUENCIES_HZ >= 35)
+    )
+
+    assert measure_pick(image, long).on_data_fraction == 1.0
+    assert measure_pick(image, short).on_data_fraction == 0.0
 
 
 def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
@@ -478,10 +503,15 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
 
     measures = {one.name: one for one in report.measures}
     for name in ("aliased_fraction", "beyond_reach_fraction"):
-        assert measures[name].value == 0.167 and not measures[name].passed
+        assert measures[name].value == 0.167
         over = measures[name].over
         assert measures[name].of == "curve" and over is not None
         assert over.startswith("the curve's 6 points")
+    # The aliased points judged; those beyond the reach measured only: a pick following its ridge
+    # there is fine, its uncertainties growing with the wavelength.
+    assert not measures["aliased_fraction"].passed
+    beyond = measures["beyond_reach_fraction"]
+    assert beyond.passed and beyond.threshold is None and beyond.bound is None
 
 
 def test_a_curve_is_measured_only_on_an_image_of_its_kind() -> None:

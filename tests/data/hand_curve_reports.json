@@ -71,9 +71,9 @@
         "name": "beyond_reach_fraction",
         "kind": "fraction",
         "value": 0.176,
-        "threshold": 0.0,
-        "bound": "max",
-        "passed": false,
+        "threshold": null,
+        "bound": null,
+        "passed": true,
         "unit": "",
         "of": "curve",
         "over": "the curve's 85 points: over 3 window lengths, 75 m"
@@ -165,7 +165,8 @@
       "sharpness": 0.8695652173913043,
       "prominence": 1.0,
       "on_data_fraction": 1.0,
-      "constant_wavelength_fraction": 0.0
+      "constant_wavelength_fraction": 0.0,
+      "on_ridge_fraction": 1.0
     },
     "frequencies_hz": [
       13.667289655527759,
@@ -510,8 +511,8 @@
         "name": "beyond_reach_fraction",
         "kind": "fraction",
         "value": 0.0,
-        "threshold": 0.0,
-        "bound": "max",
+        "threshold": null,
+        "bound": null,
         "passed": true,
         "unit": "",
         "of": "curve",
@@ -604,7 +605,8 @@
       "sharpness": 0.9090909090909091,
       "prominence": 1.0,
       "on_data_fraction": 1.0,
-      "constant_wavelength_fraction": 0.0
+      "constant_wavelength_fraction": 0.0,
+      "on_ridge_fraction": 1.0
     },
     "frequencies_hz": [
       13.667289730069987,
@@ -796,8 +798,8 @@
         "name": "beyond_reach_fraction",
         "kind": "fraction",
         "value": 0.0,
-        "threshold": 0.0,
-        "bound": "max",
+        "threshold": null,
+        "bound": null,
         "passed": true,
         "unit": "",
         "of": "curve",
@@ -890,7 +892,8 @@
       "sharpness": 1.026315789473684,
       "prominence": 1.0,
       "on_data_fraction": 1.0,
-      "constant_wavelength_fraction": 0.0
+      "constant_wavelength_fraction": 0.0,
+      "on_ridge_fraction": 1.0
     },
     "frequencies_hz": [
       13.667289906020992,

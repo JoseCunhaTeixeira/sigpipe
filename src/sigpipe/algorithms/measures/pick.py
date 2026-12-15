@@ -7,8 +7,13 @@ one point on each of the image's frequencies within its band:
   an edge, not a ridge.
 - prominence: peak height above the floor over the column's median height above the floor,
   over the same ratio for the perfect plane wave: 1 is as prominent as the window allows.
-- on_data_fraction: fraction of points on their column's brightest value (within
-  ON_DATA_VELOCITY_FRACTION), so the data and not the tracker's smoothing drew the curve.
+- on_data_fraction: fraction of points on their column's brightest value, so the data and not the
+  tracker's smoothing drew the curve: within ON_DATA_VELOCITY_FRACTION, or as far as the window
+  resolves the velocity where the wavelength is long (RESOLVED_WAVELENGTH_FRACTION of the
+  wavelength over the window's length, MAX_ON_DATA_VELOCITY_FRACTION at most).
+- on_ridge_fraction: fraction of points on a crest of their column (within the same tolerance of a
+  local maximum above the noise floor), the brightest or not: mode 0 under a brighter higher mode
+  lies on its own ridge.
 - constant_wavelength_fraction: fraction of points where velocity grows like frequency (a local
   log-log slope over CONSTANT_WAVELENGTH_SLOPE_RATIO), the signature of the edge of what the window
   resolves.
@@ -17,7 +22,11 @@ one point on each of the image's frequencies within its band:
 import numpy as np
 
 from sigpipe.algorithms.dispersion.picking.peaks import prominences
-from sigpipe.algorithms.dispersion.resolution import noise_floor, plane_wave_columns
+from sigpipe.algorithms.dispersion.resolution import (
+    max_resolvable_wavelength,
+    noise_floor,
+    plane_wave_columns,
+)
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage, of_one_kind
 from sigpipe.objects.dispersion.picking import (
     CONSTANT_WAVELENGTH_SLOPE_RATIO,
@@ -25,6 +34,11 @@ from sigpipe.objects.dispersion.picking import (
 )
 from sigpipe.objects.measures.report import PickMeasures
 
+# Where the wavelength is long, a point is on the data within this fraction of its wavelength over
+# the window's length (the window resolves the velocity about that well), up to
+# MAX_ON_DATA_VELOCITY_FRACTION of its velocity.
+RESOLVED_WAVELENGTH_FRACTION = 0.25
+MAX_ON_DATA_VELOCITY_FRACTION = 0.25
 # The local slope is fitted over this many neighbouring points.
 _SLOPE_POINTS = 7
 # Prominence is counted up to this: beyond, any ridge stands out enough. A long array's perfect
@@ -74,6 +88,7 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
         sharpness = _sharpness(columns, perfect, peaks, grid_velocities_m_per_s)
         prominence = _prominence(columns, perfect, peaks)
     brightest_m_per_s = grid_velocities_m_per_s[np.argmax(columns, axis=1)]
+    tolerances = _tolerances(image, frequencies_hz, velocities_m_per_s)
     return PickMeasures(
         point_count=int(frequencies_hz.size),
         band_hz=(float(frequencies_hz.min()), float(frequencies_hz.max())),
@@ -81,14 +96,51 @@ def measure_pick(image: DispersionImage, curve: DispersionCurve | None) -> PickM
         prominence=prominence,
         on_data_fraction=float(
             np.mean(
-                np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s
-                < ON_DATA_VELOCITY_FRACTION
+                np.abs(brightest_m_per_s - velocities_m_per_s) / velocities_m_per_s < tolerances
             )
         ),
         constant_wavelength_fraction=_constant_wavelength_fraction(
             frequencies_hz, velocities_m_per_s
         ),
+        on_ridge_fraction=_on_ridge_fraction(
+            columns, grid_velocities_m_per_s, velocities_m_per_s, tolerances
+        ),
     )
+
+
+def _tolerances(
+    image: DispersionImage, frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray
+) -> np.ndarray:
+    """How far from a column's crest each point still lies on it, a fraction of its velocity:
+    ON_DATA_VELOCITY_FRACTION, or RESOLVED_WAVELENGTH_FRACTION of its wavelength over the window's
+    length where that is more, MAX_ON_DATA_VELOCITY_FRACTION at most."""
+    length_m = max_resolvable_wavelength(image.acquisition)
+    if not length_m:
+        return np.full(frequencies_hz.size, ON_DATA_VELOCITY_FRACTION)
+    resolved = RESOLVED_WAVELENGTH_FRACTION * velocities_m_per_s / frequencies_hz / length_m
+    return np.clip(resolved, ON_DATA_VELOCITY_FRACTION, MAX_ON_DATA_VELOCITY_FRACTION)
+
+
+def _on_ridge_fraction(
+    columns: np.ndarray,
+    grid_velocities_m_per_s: np.ndarray,
+    velocities_m_per_s: np.ndarray,
+    tolerances: np.ndarray,
+) -> float:
+    """The fraction of the points within their `tolerances` of a crest of their column
+    (`columns`: each point's, above the noise floor): an inner local maximum standing above it."""
+    inner = (
+        (columns[:, 1:-1] > 0)
+        & (columns[:, 1:-1] >= columns[:, :-2])
+        & (columns[:, 1:-1] > columns[:, 2:])
+    )
+    crests = np.zeros_like(columns, dtype=bool)
+    crests[:, 1:-1] = inner
+    near = (
+        np.abs(grid_velocities_m_per_s[None, :] - velocities_m_per_s[:, None])
+        <= (tolerances * velocities_m_per_s)[:, None]
+    )
+    return float(np.mean((crests & near).any(axis=1)))
 
 
 def _peak_rows(grid_velocities_m_per_s: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
