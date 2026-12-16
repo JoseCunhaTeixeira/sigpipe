@@ -21,11 +21,15 @@ from sigpipe.figures.style import (
     TERRAIN_TO_BROWN,
     WATER_TABLE_COLOR,
     WATER_TABLE_HALO,
-    coordination_number_classes,
     coordination_number_colors,
     soil_colors,
 )
-from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, soil_name
+from sigpipe.objects.grounds.petro_model import (
+    PetroGrid,
+    PetroModel,
+    coordination_number_classes,
+    soil_name,
+)
 from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid, RockPhysicsQuantity
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Model

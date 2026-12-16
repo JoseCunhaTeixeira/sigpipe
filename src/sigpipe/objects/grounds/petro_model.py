@@ -118,6 +118,13 @@ def soil_properties(soil: AnySoil) -> SoilProperties:
     return soil if isinstance(soil, SoilProperties) else SOILS[soil]
 
 
+def coordination_number_classes(coordination_numbers: np.ndarray) -> np.ndarray:
+    """Each coordination number's class, as a section smooths it along the line and a figure's
+    colour and legend take it: its nearest whole number, a half to the even one (numpy's
+    rounding); NaN (an empty cell) kept."""
+    return np.round(coordination_numbers)
+
+
 def soil_name(soil: AnySoil) -> str:
     """`soil`'s name, in a grid's cells and a figure's legend: its type's, or its own properties'
     ("own soil (sand 0.6, clay 0.1, porosity 0.4, alpha 2, n 1.5, residual 0.05)", each soil of

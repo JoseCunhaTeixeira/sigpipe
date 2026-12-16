@@ -12,7 +12,7 @@ from matplotlib.colors import ListedColormap, to_hex
 from matplotlib.figure import Figure
 
 from sigpipe.objects.dispersion.dispersion import VelocityType, WaveType
-from sigpipe.objects.grounds.petro_model import NO_SOIL, SoilType
+from sigpipe.objects.grounds.petro_model import NO_SOIL, SoilType, coordination_number_classes
 
 INCHES_PER_M = 39.37008  # matplotlib sizes a figure in inches
 SINGLE_COLUMN_M = 0.09
@@ -108,13 +108,6 @@ WATER_TABLE_HALO = [
     patheffects.Stroke(linewidth=3.5, foreground="white", alpha=0.85),
     patheffects.Normal(),
 ]
-
-
-def coordination_number_classes(coordination_numbers: np.ndarray) -> np.ndarray:
-    """Each coordination number's class, as its colour and legend take it: its nearest whole
-    number, a half to the even one (numpy's rounding; a section smoothed along the line holds N
-    between whole numbers); NaN (an empty cell) kept."""
-    return np.round(coordination_numbers)
 
 
 def coordination_number_colors(values: Iterable[float]) -> dict[int, str]:

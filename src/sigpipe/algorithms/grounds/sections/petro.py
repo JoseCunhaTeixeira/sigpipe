@@ -22,6 +22,7 @@ from sigpipe.objects.grounds.petro_model import (
     PetroModel,
     PetroSection,
     SoilType,
+    coordination_number_classes,
 )
 from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysicsProfile
 from sigpipe.objects.grounds.sections import RockPhysicsGrid, RockPhysicsQuantity
@@ -49,10 +50,11 @@ def petro_grid(
     depth, on about `elevation_count` elevations (None: every tenth of its thinnest layer).
 
     Smoothed along the line (`lateral_smoothing`), as the velocity section is (sections.velocity's
-    `velocity_grid`, over a fraction of a window's length `window_length_m`): the coordination
-    numbers and the water table's depth as the shear velocities; the soils as categories
-    (`smoothed_categories`: a boundary runs straight from a window to the next, a soil one window
-    alone holds does not spread).
+    `velocity_grid`, over a fraction of a window's length `window_length_m`): the water table's
+    depth as the shear velocities; the soils, and the coordination numbers by their classes
+    (coordination_number_classes, as the figures draw them), as categories (`smoothed_categories`:
+    a boundary runs straight from a window to the next, a class one window alone holds does not
+    spread, none shows that no window holds).
     """
     models: Sequence[PetroModel] = section.models
     ground_elevations_m = [model.position.z_m for model in models]
@@ -110,13 +112,13 @@ def petro_grid(
             frame.window_length_m,
         )[:, 0]
     )
-    coordination_numbers = smoothed(
-        plain.coordination_numbers,
-        window_positions_m,
-        frame.positions_m,
-        frame.window_length_m,
-        frame.empty,
+    # N by its classes, whole numbers from 1 (a grain's contacts): their own codes, -1 none.
+    classes = coordination_number_classes(plain.coordination_numbers)
+    codes = np.where(np.isfinite(classes), classes, -1).astype(int)
+    smoothed_codes = smoothed_categories(
+        codes, window_positions_m, frame.positions_m, kept_depth_step_m, frame.empty
     )
+    coordination_numbers = np.where(smoothed_codes >= 0, smoothed_codes, np.nan)
     # Its bottom smoothed is shallower than the deepest window's: the depths with data alone.
     filled = (np.asarray(smoothed_labels) >= 0) | np.isfinite(coordination_numbers)
     rows = rows_with_data(np.where(filled, 1.0, np.nan))

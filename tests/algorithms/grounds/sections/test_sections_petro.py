@@ -34,6 +34,18 @@ def test_columns_of_unequal_depths_give_both_grids() -> None:
     assert smooth.coordination_numbers.shape == smooth.soil_names.shape
 
 
+def test_n_smoothed_along_the_line_as_the_soils_holds_only_the_classes_its_windows_hold() -> None:
+    # N 9 over 6 under one window, 6 over 9 under the next: averaged as the shear velocities, the
+    # cells between them passed through 7 and 8, classes neither window holds.
+    second = _column(12.0, 4.0).replace(coordination_numbers=np.array([6.0, 9.0]))
+    section = PetroSection(models=(_column(0.0, 4.0), second))
+
+    smooth = petro_grid(section, lateral_smoothing=True, window_length_m=12.0)
+
+    held = smooth.coordination_numbers[np.isfinite(smooth.coordination_numbers)]
+    assert set(held.tolist()) == {6.0, 9.0}
+
+
 def test_a_grid_reaches_the_deepest_floor_whatever_the_sums_rounding() -> None:
     # Grounds at 0.3 and 0 m over 3 m: 3.3 m, 33 steps of 0.1 m (its float quotient
     # 32.99999999999999): the grid's last elevation is the deeper floor.
