@@ -2,7 +2,7 @@
 (Float32Array and Float64Array, read-only ones), and the field types of floats that are finite
 (Finite, Positive, NonNegative); an object's file, its own (`save`, `load`), a
 file written whole or not at all (`write_atomic`), and an object's YAML, a file a person writes
-(`save_yaml`, `load_yaml`, each problem explained).
+(`save_yaml`, `load_yaml`, each problem explained, over defaults where given).
 
 The floats' rule (the SDK design's Floats): an object's field says its type, the one place a type
 is written. Float32Array for the values sampled in time or on a grid (a record's amplitudes, an
@@ -228,14 +228,17 @@ def save_yaml(item: Model, path: Path) -> None:
     write_atomic(path, yaml.safe_dump(item.model_dump(mode="json"), sort_keys=False))
 
 
-def load_yaml[M: Model](path: Path, kind: type[M], what: str) -> M:
-    """The `kind` written in `path` as YAML, `what` it is naming it. ValueError where it is not
-    YAML, or where it is not one: a line a problem, at the key it is, saying what to write
-    instead."""
+def load_yaml[M: Model](path: Path, kind: type[M], what: str, *, defaults: M | None = None) -> M:
+    """The `kind` written in `path` as YAML, `what` it is naming it; each key the file leaves out
+    (commented out, say) `defaults`' where given, a file of no key `defaults` itself. ValueError
+    where it is not YAML, or where it is not one: a line a problem, at the key it is, saying what
+    to write instead."""
     try:
         values = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as error:
         raise ValueError(f"Invalid {what} {path}. It is not YAML ({error}).") from None
+    if defaults is not None and isinstance(values, dict | None):
+        values = defaults.model_dump() | (values or {})
     try:
         return kind.model_validate(values)
     except ValidationError as error:

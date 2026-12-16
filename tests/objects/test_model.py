@@ -3,6 +3,7 @@ allowed; replace, a validated copy; a check's error pydantic's ValidationError; 
 whole or not at all (write_atomic)."""
 
 import pickle
+import re
 from functools import cached_property
 from pathlib import Path
 from typing import Self
@@ -11,7 +12,14 @@ import numpy as np
 import pytest
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
-from sigpipe.objects.model import Array, Float32Array, Float64Array, Model, write_atomic
+from sigpipe.objects.model import (
+    Array,
+    Float32Array,
+    Float64Array,
+    Model,
+    load_yaml,
+    write_atomic,
+)
 
 
 class Sample(Model):
@@ -179,3 +187,22 @@ def test_a_file_is_written_in_utf8_whatever_the_systems_code_page(tmp_path: Path
     write_atomic(path, text)
 
     assert path.read_bytes() == text.encode("utf-8")
+
+
+class Choices(Model):
+    counts: tuple[int, ...]
+    widening: float = Field(gt=1)
+
+
+def test_a_yaml_file_over_defaults_holds_only_the_keys_it_changes(tmp_path: Path) -> None:
+    # A file a person writes over a program's own (PAC's assistant choices over PACo's): a key
+    # it gives takes the default's place; a key left out, commented out included, the default's.
+    defaults = Choices(counts=(5, 7), widening=1.5)
+    path = tmp_path / "choices.yaml"
+    path.write_text("# A person's own.\n#counts: [3]\nwidening: 2\n", encoding="utf-8")
+    assert load_yaml(path, Choices, "choices", defaults=defaults) == defaults.replace(widening=2.0)
+    path.write_text("# Every line commented out.\n#widening: 2\n", encoding="utf-8")
+    assert load_yaml(path, Choices, "choices", defaults=defaults) == defaults
+    path.write_text("widenning: 2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=f"Invalid choices {re.escape(str(path))}:\n- widenning"):
+        load_yaml(path, Choices, "choices", defaults=defaults)
