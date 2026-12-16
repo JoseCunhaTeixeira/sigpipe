@@ -14,6 +14,8 @@ from sigpipe.applications.line.inversion import (
     invert_window,
     load_chains,
     load_result,
+    load_section_left_out,
+    save_section_left_out,
 )
 from sigpipe.applications.line.manifest import InversionOutcome
 from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_pick
@@ -129,6 +131,17 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
     assert [(done, total) for done, total, _ in progress] == [(1, 4), (2, 4), (3, 4), (4, 4)]
     assert progress[0][2] == refused
     assert {outcome.unit for *_, outcome in progress} == set(units)
+
+
+def test_a_window_inverted_again_is_back_in_the_section(tmp_path: Path) -> None:
+    # All three left out of the section; the first and the last inverted again, the last failing
+    # (no curve of mode 0).
+    units = [_window(tmp_path, x, mode) for x, mode in ((6.0, 0), (8.0, 0), (10.0, 1))]
+    save_section_left_out(tmp_path, units)
+
+    invert_line(tmp_path, [units[0], units[2]], PRIOR, SAMPLING, (0,), workers=2)
+
+    assert load_section_left_out(tmp_path) == {units[1], units[2]}
 
 
 def test_invert_line_stopped_keeps_the_windows_done(tmp_path: Path) -> None:

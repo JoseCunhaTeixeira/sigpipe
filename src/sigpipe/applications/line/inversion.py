@@ -11,6 +11,7 @@ A line's: every window's chains share the workers, each on whichever is free, th
 (scheduling.py), then the window's files and report in a worker too, into a staging folder whose
 files replace the window's only once they are all written, and only while its curves are those it
 inverted (check_curves); a window that fails kept to itself (the line's products: products.py).
+A window inverted anew is back in the line's section (no longer left out: SECTION_LEFT_OUT_FILE).
 Stoppable: see stopping.py.
 
 The line's velocity section and pseudo-section comparison, from its windows' inversions: its
@@ -19,7 +20,8 @@ views and files. Each inverted window folder holds its inversion's result, its f
 ensemble (DEFAULT_MODEL). Builders take a run folder and the inversions of window folders of it
 (inverted_windows: by unit, named xmid_<x>), each read once. What the line shows of them, the
 run's products (sigpipe.applications.line.products): its section (InversionSection) and its picked curves
-against those modeled (InversionComparisons), each figure drawn from them; the grids' math is
+against those modeled (InversionComparisons), both made without the windows the run's
+SECTION_LEFT_OUT_FILE names (save_section_left_out), each figure drawn from them; the grids' math is
 sigpipe.algorithms.grounds.sections's. The line's inversions at a glance (save_line_summary): per window
 along the line, how deep its data inform it, how well its median of the ensemble fits the picks,
 whether its chains agree and how many layers its layered median has.
@@ -130,6 +132,9 @@ CHAINS_FILE = "SeismicInversion_Chains_0000.json"
 # visible difference) and, smoothed along the line, SECTION_POSITION_COUNT columns at most.
 SECTION_ELEVATION_COUNT = 200
 SECTION_POSITION_COUNT = 600
+# The windows a line's section and comparisons leave out, at the run's root
+# (save_section_left_out); who left them out, and why, is the caller's to keep.
+SECTION_LEFT_OUT_FILE = "SeismicInversion_LeftOut_0000.json"
 
 
 def load_result(folder: Path) -> InversionResult | None:
@@ -380,7 +385,8 @@ def invert_line(
     (invert_window). A window refused before its chains run (no curve of `modes`) fails alone, at
     once; a window's files are replaced only once its inversion succeeded, of the curves it holds
     then (check_curves: one whose curves changed fails, CurvesChanged), those it replaces set
-    aside: one that fails keeps those it had.
+    aside: one that fails keeps those it had. A window inverted is back in the line's section,
+    its new model in (no longer left out: load_section_left_out).
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
     Stopped is raised with the outcomes of those that finished. The workers start in the run's
@@ -431,6 +437,7 @@ def invert_line(
                     check_curves(run_folder / unit, modes, windows[unit].curves.curves)
                     aside = set_aside(run_folder / unit, "inversion")
                     commit(run_folder / unit, replacing=STAGE_FILES["inversion"])
+                    _back_in_section(run_folder, unit)
                     outcome = InversionOutcome(unit=unit, duration_s=duration_s, aside=aside)
                 except Exception as error:
                     undo(run_folder / unit, created=False)
@@ -441,6 +448,13 @@ def invert_line(
                 undo(run_folder / unit, created=False)
             raise Stopped(tuple(outcomes[unit] for unit in units if unit in outcomes)) from None
     return tuple(outcomes[unit] for unit in units)
+
+
+def _back_in_section(run_folder: Path, unit: str) -> None:
+    """Window `unit` of run `run_folder`, inverted anew, no longer left out of its section."""
+    left_out = load_section_left_out(run_folder)
+    if unit in left_out:
+        save_section_left_out(run_folder, left_out - {unit})
 
 
 def _failed(unit: str, error: Exception) -> InversionOutcome:
@@ -472,15 +486,41 @@ def _finish_timed(
     return sum(seconds for _, seconds in ran) + time.perf_counter() - start
 
 
+class SectionLeftOut(Model):
+    """The windows (their units, sorted) a run's section and comparisons leave out."""
+
+    units: tuple[str, ...] = ()
+
+
+def save_section_left_out(run_folder: Path, units: Collection[str]) -> None:
+    """The windows of `units` left out of run `run_folder`'s section and comparisons, in place of
+    those before, whole or not at all: both made again at the line's next save."""
+    SectionLeftOut(units=tuple(sorted(set(units)))).save(run_folder / SECTION_LEFT_OUT_FILE)
+
+
+def load_section_left_out(run_folder: Path) -> frozenset[str]:
+    """The windows run `run_folder`'s section and comparisons leave out; none without the file."""
+    path = run_folder / SECTION_LEFT_OUT_FILE
+    return frozenset(SectionLeftOut.load(path).units) if path.is_file() else frozenset()
+
+
+def in_section(run_folder: Path) -> list[str]:
+    """Run `run_folder`'s windows its section and comparisons are made of: all but those left out
+    (load_section_left_out), in their order."""
+    left_out = load_section_left_out(run_folder)
+    return [unit for unit in window_folders(run_folder) if unit not in left_out]
+
+
 class InversionSection(LineProduct):
     """The line's section of the default model (`line_section` of
     sigpipe.algorithms.grounds.sections.velocity) as the windows' columns (`plain`) and smoothed along the
-    line over a fraction of a window's length (`smoothed`); None with fewer than two windows
-    inverted."""
+    line over a fraction of a window's length (`smoothed`), the windows left out aside (in_section);
+    None with fewer than two windows inverted."""
 
     FILE: ClassVar[str] = "SeismicInversion_Section_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("inversion",)
+    RUN_INPUTS: ClassVar[tuple[str, ...]] = (SECTION_LEFT_OUT_FILE,)
 
     plain: LineSection | None = None
     smoothed: LineSection | None = None
@@ -489,11 +529,12 @@ class InversionSection(LineProduct):
 class InversionComparisons(LineProduct):
     """Each mode's picked curves against those the default model gives back (`comparison_grids`
     of sigpipe.applications.line.inversion), under its name (mode_name), all of one wave:
-    the modes picked and modeled in two windows or more."""
+    the modes picked and modeled in two windows or more, the windows left out aside (in_section)."""
 
     FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "inversion")
+    RUN_INPUTS: ClassVar[tuple[str, ...]] = (SECTION_LEFT_OUT_FILE,)
 
     comparisons: dict[str, ComparisonGrids] = Field(default_factory=dict)
 
@@ -525,10 +566,10 @@ def inverted_windows(run_folder: Path, units: Sequence[str]) -> dict[str, Invers
 
 
 def inversion_section(run_folder: Path) -> InversionSection:
-    """Run `run_folder`'s section, of the inversions its windows hold now, smoothed over its
-    window length."""
+    """Run `run_folder`'s section, of the inversions its windows in the section hold now
+    (in_section), smoothed over its window length."""
     made_of = product_inputs(run_folder, InversionSection)
-    results = inverted_windows(run_folder, window_folders(run_folder))
+    results = inverted_windows(run_folder, in_section(run_folder))
     inverted = list(results.values())
     measures = [load_inversion_measures(run_folder / unit) for unit in results]
     length_m = window_length(run_folder)
@@ -630,9 +671,10 @@ def comparison_grids(
 
 
 def inversion_comparisons(run_folder: Path) -> InversionComparisons:
-    """Run `run_folder`'s comparisons, of the curves and inversions its windows hold now."""
+    """Run `run_folder`'s comparisons, of the curves and inversions its windows in the section
+    hold now (in_section)."""
     made_of = product_inputs(run_folder, InversionComparisons)
-    units = window_folders(run_folder)
+    units = in_section(run_folder)
     results = inverted_windows(run_folder, units)
     picked = {curve.mode for unit in units for curve in load_curves(run_folder / unit)}
     comparisons: dict[str, ComparisonGrids] = {}

@@ -39,6 +39,7 @@ from sigpipe.algorithms.inversion.dispersion.seismic.chains import (
     series_order,
     series_priors,
 )
+from sigpipe.algorithms.measures.line import model_series
 from sigpipe.algorithms.measures.model import measure_model, mode_checks
 from sigpipe.applications.line import inversion as line_inversion
 from sigpipe.applications.line import petro
@@ -50,6 +51,7 @@ from sigpipe.applications.line.folder import (
     Stage,
     find_run,
     load_image,
+    product_inputs,
     set_aside,
     window_folders,
     xmid_of,
@@ -61,6 +63,7 @@ from sigpipe.applications.line.inversion import (
     RESULT_FILE,
     SECTION_ELEVATION_COUNT,
     SECTION_FIGURE,
+    SECTION_LEFT_OUT_FILE,
     SECTION_POSITION_COUNT,
     InversionComparisons,
     InversionSection,
@@ -72,10 +75,12 @@ from sigpipe.applications.line.inversion import (
     load_chains,
     load_inversion_measures,
     load_result,
+    load_section_left_out,
     picked_curve,
     save_comparisons,
     save_line_summary,
     save_section,
+    save_section_left_out,
 )
 from sigpipe.applications.line.manifest import window_length
 from sigpipe.applications.line.measuring import measure_run, unmeasured
@@ -281,6 +286,62 @@ def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Pat
     for product in (inversion_section(run), inversion_comparisons(run)):
         save_product(run, product)
         assert _same(load_product(run, type(product)), product)
+
+
+def test_the_section_leaves_out_the_windows_named(line: Path, tmp_path: Path) -> None:
+    run = _copy(line, tmp_path)
+    # The third window inverted too: three windows, one of them left out.
+    units = window_folders(run)
+    invert_window(run / units[2], PRIOR, SAMPLING, (MODE_0,), seed=0)
+
+    save_section_left_out(run, [units[0]])
+
+    kept = inverted_windows(run, units[1:])
+    measures = [load_inversion_measures(run / unit) for unit in kept]
+    sizes = (SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT)
+    plain = line_section(
+        list(kept.values()), measures, DEFAULT_MODEL, False, window_length(run), *sizes
+    )
+    assert _same(inversion_section(run).plain, plain)
+    comparisons = inversion_comparisons(run)
+    assert _same(comparisons.comparisons["rayleigh_0"], comparison_grids(run, kept, MODE_0))
+
+
+def test_the_section_is_made_again_when_the_windows_left_out_change(
+    line: Path, tmp_path: Path
+) -> None:
+    run = _copy(line, tmp_path)
+    save_line(run)
+
+    save_section_left_out(run, [window_folders(run)[0]])
+
+    assert load_product(run, InversionSection) is None
+    assert load_product(run, InversionComparisons) is None
+    assert save_line(run) == (InversionSection, InversionComparisons)
+    section = load_product(run, InversionSection)
+    # One window inverted left in the section: none to draw.
+    assert section is not None and section.plain is None
+
+
+def test_a_run_without_the_file_leaves_nothing_out(line: Path) -> None:
+    assert load_section_left_out(line) == frozenset()
+    assert SECTION_LEFT_OUT_FILE not in product_inputs(line, InversionSection)
+
+
+def test_a_models_series_is_its_monitored_models_vs_at_the_depths_asked(line: Path) -> None:
+    unit = window_folders(line)[0]
+    result = load_result(line / unit)
+    assert result is not None
+    monitored = result.models["ensemble"]
+    tops_m = np.concatenate(([0.0], np.cumsum(monitored.thicknesses_m)))
+    # Halfway down each of its first three layers: each one's Vs.
+    depths_m = tops_m[:3] + monitored.thicknesses_m[:3] / 2
+
+    series = model_series(unit, xmid_of(unit), result, depths_m.tolist())
+
+    assert (series.unit, series.xmid_m) == (unit, xmid_of(unit))
+    np.testing.assert_allclose(series.coordinates, depths_m)
+    np.testing.assert_allclose(series.values, monitored.shear_velocities_m_per_s[:3], atol=0.05)
 
 
 def test_a_line_with_one_window_inverted_has_no_section_nor_figure(

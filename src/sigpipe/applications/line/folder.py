@@ -63,16 +63,18 @@ type Stage = Literal["preprocessing", "phase_shift", "picking", "inversion", "pe
 
 
 class LineProduct(Model):
-    """A product of the line, and the window files it was made of ("<unit>/<file name>") with
-    their times (st_mtime_ns). Each kind names its file at the run's root (FILE), the stage whose
-    window files give it something to hold (STAGE) and the stages whose window files it is made
-    of (INPUTS); each of its fields has a default, `Kind()` holding nothing. Its file is its
+    """A product of the line, and the files it was made of with their times (st_mtime_ns): its
+    windows' ("<unit>/<file name>") and the run's own (by name). Each kind names its file at the
+    run's root (FILE), the stage whose window files give it something to hold (STAGE), the stages
+    whose window files it is made of (INPUTS) and the files at the run's root it is made of too
+    (RUN_INPUTS); each of its fields has a default, `Kind()` holding nothing. Its file is its
     HDF5 (`Model.save`), as an object of large arrays is."""
 
     HDF5: ClassVar[bool] = True
     FILE: ClassVar[str]
     STAGE: ClassVar[Stage]
     INPUTS: ClassVar[tuple[Stage, ...]]
+    RUN_INPUTS: ClassVar[tuple[str, ...]] = ()
 
     made_of: dict[str, int] = Field(default_factory=dict)
 
@@ -314,11 +316,16 @@ def load_selection(folder: Path) -> Selection | None:
 
 
 def product_inputs(run_folder: Path, kind: type[LineProduct]) -> dict[str, int]:
-    """The files of run `run_folder`'s windows a `kind` is made of (those its INPUTS write,
-    STAGE_FILES), each with its time."""
-    return window_files(
+    """The files of run `run_folder` a `kind` is made of, each with its time: its windows' (those
+    its INPUTS write, STAGE_FILES) and those of its RUN_INPUTS the run holds, by name."""
+    found = window_files(
         run_folder, [pattern for stage in kind.INPUTS for pattern in STAGE_FILES[stage]]
     )
+    for name in kind.RUN_INPUTS:
+        path = run_folder / name
+        if path.is_file():
+            found[name] = path.stat().st_mtime_ns
+    return found
 
 
 def window_files(run_folder: Path, patterns: Sequence[str]) -> dict[str, int]:

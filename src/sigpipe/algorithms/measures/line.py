@@ -1,5 +1,5 @@
-"""Lateral consistency: each window's curve compared with its neighbours along the line, on either
-side. A window fits a side when it lies within a misfit of the side's median; it is off a side
+"""Lateral consistency: each window's curve, or its inverted model, compared with its neighbours
+along the line, on either side. A window fits a side when it lies within a misfit of the side's median; it is off a side
 only when that side is full, agrees with itself and the window lies beyond. An isolated outlier is
 off neighbours that agree and fits no side; a change shared with one side is geology."""
 
@@ -8,14 +8,17 @@ from typing import Literal
 
 import numpy as np
 
+from sigpipe.algorithms.measures.model import MODELS, shear_velocities_at
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
+from sigpipe.objects.inversion.inversion import InversionResult
 from sigpipe.objects.model import Array, Model
 
 type Standing = Literal["fits", "outlier", "shared_change", "no_neighbours"]
 
 
 class Series(Model):
-    """One window's values along an axis, sorted by it: a curve's velocities by wavelength."""
+    """One window's values along an axis, sorted by it: a curve's velocities by wavelength, a
+    model's Vs by depth."""
 
     unit: str  # the window's folder, xmid_<x>
     xmid_m: float
@@ -32,6 +35,27 @@ def curve_series(unit: str, xmid_m: float, curve: DispersionCurve) -> Series:
         xmid_m=xmid_m,
         coordinates=wavelengths_m[order],
         values=curve.velocities_m_per_s[order],
+    )
+
+
+def model_series(
+    unit: str, xmid_m: float, result: InversionResult, depths_m: Sequence[float]
+) -> Series:
+    """A window's inverted model, as a line compares it: the Vs (m/s) of its monitored model
+    (MODELS' first, the kept models' median at each depth) at `depths_m` (m; a line's own, as
+    report_depths finds them)."""
+    monitored = result.models[MODELS[0]]
+    return Series(
+        unit=unit,
+        xmid_m=xmid_m,
+        coordinates=np.asarray(depths_m, dtype=float),
+        values=np.asarray(
+            shear_velocities_at(
+                monitored.thicknesses_m.tolist(),
+                monitored.shear_velocities_m_per_s.tolist(),
+                depths_m,
+            )
+        ),
     )
 
 
