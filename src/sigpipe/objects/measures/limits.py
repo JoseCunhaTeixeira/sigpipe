@@ -186,14 +186,15 @@ class PickLimits(Model):
     """Limits past which a measure of the pick on its image fails.
 
     Tuned on the demo windows only, so recalibrate them on a reference set of windows judged by
-    hand before trusting them. Sharpness and prominence are measured against a perfect plane
-    wave for the same window, frequency and velocity: the demo's windows score 1.00 on both at
-    every length from 5 to 24 receivers, where fixed limits would measure the array, not the
-    data (a 5-receiver window cannot be as prominent as a 24-receiver one).
+    hand before trusting them; sharpness's was, by eye on 12 lines (8 synthetic, 4 field): at 0.8
+    it flagged clear mode 0 curves, at 0.6 only poor ones. Sharpness and prominence are measured
+    against a perfect plane wave for the same window, frequency and velocity: the demo's windows
+    score 1.00 on both at every length from 5 to 24 receivers, where fixed limits would measure
+    the array, not the data (a 5-receiver window cannot be as prominent as a 24-receiver one).
     """
 
     min_sharpness: Positive = Field(
-        default=0.8,
+        default=0.6,
         description="Flag when the median peak width is below this multiple of a perfect plane "
         "wave's width for the same window (a plane wave scores 1).",
     )

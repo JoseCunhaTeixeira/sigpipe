@@ -32,10 +32,11 @@ VELOCITIES_M_PER_S = np.arange(10.0, 1_001.0, 1.0)
 FLOOR = 1 / math.sqrt(24)
 
 
-def _ridge(velocities_m_per_s: np.ndarray, height: float = 0.8) -> np.ndarray:
+def _ridge(velocities_m_per_s: np.ndarray, height: float = 0.8, width: float = 0.05) -> np.ndarray:
+    """A ridge along `velocities_m_per_s`, of `height`, its spread `width` times its velocity."""
     centers_m_per_s = velocities_m_per_s[:, None]
     return height * np.exp(
-        -0.5 * ((VELOCITIES_M_PER_S - centers_m_per_s) / (0.05 * centers_m_per_s)) ** 2
+        -0.5 * ((VELOCITIES_M_PER_S - centers_m_per_s) / (width * centers_m_per_s)) ** 2
     )
 
 
@@ -413,6 +414,21 @@ def test_the_nearest_shot_is_reported() -> None:
         "point_count",
     ]
     assert not missing["point_count"].passed
+
+
+def test_a_curve_is_flagged_not_a_wave_only_under_0_6_times_a_plane_waves_width() -> None:
+    # Ridges narrower and narrower than a plane wave's through the window: the sharpness measure
+    # passes down to 0.6, fails under it (0.8 flagged clear mode 0 curves on field lines).
+    measured = []
+    for width in (0.05, 0.08, 0.1):
+        image = _image(_ridge(MODE_0, width=width))
+        report = measure_curve(image, _mode_0(image), CurveLimits())
+        (sharpness,) = [one for one in report.measures if one.name == "sharpness"]
+        assert sharpness.value is not None
+        measured.append((sharpness.value, sharpness.passed))
+
+    assert [passed for _, passed in measured] == [False, True, True]
+    assert 0.6 <= measured[1][0] < 0.8
 
 
 def test_a_curve_report_leaves_unknown_what_it_could_not_measure() -> None:
