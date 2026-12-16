@@ -44,14 +44,16 @@ def finished[T](
                 raise Stopped()
             executor.shutdown(wait=False, cancel_futures=True)
             stopping = True
-            pending = {future for future in pending if not future.cancelled()}
-            continue
         done, pending = wait(
             pending,
             timeout=POLL_INTERVAL_S if stop is not None else None,
             return_when=FIRST_COMPLETED,
         )
         yield from done
+        if stopping:
+            # The pool cancels its queued tasks on its own thread, after shutdown returned, and a
+            # task cancelled so never counts as done for wait: those are dropped as they come.
+            pending = {future for future in pending if not future.cancelled()}
     if stopping:
         raise Stopped()
 
