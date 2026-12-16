@@ -198,11 +198,12 @@ def test_the_cards_section_names_the_soils_it_holds() -> None:
     assert set(_ticks(plot_petro_grid(smoothed))) <= set(HELD_MIXED)
 
 
-def test_a_windows_figure_names_a_soil_of_its_own_properties_briefly() -> None:
+def test_a_windows_figure_says_each_layers_soil_thickness_and_n() -> None:
     figure = plot_petro_window(_curve(), None, MIXED.models[0])
 
+    # A soil of its own properties named briefly: its name does not fit.
     texts = [text.get_text() for ax in figure.axes for text in ax.texts]
-    assert "sand · N 9" in texts and "own soil · N 9" in texts
+    assert "sand · 2 m · N 9" in texts and "own soil · 2 m · N 9" in texts
 
 
 def test_the_rock_physics_section_draws_the_shear_modulus_in_gpa_from_its_grid_in_pa() -> None:

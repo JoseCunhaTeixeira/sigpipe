@@ -58,7 +58,7 @@ def plot_petro_window(
 ) -> Figure:
     """Left, the picked fundamental mode with its uncertainties and the curve the soil column
     `model` gives back (`modeled`, none when it gave none back); right, the column to scale:
-    each layer in its soil's color with its N value, the water table dashed."""
+    each layer in its soil's color with its soil, thickness and N value, the water table dashed."""
     figure = plt.figure(
         figsize=(DOUBLE_COLUMN_M * INCHES_PER_M, 0.10 * INCHES_PER_M), dpi=DISPLAY_DPI
     )
@@ -123,7 +123,8 @@ def plot_petro_window(
                 0.5,
                 top_depth_m + thickness_m / 2,
                 # A soil of its own properties named briefly: its name does not fit.
-                f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · N {coordination_number:g}",
+                f"{soil.value if isinstance(soil, SoilType) else 'own soil'} · {thickness_m:.3g} m"
+                f" · N {coordination_number:g}",
                 ha="center",
                 va="center",
                 fontsize=SMALL_TEXT_SIZE_PT,
