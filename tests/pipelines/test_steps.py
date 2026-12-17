@@ -35,6 +35,7 @@ from sigpipe.pipelines.steps.records import (
     FilterIIR,
     Mute,
     NormalizeOnebit,
+    NoSegmentSelected,
     Pad,
     PickArrivals,
     SelectionFK,
@@ -401,6 +402,10 @@ def test_a_selection_derives_its_counts_from_its_segments() -> None:
         selection.replace(kept=(True,))
 
 
-def test_a_selection_keeping_nothing_says_to_lower_its_threshold(stream: Stream) -> None:
-    with pytest.raises(ValueError, match=r"kept none of the 1 segments.*Lower its threshold"):
+def test_the_fk_selection_keeping_no_segment_raises_no_segment_selected(stream: Stream) -> None:
+    # Its own type, which a caller tells from the other failures, and a ValueError still.
+    assert issubclass(NoSegmentSelected, ValueError)
+    with pytest.raises(
+        NoSegmentSelected, match=r"kept none of the 1 segments.*Lower its threshold"
+    ):
         SelectionFK(threshold=1.0).run([stream])

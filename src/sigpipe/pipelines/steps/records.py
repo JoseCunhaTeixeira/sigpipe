@@ -263,11 +263,16 @@ class SliceSegments(Step):
         return [segment for item in items for segment in self(item)]
 
 
+class NoSegmentSelected(ValueError):
+    """The f-k selection kept none of the segments it judged: its threshold too high for them. Its
+    own type, which a caller tells from the other failures without reading the message."""
+
+
 class SelectionFK(Step):
     """The streams whose f-k energy runs one way enough, every segment judged (selection_fk). In
-    a pipeline, ValueError when it keeps none; in a folder, its selection is saved there as Save
-    and Plot save an object (`Selection_0000.json`, `Selection_0000.png`): each segment's ratio
-    and whether it was kept."""
+    a pipeline, NoSegmentSelected when it keeps none; in a folder, its selection is saved there as
+    Save and Plot save an object (`Selection_0000.json`, `Selection_0000.png`): each segment's
+    ratio and whether it was kept."""
 
     TAKES = Stream
 
@@ -291,7 +296,7 @@ class SelectionFK(Step):
         kept, selection = self(items)
         if not kept:
             # Said here: the steps after it would only find nothing to work on.
-            raise ValueError(
+            raise NoSegmentSelected(
                 f"The FK selection kept none of the {len(items)} segments (|FK ratio| > "
                 f"{self.threshold}). Lower its threshold."
             )
